@@ -2913,6 +2913,8 @@ async function detectGameDirs() {
 // 裸键走非拦截监听，功能键和组合键走桌面级系统热键。
 // SunMap 内统一由渲染层派发，输入控件可正常收到键盘事件。
 const HOTKEY_SLOTS = {
+  routeToggleHotkey: { label: '顺路路线', extra: [] },
+  routeCompleteHotkey: { label: '完成路线目标', extra: [] },
   ocrHotkey: { label: 'OCR 查价', now: null, extra: [], prevWant: null, err: null },      // 当前真正注册成功的键（null = 没注册上）
   miniHotkey: { label: '小地图开关', now: null, extra: [], prevWant: null, err: null },
   bigMapHotkey: { label: '大地图', now: null, extra: [], prevWant: null, err: null },
@@ -2937,6 +2939,42 @@ function clearGameHotkey(name) {
   slot.system = false;
   slot.localLastAt = 0;
   slot.extra = [];
+}
+
+function applyRouteHotkeys() {
+  for (const [name, key, command] of [['routeToggleHotkey', 'Alt+R', 'toggle'], ['routeCompleteHotkey', 'Alt+T', 'complete']]) {
+    const info = applyHotkey(name, settings[name], key, () => {
+      if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('route:command', command);
+    });
+    broadcast({ [name]: info });
+  }
+}
+
+let routeNoticeWin;
+function showRouteNotice(message, undo) {
+  if (routeNoticeWin && !routeNoticeWin.isDestroyed()) routeNoticeWin.destroy();
+  const area = screen.getPrimaryDisplay().workArea;
+  const win = routeNoticeWin = new BrowserWindow({ width: 440, height: 52,
+    x: Math.round(area.x + (area.width - 440) / 2), y: area.y + 65, frame: false, show: false,
+    focusable: false, skipTaskbar: true, resizable: false, backgroundColor: '#11212d',
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  win.setAlwaysOnTop(true, 'screen-saver');
+  if (!undo) win.setIgnoreMouseEvents(true);
+  win.webContents.on('will-navigate', (e, url) => {
+    e.preventDefault();
+    if (undo && url === 'app://route/undo' && mainWin && !mainWin.isDestroyed()) {
+      mainWin.webContents.send('route:command', 'undo', undo);
+      win.destroy();
+    }
+  });
+  const safe = message.slice(0, 180).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  const html = '<meta charset=utf-8><style>body{color:white;font:15px/36px system-ui;display:flex}span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}a{color:#7df;padding:0 12px}</style><span>' +
+    safe + '</span>' + (undo ? '<a href="app://route/undo">撤销</a>' : '');
+  win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html)).then(() => {
+    if (win.isDestroyed()) return;
+    win.showInactive();
+    setTimeout(() => { if (!win.isDestroyed()) win.destroy(); }, undo ? 4500 : 2500);
+  }).catch(() => { if (!win.isDestroyed()) win.destroy(); });
 }
 
 function applyHotkey(name, input, defaultAccel, action) {
@@ -3019,6 +3057,8 @@ function settingsDefaults() {
     miniClickThrough: true,
     // 小地图雷达开关的全局快捷键（默认 F6）
     miniHotkey: MINI_HOTKEY_DEFAULT,
+    routeToggleHotkey: 'Alt+R',
+    routeCompleteHotkey: 'Alt+T',
     hotkeyEnabled: {},
     bigMapHotkey: 'F7',             // 大地图（用户 2026-11-23）：按一下几乎全屏打开，再按一下关
     // 2026-12-01 移除 bigmapOnlyWhenLocked（用户：「这个设置去掉，不生效」）：
@@ -3262,6 +3302,8 @@ function loadSettings() {
   for (const [field, def] of [
     ['ocrHotkey', defaults.ocrHotkey],
     ['miniHotkey', defaults.miniHotkey],
+    ['routeToggleHotkey', defaults.routeToggleHotkey],
+    ['routeCompleteHotkey', defaults.routeCompleteHotkey],
     ['bigMapHotkey', defaults.bigMapHotkey],
     ['miniSizeUpHotkey', defaults.miniSizeUpHotkey],
     ['miniSizeDownHotkey', defaults.miniSizeDownHotkey],
@@ -8086,6 +8128,7 @@ function setupIpc() {
     if (patch && (Object.prototype.hasOwnProperty.call(patch, 'ocrHotkey') || Object.hasOwn(patch.hotkeyEnabled || {}, 'ocrHotkey'))) applyOcrHotkey(settings.ocrHotkey);
     // 小地图开关快捷键：同上
     if (patch && (Object.prototype.hasOwnProperty.call(patch, 'miniHotkey') || Object.hasOwn(patch.hotkeyEnabled || {}, 'miniHotkey'))) applyMiniHotkey(settings.miniHotkey);
+    if (['routeToggleHotkey', 'routeCompleteHotkey'].some(k => Object.hasOwn(patch || {}, k) || Object.hasOwn(patch?.hotkeyEnabled || {}, k))) applyRouteHotkeys();
     if (Object.hasOwn(patch?.hotkeyEnabled || {}, 'bigMapHotkey')) {
       const info = applyHotkey('bigMapHotkey', settings.bigMapHotkey, 'F7', (o) => toggleBigMap(true, o));
       broadcast({ bigMapHotkey: info });
@@ -8618,6 +8661,10 @@ function setupIpc() {
     if (!sender || sender.parent || !['app://renderer/map.html', 'app://renderer/map.html?bigmap=1'].includes(sender.url)) return false;
     resetRaidExtracts();
     return true;
+  });
+  ipcMain.handle('route:notice', (event, message, undo) => {
+    if (event.sender !== mainWin?.webContents || event.senderFrame !== event.sender.mainFrame || typeof message !== 'string') return;
+    showRouteNotice(message, Number.isSafeInteger(undo) ? undo : null);
   });
   ipcMain.handle('route:local', (event, route) => {
     const sender = event.senderFrame;
@@ -9828,6 +9875,7 @@ app.whenReady().then(async () => {
   applyOcrHotkey(settings.ocrHotkey);
   // 小地图雷达开关（默认 F6）：按一下等同顶栏「小地图雷达」按钮
   applyMiniHotkey(settings.miniHotkey);
+  applyRouteHotkeys();
   applyHotkey('bigMapHotkey', settings.bigMapHotkey, 'F7', (o) => { toggleBigMap(true, o); });
   // 系统热键在桌面和 SunMap 的 DOM 派发间切换。
   syncSystemHotkeysForForeground();

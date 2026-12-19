@@ -26,6 +26,14 @@ export function extractForFaction(point, faction) {
     || kind === `extract_${faction}` || kind === 'extract_shared';
 }
 
+export function quickObjective(points, player, floor) {
+  const stops = points.filter(p => p.taskId && p.objectiveId && !p.exitKey);
+  if (!isRoutePoint(player)) return stops[0];
+  const level = floor(player);
+  const same = level == null ? [] : stops.filter(p => floor(p) === level);
+  return closestPoint(player, same.length ? same : stops).point;
+}
+
 function closestPoint(from, points) {
   let point = null, cost = Infinity;
   for (const candidate of points) {

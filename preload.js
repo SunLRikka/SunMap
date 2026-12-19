@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('api', {
   localHotkey: (key) => ipcRenderer.send('hotkey:local', key),
   getState: () => ipcRenderer.invoke('state:get'),
   setLocalRoute: route => ipcRenderer.invoke('route:local', route),
+  routeNotice: (message, undo) => ipcRenderer.invoke('route:notice', message, undo),
+  onRouteCommand: fn => ipcRenderer.on('route:command', (_event, command, undo) => fn(command, undo)),
   resetRaidExtracts: () => ipcRenderer.invoke('raid-extracts:reset'),
   onState: (cb) => {
     const h = (_e, state) => cb(state);

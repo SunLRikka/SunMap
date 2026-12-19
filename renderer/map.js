@@ -15,7 +15,7 @@ import { peersSignature, peerInitial, sortPeers, roomHint as roomHintFor, pruneR
 import { LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf, paintBackpackSettings, showSettingsPage } from './common/settings-live.js';
 import { chanceSpotsText } from './common/key-chance.js';
 import { floorLabel, currentFloor } from './common/floor-names.js';
-import { planRoute, extractForFaction } from './common/route-planner.js';
+import { planRoute, extractForFaction, quickObjective } from './common/route-planner.js';
 import { isRoutePoint } from './common/route-planner-contract.js';
 import { DOLL_CATEGORIES, taskSpawnKey } from './common/fieldfix-contract.js';
 import { buildKeyMenu, nearestTaskGuide } from './common/wiki-guides.js';
@@ -368,6 +368,9 @@ async function init() {
   wireAccelCapture('#set-ocr-capture', '#set-ocr-hotkey');
   // 小地图开关快捷键（默认 F6）
   wireAccelCapture('#set-mini-hotkey-capture', '#set-mini-hotkey');
+  wireAccelCapture('#set-route-toggle-capture', '#set-route-toggle');
+  wireAccelCapture('#set-route-complete-capture', '#set-route-complete');
+  api.onRouteCommand(routeCommand);
   // 大地图快捷键（用户 2026-11-23）：同一套捕获，但下发走 bigmap:set-hotkey（要顺带重注册）
   wireAccelCapture('#set-bigmap-hotkey-capture', '#set-bigmap-hotkey', (accel) => api.bigmapSetHotkey(accel));
   // 雷达大小：两个键一起下发，主进程统一重注册
@@ -1339,6 +1342,8 @@ function openSettings() {
   renderOcrHotkey();
   // 小地图开关快捷键（默认 F6）
   $('#set-mini-hotkey').value = c.miniHotkey || 'F6';
+  $('#set-route-toggle').value = c.routeToggleHotkey || 'Alt+R';
+  $('#set-route-complete').value = c.routeCompleteHotkey || 'Alt+T';
   // 大地图快捷键（默认 F7）：不回填的话设置页就是一个空的黑框（用户 2026-11-23）
   if ($('#set-bigmap-hotkey')) $('#set-bigmap-hotkey').value = c.bigMapHotkey || 'F7';
   // 大地图常驻（用户 2026-12-01，默认关）
@@ -1423,6 +1428,8 @@ function renderOcrHotkey() {
 }
 
 function renderMiniHotkey() {
+  renderHotkeyHint('#set-route-toggle-hint', '#set-route-toggle', state.routeToggleHotkey, '开关顺路路线');
+  renderHotkeyHint('#set-route-complete-hint', '#set-route-complete', state.routeCompleteHotkey, '同层优先，只完成一个子目标');
   renderHotkeyHint('#set-mini-hotkey-hint', '#set-mini-hotkey', state.miniHotkey, '按一下开/关小地图雷达');
 }
 
@@ -2610,6 +2617,8 @@ async function applyMainState(s) {
   renderOcrHotkey();
   // 小地图开关快捷键
   if (s.miniHotkey !== undefined) state.miniHotkey = s.miniHotkey;
+  if (s.routeToggleHotkey) state.routeToggleHotkey = s.routeToggleHotkey;
+  if (s.routeCompleteHotkey) state.routeCompleteHotkey = s.routeCompleteHotkey;
   renderMiniHotkey();
   // 刚连上（含重连、渲染层重载后重新挂上）：把当前这张图上我画过的标注补发一遍。
   // 补发必须由渲染层做 —— 它手里才是实时的标注列表：主进程那份要等 600ms 防抖才收到，
@@ -8213,7 +8222,7 @@ function saveQuestCfg(immediate = false) {
 let questItemSubmission = Promise.resolve();
 
 // 收集面板只允许已接任务上交。目标详情也能为尚未勾选的任务手记进度。
-function setQuestItemSubmitted(questId, objectiveId, value, manual = false) {
+function setQuestItemSubmitted(questId, objectiveId, value, manual = false, single = false) {
   if (manual && blockPrestigeTask(questId)) return Promise.resolve();
   const progress = quest.byMode[quest.progressMode];
   const epoch = state.questEpoch;
@@ -8224,7 +8233,7 @@ function setQuestItemSubmitted(questId, objectiveId, value, manual = false) {
     const task = quest.tasksById.get(questId);
     const objective = task?.objectives?.find(candidate => candidate.id === objectiveId);
     if (!objective) throw new Error('任务目标已变化');
-    const pickups = manual ? pendingQuestItemPickups(task, objectiveId, progress.completedObjectives) : [];
+    const pickups = manual && !single ? pendingQuestItemPickups(task, objectiveId, progress.completedObjectives) : [];
     await saveObjectiveCount(progress, objective, value, () => saveQuestCfg(true), pickups);
     if (quest.completedObjectives !== progress.completedObjectives) return;
     if (epoch === state.questEpoch && quest.completedObjectives.has(objectiveId)) {
@@ -8253,7 +8262,43 @@ function updateTravelStatus(s) {
   $('#st-exfil').textContent = [text, travelText(view.speed, near?.meters), raidClock(s, view.detail, near?.meters, view.speed)].filter(Boolean).join(' · ');
 }
 
+let quickBusy = false, quickUndo, quickId = 0;
+async function routeCommand(command, undoId) {
+  if (quickBusy) return;
+  if (command === 'toggle') {
+    routeActive ? clearTaskRoute() : startTaskRoute();
+    return api.routeNotice(routeActive ? '顺路路线已开启' : '顺路路线已关闭');
+  }
+  const progress = quest.byMode[quest.progressMode];
+  quickBusy = true;
+  try {
+    if (command === 'undo') {
+      if (!quickUndo || undoId !== quickUndo.id || quickUndo.progress !== progress ||
+          quickUndo.epoch !== state.questEpoch || !progress.completedObjectives.has(quickUndo.point.objectiveId)) return;
+      const { point, before } = quickUndo;
+      await setQuestItemSubmitted(point.taskId, point.objectiveId, before, true, true);
+      quickUndo = null;
+      renderTaskRoute();
+      return api.routeNotice('已撤销 · ' + point.label);
+    }
+    if (command !== 'complete' || !routeActive) return api.routeNotice('请先开启顺路路线');
+    const point = quickObjective(quickStops, view.player, p => routeFloorKey(state.detail, p));
+    if (!point || point.mapId !== currentMapId()) return api.routeNotice('路线中没有待完成的任务目标');
+    const obj = quest.tasksById.get(point.taskId)?.objectives.find(o => o.id === point.objectiveId);
+    if (!obj || progress.completedObjectives.has(obj.id) || blockPrestigeTask(point.taskId)) return;
+    const record = { point, progress, before: objectiveCount(progress, obj), id: ++quickId, epoch: state.questEpoch };
+    await setQuestItemSubmitted(point.taskId, obj.id, true, true, true);
+    if (!progress.completedObjectives.has(obj.id)) return;
+    quickUndo = record;
+    renderTaskRoute();
+    return api.routeNotice('已完成 · ' + point.label, record.id);
+  } catch {
+    return api.routeNotice('任务目标保存失败，请重试');
+  } finally { quickBusy = false; }
+}
+
 let routeActive = false;
+let quickStops = [];
 let routeStart = null;
 let localRouteSignature = null;
 let routeEnd;
@@ -8338,6 +8383,7 @@ function setTaskRouteVisible(active) {
 }
 
 function clearTaskRoute() {
+  quickStops = [];
   routeStart = null;
   routeEnd = undefined;
   nextRouteStop = null;
@@ -8439,6 +8485,7 @@ function refreshRouteOptions() {
 }
 
 function drawRoutePlan(plan, mapId) {
+  quickStops = plan.points.slice(1);
   const next = plan.points[1];
   nextRouteStop = next?.spawnKey ? next : null;
   $('#route-progress').hidden = !nextRouteStop;

@@ -2,6 +2,7 @@
 
 const HOTKEY_SETTING_NAMES = Object.freeze([
   'ocrHotkey', 'miniHotkey', 'bigMapHotkey',
+  'routeToggleHotkey', 'routeCompleteHotkey',
   'miniSizeUpHotkey', 'miniSizeDownHotkey',
 ]);
 

@@ -107,6 +107,17 @@ test('稳定优先、全条件回退、手选优先且不自动选本局缺席�
   assert.equal(choose([safe, car], car), car);
 });
 
+test('快速完成选同层最近子目标，无定位选下一站，永远跳过撤离', async () => {
+  const { quickObjective } = await planner;
+  const exit = point(0, 0, { exitKey:'gate' });
+  const tasks = [1, 6, 3].map(x => point(x, 0, { taskId:'task', objectiveId:x, floor:x === 1 ? 2 : 1 }));
+  const pick = p => quickObjective([exit, ...tasks], p, t => t.floor);
+  assert.equal(pick(null), tasks[0]);
+  assert.equal(pick(point(0,0,{floor:1})), tasks[2]);
+  assert.equal(pick(point(0,0,{floor:3})), tasks[0]);
+  assert.ok(!quickObjective([exit], null));
+});
+
 test('filters conditional and unavailable live extracts even when nearer', async () => {
   const { planRoute } = await planner;
   const start = point(0, 0);
