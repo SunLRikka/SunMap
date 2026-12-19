@@ -93,6 +93,7 @@ const { createBackpackHud, backpackHudBounds, savedBackpackHudBounds, backpackGr
   BACKPACK_HUD_MIN_WIDTH, BACKPACK_HUD_MIN_HEIGHT } = require('./src/backpack-hud');
 const { mergeHotkeyEnabled, isHotkeyEnabled, hotkeyEnabledPatch } = require('./src/hotkey-enabled');
 const { createRaidScreenshotJob } = require('./src/raid-screenshot-job');
+const { windowSnapshot, dispatchShot, healthAnchor } = require('./src/shot-pipeline');
 const { detectBackpackRegions, analyzeBackpackImage } = require('./src/backpack-value');
 const { canValue, detectHealth, mascotEnabled, normalizeMascotSettings, MASCOT_SWITCHES,
   DEFAULT_HEALTH_COOLDOWN, healthStatuses } = require('./src/raid-mascots');
@@ -2231,10 +2232,6 @@ function detachQuestShot() {
 
 async function disposeScanCapture({ shot, originalDir }) {
   if (!shot) return;
-  // 采用采集时的原始路径。改设置或切换采集入口不能清理另一轮的截图。
-  if (originalDir && originalDir === shot.originalDir) {
-    for (const file of shot.files) if (isDisposableGameShot(shot, file)) await fs.promises.unlink(path.join(originalDir, file.name)).catch(() => {});
-  }
   const expected = questShotTempDir(shot.id);
   if (shot.dir !== expected || !/^\d+-\d+$/.test(String(shot.id))) return;
   try {
@@ -2246,9 +2243,6 @@ async function disposeScanCapture({ shot, originalDir }) {
   }
 }
 
-function isDisposableGameShot(shot, file) {
-  return !file.imported && !shot.importedOriginals?.has(path.resolve(shot.originalDir, file.name).toLowerCase());
-}
 
 function questShotTempDir(id) {
   return path.join(QUEST_SHOT_TMP_ROOT, String(id));
@@ -2310,17 +2304,6 @@ function questShotStart(mode) {
 
 /** 关一轮：删临时目录（识别结果已经拿走了，图不用留） */
 function questShotStop() {
-  // 用户 2026-11-15：添加完成后，游戏截图目录里的**原图**也要删掉（不然越攒越多）。
-  // 跟「自动删除截图文件」同一个开关 —— 没勾的用户显然想留着自己看，别替他删。
-  if (settings?.autoDeleteScreenshots && questShot?.files.length && questShot.originalDir === settings.screenshotsPath) {
-    let n = 0;
-    for (const f of questShot.files) {
-      if (!isDisposableGameShot(questShot, f)) continue;
-      const src = path.join(settings.screenshotsPath, f.name);
-      try { fs.unlinkSync(src); n++; } catch {}
-    }
-    if (n) appLog(`[quest-shot] 已删除 ${n} 张原图（自动删除截图文件已开启）`);
-  }
   questShotCleanup();
   questShot = null;
   return questShotSnapshot();
@@ -3088,6 +3071,8 @@ function settingsDefaults() {
     gameScreenshotKey: null,
     experimentalScreenshot: false,
     experimentalScreenshotConsent: false,
+    resetAutoShot: true,
+    healthPosition: 'radar',
     experimentalScreenshotMin: 6,
     experimentalScreenshotMax: 10,
     autoDeleteScreenshots: true, // 自动删除截图文件
@@ -4493,13 +4478,6 @@ function applyPosition(pos) {
   pushPosition(); // 房间里的队友也要看到这次定位（截图定位是事件式的，有就发）
   const elapsed = Math.round(performance.now() - start);
   if (elapsed >= 30) appLog(`[slow] 截图定位广播 ${elapsed}ms`);
-  // 自动删除截图文件（读取后删除）。
-  // 只删局内用于定位的截图：局外/藏身处截的图不该被后台顺手清掉。
-  if (settings.autoDeleteScreenshots && pos.file && inRaidNow()) {
-    if (questShot) return;
-    const file = pos.path || path.join(settings.screenshotsPath, pos.file);
-    void deleteRaidScreenshot(file);
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -6628,12 +6606,15 @@ async function runBackpackAnalysis(bytes, context) {
     if (alerts.length) {
       const gridLayout = await locateBackpackGrid(original.getSize(), context, true);
       if (!gridLayout) return { reason: '无法确定状态提示位置', nonBackpack: true, failed: true };
+      const radar = miniAlive() && miniWin.isVisible() ? miniWin.getBounds() : null;
+      const scale = screen.getDisplayMatching(gridLayout.bounds).scaleFactor;
+      gridLayout.healthAnchor = healthAnchor(settings.healthPosition, radar, gridLayout.bounds, gridLayout.client, scale);
       return { context, payload: { status: 'health', ...(page ? { healthTargets: alerts } : { alerts }),
         imageSize: { width, height }, gridLayout,
         display: backpackDisplaySettings() } };
     }
   }
-  if (!canValue(settings)) return { reason: '未检测到身体异常', nonBackpack: true };
+  if (context.healthOnly || !canValue(settings)) return { reason: '未检测到身体异常', nonBackpack: true };
   const detection = detectBackpackRegions({ width, height, pixels }, {
     excludedEquipment: context.excludedEquipment,
   });
@@ -6748,9 +6729,8 @@ function pushRaidContext() {
 
 async function deleteRaidScreenshot(file) {
   if (!file || path.resolve(path.dirname(file)) !== path.resolve(settings.screenshotsPath)) return;
-  await raidExtractCapture.waitForRead(file);
   if (!settings.autoDeleteScreenshots || importedScreenshotOriginals.has(path.resolve(file).toLowerCase())) return;
-  await raidScreenshotJob.deleteFile(file);
+  await fs.promises.unlink(file).catch(() => {});
 }
 
 /**
@@ -8705,30 +8685,30 @@ async function checkGameInputHealth() {
 function handleWatchedScreenshot(info, position) {
   const automatic = screenshotTrigger.takeAutomaticShot(info);
   observeGameInput(info, automatic ? null : position);
-  const screenshot = JSON.stringify(info.file);
-  if (automatic) {
-    appLog(`[shots] 自动定位 ${screenshot}`);
-    return;
-  }
-  appLog(`[shots] 收到截图 ${screenshot}`);
-  if (questShot) {
-    if (questShot.originalDir && info.dir === path.resolve(questShot.originalDir)) void questShotTakeFile(info.file);
-    return false;
-  }
-  raidExtractCapture.queueScreenshot(info);
-  const context = { mode: currentGameMode(), map: state.mapId, session: raidSession, startedAt: raidSeenAt,
+  const capture = questShot;
+  const context = { isAutoScreenshot: automatic, isInRaid: inRaidNow(), hasPosition: !!position,
+    popup: !!capture, mode: currentGameMode(), map: state.mapId, session: raidSession, startedAt: raidSeenAt,
     directory: info.dir, threshold: settings.backpackValueThreshold, hudRevision: backpackHud.revision(),
     gridRevision: backpackHud.gridRevision(), fileCreatedAt: info.fileCreatedAt,
     excludedEquipment: settings.excludedEquipment,
     protectFirNeeds: settings.protectFirNeeds, protectNonFirNeeds: settings.protectNonFirNeeds,
     shotRevision: backpackShotRevision };
-  const skipReason = backpackSkipReason(context);
-  if (!skipReason) {
+  if (!automatic && settings.resetAutoShot !== false) screenshotTrigger.resetTimer();
+  const probe = windowSnapshot(readWindowState);
+  const copy = capture && !automatic && capture.originalDir && info.dir === path.resolve(capture.originalDir)
+    ? questShotTakeFile(info.file) : false;
+  function analyze(healthOnly) {
+    if (healthOnly && !mascotEnabled(settings, 'mascotHealth')) return;
+    if (backpackSkipReason(context)) return;
     context.shotRevision = ++backpackShotRevision;
-    raidScreenshotJob.enqueue(context.directory, info.file, context);
-  } else if (raidSeen) {
-    appLog(`[backpack] 跳过：${skipReason} · 截图 ${screenshot}`);
+    return raidScreenshotJob.consume(info.dir, info.file, { ...context, healthOnly });
   }
+  void probe.then(snapshot => dispatchShot({ ...context, ...snapshot }, {
+    popup: () => copy,
+    hud: () => context.session === raidSession && context.startedAt === raidSeenAt && raidExtractCapture.consume(info),
+    health: () => analyze(true), backpack: () => analyze(false),
+  }, () => deleteRaidScreenshot(info.path))).catch(error => appLog('[shots] ' + error.message));
+  return context.isInRaid && !capture;
 }
 
 async function initializeGameInputHealth() {

@@ -62,7 +62,7 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, isFore
     job.shot = true;
     readsInFlight.set(file, input);
     void input.then(() => { if (readsInFlight.get(file) === input) readsInFlight.delete(file); });
-    void run(job, 'file', input, file);
+    job.done = run(job, 'file', input, file);
     return true;
   }
 
@@ -155,7 +155,8 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, isFore
     }
   }
 
-  return { hotkey, invalidate, queueScreenshot, waitForRead };
+  const consume = info => queueScreenshot(info) ? active.done : undefined;
+  return { hotkey, invalidate, queueScreenshot, waitForRead, consume };
 }
 
 module.exports = { createRaidExtractCapture };

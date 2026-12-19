@@ -1315,6 +1315,8 @@ function openSettings() {
   $('#set-preflight').checked = c.carryReminder !== false;
   $('#set-auto-show-map').checked = !!c.autoShowMap;
   $('#set-auto-delete').checked = !!c.autoDeleteScreenshots;
+  $('#set-shot-reset').checked = c.resetAutoShot !== false;
+  $('#set-health-position').value = c.healthPosition || 'radar';
   $('#set-mini-radar').checked = c.miniRadar !== false;
   // 三狗提醒开关（用户 2026-11-25）：原来没有回填 —— 打开设置页永远是"未勾选"，
   // 看着像开关无效。默认开（只有明确 false 才关），和主进程 goonAlert === false 的判定一致。

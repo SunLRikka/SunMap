@@ -48,8 +48,11 @@
       stack.className = 'health-toasts';
       const client = payload.gridLayout?.client;
       if (client) {
-        stack.style.right = `${Math.max(0, window.innerWidth - (client.x + client.width) / dpr) + 20}px`;
-        stack.style.bottom = `${Math.max(0, window.innerHeight - (client.y + client.height) / dpr) + 24}px`;
+        const anchor = payload.gridLayout.healthAnchor || { left: 20, top: 24 };
+        stack.style.left = anchor.left + 'px';
+        stack.style.right = 'auto';
+        stack.style.bottom = anchor.bottom == null ? 'auto' : (window.innerHeight - anchor.bottom) + 'px';
+        if (anchor.top != null) stack.style.top = anchor.top + 'px';
         stack.style.maxWidth = px(client.width - 40 * dpr);
         stack.style.maxHeight = px(client.height - 48 * dpr);
       }

@@ -51,6 +51,8 @@ export const LIVE_FIELDS = [
   { sel: '#set-preflight', path: 'carryReminder', kind: 'bool' },
   { sel: '#set-auto-show-map', path: 'autoShowMap', kind: 'bool' },
   { sel: '#set-auto-delete', path: 'autoDeleteScreenshots', kind: 'bool' },
+  { sel: '#set-shot-reset', path: 'resetAutoShot', kind: 'bool' },
+  { sel: '#set-health-position', path: 'healthPosition', kind: 'str' },
   { sel: '#set-goon-alert', path: 'goonAlert', kind: 'bool' },
   // ---- 圆形小地图雷达（大小/透明度/半径都是实时变化的主力）----
   // 总开关（用户 2026-11-21）：关掉后下面这些设置全部变灰，行为拦截在主进程
