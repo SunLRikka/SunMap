@@ -19,10 +19,10 @@
       notify(data.entry);
     }
     subscribe?.(progress);
-    function start(entry, mode, run) {
+    function start(entry, mode, run, tab = entry) {
       if (!Object.hasOwn(LABELS, entry) || ['running', 'ready'].includes(entries.get(entry)?.phase)) return false;
       const requestId = makeId();
-      const job = { entry, mode, requestId, phase: 'running' };
+      const job = { entry, mode, requestId, phase: 'running', tab };
       entries.set(entry, job);
       notify(entry);
       // A callback runs immediately so the capture session is handed to main
@@ -49,7 +49,7 @@
       onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     };
   }
-  function wireScanStatus(jobs, onReview) {
+  function wireScanStatus(jobs, onReview, labelFor = job => LABELS[job.entry]) {
     const panel = document.createElement('section');
     panel.className = 'ocr-scan-status';
     panel.setAttribute('aria-label', '截图识别状态');
@@ -86,7 +86,8 @@
       const { row, status, review, discard } = rows.get(entry);
       row.hidden = !job;
       if (job) {
-        const label = LABELS[entry];
+        const label = labelFor(job);
+        review.setAttribute('aria-label', `核对${label}识别结果`);
         const text = job.phase === 'running' ? progressText(job.progress) : job.phase === 'error' ? job.error : '识别完成';
         status.textContent = `${label} · ${text}`;
         review.hidden = job.phase !== 'ready';

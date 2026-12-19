@@ -279,24 +279,22 @@ async function main() {
       await mapEval(`(() => { const d = document.getElementById('settings-dialog'); if (!d.open) d.showModal(); return true; })()`);
       await sleep(400);
       const hid = await mapEval(`(async () => {
-        const sel = document.querySelector('#set-hideout-levels select');
-        if (!sel) return { err: '没有藏身处下拉' };
-        const key = sel.dataset.hideout;
-        sel.value = '2';
-        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        const tile = document.querySelector('#set-hideout-levels [data-hideout=stash]');
+        const level = [...tile.querySelectorAll('button')].find(button => button.textContent === '2');
+        level.click();
         await new Promise((r) => setTimeout(r, 500));
-        const cfg = await window.api.getConfig();
-        return { key, pve: cfg.hideoutLevelsByMode.pve || {}, regular: cfg.hideoutLevelsByMode.regular || {} };
+        const cfg = await window.api.getHideoutLevels();
+        return { key: tile.dataset.hideout, pve: cfg.pve || {}, regular: cfg.regular || {} };
       })()`);
       check('PVE 里设的藏身处等级只写进 PVE 那一份',
         !!hid && !!hid.key && hid.pve[hid.key] === 2 && !hid.regular[hid.key], JSON.stringify(hid));
 
       await setMode('regular');
       const hidPvp = await mapEval(`(() => {
-        const sel = document.querySelector('#set-hideout-levels select');
-        return { shown: sel ? sel.value : null };
+        const tile = document.querySelector('#set-hideout-levels [data-hideout=stash]');
+        return { shown: tile?.dataset.status };
       })()`);
-      check('切到 PVP：设置页那个设施显示「未建」（0）', !!hidPvp && hidPvp.shown === '0', JSON.stringify(hidPvp));
+      check('切到 PVP：设置页那个设施显示「未建」（0）', !!hidPvp && hidPvp.shown === 'unbuilt', JSON.stringify(hidPvp));
 
       // 收尾：把刚才勾的任务从 PVE 那份里撤掉，模式还原（别把测试数据留给后面的断言）
       await setMode('pve');

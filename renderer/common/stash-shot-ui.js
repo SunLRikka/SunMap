@@ -1,9 +1,8 @@
 (function (root) {
   'use strict';
-  function wire({ api, getMode, panel, jobs, groupScanRows, onSubmitted = () => {}, onConfirmed = (_result) => {}, onStatus = (_message) => {} }) {
+  function wire({ api, getMode, panel, jobs, groupScanRows, onState = () => {}, onSubmitted = () => {}, onConfirmed = (_result) => {}, onStatus = (_message) => {} }) {
     const doc = panel.ownerDocument;
     const $ = id => panel.querySelector('#' + id);
-    const pick = $('stash-shot-pick'), confirm = $('stash-shot-confirm');
     const rows = $('stash-shot-rows'), status = $('stash-shot-status'), unresolved = $('stash-shot-unresolved');
     const make = (tag, className, text) => {
       const node = doc.createElement(tag);
@@ -33,30 +32,28 @@
     const fileCount = make('span', '', '等待截图');
     const fileList = make('div', 'stash-shot-files');
     const capture = make('div', 'stash-shot-capture');
-    const scan = button('开始识别', () => preview([...selectedFiles]));
     fileHeader.append(fileCount); capture.append(fileHeader, fileList);
     rows.before(controls);
     rows.before(capture);
-    confirm.before(scan);
     const compare = make('div', 'stash-shot-comparison');
     const summary = make('span');
     const all = button('全选', () => setAll(true));
     const none = button('全不选', () => setAll(false));
     compare.append(summary, all, none); rows.before(compare); compare.hidden = true;
     const selectedFiles = new Set();
-    let captureGeneration = 0;
+    let canApply = false;
     let files = [], cards = [], result = null, active = false, capturing = false, busy = false, unsubscribe = null;
     const report = message => { status.textContent = message || ''; onStatus(message || ''); };
     function updateButtons() {
-      pick.disabled = busy || !capturing;
-      roi.disabled = countMode.disabled = busy;
-      scan.disabled = busy || !capturing || !selectedFiles.size;
+      roi.disabled = busy || !!result;
+      countMode.disabled = busy;
       all.disabled = none.disabled = busy;
       const selected = cards.filter(card => card.checked.checked);
       const validCount = input => input.value !== '' && Number.isSafeInteger(Number(input.value)) && Number(input.value) >= 0;
       const valid = selected.every(card => validCount(card.input) && validCount(card.firInput)
         && Number(card.firInput.value) <= Number(card.input.value));
-      confirm.disabled = busy || !active || !selected.length || !valid || !result || result.mode !== getMode();
+      canApply = !busy && active && selected.length > 0 && valid && !!result && result.mode === getMode();
+      onState({ capturing, busy, canApply, files: files.length, selected: selectedFiles.size });
       summary.textContent = `识别 ${cards.length} 种 · 已选 ${selected.length} 种`;
       for (const card of cards) {
         card.checked.disabled = busy;
@@ -217,15 +214,6 @@
       report(cards.length ? '请核对数量。库存减少或堆叠数量待核对时，默认未选。' : '无可同步物品，请检查截图。');
       return true;
     }
-    root.SunMapShotPanel.wireImport(pick, {
-      available: () => active && capturing && !busy,
-      capture: api.importQuestShots,
-      isCurrent: () => {
-        const current = captureGeneration;
-        return () => active && capturing && current === captureGeneration;
-      },
-      report,
-    });
     countMode.addEventListener('change', () => {
       if (result) {
         for (const card of cards) {
@@ -242,8 +230,8 @@
       }
     });
     roi.addEventListener('change', () => { clearPreview(); report('范围已更改，请重新识别。'); });
-    confirm.addEventListener('click', async () => {
-      if (confirm.disabled || busy) return;
+    async function apply() {
+      if (!canApply || busy || result.mode !== getMode()) return;
       busy = true; updateButtons();
       const { mode } = result;
       const selected = cards.filter(card => card.checked.checked)
@@ -252,7 +240,7 @@
       try {
         changes = await api.questInventoryStashConfirm({ mode, rows: selected });
       } catch (error) {
-        clearPreview(); report(`${error?.message || error || '同步失败'}，请重新识别。`);
+        report(error?.message || error || '同步失败，请重试。');
         return;
       } finally { busy = false; updateButtons(); }
       clearPreview();
@@ -261,9 +249,8 @@
       // Closing via the map calls deactivate(), which requires busy to be clear.
       try { await onConfirmed({ mode, changes, count }); }
       catch (error) { report(`已同步 ${count} 种，关闭失败：${error?.message || error || '请手动关闭'}`); }
-    });
+    }
     async function activate() {
-      captureGeneration++;
       if (active) return;
       active = true; busy = true; clearPreview(); report('');
       try {
@@ -293,7 +280,7 @@
       } finally { busy = false; updateButtons(); }
     }
     updateButtons();
-    return { activate, deactivate, openReview };
+    return { activate, deactivate, openReview, apply, scan: () => preview([...selectedFiles]) };
   }
   root.AquaStashShotUI = { wire };
   if (typeof module !== 'undefined' && module.exports) module.exports = { wire };

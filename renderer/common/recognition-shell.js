@@ -1,0 +1,95 @@
+export const RECOGNITION_TABS = Object.freeze({
+  task: { label: '任务', panel: 'qs-capture-panel', queue: 'task', undo: true, apply: '确认同步',
+    guide: ['打开角色 → 任务，露出完整任务名。按游戏截图键或导入截图。', '长列表可分次截图。角色页只识别进行中的任务，核对后同步任务线。'],
+    traderGuide: ['打开商人 → 任务，截全左侧列表。按游戏截图键或导入截图。', '棕色为进行中，蓝色为已完成，纯黑为失败。暗红带锁跳过，白色按右上角文字判断。'] },
+  story: { label: '剧情进度', panel: 'qs-capture-panel', queue: 'task', undo: true, apply: '确认补记',
+    guide: ['打开角色 → 任务 → 剧情，让章节与目标同屏。按游戏截图键或导入截图。', '可连续截取不同章节。核对后只补记选中的主要目标。'] },
+  hideout: { label: '藏身处等级', panel: 'qs-capture-panel', queue: 'hideout', undo: true, apply: '确认同步',
+    guide: ['打开藏身处并滚动底栏。按游戏截图键或导入截图。', '核对设施等级，跳过不确定的项。同步后更新材料需求。'] },
+  stash: { label: '仓库物品', panel: 'stash-shot-panel', queue: 'stash', undo: false, apply: '确认库存',
+    guide: ['打开仓库或容器。按游戏截图键或导入截图。', '滚动截图会合并重叠物品，无法对齐时取最大值。只覆盖勾选物品的数量。'] },
+  traders: { label: '商人总览', panel: 'trader-shot-panel', queue: null, undo: false, apply: '保存勾选结果',
+    guide: ['打开商人总览，让 PMC 等级、头像和声望同屏。按游戏截图键或导入截图。', '只识别最后一张。核对后勾选要保存的项，留空保留原值。'] },
+});
+
+// 后台槽与弹窗寿命不同。任务和剧情共用槽，关闭弹窗不能清掉正在运行的作业。
+export function recognitionState({ stage, pending, capturing }) {
+  if (stage === 'applied' || stage === 'review') return stage;
+  if (pending) return 'recognizing';
+  return capturing ? 'collecting' : 'idle';
+}
+
+export function leaveGuard(state, intent, { busy, switching, files = 0 } = {}) {
+  if (busy || switching) return 'block';
+  if (intent !== 'close' && ['review', 'applied'].includes(state)) return 'block';
+  if (state === 'collecting' && files) return intent === 'background' ? 'block' : 'confirm';
+  return 'allow';
+}
+
+export function footerActions(tab, state, { busy, files, canApply = true, count, ready } = {}) {
+  const meta = RECOGNITION_TABS[tab];
+  const button = (id, label, disabled = false) => ({ id, label, disabled: !!busy || disabled });
+  const close = button('close', '关闭');
+  switch (state) {
+    case 'idle': return [close, button('start', '开始收集')];
+    case 'collecting': return [button('import', '导入截图'), close,
+      button('scan', tab === 'traders' && files > 1 ? '识别最后一张' : '开始识别', !files)];
+    case 'recognizing': return ready ? [close, button('review', '核对结果')] : [close];
+    case 'review':
+      if (tab === 'story' && !count) return [close];
+      return [button('close', '取消'), button('apply', meta.apply + (tab === 'story' ? ' ' + count + ' 步' : ''), !canApply)];
+    case 'applied': return meta.undo ? [button('undo', '撤销'), button('close', '完成')] : [close];
+    default: throw new Error('未知截图识别状态');
+  }
+}
+
+export function mountRecognitionShell(dialog, jobs, wireStatus, onReview, dispatch) {
+  const doc = dialog.ownerDocument;
+  const tabs = dialog.querySelector('.qs-tabs');
+  const guide = dialog.querySelector('.qs-lead');
+  const footer = dialog.querySelector('.qs-actions');
+  for (const [key, meta] of Object.entries(RECOGNITION_TABS)) {
+    const tab = doc.createElement('button');
+    tab.type = 'button';
+    tab.id = 'qs-tab-' + key;
+    tab.className = 'qs-tab';
+    tab.dataset.qsTab = key;
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-controls', meta.panel);
+    tab.textContent = meta.label;
+    tabs.append(tab);
+  }
+  const status = wireStatus(jobs, onReview, job => RECOGNITION_TABS[job.tab || job.entry].label);
+  footer.addEventListener('click', event => {
+    const button = event.target.closest('button[data-action]');
+    if (button && !button.disabled) dispatch(button.dataset.action);
+  });
+  let previous = '', previousGuide;
+  return (tab, mode, state, options) => {
+    // 完成条保留作业，弹窗关闭或本批清空后再露出。仓库取消勾选不等于清空截图。
+    status.classList.toggle('scan-deferred', dialog.open && leaveGuard(state, 'background', {
+      ...options, files: options.collected ?? options.files,
+    }) !== 'allow');
+    const meta = RECOGNITION_TABS[tab];
+    const lines = mode === 'trader' && meta.traderGuide || meta.guide;
+    if (previousGuide !== lines) {
+      previousGuide = lines;
+      guide.textContent = lines.join('\n');
+      for (const panel of dialog.querySelectorAll('[role=tabpanel]')) panel.hidden = panel.id !== meta.panel;
+      dialog.querySelector('#' + meta.panel).setAttribute('aria-labelledby', 'qs-tab-' + tab);
+    }
+    const actions = footerActions(tab, state, options);
+    const key = JSON.stringify(actions);
+    if (key === previous) return;
+    previous = key;
+    footer.replaceChildren(...actions.map(({ id, label, disabled }) => {
+      const button = doc.createElement('button');
+      button.type = 'button';
+      button.dataset.action = id;
+      if (id === 'import') button.className = 'qs-import';
+      button.textContent = label;
+      button.disabled = disabled;
+      return button;
+    }));
+  };
+}

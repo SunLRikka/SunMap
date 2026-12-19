@@ -1,4 +1,4 @@
-import { changeKind, changeSymbol, groupScanRows } from './scan-changes.js';
+import { changeKind, changeSymbol } from './scan-changes.js';
 import './player-state.js';
 import './trader-level.js';
 
@@ -11,24 +11,59 @@ const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':
 
 export { mergePlayerStatusReview };
 
+const portrait = new Map(Object.entries(TRADER_IDS).map(([key, id]) => [id, 'app://data/trader-portraits/' + key + '.webp']));
+
+export function playerBar(status, traderName, review = false) {
+  const check = review ? '<input type="checkbox" name="apply" aria-label="采用结果">' : '';
+  const pmc = review && status.pmcLevel == null ? '' :
+    `<label class="player-pmc" ${review ? 'data-proposal="pmc"' : ''}>${check} PMC 等级 ${numberInput('pmc', 'PMC 等级', status.pmcLevel)}</label>`;
+  const rows = review ? status.traders || [] : traderIds.map(traderId => ({ traderId, ...status.traders[traderId] }));
+  return pmc + '<div class="trader-strip">' + rows.map(({ traderId, level, standing }) => {
+    const id = portrait.has(traderId) ? traderId : '';
+    const name = id ? escapeHtml(traderName(id)) : '选择商人';
+    const prefix = review ? '' : id + '-';
+    const identity = review && !id
+      ? '<select name="trader" aria-label="识别的商人"><option value="">选择商人</option>' +
+        traderIds.map(key => `<option value="${key}">${escapeHtml(traderName(key))}</option>`).join('') + '</select>'
+      : `<strong>${name}</strong><input type="hidden" name="trader" value="${id}">`;
+    return `<div class="trader-tile" data-trader="${id}" ${review ? 'data-proposal="trader"' : ''}>
+      <img ${id ? 'src="' + portrait.get(id) + '"' : ''} alt="">${check}
+      <div class="loyalty-corner" role="group" aria-label="${name} 信任度">
+        ${[1, 2, 3, 4].map(n => `<button type="button" data-level="${n}" aria-pressed="${level === n}">${formatTraderLevel(n)}</button>`).join('')}
+      </div>
+      ${identity}<input type="hidden" name="${prefix}level" value="${escapeHtml(level)}">
+      <small>未解锁 / 未知</small>
+      <label>声望 ${numberInput(prefix + 'standing', name + ' 声望', standing, true)}</label>
+    </div>`;
+  }).join('') + '</div>';
+}
+
+function bindPlayerBar(root) {
+  for (const tile of root.querySelectorAll('.trader-tile')) {
+    const level = tile.querySelector('input[name$="level"]');
+    const buttons = tile.querySelectorAll('[data-level]');
+    for (const button of buttons) button.onclick = () => {
+      level.value = level.value === button.dataset.level ? '' : button.dataset.level;
+      for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.level === level.value));
+      level.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    tile.querySelector('select')?.addEventListener('change', event => {
+      const src = portrait.get(event.target.value);
+      if (src) tile.querySelector('img').src = src;
+      else tile.querySelector('img').removeAttribute('src');
+    });
+  }
+}
+
 function mountCompactEditor(container, { mode, context, api, traderName, onSaved, onScan }) {
   let draft = normalizePlayerStatus(context.playerStatus);
   let saveQueue = Promise.resolve();
   const section = container.ownerDocument.createElement('div');
   section.className = 'compact-player';
-  section.innerHTML = `<div class="player-toolbar"><label>PMC 等级 ${numberInput('pmc', 'PMC 等级', draft.pmcLevel)}</label>
+  section.innerHTML = `<div class="player-toolbar">
     <strong>${labels[mode] || ''}</strong>
     <button type="button" data-scan>识别 PMC 等级</button><button type="button" data-scan>识别商人等级与声望</button></div>
-    <div class="compact-traders">${Object.entries(TRADER_IDS).map(([key, id]) => `
-      <div class="compact-trader" data-trader="${id}">
-        <img src="app://data/trader-portraits/${key}.webp" alt="">
-        <strong>${escapeHtml(traderName(id))}</strong>
-        <div class="trader-loyalty" role="group" aria-label="${escapeHtml(traderName(id))} 信任度">
-          ${[1, 2, 3, 4].map(level => `<button type="button" data-level="${level}" aria-label="LL ${formatTraderLevel(level)}"
-            aria-pressed="${draft.traders[id]?.level === level}">${formatTraderLevel(level)}</button>`).join('')}
-        </div>
-        ${numberInput(id, traderName(id) + ' 声望', draft.traders[id]?.standing, true)}
-      </div>`).join('')}</div>
+    ${playerBar(draft, traderName)}
     <div role="status" class="player-status-message"></div>`;
   const message = section.querySelector('[role=status]');
   function save() {
@@ -44,6 +79,7 @@ function mountCompactEditor(container, { mode, context, api, traderName, onSaved
       }
     });
   }
+  bindPlayerBar(section);
   const pmc = section.querySelector('[name=pmc]');
   pmc.onchange = () => {
     if (!pmc.reportValidity()) return;
@@ -52,11 +88,10 @@ function mountCompactEditor(container, { mode, context, api, traderName, onSaved
   };
   for (const row of section.querySelectorAll('[data-trader]')) {
     const id = row.dataset.trader;
-    const buttons = [...row.querySelectorAll('[data-level]')];
-    const standing = row.querySelector('input');
-    for (const button of buttons) button.onclick = () => {
-      draft.traders[id] = { ...draft.traders[id], level: Number(button.dataset.level) };
-      for (const other of buttons) other.setAttribute('aria-pressed', String(other === button));
+    const standing = row.querySelector('input[type=number]');
+    const level = row.querySelector('input[name$="level"]');
+    level.onchange = () => {
+      draft.traders[id] = { ...draft.traders[id], level: valueOf(level) };
       save();
     };
     standing.onchange = () => {
@@ -68,12 +103,6 @@ function mountCompactEditor(container, { mode, context, api, traderName, onSaved
   for (const button of section.querySelectorAll('[data-scan]')) button.onclick = onScan;
   container.replaceChildren(section);
   return section;
-}
-
-function levelSelect(name, label, value, extra = '') {
-  return '<select name="' + name + '" aria-label="' + escapeHtml(label) + '" ' + extra + '>' +
-    '<option value="">未知</option>' + [1, 2, 3, 4].map(level =>
-      '<option value="' + level + '"' + (value === level ? ' selected' : '') + '>LL ' + formatTraderLevel(level) + '</option>').join('') + '</select>';
 }
 
 function numberInput(name, label, value, standing = false) {
@@ -94,12 +123,8 @@ export function mountPlayerStatusEditor(container, { mode, context, api, traderN
   section.innerHTML = '<h2>角色状态 · ' + escapeHtml(labels[mode] || mode) + '</h2>' +
     '<p class="muted">各模式分别保存。未知的等级不会计入已解锁；此页不改变游戏内进度。</p>' +
     '<form class="player-status-form"><fieldset><legend>手动编辑</legend>' +
-    '<label class="player-pmc">PMC 等级 ' + numberInput('pmc', 'PMC 等级', status.pmcLevel) + '</label>' +
-    '<table class="player-traders"><thead><tr><th scope="col">商人</th><th scope="col">信任度等级</th><th scope="col">声望</th></tr></thead><tbody>' +
-    traderIds.map(id => '<tr><th scope="row">' + escapeHtml(traderName(id)) + '</th><td>' +
-      levelSelect(id + '-level', traderName(id) + ' 信任度等级', status.traders[id]?.level) + '</td><td>' +
-      numberInput(id + '-standing', traderName(id) + ' 声望', status.traders[id]?.standing, true) + '</td></tr>').join('') +
-    '</tbody></table><div class="player-status-actions"><button type="submit">保存角色状态</button>' +
+    playerBar(status, traderName) +
+    '<div class="player-status-actions"><button type="submit">保存角色状态</button>' +
     '<button type="button" data-scan>打开商人总览识别</button></div></fieldset></form>' +
     '<p class="player-status-message" role="status" aria-live="polite"></p>';
   // 设置对话框外层已有表单，内层提交必须留在角色编辑器中。
@@ -112,6 +137,7 @@ export function mountPlayerStatusEditor(container, { mode, context, api, traderN
     section.querySelector('[data-scan]').textContent = '识别商人等级与声望';
   }
   container.replaceChildren(section);
+  bindPlayerBar(section);
   const form = section.querySelector('.player-status-form');
   const fieldset = form.querySelector('fieldset');
   const scan = section.querySelector('[data-scan]');
@@ -172,8 +198,7 @@ export function mountPlayerStatusEditor(container, { mode, context, api, traderN
   return section;
 }
 
-export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, currentStatus }) {
-  const scan = panel.querySelector('#trader-shot-run');
+export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, currentStatus, onReview, onApplied }) {
   const message = panel.querySelector('[role="status"]');
   const review = panel.querySelector('.player-status-review');
   panel.querySelector('#trader-shot-mode').textContent = labels[mode] || mode;
@@ -182,7 +207,6 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
   let busy = false;
   function setBusy(value) {
     busy = value;
-    scan.disabled = value;
     const fields = review.querySelector('fieldset');
     if (fields) fields.disabled = value;
     onBusy(value);
@@ -200,6 +224,7 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
       if (result?.canceled) { message.textContent = ''; return; }
       if (!Array.isArray(result?.screenshots)) throw new Error('没有返回识别结果');
       showReview(result.screenshots);
+      onReview?.(!!review.querySelector('[data-proposal]'));
       message.textContent = '';
     } catch (error) {
       message.textContent = '截图识别失败。' + (error?.message || '');
@@ -209,37 +234,25 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
   };
 
   function showReview(screenshots) {
-    const options = '<option value="">选择商人</option>' + traderIds.map(id =>
-      '<option value="' + id + '">' + escapeHtml(traderName(id)) + '</option>').join('');
     let count = 0;
     const groups = screenshots.map(shot => {
-      const pmc = shot.pmcLevel != null ? '<div class="player-review-row" data-proposal="pmc">' +
-        '<label><input type="checkbox" name="apply"> PMC 等级</label>' + numberInput('pmc', '识别的 PMC 等级', shot.pmcLevel) + '</div>' : '';
-      const traders = (shot.traders || []).map(row => '<div class="player-review-row" data-proposal="trader">' +
-        '<label><input type="checkbox" name="apply"> 采用商人结果</label>' +
-        '<select name="trader" aria-label="识别的商人">' + options + '</select>' +
-        levelSelect('level', '识别的信任度等级', row.level) + numberInput('standing', '识别的声望', row.standing, true) + '</div>').join('');
-      count += (pmc ? 1 : 0) + (shot.traders?.length || 0);
-      return '<section class="player-review-source"><h3>' + escapeHtml(shot.name || '截图') + '</h3>' + (pmc + traders ||
+      const cards = playerBar(shot, traderName, true);
+      const n = (shot.pmcLevel != null ? 1 : 0) + (shot.traders?.length || 0);
+      count += n;
+      return '<section class="player-review-source"><h3>' + escapeHtml(shot.name || '截图') + '</h3>' + (n ? cards :
         '<p class="muted">没有识别到可用的等级或声望。</p>') + (shot.text ?
         '<details><summary>识别原文</summary><pre>' + escapeHtml(shot.text) + '</pre></details>' : '') + '</section>';
     }).join('');
     review.innerHTML = '<form novalidate><fieldset><legend>核对识别结果</legend>' +
       '<p class="muted">勾选并修正要采用的结果。空白字段会保留原值。</p>' +
       (count ? '<div class="player-status-actions"><button type="button" data-select="all">全选</button>' +
-        '<button type="button" data-select="none">全不选</button></div>' : '') + groups +
-      '<div class="player-status-actions">' + (count ? '<button type="submit">保存勾选结果</button>' : '') +
-      '<button type="button" data-dismiss>关闭结果</button></div></fieldset></form>';
+        '<button type="button" data-select="none">全不选</button></div>' : '') + groups + '</fieldset></form>';
     for (const button of review.querySelectorAll('[data-select]')) {
       button.addEventListener('click', () => {
         for (const input of review.querySelectorAll('[name="apply"]')) input.checked = button.dataset.select === 'all';
       });
     }
-    const matched = screenshots.flatMap(shot => shot.traders || []);
-    const selects = review.querySelectorAll('select[name="trader"]');
-    for (const [i, select] of selects.entries()) {
-      if (traderIds.includes(matched[i].traderId)) select.value = matched[i].traderId;
-    }
+    bindPlayerBar(review);
     const old = normalizePlayerStatus(currentStatus?.());
     for (const section of review.querySelectorAll('.player-review-source')) {
       const rows = [...section.querySelectorAll('[data-proposal]')];
@@ -257,7 +270,7 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
           const badge = document.createElement('span');
           badge.dataset.change = kind;
           badge.textContent = `${previous ?? '未知'} ${changeSymbol(kind)}`;
-          input.before(badge);
+          (key === 'standing' ? input.parentElement : input).before(badge);
         }
         const changes = new Set(kinds.filter(k => k !== 'same'));
         row.dataset.change = changes.size > 1 ? 'mixed' : [...changes][0] || (kinds.length ? 'same' : 'skip');
@@ -267,14 +280,11 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
         row.addEventListener('change', event => {
           if (event.target.name === 'apply') return;
           classify(row);
-          const previous = [...section.querySelectorAll('details[data-scan-group]')];
-          groupScanRows(section, rows);
-          for (const group of previous) group.remove();
+
         });
       }
-      groupScanRows(section, rows);
+
     }
-    review.querySelector('[data-dismiss]').addEventListener('click', () => { review.replaceChildren(); scan.focus(); });
     review.querySelector('form').addEventListener('submit', async event => {
       event.preventDefault();
       if (busy) return;
@@ -293,6 +303,7 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
         await api.applyTraderStatusScan(mode, rows);
         review.replaceChildren();
         message.textContent = '已保存 ' + (labels[mode] || mode) + ' 角色状态。';
+        onApplied?.();
       } catch (error) {
         message.textContent = error.message;
       } finally {

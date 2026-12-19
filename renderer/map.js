@@ -33,6 +33,8 @@ const sampleSpeed = speedSampler();
 import { mergeExtractFactions, isCooperativeExtract, recommendExtract, conditionalExit } from './common/extract-merge.js';
 import { createScaleStore } from './common/map-scale-store.js';
 import { traderDisplayName, traderOrderIndex } from './common/trader-order.js';
+import { RECOGNITION_TABS, mountRecognitionShell, recognitionState, leaveGuard } from './common/recognition-shell.js';
+import { mountHideoutGrid } from './common/hideout-grid.js';
 import { groupScanRows } from './common/scan-changes.js';
 import { mountTraderStatusScan, mountPlayerStatusEditor } from './common/player-status-editor.js';
 import { bindMapCallouts } from './common/map-callout-ui.js';
@@ -215,6 +217,8 @@ function initGameInputSettings() {
   return input;
 }
 
+import { bindAppearance } from './common/library-appearance.js';
+let syncAppearance;
 let gameInputUI;
 async function init() {
   state.maps = await api.listMaps();
@@ -324,18 +328,9 @@ async function init() {
     button.addEventListener('click', () => showSettingsPage(settingsDialog, button.dataset.settingsPage));
   }
   $('#btn-library').addEventListener('click', () => api.openLibrary({}));
-  $('#set-library-font-size').addEventListener('change', async event => {
-    const input = event.currentTarget;
-    const previous = state.cfg?.libraryFontSize ?? 14;
-    const size = input.valueAsNumber;
-    if (!input.validity.valid || !Number.isInteger(size) ||
-      (size > 14 && !confirm('超过推荐字号 14 px。继续增大可能导致列表名称自动换行、排版异常。仍要应用并保存吗？'))) {
-      input.value = previous;
-      return;
-    }
-    try { await api.setConfig({ libraryFontSize: size }); }
-    catch (error) { input.value = previous; alert(error.message); }
-  });
+  syncAppearance = bindAppearance($('#library-preview'), $('#set-library-theme'), $('#set-library-font-size'),
+    patch => api.setConfig(patch));
+  $('#set-facility-order').addEventListener('change', renderHideoutLevels);
   $('#settings-hideout-scan').addEventListener('click', () => {
     $('#settings-dialog').close();
     void qsOpen('hideout');
@@ -1425,7 +1420,7 @@ function openSettings() {
   $('#set-mini-player-style').value = c.miniPlayerStyle === 'avatar' ? 'avatar' : 'arrow';
   $('#set-marker-min').value = c.markerMinSize ?? 9;
   $('#set-marker-max').value = c.markerMaxSize ?? 22;
-  $('#set-library-font-size').value = c.libraryFontSize ?? 14;
+  syncAppearance(c);
   $('#set-label-scale').value = c.labelScale ?? 1;
   if ($('#set-marker-label-scale')) $('#set-marker-label-scale').value = c.markerLabelScale ?? 1;
   $('#set-quest-opacity').value = quest.ui.opacity;
@@ -1960,40 +1955,11 @@ async function renderHideoutLevels() {
   try { cfg = (await api.getHideoutLevels())[mode] || {}; }
   catch (error) { box.textContent = `藏身处等级读取失败：${error.message}`; return; }
   if (mode !== hideoutMode()) return;
-  box.replaceChildren();
-  for (const f of list) {
-    const row = document.createElement('div');
-    row.className = 'hl-row';
-    const level = Math.min(f.maxLevel, Math.max(0, Number(cfg[f.key]) || 0));
-    row.dataset.status = level === 0 ? 'unbuilt' : level === f.maxLevel ? 'max' : 'built';
-    row.dataset.hideout = f.key;
-    const icon = document.createElement('img');
-    icon.alt = '';
-    if (f.icon) icon.src = f.icon;
-    const name = document.createElement('strong');
-    name.className = 'hl-name';
-    name.textContent = f.name;
-    name.title = f.name;
-    const value = document.createElement('span');
-    value.textContent = level ? `Lv ${level}` : '未建';
-    const controls = document.createElement('div');
-    controls.className = 'hl-stepper';
-    const step = (text, delta) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = text;
-      button.disabled = (f.key === 'stash' && profileStashLocked()) || level + delta < 0 || level + delta > f.maxLevel;
-      button.setAttribute('aria-label', f.name + (delta > 0 ? '增加一级' : '降低一级'));
-      button.onclick = async () => {
-        for (const b of controls.querySelectorAll('button')) b.disabled = true;
-        await saveHideoutLevel(mode, f.key, level + delta);
-      };
-      return button;
-    };
-    controls.append(step('−', -1), value, step('+', 1));
-    row.append(icon, name, controls);
-    box.appendChild(row);
-  }
+  mountHideoutGrid(box, list, cfg, {
+    stashLocked: profileStashLocked(),
+    builtFirst: $('#set-facility-order').value === 'built',
+    onChange: (key, level) => saveHideoutLevel(mode, key, level),
+  });
 }
 
 let priceCatalog;
@@ -2642,6 +2608,10 @@ async function applyMainState(s) {
   if (Object.hasOwn(s, 'raidExtracts')) state.raidExtracts = s.raidExtracts;
   if (hasConfig) {
     applyRolePatch(s.config);
+    for (const key of ['libraryTheme', 'libraryFontSize']) {
+      if (Object.hasOwn(s.config, key)) state.cfg[key] = s.config[key];
+    }
+    syncAppearance?.(state.cfg);
     if (s.config.nameSchemes !== undefined && JSON.stringify(state.cfg.nameSchemes) !== JSON.stringify(s.config.nameSchemes)) {
       state.cfg.nameSchemes = s.config.nameSchemes;
       applyPatchToViews({ nameSchemes: state.cfg.nameSchemes });
@@ -5068,7 +5038,8 @@ function ensureQuestData() {
 const questShot = {
   files: [],        // [{name, thumb, w, h}]（顺序即截图顺序）
   busy: false,      // 正在识别：按钮全禁用，避免连点
-  stage: 'collect', // collect = 收集/等确定；done = 已识别，等完成/撤销
+  stage: 'idle',
+  stashState: {},
   mode: 'character',// 'character' | 'trader' | 'hideout' | 'story'
   storyMode: null,
   storyPreview: null,
@@ -5131,7 +5102,7 @@ function qsThumbBox(f, i) {
   del.title = '移除这张';
   del.textContent = '×';
   del.addEventListener('click', async () => {
-    if (questShot.busy || questShot.switching || !questShot.capturing) return;
+    if (questShot.busy || questShot.switching || !questShot.capturing || questShot.stage !== 'collecting') return;
     const generation = questShot.captureGeneration;
     const st = await api.questShotRemove(f.name);
     if (questShot.switching || generation !== questShot.captureGeneration || !questShot.capturing) return;
@@ -5145,22 +5116,17 @@ function qsGrid() {
   return $(questShot.tab === 'traders' ? '#trader-shot-grid' : '#qs-grid');
 }
 
-function qsUpdateTraderScan() {
-  const run = $('#trader-shot-run');
-  run.disabled = questShot.busy || questShot.switching || !questShot.capturing || !questShot.files.length;
-  run.textContent = questShot.files.length > 1 ? '识别最后一张' : '开始识别';
-}
 
 function qsRenderGrid() {
   const grid = qsGrid();
   grid.replaceChildren();
   if (!questShot.files.length) {
     window.SunMapShotPanel.empty(grid);
-    qsUpdateTraderScan();
+    qsUpdateActions();
     return;
   }
   questShot.files.forEach((f, i) => grid.appendChild(qsThumbBox(f, i)));
-  qsUpdateTraderScan();
+  qsUpdateActions();
 }
 
 /**
@@ -5169,7 +5135,7 @@ function qsRenderGrid() {
  */
 function qsAppendThumb(f) {
   const grid = qsGrid();
-  qsUpdateTraderScan();
+  qsUpdateActions();
   if (!grid) return;
   const empty = grid.querySelector('.qs-empty');
   if (empty) empty.remove();
@@ -5177,40 +5143,25 @@ function qsAppendThumb(f) {
 }
 
 function qsCollectHint() {
-  if (questShot.stage !== 'collect') return;
+  if (questShot.stage !== 'collecting') return;
   qsSetStatus(questShot.files.length ? `已收 ${questShot.files.length} 张（不限张数），点「开始识别」继续` : '');
 }
 
 /** 模式按钮 + 对应的说明文字；识别中/已出结果时不许换模式（会丢掉撤销清单） */
 function qsRenderMode() {
-  const locked = questShot.switching || questShot.busy || questShot.stage !== 'collect';
-  if (questShot.switching) {
-    $('#qs-ok').disabled = true;
-    $('#qs-cancel').disabled = true;
-  }
-  document.querySelectorAll('.qs-tab').forEach((b) => {
+  const locked = qsGuard('switch') === 'block';
+  document.querySelectorAll('.qs-tab').forEach(b => {
     const selected = b.dataset.qsTab === questShot.tab;
     b.classList.toggle('active', selected);
     b.setAttribute('aria-selected', String(selected));
     b.disabled = locked;
   });
-  $('#qs-import').disabled = locked || !questShot.capturing;
-  $('#trader-shot-pick').disabled = locked || !questShot.capturing;
   $('#qs-task-modes').hidden = questShot.tab !== 'task';
-  $('#qs-capture-panel').hidden = !['task', 'story', 'hideout'].includes(questShot.tab);
-  $('#stash-shot-panel').hidden = questShot.tab !== 'stash';
-  $('#trader-shot-panel').hidden = questShot.tab !== 'traders';
-  if (!$('#qs-capture-panel').hidden) $('#qs-capture-panel').setAttribute('aria-labelledby', `qs-tab-${questShot.tab}`);
-  document.querySelectorAll('.qs-mode').forEach((b) => {
+  document.querySelectorAll('.qs-mode').forEach(b => {
     b.classList.toggle('active', b.dataset.qsMode === questShot.taskMode);
-    b.disabled = locked;
+    b.disabled = locked || qsEntryPending('task');
   });
-  const c = $('#qs-lead-character'), t = $('#qs-lead-trader');
-  if (c) c.hidden = questShot.mode !== 'character';
-  if (t) t.hidden = questShot.mode !== 'trader';
-  $('#qs-lead-hideout').hidden = questShot.mode !== 'hideout';
-  $('#qs-lead-story').hidden = questShot.mode !== 'story' || questShot.stage !== 'collect';
-  $('#qs-lead-task-summary').hidden = questShot.tab !== 'task';
+  qsUpdateActions();
 }
 
 /** 识别结果列表：改了什么 + 存疑的（存疑的一律不动，交给用户自己看） */
@@ -5308,12 +5259,10 @@ async function qsStartCapture() {
   questShot.capturing = true;
   questShot.captureGeneration++;
   questShot.files = (st && st.files) || [];
-  questShot.stage = 'collect';
+  questShot.stage = 'collecting';
   questShot.hideoutMode = hideoutMode();
   questShot.hideoutPreview = null;
   questShot.changes = qsEmptyChanges();
-  $('#qs-ok').textContent = '确定';
-  $('#qs-cancel').textContent = '取消';
   qsRenderGrid();
   qsCollectHint();
 }
@@ -5331,33 +5280,62 @@ function qsEntryMode(entry) {
 
 // 剧情和普通任务共用 task 作业槽，核对按 result.mode 路由。两者不能互相覆盖待核对的结果。
 function qsJobEntry(tab) {
-  return tab === 'story' ? 'task' : tab;
+  return RECOGNITION_TABS[tab].queue;
 }
 
 function qsEntryPending(entry) {
   return ['running', 'ready'].includes(questShot.jobs?.get(qsJobEntry(entry))?.phase);
 }
 
+function qsOptions() {
+  const { tab, stashState, busy, switching, files } = questShot;
+  const stash = tab === 'stash';
+  return {
+    busy: busy || switching || questShot.importing || (stash && stashState.busy),
+    files: stash ? stashState.selected : files.length,
+    collected: stash ? stashState.files : files.length,
+    count: questShot.storyPreview?.selected.size,
+    canApply: stash ? stashState.canApply : tab === 'traders' ? questShot.traderResults : true,
+    ready: questShot.jobs?.get(qsJobEntry(tab))?.phase === 'ready',
+  };
+}
+
+function qsGuard(intent) {
+  const options = qsOptions();
+  options.files = options.collected;
+  return leaveGuard(questShot.stage, intent, options);
+}
+
+function qsMayLeave(intent) {
+  const guard = qsGuard(intent);
+  return guard === 'allow' || (guard === 'confirm' && confirm('当前截图尚未识别，离开会清空本批收集。继续吗？'));
+}
+
 function qsUpdateActions() {
-  qsUpdateTraderScan();
-  if (questShot.switching || questShot.busy) return;
-  const ok = $('#qs-ok');
-  ok.disabled = questShot.stage === 'collect' && qsEntryPending(questShot.tab);
-  if (questShot.stage === 'collect') ok.textContent = questShot.capturing ? '开始识别' : '开始收集';
-  $('#qs-cancel').disabled = false;
+  const { tab, stage, stashState, capturing, mode } = questShot;
+  questShot.stage = recognitionState({ stage, capturing: tab === 'stash' ? stashState.capturing : capturing,
+    pending: qsEntryPending(tab) || (tab === 'traders' && questShot.busy && stage === 'recognizing') });
+  questShot.renderShell?.(tab, mode, questShot.stage, qsOptions());
 }
 
 async function qsActivateEntry(requestedMode) {
   if (questShot.tab === 'traders') {
     await qsStartCapture();
+    questShot.traderResults = false;
     questShot.scanTraderFile = mountTraderStatusScan($('#trader-shot-panel'), {
       currentStatus: () => state.cfg.playerStatusByMode?.[normMode(requestedMode || state.gameMode)],
       mode: normMode(requestedMode || state.gameMode),
       api,
       traderName: id => globalThis.AquaDisplayNames.traderName(id, '', state.cfg?.communityNames !== false),
+      onReview: hasRows => {
+        questShot.traderResults = hasRows;
+        questShot.stage = 'review';
+      },
+      onApplied: () => { questShot.stage = 'applied'; },
       onBusy: busy => {
         questShot.busy = busy;
-        $('#trader-shot-close').disabled = busy;
+        if (questShot.stage === 'collecting' && busy) questShot.stage = 'recognizing';
+        if (questShot.stage === 'recognizing' && !busy) questShot.stage = 'collecting';
         qsRenderMode();
         qsUpdateActions();
       },
@@ -5380,9 +5358,9 @@ async function qsActivateEntry(requestedMode) {
 }
 
 async function qsOpen(requestedTab = 'task', requestedMode) {
-  const tab = ['stash', 'hideout', 'traders', 'story'].includes(requestedTab) ? requestedTab : 'task';
+  const tab = Object.hasOwn(RECOGNITION_TABS, requestedTab) ? requestedTab : 'task';
   const dlg = $('#quest-shot-dialog');
-  if (!dlg || questShot.busy || questShot.switching) return;
+  if (!dlg || questShot.busy || questShot.switching || questShot.importing) return;
   if (dlg.open) {
     if (typeof requestedTab === 'string') await qsSwitchTab(tab, requestedMode);
     return;
@@ -5407,9 +5385,9 @@ async function qsOpen(requestedTab = 'task', requestedMode) {
 
 /** 任务子模式互斥，切换时重开收集并记忆最近选择。 */
 async function qsSwitchMode(mode) {
-  if (questShot.tab !== 'task' || questShot.switching || questShot.busy || questShot.stage !== 'collect' || qsEntryPending('task')) return;
+  if (questShot.tab !== 'task' || questShot.switching || questShot.busy || questShot.stage !== 'collecting' || qsEntryPending('task')) return;
   const m = mode === 'trader' ? 'trader' : 'character';
-  if (m === questShot.taskMode && questShot.capturing) return;
+  if ((m === questShot.taskMode && questShot.capturing) || !qsMayLeave('switch')) return;
   questShot.switching = true;
   qsRenderMode();
   qsTabStatus();
@@ -5427,8 +5405,8 @@ async function qsSwitchMode(mode) {
 
 /** watcher 由两套捕获共享：先等待旧面板释放，再启动新面板。 */
 async function qsSwitchTab(tab, requestedMode) {
-  if (questShot.switching || questShot.busy || questShot.stage !== 'collect' ||
-      (tab === questShot.tab && (tab !== 'traders' || !requestedMode))) return;
+  if (!Object.hasOwn(RECOGNITION_TABS, tab) || (tab === questShot.tab && (tab !== 'traders' || !requestedMode)) ||
+      !qsMayLeave('switch')) return;
   questShot.switching = true;
   qsRenderMode();
   qsTabStatus();
@@ -5438,6 +5416,8 @@ async function qsSwitchTab(tab, requestedMode) {
       if (released === false) return;
     } else await qsStopCapture();
     questShot.tab = tab;
+    questShot.stage = 'idle';
+    questShot.files = [];
     qsRenderMode();
     await qsActivateEntry(requestedMode);
   } catch (error) { qsTabStatus(`无法切换识别类型：${error.message || error}`); }
@@ -5459,7 +5439,7 @@ async function qsClose() {
       if (released === false) return;
     } else await qsStopCapture();
     questShot.files = [];
-    questShot.stage = 'collect';
+    questShot.stage = 'idle';
     questShot.review = null;
     questShot.changes = null;
     questShot.hideoutPreview = null;
@@ -5495,12 +5475,12 @@ function qsUndo(changes) {
 async function qsCancel() {
   if (questShot.busy || questShot.switching) return;
   if (questShot.tab === 'stash') return qsClose();
-  if (questShot.stage === 'done' && questShot.changes) {
+  if (questShot.stage === 'applied' && questShot.changes) {
     if (questShot.review?.entry === 'task' && questShot.review.prestigeEpoch !==
         (prestigeEpochs[questShot.review.mode] || 0)) return qsClose();
     if (questShot.mode === 'story' || questShot.mode === 'hideout') {
       questShot.busy = true;
-      $('#qs-ok').disabled = $('#qs-cancel').disabled = true;
+      qsUpdateActions();
       try {
         if (questShot.mode === 'story') {
           if (normMode(state.gameMode) !== questShot.changes.mode) throw new Error('请切回同步时的游戏模式');
@@ -5576,7 +5556,6 @@ async function qsRenderStoryPreview(job) {
     parent.appendChild(el);
     return el;
   };
-  $('#qs-ok').textContent = '关闭';
   const panel = add($('#qs-status'), 'div', '', 'qs-story-review');
   if (plan.skipped.length) add(panel, 'div', `已跳过：${plan.skipped.join('、')}`, 'warn');
   const sections = [];
@@ -5605,7 +5584,7 @@ async function qsRenderStoryPreview(job) {
     const update = () => {
       const count = g.candidates.filter(c => selected.has(c.key)).length;
       summary.textContent = `已选 ${count} / ${g.candidates.length} 步，可逐项调整`;
-      $('#qs-ok').textContent = selected.size ? `确认补记 ${selected.size} 步` : '关闭';
+      qsUpdateActions();
     };
     for (const c of g.candidates) {
       const row = add(details, 'label');
@@ -5631,11 +5610,9 @@ async function qsApplyStory(job) {
   const changes = await applyStoryShot(plan, selected, story, () => saveStoryCfg(true));
   if (!changes) return qsClose();
   questShot.changes = changes;
-  questShot.stage = 'done';
+  questShot.stage = 'applied';
   qsTabStatus();
   qsSetStatus(`${modeLabel(job.mode)} 剧情已补记 ${changes.keys.length} 步。`, 'ok');
-  $('#qs-ok').textContent = '完成';
-  $('#qs-cancel').textContent = '撤销';
   refreshStoryReview();
 }
 
@@ -5649,7 +5626,6 @@ function refreshStoryReview() {
 async function qsRenderHideoutPreview(res) {
   const facilities = await ensureHideoutFacilities();
   const current = (await api.getHideoutLevels())[questShot.hideoutMode] || {};
-  const list = new Map(facilities.map(f => [f.key, f]));
   const status = { locked: '锁定中', building: '建造中', upgrading: '升级中', built: '已建', conflict: '多图冲突', unknown: '等级待确认', 'inferred-wall': '墙后设施已出现', 'inferred-zero': '已建区未出现 · 归零' };
   const el = $('#qs-status');
   el.className = 'qs-status';
@@ -5663,48 +5639,12 @@ async function qsRenderHideoutPreview(res) {
     summary.textContent = '拟归零：' + zeroed.map(hit => hit.name).join('、');
     el.appendChild(summary);
   }
-  const preview = [];
-  const grid = document.createElement("div");
-  grid.className = "qs-hideout-grid";
+  const grid = document.createElement('div');
+  grid.className = 'qs-hideout-grid';
   el.appendChild(grid);
-  for (const hit of res.matched) {
-    const facility = list.get(hit.id);
-    if (!facility) continue;
-    const row = document.createElement('label');
-    row.className = 'qs-hideout-card';
-    const text = document.createElement('span');
-    text.textContent = hit.name;
-    const state = document.createElement('small');
-    state.textContent = status[hit.status] || '待确认';
-    const before = document.createElement('span');
-    before.textContent = current[hit.id] == null ? '未记录 →' : `Lv${current[hit.id]} →`;
-    const badge = document.createElement('small');
-    const select = document.createElement('select');
-    const skip = new Option('跳过', '');
-    select.appendChild(skip);
-    for (let level = 0; level <= facility.maxLevel; level++) select.appendChild(new Option(level ? `Lv${level}` : 'Lv0', String(level)));
-    select.value = hit.level != null && hit.level <= facility.maxLevel ? String(hit.level) : '';
-    preview.push({ id: hit.id, select });
-    const updateBadge = () => {
-      const old = current[hit.id];
-      const next = Number(select.value);
-      const [kind, label] = select.value === '' ? ['skip', '待确认'] : old == null ? ['new', '首次录入'] : next > old ? ['up', '提升'] : next < old ? ['down', '下降'] : ['same', '无变化'];
-      row.dataset.change = kind;
-      badge.dataset.change = kind;
-      badge.textContent = label;
-    };
-    select.addEventListener('change', () => {
-      updateBadge();
-      const rows = [...grid.querySelectorAll('.qs-hideout-card')];
-      grid.replaceChildren();
-      groupScanRows(grid, rows);
-    });
-    updateBadge();
-    row.append(text, badge, state, before, select);
-    grid.appendChild(row);
-  }
-  groupScanRows(grid, [...grid.children]);
-  if (!preview.length) {
+  const review = new Map(res.matched.map(hit => [hit.id, { level: hit.level, label: status[hit.status] || '待确认' }]));
+  const preview = mountHideoutGrid(grid, facilities, current, { review });
+  if (!preview.size) {
     const warning = document.createElement('div');
     warning.textContent = '未识别到设施，可取消后重新截图。';
     el.appendChild(warning);
@@ -5713,15 +5653,13 @@ async function qsRenderHideoutPreview(res) {
 }
 
 async function qsApplyHideout() {
-  const levels = Object.fromEntries(questShot.hideoutPreview.filter(row => row.select.value !== '').map(row => [row.id, Number(row.select.value)]));
+  const levels = Object.fromEntries([...questShot.hideoutPreview].filter(([, value]) => value != null));
   const current = (await api.getHideoutLevels())[questShot.hideoutMode] || {};
   const before = Object.fromEntries(Object.keys(levels).map(id => [id, current[id] ?? null]));
   if (Object.keys(levels).length) await api.updateHideoutLevels(questShot.hideoutMode, levels);
   questShot.changes = { before, levels };
-  questShot.stage = 'done';
+  questShot.stage = 'applied';
   qsRenderMode();
-  $('#qs-ok').textContent = '完成';
-  $('#qs-cancel').textContent = '撤销';
   qsSetStatus(`已同步 ${Object.keys(levels).length} 个设施，F3 材料需求已更新。`, 'ok');
 }
 
@@ -5737,7 +5675,11 @@ async function qsUndoHideout() {
 
 async function qsOpenReview(entry) {
   const job = questShot.jobs.get(entry);
-  if (questShot.busy || questShot.switching || questShot.stage !== 'collect' || job?.phase !== 'ready') return;
+  if (job?.phase !== 'ready' || questShot.switching || questShot.busy || questShot.importing) return;
+  if ($('#quest-shot-dialog').open && !qsMayLeave('background')) {
+    qsTabStatus('请先处理当前批次，再打开后台识别结果。');
+    return;
+  }
   const tab = job.result.mode === 'story' ? 'story' : entry;
   await qsOpen(tab);
   if (questShot.tab !== tab || questShot.jobs.get(entry) !== job) return;
@@ -5751,39 +5693,39 @@ async function qsOpenReview(entry) {
     return;
   }
   if (entry === 'stash') {
-    if (questShot.stash.openReview(job)) questShot.jobs.clear(entry);
+    if (questShot.stash.openReview(job)) {
+      questShot.stage = 'review';
+      questShot.jobs.clear(entry);
+      qsRenderMode();
+    }
     return;
   }
   questShot.busy = true;
-  questShot.stage = 'preview';
+  questShot.stage = 'review';
   questShot.mode = job.result.mode;
   questShot.hideoutMode = job.mode;
   questShot.review = job;
   qsRenderMode();
-  $('#qs-ok').disabled = $('#qs-cancel').disabled = true;
   try {
     if (tab === 'story') await qsRenderStoryPreview(job);
     else if (entry === 'hideout') await qsRenderHideoutPreview(job.result);
     else qsRenderResult(job.result, null);
     questShot.jobs.clear(entry);
-    if (tab !== 'story') $('#qs-ok').textContent = '确认同步';
-    $('#qs-cancel').textContent = '取消';
   } catch (error) {
-    questShot.stage = 'collect';
+    questShot.stage = 'idle';
     questShot.review = null;
     qsSetStatus(`预览失败：${error.message || error}`, 'bad');
   } finally {
     questShot.busy = false;
     qsRenderMode();
-    $('#qs-ok').disabled = questShot.stage === 'collect';
     qsUpdateActions();
   }
 }
 
 async function qsConfirm() {
   if (questShot.busy || questShot.switching || !['task', 'story', 'hideout'].includes(questShot.tab)) return;
-  if (questShot.stage === 'done') { await qsClose(); return; }
-  if (questShot.stage === 'preview') {
+  if (questShot.stage === 'applied') { await qsClose(); return; }
+  if (questShot.stage === 'review') {
     const job = questShot.review;
     if (!job || job.mode !== qsEntryMode(job.entry)) {
       if (questShot.tab === 'story') qsTabStatus('游戏模式已切换，请切回识别时的模式。');
@@ -5795,16 +5737,14 @@ async function qsConfirm() {
       return;
     }
     questShot.busy = true;
-    $('#qs-ok').disabled = $('#qs-cancel').disabled = true;
+    qsRenderMode();
     try {
       if (job.result.mode === 'story') {
         await qsApplyStory(job);
       } else if (job.entry === 'hideout') await qsApplyHideout();
       else {
         questShot.changes = qsApplyMatched(job.result);
-        questShot.stage = 'done';
-        $('#qs-ok').textContent = '完成';
-        $('#qs-cancel').textContent = '撤销';
+        questShot.stage = 'applied';
         qsRenderResult(job.result, questShot.changes);
       }
     } catch (error) {
@@ -5838,7 +5778,7 @@ async function qsConfirm() {
     qsSetStatus('角色或转生切点已变更，请关闭后重新收集截图。', 'bad');
     return;
   }
-  if (!questShot.jobs.start(entry, mode, request => api.questShotOcr(request))) return;
+  if (!questShot.jobs.start(entry, mode, request => api.questShotOcr(request), questShot.tab)) return;
   if (entry === 'task') questShot.jobs.get(entry).prestigeEpoch = epoch;
   // Main owns the queued files after submission. Closing the local panel
   // must not call stop against the next entry's capture session.
@@ -5847,9 +5787,55 @@ async function qsConfirm() {
   await qsClose();
 }
 
+async function qsDispatch(action) {
+  if (qsOptions().busy) return;
+  const { tab, stage, stash } = questShot;
+  if (action === 'close') {
+    if (qsMayLeave('close')) await qsClose();
+    return;
+  }
+  if (action === 'undo' && stage === 'applied') return qsCancel();
+  if (action === 'review') return qsOpenReview(qsJobEntry(tab));
+  if (action === 'import' && stage === 'collecting') {
+    questShot.importing = true;
+    qsRenderMode();
+    try {
+      const result = await api.importQuestShots();
+      if (result?.failed) qsTabStatus(result.failed + ' 张图片无法读取，请检查文件格式。');
+    } catch { qsTabStatus('导入失败，请重新选择截图。'); }
+    finally { questShot.importing = false; qsRenderMode(); }
+    return;
+  }
+  if (action === 'start' && stage === 'idle') {
+    questShot.switching = true;
+    qsRenderMode();
+    try {
+      if (tab === 'stash' && await stash.deactivate() === false) return;
+      await qsActivateEntry();
+    } catch (error) { qsTabStatus(error.message); }
+    finally { questShot.switching = false; qsRenderMode(); }
+    return;
+  }
+  if (action === 'scan' && stage === 'collecting') {
+    if (tab === 'stash') return stash.scan();
+    if (tab === 'traders') {
+      const token = questShot.files.at(-1)?.token;
+      if (token) await questShot.scanTraderFile(token);
+      return;
+    }
+    return qsConfirm();
+  }
+  if (action === 'apply' && stage === 'review') {
+    if (tab === 'stash') return stash.apply();
+    if (tab === 'traders') return $('#trader-shot-panel form')?.requestSubmit();
+    return qsConfirm();
+  }
+}
+
 function wireQuestShot() {
   questShot.jobs = window.AquaScanJobs.createScanJobs({ subscribe: api.onOcrScanProgress });
-  window.AquaScanJobs.wireScanStatus(questShot.jobs, qsOpenReview);
+  questShot.renderShell = mountRecognitionShell($('#quest-shot-dialog'), questShot.jobs,
+    window.AquaScanJobs.wireScanStatus, qsOpenReview, qsDispatch);
   questShot.jobs.onChange(entry => {
     if (entry === qsJobEntry(questShot.tab) && $('#quest-shot-dialog')?.open) qsUpdateActions();
   });
@@ -5858,7 +5844,13 @@ function wireQuestShot() {
     groupScanRows,
     api, getMode: () => qsEntryMode('stash'), panel: $('#stash-shot-panel'),
     jobs: questShot.jobs, onSubmitted: qsClose,
+    onState: next => {
+      questShot.stashState = next;
+      if (questShot.tab === 'stash') qsUpdateActions();
+    },
     onConfirmed: async ({ count }) => {
+      questShot.stage = 'applied';
+      qsUpdateActions();
       await qsClose();
       showQuestNotice(`已同步 ${count} 种库存物品`);
     },
@@ -5868,8 +5860,6 @@ function wireQuestShot() {
   document.querySelectorAll('.qs-tab').forEach((b) => {
     b.addEventListener('click', () => qsSwitchTab(b.dataset.qsTab));
   });
-  $('#stash-shot-close')?.addEventListener('click', qsCancel);
-  $('#trader-shot-close').addEventListener('click', qsCancel);
   api.onCollectionShot?.((tab, mode) => { void qsOpen(tab, mode); });
   const addBtn = $('#quest-shot-add');
   if (addBtn) addBtn.addEventListener('click', qsOpen);
@@ -5887,40 +5877,20 @@ function wireQuestShot() {
   document.querySelectorAll('.qs-mode').forEach((b) => {
     b.addEventListener('click', () => qsSwitchMode(b.dataset.qsMode));
   });
-  for (const [selector, trader] of [['#qs-import', false], ['#trader-shot-pick', true]]) {
-    window.SunMapShotPanel.wireImport($(selector), {
-      available: () => !questShot.switching && !questShot.busy && questShot.capturing &&
-        questShot.stage === 'collect' && (questShot.tab === 'traders') === trader,
-      capture: api.importQuestShots,
-      isCurrent: () => {
-        const generation = questShot.captureGeneration;
-        return () => generation === questShot.captureGeneration;
-      },
-      report: message => trader ? qsTabStatus(message) : qsSetStatus(message, 'bad'),
-    });
-  }
-  $('#trader-shot-run').addEventListener('click', () => {
-    const file = questShot.files.at(-1);
-    if (file?.token) void questShot.scanTraderFile?.(file.token);
-  });
-  const ok = $('#qs-ok');
-  if (ok) ok.addEventListener('click', qsConfirm);
-  const cancel = $('#qs-cancel');
-  if (cancel) cancel.addEventListener('click', qsCancel);
   const dlg = $('#quest-shot-dialog');
   if (dlg) {
-    // Esc 等同取消（别让对话框关掉了、后台还在收集截图）
-    dlg.addEventListener('cancel', (e) => { e.preventDefault(); qsCancel(); });
+    // Escape 与关闭共用守卫。撤销必须显式点击，不能误回滚已同步的结果。
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); void qsDispatch('close'); });
     dlg.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       e.preventDefault();
       e.stopPropagation();
-      void qsCancel();
+      void qsDispatch('close');
     });
   }
   // 新截图进弹窗（主进程在收到文件后推送；不是"收集阶段"就忽略）
   api.onQuestShotFile((f) => {
-    if (!questShot.capturing || questShot.switching || questShot.tab === 'stash' || questShot.stage !== 'collect' || !f) return;
+    if (!questShot.capturing || questShot.switching || questShot.tab === 'stash' || questShot.stage !== 'collecting' || !f) return;
     questShot.files.push(f);
     qsAppendThumb(f);
     qsCollectHint();

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh">
+<html lang="zh" data-library-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <!-- 与 renderer/map.html 完全同一套 CSP：资料库不联网，只允许 app:// 的本地数据与图标 -->
@@ -8,6 +8,9 @@
   <link rel="stylesheet" href="common/shot-viewer.css" />
   <link rel="stylesheet" href="library.css" />
   <link rel="stylesheet" href="common/ritual-ui.css" />
+  <link rel="stylesheet" href="common/library-appearance.css" />
+  <link rel="stylesheet" href="common/player-bar.css" />
+  <link rel="stylesheet" href="common/hideout-grid.css" />
 </head>
 <body>
   <div class="library-title-strip">塔科夫资料库</div>
@@ -19,6 +22,7 @@
     <!-- 页签：由 library.js 按 TABS 生成（顺序 / 名称只在一个地方维护） -->
     <nav id="tabs" class="tabs" aria-label="资料库页签"></nav>
     <div class="controls">
+      <select id="library-theme" aria-label="资料库主题"><option value="dark">深色主题</option><option value="wiki">Wiki 浅色主题</option></select>
       <input id="q" type="search" placeholder="搜索物品" autocomplete="off" />
       <!-- 模式切换：PVP = 常规服，PVE = 离线版，PVPS = PVP 赛季（赛季角色有独立跳蚤市场）；
            价格是三套，切换后所有价格重算。配方/交换/任务需求只有 PVP/PVE 两套，PVPS 按常规那套查 -->

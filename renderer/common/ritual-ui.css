@@ -1,5 +1,13 @@
 .ritual-ui { padding: 12px; overflow: auto; height: 100%; }
-.ritual-ui button { font: inherit; }
+.ritual-ui button, .ritual-ui input { font: inherit; }
+.ritual-head, .ritual-tiers { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.ritual-head { padding: .8rem; background: var(--panel); border: 1px solid var(--line); }
+.ritual-head label { white-space: nowrap; }
+.ritual-head input[type=range] { flex: 1 1 9rem; accent-color: var(--accent); }
+.ritual-tiers button[aria-pressed=true] { background: var(--selected); color: var(--accent); border-color: var(--accent); }
+.ritual-table { background: var(--panel); }
+.ritual-table th { background: var(--panel2); }
+.ritual-table tr :is(th,td):nth-child(n+2) { text-align: right; white-space: nowrap; padding: .6rem; }
 .ritual-ui .ritual-head input[type=number] { width: 7.5em; }
 .ritual-summary, .ritual-notice { color: var(--muted); margin-top: 8px; }
 .ritual-notice:not(:empty) { color: var(--accent); }

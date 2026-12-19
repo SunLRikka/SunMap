@@ -10,5 +10,5 @@
   border-radius: 8px; box-shadow: 0 4px 14px #0009;
 }
 .ocr-scan-status > div { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.ocr-scan-status [hidden], .ocr-scan-status[hidden] { display: none; }
+.ocr-scan-status [hidden], .ocr-scan-status[hidden], .ocr-scan-status.scan-deferred { display: none; }
 .ocr-scan-status button { font: inherit; }

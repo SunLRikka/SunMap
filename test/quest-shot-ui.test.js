@@ -122,7 +122,7 @@ test('preload 暴露了截图添加任务要用的接口', () => {
   }
 });
 
-test('界面：统一截图识别入口、四个一级 Tab、任务子模式与取消确定', () => {
+test('界面：统一截图识别入口、五个一级 Tab、任务子模式与统一底栏', () => {
   const html = read('renderer/map.html');
   const addAt = html.indexOf('id="quest-shot-add"');
   const resetAt = html.indexOf('id="quest-reset"');
@@ -133,10 +133,8 @@ test('界面：统一截图识别入口、四个一级 Tab、任务子模式与�
   assert.match(html, /id="quest-shot-add"[^>]*>截图识别</, '按钮文案必须是「截图识别」');
 
   assert.match(html, /id="quest-shot-dialog"/, '缺少弹窗');
-  assert.match(html, /data-qs-tab="task">任务</);
-  assert.match(html, /data-qs-tab="hideout">藏身处等级</);
-  assert.match(html, /data-qs-tab="stash">仓库物品</);
-  assert.match(html, /data-qs-tab="traders">商人总览</);
+  const shell = read('renderer/common/recognition-shell.js');
+  assert.match(html, /class="qs-tabs" role="tablist"/);
   assert.match(html, /id="trader-shot-panel"[^>]*role="tabpanel"[^>]*aria-labelledby="qs-tab-traders"/);
   assert.match(html, /id="stash-shot-panel"/);
   assert.doesNotMatch(html, /id="stash-shot-dialog"|id="stash-shot-open"/);
@@ -144,21 +142,15 @@ test('界面：统一截图识别入口、四个一级 Tab、任务子模式与�
   // 两种模式（用户 2026-11-13）：角色页状态恒为进行中，商人页按行底色判状态
   assert.match(html, /data-qs-mode="character"/, '缺少「角色 → 任务」模式按钮');
   assert.match(html, /data-qs-mode="trader"/, '缺少「商人 → 任务」模式按钮');
-  assert.match(html, /id="qs-lead-character"[^>]*>切到 <b>角色 → 任务/, '缺少角色页说明');
-  assert.match(html, /id="qs-lead-trader"/, '缺少商人页说明');
-  assert.match(html, /白 = 选中的那条（看最右上角的文字判断）/, '商人页没写清白色行怎么判');
-  // 用户 2026-11-13："只认纯黑，没解锁的不理他"
-  assert.match(html, /纯黑 = 失败/, '纯黑才是失败任务');
-  assert.match(html, /暗红带锁 = 未解锁（跳过，不识别也不改进度）/, '未解锁行要写明跳过');
+  assert.match(shell, /角色 → 任务/);
+  assert.match(shell, /商人 → 任务/);
+  assert.match(shell, /纯黑为失败。暗红带锁跳过，白色按右上角文字判断/);
   assert.ok(!/最多 12 张/.test(html), '还写着 12 张上限');
   assert.match(html, /id="qs-grid"/, '缺少放截图的空白区');
-  assert.match(html, /id="qs-cancel"[^>]*>取消</, '缺少取消按钮');
-  assert.match(html, /id="qs-ok"[^>]*>确定</, '缺少确定按钮');
-  // 空白区必须在提示文字之后、按钮之前
-  const leadAt = html.indexOf('角色 → 任务</b>');
+  const leadAt = html.indexOf('class="qs-lead"');
   const gridAt = html.indexOf('id="qs-grid"');
-  const cancelAt = html.indexOf('id="qs-cancel"');
-  assert.ok(leadAt < gridAt && gridAt < cancelAt, '顺序应该是：提示文字 → 截图空白区 → 取消/确定');
+  assert.ok(leadAt > 0 && leadAt < gridAt && gridAt < html.indexOf('class="qs-actions"'));
+  assert.equal(html.match(/class="qs-actions"/g).length, 1);
 });
 
 test('界面逻辑：模式切换、按状态落进度、任务线同步、一键撤销、Esc 当取消', () => {

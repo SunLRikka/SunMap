@@ -19,8 +19,8 @@ const profile = makeProfile('sunmap-resource-view-', {
     await cdp(ws,[['Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false}]]);
     assert.ok(await waitFor(()=>ev("document.querySelector('#btn-settings') && document.readyState === 'complete'")));
     await ev("document.querySelector('#btn-settings').click();document.querySelector('[data-settings-page=levels]').click()");
-    assert.ok(await waitFor(()=>ev("document.querySelectorAll('.hl-stepper').length >= 26 && document.querySelectorAll('.compact-trader img').length >= 8")));
-    assert.ok(await ev("[...document.querySelectorAll('.hl-row img,.compact-trader img')].filter(i=>i.src).every(i=>i.complete&&i.naturalWidth>0)"));
+    assert.ok(await waitFor(()=>ev("document.querySelectorAll('#set-hideout-levels .facility-tile').length >= 26 && document.querySelectorAll('#settings-player-inline .trader-tile img').length >= 8")));
+    assert.ok(await ev("[...document.querySelectorAll('#set-hideout-levels .facility-tile img,#settings-player-inline .trader-tile img')].filter(i=>i.src).every(i=>i.complete&&i.naturalWidth>0)"));
     console.log(await screenshot(ws,'test-artifacts/prestige-character-hideout.png'));
     await ev("document.querySelector('#settings-dialog').close();document.querySelector('#story-open').click()");
     assert.ok(await waitFor(()=>ev("document.querySelector('#story-count').textContent.includes('10')")));
@@ -33,16 +33,16 @@ const profile = makeProfile('sunmap-resource-view-', {
     if (storySample) {
       const fs=require('node:fs'), path=require('node:path');
       await ev("document.querySelector('#story-scan').click()");
-      assert.ok(await waitFor(()=>ev("document.querySelector('#quest-shot-dialog').open && !document.querySelector('#qs-import').disabled")));
+      assert.ok(await waitFor(()=>ev("document.querySelector('#quest-shot-dialog').open && document.querySelector('.qs-actions [data-action=import]:enabled') !== null")));
       fs.copyFileSync(storySample,path.join(profile.shots,path.basename(storySample)));
       assert.ok(await waitFor(()=>ev("document.querySelectorAll('#qs-grid .qs-thumb').length===1")));
-      await ev("document.querySelector('#qs-ok').click()");
+      await ev("document.querySelector('.qs-actions [data-action=scan]').click()");
       const ready=()=>ev("[...document.querySelectorAll('button')].find(b=>b.textContent.includes('核对结果') && b.getBoundingClientRect().width > 0)?.textContent");
       assert.ok(await waitFor(ready,30000), app.tail(80));
       await ev("[...document.querySelectorAll('button')].find(b=>b.textContent.includes('核对结果') && b.getBoundingClientRect().width > 0).click()");
-      assert.ok(await waitFor(()=>ev("document.querySelector('#qs-ok').textContent.includes('确认补记 4 步')")));
+      assert.ok(await waitFor(()=>ev("document.querySelector('.qs-actions [data-action=apply]')?.textContent.includes('确认补记 4 步')")));
       console.log(await screenshot(ws,'test-artifacts/story-progress-review.png'));
-      await ev("document.querySelector('#qs-ok').click()");
+      await ev("document.querySelector('.qs-actions [data-action=apply]').click()");
       assert.ok(await waitFor(()=>ev("document.querySelector('#qs-status').textContent.includes('已补记 4 步')")));
       const saved=await waitFor(()=>{const d=JSON.parse(profile.read('settings.json'));return d.story?.byMode?.pve?.checked?.length===4 && d.story.byMode.pve.checked;});
       const journey = require('../data/storylines.json').storylines.find(story => story.name === '塔科夫之旅');

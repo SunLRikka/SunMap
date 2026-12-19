@@ -20,20 +20,20 @@ function captureHarness() {
   };
   const questShot = {
     mode: 'character', taskMode: 'character', tab: 'task', capturing: true,
-    switching: false, busy: false, captureGeneration: 0, stage: 'collect',
+    switching: false, busy: false, captureGeneration: 0, stage: 'collecting', files: [], stashState: {},
     stash: {
       async activate() { calls.push('stash:start'); },
       async deactivate() { calls.push('stash:stop'); return true; },
     },
   };
   const context = vm.createContext({
-    questShot, $, prestigeEpochs: {}, localStorage: { setItem: (key, value) => storage.set(key, value) },
+    ...require('../renderer/common/recognition-shell.js'), questShot, $, prestigeEpochs: {}, localStorage: { setItem: (key, value) => storage.set(key, value) },
     api: {
       async questShotStart(mode) { calls.push('quest:start:' + mode); return { active: true, mode, files: [] }; },
       async questShotStop() { calls.push('quest:stop'); },
     },
     hideoutMode: () => 'regular', qsEmptyChanges: () => ({}), qsRenderMode() {},
-    qsUpdateTraderScan() {}, qsRenderGrid() {}, qsCollectHint() {}, renderShotKeyHints() {},
+    qsRenderGrid() {}, qsCollectHint() {}, renderShotKeyHints() {},
   });
   const start = source.indexOf('function qsRememberTaskMode(');
   const end = source.indexOf('/** 撤销：', start);
@@ -85,7 +85,7 @@ test('仓库忙态拒绝 deactivate 时保持当前 Tab，任务 OCR 忙态或�
   await context.qsSwitchTab('hideout');
   await context.qsSwitchMode('trader');
   questShot.busy = false;
-  questShot.stage = 'done';
+  questShot.stage = 'applied';
   await context.qsSwitchTab('stash');
   assert.deepEqual(calls, before);
   assert.equal(questShot.tab, 'task');

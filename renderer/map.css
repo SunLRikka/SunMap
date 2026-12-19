@@ -737,19 +737,6 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .dialog-actions .dialog-left { margin-right: auto; }
 
-/* 藏身处设施等级：26 个设施铺成自适应网格（窄屏自动并成一列），一行一个下拉框 */
-.hideout-levels {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
-  gap: 4px 12px;   /* 用户 2026-11-15：设施等级要一眼看全，不许出滚动条 */
-  max-height: none; overflow: visible; padding-right: 2px;
-}
-.hideout-levels .hl-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 6px;
-  margin: 0; font-size: 12px; color: var(--muted);
-}
-.hideout-levels .hl-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hideout-levels select { flex: 0 0 auto; padding: 2px 4px; font-size: 11.5px; }
-
 /* 窄视口：设置面板改成单列（auto-fit 在 330px 以下已经会并成一列，这里再收紧间距） */
 @media (max-width: 760px) {
   dialog { padding: 14px 12px; width: 96vw; }
@@ -761,7 +748,7 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 #quest-shot-dialog { width: min(760px, 94vw); }
 .qs-wrap h2 { font-size: 15px; margin-bottom: 6px; }
 .qs-lead { font-size: 13px; color: #b6c6d9; line-height: 1.8; margin-bottom: 10px; }
-.qs-lead b { color: var(--accent); }
+.qs-lead { white-space: pre-line; }
 /* 两种截图来源：角色页只认名字，商人页按行底色判状态 */
 .qs-modes { display: flex; gap: 6px; margin: 2px 0 10px; }
 .qs-mode {
@@ -814,19 +801,6 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .qs-story-review input { flex: none; accent-color: var(--accent); }
 .qs-story-review details { margin-top: 6px; }
 .qs-story-review summary { cursor: pointer; color: var(--accent); }
-.qs-hideout-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(180px,1fr)); gap: 8px; max-height: 42vh; overflow: auto; margin-top: 8px; }
-.qs-hideout-card { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; padding: 8px; border: 1px solid var(--line); border-left: 3px solid #8993a4; border-radius: 6px; color: var(--text); }
-.qs-hideout-card > :first-child { font-weight: 600; }
-.qs-hideout-card > :nth-child(2) { color: var(--change,#8993a4); }
-.qs-hideout-card > :nth-child(3) { grid-column: 1 / -1; color: var(--muted); }
-.qs-hideout-card[data-change="up"] { --change:#4ade80; }
-.qs-hideout-card[data-change="down"] { --change:#f87171; }
-.qs-hideout-card[data-change="new"] { --change:#facc15; }
-.qs-hideout-card[data-change="skip"] { --change:#fb923c; }
-.qs-hideout-card { border-left-color: var(--change,#8993a4); }
-.qs-hideout-card select { min-width: 72px; }
-.qs-status .hl-row { margin-top: 4px; }
-.qs-status:has(.hl-row) { max-height: 42vh; overflow: auto; }
 .qs-status ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 5px; }
 /* 识别出来的任务名是这一屏的主体内容，字号要比说明文字明显大一档（11.5px 太小，看不清） */
 .qs-status li { font-size: 14px; line-height: 1.55; color: var(--text); }
@@ -2200,7 +2174,7 @@ body.bigmap #bigmap-floors button.active {
 .trader-shot-panel .player-review-source pre {
   white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto;
 }
-.trader-shot-panel .player-review-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 3px 0; }
+
 .quest-map-group { margin-bottom: 7px; }
 .quest-map-head { background: #18283a; color: var(--text); font-weight: 600; padding: 7px 6px; cursor: pointer; border-radius: 4px; }
 .quest-map-head > span { vertical-align: middle; }
@@ -2403,7 +2377,6 @@ body.bigmap #bigmap-floors button.active {
 #settings-player-inline table { width: 100%; margin-block: 10px; text-align: left; }
 #settings-player-inline .player-status-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 #quest-shot-dialog summary { padding: 5px; cursor: pointer; font-weight: 600; }
-#quest-shot-dialog .qs-hideout-grid > details { grid-column: 1 / -1; }
 #quest-shot-dialog :is(span, summary)[data-change=up], #quest-shot-dialog summary[data-change=done] { color: #70dfab; }
 #quest-shot-dialog :is(span, summary)[data-change=down], #quest-shot-dialog summary[data-change=failed] { color: #ff917f; }
 #quest-shot-dialog :is(span, summary)[data-change=new] { color: #70d6ff; }
@@ -2447,21 +2420,5 @@ body.quest-open .info-card:has(.boss-wiki-details) { width: min(440px, 100% - va
   .settings-panel[data-settings-panel="levels"] .settings-grid { grid-template-columns: 1fr; }
 }
 .player-toolbar, .facility-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-.player-toolbar input, .compact-trader input { width: 62px; min-width: 0; padding: 4px 5px; color: var(--text); background: var(--bg); }
-.compact-traders { display: grid; gap: 4px; }
-.compact-trader { display: grid; grid-template-columns: 28px minmax(48px,1fr) auto 62px; align-items: center; gap: 6px; padding: 4px; background: var(--panel2); border-radius: 6px; }
-.compact-trader img { width: 28px; height: 28px; object-fit: cover; border-radius: 4px; }
-.compact-trader .trader-loyalty { display: flex; gap: 2px; }
-.compact-trader button { min-width: 24px; padding: 3px; font-size: 11px; }
-.compact-trader button[aria-pressed="true"] { color: var(--accent, #76d5df); border-color: currentColor; }
-.compact-trader button[data-level="4"][aria-pressed="true"] { color: #f0ce79; }
-.hideout-levels { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px; }
-.hideout-levels .hl-row { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 5px; padding: 6px; background: var(--panel2); border-radius: 6px; }
-.hl-row img { width: 24px; height: 24px; object-fit: contain; }
-.hl-stepper { grid-column: 1 / -1; display: grid; grid-template-columns: 26px 1fr 26px; align-items: center; text-align: center; }
-.hl-stepper button { padding: 2px; }
-.hl-row[data-status="unbuilt"] .hl-stepper span { color: var(--muted); }
-.hl-row[data-status="built"] .hl-stepper span { color: #8cced2; }
-.hl-row[data-status="max"] .hl-stepper span { color: #f0ce79; }
 #prestige-resources { display: grid; gap: 6px; margin: 10px 0; }
 .prestige-keep-stash { padding-inline-start: 18px; }
