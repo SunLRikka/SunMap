@@ -90,7 +90,7 @@ function fleaAccess(item, pmcLevel, hasNeeds) {
   const blocked = item?.types?.includes('noFlea') || item?.fleaAllowed === false;
   const buy = blocked ? null : item?.minFlea === 0 ? 15 : item?.minFlea || null;
   const list = blocked ? null : item?.minFleaSell || buy;
-  return { buy, list, blocked, protect: !!(hasNeeds && buy && pmcLevel > 0 && pmcLevel < buy) };
+  return { buy, list, blocked, shared: !!buy && !item.minFleaSell, protect: !!(hasNeeds && buy && pmcLevel > 0 && pmcLevel < buy) };
 }
 
 module.exports = { taskDemands, fleaAccess };

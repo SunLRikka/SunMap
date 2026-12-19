@@ -1296,6 +1296,25 @@ function openSettings() {
   $('#set-community-names').checked = c.communityNames !== false;
   $('#set-host-callouts').checked = c.showHostCallouts !== false;
   $('#set-profitable-conversion-hints').checked = c.profitableConversionHints !== false;
+  const f3 = { primary: 'avg24', ...c.f3Display };
+  $('#f3-primary').value = f3.primary;
+  $('#f3-primary').onchange = e => { f3.primary = e.target.value; api.setConfig({ f3Display: f3 }); };
+  $('#f3-fields').replaceChildren(...Object.entries({
+    avg24:'24h 均价', flea:'最新跳蚤价', sell:'商人收购价', buy:'商人售价', conversion:'转换提示',
+    level:'跳蚤等级', hideout:'藏身处', fir:'指定带√', plain:'指定不带√', pool:'任意候选', key:'开门钥匙',
+  }).map(([key, text]) => {
+    const label = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = f3[key] !== false;
+    box.onchange = () => { f3[key] = box.checked; api.setConfig({ f3Display: f3 }); };
+    label.append(box, text + ' ');
+    return label;
+  }));
+  for (const [selector, key] of [['#demand-edition','questEdition'], ['#demand-side','questFaction']]) {
+    $(selector).value = c[key] || '';
+    $(selector).onchange = e => api.setConfig({ [key]: e.target.value });
+  }
   paintBackpackSettings(document, c);
   $('#set-backpack-strategy').value = c.backpackStrategy || 'latest';
   $('#set-prefer-manual').checked = !!c.backpackPreferManual;

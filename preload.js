@@ -171,6 +171,7 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('library:goto', h);
   },
   // 查价浮窗按真实内容高度自适应（渲染层量完回报，主进程 setSize 并重新夹位置）
+  ocrJump: index => ipcRenderer.invoke('ocr:jump', index),
   ocrResize: (h) => ipcRenderer.send('ocr:resize', h),
   // 跳蚤价格后台刷新完成（每 10 分钟一轮）：资料库原地重读 economy/market，
   // 不整页 reload —— 用户正在看的页签、搜索词、分页都保留。
