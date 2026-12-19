@@ -182,7 +182,7 @@ test('从原始 BGRA 读出手术上限和受伤坐标，数字缺失的空槽�
   assert.equal(readHealthPage(fakePage({ head: healthy.head, chest: healthy.chest, rightArm: broken, leftArm: broken })).length, 4);
 });
 
-test('150% DPI 窗口内三张状态卡固定到右下角，健康页共用同一布局', () => {
+test('150% DPI 窗口内三张状态卡按左下角锚点布局，健康页共用同一布局', () => {
   let render, shown;
   const element = () => ({ style: {}, children: [], append(...children) { this.children.push(...children); },
     replaceChildren(fragment) { shown = fragment.children; } });
@@ -194,11 +194,14 @@ test('150% DPI 窗口内三张状态卡固定到右下角，健康页共用同�
   const payload = { status: 'health', imageSize: { width: 1920, height: 1080 },
     gridLayout: { offset: { x: 320, y: 120 }, client: { x: 150, y: 120, width: 1920, height: 1080 } },
     alerts, display: { mascotHealth: true } };
+  const { healthAnchor } = require('../src/shot-pipeline');
+  payload.gridLayout.healthAnchor = healthAnchor('bottom', null, {}, payload.gridLayout.client, window.devicePixelRatio);
   render(payload);
   assert.equal(shown.length, 1);
   const [stack] = shown;
   assert.equal(stack.className, 'health-toasts');
-  assert.equal(stack.style.right, '240px');
+  assert.equal(stack.style.left, '120px');
+  assert.equal(stack.style.right, 'auto');
   assert.equal(stack.style.bottom, '224px');
   assert.deepEqual(stack.children.map(card => [card.className, card.children[0].src, card.children[1].textContent]),
     alerts.map(alert => ['health-toast', `./mascots/${alert.art}.png`, alert.label]));

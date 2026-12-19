@@ -93,10 +93,12 @@ test('主进程：收图、两种模式识别、不限张数、退出清理都�
   assert.match(main, /mode: questShot \? questShot\.mode : 'character'/, '状态里没带当前模式');
   assert.match(main, /questShotCleanup\(\); \/\/ 截图添加任务/, '退出时没清理临时目录');
   // 删原图必须认设置页那个键；原来写成 autoDeleteShots，结果这个开关永远不生效
-  assert.match(main, /settings\?\.autoDeleteScreenshots && questShot/, '截图添加任务没认「自动删除截图文件」');
+  assert.match(main, /if \(!settings\.autoDeleteScreenshots \|\| importedScreenshotOriginals\.has/, '清理必须服从设置并保留手动导入原件');
   assert.ok(!/settings\.autoDeleteShots\b/.test(main), '还在用不存在的 autoDeleteShots 配置键');
   // 后台定位截图只删局内用的；局外/藏身处截图不能被顺手清掉
-  assert.match(main, /settings\.autoDeleteScreenshots && pos\.file && inRaidNow\(\)/, '局外截图也会被后台删除');
+  assert.match(main, /isInRaid: inRaidNow\(\), hasPosition: !!position/);
+  assert.match(main, /dispatchShot\([^]*?\(\) => deleteRaidScreenshot\(info\)/);
+  assert.match(read('src/shot-pipeline.js'), /: isInRaid && context\.hasPosition\) await remove\(\)/, '局外截图也会被后台删除');
   for (const ch of ['quest-shot:start', 'quest-shot:stop', 'quest-shot:state', 'quest-shot:remove', 'quest-shot:ocr']) {
     assert.ok(main.includes(`'${ch}'`), `缺少 IPC：${ch}`);
   }
