@@ -249,7 +249,7 @@ async function objectiveHarness(guide = null) {
     ...await import('../renderer/common/wiki-links.js'), appendWikiButtons() {},
     document: doc, $: () => doc.card, traderDisplayName: trader => trader?.name || '',
     createQuestRequirementPanel, normMode: mode => mode || 'regular',
-    quest: { dump: { tasks: [task] }, tradersById: new Map(), checked: new Set(), hiddenObjectives: new Set(), completedObjectives: new Set(), guides: {}, priceIndex: {} },
+    quest: { ui: {}, dump: { tasks: [task] }, tradersById: new Map(), checked: new Set(), hiddenObjectives: new Set(), completedObjectives: new Set(), guides: {}, priceIndex: {} },
     questLine: { ignored: new Set(), failed: new Set(), done: new Set() },
     ...await import('../renderer/common/quest-filter.js'),
     compactObjectiveModel, objectiveCount, saveObjectiveCount, blockPrestigeTask: () => false,

@@ -96,7 +96,7 @@ test('接线：侧边栏明细最上面有黄色高亮的「进图要带」，�
   assert.ok(js.includes('questCarryForTask(task, mapId)'), '明细要用 questBringList');
   assert.ok(js.includes('questBringHtml(') && js.includes('questBringBox('), '要有 HTML/节点两种产出（卡片 + 侧边栏）');
   assert.ok(/function questDetail[\s\S]{0,600}?wrap\.appendChild\(questBringBox\(bring\)\)/.test(js), '「进图要带」要放在明细最上面');
-  assert.ok(/card\.innerHTML = `[\s\S]{0,200}?questBringHtml\(/.test(js), '点击地图标记的任务卡片里也要有');
+  assert.match(js, /class="quest-card-body">\s*\$\{questBringHtml\(questCarryForTask\(task, mapId\)\)\}/, '任务卡滚动正文以要带清单开头');
   assert.ok(js.includes('qbadge bring'), '折叠状态要有角标（不然要点开才知道）');
   assert.ok(js.includes('formatBringKeys(bring.keys.map(k => k.names))'), '钥匙的"或"关系要保留');
 
