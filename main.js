@@ -6737,7 +6737,10 @@ const raidExtractCapture = createRaidExtractCapture({
   } : null,
   getExtracts: mapId => mapsData.getById(mapId)?.extracts,
   getTransits: mapId => mapsData.getById(mapId)?.transits,
-  isForeground: gameForegroundNow,
+  isForeground: async () => {
+    const { foreground, isCursorShowing } = await windowSnapshot(readWindowState);
+    return foreground && isCursorShowing === false;
+  },
   ensureReady: async () => {
     if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) await initPaddleOcr();
     return paddleReady;
@@ -6770,8 +6773,11 @@ function pushRaidContext() {
   room.setRaidContext({ memberColor: settings.memberColor, extracts: extracts ?? null });
 }
 
-async function deleteRaidScreenshot(file) {
+async function deleteRaidScreenshot({ path: file, fileCreatedAt }) {
   if (!file || path.resolve(path.dirname(file)) !== path.resolve(settings.screenshotsPath)) return;
+  // OCR 排队期间用户可能将同名文件替换为别的图片。
+  const stat = await fs.promises.stat(file).catch(() => null);
+  if (!stat || (stat.birthtimeMs || stat.mtimeMs) !== fileCreatedAt) return;
   if (!settings.autoDeleteScreenshots || importedScreenshotOriginals.has(path.resolve(file).toLowerCase())) return;
   await fs.promises.unlink(file).catch(() => {});
 }
@@ -8786,22 +8792,22 @@ function handleWatchedScreenshot(info, position) {
     gridRevision: backpackHud.gridRevision(), fileCreatedAt: info.fileCreatedAt,
     excludedEquipment: settings.excludedEquipment,
     protectFirNeeds: settings.protectFirNeeds, protectNonFirNeeds: settings.protectNonFirNeeds,
-    shotRevision: backpackShotRevision };
+    shotRevision: !automatic && !capture && inRaidNow() ? ++backpackShotRevision : backpackShotRevision };
   if (!automatic && settings.resetAutoShot !== false) screenshotTrigger.resetTimer();
   const probe = windowSnapshot(readWindowState);
   const copy = capture && !automatic && capture.originalDir && info.dir === path.resolve(capture.originalDir)
     ? questShotTakeFile(info.file) : false;
   function analyze(healthOnly) {
     if (healthOnly && !mascotEnabled(settings, 'mascotHealth')) return;
+    if (context.shotRevision !== backpackShotRevision) return;
     if (backpackSkipReason(context)) return;
-    context.shotRevision = ++backpackShotRevision;
     return raidScreenshotJob.consume(info.dir, info.file, { ...context, healthOnly });
   }
   void probe.then(snapshot => dispatchShot({ ...context, ...snapshot }, {
     popup: () => copy,
     hud: () => context.session === raidSession && context.startedAt === raidSeenAt && raidExtractCapture.consume(info),
     health: () => analyze(true), backpack: () => analyze(false),
-  }, () => deleteRaidScreenshot(info.path))).catch(error => appLog('[shots] ' + error.message));
+  }, () => deleteRaidScreenshot(info))).catch(error => appLog('[shots] ' + error.message));
   return context.isInRaid && !capture;
 }
 
