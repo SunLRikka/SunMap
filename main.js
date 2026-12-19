@@ -142,6 +142,7 @@ const { clockText } = require('./src/time-text');
 const { normalizeAccelerator, acceleratorAdvice, OCR_HOTKEY_DEFAULT, MINI_HOTKEY_DEFAULT } = require('./src/hotkey');
 const { keyFromCode, shortcutIdentity, eventShortcut, hookKeyMap, useSystemHotkey, createSystemHotkeyGate } = require('./src/game-hotkey-gate');
 const { taskNeedsFor, buildHideoutIndex, hideoutNeedsFor, summarizeNeeds, filterHideoutNeeds, filterTaskNeeds } = require('./src/ocr-needs');
+const { taskDemands, fleaAccess } = require('./src/item-demand');
 const { hideoutName } = require('./src/hideout-names');
 const { createHideoutLevelStore } = require('./src/hideout-level-store');
 const { TRADER_IDS, normalizePlayerStatus, mergePlayerStatusReview } = require('./renderer/common/player-state');
@@ -1626,32 +1627,38 @@ function needsOfItem(itemId, mode, { backpack = false } = {}) {
   let inventoryUnavailable = false;
   if (reqDump) {
     try {
-      taskSummary = taskNeedSummaryFor({ dump: reqDump, tasks: ensureQuestTasks(), mode, itemId,
+      taskSummary = taskNeedSummaryFor({ dump: reqDump, tasks: ensureQuestCatalog().forMode(mode), mode, itemId,
         doneIds: inventoryDoneIds(mode), completedObjectives: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode), inventory: questInventoryStore.read() });
     } catch (e) {
       inventoryUnavailable = true;
       appLog(`[quest-inventory] 查价库存不可用：${e.message}`);
     }
   }
-  const tasks = taskSummary ? taskSummary.rows : reqDump ? filterTaskNeeds(taskNeedsFor(reqDump, mode, itemId), doneTaskNames(mode)) : [];
+  const baseRows = taskSummary ? taskSummary.rows : reqDump ? filterTaskNeeds(taskNeedsFor(reqDump, mode, itemId), doneTaskNames(mode)) : [];
+  const status = settings.playerStatusByMode?.[mode];
+  const tasks = taskDemands(ensureQuestCatalog().forMode(mode), itemId, baseRows, {
+    mode, edition: settings.questEdition, faction: settings.questFaction,
+    done: inventoryDoneIds(mode), completed: inventoryCompletedObjectives(mode), submitted: inventorySubmittedCounts(mode),
+  });
   // 藏身处需求：只留"还没建到的那几级"。过滤必须用 normalizedName（filterHideoutNeeds 的 key），
   // 所以先过滤再翻中文名 —— 反过来查表就永远匹配不上。
   // 等级按**当前模式**取（PVE 和 PVP 的藏身处进度是两份）。
   const hideoutRaw = hideoutNeedIndex ? hideoutNeedsFor(hideoutNeedIndex, itemId) : [];
   const hideout = filterHideoutNeeds(hideoutRaw, effectiveHideoutLevels(mode))
-    .map((h) => ({ ...h, module: hideoutName(h.module) }));
-  const result = summarizeNeeds(tasks, hideout, 3);
-  if (backpack) {
-    result.rows = [
-      ...tasks.map(({ name, count, fir }) => ({ kind: 'task', text: name, count, fir })),
-      ...hideout.map(({ module, level, count, fir }) => ({ kind: 'hideout', text: `${module} Lv${level}`, count, fir })),
-    ];
-    result.more = { tasks: 0, hideout: 0 };
-  }
-  if (taskSummary && (tasks.length || hideout.length)) {
+    .map(h => ({ ...h, moduleId: h.module, module: hideoutName(h.module) }));
+  const required = tasks.filter(r => r.category !== 'pool');
+  const result = {
+    rows: [
+      ...tasks.map(r => ({ ...r, kind: 'task', text: r.name })),
+      ...hideout.map(r => ({ ...r, kind: 'hideout', text: r.module + ' Lv' + r.level })),
+    ],
+    more: { tasks: 0, hideout: 0 },
+    flea: fleaAccess(econById?.get(itemId), status?.pmcLevel, tasks.length || hideout.length),
+  };
+  if (taskSummary && (required.length || hideout.length)) {
     // FIR 需求优先占用带√库存，其余需求可使用任何剩余库存。
     const { total, fir } = taskSummary;
-    const needs = [...tasks, ...hideout];
+    const needs = [...required, ...hideout];
     const totalRequired = needs.reduce((sum, row) => sum + row.count, 0);
     const firRequired = needs.reduce((sum, row) => sum + (row.fir ? row.count : 0), 0);
     const firUsed = Math.min(fir, firRequired);
