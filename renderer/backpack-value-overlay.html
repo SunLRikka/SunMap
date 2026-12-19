@@ -19,6 +19,12 @@
       </div>
       <button id="dismiss" type="button" aria-label="关闭背包估值">×</button>
     </header>
+    <div id="filters">
+      <label><input type="checkbox" data-filter="keep">自留</label>
+      <label><input type="checkbox" data-filter="low">低价</label>
+      <label><input type="checkbox" data-filter="value">常规</label>
+      <label><input type="checkbox" data-filter="review">待确认</label>
+    </div>
     <p id="empty" hidden>可见网格中暂无可估值的物品</p>
     <div id="scroll" tabindex="0" role="region" aria-label="物品估值明细" hidden>
       <table>

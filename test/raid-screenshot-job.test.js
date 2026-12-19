@@ -14,7 +14,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-test('raid screenshot deletion waits for bytes but does not wait for OCR', async () => {
+test('截图清理必须等到读取、OCR 和发布都结束', async () => {
   const reading = deferred();
   const analyzing = deferred();
   const events = [];
@@ -23,22 +23,20 @@ test('raid screenshot deletion waits for bytes but does not wait for OCR', async
     eligible: () => true,
     analyze: bytes => { events.push(bytes.toString()); return analyzing.promise; },
     publish: result => events.push(result),
-    remove: () => events.push('delete'),
   });
-  assert.equal(job.enqueue('screens', 'backpack.png', {}), true);
+  const deletion = job.consume('screens', 'backpack.png', {}).then(() => events.push('delete'));
   assert.equal(job.enqueue('screens', 'second.png', {}), false);
-  const deletion = job.deleteFile(path.join('screens', 'backpack.png'));
   await tick();
   assert.deepEqual(events, []);
   reading.resolve(Buffer.from('input'));
-  await deletion;
-  assert.deepEqual(events, ['input', 'delete']);
-  analyzing.resolve('result');
   await tick();
-  assert.deepEqual(events, ['input', 'delete', 'result']);
+  assert.deepEqual(events, ['input']);
+  analyzing.resolve('result');
+  await deletion;
+  assert.deepEqual(events, ['input', 'result', 'delete']);
 });
 
-test('识别失败时从已读取的字节保留截图，即使游戏原图已经清理', async () => {
+test('识别失败时从已读取的字节保留截图', async () => {
   const analyzing = deferred();
   const outcomes = [];
   const job = createRaidScreenshotJob({
@@ -47,10 +45,9 @@ test('识别失败时从已读取的字节保留截图，即使游戏原图已�
     retainFailure: (file, bytes, reason) => outcomes.push([path.basename(file), bytes.toString(), reason]),
     remove: () => {},
   });
-  job.enqueue('screens', 'raid.png', {});
-  await job.deleteFile(path.join('screens', 'raid.png'));
+  const pending = job.consume('screens', 'raid.png', {});
   analyzing.resolve({ reason: '图片解码失败', failed: true });
-  await tick();
+  await pending;
   assert.deepEqual(outcomes, [['raid.png', 'screenshot', '图片解码失败']]);
 });
 

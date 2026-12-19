@@ -32,7 +32,7 @@ function normalizeLocalRoute(route, mapId) {
     ...(route.faction === 'scav' ? { faction: 'scav' } : {}) };
 }
 
-function createDoublePress({ now = Date.now, windowMs = 500, enabled, trigger }) {
+function createDoublePress({ now = Date.now, windowMs = 500, enabled, trigger, firstPress }) {
   let held = false;
   let first = null;
   return {
@@ -42,7 +42,7 @@ function createDoublePress({ now = Date.now, windowMs = 500, enabled, trigger })
       if (event.altKey || event.ctrlKey || event.metaKey || !enabled()) { first = null; return; }
       const at = now();
       if (first !== null && at - first <= windowMs) { first = null; trigger(); }
-      else first = at;
+      else { first = at; firstPress?.(); }
     },
     keyup() { held = false; },
     reset() { first = null; held = false; },

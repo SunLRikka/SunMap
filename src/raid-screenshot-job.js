@@ -22,11 +22,11 @@ async function readRaidPng(file) {
   }
 }
 
-/** The watcher and positioning callbacks never await this job. Deletion waits only for the input read. */
-function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publish, onNonBackpack, retainFailure, remove = fs.unlink, log }) {
+/** enqueue 保留布尔接口，consume 等到分析和失败留样都结束。 */
+function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publish, onNonBackpack, retainFailure, log }) {
   let job = null;
   let pending = null;
-  function enqueue(dir, name, context) {
+  function enqueue(dir, name, context, finish) {
     if (typeof name !== 'string' || !/\.png$/i.test(name) || path.basename(name) !== name) return false;
     const start = performance.now();
     function report(message) {
@@ -39,9 +39,10 @@ function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publis
       report('跳过：读取截图失败');
       return undefined;
     });
-    const current = { file, readPromise, context, report };
+    const current = { file, readPromise, context, report, finish };
     if (job) {
       pending?.report('跳过：待处理截图已被更新截图替换');
+      if (pending) pending.readPromise.then(pending.finish);
       pending = current;
     } else run(current);
     return true;
@@ -71,18 +72,20 @@ function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publis
     }).catch(async () => {
       report('跳过：背包估值失败');
       if (input) await retainFailure?.(current.file, input, '背包估值失败');
-    }).finally(() => {
+    }).catch(() => report('识别失败留样未完成')).finally(() => {
+      current.finish?.();
       const next = pending;
       pending = null;
       job = null;
       if (next) run(next);
     });
   }
-  function deleteFile(file) {
-    const read = job?.file === file ? job.readPromise : pending?.file === file ? pending.readPromise : undefined;
-    return Promise.resolve(read).then(() => remove(file)).catch(() => {});
+  function consume(dir, name, context) {
+    return new Promise(resolve => {
+      if (!enqueue(dir, name, context, resolve)) resolve();
+    });
   }
-  return { enqueue, deleteFile };
+  return { enqueue, consume };
 }
 
 module.exports = { createRaidScreenshotJob, readRaidPng };

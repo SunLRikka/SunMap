@@ -473,6 +473,7 @@ function listMaps() {
         id: d.id,
         key: d.key,
         name: d.name,
+        raidDuration: d.raidDuration,
         hasSvg: Boolean(d.svgPath && d.svgLayer),
         // 瓦片底图：远端 tilePath -> 本地 data/tiles 目录（渲染层直接拿去拼 app:// 地址）
         tiles,

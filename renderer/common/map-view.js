@@ -2940,7 +2940,11 @@ export class MapView {
                     fill="${color}" stroke="${this.mini ? '#fff' : '#0b0e13'}" stroke-width="1.5" paint-order="stroke"></path>
             </g>`}
           </g>`;
-        // 轨迹
+      } else {
+        this.playerEl.innerHTML = '';
+      }
+      // 复盘只保留轨迹，不能依赖仍有实时玩家坐标。
+      if (this.proj && this.trail.length && (this.mini || !this.player || !this.#off('player'))) {
         const pts = this.trail.map((t) => {
           const q = this.proj.project(t.x, t.z);
           const s2 = this.#worldToScreen(q.x, q.y);
@@ -2951,8 +2955,6 @@ export class MapView {
         this.trailEl.setAttribute('stroke-width', String(this.mini ? 3 : Math.max(2, 2.5 / this.view.scale * 2)));
         this.trailEl.setAttribute('opacity', this.#off('trail') ? '0' : '0.7');
       } else {
-        // 没有玩家（新一局还没定位 / 刚清空）：连同轨迹一起抹掉，别留上一局的残影
-        this.playerEl.innerHTML = '';
         this.trailEl.setAttribute('points', '');
       }
     }

@@ -15,6 +15,22 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const main = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf-8');
 
+test('复盘没有玩家坐标时仍投影轨迹，关闭复盘后清空', () => {
+  const source = fs.readFileSync(path.join(ROOT,'renderer/common/map-view.js'), 'utf8');
+  const start = source.indexOf('if (this.proj && this.trail.length');
+  const end = source.indexOf('\n    }', start);
+  const draw = new Function(source.slice(start,end).replaceAll('this.#','this.'));
+  const attrs = {};
+  const view = { player:null, memberColor:'#abcdef', proj:{ project:(x,y)=>({x,y}) }, worldToScreen:(x,y)=>({x,y}),
+    off:()=>false, view:{scale:1}, trailEl:{ setAttribute:(key,v)=>attrs[key]=v },
+    trail:[{x:1,z:2},{x:3,z:4}] };
+  draw.call(view);
+  assert.equal(attrs.points,'1,2 3,4');
+  view.trail = [];
+  draw.call(view);
+  assert.equal(attrs.points,'');
+});
+
 test('匹配开始 / 匹配成功都会清上一局的轨迹', () => {
   assert.match(main, /ev\.type === 'matching-start' \|\| ev\.type === 'matching-completed'/,
     '没接匹配事件');

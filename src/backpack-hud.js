@@ -45,6 +45,23 @@ function backpackDismissKey(code, keys, settings, altKey = false) {
   return code === keys.Escape || (keys.Tab != null && code === keys.Tab && !altKey && settings.backpackCloseOnTab !== false);
 }
 
+function visibleInventory(payload, display) {
+  if (!Array.isArray(payload.rows)) return payload;
+  const ignored = new Set(Array.isArray(display?.backpackIgnored) ? display.backpackIgnored : []);
+  const rows = payload.rows.map(row => row.insuredLow
+    ? { ...row, advice: display?.backpackIgnoreInsured ? 'value' : 'low' } : row)
+    .filter(row => !ignored.has(row.itemId) && display?.backpackFilters?.[row.advice] !== false);
+  if (rows.length === payload.rows.length && !payload.rows.some(r => r.insuredLow)) return payload;
+  const totals = { knownValue: 0, pricedRows: 0, unresolvedRows: 0, keepRows: 0, lowRows: 0 };
+  for (const row of rows) {
+    if (Number.isFinite(row.totalPrice)) { totals.knownValue += row.totalPrice; totals.pricedRows++; }
+    if (row.advice === 'review' || row.needsReview) totals.unresolvedRows++;
+    if (row.advice === 'keep') totals.keepRows++;
+    if (row.advice === 'low') totals.lowRows++;
+  }
+  return { ...payload, rows, totals };
+}
+
 function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, gridUrl, channel, log, isGameForeground }) {
   const windows = new Map();
   let current = null;
@@ -124,10 +141,7 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
   function forDisplay(payload) {
     const { display } = current.payload;
     const result = display ? { ...payload, display } : payload;
-    if (!payload.rows?.some(row => row.insuredLow)) return result;
-    const rows = payload.rows.map(row => row.insuredLow
-      ? { ...row, advice: display?.backpackIgnoreInsured ? 'value' : 'low' } : row);
-    return { ...result, rows, totals: { ...payload.totals, lowRows: rows.filter(row => row.advice === 'low').length } };
+    return visibleInventory(result, display);
   }
 
   async function watchGridForeground(window) {
@@ -213,7 +227,7 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
     const gridValid = capturedRevision === gridRevision && fileCreatedAt >= gridClearedAt;
     const health = current.payload.status === 'health';
     const active = gridValid && Date.now() < mascotUntil;
-    const treasure = active ? treasureMarks(current.payload, display) : [];
+    const treasure = active ? treasureMarks(forDisplay(current.payload), display) : [];
     if (treasure.length || current.payload.treasure) current.payload.treasure = treasure;
     const showGrid = health ? display.mascotHealth : display.backpackGridEnabled === true || treasure.length > 0;
     update('grid', gridValid && showGrid, createGridWindow, gridUrl);
@@ -237,11 +251,11 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
     if (current && !eligible(current.context)) close();
   }
 
-  return { show, close, clearGrid, containsHudPoint, dismissFrom, manualPriceTarget, closeIfIneligible, refresh, revision: () => revision,
+  return { show, close, clearGrid, containsHudPoint, dismissFrom, sentByHud, manualPriceTarget, closeIfIneligible, refresh, revision: () => revision,
     gridRevision: () => gridRevision };
 }
 
-module.exports = {
+module.exports = { visibleInventory,
   BACKPACK_HUD_MIN_WIDTH, BACKPACK_HUD_MIN_HEIGHT, backpackHudBounds, savedBackpackHudBounds,
   backpackGridLayout, backpackDismissKey, createBackpackHud,
 };

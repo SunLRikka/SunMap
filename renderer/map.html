@@ -85,6 +85,7 @@
           <button data-width="8" title="粗">粗</button>
         </span>
         <button id="anno-undo" title="撤销上一笔（Ctrl+Z）">撤销</button>
+        <span id="anno-transfer"></span>
         <button id="anno-clear" title="清空本图所有标注">清空</button>
         <button id="anno-cancel" title="取消当前草稿并退出（Esc）：保留已保存标注" disabled>取消</button>
       </div>
@@ -270,6 +271,7 @@
   </div>
 
   <aside class="statusbar">
+    <strong id="raid-clock" hidden></strong>
     <span id="st-map">地图: -</span>
     <span id="st-mode" title="跳蚤价格按此模式显示（设置里可锁定）">模式: -</span>
     <span id="st-source">识别: -</span>
@@ -413,6 +415,11 @@
               <div class="hint warn" id="set-experimental-shot-status" role="status"></div>
             </details>
             <label class="row"><input type="checkbox" id="set-auto-delete" /> 自动删除已处理的截图</label>
+            <label class="row"><input type="checkbox" id="set-shot-reset" /> 手动截图后重置自动截图计时器</label>
+            <label class="row">健康提示位置 <select id="set-health-position"><option value="radar">雷达旁边</option><option value="top">左上角</option><option value="bottom">左下角</option></select></label>
+            <label class="row">快撤不掉预警 <select id="set-raid-warning"><option value="dynamic">动态（直线预计用时 + 90 秒）</option><option value="fixed">固定（低于 5 分钟）</option><option value="off">关闭</option></select></label>
+            <label class="row"><input type="checkbox" id="set-keep-trail" /> 保留上一局轨迹复盘</label>
+            <details><summary>各图战局时长（分钟，下局生效）</summary><div id="raid-minutes"></div></details>
             <div class="hint">已解析坐标的局内截图会在处理结束后清理。</div>
             <hr class="sec-split" />
             <div class="ql-ctl">
@@ -577,7 +584,17 @@
               <option value="lower">最新与均价取低</option><option value="low24">24 小时低价</option>
               <option value="trader">仅商人收购价</option></select></label>
             <label class="row"><input type="checkbox" id="set-prefer-manual">优先使用本模式手动单价</label>
+            <details><summary>估值忽略名单</summary>
+              <div id="ignored-transfer"></div><div id="ignored-items"></div>
+            </details>
             <details id="price-editor" open><summary>维护手动价</summary>
+              <div class="row">
+                <select id="price-plan" aria-label="当前手动价方案"></select>
+                <input id="price-plan-name" maxlength="60" placeholder="方案名称">
+                <button type="button" id="price-copy">另存为</button>
+                <button type="button" id="price-delete">删除方案</button>
+              </div>
+              <div id="price-transfer"></div>
               <div class="price-toolbar">
                 <select id="price-mode" aria-label="手动价模式"><option value="pve">PVE</option><option value="regular">PVP</option><option value="pvps">赛季</option></select>
                 <button id="price-add" type="button">添加／修改物品手动价</button>
@@ -604,6 +621,12 @@
             <label class="row"><input type="checkbox" id="set-backpack-protect-fir" /> 保护尚有任务或藏身处缺口的带√物品</label>
             <label class="row"><input type="checkbox" id="set-backpack-protect-non-fir" /> 同时保护接受不带√物品的缺口</label>
             <label class="row"><input type="checkbox" id="set-profitable-conversion-hints" /> 显示有利可图的转换提示</label>
+            <details><summary>F3 查价显示</summary>
+              <label class="row">主价 <select id="f3-primary"><option value="avg24">24h 均价</option><option value="flea">最新跳蚤价</option><option value="bag">跟随背包估值</option></select></label>
+              <div id="f3-fields"></div>
+              <label class="row">需求版本 <select id="demand-edition"><option value="">全部</option><option value="eod">黑边</option><option value="standard">非黑边</option></select></label>
+              <label class="row">需求阵营 <select id="demand-side"><option value="">全部</option><option>BEAR</option><option>USEC</option></select></label>
+            </details>
           </section>
           <section class="settings-card">
             <h3>悬浮窗显示</h3>

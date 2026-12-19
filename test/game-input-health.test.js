@@ -72,19 +72,21 @@ test('only a confirmed automatic keypress claims a newly written shot from its o
   assert.equal(take(now + 200), false);
 });
 
-test('watcher dispatch keeps automatic, manual and recognition screenshots on their own paths', () => {
+test('watcher dispatch keeps automatic, manual and recognition screenshots on their own paths', async () => {
   const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
   const start = main.indexOf('function handleWatchedScreenshot(');
   let automatic = true;
   const calls = [];
   const context = vm.createContext({
-    path, screenshotTrigger: { takeAutomaticShot: () => automatic },
+    path, screenshotTrigger: { takeAutomaticShot: () => automatic, resetTimer() {} },
+    ...require('../src/shot-pipeline'), readWindowState: key => key === 'foreground',
+    inRaidNow: () => true, deleteRaidScreenshot() {},
     observeGameInput: (_info, pos) => calls.push(['health', pos]),
     appLog() {}, questShot: null, questShotTakeFile: () => calls.push('recognition'),
-    raidExtractCapture: { queueScreenshot: () => calls.push('extract') },
+    raidExtractCapture: { consume: () => calls.push('extract') },
     currentGameMode: () => 'pve', state: {}, settings: {}, raidSession: 'test', raidSeenAt: 10,
     backpackHud: { revision: () => 0, gridRevision: () => 0 }, backpackShotRevision: 0,
-    backpackSkipReason: () => null, raidScreenshotJob: { enqueue: () => calls.push('backpack') },
+    backpackSkipReason: () => null, raidScreenshotJob: { consume: () => calls.push('backpack') },
   });
   vm.runInContext(main.slice(start, main.indexOf('\n}', start) + 2), context);
   const directory = path.resolve('shots');
@@ -94,7 +96,8 @@ test('watcher dispatch keeps automatic, manual and recognition screenshots on th
   assert.deepEqual(calls.splice(0), [['health', null]]);
   automatic = false;
   assert.notEqual(context.handleWatchedScreenshot(shot, position), false);
-  assert.deepEqual(calls.splice(0), [['health', position], 'extract', 'backpack']);
+  await new Promise(setImmediate);
+  assert.deepEqual(calls.splice(0), [['health', position], 'backpack']);
   context.questShot = { originalDir: directory };
   assert.equal(context.handleWatchedScreenshot(shot, position), false);
   assert.deepEqual(calls.splice(0), [['health', position], 'recognition']);

@@ -1,0 +1,96 @@
+'use strict';
+
+const indices = new WeakMap();
+const nameKey = name => String(name).normalize('NFKC').replace(/\s*\(PV[EP]\)$/i, '').trim();
+const rank = { fir: 4, plain: 3, key: 2, pool: 1 };
+
+function demandIndex(tasks) {
+  if (indices.has(tasks)) return indices.get(tasks);
+  const byItem = new Map(), byId = new Map(), byName = new Map();
+  function add(id, value) {
+    if (!id) return;
+    if (!byItem.has(id)) byItem.set(id, []);
+    byItem.get(id).push(value);
+  }
+  for (const task of tasks) {
+    byId.set(task.id, task);
+    const name = nameKey(task.name);
+    if (!byName.has(name)) byName.set(name, []);
+    byName.get(name).push(task);
+    for (const o of task.objectives || []) {
+      for (const id of new Set((o.requiredKeys || []).flat())) add(id, { task, o, type: 'key' });
+      if (!['giveItem','findItem','plantItem','mark','useItem','buildWeapon','sellItem'].includes(o.type)) continue;
+      const ids = new Set(o.itemIds?.length ? o.itemIds : [o.item]);
+      const pool = ids.size > 1 || o.itemTotal > 1 || o.optional || /任意|任选/.test(o.text);
+      const fir = o.foundInRaid || o.fir || /战局中找到|战局内找到|战局内带出|found in raid/i.test(o.text);
+      for (const id of ids) add(id, { task, o, type: pool ? 'pool' : fir ? 'fir' : 'plain', fir: !!fir });
+    }
+  }
+  const index = { byItem, byId, byName };
+  indices.set(tasks, index);
+  return index;
+}
+
+function taskAllowed(task, { mode, faction, edition }) {
+  if (task.modes?.length && !task.modes.includes(mode)) return false;
+  if (/[(（]PVE[)）]/i.test(task.name) && mode !== 'pve' || /[(（]PVP[)）]/i.test(task.name) && mode === 'pve') return false;
+  const rules = task.wikiRequirements || {};
+  const sides = task.faction ? [task.faction] : rules.any?.options?.map(x => x.faction) || [];
+  if (faction && sides.length && sides.every(s => s === 'BEAR' || s === 'USEC') && !sides.includes(faction)) return false;
+  const version = task.edition || (/黑边版本专属/.test(rules.notes) ? 'eod' : null);
+  return !edition || !version || version === edition;
+}
+
+function taskDemands(tasks, itemId, summaryRows, options) {
+  const { done, completed, submitted } = options;
+  const { byItem, byId, byName } = demandIndex(tasks);
+  const rows = new Map(), groups = new Map();
+  function put(task, type, count, fir) {
+    if (!task || done.has(task.id) || !taskAllowed(task, options)) return;
+    const old = rows.get(task.id);
+    if (old && rank[old.category] > rank[type]) return;
+    rows.set(task.id, { name: task.name, questId: task.id, count, fir, category: type,
+      priority: type === 'pool' ? '可替代' : type === 'key' ? '留一把' : fir ? '优先囤' : '按需囤' });
+  }
+  for (const entry of byItem.get(itemId) || []) {
+    const id = entry.task.id;
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(entry);
+  }
+  for (const row of summaryRows) {
+    const matches = byName.get(nameKey(row.name)) || [];
+    const task = row.questId ? byId.get(row.questId) : matches.length === 1 ? matches[0] : null;
+    if (!task) {
+      if (!row.questId && !matches.length && taskAllowed(row, options)) rows.set(row.name, { ...row, category: row.fir ? 'fir' : 'plain' });
+      continue;
+    }
+    const objectives = groups.get(task.id);
+    if (objectives?.every(e => ['pool','key'].includes(e.type))) continue;
+    if (objectives?.every(e => completed.has(e.o.id))) continue;
+    put(task, row.fir ? 'fir' : 'plain', row.count, row.fir);
+  }
+  for (const entries of groups.values()) {
+    const task = entries[0].task;
+    const totals = {};
+    for (const { o, type, fir } of entries) {
+      if (completed.has(o.id)) continue;
+      // 找到与上交常指同一批物资，优先采用上交口径。
+      if (o.type === 'findItem' && entries.some(e => e.o.type === 'giveItem' && e.type !== 'key')) continue;
+      const count = type === 'key' ? 1 : (o.count || 1) - (submitted[o.id] || 0);
+      if (count <= 0) continue;
+      totals[type] = type === 'key' ? 1 : (totals[type] || 0) + count;
+      const old = rows.get(task.id);
+      put(task, type, Math.max(old?.category === type ? old.count : 0, totals[type]), !!fir);
+    }
+  }
+  return [...rows.values()].sort((a,b) => rank[b.category] - rank[a.category]);
+}
+
+function fleaAccess(item, pmcLevel, hasNeeds) {
+  const blocked = item?.types?.includes('noFlea') || item?.fleaAllowed === false;
+  const buy = blocked ? null : item?.minFlea === 0 ? 15 : item?.minFlea || null;
+  const list = blocked ? null : item?.minFleaSell || buy;
+  return { buy, list, blocked, shared: !!buy && !item.minFleaSell, protect: !!(hasNeeds && buy && pmcLevel > 0 && pmcLevel < buy) };
+}
+
+module.exports = { taskDemands, fleaAccess };

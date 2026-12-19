@@ -1,4 +1,6 @@
 import { setCarryOnly, carryDetailGroups, renderCarryDetails } from './common/quest-carry-view.js';
+import { updateRaidClock } from './common/raid-clock.js';
+import { jsonTransfer } from './common/json-transfer.mjs';
 import { roomQuestRenderSignature, questListRenderSignature } from './common/quest-render-state.js';
 import { initGameInputUI } from './common/game-input-ui.js';
 import { ITEM_SEARCH_KEYS, queryTokens, matchFields } from './common/item-search.js';
@@ -1303,11 +1305,32 @@ function openSettings() {
   $('#set-community-names').checked = c.communityNames !== false;
   $('#set-host-callouts').checked = c.showHostCallouts !== false;
   $('#set-profitable-conversion-hints').checked = c.profitableConversionHints !== false;
+  const f3 = { primary: 'avg24', ...c.f3Display };
+  $('#f3-primary').value = f3.primary;
+  $('#f3-primary').onchange = e => { f3.primary = e.target.value; api.setConfig({ f3Display: f3 }); };
+  $('#f3-fields').replaceChildren(...Object.entries({
+    avg24:'24h 均价', flea:'最新跳蚤价', sell:'商人收购价', buy:'商人售价', conversion:'转换提示',
+    level:'跳蚤等级', hideout:'藏身处', fir:'指定带√', plain:'指定不带√', pool:'任意候选', key:'开门钥匙',
+  }).map(([key, text]) => {
+    const label = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = f3[key] !== false;
+    box.onchange = () => { f3[key] = box.checked; api.setConfig({ f3Display: f3 }); };
+    label.append(box, text + ' ');
+    return label;
+  }));
+  for (const [selector, key] of [['#demand-edition','questEdition'], ['#demand-side','questFaction']]) {
+    $(selector).value = c[key] || '';
+    $(selector).onchange = e => api.setConfig({ [key]: e.target.value });
+  }
   paintBackpackSettings(document, c);
   $('#set-backpack-strategy').value = c.backpackStrategy || 'latest';
   $('#set-prefer-manual').checked = !!c.backpackPreferManual;
   $('#price-mode').value = normMode(state.gameMode);
+  $('#price-filter').checked = !!c.backpackRecentOnly;
   if ($('#price-editor').open) renderManualPrices();
+  renderIgnoredItems();
   const offFloorStyle = offFloorOf(c);
   $('#set-offfloor').value = offFloorStyle;
   $('#set-sniper-normal').checked = c.sniperScavNormal === true;
@@ -1323,6 +1346,26 @@ function openSettings() {
   $('#set-preflight').checked = c.carryReminder !== false;
   $('#set-auto-show-map').checked = !!c.autoShowMap;
   $('#set-auto-delete').checked = !!c.autoDeleteScreenshots;
+  $('#set-shot-reset').checked = c.resetAutoShot !== false;
+  $('#set-health-position').value = c.healthPosition || 'radar';
+  $('#set-keep-trail').checked = !!c.keepRaidTrail;
+  $('#set-raid-warning').value = c.raidWarningMode || 'dynamic';
+  const minutes = { ...c.raidMinutes };
+  $('#raid-minutes').replaceChildren(...state.maps.map(map => {
+    const label = document.createElement('label');
+    label.className = 'row';
+    const field = document.createElement('input');
+    Object.assign(field, { type: 'number', min: 1, max: 120, placeholder: String(map.raidDuration || 40),
+      value: minutes[map.id] ?? '' });
+    field.onchange = () => {
+      if (!field.reportValidity()) return;
+      if (field.value) minutes[map.id] = field.valueAsNumber;
+      else minutes[map.id] = null;
+      api.setConfig({ raidMinutes: minutes });
+    };
+    label.append(map.name, field);
+    return label;
+  }));
   $('#set-mini-radar').checked = c.miniRadar !== false;
   // 三狗提醒开关（用户 2026-11-25）：原来没有回填 —— 打开设置页永远是"未勾选"，
   // 看着像开关无效。默认开（只有明确 false 才关），和主进程 goonAlert === false 的判定一致。
@@ -1939,13 +1982,39 @@ function selectPriceItem(item) {
   $('#price-value').focus();
 }
 
+async function renderIgnoredItems() {
+  const root = $('#ignored-items');
+  if (!root) return;
+  const ids = state.cfg.backpackIgnored || [];
+  if (!ids.length) { root.textContent = '暂无忽略物品，在估值列表点击「忽略」即可添加。'; return; }
+  const { byId } = await loadPriceCatalog();
+  root.replaceChildren(...ids.map(id => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = (byId.get(id)?.name || id) + ' · 恢复';
+    button.onclick = async () => {
+      const backpackIgnored = state.cfg.backpackIgnored.filter(value => value !== id);
+      await api.setConfig({ backpackIgnored });
+      state.cfg.backpackIgnored = backpackIgnored;
+      renderIgnoredItems();
+    };
+    return button;
+  }));
+}
+
+function loadPriceCatalog() {
+  return priceCatalog ||= fetch('app://data/economy-dump.json').then(res => res.json())
+    .then(data => ({ items: data.items, byId: new Map(data.items.map(item => [item.id, item])) }))
+    .catch(error => { priceCatalog = null; throw error; });
+}
+
 async function renderManualPrices(pickId) {
   if (!$('#price-editor').open) return;
   try {
-    priceCatalog ||= fetch('app://data/economy-dump.json').then(res => res.json())
-      .then(data => ({ items: data.items, byId: new Map(data.items.map(item => [item.id, item])) }))
-      .catch(error => { priceCatalog = null; throw error; });
-    const { items, byId } = await priceCatalog;
+    const plans = pricePlans();
+    $('#price-plan').replaceChildren(...plans.map(plan => new Option(plan.name, plan.id)));
+    $('#price-delete').disabled = plans.length < 2;
+    const { items, byId } = await loadPriceCatalog();
     const mode = $('#price-mode').value;
     const saved = state.cfg.backpackPrices?.[mode] || {};
     const root = $('#price-rows');
@@ -2026,7 +2095,51 @@ async function resetDisplayControls(fields) {
   syncRangeVals();
 }
 
+// 第一项是当前方案。原有背包估价与 F3 始终从 backpackPrices 取值。
+function pricePlans() {
+  return [{ id: state.cfg.activePriceId || 'default', name: state.cfg.activePriceName || '默认',
+    prices: state.cfg.backpackPrices || {} }, ...(state.cfg.otherPricePlans || [])];
+}
+
+async function applyPricePlans(plans) {
+  const [active, ...otherPricePlans] = plans;
+  const patch = { activePriceId: active.id, activePriceName: active.name, backpackPrices: active.prices, otherPricePlans };
+  await api.setConfig(patch);
+  Object.assign(state.cfg, patch);
+  selectPriceItem(null);
+  await renderManualPrices();
+}
+
 function bindLiveSettings() {
+  jsonTransfer($('#price-transfer'), 'prices', pricePlans, applyPricePlans);
+  jsonTransfer($('#ignored-transfer'), 'ignored', () => state.cfg.backpackIgnored || [], async backpackIgnored => {
+    await api.setConfig({ backpackIgnored });
+    state.cfg.backpackIgnored = backpackIgnored;
+    await renderIgnoredItems();
+  });
+  $('#price-plan').onchange = async e => {
+    const id = e.target.value;
+    await priceWrite;
+    const plans = pricePlans();
+    const active = plans.find(p => p.id === id);
+    if (active) await applyPricePlans([active, ...plans.filter(p => p !== active)]);
+  };
+  $('#price-copy').onclick = async () => {
+    await priceWrite;
+    const name = $('#price-plan-name').value.trim();
+    const plans = pricePlans();
+    if (!name || plans.length >= 50 || plans.some(p => p.name === name)) {
+      $('#price-status').textContent = '请输入不同的方案名，最多 50 个方案';
+      return;
+    }
+    await applyPricePlans([{ id: crypto.randomUUID(), name, prices: plans[0].prices }, ...plans]);
+    $('#price-plan-name').value = '';
+  };
+  $('#price-delete').onclick = async () => {
+    await priceWrite;
+    const plans = pricePlans();
+    if (plans.length > 1 && confirm('删除当前方案「' + plans[0].name + '」？')) await applyPricePlans(plans.slice(1));
+  };
   $('#price-editor').ontoggle = () => { if ($('#price-editor').open) renderManualPrices(); };
   $('#price-add').onclick = () => {
     $('#price-picker').hidden = !$('#price-picker').hidden;
@@ -2034,6 +2147,7 @@ function bindLiveSettings() {
     renderManualPrices();
   };
   for (const id of ['price-filter', 'price-search', 'price-mode']) $('#' + id).oninput = () => {
+    if (id === 'price-filter') api.setConfig({ backpackRecentOnly: $('#price-filter').checked });
     selectPriceItem(null);
     renderManualPrices();
   };
@@ -2473,7 +2587,14 @@ async function applyMainState(s) {
     }
     const backpackSettings = new Set(LIVE_FIELDS.map(field => field.path.split('.')[0])
       .filter(key => key.startsWith('backpack') || ['excludedEquipment', 'protectFirNeeds', 'protectNonFirNeeds'].includes(key)));
-    backpackSettings.add('backpackPrices');
+    for (const key of ['backpackPrices','activePriceName','activePriceId','otherPricePlans','backpackRecentOnly',
+      'f3Display','questFaction','questEdition','raidMinutes','raidWarningMode','keepRaidTrail','healthPosition','resetAutoShot']) {
+      backpackSettings.add(key);
+    }
+    if (s.config.backpackIgnored && JSON.stringify(s.config.backpackIgnored) !== JSON.stringify(state.cfg.backpackIgnored)) {
+      state.cfg.backpackIgnored = s.config.backpackIgnored;
+      renderIgnoredItems();
+    }
     const backpackPatch = Object.fromEntries([...backpackSettings]
       .flatMap(key => Object.hasOwn(s.config || {}, key) ? [[key, s.config[key]]] : []));
     Object.assign(state.cfg, backpackPatch);
@@ -2713,6 +2834,7 @@ async function applyMainState(s) {
     sampleSpeed(s);
     lastPosAt = null; // 下一张截图是新一轮的「第一次定位」
   }
+  updateRaidClock(s, view);
 
   // 只以定位坐标驱动路线，不能用回写路线触发的状态广播再次计算。
   const routePositionKey = view.player && JSON.stringify([currentMapId(), view.player.x, view.player.y, view.player.z, view.speed]);
@@ -4144,6 +4266,15 @@ async function initAnnos() {
     anno.store = {};
   }
 
+  jsonTransfer($('#anno-transfer'), 'annotations', currentAnnos, async strokes => {
+    const mapId = currentMapId();
+    const saved = await api.setAnnotations({ ...anno.store, [mapId]: strokes });
+    anno.store[mapId] = saved[mapId] || [];
+    if (currentMapId() !== mapId) return;
+    view.setAnnotations(anno.store[mapId]);
+    syncAnnosToRoom(mapId, anno.store[mapId]);
+    renderLegend();
+  }, currentMapId);
   $('#anno-undo').addEventListener('click', () => { view.undoAnno(); renderLegend(); });
   $('#anno-clear').addEventListener('click', () => {
     const n = currentAnnos().length;

@@ -53,10 +53,12 @@ function protectionFor(context, getNeeds, protect, { protectFirNeeds, protectNon
       const needs = getNeeds(itemId, mode);
       if (!Array.isArray(needs?.rows)) throw new Error('Invalid needs');
       verified = !needs.inventoryUnavailable;
+      if (needs.flea?.protect) reasons.add('未解锁跳蚤购买，建议自留');
       const noGap = verified && needs.inventory?.remaining === 0 && !(needs.inventory?.firRemaining > 0);
       const { remaining, firRemaining } = needs.inventory || {};
       const knowGapKinds = verified && Number.isSafeInteger(remaining) && Number.isSafeInteger(firRemaining);
       for (const row of noGap ? [] : needs.rows) {
+        if (row.category === 'pool') continue;
         if (row?.kind !== 'task' && row?.kind !== 'hideout') { verified = false; continue; }
         if (knowGapKinds && (row.fir ? firRemaining === 0 : remaining === firRemaining)) continue;
         if (row.fir ? !protectFirNeeds || fir === 'absent' : !protectNonFirNeeds) continue;

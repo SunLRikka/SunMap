@@ -42,6 +42,25 @@ function priceSummaryBody() {
  * 把浮窗 HTML 里那段脚本抽出来，用假 DOM 跑起来。
  * 返回 { emit } —— emit 就是主进程 `ocr:result` 那条通道（preload 里的 onOcrResult 回调）。
  */
+test('F3 默认均价优先，独立显示和等级警告，任务与藏身处按原始行跳转', () => {
+  const popup = loadPopup();
+  const p = { name:'口粮', match:{ flea:30, avg24:42 }, needs:{
+    flea:{ buy:15, list:20, protect:true }, rows:[
+      {kind:'task', category:'pool', text:'任选', questId:'a'},
+      {kind:'task', category:'plain', text:'埋藏', questId:'b'},
+      {kind:'hideout', text:'水站', moduleId:'water'},
+    ] }, display:{ pool:false } };
+  popup.emit(p);
+  assert.ok(popup.rows().indexOf('₽ 42') < popup.rows().indexOf('₽ 30'));
+  assert.match(popup.rows(), /购买 Lv 15 · 上架 Lv 20.*未解锁跳蚤购买，建议自留/);
+  assert.doesNotMatch(popup.rows(), /任选/);
+  for(const jump of ['1','2']) popup.el('rows').onclick({ target:{ closest:()=>({ dataset:{jump} }) } });
+  assert.deepEqual(popup.jumps, [1,2]);
+  popup.emit({ ...p, display:{ primary:'bag', avg24:false }, bagPrice:56 });
+  assert.match(popup.rows(), /背包估值.*₽ 56/);
+  assert.doesNotMatch(popup.rows(), /₽ 42/);
+});
+
 function loadPopup() {
   const at = main.indexOf('function ocrPriceHtml');
   assert.ok(at > 0, '找不到 ocrPriceHtml（浮窗模板）');
@@ -66,14 +85,15 @@ function loadPopup() {
     querySelector: () => ({ getBoundingClientRect: () => ({ height: 120 }) }),
   };
   let onResult = null;
+  const jumps = [];
   const window = {
-    api: { ocrResize() {}, openLibrary() {}, onOcrResult(fn) { onResult = fn; } },
+    api: { ocrJump: i => jumps.push(i), ocrResize() {}, openLibrary() {}, onOcrResult(fn) { onResult = fn; } },
   };
   // new Function 只编译不执行顶层副作用以外的代码；这里真跑一遍，语法错会直接抛
   const factory = new Function('document', 'window', `${code}\nreturn { render: render };`);
   factory(document, window);
   assert.ok(onResult, '浮窗没注册 onOcrResult（主进程推过来的结果没人接）');
-  return { rows: () => el('rows').innerHTML, emit: (p) => onResult(p), el };
+  return { jumps, rows: () => el('rows').innerHTML, emit: (p) => onResult(p), el };
 }
 
 test('价格口径：跳蚤价只认 last / avg，不再用基准价兜底', () => {
@@ -154,6 +174,7 @@ test('文案：最高卖价 → 收购价', () => {
 test('行序：跳蚤价 → 24h均价 → 收购价 → 商人售价', () => {
   const popup = loadPopup();
   popup.emit({
+    display: { primary: 'flea' },
     text: '显卡', name: '显卡',
     match: { flea: 12345, avg24: 12000, sell: [{ name: 'Therapist', p: 9000 }], buy: [{ name: 'Mechanic', p: 8000 }] },
     priceAt: null, priceClock: '',

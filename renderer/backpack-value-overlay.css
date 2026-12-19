@@ -1,6 +1,6 @@
 :root {
   color-scheme: dark;
-  font: 12px/1.4 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  font: 13px/1.4 "Segoe UI", "Microsoft YaHei UI", sans-serif;
   color: #d4d1c4;
   background: #0f1010;
 }
@@ -57,7 +57,10 @@ th, td { padding: 4px 6px; border-bottom: 1px solid #31342c; }
 th:nth-child(n + 2):nth-last-child(n + 2), .numeric { text-align: right; white-space: nowrap; }
 .item { min-width: 96px; }
 .item strong { font-weight: 580; overflow-wrap: anywhere; }
-.item img { width: 22px; height: 22px; object-fit: contain; float: left; margin-right: 5px; }
+.ignore { color: #b6c6cc; background: transparent; border: 1px solid #536064; border-radius: 4px; cursor: pointer; font-size: 11px; }
+.ignore:hover { color: #ffd280; }
+#filters { display: flex; gap: 8px; padding: 4px; -webkit-app-region: no-drag; }
+.item img { width: 30px; height: 30px; object-fit: contain; float: left; margin-right: 5px; }
 .item div { overflow: hidden; }
 small { display: block; }
 .purchase-quote { font-size: 10px; }

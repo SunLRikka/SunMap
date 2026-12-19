@@ -132,7 +132,12 @@ function createScreenshotTrigger({ getContext, makeWorker = startKeyWorker, rand
     sent = null;
     return true;
   }
-  return { sync, stop, takeAutomaticShot };
+  function resetTimer() {
+    if (timer != null) cancel(timer);
+    timer = null;
+    sync();
+  }
+  return { sync, stop, takeAutomaticShot, resetTimer };
 }
 
 module.exports = { createScreenshotTrigger, screenshotInterval, virtualKey };

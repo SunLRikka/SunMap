@@ -65,6 +65,30 @@ async function fixture(t, options = {}) {
   };
 }
 
+test('O 截图只校时，OO 截图同时识别撤离点，等待消费结束', async t => {
+  const times = [];
+  const f = await fixture(t, {
+    calibrate: (at, seconds) => times.push([at, seconds]),
+    read: async () => shotPng,
+    request: async wire => {
+      const cmd = JSON.parse(wire);
+      await fs.writeFile(cmd.captureFile, 'crop');
+      return JSON.stringify({ lines: [row('03:40', 420), row('撤离点01 3号门 已开放', 10)] });
+    },
+  });
+  const shot = () => f.controller.consume({ path: path.join(f.directory, 'hud.png'), dir: f.directory,
+    fileCreatedAt: 100, at: 99999 });
+  f.controller.hotkey.keydown();
+  f.controller.hotkey.keyup();
+  await shot();
+  assert.equal(f.published.length, 0);
+  f.advance(800);
+  f.press();
+  await shot();
+  assert.deepEqual(times, [[100,220],[100,220]]);
+  assert.equal(f.published.length, 1);
+});
+
 async function until(condition) {
   for (let n = 0; n < 200; n++) {
     if (await condition()) return;
