@@ -8,17 +8,6 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 :root {
   font-size: var(--library-font-size, 14px);
-  --selected: #0e2a30;
-  --bg: #0b0e13;
-  --panel: #141922;
-  --panel2: #1b2230;
-  --line: #2a3444;
-  --text: #d7e0ea;
-  --muted: #8b98a8;
-  --accent: #22d3ee;
-  --green: var(--green);
-  --yellow: #fbbf24;
-  --red: #f87171;
 }
 html, body { height: 100%; }
 .library-title-strip {

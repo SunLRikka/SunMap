@@ -1,7 +1,21 @@
+[data-library-theme="dark"] {
+  color-scheme: dark;
+  --selected: #0e2a30;
+  --bg: #0b0e13;
+  --panel: #141922;
+  --panel2: #1b2230;
+  --line: #2a3444;
+  --text: #d7e0ea;
+  --muted: #8b98a8;
+  --accent: #22d3ee;
+  --green: #4ade80;
+  --yellow: #fbbf24;
+  --red: #f87171;
+}
 [data-library-theme="wiki"] {
   color-scheme: light;
   --bg: #f1f4f7;
-  --panel: #fff;
+  --panel: #ffffff;
   --panel2: #eef3fa;
   --line: #c9d4e0;
   --text: #232e3b;

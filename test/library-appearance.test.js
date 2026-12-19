@@ -2,6 +2,17 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 
+test('深浅预览与资料库共享完整配色，价格颜色不自引用', () => {
+  const css = fs.readFileSync('renderer/common/library-appearance.css', 'utf8');
+  const colors = theme => [...css.split('[data-library-theme="' + theme + '"]')[1].split('}')[0]
+    .matchAll(/(--[a-z0-9-]+):\s*#[0-9a-f]{6};/g)].map(match => match[1]).sort();
+  assert.deepEqual(colors('wiki'), colors('dark'));
+  assert.ok(colors('dark').includes('--green'));
+  for (const page of ['library', 'map']) {
+    assert.match(fs.readFileSync('renderer/' + page + '.html', 'utf8'), /common\/library-appearance\.css/);
+  }
+});
+
 test('设置输入即时更新预览与已打开的资料库，资料库也能反向切换主题', async () => {
   const { bindAppearance } = await import('../renderer/common/library-appearance.js');
   const root = () => ({ dataset: {}, style: {

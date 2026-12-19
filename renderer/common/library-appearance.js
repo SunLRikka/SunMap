@@ -7,7 +7,9 @@ export function applyAppearance(root, config = {}) {
 export function bindAppearance(root, theme, size, save) {
   let current = {};
   function sync(config) {
-    current = { ...current, ...config };
+    for (const key of ['libraryTheme', 'libraryFontSize']) {
+      if (Object.hasOwn(config, key)) current = { ...current, [key]: config[key] };
+    }
     applyAppearance(root, current);
     theme.value = root.dataset.libraryTheme;
     if (size) size.value = parseInt(root.style.getPropertyValue('--library-font-size'), 10);
