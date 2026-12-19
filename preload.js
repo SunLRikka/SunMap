@@ -134,6 +134,8 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('backpack-value:result', h);
   },
   dismissBackpackValue: () => ipcRenderer.send('backpack-value:dismiss'),
+  ignoreBackpackItem: id => ipcRenderer.send('backpack-value:ignore', id),
+  filterBackpack: (key, checked) => ipcRenderer.send('backpack-value:filter', key, checked),
   editBackpackPrice: itemId => ipcRenderer.send('backpack-value:edit', itemId),
   onEditBackpackPrice: callback => {
     const handler = (_event, target) => callback(target);

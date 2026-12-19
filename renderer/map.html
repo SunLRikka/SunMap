@@ -576,6 +576,9 @@
               <option value="lower">最新与均价取低</option><option value="low24">24 小时低价</option>
               <option value="trader">仅商人收购价</option></select></label>
             <label class="row"><input type="checkbox" id="set-prefer-manual">优先使用本模式手动单价</label>
+            <details><summary>估值忽略名单</summary>
+              <div id="ignored-transfer"></div><div id="ignored-items"></div>
+            </details>
             <details id="price-editor" open><summary>维护手动价</summary>
               <div class="price-toolbar">
                 <select id="price-mode" aria-label="手动价模式"><option value="pve">PVE</option><option value="regular">PVP</option><option value="pvps">赛季</option></select>

@@ -1319,7 +1319,9 @@ function openSettings() {
   $('#set-backpack-strategy').value = c.backpackStrategy || 'latest';
   $('#set-prefer-manual').checked = !!c.backpackPreferManual;
   $('#price-mode').value = normMode(state.gameMode);
+  $('#price-filter').checked = !!c.backpackRecentOnly;
   if ($('#price-editor').open) renderManualPrices();
+  renderIgnoredItems();
   const offFloorStyle = offFloorOf(c);
   $('#set-offfloor').value = offFloorStyle;
   $('#set-sniper-normal').checked = c.sniperScavNormal === true;
@@ -1965,13 +1967,36 @@ function selectPriceItem(item) {
   $('#price-value').focus();
 }
 
+async function renderIgnoredItems() {
+  const root = $('#ignored-items');
+  if (!root) return;
+  const ids = state.cfg.backpackIgnored || [];
+  if (!ids.length) { root.textContent = '暂无忽略物品，在估值列表点击「忽略」即可添加。'; return; }
+  const { byId } = await loadPriceCatalog();
+  root.replaceChildren(...ids.map(id => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = (byId.get(id)?.name || id) + ' · 恢复';
+    button.onclick = async () => {
+      const backpackIgnored = state.cfg.backpackIgnored.filter(value => value !== id);
+      await api.setConfig({ backpackIgnored });
+      state.cfg.backpackIgnored = backpackIgnored;
+      renderIgnoredItems();
+    };
+    return button;
+  }));
+}
+
+function loadPriceCatalog() {
+  return priceCatalog ||= fetch('app://data/economy-dump.json').then(res => res.json())
+    .then(data => ({ items: data.items, byId: new Map(data.items.map(item => [item.id, item])) }))
+    .catch(error => { priceCatalog = null; throw error; });
+}
+
 async function renderManualPrices(pickId) {
   if (!$('#price-editor').open) return;
   try {
-    priceCatalog ||= fetch('app://data/economy-dump.json').then(res => res.json())
-      .then(data => ({ items: data.items, byId: new Map(data.items.map(item => [item.id, item])) }))
-      .catch(error => { priceCatalog = null; throw error; });
-    const { items, byId } = await priceCatalog;
+    const { items, byId } = await loadPriceCatalog();
     const mode = $('#price-mode').value;
     const saved = state.cfg.backpackPrices?.[mode] || {};
     const root = $('#price-rows');
@@ -2060,6 +2085,7 @@ function bindLiveSettings() {
     renderManualPrices();
   };
   for (const id of ['price-filter', 'price-search', 'price-mode']) $('#' + id).oninput = () => {
+    if (id === 'price-filter') api.setConfig({ backpackRecentOnly: $('#price-filter').checked });
     selectPriceItem(null);
     renderManualPrices();
   };
@@ -2500,6 +2526,10 @@ async function applyMainState(s) {
     const backpackSettings = new Set(LIVE_FIELDS.map(field => field.path.split('.')[0])
       .filter(key => key.startsWith('backpack') || ['excludedEquipment', 'protectFirNeeds', 'protectNonFirNeeds'].includes(key)));
     backpackSettings.add('backpackPrices');
+    if (s.config.backpackIgnored && JSON.stringify(s.config.backpackIgnored) !== JSON.stringify(state.cfg.backpackIgnored)) {
+      state.cfg.backpackIgnored = s.config.backpackIgnored;
+      renderIgnoredItems();
+    }
     const backpackPatch = Object.fromEntries([...backpackSettings]
       .flatMap(key => Object.hasOwn(s.config || {}, key) ? [[key, s.config[key]]] : []));
     Object.assign(state.cfg, backpackPatch);

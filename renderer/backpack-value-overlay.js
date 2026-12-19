@@ -96,6 +96,10 @@
     current = payload;
     if (payload?.status !== 'inventory') { panel.hidden = true; return; }
     const display = payload.display || {};
+    for (const box of document.querySelectorAll?.('[data-filter]') || []) {
+      box.checked = display.backpackFilters?.[box.dataset.filter] !== false;
+      box.onchange = () => window.api.filterBackpack(box.dataset.filter, box.checked);
+    }
     const showUnit = display.backpackHudShowUnitPrice !== false;
     const showTotal = display.backpackHudShowTotalPrice !== false;
     const showSource = display.backpackHudShowSource !== false;
@@ -140,6 +144,14 @@
         source.textContent = [showSource && origin, showSource && entry.source === 'right' && sources[entry.container],
           entry.fir === 'confirmed' && '√'].filter(Boolean).join(' · ');
         label.append(source);
+      }
+      if (entry.itemId) {
+        const ignore = document.createElement('button');
+        ignore.className = 'ignore';
+        ignore.textContent = '忽略';
+        ignore.title = '不进估值，可在设置中恢复';
+        ignore.addEventListener('click', () => window.api.ignoreBackpackItem(entry.itemId));
+        label.append(ignore);
       }
       item.append(label);
       cell(row, Number.isFinite(entry.width) && Number.isFinite(entry.height) ? `${entry.width}×${entry.height}` : '—', 'numeric');

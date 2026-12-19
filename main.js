@@ -3062,6 +3062,7 @@ function settingsDefaults() {
     // （省约 300MB 内存）。
     ocrEnabled: true,
     ...DEFAULT_BACKPACK_SETTINGS,
+    backpackIgnored: [], backpackFilters: {}, backpackRecentOnly: false,
     backpackHudBounds: null,
     // 软件缩放倍率（用户 2026-11-26）：1 = 100%。只缩放主窗口，小地图不受影响
     uiScale: 1,
@@ -6521,7 +6522,8 @@ const BACKPACK_OVERLAY_URL = 'app://renderer/backpack-value-overlay.html';
 const BACKPACK_GRID_URL = 'app://renderer/backpack-value-grid.html';
 let backpackShotRevision = 0;
 function backpackDisplaySettings() {
-  return { ...normalizeBackpackSettings(settings), profitableConversionHints: settings.profitableConversionHints !== false,
+  return { ...normalizeBackpackSettings(settings), backpackIgnored: settings.backpackIgnored,
+    backpackFilters: settings.backpackFilters, profitableConversionHints: settings.profitableConversionHints !== false,
     mascotHealth: mascotEnabled(settings, 'mascotHealth'),
     mascotHealthCooldownMinutes: settings.mascotHealthCooldownMinutes,
     mascotHealthStatuses: settings.mascotHealthStatuses,
@@ -7846,6 +7848,20 @@ function setupIpc() {
     return res;
   });
   ipcMain.on(BACKPACK_DISMISS_CHANNEL, backpackHud.dismissFrom);
+  ipcMain.on('backpack-value:ignore', (event, id) => {
+    if (!backpackHud.manualPriceTarget(event, id)) return;
+    settings.backpackIgnored = [...new Set([...(settings.backpackIgnored || []), id])];
+    saveSettings();
+    backpackHud.refresh(backpackDisplaySettings());
+    broadcast({});
+  });
+  ipcMain.on('backpack-value:filter', (event, key, checked) => {
+    if (!backpackHud.sentByHud(event) || !['keep','low','review','value'].includes(key) || typeof checked !== 'boolean') return;
+    settings.backpackFilters = { ...settings.backpackFilters, [key]: checked };
+    saveSettings();
+    backpackHud.refresh(backpackDisplaySettings());
+    broadcast({});
+  });
   ipcMain.on('backpack-value:edit', (event, itemId) => {
     const target = backpackHud.manualPriceTarget(event, itemId);
     if (target && focusMainWindow()) mainWin.webContents.send('backpack-value:edit-target', target);
@@ -8155,7 +8171,7 @@ function setupIpc() {
     if (['mascotBossUnlocked', 'mascotHealth', 'mascotHealthCooldownMinutes', 'mascotHealthStatuses',
       'mascotTreasure', 'ocrEnabled', 'backpackValueEnabled'].some(key => Object.hasOwn(patch || {}, key))) {
       backpackHud.close();
-    } else if (conversionDisplayChanged || Object.keys(DEFAULT_BACKPACK_SETTINGS).some(key => Object.hasOwn(patch || {}, key))) {
+    } else if (patch?.backpackIgnored || conversionDisplayChanged || Object.keys(DEFAULT_BACKPACK_SETTINGS).some(key => Object.hasOwn(patch || {}, key))) {
       backpackHud.refresh(backpackDisplaySettings());
     }
     if (patch?.questFaction !== undefined || patch?.questEdition !== undefined) {

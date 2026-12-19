@@ -90,7 +90,7 @@ test('独立隐藏价格列、来源和需求详情，应用显示缩放', () =>
   assert.equal(ids['total-heading'].hidden, true);
   assert.equal(ids.panel.style.zoom, 1.25);
   const [item, , , decision] = ids.rows.children[0].children;
-  assert.equal(item.children[0].children.length, 1);
+  assert.deepEqual(item.children[0].children.map(node => node.textContent), ['物品', '忽略']);
   assert.equal(decision.children[0].textContent, '建议保留');
 });
 
