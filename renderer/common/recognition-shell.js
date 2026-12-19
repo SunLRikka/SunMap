@@ -59,18 +59,25 @@ export function mountRecognitionShell(dialog, jobs, wireStatus, onReview, dispat
     tab.textContent = meta.label;
     tabs.append(tab);
   }
-  wireStatus(jobs, onReview, job => RECOGNITION_TABS[job.tab || job.entry].label);
+  const status = wireStatus(jobs, onReview, job => RECOGNITION_TABS[job.tab || job.entry].label);
   footer.addEventListener('click', event => {
     const button = event.target.closest('button[data-action]');
     if (button && !button.disabled) dispatch(button.dataset.action);
   });
-  let previous = '';
+  let previous = '', previousGuide;
   return (tab, mode, state, options) => {
+    // 完成条保留作业，弹窗关闭或本批清空后再露出。仓库取消勾选不等于清空截图。
+    status.classList.toggle('scan-deferred', dialog.open && leaveGuard(state, 'background', {
+      ...options, files: options.collected ?? options.files,
+    }) !== 'allow');
     const meta = RECOGNITION_TABS[tab];
     const lines = mode === 'trader' && meta.traderGuide || meta.guide;
-    guide.textContent = lines.join('\n');
-    for (const panel of dialog.querySelectorAll('[role=tabpanel]')) panel.hidden = panel.id !== meta.panel;
-    dialog.querySelector('#' + meta.panel).setAttribute('aria-labelledby', 'qs-tab-' + tab);
+    if (previousGuide !== lines) {
+      previousGuide = lines;
+      guide.textContent = lines.join('\n');
+      for (const panel of dialog.querySelectorAll('[role=tabpanel]')) panel.hidden = panel.id !== meta.panel;
+      dialog.querySelector('#' + meta.panel).setAttribute('aria-labelledby', 'qs-tab-' + tab);
+    }
     const actions = footerActions(tab, state, options);
     const key = JSON.stringify(actions);
     if (key === previous) return;

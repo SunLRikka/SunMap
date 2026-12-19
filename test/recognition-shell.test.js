@@ -30,16 +30,32 @@ test('注册表生成全部面板入口，仅挂载一次浮条，底栏无遗�
     if (!nodes.has(key)) nodes.set(key, el());
     return nodes.get(key);
   } };
-  let bars = 0;
-  const render = mountRecognitionShell(dialog, {}, () => { bars++; });
+  let bars = 0, deferred;
+  const render = mountRecognitionShell(dialog, {}, () => {
+    bars++;
+    return { classList: { toggle(name, value) { assert.equal(name, 'scan-deferred'); deferred = value; } } };
+  });
   assert.equal(bars, 1);
+  dialog.open = true;
+  render('stash', 'stash', 'collecting', { files: 0, collected: 2 });
+  assert.equal(deferred, true);
+  render('stash', 'stash', 'collecting', { files: 0, collected: 0 });
+  assert.equal(deferred, false);
   assert.deepEqual(nodes.get('.qs-tabs').children.map(n => n.dataset.qsTab), Object.keys(RECOGNITION_TABS));
   for (const tab of Object.keys(RECOGNITION_TABS)) {
     render(tab, tab, 'collecting', { files: 1 });
+    assert.equal(deferred, true);
     assert.equal(nodes.get('.qs-lead').textContent.split('\n').length, 2);
     assert.deepEqual(nodes.get('.qs-actions').children.map(n => n.dataset.action), ['import', 'close', 'scan']);
     render(tab, tab, 'review', { count: 1 });
+    assert.equal(deferred, true);
     assert.deepEqual(nodes.get('.qs-actions').children.map(n => n.dataset.action), ['close', 'apply']);
+    render(tab, tab, 'applied', {});
+    assert.equal(deferred, true);
+    dialog.open = false;
+    render(tab, tab, 'idle', {});
+    assert.equal(deferred, false);
+    dialog.open = true;
   }
 });
 

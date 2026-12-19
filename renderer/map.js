@@ -5044,6 +5044,7 @@ function qsOptions() {
   return {
     busy: busy || switching || questShot.importing || (stash && stashState.busy),
     files: stash ? stashState.selected : files.length,
+    collected: stash ? stashState.files : files.length,
     count: questShot.storyPreview?.selected.size,
     canApply: stash ? stashState.canApply : tab === 'traders' ? questShot.traderResults : true,
     ready: questShot.jobs?.get(qsJobEntry(tab))?.phase === 'ready',
@@ -5052,7 +5053,7 @@ function qsOptions() {
 
 function qsGuard(intent) {
   const options = qsOptions();
-  if (questShot.tab === 'stash') options.files = questShot.stashState.files;
+  options.files = options.collected;
   return leaveGuard(questShot.stage, intent, options);
 }
 
@@ -5425,7 +5426,7 @@ async function qsUndoHideout() {
 
 async function qsOpenReview(entry) {
   const job = questShot.jobs.get(entry);
-  if (job?.phase !== 'ready') return;
+  if (job?.phase !== 'ready' || questShot.switching || questShot.busy || questShot.importing) return;
   if ($('#quest-shot-dialog').open && !qsMayLeave('background')) {
     qsTabStatus('请先处理当前批次，再打开后台识别结果。');
     return;
