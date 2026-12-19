@@ -1,4 +1,4 @@
-import { floorAtPoint, floorLabel } from './floor-names.js';
+import { floorAtPoint, floorLabel, buildingAt } from './floor-names.js';
 import { isRoutePoint } from './route-planner-contract.js';
 
 const ARRIVAL_METERS = 7;
@@ -34,6 +34,13 @@ export function radarZoomMultiplier({ enabled, defaultZoom, indoorZoom, detail, 
     return Number.isFinite(parsed) ? Math.min(4, Math.max(0.5, parsed)) : fallback;
   };
   const floor = routeFloorKey(detail, position);
+  const building = buildingAt(detail, position);
+  if (!building && detail?.layers?.some(l => l.extents?.some(e => e.bounds?.length)) &&
+      (!floor || floor === BASE_FLOOR)) return valid(defaultZoom, 1);
+  const indoor = Math.min(2, valid(indoorZoom, 1.65));
+  if (building && next?.point && buildingAt(detail, next.point) === building && !next.exit) {
+    return Math.min(2.5, indoor * 1.25);
+  }
   const closeToTarget = next?.meters <= 22 && (!next.vertical || next.meters <= 8);
   const closeSpots = new Set();
   for (const point of nearbyPoints) {
@@ -43,8 +50,8 @@ export function radarZoomMultiplier({ enabled, defaultZoom, indoorZoom, detail, 
     closeSpots.add(JSON.stringify([point.x, point.z, point.y]));
     if (closeSpots.size >= 2) break;
   }
-  return (floor != null && floor !== BASE_FLOOR) || closeToTarget || closeSpots.size >= 2
-    ? valid(indoorZoom, 1.65) : valid(defaultZoom, 1);
+  return building || (floor != null && floor !== BASE_FLOOR) || closeToTarget || closeSpots.size >= 2
+    ? indoor : valid(defaultZoom, 1);
 }
 
 export function createRadarRouteTracker({ manual = false } = {}) {

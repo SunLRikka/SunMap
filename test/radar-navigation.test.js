@@ -89,5 +89,20 @@ test('自动缩放支持用户倍率、当前楼层和附近刷点群', () => {
   assert.equal(radarZoomMultiplier({ ...base, nearbyPoints: [p(15), p(15), p(20, 6)] }), 1.2);
   assert.equal(radarZoomMultiplier({ ...base, next: { meters: 18, vertical: 0 } }), 1.8);
   assert.equal(radarZoomMultiplier({ ...base, next: { meters: 18, vertical: 1 } }), 1.2);
-  assert.equal(radarZoomMultiplier({ ...base, next: { meters: 18 }, indoorZoom: 400 }), 4);
+  assert.equal(radarZoomMultiplier({ ...base, next: { meters: 18 }, indoorZoom: 400 }), 2);
+});
+
+test('海岸线户外高地不切层不放大，疗养院同楼任务进入特写', async () => {
+  const { currentFloor } = await import('../renderer/common/floor-names.js');
+  const maps = require('../src/maps-data');
+  maps.load(require.resolve('../data/maps-dump.json'));
+  const detail = maps.getByKey('shoreline');
+  const outside = { x: -264.6, y: 2.8, z: -337.7 };
+  const inside = { x: -171, y: 2.8, z: -83 };
+  assert.equal(currentFloor(detail, outside), '1楼');
+  assert.equal(currentFloor(detail, inside), '3楼');
+  const zoom = position => radarZoomMultiplier({ enabled: true, position, detail, indoorZoom: 3,
+    next: { point: inside, meters: 5 } });
+  assert.equal(zoom(outside), 1);
+  assert.equal(zoom(inside), 2.5);
 });

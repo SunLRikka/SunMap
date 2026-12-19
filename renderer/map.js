@@ -14,7 +14,7 @@ import { questNumbers, roomQuestNumbers, roomQuestNumberQuery, compactObjectiveM
 import { peersSignature, peerInitial, sortPeers, roomHint as roomHintFor, pruneRoomToOnline } from './common/room.js';
 import { LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf, paintBackpackSettings, showSettingsPage } from './common/settings-live.js';
 import { chanceSpotsText } from './common/key-chance.js';
-import { floorLabel } from './common/floor-names.js';
+import { floorLabel, currentFloor } from './common/floor-names.js';
 import { planRoute, extractForFaction } from './common/route-planner.js';
 import { isRoutePoint } from './common/route-planner-contract.js';
 import { DOLL_CATEGORIES, taskSpawnKey } from './common/fieldfix-contract.js';
@@ -2906,7 +2906,7 @@ function renderFloorPicker() {
     sel.disabled = false;
     sel.innerHTML =
       '<option value="auto">自动（按你所在高度）</option>' +
-      layers.map((l) => `<option value="${escapeHtml(l.key)}" title="${escapeHtml(l.title || l.name)}">${escapeHtml(floorLabel(l.name))}</option>`).join('');
+      layers.map((l) => `<option value="${escapeHtml(l.key)}" title="${escapeHtml(floorLabel(l.name))}">${escapeHtml(floorLabel(l.name))}</option>`).join('');
     syncFloorPicker();
   }
   // 卫星图只有一层、但抽象图其实有多层（立交桥/海岸线：瓦片源只做了地面层）：
@@ -2983,13 +2983,16 @@ function syncFloorPicker() {
   const sel = $('#floor-select');
   if (!sel || !sel.options.length) return;
   const want = view.floor && view.floor !== 'auto' ? view.floor : 'auto';
+  const auto = sel.querySelector('option[value="auto"]');
+  if (auto) auto.textContent = '自动 · ' + currentFloor(view.detail, view.player);
   sel.value = [...sel.options].some((o) => o.value === want) ? want : 'auto';
   renderBigmapHead();   // 楼层变了（换图/自动切层/别处选了层）头部高亮跟着走
 }
 
 /** 状态栏的楼层文案（手动选层后立刻刷新，不用等下一次状态广播） */
 function renderFloorStatus() {
-  $('#st-floor').textContent = `楼层: ${view.floor === 'auto' ? '自动' : view.floor}`;
+  const name = currentFloor(view.detail, view.player, view.floor);
+  $('#st-floor').textContent = '楼层: ' + (view.floor === 'auto' ? '自动（' + name + '）' : name);
 }
 
 /** 用户在下拉框里选了一层：渲染层立刻生效，同时告诉主进程 */

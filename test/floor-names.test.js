@@ -15,12 +15,15 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const load = () => import('../renderer/common/floor-names.js');
 
-test('楼层中文名：认得的给中文，认不出的原样，空值给空串', async () => {
+test('楼层中文名：未知英文回退中文，空值给空串', async () => {
   const { floorLabel, FLOOR_ZH } = await load();
   assert.strictEqual(floorLabel('2nd Floor'), '二层');
   assert.strictEqual(floorLabel('Ground_Level'), '地面层');
   assert.strictEqual(floorLabel('Underground'), '地下');
-  assert.strictEqual(floorLabel('Weird Deck'), 'Weird Deck');
+  assert.strictEqual(floorLabel('Weird Deck'), '其他楼层');
+  assert.strictEqual(floorLabel('Ground floor'), '地面层');
+  assert.strictEqual(floorLabel('Roof'), '屋顶');
+  assert.strictEqual(floorLabel('Basement'), '地下层');
   assert.strictEqual(floorLabel(null), '');
   assert.strictEqual(floorLabel(undefined), '');
   // 破冰船那批英文甲板名也要有中文（上游只给英文）

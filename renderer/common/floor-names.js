@@ -28,10 +28,34 @@ export const FLOOR_ZH = {
   'Fuel Pumps (lower)': '燃油泵（下层）', 'Fuel Pumps': '燃油泵', 'Storage/Security': '储藏 / 安保区',
 };
 
-/** 楼层显示名：认得的中文，认不出的原样返回（底图那层在数据里本来就叫"一层"之类） */
+const normalize = name => name.replace(/_/g, ' ').trim().toLowerCase();
+const localized = new Map(Object.entries({ ...FLOOR_ZH, Roof: '屋顶', Basement: '地下层',
+  'Second Floor': '二层', 'Third Floor': '三层', 'Fourth Floor': '四层', 'Fifth Floor': '五层',
+  'First Floor': '一层', 'Underground Level': '地下层' }).map(([key, label]) => [normalize(key), label]));
 export function floorLabel(name) {
   const key = String(name == null ? '' : name);
-  return FLOOR_ZH[key] || key;
+  return localized.get(normalize(key)) || (/[a-z]/i.test(key) ? '其他楼层' : key);
+}
+
+export function compactFloor(name) {
+  const label = floorLabel(name);
+  return ({ 地面层: '1楼', 一层: '1楼', 二层: '2楼', 三层: '3楼', 四层: '4楼', 五层: '5楼', 地下: '地下层' })[label] || label;
+}
+
+export function buildingAt(detail, point) {
+  if (!point) return null;
+  for (const layer of detail?.layers || []) for (const ext of layer.extents || []) {
+    for (const rect of ext.bounds || []) if (inBounds([rect], point.x, point.z)) return rect;
+  }
+  return null;
+}
+
+export function currentFloor(detail, point, selected = 'auto') {
+  const layers = detail?.layers || [];
+  const hit = selected && selected !== 'auto'
+    ? layers.find(l => [l.svgLayer, l.name].includes(selected))
+    : point && floorAtPoint(layers, point.x, point.z, point.y);
+  return compactFloor(hit?.name || detail?.svgLayer || '地面层');
 }
 
 /** 点是否落在某个区域矩形里（bounds = [[x1,z1],[x2,z2], 名字]） */
