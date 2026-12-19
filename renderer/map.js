@@ -26,6 +26,8 @@ import { applyTaskWikiData, loadTaskWikiData, taskWikiItemIcon } from './common/
 import { bossCostume } from './common/boss-costume.js';
 import { createNearbySpawnCard, nearbyTaskSpawns, guideSpawnImage } from './common/nearby-spawn.js';
 import { routeFloorKey } from './common/radar-navigation.js';
+import { speedSampler, travelText, raidClock } from './common/navigation-metrics.js';
+const sampleSpeed = speedSampler();
 import { mergeExtractFactions, isCooperativeExtract, recommendExtract, conditionalExit } from './common/extract-merge.js';
 import { createScaleStore } from './common/map-scale-store.js';
 import { traderDisplayName, traderOrderIndex } from './common/trader-order.js';
@@ -2668,8 +2670,9 @@ async function applyMainState(s) {
       view.setViewMode({ follow: true });
     }
     // 最近撤离点指引（迷路核心）
-    const near = view.highlightNearestExtract(s.position.x, s.position.z, s.gameMode ?? state.gameMode);
-    $('#st-exfil').textContent = near ? `最近撤离: ${near.label} · ${Math.round(near.meters)}米` : '最近撤离: -';
+    view.raidExtracts = state.raidExtracts;
+    view.speed = sampleSpeed(s);
+    updateTravelStatus(s);
     if (isNewPos && autoZoom && !view.userZoomed) {
       // 定位自动缩放：以玩家为中心显示约 130m 跨度
       // 用户手动调过这张图的倍率（或这张图有记录）时让路 —— 否则每次定位都覆盖他的设定，
@@ -2693,11 +2696,12 @@ async function applyMainState(s) {
     // 新一局（进图日志清空了位置）：抹掉上一局的玩家点与轨迹，撤离指引也复位
     view.clearPlayer();
     $('#st-exfil').textContent = '最近撤离: -';
+    sampleSpeed(s);
     lastPosAt = null; // 下一张截图是新一轮的「第一次定位」
   }
 
   // 只以定位坐标驱动路线，不能用回写路线触发的状态广播再次计算。
-  const routePositionKey = view.player && JSON.stringify([currentMapId(), view.player.x, view.player.y, view.player.z]);
+  const routePositionKey = view.player && JSON.stringify([currentMapId(), view.player.x, view.player.y, view.player.z, view.speed]);
   if (routePositionKey !== lastRoutePositionKey) {
     lastRoutePositionKey = routePositionKey;
     if (routeActive && isRoutePoint(view.player)) {
@@ -2735,8 +2739,7 @@ async function applyMainState(s) {
     if (normMode(prevMode) !== normMode(s.gameMode)) {
       applyQuestMode(normMode(s.gameMode));
       if (view.player && !s.position) {
-        const near = view.highlightNearestExtract(view.player.x, view.player.z, s.gameMode);
-        $('#st-exfil').textContent = near ? `最近撤离: ${near.label} · ${Math.round(near.meters)}米` : '最近撤离: -';
+        updateTravelStatus(s);
       }
       renderTaskRoute();
     }
@@ -8240,6 +8243,13 @@ function questSuppressedObjectives() {
     ...blockedQuestObjectives(quest.tasksById.values(), quest.completedObjectives)]);
 }
 
+function updateTravelStatus(s) {
+  const fixed = routeActive && routeEnd;
+  const near = view.highlightNearestExtract(view.player.x, view.player.z, s.gameMode ?? state.gameMode, $('#route-faction').value, fixed);
+  const text = near ? (fixed ? '指定撤离' : '最近撤离') + ' ' + near.label + ' · ' + Math.round(near.meters) + '米' : '最近撤离: -';
+  $('#st-exfil').textContent = [text, travelText(view.speed, near?.meters), raidClock(s, view.detail, near?.meters, view.speed)].filter(Boolean).join(' · ');
+}
+
 let routeActive = false;
 let routeStart = null;
 let localRouteSignature = null;
@@ -8434,7 +8444,7 @@ function drawRoutePlan(plan, mapId) {
   $('#route-reset-stops').hidden = !routeStopDecisions.size && !skippedRouteTasks.size;
   const status = $('#route-status');
   status.textContent = next
-    ? `下一站 ${next.label} · ${Math.round(plan.legs[0].distance)} 米 · 剩余直线 ${Math.round(plan.totalDistance)} 米`
+    ? `下一站 ${next.label} · ${Math.round(plan.legs[0].distance)} 米 · 剩余直线 ${Math.round(plan.totalDistance)} 米 · ${travelText(view.speed, plan.legs[0].distance)}`
     : '本图暂无可规划的任务点或撤离终点';
   status.title = `${status.textContent}。撤离条件以游戏内列表为准。`;
   if (view.setRoute(plan, { onCancel: clearTaskRoute })) {

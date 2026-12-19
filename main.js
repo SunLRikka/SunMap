@@ -4368,6 +4368,7 @@ function applyRaidLogEvent(ev) {
   // 保留进场标志，手动截图处理和大地图热键也依赖它。
   if ((ev.type === 'game-starting' || ev.type === 'game-started') && countdownSeen && !enteredMap) {
     enteredMap = true;
+    broadcast({ raidStartedAt: ev.ts || Date.now() });
   }
   // 回放历史日志也会更新地图。补读的旧进场记录不能启动系统按键模拟。
   if (ev.type === 'game-started' && enteredMap && Number.isFinite(ev.ts)
@@ -4375,7 +4376,7 @@ function applyRaidLogEvent(ev) {
   feedRaidAlerts(ev);
   feedAutoShow(ev);
   // 回到菜单时结束战局，后续截图不再参与局内估值和清理。
-  if (ev.type === 'profile-selected') state.raidMapId = null;
+  if (ev.type === 'profile-selected') state.raidMapId = state.raidStartedAt = null;
   if (ev.type === 'profile-selected' && raidSeen) {
     // 进图时保留匹配期间核对过的携带清单，回到角色选择再结束本局。
     resetQuestPlan();
@@ -4453,6 +4454,7 @@ function applyRaidLogEvent(ev) {
     // 这里要是自己去查 RAIDCODE_TO_MAPKEY，人在疫区里会给你开普通工厂。
     const detail = mapsData.getByRaidCode(raidCode);
     state.raidMapId = detail?.id ?? null;
+    if (newRaid) state.raidStartedAt = null;
     if (!detail) {
       appLog(`UNMAPPED raidCode: ${raidCode} by ${ev.type} (日志里有这张图，但表里没有)`);
     } else if (detail.id !== state.mapId) {

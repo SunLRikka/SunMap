@@ -273,12 +273,12 @@ test('radar renderer tracks Training and PVP before auxiliary loads finish, and 
   assert.equal(view.getViewport().cx, view.proj.project(38, 0).x);
   assert.equal(view.heading.yawDeg, 180);
   assert.equal(document.getElementById('mini-nav-arrow').style.display, 'none');
-  assert.match(document.getElementById('mini-nav-caption').textContent, /^0m/);
+  assert.match(document.getElementById('mini-nav-info').textContent, /^0m/);
   const nextRoute = { ...route, points: route.points.slice(1) };
   push('Training', 'training-map', 38, { headingDeg: 180, localRoute: nextRoute });
   await tick();
   assert.equal(document.getElementById('mini-nav-arrow').style.display, '');
-  assert.match(document.getElementById('mini-nav-caption').textContent, /^102m · ↑/);
+  assert.match(document.getElementById('mini-nav-info').textContent, /^102m · ↑/);
   startup.resolve({ mapId: 'training-map', position: position(3) });
   push('PVP', 'pvp-map', 57, { quaternion: [0, 0, 0, 1], localRoute: route });
   await tick();
