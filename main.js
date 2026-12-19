@@ -3079,6 +3079,7 @@ function settingsDefaults() {
     // 开始匹配自动打开地图、一局结束自动最小化（默认关：会动窗口，交给用户自己决定）
     nearbyReminders: true,
     carryReminder: true,
+    privateQuests: false,
     autoShowMap: true,
     // 三狗追踪提醒（用户 2026-11-22）：**只做 PVE**（PVP/PVPS 明确不做）。
     // 开始匹配/进图时，若 eftarkov 追踪网站最近 3 次上报里有这张图，就响一声并弹提示。
@@ -8079,7 +8080,7 @@ function setupIpc() {
     // 自动开图开关：立刻生效（关掉时状态机自己复位，不会残留"以为在匹配"的状态）
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'autoShowMap') && autoShow) autoShow.setEnabled(patch.autoShowMap);
     // 勾选任务变了：同步给房间（队友的图上就有你的勾选）
-    if (patch && Object.prototype.hasOwnProperty.call(patch, 'quests')) pushQuests();
+    if (patch && (Object.hasOwn(patch, 'quests') || Object.hasOwn(patch, 'privateQuests'))) pushQuests();
     if (patch && ('nearQuestLimit' in patch || 'trackNonFir' in patch)) notifyLibraryCollectionChanged();
     if (['gameEdition', 'pveFaction', 'pvpFaction'].some(key => Object.hasOwn(patch || {}, key))) {
       pushQuests();
@@ -8960,6 +8961,8 @@ function pushPosition() {
 let blockedQuestObjectives;
 function pushQuests() {
   if (!room || !settings) return;
+  // 发送空快照同时覆盖在线队友与重连缓存，接收队友的任务仍由房间共享控制。
+  if (settings.privateQuests) return room.sendQuests([], null);
   const progress = questSlice(settings, currentGameMode());
   const selected = new Set(customQuestProgress.sharedChecked(progress.checked));
   const skipped = new Set(questPlan?.hidden);

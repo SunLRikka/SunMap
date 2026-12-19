@@ -1340,7 +1340,7 @@ function openSettings() {
   if ($('#set-minimize-to-tray')) $('#set-minimize-to-tray').checked = c.minimizeToTray === true;
   $('#set-alert-lead').value = c.alertLeadSec ?? 3;
   $('#set-nearby-reminders').checked = c.nearbyReminders !== false;
-  $('#set-preflight').checked = c.carryReminder !== false;
+  syncCarryPreferences();
   $('#set-auto-show-map').checked = !!c.autoShowMap;
   $('#set-auto-delete').checked = !!c.autoDeleteScreenshots;
   $('#set-mini-radar').checked = c.miniRadar !== false;
@@ -1664,9 +1664,17 @@ function mergeSettings(base, patch) {
 }
 
 /** 配置变了要立刻反映到主界面上（视图、顶栏按钮、任务面板） */
+function syncCarryPreferences() {
+  for (const input of document.querySelectorAll('[data-carry-pref]')) {
+    const key = input.dataset.carryPref;
+    input.checked = key === 'carryReminder' ? state.cfg[key] === false : !!state.cfg[key];
+  }
+}
+
 function applyPatchToViews(patch) {
   if (!patch) return;
   if (patch.carryReminder === false) $('#carry-check').close();
+  if ('carryReminder' in patch || 'privateQuests' in patch) syncCarryPreferences();
   if ('nearbyReminders' in patch) { clearTimeout(nearbyTimer); nearbyTimer = null; renderTaskRoute(); }
   if ('showTrader' in patch || Object.keys(patch).some(key => key.startsWith('mascot'))) syncMascots();
   if ('bossAreas' in patch || 'sniperScavNormal' in patch || 'markerPins' in patch || 'mascotBoss' in patch || 'mascotBossUnlocked' in patch) {
@@ -2513,7 +2521,7 @@ async function applyMainState(s) {
     const displayPatch = {};
     for (const key of ['sniperScavNormal', 'markerPins', 'mascotBoss', 'mascotBossUnlocked', 'mascotCompanions',
       'mascotHealth', 'mascotTreasure', 'mascotHealthCooldownMinutes', 'mascotHealthStatuses',
-      'showTrader', 'bossAreas', 'nearbyReminders', 'carryReminder']) {
+      'showTrader', 'bossAreas', 'nearbyReminders', 'carryReminder', 'privateQuests']) {
       if (Object.hasOwn(s.config || {}, key) && JSON.stringify(state.cfg[key]) !== JSON.stringify(s.config[key])) displayPatch[key] = s.config[key];
     }
     for (const key of ['communityNames', 'showHostCallouts', 'profitableConversionHints']) {
@@ -4675,6 +4683,21 @@ function initQuests() {
   });
   window.addEventListener('resize', resize);
   resize();
+  syncCarryPreferences();
+  for (const input of document.querySelectorAll('[data-carry-pref]')) {
+    input.onchange = async () => {
+      const key = input.dataset.carryPref;
+      const patch = { [key]: key === 'carryReminder' ? !input.checked : input.checked };
+      try {
+        await api.setConfig(patch);
+        Object.assign(state.cfg, patch);
+        applyPatchToViews(patch);
+      } catch {
+        syncCarryPreferences();
+        showQuestNotice('设置保存失败');
+      }
+    };
+  }
   $('#quest-restore').addEventListener('click', () => {
     quest.hiddenObjectives.clear(); publishQuestPlan(); refreshQuests(); refreshQuestCardForMap(true);
   });

@@ -246,6 +246,10 @@
           <button id="qcarry-only" type="button" aria-controls="quest-list" aria-expanded="true">仅看本图要带</button>
           <span id="qcarry-caret" class="qcarry-caret">▾</span>
         </div>
+        <div class="qcarry-switches">
+          <label><input type="checkbox" data-carry-pref="carryReminder"> 不提示本图要带（免打扰）</label>
+          <label><input type="checkbox" data-carry-pref="privateQuests"> 不同步自己的任务</label>
+        </div>
         <div id="qcarry-body" class="qcarry-body"></div>
       </div>
       <div class="quest-foot">
@@ -562,7 +566,8 @@
               <label class="row">默认倍率 <input type="number" id="set-mini-default-zoom" min="0.5" max="4" step="0.05" /></label>
               <label class="row">室内及刷点群倍率 <input type="number" id="set-mini-indoor-zoom" min="0.5" max="4" step="0.05" /></label>
               <label class="row"><input type="checkbox" id="set-nearby-reminders" /> 附近刷点提醒</label>
-              <label class="row"><input type="checkbox" id="set-preflight" /> 匹配地图后核对本图要带</label>
+              <label class="row"><input type="checkbox" data-carry-pref="carryReminder"> 不提示本图要带（免打扰）</label>
+              <label class="row"><input type="checkbox" data-carry-pref="privateQuests"> 不同步自己的任务</label>
               <label class="row"><input type="checkbox" id="set-auto-show-map" /> 匹配时打开，战局结束时关闭</label>
             </div>
           </section>
