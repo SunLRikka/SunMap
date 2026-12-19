@@ -919,57 +919,30 @@
   <dialog id="quest-shot-dialog">
     <div class="qs-wrap">
       <h2><img class="guide-avatar" src="./guides/camera.png" alt="" draggable="false">截图识别</h2>
-      <div class="qs-tabs" role="tablist" aria-label="识别类型">
-        <button type="button" id="qs-tab-task" class="qs-tab active" role="tab" aria-selected="true" aria-controls="qs-capture-panel" data-qs-tab="task">任务</button>
-        <button type="button" id="qs-tab-story" class="qs-tab" role="tab" aria-selected="false" aria-controls="qs-capture-panel" data-qs-tab="story">剧情进度</button>
-        <button type="button" id="qs-tab-hideout" class="qs-tab" role="tab" aria-selected="false" aria-controls="qs-capture-panel" data-qs-tab="hideout">藏身处等级</button>
-        <button type="button" id="qs-tab-stash" class="qs-tab" role="tab" aria-selected="false" aria-controls="stash-shot-panel" data-qs-tab="stash">仓库物品</button>
-        <button type="button" id="qs-tab-traders" class="qs-tab" role="tab" aria-selected="false" aria-controls="trader-shot-panel" data-qs-tab="traders">商人总览</button>
-      </div>
+      <div class="qs-tabs" role="tablist" aria-label="识别类型"></div>
+      <p class="qs-lead"></p>
       <div id="qs-tab-status" class="qs-status" role="status" hidden></div>
       <div id="qs-capture-panel" role="tabpanel" aria-labelledby="qs-tab-task">
-      <p class="qs-lead" id="qs-lead-story" hidden>打开 <b>角色 → 任务 → 剧情</b>，让章节名、主要目标和可选目标同屏，按 <b>游戏截图键</b> 或导入截图。<br>可连续截不同章节。在地图底部「任务」中核对后，才会补记所选前置步骤。</p>
       <div id="qs-task-modes" class="qs-modes" role="group" aria-label="截图来源">
         <button type="button" class="qs-mode active" data-qs-mode="character">角色 → 任务</button>
         <button type="button" class="qs-mode" data-qs-mode="trader">商人 → 任务</button>
       </div>
-      <p class="qs-lead" id="qs-lead-character">切到 <b>角色 → 任务</b>，露出完整任务名，按 <b>游戏截图键</b> 或导入截图。<br>长列表可滚动分次截图。此页只识别进行中的任务。</p>
-      <p class="qs-lead" id="qs-lead-trader" hidden>打开 <b>商人 → 任务</b>，截全左侧列表，按 <b>游戏截图键</b> 或导入截图。<br>
-        按行底色判状态：<i class="qs-dot qs-dot-active"></i>棕 = 正在做
-        <i class="qs-dot qs-dot-done"></i>蓝 = 已完成
-        <i class="qs-dot qs-dot-failed"></i>纯黑 = 失败
-        <i class="qs-dot qs-dot-locked"></i>暗红带锁 = 未解锁（跳过，不识别也不改进度）
-        <i class="qs-dot qs-dot-selected"></i>白 = 选中的那条（看最右上角的文字判断）。
-        切换模式会清空下面已收的截图。</p>
-      <p class="qs-lead" id="qs-lead-hideout" hidden>打开 <b>藏身处</b>，滚动底部设施栏，按 <b>游戏截图键</b> 或导入截图。<br>识别后核对各设施等级，确认后同步材料需求，可撤销。</p>
-      <p class="qs-lead" id="qs-lead-task-summary">识别后同步任务栏和任务线，跳过不确定的行。可撤销本次同步。</p>
       <div id="qs-grid" class="qs-grid"></div>
       <div id="qs-status" class="qs-status"></div>
-      <div class="qs-actions">
-        <button type="button" id="qs-import" class="qs-import">导入截图</button>
-        <button type="button" id="qs-cancel">取消</button>
-        <button type="button" id="qs-ok">确定</button>
-      </div>
       </div>
       <div id="stash-shot-panel" role="tabpanel" aria-labelledby="qs-tab-stash" hidden>
-      <p class="qs-lead">打开 <b>仓库或容器</b>，按 <b>游戏截图键</b> 收集，或导入截图。<br>滚动截图会合并重叠物品，无法对齐时取最大值。确认后只覆盖勾选物品的数量。</p>
 
       <div id="stash-shot-rows"></div>
       <details id="stash-shot-unresolved" hidden><summary>未识别文字</summary><pre></pre></details>
       <div id="stash-shot-status" class="qs-status" role="status"></div>
-      <div class="qs-actions"><button type="button" class="qs-import" id="stash-shot-pick">导入截图</button><button type="button" id="stash-shot-close">取消</button><button type="button" id="stash-shot-confirm" disabled>确认库存</button></div>
       </div>
       <div id="trader-shot-panel" class="trader-shot-panel" role="tabpanel" aria-labelledby="qs-tab-traders" hidden>
-        <p class="qs-lead">打开 <b>商人总览</b>，让 PMC 等级、商人头像和声望同屏，按 <b>游戏截图键</b> 或导入截图。<br>核对后保存勾选项，更新 <b id="trader-shot-mode"></b> 角色状态。</p>
+        <strong id="trader-shot-mode"></strong>
         <div id="trader-shot-grid" class="qs-grid"></div>
         <div class="player-status-review"></div>
         <div class="qs-status" role="status"></div>
-        <div class="qs-actions">
-          <button type="button" id="trader-shot-pick" class="qs-import">导入截图</button>
-          <button type="button" id="trader-shot-close">取消</button>
-          <button type="button" id="trader-shot-run" disabled>开始识别</button>
-        </div>
       </div>
+      <div class="qs-actions"></div>
     </div>
   </dialog>
 

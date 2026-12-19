@@ -1,0 +1,67 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { RECOGNITION_TABS, recognitionState, footerActions, leaveGuard, mountRecognitionShell } =
+  require('../renderer/common/recognition-shell.js');
+const html = fs.readFileSync('renderer/map.html', 'utf8');
+
+test('注册表生成全部面板入口，仅挂载一次浮条，底栏无遗留按钮', () => {
+  assert.deepEqual(Object.keys(RECOGNITION_TABS), ['task', 'story', 'hideout', 'stash', 'traders']);
+  assert.equal(RECOGNITION_TABS.story.queue, RECOGNITION_TABS.task.queue);
+  assert.doesNotMatch(html, /id="(?:qs-ok|qs-cancel|trader-shot-run|stash-shot-confirm)"/);
+  assert.equal(html.match(/class="qs-actions"/g).length, 1);
+  const el = () => ({ dataset: {}, children: [], setAttribute() {}, addEventListener() {},
+    append(node) { this.children.push(node); }, replaceChildren(...nodes) { this.children = nodes; } });
+  const nodes = new Map();
+  const dialog = { ownerDocument: { createElement: el }, querySelectorAll: () => [], querySelector(key) {
+    if (!nodes.has(key)) nodes.set(key, el());
+    return nodes.get(key);
+  } };
+  let bars = 0;
+  const render = mountRecognitionShell(dialog, {}, () => { bars++; });
+  assert.equal(bars, 1);
+  assert.deepEqual(nodes.get('.qs-tabs').children.map(n => n.dataset.qsTab), Object.keys(RECOGNITION_TABS));
+  for (const tab of Object.keys(RECOGNITION_TABS)) {
+    render(tab, tab, 'collecting', { files: 1 });
+    assert.equal(nodes.get('.qs-lead').textContent.split('\n').length, 2);
+    assert.deepEqual(nodes.get('.qs-actions').children.map(n => n.dataset.action), ['import', 'close', 'scan']);
+    render(tab, tab, 'review', { count: 1 });
+    assert.deepEqual(nodes.get('.qs-actions').children.map(n => n.dataset.action), ['close', 'apply']);
+  }
+});
+
+for (const [tab, meta] of Object.entries(RECOGNITION_TABS)) {
+  test(tab + ' 元数据、状态底栏和避让守卫', () => {
+    assert.ok(meta.label && meta.apply && html.includes('id="' + meta.panel + '"'));
+    assert.ok(meta.queue === null || ['task', 'hideout', 'stash'].includes(meta.queue));
+    assert.equal(meta.guide.length, 2);
+    assert.match(meta.guide[0], /游戏截图键.*导入截图/);
+    const states = {
+      idle: ['close', 'start'], collecting: ['import', 'close', 'scan'], recognizing: ['close'],
+      review: ['close', 'apply'], applied: meta.undo ? ['undo', 'close'] : ['close'],
+    };
+    for (const [stage, ids] of Object.entries(states)) {
+      const actions = footerActions(tab, stage, { count: 2 });
+      assert.deepEqual(actions.map(a => a.id), ids);
+      assert.equal(new Set(actions.map(a => a.label)).size, actions.length);
+      assert.ok(footerActions(tab, stage, { busy: true }).every(a => a.disabled));
+      for (const intent of ['switch', 'close', 'background']) {
+        assert.equal(leaveGuard(stage, intent, { busy: true }), 'block');
+        assert.equal(leaveGuard(stage, intent, { switching: true }), 'block');
+        const blocked = intent !== 'close' && ['review', 'applied'].includes(stage);
+        assert.equal(leaveGuard(stage, intent), blocked ? 'block' : 'allow');
+      }
+    }
+    assert.ok(footerActions(tab, 'collecting', { files: 0 }).at(-1).disabled);
+    assert.ok(footerActions(tab, 'review', { count: 1, canApply: false }).at(-1).disabled);
+  });
+}
+
+test('后台作业不会覆盖当前核对，剧情无勾选只显示关闭', () => {
+  const sequence = [{}, { capturing: true }, { pending: true }, { stage: 'review', pending: true }, { stage: 'applied' }];
+  assert.deepEqual(sequence.map(recognitionState), ['idle', 'collecting', 'recognizing', 'review', 'applied']);
+  assert.equal(recognitionState({ stage: 'recognizing', pending: false }), 'idle');
+  for (const intent of ['switch', 'close']) assert.equal(leaveGuard('collecting', intent, { files: 1 }), 'confirm');
+  assert.equal(leaveGuard('collecting', 'background', { files: 1 }), 'block');
+  assert.deepEqual(footerActions('story', 'review', { count: 0 }).map(a => a.label), ['关闭']);
+});

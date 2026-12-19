@@ -198,8 +198,7 @@ export function mountPlayerStatusEditor(container, { mode, context, api, traderN
   return section;
 }
 
-export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, currentStatus }) {
-  const scan = panel.querySelector('#trader-shot-run');
+export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, currentStatus, onReview, onApplied }) {
   const message = panel.querySelector('[role="status"]');
   const review = panel.querySelector('.player-status-review');
   panel.querySelector('#trader-shot-mode').textContent = labels[mode] || mode;
@@ -208,7 +207,6 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
   let busy = false;
   function setBusy(value) {
     busy = value;
-    scan.disabled = value;
     const fields = review.querySelector('fieldset');
     if (fields) fields.disabled = value;
     onBusy(value);
@@ -226,6 +224,7 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
       if (result?.canceled) { message.textContent = ''; return; }
       if (!Array.isArray(result?.screenshots)) throw new Error('没有返回识别结果');
       showReview(result.screenshots);
+      onReview?.(!!review.querySelector('[data-proposal]'));
       message.textContent = '';
     } catch (error) {
       message.textContent = '截图识别失败。' + (error?.message || '');
@@ -247,9 +246,7 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
     review.innerHTML = '<form novalidate><fieldset><legend>核对识别结果</legend>' +
       '<p class="muted">勾选并修正要采用的结果。空白字段会保留原值。</p>' +
       (count ? '<div class="player-status-actions"><button type="button" data-select="all">全选</button>' +
-        '<button type="button" data-select="none">全不选</button></div>' : '') + groups +
-      '<div class="player-status-actions">' + (count ? '<button type="submit">保存勾选结果</button>' : '') +
-      '<button type="button" data-dismiss>关闭结果</button></div></fieldset></form>';
+        '<button type="button" data-select="none">全不选</button></div>' : '') + groups + '</fieldset></form>';
     for (const button of review.querySelectorAll('[data-select]')) {
       button.addEventListener('click', () => {
         for (const input of review.querySelectorAll('[name="apply"]')) input.checked = button.dataset.select === 'all';
@@ -288,7 +285,6 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
       }
 
     }
-    review.querySelector('[data-dismiss]').addEventListener('click', () => { review.replaceChildren(); scan.focus(); });
     review.querySelector('form').addEventListener('submit', async event => {
       event.preventDefault();
       if (busy) return;
@@ -307,6 +303,7 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
         await api.applyTraderStatusScan(mode, rows);
         review.replaceChildren();
         message.textContent = '已保存 ' + (labels[mode] || mode) + ' 角色状态。';
+        onApplied?.();
       } catch (error) {
         message.textContent = error.message;
       } finally {

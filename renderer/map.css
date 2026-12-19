@@ -748,7 +748,7 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 #quest-shot-dialog { width: min(760px, 94vw); }
 .qs-wrap h2 { font-size: 15px; margin-bottom: 6px; }
 .qs-lead { font-size: 13px; color: #b6c6d9; line-height: 1.8; margin-bottom: 10px; }
-.qs-lead b { color: var(--accent); }
+.qs-lead { white-space: pre-line; }
 /* 两种截图来源：角色页只认名字，商人页按行底色判状态 */
 .qs-modes { display: flex; gap: 6px; margin: 2px 0 10px; }
 .qs-mode {

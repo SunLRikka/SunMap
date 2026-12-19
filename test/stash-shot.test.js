@@ -207,7 +207,9 @@ test('主窗口 UI 生命周期、采集和确认的 preload 入口已接通', (
   assert.match(main, /ipcMain.handle\('quest-inventory:stash-confirm', confirmStashShot\)/);
   assert.match(preload, /questInventoryStashPreview:.*roiMode.*screenshotIds.*quest-inventory:stash-preview/);
   assert.match(preload, /questInventoryStashConfirm:.*quest-inventory:stash-confirm/);
-  for (const id of ['qs-tab-stash', 'stash-shot-pick', 'stash-shot-confirm', 'stash-shot-panel']) assert.ok(html.includes('id="' + id + '"'));
+  assert.match(html, /id="stash-shot-panel"/);
+  assert.doesNotMatch(html, /id="stash-shot-(pick|confirm)"/);
+  assert.match(renderer, /await api\.importQuestShots\(\)/);
   assert.match(html, /common\/stash-shot-ui\.js/);
   assert.match(html, /common\/stash-shot-ui\.css/);
   assert.match(renderer, /AquaStashShotUI\??\.wire/);
@@ -256,17 +258,16 @@ function uiFixture() {
   const make = (tag, id, parent) => { const node = doc.createElement(tag); if (id) node.id = id; parent.append(node); return node; };
   const panel = doc.createElement('div');
   make('p', '', panel);
-  const actions = make('div', '', panel), pick = make('button', 'stash-shot-pick', actions);
   const rows = make('div', 'stash-shot-rows', panel), review = make('details', 'stash-shot-unresolved', panel);
   make('summary', '', review); make('pre', '', review);
   make('div', 'stash-shot-status', panel);
-  const footer = make('div', '', panel), confirm = make('button', 'stash-shot-confirm', footer);
-  return { panel, pick, rows, confirm };
+  return { panel, rows };
 }
 
 test('仓库 UI：自动收图可选择，手选保留，数量编辑、选中状态和确认写入同步', async () => {
   const { wire } = require('../renderer/common/stash-shot-ui');
-  const { panel, pick, rows, confirm } = uiFixture();
+  const { panel, rows } = uiFixture();
+  let canApply;
   const requests = [], confirmed = [];
   let listener, stopped = 0, unsubscribed = 0, imported = 0;
   const api = {
@@ -290,10 +291,10 @@ test('仓库 UI：自动收图可选择，手选保留，数量编辑、选中�
   let seq = 0;
   const jobs = createScanJobs({ makeId: () => 'stash-' + (++seq) });
   const closeCalls = [];
-  const state = wire({ api, panel, jobs, getMode: () => 'pve', onSubmitted: () => state.deactivate(),
+  const state = wire({ api, panel, jobs, onState: next => { canApply = next.canApply; }, getMode: () => 'pve', onSubmitted: () => state.deactivate(),
     async onConfirmed(result) {
       assert.equal(rows.children.length, 0);
-      assert.equal(confirm.disabled, true);
+      assert.equal(!canApply, true);
       assert.equal(await state.deactivate(), true);
       closeCalls.push(result);
     } });
@@ -302,10 +303,9 @@ test('仓库 UI：自动收图可选择，手选保留，数量编辑、选中�
   const fileTiles = panel.querySelectorAll('.stash-shot-file');
   assert.equal(fileTiles.length, 2);
   const fileToggle = fileTiles[1].querySelector('input'); fileToggle.checked = false; fileToggle.dispatch('change');
-  const scan = panel.querySelectorAll('button').find(btn => btn.textContent === '开始识别');
   // The fake DOM doesn't initialize select.value automatically.
   panel.querySelector('select').value = 'container';
-  await scan.dispatch('click');
+  await state.scan();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(requests[0], { mode: 'pve', roiMode: 'container', requestId: 'stash-1', screenshotIds: ['first.png'] });
   assert.equal(rows.querySelectorAll('.stash-shot-card').length, 0);
@@ -319,17 +319,17 @@ test('仓库 UI：自动收图可选择，手选保留，数量编辑、选中�
   assert.deepEqual(cards.map(card => card.querySelectorAll('input')[0].checked), [true, false, false]);
   const value = cards[0].querySelectorAll('input')[1]; value.value = '4'; value.dispatch('input');
   assert.equal(cards[0].querySelector('.stash-shot-delta').textContent, '+3');
-  await confirm.dispatch('click');
+  await state.apply();
   assert.deepEqual(confirmed[0], { mode: 'pve', rows: [{ itemId: 'a', total: 4, fir: 1 }] });
   assert.equal(closeCalls.length, 1);
   assert.equal(closeCalls[0].mode, 'pve');
   assert.equal(closeCalls[0].count, 1);
   await state.activate();
-  await pick.dispatch('click');
+  await api.importQuestShots();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(imported, 1);
   assert.equal(requests.length, 1);
-  await scan.dispatch('click');
+  await state.scan();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(requests[1], { mode: 'pve', roiMode: 'container', requestId: 'stash-2', screenshotIds: ['first.png', 'import-1.jpg'] });
   assert.equal(await state.deactivate(), true);
@@ -522,7 +522,8 @@ test('无法对齐时 FIR 与总数各取最大，并与容器累计', () => {
 
 test('独立 UI 智能、带√及全部同步口径，保留库存下降和堆叠保护', async () => {
   const { wire } = require('../renderer/common/stash-shot-ui');
-  const { panel, pick, rows, confirm } = uiFixture();
+  const { panel, rows } = uiFixture();
+  let canApply;
   const submitted = [];
   const api = {
     stashShotState: async () => ({ active: true, files: [{ name: 'first.png' }] }),
@@ -537,9 +538,9 @@ test('独立 UI 智能、带√及全部同步口径，保留库存下降和堆�
   };
   const { createScanJobs } = require('../renderer/common/ocr-scan-jobs');
   const jobs = createScanJobs({ makeId: () => 'stash-1' });
-  const state = wire({ api, panel, jobs, getMode: () => 'pve' });
+  const state = wire({ api, panel, jobs, onState: next => { canApply = next.canApply; }, getMode: () => 'pve' });
   await state.activate();
-  await panel.querySelectorAll('button').find(btn => btn.textContent === '开始识别').dispatch('click');
+  await state.scan();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(state.openReview(jobs.get('stash')), true);
   const select = panel.querySelector('.stash-shot-count-mode');
@@ -551,14 +552,14 @@ test('独立 UI 智能、带√及全部同步口径，保留库存下降和堆�
   assert.deepEqual(values(), [[5, 2, false], [4, 1, true], [7, 4, false], [2, 0, false]]);
   select.value = 'fir'; select.dispatch('change');
   assert.deepEqual(values(), [[5, 2, false], [4, 1, true], [7, 4, false], [2, 0, false]]);
-  assert.equal(confirm.disabled, false);
+  assert.equal(!canApply, false);
   const [, total, fir] = rows.querySelectorAll('.stash-shot-card')[1].querySelectorAll('input');
   fir.value = '5'; fir.dispatch('input');
-  assert.equal(confirm.disabled, true);
+  assert.equal(!canApply, true);
   total.value = '6'; total.dispatch('input');
   select.value = 'all'; select.dispatch('change');
   assert.deepEqual(values(), [[5, 2, false], [6, 5, true], [7, 4, false], [2, 0, true]]);
-  await confirm.dispatch('click');
+  await state.apply();
   assert.deepEqual(submitted[0].rows, [{ itemId: 'b', total: 6, fir: 5 }, { itemId: 'd', total: 2, fir: 0 }]);
 });
 
