@@ -88,8 +88,8 @@ const check = report.check;
     return {
       open: dlg.open,
       modes,
-      charLead: !document.querySelector('#qs-lead-character').hidden,
-      traderLead: !document.querySelector('#qs-lead-trader').hidden,
+      charLead: document.querySelector('.qs-lead').textContent.includes('角色 → 任务'),
+      traderLead: document.querySelector('.qs-lead').textContent.includes('商人 → 任务'),
       grid: (document.querySelector('#qs-grid') || {}).textContent || '',
       allText: document.querySelector('.qs-wrap').textContent,
     };
@@ -99,15 +99,8 @@ const check = report.check;
     init.modes.length === 2 && init.modes.some((m) => m.mode === 'character' && m.active) && init.modes.some((m) => m.mode === 'trader'),
     JSON.stringify(init.modes));
   check('默认只显示角色页说明', init.charLead === true && init.traderLead === false);
-  const lead = await ev(`(() => { const t = document.querySelector('#qs-lead-trader').textContent;
-    return /棕/.test(t) && /蓝/.test(t) && /黑/.test(t) && /白/.test(t) && /最右上角/.test(t); })()`);
-  check('商人页说明写全了四种底色 + 右上角判断', lead === true);
-  const lockLeadText = await ev(`document.querySelector('#qs-lead-trader').textContent.replace(/\s+/g, ' ')`);
-  check('只有纯黑算失败，暗红带锁写明跳过',
-    /纯黑/.test(lockLeadText) && /不想做\/失败/.test(lockLeadText) && /未解锁/.test(lockLeadText),
-    String(lockLeadText).slice(0, 120));
-  check('界面上没有「最多 12 张」', !/最多 12 张/.test(init.allText) && /不限张数/.test(init.allText));
-  check('空状态提示跟着角色模式走', /角色 → 任务/.test(init.grid), init.grid.trim().slice(0, 40));
+  check('界面上没有「最多 12 张」', !/最多 12 张/.test(init.allText));
+  check('空状态提示提供游戏截图键和手动导入', /游戏截图键.*导入/.test(init.grid), init.grid.trim().slice(0, 40));
 
   const st0 = await ev(`window.api.questShotState()`);
   check('主进程会话已开，模式=角色，且不限张数',
@@ -119,16 +112,23 @@ const check = report.check;
   await sleep(500);
   const trader = await ev(`(() => ({
     active: document.querySelector('.qs-mode.active').dataset.qsMode,
-    charLead: !document.querySelector('#qs-lead-character').hidden,
-    traderLead: !document.querySelector('#qs-lead-trader').hidden,
+    charLead: document.querySelector('.qs-lead').textContent.includes('角色 → 任务'),
+    traderLead: document.querySelector('.qs-lead').textContent.includes('商人 → 任务'),
     grid: (document.querySelector('#qs-grid') || {}).textContent || '',
   }))()`);
+  const lead = await ev(`(() => { const t = document.querySelector('.qs-lead').textContent;
+    return /棕/.test(t) && /蓝/.test(t) && /黑/.test(t) && /白/.test(t) && /右上角/.test(t); })()`);
+  check('商人页说明写全了四种底色 + 右上角判断', lead === true);
+  const lockLeadText = await ev(`document.querySelector('.qs-lead').textContent`);
+  check('只有纯黑算失败，暗红带锁写明跳过',
+    /纯黑/.test(lockLeadText) && /暗红带锁跳过/.test(lockLeadText),
+    String(lockLeadText).slice(0, 120));
   const st1 = await ev(`window.api.questShotState()`);
   check('切到商人模式：按钮高亮 / 说明换掉 / 已收截图清空',
     trader.active === 'trader' && trader.charLead === false && trader.traderLead === true && st1.files.length === 0,
     `active=${trader.active} files=${st1.files.length}`);
   check('主进程会话模式跟着切成 trader', st1 && st1.active === true && st1.mode === 'trader', JSON.stringify(st1));
-  check('空状态提示跟着商人模式走', /商人 → 任务/.test(trader.grid), trader.grid.trim().slice(0, 40));
+  check('空状态提示提供游戏截图键和手动导入', /游戏截图键.*导入/.test(trader.grid), trader.grid.trim().slice(0, 40));
 
   // 切回角色模式
   await ev(`document.querySelector('[data-qs-mode="character"]').click()`);
@@ -138,7 +138,7 @@ const check = report.check;
     st2 && st2.mode === 'character' && st2.active === true, JSON.stringify(st2));
 
   // 取消：会话要真的关掉，不然会一直收玩家之后的每一张截图
-  await ev(`document.querySelector('#qs-cancel').click()`);
+  await ev(`document.querySelector('.qs-actions [data-action=close]').click()`);
   await sleep(400);
   const closed = await ev(`({ open: document.querySelector('#quest-shot-dialog').open })`);
   const st3 = await ev(`window.api.questShotState()`);

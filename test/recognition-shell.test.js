@@ -5,6 +5,19 @@ const { RECOGNITION_TABS, recognitionState, footerActions, leaveGuard, mountReco
   require('../renderer/common/recognition-shell.js');
 const html = fs.readFileSync('renderer/map.html', 'utf8');
 
+test('既有验收脚本通过共享底栏和卡片定位，保持可执行语法', () => {
+  const scripts = ['prestige-resources', 'quest-shot-modes', 'settings-live'].map(name => {
+    const source = fs.readFileSync('tools/verify-' + name + '.js', 'utf8');
+    new (require('node:vm').Script)(source);
+    return source;
+  }).join('\n');
+  const ids = new Set(['collecting', 'review'].flatMap(stage => footerActions('story', stage, { count: 1 }).map(a => a.id)));
+  for (const id of ids) assert.ok(scripts.includes('.qs-actions [data-action=' + id + ']'));
+  assert.match(scripts, /\.facility-tile/);
+  assert.match(scripts, /\.trader-tile/);
+  assert.doesNotMatch(scripts, /#qs-(ok|cancel|lead-|import)|\.compact-trader|\.hl-stepper|#set-hideout-levels select/);
+});
+
 test('注册表生成全部面板入口，仅挂载一次浮条，底栏无遗留按钮', () => {
   assert.deepEqual(Object.keys(RECOGNITION_TABS), ['task', 'story', 'hideout', 'stash', 'traders']);
   assert.equal(RECOGNITION_TABS.story.queue, RECOGNITION_TABS.task.queue);
