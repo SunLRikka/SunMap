@@ -3094,7 +3094,9 @@ function settingsDefaults() {
     minimizeToTray: false,
     sound: true,
     raidMinutes: {}, raidWarningMode: 'dynamic', keepRaidTrail: false,
-    raidStallAlerts: true,                // 声音提示（只用于战局：开始匹配 / 匹配到了 / 进图倒计时最后几秒）
+    raidStallAlerts: true,
+    facilityOrder: 'game',
+    nearQuestLimit: 3, trackNonFir: true,
     alertLeadSec: 3,            // 进图倒计时"最后几秒"开始提示（1~10 秒）
     // 自动更新（用户 2026-12-01）：启动后台查一次 GitHub Release，有新版本就提示。
     // 这是本项目**唯一**的联网行为，所以必须能关 —— 关了就连检查请求都不发。
@@ -3387,7 +3389,10 @@ function loadSettings() {
   // 一次性迁移：0.18 是"每个任务一个颜色 + 实心圆点"时代的老默认值，现在任务标记
   // 统一成图例的橘色半透明样式。只搬"恰好还是老默认"的存档，
   // 用户自己调过的数值（0.20/0.30…）不动。
-  if (merged.quests && Number(merged.quests.opacity) === 0.18) merged.quests.opacity = defaults.quests.opacity;
+  if (!merged.questOpacityMigrated) {
+    merged.questOpacityMigrated = true;
+    if (merged.quests && Number(merged.quests.opacity) === 0.18) merged.quests.opacity = defaults.quests.opacity;
+  }
   // 一次性迁移：任务侧边栏那三个筛选（本图 / 有地点 / 已勾选）的出厂值改成"一个都不选"。
   // 光改 defaults 对老存档没用 —— settings.json 存的是整份合并结果，三个键早就写进去了
   // （上一版出厂值全是 true）。用 filtersRev 标记只搬一次：搬完用户自己勾的会保留。

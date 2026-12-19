@@ -1355,6 +1355,8 @@ function openSettings() {
   renderGameModeNow();
   syncModeButtons();
   $('#set-sound').checked = c.sound !== false;
+  $('#set-raid-stall-alerts').checked = c.raidStallAlerts !== false;
+  $('#set-facility-order').value = c.facilityOrder === 'built' ? 'built' : 'game';
   if ($('#set-minimize-to-tray')) $('#set-minimize-to-tray').checked = c.minimizeToTray === true;
   $('#set-alert-lead').value = c.alertLeadSec ?? 3;
   $('#set-nearby-reminders').checked = c.nearbyReminders !== false;
@@ -2218,7 +2220,14 @@ function bindLiveSettings() {
     const el = $(f.sel);
     if (!el) continue;
     const ev = liveEventFor(el);
-    el.addEventListener(ev, () => scheduleLive(f.sel, ev === 'change'));
+    // 仅连续拖动需要节流，勾选或切换后立即关闭设置也要保留最后一次选择。
+    el.addEventListener(ev, () => scheduleLive(f.sel, el.type !== 'range'));
+    if (el.type === 'range') el.addEventListener('change', () => {
+      if (!liveTimers.has(f.sel)) return;
+      clearTimeout(liveTimers.get(f.sel));
+      liveTimers.delete(f.sel);
+      applyControlNow(f.sel);
+    });
   }
   // 自检 / CDP 验收用：把"设置页的每个控件都能立刻生效"变成可断言的东西
   window.__settings = {

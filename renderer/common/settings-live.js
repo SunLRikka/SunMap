@@ -44,6 +44,7 @@ export const LIVE_FIELDS = [
   { sel: '#set-game-mode', path: 'gameMode', kind: 'str' },
   { sel: '#set-sound', path: 'sound', kind: 'bool' },
   { sel: '#set-raid-stall-alerts', path: 'raidStallAlerts', kind: 'bool' },
+  { sel: '#set-facility-order', path: 'facilityOrder', kind: 'str' },
   { sel: '#set-minimize-to-tray', path: 'minimizeToTray', kind: 'bool' },
   { sel: '#set-alert-lead', path: 'alertLeadSec', kind: 'int', min: 1, max: 10, fallback: 3 },
   { sel: '#set-nearby-reminders', path: 'nearbyReminders', kind: 'bool' },
@@ -145,7 +146,7 @@ export const LIVE_ACTIONS = [
   '#set-mini-hotkey-capture',
   '#set-route-toggle-capture', '#set-route-complete-capture',
   '#settings-about', '#price-clear', '#price-search', '#price-filter', '#price-mode', '#price-plan', '#price-plan-name', '#price-copy', '#price-delete', '#price-add', '#price-value', '#price-save', '#show-trader',
-  '#settings-player-status', '#set-facility-order', '#settings-hideout-scan', '#settings-hideout-reset', '#settings-close',
+  '#settings-player-status', '#settings-hideout-scan', '#settings-hideout-reset', '#settings-close',
   '#room-test', '#room-connect', '#room-disconnect',
   // 成员颜色与动态队友列表共用 map.js 的校验和即时预览。
   '#set-member-color', '#set-member-color-reset',
