@@ -358,6 +358,15 @@ async function init() {
       }
     };
   }
+  $('#nearQuestLimit').onchange = event => {
+    const nearQuestLimit = Math.min(999, Math.max(0, Math.trunc(event.target.valueAsNumber || 0)));
+    event.target.value = state.cfg.nearQuestLimit = nearQuestLimit;
+    api.setConfig({ nearQuestLimit });
+  };
+  $('#trackNonFir').onchange = event => {
+    state.cfg.trackNonFir = event.target.checked;
+    api.setConfig({ trackNonFir: event.target.checked });
+  };
   $('#settings-player-status').addEventListener('click', () => {
     $('#settings-dialog').close();
     api.openLibrary({ tab: 'player-status' });
@@ -1854,6 +1863,8 @@ function profileStashLocked() {
 }
 
 function renderProfile() {
+  $('#nearQuestLimit').value = state.cfg.nearQuestLimit ?? 3;
+  $('#trackNonFir').checked = state.cfg.trackNonFir !== false;
   for (const key of ['gameEdition', 'pveFaction', 'pvpFaction']) {
     $('#' + key).value = state.cfg[key] || (key === 'gameEdition' ? '白边' : 'USEC');
   }

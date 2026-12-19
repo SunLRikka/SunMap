@@ -73,7 +73,8 @@ let appLogFlushing = null;
 
 const mapsData = require('./src/maps-data');
 const questsData = require('./src/quests-data');
-const { stashLocked, effectiveLevels } = require('./src/quest-profile');
+const { profileKey, stashLocked, effectiveLevels } = require('./src/quest-profile');
+const { planTaskNeeds } = require('./src/quest-planning');
 const { createCustomQuestProgressStore } = require('./src/custom-quest-progress');
 const annotations = require('./src/annotations');
 const { TRAY_ICON_PNG_B64 } = require('./src/tray-icon');
@@ -6267,6 +6268,7 @@ function applyTraderStatusScan(event, mode, rows) {
 
 function allEffectiveLevels() {
   const modes = hideoutLevelStore.read(settings?.hideoutLevelsByMode).byMode;
+  if (!stashLocked(settings)) return modes;
   return Object.fromEntries(Object.entries(modes).map(([mode, levels]) => [mode, effectiveLevels(levels, settings)]));
 }
 
@@ -6278,6 +6280,8 @@ function libraryCollectionState(event) {
   if (!reqDump) throw new Error('Collection requirements unavailable');
   const taskNeeds = allTaskNeedRowsFor({ dump: reqDump, tasks: ensureQuestTasks(), mode,
     doneIds: inventoryDoneIds(mode), completedObjectives: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode), inventory });
+  planTaskNeeds(taskNeeds, ensureQuestTasks(), { done: inventoryDoneIds(mode),
+    checked: settings.quests?.byMode?.[mode]?.checked, faction: profileKey(settings, mode).faction }, settings);
   ensureEconIndex();
   const stashRows = Object.entries(inventory.byMode[mode]).flatMap(([id, { total, fir }]) => {
     const item = econById?.get(id);
@@ -8027,7 +8031,10 @@ function setupIpc() {
       if (itemId && (changes || objectiveChanged) && !changes?.some(change => change.itemId === itemId)) {
         refreshOcrInventory({ mode: inventoryMode, itemId });
       }
-      if (objectiveChanged) notifyLibraryCollectionChanged();
+      const previous = previousQuests?.byMode?.[inventoryMode], current = settings.quests?.byMode?.[inventoryMode];
+      if (objectiveChanged || JSON.stringify([previous?.checked, previous?.done]) !== JSON.stringify([current?.checked, current?.done])) {
+        notifyLibraryCollectionChanged();
+      }
     }
     // 图例单独倍率：只收 1~4 的整数，其余丢掉（渲染层会传整个 map 过来，这里再兜一层）
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'markerGroupScales')) {
@@ -8073,6 +8080,7 @@ function setupIpc() {
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'autoShowMap') && autoShow) autoShow.setEnabled(patch.autoShowMap);
     // 勾选任务变了：同步给房间（队友的图上就有你的勾选）
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'quests')) pushQuests();
+    if (patch && ('nearQuestLimit' in patch || 'trackNonFir' in patch)) notifyLibraryCollectionChanged();
     if (['gameEdition', 'pveFaction', 'pvpFaction'].some(key => Object.hasOwn(patch || {}, key))) {
       pushQuests();
       notifyLibraryCollectionChanged();
