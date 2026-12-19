@@ -213,7 +213,7 @@ async function syncQuestLayer(mapId, key, cfg) {
       for (const id of ids) addOwner(id, pid);
     }
     const traders = new Map((dump.traders || []).map((t) => [t.id, t]));
-    const tasks = tasksForMode(dump.tasks || [], cfg.mode || 'regular');
+    const tasks = tasksForMode(dump.tasks || [], cfg.mode || 'regular', cfg.profile);
     const hidden = new Set([...(cfg.hiddenObjectives || []), ...blockedQuestObjectives(tasks, cfg.completedObjectives)]);
     const suppressed = new Map([['', hidden], ...(cfg.peerPlans || []).map(([id, ids]) => [id, new Set(ids)])]);
     for (const task of tasks) {
@@ -243,7 +243,7 @@ async function syncQuestLayer(mapId, key, cfg) {
  */
 async function maybeSyncQuests(mapId) {
   const hidden = questCfg.hiddenObjectives ? [...questCfg.hiddenObjectives].sort().join(',') : '';
-  const want = `${mapId}|${questCfg.mode}|${questCfg.checked.slice().sort().join(',')}|${questCfg.showKill ? 1 : 0}|${questsFingerprint(questCfg.peerQuests)}|${hidden}|${JSON.stringify(questCfg.peerPlans)}|${questCfg.names}`;
+  const want = `${mapId}|${JSON.stringify(questCfg.profile)}|${questCfg.mode}|${questCfg.checked.slice().sort().join(',')}|${questCfg.showKill ? 1 : 0}|${questsFingerprint(questCfg.peerQuests)}|${hidden}|${JSON.stringify(questCfg.peerPlans)}|${questCfg.names}`;
   if (want === questKey) return;
   questKey = want; // 先记下：同一张图/同一份勾选的并发推送只算一次
   await syncQuestLayer(mapId, want, questCfg);
@@ -365,6 +365,7 @@ async function applyState(s, superseded) {
     const progress = progressOf(q, s.gameMode);
     questCfg = {
       mode: s.gameMode || 'regular',
+      profile: { gameEdition: s.config.gameEdition, pveFaction: s.config.pveFaction, pvpFaction: s.config.pvpFaction },
       names: globalThis.AquaDisplayNames.activeNameSignature(s.config.nameSchemes),
       checked: checkedOf(q, s.gameMode),
       showKill: !!q.showKill,

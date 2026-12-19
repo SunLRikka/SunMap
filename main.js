@@ -73,6 +73,7 @@ let appLogFlushing = null;
 
 const mapsData = require('./src/maps-data');
 const questsData = require('./src/quests-data');
+const { stashLocked, effectiveLevels } = require('./src/quest-profile');
 const { createCustomQuestProgressStore } = require('./src/custom-quest-progress');
 const annotations = require('./src/annotations');
 const { TRAY_ICON_PNG_B64 } = require('./src/tray-icon');
@@ -1595,8 +1596,8 @@ function clearEconIndexes() {
 
 /** 当前生效的模式键（主进程各处读"这个模式的进度/等级"都用它） */
 function effectiveHideoutLevels(mode) {
-  try { return hideoutLevelStore.read(settings?.hideoutLevelsByMode).byMode[mode] || {}; }
-  catch (error) { appLog('[hideout] 等级读取失败：' + error.message); return hideoutSlice(settings, mode); }
+  try { return effectiveLevels(hideoutLevelStore.read(settings?.hideoutLevelsByMode).byMode[mode] || {}, settings); }
+  catch (error) { appLog('[hideout] 等级读取失败：' + error.message); return effectiveLevels(hideoutSlice(settings, mode), settings); }
 }
 
 function currentGameMode() {
@@ -1667,7 +1668,7 @@ function inventoryDoneIds(mode) {
   const progress = questSlice(settings, mode);
   const done = new Set(progress.done);
   if (settings.prestigeByMode?.[mode]?.prestigeLevel) {
-    for (const id of completedPrestigeIds(ensureQuestCatalog().forMode(mode), mode, settings.prestigeByMode)) done.add(id);
+    for (const id of completedPrestigeIds(ensureQuestCatalog().forMode(mode, settings), mode, settings.prestigeByMode)) done.add(id);
   }
   return done;
 }
@@ -1869,7 +1870,7 @@ function reconcileQuestInventoryProgress(previousQuests, onlyMode) {
   if (!requests.length) return null;
   ensureNeedsIndex();
   const catalog = ensureQuestCatalog();
-  return questInventoryStore.reconcileDoneBatch(requests.map(request => ({ ...request, dump: reqDump, tasks: catalog.forMode(request.mode) })));
+  return questInventoryStore.reconcileDoneBatch(requests.map(request => ({ ...request, dump: reqDump, tasks: catalog.forMode(request.mode, settings) })));
 }
 
 function notifyInventoryChanged(changed) {
@@ -2405,7 +2406,7 @@ async function questShotTakeFile(fileName, importedPath) {
 
 /** 懒加载任务表（只读 data/quests-dump.json，和渲染层同一份数据） */
 function ensureQuestTasks() {
-  return ensureQuestCatalog().forMode(currentGameMode());
+  return ensureQuestCatalog().forMode(currentGameMode(), settings);
 }
 
 function ensureQuestCatalog() {
@@ -3164,6 +3165,7 @@ function settingsDefaults() {
       'g-access': false, 'g-threat': false, 'g-extract': true,
     },
     // 任务侧边栏：勾选的任务 id + 面板状态（由渲染层管理，这里只给默认值）
+    gameEdition: '白边', pveFaction: 'USEC', pvpFaction: 'USEC',
     quests: {
       // 进度按模式分开存（用户 2026-11-12："PVPS，PVP，PVE的任务和藏身处等级分开处理"）。
       // 三套模式 = 三份独立存档：赛季角色和常规角色的任务进度毫无关系，
@@ -6263,6 +6265,11 @@ function applyTraderStatusScan(event, mode, rows) {
   return status;
 }
 
+function allEffectiveLevels() {
+  const modes = hideoutLevelStore.read(settings?.hideoutLevelsByMode).byMode;
+  return Object.fromEntries(Object.entries(modes).map(([mode, levels]) => [mode, effectiveLevels(levels, settings)]));
+}
+
 function libraryCollectionState(event) {
   verifyLibrarySender(event);
   const mode = currentGameMode();
@@ -6280,7 +6287,7 @@ function libraryCollectionState(event) {
       subtotal: stashSubtotal(unitPrice, total), stackCount: needsStackQuantity(item || {}) ? total : null }];
   });
   return { mode, inventory, taskNeeds, stashRows, stashBalances: settings.stashBalancesByMode?.[mode] || null,
-    hideoutLevels: hideoutLevelStore.read(settings?.hideoutLevelsByMode).byMode,
+    hideoutLevels: allEffectiveLevels(), stashLocked: stashLocked(settings),
     collectionResetByMode: settings.collectionResetByMode,
     quests: settings.quests };
 }
@@ -8066,6 +8073,10 @@ function setupIpc() {
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'autoShowMap') && autoShow) autoShow.setEnabled(patch.autoShowMap);
     // 勾选任务变了：同步给房间（队友的图上就有你的勾选）
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'quests')) pushQuests();
+    if (['gameEdition', 'pveFaction', 'pvpFaction'].some(key => Object.hasOwn(patch || {}, key))) {
+      pushQuests();
+      notifyLibraryCollectionChanged();
+    }
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'gameMode')) refreshGameMode();
     // 小地图开关同理：设置页勾/去勾必须立刻开/关窗口，不能只改配置。
     // 顺手交出自动开图的处置权 —— 用户既然自己设了，局末就别替他关。
@@ -8349,11 +8360,16 @@ function setupIpc() {
     return stashShotOwner === e.sender ? removeCollectedShot(name, true) : emptyShotSnapshot();
   });
   ipcMain.handle('quest-shot:ocr', questShotRecognize);
-  ipcMain.handle('hideout-levels:get', () => hideoutLevelStore.read(settings?.hideoutLevelsByMode).byMode);
+  ipcMain.handle('hideout-levels:get', allEffectiveLevels);
   ipcMain.handle('hideout-levels:update', (_e, { mode, levels }) => {
+    if (stashLocked(settings) && levels && Object.hasOwn(levels, 'stash')) {
+      const { stash, ...others } = levels;
+      if (!Object.keys(others).length) return effectiveHideoutLevels(mode);
+      levels = others;
+    }
     const result = hideoutLevelStore.update(mode, levels, settings?.hideoutLevelsByMode);
     notifyLibraryCollectionChanged();
-    return result;
+    return effectiveLevels(result, settings);
   });
   // 「日志识别任务」按钮：立刻重扫一次并返回当前快照（渲染层也会收到广播）
   ipcMain.handle('quest:log-diagnostic:get', (event) => {
@@ -8366,9 +8382,9 @@ function setupIpc() {
   ipcMain.handle('hideout-levels:reset', (event, { mode, keepStash } = {}) => {
     if (![mainWin, bigmapWin].some(win => win && event.sender === win.webContents) ||
         event.senderFrame !== event.sender.mainFrame || !isMode(mode)) throw new Error('藏身处重置请求无效');
-    const levels = hideoutLevelStore.reset(mode, keepStash === true, settings.hideoutLevelsByMode);
+    const levels = hideoutLevelStore.reset(mode, keepStash === true || stashLocked(settings), settings.hideoutLevelsByMode);
     notifyLibraryCollectionChanged();
-    return levels;
+    return effectiveLevels(levels, settings);
   });
   ipcMain.handle('prestige:manage', (event, request) => {
     if (![mainWin, bigmapWin].some(win => win && event.sender === win.webContents) ||
@@ -8420,7 +8436,7 @@ function setupIpc() {
         if (newPrestige || clearCollected || resources.collection === true) {
           settings.collectionResetByMode = { ...settings.collectionResetByMode, [mode]: randomUUID() };
         }
-        if (resources.hideout === true) hideoutLevelStore.reset(mode, resources.keepStash === true, settings.hideoutLevelsByMode);
+        if (resources.hideout === true) hideoutLevelStore.reset(mode, resources.keepStash === true || stashLocked(settings), settings.hideoutLevelsByMode);
         if (resources.player === true) {
           const traders = Object.fromEntries(Object.values(TRADER_IDS).map(id => [id, { level: 1, standing: 0 }]));
           settings.playerStatusByMode = { ...settings.playerStatusByMode, [mode]: { pmcLevel: 1, traders } };
@@ -8937,7 +8953,8 @@ let blockedQuestObjectives;
 function pushQuests() {
   if (!room || !settings) return;
   const progress = questSlice(settings, currentGameMode());
-  const ids = customQuestProgress.sharedChecked(progress.checked).slice();
+  const ids = customQuestProgress.sharedChecked(progress.checked).filter(id =>
+    !ensureQuestCatalog().find(id) || ensureQuestTasks().some(task => task.id === id));
   const selected = new Set(ids);
   const tasks = selected.size ? ensureQuestTasks().filter(task => selected.has(task.id)) : [];
   const localTaskIds = new Set(tasks.filter(task => task.maps?.includes(state.mapId)

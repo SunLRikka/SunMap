@@ -1504,7 +1504,7 @@ function showHideoutDetail(norm) {
   }
   let html = '<div class="detail-title">' + hideoutIcon(mod, 'big') + '<div><div class="detail-name">' + escapeHtml(hideoutName(mod)) + '</div>' +
     '<div class="detail-sub">未建 ' + levels.length + ' 级 · 剩余造价 ' + rub(hideoutModuleRemaining(mod)) + '</div></div></div>' +
-    '<label class="collection-level-picker">已保存等级 <select data-act="collection-level" data-module="' + escapeHtml(norm) + '">' + options + '</select></label>';
+    '<label class="collection-level-picker">已保存等级 <select ' + (norm === 'stash' && state.collection.stashLocked ? 'disabled ' : '') + 'data-act="collection-level" data-module="' + escapeHtml(norm) + '">' + options + '</select></label>';
   if (!levels.length) html += '<div class="detail-note">已建满。</div>';
   for (const lv of levels) {
     const reqs = lv.requirements || [];

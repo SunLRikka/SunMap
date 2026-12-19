@@ -338,11 +338,26 @@ async function init() {
   });
   $('#settings-hideout-reset').addEventListener('click', async () => {
     const mode = hideoutMode();
-    const keep = $('#settings-hideout-keep').checked;
+    const keep = profileStashLocked() || $('#settings-hideout-keep').checked;
     if (!confirm(`将 ${modeLabel(mode)} 藏身处设施等级全部归零${keep ? '（保留仓库等级）' : ''}？`)) return;
     try { await api.resetHideoutLevels(mode, keep); await renderHideoutLevels(); }
     catch (error) { alert(error.message); }
   });
+  for (const key of ['gameEdition', 'pveFaction', 'pvpFaction']) {
+    $('#' + key).onchange = async event => {
+      const patch = { [key]: event.target.value };
+      await api.setConfig(patch);
+      Object.assign(state.cfg, patch);
+      renderProfile();
+      renderHideoutLevels();
+      if (quest.dump) {
+        selectQuestCatalog(quest.progressMode);
+        refreshQuests();
+        if ($('#questline-dialog').open) qlRender();
+        refreshQuestCardForMap(true);
+      }
+    };
+  }
   $('#settings-player-status').addEventListener('click', () => {
     $('#settings-dialog').close();
     api.openLibrary({ tab: 'player-status' });
@@ -1356,6 +1371,7 @@ function openSettings() {
   $('#set-quest-opacity').value = quest.ui.opacity;
   // 藏身处设施等级：26 个设施的下拉框按主进程给的清单现建（异步，不阻塞设置页打开）
   renderPlayerSettings();
+  renderProfile();
   renderHideoutLevels();
   // 房间（联机）
   const r = (c.room || {});
@@ -1829,6 +1845,19 @@ function renderPlayerSettings() {
     onSaved: saved => { state.cfg.playerStatusByMode = { ...state.cfg.playerStatusByMode, [mode]: saved.playerStatus }; },
   });
 }
+function profileStashLocked() {
+  return ['黑边', '蓝边', '黑边+蓝边'].includes(state.cfg.gameEdition);
+}
+
+function renderProfile() {
+  for (const key of ['gameEdition', 'pveFaction', 'pvpFaction']) {
+    $('#' + key).value = state.cfg[key] || (key === 'gameEdition' ? '白边' : 'USEC');
+  }
+  const locked = profileStashLocked();
+  $('#stash-floor').hidden = !locked;
+  for (const id of ['#settings-hideout-keep', '#prestige-keep-stash']) $(id).parentElement.hidden = locked;
+}
+
 async function renderHideoutLevels() {
   const box = $('#set-hideout-levels');
   if (!box) return;
@@ -1865,7 +1894,7 @@ async function renderHideoutLevels() {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = text;
-      button.disabled = level + delta < 0 || level + delta > f.maxLevel;
+      button.disabled = (f.key === 'stash' && profileStashLocked()) || level + delta < 0 || level + delta > f.maxLevel;
       button.setAttribute('aria-label', f.name + (delta > 0 ? '增加一级' : '降低一级'));
       button.onclick = async () => {
         for (const b of controls.querySelectorAll('button')) b.disabled = true;
@@ -4774,7 +4803,7 @@ function renderQuestTraderOptions() {
 
 /** 载入任务库（只需一次；走 app:// 静态协议，和图标/地图同一套） */
 function selectQuestCatalog(mode) {
-  quest.dump.tasks = tasksForMode(quest.allTasks, mode).map(task => {
+  quest.dump.tasks = tasksForMode(quest.allTasks, mode, state.cfg).map(task => {
     const names = globalThis.AquaDisplayNames;
     return { ...task, name: names.taskName(task), nameEn: names.taskOriginal(task), sourceName: task.name };
   });

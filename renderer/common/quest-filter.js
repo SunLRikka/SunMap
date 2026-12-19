@@ -611,9 +611,12 @@ export function groupTasks(tasks, tradersById, communityNames = true) {
 }
 
 // 保留全集，以便玩家在同一窗口切换角色，未知任务仍由原存档保管。
-export function tasksForMode(tasks, mode) {
-  const visible = tasks.filter(t => !t.modes?.length || t.modes.includes(mode));
-  const hidden = new Set(tasks.filter(t => t.modes?.length && !t.modes.includes(mode)).map(t => t.id));
+export function tasksForMode(tasks, mode, settings = {}) {
+  const edition = settings.gameEdition || '白边';
+  const faction = (mode === 'pve' ? settings.pveFaction : settings.pvpFaction) || 'USEC';
+  const hidden = new Set(tasks.filter(t => (t.modes?.length && !t.modes.includes(mode))
+    || (t.edition && !edition.split('+').includes(t.edition)) || (t.faction && t.faction !== faction)).map(t => t.id));
+  const visible = tasks.filter(t => !hidden.has(t.id));
   return visible.map(t => {
     const requires = t.requiresByMode?.[mode] || t.requires || [];
     if (requires === t.requires && !requires.some(id => hidden.has(id))) return t;
