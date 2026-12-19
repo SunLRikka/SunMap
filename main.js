@@ -74,7 +74,7 @@ let appLogFlushing = null;
 const mapsData = require('./src/maps-data');
 const questsData = require('./src/quests-data');
 const { profileKey, stashLocked, effectiveLevels } = require('./src/quest-profile');
-const { planTaskNeeds } = require('./src/quest-planning');
+const { planTaskNeeds, clearTaskPlan } = require('./src/quest-planning');
 const { createCustomQuestProgressStore } = require('./src/custom-quest-progress');
 const annotations = require('./src/annotations');
 const { TRAY_ICON_PNG_B64 } = require('./src/tray-icon');
@@ -1627,14 +1627,21 @@ function needsOfItem(itemId, mode, { backpack = false } = {}) {
   let inventoryUnavailable = false;
   if (reqDump) {
     try {
-      taskSummary = taskNeedSummaryFor({ dump: reqDump, tasks: ensureQuestTasks(), mode, itemId,
+      taskSummary = taskNeedSummaryFor({ dump: reqDump, tasks: ensureQuestTasks(mode), mode, itemId,
         doneIds: inventoryDoneIds(mode), completedObjectives: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode), inventory: questInventoryStore.read() });
     } catch (e) {
       inventoryUnavailable = true;
       appLog(`[quest-inventory] 查价库存不可用：${e.message}`);
     }
   }
-  const tasks = taskSummary ? taskSummary.rows : reqDump ? filterTaskNeeds(taskNeedsFor(reqDump, mode, itemId), doneTaskNames(mode)) : [];
+  const rawTasks = taskSummary ? taskSummary.rows : reqDump ? filterTaskNeeds(taskNeedsFor(reqDump, mode, itemId), doneTaskNames(mode)) : [];
+  const tasks = !rawTasks.length || backpack ? rawTasks : planTaskNeeds({ rows: rawTasks }, ensureQuestTasks(mode),
+    { done: inventoryDoneIds(mode), checked: settings.quests?.byMode?.[mode]?.checked,
+      faction: profileKey(settings, mode).faction }, settings).rows.map(row => {
+      const label = ['长期囤', '当前与临近', '远期'][row.priority];
+      const gap = row.minRemainingPrereqs > 0 ? ' · 差' + row.minRemainingPrereqs + '前置' : '';
+      return { ...row, name: row.name + '（' + label + gap + '）' };
+    });
   // 藏身处需求：只留"还没建到的那几级"。过滤必须用 normalizedName（filterHideoutNeeds 的 key），
   // 所以先过滤再翻中文名 —— 反过来查表就永远匹配不上。
   // 等级按**当前模式**取（PVE 和 PVP 的藏身处进度是两份）。
@@ -2720,6 +2727,7 @@ async function runFetchScript(script, extraArgs = [], timeoutMs = 180000) {
 
 /** 价格 dump 换成了新文件：把所有按旧价建好的内存索引作废，下次用到时按新价重建 */
 function resetPriceCaches() {
+  clearTaskPlan();
   // **不在这里清空 econ 索引**（用户 2026-11-23）：以前是"清空 -> 下次用到时同步重建"，
   // 那一次重建就是 3~14 秒的主进程冻结。现在改成双缓冲：
   // 旧索引继续用，worker 建好新的再原子替换；内容没变就连替换都省了。
@@ -8079,9 +8087,10 @@ function setupIpc() {
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'autoShowMap') && autoShow) autoShow.setEnabled(patch.autoShowMap);
     // 勾选任务变了：同步给房间（队友的图上就有你的勾选）
     if (patch && (Object.hasOwn(patch, 'quests') || Object.hasOwn(patch, 'privateQuests'))) pushQuests();
-    if (patch && ('nearQuestLimit' in patch || 'trackNonFir' in patch)) notifyLibraryCollectionChanged();
-    if (['gameEdition', 'pveFaction', 'pvpFaction'].some(key => Object.hasOwn(patch || {}, key))) {
-      pushQuests();
+    const roleChanged = ['gameEdition', 'pveFaction', 'pvpFaction'].some(key => Object.hasOwn(patch || {}, key));
+    if (roleChanged) pushQuests();
+    if (roleChanged || patch && ('nearQuestLimit' in patch || 'trackNonFir' in patch)) {
+      refreshOcrInventory({ mode: currentGameMode(), reset: true });
       notifyLibraryCollectionChanged();
     }
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'gameMode')) refreshGameMode();

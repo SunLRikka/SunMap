@@ -36,6 +36,7 @@ function fixture(withHideout = false) {
   const hideoutByMode = { regular: {}, pve: {}, pvps: {} };
   const ctx = vm.createContext({ URL, Set, resolveScreenshotDir, normalizeTeamColor, normalizePeerColors, DOCUMENTS_DIR: __dirname, ...contract, INVENTORY_MODES: contract.MODES, isMode, questSlice, hideoutSlice, recipeMode,
     ...require('../src/quest-profile'), notifyLibraryCollectionChanged() {},
+    ...require('../src/quest-planning'),
     questInventoryFor, taskNeedSummaryFor, taskNeedsFor, filterTaskNeeds, hideoutNeedsFor, filterHideoutNeeds, summarizeNeeds,
     hideoutName: id => id, hideoutNeedIndex: withHideout ? new Map([['a', [{ module: 'workbench', level: 1, count: 1 }, { module: 'workbench', level: 2, count: 2 }]]]) : null,
     hideoutLevelStore: { read: () => ({ byMode: hideoutByMode }) }, appLog: msg => logs.push(msg), noteEconUsed() {}, ensureNeedsIndex() {},
@@ -74,6 +75,18 @@ function fixture(withHideout = false) {
   return { ctx, shown, calls, timers, trigger, hideoutByMode, boxVisible: () => boxVisible, move: (x) => { pt = { x, y: 100 }; }, deferNext: promise => { nextOcr = promise; },
     adjust: delta => ctx.adjustQuestInventory(event, { mode: ctx.state.gameMode, itemId: 'a', delta, basis: 'fir' }) };
 }
+
+test('F3 囤货分级随接取和非 FIR 跟踪实时变更', () => {
+  const {ctx} = fixture();
+  ctx.ensureQuestTasks().push({id:'before'});
+  ctx.ensureQuestTasks()[0].requires = ['before'];
+  ctx.reqDump.modes.regular.a[0].foundInRaid = false;
+  assert.match(ctx.needsOfItem('a', 'pvps').rows[0].text, /差1前置/);
+  ctx.settings.quests.byMode.pvps.checked = ['q1'];
+  assert.doesNotMatch(ctx.needsOfItem('a', 'pvps').rows[0].text, /差1前置/);
+  ctx.settings.trackNonFir = false;
+  assert.equal(ctx.needsOfItem('a', 'pvps').rows.length, 0);
+});
 
 test('同点 F3 缓存命中实时读取持有和完成集合，+1、-1、完成任务无需重抓屏', async () => {
   const f = fixture();

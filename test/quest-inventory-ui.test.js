@@ -379,6 +379,7 @@ test('actual preload and registered main handlers persist only the sidecar and r
     appLog() {}, noteEconUsed() {}, ensureNeedsIndex() {}, hideoutNeedIndex: null, hideoutLevelStore: { read: () => ({ byMode: {} }) }, hideoutName: id => id,
     state: { gameMode: 'pve' }, settings: { quests: { byMode: { pve: { done: [] } } } },
     ...require('../src/quest-profile'),
+    ...require('../src/quest-planning'),
     reqDump: { modes: { pve: { 'collector-item': [{ questId: 'collector', name: 'Collector', count: 1, foundInRaid: true }] } } },
     ensureQuestTasks: () => [{ id: 'collector', name: 'Collector', objectives: [{ type: 'giveItem', itemIds: ['collector-item'], count: 1 }] }],
     questItemNames: { 'collector-item': 'Synthetic item' }, econById: null, doneTaskNames: () => new Set(), questInventoryStore: store,

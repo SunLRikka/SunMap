@@ -62,10 +62,18 @@ function minRemainingPrereqs(tasks, { done = [], checked = [], faction } = {}) {
   return new Map(tasks.filter(t => !finished.has(t.id)).map(({ id }) => [id, Math.min(...plans(id).map(cost))]));
 }
 
+let lastPlan;
+function clearTaskPlan() { lastPlan = null; }
+
 function planTaskNeeds(rowsByItem, tasks, progress, settings) {
-  const counts = minRemainingPrereqs(tasks, progress);
+  // 同一批查价按物品调用。只缓存任务图，物品库存每次仍取最新值。
+  const signature = JSON.stringify([[...progress.done || []], [...progress.checked || []], progress.faction]);
+  if (lastPlan?.tasks !== tasks || lastPlan.signature !== signature) {
+    lastPlan = { tasks, signature, counts: minRemainingPrereqs(tasks, progress),
+      longTerm: new Set(tasks.filter(t => t.longTerm || t.name === '收藏家' || t.id === '5c51aac186f77432ea65c552').map(t => t.id)) };
+  }
+  const { counts, longTerm } = lastPlan;
   const threshold = Math.max(0, settings.nearQuestLimit ?? 3);
-  const longTerm = new Set(tasks.filter(t => t.longTerm || t.name === '收藏家' || t.id === '5c51aac186f77432ea65c552').map(t => t.id));
   for (const [item, rows] of Object.entries(rowsByItem)) {
     rowsByItem[item] = rows.filter(row => row.fir || settings.trackNonFir !== false).map(row => {
       const n = counts.get(row.questId);
@@ -76,4 +84,4 @@ function planTaskNeeds(rowsByItem, tasks, progress, settings) {
   return rowsByItem;
 }
 
-module.exports = { minRemainingPrereqs, planTaskNeeds };
+module.exports = { clearTaskPlan, minRemainingPrereqs, planTaskNeeds };
