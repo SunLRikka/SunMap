@@ -2367,6 +2367,10 @@ body.bigmap #bigmap-floors button.active {
 #qcarry-details header :is(h2, p) { margin: 0 0 6px; }
 #qcarry-details-body { overflow-wrap: anywhere; }
 #qcarry-details-body ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 8px; padding: 0; list-style: none; }
+#qcarry-details-body img { width: 36px; height: 36px; object-fit: contain; vertical-align: middle; }
+#qcarry-details-body strong { display: block; }
+#qcarry-details-body button { margin: 4px 4px 0 0; }
+#qcarry-details-body input { width: 55px; }
 #qcarry-details-body li { padding: 8px; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; }
 #qcarry-details-body li span { display: block; margin-top: 4px; color: var(--muted); }
 .qcarry-packed { min-width: 0; border-top: 1px solid var(--line); padding-top: 4px; }

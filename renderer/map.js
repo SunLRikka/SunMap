@@ -1,4 +1,4 @@
-import { setCarryOnly, carryDetailGroups, renderCarryDetails } from './common/quest-carry-view.js';
+import { carriedCount, setCarriedCount, carrySatisfied, setCarryOnly, carryDetailGroups, renderCarryDetails } from './common/quest-carry-view.js';
 import { roomQuestRenderSignature, questListRenderSignature } from './common/quest-render-state.js';
 import { initGameInputUI } from './common/game-input-ui.js';
 import { ITEM_SEARCH_KEYS, queryTokens, matchFields } from './common/item-search.js';
@@ -4701,6 +4701,13 @@ function initQuests() {
   $('#quest-restore').addEventListener('click', () => {
     quest.hiddenObjectives.clear(); publishQuestPlan(); refreshQuests(); refreshQuestCardForMap(true);
   });
+  const hideMet = $('#qcarry-hide-met');
+  hideMet.checked = !!quest.ui.hideCarryMet;
+  hideMet.onchange = () => {
+    quest.ui.hideCarryMet = hideMet.checked;
+    saveQuestCfg();
+    renderQuestCarry();
+  };
   $('#qcarry-reset').addEventListener('click', e => {
     e.stopPropagation(); quest.carried.clear(); publishQuestPlan(); renderQuestCarry();
   });
@@ -8268,6 +8275,7 @@ function saveQuestCfg(immediate = false) {
         opacity: Number(quest.ui.opacity) || 0.18,
         // 底栏「本图要带」的收起/展开（记住上次的选择）
         carryOpen: quest.ui.carryOpen !== false,
+        hideCarryMet: !!quest.ui.hideCarryMet,
         carryOnly: quest.ui.carryOnly === true,
         // 任务线：展开的线 + 视图偏好（进度在 byMode 里，见上）
         showIgnored: Boolean(quest.ui.showIgnored),
@@ -9968,7 +9976,7 @@ function syncPreflight(s) {
   const missing = [], local = [], shared = [];
   for (const item of [...bring.keys, ...bring.items]) {
     const key = item.ids ? 'k:' + [...item.ids].sort().join('|') : 'i:' + item.id;
-    if (quest.carried.has(key)) continue;
+    if (carriedCount(quest.carried, key, item.count || 1) >= (item.count || 1)) continue;
     const peers = item.ids && state.room?.peers?.filter(p => p.plan?.map === request.mapId && p.plan.carried?.includes(key));
     const group = peers?.length ? shared : item.ids && state.gameMode === 'pve' && keySearchMarkers(key).length ? local : missing;
     group.push({ item, key, peers });
@@ -9992,7 +10000,7 @@ function syncPreflight(s) {
       if (list !== shared) {
         label.append(input);
         actions.push(() => {
-          if (quest.carried.has(key)) return;
+          if (carriedCount(quest.carried, key, item.count || 1) >= (item.count || 1)) return;
           if (list === local) {
             if (input.checked) searchKeys.add(key);
             else searchKeys.delete(key);
@@ -10024,26 +10032,29 @@ function syncPreflight(s) {
   preflightTimer = setTimeout(() => dialog.close(), request.until - Date.now());
   dialog.showModal();
 }
-function carryControl(chip, key, mapId) {
+function updateCarried(key, count) {
+  setCarriedCount(quest.carried, key, count);
+  if (count && searchKeys.delete(key)) syncKeySearch();
+  publishQuestPlan();
+  renderQuestCarry();
+}
+
+function carryControl(chip, key, mapId, carriedBy, memberId = 'self', required = 1) {
   const row = document.createElement('div');
   row.className = 'carry-choice';
   const label = document.createElement('label');
   const check = document.createElement('input');
   check.type = 'checkbox';
-  check.checked = quest.carried.has(key);
+  const own = memberId === 'self';
+  const quantity = carriedCount(carriedBy.get(memberId), key, required);
+  check.checked = quantity >= required;
+  check.indeterminate = quantity > 0 && quantity < required;
+  check.disabled = !own;
   check.setAttribute('aria-label', `我已带 ${chip.textContent}`);
-  check.addEventListener('change', () => {
-    if (check.checked) {
-      quest.carried.add(key);
-      if (searchKeys.delete(key)) syncKeySearch();
-    }
-    else quest.carried.delete(key);
-    publishQuestPlan();
-    renderQuestCarry();
-  });
+  check.addEventListener('change', () => updateCarried(key, check.checked ? required : 0));
   label.append(check);
   row.prepend(label);
-  row.dataset.carried = String(check.checked);
+  row.dataset.carried = String(carrySatisfied(carriedBy, key, memberId, required));
   row.append(chip);
   if (state.gameMode === 'pve' && key.startsWith('k:')) {
     const matches = keySearchMarkers(key);
@@ -10116,16 +10127,25 @@ function renderQuestCarry() {
   const scoped = !privateView.hidden && privateView.querySelector('input').checked;
   const bring = memberCarryForMap(mapId ? quest.dump?.tasks || [] : [], mapId,
     scoped ? members.filter(m => m.id === picker.value) : members, { itemName: questItemName });
+  const carriedBy = new Map([['self', quest.carried]]);
+  for (const peer of state.room?.peers || []) {
+    if (peer.plan?.map === mapId && (peer.pos?.map || peer.map || mapId) === mapId) {
+      carriedBy.set(`peer:${peer.id}`, new Set(peer.plan.carried));
+    }
+  }
   if ($('#qcarry-details').open) {
     const teamBring = scoped ? memberCarryForMap(quest.dump?.tasks || [], mapId, members, { itemName: questItemName }) : bring;
-    const carriedBy = new Map([['self', quest.carried]]);
-    for (const peer of state.room?.peers || []) {
-      if (peer.plan?.map === mapId && (peer.pos?.map || peer.map) === mapId) {
-        carriedBy.set(`peer:${peer.id}`, new Set(peer.plan.carried));
-      }
-    }
     $('#qcarry-details-map').textContent = mapId ? mapNameOf(mapId) : '等待识别地图';
-    renderCarryDetails($('#qcarry-details-body'), carryDetailGroups(teamBring, carriedBy));
+    renderCarryDetails($('#qcarry-details-body'), carryDetailGroups(teamBring, carriedBy, quest.ui.hideCarryMet), {
+      carry: updateCarried,
+      item: id => api.openLibrary({ tab: 'items', id }),
+      taskName: id => quest.tasksById.get(id)?.name || id,
+      task(id) {
+        $('#qcarry-details').close();
+        if (quest.ui.carryOnly) $('#qcarry-only').click();
+        focusQuest(id, { fromLine: true });
+      },
+    });
   }
   if (!scoped && !bring.keys.length && bring.members.every(member => !member.bring.items.length)) {
     box.classList.toggle('hidden', !quest.ui.carryOnly);
@@ -10180,7 +10200,7 @@ function renderQuestCarry() {
       chip.textContent = k.names.join(' 或 ');
       wireCarryChip(chip, k.taskIds, k.ids);
       if (k.tasks.length) chip.title = `用于：${k.tasks.join('、')}`;
-      return carryControl(chip, 'k:' + [...k.ids].sort().join('|'), mapId);
+      return carryControl(chip, 'k:' + [...k.ids].sort().join('|'), mapId, carriedBy);
     });
     appendGroup(team && !scoped ? '共享钥匙' : '钥匙', chips);
   }
@@ -10208,7 +10228,7 @@ function renderQuestCarry() {
       if (it.alt > 1) tip.push(`${it.alt} 种同类物品任意一种都行`);
       if (tip.length) chip.title = tip.join('\n');
       wireCarryChip(chip, it.taskIds, [it.id]);
-      return carryControl(chip, 'i:' + it.id, mapId);
+      return carryControl(chip, 'i:' + it.id, mapId, carriedBy, member.id, it.count);
     });
     appendGroup(team ? `${member.name}的消耗品` : '消耗品', chips, team ? member.color : null);
   }
@@ -10231,11 +10251,11 @@ function renderQuestCarry() {
 
   body.innerHTML = '';
   body.appendChild(frag);
-  if (packedCount) {
-    summary.textContent = `我已带 ${packedCount} · 可撤销`;
+  if (packedCount && !quest.ui.hideCarryMet) {
+    summary.textContent = `已满足 ${packedCount} · 可撤销`;
     body.appendChild(packed);
   }
-  count.textContent = remaining || packedCount ? `待带 ${remaining} · 已带 ${packedCount}` : '';
+  count.textContent = remaining || packedCount ? `待带 ${remaining} · 已满足 ${packedCount}` : '';
   applyCarryCollapsed();
 }
 
