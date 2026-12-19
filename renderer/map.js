@@ -1,4 +1,5 @@
 import { setCarryOnly, carryDetailGroups, renderCarryDetails } from './common/quest-carry-view.js';
+import { updateRaidClock } from './common/raid-clock.js';
 import { roomQuestRenderSignature, questListRenderSignature } from './common/quest-render-state.js';
 import { initGameInputUI } from './common/game-input-ui.js';
 import { ITEM_SEARCH_KEYS, queryTokens, matchFields } from './common/item-search.js';
@@ -1317,6 +1318,24 @@ function openSettings() {
   $('#set-auto-delete').checked = !!c.autoDeleteScreenshots;
   $('#set-shot-reset').checked = c.resetAutoShot !== false;
   $('#set-health-position').value = c.healthPosition || 'radar';
+  $('#set-keep-trail').checked = !!c.keepRaidTrail;
+  $('#set-raid-warning').value = c.raidWarningMode || 'dynamic';
+  const minutes = { ...c.raidMinutes };
+  $('#raid-minutes').replaceChildren(...state.maps.map(map => {
+    const label = document.createElement('label');
+    label.className = 'row';
+    const field = document.createElement('input');
+    Object.assign(field, { type: 'number', min: 1, max: 120, placeholder: String(map.raidDuration || 40),
+      value: minutes[map.id] ?? '' });
+    field.onchange = () => {
+      if (!field.reportValidity()) return;
+      if (field.value) minutes[map.id] = field.valueAsNumber;
+      else minutes[map.id] = null;
+      api.setConfig({ raidMinutes: minutes });
+    };
+    label.append(map.name, field);
+    return label;
+  }));
   $('#set-mini-radar').checked = c.miniRadar !== false;
   // 三狗提醒开关（用户 2026-11-25）：原来没有回填 —— 打开设置页永远是"未勾选"，
   // 看着像开关无效。默认开（只有明确 false 才关），和主进程 goonAlert === false 的判定一致。
@@ -2697,6 +2716,7 @@ async function applyMainState(s) {
     $('#st-exfil').textContent = '最近撤离: -';
     lastPosAt = null; // 下一张截图是新一轮的「第一次定位」
   }
+  updateRaidClock(s, view);
 
   // 只以定位坐标驱动路线，不能用回写路线触发的状态广播再次计算。
   const routePositionKey = view.player && JSON.stringify([currentMapId(), view.player.x, view.player.y, view.player.z]);

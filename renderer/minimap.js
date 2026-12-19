@@ -14,6 +14,7 @@ import { createScaleStore } from './common/map-scale-store.js';
 import { isRoutePoint } from './common/route-planner-contract.js';
 import { createRadarRouteTracker, createRadarStateReceiver, radarEdge, radarScreenPoint, radarZoomMultiplier } from './common/radar-navigation.js';
 
+import { updateRaidClock } from './common/raid-clock.js';
 const api = window.api;
 
 // 每张图各自的缩放倍率。和主窗口分开存（主窗口存的是"整图适配"的倍数，
@@ -469,6 +470,7 @@ async function applyState(s, superseded) {
   // 楼层：永远按玩家高度自动切层（用户 2026-11-15 把雷达那个独立开关删了 ——
   // 它和「定位与显示」里的「自动切换地图图层」重复）。
   view.setFloor('auto');
+  updateRaidClock(s, view);
   syncRadarRoute(s);
   void maybeSyncQuests(detail.id);
   // 房间成员：雷达上也画队友（离得近的时候比主窗口更有用）

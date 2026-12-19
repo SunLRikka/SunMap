@@ -19,7 +19,7 @@ async function readCompleteRaidPng(file) {
 }
 
 function createRaidExtractCapture({ getContext, getExtracts, getTransits, isForeground, ensureReady, request, decodeImage,
-  tempRoot, publish, retainFailure, log = () => {}, now = Date.now, read = readCompleteRaidPng,
+  tempRoot, publish, calibrate, retainFailure, log = () => {}, now = Date.now, read = readCompleteRaidPng,
   schedule = setTimeout, cancel = clearTimeout }) {
   // On December 12, 2026, the game PNG reached the watcher about 2.4 s
   // after OO. Leave enough time for PNG encoding and watcher dispatch.
@@ -42,14 +42,16 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, isFore
     }
   }
 
-  const hotkey = createDoublePress({ now, enabled: () => !!getContext(), trigger: () => {
+  function begin(clockOnly) {
     if (active) cancel(active.timer);
     const context = getContext();
     if (!context) return;
-    const job = { ...context, at: now() };
+    const job = { ...context, at: now(), clockOnly };
     active = job;
-    job.timer = schedule(() => { if (!job.shot) void run(job, 'live'); }, 350);
-  } });
+    if (!clockOnly) job.timer = schedule(() => { if (!job.shot) void run(job, 'live'); }, 350);
+  }
+  const hotkey = createDoublePress({ now, enabled: () => !!getContext(),
+    firstPress: () => { if (calibrate) begin(true); }, trigger: () => begin(false) });
 
   function queueScreenshot(info) {
     const job = active;
@@ -62,6 +64,7 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, isFore
     job.shot = true;
     readsInFlight.set(file, input);
     void input.then(() => { if (readsInFlight.get(file) === input) readsInFlight.delete(file); });
+    job.shotAt = info.fileCreatedAt || info.at;
     job.done = run(job, 'file', input, file);
     return true;
   }
@@ -87,7 +90,7 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, isFore
         return recognizeRaidExtracts({ ...image, extracts, origin: { x: 0, y: 0 }, ocrBox: () => result,
           transits: getTransits?.(job.mapId), onTransits: ids => { transitIds = ids; } });
       };
-      if (!extracts?.length) return;
+      if (!extracts?.length && !calibrate) return;
       // The watcher only forwards new local game PNGs. The foreground check applies to live pixels.
       if (live && await isForeground() !== true) return;
       bytes = await input;
@@ -131,7 +134,9 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, isFore
       }
       if (!image && screenshot) await retainFailure?.(screenshot, bytes, '撤离截图解码失败');
       if (!image || !canPublish()) return;
-      if (entries.length) {
+      const seconds = require('./raid-clock').readClock(result?.lines);
+      if (seconds != null) calibrate?.(live ? now() : job.shotAt, seconds);
+      if (entries.length && !job.clockOnly) {
         if (!live) job.filePublished = true;
         publish({ mapId: job.mapId, entries, ...(transitIds?.length ? { transitIds } : {}) });
       }

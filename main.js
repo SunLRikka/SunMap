@@ -3035,6 +3035,7 @@ function settingsDefaults() {
     // 关闭主窗口时最小化到系统托盘而不是退出（用户 2026-11-24，默认关：不改变现有行为）
     minimizeToTray: false,
     sound: true,
+    raidMinutes: {}, raidWarningMode: 'dynamic', keepRaidTrail: false,
     raidStallAlerts: true,                // 声音提示（只用于战局：开始匹配 / 匹配到了 / 进图倒计时最后几秒）
     alertLeadSec: 3,            // 进图倒计时"最后几秒"开始提示（1~10 秒）
     // 自动更新（用户 2026-12-01）：启动后台查一次 GitHub Release，有新版本就提示。
@@ -4335,7 +4336,29 @@ function applyLogEvent(ev) {
   for (const { raidIdentity, ...event } of events) applyRaidLogEvent(event);
 }
 
+const { createRaidClock, endRaidPatch } = require('./src/raid-clock');
+const raidClock = createRaidClock();
+function stopClock() {
+  raidClock.reset();
+  state.raidDeadline = state.raidWarning = null;
+}
+setInterval(() => {
+  if (!state.raidDeadline || !inRaidNow()) return;
+  const now = Date.now();
+  if (raidClock.check(now, settings.raidWarningMode, state, mapsData.getById(state.raidMapId))) {
+    broadcast({ raidWarning: now });
+    shell.beep();
+  }
+}, 1000).unref();
+
 function applyRaidLogEvent(ev) {
+  if (ev.type === 'profile-selected' && state.positionAt && ev.ts < state.positionAt) return;
+  if (ev.type === 'game-started' && state.raidMapId) {
+    const at = ev.ts || Date.now();
+    if (!countdownSeen) { countdownSeen = true; raidSeenAt = at; }
+    const map = mapsData.getById(state.raidMapId);
+    if (map) broadcast({ raidDeadline: raidClock.start(at, map, settings.raidMinutes) });
+  }
   // 日志里每出现一次 Session mode（切角色 / 进局都会写）就立刻重判模式：
   // 清掉 3 秒缓存再判，不然玩家在菜单里切到 PVPS 要等下一局才认。
   if (ev.type === 'session-mode') {
@@ -4359,6 +4382,14 @@ function applyRaidLogEvent(ev) {
       && Math.abs(Date.now() - ev.ts) < 60_000) screenshotConfirmedRaid = raidSeenAt;
   feedRaidAlerts(ev);
   feedAutoShow(ev);
+  if (ev.type === 'profile-selected' && (raidSeen || state.raidDeadline || state.position)) {
+    stopClock();
+    screenshotConfirmedRaid = null;
+    backpackHud.close();
+    raidPreflight.reset();
+    room?.newRaid(ev.ts || Date.now());
+    broadcast(endRaidPatch(state, settings.keepRaidTrail, Date.now()));
+  }
   // 回到菜单时结束战局，后续截图不再参与局内估值和清理。
   if (ev.type === 'profile-selected') state.raidMapId = null;
   if (ev.type === 'profile-selected' && raidSeen) {
@@ -4407,6 +4438,7 @@ function applyRaidLogEvent(ev) {
       raidSeenAt = 0;
     }
     state.raidMapId = null;
+    stopClock();
     resetRaidExtracts();
     // 新的一局开始了：把提醒额度复位。**不在这里提醒** —— 匹配那一刻日志里还没有地图，
     // 拿软件当前显示的图猜会猜错（实测显示海岸线、实际进的是灯塔），
@@ -4450,7 +4482,7 @@ function applyRaidLogEvent(ev) {
     if (detail) maybeGoonAlert(detail.key, detail.name, ev.ts);
     // 新场景加载早于进场，不能沿用上一局的倒计时和进场状态。
     raidSeen = true;
-    if (newRaid) resetRaidExtracts();
+    if (newRaid) { stopClock(); resetRaidExtracts(); broadcast({ raidDeadline: null }); }
     if (newRaid && countdownSeen) {
       countdownSeen = false;
       raidSeenAt = 0;
@@ -6706,6 +6738,7 @@ const raidExtractCapture = createRaidExtractCapture({
     return image.isEmpty() ? null : { ...image.getSize(), pixels: image.toBitmap() };
   },
   tempRoot: QUEST_SHOT_TMP_ROOT,
+  calibrate: (at, seconds) => broadcast({ raidDeadline: raidClock.sync(at, seconds) }),
   publish: raidExtracts => broadcast({ raidExtracts }),
   log: message => appLog(`[extracts] ${message}`),
 });
@@ -8784,6 +8817,7 @@ function startWatchers() {
       }
       if (autoMiniOpened) closeMiniAfterRaid('日志会话切换');
       state.raidMapId = null;
+      stopClock();
       raidSeen = false;
       resetRaidExtracts();
       raidSeenAt = 0;

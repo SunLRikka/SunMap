@@ -270,6 +270,7 @@
   </div>
 
   <aside class="statusbar">
+    <strong id="raid-clock" hidden></strong>
     <span id="st-map">地图: -</span>
     <span id="st-mode" title="跳蚤价格按此模式显示（设置里可锁定）">模式: -</span>
     <span id="st-source">识别: -</span>
@@ -415,6 +416,9 @@
             <label class="row"><input type="checkbox" id="set-auto-delete" /> 自动删除已处理的截图</label>
             <label class="row"><input type="checkbox" id="set-shot-reset" /> 手动截图后重置自动截图计时器</label>
             <label class="row">健康提示位置 <select id="set-health-position"><option value="radar">雷达旁边</option><option value="top">左上角</option><option value="bottom">左下角</option></select></label>
+            <label class="row">快撤不掉预警 <select id="set-raid-warning"><option value="dynamic">动态（直线预计用时 + 90 秒）</option><option value="fixed">固定（低于 5 分钟）</option><option value="off">关闭</option></select></label>
+            <label class="row"><input type="checkbox" id="set-keep-trail" /> 保留上一局轨迹复盘</label>
+            <details><summary>各图战局时长（分钟，下局生效）</summary><div id="raid-minutes"></div></details>
             <div class="hint">已解析坐标的局内截图会在处理结束后清理。</div>
             <hr class="sec-split" />
             <div class="ql-ctl">
