@@ -23,6 +23,7 @@ import { peerInitial, peerLabel, relTime, staleLevel, peerLegendLabel } from './
 import { effectiveMemberColor, extractHighlight, extractMarkerIds, memberColorValue, raidExtractStatuses, SELF_MEMBER_COLOR, TEAM_EXTRACT_COLOR } from './phase6-map-ui.js';
 import { floorLabelAtPoint, floorAtPoint, markerOnFloor } from './floor-names.js';
 import { mergeExtractFactions, isCooperativeExtract, recommendExtract } from './extract-merge.js';
+import { clippedMiddle, distances } from './measure.js';
 import { conditionalExit, preferredExits } from './extract-merge.js';
 import { raidExtractStatus } from './phase6-map-ui.js';
 import { switchTargetOf } from './extract-switch-links.js';
@@ -1088,6 +1089,13 @@ export class MapView {
       const rect = this.el.getBoundingClientRect();
       this.#zoomAt(e.clientX - rect.left, e.clientY - rect.top, factor);
     }, { passive: false });
+    this.el.addEventListener('mousemove', e => {
+      if (!this.measureMode || !this.measurePoints.length || !this.proj || !this.overlaySvg) return;
+      const r = this.el.getBoundingClientRect();
+      const p = this.#screenToWorld(e.clientX - r.left, e.clientY - r.top, r);
+      if (p) this.measureCursor = this.proj.unproject(p.px, p.py);
+      this.#renderMeasure();
+    });
     window.addEventListener('keydown', (e) => {
       if (isEditableKeyEvent(e)) return;
       if (e.key === 'Escape') {
@@ -1182,13 +1190,9 @@ export class MapView {
     if (this.measureMode) {
       const wp = this.proj ? this.proj.unproject(p.px, p.py) : null;
       if (wp) {
-        if (this.measurePending && this.measurePoints.length === 1) {
-          this.measurePoints.push({ x: wp.x, z: wp.z });
-          this.measurePending = false;
-        } else {
-          this.measurePoints = [{ x: wp.x, z: wp.z }];
-          this.measurePending = true;
-        }
+        this.measureCursor = null;
+        this.measurePoints.push({ x: wp.x, z: wp.z });
+        this.measurePending = true;
         this.#renderOverlay();
         this.#emitView();
       }
@@ -3216,8 +3220,8 @@ export class MapView {
     this.#renderKeyLink();
     this.#renderSwitchLink();
     this.#renderStoryPin();
-    this.#renderMeasure();
     this.#renderRightPin();
+    this.#renderMeasure();
     if (this.mini && this.playerEl !== this.overlaySvg.lastElementChild) {
       this.overlaySvg.appendChild(this.playerEl);
     }
@@ -3749,33 +3753,42 @@ export class MapView {
   #renderMeasure() {
     const g = this.overlaySvg.querySelector('#measure-layer');
     if (g) g.remove();
-    if (!this.measureMode || this.measurePoints.length === 0) return;
+    if (!this.measureMode || this.measurePoints.length === 0) {
+      this.measureCursor = null;
+      if (this.measureMode) this.onMeasure?.(0);
+      return;
+    }
     const nsx = ns();
     const grp = document.createElementNS(nsx, 'g');
     grp.setAttribute('id', 'measure-layer');
-    const pts = this.measurePoints.map((p) => {
+    grp.setAttribute('pointer-events', 'none');
+    const points = this.measureCursor ? [...this.measurePoints, this.measureCursor] : this.measurePoints;
+    const pts = points.map((p) => {
       const px = this.proj.project(p.x, p.z);
       return this.#worldToScreen(px.x, px.y);
     });
+    const { segment, total } = distances(points);
+    this.onMeasure?.(total);
     if (pts.length >= 2) {
-      const line = document.createElementNS(nsx, 'line');
-      line.setAttribute('x1', pts[0].x); line.setAttribute('y1', pts[0].y);
-      line.setAttribute('x2', pts[1].x); line.setAttribute('y2', pts[1].y);
-      line.setAttribute('stroke', '#fbbf24'); line.setAttribute('stroke-width', '2');
-      line.setAttribute('stroke-dasharray', '6 4');
-      grp.appendChild(line);
-      const d = Math.hypot(this.measurePoints[1].x - this.measurePoints[0].x, this.measurePoints[1].z - this.measurePoints[0].z);
-      const mx = (pts[0].x + pts[1].x) / 2, my = (pts[0].y + pts[1].y) / 2;
-      const txt = document.createElementNS(nsx, 'text');
-      txt.setAttribute('x', String(mx)); txt.setAttribute('y', String(my - 6));
-      txt.setAttribute('text-anchor', 'middle');
-      const fsM = Math.max(9, Math.min(14, 11 * (this.markerScale || 1)));
-      txt.setAttribute('font-size', String(fsM));
-      txt.setAttribute('fill', '#fbbf24');
-      txt.setAttribute('stroke', '#0b0e13');
-      txt.setAttribute('stroke-width', '0.8');
-      txt.textContent = `${d.toFixed(0)} 米`;
-      grp.appendChild(txt);
+      const add = (tag, attrs) => {
+        const node = document.createElementNS(nsx, tag);
+        for (const [key, val] of Object.entries(attrs)) node.setAttribute(key, val);
+        grp.appendChild(node);
+        return node;
+      };
+      add('polyline', { points: pts.map(p => p.x + ',' + p.y).join(' '), stroke: '#fbbf24', fill: 'none', 'stroke-width': 2 });
+      const { width, height } = this.el.getBoundingClientRect();
+      const middle = clippedMiddle(pts.at(-2), pts.at(-1), width, height);
+      const content = '本段 ' + Math.round(segment) + 'm · 总计 ' + Math.round(total) + 'm';
+      const half = textWidth(content, 13) / 2 + 11;
+      const pill = (p, offset) => {
+        const x = Math.max(half, Math.min(width - half, p.x));
+        const y = Math.max(13, Math.min(height - 13, p.y + offset));
+        add('rect', { x: x-half, y: y-12, width: half*2, height: 24, rx: 12, fill: '#10151b', stroke: '#fbbf24' });
+        add('text', { x, y: y+5, fill: '#fff', 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 700 }).textContent = content;
+      };
+      if (middle) pill(middle, -19);
+      if (this.measureCursor) pill(pts.at(-1), 19);
     }
     for (const [i, p] of pts.entries()) {
       const c = document.createElementNS(nsx, 'circle');

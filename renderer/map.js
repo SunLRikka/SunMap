@@ -494,6 +494,9 @@ async function init() {
   }
 
   // 尺子测距
+  view.onMeasure = total => {
+    $('#measure-tip').textContent = '尺子 · 总计 ' + Math.round(total) + ' 米（点击继续，Esc 清空）';
+  };
   onToggle('#btn-measure', (e) => {
     const on = e.currentTarget.classList.toggle('active');
     view.setMeasureMode(on);
