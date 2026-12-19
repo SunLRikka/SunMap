@@ -211,6 +211,8 @@
           <button class="chip active" id="qc-map" title="只显示当前地图有内容的任务">本图</button>
           <button class="chip active" id="qc-loc" title="只显示能在地图上画出来的任务">有地点</button>
           <button class="chip" id="qc-kill" title="击杀类目标给的是刷怪区，默认不画（很大很糊）">击杀区</button>
+          <button class="chip" id="qc-squad">小队共享</button>
+          <button class="chip" id="qc-optional" title="地图显示可选目标，不计入路线与要带清单">可选点位</button>
           <button class="chip" id="qc-checked" title="只看我已接的任务">我已接</button>
           <button class="chip" id="qc-peer" title="与「我已接」同时开启时，只看共同接取的任务">队友已接</button>
           <span class="chip-pair">
@@ -244,6 +246,11 @@
           <button id="qcarry-details-open" type="button" aria-haspopup="dialog">放大详情</button>
           <button id="qcarry-only" type="button" aria-controls="quest-list" aria-expanded="true">仅看本图要带</button>
           <span id="qcarry-caret" class="qcarry-caret">▾</span>
+        </div>
+        <div class="qcarry-switches">
+          <label><input type="checkbox" id="qcarry-hide-met"> 隐藏已满足</label>
+          <label><input type="checkbox" data-carry-pref="carryReminder"> 不提示本图要带（免打扰）</label>
+          <label><input type="checkbox" data-carry-pref="privateQuests"> 不同步自己的任务</label>
         </div>
         <div id="qcarry-body" class="qcarry-body"></div>
       </div>
@@ -475,6 +482,12 @@
           <section class="settings-card">
             <h3>玩家与商人等级</h3>
             <div id="settings-player-inline"></div>
+            <label class="row">游戏版本 <select id="gameEdition"><option>白边</option><option>黑边</option><option>蓝边</option><option>黑边+蓝边</option></select></label>
+            <label class="row">PvE 阵营 <select id="pveFaction"><option>USEC</option><option>BEAR</option></select></label>
+            <label class="row">PvP 阵营 <select id="pvpFaction"><option>USEC</option><option>BEAR</option></select></label>
+            <p class="hint" id="stash-floor" hidden>仓库保底 Lv 4，归零和转生后保留。</p>
+            <label class="row">临近任务最多差 <input id="nearQuestLimit" type="number" min="0" max="999" value="3" style="width:65px"> 个前置</label>
+            <label class="row"><input type="checkbox" id="trackNonFir"> 收集清单跟踪不带√需求</label>
             <button type="button" id="settings-player-status">在资料库打开</button>
           </section>
           <section class="settings-card">
@@ -568,7 +581,8 @@
               <label class="row">默认倍率 <input type="number" id="set-mini-default-zoom" min="0.5" max="4" step="0.05" /></label>
               <label class="row">室内及刷点群倍率 <input type="number" id="set-mini-indoor-zoom" min="0.5" max="4" step="0.05" /></label>
               <label class="row"><input type="checkbox" id="set-nearby-reminders" /> 附近刷点提醒</label>
-              <label class="row"><input type="checkbox" id="set-preflight" /> 匹配地图后核对本图要带</label>
+              <label class="row"><input type="checkbox" data-carry-pref="carryReminder"> 不提示本图要带（免打扰）</label>
+              <label class="row"><input type="checkbox" data-carry-pref="privateQuests"> 不同步自己的任务</label>
               <label class="row"><input type="checkbox" id="set-auto-show-map" /> 匹配时打开，战局结束时关闭</label>
             </div>
           </section>

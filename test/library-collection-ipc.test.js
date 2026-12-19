@@ -24,6 +24,7 @@ function fixture() {
   const settings = { quests, playerStatusByMode };
   const ctx = vm.createContext({ library, settings, ensureEconIndex() {}, econById: null,
     ...require('../src/stash-assets'), isCurrency: require('../src/stash-shot').isCurrency,
+    ...require('../src/quest-profile'), ...require('../src/quest-planning'),
     needsStackQuantity: require('../src/stash-shot').needsStackQuantity, currentGameMode: () => 'pve',
     mainWin: { isDestroyed: () => false, webContents: map }, bigmapWin: null, focusMainWindow: () => true,
     mergePlayerStatusReview, saveSettings: () => saves.push(settings.playerStatusByMode), broadcast() {},

@@ -47,7 +47,6 @@ export const LIVE_FIELDS = [
   { sel: '#set-minimize-to-tray', path: 'minimizeToTray', kind: 'bool' },
   { sel: '#set-alert-lead', path: 'alertLeadSec', kind: 'int', min: 1, max: 10, fallback: 3 },
   { sel: '#set-nearby-reminders', path: 'nearbyReminders', kind: 'bool' },
-  { sel: '#set-preflight', path: 'carryReminder', kind: 'bool' },
   { sel: '#set-auto-show-map', path: 'autoShowMap', kind: 'bool' },
   { sel: '#set-auto-delete', path: 'autoDeleteScreenshots', kind: 'bool' },
   { sel: '#set-shot-reset', path: 'resetAutoShot', kind: 'bool' },

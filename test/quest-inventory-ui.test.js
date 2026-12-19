@@ -378,6 +378,8 @@ test('actual preload and registered main handlers persist only the sidecar and r
     questInventoryFor, taskNeedSummaryFor, taskNeedsFor, filterTaskNeeds, hideoutNeedsFor, filterHideoutNeeds, summarizeNeeds,
     appLog() {}, noteEconUsed() {}, ensureNeedsIndex() {}, hideoutNeedIndex: null, hideoutLevelStore: { read: () => ({ byMode: {} }) }, hideoutName: id => id,
     state: { gameMode: 'pve' }, settings: { quests: { byMode: { pve: { done: [] } } } },
+    ...require('../src/quest-profile'),
+    ...require('../src/quest-planning'),
     reqDump: { modes: { pve: { 'collector-item': [{ questId: 'collector', name: 'Collector', count: 1, foundInRaid: true }] } } },
     ensureQuestTasks: () => [{ id: 'collector', name: 'Collector', objectives: [{ type: 'giveItem', itemIds: ['collector-item'], count: 1 }] }],
     questItemNames: { 'collector-item': 'Synthetic item' }, econById: null, doneTaskNames: () => new Set(), questInventoryStore: store,
@@ -450,6 +452,7 @@ test('filters and steps keyed requirement rows while duplicate item IDs refresh 
   await tick();
   const rows = panel.querySelectorAll('.qi-item');
   assert.equal(rows.length, 3);
+  assert.equal(panel.querySelectorAll('.qi-filters')[0].hidden, true);
   const [valid, unsafe] = panel.querySelectorAll('.qi-icon');
   assert.equal(valid.src, 'app://data/item-icons/chip.webp');
   assert.equal(unsafe.hidden, true);

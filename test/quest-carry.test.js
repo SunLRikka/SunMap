@@ -85,7 +85,7 @@ test('mapBringList：钥匙按"或"分组、物品合并累加，且只算本图
   })();
 });
 
-test('mapBringList：取消勾选任务 / 取消勾选目标（含次要目标）要同步去掉', () => {
+test('mapBringList：取消勾选任务 / 取消勾选目标同步去掉，可选目标默认不计', () => {
   return (async () => {
     const { mapBringList } = await import('../renderer/common/quest-filter.js');
     const names = { 'k-a': '宿舍306钥匙', 'i-plant': 'WIFI摄像头', 'i-opt': '摄像机' };
@@ -103,7 +103,7 @@ test('mapBringList：取消勾选任务 / 取消勾选目标（含次要目标�
         id: 't2',
         name: '支线',
         objectives: [
-          // 次要目标（optional）：取消勾选后它的物品也要消失
+          // 只有可选目标的任务不贡献物资。
           onMap({ id: 'o3', type: 'plantItem', item: 'i-opt', count: 1, optional: true }),
         ],
       },
@@ -111,14 +111,14 @@ test('mapBringList：取消勾选任务 / 取消勾选目标（含次要目标�
 
     const all = mapBringList(tasks, MAP, { checked: new Set(['t1', 't2']), itemName });
     assert.strictEqual(all.keys.length, 1);
-    assert.strictEqual(all.items.length, 2, '两个任务的东西都在');
+    assert.deepStrictEqual(all.items.map(i => i.name), ['WIFI摄像头']);
 
     // 任务取消勾选 -> 它的钥匙/物品全消失
     const noT1 = mapBringList(tasks, MAP, { checked: new Set(['t2']), itemName });
     assert.strictEqual(noT1.keys.length, 0, '没勾 t1 就不该再要它的钥匙');
-    assert.deepStrictEqual(noT1.items.map((i) => i.name), ['摄像机']);
+    assert.deepStrictEqual(noT1.items, []);
 
-    // 目标级取消勾选 -> 只掉那一条（次要目标同样生效）
+    // 排除可选目标不影响其他任务
     const noOpt = mapBringList(tasks, MAP, {
       checked: new Set(['t1', 't2']),
       hiddenObjectives: new Set(['o3']),

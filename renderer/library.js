@@ -1504,7 +1504,7 @@ function showHideoutDetail(norm) {
   }
   let html = '<div class="detail-title">' + hideoutIcon(mod, 'big') + '<div><div class="detail-name">' + escapeHtml(hideoutName(mod)) + '</div>' +
     '<div class="detail-sub">未建 ' + levels.length + ' 级 · 剩余造价 ' + rub(hideoutModuleRemaining(mod)) + '</div></div></div>' +
-    '<label class="collection-level-picker">已保存等级 <select data-act="collection-level" data-module="' + escapeHtml(norm) + '">' + options + '</select></label>';
+    '<label class="collection-level-picker">已保存等级 <select ' + (norm === 'stash' && state.collection.stashLocked ? 'disabled ' : '') + 'data-act="collection-level" data-module="' + escapeHtml(norm) + '">' + options + '</select></label>';
   if (!levels.length) html += '<div class="detail-note">已建满。</div>';
   for (const lv of levels) {
     const reqs = lv.requirements || [];
@@ -1874,8 +1874,17 @@ function renderSource() {
 
 // 合并两类需求：
 // 由主进程快照及本地需求表只读聚合，每次渲染共用同一投影。
+let hideDistant = false;
+function priorityText(t) {
+  const tier = ['收藏家 / 长期囤', '当前与临近', '远期任务'][t.priority] || '';
+  return tier + (t.minRemainingPrereqs > 0 ? ' · 差' + t.minRemainingPrereqs + '前置' : '');
+}
+
 function collectEntries() {
-  return aggregateCollection({ ...state.collection, modules: hideoutModules(), overrides: collectionOverrides(),
+  const needs = state.collection.taskNeeds;
+  const taskNeeds = hideDistant ? Object.fromEntries(Object.entries(needs).map(([id, rows]) =>
+    [id, rows.filter(row => row.priority !== 2)])) : needs;
+  return aggregateCollection({ ...state.collection, taskNeeds, modules: hideoutModules(), overrides: collectionOverrides(),
     priceById: id => priceById(id, state.collection.mode) });
 }
 
@@ -1961,7 +1970,10 @@ function renderCollect() {
     const it = itemById(e.id);
     const name = it ? it.name : e.id;
     if (q && !(matchText(name, q) || (it && matchText(it.short, q)) || matchText(e.id, q))) continue;
-    rows.push({ ...e, key: e.id, it, name, taskText: taskNamesText(e.tasks) });
+    const first = e.tasks[0];
+    const priority = first ? priorityText(first) : '藏身处';
+    const rank = (first?.priority ?? 3) * 2 + (first?.fir ? 0 : 1);
+    rows.push({ ...e, priority, rank, key: e.id, it, name, taskText: taskNamesText(e.tasks) });
   }
   const allValue = rows.reduce((sum, r) => sum + r.subtotal, 0);
   const leftValue = rows.reduce((sum, r) => sum + r.remainingValue, 0);
@@ -1972,6 +1984,8 @@ function renderCollect() {
       ' title="手动覆盖勾选；在详情中恢复自动判断" />' + (r.override !== null ? '<span class="cell-sub">手动</span>' : '') },
     { key: 'name', label: '物品', sortDir: 'asc', value: r => r.name, cell: r =>
       itemNameHtml(r.it, r.name, r.it?.short) },
+    { key: 'priority', label: '囤货优先级', sortDir: 'asc', value: r => r.rank,
+      cell: r => escapeHtml(r.priority + (r.tasks[0]?.fir ? ' · 带√' : '')) },
     { key: 'taskCount', label: '任务需要', sortDir: 'desc', align: 'num', value: r => r.taskCount, cell: r => countText(r.taskCount) },
     { key: 'taskText', label: '需要任务', sortable: false, cell: r => r.taskText ? escapeHtml(r.taskText) : '<span class="muted">—</span>' },
     { key: 'hideoutCount', label: '藏身处需要', sortDir: 'desc', align: 'num', value: r => r.hideoutCount, cell: r => countText(r.hideoutCount) },
@@ -1986,10 +2000,12 @@ function renderCollect() {
   ];
   const summary = '涉及物品 ' + num(rows.length) + ' 种 · 总价值 ' + rub(allValue) + ' · 已勾选 ' + done + '/' + rows.length +
     ' · 缺口价值 ' + rub(leftValue) + ' · ' + escapeHtml(modeLabel(state.collection.mode));
-  renderList({ tabId: 'collect', columns, rows, defaultSort: { key: 'remainingValue', dir: 'desc' },
-    tools: collectionTools('stash', 'FIR 库存优先满足 FIR 需求 · 手动勾选不改变实际缺口') + stashAssetsHtml(),
+  renderList({ tabId: 'collect', columns, rows, defaultSort: { key: 'priority', dir: 'asc' },
+    tools: collectionTools('stash', 'FIR 库存优先满足 FIR 需求 · 手动勾选不改变实际缺口') +
+      '<label><input type="checkbox" id="hide-distant"' + (hideDistant ? ' checked' : '') + '> 隐藏远期任务</label>' + stashAssetsHtml(),
     keyOf: r => r.key, selectedKey: state.sel.collect, summary, emptyText: '没有匹配的收集物品。',
     onSelect: r => { state.sel.collect = r.key; showCollectDetail(r.key); } });
+  $('#hide-distant').onchange = event => { hideDistant = event.target.checked; state.pages.collect = 1; renderCollect(); };
   wireStashAssets();
   if (state.sel.collect) showCollectDetail(state.sel.collect);
 }
@@ -2030,7 +2046,7 @@ function showCollectDetail(id) {
     for (const t of e.tasks) {
       const task = state.data.quests?.tasks?.find(task => task.id === t.questId);
       const taskName = escapeHtml(globalThis.AquaDisplayNames.taskName(task || { id: t.questId, name: t.name || '' }));
-      const label = taskName + wikiButtonsHtml({ type: 'task', id: t.questId,
+      const label = taskName + ' · ' + escapeHtml(priorityText(t)) + wikiButtonsHtml({ type: 'task', id: t.questId,
         en: state.data.quests?.tasks?.find(task => task.id === t.questId)?.wiki }, 'requirement-link');
       html += '<tr><td>' + label + '</td><td>' + escapeHtml(t.trader || '—') + '</td>' +
         '<td class="num">' + countText(t.count) + '</td><td>' + (t.fir ? 'FIR' : '任意') + '</td></tr>';

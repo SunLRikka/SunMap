@@ -73,6 +73,8 @@ let appLogFlushing = null;
 
 const mapsData = require('./src/maps-data');
 const questsData = require('./src/quests-data');
+const { profileKey, stashLocked, effectiveLevels } = require('./src/quest-profile');
+const { planTaskNeeds, clearTaskPlan } = require('./src/quest-planning');
 const { createCustomQuestProgressStore } = require('./src/custom-quest-progress');
 const annotations = require('./src/annotations');
 const { TRAY_ICON_PNG_B64 } = require('./src/tray-icon');
@@ -1597,8 +1599,8 @@ function clearEconIndexes() {
 
 /** 当前生效的模式键（主进程各处读"这个模式的进度/等级"都用它） */
 function effectiveHideoutLevels(mode) {
-  try { return hideoutLevelStore.read(settings?.hideoutLevelsByMode).byMode[mode] || {}; }
-  catch (error) { appLog('[hideout] 等级读取失败：' + error.message); return hideoutSlice(settings, mode); }
+  try { return effectiveLevels(hideoutLevelStore.read(settings?.hideoutLevelsByMode).byMode[mode] || {}, settings); }
+  catch (error) { appLog('[hideout] 等级读取失败：' + error.message); return effectiveLevels(hideoutSlice(settings, mode), settings); }
 }
 
 function currentGameMode() {
@@ -1627,7 +1629,7 @@ function needsOfItem(itemId, mode, { backpack = false } = {}) {
   let inventoryUnavailable = false;
   if (reqDump) {
     try {
-      taskSummary = taskNeedSummaryFor({ dump: reqDump, tasks: ensureQuestCatalog().forMode(mode), mode, itemId,
+      taskSummary = taskNeedSummaryFor({ dump: reqDump, tasks: ensureQuestTasks(mode), mode, itemId,
         doneIds: inventoryDoneIds(mode), completedObjectives: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode), inventory: questInventoryStore.read() });
     } catch (e) {
       inventoryUnavailable = true;
@@ -1636,10 +1638,17 @@ function needsOfItem(itemId, mode, { backpack = false } = {}) {
   }
   const baseRows = taskSummary ? taskSummary.rows : reqDump ? filterTaskNeeds(taskNeedsFor(reqDump, mode, itemId), doneTaskNames(mode)) : [];
   const status = settings.playerStatusByMode?.[mode];
-  const tasks = taskDemands(ensureQuestCatalog().forMode(mode), itemId, baseRows, {
+  const rawTasks = taskDemands(ensureQuestTasks(mode), itemId, baseRows, {
     mode, edition: settings.questEdition, faction: settings.questFaction,
     done: inventoryDoneIds(mode), completed: inventoryCompletedObjectives(mode), submitted: inventorySubmittedCounts(mode),
   });
+  const tasks = !rawTasks.length || backpack ? rawTasks : planTaskNeeds({ rows: rawTasks }, ensureQuestTasks(mode),
+    { done: inventoryDoneIds(mode), checked: settings.quests?.byMode?.[mode]?.checked,
+      faction: profileKey(settings, mode).faction }, settings).rows.map(row => {
+      const label = ['长期囤', '当前与临近', '远期'][row.priority];
+      const gap = row.minRemainingPrereqs > 0 ? ' · 差' + row.minRemainingPrereqs + '前置' : '';
+      return { ...row, name: row.name + '（' + label + gap + '）' };
+    });
   // 藏身处需求：只留"还没建到的那几级"。过滤必须用 normalizedName（filterHideoutNeeds 的 key），
   // 所以先过滤再翻中文名 —— 反过来查表就永远匹配不上。
   // 等级按**当前模式**取（PVE 和 PVP 的藏身处进度是两份）。
@@ -1675,7 +1684,7 @@ function inventoryDoneIds(mode) {
   const progress = questSlice(settings, mode);
   const done = new Set(progress.done);
   if (settings.prestigeByMode?.[mode]?.prestigeLevel) {
-    for (const id of completedPrestigeIds(ensureQuestCatalog().forMode(mode), mode, settings.prestigeByMode)) done.add(id);
+    for (const id of completedPrestigeIds(ensureQuestCatalog().forMode(mode, settings), mode, settings.prestigeByMode)) done.add(id);
   }
   return done;
 }
@@ -1877,7 +1886,7 @@ function reconcileQuestInventoryProgress(previousQuests, onlyMode) {
   if (!requests.length) return null;
   ensureNeedsIndex();
   const catalog = ensureQuestCatalog();
-  return questInventoryStore.reconcileDoneBatch(requests.map(request => ({ ...request, dump: reqDump, tasks: catalog.forMode(request.mode) })));
+  return questInventoryStore.reconcileDoneBatch(requests.map(request => ({ ...request, dump: reqDump, tasks: catalog.forMode(request.mode, settings) })));
 }
 
 function notifyInventoryChanged(changed) {
@@ -1930,18 +1939,16 @@ function refreshOcrInventory({ mode, itemId, reset }) {
 let doneTaskNameCache = null;
 function doneTaskNames(mode = currentGameMode()) {
   const ids = questSlice(settings, mode).done;
-  // 一个都没勾完成：直接空集合（别为了这个去读 880KB 的任务表）
-  if (!ids.length) return new Set();
+  const tasks = ensureQuestTasks(mode);
   const sig = ids.join(',');
-  if (doneTaskNameCache && doneTaskNameCache.sig === sig) return doneTaskNameCache.names;
-  const byId = new Map();
-  for (const t of ensureQuestTasks()) if (t && t.id) byId.set(t.id, t);
-  const names = new Set();
+  if (doneTaskNameCache?.sig === sig && doneTaskNameCache.tasks === tasks) return doneTaskNameCache.names;
+  const byId = new Map(tasks.map(t => [t.id, t]));
+  const names = new Set((tasks.excluded || []).map(t => foldText(t.name)));
   for (const id of ids) {
     const t = byId.get(id);
     if (t && t.name) names.add(foldText(t.name));
   }
-  doneTaskNameCache = { sig, names };
+  doneTaskNameCache = { sig, names, tasks };
   return names;
 }
 
@@ -2394,8 +2401,8 @@ async function questShotTakeFile(fileName, importedPath) {
 }
 
 /** 懒加载任务表（只读 data/quests-dump.json，和渲染层同一份数据） */
-function ensureQuestTasks() {
-  return ensureQuestCatalog().forMode(currentGameMode());
+function ensureQuestTasks(mode = currentGameMode()) {
+  return ensureQuestCatalog().forMode(mode, settings);
 }
 
 function ensureQuestCatalog() {
@@ -2710,6 +2717,7 @@ async function runFetchScript(script, extraArgs = [], timeoutMs = 180000) {
 
 /** 价格 dump 换成了新文件：把所有按旧价建好的内存索引作废，下次用到时按新价重建 */
 function resetPriceCaches() {
+  clearTaskPlan();
   // **不在这里清空 econ 索引**（用户 2026-11-23）：以前是"清空 -> 下次用到时同步重建"，
   // 那一次重建就是 3~14 秒的主进程冻结。现在改成双缓冲：
   // 旧索引继续用，worker 建好新的再原子替换；内容没变就连替换都省了。
@@ -3112,6 +3120,7 @@ function settingsDefaults() {
     // 开始匹配自动打开地图、一局结束自动最小化（默认关：会动窗口，交给用户自己决定）
     nearbyReminders: true,
     carryReminder: true,
+    privateQuests: false,
     autoShowMap: true,
     // 三狗追踪提醒（用户 2026-11-22）：**只做 PVE**（PVP/PVPS 明确不做）。
     // 开始匹配/进图时，若 eftarkov 追踪网站最近 3 次上报里有这张图，就响一声并弹提示。
@@ -3201,6 +3210,7 @@ function settingsDefaults() {
       'g-access': false, 'g-threat': false, 'g-extract': true,
     },
     // 任务侧边栏：勾选的任务 id + 面板状态（由渲染层管理，这里只给默认值）
+    gameEdition: '白边', pveFaction: 'USEC', pvpFaction: 'USEC',
     quests: {
       // 进度按模式分开存（用户 2026-11-12："PVPS，PVP，PVE的任务和藏身处等级分开处理"）。
       // 三套模式 = 三份独立存档：赛季角色和常规角色的任务进度毫无关系，
@@ -6385,6 +6395,12 @@ function applyTraderStatusScan(event, mode, rows) {
   return status;
 }
 
+function allEffectiveLevels() {
+  const modes = hideoutLevelStore.read(settings?.hideoutLevelsByMode).byMode;
+  if (!stashLocked(settings)) return modes;
+  return Object.fromEntries(Object.entries(modes).map(([mode, levels]) => [mode, effectiveLevels(levels, settings)]));
+}
+
 function libraryCollectionState(event) {
   verifyLibrarySender(event);
   const mode = currentGameMode();
@@ -6393,6 +6409,8 @@ function libraryCollectionState(event) {
   if (!reqDump) throw new Error('Collection requirements unavailable');
   const taskNeeds = allTaskNeedRowsFor({ dump: reqDump, tasks: ensureQuestTasks(), mode,
     doneIds: inventoryDoneIds(mode), completedObjectives: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode), inventory });
+  planTaskNeeds(taskNeeds, ensureQuestTasks(), { done: inventoryDoneIds(mode),
+    checked: settings.quests?.byMode?.[mode]?.checked, faction: profileKey(settings, mode).faction }, settings);
   ensureEconIndex();
   const stashRows = Object.entries(inventory.byMode[mode]).flatMap(([id, { total, fir }]) => {
     const item = econById?.get(id);
@@ -6402,7 +6420,7 @@ function libraryCollectionState(event) {
       subtotal: stashSubtotal(unitPrice, total), stackCount: needsStackQuantity(item || {}) ? total : null }];
   });
   return { mode, inventory, taskNeeds, stashRows, stashBalances: settings.stashBalancesByMode?.[mode] || null,
-    hideoutLevels: hideoutLevelStore.read(settings?.hideoutLevelsByMode).byMode,
+    hideoutLevels: allEffectiveLevels(), stashLocked: stashLocked(settings),
     collectionResetByMode: settings.collectionResetByMode,
     quests: settings.quests };
 }
@@ -8200,7 +8218,10 @@ function setupIpc() {
       if (itemId && (changes || objectiveChanged) && !changes?.some(change => change.itemId === itemId)) {
         refreshOcrInventory({ mode: inventoryMode, itemId });
       }
-      if (objectiveChanged) notifyLibraryCollectionChanged();
+      const previous = previousQuests?.byMode?.[inventoryMode], current = settings.quests?.byMode?.[inventoryMode];
+      if (objectiveChanged || JSON.stringify([previous?.checked, previous?.done]) !== JSON.stringify([current?.checked, current?.done])) {
+        notifyLibraryCollectionChanged();
+      }
     }
     // 图例单独倍率：只收 1~4 的整数，其余丢掉（渲染层会传整个 map 过来，这里再兜一层）
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'markerGroupScales')) {
@@ -8245,7 +8266,13 @@ function setupIpc() {
     // 自动开图开关：立刻生效（关掉时状态机自己复位，不会残留"以为在匹配"的状态）
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'autoShowMap') && autoShow) autoShow.setEnabled(patch.autoShowMap);
     // 勾选任务变了：同步给房间（队友的图上就有你的勾选）
-    if (patch && Object.prototype.hasOwnProperty.call(patch, 'quests')) pushQuests();
+    if (patch && (Object.hasOwn(patch, 'quests') || Object.hasOwn(patch, 'privateQuests'))) pushQuests();
+    const roleChanged = ['gameEdition', 'pveFaction', 'pvpFaction'].some(key => Object.hasOwn(patch || {}, key));
+    if (roleChanged) pushQuests();
+    if (roleChanged || patch && ('nearQuestLimit' in patch || 'trackNonFir' in patch)) {
+      refreshOcrInventory({ mode: currentGameMode(), reset: true });
+      notifyLibraryCollectionChanged();
+    }
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'gameMode')) refreshGameMode();
     // 小地图开关同理：设置页勾/去勾必须立刻开/关窗口，不能只改配置。
     // 顺手交出自动开图的处置权 —— 用户既然自己设了，局末就别替他关。
@@ -8533,11 +8560,16 @@ function setupIpc() {
     return stashShotOwner === e.sender ? removeCollectedShot(name, true) : emptyShotSnapshot();
   });
   ipcMain.handle('quest-shot:ocr', questShotRecognize);
-  ipcMain.handle('hideout-levels:get', () => hideoutLevelStore.read(settings?.hideoutLevelsByMode).byMode);
+  ipcMain.handle('hideout-levels:get', allEffectiveLevels);
   ipcMain.handle('hideout-levels:update', (_e, { mode, levels }) => {
+    if (stashLocked(settings) && levels && Object.hasOwn(levels, 'stash')) {
+      const { stash, ...others } = levels;
+      if (!Object.keys(others).length) return effectiveHideoutLevels(mode);
+      levels = others;
+    }
     const result = hideoutLevelStore.update(mode, levels, settings?.hideoutLevelsByMode);
     notifyLibraryCollectionChanged();
-    return result;
+    return effectiveLevels(result, settings);
   });
   // 「日志识别任务」按钮：立刻重扫一次并返回当前快照（渲染层也会收到广播）
   ipcMain.handle('quest:log-diagnostic:get', (event) => {
@@ -8550,9 +8582,9 @@ function setupIpc() {
   ipcMain.handle('hideout-levels:reset', (event, { mode, keepStash } = {}) => {
     if (![mainWin, bigmapWin].some(win => win && event.sender === win.webContents) ||
         event.senderFrame !== event.sender.mainFrame || !isMode(mode)) throw new Error('藏身处重置请求无效');
-    const levels = hideoutLevelStore.reset(mode, keepStash === true, settings.hideoutLevelsByMode);
+    const levels = hideoutLevelStore.reset(mode, keepStash === true || stashLocked(settings), settings.hideoutLevelsByMode);
     notifyLibraryCollectionChanged();
-    return levels;
+    return effectiveLevels(levels, settings);
   });
   ipcMain.handle('prestige:manage', (event, request) => {
     if (![mainWin, bigmapWin].some(win => win && event.sender === win.webContents) ||
@@ -8604,7 +8636,7 @@ function setupIpc() {
         if (newPrestige || clearCollected || resources.collection === true) {
           settings.collectionResetByMode = { ...settings.collectionResetByMode, [mode]: randomUUID() };
         }
-        if (resources.hideout === true) hideoutLevelStore.reset(mode, resources.keepStash === true, settings.hideoutLevelsByMode);
+        if (resources.hideout === true) hideoutLevelStore.reset(mode, resources.keepStash === true || stashLocked(settings), settings.hideoutLevelsByMode);
         if (resources.player === true) {
           const traders = Object.fromEntries(Object.values(TRADER_IDS).map(id => [id, { level: 1, standing: 0 }]));
           settings.playerStatusByMode = { ...settings.playerStatusByMode, [mode]: { pmcLevel: 1, traders } };
@@ -9125,10 +9157,18 @@ function pushPosition() {
 let blockedQuestObjectives;
 function pushQuests() {
   if (!room || !settings) return;
+  // 发送空快照同时覆盖在线队友与重连缓存，接收队友的任务仍由房间共享控制。
+  if (settings.privateQuests) return room.sendQuests([], null);
   const progress = questSlice(settings, currentGameMode());
-  const ids = customQuestProgress.sharedChecked(progress.checked).slice();
-  const selected = new Set(ids);
-  const tasks = selected.size ? ensureQuestTasks().filter(task => selected.has(task.id)) : [];
+  const selected = new Set(customQuestProgress.sharedChecked(progress.checked));
+  const skipped = new Set(questPlan?.hidden);
+  const finished = new Set(progress.completedObjectives);
+  const tasks = selected.size ? ensureQuestTasks().filter(task => {
+    if (!selected.has(task.id)) return false;
+    const pending = task.objectives?.filter(o => !finished.has(o.id)) || [];
+    return !pending.length || !pending.every(o => skipped.has(o.id));
+  }) : [];
+  const ids = tasks.map(task => task.id);
   const localTaskIds = new Set(tasks.filter(task => task.maps?.includes(state.mapId)
     || task.objectives?.some(objective => objective.maps?.includes(state.mapId)
       || [...(objective.zones || []), ...(objective.spots || [])].some(location => location.map === state.mapId)))

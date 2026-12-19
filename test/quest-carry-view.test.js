@@ -22,6 +22,25 @@ test('the full carry view groups shared keys and consumables by their requiremen
   assert.deepEqual(groups[3].rows[0].owners, ['队友2']);
   assert.deepEqual(groups[4].rows[0].owners, []);
 });
+test('隐藏已满足按全队钥匙和成员消耗品数量判断，修改需求不会沿用旧数量', async () => {
+  const { carryDetailGroups, setCarriedCount, carriedCount } = await import('../renderer/common/quest-carry-view.js');
+  const key = { ids:['key'], names:['钥匙'], tasks:['任务'], taskIds:['t'] };
+  const item = { id:'beacon', name:'标记器', count:3, taskIds:['t'] };
+  const bring = { keys:[key], members:['self','peer'].map(id => ({ id, name:id, bring:{ keys:[key], items:[item] } })) };
+  const mine = new Set();
+  const by = new Map([['self', mine], ['peer',new Set(['k:key','i:beacon|3'])]]);
+  setCarriedCount(mine, 'i:beacon', 2);
+  const missing = carryDetailGroups(bring, by, true);
+  assert.equal(missing.length, 1);
+  assert.equal(missing[0].rows[0].mine, 2);
+  assert.deepEqual(missing[0].rows[0].taskIds, ['t']);
+  assert.deepEqual(missing[0].rows[0].itemIds, ['beacon']);
+  setCarriedCount(mine, 'i:beacon', 3);
+  assert.equal(carryDetailGroups(bring, by, true).length, 0);
+  assert.equal(carryDetailGroups(bring, by, false).length, 3);
+  setCarriedCount(mine, 'i:beacon', 0);
+  assert.equal(carriedCount(mine, 'i:beacon'), 0);
+});
 
 test('stored carry-only state initializes the panel and can be reversed', async () => {
   const { setCarryOnly } = await import('../renderer/common/quest-carry-view.js');

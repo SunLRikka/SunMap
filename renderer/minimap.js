@@ -239,14 +239,14 @@ async function syncQuestLayer(mapId, key, cfg) {
       for (const id of ids) addOwner(id, pid);
     }
     const traders = new Map((dump.traders || []).map((t) => [t.id, t]));
-    const tasks = tasksForMode(dump.tasks || [], cfg.mode || 'regular');
+    const tasks = tasksForMode(dump.tasks || [], cfg.mode || 'regular', cfg.profile);
     const hidden = new Set([...(cfg.hiddenObjectives || []), ...blockedQuestObjectives(tasks, cfg.completedObjectives)]);
     const suppressed = new Map([['', hidden], ...(cfg.peerPlans || []).map(([id, ids]) => [id, new Set(ids)])]);
     for (const task of tasks) {
       const participants = ownersOf.get(task.id);
       if (!participants) continue;
       const tr = traders.get(task.trader);
-      for (const { owners, zones, spots } of questLocationGroups(task, mapId, participants, suppressed, cfg.showKill)) {
+      for (const { owners, zones, spots } of questLocationGroups(task, mapId, participants, suppressed, cfg.showKill, cfg.showOptional)) {
         items.push({ id: task.id, label: `${globalThis.AquaDisplayNames.taskName(task)}${tr ? ` · ${tr.name}` : ''}`, zones, spots,
           mine: owners.has(''), peers: [...owners].filter(Boolean), ownersText: owners.has('') ? '我已接' : '队友已接' });
       }
@@ -269,7 +269,7 @@ async function syncQuestLayer(mapId, key, cfg) {
  */
 async function maybeSyncQuests(mapId) {
   const hidden = questCfg.hiddenObjectives ? [...questCfg.hiddenObjectives].sort().join(',') : '';
-  const want = `${mapId}|${questCfg.mode}|${questCfg.checked.slice().sort().join(',')}|${questCfg.showKill ? 1 : 0}|${questsFingerprint(questCfg.peerQuests)}|${hidden}|${JSON.stringify(questCfg.peerPlans)}|${questCfg.names}`;
+  const want = `${mapId}|${JSON.stringify(questCfg.profile)}|${questCfg.mode}|${questCfg.checked.slice().sort().join(',')}|${!!questCfg.showOptional}|${questCfg.showKill ? 1 : 0}|${questsFingerprint(questCfg.peerQuests)}|${hidden}|${JSON.stringify(questCfg.peerPlans)}|${questCfg.names}`;
   if (want === questKey) return;
   questKey = want; // 先记下：同一张图/同一份勾选的并发推送只算一次
   await syncQuestLayer(mapId, want, questCfg);
@@ -391,9 +391,10 @@ async function applyState(s, superseded) {
     const progress = progressOf(q, s.gameMode);
     questCfg = {
       mode: s.gameMode || 'regular',
+      profile: { gameEdition: s.config.gameEdition, pveFaction: s.config.pveFaction, pvpFaction: s.config.pvpFaction },
       names: globalThis.AquaDisplayNames.activeNameSignature(s.config.nameSchemes),
       checked: checkedOf(q, s.gameMode),
-      showKill: !!q.showKill,
+      showKill: !!q.showKill, showOptional: !!q.showOptional,
       completedObjectives: new Set(progress.completedObjectives),
       hiddenObjectives: suppressedObjectives({ ...progress, hiddenObjectives: s.questSkipped || [] }),
       peerPlans: (room?.peers || []).filter(p => p.plan?.hidden?.length)

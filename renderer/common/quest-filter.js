@@ -77,7 +77,25 @@ function objectiveHasLocation(o, mapId) {
  */
 // Group by the exact participants of each objective. Per-peer legend toggles can
 // then use the same visibility rule as a whole task, including overlapping plans.
-export function questLocationGroups(task, mapId, owners, hiddenByOwner, showKill) {
+export function participationState(task, completed, hidden) {
+  const ids = (task.objectives || []).map(o => o.id).filter(id => id && !completed?.has(id));
+  const included = ids.filter(id => !hidden.has(id)).length;
+  return { ids, checked: included > 0 && included === ids.length, indeterminate: included > 0 && included < ids.length };
+}
+
+export const optionalObjective = o => o?.optional === true || /[（(]可选项[）)]/.test(o?.text);
+
+export function requiredMaps(task) {
+  const optional = new Set(), required = new Set();
+  for (const o of task.objectives || []) {
+    const maps = optionalObjective(o) ? optional : required;
+    for (const id of o.maps || []) maps.add(id);
+    for (const point of [...o.zones || [], ...o.spots || []]) if (point.map) maps.add(point.map);
+  }
+  return [...new Set([...(task.maps || []).filter(id => !optional.has(id)), ...required])];
+}
+
+export function questLocationGroups(task, mapId, owners, hiddenByOwner, showKill, showOptional = false) {
   const groups = new Map();
   for (const objective of task.objectives || []) {
     const active = [...owners].filter(id => !hiddenByOwner.get(id)?.has(objective.id));
@@ -87,7 +105,7 @@ export function questLocationGroups(task, mapId, owners, hiddenByOwner, showKill
     groups.get(key).objectives.push(objective);
   }
   return [...groups.values()].map(({ owners, objectives }) => ({ owners,
-    ...taskLocation({ objectives }, mapId, { showKill }) })).filter(g => g.zones.length || g.spots.length);
+    ...taskLocation({ objectives }, mapId, { showKill, showOptional }) })).filter(g => g.zones.length || g.spots.length);
 }
 
 export function questPanelWidth(value, viewport) {
@@ -103,6 +121,7 @@ export function taskLocation(task, mapId, opts = {}) {
   const texts = [];
   let totalObjectives = 0;
   for (const o of task.objectives || []) {
+    if (optionalObjective(o) && !opts.showOptional) continue;
     totalObjectives++;
     if (hidden && o && o.id && hidden.has(o.id)) continue; // 被用户隐藏的目标：不画地点
     const group = typeGroup(o.type);
@@ -111,8 +130,9 @@ export function taskLocation(task, mapId, opts = {}) {
       // 击杀区默认不画，但目标本身仍要在列表里显示
       continue;
     }
-    zones.push(...hit.zones);
-    spots.push(...hit.spots);
+    const mark = p => optionalObjective(o) ? { ...p, optional: true } : p;
+    zones.push(...hit.zones.map(mark));
+    spots.push(...hit.spots.map(mark));
     for (const z of hit.zones) texts.push({ type: o.type, text: o.text });
     for (const s of hit.spots) texts.push({ type: o.type, text: o.text });
   }
@@ -170,6 +190,7 @@ export function questBringList(task, itemName = (id) => String(id)) {
   };
 
   for (const o of task && Array.isArray(task.objectives) ? task.objectives : []) {
+    if (optionalObjective(o)) continue;
     if (!o || typeof o !== 'object') continue;
     for (const grp of o.requiredKeys || []) {
       const names = [];
@@ -278,7 +299,7 @@ export function mapBringList(tasks, mapId, opts = {}) {
     if (!task || typeof task !== 'object') continue;
     if (checked && !checked.has(task.id)) continue; // 没勾的任务不算
     if (opts.doneIds?.has(task.id)) continue;
-    const taskOnMap = (task.maps || []).includes(mapId);
+    const taskOnMap = requiredMaps(task).includes(mapId);
     // 这个任务已经算过哪些物品（"带入战局"类目标只在没算过时补一次，
     // 否则"将一个 MS2000 标记器带入战局"和"使用 MS2000 标记区域"会被加成 2 个）
     const taskIds = new Set();
@@ -353,7 +374,7 @@ export function mapBringList(tasks, mapId, opts = {}) {
       }
     };
 
-    const objectives = (task.objectives || []).filter((o) => o && typeof o === 'object');
+    const objectives = (task.objectives || []).filter((o) => o && typeof o === 'object' && !optionalObjective(o));
     // 两遍：先算真正要用的（会消耗的），再算"带入战局"的提醒（不叠加）
     for (const o of objectives) handle(o, false);
     for (const o of objectives) handle(o, true);
@@ -431,6 +452,7 @@ export function locationsByMap(task, opts = {}) {
     byMap.get(mapId)[kind] += 1;
   };
   for (const o of task.objectives || []) {
+    if (optionalObjective(o) || opts.hiddenObjectives?.has(o.id)) continue;
     if (typeGroup(o.type) === 'kill' && !showKill) continue;
     for (const z of o.zones || []) bump(z.map, 'zones');
     for (const s of o.spots || []) bump(s.map, 'spots');
@@ -545,8 +567,9 @@ export function filterTasks(tasks, tradersById, opts = {}) {
     if (!matchesQuery(task, query, trader)) continue;
     // 转生任务有目标但未必有地图坐标，主动搜索时允许找到它。
     const prestigeSearch = Boolean(task.prestigeStage && String(query).trim());
-    if (!prestigeSearch && mapOnly && mapId && !(task.maps || []).includes(mapId)
-      && !task.objectives?.some(isAnyMapObjective)) continue;
+    if (opts.squadOnly && !task.squadShared) continue;
+    if (!prestigeSearch && mapOnly && mapId && !requiredMaps(task).includes(mapId)
+      && !task.objectives?.some(o => !optionalObjective(o) && isAnyMapObjective(o))) continue;
     const blocked = mapOnly && mapId && !statusOnly && blockedObjectives;
     if (taskBlockedOnMap(task, mapId, blocked, completedObjectives)) continue;
     if (!prestigeSearch && locationOnly && !taskHasLocation(task, mapOnly ? mapId : null,
@@ -570,7 +593,7 @@ function objectiveOnMap(objective, mapId) {
 }
 
 export function taskBlockedOnMap(task, mapId, blocked, completed) {
-  const objectives = task.objectives || [];
+  const objectives = (task.objectives || []).filter(o => !optionalObjective(o));
   return !!blocked && objectives.some(o => blocked.has(o.id) && objectiveOnMap(o, mapId)) &&
     !objectives.some(o => !blocked.has(o.id) && !completed?.has(o.id) &&
       (objectiveOnMap(o, mapId) || isAnyMapObjective(o)));
@@ -611,9 +634,12 @@ export function groupTasks(tasks, tradersById, communityNames = true) {
 }
 
 // 保留全集，以便玩家在同一窗口切换角色，未知任务仍由原存档保管。
-export function tasksForMode(tasks, mode) {
-  const visible = tasks.filter(t => !t.modes?.length || t.modes.includes(mode));
-  const hidden = new Set(tasks.filter(t => t.modes?.length && !t.modes.includes(mode)).map(t => t.id));
+export function tasksForMode(tasks, mode, settings = {}) {
+  const edition = settings.gameEdition || '白边';
+  const faction = (mode === 'pve' ? settings.pveFaction : settings.pvpFaction) || 'USEC';
+  const hidden = new Set(tasks.filter(t => (t.modes?.length && !t.modes.includes(mode))
+    || (t.edition && !edition.split('+').includes(t.edition)) || (t.faction && t.faction !== faction)).map(t => t.id));
+  const visible = tasks.filter(t => !hidden.has(t.id));
   return visible.map(t => {
     const requires = t.requiresByMode?.[mode] || t.requires || [];
     if (requires === t.requires && !requires.some(id => hidden.has(id))) return t;

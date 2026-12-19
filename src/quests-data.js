@@ -93,6 +93,8 @@ function summary() {
  * @param {string} dataDir 数据目录（含 quests-overlay.json）
  * @returns {{applied:number, skipped:number, total:number}}
  */
+const { restrictions, profileKey, allowed } = require('./quest-profile');
+
 function applyQuestsOverlay(dump, dataDir) {
   let applied = 0;
   let patched = 0;
@@ -162,6 +164,23 @@ function applyQuestsOverlay(dump, dataDir) {
 }
 
 function applyQuestWikiMetadata(dump, dataDir) {
+  const sharedKills = new Set(["5d26fd8886f77469f0445745","5d27276886f7740701348578"]);
+  for (const task of dump.tasks || []) {
+    Object.assign(task, restrictions[task.id]);
+    for (const objective of task.objectives || []) {
+      objective.optional = objective.optional === true || /[（(]可选项[）)]/.test(objective.text);
+      objective.squadShared = objective.squadShared === true || sharedKills.has(objective.id);
+    }
+    task.squadShared = task.squadShared === true || task.objectives?.some(o => o.squadShared) === true;
+    // 「事倍功半」只要求海关秘密撤离。同步裁掉目标上的地图，避免坐标归一化时又加回来。
+    if (task.id === '675c1cf4a757ddd00404f0a3') {
+      const maze = '6733700029c367a3d40b02af';
+      for (const entry of [task, ...task.objectives || []]) {
+        entry.maps = entry.maps?.filter(id => id !== maze);
+        for (const key of ['zones', 'spots']) if (entry[key]) entry[key] = entry[key].filter(p => p.map !== maze);
+      }
+    }
+  }
   try {
     const file = path.join(dataDir, 'quest-wiki-requirements.json');
     if (!fs.existsSync(file)) return;
@@ -192,17 +211,24 @@ function nameKey(name) {
 function createQuestCatalog(tasks) {
   const byId = new Map(tasks.map(task => [task.id, task]));
   const views = new Map();
-  function forMode(mode) {
+  function forMode(mode, settings) {
     if (!['regular', 'pve', 'pvps'].includes(mode)) return tasks;
-    if (!views.has(mode)) {
-      const visible = tasks.filter(t => !t.modes?.length || t.modes.includes(mode));
-      views.set(mode, visible.map(task => {
+    const profile = profileKey(settings, mode);
+    const key = JSON.stringify([mode, profile]);
+    if (!views.has(key)) {
+      const excluded = tasks.filter(t => !allowed(t, profile));
+      const hidden = new Set(excluded.map(t => t.id));
+      const visible = tasks.filter(t => !hidden.has(t.id) && (!t.modes?.length || t.modes.includes(mode)));
+      const view = visible.map(task => {
         const requires = task.requiresByMode?.[mode] || task.requires || [];
-        const scoped = requires.filter(id => !byId.get(id)?.modes?.length || byId.get(id).modes.includes(mode));
+        const scoped = requires.filter(id => !hidden.has(id) && (!byId.get(id)?.modes?.length || byId.get(id).modes.includes(mode)));
         return requires === task.requires && scoped.length === requires.length ? task : { ...task, requires: scoped };
-      }));
+      });
+      // 无 ID 的旧物品需求也要排除，不能把所有无法匹配的历史任务一起丢掉。
+      Object.defineProperty(view, 'excluded', { value: excluded });
+      views.set(key, view);
     }
-    return views.get(mode);
+    return views.get(key);
   }
   function find(id) { return byId.get(String(id || '').toLowerCase()); }
   function eventMode(event) {

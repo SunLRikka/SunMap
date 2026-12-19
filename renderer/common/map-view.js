@@ -2425,6 +2425,11 @@ export class MapView {
         box.setAttribute('stroke-width', '1.8');
         if (offFloor) box.setAttribute('stroke-dasharray', '3 2');
         box.setAttribute('class', 'quest-dot');
+        if (z.optional) {
+          box.setAttribute('stroke', '#c9a3ff');
+          box.setAttribute('stroke-dasharray', '2 2');
+          box.setAttribute('fill-opacity', '0.08');
+        }
         box.style.cursor = 'pointer';
         this.#tip(box, `${item.label || '任务'}${ownerTip} · 点击看详情`);
         box.addEventListener('click', (e) => {
@@ -2452,6 +2457,10 @@ export class MapView {
         c.setAttribute('stroke-width', '1.8');
         c.setAttribute('stroke-dasharray', '4 3');
         c.setAttribute('class', 'quest-spot');
+        if (s.optional) {
+          c.setAttribute('stroke', '#c9a3ff');
+          c.setAttribute('stroke-dasharray', '1 3');
+        }
         c.style.cursor = 'pointer';
         this.#tip(c, `${item.label || '任务'}${ownerTip} · 任务物品可能刷在这里（点击看详情）`);
         c.addEventListener('click', (e) => {

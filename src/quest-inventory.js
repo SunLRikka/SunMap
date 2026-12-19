@@ -338,7 +338,9 @@ function taskIndex(tasks) {
       byName.get(name).push(task);
     }
   }
-  return { byName, byId };
+  const excluded = tasks?.excluded || [];
+  return { byName, byId, excludedIds: new Set(excluded.map(t => t.id)),
+    excludedNames: new Set(excluded.map(t => taskName(t.name)).filter(name => !byName.has(name))) };
 }
 
 function candidateMatches(row, itemId, byName) {
@@ -386,6 +388,7 @@ function resolvedRows(table, itemId, index) {
     .map((row) => {
       // A real task ID in the source is authoritative even if the local quest list is older.
       const explicit = [row.taskId, row.questId, row.task?.id].find(validId);
+      if (explicit ? index.excludedIds.has(explicit) : index.excludedNames.has(taskName(row.name))) return null;
       const matches = explicit ? [] : candidateMatches(row, itemId, index.byName);
       const candidates = explicit ? [explicit] : [...new Set(matches.map(({ task }) => task.id))].sort();
       const display = { name: String(row.name), trader: String(row.traderName || ''), count: row.count, fir: row.foundInRaid === true };
@@ -397,7 +400,7 @@ function resolvedRows(table, itemId, index) {
         groups.get(key).push(entry);
       }
       return entry;
-    });
+    }).filter(Boolean);
   for (const group of groups.values()) {
     const candidates = group[0].candidates;
     if (group.length !== candidates.length) continue;

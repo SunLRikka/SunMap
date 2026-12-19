@@ -197,7 +197,7 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
       r.row.hidden = !searchMatch || (p.filter.value !== 'all' && r.state !== p.filter.value);
       if (!r.row.hidden) visible++;
     }
-    p.filters.hidden = p.rows.size === 0;
+    p.filters.hidden = p.rows.size <= 3;
     p.noMatches.hidden = p.rows.size === 0 || visible > 0;
   }
 
@@ -266,6 +266,7 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
     if (p.list.children.length !== nodes.length || nodes.some((node, i) => node !== p.list.children[i])) {
       p.list.replaceChildren(...nodes);
     }
+    if (p.rows.size > 3 && rows.size <= 3) { p.search.value = ''; p.filter.value = 'all'; }
     p.rows = rows;
     p.loaded = true;
     p.readFailed = false;
