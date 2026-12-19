@@ -12,7 +12,7 @@ import { blockedQuestObjectives } from './common/quest-item-dependencies.mjs';
 import { pruneRoomToOnline } from './common/room.js';
 import { createScaleStore } from './common/map-scale-store.js';
 import { isRoutePoint } from './common/route-planner-contract.js';
-import { speedSampler, travelText, raidClock, floorTravel, localPlace } from './common/navigation-metrics.js';
+import { speedSampler, travelText, floorTravel, localPlace } from './common/navigation-metrics.js';
 const sampleSpeed = speedSampler();
 import { createRadarRouteTracker, createRadarStateReceiver, radarEdge, radarScreenPoint, radarZoomMultiplier } from './common/radar-navigation.js';
 
@@ -43,13 +43,11 @@ function updateTelemetry() {
   const vertical = navNext?.vertical > 0 ? '↑' : navNext?.vertical < 0 ? '↓' : '';
   const first = [target && Math.round(target.meters) + 'm', vertical + floorTravel(detail, navState.position, navNext || { point: nearest }),
     place || (!navNext && nearest?.label)].filter(Boolean).join(' · ');
-  const time = raidClock(navState, detail, nearest?.meters, speed);
-  const second = [time, travelText(speed, target?.meters)].filter(Boolean).join(' · ');
+  const second = travelText(speed, target?.meters);
   document.getElementById('mini-nav-info').textContent = first;
   document.getElementById('mini-nav-stats').textContent = second;
   navCaption.title = [target?.point?.label || nearest?.label, first, second].filter(Boolean).join(' · ');
 }
-setInterval(updateTelemetry, 1000).unref?.();
 
 function syncRadarRoute(state) {
   navState = state;
@@ -59,7 +57,7 @@ function syncRadarRoute(state) {
   view.raidExtracts = state.raidExtracts;
   speed = sampleSpeed(state);
   const p = state.position;
-  nearest = p && detail && view.nearestExtract(p.x, p.z, state.gameMode, route?.faction, route?.fixedExit ? view.radarRouteEnd : null);
+  nearest = p && detail && view.nearestExtract(p.x, p.z, state.gameMode, route?.faction || state.config?.routeFaction, route?.fixedExit ? view.radarRouteEnd : null);
   place = detail && localPlace(detail, p);
   if (navNext && navNext.point === view.radarRouteEnd && detail.extracts?.some(e =>
       Math.hypot(e.position.x - navNext.point.x, e.position.z - navNext.point.z) < 3)) navNext.exit = true;
@@ -359,6 +357,7 @@ async function applyState(s, superseded) {
     if (view.player) view.clearPlayer();
     panOffset.x = panOffset.y = 0;
     lastPositionAt = null;
+    updateRaidClock(s, view);
     syncRadarRoute(s);
     return;
   }

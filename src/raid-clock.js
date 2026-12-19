@@ -1,4 +1,5 @@
 'use strict';
+const { conditionalExit, factionKind } = require('../renderer/common/extract-eligibility');
 
 function readClock(lines = []) {
   for (const { text, box, confidence } of lines || []) {
@@ -11,31 +12,38 @@ function readClock(lines = []) {
   return null;
 }
 
-function evacuationETA({ position, trail, raidExtracts, mapId }, map, now) {
+function evacuationETA({ position, trail, raidExtracts, mapId, localRoute }, map, now, faction = 'pmc') {
   if (!position || !map || map.id !== mapId) return Infinity;
   const distance = p => Math.hypot(p.x - position.x, p.z - position.z);
   const prev = trail?.at(-2), last = trail?.at(-1);
   const speed = prev && last.at > prev.at && now - last.at < 15000 ? distance(prev) * 1000 / (last.at - prev.at) : 0;
   const available = raidExtracts?.mapId === map.id ? raidExtracts.entries : null;
-  const exits = (map.extracts || []).filter(e => e.position && !e.condition && !e.conditions && !e.switches?.length &&
-    !e.transferItem && !e.chance && (available ? available.some(r => r.id === e.id && r.status === 'available') : e.faction !== 'scav'));
-  return Math.min(...exits.map(e => distance(e.position))) / (speed > .2 && speed <= 10 ? speed : 4.5);
+  const route = localRoute?.mapId === mapId ? localRoute : null;
+  const pace = speed > .2 && speed <= 10 ? speed : 4.5;
+  if (route?.fixedExit) return distance(route.points.at(-1)) / pace;
+  const side = route?.faction || faction;
+  const exits = (map.extracts || []).filter(e => e.position && e.available !== false && !conditionalExit(e) &&
+    (available ? available.some(r => r.id === e.id && r.status === 'available') : ['shared', side].includes(factionKind(e))));
+  return Math.min(...exits.map(e => distance(e.position))) / pace;
 }
 
 function createRaidClock() {
   let deadline = null;
   const warned = new Set();
+  // GameStarting 只给进场预估，不能抢先锁定 GameStarted 的起点或覆盖截图校时。
+  function estimate(at, map, overrides) {
+    const minutes = overrides?.[map.id];
+    return deadline ?? at + 60000 * (Number.isInteger(minutes) && minutes > 0 && minutes <= 120 ? minutes : map.raidDuration || 40);
+  }
   return {
     reset() { deadline = null; warned.clear(); },
-    start(at, map, overrides) {
-      const minutes = overrides?.[map.id];
-      return deadline ??= at + 60000 * (Number.isInteger(minutes) && minutes > 0 && minutes <= 120 ? minutes : map.raidDuration || 40);
-    },
+    estimate,
+    start(at, map, overrides) { return deadline = estimate(at, map, overrides); },
     sync(at, seconds) { return deadline = at + 1000 * seconds; },
-    check(now, mode, state, map) {
+    check(now, mode, state, map, faction) {
       if (!deadline || deadline <= now || warned.has(mode) || mode === 'off') return false;
       const remaining = (deadline - now) / 1000;
-      const eta = mode === 'fixed' ? null : evacuationETA(state, map, now);
+      const eta = mode === 'fixed' ? null : evacuationETA(state, map, now, faction);
       if (mode === 'fixed' ? remaining >= 300 : !Number.isFinite(eta) || remaining > eta + 90) return false;
       warned.add(mode);
       return true;

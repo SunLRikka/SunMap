@@ -4415,7 +4415,7 @@ function stopClock() {
 setInterval(() => {
   if (!state.raidDeadline || !inRaidNow()) return;
   const now = Date.now();
-  if (raidClock.check(now, settings.raidWarningMode, state, mapsData.getById(state.raidMapId))) {
+  if (raidClock.check(now, settings.raidWarningMode, state, mapsData.getById(state.raidMapId), settings.routeFaction)) {
     broadcast({ raidWarning: now });
     shell.beep();
   }
@@ -4446,7 +4446,10 @@ function applyRaidLogEvent(ev) {
   // 保留进场标志，手动截图处理和大地图热键也依赖它。
   if ((ev.type === 'game-starting' || ev.type === 'game-started') && countdownSeen && !enteredMap) {
     enteredMap = true;
-    broadcast({ raidStartedAt: ev.ts || Date.now() });
+    if (ev.type === 'game-starting' && state.raidMapId) {
+      const map = mapsData.getById(state.raidMapId);
+      if (map) broadcast({ raidDeadline: raidClock.estimate(ev.ts || Date.now(), map, settings.raidMinutes) });
+    }
   }
   // 回放历史日志也会更新地图。补读的旧进场记录不能启动系统按键模拟。
   if (ev.type === 'game-started' && enteredMap && Number.isFinite(ev.ts)
@@ -4462,7 +4465,7 @@ function applyRaidLogEvent(ev) {
     broadcast(endRaidPatch(state, settings.keepRaidTrail, Date.now()));
   }
   // 回到菜单时结束战局，后续截图不再参与局内估值和清理。
-  if (ev.type === 'profile-selected') state.raidMapId = state.raidStartedAt = null;
+  if (ev.type === 'profile-selected') state.raidMapId = null;
   if (ev.type === 'profile-selected' && raidSeen) {
     // 进图时保留匹配期间核对过的携带清单，回到角色选择再结束本局。
     resetQuestPlan();
@@ -4541,7 +4544,6 @@ function applyRaidLogEvent(ev) {
     // 这里要是自己去查 RAIDCODE_TO_MAPKEY，人在疫区里会给你开普通工厂。
     const detail = mapsData.getByRaidCode(raidCode);
     state.raidMapId = detail?.id ?? null;
-    if (newRaid) state.raidStartedAt = null;
     if (!detail) {
       appLog(`UNMAPPED raidCode: ${raidCode} by ${ev.type} (日志里有这张图，但表里没有)`);
     } else if (detail.id !== state.mapId) {
@@ -8326,6 +8328,7 @@ function setupIpc() {
       if (ocrPricePayload?.itemId) refreshOcrInventory(ocrPricePayload);
     }
     if (conversionDisplayChanged || patch?.f3Display) refreshOcrConversion();
+    if (patch?.raidWarningMode === 'off') state.raidWarning = null;
     const tMid = Date.now();
     broadcast({}); // 立刻把新配置推给所有窗口（雷达的透明度/方向/楼层/穿透等）
     const tEnd = Date.now();

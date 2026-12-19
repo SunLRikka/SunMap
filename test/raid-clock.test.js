@@ -46,3 +46,59 @@ test('战局结束和主菜单清理，复盘只留轨迹', () => {
   assert.equal(patch.trail, state.trail);
   assert.deepEqual(endRaidPatch(state, false).trail, []);
 });
+
+test('动态预警跟随手选终点、阵营和本局可用列表，自动判断避开随机和有条件的出口', () => {
+  const detail = { ...map, extracts: [
+    ...map.extracts,
+    { id: 'scav', faction: 'scav', position: { x: 90, z: 0 } },
+    { id: 'car', name: '黑车', position: { x: 9, z: 0 } },
+    { id: 'random', isRandomExtract: true, position: { x: 18, z: 0 } },
+  ] };
+  assert.equal(evacuationETA(state, detail, 1001), 100);
+  assert.equal(evacuationETA(state, detail, 1001, 'scav'), 20);
+  const localRoute = { mapId: 'a', fixedExit: true, points: [pos, { x: 900, z: 0 }] };
+  assert.equal(evacuationETA({ ...state, localRoute }, detail, 1001), 200);
+  assert.equal(evacuationETA({ ...state, localRoute: { ...localRoute, mapId: 'b' } }, detail, 1001), 100);
+  const raidExtracts = { mapId: 'a', entries: [{ id: 'scav', status: 'available' }, { id: 'car', status: 'available' }] };
+  assert.equal(evacuationETA({ ...state, raidExtracts }, detail, 1001), 20);
+});
+
+test('主图和雷达只用一个倒计时，进场预估、正式开局和截图校时依次更新，关闭时不预警', () => {
+  const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+  const renderer = name => fs.readFileSync(path.join(__dirname, '..', 'renderer', name), 'utf8');
+  const clock = createRaidClock();
+  let now = 1000;
+  const displays = ['map', 'minimap'].map(name => {
+    const source = renderer(name + '.js');
+    assert.match(source, /updateRaidClock\(s, view\)/);
+    assert.doesNotMatch(source, /\braidClock\(|raidStartedAt/);
+    assert.equal(renderer(name + '.html').match(/id="raid-clock"/g)?.length, 1);
+    const el = { style: {} };
+    const update = vm.runInNewContext(renderer('common/raid-clock.js').replace('export function', 'function') +
+      '\nupdateRaidClock', { Date: { now: () => now }, document: { getElementById: () => el },
+      setInterval() {}, clearInterval() {} });
+    return (raidDeadline, raidWarning = null) => {
+      update({ raidDeadline, raidWarning }, {});
+      return el;
+    };
+  });
+  const show = (deadline, warning, text) => {
+    for (const display of displays) {
+      const el = display(deadline, warning);
+      assert.equal(el.textContent, text);
+      assert.equal(el.hidden, !deadline);
+    }
+  };
+  show(clock.estimate(now, map, { a: 3 }), null, '3:00');
+  now += 10000;
+  show(clock.start(now, map, { a: 3 }), null, '3:00');
+  const deadline = clock.sync(now, 120);
+  show(deadline, null, '2:00');
+  assert.equal(clock.estimate(now, map), deadline);
+  assert.equal(clock.check(now, 'off', state, map), false);
+  assert.equal(clock.check(now, 'dynamic', state, map), true);
+  show(deadline, now, '快撤不掉！ 2:00');
+  show(deadline, null, '2:00');
+  clock.reset();
+  show(null, null, '');
+});

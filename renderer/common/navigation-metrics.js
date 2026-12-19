@@ -21,14 +21,6 @@ export function travelText(speed, meters) {
   return (speed == null ? '--' : speed.toFixed(1)) + 'm/s · ETA ' + eta;
 }
 
-export function raidClock(state, detail, meters, speed, now = Date.now()) {
-  if (!state.raidStartedAt || !detail?.raidDuration || state.raidMapId !== detail.id) return '';
-  const left = Math.ceil((state.raidStartedAt - now) / 1000 + detail.raidDuration * 60);
-  if (left < 0) return '';
-  const warn = speed >= .2 && meters / speed + 60 >= left;
-  return (warn ? '⚠尽快撤离 ' : '') + '约' + clock(left);
-}
-
 export function localPlace(detail, p) {
   if (!p || !Number.isFinite(p.y)) return '';
   for (const list of [detail.roomLabels, detail.labels]) {

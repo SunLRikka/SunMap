@@ -21,24 +21,9 @@
  * 合并后 faction='shared'，位置取两点中点，高度也取中点（正好落回地面）。
  */
 
-/** 归一化阵营：只有 scav 算 scav，其它一律 pmc（含空值，和渲染层的默认一致） */
-export function factionKind(e) {
-  const f = String((e && e.faction) || '').toLowerCase();
-  if (f === 'shared' || f === 'pmc/scav' || f === 'pmcscav') return 'shared';
-  if (f === 'scav') return 'scav';
-  return 'pmc';
-}
-
-export function recommendExtract(extract, mode) {
-  return mode !== 'pve' || !extract.cooperative;
-}
-
-// HUD 变绿只说明当前可用，不能消除车辆、开关、纸条等固有条件。
-export function conditionalExit(e) {
-  return Boolean(e.conditional || e.status === 'conditional' || e.condition || e.conditionShort ||
-    e.conditions || e.isRandomExtract || e.cooperative || e.transferItem || e.switches?.length ||
-    /载具|黑车|信号弹|合作|装甲列车|旧加油站|老加油站/.test(e.name || e.label));
-}
+import * as eligibility from './extract-eligibility.js';
+const { factionKind, recommendExtract, conditionalExit } = globalThis.SunMapExtractEligibility || eligibility.default;
+export { factionKind, recommendExtract, conditionalExit };
 
 export function preferredExits(points) {
   const eligible = points.filter(e => e.available !== false && (!e.status || ['available', 'conditional'].includes(e.status)));

@@ -28,7 +28,7 @@ import { applyTaskWikiData, loadTaskWikiData, taskWikiItemIcon } from './common/
 import { bossCostume } from './common/boss-costume.js';
 import { createNearbySpawnCard, nearbyTaskSpawns, guideSpawnImage } from './common/nearby-spawn.js';
 import { routeFloorKey } from './common/radar-navigation.js';
-import { speedSampler, travelText, raidClock } from './common/navigation-metrics.js';
+import { speedSampler, travelText } from './common/navigation-metrics.js';
 const sampleSpeed = speedSampler();
 import { mergeExtractFactions, isCooperativeExtract, recommendExtract, conditionalExit } from './common/extract-merge.js';
 import { createScaleStore } from './common/map-scale-store.js';
@@ -8489,7 +8489,7 @@ function updateTravelStatus(s) {
   const fixed = routeActive && routeEnd;
   const near = view.highlightNearestExtract(view.player.x, view.player.z, s.gameMode ?? state.gameMode, $('#route-faction').value, fixed);
   const text = near ? (fixed ? '指定撤离' : '最近撤离') + ' ' + near.label + ' · ' + Math.round(near.meters) + '米' : '最近撤离: -';
-  $('#st-exfil').textContent = [text, travelText(view.speed, near?.meters), raidClock(s, view.detail, near?.meters, view.speed)].filter(Boolean).join(' · ');
+  $('#st-exfil').textContent = text + ' · ' + travelText(view.speed, near?.meters);
 }
 
 let quickBusy = false, quickUndo, quickId = 0;
