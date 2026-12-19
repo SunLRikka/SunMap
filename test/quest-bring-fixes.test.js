@@ -13,7 +13,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
@@ -82,9 +81,13 @@ test('抓取脚本：itemTotal 按「物品数 × 数量」算，不是「几种
     'itemTotal 又按数组长度算了（愿者上钩会退回 2 条）');
 });
 
-test('补丁层：能按 id 改已有任务的字段，且不把 _note 塞进任务', async () => {
+test('补丁层：能按 id 改已有任务的字段，且不把 _note 塞进任务', t => {
   const { applyQuestsOverlay } = require('../src/quests-data');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qpatch-'));
+  const dir = fs.mkdtempSync(path.join(ROOT, 'qpatch-'));
+  t.after(() => {
+    fs.rmSync(path.join(dir, 'quests-overlay.json'), { force: true });
+    fs.rmdirSync(dir);
+  });
   fs.writeFileSync(path.join(dir, 'quests-overlay.json'), JSON.stringify({
     tasks: [],
     patches: {

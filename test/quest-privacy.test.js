@@ -5,6 +5,25 @@ const vm = require('node:vm');
 const main = fs.readFileSync('main.js','utf8');
 const map = fs.readFileSync('renderer/map.js','utf8');
 
+test('部分退出只发隐藏目标，全部退出不再共享任务，恢复参与重新发送', () => {
+  const code = main.match(/function pushQuests\(\) \{[\s\S]*?\n\}/)[0];
+  const sent = [];
+  const ctx = vm.createContext({
+    settings: {}, state: { mapId: 'm' }, currentGameMode: () => 'pve',
+    questSlice: () => ({ checked:['q'], completedObjectives:['done'] }),
+    customQuestProgress: { sharedChecked: ids => ids },
+    ensureQuestTasks: () => [{ id:'q', objectives:['a','b','done'].map(id => ({id})) }],
+    blockedQuestObjectives: () => [], questPlan: {hidden:['a']},
+    room: { sendQuests: (ids, plan) => sent.push([[...ids], [...plan.hidden]]) },
+  });
+  vm.runInContext(code + '\npushQuests()', ctx);
+  ctx.questPlan.hidden.push('b');
+  ctx.pushQuests();
+  ctx.questPlan.hidden = [];
+  ctx.pushQuests();
+  assert.deepEqual(sent, [[['q'],['a','done']], [[],[]], [['q'],['done']]]);
+});
+
 test('不同步自己的任务时主动清掉任务、参与和携带快照', () => {
   let payload;
   const code = main.match(/function pushQuests\(\) \{[\s\S]*?\n\}/)[0];
