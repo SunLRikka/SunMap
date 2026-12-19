@@ -23,6 +23,9 @@ import { peerInitial, peerLabel, relTime, staleLevel, peerLegendLabel } from './
 import { effectiveMemberColor, extractHighlight, extractMarkerIds, memberColorValue, raidExtractStatuses, SELF_MEMBER_COLOR, TEAM_EXTRACT_COLOR } from './phase6-map-ui.js';
 import { floorLabelAtPoint, floorAtPoint, markerOnFloor } from './floor-names.js';
 import { mergeExtractFactions, isCooperativeExtract, recommendExtract } from './extract-merge.js';
+import { clippedMiddle, distances } from './measure.js';
+import { conditionalExit, preferredExits } from './extract-merge.js';
+import { raidExtractStatus } from './phase6-map-ui.js';
 import { switchTargetOf } from './extract-switch-links.js';
 import { trustLockKey } from './lock-key.js';
 import { zoneLabel } from './zone-names.js';
@@ -170,6 +173,11 @@ export function dampedMarkerZoom(relativeZoom, { k, min, max }) {
 export function positionMarkerSize(base, relativeZoom, groupScale, mini = false) {
   const zoom = mini ? 1 : dampedMarkerZoom(relativeZoom, MAP_MARKER_ZOOM.player);
   return base * zoom * groupScale;
+}
+
+export function radarIconSize(group, scale = 1) {
+  return group.startsWith('extract_') ? Math.max(16, Math.min(22, 19 * scale))
+    : Math.max(10, Math.min(22, (isBossGroup(group) ? 20 : 15) * scale));
 }
 
 export function markerFontSize(view, group, sf, groupScale = 1) {
@@ -1081,6 +1089,13 @@ export class MapView {
       const rect = this.el.getBoundingClientRect();
       this.#zoomAt(e.clientX - rect.left, e.clientY - rect.top, factor);
     }, { passive: false });
+    this.el.addEventListener('mousemove', e => {
+      if (!this.measureMode || !this.measurePoints.length || !this.proj || !this.overlaySvg) return;
+      const r = this.el.getBoundingClientRect();
+      const p = this.#screenToWorld(e.clientX - r.left, e.clientY - r.top, r);
+      if (p) this.measureCursor = this.proj.unproject(p.px, p.py);
+      this.#renderMeasure();
+    });
     window.addEventListener('keydown', (e) => {
       if (isEditableKeyEvent(e)) return;
       if (e.key === 'Escape') {
@@ -1175,13 +1190,9 @@ export class MapView {
     if (this.measureMode) {
       const wp = this.proj ? this.proj.unproject(p.px, p.py) : null;
       if (wp) {
-        if (this.measurePending && this.measurePoints.length === 1) {
-          this.measurePoints.push({ x: wp.x, z: wp.z });
-          this.measurePending = false;
-        } else {
-          this.measurePoints = [{ x: wp.x, z: wp.z }];
-          this.measurePending = true;
-        }
+        this.measureCursor = null;
+        this.measurePoints.push({ x: wp.x, z: wp.z });
+        this.measurePending = true;
         this.#renderOverlay();
         this.#emitView();
       }
@@ -2493,14 +2504,12 @@ export class MapView {
 
   setPlayerMarkerPreferences(config) {
     const style = config.miniPlayerStyle === 'avatar' ? 'avatar' : 'arrow';
-    const onTop = config.miniPlayerOnTop !== false;
     const avatar = /^data:image\/webp;base64,[\w+/=]+$/.test(config.playerAvatar || '')
       ? config.playerAvatar : './guide.png';
     if (this.playerMarkerScale === config.playerMarkerScale && this.miniPlayerStyle === style
-        && this.miniPlayerOnTop === onTop && this.playerAvatar === avatar) return;
+        && this.playerAvatar === avatar) return;
     this.playerMarkerScale = config.playerMarkerScale;
     this.miniPlayerStyle = style;
-    this.miniPlayerOnTop = onTop;
     this.playerAvatar = avatar;
     this.#renderOverlay();
   }
@@ -2903,7 +2912,7 @@ export class MapView {
   }
 
   #paintOverlayInner() {
-    this.labelGrid = this.mini ? null : new LabelGrid();
+    this.labelGrid = new LabelGrid();
     this.#renderAnnos();
     this.#renderPeers();
     this.#renderRoute();
@@ -2950,7 +2959,8 @@ export class MapView {
     // 标记（图标 + 中文名标签，复刻原站样式）
     const markers = this.#visibleMarkers();
     const grid = this.labelGrid;
-    if (grid) markers.sort((a, b) => mapPriority(a, this.markerPins) - mapPriority(b, this.markerPins));
+    if (grid) markers.sort((a, b) => mapPriority(a, this.markerPins) - mapPriority(b, this.markerPins)
+      || (this.mini ? a._miniD - b._miniD : 0));
     // 分两个层收：普通标记进 markerLayer，任务点进 questMarkLayer（层序见 #overlayLayerSpecs）。
     // 任务点必须压在物资点之上，否则箱子图标一密就把任务地点盖掉了。
     if (!this.markerLayer || !this.markerLayer.isConnected) {
@@ -2972,9 +2982,7 @@ export class MapView {
     // 并随缩放轻微增长；下限保证整图视图仍可辨识）
     const ref = this.refScale || this.view.scale;
     const uiScale = Math.max(0.4, Math.min(3, this.markerScale || 1));
-    // 雷达继续以双倍倍率计算基础尺寸，主地图按图层计算屏幕视觉倍率。
-    const sf = Math.max(0.1, this.view.scale / ref) * 2 * uiScale;
-    const textScale = this.mini ? sf : uiScale * dampedMarkerZoom(this.view.scale / ref, MAP_MARKER_ZOOM.text);
+    const textScale = this.mini ? uiScale : uiScale * dampedMarkerZoom(this.view.scale / ref, MAP_MARKER_ZOOM.text);
     const miniLabeled = this.mini ? this.#miniLabelSet(markers) : null;
     const raidStatuses = raidExtractStatuses(this.raidExtracts, this.detail?.id);
     const { width: vw = 0, height: vh = 0 } = this._rect || {};
@@ -3025,12 +3033,10 @@ export class MapView {
       }
       const icon = this.#iconFor(m);
       const baseSize = isBossGroup(m.group) ? 30 : (m.group.startsWith('loot:') ? 22 : 26);
-      const rawSize = baseSize * (this.mini ? 1.12 : 1) * sf;
       const gScale = this.markerGroupScale(m.group);
       const baseline = Math.max(this.markerMinSize, Math.min(this.markerMaxSize, baseSize * uiScale));
-      const iconSize = (this.mini
-        ? Math.max(this.markerMinSize, Math.min(this.markerMaxSize, rawSize))
-        : baseline * dampedMarkerZoom(this.view.scale / (ref * DEFAULT_ZOOM_FACTOR), MAP_MARKER_ZOOM.icon)) * gScale;
+      const iconSize = this.mini ? radarIconSize(m.group, uiScale * gScale)
+        : baseline * dampedMarkerZoom(this.view.scale / (ref * DEFAULT_ZOOM_FACTOR), MAP_MARKER_ZOOM.icon) * gScale;
       if (grid && !isLabelGroup(m.group)) {
         // Keep every exit and any specifically selected key. Thin secondary icons only
         // in overview, so adjacent points can be inspected individually at close zoom.
@@ -3104,6 +3110,7 @@ export class MapView {
         let fsLabel = (m.roomLabel
           ? roomLabelFontSize(this.view.scale, this.refScale, this.mini)
           : mapLabelFontSize(textScale, this.labelScale, this.mini, { min: this.markerMinSize, max: this.markerMaxSize })) * gScale;
+        if (this.mini) fsLabel = Math.min(12, fsLabel);
         let roomLayout;
         if (m.roomLabel) {
           const widthPx = m.labelWidth ? metersToScreen(this.proj, m.x, m.z, m.labelWidth) * this.view.scale : Infinity;
@@ -3211,12 +3218,10 @@ export class MapView {
     this.#renderKeyLink();
     this.#renderSwitchLink();
     this.#renderStoryPin();
-    this.#renderMeasure();
     this.#renderRightPin();
-    if (this.mini && this.miniPlayerOnTop !== false && this.playerEl !== this.overlaySvg.lastElementChild) {
+    this.#renderMeasure();
+    if (this.mini && this.playerEl !== this.overlaySvg.lastElementChild) {
       this.overlaySvg.appendChild(this.playerEl);
-    } else if (this.mini && this.miniPlayerOnTop === false && this.playerEl.nextSibling !== this.peerLayer) {
-      this.overlaySvg.insertBefore(this.playerEl, this.peerLayer);
     }
   }
 
@@ -3746,33 +3751,42 @@ export class MapView {
   #renderMeasure() {
     const g = this.overlaySvg.querySelector('#measure-layer');
     if (g) g.remove();
-    if (!this.measureMode || this.measurePoints.length === 0) return;
+    if (!this.measureMode || this.measurePoints.length === 0) {
+      this.measureCursor = null;
+      if (this.measureMode) this.onMeasure?.(0);
+      return;
+    }
     const nsx = ns();
     const grp = document.createElementNS(nsx, 'g');
     grp.setAttribute('id', 'measure-layer');
-    const pts = this.measurePoints.map((p) => {
+    grp.setAttribute('pointer-events', 'none');
+    const points = this.measureCursor ? [...this.measurePoints, this.measureCursor] : this.measurePoints;
+    const pts = points.map((p) => {
       const px = this.proj.project(p.x, p.z);
       return this.#worldToScreen(px.x, px.y);
     });
+    const { segment, total } = distances(points);
+    this.onMeasure?.(total);
     if (pts.length >= 2) {
-      const line = document.createElementNS(nsx, 'line');
-      line.setAttribute('x1', pts[0].x); line.setAttribute('y1', pts[0].y);
-      line.setAttribute('x2', pts[1].x); line.setAttribute('y2', pts[1].y);
-      line.setAttribute('stroke', '#fbbf24'); line.setAttribute('stroke-width', '2');
-      line.setAttribute('stroke-dasharray', '6 4');
-      grp.appendChild(line);
-      const d = Math.hypot(this.measurePoints[1].x - this.measurePoints[0].x, this.measurePoints[1].z - this.measurePoints[0].z);
-      const mx = (pts[0].x + pts[1].x) / 2, my = (pts[0].y + pts[1].y) / 2;
-      const txt = document.createElementNS(nsx, 'text');
-      txt.setAttribute('x', String(mx)); txt.setAttribute('y', String(my - 6));
-      txt.setAttribute('text-anchor', 'middle');
-      const fsM = Math.max(9, Math.min(14, 11 * (this.markerScale || 1)));
-      txt.setAttribute('font-size', String(fsM));
-      txt.setAttribute('fill', '#fbbf24');
-      txt.setAttribute('stroke', '#0b0e13');
-      txt.setAttribute('stroke-width', '0.8');
-      txt.textContent = `${d.toFixed(0)} 米`;
-      grp.appendChild(txt);
+      const add = (tag, attrs) => {
+        const node = document.createElementNS(nsx, tag);
+        for (const [key, val] of Object.entries(attrs)) node.setAttribute(key, val);
+        grp.appendChild(node);
+        return node;
+      };
+      add('polyline', { points: pts.map(p => p.x + ',' + p.y).join(' '), stroke: '#fbbf24', fill: 'none', 'stroke-width': 2 });
+      const { width, height } = this.el.getBoundingClientRect();
+      const middle = clippedMiddle(pts.at(-2), pts.at(-1), width, height);
+      const content = '本段 ' + Math.round(segment) + 'm · 总计 ' + Math.round(total) + 'm';
+      const half = textWidth(content, 13) / 2 + 11;
+      const pill = (p, offset) => {
+        const x = Math.max(half, Math.min(width - half, p.x));
+        const y = Math.max(13, Math.min(height - 13, p.y + offset));
+        add('rect', { x: x-half, y: y-12, width: half*2, height: 24, rx: 12, fill: '#10151b', stroke: '#fbbf24' });
+        add('text', { x, y: y+5, fill: '#fff', 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 700 }).textContent = content;
+      };
+      if (middle) pill(middle, -19);
+      if (this.measureCursor) pill(pts.at(-1), 19);
     }
     for (const [i, p] of pts.entries()) {
       const c = document.createElementNS(nsx, 'circle');
@@ -3865,16 +3879,26 @@ export class MapView {
   }
 
   /** 从标记缓存中找出距 (x,z) 最近的撤离点并高亮，返回 {label, meters} */
-  highlightNearestExtract(x, z, mode) {
+  nearestExtract(x, z, mode, faction = 'pmc', fixed = null) {
     if (!this.markerCache) this.markerCache = this.#buildMarkers();
+    const statuses = raidExtractStatuses(this.raidExtracts, this.detail?.id);
+    const candidates = this.markerCache.filter(m => m.extractIds);
+    const manual = candidates.find(m => fixed && m.x === fixed.x && m.z === fixed.z);
+    const choices = manual ? [manual] : preferredExits(candidates.filter(m =>
+      recommendExtract(m, mode) && (statuses || m.group === 'extract_shared' || m.group === 'extract_' + faction))
+      .map(marker => ({ ...marker, marker, status: raidExtractStatus(statuses, marker.extractIds) })));
     let best = null, bestD = Infinity;
-    for (const m of this.markerCache) {
-      if (!m.group.startsWith('extract') || !recommendExtract(m, mode)) continue;
+    for (const m of choices) {
       const d = Math.hypot(m.x - x, m.z - z);
-      if (d < bestD) { bestD = d; best = m; }
+      if (d < bestD) { bestD = d; best = m.marker || m; }
     }
-    this.setNearestExfil(best);
-    return best ? { label: best.shortLabel || best.label, meters: bestD } : null;
+    return best ? { label: best.shortLabel || best.label, meters: bestD, marker: best, x: best.x, z: best.z, y: best.y } : null;
+  }
+
+  highlightNearestExtract(...args) {
+    const near = this.nearestExtract(...args);
+    this.setNearestExfil(near?.marker || null);
+    return near;
   }
 
   /**
@@ -3910,9 +3934,13 @@ export class MapView {
     let picks = [];
     const currentFloor = this.#resolveFloorLayer();
     const floorTarget = this.offFloorStyle === 'all' ? null : currentFloor;
+    const statuses = raidExtractStatuses(this.raidExtracts, this.detail?.id);
+    const end = this.#route?.points.at(-1) || this.radarRouteEnd;
     for (const m of this.markerCache) {
       // 用 #off 而不是直接读 markerToggles：室内地名在"老存档没这个键"时要跟着「地名」走
-      if (this.#off(m.group)) continue;
+      const forced = m.extractIds && (m.extractIds.some(id => statuses?.has(id)) ||
+        (end?.x === m.x && end.z === m.z));
+      if (!forced && this.#off(m.group)) continue;
       if (m.group === 'wikiKey' && !keyMatches(m, this.keyFilter)) continue;
       if (m.group === 'wikiDoll' && !dollMatches(m, this.dollCategories)) continue;
       // 楼层：先判定"在不在当前层"，再决定藏起来还是虚线淡显（cache 里的对象是复用的，先清标记）
@@ -3923,7 +3951,7 @@ export class MapView {
       if (m.callout && currentFloor && this.#markerFloorLayer(m) !== currentFloor) continue;
       if (m.roomLabel && !roomLabelOnFloor(m, currentFloor, this.baseLayer)) continue;
       if (m.roomLabel && !markerPin(this.markerPins, m.group) && !roomLabelAtZoom(this.view.scale, this.refScale)) continue;
-      if (floorTarget && !(this.sniperScavNormal && m.group === 'sniperScav') && !FLOOR_ALWAYS_GROUPS.has(m.group) &&
+      if (!forced && floorTarget && !(this.sniperScavNormal && m.group === 'sniperScav') && !FLOOR_ALWAYS_GROUPS.has(m.group) &&
           !markerOnFloor({ floor: this.floor, player: this.player, marker: m, markerLayer: this.#markerFloorLayer(m), currentLayer: floorTarget })) {
         if (this.offFloorStyle !== 'ghost') continue;
         m.offFloor = true;
@@ -4045,6 +4073,7 @@ export class MapView {
           conditionShort: e.conditionShort || null,    // 短标签（地图文字后面拼）
           isRandomExtract: e.isRandomExtract === true, // 不保证每局可用（信息卡挂红标签）
           extractIds: extractMarkerIds(e, rawExtracts),
+          conditional: conditionalExit(e), available: e.available,
           wikiFloorLayer: e.wikiFloorLayer,
           extractName: e.name,                                  // 点开信息卡时按原名查表
           switchTo: swLink ? swLink.to : null,                  // 闸的世界坐标（没有就是 null）

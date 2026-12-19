@@ -213,7 +213,9 @@ test('radar self marker survives teammate updates and can place a bounded avatar
   assert.match(view.playerEl.innerHTML, /width="18" height="18"/);
   view.setPlayerMarkerPreferences({ miniPlayerOnTop: false });
   flush();
-  assert.ok(view.overlaySvg.children.indexOf(view.playerEl) < view.overlaySvg.children.indexOf(view.peerLayer));
+  assert.equal(view.overlaySvg.children.at(-1), view.playerEl);
+  const { radarIconSize } = await import('../renderer/common/map-view.js');
+  assert.deepEqual([0.1, 1, 5].map(s => radarIconSize('extract_shared', s)), [16, 19, 22]);
 });
 
 test('radar renderer tracks Training and PVP before auxiliary loads finish, and paints the route and arrow', async t => {
@@ -271,12 +273,12 @@ test('radar renderer tracks Training and PVP before auxiliary loads finish, and 
   assert.equal(view.getViewport().cx, view.proj.project(38, 0).x);
   assert.equal(view.heading.yawDeg, 180);
   assert.equal(document.getElementById('mini-nav-arrow').style.display, 'none');
-  assert.match(document.getElementById('mini-nav-caption').textContent, /^0m/);
+  assert.match(document.getElementById('mini-nav-info').textContent, /^0m/);
   const nextRoute = { ...route, points: route.points.slice(1) };
   push('Training', 'training-map', 38, { headingDeg: 180, localRoute: nextRoute });
   await tick();
   assert.equal(document.getElementById('mini-nav-arrow').style.display, '');
-  assert.match(document.getElementById('mini-nav-caption').textContent, /^102m · ↑/);
+  assert.match(document.getElementById('mini-nav-info').textContent, /^102m · ↑/);
   startup.resolve({ mapId: 'training-map', position: position(3) });
   push('PVP', 'pvp-map', 57, { quaternion: [0, 0, 0, 1], localRoute: route });
   await tick();
@@ -413,6 +415,24 @@ test('Escape and map changes clear route callbacks, picking cursor and only the 
   assert.equal(view.el.classList.contains('route-start-pick'), false);
 });
 
+
+test('关闭图例仍绘制本局和手选出口，自动最近优先稳定出口', async t => {
+  const car = { id:'car', faction:'pmc', name:'宿舍载具撤离点', position:{ x:10, z:5, y:0 } };
+  const safe = { id:'safe', faction:'pmc', name:'稳定点', position:{ x:45, z:5, y:0 } };
+  const { view, flush } = await fixture(t, [car, safe]);
+  const count = () => view.overlaySvg.querySelectorAll('.map-marker').filter(el => el.getAttribute('data-group') === 'extract_pmc').length;
+  view.setMarkerToggles({ extract_pmc:false });
+  flush();
+  assert.equal(count(), 0);
+  assert.equal(view.nearestExtract(0,0).x, 45);
+  assert.equal(view.nearestExtract(0,0,'pvp','pmc',car.position).x, 10);
+  view.setPeers([], { raidExtracts:{ mapId:'fictional-map', entries:[{ id:'safe', status:'available' }] } });
+  flush();
+  assert.equal(count(), 1);
+  view.setRoute({ points:[{x:0,z:0},car.position] });
+  flush();
+  assert.equal(count(), 2);
+});
 
 test('合并的撤离点保留条件、点击与两个阵营的 ID，全队纯绿只在人人可撤时出现', async t => {
   const door = { id: 'pmc-exit', name: 'Door', faction: 'pmc', condition: '电源接通后撤离', conditionShort: '需供电',

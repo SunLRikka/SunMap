@@ -2913,6 +2913,8 @@ async function detectGameDirs() {
 // 裸键走非拦截监听，功能键和组合键走桌面级系统热键。
 // SunMap 内统一由渲染层派发，输入控件可正常收到键盘事件。
 const HOTKEY_SLOTS = {
+  routeToggleHotkey: { label: '顺路路线', extra: [] },
+  routeCompleteHotkey: { label: '完成路线目标', extra: [] },
   ocrHotkey: { label: 'OCR 查价', now: null, extra: [], prevWant: null, err: null },      // 当前真正注册成功的键（null = 没注册上）
   miniHotkey: { label: '小地图开关', now: null, extra: [], prevWant: null, err: null },
   bigMapHotkey: { label: '大地图', now: null, extra: [], prevWant: null, err: null },
@@ -2937,6 +2939,42 @@ function clearGameHotkey(name) {
   slot.system = false;
   slot.localLastAt = 0;
   slot.extra = [];
+}
+
+function applyRouteHotkeys() {
+  for (const [name, key, command] of [['routeToggleHotkey', 'Alt+R', 'toggle'], ['routeCompleteHotkey', 'Alt+T', 'complete']]) {
+    const info = applyHotkey(name, settings[name], key, () => {
+      if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('route:command', command);
+    });
+    broadcast({ [name]: info });
+  }
+}
+
+let routeNoticeWin;
+function showRouteNotice(message, undo) {
+  if (routeNoticeWin && !routeNoticeWin.isDestroyed()) routeNoticeWin.destroy();
+  const area = screen.getPrimaryDisplay().workArea;
+  const win = routeNoticeWin = new BrowserWindow({ width: 440, height: 52,
+    x: Math.round(area.x + (area.width - 440) / 2), y: area.y + 65, frame: false, show: false,
+    focusable: false, skipTaskbar: true, resizable: false, backgroundColor: '#11212d',
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  win.setAlwaysOnTop(true, 'screen-saver');
+  if (!undo) win.setIgnoreMouseEvents(true);
+  win.webContents.on('will-navigate', (e, url) => {
+    e.preventDefault();
+    if (undo && url === 'app://route/undo' && mainWin && !mainWin.isDestroyed()) {
+      mainWin.webContents.send('route:command', 'undo', undo);
+      win.destroy();
+    }
+  });
+  const safe = message.slice(0, 180).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  const html = '<meta charset=utf-8><style>body{color:white;font:15px/36px system-ui;display:flex}span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}a{color:#7df;padding:0 12px}</style><span>' +
+    safe + '</span>' + (undo ? '<a href="app://route/undo">撤销</a>' : '');
+  win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html)).then(() => {
+    if (win.isDestroyed()) return;
+    win.showInactive();
+    setTimeout(() => { if (!win.isDestroyed()) win.destroy(); }, undo ? 4500 : 2500);
+  }).catch(() => { if (!win.isDestroyed()) win.destroy(); });
 }
 
 function applyHotkey(name, input, defaultAccel, action) {
@@ -3003,6 +3041,9 @@ function settingsDefaults() {
     // 小地图雷达**总开关**（用户 2026-11-21）：关掉后 miniVisible / 快捷键 / 自动居中 /
     // 匹配自动打开全部失效。默认开，老用户升级后行为不变。
     miniRadar: true,
+    miniAvoid: true,
+    miniAvoidStyle: 'hide',
+    miniAvoidKey: 'O',
     miniVisible: true,    // 「显示小地图」：默认启用，启动就挂在桌面上
     miniSize: 220,               // 雷达窗口边长（DIP，180~560；设置页可调，改动即时生效）
     // 雷达形状（用户 2026-11-22）：circle = 圆形（默认）| square = 方形
@@ -3019,6 +3060,8 @@ function settingsDefaults() {
     miniClickThrough: true,
     // 小地图雷达开关的全局快捷键（默认 F6）
     miniHotkey: MINI_HOTKEY_DEFAULT,
+    routeToggleHotkey: 'Alt+R',
+    routeCompleteHotkey: 'Alt+T',
     hotkeyEnabled: {},
     bigMapHotkey: 'F7',             // 大地图（用户 2026-11-23）：按一下几乎全屏打开，再按一下关
     // 2026-12-01 移除 bigmapOnlyWhenLocked（用户：「这个设置去掉，不生效」）：
@@ -3082,7 +3125,6 @@ function settingsDefaults() {
     // 开始匹配/进图时，若 eftarkov 追踪网站最近 3 次上报里有这张图，就响一声并弹提示。
     goonAlert: true,
     miniPlayerStyle: 'arrow',
-    miniPlayerOnTop: true,
     playerAvatar: '',
     gameInputSetupDone: false,
     gameScreenshotKey: null,
@@ -3262,6 +3304,8 @@ function loadSettings() {
   for (const [field, def] of [
     ['ocrHotkey', defaults.ocrHotkey],
     ['miniHotkey', defaults.miniHotkey],
+    ['routeToggleHotkey', defaults.routeToggleHotkey],
+    ['routeCompleteHotkey', defaults.routeCompleteHotkey],
     ['bigMapHotkey', defaults.bigMapHotkey],
     ['miniSizeUpHotkey', defaults.miniSizeUpHotkey],
     ['miniSizeDownHotkey', defaults.miniSizeDownHotkey],
@@ -4368,6 +4412,7 @@ function applyRaidLogEvent(ev) {
   // 保留进场标志，手动截图处理和大地图热键也依赖它。
   if ((ev.type === 'game-starting' || ev.type === 'game-started') && countdownSeen && !enteredMap) {
     enteredMap = true;
+    broadcast({ raidStartedAt: ev.ts || Date.now() });
   }
   // 回放历史日志也会更新地图。补读的旧进场记录不能启动系统按键模拟。
   if (ev.type === 'game-started' && enteredMap && Number.isFinite(ev.ts)
@@ -4375,7 +4420,7 @@ function applyRaidLogEvent(ev) {
   feedRaidAlerts(ev);
   feedAutoShow(ev);
   // 回到菜单时结束战局，后续截图不再参与局内估值和清理。
-  if (ev.type === 'profile-selected') state.raidMapId = null;
+  if (ev.type === 'profile-selected') state.raidMapId = state.raidStartedAt = null;
   if (ev.type === 'profile-selected' && raidSeen) {
     // 进图时保留匹配期间核对过的携带清单，回到角色选择再结束本局。
     resetQuestPlan();
@@ -4453,6 +4498,7 @@ function applyRaidLogEvent(ev) {
     // 这里要是自己去查 RAIDCODE_TO_MAPKEY，人在疫区里会给你开普通工厂。
     const detail = mapsData.getByRaidCode(raidCode);
     state.raidMapId = detail?.id ?? null;
+    if (newRaid) state.raidStartedAt = null;
     if (!detail) {
       appLog(`UNMAPPED raidCode: ${raidCode} by ${ev.type} (日志里有这张图，但表里没有)`);
     } else if (detail.id !== state.mapId) {
@@ -4619,6 +4665,51 @@ function miniStatus() {
 
 // 点击穿透状态（Electron 没有对应的读取 API，自己记一份）
 let miniIgnoreMouse = false;
+const miniAvoid = require('./src/mini-avoidance').createMiniAvoidance();
+let avoiding = null, avoidWindow = null, avoidPolling = false, avoidTimer;
+
+function setMiniAvoidance(mode) {
+  if (!miniAlive()) { avoidWindow = avoiding = null; return; }
+  if (avoidWindow === miniWin && mode === avoiding) return;
+  avoidWindow = miniWin;
+  avoiding = mode;
+  if (mode) {
+    stopMiniUnlockWatch();
+    miniWin.setIgnoreMouseEvents(true, { forward: true });
+    miniIgnoreMouse = true;
+    // 用透明度完全隐藏，避免窗口自愈定时器把 hide() 立即拉回。
+    miniWin.setOpacity(mode === 'hide' ? 0 : .25);
+  } else {
+    miniWin.setOpacity(Math.max(.2, Math.min(1, Number(settings.miniOpacity) || .8)));
+    applyMiniClickThrough();
+  }
+}
+
+function exemptMiniAvoidance() {
+  miniAvoid.exempt(Date.now());
+  if (avoiding) setMiniAvoidance(null);
+}
+
+async function handleAvoidKey(at) {
+  if (!await gameForegroundNow() || !settings?.miniAvoid) return;
+  miniAvoid.press(at);
+  await pollMiniAvoidance();
+}
+
+async function pollMiniAvoidance() {
+  if (avoidPolling) return;
+  avoidPolling = true;
+  try {
+    const win = miniWin;
+    const enabled = settings?.miniAvoid === true && miniVisibleForHotkeys();
+    const foreground = enabled && await gameForegroundNow();
+    // SunMapWindowState 的 mouse 命令用 GetCursorInfo 返回指针是否隐藏。
+    const locked = foreground === true ? await mouseLockedNow() : null;
+    if (win !== miniWin) return;
+    setMiniAvoidance(miniAvoid.mode({ enabled, foreground, locked, now: Date.now(),
+      style: settings?.miniAvoidStyle, dragging: !!(miniDrag || miniPan) }));
+  } finally { avoidPolling = false; }
+}
 // 解锁小条：位置由渲染层上报（DIP，相对窗口左上角），命中判定在主进程做
 // （实测 Windows 上 setIgnoreMouseEvents(true,{forward:true}) 并不会把真实鼠标移动
 //   转发给渲染层，所以只能像拖动那样在主进程轮询光标）
@@ -4726,6 +4817,7 @@ function startMiniUnlockWatch() {
 /** 应用"点击穿透"设置：锁定时鼠标事件直接穿到游戏里 */
 function applyMiniClickThrough() {
   if (!miniAlive()) { stopMiniUnlockWatch(); return; }
+  if (avoiding && avoidWindow === miniWin) return;
   const locked = !!settings.miniClickThrough;
   try {
     miniWin.setIgnoreMouseEvents(locked, { forward: true });
@@ -4842,6 +4934,7 @@ function bindInputHook() {
     } catch { return false; }
   };
   uIOhook.on('wheel', (e) => {
+    if (avoiding) return;
     try {
       if (backpackHud.containsHudPoint(screen.getCursorScreenPoint())) return;
     } catch { /* 无法读取光标位置时按游戏内滚动处理 */ }
@@ -4877,7 +4970,7 @@ function bindInputHook() {
   uIOhook.on('mousedown', (e) => {
     // **右键**按住圆盘 = 平移地图内容（用户 2026-11-15：不用 Ctrl，改右键；锁定/穿透都生效）
     // uiohook 的 button：1=左 2=右 3=中
-    if (e && e.button === 2 && cursorOnDisc()) { startMiniPan(); return; }
+    if (!avoiding && e && e.button === 2 && cursorOnDisc()) { startMiniPan(); return; }
     // **Alt + 左键**按住圆盘 = 拖动**小地图窗口本身在屏幕上的位置**
     //（用户 2026-11-27 明确：锁定态下要能挪窗口，不是平移里面的地图）。
     // 锁定态窗口穿透、渲染层收不到 pointer 事件，只能由这个全局钩子起头。
@@ -4906,10 +4999,16 @@ function bindInputHook() {
   // Ctrl 状态：雷达是点击穿透的（miniClickThrough 恒 true），渲染层收不到 pointerdown，
   // 所以「Ctrl + 按住圆盘平移地图」只能在全局钩子里起头（用户 2026-11-15）。
   let ctrlDown = false;
+  let avoidHeld = null;
   const isCtrlKey = (code) => code === UiohookKey.Ctrl || code === UiohookKey.CtrlRight || code === 29 || code === 3613;
   uIOhook.on('keydown', (e) => {
     // 字母热键（M 等）先判：它们不走 globalShortcut，靠这里触发
     handleLetterHotkey(e);
+    if (settings?.miniAvoid && avoidHeld == null && !e.altKey && !e.ctrlKey && !e.metaKey &&
+        getHookKeys().get(e.keycode) === String(settings.miniAvoidKey || 'O').trim().toUpperCase() && miniVisibleForHotkeys()) {
+      avoidHeld = e.keycode;
+      void handleAvoidKey(Date.now());
+    }
     if (e.keycode === UiohookKey.O) raidExtractHotkey.keydown(e);
     if (backpackDismissKey(e.keycode, UiohookKey, settings, e.altKey)
         && (e.keycode === UiohookKey.Escape || (inRaidNow() && !sunmapFocused()))) backpackHud.close();
@@ -4919,6 +5018,7 @@ function bindInputHook() {
     hideOcrPriceWin();
   });
   uIOhook.on('keyup', (e) => {
+    if (avoidHeld === e.keycode) avoidHeld = null;
     if (e.keycode === UiohookKey.O) raidExtractHotkey.keyup();
     if (isCtrlKey(e.keycode)) ctrlDown = false;
   });
@@ -4999,6 +5099,8 @@ function applyMiniVisible() {
  * 保留原来的自愈逻辑：配置是开着但窗口不见了，按一次先恢复而不是先关。
  */
 function toggleMiniVisible() {
+  if (avoiding && miniAlive()) { exemptMiniAvoidance(); return true; }
+  exemptMiniAvoidance();
   // 总开关关着：顶栏按钮和 F6 都不该把窗口叫出来（设置页会把这些入口标成不可用）
   if (settings && settings.miniRadar === false) { miniLog('toggle: radar disabled -> ignore'); return false; }
   autoMiniOpened = false;
@@ -5666,6 +5768,7 @@ function stopMiniDrag(reason = 'release') {
 }
 
 function startMiniDrag() {
+  exemptMiniAvoidance();
   if (!miniAlive() || miniWin.isDestroyed()) return false;
   if (miniDrag) stopMiniDrag('restart');
   const b = miniWin.getBounds();
@@ -8084,6 +8187,7 @@ function setupIpc() {
     if (patch && (Object.prototype.hasOwnProperty.call(patch, 'ocrHotkey') || Object.hasOwn(patch.hotkeyEnabled || {}, 'ocrHotkey'))) applyOcrHotkey(settings.ocrHotkey);
     // 小地图开关快捷键：同上
     if (patch && (Object.prototype.hasOwnProperty.call(patch, 'miniHotkey') || Object.hasOwn(patch.hotkeyEnabled || {}, 'miniHotkey'))) applyMiniHotkey(settings.miniHotkey);
+    if (['routeToggleHotkey', 'routeCompleteHotkey'].some(k => Object.hasOwn(patch || {}, k) || Object.hasOwn(patch?.hotkeyEnabled || {}, k))) applyRouteHotkeys();
     if (Object.hasOwn(patch?.hotkeyEnabled || {}, 'bigMapHotkey')) {
       const info = applyHotkey('bigMapHotkey', settings.bigMapHotkey, 'F7', (o) => toggleBigMap(true, o));
       broadcast({ bigMapHotkey: info });
@@ -8272,7 +8376,7 @@ function setupIpc() {
     return miniStatus();
   });
   ipcMain.handle('mini:opacity', (_e, opacity) => {
-    if (!miniAlive()) return;
+    if (!miniAlive() || avoiding) return;
     const o = Number(opacity);
     if (!Number.isFinite(o)) return;
     // 永不全透明：setOpacity(0) 会让窗口"看着消失"但仍吃掉鼠标点击
@@ -8616,6 +8720,10 @@ function setupIpc() {
     if (!sender || sender.parent || !['app://renderer/map.html', 'app://renderer/map.html?bigmap=1'].includes(sender.url)) return false;
     resetRaidExtracts();
     return true;
+  });
+  ipcMain.handle('route:notice', (event, message, undo) => {
+    if (event.sender !== mainWin?.webContents || event.senderFrame !== event.sender.mainFrame || typeof message !== 'string') return;
+    showRouteNotice(message, Number.isSafeInteger(undo) ? undo : null);
   });
   ipcMain.handle('route:local', (event, route) => {
     const sender = event.senderFrame;
@@ -9820,12 +9928,14 @@ app.whenReady().then(async () => {
   syncLocalServer(); // 本机服务端（默认关：勾了「开机自动开房」才会起）
   if (settings.miniVisible) createMiniWindow('startup');
   startMiniWatchdog();
+  avoidTimer = setInterval(pollMiniAvoidance, 150);
   startInputHook(); // 钩子常驻：启动装一次、退出卸（按需启停会让全屏游戏按 F3 掉焦点）
 
   // OCR 查价（快捷键可在设置页改，默认 F3）：截取鼠标上方小区域识别物品名，查跳蚤价+商人价
   applyOcrHotkey(settings.ocrHotkey);
   // 小地图雷达开关（默认 F6）：按一下等同顶栏「小地图雷达」按钮
   applyMiniHotkey(settings.miniHotkey);
+  applyRouteHotkeys();
   applyHotkey('bigMapHotkey', settings.bigMapHotkey, 'F7', (o) => { toggleBigMap(true, o); });
   // 系统热键在桌面和 SunMap 的 DOM 派发间切换。
   syncSystemHotkeysForForeground();
@@ -9933,6 +10043,7 @@ app.on('before-quit', () => {
   stopMiniDrag('quit');
   stopMiniPan('quit');
   stopKeyHelper();
+  clearInterval(avoidTimer);
   // 闲置回收用的定时器全部停掉，否则退出后事件循环还会被它们拖着
   stopEconIdleWatch();
   cancelOverlayIdle();

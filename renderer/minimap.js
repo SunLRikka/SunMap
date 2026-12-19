@@ -12,6 +12,8 @@ import { blockedQuestObjectives } from './common/quest-item-dependencies.mjs';
 import { pruneRoomToOnline } from './common/room.js';
 import { createScaleStore } from './common/map-scale-store.js';
 import { isRoutePoint } from './common/route-planner-contract.js';
+import { speedSampler, travelText, raidClock, floorTravel, localPlace } from './common/navigation-metrics.js';
+const sampleSpeed = speedSampler();
 import { createRadarRouteTracker, createRadarStateReceiver, radarEdge, radarScreenPoint, radarZoomMultiplier } from './common/radar-navigation.js';
 
 const api = window.api;
@@ -32,11 +34,35 @@ let navNext = null;
 let autoZoom = {};
 let autoZoomApplied = false;
 let nearbyRadarSpots = [];
+let speed, nearest, place;
+function updateTelemetry() {
+  navCaption.hidden = !navState?.position || navState.mapId !== detail?.id;
+  if (navCaption.hidden) return;
+  const target = navNext || nearest;
+  const vertical = navNext?.vertical > 0 ? '↑' : navNext?.vertical < 0 ? '↓' : '';
+  const first = [target && Math.round(target.meters) + 'm', vertical + floorTravel(detail, navState.position, navNext || { point: nearest }),
+    place || (!navNext && nearest?.label)].filter(Boolean).join(' · ');
+  const time = raidClock(navState, detail, nearest?.meters, speed);
+  const second = [time, travelText(speed, target?.meters)].filter(Boolean).join(' · ');
+  document.getElementById('mini-nav-info').textContent = first;
+  document.getElementById('mini-nav-stats').textContent = second;
+  navCaption.title = [target?.point?.label || nearest?.label, first, second].filter(Boolean).join(' · ');
+}
+setInterval(updateTelemetry, 1000).unref?.();
 
 function syncRadarRoute(state) {
   navState = state;
   const route = state.mapId && state.localRoute?.mapId === view.detail?.id && state.mapId === view.detail.id ? state.localRoute : null;
   navNext = radarRoute.update({ mapId: state.mapId, route, position: state.position, detail: view.detail });
+  view.radarRouteEnd = route?.points?.at(-1);
+  view.raidExtracts = state.raidExtracts;
+  speed = sampleSpeed(state);
+  const p = state.position;
+  nearest = p && detail && view.nearestExtract(p.x, p.z, state.gameMode, route?.faction, route?.fixedExit ? view.radarRouteEnd : null);
+  place = detail && localPlace(detail, p);
+  if (navNext && navNext.point === view.radarRouteEnd && detail.extracts?.some(e =>
+      Math.hypot(e.position.x - navNext.point.x, e.position.z - navNext.point.z) < 3)) navNext.exit = true;
+  updateTelemetry();
   const scale = radarZoomMultiplier({ ...autoZoom, detail, position: state.position, next: navNext, nearbyPoints: nearbyRadarSpots });
   if (view.player && detail && state.mapId === detail.id && (scale != null || autoZoomApplied)) {
     const base = radiusScale(view.player.x, view.player.z);
@@ -65,18 +91,17 @@ function drawRadarRoute() {
   const edge = radarEdge(to, width, height, square);
   nav.hidden = false;
   navArrow.style.display = edge.offscreen ? '' : 'none';
-  navTarget.style.display = edge.offscreen ? 'none' : '';
+  // 导航 SVG 是独立覆盖层，给下方玩家箭头留出净空。
+  const span = Math.hypot(edge.x - from.x, edge.y - from.y);
+  const gap = Math.min(1, 16 / (span || 1));
+  navTarget.style.display = edge.offscreen || span < 22 ? 'none' : '';
   navLine.style.display = radarEdge(from, width, height, square, 0).offscreen ? 'none' : '';
   navArrow.setAttribute('transform', `translate(${edge.x} ${edge.y}) rotate(${edge.heading})`);
   navTarget.setAttribute('cx', edge.x);
   navTarget.setAttribute('cy', edge.y);
-  for (const [attr, n] of [['x1', from.x], ['y1', from.y], ['x2', edge.x], ['y2', edge.y]]) {
+  for (const [attr, n] of [['x1', from.x + gap * (edge.x - from.x)], ['y1', from.y + gap * (edge.y - from.y)], ['x2', edge.x], ['y2', edge.y]]) {
     navLine.setAttribute(attr, n);
   }
-  const vertical = navNext.vertical > 0 ? '↑' : navNext.vertical < 0 ? '↓' : '';
-  const detail = [`${Math.round(navNext.meters)}m`, [vertical, navNext.floor].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
-  navCaption.textContent = detail;
-  navCaption.title = [navNext.point.label, detail].filter(Boolean).join(' · ');
 }
 window.__view = view; // 可视化自检 / CDP 验收用（与主窗口一致）
 // 用户一旦在雷达上滚轮缩放过，这张图就按他调的倍率走，不再被"按半径重设"打回去。
@@ -231,7 +256,7 @@ async function syncQuestLayer(mapId, key, cfg) {
   }
   // 取数据期间又换图了：这份结果作废（否则会把上一张图的任务画到新图上）
   if (detail?.id === mapId && questKey === key) {
-    nearbyRadarSpots = items.filter(item => item.mine).flatMap(item => item.spots);
+    nearbyRadarSpots = items.filter(item => item.mine).flatMap(item => [...item.spots, ...item.zones]);
     view.setQuests(items);
     if (navState?.mapId === mapId && autoZoom.enabled) syncRadarRoute(navState);
   }

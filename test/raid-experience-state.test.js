@@ -36,6 +36,9 @@ test('本机路线只接受同图有限世界坐标，队伍配色保留全队�
     x: 5, z: 10, y: 12, floor: '2', label: '撤离',
   }] });
   assert.equal(normalizeLocalRoute({ mapId: 'a', points: [points[0], { x: Infinity, z: 0 }] }, 'a'), null);
+  const manual = normalizeLocalRoute({ mapId: 'a', points, faction:'scav', fixedExit:true }, 'a');
+  assert.equal(manual.fixedExit, true);
+  assert.equal(manual.faction, 'scav');
   assert.equal(normalizeTeamColor('#00FF00'), null);
   assert.deepEqual(normalizePeerColors({ user: '#FF7744', peer: 'url(x)', 'bad id': '#aabbcc' }), { user: '#ff7744' });
 });

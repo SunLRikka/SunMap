@@ -326,6 +326,17 @@ function load(dumpPath, opts = {}) {
   // 先删掉上游串图的撤离点（中心区混进森林的 UN路障 / Scav地堡），再标条件
   const extractFixes = applyExtractFixes(maps, dataRoot);
   const floorFixes = applyFloorFixes(maps, dataRoot);
+  // 无水平边界的整图高度带会把山坡当作楼上。房间点及地标只用来估算缺失的建筑外框。
+  for (const { detail } of maps) {
+    if (!['shoreline', 'ground-zero'].includes(detail.key)) continue;
+    const bounds = detail.key === 'shoreline' ? [
+      [[-238, -108], [-137, -68], '西楼'], [[-368, -108], [-267, -68], '东楼'],
+      [[-269, -164], [-232, -132], '行政楼'], [[-268, -98], [-237, -77], '连廊'],
+    ] : (detail.labels || []).map(({ position: [x, z], text }) => [[x-22, z-22], [x+22, z+22], text]);
+    for (const layer of detail.layers || []) for (const ext of layer.extents || []) {
+      if (!ext.bounds?.length && ext.height?.[1] > 0) ext.bounds = bounds;
+    }
+  }
   // 撤离点条件（储备站 D-2 拉闸、绿信号弹开门这类）：人工核对表 + switches/transferItem 推导，
   // 和 manual-extracts 一样属于 overlay —— maps-dump 被 fetch:data 覆盖后这里会重新标注。
   const conditions = applyExtractConditions(maps, dataRoot);

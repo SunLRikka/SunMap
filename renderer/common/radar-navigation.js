@@ -1,4 +1,4 @@
-import { floorAtPoint, floorLabel } from './floor-names.js';
+import { floorAtPoint, floorLabel, buildingAt } from './floor-names.js';
 import { isRoutePoint } from './route-planner-contract.js';
 
 const ARRIVAL_METERS = 7;
@@ -34,6 +34,18 @@ export function radarZoomMultiplier({ enabled, defaultZoom, indoorZoom, detail, 
     return Number.isFinite(parsed) ? Math.min(4, Math.max(0.5, parsed)) : fallback;
   };
   const floor = routeFloorKey(detail, position);
+  const building = buildingAt(detail, position);
+  if (!building && detail?.layers?.some(l => l.extents?.some(e => e.bounds?.length)) &&
+      (!floor || floor === BASE_FLOOR)) return valid(defaultZoom, 1);
+  const indoor = Math.min(2, valid(indoorZoom, 1.65));
+  // 勾选任务也可触发特写，不要求先规划路线。没有楼界的室内地图限同层近点。
+  const tracked = next?.point && !next.exit ? [next.point, ...nearbyPoints] : nearbyPoints;
+  if (tracked.some(point => {
+    if (!isRoutePoint(point)) return false;
+    if (building) return buildingAt(detail, point) === building;
+    return ['factory', 'the-lab', 'icebreaker'].includes(detail?.key) &&
+      routeFloorKey(detail, point) === floor && Math.hypot(point.x - position.x, point.z - position.z) <= 10;
+  })) return Math.min(2.5, indoor * 1.25);
   const closeToTarget = next?.meters <= 22 && (!next.vertical || next.meters <= 8);
   const closeSpots = new Set();
   for (const point of nearbyPoints) {
@@ -43,8 +55,8 @@ export function radarZoomMultiplier({ enabled, defaultZoom, indoorZoom, detail, 
     closeSpots.add(JSON.stringify([point.x, point.z, point.y]));
     if (closeSpots.size >= 2) break;
   }
-  return (floor != null && floor !== BASE_FLOOR) || closeToTarget || closeSpots.size >= 2
-    ? valid(indoorZoom, 1.65) : valid(defaultZoom, 1);
+  return building || (floor != null && floor !== BASE_FLOOR) || closeToTarget || closeSpots.size >= 2
+    ? indoor : valid(defaultZoom, 1);
 }
 
 export function createRadarRouteTracker({ manual = false } = {}) {

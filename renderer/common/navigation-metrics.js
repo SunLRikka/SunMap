@@ -1,0 +1,55 @@
+import { currentFloor, compactFloor } from './floor-names.js';
+
+// 同一定位会被配置、房间和路线广播重复投递，不能算作静止样本。
+export function speedSampler() {
+  let prev, speed;
+  return ({ mapId, position: p, positionAt: at }) => {
+    if (!p || !Number.isFinite(at)) { prev = speed = null; return null; }
+    if (prev?.mapId === mapId && prev.at === at) return speed;
+    const dt = prev && (at - prev.at) / 1000;
+    const v = prev && Math.hypot(p.x - prev.x, p.z - prev.z) / dt;
+    speed = prev?.mapId !== mapId || !(dt > 0 && dt <= 30 && v <= 15) ? null
+      : speed == null || v === 0 ? v : speed * .6 + v * .4;
+    prev = { mapId, at, x: p.x, z: p.z };
+    return speed;
+  };
+}
+
+const clock = seconds => Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+export function travelText(speed, meters) {
+  const eta = speed >= .2 && Number.isFinite(meters) ? clock(Math.ceil(meters / speed)) : '--';
+  return (speed == null ? '--' : speed.toFixed(1)) + 'm/s · ETA ' + eta;
+}
+
+export function raidClock(state, detail, meters, speed, now = Date.now()) {
+  if (!state.raidStartedAt || !detail?.raidDuration || state.raidMapId !== detail.id) return '';
+  const left = Math.ceil((state.raidStartedAt - now) / 1000 + detail.raidDuration * 60);
+  if (left < 0) return '';
+  const warn = speed >= .2 && meters / speed + 60 >= left;
+  return (warn ? '⚠尽快撤离 ' : '') + '约' + clock(left);
+}
+
+export function localPlace(detail, p) {
+  if (!p || !Number.isFinite(p.y)) return '';
+  for (const list of [detail.roomLabels, detail.labels]) {
+    let closest = '', best = Infinity;
+    for (const item of list || []) {
+      const room = !Array.isArray(item.position);
+      const { x, y, z } = room ? item.position : { x: item.position[0], z: item.position[1] };
+      if (room && Math.abs(p.y - y) > 1.8 || p.y < item.bottom || p.y > item.top) continue;
+      const dist = Math.hypot(p.x - x, p.z - z, room ? p.y - y : 0);
+      if (dist < best && dist < (room ? 6 : 28)) {
+        best = dist;
+        closest = room ? item.name + '室' : item.text;
+      }
+    }
+    if (closest) return closest;
+  }
+  return '';
+}
+
+export function floorTravel(detail, p, next) {
+  const here = currentFloor(detail, p);
+  const there = compactFloor(next?.floor) || (Number.isFinite(next?.point?.y) && currentFloor(detail, next.point));
+  return there && there !== here ? '当前' + here + ' → 目标' + there : here;
+}

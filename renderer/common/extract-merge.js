@@ -33,6 +33,19 @@ export function recommendExtract(extract, mode) {
   return mode !== 'pve' || !extract.cooperative;
 }
 
+// HUD 变绿只说明当前可用，不能消除车辆、开关、纸条等固有条件。
+export function conditionalExit(e) {
+  return Boolean(e.conditional || e.status === 'conditional' || e.condition || e.conditionShort ||
+    e.conditions || e.isRandomExtract || e.cooperative || e.transferItem || e.switches?.length ||
+    /载具|黑车|信号弹|合作|装甲列车|旧加油站|老加油站/.test(e.name || e.label));
+}
+
+export function preferredExits(points) {
+  const eligible = points.filter(e => e.available !== false && (!e.status || ['available', 'conditional'].includes(e.status)));
+  const stable = eligible.filter(e => !conditionalExit(e));
+  return stable.length ? stable : eligible;
+}
+
 export function isCooperativeExtract(extract) {
   const text = [extract.name, extract.faction, extract.condition, extract.conditionShort, extract.conditions].join(' ');
   return /合作|co[\s_-]*op(?:erative)?\b/i.test(text);

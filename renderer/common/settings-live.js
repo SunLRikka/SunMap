@@ -33,7 +33,6 @@ export const LIVE_FIELDS = [
   { sel: '#set-map-opacity', path: 'mapOpacity', kind: 'num', min: 0.2, max: 1, fallback: 1 },
   { sel: '#set-player-marker-size', path: 'playerMarkerScale', kind: 'num', min: 0.4, max: 3, fallback: 1 },
   { sel: '#set-mini-player-style', path: 'miniPlayerStyle', kind: 'str' },
-  { sel: '#set-mini-player-top', path: 'miniPlayerOnTop', kind: 'bool' },
   { sel: '#set-marker-scale', path: 'markerScale', kind: 'num', min: 0.4, max: 3, fallback: 1 },
   { sel: '#set-marker-min', path: 'markerMinSize', kind: 'int', min: 2, max: 40, fallback: 9 },
   { sel: '#set-marker-max', path: 'markerMaxSize', kind: 'int', min: 8, max: 120, fallback: 22 },
@@ -97,6 +96,9 @@ export const LIVE_FIELDS = [
   { sel: '#set-mini-opacity', path: 'miniOpacity', kind: 'num', min: 0.2, max: 1, fallback: 0.9 },
   { sel: '#set-mini-auto-center', path: 'miniAutoCenter', kind: 'bool' },
   { sel: '#set-mini-auto-zoom', path: 'miniMapAutoZoom', kind: 'bool' },
+  { sel: '#set-mini-avoid', path: 'miniAvoid', kind: 'bool' },
+  { sel: '#set-mini-avoid-style', path: 'miniAvoidStyle', kind: 'str' },
+  { sel: '#set-mini-avoid-key', path: 'miniAvoidKey', kind: 'str' },
   { sel: '#set-mini-default-zoom', path: 'miniMapDefaultZoom', kind: 'num', min: 0.5, max: 4, fallback: 1 },
   { sel: '#set-mini-indoor-zoom', path: 'miniMapIndoorZoom', kind: 'num', min: 0.5, max: 4, fallback: 1.65 },
   { sel: '#set-mini-size-keys', path: 'miniSizeHotkeys', kind: 'bool' },
@@ -109,6 +111,8 @@ export const LIVE_FIELDS = [
   { sel: '#set-mini-shape', path: 'miniShape', kind: 'str' },
   // ---- 小地图雷达开关快捷键（默认 F6）----
   { sel: '#set-mini-hotkey', path: 'miniHotkey', kind: 'str' },
+  { sel: '#set-route-toggle', path: 'routeToggleHotkey', kind: 'str' },
+  { sel: '#set-route-complete', path: 'routeCompleteHotkey', kind: 'str' },
   // ---- OCR 查价快捷键（默认 F3；主进程会归一化并回报注册结果）----
   { sel: '#set-ocr-hotkey', path: 'ocrHotkey', kind: 'str' },
   // ---- 房间（联机）----
@@ -136,6 +140,7 @@ export const LIVE_ACTIONS = [
   '#set-player-avatar', '#set-player-avatar-reset',
   '#set-ocr-capture', '#quest-reset', '#story-reset', '#collection-reset',
   '#set-mini-hotkey-capture',
+  '#set-route-toggle-capture', '#set-route-complete-capture',
   '#settings-about', '#price-clear', '#price-search', '#price-filter', '#price-mode', '#price-add', '#price-value', '#price-save', '#show-trader',
   '#settings-player-status', '#settings-hideout-scan', '#settings-hideout-reset', '#settings-close',
   '#room-test', '#room-connect', '#room-disconnect',
@@ -216,6 +221,8 @@ export function paintBackpackSettings(doc, config) {
 const HOTKEY_CONTROLS = [
   ['#set-ocr-hotkey', 'ocrHotkey', 'OCR 查价'],
   ['#set-mini-hotkey', 'miniHotkey', '小地图开关'],
+  ['#set-route-toggle', 'routeToggleHotkey', '顺路路线'],
+  ['#set-route-complete', 'routeCompleteHotkey', '完成路线目标'],
   ['#set-bigmap-hotkey', 'bigMapHotkey', '大地图'],
   ['#set-mini-size-up', 'miniSizeUpHotkey', '雷达变大'],
   ['#set-mini-size-down', 'miniSizeDownHotkey', '雷达变小'],

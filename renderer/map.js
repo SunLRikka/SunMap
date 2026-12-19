@@ -14,8 +14,8 @@ import { questNumbers, roomQuestNumbers, roomQuestNumberQuery, compactObjectiveM
 import { peersSignature, peerInitial, sortPeers, roomHint as roomHintFor, pruneRoomToOnline } from './common/room.js';
 import { LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf, paintBackpackSettings, showSettingsPage } from './common/settings-live.js';
 import { chanceSpotsText } from './common/key-chance.js';
-import { floorLabel } from './common/floor-names.js';
-import { planRoute, extractForFaction } from './common/route-planner.js';
+import { floorLabel, currentFloor } from './common/floor-names.js';
+import { planRoute, extractForFaction, quickObjective } from './common/route-planner.js';
 import { isRoutePoint } from './common/route-planner-contract.js';
 import { DOLL_CATEGORIES, taskSpawnKey } from './common/fieldfix-contract.js';
 import { buildKeyMenu, nearestTaskGuide } from './common/wiki-guides.js';
@@ -26,7 +26,9 @@ import { applyTaskWikiData, loadTaskWikiData, taskWikiItemIcon } from './common/
 import { bossCostume } from './common/boss-costume.js';
 import { createNearbySpawnCard, nearbyTaskSpawns, guideSpawnImage } from './common/nearby-spawn.js';
 import { routeFloorKey } from './common/radar-navigation.js';
-import { mergeExtractFactions, isCooperativeExtract, recommendExtract } from './common/extract-merge.js';
+import { speedSampler, travelText, raidClock } from './common/navigation-metrics.js';
+const sampleSpeed = speedSampler();
+import { mergeExtractFactions, isCooperativeExtract, recommendExtract, conditionalExit } from './common/extract-merge.js';
 import { createScaleStore } from './common/map-scale-store.js';
 import { traderDisplayName, traderOrderIndex } from './common/trader-order.js';
 import { groupScanRows } from './common/scan-changes.js';
@@ -366,6 +368,9 @@ async function init() {
   wireAccelCapture('#set-ocr-capture', '#set-ocr-hotkey');
   // 小地图开关快捷键（默认 F6）
   wireAccelCapture('#set-mini-hotkey-capture', '#set-mini-hotkey');
+  wireAccelCapture('#set-route-toggle-capture', '#set-route-toggle');
+  wireAccelCapture('#set-route-complete-capture', '#set-route-complete');
+  api.onRouteCommand(routeCommand);
   // 大地图快捷键（用户 2026-11-23）：同一套捕获，但下发走 bigmap:set-hotkey（要顺带重注册）
   wireAccelCapture('#set-bigmap-hotkey-capture', '#set-bigmap-hotkey', (accel) => api.bigmapSetHotkey(accel));
   // 雷达大小：两个键一起下发，主进程统一重注册
@@ -492,6 +497,9 @@ async function init() {
   }
 
   // 尺子测距
+  view.onMeasure = total => {
+    $('#measure-tip').textContent = '尺子 · 总计 ' + Math.round(total) + ' 米（点击继续，Esc 清空）';
+  };
   onToggle('#btn-measure', (e) => {
     const on = e.currentTarget.classList.toggle('active');
     view.setMeasureMode(on);
@@ -1325,6 +1333,9 @@ function openSettings() {
   $('#set-mini-opacity').value = c.miniOpacity ?? 0.9;
   $('#set-mini-auto-center').checked = c.miniAutoCenter !== false;
   $('#set-mini-auto-zoom').checked = c.miniMapAutoZoom === true;
+  $('#set-mini-avoid').checked = c.miniAvoid !== false;
+  $('#set-mini-avoid-style').value = c.miniAvoidStyle || 'hide';
+  $('#set-mini-avoid-key').value = c.miniAvoidKey || 'O';
   $('#set-mini-default-zoom').value = c.miniMapDefaultZoom ?? 1;
   $('#set-mini-indoor-zoom').value = c.miniMapIndoorZoom ?? 1.65;
   $('#set-mini-size').value = c.miniSize ?? 300;
@@ -1334,6 +1345,8 @@ function openSettings() {
   renderOcrHotkey();
   // 小地图开关快捷键（默认 F6）
   $('#set-mini-hotkey').value = c.miniHotkey || 'F6';
+  $('#set-route-toggle').value = c.routeToggleHotkey || 'Alt+R';
+  $('#set-route-complete').value = c.routeCompleteHotkey || 'Alt+T';
   // 大地图快捷键（默认 F7）：不回填的话设置页就是一个空的黑框（用户 2026-11-23）
   if ($('#set-bigmap-hotkey')) $('#set-bigmap-hotkey').value = c.bigMapHotkey || 'F7';
   // 大地图常驻（用户 2026-12-01，默认关）
@@ -1347,7 +1360,6 @@ function openSettings() {
   $('#set-marker-scale').value = c.markerScale ?? 1;
   $('#set-player-marker-size').value = c.playerMarkerScale ?? c.markerGroupScales?.player ?? 1;
   $('#set-mini-player-style').value = c.miniPlayerStyle === 'avatar' ? 'avatar' : 'arrow';
-  $('#set-mini-player-top').checked = c.miniPlayerOnTop !== false;
   $('#set-marker-min').value = c.markerMinSize ?? 9;
   $('#set-marker-max').value = c.markerMaxSize ?? 22;
   $('#set-library-font-size').value = c.libraryFontSize ?? 14;
@@ -1418,6 +1430,8 @@ function renderOcrHotkey() {
 }
 
 function renderMiniHotkey() {
+  renderHotkeyHint('#set-route-toggle-hint', '#set-route-toggle', state.routeToggleHotkey, '开关顺路路线');
+  renderHotkeyHint('#set-route-complete-hint', '#set-route-complete', state.routeCompleteHotkey, '同层优先，只完成一个子目标');
   renderHotkeyHint('#set-mini-hotkey-hint', '#set-mini-hotkey', state.miniHotkey, '按一下开/关小地图雷达');
 }
 
@@ -1683,7 +1697,7 @@ function applyPatchToViews(patch) {
   }
   if ('autoZoom' in patch) applyAutoZoom(patch.autoZoom !== false);
   if ('mapOpacity' in patch) view.setMapOpacity(patch.mapOpacity);
-  if (['playerMarkerScale', 'playerAvatar', 'miniPlayerStyle', 'miniPlayerOnTop'].some(key => key in patch)) {
+  if (['playerMarkerScale', 'playerAvatar', 'miniPlayerStyle'].some(key => key in patch)) {
     view.setPlayerMarkerPreferences(state.cfg);
   }
   if ('markerScale' in patch) view.setMarkerScale(patch.markerScale);
@@ -2605,6 +2619,8 @@ async function applyMainState(s) {
   renderOcrHotkey();
   // 小地图开关快捷键
   if (s.miniHotkey !== undefined) state.miniHotkey = s.miniHotkey;
+  if (s.routeToggleHotkey) state.routeToggleHotkey = s.routeToggleHotkey;
+  if (s.routeCompleteHotkey) state.routeCompleteHotkey = s.routeCompleteHotkey;
   renderMiniHotkey();
   // 刚连上（含重连、渲染层重载后重新挂上）：把当前这张图上我画过的标注补发一遍。
   // 补发必须由渲染层做 —— 它手里才是实时的标注列表：主进程那份要等 600ms 防抖才收到，
@@ -2668,8 +2684,9 @@ async function applyMainState(s) {
       view.setViewMode({ follow: true });
     }
     // 最近撤离点指引（迷路核心）
-    const near = view.highlightNearestExtract(s.position.x, s.position.z, s.gameMode ?? state.gameMode);
-    $('#st-exfil').textContent = near ? `最近撤离: ${near.label} · ${Math.round(near.meters)}米` : '最近撤离: -';
+    view.raidExtracts = state.raidExtracts;
+    view.speed = sampleSpeed(s);
+    updateTravelStatus(s);
     if (isNewPos && autoZoom && !view.userZoomed) {
       // 定位自动缩放：以玩家为中心显示约 130m 跨度
       // 用户手动调过这张图的倍率（或这张图有记录）时让路 —— 否则每次定位都覆盖他的设定，
@@ -2693,11 +2710,12 @@ async function applyMainState(s) {
     // 新一局（进图日志清空了位置）：抹掉上一局的玩家点与轨迹，撤离指引也复位
     view.clearPlayer();
     $('#st-exfil').textContent = '最近撤离: -';
+    sampleSpeed(s);
     lastPosAt = null; // 下一张截图是新一轮的「第一次定位」
   }
 
   // 只以定位坐标驱动路线，不能用回写路线触发的状态广播再次计算。
-  const routePositionKey = view.player && JSON.stringify([currentMapId(), view.player.x, view.player.y, view.player.z]);
+  const routePositionKey = view.player && JSON.stringify([currentMapId(), view.player.x, view.player.y, view.player.z, view.speed]);
   if (routePositionKey !== lastRoutePositionKey) {
     lastRoutePositionKey = routePositionKey;
     if (routeActive && isRoutePoint(view.player)) {
@@ -2735,8 +2753,7 @@ async function applyMainState(s) {
     if (normMode(prevMode) !== normMode(s.gameMode)) {
       applyQuestMode(normMode(s.gameMode));
       if (view.player && !s.position) {
-        const near = view.highlightNearestExtract(view.player.x, view.player.z, s.gameMode);
-        $('#st-exfil').textContent = near ? `最近撤离: ${near.label} · ${Math.round(near.meters)}米` : '最近撤离: -';
+        updateTravelStatus(s);
       }
       renderTaskRoute();
     }
@@ -2906,7 +2923,7 @@ function renderFloorPicker() {
     sel.disabled = false;
     sel.innerHTML =
       '<option value="auto">自动（按你所在高度）</option>' +
-      layers.map((l) => `<option value="${escapeHtml(l.key)}" title="${escapeHtml(l.title || l.name)}">${escapeHtml(floorLabel(l.name))}</option>`).join('');
+      layers.map((l) => `<option value="${escapeHtml(l.key)}" title="${escapeHtml(floorLabel(l.name))}">${escapeHtml(floorLabel(l.name))}</option>`).join('');
     syncFloorPicker();
   }
   // 卫星图只有一层、但抽象图其实有多层（立交桥/海岸线：瓦片源只做了地面层）：
@@ -2950,7 +2967,7 @@ function renderBigmapHead() {
   }
   const cur = view.floor && view.floor !== 'auto' ? view.floor : 'auto';
   const btn = (key, label) => '<button type="button" data-floor="' + escapeHtml(key) + '"' + (key === cur ? ' class="active"' : '') + '>' + escapeHtml(label) + '</button>';
-  floorsEl.innerHTML = btn('auto', '自动') + layers.map((l) => btn(l.key, floorLabel(l.name))).join('');
+  floorsEl.innerHTML = btn('auto', '自动 · ' + currentFloor(detail, view.player)) + layers.map((l) => btn(l.key, floorLabel(l.name))).join('');
   for (const b of floorsEl.querySelectorAll('button')) {
     b.addEventListener('click', () => {
       pickFloor(b.getAttribute('data-floor'));
@@ -2983,13 +3000,16 @@ function syncFloorPicker() {
   const sel = $('#floor-select');
   if (!sel || !sel.options.length) return;
   const want = view.floor && view.floor !== 'auto' ? view.floor : 'auto';
+  const auto = sel.querySelector('option[value="auto"]');
+  if (auto) auto.textContent = '自动 · ' + currentFloor(view.detail, view.player);
   sel.value = [...sel.options].some((o) => o.value === want) ? want : 'auto';
   renderBigmapHead();   // 楼层变了（换图/自动切层/别处选了层）头部高亮跟着走
 }
 
 /** 状态栏的楼层文案（手动选层后立刻刷新，不用等下一次状态广播） */
 function renderFloorStatus() {
-  $('#st-floor').textContent = `楼层: ${view.floor === 'auto' ? '自动' : view.floor}`;
+  const name = currentFloor(view.detail, view.player, view.floor);
+  $('#st-floor').textContent = '楼层: ' + (view.floor === 'auto' ? '自动（' + name + '）' : name);
 }
 
 /** 用户在下拉框里选了一层：渲染层立刻生效，同时告诉主进程 */
@@ -8204,7 +8224,7 @@ function saveQuestCfg(immediate = false) {
 let questItemSubmission = Promise.resolve();
 
 // 收集面板只允许已接任务上交。目标详情也能为尚未勾选的任务手记进度。
-function setQuestItemSubmitted(questId, objectiveId, value, manual = false) {
+function setQuestItemSubmitted(questId, objectiveId, value, manual = false, single = false) {
   if (manual && blockPrestigeTask(questId)) return Promise.resolve();
   const progress = quest.byMode[quest.progressMode];
   const epoch = state.questEpoch;
@@ -8215,7 +8235,7 @@ function setQuestItemSubmitted(questId, objectiveId, value, manual = false) {
     const task = quest.tasksById.get(questId);
     const objective = task?.objectives?.find(candidate => candidate.id === objectiveId);
     if (!objective) throw new Error('任务目标已变化');
-    const pickups = manual ? pendingQuestItemPickups(task, objectiveId, progress.completedObjectives) : [];
+    const pickups = manual && !single ? pendingQuestItemPickups(task, objectiveId, progress.completedObjectives) : [];
     await saveObjectiveCount(progress, objective, value, () => saveQuestCfg(true), pickups);
     if (quest.completedObjectives !== progress.completedObjectives) return;
     if (epoch === state.questEpoch && quest.completedObjectives.has(objectiveId)) {
@@ -8237,7 +8257,51 @@ function questSuppressedObjectives() {
     ...blockedQuestObjectives(quest.tasksById.values(), quest.completedObjectives)]);
 }
 
+function updateTravelStatus(s) {
+  const fixed = routeActive && routeEnd;
+  const near = view.highlightNearestExtract(view.player.x, view.player.z, s.gameMode ?? state.gameMode, $('#route-faction').value, fixed);
+  const text = near ? (fixed ? '指定撤离' : '最近撤离') + ' ' + near.label + ' · ' + Math.round(near.meters) + '米' : '最近撤离: -';
+  $('#st-exfil').textContent = [text, travelText(view.speed, near?.meters), raidClock(s, view.detail, near?.meters, view.speed)].filter(Boolean).join(' · ');
+}
+
+let quickBusy = false, quickUndo, quickId = 0;
+async function routeCommand(command, undoId) {
+  if (quickBusy) return;
+  if (command === 'toggle') {
+    routeActive ? clearTaskRoute() : startTaskRoute();
+    return api.routeNotice(routeActive ? '顺路路线已开启' : '顺路路线已关闭');
+  }
+  const progress = quest.byMode?.[quest.progressMode];
+  if (!progress) return api.routeNotice('任务进度尚未就绪');
+  quickBusy = true;
+  try {
+    if (command === 'undo') {
+      if (!quickUndo || undoId !== quickUndo.id || quickUndo.progress !== progress ||
+          quickUndo.epoch !== state.questEpoch || !progress.completedObjectives.has(quickUndo.point.objectiveId)) return;
+      const { point, before } = quickUndo;
+      await setQuestItemSubmitted(point.taskId, point.objectiveId, before, true, true);
+      quickUndo = null;
+      renderTaskRoute();
+      return api.routeNotice('已撤销 · ' + point.label);
+    }
+    if (command !== 'complete' || !routeActive) return api.routeNotice('请先开启顺路路线');
+    const point = quickObjective(quickStops, view.player, p => routeFloorKey(state.detail, p));
+    if (!point || point.mapId !== currentMapId()) return api.routeNotice('路线中没有待完成的任务目标');
+    const obj = quest.tasksById.get(point.taskId)?.objectives?.find(o => o.id === point.objectiveId);
+    if (!obj || progress.completedObjectives.has(obj.id) || blockPrestigeTask(point.taskId)) return;
+    const record = { point, progress, before: objectiveCount(progress, obj), id: ++quickId, epoch: state.questEpoch };
+    await setQuestItemSubmitted(point.taskId, obj.id, true, true, true);
+    if (!progress.completedObjectives.has(obj.id)) return;
+    quickUndo = record;
+    renderTaskRoute();
+    return api.routeNotice('已完成 · ' + point.label, record.id);
+  } catch {
+    return api.routeNotice('任务目标保存失败，请重试');
+  } finally { quickBusy = false; }
+}
+
 let routeActive = false;
+let quickStops = [];
 let routeStart = null;
 let localRouteSignature = null;
 let routeEnd;
@@ -8322,6 +8386,7 @@ function setTaskRouteVisible(active) {
 }
 
 function clearTaskRoute() {
+  quickStops = [];
   routeStart = null;
   routeEnd = undefined;
   nextRouteStop = null;
@@ -8398,16 +8463,17 @@ function refreshRouteOptions() {
     const status = raidExtractStatus(statuses, extractMarkerIds(e, rawExtracts));
     // OCR 读到的是自己的撤离列表，阵营下拉只用于未知时的静态回退。
     return { ...routePoint(e.position, e.name), exitKey: `${e.id}:${e.position.x}:${e.position.z}`,
-      caption: [e.name, e.conditionShort].filter(Boolean).join(' · '), faction: statuses ? 'shared' : e.faction,
-      cooperative: isCooperativeExtract(e), status, available: status ? status === 'available' : e.available !== false };
+      conditional: conditionalExit(e) || status === 'conditional',
+      caption: [e.name, conditionalExit(e) || status === 'conditional' ? '条件' : '稳定', e.conditionShort,
+        status === 'absent' ? '本局未识别' : status === 'unavailable' ? '已关闭' : ''].filter(Boolean).join(' · '),
+      faction: statuses ? 'shared' : e.faction, cooperative: isCooperativeExtract(e), status, available: e.available !== false };
   });
   const factionSelect = $('#route-faction');
   factionSelect.disabled = Boolean(statuses);
   const availability = $('#route-available');
   availability.hidden = !statuses;
   availability.textContent = statuses ? `本局可撤离 ${extracts.filter(e => e.status === 'available').length} 处` : '';
-  routeOptions = extracts.filter(e => extractForFaction(e, factionSelect.value) ||
-    (state.gameMode === 'pve' && e.cooperative));
+  routeOptions = extracts;
   const endSelect = $('#route-end');
   const signature = JSON.stringify(routeOptions.map(e => [e.exitKey, e.caption]));
   if (endSelect.dataset.options !== signature) {
@@ -8415,13 +8481,14 @@ function refreshRouteOptions() {
     for (const e of routeOptions) endSelect.add(new Option(e.caption, e.exitKey));
     endSelect.dataset.options = signature;
   }
-  // Recheck on OCR changes. An invalid fixed endpoint must not bypass eligibility.
+  // 只保留当前地图上仍存在的手动终点，状态变化由下拉标签提示。
   if (routeEnd) routeEnd = routeOptions.find(e => e.exitKey === routeEnd.exitKey);
   endSelect.value = routeEnd === null ? 'none' : routeEnd?.exitKey ?? 'auto';
   return { extracts: extracts.filter(e => recommendExtract(e, state.gameMode)), faction: factionSelect.value };
 }
 
 function drawRoutePlan(plan, mapId) {
+  quickStops = plan.points.slice(1);
   const next = plan.points[1];
   nextRouteStop = next?.spawnKey ? next : null;
   $('#route-progress').hidden = !nextRouteStop;
@@ -8430,12 +8497,15 @@ function drawRoutePlan(plan, mapId) {
   $('#route-reset-stops').hidden = !routeStopDecisions.size && !skippedRouteTasks.size;
   const status = $('#route-status');
   status.textContent = next
-    ? `下一站 ${next.label} · ${Math.round(plan.legs[0].distance)} 米 · 剩余直线 ${Math.round(plan.totalDistance)} 米`
+    ? `下一站 ${next.label} · ${Math.round(plan.legs[0].distance)} 米 · 剩余直线 ${Math.round(plan.totalDistance)} 米 · ${travelText(view.speed, plan.legs[0].distance)}`
     : '本图暂无可规划的任务点或撤离终点';
   status.title = `${status.textContent}。撤离条件以游戏内列表为准。`;
   if (view.setRoute(plan, { onCancel: clearTaskRoute })) {
     const points = plan.points.map(({ x, z, y, floor, label }) => ({ x, z, y, floor, label }));
-    publishLocalRoute(points.length > 1 ? { mapId, points } : null);
+    const options = {};
+    if (routeEnd?.exitKey) options.fixedExit = true;
+    if ($('#route-faction').value === 'scav') options.faction = 'scav';
+    publishLocalRoute(points.length > 1 ? { mapId, points, ...options } : null);
   }
 }
 
