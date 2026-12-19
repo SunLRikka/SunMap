@@ -211,5 +211,5 @@ test('商人头像使用独立弹性布局，固定 48 像素并随头像开关�
   assert.doesNotMatch(css, /\.trader-portrait\s*\{[^}]*float:/);
   assert.match(css, /\.trader-portrait\[hidden\]\s*\{\s*display:\s*none/);
   assert.match(source, /querySelector\('\.quest-identity'\)\.prepend\(traderPortrait\(trader\)\)/);
-  assert.match(source, /identity\.append\(traderPortrait\(portraitTrader\)/);
+  assert.match(source, /name\.prepend\(traderPortrait\(trader\)\)/);
 });

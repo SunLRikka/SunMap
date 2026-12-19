@@ -89,7 +89,8 @@ test('补录层接线：app:// 协议口和 ensureQuestTasks 都要合并', () =
   assert.match(main, /rel === 'data\/quests-dump\.json'/, 'app://data/quests-dump.json 要走合并后的响应');
   assert.match(main, /mergedQuests\(\)/, '协议口要用 mergedQuests()');
   assert.match(main, /mergedQuestsBuffer = null/, '任务快照每日重抓后要作废缓存');
-  assert.ok(/function ensureQuestTasks\(\)[\s\S]*?applyQuestsOverlay/.test(main), '主进程任务表懒加载也要合补录');
+  assert.match(main, /function ensureQuestTasks\([^]*?ensureQuestCatalog\(\)\.forMode\(mode, settings\)/);
+  assert.match(main, /function ensureQuestCatalog\(\)[^]*?applyQuestsOverlay/, '主进程任务表懒加载也要合补录');
   const qd = fs.readFileSync(path.join(ROOT, 'src', 'quests-data.js'), 'utf8');
   assert.match(qd, /function applyQuestsOverlay\(/, '合并函数应在 src/quests-data.js');
   // mergedQuests 与 mergedDump 同款：渲染层 app://data/quests-dump.json 拿到的必须是合并结果

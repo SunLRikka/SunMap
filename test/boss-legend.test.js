@@ -74,7 +74,7 @@ test('接线：标记按 BOSS 分组、图例一行一个、大类与老存档�
   // 图标、尺寸、标签这些特判要认新前缀
   assert.match(js, /const baseSize = isBossGroup\(m\.group\) \? 30/, 'BOSS 图标尺寸没认 boss:*');
   // 但**楼层过滤不能**再认 —— Boss 要跟着楼层走（见 floor-ghost-extract 那条）
-  const floorLine = /if \(floorTarget[^\n]*\)/.exec(js);
+  const floorLine = /if \(!forced && floorTarget[^\n]*\)/.exec(js);
   assert.ok(floorLine, '没找到楼层过滤那一行');
   assert.ok(!/isBossGroup/.test(floorLine[0]), '楼层过滤又给 Boss 开后门了（应该跟着楼层走）');
 });

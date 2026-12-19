@@ -189,8 +189,8 @@ test('地图手势：右键连续标点（路径）+ 中键拖动平移', () => 
   assert.match(js, /RIGHT_PIN_CLEAR_RADIUS\s*=\s*10/, '没有"走到附近自动撤点"的半径');
   assert.match(js, /#trimReachedRightPins\(\)/, 'setPlayer 没检查是否走到标记点附近');
   // 覆盖层里要真的画出来（跟着尺子那一层一起重画）
-  const afterMeasure = js.slice(js.lastIndexOf('this.#renderMeasure();'));
-  assert.ok(afterMeasure.slice(0, 120).includes('this.#renderRightPin()'), '#renderOverlay 没调 #renderRightPin');
+  const overlay = js.split('  #paintOverlayInner() {')[1].split('\n  }')[0];
+  assert.match(overlay, /this\.#renderRightPin\(\);\s+this\.#renderMeasure\(\);/);
   assert.ok(js.includes('#renderRightPin()') && js.includes('#buildRightPin(path)'), '缺少右键路径的渲染函数');
   // 换图要清掉（世界坐标在新图上没有意义）
   const setMap = js.slice(js.indexOf('  async setMap('));

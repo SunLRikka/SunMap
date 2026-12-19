@@ -40,7 +40,7 @@ test('豁免集合包含撤离点/转移点/BTR，且被楼层过滤真正用上
   // Boss 不豁免：用户 2026-11-21「boss 生成位置也要跟着楼层走，不在同一楼层要虚化」
   assert.ok(!/'boss'/.test(m[1]), 'Boss 又混进楼层豁免了（楼上的 Boss 会跟脚边的一样实）');
   // 过滤那一行必须真的跳过豁免分组（否则常量写了也白写）
-  const line = /if \(floorTarget[^\n]*\)/.exec(SRC);
+  const line = /if \(!forced && floorTarget[^\n]*\)/.exec(SRC);
   assert.ok(line, '没找到楼层过滤那一行');
   assert.match(line[0], /!FLOOR_ALWAYS_GROUPS\.has\(m\.group\)/, '楼层过滤没有跳过豁免分组');
   assert.ok(!/isBossGroup/.test(line[0]), '楼层过滤又给 Boss 开了后门');
