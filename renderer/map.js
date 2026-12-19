@@ -26,7 +26,7 @@ import { applyTaskWikiData, loadTaskWikiData, taskWikiItemIcon } from './common/
 import { bossCostume } from './common/boss-costume.js';
 import { createNearbySpawnCard, nearbyTaskSpawns, guideSpawnImage } from './common/nearby-spawn.js';
 import { routeFloorKey } from './common/radar-navigation.js';
-import { mergeExtractFactions, isCooperativeExtract, recommendExtract } from './common/extract-merge.js';
+import { mergeExtractFactions, isCooperativeExtract, recommendExtract, conditionalExit } from './common/extract-merge.js';
 import { createScaleStore } from './common/map-scale-store.js';
 import { traderDisplayName, traderOrderIndex } from './common/trader-order.js';
 import { groupScanRows } from './common/scan-changes.js';
@@ -8398,16 +8398,17 @@ function refreshRouteOptions() {
     const status = raidExtractStatus(statuses, extractMarkerIds(e, rawExtracts));
     // OCR 读到的是自己的撤离列表，阵营下拉只用于未知时的静态回退。
     return { ...routePoint(e.position, e.name), exitKey: `${e.id}:${e.position.x}:${e.position.z}`,
-      caption: [e.name, e.conditionShort].filter(Boolean).join(' · '), faction: statuses ? 'shared' : e.faction,
-      cooperative: isCooperativeExtract(e), status, available: status ? status === 'available' : e.available !== false };
+      conditional: conditionalExit(e) || status === 'conditional',
+      caption: [e.name, conditionalExit(e) || status === 'conditional' ? '条件' : '稳定', e.conditionShort,
+        status === 'absent' ? '本局未识别' : status === 'unavailable' ? '已关闭' : ''].filter(Boolean).join(' · '),
+      faction: statuses ? 'shared' : e.faction, cooperative: isCooperativeExtract(e), status, available: e.available !== false };
   });
   const factionSelect = $('#route-faction');
   factionSelect.disabled = Boolean(statuses);
   const availability = $('#route-available');
   availability.hidden = !statuses;
   availability.textContent = statuses ? `本局可撤离 ${extracts.filter(e => e.status === 'available').length} 处` : '';
-  routeOptions = extracts.filter(e => extractForFaction(e, factionSelect.value) ||
-    (state.gameMode === 'pve' && e.cooperative));
+  routeOptions = extracts;
   const endSelect = $('#route-end');
   const signature = JSON.stringify(routeOptions.map(e => [e.exitKey, e.caption]));
   if (endSelect.dataset.options !== signature) {

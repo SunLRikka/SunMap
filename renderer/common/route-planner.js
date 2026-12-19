@@ -1,4 +1,4 @@
-import { factionKind } from './extract-merge.js';
+import { factionKind, preferredExits } from './extract-merge.js';
 import { EXACT_ROUTE_LIMIT, isRoutePoint } from './route-planner-contract.js';
 
 const distance = (a, b) => Math.hypot(b.x - a.x, b.z - a.z);
@@ -20,7 +20,7 @@ function uniquePoints(points, seen = new Set()) {
 // A supplied status is authoritative, while old static planner callers may omit it.
 export function extractForFaction(point, faction) {
   if (!isRoutePoint(point) || point.available === false) return false;
-  if (point.status != null && point.status !== 'available') return false;
+  if (point.status != null && !['available', 'conditional'].includes(point.status)) return false;
   const kind = point.group == null ? factionKind(point) : point.group;
   return kind === faction || kind === 'shared'
     || kind === `extract_${faction}` || kind === 'extract_shared';
@@ -137,7 +137,7 @@ export function planRoute({ start, tasks = [], extracts = [], faction = 'pmc', e
   const stops = uniquePoints(Array.isArray(tasks) ? tasks : [], seen);
   const side = String(faction).toLowerCase() === 'scav' ? 'scav' : 'pmc';
   const exits = end === undefined && Array.isArray(extracts)
-    ? uniquePoints(extracts.filter(point => extractForFaction(point, side))) : [];
+    ? uniquePoints(preferredExits(extracts.filter(point => extractForFaction(point, side)))) : [];
   const terminalFrom = from => fixed ? { point: fixed, cost: distance(from, fixed) } : closestPoint(from, exits);
   const exact = stops.length <= EXACT_ROUTE_LIMIT;
   let ordered = [], lastExit;

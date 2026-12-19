@@ -37,6 +37,7 @@ function syncRadarRoute(state) {
   navState = state;
   const route = state.mapId && state.localRoute?.mapId === view.detail?.id && state.mapId === view.detail.id ? state.localRoute : null;
   navNext = radarRoute.update({ mapId: state.mapId, route, position: state.position, detail: view.detail });
+  view.radarRouteEnd = route?.points?.at(-1);
   const scale = radarZoomMultiplier({ ...autoZoom, detail, position: state.position, next: navNext, nearbyPoints: nearbyRadarSpots });
   if (view.player && detail && state.mapId === detail.id && (scale != null || autoZoomApplied)) {
     const base = radiusScale(view.player.x, view.player.z);

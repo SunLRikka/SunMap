@@ -97,6 +97,16 @@ test('12 stops use exact sorting, 13 use deterministic 2-opt that improves the n
   assert.deepEqual(planRoute({ start, tasks, end }), plan);
 });
 
+test('稳定优先、全条件回退、手选优先且不自动选本局缺席点', async () => {
+  const { planRoute } = await planner;
+  const car = point(1, 0, { name: '宿舍载具撤离点', status: 'available' });
+  const safe = point(100, 0);
+  const choose = (extracts, end) => planRoute({ start: point(0, 0), extracts, end }).points.at(-1);
+  assert.equal(choose([safe, car]), safe);
+  assert.equal(choose([car, { ...safe, status: 'absent' }]), car);
+  assert.equal(choose([safe, car], car), car);
+});
+
 test('filters conditional and unavailable live extracts even when nearer', async () => {
   const { planRoute } = await planner;
   const start = point(0, 0);

@@ -23,6 +23,8 @@ import { peerInitial, peerLabel, relTime, staleLevel, peerLegendLabel } from './
 import { effectiveMemberColor, extractHighlight, extractMarkerIds, memberColorValue, raidExtractStatuses, SELF_MEMBER_COLOR, TEAM_EXTRACT_COLOR } from './phase6-map-ui.js';
 import { floorLabelAtPoint, floorAtPoint, markerOnFloor } from './floor-names.js';
 import { mergeExtractFactions, isCooperativeExtract, recommendExtract } from './extract-merge.js';
+import { conditionalExit, preferredExits } from './extract-merge.js';
+import { raidExtractStatus } from './phase6-map-ui.js';
 import { switchTargetOf } from './extract-switch-links.js';
 import { trustLockKey } from './lock-key.js';
 import { zoneLabel } from './zone-names.js';
@@ -3865,16 +3867,26 @@ export class MapView {
   }
 
   /** 从标记缓存中找出距 (x,z) 最近的撤离点并高亮，返回 {label, meters} */
-  highlightNearestExtract(x, z, mode) {
+  nearestExtract(x, z, mode, faction = 'pmc', fixed = null) {
     if (!this.markerCache) this.markerCache = this.#buildMarkers();
+    const statuses = raidExtractStatuses(this.raidExtracts, this.detail?.id);
+    const candidates = this.markerCache.filter(m => m.extractIds);
+    const manual = candidates.find(m => fixed && m.x === fixed.x && m.z === fixed.z);
+    const choices = manual ? [manual] : preferredExits(candidates.filter(m =>
+      recommendExtract(m, mode) && (statuses || m.group === 'extract_shared' || m.group === 'extract_' + faction))
+      .map(marker => ({ ...marker, marker, status: raidExtractStatus(statuses, marker.extractIds) })));
     let best = null, bestD = Infinity;
-    for (const m of this.markerCache) {
-      if (!m.group.startsWith('extract') || !recommendExtract(m, mode)) continue;
+    for (const m of choices) {
       const d = Math.hypot(m.x - x, m.z - z);
-      if (d < bestD) { bestD = d; best = m; }
+      if (d < bestD) { bestD = d; best = m.marker || m; }
     }
-    this.setNearestExfil(best);
-    return best ? { label: best.shortLabel || best.label, meters: bestD } : null;
+    return best ? { label: best.shortLabel || best.label, meters: bestD, marker: best, x: best.x, z: best.z, y: best.height } : null;
+  }
+
+  highlightNearestExtract(...args) {
+    const near = this.nearestExtract(...args);
+    this.setNearestExfil(near?.marker || null);
+    return near;
   }
 
   /**
@@ -3910,9 +3922,13 @@ export class MapView {
     let picks = [];
     const currentFloor = this.#resolveFloorLayer();
     const floorTarget = this.offFloorStyle === 'all' ? null : currentFloor;
+    const statuses = raidExtractStatuses(this.raidExtracts, this.detail?.id);
+    const end = this.#route?.points.at(-1) || this.radarRouteEnd;
     for (const m of this.markerCache) {
       // 用 #off 而不是直接读 markerToggles：室内地名在"老存档没这个键"时要跟着「地名」走
-      if (this.#off(m.group)) continue;
+      const forced = m.extractIds && (m.extractIds.some(id => statuses?.has(id)) ||
+        (end?.x === m.x && end.z === m.z));
+      if (!forced && this.#off(m.group)) continue;
       if (m.group === 'wikiKey' && !keyMatches(m, this.keyFilter)) continue;
       if (m.group === 'wikiDoll' && !dollMatches(m, this.dollCategories)) continue;
       // 楼层：先判定"在不在当前层"，再决定藏起来还是虚线淡显（cache 里的对象是复用的，先清标记）
@@ -3923,7 +3939,7 @@ export class MapView {
       if (m.callout && currentFloor && this.#markerFloorLayer(m) !== currentFloor) continue;
       if (m.roomLabel && !roomLabelOnFloor(m, currentFloor, this.baseLayer)) continue;
       if (m.roomLabel && !markerPin(this.markerPins, m.group) && !roomLabelAtZoom(this.view.scale, this.refScale)) continue;
-      if (floorTarget && !(this.sniperScavNormal && m.group === 'sniperScav') && !FLOOR_ALWAYS_GROUPS.has(m.group) &&
+      if (!forced && floorTarget && !(this.sniperScavNormal && m.group === 'sniperScav') && !FLOOR_ALWAYS_GROUPS.has(m.group) &&
           !markerOnFloor({ floor: this.floor, player: this.player, marker: m, markerLayer: this.#markerFloorLayer(m), currentLayer: floorTarget })) {
         if (this.offFloorStyle !== 'ghost') continue;
         m.offFloor = true;
@@ -4045,6 +4061,7 @@ export class MapView {
           conditionShort: e.conditionShort || null,    // 短标签（地图文字后面拼）
           isRandomExtract: e.isRandomExtract === true, // 不保证每局可用（信息卡挂红标签）
           extractIds: extractMarkerIds(e, rawExtracts),
+          conditional: conditionalExit(e), available: e.available,
           wikiFloorLayer: e.wikiFloorLayer,
           extractName: e.name,                                  // 点开信息卡时按原名查表
           switchTo: swLink ? swLink.to : null,                  // 闸的世界坐标（没有就是 null）
