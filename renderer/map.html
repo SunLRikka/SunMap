@@ -85,6 +85,7 @@
           <button data-width="8" title="粗">粗</button>
         </span>
         <button id="anno-undo" title="撤销上一笔（Ctrl+Z）">撤销</button>
+        <span id="anno-transfer"></span>
         <button id="anno-clear" title="清空本图所有标注">清空</button>
         <button id="anno-cancel" title="取消当前草稿并退出（Esc）：保留已保存标注" disabled>取消</button>
       </div>
@@ -580,6 +581,13 @@
               <div id="ignored-transfer"></div><div id="ignored-items"></div>
             </details>
             <details id="price-editor" open><summary>维护手动价</summary>
+              <div class="row">
+                <select id="price-plan" aria-label="当前手动价方案"></select>
+                <input id="price-plan-name" maxlength="60" placeholder="方案名称">
+                <button type="button" id="price-copy">另存为</button>
+                <button type="button" id="price-delete">删除方案</button>
+              </div>
+              <div id="price-transfer"></div>
               <div class="price-toolbar">
                 <select id="price-mode" aria-label="手动价模式"><option value="pve">PVE</option><option value="regular">PVP</option><option value="pvps">赛季</option></select>
                 <button id="price-add" type="button">添加／修改物品手动价</button>

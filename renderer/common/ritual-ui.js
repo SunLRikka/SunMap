@@ -1,4 +1,5 @@
 import './ritual-plan.js';
+import { jsonTransfer } from './json-transfer.mjs';
 const { MAX_ITEMS, normalizeLimit, normalizeThreshold, normalizeRitualPresets, planRitual, priceRitualPreset } = globalThis.AquaRitualPlan;
 
 export function createRitualUI(api, host, render) {
@@ -149,6 +150,7 @@ export function createRitualUI(api, host, render) {
       void save([...presets, preset], `已保存「${preset.name}」`);
     });
     saved.append(make('h3', '我的保存方案'), form);
+    jsonTransfer(saved, 'ritual', () => presets, next => save(next, '已导入仪式圈方案'));
     for (const preset of presets) {
       const priced = priceRitualPreset(preset, itemById, mode, pmcLevel);
       const row = make('div', '', 'ritual-preset-row');

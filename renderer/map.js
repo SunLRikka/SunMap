@@ -1,5 +1,6 @@
 import { setCarryOnly, carryDetailGroups, renderCarryDetails } from './common/quest-carry-view.js';
 import { updateRaidClock } from './common/raid-clock.js';
+import { jsonTransfer } from './common/json-transfer.mjs';
 import { roomQuestRenderSignature, questListRenderSignature } from './common/quest-render-state.js';
 import { initGameInputUI } from './common/game-input-ui.js';
 import { ITEM_SEARCH_KEYS, queryTokens, matchFields } from './common/item-search.js';
@@ -1996,6 +1997,9 @@ function loadPriceCatalog() {
 async function renderManualPrices(pickId) {
   if (!$('#price-editor').open) return;
   try {
+    const plans = pricePlans();
+    $('#price-plan').replaceChildren(...plans.map(plan => new Option(plan.name, plan.id)));
+    $('#price-delete').disabled = plans.length < 2;
     const { items, byId } = await loadPriceCatalog();
     const mode = $('#price-mode').value;
     const saved = state.cfg.backpackPrices?.[mode] || {};
@@ -2077,7 +2081,51 @@ async function resetDisplayControls(fields) {
   syncRangeVals();
 }
 
+// 第一项是当前方案。原有背包估价与 F3 始终从 backpackPrices 取值。
+function pricePlans() {
+  return [{ id: state.cfg.activePriceId || 'default', name: state.cfg.activePriceName || '默认',
+    prices: state.cfg.backpackPrices || {} }, ...(state.cfg.otherPricePlans || [])];
+}
+
+async function applyPricePlans(plans) {
+  const [active, ...otherPricePlans] = plans;
+  const patch = { activePriceId: active.id, activePriceName: active.name, backpackPrices: active.prices, otherPricePlans };
+  await api.setConfig(patch);
+  Object.assign(state.cfg, patch);
+  selectPriceItem(null);
+  await renderManualPrices();
+}
+
 function bindLiveSettings() {
+  jsonTransfer($('#price-transfer'), 'prices', pricePlans, applyPricePlans);
+  jsonTransfer($('#ignored-transfer'), 'ignored', () => state.cfg.backpackIgnored || [], async backpackIgnored => {
+    await api.setConfig({ backpackIgnored });
+    state.cfg.backpackIgnored = backpackIgnored;
+    await renderIgnoredItems();
+  });
+  $('#price-plan').onchange = async e => {
+    const id = e.target.value;
+    await priceWrite;
+    const plans = pricePlans();
+    const active = plans.find(p => p.id === id);
+    if (active) await applyPricePlans([active, ...plans.filter(p => p !== active)]);
+  };
+  $('#price-copy').onclick = async () => {
+    await priceWrite;
+    const name = $('#price-plan-name').value.trim();
+    const plans = pricePlans();
+    if (!name || plans.length >= 50 || plans.some(p => p.name === name)) {
+      $('#price-status').textContent = '请输入不同的方案名，最多 50 个方案';
+      return;
+    }
+    await applyPricePlans([{ id: crypto.randomUUID(), name, prices: plans[0].prices }, ...plans]);
+    $('#price-plan-name').value = '';
+  };
+  $('#price-delete').onclick = async () => {
+    await priceWrite;
+    const plans = pricePlans();
+    if (plans.length > 1 && confirm('删除当前方案「' + plans[0].name + '」？')) await applyPricePlans(plans.slice(1));
+  };
   $('#price-editor').ontoggle = () => { if ($('#price-editor').open) renderManualPrices(); };
   $('#price-add').onclick = () => {
     $('#price-picker').hidden = !$('#price-picker').hidden;
@@ -4195,6 +4243,15 @@ async function initAnnos() {
     anno.store = {};
   }
 
+  jsonTransfer($('#anno-transfer'), 'annotations', currentAnnos, async strokes => {
+    const mapId = currentMapId();
+    const saved = await api.setAnnotations({ ...anno.store, [mapId]: strokes });
+    anno.store[mapId] = saved[mapId] || [];
+    if (currentMapId() !== mapId) return;
+    view.setAnnotations(anno.store[mapId]);
+    syncAnnosToRoom(mapId, anno.store[mapId]);
+    renderLegend();
+  }, currentMapId);
   $('#anno-undo').addEventListener('click', () => { view.undoAnno(); renderLegend(); });
   $('#anno-clear').addEventListener('click', () => {
     const n = currentAnnos().length;
