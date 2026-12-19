@@ -7785,7 +7785,7 @@ function setupIpc() {
     if (!row) return false;
     hideOcrPriceWin();
     if (row.kind === 'hideout' && row.moduleId) {
-      openLibrary({ tab: 'hideout', hideoutModule: row.moduleId, q: '' });
+      openLibrary({ tab: 'hideout', hideoutModule: row.moduleId, mode: ocrPricePayload.mode });
       return true;
     }
     if (row.kind !== 'task' || !row.questId || !focusMainWindow()) return false;

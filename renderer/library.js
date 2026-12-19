@@ -2462,6 +2462,7 @@ function applyGoto(o) {
     }
   }
   if (o.tab === 'hideout' && typeof o.hideoutModule === 'string') {
+    state.filters.hideoutStatus = '';
     state.sel.hideout = o.hideoutModule;
     state.q = '';
     $('#q').value = '';
