@@ -141,6 +141,7 @@ function ipcFixture() {
     URL, Set, ...contract, INVENTORY_MODES: contract.MODES, isMode, questSlice, hideoutSlice, recipeMode,
     ...require('../src/quest-profile'),
     ...require('../src/quest-planning'),
+    ...require('../src/item-demand'),
     questInventoryFor, taskNeedSummaryFor, taskNeedsFor, filterTaskNeeds, hideoutNeedsFor, filterHideoutNeeds, summarizeNeeds,
     hideoutName: id => id, hideoutNeedIndex: null, hideoutLevelStore: { read: () => ({ byMode: {} }) }, appLog() {}, noteEconUsed() {}, ensureNeedsIndex() {},
     reqDump: { modes: { regular: { a: rows }, pve: {} } }, ensureQuestTasks: () => tasks, questItemNames: { a: '物资' }, econById: null,

@@ -375,6 +375,7 @@ test('actual preload and registered main handlers persist only the sidecar and r
     require: require('node:module').createRequire(path.resolve(__dirname, '../main.js')),
     fs, path, DATA_DIR: path.resolve(__dirname, '../data'), ensureEconIndex() {},
     URL, Set, ...contract, INVENTORY_MODES: contract.MODES, questSlice, hideoutSlice, recipeMode, isMode,
+    ...require('../src/item-demand'),
     questInventoryFor, taskNeedSummaryFor, taskNeedsFor, filterTaskNeeds, hideoutNeedsFor, filterHideoutNeeds, summarizeNeeds,
     appLog() {}, noteEconUsed() {}, ensureNeedsIndex() {}, hideoutNeedIndex: null, hideoutLevelStore: { read: () => ({ byMode: {} }) }, hideoutName: id => id,
     state: { gameMode: 'pve' }, settings: { quests: { byMode: { pve: { done: [] } } } },
