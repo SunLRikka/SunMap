@@ -307,7 +307,10 @@ export function groupGuideImages(rich, model, currentMap, mapName, completed, gu
     // 该图只有一个目标时，地图标题和后续配图有明确归属，即便 Wiki 没有重复目标原文。
     if (focus && !entry && mapEntries.length === 1) entry = mapEntries[0];
     if (pointMatch) linkedPoint = pointMatch.point;
-    if (entry) block.dataset.objectiveIndex = String(entry.index);
+    if (entry) {
+      block.dataset.objectiveIndex = String(entry.index);
+      if (entry.objective.id) block.dataset.objectiveId = entry.objective.id;
+    }
     if (focus && entry?.index === focus.index && context === focus.mapId && (!linkedPoint || linkedPoint === focus.point)) {
       focus.container.append(block);
       continue;

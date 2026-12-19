@@ -2247,9 +2247,13 @@ body.bigmap #bigmap-floors button.active {
 .quest-objective-map-group[open] > summary { margin-bottom: 4px; }
 .quest-obj.obj-hidden .quest-obj-text { opacity: 0.65; }
 
-/* 点位卡从元数据下开始显示命中目标，整个卡片使用同一个滚动容器。 */
-.info-card:has(.quest-point-focus) { max-height: calc(100% - 24px); overflow-y: auto; overflow-anchor: none; }
-.info-card:has(.quest-point-focus) .qg-wrap { max-height: none; overflow: visible; }
+.info-card:has(.quest-card-header):not(.hidden) {
+  display: flex; flex-direction: column; max-height: calc(100% - 24px); overflow: hidden;
+}
+.quest-card-header { flex: none; padding-right: 24px; }
+.quest-card-body { min-height: 0; overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain; }
+.quest-card-body .qg-wrap { max-height: none; overflow: visible; }
+.quest-card-body img[data-shot] { aspect-ratio: auto 16 / 9; width: 100%; object-fit: contain; }
 .quest-point-focus { margin: 8px 0; padding: 6px; border: 1px solid var(--accent); border-radius: 4px; }
 .quest-point-focus .quest-obj { margin: 0; }
 .quest-focused-guide { margin-top: 6px; }

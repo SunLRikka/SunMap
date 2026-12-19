@@ -3616,8 +3616,10 @@ function showQuestCard(item, zone) {
   card.questZone = zone;
   card.questDone = questLine.done?.has(task.id);
   card.innerHTML = `
-    <button class="close" id="info-close">×</button>
+    <header class="quest-card-header">
+    <button class="close" id="info-close" aria-label="关闭攻略">×</button>
     <div class="quest-identity"><div><h4>${escapeHtml(task.name)}</h4>${rows.shift()}</div></div>
+    </header><div class="quest-card-body">
     ${questBringHtml(questCarryForTask(task, mapId))}
     ${rows.join('\n')}
     ${obj ? '<section id="qc-focus" class="quest-point-focus"></section>' : ''}
@@ -3626,13 +3628,13 @@ function showQuestCard(item, zone) {
       <span data-task-wiki></span>
       <button id="qc-check">${quest.checked.has(task.id) ? '取消接取' : '标为已接'}</button>
     </div>
-    <div class="row muted qg-src">任务来自 tarkov.dev · 攻略与截图来自 <a href="${zhUrl}" id="qc-src">逃离塔科夫中文Wiki</a>${guide && guide.updatedAt ? `（更新于 ${escapeHtml(guide.updatedAt)}）` : ''}${guide ? '' : '（本任务暂无 Wiki 页）'}</div>`;
+    <div class="row muted qg-src">任务来自 tarkov.dev · 攻略与截图来自 <a href="${zhUrl}" id="qc-src">逃离塔科夫中文Wiki</a>${guide && guide.updatedAt ? `（更新于 ${escapeHtml(guide.updatedAt)}）` : ''}${guide ? '' : '（本任务暂无 Wiki 页）'}</div></div>`;
   card.classList.remove('hidden');
 
   if (trader?.slug) card.querySelector('.quest-identity').prepend(traderPortrait(trader));
   const pointGuide = nearestTaskGuide(state.detail?.wikiGuides, task.id, zone);
   if (pointGuide) {
-    appendWikiDetails(card, pointGuide, url => api.openExternal(url), openReferenceImage, openQuestCatalogItem);
+    appendWikiDetails(card.querySelector('.quest-card-body') || card, pointGuide, url => api.openExternal(url), openReferenceImage, openQuestCatalogItem);
     const details = card.querySelector('.wiki-details');
     if (details) card.querySelector('.info-title, .title')?.after(details);
   }
@@ -3884,6 +3886,15 @@ $('#goon-alert-never')?.addEventListener('click', () => {
   if ($('#set-goon-alert')) $('#set-goon-alert').checked = false;
 });
 
+
+window.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+  const close = document.querySelector('#info-card:not(.hidden) .quest-card-header #info-close');
+  if (!close) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  close.click();
+}, true);
 
 // 大地图：Esc 关窗（用户 2026-11-23）
 if (BIGMAP) {
@@ -9262,7 +9273,7 @@ function navigateQuestObjective(mapId, point = null, task = null, entry = null) 
 
 /** 用户主动点击攻略/目标按钮时，只滚动任务内容自己的容器。首次打开点位卡不调用。 */
 function revealQuestContent(element) {
-  const containers = ['.qg-wrap', '.quest-list', '#info-card'];
+  const containers = ['.quest-card-body', '.qg-wrap', '.quest-list', '#info-card'];
   for (const selector of containers) {
     const container = element.closest(selector);
     if (!container || !(container.scrollHeight > container.clientHeight)) continue;
@@ -9278,14 +9289,28 @@ function revealQuestGuide(task, entry, mapId) {
   const card = $('#info-card');
   if (card.dataset.taskId !== task.id || card.classList.contains('hidden')) showQuestCard({ id: task.id }, null);
   for (const node of card.querySelectorAll('.quest-guide-target')) node.classList.remove('quest-guide-target');
-  const blocks = [...card.querySelectorAll('.quest-guide-map-group [data-objective-index]')];
-  const block = blocks.find(node => node.dataset.objectiveIndex === String(entry.index) && node.closest('.quest-guide-map-group')?.dataset.mapId === mapId)
-    || blocks.find(node => node.dataset.objectiveIndex === String(entry.index));
+  const blocks = [...card.querySelectorAll('[data-objective-index]')].filter(node =>
+    node.closest('.quest-guide-map-group') || node.closest('.quest-focused-guide'));
+  const matches = blocks.filter(node => node.dataset.objectiveId && entry.objective.id
+    ? node.dataset.objectiveId === entry.objective.id : node.dataset.objectiveIndex === String(entry.index));
+  const block = matches.find(node => node.closest('.quest-guide-map-group')?.dataset.mapId === mapId) || matches[0];
   const group = block?.closest('.quest-guide-map-group');
-  if (group) {
-    group.open = true;
+  if (block) {
+    if (group) group.open = true;
     block.classList.add('quest-guide-target');
-    revealQuestContent(block);
+    const body = block.closest('.quest-card-body');
+    const align = () => {
+      if (!body) return revealQuestContent(block);
+      if (block.isConnected && block.classList.contains('quest-guide-target')) {
+        body.scrollTop += block.getBoundingClientRect().top - body.getBoundingClientRect().top;
+      }
+    };
+    align();
+    if (body) {
+      const pending = [...body.querySelectorAll('img[data-shot]')].filter(img =>
+        img.getClientRects().length && (img.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING || block.contains(img)));
+      Promise.allSettled(pending.map(img => { img.loading = 'eager'; return img.decode(); })).then(() => requestAnimationFrame(align));
+    }
   } else {
     const fallback = [...card.querySelectorAll('.quest-guide-map-group')].find(node => node.dataset.mapId === mapId) || card.querySelector('.qg-guide');
     if (fallback) {

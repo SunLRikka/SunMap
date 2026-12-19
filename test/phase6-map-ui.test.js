@@ -251,6 +251,7 @@ async function objectiveHarness(guide = null) {
     createQuestRequirementPanel, normMode: mode => mode || 'regular',
     quest: { dump: { tasks: [task] }, tradersById: new Map(), checked: new Set(), hiddenObjectives: new Set(), completedObjectives: new Set(), guides: {}, priceIndex: {} },
     questLine: { ignored: new Set(), failed: new Set(), done: new Set() },
+    ...await import('../renderer/common/quest-filter.js'),
     compactObjectiveModel, objectiveCount, saveObjectiveCount, blockPrestigeTask: () => false,
     ...await import('../renderer/common/quest-item-dependencies.mjs'),
     api: { gotoMap: sel => calls.push(['goto', sel.id, sel.x, sel.z]), selectMap: sel => calls.push(['select', sel.id]), openLibrary: sel => calls.push(['library', sel.tab, sel.id]) },
@@ -731,6 +732,9 @@ test('目标行攻略按钮打开对应地图的图文并高亮原目标段落',
   ctx.showQuestCard({ id: task.id }, null);
   const group = doc.createElement('details'); group.className = 'quest-guide-map-group'; group.dataset.mapId = 'mapD'; group.open = false;
   const paragraph = doc.createElement('p'); paragraph.dataset.objectiveIndex = '1'; paragraph.textContent = '外图目标攻略';
+  paragraph.dataset.objectiveId = task.objectives[1].id;
+  paragraph.dataset.objectiveIndex = '9';
+  assert.match(doc.card.html, /quest-card-header[\s\S]*info-close[\s\S]*quest-card-body/);
   const wrap = doc.createElement('div'); wrap.className = 'qg-wrap';
   wrap.scrollTop = 0; wrap.scrollHeight = 500; wrap.clientHeight = 100;
   wrap.rect = { top: 0, bottom: 100 }; paragraph.rect = { top: 140, bottom: 180 };
