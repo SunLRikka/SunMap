@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="common/shot-recognition-panel.css" />
   <link rel="stylesheet" href="common/library-appearance.css" />
   <link rel="stylesheet" href="common/player-bar.css" />
+  <link rel="stylesheet" href="common/hideout-grid.css" />
   <link rel="stylesheet" href="common/ocr-scan-jobs.css" />
   <link rel="stylesheet" href="common/quest-requirements.css" />
 </head>
@@ -472,6 +473,7 @@
           <section class="settings-card">
             <h3>藏身处设施等级</h3>
             <div class="facility-toolbar">
+              <select id="set-facility-order" aria-label="设施排序"><option value="game">按游戏顺序</option><option value="built">已建优先</option></select>
               <button type="button" id="settings-hideout-scan">藏身处截图识别</button>
               <button type="button" id="settings-hideout-reset">全部归零</button>
               <label><input type="checkbox" id="settings-hideout-keep">保留仓库等级</label>

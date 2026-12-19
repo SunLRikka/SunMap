@@ -29,6 +29,7 @@ import { routeFloorKey } from './common/radar-navigation.js';
 import { mergeExtractFactions, isCooperativeExtract, recommendExtract } from './common/extract-merge.js';
 import { createScaleStore } from './common/map-scale-store.js';
 import { traderDisplayName, traderOrderIndex } from './common/trader-order.js';
+import { mountHideoutGrid } from './common/hideout-grid.js';
 import { groupScanRows } from './common/scan-changes.js';
 import { mountTraderStatusScan, mountPlayerStatusEditor } from './common/player-status-editor.js';
 import { bindMapCallouts } from './common/map-callout-ui.js';
@@ -324,6 +325,7 @@ async function init() {
   $('#btn-library').addEventListener('click', () => api.openLibrary({}));
   syncAppearance = bindAppearance($('#library-preview'), $('#set-library-theme'), $('#set-library-font-size'),
     patch => api.setConfig(patch));
+  $('#set-facility-order').addEventListener('change', renderHideoutLevels);
   $('#settings-hideout-scan').addEventListener('click', () => {
     $('#settings-dialog').close();
     void qsOpen('hideout');
@@ -1835,40 +1837,10 @@ async function renderHideoutLevels() {
   try { cfg = (await api.getHideoutLevels())[mode] || {}; }
   catch (error) { box.textContent = `藏身处等级读取失败：${error.message}`; return; }
   if (mode !== hideoutMode()) return;
-  box.replaceChildren();
-  for (const f of list) {
-    const row = document.createElement('div');
-    row.className = 'hl-row';
-    const level = Math.min(f.maxLevel, Math.max(0, Number(cfg[f.key]) || 0));
-    row.dataset.status = level === 0 ? 'unbuilt' : level === f.maxLevel ? 'max' : 'built';
-    row.dataset.hideout = f.key;
-    const icon = document.createElement('img');
-    icon.alt = '';
-    if (f.icon) icon.src = f.icon;
-    const name = document.createElement('strong');
-    name.className = 'hl-name';
-    name.textContent = f.name;
-    name.title = f.name;
-    const value = document.createElement('span');
-    value.textContent = level ? `Lv ${level}` : '未建';
-    const controls = document.createElement('div');
-    controls.className = 'hl-stepper';
-    const step = (text, delta) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = text;
-      button.disabled = level + delta < 0 || level + delta > f.maxLevel;
-      button.setAttribute('aria-label', f.name + (delta > 0 ? '增加一级' : '降低一级'));
-      button.onclick = async () => {
-        for (const b of controls.querySelectorAll('button')) b.disabled = true;
-        await saveHideoutLevel(mode, f.key, level + delta);
-      };
-      return button;
-    };
-    controls.append(step('−', -1), value, step('+', 1));
-    row.append(icon, name, controls);
-    box.appendChild(row);
-  }
+  mountHideoutGrid(box, list, cfg, {
+    builtFirst: $('#set-facility-order').value === 'built',
+    onChange: (key, level) => saveHideoutLevel(mode, key, level),
+  });
 }
 
 let priceCatalog;
@@ -5397,7 +5369,6 @@ function refreshStoryReview() {
 async function qsRenderHideoutPreview(res) {
   const facilities = await ensureHideoutFacilities();
   const current = (await api.getHideoutLevels())[questShot.hideoutMode] || {};
-  const list = new Map(facilities.map(f => [f.key, f]));
   const status = { locked: '锁定中', building: '建造中', upgrading: '升级中', built: '已建', conflict: '多图冲突', unknown: '等级待确认', 'inferred-wall': '墙后设施已出现', 'inferred-zero': '已建区未出现 · 归零' };
   const el = $('#qs-status');
   el.className = 'qs-status';
@@ -5411,48 +5382,12 @@ async function qsRenderHideoutPreview(res) {
     summary.textContent = '拟归零：' + zeroed.map(hit => hit.name).join('、');
     el.appendChild(summary);
   }
-  const preview = [];
-  const grid = document.createElement("div");
-  grid.className = "qs-hideout-grid";
+  const grid = document.createElement('div');
+  grid.className = 'qs-hideout-grid';
   el.appendChild(grid);
-  for (const hit of res.matched) {
-    const facility = list.get(hit.id);
-    if (!facility) continue;
-    const row = document.createElement('label');
-    row.className = 'qs-hideout-card';
-    const text = document.createElement('span');
-    text.textContent = hit.name;
-    const state = document.createElement('small');
-    state.textContent = status[hit.status] || '待确认';
-    const before = document.createElement('span');
-    before.textContent = current[hit.id] == null ? '未记录 →' : `Lv${current[hit.id]} →`;
-    const badge = document.createElement('small');
-    const select = document.createElement('select');
-    const skip = new Option('跳过', '');
-    select.appendChild(skip);
-    for (let level = 0; level <= facility.maxLevel; level++) select.appendChild(new Option(level ? `Lv${level}` : 'Lv0', String(level)));
-    select.value = hit.level != null && hit.level <= facility.maxLevel ? String(hit.level) : '';
-    preview.push({ id: hit.id, select });
-    const updateBadge = () => {
-      const old = current[hit.id];
-      const next = Number(select.value);
-      const [kind, label] = select.value === '' ? ['skip', '待确认'] : old == null ? ['new', '首次录入'] : next > old ? ['up', '提升'] : next < old ? ['down', '下降'] : ['same', '无变化'];
-      row.dataset.change = kind;
-      badge.dataset.change = kind;
-      badge.textContent = label;
-    };
-    select.addEventListener('change', () => {
-      updateBadge();
-      const rows = [...grid.querySelectorAll('.qs-hideout-card')];
-      grid.replaceChildren();
-      groupScanRows(grid, rows);
-    });
-    updateBadge();
-    row.append(text, badge, state, before, select);
-    grid.appendChild(row);
-  }
-  groupScanRows(grid, [...grid.children]);
-  if (!preview.length) {
+  const review = new Map(res.matched.map(hit => [hit.id, { level: hit.level, label: status[hit.status] || '待确认' }]));
+  const preview = mountHideoutGrid(grid, facilities, current, { review });
+  if (!preview.size) {
     const warning = document.createElement('div');
     warning.textContent = '未识别到设施，可取消后重新截图。';
     el.appendChild(warning);
@@ -5461,7 +5396,7 @@ async function qsRenderHideoutPreview(res) {
 }
 
 async function qsApplyHideout() {
-  const levels = Object.fromEntries(questShot.hideoutPreview.filter(row => row.select.value !== '').map(row => [row.id, Number(row.select.value)]));
+  const levels = Object.fromEntries([...questShot.hideoutPreview].filter(([, value]) => value != null));
   const current = (await api.getHideoutLevels())[questShot.hideoutMode] || {};
   const before = Object.fromEntries(Object.keys(levels).map(id => [id, current[id] ?? null]));
   if (Object.keys(levels).length) await api.updateHideoutLevels(questShot.hideoutMode, levels);

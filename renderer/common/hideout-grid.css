@@ -1,0 +1,14 @@
+.facility-grid { display: grid; gap: .5em; grid-template-columns: repeat(auto-fit,minmax(11em,1fr)); }
+.facility-tile {
+  display: grid; grid-template-columns: 2.6em 1fr; gap: .25em .45em; align-items: center;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--panel2); padding: .5em;
+}
+.facility-tile img { grid-row: span 2; width: 2.6em; height: 2.6em; object-fit: contain; }
+.facility-tile[data-status=unbuilt] img { filter: grayscale(1); opacity: .55; }
+.facility-tile[data-status=max] strong { color: var(--yellow, #f0ce79); }
+.facility-tile span { color: var(--muted); font-size: .9em; }
+.facility-tile div { grid-column: 1/-1; display: flex; flex-wrap: wrap; gap: .2em; }
+.facility-tile button { flex: 1; padding: .25em; min-width: 1.75em; font: inherit; }
+.facility-tile button[aria-pressed=true] { color: var(--accent); border-color: currentColor; background: var(--bg); }
+.qs-hideout-grid, .library-facilities { max-height: 38vh; overflow: auto; margin: .5em; }
+.library-facilities { flex: none; }

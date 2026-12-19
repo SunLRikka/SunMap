@@ -32,6 +32,7 @@ import { cashOfferSnapshotFor, cashOffersFor, offerMissingUnlocks, selectCashOff
 import { RUB_ID, aggregateCollection, collectionProgress, unfinishedLevels, remainingHideoutCost } from './common/library-collection.js';
 
 import { createRitualUI } from './common/ritual-ui.js';
+import { mountHideoutGrid } from './common/hideout-grid.js';
 import { bindAppearance } from './common/library-appearance.js';
 
 const api = window.api;
@@ -407,7 +408,7 @@ async function collectionAction(action) {
   if (state.collectionBusy || !state.collection || state.collectionDirty) return;
   state.collectionBusy = true;
   state.collectionError = '';
-  for (const el of document.querySelectorAll('[data-act="collection-adjust"], [data-act="collection-level"], [data-act="collection-shot"]')) el.disabled = true;
+  for (const el of document.querySelectorAll('[data-act="collection-adjust"], .library-facilities button, [data-act="collection-shot"]')) el.disabled = true;
   try { await action(state.collection.mode); }
   catch (err) { state.collectionError = '更新失败，请重试。'; console.warn('[资料库] 收集状态更新失败', err); }
   finally {
@@ -1482,6 +1483,16 @@ function renderHideout() {
   renderList({ tabId: 'hideout', columns, rows, defaultSort: { key: 'remaining', dir: 'desc' }, tools,
     keyOf: r => r.key, selectedKey: state.sel.hideout, emptyText: '没有匹配的模块。',
     onSelect: r => { state.sel.hideout = r.key; showHideoutDetail(r.key); } });
+  const grid = document.createElement('div');
+  grid.className = 'library-facilities';
+  $('#list-host .list-tools').after(grid);
+  mountHideoutGrid(grid, rows.map(({ key, name, mod }) => ({
+    key, name, maxLevel: Math.max(0, ...mod.levels.map(lv => lv.level)),
+    icon: 'app://data/hideout-icons/' + mod.id + '.webp',
+  })), collectionLevels(), {
+    clear: true,
+    onChange: (key, level) => collectionAction(mode => api.updateHideoutLevels(mode, { [key]: level })),
+  });
   $('#f-hideout-status')?.addEventListener('change', event => {
     state.filters.hideoutStatus = event.currentTarget.value;
     renderHideout();
@@ -1495,16 +1506,8 @@ function showHideoutDetail(norm) {
   const mod = hideoutModules().find(m => m.normalizedName === norm);
   if (!mod) { hideDetail(); return; }
   const levels = unfinishedLevels(mod, collectionLevels());
-  const current = hideoutCurrentLevel(mod);
-  const known = Object.hasOwn(collectionLevels(), norm);
-  const max = Math.max(0, ...(mod.levels || []).map(lv => lv.level));
-  let options = '<option value=""' + (!known ? ' selected' : '') + '>未识别（按 Lv 0）</option>';
-  for (let level = 0; level <= max; level++) {
-    options += '<option value="' + level + '"' + (known && current === level ? ' selected' : '') + '>Lv ' + level + '</option>';
-  }
   let html = '<div class="detail-title">' + hideoutIcon(mod, 'big') + '<div><div class="detail-name">' + escapeHtml(hideoutName(mod)) + '</div>' +
-    '<div class="detail-sub">未建 ' + levels.length + ' 级 · 剩余造价 ' + rub(hideoutModuleRemaining(mod)) + '</div></div></div>' +
-    '<label class="collection-level-picker">已保存等级 <select data-act="collection-level" data-module="' + escapeHtml(norm) + '">' + options + '</select></label>';
+    '<div class="detail-sub">未建 ' + levels.length + ' 级 · 剩余造价 ' + rub(hideoutModuleRemaining(mod)) + '</div></div></div>';
   if (!levels.length) html += '<div class="detail-note">已建满。</div>';
   for (const lv of levels) {
     const reqs = lv.requirements || [];
@@ -2649,11 +2652,6 @@ function wireChrome() {
       state.onlyUnlocked = e.target.checked;
       for (const tab of OFFER_TABS) state.pages[tab] = 1;
       render().then(() => $('#list-host [data-act="only-unlocked"]')?.focus());
-      return;
-    }
-    const level = e.target.closest('[data-act="collection-level"]');
-    if (level) {
-      collectionAction(mode => api.updateHideoutLevels(mode, { [level.getAttribute('data-module')]: level.value === '' ? null : Number(level.value) }));
       return;
     }
     const co = e.target.closest('[data-act="check-collect"]');
