@@ -33,7 +33,6 @@ export const LIVE_FIELDS = [
   { sel: '#set-map-opacity', path: 'mapOpacity', kind: 'num', min: 0.2, max: 1, fallback: 1 },
   { sel: '#set-player-marker-size', path: 'playerMarkerScale', kind: 'num', min: 0.4, max: 3, fallback: 1 },
   { sel: '#set-mini-player-style', path: 'miniPlayerStyle', kind: 'str' },
-  { sel: '#set-mini-player-top', path: 'miniPlayerOnTop', kind: 'bool' },
   { sel: '#set-marker-scale', path: 'markerScale', kind: 'num', min: 0.4, max: 3, fallback: 1 },
   { sel: '#set-marker-min', path: 'markerMinSize', kind: 'int', min: 2, max: 40, fallback: 9 },
   { sel: '#set-marker-max', path: 'markerMaxSize', kind: 'int', min: 8, max: 120, fallback: 22 },

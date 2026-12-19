@@ -3125,7 +3125,6 @@ function settingsDefaults() {
     // 开始匹配/进图时，若 eftarkov 追踪网站最近 3 次上报里有这张图，就响一声并弹提示。
     goonAlert: true,
     miniPlayerStyle: 'arrow',
-    miniPlayerOnTop: true,
     playerAvatar: '',
     gameInputSetupDone: false,
     gameScreenshotKey: null,

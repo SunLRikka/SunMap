@@ -105,4 +105,6 @@ test('海岸线户外高地不切层不放大，疗养院同楼任务进入特�
     next: { point: inside, meters: 5 } });
   assert.equal(zoom(outside), 1);
   assert.equal(zoom(inside), 2.5);
+  assert.equal(radarZoomMultiplier({ enabled:true, detail, position:inside, nearbyPoints:[inside], indoorZoom:1.6 }), 2);
+  assert.equal(radarZoomMultiplier({ enabled:true, detail, position:outside, nearbyPoints:[outside], indoorZoom:1.6 }), 1);
 });

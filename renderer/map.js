@@ -1360,7 +1360,6 @@ function openSettings() {
   $('#set-marker-scale').value = c.markerScale ?? 1;
   $('#set-player-marker-size').value = c.playerMarkerScale ?? c.markerGroupScales?.player ?? 1;
   $('#set-mini-player-style').value = c.miniPlayerStyle === 'avatar' ? 'avatar' : 'arrow';
-  $('#set-mini-player-top').checked = c.miniPlayerOnTop !== false;
   $('#set-marker-min').value = c.markerMinSize ?? 9;
   $('#set-marker-max').value = c.markerMaxSize ?? 22;
   $('#set-library-font-size').value = c.libraryFontSize ?? 14;
@@ -1698,7 +1697,7 @@ function applyPatchToViews(patch) {
   }
   if ('autoZoom' in patch) applyAutoZoom(patch.autoZoom !== false);
   if ('mapOpacity' in patch) view.setMapOpacity(patch.mapOpacity);
-  if (['playerMarkerScale', 'playerAvatar', 'miniPlayerStyle', 'miniPlayerOnTop'].some(key => key in patch)) {
+  if (['playerMarkerScale', 'playerAvatar', 'miniPlayerStyle'].some(key => key in patch)) {
     view.setPlayerMarkerPreferences(state.cfg);
   }
   if ('markerScale' in patch) view.setMarkerScale(patch.markerScale);

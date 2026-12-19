@@ -2504,14 +2504,12 @@ export class MapView {
 
   setPlayerMarkerPreferences(config) {
     const style = config.miniPlayerStyle === 'avatar' ? 'avatar' : 'arrow';
-    const onTop = config.miniPlayerOnTop !== false;
     const avatar = /^data:image\/webp;base64,[\w+/=]+$/.test(config.playerAvatar || '')
       ? config.playerAvatar : './guide.png';
     if (this.playerMarkerScale === config.playerMarkerScale && this.miniPlayerStyle === style
-        && this.miniPlayerOnTop === onTop && this.playerAvatar === avatar) return;
+        && this.playerAvatar === avatar) return;
     this.playerMarkerScale = config.playerMarkerScale;
     this.miniPlayerStyle = style;
-    this.miniPlayerOnTop = onTop;
     this.playerAvatar = avatar;
     this.#renderOverlay();
   }

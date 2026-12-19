@@ -91,12 +91,15 @@ function drawRadarRoute() {
   const edge = radarEdge(to, width, height, square);
   nav.hidden = false;
   navArrow.style.display = edge.offscreen ? '' : 'none';
-  navTarget.style.display = edge.offscreen ? 'none' : '';
+  // 导航 SVG 是独立覆盖层，给下方玩家箭头留出净空。
+  const span = Math.hypot(edge.x - from.x, edge.y - from.y);
+  const gap = Math.min(1, 16 / (span || 1));
+  navTarget.style.display = edge.offscreen || span < 22 ? 'none' : '';
   navLine.style.display = radarEdge(from, width, height, square, 0).offscreen ? 'none' : '';
   navArrow.setAttribute('transform', `translate(${edge.x} ${edge.y}) rotate(${edge.heading})`);
   navTarget.setAttribute('cx', edge.x);
   navTarget.setAttribute('cy', edge.y);
-  for (const [attr, n] of [['x1', from.x], ['y1', from.y], ['x2', edge.x], ['y2', edge.y]]) {
+  for (const [attr, n] of [['x1', from.x + gap * (edge.x - from.x)], ['y1', from.y + gap * (edge.y - from.y)], ['x2', edge.x], ['y2', edge.y]]) {
     navLine.setAttribute(attr, n);
   }
 }
@@ -253,7 +256,7 @@ async function syncQuestLayer(mapId, key, cfg) {
   }
   // 取数据期间又换图了：这份结果作废（否则会把上一张图的任务画到新图上）
   if (detail?.id === mapId && questKey === key) {
-    nearbyRadarSpots = items.filter(item => item.mine).flatMap(item => item.spots);
+    nearbyRadarSpots = items.filter(item => item.mine).flatMap(item => [...item.spots, ...item.zones]);
     view.setQuests(items);
     if (navState?.mapId === mapId && autoZoom.enabled) syncRadarRoute(navState);
   }

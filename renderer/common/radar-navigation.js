@@ -38,9 +38,14 @@ export function radarZoomMultiplier({ enabled, defaultZoom, indoorZoom, detail, 
   if (!building && detail?.layers?.some(l => l.extents?.some(e => e.bounds?.length)) &&
       (!floor || floor === BASE_FLOOR)) return valid(defaultZoom, 1);
   const indoor = Math.min(2, valid(indoorZoom, 1.65));
-  if (building && next?.point && buildingAt(detail, next.point) === building && !next.exit) {
-    return Math.min(2.5, indoor * 1.25);
-  }
+  // 勾选任务也可触发特写，不要求先规划路线。没有楼界的室内地图限同层近点。
+  const tracked = next?.point && !next.exit ? [next.point, ...nearbyPoints] : nearbyPoints;
+  if (tracked.some(point => {
+    if (!isRoutePoint(point)) return false;
+    if (building) return buildingAt(detail, point) === building;
+    return ['factory', 'the-lab', 'icebreaker'].includes(detail?.key) &&
+      routeFloorKey(detail, point) === floor && Math.hypot(point.x - position.x, point.z - position.z) <= 10;
+  })) return Math.min(2.5, indoor * 1.25);
   const closeToTarget = next?.meters <= 22 && (!next.vertical || next.meters <= 8);
   const closeSpots = new Set();
   for (const point of nearbyPoints) {
