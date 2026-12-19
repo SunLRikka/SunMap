@@ -555,6 +555,10 @@
               <label class="row">雷达形状 <select id="set-mini-shape"><option value="circle">圆形</option><option value="square">方形</option></select></label>
               <label class="row"><input type="checkbox" id="set-mini-auto-center" /> 定位后自动居中</label>
               <label class="row"><input type="checkbox" id="set-mini-auto-zoom" /> 雷达自动缩放</label>
+              <label class="row"><input type="checkbox" id="set-mini-avoid" /> 游戏前台显示指针时避让</label>
+              <label class="row">避让方式 <select id="set-mini-avoid-style"><option value="hide">完全隐藏</option><option value="fade">半透明并穿透鼠标</option></select></label>
+              <label class="row">避让键（字母或数字）<input id="set-mini-avoid-key" type="text" maxlength="1" placeholder="O"></label>
+              <div class="hint">单击避让 5 秒，双击 8 秒。避让期间使用雷达开关键或拖拽可临时恢复。</div>
               <label class="row">默认倍率 <input type="number" id="set-mini-default-zoom" min="0.5" max="4" step="0.05" /></label>
               <label class="row">室内及刷点群倍率 <input type="number" id="set-mini-indoor-zoom" min="0.5" max="4" step="0.05" /></label>
               <label class="row"><input type="checkbox" id="set-nearby-reminders" /> 附近刷点提醒</label>

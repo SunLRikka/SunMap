@@ -3041,6 +3041,9 @@ function settingsDefaults() {
     // 小地图雷达**总开关**（用户 2026-11-21）：关掉后 miniVisible / 快捷键 / 自动居中 /
     // 匹配自动打开全部失效。默认开，老用户升级后行为不变。
     miniRadar: true,
+    miniAvoid: true,
+    miniAvoidStyle: 'hide',
+    miniAvoidKey: 'O',
     miniVisible: true,    // 「显示小地图」：默认启用，启动就挂在桌面上
     miniSize: 220,               // 雷达窗口边长（DIP，180~560；设置页可调，改动即时生效）
     // 雷达形状（用户 2026-11-22）：circle = 圆形（默认）| square = 方形
@@ -4663,6 +4666,45 @@ function miniStatus() {
 
 // 点击穿透状态（Electron 没有对应的读取 API，自己记一份）
 let miniIgnoreMouse = false;
+const miniAvoid = require('./src/mini-avoidance').createMiniAvoidance();
+let avoiding = null, avoidWindow = null, avoidPolling = false, avoidTimer;
+
+function setMiniAvoidance(mode) {
+  if (!miniAlive()) { avoidWindow = avoiding = null; return; }
+  if (avoidWindow === miniWin && mode === avoiding) return;
+  avoidWindow = miniWin;
+  avoiding = mode;
+  if (mode) {
+    stopMiniUnlockWatch();
+    miniWin.setIgnoreMouseEvents(true, { forward: true });
+    miniIgnoreMouse = true;
+    // 用透明度完全隐藏，避免窗口自愈定时器把 hide() 立即拉回。
+    miniWin.setOpacity(mode === 'hide' ? 0 : .25);
+  } else {
+    miniWin.setOpacity(Math.max(.2, Math.min(1, Number(settings.miniOpacity) || .8)));
+    applyMiniClickThrough();
+  }
+}
+
+function exemptMiniAvoidance() {
+  miniAvoid.exempt(Date.now());
+  if (avoiding) setMiniAvoidance(null);
+}
+
+async function pollMiniAvoidance() {
+  if (avoidPolling) return;
+  avoidPolling = true;
+  try {
+    const win = miniWin;
+    const enabled = settings?.miniAvoid === true && miniVisibleForHotkeys();
+    const foreground = enabled && await gameForegroundNow();
+    // SunMapWindowState 的 mouse 命令用 GetCursorInfo 返回指针是否隐藏。
+    const locked = foreground === true ? await mouseLockedNow() : null;
+    if (win !== miniWin) return;
+    setMiniAvoidance(miniAvoid.mode({ enabled, foreground, locked, now: Date.now(),
+      style: settings?.miniAvoidStyle, dragging: !!(miniDrag || miniPan) }));
+  } finally { avoidPolling = false; }
+}
 // 解锁小条：位置由渲染层上报（DIP，相对窗口左上角），命中判定在主进程做
 // （实测 Windows 上 setIgnoreMouseEvents(true,{forward:true}) 并不会把真实鼠标移动
 //   转发给渲染层，所以只能像拖动那样在主进程轮询光标）
@@ -4770,6 +4812,7 @@ function startMiniUnlockWatch() {
 /** 应用"点击穿透"设置：锁定时鼠标事件直接穿到游戏里 */
 function applyMiniClickThrough() {
   if (!miniAlive()) { stopMiniUnlockWatch(); return; }
+  if (avoiding && avoidWindow === miniWin) return;
   const locked = !!settings.miniClickThrough;
   try {
     miniWin.setIgnoreMouseEvents(locked, { forward: true });
@@ -4886,6 +4929,7 @@ function bindInputHook() {
     } catch { return false; }
   };
   uIOhook.on('wheel', (e) => {
+    if (avoiding) return;
     try {
       if (backpackHud.containsHudPoint(screen.getCursorScreenPoint())) return;
     } catch { /* 无法读取光标位置时按游戏内滚动处理 */ }
@@ -4921,7 +4965,7 @@ function bindInputHook() {
   uIOhook.on('mousedown', (e) => {
     // **右键**按住圆盘 = 平移地图内容（用户 2026-11-15：不用 Ctrl，改右键；锁定/穿透都生效）
     // uiohook 的 button：1=左 2=右 3=中
-    if (e && e.button === 2 && cursorOnDisc()) { startMiniPan(); return; }
+    if (!avoiding && e && e.button === 2 && cursorOnDisc()) { startMiniPan(); return; }
     // **Alt + 左键**按住圆盘 = 拖动**小地图窗口本身在屏幕上的位置**
     //（用户 2026-11-27 明确：锁定态下要能挪窗口，不是平移里面的地图）。
     // 锁定态窗口穿透、渲染层收不到 pointer 事件，只能由这个全局钩子起头。
@@ -4950,10 +4994,21 @@ function bindInputHook() {
   // Ctrl 状态：雷达是点击穿透的（miniClickThrough 恒 true），渲染层收不到 pointerdown，
   // 所以「Ctrl + 按住圆盘平移地图」只能在全局钩子里起头（用户 2026-11-15）。
   let ctrlDown = false;
+  let avoidHeld = null;
   const isCtrlKey = (code) => code === UiohookKey.Ctrl || code === UiohookKey.CtrlRight || code === 29 || code === 3613;
   uIOhook.on('keydown', (e) => {
     // 字母热键（M 等）先判：它们不走 globalShortcut，靠这里触发
     handleLetterHotkey(e);
+    if (settings?.miniAvoid && avoidHeld == null && miniVisibleForHotkeys() &&
+        getHookKeys().get(e.keycode) === String(settings.miniAvoidKey || 'O').trim().toUpperCase()) {
+      avoidHeld = e.keycode;
+      const at = Date.now();
+      gameForegroundNow().then(active => {
+        if (!active || !settings?.miniAvoid) return;
+        miniAvoid.press(at);
+        void pollMiniAvoidance();
+      });
+    }
     if (e.keycode === UiohookKey.O) raidExtractHotkey.keydown(e);
     if (backpackDismissKey(e.keycode, UiohookKey, settings, e.altKey)
         && (e.keycode === UiohookKey.Escape || (inRaidNow() && !sunmapFocused()))) backpackHud.close();
@@ -4963,6 +5018,7 @@ function bindInputHook() {
     hideOcrPriceWin();
   });
   uIOhook.on('keyup', (e) => {
+    if (avoidHeld === e.keycode) avoidHeld = null;
     if (e.keycode === UiohookKey.O) raidExtractHotkey.keyup();
     if (isCtrlKey(e.keycode)) ctrlDown = false;
   });
@@ -5043,6 +5099,8 @@ function applyMiniVisible() {
  * 保留原来的自愈逻辑：配置是开着但窗口不见了，按一次先恢复而不是先关。
  */
 function toggleMiniVisible() {
+  if (avoiding && miniAlive()) { exemptMiniAvoidance(); return true; }
+  exemptMiniAvoidance();
   // 总开关关着：顶栏按钮和 F6 都不该把窗口叫出来（设置页会把这些入口标成不可用）
   if (settings && settings.miniRadar === false) { miniLog('toggle: radar disabled -> ignore'); return false; }
   autoMiniOpened = false;
@@ -5710,6 +5768,7 @@ function stopMiniDrag(reason = 'release') {
 }
 
 function startMiniDrag() {
+  exemptMiniAvoidance();
   if (!miniAlive() || miniWin.isDestroyed()) return false;
   if (miniDrag) stopMiniDrag('restart');
   const b = miniWin.getBounds();
@@ -8317,7 +8376,7 @@ function setupIpc() {
     return miniStatus();
   });
   ipcMain.handle('mini:opacity', (_e, opacity) => {
-    if (!miniAlive()) return;
+    if (!miniAlive() || avoiding) return;
     const o = Number(opacity);
     if (!Number.isFinite(o)) return;
     // 永不全透明：setOpacity(0) 会让窗口"看着消失"但仍吃掉鼠标点击
@@ -9869,6 +9928,7 @@ app.whenReady().then(async () => {
   syncLocalServer(); // 本机服务端（默认关：勾了「开机自动开房」才会起）
   if (settings.miniVisible) createMiniWindow('startup');
   startMiniWatchdog();
+  avoidTimer = setInterval(pollMiniAvoidance, 150);
   startInputHook(); // 钩子常驻：启动装一次、退出卸（按需启停会让全屏游戏按 F3 掉焦点）
 
   // OCR 查价（快捷键可在设置页改，默认 F3）：截取鼠标上方小区域识别物品名，查跳蚤价+商人价
@@ -9983,6 +10043,7 @@ app.on('before-quit', () => {
   stopMiniDrag('quit');
   stopMiniPan('quit');
   stopKeyHelper();
+  clearInterval(avoidTimer);
   // 闲置回收用的定时器全部停掉，否则退出后事件循环还会被它们拖着
   stopEconIdleWatch();
   cancelOverlayIdle();

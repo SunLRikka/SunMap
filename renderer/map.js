@@ -1333,6 +1333,9 @@ function openSettings() {
   $('#set-mini-opacity').value = c.miniOpacity ?? 0.9;
   $('#set-mini-auto-center').checked = c.miniAutoCenter !== false;
   $('#set-mini-auto-zoom').checked = c.miniMapAutoZoom === true;
+  $('#set-mini-avoid').checked = c.miniAvoid !== false;
+  $('#set-mini-avoid-style').value = c.miniAvoidStyle || 'hide';
+  $('#set-mini-avoid-key').value = c.miniAvoidKey || 'O';
   $('#set-mini-default-zoom').value = c.miniMapDefaultZoom ?? 1;
   $('#set-mini-indoor-zoom').value = c.miniMapIndoorZoom ?? 1.65;
   $('#set-mini-size').value = c.miniSize ?? 300;
