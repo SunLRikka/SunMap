@@ -174,6 +174,11 @@ export function positionMarkerSize(base, relativeZoom, groupScale, mini = false)
   return base * zoom * groupScale;
 }
 
+export function radarIconSize(group, scale = 1) {
+  return group.startsWith('extract_') ? Math.max(16, Math.min(22, 19 * scale))
+    : Math.max(10, Math.min(22, (isBossGroup(group) ? 20 : 15) * scale));
+}
+
 export function markerFontSize(view, group, sf, groupScale = 1) {
   const scale = view.markerLabelScale || 1;
   if (!view.mini && group.startsWith('extract_')) return 10 * sf * scale * groupScale;
@@ -2905,7 +2910,7 @@ export class MapView {
   }
 
   #paintOverlayInner() {
-    this.labelGrid = this.mini ? null : new LabelGrid();
+    this.labelGrid = new LabelGrid();
     this.#renderAnnos();
     this.#renderPeers();
     this.#renderRoute();
@@ -2952,7 +2957,8 @@ export class MapView {
     // 标记（图标 + 中文名标签，复刻原站样式）
     const markers = this.#visibleMarkers();
     const grid = this.labelGrid;
-    if (grid) markers.sort((a, b) => mapPriority(a, this.markerPins) - mapPriority(b, this.markerPins));
+    if (grid) markers.sort((a, b) => mapPriority(a, this.markerPins) - mapPriority(b, this.markerPins)
+      || (this.mini ? a._miniD - b._miniD : 0));
     // 分两个层收：普通标记进 markerLayer，任务点进 questMarkLayer（层序见 #overlayLayerSpecs）。
     // 任务点必须压在物资点之上，否则箱子图标一密就把任务地点盖掉了。
     if (!this.markerLayer || !this.markerLayer.isConnected) {
@@ -2974,9 +2980,7 @@ export class MapView {
     // 并随缩放轻微增长；下限保证整图视图仍可辨识）
     const ref = this.refScale || this.view.scale;
     const uiScale = Math.max(0.4, Math.min(3, this.markerScale || 1));
-    // 雷达继续以双倍倍率计算基础尺寸，主地图按图层计算屏幕视觉倍率。
-    const sf = Math.max(0.1, this.view.scale / ref) * 2 * uiScale;
-    const textScale = this.mini ? sf : uiScale * dampedMarkerZoom(this.view.scale / ref, MAP_MARKER_ZOOM.text);
+    const textScale = this.mini ? uiScale : uiScale * dampedMarkerZoom(this.view.scale / ref, MAP_MARKER_ZOOM.text);
     const miniLabeled = this.mini ? this.#miniLabelSet(markers) : null;
     const raidStatuses = raidExtractStatuses(this.raidExtracts, this.detail?.id);
     const { width: vw = 0, height: vh = 0 } = this._rect || {};
@@ -3027,12 +3031,10 @@ export class MapView {
       }
       const icon = this.#iconFor(m);
       const baseSize = isBossGroup(m.group) ? 30 : (m.group.startsWith('loot:') ? 22 : 26);
-      const rawSize = baseSize * (this.mini ? 1.12 : 1) * sf;
       const gScale = this.markerGroupScale(m.group);
       const baseline = Math.max(this.markerMinSize, Math.min(this.markerMaxSize, baseSize * uiScale));
-      const iconSize = (this.mini
-        ? Math.max(this.markerMinSize, Math.min(this.markerMaxSize, rawSize))
-        : baseline * dampedMarkerZoom(this.view.scale / (ref * DEFAULT_ZOOM_FACTOR), MAP_MARKER_ZOOM.icon)) * gScale;
+      const iconSize = this.mini ? radarIconSize(m.group, uiScale * gScale)
+        : baseline * dampedMarkerZoom(this.view.scale / (ref * DEFAULT_ZOOM_FACTOR), MAP_MARKER_ZOOM.icon) * gScale;
       if (grid && !isLabelGroup(m.group)) {
         // Keep every exit and any specifically selected key. Thin secondary icons only
         // in overview, so adjacent points can be inspected individually at close zoom.
@@ -3106,6 +3108,7 @@ export class MapView {
         let fsLabel = (m.roomLabel
           ? roomLabelFontSize(this.view.scale, this.refScale, this.mini)
           : mapLabelFontSize(textScale, this.labelScale, this.mini, { min: this.markerMinSize, max: this.markerMaxSize })) * gScale;
+        if (this.mini) fsLabel = Math.min(12, fsLabel);
         let roomLayout;
         if (m.roomLabel) {
           const widthPx = m.labelWidth ? metersToScreen(this.proj, m.x, m.z, m.labelWidth) * this.view.scale : Infinity;
@@ -3215,10 +3218,8 @@ export class MapView {
     this.#renderStoryPin();
     this.#renderMeasure();
     this.#renderRightPin();
-    if (this.mini && this.miniPlayerOnTop !== false && this.playerEl !== this.overlaySvg.lastElementChild) {
+    if (this.mini && this.playerEl !== this.overlaySvg.lastElementChild) {
       this.overlaySvg.appendChild(this.playerEl);
-    } else if (this.mini && this.miniPlayerOnTop === false && this.playerEl.nextSibling !== this.peerLayer) {
-      this.overlaySvg.insertBefore(this.playerEl, this.peerLayer);
     }
   }
 
@@ -3880,7 +3881,7 @@ export class MapView {
       const d = Math.hypot(m.x - x, m.z - z);
       if (d < bestD) { bestD = d; best = m.marker || m; }
     }
-    return best ? { label: best.shortLabel || best.label, meters: bestD, marker: best, x: best.x, z: best.z, y: best.height } : null;
+    return best ? { label: best.shortLabel || best.label, meters: bestD, marker: best, x: best.x, z: best.z, y: best.y } : null;
   }
 
   highlightNearestExtract(...args) {

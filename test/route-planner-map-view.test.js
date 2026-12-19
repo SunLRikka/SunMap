@@ -213,7 +213,9 @@ test('radar self marker survives teammate updates and can place a bounded avatar
   assert.match(view.playerEl.innerHTML, /width="18" height="18"/);
   view.setPlayerMarkerPreferences({ miniPlayerOnTop: false });
   flush();
-  assert.ok(view.overlaySvg.children.indexOf(view.playerEl) < view.overlaySvg.children.indexOf(view.peerLayer));
+  assert.equal(view.overlaySvg.children.at(-1), view.playerEl);
+  const { radarIconSize } = await import('../renderer/common/map-view.js');
+  assert.deepEqual([0.1, 1, 5].map(s => radarIconSize('extract_shared', s)), [16, 19, 22]);
 });
 
 test('radar renderer tracks Training and PVP before auxiliary loads finish, and paints the route and arrow', async t => {
