@@ -211,6 +211,8 @@ function initGameInputSettings() {
   return input;
 }
 
+import { bindAppearance } from './common/library-appearance.js';
+let syncAppearance;
 let gameInputUI;
 async function init() {
   state.maps = await api.listMaps();
@@ -320,18 +322,8 @@ async function init() {
     button.addEventListener('click', () => showSettingsPage(settingsDialog, button.dataset.settingsPage));
   }
   $('#btn-library').addEventListener('click', () => api.openLibrary({}));
-  $('#set-library-font-size').addEventListener('change', async event => {
-    const input = event.currentTarget;
-    const previous = state.cfg?.libraryFontSize ?? 14;
-    const size = input.valueAsNumber;
-    if (!input.validity.valid || !Number.isInteger(size) ||
-      (size > 14 && !confirm('超过推荐字号 14 px。继续增大可能导致列表名称自动换行、排版异常。仍要应用并保存吗？'))) {
-      input.value = previous;
-      return;
-    }
-    try { await api.setConfig({ libraryFontSize: size }); }
-    catch (error) { input.value = previous; alert(error.message); }
-  });
+  syncAppearance = bindAppearance($('#library-preview'), $('#set-library-theme'), $('#set-library-font-size'),
+    patch => api.setConfig(patch));
   $('#settings-hideout-scan').addEventListener('click', () => {
     $('#settings-dialog').close();
     void qsOpen('hideout');
@@ -1350,7 +1342,7 @@ function openSettings() {
   $('#set-mini-player-top').checked = c.miniPlayerOnTop !== false;
   $('#set-marker-min').value = c.markerMinSize ?? 9;
   $('#set-marker-max').value = c.markerMaxSize ?? 22;
-  $('#set-library-font-size').value = c.libraryFontSize ?? 14;
+  syncAppearance(c);
   $('#set-label-scale').value = c.labelScale ?? 1;
   if ($('#set-marker-label-scale')) $('#set-marker-label-scale').value = c.markerLabelScale ?? 1;
   $('#set-quest-opacity').value = quest.ui.opacity;
@@ -2453,6 +2445,10 @@ async function applyMainState(s) {
   if (recentChanged && $('#price-filter').checked) renderManualPrices();
   if (Object.hasOwn(s, 'raidExtracts')) state.raidExtracts = s.raidExtracts;
   if (hasConfig) {
+    for (const key of ['libraryTheme', 'libraryFontSize']) {
+      if (Object.hasOwn(s.config, key)) state.cfg[key] = s.config[key];
+    }
+    syncAppearance?.(state.cfg);
     if (s.config.nameSchemes !== undefined && JSON.stringify(state.cfg.nameSchemes) !== JSON.stringify(s.config.nameSchemes)) {
       state.cfg.nameSchemes = s.config.nameSchemes;
       applyPatchToViews({ nameSchemes: state.cfg.nameSchemes });

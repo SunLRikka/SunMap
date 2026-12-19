@@ -3125,6 +3125,7 @@ function settingsDefaults() {
     markerMinSize: 4,           // 图标最小像素（缩小时图标不低于此，避免看不见）
     markerMaxSize: 13,          // 图标最大像素（放大时图标不超过此，避免挡完地图）
     libraryFontSize: 14,
+    libraryTheme: 'dark',
     labelScale: 0.8,            // 地名文字大小乘数
     markerLabelScale: 1,        // 图标名字大小乘数（「SCAV营地（合作撤离点）」这种）
     // 图例开关的出厂值：跟着日常用法走 —— 默认只留"找东西用得上"的几类
@@ -7881,6 +7882,9 @@ function setupIpc() {
   ipcMain.handle('config:set', (_e, patch) => {
     if (Object.hasOwn(patch || {}, 'gameScreenshotKey') && patch.gameScreenshotKey != null && !screenshotKey(patch.gameScreenshotKey)) {
       throw new Error('请输入有效键名，例如 PrintScreen、F8、KeyP、Digit1。');
+    }
+    if (Object.hasOwn(patch || {}, 'libraryTheme') && !['dark', 'wiki'].includes(patch.libraryTheme)) {
+      throw new Error('无效的资料库主题');
     }
     if (Object.hasOwn(patch || {}, 'libraryFontSize')) {
       const size = patch.libraryFontSize;

@@ -1,0 +1,20 @@
+[data-library-theme="wiki"] {
+  color-scheme: light;
+  --bg: #f1f4f7;
+  --panel: #fff;
+  --panel2: #eef3fa;
+  --line: #c9d4e0;
+  --text: #232e3b;
+  --muted: #516274;
+  --accent: #235f9b;
+  --selected: #dcecff;
+  --green: #126538;
+  --yellow: #875400;
+  --red: #af3037;
+}
+#library-preview {
+  padding: 1em; margin-top: 12px; border-radius: 8px;
+  color: var(--text); background: var(--bg); font-size: var(--library-font-size, 14px);
+}
+#library-preview div { border: 1px solid var(--line); background: var(--panel); padding: .7em; }
+#library-preview strong { color: var(--accent); display: block; margin-bottom: .35em; }

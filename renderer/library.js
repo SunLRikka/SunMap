@@ -32,6 +32,7 @@ import { cashOfferSnapshotFor, cashOffersFor, offerMissingUnlocks, selectCashOff
 import { RUB_ID, aggregateCollection, collectionProgress, unfinishedLevels, remainingHideoutCost } from './common/library-collection.js';
 
 import { createRitualUI } from './common/ritual-ui.js';
+import { bindAppearance } from './common/library-appearance.js';
 
 const api = window.api;
 const { formatTraderLevel } = globalThis.AquaTraderLevel;
@@ -340,10 +341,9 @@ function collectionOverrides() {
 function collectionLevels() { return state.collection.hideoutLevels?.[state.collection.mode] || {}; }
 
 // 位置等高频 state 广播不触发资料库 IO；只有模式或任务完成进度改变才刷新。
+const syncAppearance = bindAppearance(document.documentElement, $('#library-theme'), null, patch => api.setConfig(patch));
 function collectionStateChanged(st) {
-  if (Number.isInteger(st?.config?.libraryFontSize)) {
-    document.documentElement.style.setProperty('--library-font-size', st.config.libraryFontSize + 'px');
-  }
+  if (st?.config) syncAppearance(st.config);
   let namesChanged = false;
   if (st?.config) {
     if (Object.hasOwn(st.config, 'nameSchemes') && state.nameSchemes !== st.config.nameSchemes) {

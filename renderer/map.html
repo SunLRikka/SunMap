@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="map.css" />
   <link rel="stylesheet" href="common/stash-shot-ui.css" />
   <link rel="stylesheet" href="common/shot-recognition-panel.css" />
+  <link rel="stylesheet" href="common/library-appearance.css" />
   <link rel="stylesheet" href="common/ocr-scan-jobs.css" />
   <link rel="stylesheet" href="common/quest-requirements.css" />
 </head>
@@ -342,6 +343,7 @@
         <nav class="settings-nav" aria-label="设置分区">
           <button type="button" data-settings-page="general" aria-pressed="true">常用</button>
           <button type="button" data-settings-page="levels" aria-pressed="false">角色与设施</button>
+          <button type="button" data-settings-page="appearance" aria-pressed="false">外观与资料库</button>
           <button type="button" data-settings-page="map" aria-pressed="false">地图显示</button>
           <button type="button" data-settings-page="value" aria-pressed="false">背包估值</button>
           <button type="button" data-settings-page="room" aria-pressed="false">房间联机</button>
@@ -478,6 +480,14 @@
         </div>
       </div>
 
+      <div class="settings-panel" data-settings-panel="appearance" hidden>
+        <section class="settings-card">
+          <h3>资料库与仪式圈</h3>
+          <label class="row">主题 <select id="set-library-theme"><option value="dark">深色主题</option><option value="wiki">Wiki 浅色主题</option></select></label>
+          <label class="row">资料库字号（px，推荐 14） <input type="number" id="set-library-font-size" min="12" max="40" step="1" value="14" /></label>
+          <div id="library-preview"><div><strong>仪式圈 · 实时预览</strong>献祭阈值　400,000 ₽</div></div>
+        </section>
+      </div>
       <div class="settings-panel" data-settings-panel="map" hidden>
         <div class="settings-grid">
           <section class="settings-card">
@@ -510,7 +520,6 @@
             <label class="row">标记大小 <input type="range" id="set-marker-scale" min="0.4" max="3" step="0.1" /></label>
             <label class="row">图标最小大小 <input type="range" id="set-marker-min" min="2" max="40" step="1" /></label>
             <label class="row">图标最大大小 <input type="range" id="set-marker-max" min="8" max="120" step="1" /></label>
-            <label class="row">资料库字号（px，推荐 14） <input type="number" id="set-library-font-size" min="12" max="40" step="1" value="14" /></label>
             <label class="row">图标与地名文字大小 <input type="range" id="set-label-scale" min="0.1" max="4" step="0.1" /></label>
             <label class="row">图标名字大小 <input type="range" id="set-marker-label-scale" min="0.4" max="3" step="0.1" /></label>
             <label class="row"><input type="checkbox" id="set-community-names" /> 使用社区叫法</label>

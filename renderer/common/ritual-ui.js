@@ -82,8 +82,13 @@ export function createRitualUI(api, host, render) {
     function reset() { excluded.clear(); activePresetId = null; render(); }
     const resetButton = button(`重置临时排除 (${excluded.size})`, reset);
     resetButton.disabled = !excluded.size;
-    settings.append(thresholdLabel, range, limitLabel, button('350,001', () => updateThreshold(350001)),
-      button('400,000', () => updateThreshold(400000)), resetButton);
+    const tiers = make('div', '', 'ritual-tiers');
+    for (const amount of [350001, 400000]) {
+      const tier = button(money(amount), () => updateThreshold(amount));
+      tier.setAttribute('aria-pressed', String(threshold === amount));
+      tiers.append(tier);
+    }
+    settings.append(thresholdLabel, range, tiers, limitLabel, resetButton);
     if (active) settings.append(button('返回自动方案', () => { activePresetId = null; render(); }));
     UI.append(settings);
     const affordability = pmcLevel === null ? 'PMC 等级未设置，已排除有等级要求的物品' : `PMC Lv ${pmcLevel}`;
