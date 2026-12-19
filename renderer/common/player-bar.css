@@ -1,0 +1,21 @@
+.trader-strip { display: grid; grid-template-columns: repeat(auto-fill,minmax(9em,1fr)); gap: .45em; margin-block: .6em; }
+.trader-tile {
+  position: relative; display: flex; align-items: center; flex-direction: column; gap: .35em;
+  padding: .45em; border: 1px solid var(--line); background: var(--panel2); border-radius: 5px;
+}
+.trader-tile img { width: 100%; height: 7.5em; object-fit: contain; background: var(--bg); }
+.trader-tile:not(:has([aria-pressed=true])) img { filter: grayscale(1); opacity: .42; }
+.trader-tile:has([aria-pressed=true]) small { display: none; }
+.trader-tile small { color: var(--muted); }
+.trader-tile .loyalty-corner { position: absolute; top: 0; left: 0; display: grid; gap: 1px; }
+.loyalty-corner button { padding: 0; width: 2em; height: 1.9em; font: inherit; color: var(--text); background: var(--bg); }
+.loyalty-corner button[aria-pressed=true] { background: #e4c389; color: #201b14; font-weight: bold; }
+.trader-tile label { margin-top: auto; display: flex; align-items: center; gap: .25em; }
+.trader-tile input[name=apply] { position: absolute; right: .4em; top: .4em; width: 1.35em; height: 1.35em; }
+.trader-tile select, .trader-tile label input[type=number], .player-pmc input[type=number] {
+  background: var(--bg); color: var(--text); border: 1px solid var(--line); padding: .25em;
+  width: 5.2em; min-width: 0; font: inherit; border-radius: 4px;
+}
+.trader-tile select { width: 100%; }
+.trader-tile[data-change]:not([data-change=same]), .player-pmc[data-change] { border: 1px solid var(--change, var(--accent)); }
+.trader-tile span[data-change] { font-size: .85em; }
