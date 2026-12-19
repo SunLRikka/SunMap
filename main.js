@@ -1924,18 +1924,16 @@ function refreshOcrInventory({ mode, itemId, reset }) {
 let doneTaskNameCache = null;
 function doneTaskNames(mode = currentGameMode()) {
   const ids = questSlice(settings, mode).done;
-  // 一个都没勾完成：直接空集合（别为了这个去读 880KB 的任务表）
-  if (!ids.length) return new Set();
+  const tasks = ensureQuestTasks(mode);
   const sig = ids.join(',');
-  if (doneTaskNameCache && doneTaskNameCache.sig === sig) return doneTaskNameCache.names;
-  const byId = new Map();
-  for (const t of ensureQuestTasks()) if (t && t.id) byId.set(t.id, t);
-  const names = new Set();
+  if (doneTaskNameCache?.sig === sig && doneTaskNameCache.tasks === tasks) return doneTaskNameCache.names;
+  const byId = new Map(tasks.map(t => [t.id, t]));
+  const names = new Set((tasks.excluded || []).map(t => foldText(t.name)));
   for (const id of ids) {
     const t = byId.get(id);
     if (t && t.name) names.add(foldText(t.name));
   }
-  doneTaskNameCache = { sig, names };
+  doneTaskNameCache = { sig, names, tasks };
   return names;
 }
 
@@ -2406,8 +2404,8 @@ async function questShotTakeFile(fileName, importedPath) {
 }
 
 /** 懒加载任务表（只读 data/quests-dump.json，和渲染层同一份数据） */
-function ensureQuestTasks() {
-  return ensureQuestCatalog().forMode(currentGameMode(), settings);
+function ensureQuestTasks(mode = currentGameMode()) {
+  return ensureQuestCatalog().forMode(mode, settings);
 }
 
 function ensureQuestCatalog() {

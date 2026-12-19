@@ -35,6 +35,7 @@ function fixture(withHideout = false) {
   let pt = { x: 100, y: 100 }, nextOcr;
   const hideoutByMode = { regular: {}, pve: {}, pvps: {} };
   const ctx = vm.createContext({ URL, Set, resolveScreenshotDir, normalizeTeamColor, normalizePeerColors, DOCUMENTS_DIR: __dirname, ...contract, INVENTORY_MODES: contract.MODES, isMode, questSlice, hideoutSlice, recipeMode,
+    ...require('../src/quest-profile'), notifyLibraryCollectionChanged() {},
     questInventoryFor, taskNeedSummaryFor, taskNeedsFor, filterTaskNeeds, hideoutNeedsFor, filterHideoutNeeds, summarizeNeeds,
     hideoutName: id => id, hideoutNeedIndex: withHideout ? new Map([['a', [{ module: 'workbench', level: 1, count: 1 }, { module: 'workbench', level: 2, count: 2 }]]]) : null,
     hideoutLevelStore: { read: () => ({ byMode: hideoutByMode }) }, appLog: msg => logs.push(msg), noteEconUsed() {}, ensureNeedsIndex() {},

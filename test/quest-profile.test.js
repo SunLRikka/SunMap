@@ -5,6 +5,18 @@ const { effectiveLevels } = require('../src/quest-profile');
 const data = structuredClone(require('../data/quests-dump.json'));
 applyQuestsOverlay(data, 'data');
 const catalog = createQuestCatalog(data.tasks);
+test('切换角色会更新钥匙与物品需求的名称过滤缓存', () => {
+  const main = require('node:fs').readFileSync('main.js','utf8');
+  const settings = { gameEdition:'白边' };
+  const ctx = { settings, ensureQuestCatalog: () => catalog, questSlice: () => ({done:[]}),
+    currentGameMode: () => 'regular', foldText: name => name };
+  require('node:vm').runInNewContext('let doneTaskNameCache;\n' +
+    ['ensureQuestTasks','doneTaskNames'].map(fn => main.match(new RegExp('function ' + fn + '.*?\\{[\\s\\S]*?\\n\\}'))[0]).join('\n'),ctx);
+  assert.ok(ctx.doneTaskNames().has('镜头就位，开拍！'));
+  settings.gameEdition = '黑边';
+  assert.ok(!ctx.doneTaskNames().has('镜头就位，开拍！'));
+});
+
 
 test('四档版本在角色目录与地图一致，切换不改历史仓库', async () => {
   const { tasksForMode } = await import('../renderer/common/quest-filter.js');

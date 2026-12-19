@@ -347,15 +347,7 @@ async function init() {
     $('#' + key).onchange = async event => {
       const patch = { [key]: event.target.value };
       await api.setConfig(patch);
-      Object.assign(state.cfg, patch);
-      renderProfile();
-      renderHideoutLevels();
-      if (quest.dump) {
-        selectQuestCatalog(quest.progressMode);
-        refreshQuests();
-        if ($('#questline-dialog').open) qlRender();
-        refreshQuestCardForMap(true);
-      }
+      applyRolePatch(patch);
     };
   }
   $('#nearQuestLimit').onchange = event => {
@@ -1664,6 +1656,22 @@ function mergeSettings(base, patch) {
 }
 
 /** 配置变了要立刻反映到主界面上（视图、顶栏按钮、任务面板） */
+function applyRolePatch(patch) {
+  const changed = ['gameEdition', 'pveFaction', 'pvpFaction'].some(key =>
+    Object.hasOwn(patch, key) && patch[key] !== state.cfg[key]);
+  if (!changed) return;
+  for (const key of ['gameEdition', 'pveFaction', 'pvpFaction']) if (Object.hasOwn(patch, key)) state.cfg[key] = patch[key];
+  renderProfile();
+  renderHideoutLevels();
+  if (!quest.dump) return;
+  selectQuestCatalog(quest.progressMode);
+  refreshQuests();
+  if ($('#questline-dialog').open) qlRender();
+  const card = $('#info-card');
+  if (card.querySelector('.quest-objectives') && !quest.tasksById.has(card.dataset.taskId)) card.classList.add('hidden');
+  else refreshQuestCardForMap(true);
+}
+
 function syncCarryPreferences() {
   for (const input of document.querySelectorAll('[data-carry-pref]')) {
     const key = input.dataset.carryPref;
@@ -2505,6 +2513,7 @@ async function applyMainState(s) {
   if (recentChanged && $('#price-filter').checked) renderManualPrices();
   if (Object.hasOwn(s, 'raidExtracts')) state.raidExtracts = s.raidExtracts;
   if (hasConfig) {
+    applyRolePatch(s.config);
     if (s.config.nameSchemes !== undefined && JSON.stringify(state.cfg.nameSchemes) !== JSON.stringify(s.config.nameSchemes)) {
       state.cfg.nameSchemes = s.config.nameSchemes;
       applyPatchToViews({ nameSchemes: state.cfg.nameSchemes });
@@ -4822,7 +4831,7 @@ function initQuests() {
  */
 function checkedCountByMap() {
   if (!quest.dump) return new Map();
-  return questCountsByMap(quest.dump.tasks, quest.checked, { showKill: Boolean(quest.ui.showKill) });
+  return questCountsByMap(quest.dump.tasks, quest.checked, { showKill: Boolean(quest.ui.showKill), hiddenObjectives: questSuppressedObjectives() });
 }
 
 /** 地图下拉：地图名后面跟"这张图上有几个已勾选任务" */
@@ -4861,6 +4870,7 @@ function renderQuestTraderOptions() {
 
 /** 载入任务库（只需一次；走 app:// 静态协议，和图标/地图同一套） */
 function selectQuestCatalog(mode) {
+  lastQuestListRender = null;
   quest.dump.tasks = tasksForMode(quest.allTasks, mode, state.cfg).map(task => {
     const names = globalThis.AquaDisplayNames;
     return { ...task, name: names.taskName(task), nameEn: names.taskOriginal(task), sourceName: task.name };
@@ -8686,10 +8696,14 @@ function updateQuestGroupCount(row) {
     : String(total);
 }
 
+function visibleCheckedCount() {
+  return [...quest.checked].filter(id => quest.tasksById.has(id)).length;
+}
+
 /** 轻量刷新状态栏的勾选数（勾选时不重算 filtered，只改数字） */
 function refreshQuestStatLight() {
   const stat = $('#quest-stat');
-  if (stat) stat.textContent = stat.textContent.replace(/我已接 \d+/, `我已接 ${quest.checked.size}`);
+  if (stat) stat.textContent = stat.textContent.replace(/我已接 \d+/, `我已接 ${visibleCheckedCount()}`);
 }
 
 const reviewedLegacyModes = new Set();
@@ -8893,8 +8907,8 @@ function refreshQuests({ listOnly = false } = {}) {
       !taskBlockedOnMap(task, mapId, filterOpts.blockedObjectives, quest.completedObjectives);
   }).length;
   $('#quest-stat').textContent = mapName
-    ? `匹配 ${filtered.length} · 我已接 ${quest.checked.size}（本图 ${checkedOnMap}）${peerIdx.ids.size ? ` · 队友已接 ${peerIdx.ids.size}` : ''} · 已标 ${drawn}`
-    : `共 ${tasks.length} 个任务 · 我已接 ${quest.checked.size}（等待识别地图）`;
+    ? `匹配 ${filtered.length} · 我已接 ${visibleCheckedCount()}（本图 ${checkedOnMap}）${peerIdx.ids.size ? ` · 队友已接 ${peerIdx.ids.size}` : ''} · 已标 ${drawn}`
+    : `共 ${tasks.length} 个任务 · 我已接 ${visibleCheckedCount()}（等待识别地图）`;
   // 以前这里还有一条横幅（"勾选的 N 个任务在这张图上没有位置 · 切到 XX · 另有 M 个任务
   // 公开数据里没有坐标"）。用户原话（2026-11-11）："把任务栏里面的『勾选的xx任务在这张图上
   // 没有位置  切到xxx 另有xx个任务公开数据里没有坐标』去掉"。
