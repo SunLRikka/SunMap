@@ -40,7 +40,7 @@ function updateTelemetry() {
   if (navCaption.hidden) return;
   const target = navNext || nearest;
   const vertical = navNext?.vertical > 0 ? '↑' : navNext?.vertical < 0 ? '↓' : '';
-  const first = [target && Math.round(target.meters) + 'm', vertical + floorTravel(detail, navState.position, navNext),
+  const first = [target && Math.round(target.meters) + 'm', vertical + floorTravel(detail, navState.position, navNext || { point: nearest }),
     place || (!navNext && nearest?.label)].filter(Boolean).join(' · ');
   const time = raidClock(navState, detail, nearest?.meters, speed);
   const second = [time, travelText(speed, target?.meters)].filter(Boolean).join(' · ');
@@ -58,9 +58,10 @@ function syncRadarRoute(state) {
   view.raidExtracts = state.raidExtracts;
   speed = sampleSpeed(state);
   const p = state.position;
-  nearest = p && detail && view.nearestExtract(p.x, p.z, state.gameMode, 'pmc', view.radarRouteEnd);
+  nearest = p && detail && view.nearestExtract(p.x, p.z, state.gameMode, route?.faction, route?.fixedExit ? view.radarRouteEnd : null);
   place = detail && localPlace(detail, p);
-  if (navNext && nearest?.x === navNext.point.x && nearest.z === navNext.point.z) navNext.exit = true;
+  if (navNext && navNext.point === view.radarRouteEnd && detail.extracts?.some(e =>
+      Math.hypot(e.position.x - navNext.point.x, e.position.z - navNext.point.z) < 3)) navNext.exit = true;
   updateTelemetry();
   const scale = radarZoomMultiplier({ ...autoZoom, detail, position: state.position, next: navNext, nearbyPoints: nearbyRadarSpots });
   if (view.player && detail && state.mapId === detail.id && (scale != null || autoZoomApplied)) {

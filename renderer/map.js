@@ -2968,7 +2968,7 @@ function renderBigmapHead() {
   }
   const cur = view.floor && view.floor !== 'auto' ? view.floor : 'auto';
   const btn = (key, label) => '<button type="button" data-floor="' + escapeHtml(key) + '"' + (key === cur ? ' class="active"' : '') + '>' + escapeHtml(label) + '</button>';
-  floorsEl.innerHTML = btn('auto', '自动') + layers.map((l) => btn(l.key, floorLabel(l.name))).join('');
+  floorsEl.innerHTML = btn('auto', '自动 · ' + currentFloor(detail, view.player)) + layers.map((l) => btn(l.key, floorLabel(l.name))).join('');
   for (const b of floorsEl.querySelectorAll('button')) {
     b.addEventListener('click', () => {
       pickFloor(b.getAttribute('data-floor'));
@@ -8482,7 +8482,7 @@ function refreshRouteOptions() {
     for (const e of routeOptions) endSelect.add(new Option(e.caption, e.exitKey));
     endSelect.dataset.options = signature;
   }
-  // Recheck on OCR changes. An invalid fixed endpoint must not bypass eligibility.
+  // 只保留当前地图上仍存在的手动终点，状态变化由下拉标签提示。
   if (routeEnd) routeEnd = routeOptions.find(e => e.exitKey === routeEnd.exitKey);
   endSelect.value = routeEnd === null ? 'none' : routeEnd?.exitKey ?? 'auto';
   return { extracts: extracts.filter(e => recommendExtract(e, state.gameMode)), faction: factionSelect.value };
@@ -8503,7 +8503,10 @@ function drawRoutePlan(plan, mapId) {
   status.title = `${status.textContent}。撤离条件以游戏内列表为准。`;
   if (view.setRoute(plan, { onCancel: clearTaskRoute })) {
     const points = plan.points.map(({ x, z, y, floor, label }) => ({ x, z, y, floor, label }));
-    publishLocalRoute(points.length > 1 ? { mapId, points } : null);
+    const options = {};
+    if (routeEnd?.exitKey) options.fixedExit = true;
+    if ($('#route-faction').value === 'scav') options.faction = 'scav';
+    publishLocalRoute(points.length > 1 ? { mapId, points, ...options } : null);
   }
 }
 

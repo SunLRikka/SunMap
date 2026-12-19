@@ -416,6 +416,24 @@ test('Escape and map changes clear route callbacks, picking cursor and only the 
 });
 
 
+test('关闭图例仍绘制本局和手选出口，自动最近优先稳定出口', async t => {
+  const car = { id:'car', faction:'pmc', name:'宿舍载具撤离点', position:{ x:10, z:5, y:0 } };
+  const safe = { id:'safe', faction:'pmc', name:'稳定点', position:{ x:45, z:5, y:0 } };
+  const { view, flush } = await fixture(t, [car, safe]);
+  const count = () => view.overlaySvg.querySelectorAll('.map-marker').filter(el => el.getAttribute('data-group') === 'extract_pmc').length;
+  view.setMarkerToggles({ extract_pmc:false });
+  flush();
+  assert.equal(count(), 0);
+  assert.equal(view.nearestExtract(0,0).x, 45);
+  assert.equal(view.nearestExtract(0,0,'pvp','pmc',car.position).x, 10);
+  view.setPeers([], { raidExtracts:{ mapId:'fictional-map', entries:[{ id:'safe', status:'available' }] } });
+  flush();
+  assert.equal(count(), 1);
+  view.setRoute({ points:[{x:0,z:0},car.position] });
+  flush();
+  assert.equal(count(), 2);
+});
+
 test('合并的撤离点保留条件、点击与两个阵营的 ID，全队纯绿只在人人可撤时出现', async t => {
   const door = { id: 'pmc-exit', name: 'Door', faction: 'pmc', condition: '电源接通后撤离', conditionShort: '需供电',
     position: { x: 20, z: 20, y: 8 } };

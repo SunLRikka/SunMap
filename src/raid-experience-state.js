@@ -28,7 +28,8 @@ function normalizeLocalRoute(route, mapId) {
       ...(typeof point.label === 'string' ? { label: point.label.slice(0, 120) } : {}),
     });
   }
-  return { mapId, points };
+  return { mapId, points, ...(route.fixedExit === true ? { fixedExit: true } : {}),
+    ...(route.faction === 'scav' ? { faction: 'scav' } : {}) };
 }
 
 function createDoublePress({ now = Date.now, windowMs = 500, enabled, trigger }) {
