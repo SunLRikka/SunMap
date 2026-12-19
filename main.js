@@ -4690,6 +4690,12 @@ function exemptMiniAvoidance() {
   if (avoiding) setMiniAvoidance(null);
 }
 
+async function handleAvoidKey(at) {
+  if (!await gameForegroundNow() || !settings?.miniAvoid) return;
+  miniAvoid.press(at);
+  await pollMiniAvoidance();
+}
+
 async function pollMiniAvoidance() {
   if (avoidPolling) return;
   avoidPolling = true;
@@ -4998,15 +5004,10 @@ function bindInputHook() {
   uIOhook.on('keydown', (e) => {
     // 字母热键（M 等）先判：它们不走 globalShortcut，靠这里触发
     handleLetterHotkey(e);
-    if (settings?.miniAvoid && avoidHeld == null && miniVisibleForHotkeys() &&
-        getHookKeys().get(e.keycode) === String(settings.miniAvoidKey || 'O').trim().toUpperCase()) {
+    if (settings?.miniAvoid && avoidHeld == null && !e.altKey && !e.ctrlKey && !e.metaKey &&
+        getHookKeys().get(e.keycode) === String(settings.miniAvoidKey || 'O').trim().toUpperCase() && miniVisibleForHotkeys()) {
       avoidHeld = e.keycode;
-      const at = Date.now();
-      gameForegroundNow().then(active => {
-        if (!active || !settings?.miniAvoid) return;
-        miniAvoid.press(at);
-        void pollMiniAvoidance();
-      });
+      void handleAvoidKey(Date.now());
     }
     if (e.keycode === UiohookKey.O) raidExtractHotkey.keydown(e);
     if (backpackDismissKey(e.keycode, UiohookKey, settings, e.altKey)
