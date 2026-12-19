@@ -7,7 +7,7 @@ const { getRaidExtractBox } = require('./ocr-frame');
 const TITLE = /^(?:(?:找到|寻找|查看|前往|定位)?撤离点(?:列表)?|(?:find\s+the\s+|find\s+|available\s+)?(?:extraction|exfil)\s+(?:points?|zones?))\s*[:：]?$/i;
 const SLOT = /^(?:exfil|exit|撤离点?)\s*#?\s*(?:[0-9OD]\d|\d(?=\D|$))\s*[:：.\-]?\s*/i;
 const TRANSIT = /^(?:(?:转移点?|转场点?)\s*#?\s*[DO]?\d+|transit\b)/i;
-const TIMER = /\s+[\d?]{1,2}:[\d?]{2}:[\d?]{2}$/;
+const TIMER = /\s*(?:[\d?]{1,2}:)?[\d?]{1,2}:[\d?]{2}$/;
 const HUD_BY_EXTRACT = require('../data/raid-extract-hud.json');
 const LABELS = [
   ['unavailable', /(?:不可用|不可撤离|不能撤离|未开放|已关闭|已撤离|未激活|unavailable|closed|inactive)$/i],
@@ -16,12 +16,26 @@ const LABELS = [
 ];
 const NAME_ANNOTATION = /\s*[（(](?:合作(?:撤离点?)?|联合撤离点?|信号弹|载具(?:撤离点?)?|车辆撤离点?|交互撤离点?)[）)]\s*$/;
 const trimSeparators = text => text.trim().replace(/[\s:：|\[\]【】]+$/g, '');
-const nameKey = text => String(text || '').normalize('NFKC').toLowerCase().replace(/[\s‐‑–—·]+/g, '').replace(/-/g, '');
+const nameKey = text => String(text || '').normalize('NFKC').toLowerCase().replace(/[\s()‐‑–—·-]+/g, '');
+const equivalents = [
+  ['老加油站', '旧加油站'], ['宿舍载具撤离点', '宿舍车辆撤离点', '宿舍区载具撤离点', '宿舍黑车'],
+  ['铁路通道', '铁路通道撤离点', '铁路通道信号弹撤离点'], ['十字路口', '十字路口撤离点'],
+  ['走私者的船', '走私者小船', '走私者的船只'], ['拖车停车场', '拖车公园'],
+  ['UN路障', '联合国路障'], ['北部UN路障', '北部联合国路障'], ['RUAF路障', '俄军路障'],
+  ['围栏破洞', '围栏缺口'], ['下水道检修孔', '下水道井盖'], ['地堡密闭门', '地堡密封门'],
+  ['码头的船', '码头小船'], ['警方封锁线', '警察封锁线'], ['办公室窗户', '办公室窗口'],
+  ['Klimov大街', '克里莫夫大街', '克里莫夫街'], ['Mira大道', '米拉大道'],
+];
 
 // Generate aliases only from destinations present on this map. Keep numeric bunker codes exact.
 function hudAliases(value) {
+  value = value.normalize('NFKC').replace(/\s+/g, '');
   const bare = value.replace(NAME_ANNOTATION, '').trim();
   const aliases = new Set([value, bare]);
+  for (const group of equivalents) if (group.includes(bare)) for (const alias of group) aliases.add(alias);
+  if (/载具撤离点$/.test(bare)) aliases.add(bare.replace(/载具撤离点$/, '车辆撤离点'));
+  const code = /\((ZB-\d+)\)$/i.exec(value);
+  if (code) aliases.add(code[1]);
   if (/^EMERCOM\s*检查站$/i.test(bare)) aliases.add('Emercom 检查点');
   if (bare === '医疗区电梯') aliases.add('医疗电梯');
   if (bare === '库房密闭门') aliases.add('仓库密闭门');
@@ -95,13 +109,20 @@ function nearName(text, names) {
     if (candidate.length < key.length || candidate.length > key.length + 1 || !/^[\p{Script=Han}]+$/u.test(candidate)) continue;
     let i = 0;
     while (i < key.length && key[i] === candidate[i]) i++;
-    if (candidate.length === key.length && !same(candidate[i], key[i])) continue;
+    if (candidate.length === key.length && key.length < 7 && !same(candidate[i], key[i])) continue;
     if (candidate.slice(i + 1) === key.slice(i + (candidate.length === key.length ? 1 : 0))) found.add(extract);
   }
   return found.size === 1 ? [...found][0] : null;
 }
 
 function matchName(text, names, fuzzy = false) {
+  text = text.normalize('NFKC').trim().replace(SLOT, '').replace(/\s*:\s*/g, ':').replace(/\s*([()])\s*/g, '$1');
+  const timer = TIMER.exec(text);
+  if (timer) {
+    const hit = matchName(trimSeparators(text.slice(0, timer.index)), names, fuzzy);
+    if (hit && timer[0].includes('?') && !hit.status) hit.status = 'conditional';
+    return hit;
+  }
   const lookup = value => names.get(nameKey(value)) || names.get(nameKey(value.replace(NAME_ANNOTATION, ''))) || (fuzzy && nearName(value, names));
   const exact = lookup(text);
   if (exact) return { extract: exact };
@@ -114,8 +135,7 @@ function matchName(text, names, fuzzy = false) {
     const extract = lookup(trimSeparators(before));
     if (extract) return { extract, status };
   }
-  const withoutTimer = lookup(text.replace(TIMER, ''));
-  return withoutTimer ? { extract: withoutTimer } : null;
+  return null;
 }
 
 // Transit destinations have their own namespace. A matching place name must never

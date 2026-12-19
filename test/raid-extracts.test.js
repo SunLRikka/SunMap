@@ -130,6 +130,19 @@ test('海关七点含同名阵营点、储备站铁路别名与远侧状态列�
   assert.deepEqual(await recognizeRaidExtracts({ ...input, ocrBox: async () => ({ lines: [{ ...rows[4], text: 'ZB-1011' }] }) }), []);
 });
 
+test('海关整行编号、黏连计时、括号及官中别名只命中本图', () => {
+  const maps = require('../src/maps-data');
+  const { nameIndex, matchName } = require('../src/raid-extracts');
+  maps.load(require.resolve('../data/maps-dump.json'));
+  const names = nameIndex(maps.getByKey('customs').extracts, 'pmc');
+  const rows = ['撤离点01 宿舍载具撤离点??:??:??', '撤离点02 ZB-1013 00:04:59', '撤离点03 ZB-1011',
+    '撤离点04 旧加油站？？：？？：？？', '撤离点05 通往储备站的铁路', '撤离点06 铁路通道 ( 信号弹 ) 04:55',
+    '撤离点07地下室锅炉房合作撤离'];
+  assert.deepEqual(rows.map(s => matchName(s, names)?.extract.name), ['宿舍载具撤离点', 'ZB-013', 'ZB-1011',
+    '老加油站', '通往军事基地的铁路', '铁路通道（信号弹）', '地下室锅炉房（合作撤离）']);
+  assert.equal(matchName('撤离点01 ZB-1019', names, true), null);
+});
+
 test('全图撤离与转移名称分表核对，包含中文译名和明确阵营', () => {
   const md = require('../src/maps-data');
   const { nameIndex, matchName, recognizeTransits } = require('../src/raid-extracts');
