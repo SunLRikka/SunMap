@@ -75,6 +75,7 @@ function sample(field, initial, dir) {
     miniPlayerStyle: 'avatar', backpackStrategy: 'average', 'room.pass': ' keep spaces ',
     'room.url': 'localhost', 'room.roomId': 'room-test', 'room.nick': '测试',
     ocrHotkey: 'F9', miniHotkey: 'F10', routeToggleHotkey: 'Alt+Y', routeCompleteHotkey: 'Alt+U',
+    bigMapHotkey: 'M', miniSizeUpHotkey: 'F11', miniSizeDownHotkey: 'F12',
   };
   if (field.kind === 'bool') return !(initial ?? field.fallback);
   if (field.kind === 'int' || field.kind === 'num') {
@@ -103,11 +104,33 @@ test('所有注册设置逐项写非默认值，异步落盘后重启回显，�
   const controls = paint(app.settings);
   for (const [field, value] of expected) {
     assert.equal(get(app.settings, field.path), value, field.path);
-    assert.equal(readLiveValue(field, controls(field.sel)), value, field.sel);
+    const control = controls(field.sel);
+    assert.notEqual(control[field.kind === 'bool' ? 'checked' : 'value'], undefined, field.sel);
+    assert.equal(readLiveValue(field, control), value, field.sel);
   }
   app.apply({ raidStallAlerts: true, facilityOrder: 'game' });
   app.flushSettingsSync();
   const restored = paint(boot(dir).settings);
   assert.equal(restored('#set-raid-stall-alerts').checked, true);
   assert.equal(restored('#set-facility-order').value, 'game');
+});
+
+test('资料库重开仍按最后一次选择隐藏或显示远期任务', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../renderer/library.js'), 'utf8');
+  const values = new Map();
+  function open() {
+    const input = {};
+    vm.runInNewContext(part(source, 'function lsGet(', 'function loadCollect()') +
+      part(source, 'const LS_HIDE_DISTANT', '\nlet hideDistant =') +
+      source.match(/let hideDistant = [^;]+;/)[0] + 'input.checked = hideDistant;' +
+      part(source, "  $('#hide-distant').onchange", '\n  };') + '\n  };', {
+      localStorage: { getItem: k => values.get(k), setItem: (k, v) => values.set(k, v) },
+      $: () => input, input, state: { pages: {} }, renderCollect() {},
+    });
+    return input;
+  }
+  for (const checked of [true, false]) {
+    open().onchange({ target: { checked } });
+    assert.equal(open().checked, checked);
+  }
 });

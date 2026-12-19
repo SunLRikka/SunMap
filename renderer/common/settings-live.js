@@ -115,6 +115,9 @@ export const LIVE_FIELDS = [
   { sel: '#set-mini-shape', path: 'miniShape', kind: 'str' },
   // ---- 小地图雷达开关快捷键（默认 F6）----
   { sel: '#set-mini-hotkey', path: 'miniHotkey', kind: 'str' },
+  { sel: '#set-bigmap-hotkey', path: 'bigMapHotkey', kind: 'str' },
+  { sel: '#set-mini-size-up', path: 'miniSizeUpHotkey', kind: 'str' },
+  { sel: '#set-mini-size-down', path: 'miniSizeDownHotkey', kind: 'str' },
   { sel: '#set-route-toggle', path: 'routeToggleHotkey', kind: 'str' },
   { sel: '#set-route-complete', path: 'routeCompleteHotkey', kind: 'str' },
   // ---- OCR 查价快捷键（默认 F3；主进程会归一化并回报注册结果）----
@@ -151,9 +154,9 @@ export const LIVE_ACTIONS = [
   // 成员颜色与动态队友列表共用 map.js 的校验和即时预览。
   '#set-member-color', '#set-member-color-reset',
   '#server-start', '#server-stop',
-  '#set-mini-size-up', '#set-mini-size-up-capture', '#set-mini-size-down', '#set-mini-size-down-capture',
+  '#set-mini-size-up-capture', '#set-mini-size-down-capture',
   // 都在 map.js 里自己接线，这里只是登记一下免得被"每个控件都要有归宿"的测试拦下
-  '#set-mini', '#set-bigmap-hotkey', '#set-bigmap-hotkey-capture',
+  '#set-bigmap-hotkey-capture',
   // 「目录」卡片里的日志识别控件（用户 2026-12-01）：开关 / 重新读取 / 我转生了。
   // 开关本身写的是 quest.ui.logSync（任务栏那份的同一份状态），不是 settings 里的字段，
   // 所以只能登记成 action，不能进 LIVE_FIELDS。

@@ -3096,6 +3096,7 @@ function settingsDefaults() {
     raidMinutes: {}, raidWarningMode: 'dynamic', keepRaidTrail: false,
     raidStallAlerts: true,
     facilityOrder: 'game',
+    legendOpen: null, routeFaction: 'pmc',
     nearQuestLimit: 3, trackNonFir: true,
     alertLeadSec: 3,            // 进图倒计时"最后几秒"开始提示（1~10 秒）
     // 自动更新（用户 2026-12-01）：启动后台查一次 GitHub Release，有新版本就提示。
@@ -5695,6 +5696,7 @@ function resizeMiniBy(deltaY) {
   settings.miniSize = next;
   applyMiniSize();
   saveSettings();   // 顺手记住：下次启动还是这个大小
+  broadcast({});
   return next;
 }
 
@@ -8301,7 +8303,7 @@ function setupIpc() {
     // 小地图开关快捷键：同上
     if (patch && (Object.prototype.hasOwnProperty.call(patch, 'miniHotkey') || Object.hasOwn(patch.hotkeyEnabled || {}, 'miniHotkey'))) applyMiniHotkey(settings.miniHotkey);
     if (['routeToggleHotkey', 'routeCompleteHotkey'].some(k => Object.hasOwn(patch || {}, k) || Object.hasOwn(patch?.hotkeyEnabled || {}, k))) applyRouteHotkeys();
-    if (Object.hasOwn(patch?.hotkeyEnabled || {}, 'bigMapHotkey')) {
+    if (Object.hasOwn(patch || {}, 'bigMapHotkey') || Object.hasOwn(patch?.hotkeyEnabled || {}, 'bigMapHotkey')) {
       const info = applyHotkey('bigMapHotkey', settings.bigMapHotkey, 'F7', (o) => toggleBigMap(true, o));
       broadcast({ bigMapHotkey: info });
     }
@@ -8466,6 +8468,7 @@ function setupIpc() {
     if (p.down != null) settings.miniSizeDownHotkey = normalizeAccelerator(p.down) || '-';
     saveSettings();
     applyMiniSizeHotkeys();
+    broadcast({});
     return { up: settings.miniSizeUpHotkey, down: settings.miniSizeDownHotkey };
   });
   ipcMain.handle('bigmap:set-hotkey', (_e, input) => {

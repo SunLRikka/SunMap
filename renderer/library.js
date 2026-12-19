@@ -1878,7 +1878,8 @@ function renderSource() {
 
 // 合并两类需求：
 // 由主进程快照及本地需求表只读聚合，每次渲染共用同一投影。
-let hideDistant = false;
+const LS_HIDE_DISTANT = 'sunmap.collect.hideDistant';
+let hideDistant = lsGet(LS_HIDE_DISTANT, '0') === '1';
 function priorityText(t) {
   const tier = ['收藏家 / 长期囤', '当前与临近', '远期任务'][t.priority] || '';
   return tier + (t.minRemainingPrereqs > 0 ? ' · 差' + t.minRemainingPrereqs + '前置' : '');
@@ -2009,7 +2010,12 @@ function renderCollect() {
       '<label><input type="checkbox" id="hide-distant"' + (hideDistant ? ' checked' : '') + '> 隐藏远期任务</label>' + stashAssetsHtml(),
     keyOf: r => r.key, selectedKey: state.sel.collect, summary, emptyText: '没有匹配的收集物品。',
     onSelect: r => { state.sel.collect = r.key; showCollectDetail(r.key); } });
-  $('#hide-distant').onchange = event => { hideDistant = event.target.checked; state.pages.collect = 1; renderCollect(); };
+  $('#hide-distant').onchange = event => {
+    hideDistant = event.target.checked;
+    lsSet(LS_HIDE_DISTANT, hideDistant ? '1' : '0');
+    state.pages.collect = 1;
+    renderCollect();
+  };
   wireStashAssets();
   if (state.sel.collect) showCollectDetail(state.sel.collect);
 }

@@ -269,12 +269,17 @@ async function init() {
     const visible = await api.toggleMini();
     $('#btn-mini').classList.toggle('active', visible);
   });
-  const toggleLegend = () => setLegendOpen($('#legend-panel').classList.contains('collapsed'));
+  const rememberLegend = legendOpen => {
+    setLegendOpen(legendOpen);
+    state.cfg.legendOpen = legendOpen;
+    api.setConfig({ legendOpen }).catch(() => {});
+  };
+  const toggleLegend = () => rememberLegend($('#legend-panel').classList.contains('collapsed'));
   onToggle('#btn-legend', toggleLegend);
   $('#legend-edge').addEventListener('click', toggleLegend);
-  $('#legend-close').addEventListener('click', () => setLegendOpen(false));
+  $('#legend-close').addEventListener('click', () => rememberLegend(false));
   // 窄视口（高 DPI 缩放时 CSS 视口可能只有 ~950px）默认折叠图例，保证地图可视面积
-  setLegendOpen(window.innerWidth >= 1180);
+  setLegendOpen(state.cfg.legendOpen ?? (window.innerWidth >= 1180));
   window.addEventListener('keydown', event => {
     if (!event.altKey || event.ctrlKey || event.shiftKey || event.repeat || isEditableKeyEvent(event) ||
         document.querySelector('dialog[open]')) return;
@@ -569,7 +574,10 @@ async function init() {
       renderTaskRoute();
     },
   });
-  $('#route-faction').addEventListener('change', () => {
+  $('#route-faction').value = state.cfg.routeFaction === 'scav' ? 'scav' : 'pmc';
+  $('#route-faction').addEventListener('change', event => {
+    state.cfg.routeFaction = event.target.value;
+    api.setConfig({ routeFaction: state.cfg.routeFaction }).catch(() => {});
     $('#route-end').value = 'auto';
     routeEnd = undefined;
     renderTaskRoute();
@@ -1387,7 +1395,7 @@ function openSettings() {
   // 三狗提醒开关（用户 2026-11-25）：原来没有回填 —— 打开设置页永远是"未勾选"，
   // 看着像开关无效。默认开（只有明确 false 才关），和主进程 goonAlert === false 的判定一致。
   if ($('#set-goon-alert')) $('#set-goon-alert').checked = c.goonAlert !== false;
-  $('#set-mini').checked = state.miniEnabled != null ? state.miniEnabled : !!c.miniVisible;
+  $('#set-mini').checked = c.miniRadar === false ? !!c.miniVisible : (state.miniEnabled ?? !!c.miniVisible);
   applyMiniSettingsDisabled();
   $('#set-map-opacity').value = c.mapOpacity ?? 1;
   $('#set-mini-opacity').value = c.miniOpacity ?? 0.9;
@@ -2617,6 +2625,15 @@ async function applyMainState(s) {
   if (Object.hasOwn(s, 'raidExtracts')) state.raidExtracts = s.raidExtracts;
   if (hasConfig) {
     applyRolePatch(s.config);
+    // 雷达窗口、顶栏和独立录键 IPC 都能修改设置，重开对话框也要用最新值。
+    for (const key of ['miniAutoCenter', 'miniVisible', 'miniSize', 'miniSizeHotkeys',
+      'miniSizeUpHotkey', 'miniSizeDownHotkey', 'bigMapHotkey', 'raidStallAlerts']) {
+      if (Object.hasOwn(s.config, key)) state.cfg[key] = s.config[key];
+    }
+    if (s.config.miniSize != null && $('#settings-dialog').open && document.activeElement !== $('#set-mini-size')) {
+      $('#set-mini-size').value = s.config.miniSize;
+      updateRangeVal($('#set-mini-size'));
+    }
     for (const key of ['libraryTheme', 'libraryFontSize']) {
       if (Object.hasOwn(s.config, key)) state.cfg[key] = s.config[key];
     }
