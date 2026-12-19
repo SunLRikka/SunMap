@@ -8272,7 +8272,8 @@ async function routeCommand(command, undoId) {
     routeActive ? clearTaskRoute() : startTaskRoute();
     return api.routeNotice(routeActive ? '顺路路线已开启' : '顺路路线已关闭');
   }
-  const progress = quest.byMode[quest.progressMode];
+  const progress = quest.byMode?.[quest.progressMode];
+  if (!progress) return api.routeNotice('任务进度尚未就绪');
   quickBusy = true;
   try {
     if (command === 'undo') {
@@ -8287,7 +8288,7 @@ async function routeCommand(command, undoId) {
     if (command !== 'complete' || !routeActive) return api.routeNotice('请先开启顺路路线');
     const point = quickObjective(quickStops, view.player, p => routeFloorKey(state.detail, p));
     if (!point || point.mapId !== currentMapId()) return api.routeNotice('路线中没有待完成的任务目标');
-    const obj = quest.tasksById.get(point.taskId)?.objectives.find(o => o.id === point.objectiveId);
+    const obj = quest.tasksById.get(point.taskId)?.objectives?.find(o => o.id === point.objectiveId);
     if (!obj || progress.completedObjectives.has(obj.id) || blockPrestigeTask(point.taskId)) return;
     const record = { point, progress, before: objectiveCount(progress, obj), id: ++quickId, epoch: state.questEpoch };
     await setQuestItemSubmitted(point.taskId, obj.id, true, true, true);
