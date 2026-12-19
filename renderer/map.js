@@ -2573,7 +2573,10 @@ async function applyMainState(s) {
     }
     const backpackSettings = new Set(LIVE_FIELDS.map(field => field.path.split('.')[0])
       .filter(key => key.startsWith('backpack') || ['excludedEquipment', 'protectFirNeeds', 'protectNonFirNeeds'].includes(key)));
-    backpackSettings.add('backpackPrices');
+    for (const key of ['backpackPrices','activePriceName','activePriceId','otherPricePlans','backpackRecentOnly',
+      'f3Display','questFaction','questEdition','raidMinutes','raidWarningMode','keepRaidTrail','healthPosition','resetAutoShot']) {
+      backpackSettings.add(key);
+    }
     if (s.config.backpackIgnored && JSON.stringify(s.config.backpackIgnored) !== JSON.stringify(state.cfg.backpackIgnored)) {
       state.cfg.backpackIgnored = s.config.backpackIgnored;
       renderIgnoredItems();

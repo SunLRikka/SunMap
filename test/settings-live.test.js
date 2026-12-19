@@ -14,6 +14,17 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
+test('自定义设置重新打开时读取最新配置', () => {
+  const map = read('renderer/map.js');
+  const start = map.indexOf('const backpackSettings = new Set');
+  const end = map.indexOf('Object.assign(state.cfg, backpackPatch);', start);
+  const config = { f3Display:{primary:'bag'}, questFaction:'BEAR', questEdition:'eod',
+    raidMinutes:{customs:20}, backpackRecentOnly:true, activePriceId:'myPlan', keepRaidTrail:true,
+    resetAutoShot:false, healthPosition:'bottom', raidWarningMode:'fixed' };
+  const state = { cfg:{} };
+  new Function('state','s','LIVE_FIELDS',map.slice(start,end) + 'Object.assign(state.cfg, backpackPatch);')(state,{config},[]);
+  assert.deepStrictEqual(state.cfg,config);
+});
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf-8');
 
 test('背包装备复选框按单个槽生成增量，保护开关各自还原', async () => {
