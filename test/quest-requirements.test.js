@@ -70,8 +70,9 @@ test('requirements UI exposes text buttons to task jump and trader filter handle
     onTask: id => actions.push(['task', id]), onTrader: id => actions.push(['trader', id]),
   });
   panel.refreshRequirements(context);
-  const [prerequisites, requirements] = panel.children;
-  const [done] = prerequisites.children[1].children[0].children;
+  const [, tools, prerequisites, requirements, fold] = panel.children;
+  assert.equal(tools.children[0].textContent, '展开全部前置');
+  const [done] = fold.children[1].children[1].children[0].children;
   const [loyalty] = requirements.children[1].children[1].children;
   assert.equal(done.textContent, '<done>');
   assert.equal(done.className, 'qr-status qr-done');
@@ -83,7 +84,14 @@ test('requirements UI exposes text buttons to task jump and trader filter handle
   assert.deepEqual(actions, [['task', 'done'], ['trader', therapist]]);
   assert.equal(stopped, 2);
   panel.refreshRequirements(context);
-  assert.equal(panel.children[0], prerequisites);
+  assert.equal(panel.children[2], prerequisites);
+});
+
+test('全部前置按依赖排序，去重并防止循环', async () => {
+  const { prerequisiteChain } = await import('../renderer/common/quest-requirements.js');
+  const tasks = [{id:'a', requires:['goal']},{id:'b', requires:['a']},{id:'c', requires:['a']},{id:'goal', requires:['b','c']}];
+  const tasksById = new Map(tasks.map(task => [task.id, task]));
+  assert.deepEqual(prerequisiteChain(tasks.at(-1), { tasksById }).map(row => row.id), ['a','b','c']);
 });
 
 test('Chinese Wiki unlocks track standing, exact same-trader tier and accepted prerequisite status', async () => {

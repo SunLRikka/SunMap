@@ -8232,6 +8232,7 @@ function saveQuestCfg(immediate = false) {
         filtersRev: 2,
         showKill: Boolean(quest.ui.showKill),
         squadOnly: !!quest.ui.squadOnly, showOptional: !!quest.ui.showOptional,
+        hideDonePrereqs: !!quest.ui.hideDonePrereqs,
         taskColors: quest.ui.taskColors === true,
         logSync: quest.ui.logSync !== false,
         // 按商人分组（默认开）：关掉就是一张平铺的大列表，行上会补商人名
@@ -9706,6 +9707,8 @@ function questRequirementContext() {
   return {
     mode, tasksById: quest.tasksById, tradersById: quest.tradersById,
     checkedTaskIds: quest.checked, doneTaskIds: questLine.done,
+    hideDone: !!quest.ui.hideDonePrereqs,
+    faction: (mode === 'pve' ? state.cfg?.pveFaction : state.cfg?.pvpFaction) || 'USEC',
     playerStatus: state.cfg?.playerStatusByMode?.[mode],
     communityNames: state.cfg?.communityNames !== false,
   };
@@ -9720,6 +9723,11 @@ function refreshQuestRequirementPanels(selector = '.quest-requirements') {
 
 function questRequirementsFor(task) {
   const panel = createQuestRequirementPanel(document, task, {
+    onHideDone(value) {
+      quest.ui.hideDonePrereqs = value;
+      refreshQuestRequirementPanels();
+      saveQuestCfg();
+    },
     onTask: id => {
       $('#info-card').classList.add('hidden');
       focusQuest(id, { fromLine: true });
@@ -10259,6 +10267,10 @@ function focusQuest(taskId, opts = {}) {
   // 任务可能被筛选条件挡着，先放开过滤再找
   if (quest.ui.checkedOnly && !quest.checked.has(id)) { quest.ui.checkedOnly = false; $('#qc-checked').classList.remove('active'); }
   if (quest.ui.peerCheckedOnly) { quest.ui.peerCheckedOnly = false; $('#qc-peer').classList.remove('active'); }
+  if (quest.ui.squadOnly && !quest.tasksById.get(id)?.squadShared) {
+    quest.ui.squadOnly = false;
+    $('#qc-squad').classList.remove('active');
+  }
   quest.requirementTier = null;
   if (quest.ui.trader) { quest.ui.trader = ''; $('#quest-trader').value = ''; }
   if (quest.ui.levelMax) { quest.ui.levelMax = 0; $('#quest-level').value = '0'; }

@@ -9,7 +9,7 @@ const stateLabels = { done: '已完成', active: '进行中', locked: '未解锁
 const hasTask = (ids, id) => ids instanceof Set ? ids.has(id) : ids?.includes(id) === true;
 
 export function questRequirementModel(task, { tasksById, tradersById, checkedTaskIds, doneTaskIds, playerStatus,
-  mode, communityNames } = {}) {
+  mode, faction: playerFaction, communityNames } = {}) {
   const wiki = task.wikiRequirements;
   const prerequisites = [];
   const requiredTasks = new Map((task.requires || []).map(id => [id, false]));
@@ -58,6 +58,7 @@ export function questRequirementModel(task, { tasksById, tradersById, checkedTas
       .filter(candidate => candidate && candidate.id !== task.id && candidate.trader === traderId);
     for (const option of options) {
       const { tier, count, faction } = option;
+      if (playerFaction && faction && faction !== playerFaction) continue;
       const completed = done.filter(candidate => candidate.wikiRequirements?.tier === tier).length;
       const state = completed >= count ? 'met' : 'missing';
       requirements.push({ traderId, tier, state, alternative: true, label:
@@ -77,11 +78,26 @@ export function isQuestAvailable(task, context) {
     && (!alternatives.length || alternatives.some(row => row.state === 'met'));
 }
 
-export function createQuestRequirementPanel(doc, task, { onTask, onTrader } = {}) {
+export function prerequisiteChain(task, context) {
+  const seen = new Set([task.id]), rows = [];
+  function visit(node) {
+    for (const row of questRequirementModel(node, context).prerequisites) {
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
+      visit(context.tasksById.get(row.id));
+      rows.push(row);
+    }
+  }
+  visit(task);
+  return rows;
+}
+
+export function createQuestRequirementPanel(doc, task, { onTask, onTrader, onHideDone } = {}) {
   const panel = doc.createElement('div');
   panel.className = 'quest-requirements';
+  let expanded = false;
   let previous = '';
-  function section(title, rows, actionFor) {
+  function section(title, rows, actionFor, parent = panel) {
     if (!rows.length) return;
     const group = doc.createElement('section');
     const heading = doc.createElement('h5');
@@ -106,18 +122,52 @@ export function createQuestRequirementPanel(doc, task, { onTask, onTrader } = {}
       list.append(item);
     }
     group.append(heading, list);
-    panel.append(group);
+    parent.append(group);
   }
   panel.refreshRequirements = context => {
     const model = questRequirementModel(task, context);
-    const signature = JSON.stringify(model);
+    if (expanded) model.prerequisites = prerequisiteChain(task, context);
+    const signature = JSON.stringify([expanded, context.hideDone, model]);
     if (signature === previous) return;
     previous = signature;
     panel.replaceChildren();
     panel.hidden = !model.prerequisites.length && !model.requirements.length;
-    section('前置任务', model.prerequisites, row => onTask && (() => onTask(row.id)));
-    section('任务要求', model.requirements, row =>
-      row.traderId && onTrader && (!row.tier || row.state === 'missing') && (() => onTrader(row.traderId, row.tier)));
+    if (panel.hidden) return;
+    const header = doc.createElement('h5');
+    header.textContent = '前置条件与解锁规划';
+    panel.append(header);
+    if (model.prerequisites.length) {
+      const tools = doc.createElement('div');
+      const toggle = doc.createElement('button');
+      toggle.type = 'button';
+      toggle.textContent = expanded ? '仅看直接前置' : '展开全部前置';
+      toggle.addEventListener('click', () => { expanded = !expanded; panel.refreshRequirements(context); });
+      const label = doc.createElement('label');
+      const hide = doc.createElement('input');
+      hide.type = 'checkbox';
+      hide.checked = !!context.hideDone;
+      hide.addEventListener('change', () => onHideDone?.(hide.checked));
+      label.append(hide, '隐藏已完成');
+      tools.append(toggle, label);
+      panel.append(tools);
+    }
+    const jump = row => onTask && (() => onTask(row.id));
+    const trader = row => row.traderId && onTrader && (!row.tier || row.state === 'missing') && (() => onTrader(row.traderId, row.tier));
+    const met = row => row.state === 'done' || row.state === 'met' || row.accepted;
+    const tasks = model.prerequisites.filter(row => !context.hideDone || !met(row));
+    section(expanded ? '全部前置（依次解锁）' : '直接前置', expanded ? tasks : tasks.filter(row => !met(row)), jump);
+    section('PMC 与商人要求', model.requirements.filter(row => !met(row)), trader);
+    const done = expanded ? [] : tasks.filter(met);
+    const satisfied = model.requirements.filter(met);
+    if (done.length || satisfied.length) {
+      const fold = doc.createElement('details');
+      const title = doc.createElement('summary');
+      title.textContent = '已满足（' + (done.length + satisfied.length) + '）';
+      fold.append(title);
+      section('前置任务', done, jump, fold);
+      section('等级与其他要求', satisfied, trader, fold);
+      panel.append(fold);
+    }
   };
   return panel;
 }
