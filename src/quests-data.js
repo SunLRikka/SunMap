@@ -164,7 +164,23 @@ function applyQuestsOverlay(dump, dataDir) {
 }
 
 function applyQuestWikiMetadata(dump, dataDir) {
-  for (const task of dump.tasks || []) Object.assign(task, restrictions[task.id]);
+  const sharedKills = new Set(["5d26fd8886f77469f0445745","5d27276886f7740701348578"]);
+  for (const task of dump.tasks || []) {
+    Object.assign(task, restrictions[task.id]);
+    for (const objective of task.objectives || []) {
+      objective.optional = objective.optional === true || /[（(]可选项[）)]/.test(objective.text);
+      objective.squadShared = objective.squadShared === true || sharedKills.has(objective.id);
+    }
+    task.squadShared = task.squadShared === true || task.objectives?.some(o => o.squadShared) === true;
+    // 「事倍功半」只要求海关秘密撤离。同步裁掉目标上的地图，避免坐标归一化时又加回来。
+    if (task.id === '675c1cf4a757ddd00404f0a3') {
+      const maze = '6733700029c367a3d40b02af';
+      for (const entry of [task, ...task.objectives || []]) {
+        entry.maps = entry.maps?.filter(id => id !== maze);
+        for (const key of ['zones', 'spots']) if (entry[key]) entry[key] = entry[key].filter(p => p.map !== maze);
+      }
+    }
+  }
   try {
     const file = path.join(dataDir, 'quest-wiki-requirements.json');
     if (!fs.existsSync(file)) return;

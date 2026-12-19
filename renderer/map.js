@@ -10,7 +10,7 @@ import { appendBossDetails, bossWikiMediaUrl, findBossDetails, loadBossDetails }
 'use strict';
 
 import { MapView, MARKER_GROUPS, makeProjection, isNewLocation, rightPinSignature, bossGroupKey } from './common/map-view.js';
-import { questNumbers, roomQuestNumbers, roomQuestNumberQuery, compactObjectiveModel, questLocationGroups, questPanelWidth, filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, formatBringKeys, peerQuestIndex, checkedCountByMap as questCountsByMap } from './common/quest-filter.js';
+import { optionalObjective, requiredMaps, questNumbers, roomQuestNumbers, roomQuestNumberQuery, compactObjectiveModel, questLocationGroups, questPanelWidth, filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, formatBringKeys, peerQuestIndex, checkedCountByMap as questCountsByMap } from './common/quest-filter.js';
 import { peersSignature, peerInitial, sortPeers, roomHint as roomHintFor, pruneRoomToOnline } from './common/room.js';
 import { LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf, paintBackpackSettings, showSettingsPage } from './common/settings-live.js';
 import { chanceSpotsText } from './common/key-chance.js';
@@ -4721,6 +4721,8 @@ function initQuests() {
   chip('#qc-ignored', 'showIgnored');
   chip('#qc-failed', 'showFailed');
   chip('#qc-kill', 'showKill');
+  chip('#qc-squad', 'squadOnly');
+  chip('#qc-optional', 'showOptional');
   chip('#qc-group', 'groupByTrader');
 
   $('#quest-trader').addEventListener('change', (e) => {
@@ -8203,6 +8205,7 @@ function saveQuestCfg(immediate = false) {
         // 少写这个键 -> 下次启动 migrateQuestFilters 认为还是老存档，把三个筛选又拨回出厂值。
         filtersRev: 2,
         showKill: Boolean(quest.ui.showKill),
+        squadOnly: !!quest.ui.squadOnly, showOptional: !!quest.ui.showOptional,
         taskColors: quest.ui.taskColors === true,
         logSync: quest.ui.logSync !== false,
         // 按商人分组（默认开）：关掉就是一张平铺的大列表，行上会补商人名
@@ -8327,7 +8330,7 @@ function remainingRouteTaskPoints(mapId) {
         imageUrl: isSpawn ? point.imageUrl || spawnGuide(task, objective, mapId, ordinal, count) : null });
     };
     (task.objectives || []).forEach((objective, index) => {
-      if (!objective || hidden.has(objective.id)) return;
+      if (!objective || optionalObjective(objective) || hidden.has(objective.id)) return;
       if (checked || selected?.index === index) {
         const { zones, spots } = taskLocation({ objectives: [objective] }, mapId, { showKill: quest.ui.showKill });
         for (const point of zones) add(point, objective, index, false);
@@ -8523,7 +8526,7 @@ function syncQuestLayer() {
     const participants = ownersOf.get(task.id);
     if (!participants) continue;
     const tr = quest.tradersById.get(task.trader);
-    for (const { owners, zones, spots } of questLocationGroups(task, mapId, participants, suppressed, quest.ui.showKill)) {
+    for (const { owners, zones, spots } of questLocationGroups(task, mapId, participants, suppressed, quest.ui.showKill, quest.ui.showOptional)) {
       drawn.add(task.id);
       const peers = [...owners].filter(Boolean);
       items.push({ id: task.id, label: `${task.name}${tr ? ` · ${tr.name}` : ''}`, zones, spots,
@@ -8709,7 +8712,7 @@ function refreshQuests({ listOnly = false } = {}) {
     nextMapId, quest.progressMode, state.questEpoch, state.roomQuestsSig, state.roomMembersSig,
     quest.requirementTier, state.cfg.communityNames, state.cfg.nameSchemes, state.cfg.showTrader,
   ], [query, trader, mapOnly, locationOnly, checkedOnly, peerCheckedOnly, levelMax,
-    showKill, showDone, showFailed, showIgnored, groupByTrader, taskColors],
+    showKill, quest.ui.squadOnly, quest.ui.showOptional, showDone, showFailed, showIgnored, groupByTrader, taskColors],
   quest.checked, questLine.done, questLine.failed, questLine.ignored, quest.completedObjectives,
   quest.hiddenObjectives, quest.carried, quest.expanded, quest.collapsedTraders, quest.openedMapGroups);
   if (lastQuestListRender?.signature === signature && lastQuestListRender.dump === quest.dump
@@ -8733,6 +8736,7 @@ function refreshQuests({ listOnly = false } = {}) {
     peerCheckedOnly: Boolean(quest.ui.peerCheckedOnly),
     peerChecked: peerIdx.ids,
     showKill: Boolean(quest.ui.showKill),
+    squadOnly: !!quest.ui.squadOnly,
     levelMax: Number(quest.ui.levelMax) || 0,
     // 已完成的任务默认从列表里隐掉（勾选没动，地图上照旧画）
     doneIds: questLine.done,
@@ -8754,7 +8758,7 @@ function refreshQuests({ listOnly = false } = {}) {
     filtered = filtered.filter(task => {
       if (!task.objectives?.some(o => quest.completedObjectives.has(o.id))) return true;
       const model = compactObjectiveModel(questObjectiveModel(task, mapId), mapId);
-      const local = model.current.filter(entry => !entry.shared && entry.maps.includes(mapId));
+      const local = model.current.filter(entry => !optionalObjective(entry.objective) && !entry.shared && entry.maps.includes(mapId));
       return !local.length || local.some(entry => !quest.completedObjectives.has(entry.objective.id));
     });
   }
@@ -8827,7 +8831,7 @@ function refreshQuests({ listOnly = false } = {}) {
   const mapName = state.detail ? mapNameOf(state.detail.id) : null;
   const checkedOnMap = [...quest.checked].filter((id) => {
     const task = quest.tasksById.get(id);
-    return task && mapId && (task.maps || []).includes(mapId) &&
+    return task && mapId && requiredMaps(task).includes(mapId) &&
       !taskBlockedOnMap(task, mapId, filterOpts.blockedObjectives, quest.completedObjectives);
   }).length;
   $('#quest-stat').textContent = mapName
@@ -8990,6 +8994,12 @@ function questRow(task, mapId, opts = {}) {
   name.className = 'quest-row-name';
   name.textContent = task.prestigeStage ? `${task.name}（${task.prestigeStage}转）` : task.name;
   name.title = `${name.textContent}\n${wikiLinks({ type: 'task', id: task.id })[0].url}${task.wiki ? `\n${task.wiki}` : ''}`;
+  if (task.squadShared) {
+    const badge = document.createElement('strong');
+    badge.className = 'quest-squad-badge';
+    badge.textContent = '👥 小队共享';
+    name.append(' ', badge);
+  }
   const sub = document.createElement('div');
   sub.className = 'quest-row-sub';
   const masks = [];
@@ -9311,6 +9321,8 @@ function questObjectives(task, mapId, focus = null) {
     tag.className = 'quest-obj-type';
     const multi = o.id && Number.isSafeInteger(o.count) && o.count > 1 && !questLine.done.has(task.id);
     tag.textContent = typeLabel(o.type) + (!multi && o.count > 1 ? ` ×${o.count}` : '');
+    if (o.squadShared) { tag.classList.add('quest-squad-badge'); tag.prepend('👥 小队共享 '); }
+    if (optionalObjective(o)) tag.prepend('可选 · ');
     const txt = document.createElement('span');
     txt.className = 'quest-obj-text';
     txt.textContent = o.text || '（无描述）';

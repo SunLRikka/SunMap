@@ -1,7 +1,7 @@
 import { appendWikiButtons } from './wiki-links.js';
 import { isEditableKeyEvent } from './keyboard-input.js';
 // UI 数据适配：不依赖主进程或地图全局状态。
-import { locationsByMap, mapBringList } from './quest-filter.js';
+import { requiredMaps, locationsByMap, mapBringList } from './quest-filter.js';
 import { peerColor } from './room.js';
 
 export function safeWikiLink(value) {
@@ -151,7 +151,7 @@ export function normalizeQuestMaps(dump, available) {
 export function groupTasksByMap(tasks, currentMap, { showKill = false } = {}) {
   const current = [], general = [], others = new Map();
   for (const task of tasks || []) {
-    const maps = new Set(Array.isArray(task.maps) ? task.maps.filter(Boolean) : []);
+    const maps = new Set(requiredMaps(task));
     const locations = locationsByMap(task, { showKill });
     for (const location of locations) maps.add(location.mapId);
     if (currentMap && maps.has(currentMap)) {
