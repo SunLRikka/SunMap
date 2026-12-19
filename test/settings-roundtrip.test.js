@@ -30,7 +30,7 @@ function boot(dir) {
     fs, SETTINGS_FILE: file, DOCUMENTS_DIR: dir, DEFAULT_SCREENSHOTS_DIR: path.join(dir, 'shots'),
     INVENTORY_MODES: ['pve', 'regular', 'pvps'], randomPeerId: () => 'test-peer',
     customQuestProgress: createCustomQuestProgressStore(file, dir),
-    appLog: assert.fail, state: {}, currentGameMode: () => 'pve', resetQuestPlan() {},
+    appLog: assert.fail, state: { prestigeEpochs: {} }, currentGameMode: () => 'pve', resetQuestPlan() {},
     setTimeout: () => ({}), clearTimeout() {}, configDirty: false,
   });
   vm.runInContext(part(main, 'function isGroupScale(', '// ---- 卡顿探针'), ctx);
@@ -85,10 +85,15 @@ function sample(field, initial, dir) {
   return strings[field.path];
 }
 
-test('所有注册设置逐项写非默认值，异步落盘后重启回显，再反向写入并退出', async t => {
+function freshDir(t) {
   const dir = fs.mkdtempSync(path.join(__dirname, 'settings-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.writeFileSync(path.join(dir, 'quests-dump.json'), '{"tasks":[]}');
+  return dir;
+}
+
+test('所有注册设置逐项写非默认值，异步落盘后重启回显，再反向写入并退出', async t => {
+  const dir = freshDir(t);
   let app = boot(dir);
   const expected = new Map();
   for (const field of LIVE_FIELDS) {
@@ -113,6 +118,57 @@ test('所有注册设置逐项写非默认值，异步落盘后重启回显，�
   const restored = paint(boot(dir).settings);
   assert.equal(restored('#set-raid-stall-alerts').checked, true);
   assert.equal(restored('#set-facility-order').value, 'game');
+});
+
+test('任务面板和快捷筛选经过任务配置序列化，窄窗口尊重手选开合', async t => {
+  const dir = freshDir(t);
+  const app = boot(dir);
+  const { loadProgressByMode, serializeByMode } = require('../renderer/common/quest-progress');
+  const ui = { panelOpen: true, open: false, hideCarryMet: true, carryOnly: true, hideDonePrereqs: true };
+  for (const [, key] of map.matchAll(/chip\('#qc-[^']+', '([^']+)'\)/g)) ui[key] = !app.settings.quests[key];
+  const ctx = vm.createContext({
+    quest: { ui, byMode: loadProgressByMode(app.settings.quests) }, questLine: { expanded: [] },
+    clearTimeout, serializeByMode, prestigeEpochs: {}, api: { setConfig: patch => app.apply(patch) },
+  });
+  vm.runInContext(part(map, 'function saveQuestCfg(', 'let questItemSubmission'), ctx);
+  await ctx.saveQuestCfg(true);
+  app.flushSettingsSync();
+  const restored = boot(dir).settings.quests;
+  for (const [key, value] of Object.entries(ui)) assert.equal(restored[key], value, key);
+  const init = map.match(/setQuestPanelOpen\(quest\.ui\.panelOpen.*;/)[0];
+  assert.equal(vm.runInNewContext(init, { quest: { ui: restored }, window: { innerWidth: 900 },
+    setQuestPanelOpen: open => open }), true);
+});
+
+test('独立控件与主图快捷开关经增量合并和退出写回，保留档案、方案及嵌套开关', t => {
+  const dir = freshDir(t);
+  const app = boot(dir);
+  const patch = {
+    legendOpen: false, routeFaction: 'scav', uiScale: 1.2, mapRenderMode: 'tiles',
+    markerToggles: { ...app.settings.markerToggles, extract_pmc: false },
+    labelToggles: { ...app.settings.labelToggles, extract_pmc: false }, markerGroupScales: { player: 1.2 },
+    markerPins: { extract_pmc: true }, showTrader: false, carryReminder: false, privateQuests: true,
+    gameEdition: '蓝边', pveFaction: 'BEAR', pvpFaction: 'BEAR', nearQuestLimit: 0, trackNonFir: false,
+    libraryFontSize: 20, libraryTheme: 'wiki', questEdition: 'eod', questFaction: 'BEAR',
+    raidMinutes: { woods: 34 }, f3Display: { primary: 'bag', fir: false, plain: false, key: false },
+    backpackRecentOnly: true, backpackIgnored: ['item'], backpackFilters: { insured: false },
+    activePriceId: 'b', activePriceName: '备用', backpackPrices: { pve: { item: 10 } },
+    otherPricePlans: [{ id: 'a', name: '常用', prices: {} }],
+    hotkeyEnabled: { routeToggleHotkey: false, routeCompleteHotkey: false, miniSizeUpHotkey: true, miniSizeDownHotkey: false },
+  };
+  for (const [key, value] of Object.entries(patch)) app.apply({ [key]: value });
+  app.flushSettingsSync();
+  const restored = boot(dir).settings;
+  const controls = paint(restored);
+  for (const [key, value] of Object.entries(patch)) {
+    assert.deepEqual(JSON.parse(JSON.stringify(restored[key])), value, key);
+  }
+  assert.equal(controls('#f3-primary').value, 'bag');
+  assert.equal(controls('#demand-side').value, 'BEAR');
+  assert.equal(controls('#gameEdition').value, '蓝边');
+  assert.equal(controls('#nearQuestLimit').value, 0);
+  assert.equal(controls('#trackNonFir').checked, false);
+  assert.equal(controls('#price-filter').checked, true);
 });
 
 test('资料库重开仍按最后一次选择隐藏或显示远期任务', () => {

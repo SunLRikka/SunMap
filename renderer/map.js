@@ -1854,7 +1854,7 @@ function applyControlNow(sel) {
     quest.ui[key] = value;
     if (key === 'opacity') view.setQuestOpacity(Number(value) || 0.18);
     if (key === 'taskColors') { syncQuestLayer(); syncQuestColorStrips(); }
-    saveQuestCfg();
+    saveQuestCfg(true).catch(() => {});
     state.cfg = mergeSettings(state.cfg, setPath({}, field.path, value));
     return value;
   }
@@ -4744,18 +4744,18 @@ function initQuests() {
 
   const panel = $('#quest-panel');
   // 窄视口（高 DPI 缩放时 CSS 视口可能只有 ~950px）先收起，别把地图挤没了（与图例面板一致）
-  setQuestPanelOpen(quest.ui.open !== false && window.innerWidth >= 1180);
+  setQuestPanelOpen(quest.ui.panelOpen ?? (quest.ui.open !== false && window.innerWidth >= 1180));
 
   // 顶栏开关
-  $('#btn-quests').addEventListener('click', () => {
-    setQuestPanelOpen(panel.classList.contains('collapsed'));
-    saveQuestCfg();
-  });
+  const rememberPanel = open => {
+    // 自动定位任务会临时展开面板，只有手动操作才改变下次启动的偏好。
+    quest.ui.panelOpen = open;
+    setQuestPanelOpen(open);
+    saveQuestCfg(true).catch(() => {});
+  };
+  $('#btn-quests').addEventListener('click', () => rememberPanel(panel.classList.contains('collapsed')));
   $('#quest-edge').addEventListener('click', () => $('#btn-quests').click());
-  $('#quest-close').addEventListener('click', () => {
-    setQuestPanelOpen(false);
-    saveQuestCfg();
-  });
+  $('#quest-close').addEventListener('click', () => rememberPanel(false));
 
   // 日志识别任务：默认开；按钮只负责暂停/恢复。结果由主进程广播，按当前模式落地。
   const paintLogSync = () => {
@@ -8412,6 +8412,7 @@ function saveQuestCfg(immediate = false) {
       quests: {
         byMode,
         open: quest.ui.open !== false,
+        panelOpen: quest.ui.panelOpen,
         mapOnly: quest.ui.mapOnly !== false,
         locationOnly: quest.ui.locationOnly !== false,
         // 关键：必须带上 filtersRev。主进程 config:set 对 quests 是整体替换，
