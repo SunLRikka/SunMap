@@ -173,7 +173,7 @@ test('questsFingerprint：内容变了才变（状态推送很频繁，不能每
 
 test('mixed welcome snapshots preserve four peers, and incremental changes affect only their owner', async t => {
   const { pruneRoomToOnline } = await import('../renderer/common/room.js');
-  const client = new RC.RoomClient({ onLog() {} });
+  const client = new RC.RoomClient({ WebSocketImpl: class {}, onLog() {} });
   t.after(() => client.stopTimers());
   const receive = event => client.onMessage(JSON.stringify(event));
   const peers = [
@@ -248,7 +248,7 @@ test('接线：服务端 / 客户端 / 渲染层三处都要接上（任何一�
   assert.ok(mj.includes('qbadge mine'), '自己的勾选要有「我」角标');
   assert.ok(mj.includes('qbadge peer'), '队友的勾选要有名字角标');
   assert.ok(mj.includes('questShortName') || mj.includes('peerShortName'), '角标名字要截断（长昵称不能撑爆布局）');
-  assert.ok(mj.includes('quest-owner'), '展开明细要有一行"谁勾选"');
+  assert.ok(mj.includes("mine.textContent = '已接 你'") && mj.includes('name.append(\' \', mine)'), '本人接取合并到标题行');
   assert.ok(mj.includes('questOwnersText(owners)'), '明细要写具体是谁');
   assert.ok(mj.includes('队友已接 ${peerIdx.ids.size}'), '统计行要能看出队友勾了多少');
   assert.ok(mj.includes('尚未收到队友已接任务'), '没联机时开启该筛选要给解释');
@@ -260,7 +260,7 @@ test('接线：服务端 / 客户端 / 渲染层三处都要接上（任何一�
 
 test('队友只更新计划也要广播，旧服务端仅发送任务，清空计划覆盖旧状态', () => {
   const { RoomClient } = require('../src/room-client');
-  const client = new RoomClient({ onLog() {} });
+  const client = new RoomClient({ WebSocketImpl: class {}, onLog() {} });
   const sent = [];
   client.ws = { readyState: 1, send: data => sent.push(JSON.parse(data)) };
   client.cfg = { shareQuests: true };

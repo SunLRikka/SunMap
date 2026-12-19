@@ -8953,10 +8953,15 @@ let blockedQuestObjectives;
 function pushQuests() {
   if (!room || !settings) return;
   const progress = questSlice(settings, currentGameMode());
-  const ids = customQuestProgress.sharedChecked(progress.checked).filter(id =>
-    !ensureQuestCatalog().find(id) || ensureQuestTasks().some(task => task.id === id));
-  const selected = new Set(ids);
-  const tasks = selected.size ? ensureQuestTasks().filter(task => selected.has(task.id)) : [];
+  const selected = new Set(customQuestProgress.sharedChecked(progress.checked));
+  const skipped = new Set(questPlan?.hidden);
+  const finished = new Set(progress.completedObjectives);
+  const tasks = selected.size ? ensureQuestTasks().filter(task => {
+    if (!selected.has(task.id)) return false;
+    const pending = task.objectives?.filter(o => !finished.has(o.id)) || [];
+    return !pending.length || !pending.every(o => skipped.has(o.id));
+  }) : [];
+  const ids = tasks.map(task => task.id);
   const localTaskIds = new Set(tasks.filter(task => task.maps?.includes(state.mapId)
     || task.objectives?.some(objective => objective.maps?.includes(state.mapId)
       || [...(objective.zones || []), ...(objective.spots || [])].some(location => location.map === state.mapId)))

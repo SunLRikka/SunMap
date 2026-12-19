@@ -1721,6 +1721,9 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
 .quest-row-color.show { opacity: 1; }
 .quest-row-text { flex: 1; min-width: 0; }
 .quest-squad-badge { color: #7ee2d2; font-size: 11px; white-space: nowrap; }
+.quest-row-name .trader-portrait, .quest-identity .trader-portrait { width: 22px; height: 22px; margin-right: 5px; vertical-align: middle; }
+.quest-row-name .qbadge[hidden] { display: none; }
+.quest-row-name .quest-participation { white-space: nowrap; }
 .quest-row-name { font-size: 12px; color: var(--text); line-height: 1.35; }
 .quest-row.checked .quest-row-name { color: var(--accent); }
 .quest-row-sub { font-size: 10.5px; color: var(--muted); margin-top: 1px; }

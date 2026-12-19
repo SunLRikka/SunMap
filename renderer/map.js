@@ -10,7 +10,7 @@ import { appendBossDetails, bossWikiMediaUrl, findBossDetails, loadBossDetails }
 'use strict';
 
 import { MapView, MARKER_GROUPS, makeProjection, isNewLocation, rightPinSignature, bossGroupKey } from './common/map-view.js';
-import { optionalObjective, requiredMaps, questNumbers, roomQuestNumbers, roomQuestNumberQuery, compactObjectiveModel, questLocationGroups, questPanelWidth, filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, formatBringKeys, peerQuestIndex, checkedCountByMap as questCountsByMap } from './common/quest-filter.js';
+import { participationState, optionalObjective, requiredMaps, questNumbers, roomQuestNumbers, roomQuestNumberQuery, compactObjectiveModel, questLocationGroups, questPanelWidth, filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, formatBringKeys, peerQuestIndex, checkedCountByMap as questCountsByMap } from './common/quest-filter.js';
 import { peersSignature, peerInitial, sortPeers, roomHint as roomHintFor, pruneRoomToOnline } from './common/room.js';
 import { LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf, paintBackpackSettings, showSettingsPage } from './common/settings-live.js';
 import { chanceSpotsText } from './common/key-chance.js';
@@ -1053,7 +1053,11 @@ function traderPortrait(trader) {
   img.className = 'trader-portrait';
   img.dataset.slug = trader?.slug || '';
   img.alt = trader?.name || '商人';
-  img.title = '中键放大';
+  img.title = img.alt + ' · 点击放大';
+  img.addEventListener('click', event => {
+    event.stopPropagation();
+    openReferenceImage(img.src, img.alt, img);
+  });
   setPortrait(img, img.dataset.slug);
   return img;
 }
@@ -8943,6 +8947,52 @@ function questTraderSection(group, mapId) {
 }
 
 /** 单个任务行 */
+function syncParticipation(task) {
+  const { checked, indeterminate, ids } = participationState(task, quest.completedObjectives, quest.hiddenObjectives);
+  for (const box of document.querySelectorAll('.quest-task-skip')) {
+    if (box.dataset.taskId !== task.id) continue;
+    box.checked = checked;
+    box.indeterminate = indeterminate;
+    box.disabled = !ids.length;
+  }
+}
+
+function changeParticipation(task, ids, include) {
+  for (const id of ids) {
+    if (include) quest.hiddenObjectives.delete(id);
+    else quest.hiddenObjectives.add(id);
+  }
+  for (const control of document.querySelectorAll('.quest-skip')) {
+    if (control.dataset.taskId !== task.id || !ids.includes(control.dataset.objectiveId)) continue;
+    control.checked = include;
+    control.closest('.quest-obj')?.classList.toggle('obj-hidden', !include);
+  }
+  syncParticipation(task);
+  publishQuestPlan();
+  quest.lastDrawn = syncQuestLayer();
+  renderQuestCarry();
+  renderLegend();
+  renderMapSelect();
+}
+
+function participationControl(task) {
+  const label = document.createElement('label');
+  label.className = 'quest-participation';
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  box.className = 'quest-task-skip';
+  box.dataset.taskId = task.id;
+  const state = participationState(task, quest.completedObjectives, quest.hiddenObjectives);
+  box.checked = state.checked;
+  box.indeterminate = state.indeterminate;
+  box.disabled = !state.ids.length;
+  label.addEventListener('click', e => e.stopPropagation());
+  box.onchange = () => changeParticipation(task,
+    participationState(task, quest.completedObjectives, quest.hiddenObjectives).ids, box.checked);
+  label.append(box, '本局参与');
+  return label;
+}
+
 function questRow(task, mapId, opts = {}) {
   const row = document.createElement('div');
   const checked = quest.checked.has(task.id);
@@ -8963,6 +9013,7 @@ function questRow(task, mapId, opts = {}) {
     if (prestigeDone.has(task.id)) { box.checked = checked; blockPrestigeTask(task.id); return; }
     setQuestChecked(task.id, box.checked);
     row.classList.toggle('checked', box.checked);
+    mine.hidden = !box.checked;
     if (quest.ui.checkedOnly || quest.ui.showIgnored || quest.ui.showFailed) {
       // 「只看已勾选」开着：勾掉一个它就该从列表里消失，只能重画
       refreshQuests();
@@ -9034,8 +9085,7 @@ function questRow(task, mapId, opts = {}) {
   const mineChecked = quest.checked.has(task.id);
   const peerOwners = [...questOwnersOf(task.id)].filter(Boolean);
   const selfColor = memberColorValue(state.cfg?.memberColor) || SELF_MEMBER_COLOR;
-  const ownerBadge = (mineChecked ? `<span class="qbadge mine" style="color:${selfColor};border-color:${selfColor}99" title="我已接">我</span>` : '')
-    + peerOwners.map((pid) => {
+  const ownerBadge = peerOwners.map((pid) => {
       const nm = peerNameOf(pid);
       const col = effectiveMemberColor(state.room?.peers?.find(peer => peer.id === pid) || { id: pid });
       return `<span class="qbadge peer" style="color:${col};border-color:${col}99" title="${escapeHtml(nm)} 已接（展开看详情）">${escapeHtml(peerShortName(nm))}</span>`;
@@ -9048,6 +9098,15 @@ function questRow(task, mapId, opts = {}) {
     ${ownerBadge}
     ${bringBadge}
     ${locBadge}`;
+  const mine = document.createElement('span');
+  mine.className = 'qbadge mine';
+  mine.style.color = selfColor;
+  mine.textContent = '已接 你';
+  mine.hidden = !mineChecked;
+  const trader = quest.tradersById.get(task.trader);
+  if (trader?.slug) name.prepend(traderPortrait(trader));
+  name.append(' ', mine);
+  if (!questLine.done.has(task.id)) name.append(' ', participationControl(task));
   text.append(name, sub, badges);
   // 同一张图多个已勾选任务时，右侧「详情 / 完成」左边显示一条任务颜色。
   const colorStrip = document.createElement('span');
@@ -9302,17 +9361,7 @@ function questObjectives(task, mapId, focus = null) {
       include.addEventListener('change', event => {
         event.stopPropagation();
         if (!quest.tasksById.get(task.id)?.objectives?.some(objective => objective.id === o.id)) return;
-        if (include.checked) quest.hiddenObjectives.delete(o.id);
-        else quest.hiddenObjectives.add(o.id);
-        for (const control of document.querySelectorAll('.quest-skip')) {
-          if (control.dataset.taskId === task.id && control.dataset.objectiveId === o.id) {
-            control.checked = include.checked;
-            control.closest('.quest-obj')?.classList.toggle('obj-hidden', !include.checked);
-          }
-        }
-        publishQuestPlan();
-        quest.lastDrawn = syncQuestLayer();
-        renderQuestCarry();
+        changeParticipation(task, [o.id], include.checked);
       });
       participation.append(include, '本局参与');
       if (!complete(entry)) actions.append(participation);
@@ -9467,7 +9516,9 @@ function questObjectives(task, mapId, focus = null) {
       renderEntry(focusedEntry, mapId, focusedRows, focus.point);
     }
     const opened = new Set(groupNodes.filter(node => node.open).map(node => `${node.dataset.mapId}:${node.dataset.completed}`));
-    heading.textContent = focus ? '其他任务目标' : `待完成（${groups.current.length}）`;
+    const otherCount = new Set(groups.collapsed.filter(group => !group.completed)
+      .flatMap(group => group.entries.map(entry => entry.index))).size;
+    heading.textContent = `本图待完成（${groups.current.length}） · 其他地图待完成（${otherCount}）`;
     list.replaceChildren();
     groupNodes.length = 0;
     for (const entry of groups.current) renderEntry(entry, mapId, list);
@@ -9666,32 +9717,11 @@ function questRequirementsFor(task) {
 function questDetail(task, mapId) {
   const wrap = document.createElement('div');
   wrap.className = 'quest-detail';
-  const portraitTrader = quest.tradersById.get(task.trader);
-  if (portraitTrader?.slug) {
-    const identity = document.createElement('div');
-    identity.className = 'quest-identity';
-    identity.append(traderPortrait(portraitTrader), traderDisplayName(portraitTrader, state.cfg.communityNames !== false));
-    wrap.append(identity);
-  }
   // 最上面先给「进图要带」：钥匙 / 要带进图放置·使用的物品（黄色高亮，一眼能看到）
   const bring = questCarryForTask(task, mapId);
   if (!bring.empty) wrap.appendChild(questBringBox(bring));
   const inventoryPanel = questInventory.create(task.id, { onRows: items => objectives.coverCollection?.(items) });
   wrap.append(questRequirementsFor(task), inventoryPanel);
-  // 谁勾选的（自己 + 队友，房间共享了勾选才有队友）——展开就能看到具体是谁
-  const owners = questOwnersOf(task.id);
-  if (owners.size) {
-    const row = document.createElement('div');
-    row.className = 'quest-obj quest-owner';
-    const tag = document.createElement('span');
-    tag.className = 'quest-obj-type';
-    tag.textContent = '已接';
-    const txt = document.createElement('span');
-    txt.className = 'quest-obj-text';
-    txt.textContent = questOwnersText(owners);
-    row.append(tag, txt);
-    wrap.appendChild(row);
-  }
   const objectives = questObjectives(task, mapId);
   wrap.appendChild(objectives);
 
