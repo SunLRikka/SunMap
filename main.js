@@ -93,7 +93,7 @@ const { normalizeLocalRoute, normalizeTeamColor, normalizePeerColors } = require
 const { createRaidExtractCapture } = require('./src/raid-extracts-capture');
 const { createBackpackHud, backpackHudBounds, savedBackpackHudBounds, backpackGridLayout, backpackDismissKey,
   BACKPACK_HUD_MIN_WIDTH, BACKPACK_HUD_MIN_HEIGHT } = require('./src/backpack-hud');
-const { mergeHotkeyEnabled, isHotkeyEnabled, hotkeyEnabledPatch } = require('./src/hotkey-enabled');
+const { MAP_HOTKEY_DEFAULTS, migrateMapHotkeys, mergeHotkeyEnabled, isHotkeyEnabled, hotkeyEnabledPatch } = require('./src/hotkey-enabled');
 const { createRaidScreenshotJob } = require('./src/raid-screenshot-job');
 const { windowSnapshot, dispatchShot, healthAnchor } = require('./src/shot-pipeline');
 const { detectBackpackRegions, analyzeBackpackImage, bestBackpackPrice } = require('./src/backpack-value');
@@ -2940,7 +2940,7 @@ function clearGameHotkey(name) {
 }
 
 function applyRouteHotkeys() {
-  for (const [name, key, command] of [['routeToggleHotkey', 'Alt+R', 'toggle'], ['routeCompleteHotkey', 'Alt+T', 'complete']]) {
+  for (const [name, key, command] of [['routeToggleHotkey', MAP_HOTKEY_DEFAULTS.routeToggleHotkey, 'toggle'], ['routeCompleteHotkey', MAP_HOTKEY_DEFAULTS.routeCompleteHotkey, 'complete']]) {
     const info = applyHotkey(name, settings[name], key, () => {
       if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('route:command', command);
     });
@@ -3058,10 +3058,8 @@ function settingsDefaults() {
     miniClickThrough: true,
     // 小地图雷达开关的全局快捷键（默认 F6）
     miniHotkey: MINI_HOTKEY_DEFAULT,
-    routeToggleHotkey: 'Alt+R',
-    routeCompleteHotkey: 'Alt+T',
+    ...MAP_HOTKEY_DEFAULTS,
     hotkeyEnabled: {},
-    bigMapHotkey: 'F7',             // 大地图（用户 2026-11-23）：按一下几乎全屏打开，再按一下关
     // 2026-12-01 移除 bigmapOnlyWhenLocked（用户：「这个设置去掉，不生效」）：
     // 曾经的「仅在操作人物时打开大地图」在无边框/窗口模式下鼠标一直是锁的，
     // 判定不可靠，留着只会让人以为按了没反应。现在 F7 任何时候都能开。
@@ -3329,17 +3327,9 @@ function loadSettings() {
       merged[field] = accel;
     }
   }
-  // 大地图快捷键：上一版默认是 M（用户 2026-11-23 当天要求改成 F7）。
-  // 只要存档里还是 M，就当成"从没改过"迁移成 F7。
-  // **只迁移一次**（用户 2026-11-26：他主动把大地图设成 M，结果每次重启都被这段改回 F7）：
-  // 老存档没有 bigMapHotkeyMigrated 标记 → 迁移并把标记落盘；之后用户再设 M 就不会被动。
-  if (!merged.bigMapHotkeyMigrated) {
-    merged.bigMapHotkeyMigrated = true;
-    if (String(merged.bigMapHotkey || '').toUpperCase() === 'M') {
-      merged.bigMapHotkey = defaults.bigMapHotkey;
-      appLog('大地图快捷键从旧的默认 M 迁移到 ' + defaults.bigMapHotkey);
-    }
-  }
+  migrateMapHotkeys(merged);
+  // 保留旧迁移标记，以便识别当年迁移后的自定义 M。
+  merged.bigMapHotkeyMigrated = true;
   // 其它楼层的标记怎么画：认不出来的值回默认；老存档只有 showAllMarkers 的按它推导
   {
     const style = merged.offFloorStyle;
@@ -5993,7 +5983,7 @@ function startBigmapIdleTimer() {
     let visible = true;
     try { visible = bigmapWin.isVisible(); } catch {}
     if (visible) { startBigmapIdleTimer(); return; }   // 正在看，别关，重新计时
-    appLog(`[bigmap] 常驻超时（${bigmapIdleHuman()}没打开）→ 释放窗口，下次按 F7 重新建`);
+    appLog(`[bigmap] 常驻超时（${bigmapIdleHuman()}没打开）→ 释放窗口，下次打开时重新建`);
     try { bigmapWin.close(); } catch {}
     bigmapWin = null;
     stopBigmapFocusWatch();
@@ -8306,7 +8296,7 @@ function setupIpc() {
     if (patch && (Object.prototype.hasOwnProperty.call(patch, 'miniHotkey') || Object.hasOwn(patch.hotkeyEnabled || {}, 'miniHotkey'))) applyMiniHotkey(settings.miniHotkey);
     if (['routeToggleHotkey', 'routeCompleteHotkey'].some(k => Object.hasOwn(patch || {}, k) || Object.hasOwn(patch?.hotkeyEnabled || {}, k))) applyRouteHotkeys();
     if (Object.hasOwn(patch || {}, 'bigMapHotkey') || Object.hasOwn(patch?.hotkeyEnabled || {}, 'bigMapHotkey')) {
-      const info = applyHotkey('bigMapHotkey', settings.bigMapHotkey, 'F7', (o) => toggleBigMap(true, o));
+      const info = applyHotkey('bigMapHotkey', settings.bigMapHotkey, MAP_HOTKEY_DEFAULTS.bigMapHotkey, (o) => toggleBigMap(true, o));
       broadcast({ bigMapHotkey: info });
     }
     // 房间配置变了（开关/地址/房间号/昵称/共享项）才重新握手
@@ -8475,14 +8465,14 @@ function setupIpc() {
     return { up: settings.miniSizeUpHotkey, down: settings.miniSizeDownHotkey };
   });
   ipcMain.handle('bigmap:set-hotkey', (_e, input) => {
-    const info = applyHotkey('bigMapHotkey', input, 'F7', (o) => { toggleBigMap(true, o); });
+    const info = applyHotkey('bigMapHotkey', input, MAP_HOTKEY_DEFAULTS.bigMapHotkey, (o) => { toggleBigMap(true, o); });
     try { broadcast({ bigMapHotkey: info }); } catch {}
     return info;
   });
   ipcMain.handle('mini:resize-by', (_e, deltaY) => resizeMiniBy(deltaY));
   // 主界面「三狗报告」按钮：强制拉一次（不走 5 分钟缓存），把原始上报交给渲染层
-  ipcMain.handle('goon:reports', async () => {
-    const c = await refreshGoon(true);
+  ipcMain.handle('goon:reports', async (_e, force = true) => {
+    const c = await refreshGoon(force !== false);
     // 用当前显示的地图算一遍命中（弹窗里要标黄"你这张图"那几行）。
     // 手动查看不弹提醒、不写 goonAlertedRaid —— 用户只是点了下按钮，不代表在匹配。
     const cur = state.mapId ? mapsData.getById(state.mapId) : null;
@@ -10072,7 +10062,7 @@ app.whenReady().then(async () => {
   // 小地图雷达开关（默认 F6）：按一下等同顶栏「小地图雷达」按钮
   applyMiniHotkey(settings.miniHotkey);
   applyRouteHotkeys();
-  applyHotkey('bigMapHotkey', settings.bigMapHotkey, 'F7', (o) => { toggleBigMap(true, o); });
+  applyHotkey('bigMapHotkey', settings.bigMapHotkey, MAP_HOTKEY_DEFAULTS.bigMapHotkey, (o) => { toggleBigMap(true, o); });
   // 系统热键在桌面和 SunMap 的 DOM 派发间切换。
   syncSystemHotkeysForForeground();
   app.on('browser-window-focus', () => {

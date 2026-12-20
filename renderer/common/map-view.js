@@ -836,7 +836,7 @@ export class MapView {
     this.markerLabelScale = 1;   // 图标名字大小乘数（设置项；「SCAV营地（合作撤离点）」这种）
     this.measureMode = false;    // 尺子测距
     this.measurePoints = [];     // [{x,z}]
-    this.measurePending = false;
+    this.measureCursor = null;
     // 右键标点：现在是**连续路径**，但保留 {x,z,path} 形状兼容旧状态。
     // path 是世界坐标点集；x/z 永远是最后一个点，方便旧代码/日志读。
     this.rightPin = null;        // {x, z, path:[{x,z},...]}
@@ -1015,9 +1015,13 @@ export class MapView {
         // 单击（非拖拽、且非标记点）：队友标记点了就跳过去，标记点/空白处交给尺子
         const onMarker = e.target instanceof Element && e.target.closest('.map-marker, .right-pin');
         const peerEl = e.target instanceof Element ? e.target.closest('.peer-mark') : null;
-        if (moved < 5 && !onMarker && !peerEl && e.button === 0 && this.el.contains(e.target) && this.onCalloutPoint) {
+        if (moved < 5 && e.button === 0 && this.el.contains(e.target) && this.onCalloutPoint) {
           const point = this.#clientToWorld(e.clientX, e.clientY);
           if (point) this.onCalloutPoint(this.#calloutPoint(point));
+          return;
+        }
+        if (moved < 5 && e.button === 0 && this.measureMode && this.el.contains(e.target)) {
+          this.#mapClick(e.clientX, e.clientY);
           return;
         }
         if (moved < 5 && peerEl) { this.#peerClick(peerEl.getAttribute('data-peer')); return; }
@@ -1039,9 +1043,19 @@ export class MapView {
       this.el.addEventListener('mousedown', (e) => {
         if (e.button !== 2) return;
         cancelRightHold();
+        if (this.onCalloutPoint) {
+          this.onCalloutCancel?.();
+          return;
+        }
+        if (this.measureMode) {
+          this.measureCursor = null;
+          this.setMeasureMode(false);
+          return;
+        }
         if (this.drawMode) {
           e.preventDefault();
           this.finishDraw();
+          this.setDrawMode(null);
           return;
         }
         if (!this.proj) return;
@@ -1072,13 +1086,9 @@ export class MapView {
           this.onCalloutContext({ point, marker, x: e.clientX, y: e.clientY, hasPin: !!this.rightPin?.path?.length });
         } else if (!this.onCalloutContext) this.popRightPin();
       });
-      // 双击放大（以光标为中心）；标注的"路径"工具下调成"结束这条路径"
+      // 绘制期间双击仍按取点处理。
       this.el.addEventListener('dblclick', (e) => {
-        if (this.drawMode) {
-          e.preventDefault();
-          this.finishDraw();
-          return;
-        }
+        if (this.drawMode || this.measureMode || this.onCalloutPoint) return;
         const rect = this.el.getBoundingClientRect();
         this.#zoomAt(e.clientX - rect.left, e.clientY - rect.top, 1.6);
       });
@@ -1090,7 +1100,7 @@ export class MapView {
       this.#zoomAt(e.clientX - rect.left, e.clientY - rect.top, factor);
     }, { passive: false });
     this.el.addEventListener('mousemove', e => {
-      if (!this.measureMode || !this.measurePoints.length || !this.proj || !this.overlaySvg) return;
+      if (!this.measureMode || this.measurePoints.length !== 1 || !this.proj || !this.overlaySvg) return;
       const r = this.el.getBoundingClientRect();
       const p = this.#screenToWorld(e.clientX - r.left, e.clientY - r.top, r);
       if (p) this.measureCursor = this.proj.unproject(p.px, p.py);
@@ -1099,11 +1109,20 @@ export class MapView {
     window.addEventListener('keydown', (e) => {
       if (isEditableKeyEvent(e)) return;
       if (e.key === 'Escape') {
+        if (this.onCalloutPoint) {
+          this.onCalloutCancel?.();
+          e.preventDefault();
+          return;
+        }
+        if (this.measureMode || this.measurePoints.length) {
+          this.measurePoints = [];
+          this.setMeasureMode(false);
+          e.preventDefault();
+          return;
+        }
         const drawing = Boolean(this.drawMode);
         const routeActive = !drawing && (this.#routeStartPick || this.#route);
-        const handled = drawing || routeActive || this.questFocus || this.measurePoints.length || this.measurePending;
-        this.measurePoints = [];
-        this.measurePending = false;
+        const handled = drawing || routeActive || this.questFocus;
         if (drawing) this.cancelDraw();
         else {
           this.clearQuestFocus();
@@ -1114,9 +1133,6 @@ export class MapView {
         }
         if (handled) e.preventDefault();
         this.#renderOverlay();
-      } else if (e.key === 'Enter' && this.drawMode) {
-        e.preventDefault();
-        this.finishDraw();
       }
     });
   }
@@ -1191,8 +1207,8 @@ export class MapView {
       const wp = this.proj ? this.proj.unproject(p.px, p.py) : null;
       if (wp) {
         this.measureCursor = null;
+        if (this.measurePoints.length === 2) this.measurePoints = [];
         this.measurePoints.push({ x: wp.x, z: wp.z });
-        this.measurePending = true;
         this.#renderOverlay();
         this.#emitView();
       }
@@ -1239,10 +1255,14 @@ export class MapView {
   /** 尺子测距开关 */
   setMeasureMode(on) {
     this.measureMode = !!on;
-    if (!on) {
+    if (on) {
+      this.setDrawMode(null);
+      this.cancelRouteStartPick('measure');
+      this.onCalloutCancel?.();
       this.measurePoints = [];
-      this.measurePending = false;
-    }
+    } else if (this.measurePoints.length < 2) this.measurePoints = [];
+    this.measureCursor = null;
+    this.el.classList.toggle('measuring', this.measureMode);
     this.#renderOverlay();
     if (this.onMeasureModeChange) this.onMeasureModeChange(this.measureMode);
   }
@@ -1330,6 +1350,9 @@ export class MapView {
     if (prevId && detail && prevId !== detail.id) {
       this.rightPin = null;
       this.rightPinKey = null; // 强制下一帧重建节点，别拿旧图的指纹当"没变"
+      this.measurePoints = [];
+      this.setMeasureMode(false);
+      this.revealSwitch(null);
     }
     // 钥匙连线也是按图算的（门和刷新点都在同一张图上才有意义）
     this.keyLink = null;
@@ -1679,7 +1702,7 @@ export class MapView {
   // ------------------------------------------------------------------ 手动标注
   /** 开/关标注模式：tool = pen|path|line|arrow|ellipse|rect|erase */
   setDrawMode(mode) {
-    this.finishDraw();
+    this.#resetAnnoDraft();
     this.#applyDrawMode(mode);
   }
 
@@ -1698,9 +1721,8 @@ export class MapView {
     this.#resetAnnoDraft();
     if (this.drawMode) {
       this.cancelRouteStartPick('draw-mode');
-      this.measureMode = false;
-      this.measurePoints = [];
-      this.measurePending = false;
+      this.onCalloutCancel?.();
+      this.setMeasureMode(false);
       // 进标注要关掉"定位跟随"，否则定位一到视野就跳走，画不成。
       // 但退出时必须还原（否则用户只是点了个工具，地图从此再也不自动居中）。
       if (this._followBeforeDraw == null) this._followBeforeDraw = this.follow;
@@ -1780,10 +1802,9 @@ export class MapView {
     return this.finishDraw();
   }
 
-  /** Complete the current stroke, keeping the selected tool active. */
+  /** Commit a confirmed stroke. Pointer handlers decide when to exit drawing mode. */
   finishDraw() {
     const draft = this._annoDraft;
-    const moved = this._annoMoved;
     this.#resetAnnoDraft();
     if (!draft) return false;
     const pts = draft.pts;
@@ -1792,7 +1813,7 @@ export class MapView {
     const distinct = pts.length > 1 && pts.some((p) => p.x !== first.x || p.z !== first.z);
     const area = draft.kind !== 'ellipse' && draft.kind !== 'rect' ||
       (first.x !== last.x && first.z !== last.z);
-    if (!distinct || !area || (draft.kind !== 'path' && moved < 4)) {
+    if (!distinct || !area) {
       this.#renderOverlay();
       return false;
     }
@@ -1840,7 +1861,13 @@ export class MapView {
       }
       return;
     }
-    if (tool === 'path') {
+    if (this._annoDraft && tool !== 'path' && tool !== 'pen') {
+      this._annoActive = true;
+      this.#drawMove(e);
+      this._annoActive = false;
+      return;
+    }
+    if (tool === 'path' || tool === 'pen') {
       if (!this._annoDraft) this._annoDraft = { kind: tool, color, width, pts: [w] };
       else {
         const pts = this._annoDraft.pts;
@@ -1852,6 +1879,7 @@ export class MapView {
         if (Math.hypot(e.clientX - rect.left - screen.x, e.clientY - rect.top - screen.y) >= 4) pts.push(w);
       }
       this._annoPathPreview = w;
+      if (tool === 'pen') this._annoActive = true;
     } else {
       this._annoDraft = { kind: tool, color, width, pts: [w] };
       this._annoActive = true;
@@ -1870,7 +1898,7 @@ export class MapView {
       this._annoPathPreview = w;
     } else {
       const down = this._annoDown;
-      this._annoMoved = Math.max(this._annoMoved, Math.hypot(e.clientX - down.x, e.clientY - down.y));
+      if (down) this._annoMoved = Math.max(this._annoMoved, Math.hypot(e.clientX - down.x, e.clientY - down.y));
       if (d.kind === 'pen') {
         const last = d.pts[d.pts.length - 1];
         if (last.x !== w.x || last.z !== w.z) d.pts.push(w);
@@ -1884,7 +1912,7 @@ export class MapView {
     if (!this._annoActive || !this._annoDraft) return;
     // Capture the actual release position, even without an intervening mousemove.
     this.#drawMove(e);
-    this.finishDraw();
+    if (this._annoDraft.kind === 'pen' || this._annoMoved >= 4) this._annoActive = false;
   }
 
   /** 世界坐标 -> 屏幕点（含椭圆/矩形的采样展开） */
@@ -2103,15 +2131,15 @@ export class MapView {
     this.annoLayer.innerHTML = '';
     if (!this.proj) return;
     const frag = document.createDocumentFragment();
-    if (!this.#off('anno')) {
+    if (this.drawMode || !this.#off('anno')) {
       for (const s of this.annos) frag.appendChild(this.#annoNode({ ...s, color: this.memberColor || SELF_MEMBER_COLOR }, false));
-      if (this._annoDraft) {
+    }
+    if (this._annoDraft) {
         const draft = this._annoDraft;
         const preview = draft.kind === 'path' && this._annoPathPreview
           ? { ...draft, pts: [...draft.pts, this._annoPathPreview] }
           : draft;
         frag.appendChild(this.#annoNode({ ...preview, color: this.memberColor || SELF_MEMBER_COLOR }, true));
-      }
     }
     // 队友画的标注：颜色统一用"那个人的颜色"，这样一眼能看出是谁画的
     for (const s of this.peerAnnos) {
@@ -2124,6 +2152,16 @@ export class MapView {
   /** 一笔 -> SVG 节点（椭圆/矩形用多边形，其余用折线） */
   #annoNode(stroke, draft, cls) {
     const sp = this.#annoScreenPts(stroke);
+    if (draft && sp.length && sp.every(p => p.x === sp[0].x && p.y === sp[0].y)) {
+      const point = document.createElementNS(NS, 'circle');
+      point.setAttribute('class', 'anno-draft');
+      point.setAttribute('cx', sp[0].x);
+      point.setAttribute('cy', sp[0].y);
+      point.setAttribute('r', Math.max(2, clampAnnoWidth(stroke.width) / 2));
+      point.setAttribute('fill', stroke.color);
+      point.setAttribute('pointer-events', 'none');
+      return point;
+    }
     const closed = stroke.kind === 'ellipse' || stroke.kind === 'rect';
     const el = document.createElementNS(ns(), closed ? 'polygon' : 'polyline');
     el.setAttribute('points', sp.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
@@ -2261,6 +2299,7 @@ export class MapView {
 
   /** 某个图例开关是否被关掉（缺省 = 显示；"地图上出现什么，图例里就必须有什么"这条约束靠它统一） */
   #off(key) {
+    if (key === 'wikiTask' || key === 'wikiOther' || key.startsWith('season:')) return true;
     // 室内地名是后加的分组，老存档里没有这个键：**跟着「地名」走**。
     // 否则 label:false 的老用户（默认就是关的）升级后会突然冒出一屏店名 —— 升级前后必须一模一样。
     if (key === 'labelUpper' && this.markerToggles && !('labelUpper' in this.markerToggles)) {
@@ -3211,7 +3250,7 @@ export class MapView {
       if (m.callout || m.landmarkKey) el.aquaMarker = m;
       el.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.onMarkerClick && this.onMarkerClick(m);
+        if (!this.measureMode && !this.drawMode) this.onMarkerClick?.(m);
       });
       // 任务点（quest:zone / quest:spot / 队友勾的任务 quest:peer:*）走高优先级层
       const isQuestMark = String(m.group || '').startsWith('quest:');
@@ -3762,9 +3801,8 @@ export class MapView {
   #renderMeasure() {
     const g = this.overlaySvg.querySelector('#measure-layer');
     if (g) g.remove();
-    if (!this.measureMode || this.measurePoints.length === 0) {
+    if (this.measurePoints.length === 0) {
       this.measureCursor = null;
-      if (this.measureMode) this.onMeasure?.(0);
       return;
     }
     const nsx = ns();
@@ -3776,8 +3814,7 @@ export class MapView {
       const px = this.proj.project(p.x, p.z);
       return this.#worldToScreen(px.x, px.y);
     });
-    const { segment, total } = distances(points);
-    this.onMeasure?.(total);
+    const { total } = distances(points);
     if (pts.length >= 2) {
       const add = (tag, attrs) => {
         const node = document.createElementNS(nsx, tag);
@@ -3788,7 +3825,7 @@ export class MapView {
       add('polyline', { points: pts.map(p => p.x + ',' + p.y).join(' '), stroke: '#fbbf24', fill: 'none', 'stroke-width': 2 });
       const { width, height } = this.el.getBoundingClientRect();
       const middle = clippedMiddle(pts.at(-2), pts.at(-1), width, height);
-      const content = '本段 ' + Math.round(segment) + 'm · 总计 ' + Math.round(total) + 'm';
+      const content = Math.round(total) + ' 米';
       const half = textWidth(content, 13) / 2 + 11;
       const pill = (p, offset) => {
         const x = Math.max(half, Math.min(width - half, p.x));
@@ -3797,7 +3834,6 @@ export class MapView {
         add('text', { x, y: y+5, fill: '#fff', 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 700 }).textContent = content;
       };
       if (middle) pill(middle, -19);
-      if (this.measureCursor) pill(pts.at(-1), 19);
     }
     for (const [i, p] of pts.entries()) {
       const c = document.createElementNS(nsx, 'circle');
@@ -3949,8 +3985,11 @@ export class MapView {
     const end = this.#route?.points.at(-1) || this.radarRouteEnd;
     for (const m of this.markerCache) {
       // 用 #off 而不是直接读 markerToggles：室内地名在"老存档没这个键"时要跟着「地名」走
-      const forced = m.extractIds && (m.extractIds.some(id => statuses?.has(id)) ||
-        (end?.x === m.x && end.z === m.z));
+      const revealedSwitch = this.revealedSwitch?.detail === this.detail && m.group === 'switch'
+        && m.x === this.revealedSwitch.marker.x && m.z === this.revealedSwitch.marker.z
+        && m.y === this.revealedSwitch.marker.y;
+      const forced = revealedSwitch || (m.extractIds && (m.extractIds.some(id => statuses?.has(id)) ||
+        (end?.x === m.x && end.z === m.z)));
       if (!forced && this.#off(m.group)) continue;
       if (m.group === 'wikiKey' && !keyMatches(m, this.keyFilter)) continue;
       if (m.group === 'wikiDoll' && !dollMatches(m, this.dollCategories)) continue;
@@ -4025,6 +4064,26 @@ export class MapView {
   }
 
   floorForMarker(marker) { return this.#markerFloorLayer(marker); }
+
+  markerFloorSelection(marker) {
+    if (!Number.isFinite(marker.y) && !marker.wikiFloorLayer) return null;
+    const floor = this.#markerFloorLayer(marker);
+    return floor !== this.#resolveFloorLayer() && this.floors.some(layer => layer.key === floor)
+      ? floor : null;
+  }
+
+  linkedSwitch(target) {
+    if (!this.markerCache) this.markerCache = this.#buildMarkers();
+    return this.markerCache.find(marker => marker.group === 'switch'
+      && marker.x === target.x && marker.z === target.z && marker.y === target.y);
+  }
+
+  revealSwitch(marker) {
+    const reveal = marker ? { marker, detail: this.detail } : null;
+    if (this.revealedSwitch?.marker === marker) return;
+    this.revealedSwitch = reveal;
+    this.#renderOverlay();
+  }
 
   /** 构建当前地图的标记列表（含分组/坐标/颜色），并缓存计数供图例使用 */
   #buildMarkers() {
@@ -4436,33 +4495,6 @@ export class MapView {
       items: ['hazard', 'weapon'].map(entry).filter(Boolean),
     });
 
-    // 5) 赛季文件刷点（版本活动找东西，按文件类型分开开关）
-    const season = [];
-    for (const key of Object.keys(counts)) {
-      if (!key.startsWith('season:')) continue;
-      const type = key.slice(7);
-      const meta = Object.values(this.seasonTypes || {}).find((t) => t && t.type === type) || null;
-      const icons = this.#legendIcons(key);
-      season.push({
-        id: key,
-        label: meta?.name || type,
-        shortLabel: meta?.shortName || type,
-        icon: icons[0] || meta?.icon || `season_${type}.webp`,
-        icons: icons.length ? icons : [meta?.icon || `season_${type}.webp`],
-        color: meta?.color || '#f59e0b',
-        count: counts[key],
-      });
-    }
-    if (season.length) {
-      const order = Object.values(this.seasonTypes || {}).map((t) => t.type);
-      season.sort((a, b) => order.indexOf(a.id.slice(7)) - order.indexOf(b.id.slice(7)));
-      groups.push({
-        id: 'g-season',
-        label: `赛季文件刷点${this.seasonNo ? `（赛季 ${this.seasonNo}）` : ''}`,
-        items: season,
-      });
-    }
-
     // 6) 物资箱 · 散落物资
     const loot = [];
     for (const key of Object.keys(counts)) {
@@ -4476,7 +4508,6 @@ export class MapView {
     if (loot.length) groups.push({ id: 'g-loot', label: '物资箱 · 散落物资', items: loot });
 
     groups.push({ id: 'g-wiki-doll', label: MARKER_GROUPS.wikiDoll.label, items: [entry('wikiDoll')].filter(Boolean) });
-    groups.push({ id: 'g-wiki-guides', label: 'Wiki 指引', items: ['wikiTask', 'wikiOther'].map(entry).filter(Boolean) });
     groups.push({ id: 'g-wiki-key', label: MARKER_GROUPS.wikiKey.label, items: [entry('wikiKey')].filter(Boolean) });
 
     // 7) 地名（户外 + 室内；室内那行只在真有室内地名时才出现 —— entry 计数为 0 会返回 null）

@@ -18,6 +18,8 @@ class FakeNode {
     for (const fn of this.listeners.get(type) || []) fn(event);
     return event;
   }
+  contains(node) { return node === this; }
+  closest() { return null; }
   appendChild(node) { return node; }
   querySelector(key) {
     if (!this.children.has(key)) this.children.set(key, new FakeNode());
@@ -30,7 +32,7 @@ class FakeNode {
 async function fixture(t) {
   const { MapView } = await import('../renderer/common/map-view.js');
   const win = new FakeNode();
-  const globals = { window: win, document: { createElement: () => new FakeNode(),
+  const globals = { window: win, Element: FakeNode, cancelAnimationFrame() {}, document: { createElement: () => new FakeNode(),
     createElementNS: () => new FakeNode() }, requestAnimationFrame: () => 1 };
   for (const [key, value] of Object.entries(globals)) {
     const original = globalThis[key];
@@ -52,30 +54,23 @@ async function fixture(t) {
   return { view, changes, modes, down, move, up, click, key, tool };
 }
 
-test('path uses confirmed vertices only and finishes once on double-click, Enter, right-click or tool change', async t => {
+test('right click commits confirmed path vertices and exits drawing', async t => {
   const { view, changes, click, move, down, up, key, tool } = await fixture(t);
-  for (const finish of [
-    () => { click(20, 10); view.el.dispatch('dblclick'); },
-    () => key('Enter'),
-    () => { down(70, 70, 2); up(70, 70, { button: 2 }); },
-    () => tool('line'),
-    () => view.setDrawMode(null),
-  ]) {
-    tool('path');
-    click(0, 0);
-    click(20, 10);
-    move(40, 50);
-    const count = changes.length;
-    finish();
-    assert.equal(changes.length, count + 1);
-    assert.deepEqual(view.annos.at(-1).pts, [{ x: 0, z: 0 }, { x: 20, z: 10 }]);
-    assert.ok(view.annos.at(-1).id);
-    assert.equal(view.finishDraw(), false);
-  }
-  assert.equal(new Set(view.annos.map(s => s.id)).size, 5);
+  tool('path');
+  click(0, 0);
+  click(20, 10);
+  move(40, 50);
+  key('Enter');
+  view.el.dispatch('dblclick');
+  assert.equal(changes.length, 0);
+  down(70, 70, 2); up(70, 70, { button: 2 });
+  assert.equal(changes.length, 1);
+  assert.deepEqual(view.annos.at(-1).pts, [{ x: 0, z: 0 }, { x: 20, z: 10 }]);
+  assert.ok(view.annos.at(-1).id);
+  assert.equal(view.drawMode, null);
   assert.equal(view.rightPin, null);
-  tool('path'); click(0, 0); move(20, 20); key('Enter');
-  assert.equal(view.annos.length, 5, 'hover is not a second confirmed vertex');
+  tool('path'); click(0, 0); move(20, 20); down(30, 30, 2);
+  assert.equal(view.annos.length, 1, 'hover is not a second confirmed vertex');
 });
 
 test('Escape and cancel discard drafts, restore follow and clear location once', async t => {
@@ -108,22 +103,21 @@ test('Escape and cancel discard drafts, restore follow and clear location once',
   assert.equal(view.drawMode.tool, 'line');
 });
 
-test('pen and shapes commit actual endpoint on release or valid partial stroke on finish', async t => {
-  const { view, changes, down, move, up, key, tool } = await fixture(t);
+test('pen and shapes hold a draft until right click', async t => {
+  const { view, changes, down, up, tool } = await fixture(t);
   for (const kind of ['pen', 'line', 'arrow', 'ellipse', 'rect']) {
-    tool(kind); down(0, 0); up(0, 0);
+    tool(kind);
     const count = view.annos.length;
     down(0, 0); up(20, 10, { shiftKey: kind === 'ellipse' });
+    assert.equal(view.annos.length, count);
+    down(40, 40, 2);
     assert.equal(view.annos.length, count + 1);
+    assert.equal(view.drawMode, null);
     assert.equal(view.annos.at(-1).kind, kind);
     assert.deepEqual(view.annos.at(-1).pts.at(-1), { x: 20, z: kind === 'ellipse' ? 20 : 10 });
-    down(25, 25); move(45, 45); key('Enter'); up(80, 80);
-    assert.equal(view.annos.length, count + 2);
-    assert.deepEqual(view.annos.at(-1).pts.at(-1), { x: 45, z: 45 });
   }
-  assert.equal(changes.length, 10);
-  tool('rect'); down(0, 0); up(20, 0);
-  assert.equal(changes.length, 10, 'zero-area rect is discarded');
+  tool('rect'); down(0, 0); up(20, 0); down(35, 40, 2);
+  assert.equal(changes.length, 5, 'zero-area rect is discarded');
 });
 
 test('undo and clear discard drafts, erase only local saved strokes, and changes report complete ID snapshots', async t => {
@@ -148,4 +142,34 @@ test('undo and clear discard drafts, erase only local saved strokes, and changes
   assert.deepEqual(changes.at(-1), []);
   assert.equal(view.finishDraw(), false);
   assert.equal(changes.length, 3);
+});
+
+test('ruler takes two points, keeps the fixed measurement after right click and clears on Escape', async t => {
+  const { view, down, up, key } = await fixture(t);
+  const pick = (x, y) => {
+    down(x, y);
+    up(x, y, { target: view.el });
+  };
+  view.setMeasureMode(true);
+  pick(0, 0);
+  pick(30, 40);
+  down(20, 10, 2);
+  assert.equal(view.measureMode, false);
+  assert.deepEqual(view.measurePoints, [{ x: 0, z: 0 }, { x: 30, z: 40 }]);
+  assert.equal(view.rightPin, null);
+  key('Escape');
+  assert.deepEqual(view.measurePoints, []);
+});
+
+test('right click and Escape cancel an active callout pick without adding a map pin', async t => {
+  const { view, down, key } = await fixture(t);
+  const pick = () => assert.fail('unexpected callout');
+  view.onCalloutCancel = () => { view.onCalloutPoint = null; };
+  view.onCalloutPoint = pick;
+  down(0, 0, 2);
+  assert.equal(view.onCalloutPoint, null);
+  assert.equal(view.rightPin, null);
+  view.onCalloutPoint = pick;
+  assert.equal(key('Escape').defaultPrevented, true);
+  assert.equal(view.onCalloutPoint, null);
 });

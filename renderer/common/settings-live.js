@@ -139,6 +139,7 @@ export const LIVE_FIELDS = [
 
 /** 设置页里"只做事、不写配置"的控件（选了目录、打开文件夹、按下按键捕获…） */
 export const LIVE_ACTIONS = [
+  '#raid-minutes-reset',
   '#set-library-font-size', '#set-library-theme', // 和资料库共用即时预览与保存逻辑。
   '#name-entry-add', '#name-scheme-save', '#name-scheme-import', '#name-scheme-export', '#name-scheme-delete',
   '#set-logs-pick', '#set-logs-open', '#set-shots-pick', '#set-shots-open',
@@ -258,7 +259,7 @@ export function bindHotkeyEnableControls(doc, api) {
     const label = doc.createElement('label');
     const input = doc.createElement('input');
     input.type = 'checkbox';
-    input.checked = true;
+    input.checked = key !== 'bigMapHotkey';
     input.setAttribute('aria-label', `启用${name}快捷键`);
     label.className = 'row hotkey-enabled';
     if (key === 'miniSizeUpHotkey' || key === 'miniSizeDownHotkey') input.checked = false;
@@ -276,7 +277,7 @@ export function bindHotkeyEnableControls(doc, api) {
   function paint(config) {
     for (const { key, input } of controls) {
       const enabled = config?.hotkeyEnabled?.[key];
-      const defaultEnabled = key === 'miniSizeUpHotkey' || key === 'miniSizeDownHotkey' ? config?.miniSizeHotkeys === true : true;
+      const defaultEnabled = key === 'miniSizeUpHotkey' || key === 'miniSizeDownHotkey' ? config?.miniSizeHotkeys === true : key !== 'bigMapHotkey';
       input.checked = typeof enabled === 'boolean' ? enabled : defaultEnabled;
     }
     if (miniSize) {

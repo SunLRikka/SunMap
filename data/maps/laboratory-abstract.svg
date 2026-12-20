@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="6.925000000000011 28.674999999999926 163.3 119.02500000000006">
+  <!-- 底图来自中文 Wiki，按独立门锁匹配拟合世界坐标，保留瓦片的原投影和范围。 -->
+  <g data-layer="一层">
+    <image href="app://data/maps/laboratory-floor-1.svg" x="15.756730" y="28.482797" width="142.179550" height="119.971878" preserveAspectRatio="none"/>
+  </g>
+  <g data-layer="Second Level">
+    <image href="app://data/maps/laboratory-floor-2.svg" x="15.756730" y="28.482797" width="142.179550" height="119.971878" preserveAspectRatio="none"/>
+  </g>
+  <g data-layer="Technical">
+    <image href="app://data/maps/laboratory-floor--1.svg" x="15.756730" y="28.482797" width="142.179550" height="119.971878" preserveAspectRatio="none"/>
+  </g>
+</svg>

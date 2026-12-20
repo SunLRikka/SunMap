@@ -8,21 +8,11 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf-8');
 
-test('报告弹窗里有「打开提示」，按 goonAlert 显示/隐藏', () => {
+test('自动三狗提示开关继续在设置中生效，手动报告可单独查看', () => {
   const html = read('renderer/map.html');
-  assert.match(html, /id="goon-alert-enable"[^>]*hidden/, '按钮不存在或默认没藏');
-
+  const main = read('main.js');
   const js = read('renderer/map.js');
-  assert.match(js, /let alertOff = !!\(state\.cfg && state\.cfg\.goonAlert === false\)/, '没判断开关状态');
-  assert.match(js, /await api\.getConfig\(\)/, '缺字段时没现拉配置');
-  assert.match(js, /\$\('#goon-alert-enable'\)\.hidden = !alertOff;/, '没按状态显示');
-  assert.match(js, /\$\('#goon-alert-never'\)\.hidden = !!alertOff;/, '没把「不再提示」藏起来');
-});
-
-test('点「打开提示」= 重新写 goonAlert: true', () => {
-  const js = read('renderer/map.js');
-  const seg = js.slice(js.indexOf("$('#goon-alert-enable')?.addEventListener"), js.indexOf("$('#goon-alert-never')?.addEventListener"));
-  assert.match(seg, /api\.setConfig\(\{ goonAlert: true \}\)/, '没写配置');
-  assert.match(seg, /\$\('#set-goon-alert'\)\.checked = true;/, '设置页的勾没同步');
-  assert.match(seg, /state\.cfg\.goonAlert = true;/, '本地状态没同步');
+  assert.match(html, /id="set-goon-alert"/);
+  assert.ok(main.includes('if (!settings || settings.goonAlert === false) return'));
+  assert.ok(js.includes('showGoonAlert(await api.goonReports(), true)'));
 });

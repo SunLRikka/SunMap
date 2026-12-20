@@ -258,3 +258,38 @@ test('中心区共用边界由数据楼层顺序判定，二层和三层均保�
   const renderer = read('renderer/common/map-view.js');
   assert.match(renderer, /\[data-ground-zero-base\] #Ground_Level\[data-floor-context\] > #Buildings\s*\{\s*fill: #30363d; stroke: #636b74;/);
 });
+
+test('实验室抽象图三层沿用卫星图投影，保留瓦片源', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { makeProjection } = require('../src/projection');
+  const root = path.join(__dirname, '..', 'data');
+  const map = JSON.parse(fs.readFileSync(path.join(root, 'maps-dump.json'), 'utf8')).maps
+    .find(entry => entry.detail.id === '5b0fc42d86f7744a585f9105').detail;
+  const wrapper = fs.readFileSync(path.join(root, 'maps', 'laboratory-abstract.svg'), 'utf8');
+  const { svgLayerGroups } = await import('../renderer/common/map-view.js');
+  assert.deepEqual(svgLayerGroups(wrapper).map(g => g.name), ['一层', 'Second Level', 'Technical']);
+  assert.ok(map.tilePath && map.layers.every(layer => layer.tilePath));
+  const frame = [...wrapper.matchAll(/<image href="app:\/\/data\/maps\/([^"]+)" x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/g)];
+  assert.equal(frame.length, 3);
+  for (const [, file] of frame) assert.ok(fs.existsSync(path.join(root, 'maps', file)));
+  const [, , x, y, width, height] = frame[0];
+  const overlay = makeProjection(map);
+  const matches = [
+    ['主电梯', 1264.752, 48.348],
+    ['停车场大门', 193.758, 555.691],
+    ['库房大门', 2257.368, 1161.230],
+    ['医疗区电梯', 1167.354, 1744.290],
+    ['通风管道', 601.245, 1413.482],
+    ['货运电梯', 522.005, 1739.083],
+    ['污水管道', 2054.850, 1641.658],
+  ];
+  for (const [name, u, v] of matches) {
+    const { outline } = map.extracts.find(exit => exit.name === name);
+    const wiki = overlay.unproject(+x + u * width / 2460, +y + v * height / 2070);
+    for (const axis of ['x', 'z']) {
+      const limits = outline.map(point => point[axis]);
+      assert.ok(wiki[axis] >= Math.min(...limits) && wiki[axis] <= Math.max(...limits), name);
+    }
+  }
+});
