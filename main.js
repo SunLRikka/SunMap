@@ -1627,14 +1627,14 @@ function needsOfItem(itemId, mode, { backpack = false } = {}) {
   // 任务持有量是本地数据，真实 PVPS 模式也独立扣减；损坏库存不得显示为 0。
   let taskSummary = null;
   let inventoryUnavailable = false;
-  if (reqDump) {
-    try {
-      taskSummary = taskNeedSummaryFor({ dump: reqDump, tasks: ensureQuestTasks(mode), mode, itemId,
-        doneIds: inventoryDoneIds(mode), completedObjectives: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode), inventory: questInventoryStore.read() });
-    } catch (e) {
-      inventoryUnavailable = true;
-      appLog(`[quest-inventory] 查价库存不可用：${e.message}`);
-    }
+  let inventory;
+  try {
+    inventory = questInventoryStore.read();
+    if (reqDump) taskSummary = taskNeedSummaryFor({ dump: reqDump, tasks: ensureQuestTasks(mode), mode, itemId,
+      doneIds: inventoryDoneIds(mode), completedObjectives: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode), inventory });
+  } catch (e) {
+    inventoryUnavailable = true;
+    appLog(`[quest-inventory] 查价库存不可用：${e.message}`);
   }
   const baseRows = taskSummary ? taskSummary.rows : reqDump ? filterTaskNeeds(taskNeedsFor(reqDump, mode, itemId), doneTaskNames(mode)) : [];
   const status = settings.playerStatusByMode?.[mode];
@@ -1644,18 +1644,16 @@ function needsOfItem(itemId, mode, { backpack = false } = {}) {
   });
   const tasks = !rawTasks.length || backpack ? rawTasks : planTaskNeeds({ rows: rawTasks }, ensureQuestTasks(mode),
     { done: inventoryDoneIds(mode), checked: settings.quests?.byMode?.[mode]?.checked,
-      faction: profileKey(settings, mode).faction }, settings).rows.map(row => {
-      const label = ['长期囤', '当前与临近', '远期'][row.priority];
-      const gap = row.minRemainingPrereqs > 0 ? ' · 差' + row.minRemainingPrereqs + '前置' : '';
-      return { ...row, name: row.name + '（' + label + gap + '）' };
-    });
+      faction: profileKey(settings, mode).faction }, settings).rows;
   // 藏身处需求：只留"还没建到的那几级"。过滤必须用 normalizedName（filterHideoutNeeds 的 key），
   // 所以先过滤再翻中文名 —— 反过来查表就永远匹配不上。
   // 等级按**当前模式**取（PVE 和 PVP 的藏身处进度是两份）。
   const hideoutRaw = hideoutNeedIndex ? hideoutNeedsFor(hideoutNeedIndex, itemId) : [];
   const hideout = filterHideoutNeeds(hideoutRaw, effectiveHideoutLevels(mode))
     .map(h => ({ ...h, moduleId: h.module, module: hideoutName(h.module) }));
-  const required = tasks.filter(r => r.category !== 'pool');
+  const isCounted = row => Number.isSafeInteger(row.count) && row.count > 0 && row.category !== 'key';
+  const required = tasks.filter(row => isCounted(row) && row.category !== 'pool');
+  const counted = tasks.some(isCounted) || hideout.some(isCounted);
   const result = {
     rows: [
       ...tasks.map(r => ({ ...r, kind: 'task', text: r.name })),
@@ -1664,10 +1662,11 @@ function needsOfItem(itemId, mode, { backpack = false } = {}) {
     more: { tasks: 0, hideout: 0 },
     flea: fleaAccess(econById?.get(itemId), status?.pmcLevel, tasks.length || hideout.length),
   };
-  if (taskSummary && (required.length || hideout.length)) {
-    // FIR 需求优先占用带√库存，其余需求可使用任何剩余库存。
-    const { total, fir } = taskSummary;
-    const needs = [...required, ...hideout];
+  if (counted && !inventoryUnavailable) {
+    // 候选物品能记录仓库数量，凑齐进度只统计确定需要这种物品的条目。
+    const stock = taskSummary || inventory.byMode[mode]?.[itemId] || { total: 0, fir: 0 };
+    const { total, fir } = stock;
+    const needs = [...required, ...hideout.filter(isCounted)];
     const totalRequired = needs.reduce((sum, row) => sum + row.count, 0);
     const firRequired = needs.reduce((sum, row) => sum + (row.fir ? row.count : 0), 0);
     const firUsed = Math.min(fir, firRequired);
@@ -6929,7 +6928,8 @@ function ocrPriceHeight(payload) {
   const more = (nd.more && nd.more.tasks ? 1 : 0) + (nd.more && nd.more.hideout ? 1 : 0);
   // .needs 块：margin-top 6 + padding-top 6；每条 .need 是 line-height 18 + 上下 padding 1+1
   const inventoryRows = nd.inventory || nd.inventoryUnavailable ? 1 : 0;
-  if (rows || more || inventoryRows) h += 12 + (rows + more + inventoryRows) * 20;
+  if (rows || more || inventoryRows) h += 12 + (Math.min(rows, 4) + more + inventoryRows) * 20;
+  if (nd.flea && payload?.display?.level !== false) h += 20;
   if (matched && payload.conversionHint?.extraPerSlot > 0) h += 155;
   if (nd.inventory) h += 56; // 双计数调数控件及各自的 +/- 按钮
   return Math.max(120, Math.min(560, Math.round(h)));
@@ -7024,7 +7024,14 @@ function ocrPriceHtml() {
     .need[data-jump] { width: 100%; border: none; background: transparent; cursor: pointer; font-family: inherit; }
     .need[data-jump]:hover .txt { color: white; text-decoration: underline; }
     .row.primary .v { color: #fbbf24; font-size: 16px; }
-    .needs { max-height: 172px; overflow-y: auto; margin-top: 6px; padding-top: 6px; border-top: 1px dashed rgba(255,255,255,0.12); }
+    .needs { margin-top: 6px; padding-top: 6px; border-top: 1px dashed rgba(255,255,255,0.12); }
+    .needs-extra { max-height: 152px; overflow-y: auto; }
+    .needs summary { cursor: pointer; color: #a1b1c5; font-size: 12px; }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #475569; border-radius: 5px; }
+    ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+    .need-pill { display: inline-block; margin-inline-start: 4px; padding: 0 4px; border-radius: 3px; background: #293447; color: #cbd5e1; font-size: 10px; white-space: nowrap; }
     .need { display: flex; gap: 6px; align-items: baseline; padding: 1px 0; font-size: 11.5px; line-height: 18px; }
     .need .tag { flex: none; padding: 0 5px; border-radius: 3px; font-size: 10px; font-weight: 700; line-height: 16px; }
     .need.task .tag { background: rgba(251,191,36,0.18); color: #fbbf24; }
@@ -7057,6 +7064,8 @@ function ocrPriceHtml() {
     var inventoryControls = document.getElementById('inventory-controls');
     var inventoryButtons = Array.from(inventoryControls.querySelectorAll('button'));
     var inventoryBusy = false;
+    var needsKey = '';
+    var needsExpanded = false;
     inventoryButtons.forEach(function(button){ button.addEventListener('click', async function(){
       if (inventoryBusy || !inventoryItem) return;
       inventoryBusy = true; inventoryButtons.forEach(function(b){b.disabled = true;});
@@ -7075,8 +7084,12 @@ function ocrPriceHtml() {
     }
     function render(p){
       var inventory = p.needs && p.needs.inventory;
+      var key = (p.mode || '') + ':' + (p.itemId || p.name || '');
+      if (key !== needsKey) { needsExpanded = false; needsKey = key; }
       inventoryItem = !p.notice && inventory && p.itemId ? { mode: p.mode, itemId: p.itemId } : null;
       inventoryControls.style.display = inventoryItem ? 'flex' : 'none';
+      var fill = inventoryControls.querySelector?.('[data-inventory-action="fill"]');
+      if (fill) fill.hidden = !inventory || !inventory.totalRequired;
       document.getElementById('inventory-held').textContent = inventoryItem ? '总数 ' + inventory.total : '';
       document.getElementById('inventory-fir').textContent = inventoryItem ? '带√ ' + inventory.fir : '';
       // 提示型浮窗：不渲染价格区，只显示一句说明（见 showOcrNotice）
@@ -7140,12 +7153,16 @@ function ocrPriceHtml() {
       // 任务 / 藏身处需求：卖掉就废了的那种（FIR）用红字标出来
       var nd = p.needs || {};
       var nr = nd.rows || [], flea = nd.flea;
-      if(flea && opt.level!==false) rows.push('<div class="row"><span>跳蚤</span><span>'+(flea.blocked?'不可交易':
-        '购买 Lv '+(flea.buy||'—')+' · 上架 Lv '+(flea.list||'—')+(flea.shared?'（通用等级）':''))+'</span></div>');
-      if(flea && flea.protect) rows.push('<strong style="color:#ff826a">未解锁跳蚤购买，建议自留</strong>');
+      if (flea && opt.level !== false) {
+        var protection = flea.protect && !nr.some(function(row){ return row.fir; }) &&
+          '<span class="need-pill" title="跳蚤市场尚未解锁，建议先保留这件物品">自留</span>';
+        var level = flea.blocked ? '不可交易' : (flea.buy ? 'Lv ' + flea.buy : '—');
+        var locked = flea.protect ? '<span class="need-pill" title="当前 PMC 等级低于跳蚤市场解锁等级">跳蚤未解</span>' : '';
+        rows.push('<div class="row"><span>跳蚤</span><span>' + level + locked + (protection || '') + '</span></div>');
+      }
       if (nr.length || nd.inventory || nd.inventoryUnavailable) {
-        var nb = [];
-        if (nd.inventory) {
+        var nb = [], demandRows = [];
+        if (nd.inventory?.totalRequired) {
           var iv = nd.inventory;
           var complete = iv.remaining === 0;
           nb.push('<div class="need inventory'+(complete?' complete':'')+'">需求进度 '+iv.held+' / '+iv.totalRequired+'（√ '+Math.min(iv.fir,iv.firRequired)+' / '+iv.firRequired+'） · '+(complete?'已集齐':'还缺 '+iv.remaining)+'</div>');
@@ -7154,11 +7171,19 @@ function ocrPriceHtml() {
           var r = nr[i];
           if(opt[r.category||r.kind]===false) continue;
           var link = r.questId || r.moduleId;
-          var tag = ({fir:'指定√',plain:'指定无√',pool:'候选',key:'开门钥匙'})[r.category] || (r.kind==='task'?'任务':'藏身处');
-          nb.push((link?'<button data-jump="'+i+'"':'<div')+' class="need '+(r.kind==='task'?'task':'hideout')+'">'+
-            '<span class="tag">'+tag+'</span><span class="txt">'+esc(r.text)+' ×'+esc(r.count)+
-            (r.priority?' · '+esc(r.priority):'')+(r.fir?'<span class="fir">需战局内带出</span>':'')+'</span>'+(link?'</button>':'</div>'));
+          var tag = ({pool:'候选',key:'钥匙'})[r.category] || (r.kind === 'task' ? '任务' : '藏身处');
+          var count = r.category !== 'key' && Number.isSafeInteger(r.count) && r.count > 0 ? ' ×' + r.count : '';
+          var gap = r.minRemainingPrereqs > 0 ? '<span class="need-pill" title="还需完成 ' +
+            r.minRemainingPrereqs + ' 个前置任务">差' + r.minRemainingPrereqs + '前置</span>' : '';
+          var fir = r.fir ? '<span class="need-pill fir" title="必须带√，例如从战局带出或制作">带√</span>' : '';
+          demandRows.push((link ? '<button data-jump="' + i + '"' : '<div') + ' class="need ' + (r.kind === 'task' ? 'task' : 'hideout') + '">' +
+            '<span class="tag">' + tag + '</span><span class="txt" title="' + esc(r.text) + '">' + esc(r.text) + count +
+            '</span>' + fir + gap + (link ? '</button>' : '</div>'));
         }
+        nb.push(...demandRows.slice(0, 3));
+        if (demandRows.length > 3) nb.push('<details id="more-needs"' + (needsExpanded ? ' open' : '') +
+          '><summary>其余 ' + (demandRows.length - 3) + ' 项需求</summary><div class="needs-extra">' +
+          demandRows.slice(3).join('') + '</div></details>');
         var more = nd.more || {};
         if (more.tasks) nb.push('<div class="need more">还有 ' + more.tasks + ' 个任务要它</div>');
         if (more.hideout) nb.push('<div class="need more">还有 ' + more.hideout + ' 处藏身处要它</div>');
@@ -7173,9 +7198,16 @@ function ocrPriceHtml() {
       // 估算公式（ocrPriceHeight）只算个大概，差几像素就会把卡片底部（连同圆角）切掉。
       // +12 = 卡片上下各 6px 的 margin（getBoundingClientRect 不含 margin）。
       var card = document.querySelector('.card');
-      if (card && window.api && window.api.ocrResize) {
-        window.api.ocrResize(Math.ceil(card.getBoundingClientRect().height) + 12);
+      function fitWindow() {
+        if (card && window.api?.ocrResize) window.api.ocrResize(Math.ceil(card.getBoundingClientRect().height) + 12);
       }
+      var moreNeeds = document.getElementById('more-needs');
+      moreNeeds?.addEventListener('toggle', function(){
+        if (!moreNeeds.isConnected) return;
+        needsExpanded = moreNeeds.open;
+        fitWindow();
+      });
+      fitWindow();
     }
     document.getElementById('lib').addEventListener('click', function(){
       if(!lastText) return;

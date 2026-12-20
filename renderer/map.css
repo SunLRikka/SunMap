@@ -18,7 +18,7 @@ body {
   --dialog-height: calc(100dvh - var(--dialog-top) - 8px);
   display: flex; flex-direction: column;
   background: var(--bg); color: var(--text);
-  font: 13px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif;
+  font: 14px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif;
   overflow: hidden;
   user-select: none;
 }
@@ -508,10 +508,10 @@ body.bigmap #route-summary { margin-top: 68px; }
 /* 任务标记栏下方的任务名称：纯展示，不可点，缩进对齐上面的图例项 */
 .legend-item input { accent-color: var(--accent); }
 .legend-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
-.legend-icon { width: 18px; height: 18px; object-fit: contain; flex: none; image-rendering: auto; }
+.legend-icon { width: 20px; height: 20px; object-fit: contain; flex: none; image-rendering: auto; }
 .legend-icons { display: flex; align-items: center; gap: 0; flex: none; }
 .legend-swatch { width: 18px; height: 18px; flex: none; }
-.legend-icons .legend-icon { width: 16px; height: 16px; }
+.legend-icons .legend-icon { width: 18px; height: 18px; }
 /* 图例每行右侧两颗小按钮（用户 2026-11-15）：「→」轮流定位这一类标记；「Nx」单独倍率。
    放在 label 里必须自己拦事件，否则点按钮会顺带勾/取消勾这一行。 */
 .legend-goto, .legend-zoom {
@@ -1691,12 +1691,13 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
 .quest-row-color.show { opacity: 1; }
 .quest-row-text { flex: 1; min-width: 0; }
 .quest-squad-badge { color: #7ee2d2; font-size: 11px; white-space: nowrap; }
-.quest-row-name .trader-portrait, .quest-identity .trader-portrait { width: 22px; height: 22px; margin-right: 5px; vertical-align: middle; }
+.quest-row-name .trader-portrait, .quest-identity .trader-portrait { width: 24px; height: 24px; margin-right: 5px; vertical-align: middle; }
 .quest-row-name .qbadge[hidden] { display: none; }
-.quest-row-name .quest-participation { white-space: nowrap; }
-.quest-row-name { font-size: 12px; color: var(--text); line-height: 1.35; }
+.quest-row-participation { flex: 0 0 6em; font-size: 12px; cursor: default; }
+.quest-row-participation label { padding: 2px 0; }
+.quest-row-name { font-size: 13px; color: var(--text); line-height: 1.35; }
 .quest-row.checked .quest-row-name { color: var(--accent); }
-.quest-row-sub { font-size: 10.5px; color: var(--muted); margin-top: 1px; }
+.quest-row-sub { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
 .quest-row-badges { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 2px; }
 .qbadge {
   font-size: 10px; padding: 0 5px; border-radius: 8px; line-height: 15px;
@@ -1749,13 +1750,13 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
   background: var(--bg); color: var(--text); font: inherit; font-size: 11px;
 }
 .qi-search { flex: 1 1 105px; }
-.qi-list { max-height: min(32vh, 300px); overflow-y: auto; overscroll-behavior: contain; }
-.qi-item { display: grid; gap: 3px; padding: 5px 0; border-bottom: 1px solid var(--line); }
-.qi-item:last-child { border-bottom: 0; }
+.qi-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 5px; max-height: min(36vh, 340px); overflow-y: auto; overscroll-behavior: contain; }
+.qi-item { display: grid; align-content: start; min-width: 0; gap: 5px; padding: 6px; border: 1px solid var(--line); border-radius: 5px; }
 .qi-heading { display: flex; min-width: 0; align-items: center; gap: 5px; }
 .qi-icon { width: 24px; height: 24px; flex: none; object-fit: contain; }
 .qi-name { min-width: 0; font-size: 12px; overflow-wrap: anywhere; text-align: left; }
-.qi-count-line { display: flex; align-items: baseline; gap: 6px; }
+.qi-count-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 6px; }
+.qi-fir-badge { padding: 0 4px; border-radius: 3px; background: #492e34; color: #fecaca; font-size: 11px; }
 .qi-progress { flex: none; margin-inline-start: auto; color: var(--muted); font-size: 10px; }
 .qi-counts, .qi-stock { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .qi-stock { color: var(--text); }
@@ -1817,7 +1818,7 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
    父级 .quest-row-main 是 align-items: flex-start，所以这一行展开后
    操作区仍旧钉在右上角，不会跟着内容掉到最右下。 */
 .quest-row-actions {
-  flex: none; display: flex; flex-direction: column; align-items: stretch;
+  flex: 0 0 64px; display: flex; flex-direction: column; align-items: stretch;
   gap: 3px; padding-top: 1px;
 }
 .quest-detail-btn {
@@ -2110,7 +2111,7 @@ body.bigmap #bigmap-floors button.active {
    --------------------------------------------------------------------------- */
 .ui-scale { display: flex; align-items: center; flex: none; /* 绝不压缩：缩放大了也不能把它挤没 */ }
 .ui-scale select {
-  padding: 1px 4px; cursor: pointer;
+  min-height: 25px; padding: 1px 5px; cursor: pointer;
   border: 1px solid var(--line); border-radius: 4px;
   background: var(--panel2); color: var(--text);
   font: 11px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif;
@@ -2354,7 +2355,8 @@ body.bigmap #bigmap-floors button.active {
 .trader-portrait { flex: none; width: 48px; height: 48px; object-fit: cover; cursor: zoom-in; border-radius: 8px; }
 .trader-portrait[hidden] { display: none; }
 
-.quest-row-color.show { width: 20px; display: grid; place-items: center; color: #081522; font-weight: bold; font-size: 11px; }
+.quest-row-color { width: 20px; }
+.quest-row-color.show { display: grid; place-items: center; color: #081522; font-weight: bold; font-size: 11px; }
 #price-rows { overflow: auto; max-height: 240px; margin: 8px 0; }
 
 #settings-player-inline fieldset { min-width: 0; border: 1px solid #355068; padding: 7px; }

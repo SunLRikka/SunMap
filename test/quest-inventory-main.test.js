@@ -212,14 +212,14 @@ test('F3 浮窗脚本注入真实识别负载，任务已齐样式与藏身处�
   render(payload);
   assert.match(elements.get('rows').innerHTML, /需求进度 1 \/ 2（√ 1 \/ 2） · 还缺 1/);
   assert.match(elements.get('rows').innerHTML, /医疗站 Lv2 ×3/);
-  assert.match(elements.get('rows').innerHTML, /需战局内带出/);
+  assert.match(elements.get('rows').innerHTML, />带√</);
   ctx.adjustQuestInventory(event, { mode: 'pvps', itemId: 'a', delta: 1, basis: 'fir' });
   payload.needs = ctx.needsOfItem('a', 'pvps');
   payload.needs.rows.push({ kind: 'hideout', text: '医疗站 Lv2 ×3', fir: false });
   render(payload);
   assert.match(elements.get('rows').innerHTML, /class="need inventory complete">需求进度 2 \/ 2（√ 2 \/ 2） · 已集齐/);
   assert.match(elements.get('rows').innerHTML, /医疗站 Lv2 ×3/);
-  assert.match(elements.get('rows').innerHTML, /需战局内带出/);
+  assert.match(elements.get('rows').innerHTML, />带√</);
 });
 
 

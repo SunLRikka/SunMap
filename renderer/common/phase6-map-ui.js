@@ -219,9 +219,11 @@ export function resolveQuestPoint(model, mapId, hit, kind = null) {
   return matches.length === 1 ? matches[0] : null;
 }
 
-/** 当前图的未完成目标直接显示，其他目标按地图独立展开。跨图目标在每个关联图都有入口。 */
+/** 当前地图与通用计数直接显示。跨图目标仍可展开其他地图有坐标的点位。 */
 export function objectiveMapGroups(model, currentMap, completed, focusedIndex = null) {
-  const remaining = model.current.filter(entry => entry.index !== focusedIndex);
+  const visible = new Set(model.entries.map(entry => entry.index));
+  const remaining = model.current.filter(entry => visible.has(entry.index) && !entry.shared && entry.index !== focusedIndex);
+  const represented = new Set(model.current.filter(entry => visible.has(entry.index)).map(entry => entry.index));
   const active = remaining.filter(entry => !completed(entry));
   const current = focusedIndex == null ? active : [];
   const collapsed = [];
@@ -229,13 +231,18 @@ export function objectiveMapGroups(model, currentMap, completed, focusedIndex = 
   const done = remaining.filter(completed);
   if (done.length) collapsed.push({ mapId: currentMap, completed: true, entries: done });
   for (const map of model.maps) {
-    if (map.id !== currentMap && map.entries.length) {
-      collapsed.push({ mapId: map.id, entries: map.entries });
-    }
+    if (map.id === currentMap) continue;
+    const entries = map.entries.filter(entry => visible.has(entry.index) &&
+      (!represented.has(entry.index) || entry.points.some(({ point }) => point.map === map.id)));
+    if (entries.length) collapsed.push({ mapId: map.id, entries });
   }
-  const general = model.entries.filter(entry => !entry.maps.length);
-  if (general.length) collapsed.push({ mapId: null, entries: general });
-  return { current, collapsed };
+  const common = model.entries.filter(entry => (entry.shared || !entry.maps.length) && entry.index !== focusedIndex);
+  const general = common.filter(entry => entry.shared && focusedIndex == null && !completed(entry));
+  const pendingCommon = common.filter(entry => !general.includes(entry) && !completed(entry));
+  if (pendingCommon.length) collapsed.push({ mapId: null, entries: pendingCommon });
+  const doneCommon = common.filter(completed);
+  if (doneCommon.length) collapsed.push({ mapId: null, completed: true, entries: doneCommon });
+  return { current, general, collapsed };
 }
 
 /** 优先使用明确地图深链和目标原文；长关键词唯一命中才能用于定位。 */

@@ -97,6 +97,7 @@ export function createQuestRequirementPanel(doc, task, { onTask, onTrader, onHid
   panel.className = 'quest-requirements';
   let expanded = false;
   let previous = '';
+  let fold;
   function section(title, rows, actionFor, parent = panel) {
     if (!rows.length) return;
     const group = doc.createElement('section');
@@ -126,6 +127,7 @@ export function createQuestRequirementPanel(doc, task, { onTask, onTrader, onHid
   }
   panel.refreshRequirements = context => {
     const model = questRequirementModel(task, context);
+    const direct = [...model.prerequisites, ...model.requirements];
     if (expanded) model.prerequisites = prerequisiteChain(task, context);
     const signature = JSON.stringify([expanded, context.hideDone, model]);
     if (signature === previous) return;
@@ -133,9 +135,15 @@ export function createQuestRequirementPanel(doc, task, { onTask, onTrader, onHid
     panel.replaceChildren();
     panel.hidden = !model.prerequisites.length && !model.requirements.length;
     if (panel.hidden) return;
-    const header = doc.createElement('h5');
-    header.textContent = '前置条件与解锁规划';
-    panel.append(header);
+    const met = row => row.state === 'done' || row.state === 'met' || row.accepted;
+    const wasOpen = fold ? fold.open : direct.some(row => !met(row));
+    fold = doc.createElement('details');
+    fold.className = 'qr-fold';
+    fold.open = wasOpen;
+    const title = doc.createElement('summary');
+    title.textContent = `前置条件：已满足 ${direct.filter(met).length}/${direct.length}`;
+    fold.append(title);
+    panel.append(fold);
     if (model.prerequisites.length) {
       const tools = doc.createElement('div');
       const toggle = doc.createElement('button');
@@ -149,25 +157,14 @@ export function createQuestRequirementPanel(doc, task, { onTask, onTrader, onHid
       hide.addEventListener('change', () => onHideDone?.(hide.checked));
       label.append(hide, '隐藏已完成');
       tools.append(toggle, label);
-      panel.append(tools);
+      tools.className = 'qr-tools';
+      fold.append(tools);
     }
     const jump = row => onTask && (() => onTask(row.id));
     const trader = row => row.traderId && onTrader && (!row.tier || row.state === 'missing') && (() => onTrader(row.traderId, row.tier));
-    const met = row => row.state === 'done' || row.state === 'met' || row.accepted;
-    const tasks = model.prerequisites.filter(row => !context.hideDone || !met(row));
-    section(expanded ? '全部前置（依次解锁）' : '直接前置', expanded ? tasks : tasks.filter(row => !met(row)), jump);
-    section('PMC 与商人要求', model.requirements.filter(row => !met(row)), trader);
-    const done = expanded ? [] : tasks.filter(met);
-    const satisfied = model.requirements.filter(met);
-    if (done.length || satisfied.length) {
-      const fold = doc.createElement('details');
-      const title = doc.createElement('summary');
-      title.textContent = '已满足（' + (done.length + satisfied.length) + '）';
-      fold.append(title);
-      section('前置任务', done, jump, fold);
-      section('等级与其他要求', satisfied, trader, fold);
-      panel.append(fold);
-    }
+    const visible = rows => rows.filter(row => !context.hideDone || !met(row));
+    section(expanded ? '全部前置（依次解锁）' : '直接前置', visible(model.prerequisites), jump, fold);
+    section('PMC 与商人要求', visible(model.requirements), trader, fold);
   };
   return panel;
 }

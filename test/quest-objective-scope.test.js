@@ -32,3 +32,18 @@ test('两个猎人任务只共享击杀目标', async () => {
   assert.deepEqual(filterTasks([...tasks, task('罪证')], new Map(), { squadOnly:true, locationOnly:false }), tasks);
   for (const t of tasks) for (const o of t.objectives) assert.equal(o.squadShared, o.type === 'shoot');
 });
+
+test('全图通用计数单独显示，占有者的上交随工厂目标显示', async () => {
+  const { compactObjectiveModel } = await filters;
+  const { questObjectiveModel, objectiveMapGroups } = await import('../renderer/common/phase6-map-ui.js');
+  const factory = task('占有者').maps[0];
+  const groups = name => objectiveMapGroups(compactObjectiveModel(questObjectiveModel(task(name), factory), factory),
+    factory, () => false);
+  const shooter = groups('塔科夫神射手 - 1');
+  assert.equal(shooter.general.length, 1);
+  assert.equal(shooter.current.length, 0);
+  assert.equal(shooter.collapsed.length, 0);
+  const owner = groups('占有者');
+  assert.deepEqual(owner.current.map(entry => entry.objective.type), ['findQuestItem', 'giveQuestItem']);
+  assert.equal(owner.collapsed.length, 0);
+});

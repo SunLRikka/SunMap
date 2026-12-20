@@ -84,7 +84,7 @@ test('same-mode details/card update from dedicated IPC; empty tasks hide; names 
   await tick();
   assert.equal(empty.hidden, true);
   assert.equal(parts(a).name.textContent, '<synthetic item>');
-  assert.match(parts(a).counts.textContent, /^本任务需 2$/);
+  assert.match(parts(a).counts.textContent, /^本任务需 ×2$/);
   assert.match(parts(a).stock.textContent, /合计持有 0/);
   assert.equal(parts(a).minus.disabled, true);
   const plus = parts(a).plus;
@@ -460,7 +460,8 @@ test('filters and steps keyed requirement rows while duplicate item IDs refresh 
   assert.equal(unsafe.src, undefined);
   valid.dispatch('error');
   assert.equal(valid.hidden, true);
-  assert.match(parts(rows[1]).counts.textContent, /本任务需 2（带√）/);
+  assert.match(parts(rows[1]).counts.textContent, /本任务需 ×2/);
+  assert.equal(rows[1].querySelectorAll('.qi-fir-badge')[0].hidden, false);
   const [search] = panel.querySelectorAll('.qi-search');
   const [filter] = panel.querySelectorAll('.qi-filter');
   const [empty] = panel.querySelectorAll('.qi-no-matches');
