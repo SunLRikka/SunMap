@@ -1,6 +1,6 @@
 import './ritual-plan.js';
 import { jsonTransfer } from './json-transfer.mjs';
-const { MAX_ITEMS, normalizeLimit, normalizeThreshold, normalizeRitualPresets, planRitual, priceRitualPreset } = globalThis.AquaRitualPlan;
+const { MAX_ITEMS, normalizeThreshold, normalizeRitualPresets, planRitual, priceRitualPreset } = globalThis.AquaRitualPlan;
 
 export function createRitualUI(api, host, render) {
   const money = value => Number.isFinite(value) ? `${Math.round(value).toLocaleString('zh-CN')} ₽` : '—';
@@ -67,19 +67,24 @@ export function createRitualUI(api, host, render) {
     const plan = active ? priceRitualPreset(active, itemById, mode, pmcLevel) : lastPlan.result;
     const UI = make('section', '', 'ritual-ui');
     const settings = make('div', '', 'ritual-head');
-    const thresholdInput = input('number', threshold, 10000, 2000000);
-    const range = input('range', threshold, 10000, 2000000);
+    const thresholdInput = input('number', threshold, 0, 2000000);
+    const range = input('range', threshold, 0, 2000000);
     range.setAttribute('aria-label', '调整献祭阈值');
-    range.step = '1000';
     range.addEventListener('input', () => { thresholdInput.value = range.value; });
     range.addEventListener('change', () => updateThreshold(range.value));
     thresholdInput.addEventListener('change', () => updateThreshold(thresholdInput.value));
     const thresholdLabel = make('label', '献祭阈值 ');
     thresholdLabel.append(thresholdInput, ' ₽');
-    const limitInput = input('number', limit, 1, MAX_ITEMS);
-    limitInput.addEventListener('change', () => { limit = normalizeLimit(limitInput.value); activePresetId = null; render(); });
-    const limitLabel = make('label', '总件数上限 ');
-    limitLabel.append(limitInput);
+    const choices = make('fieldset', '', 'ritual-limit');
+    choices.append(make('legend', '总件数上限'));
+    for (let count = 1; count <= MAX_ITEMS; count++) {
+      const label = make('label', '', 'ritual-limit-choice');
+      const radio = make('input');
+      Object.assign(radio, { type: 'radio', name: 'ritual-item-limit', value: count, checked: count === limit });
+      radio.addEventListener('change', () => { limit = count; activePresetId = null; render(); });
+      label.append(radio, make('span', count + ' 件'));
+      choices.append(label);
+    }
     function reset() { excluded.clear(); activePresetId = null; render(); }
     const resetButton = button(`重置临时排除 (${excluded.size})`, reset);
     resetButton.disabled = !excluded.size;
@@ -89,7 +94,7 @@ export function createRitualUI(api, host, render) {
       tier.setAttribute('aria-pressed', String(threshold === amount));
       tiers.append(tier);
     }
-    settings.append(thresholdLabel, range, tiers, limitLabel, resetButton);
+    settings.append(thresholdLabel, range, tiers, choices, resetButton);
     if (active) settings.append(button('返回自动方案', () => { activePresetId = null; render(); }));
     UI.append(settings);
     const affordability = pmcLevel === null ? 'PMC 等级未设置，已排除有等级要求的物品' : `PMC Lv ${pmcLevel}`;
@@ -131,11 +136,26 @@ export function createRitualUI(api, host, render) {
       }
       if (!body.rows.length) {
         const cell = body.insertRow().insertCell();
-        cell.colSpan = 6;
+        cell.colSpan = 7;
         cell.textContent = '没有符合搜索的物品。';
       }
       UI.append(table);
     }
+    const outcomes = make('table', '', 'ritual-table ritual-outcomes');
+    outcomes.append(make('caption', '阈值对应结果'));
+    const outcomeHead = outcomes.createTHead().insertRow();
+    for (const title of ['献祭基准价', '仪式时间与奖励']) outcomeHead.append(make('th', title));
+    const outcomeBody = outcomes.createTBody();
+    for (const [minimum, result] of [
+      ['0–350,000 ₽', '仪式时间依献祭组合而定'],
+      ['350,001–399,999 ₽', '14 小时'],
+      ['≥ 400,000 ₽', '6 小时或 14 小时，25% 概率获得任务或藏身处物品'],
+    ]) {
+      const row = outcomeBody.insertRow();
+      row.insertCell().textContent = minimum;
+      row.insertCell().textContent = result;
+    }
+    UI.append(outcomes);
     const saved = make('section', '', 'ritual-saved');
     const form = make('form');
     const name = make('input');

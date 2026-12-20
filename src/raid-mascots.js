@@ -21,7 +21,7 @@ const MASCOT_SWITCHES = ['mascotBoss', 'mascotCompanions', 'mascotTreasure', 'ma
 const DEFAULT_HEALTH_COOLDOWN = 5;
 
 function mascotEnabled(settings, key) {
-  return settings.mascotBossUnlocked === true && settings[key] === true;
+  return settings.mascotBossUnlocked === true && settings.mascotPaused !== true && settings[key] === true;
 }
 
 function normalizeMascotSettings(settings) {
@@ -32,7 +32,8 @@ function normalizeMascotSettings(settings) {
   settings.mascotHealthStatuses = Object.fromEntries(healthStatuses.map(({ id, enabled }) =>
     [id, typeof selected?.[id] === 'boolean' ? selected[id] : enabled]));
   settings.mascotBossUnlocked = settings.mascotBossUnlocked === true;
-  for (const key of MASCOT_SWITCHES) settings[key] = mascotEnabled(settings, key);
+  settings.mascotPaused = settings.mascotPaused === true;
+  for (const key of MASCOT_SWITCHES) settings[key] = settings.mascotBossUnlocked && settings[key] === true;
 }
 
 function healthStatusId(alert) {

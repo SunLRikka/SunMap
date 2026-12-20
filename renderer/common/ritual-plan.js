@@ -6,7 +6,10 @@
 })(function () {
   const MAX_ITEMS = 5;
   const INCOMPATIBLE_TYPES = new Set(['keys', 'poster', 'quest', 'currency']);
-  const normalizeThreshold = value => Math.max(10000, Math.min(2000000, Math.round(Number(value) || 400000)));
+  const normalizeThreshold = value => {
+    const number = value == null || value === '' ? NaN : Number(value);
+    return Number.isFinite(number) ? Math.max(0, Math.min(2000000, Math.round(number))) : 400000;
+  };
   const normalizeLimit = value => Math.max(1, Math.min(MAX_ITEMS, Math.round(Number(value) || MAX_ITEMS)));
 
   function normalizeRitualPresets(value) {

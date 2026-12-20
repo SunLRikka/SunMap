@@ -85,7 +85,8 @@ function buildDelta(root, zip, from, to, dest) {
   copy(bytes.length, -1, 0, 0);
   const manifest = { format: 1, from, to, size: bytes.length, sha256: digest(bytes), files, ops };
   const header = Buffer.from(JSON.stringify(manifest));
-  if (header.length + payload >= bytes.length || header.length > 4 * 1024 * 1024) return null;
+  if (files.length > 500 || ops.length > 60000 || header.length > 4 * 1024 * 1024 ||
+      4 + header.length + payload >= bytes.length) return null;
   const len = Buffer.alloc(4);
   len.writeUInt32LE(header.length);
   fs.writeFileSync(dest, Buffer.concat([len, header, ...chunks]));
@@ -99,8 +100,14 @@ async function main() {
   const manifest = buildDelta(root, zip, from, to, delta);
   if (!manifest) return console.log('Runtime changed or no savings. Full ZIP only.');
   const dest = `${delta}.check`;
-  await restoreZip({ root, delta, dest, from, to, sha256: manifest.sha256, size: manifest.size });
-  fs.unlinkSync(dest);
+  try {
+    await restoreZip({ root, delta, dest, from, to, sha256: manifest.sha256, size: manifest.size });
+  } catch (error) {
+    fs.unlinkSync(delta);
+    throw error;
+  } finally {
+    if (fs.existsSync(dest)) fs.unlinkSync(dest);
+  }
   console.log('Delta reconstruction verified', delta, fs.statSync(delta).size);
 }
 if (require.main === module) main().catch(e => { console.error(e); process.exitCode = 1; });

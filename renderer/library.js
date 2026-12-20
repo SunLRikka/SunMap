@@ -352,7 +352,9 @@ function collectionStateChanged(st) {
       globalThis.AquaDisplayNames.setNameScheme(state.nameSchemes);
       namesChanged = true;
     }
-    const enabled = st.config.mascotBossUnlocked === true && st.config.mascotBoss === true;
+    const active = st.config.mascotBossUnlocked === true && st.config.mascotPaused !== true;
+    document.body.classList.toggle('mascot-active', active);
+    const enabled = active && st.config.mascotBoss === true;
     if (state.costumes !== enabled) {
       state.costumes = enabled;
       if (state.data && state.tab === 'boss') render();
@@ -401,7 +403,7 @@ function renderKeepCollectionScroll() {
 function collectionTools(tab, text) {
   const label = tab === 'stash' ? '仓库截图识别' : '藏身处截图识别';
   return '<div class="hideout-summary collection-tools"><span>' + text + '</span>' +
-    '<button type="button" data-act="collection-shot" data-tab="' + tab + '">' + label + '</button>' +
+    '<button class="recognition-entry" type="button" data-act="collection-shot" data-tab="' + tab + '">' + label + '</button>' +
     '<span class="collection-status" role="status">' + escapeHtml(state.collectionError) + '</span></div>';
 }
 async function collectionAction(action) {
@@ -838,7 +840,7 @@ function itemRow(it) {
 }
 
 const ITEM_COLUMNS = [
-  { key: 'icon', label: '', sortable: false, width: '34px', cell: function (r) { return itemIconHtml(r.it); } },
+  { key: 'icon', label: '', sortable: false, width: '42px', cell: function (r) { return itemIconHtml(r.it); } },
   { key: 'name', label: '名称', sortDir: 'asc', value: function (r) { return r.name; }, cell: function (r) {
     return '<span class="cell-name">' + escapeHtml(r.name) + '</span><span class="cell-sub">' + escapeHtml(r.it.short || '') + '</span>';
   } },

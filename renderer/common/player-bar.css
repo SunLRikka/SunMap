@@ -1,4 +1,9 @@
-.trader-strip { display: grid; grid-template-columns: repeat(auto-fill,minmax(9em,1fr)); gap: .45em; margin-block: .6em; }
+.trader-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: .45em; margin-block: .6em; }
+.recognition-entry::before { content: '📷'; margin-inline-end: .35em; }
+.mascot-active .recognition-entry::before {
+  content: ''; display: inline-block; width: 2em; height: 2em;
+  vertical-align: middle; background: center / contain no-repeat url('../mascots/photo.png');
+}
 .trader-tile {
   position: relative; display: flex; align-items: center; flex-direction: column; gap: .35em;
   padding: .45em; border: 1px solid var(--line); background: var(--panel2); border-radius: 5px;

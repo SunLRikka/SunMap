@@ -308,3 +308,109 @@ test('换图标后复用平移的相同资源，真实变化超过上限仍退�
   writeZip(walk(candidate), other);
   assert.equal(buildDelta(root, other, from, to, delta), null);
 });
+
+function chainFixture(t) {
+  const f = fixture(t);
+  const dir = path.dirname(f.root);
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const archive = path.join(f.next, 'resources');
+  const latest = '2.10.0';
+  const resources = new Map();
+  const envelopeFor = payload => ({ payload, signature: sign(null, Buffer.from(payload), privateKey).toString('base64') });
+  let from = f.from;
+  let root = f.root;
+  let release;
+  let zip;
+  for (const to of [f.to, '2.9.0', latest]) {
+    const asarHeader = Buffer.from(JSON.stringify({ files: { 'version.txt': { offset: '0', size: to.length } } }));
+    const prefix = Buffer.alloc(16);
+    prefix.writeUInt32LE(asarHeader.length + 8, 4);
+    prefix.writeUInt32LE(asarHeader.length, 12);
+    fs.writeFileSync(path.join(archive, 'app.asar'), Buffer.concat([prefix, asarHeader, Buffer.from(to)]));
+    fs.writeFileSync(path.join(archive, 'app.asar.unpacked/fresh.js'), to);
+    const targetZip = path.join(dir, to + '.zip');
+    const targetDelta = path.join(dir, to + '.delta');
+    fs.renameSync(path.join(archive, 'app.asar'), path.join(archive, 'app.pak'));
+    writeZip(walk(f.next), targetZip);
+    fs.renameSync(path.join(archive, 'app.pak'), path.join(archive, 'app.asar'));
+    assert.ok(buildDelta(root, targetZip, from, to, targetDelta));
+    zip = fs.readFileSync(targetZip);
+    const base = 'https://github.com/SunLRikka/SunMap/releases/download/v' + to + '/';
+    const assets = [
+      ['SunMap-' + to + '-win-x64.zip', zip],
+      ['SunMap-' + from + '-to-' + to + '-win-x64.delta', fs.readFileSync(targetDelta)],
+    ].map(([name, bytes]) => {
+      resources.set(base + name, bytes);
+      return { name, size: bytes.length, sha256: digest(bytes), browser_download_url: base + name };
+    });
+    const payload = JSON.stringify({ schema: 1, version: to, assets });
+    resources.set(base + MANIFEST_NAME, envelopeFor(payload));
+    release = normalizeRelease({ tag_name: 'v' + to, assets, body: assets.map(a => a.sha256 + '  ' + a.name).join('\n') }, f.from);
+    root = path.join(dir, 'base-' + to);
+    fs.cpSync(f.next, root, { recursive: true });
+    from = to;
+  }
+  const downloads = [];
+  const fallback = [];
+  const opts = {
+    acceleration: false, verificationKey: publicKey, onFallback: reason => fallback.push(reason),
+    netFetch: async (url, { headers }) => {
+      const value = resources.get(url);
+      if (!value) return new Response(null, { status: 404 });
+      if (url.endsWith(MANIFEST_NAME)) return Response.json(value);
+      if (!headers.Range) downloads.push(url.split('/').at(-1));
+      return new Response(value);
+    },
+  };
+  return { ...f, dir, resources, release, zip, downloads, fallback, opts, envelopeFor };
+}
+
+test('跨过两个版本只下载签名差量，临时重建且保留原安装', async t => {
+  const f = chainFixture(t);
+  const result = await downloadRelease(f.release, f.dest, f.root, f.opts);
+  assert.equal(result.ok, true, result.error);
+  assert.equal(result.incremental, true);
+  assert.equal(f.downloads.length, 3);
+  assert.ok(f.downloads.every(name => name.endsWith('.delta')));
+  await result.verifyReady(f.dest);
+  assert.deepEqual(fs.readFileSync(f.dest), f.zip);
+  assert.equal(fs.readFileSync(path.join(f.root, 'resources/app.asar.unpacked/fresh.js'), 'utf8'), 'old');
+  assert.ok(!fs.readdirSync(f.dir).some(name => name.startsWith('.update-chain-')));
+});
+
+test('跨版本链的历史清单验签失败时拒绝下载任何差量', async t => {
+  const f = chainFixture(t);
+  const [url, envelope] = [...f.resources].find(([url]) => url.endsWith('/v2.9.0/' + MANIFEST_NAME));
+  f.resources.set(url, { ...envelope, payload: envelope.payload + ' ' });
+  const result = await downloadRelease(f.release, f.dest, f.root, f.opts);
+  assert.equal(result.error, 'signature-invalid');
+  assert.deepEqual(f.downloads, []);
+  assert.equal(fs.existsSync(f.dest), false);
+});
+
+test('跨版本链的已安装文件损坏时回退到签名完整包', async t => {
+  const f = chainFixture(t);
+  fs.writeFileSync(path.join(f.root, 'main.dll'), '已修改');
+  const result = await downloadRelease(f.release, f.dest, f.root, f.opts);
+  assert.equal(result.ok, true, result.error);
+  assert.deepEqual(f.fallback, ['delta-base']);
+  assert.match(f.downloads.at(-1), /\.zip$/);
+  await result.verifyReady(f.dest);
+  assert.deepEqual(fs.readFileSync(f.dest), f.zip);
+  assert.ok(!fs.readdirSync(f.dir).some(name => name.startsWith('.update-chain-')));
+});
+
+test('跨版本差量累计大于完整包时只下载完整包', async t => {
+  const f = chainFixture(t);
+  for (const [url, envelope] of f.resources) {
+    if (!url.endsWith(MANIFEST_NAME)) continue;
+    const manifest = JSON.parse(envelope.payload);
+    const delta = manifest.assets.find(asset => asset.name.endsWith('.delta'));
+    delta.size = Math.ceil(f.zip.length / 2);
+    f.resources.set(url, f.envelopeFor(JSON.stringify(manifest)));
+  }
+  const result = await downloadRelease(f.release, f.dest, f.root, f.opts);
+  assert.equal(result.ok, true, result.error);
+  assert.deepEqual(f.downloads, [f.release.asset.name]);
+  await result.verifyReady(f.dest);
+});
