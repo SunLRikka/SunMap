@@ -52,13 +52,24 @@ test('F3 默认均价优先，独立显示和等级警告，任务与藏身处�
     ] }, display:{ pool:false } };
   popup.emit(p);
   assert.ok(popup.rows().indexOf('₽ 42') < popup.rows().indexOf('₽ 30'));
-  assert.match(popup.rows(), /购买 Lv 15 · 上架 Lv 20.*未解锁跳蚤购买，建议自留/);
+  assert.match(popup.rows(), />Lv 15.*跳蚤未解.*>自留</);
+  assert.doesNotMatch(popup.rows(), /购买 Lv|上架 Lv/);
   assert.doesNotMatch(popup.rows(), /任选/);
   for(const jump of ['1','2']) popup.el('rows').onclick({ target:{ closest:()=>({ dataset:{jump} }) } });
   assert.deepEqual(popup.jumps, [1,2]);
   popup.emit({ ...p, display:{ primary:'bag', avg24:false }, bagPrice:56 });
   assert.match(popup.rows(), /背包估值.*₽ 56/);
   assert.doesNotMatch(popup.rows(), /₽ 42/);
+});
+
+test('F3 带√需求不显示自留，超出三项默认折叠并保留跳转索引', () => {
+  const popup = loadPopup();
+  popup.emit({ name: '物品', needs: { flea: { buy: 15, protect: true },
+    rows: Array.from({ length: 5 }, (_, index) => ({ kind: 'task', count: 2,
+      fir: index === 0, minRemainingPrereqs: index, text: '项目' + index, questId: '' + index })) } });
+  assert.match(popup.rows(), />带√<.*<details id="more-needs"><summary>其余 2 项需求<\/summary>.*data-jump="4"/);
+  assert.match(popup.rows(), />差1前置</);
+  assert.doesNotMatch(popup.rows(), />自留</);
 });
 
 function loadPopup() {

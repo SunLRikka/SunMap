@@ -70,7 +70,8 @@ test('估算公式宁可给多不给少（差几像素就切圆角）', () => {
   assert.strictEqual(withNeeds({ rows, more, inventoryUnavailable: true }), baseline + 12 + 6 * 20);
   assert.strictEqual(height({}), 120);
   assert.strictEqual(height({ ...payload, notice: 'notice', needs: { rows } }), 120);
-  assert.strictEqual(withNeeds({ rows: Array(100).fill({}), inventoryUnavailable: true }), 560);
+  assert.strictEqual(withNeeds({ rows: Array(100).fill({}), inventoryUnavailable: true }),
+    withNeeds({ rows: Array(4).fill({}), inventoryUnavailable: true }));
   // 认到物品就一定有「跳蚤价」那一行（没成交价时写「无」），所以按"有没有名字"算，
   // 不能按 m.flea != null 算 —— 否则"无"那一行没算高度，第一帧卡片底部会被裁。
   assert.match(fn, /const matched = !!\(payload && payload\.name\)/, '没按"是否认到物品"判断跳蚤价行');

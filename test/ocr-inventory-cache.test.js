@@ -81,9 +81,9 @@ test('F3 囤货分级随接取和非 FIR 跟踪实时变更', () => {
   ctx.ensureQuestTasks().push({id:'before'});
   ctx.ensureQuestTasks()[0].requires = ['before'];
   ctx.reqDump.modes.regular.a[0].foundInRaid = false;
-  assert.match(ctx.needsOfItem('a', 'pvps').rows[0].text, /差1前置/);
+  assert.equal(ctx.needsOfItem('a', 'pvps').rows[0].minRemainingPrereqs, 1);
   ctx.settings.quests.byMode.pvps.checked = ['q1'];
-  assert.doesNotMatch(ctx.needsOfItem('a', 'pvps').rows[0].text, /差1前置/);
+  assert.equal(ctx.needsOfItem('a', 'pvps').rows[0].minRemainingPrereqs, 0);
   ctx.settings.trackNonFir = false;
   assert.equal(ctx.needsOfItem('a', 'pvps').rows.length, 0);
 });

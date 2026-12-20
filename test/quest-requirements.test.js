@@ -70,9 +70,12 @@ test('requirements UI exposes text buttons to task jump and trader filter handle
     onTask: id => actions.push(['task', id]), onTrader: id => actions.push(['trader', id]),
   });
   panel.refreshRequirements(context);
-  const [, tools, prerequisites, requirements, fold] = panel.children;
+  const [fold] = panel.children;
+  const [summary, tools, prerequisites, requirements] = fold.children;
+  assert.match(summary.textContent, /^前置条件：已满足 \d+\/\d+$/);
+  assert.equal(fold.open, true);
   assert.equal(tools.children[0].textContent, '展开全部前置');
-  const [done] = fold.children[1].children[1].children[0].children;
+  const [done] = prerequisites.children[1].children.flatMap(item => item.children).filter(node => node.className === 'qr-status qr-done');
   const [loyalty] = requirements.children[1].children[1].children;
   assert.equal(done.textContent, '<done>');
   assert.equal(done.className, 'qr-status qr-done');
@@ -84,7 +87,7 @@ test('requirements UI exposes text buttons to task jump and trader filter handle
   assert.deepEqual(actions, [['task', 'done'], ['trader', therapist]]);
   assert.equal(stopped, 2);
   panel.refreshRequirements(context);
-  assert.equal(panel.children[2], prerequisites);
+  assert.equal(panel.children[0].children[2], prerequisites);
 });
 
 test('全部前置按依赖排序，去重并防止循环', async () => {

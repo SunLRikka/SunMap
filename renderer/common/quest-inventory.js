@@ -111,7 +111,9 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
     heading.append(icon, name);
     const countLine = el('div', 'qi-count-line');
     const counts = el('span', 'qi-counts');
-    countLine.append(counts, progress);
+    const firBadge = el('span', 'qi-fir-badge', '带√');
+    firBadge.title = '需要战局内找到的物品';
+    countLine.append(counts, firBadge, progress);
     const stock = el('span', 'qi-stock');
     const controls = el('div', 'qi-controls');
 
@@ -160,7 +162,7 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
     partial.append(el('span', 'qi-stepper-label', '已交'), decrement, partialValue, partialTotal, increment);
     controls.append(submitLabel, partial);
     row.append(heading, countLine, stock, controls);
-    const r = { row, name, icon, counts, stock, progress, submitLabel, checkbox, partial, partialValue, partialTotal, decrement, increment, item, iconFile: undefined,
+    const r = { row, name, icon, counts, firBadge, stock, progress, submitLabel, checkbox, partial, partialValue, partialTotal, decrement, increment, item, iconFile: undefined,
       minus: nonFir.minus, plus: nonFir.plus, nonFirValue: nonFir.value,
       firMinus: fir.minus, firPlus: fir.plus, firValue: fir.value };
     checkbox.addEventListener('change', e => { e.stopPropagation(); void submit(p, r, checkbox.checked); });
@@ -248,7 +250,8 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
         if (iconFile) r.icon.src = `app://data/item-icons/${iconFile}`;
         else r.icon.removeAttribute('src');
       }
-      r.counts.textContent = `本任务需 ${item.questCount}${item.firOnly ? '（带√）' : ''}`;
+      r.counts.textContent = `本任务需 ×${item.questCount}`;
+      r.firBadge.hidden = !item.firOnly;
       r.stock.textContent = `合计持有 ${item.total}`;
       const ready = item.ready ?? (item.remaining === 0);
       r.state = item.submitted === true ? 'submitted' : ready ? 'ready' : 'collecting';

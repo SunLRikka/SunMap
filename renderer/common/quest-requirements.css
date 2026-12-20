@@ -1,4 +1,8 @@
 .quest-requirements { display: grid; gap: 6px; margin: 6px 0; }
+.quest-requirements .qr-fold { border: 1px solid var(--line); border-radius: 5px; padding: 4px 7px; }
+.quest-requirements summary { cursor: pointer; font-weight: 600; font-size: 12px; color: var(--text); }
+.quest-requirements .qr-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 9px; }
+.quest-requirements .qr-fold > :not(summary) { margin-top: 5px; }
 .quest-requirements[hidden] { display: none; }
 .quest-requirements h5 { margin: 0 0 4px; font-size: 11px; color: var(--muted); }
 .quest-requirements ul { display: flex; flex-wrap: wrap; gap: 4px; list-style: none; margin: 0; padding: 0; }

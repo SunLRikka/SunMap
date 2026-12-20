@@ -4934,7 +4934,17 @@ function initQuests() {
   chip('#qc-failed', 'showFailed');
   chip('#qc-kill', 'showKill');
   chip('#qc-squad', 'squadOnly');
-  chip('#qc-optional', 'showOptional');
+  const optional = $('#qc-optional');
+  optional.classList.toggle('active', Boolean(quest.ui.showOptional));
+  optional.addEventListener('click', () => {
+    quest.ui.showOptional = !quest.ui.showOptional;
+    optional.classList.toggle('active', quest.ui.showOptional);
+    const drawn = quest.lastDrawn = syncQuestLayer();
+    const stat = $('#quest-stat');
+    stat.textContent = stat.textContent.replace(/已标 \d+/, '已标 ' + drawn);
+    renderLegend();
+    saveQuestCfg();
+  });
   chip('#qc-group', 'groupByTrader');
 
   $('#quest-trader').addEventListener('change', (e) => {
@@ -8982,7 +8992,7 @@ function refreshQuests({ listOnly = false } = {}) {
     nextMapId, quest.progressMode, state.questEpoch, state.roomQuestsSig, state.roomMembersSig,
     quest.requirementTier, state.cfg.communityNames, state.cfg.nameSchemes, state.cfg.showTrader,
   ], [query, trader, mapOnly, locationOnly, checkedOnly, peerCheckedOnly, levelMax,
-    showKill, quest.ui.squadOnly, quest.ui.showOptional, showDone, showFailed, showIgnored, groupByTrader, taskColors],
+    showKill, quest.ui.squadOnly, showDone, showFailed, showIgnored, groupByTrader, taskColors],
   quest.checked, questLine.done, questLine.failed, questLine.ignored, quest.completedObjectives,
   quest.hiddenObjectives, quest.carried, quest.expanded, quest.collapsedTraders, quest.openedMapGroups);
   if (lastQuestListRender?.signature === signature && lastQuestListRender.dump === quest.dump
@@ -9253,8 +9263,10 @@ function participationControl(task) {
   box.indeterminate = state.indeterminate;
   box.disabled = !state.ids.length;
   label.addEventListener('click', e => e.stopPropagation());
-  box.onchange = () => changeParticipation(task,
-    participationState(task, quest.completedObjectives, quest.hiddenObjectives).ids, box.checked);
+  box.addEventListener('change', event => {
+    event.stopPropagation();
+    changeParticipation(task, participationState(task, quest.completedObjectives, quest.hiddenObjectives).ids, box.checked);
+  });
   label.append(box, '本局参与');
   return label;
 }
@@ -9372,7 +9384,6 @@ function questRow(task, mapId, opts = {}) {
   const trader = quest.tradersById.get(task.trader);
   if (trader?.slug) name.prepend(traderPortrait(trader));
   name.append(' ', mine);
-  if (!questLine.done.has(task.id)) name.append(' ', participationControl(task));
   text.append(name, sub, badges);
   // 同一张图多个已勾选任务时，右侧「详情 / 完成」左边显示一条任务颜色。
   const colorStrip = document.createElement('span');
@@ -9434,7 +9445,11 @@ function questRow(task, mapId, opts = {}) {
     if (qlSetTaskIgnored(task.id, !ignored) && !ignored) flashQuestStat('已移至「不想做」');
   });
   if (!questLine.done.has(task.id)) actions.appendChild(skipBtn);
-  main.append(checkHit, text, colorStrip, actions);
+  const participation = document.createElement('div');
+  participation.className = 'quest-row-participation';
+  participation.addEventListener('click', event => event.stopPropagation());
+  if (!questLine.done.has(task.id)) participation.append(participationControl(task));
+  main.append(checkHit, text, colorStrip, participation, actions);
   row.appendChild(main);
 
   // 展开：目标明细（点任务名展开，勾选框不触发）
@@ -9787,8 +9802,8 @@ function questObjectives(task, mapId, focus = null) {
     }
   }
   function render() {
-    // 通用计数已放入当前列表，不能再出现在每张地图或「未指定地图」下。
-    const visibleModel = { ...model, entries: model.entries.filter(entry => !entry.shared && !covered.has(entry.index)) };
+    // 库存面板已接管的目标无需重复显示。
+    const visibleModel = { ...model, entries: model.entries.filter(entry => !covered.has(entry.index)) };
     const groups = objectiveMapGroups(visibleModel, mapId, complete, focusedEntry?.index);
     panel.hidden = covered.size > 0 && covered.size === model.entries.length;
     if (focusedRows) {
@@ -9796,12 +9811,18 @@ function questObjectives(task, mapId, focus = null) {
       renderEntry(focusedEntry, mapId, focusedRows, focus.point);
     }
     const opened = new Set(groupNodes.filter(node => node.open).map(node => `${node.dataset.mapId}:${node.dataset.completed}`));
-    const otherCount = new Set(groups.collapsed.filter(group => !group.completed)
-      .flatMap(group => group.entries.map(entry => entry.index))).size;
-    heading.textContent = `本图待完成（${groups.current.length}） · 其他地图待完成（${otherCount}）`;
+    const currentIndices = new Set(model.current.map(entry => entry.index));
+    const otherCount = new Set(groups.collapsed.filter(group => group.mapId && group.mapId !== mapId && !group.completed)
+      .flatMap(group => group.entries.filter(entry => !currentIndices.has(entry.index) && !complete(entry)).map(entry => entry.index))).size;
+    const counts = [];
+    if (groups.current.length || otherCount) counts.push(`本图待完成（${groups.current.length}）`);
+    if (otherCount) counts.push(`其他地图待完成（${otherCount}）`);
+    if (groups.general.length) counts.push(`通用待完成（${groups.general.length}）`);
+    heading.textContent = counts.join(' · ') || '任务目标';
     list.replaceChildren();
     groupNodes.length = 0;
     for (const entry of groups.current) renderEntry(entry, mapId, list);
+    for (const entry of groups.general) renderEntry(entry, null, list);
     for (const group of groups.collapsed) {
       const details = document.createElement('details');
       details.className = 'quest-objective-map-group';
@@ -9809,7 +9830,7 @@ function questObjectives(task, mapId, focus = null) {
       details.dataset.completed = String(Boolean(group.completed));
       details.open = opened.has(`${details.dataset.mapId}:${details.dataset.completed}`);
       const summary = document.createElement('summary');
-      summary.textContent = `${group.mapId ? mapNameOf(group.mapId) : '通用 / 未指定地图'}${group.completed ? ' · 已完成' : ''}（${group.entries.length}）`;
+      summary.textContent = `${group.mapId ? mapNameOf(group.mapId) : '通用目标'}${group.completed ? ' · 已完成' : ''}（${group.entries.length}）`;
       details.appendChild(summary);
       for (const entry of group.entries) renderEntry(entry, group.mapId, details);
       groupNodes.push(details);
@@ -9824,7 +9845,7 @@ function questObjectives(task, mapId, focus = null) {
       hint.className = 'quest-obj quest-obj-none';
       hint.textContent = `当前地图没有该任务的位置，可以切到：${otherLocatedMaps.map(map => mapNameOf(map.id)).join('、')}（见下方地图与目标跳转）`;
       list.appendChild(hint);
-    } else if (!groups.current.length && !focusedEntry && !groups.collapsed.length) {
+    } else if (!groups.current.length && !groups.general.length && !focusedEntry && !groups.collapsed.length) {
       const none = document.createElement('div');
       none.className = 'quest-obj quest-obj-none';
       none.textContent = !model.entries.length ? '没有目标数据' : !mapId ? '尚未选择地图，请展开全部目标' : '当前地图没有未完成目标，其他目标可按地图展开';
@@ -9927,7 +9948,7 @@ function questObjectives(task, mapId, focus = null) {
     const group = document.createElement('div');
     group.className = 'quest-objective-nav-group';
     const title = document.createElement('strong');
-    title.textContent = '通用 / 未指定地图';
+    title.textContent = '通用目标';
     generalGroup = group;
     group.appendChild(title);
     for (const entry of general) {

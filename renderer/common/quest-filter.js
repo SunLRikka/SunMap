@@ -655,9 +655,20 @@ export function isAnyMapObjective(o) {
 export function compactObjectiveModel(model, mapId) {
   const shared = new Set(model.entries.filter(({ objective: o, maps, points }) => !points.length &&
     (isAnyMapObjective(o) || (o.type === 'shoot' && !maps.length) || maps.length >= 8)));
-  if (!shared.size) return model;
-  const entries = model.entries.map(entry => shared.has(entry) ? { ...entry, shared: true } : entry);
-  const maps = model.maps.map(map => ({ ...map, entries: map.entries.filter(entry => !shared.has(entry)) }))
+  // 任务物品上交和撤离承接同一地图的步骤。优先采用实际点位，忽略无坐标的活动图副本。
+  const scope = new Set(model.entries.flatMap(entry => {
+    if (optionalObjective(entry.objective) || shared.has(entry)) return [];
+    return entry.points.length ? entry.points.map(({ point }) => point.map) : entry.maps;
+  }));
+  const inherited = scope.size === 1 ? [...scope] : [];
+  const entries = model.entries.map(entry => {
+    if (shared.has(entry)) return { ...entry, shared: true };
+    if (!entry.maps.length && ['giveQuestItem', 'extract'].includes(entry.objective.type) && inherited.length) {
+      return { ...entry, maps: inherited };
+    }
+    return entry;
+  });
+  const maps = model.maps.map(map => ({ ...map, entries: entries.filter(entry => !entry.shared && entry.maps.includes(map.id)) }))
     .filter(map => map.entries.length);
   const current = entries.filter(entry => entry.shared || entry.maps.includes(mapId));
   return { entries, maps, current };
