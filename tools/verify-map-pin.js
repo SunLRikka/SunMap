@@ -351,6 +351,33 @@ async function main() {
 
   // 收尾：把尺子关掉、图钉清掉，别把状态留给下一个套件
   await ev("(() => { const b = document.getElementById('btn-measure'); if (b && b.classList.contains('active')) b.click(); window.__view.clearRightPin(); return true; })()");
+  if (process.env.TAKOV_VERIFY_QUIET === '1') {
+    await ev("window.api.selectMap({ key: 'the-lab' })");
+    const lab = await waitFor(async () => ev(`(() => {
+      const v = window.__view;
+      return v.detail?.key === 'the-lab' && v.markerCache?.length && !v.tiles
+        ? { layers: v.floors.map(f => f.key), images: document.querySelectorAll('image[href*="laboratory-floor"]').length } : null;
+    })()`), 12000, 200);
+    check('实验室默认加载三层简图', lab?.images === 3 && lab.layers.length === 3, JSON.stringify(lab));
+    const links = await ev(`(async () => {
+      const v = window.__view;
+      v.setMarkerToggles({ switch: false });
+      const exits = v.markerCache.filter(m => m.group.startsWith('extract_') && m.switchTo);
+      const result = [];
+      for (const exit of exits) {
+        v.onMarkerClick(exit);
+        const jump = [...document.querySelectorAll('#info-card button')].find(b => b.textContent.includes('查看拉闸点'));
+        jump?.click();
+        await new Promise(r => setTimeout(r, 80));
+        const sw = v.linkedSwitch(exit.switchTo);
+        const card = document.querySelector('#info-card');
+        result.push({ name: exit.shortLabel, floor: v.floor, ok: !!jump && !!sw && !v.markerFloorSelection(sw)
+          && v.revealedSwitch?.marker === sw && !card.classList.contains('hidden') && card.innerText.includes(sw.shortLabel) });
+      }
+      return result;
+    })()`);
+    check('隐藏开关图例时各撤离点仍可跳转拉闸详情并切层', links.length >= 5 && links.every(item => item.ok), JSON.stringify(links));
+  }
 }
 
 main()
