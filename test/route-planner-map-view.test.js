@@ -335,6 +335,8 @@ test('map and radar annotations use each author’s live color, including drafts
   assert.equal(stroke('anno-draft'), '#6040e1');
   assert.equal(stroke('peer-anno'), '#d97706');
   up(65, 45);
+  assert.equal(view.annos.length, 1);
+  down(65, 45, 2); up(65, 45, 2);
   flush();
   assert.equal(view.annos.at(-1).color, '#6040e1');
   view.setPeers([{ id: 'mate', memberColor: '#e11d48' }], { memberColor: '#22aaff' });

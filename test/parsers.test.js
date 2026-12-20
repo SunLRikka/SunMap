@@ -149,10 +149,10 @@ test('四元数朝向：x=0 朝"上"（+z 世界方向）', () => {
   assert.ok(Math.abs(yaw90 - 90) < 0.01, `yaw90=${yaw90}`);
 });
 
-test('无 SVG 地图也能解析数据（实验室）', () => {
+test('实验室同时保留 SVG 简图与瓦片数据', () => {
   mapsData.load(DUMP);
   const d = mapsData.getByKey('the-lab');
   assert.ok(d);
-  assert.ok(!d.svgPath || !d.svgLayer); // 该图无 SVG，走标记模式
+  assert.ok(d.svgPath && d.svgLayer && d.tilePath);
   assert.ok(d.extracts.length > 0);
 });

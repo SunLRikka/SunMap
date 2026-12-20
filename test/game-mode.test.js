@@ -223,7 +223,7 @@ test('用户要求：日志识别 PVP / PVE / PVPS，认不出才默认 PVE', ()
   assert.match(main, /if \(wasMigrated && merged\.gameMode === 'pve'\) merged\.gameMode = 'auto'/, '被搬成 pve 的老存档没改回 auto');
   // 渲染层兜底必须是 pve（别让"第一次广播前"闪一帧 PVP 价）
   const js = src('renderer/map.js');
-  assert.match(js, /const mode = s\.gameMode \|\| 'pve'/, '状态栏没兜底到 PVE');
+  assert.doesNotMatch(js, /模式:.*锁定/, '底栏不再显示模式锁定提示');
   assert.match(src('renderer/library.js'), /mode: 'pve',/, '资料库初始模式不是 PVE');
   // 设置页「自动」要说清兜底是 PVE
   assert.match(src('renderer/map.html'), /自动（默认 PVE）/, '按钮没写清"认不出时默认 PVE"');

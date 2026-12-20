@@ -176,22 +176,23 @@ function check(name, ok, detail) {
   const both = await ev(`({ settings: document.querySelector('#settings-dialog').open, about: document.querySelector('#about-dialog').open })`);
   check('设置里的「关于」：关掉设置、打开关于（不叠两层）', both.settings === false && both.about === true, JSON.stringify(both));
   await shot('about-page-from-settings.png');
-  const companions = await ev(`(async () => {
-    const click = async selector => {
-      document.querySelector(selector).click();
-      await new Promise(r => setTimeout(r, 250));
-    };
-    const avatar = '#mascot-avatar';
-    const active = () => document.body.classList.contains('mascot-active');
-    for (let n = 0; n < 3; n++) await click(avatar);
-    const enabled = active();
-    await click('#mascotCompanions');
-    await click(avatar);
-    const paused = !active() && document.querySelector('#mascot-options-card').hidden;
-    await click(avatar);
-    const restored = active() && document.querySelector('#mascotCompanions').checked;
-    return { enabled, paused, restored };
-  })()`);
+  // 陪伴彩蛋只接受可信的指针事件，普通 DOM click 会被忽略。
+  async function tapAvatar() {
+    const point = await ev("(() => { const r = document.querySelector('#mascot-avatar').getBoundingClientRect(); return {x:r.left+r.width/2, y:r.top+r.height/2}; })()");
+    await cdp(ws, ['mousePressed', 'mouseReleased'].map(type =>
+      ['Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 }]));
+    await sleep(300);
+  }
+  const active = () => ev("document.body.classList.contains('mascot-active')");
+  for (let n = 0; n < 3; n++) await tapAvatar();
+  const enabled = await active();
+  await ev("document.querySelector('#mascotCompanions').click()");
+  await sleep(350);
+  await tapAvatar();
+  const paused = !(await active()) && await ev("document.querySelector('#mascot-options-card').hidden");
+  await tapAvatar();
+  const restored = await active() && await ev("document.querySelector('#mascotCompanions').checked");
+  const companions = { enabled, paused, restored };
   check('陪伴总开关能隐藏界面并恢复子项记忆', companions.enabled && companions.paused && companions.restored, JSON.stringify(companions));
   await ev(`document.querySelector('#about-close').click()`);
   check('右上角关闭按钮能关掉关于弹窗', !(await ev(`document.querySelector('#about-dialog').open`)));

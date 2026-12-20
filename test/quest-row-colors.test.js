@@ -38,7 +38,7 @@ test('多个有地点的勾选任务才分色，并给行加彩条', () => {
   assert.match(js, /item\.color = quest\.taskColors\.get\(item\.id\)/, '地图任务项没拿到颜色');
   assert.match(js, /function syncQuestColorStrips\(\)/, '没有同步行右侧彩条');
   assert.match(js, /colorStrip\.className = 'quest-row-color'/, '任务行没建彩条元素');
-  assert.match(js, /main\.append\(checkHit, text, colorStrip, actions\)/, '彩条没放在详情/完成左边');
+  assert.match(js, /main\.append\(checkHit, text, colorStrip, participation, actions\)/, '彩条没放在详情/完成左边');
   const mv = read('renderer/common/map-view.js');
   assert.match(mv, /const color = item\.color \|\| QUEST_COLOR;/, '地图任务区域没吃任务颜色');
 });

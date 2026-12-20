@@ -25,7 +25,7 @@ const load = () => import('../renderer/common/map-view.js');
 const ALL_GROUPS = [
   'g-quest', 'g-player', 'g-anno',
   'g-room-pos', 'g-room-trail', 'g-room-anno',
-  'g-extract', 'g-threat', 'g-access', 'g-hazard', 'g-season', 'g-loot', 'g-wiki-doll', 'g-wiki-key', 'g-wiki-guides', 'g-label', 'g-room-label',
+  'g-extract', 'g-threat', 'g-access', 'g-hazard', 'g-loot', 'g-wiki-doll', 'g-wiki-key', 'g-label', 'g-room-label',
 ];
 /** 地图上只有图形、不写字的大类（组头不给 Aa 开关，图例里给一句说明） */
 // g-quest 已于 2026-11-26 移出：任务标记现在会写任务名称，组头 Aa 可用了
@@ -76,10 +76,8 @@ test('legendGroupIdOf：每个图例大类都能被它自己的标记分组命�
       extract_pmc: 'g-extract', extract_scav: 'g-extract', extract_shared: 'g-extract',
       transit: 'g-extract', btrStop: 'g-extract',
       boss: 'g-threat', spawn: 'g-threat', sniperScav: 'g-threat', cultist: 'g-threat',
-      wikiTask: 'g-wiki-guides', wikiOther: 'g-wiki-guides',
       lock: 'g-access', switch: 'g-access',
       hazard: 'g-hazard', weapon: 'g-hazard',
-      'season:documents': 'g-season',
       'loot:safe': 'g-loot', loose: 'g-loot', wikiDoll: 'g-wiki-doll', wikiKey: 'g-wiki-key',
       label: 'g-label',
     };

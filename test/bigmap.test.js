@@ -27,13 +27,13 @@ test('主进程：窗口几乎全屏 + 复用 map.html', () => {
   assert.match(fn, /backgroundThrottling: false/, '没关后台节流');
 });
 
-test('开关：按一下开、再按一下关，快捷键可配且默认 M', () => {
+test('开关：按一下开、再按一下关，快捷键可配且默认 F9', () => {
   const main = read('main.js');
   const fn = main.slice(main.indexOf('function toggleBigMap('), main.indexOf('function createMiniWindow'));
   assert.match(fn, /if \(bigmapAlive\(\)\) \{[\s\S]*?dismissBigMap\('再按一次'\)/, '再按一下没关');
-  assert.match(main, /bigMapHotkey: 'F7'/, '默认键不是 F7');
+  assert.equal(require('../src/hotkey-enabled').MAP_HOTKEY_DEFAULTS.bigMapHotkey, 'F9');
   // 2026-11-26：action 接收 opts（字母热键会传 mouseLockedTrusted 跳过前台判断）
-  assert.match(main, /applyHotkey\('bigMapHotkey', settings\.bigMapHotkey, 'F7', \(o\) => \{ toggleBigMap\(true, o\); \}\)/, '启动没注册');
+  assert.match(main, /applyHotkey\('bigMapHotkey', settings\.bigMapHotkey, MAP_HOTKEY_DEFAULTS\.bigMapHotkey, \(o\) => \{ toggleBigMap\(true, o\); \}\)/, '启动没注册');
   assert.match(main, /ipcMain\.handle\('bigmap:toggle'/, '没有 toggle IPC');
   assert.match(main, /ipcMain\.handle\('bigmap:close'/, '没有 close IPC');
   assert.ok(!/globalShortcut\.register\('M'/.test(main), '写死了 M');
@@ -62,11 +62,16 @@ test('渲染层：?bigmap=1 藏外围界面 + Esc 关闭 + 顶栏按钮', () => 
   assert.match(html, /id="btn-bigmap"/, '顶栏没有大地图按钮');
 });
 
-test('旧存档里的 M 会被迁移成 F7（否则用户按 F7 没反应）', () => {
+test('旧版默认 M 和 F7 迁移至 F9，用户自定义键保留', () => {
   const main = read('main.js');
   assert.match(main, /\['bigMapHotkey', defaults\.bigMapHotkey\],/, '没参与快捷键归一化');
-  assert.match(main, /String\(merged\.bigMapHotkey \|\| ''\)\.toUpperCase\(\) === 'M'/, '没有 M -> F7 迁移');
-  assert.match(main, /merged\.bigMapHotkey = defaults\.bigMapHotkey;/, '迁移没生效');
+  assert.match(main, /migrateMapHotkeys\(merged\)/);
+  const { migrateMapHotkeys } = require('../src/hotkey-enabled');
+  for (const [key, expected] of [['M', 'F9'], ['F7', 'F9'], ['F10', 'F10']]) {
+    const cfg = { bigMapHotkey: key };
+    migrateMapHotkeys(cfg);
+    assert.equal(cfg.bigMapHotkey, expected);
+  }
 });
 
 test('快捷键使用只读窗口状态助手，并维持前台判断及未知状态的回退策略', async () => {
@@ -204,7 +209,7 @@ test('大地图开着时按 F7 必须能关（关闭要排在前台判断之前�
 
 test('设置页的大地图快捷键要回填（否则是个空黑框）', () => {
   const js = read('renderer/map.js');
-  assert.match(js, /\$\('#set-bigmap-hotkey'\)\.value = c\.bigMapHotkey \|\| 'F7';/, '没有回填当前值');
+  assert.match(js, /\$\('#set-bigmap-hotkey'\)\.value = c\.bigMapHotkey \|\| 'F9';/, '没有回填当前值');
 });
 
 // ── 2026-12-01：大地图常驻（用户："可以一直隐藏，而不是按下再渲染窗口，对吧？"）──

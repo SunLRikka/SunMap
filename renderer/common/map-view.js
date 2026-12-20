@@ -293,8 +293,7 @@ export const LEGEND_TEXT_GROUPS = new Set([
   'g-threat',     // Boss 名字（出生点按缩放判定，通常不写）
   'g-access',     // 钥匙锁 / 开关（放大到参考缩放的 0.6 倍后写名字）
   'g-hazard',     // 危险 / 固定武器（同上）
-  'g-season',     // 赛季文件刷点（始终写名字：找东西靠它）
-  'g-wiki-doll', 'g-wiki-key', 'g-wiki-guides',
+  'g-wiki-doll', 'g-wiki-key',
   'g-loot',       // 物资箱（放大后写名字；散落物资不写）
   'g-quest',      // 任务标记：图标正下方的任务名（用户 2026-11-26，跟着这个 Aa 开关走）
 ]);
@@ -1020,7 +1019,7 @@ export class MapView {
           if (point) this.onCalloutPoint(this.#calloutPoint(point));
           return;
         }
-        if (moved < 5 && e.button === 0 && this.measureMode && this.el.contains(e.target)) {
+        if (moved < 5 && e.button === 0 && this.measureMode && !this.#routeStartPick && !onMarker && this.el.contains(e.target)) {
           this.#mapClick(e.clientX, e.clientY);
           return;
         }
@@ -3250,7 +3249,7 @@ export class MapView {
       if (m.callout || m.landmarkKey) el.aquaMarker = m;
       el.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (!this.measureMode && !this.drawMode) this.onMarkerClick?.(m);
+        if (!this.drawMode) this.onMarkerClick?.(m);
       });
       // 任务点（quest:zone / quest:spot / 队友勾的任务 quest:peer:*）走高优先级层
       const isQuestMark = String(m.group || '').startsWith('quest:');

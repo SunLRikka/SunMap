@@ -74,7 +74,7 @@ test('钥匙连线：只连同图的刷新点，画在覆盖层里且随卡片/�
     '#resetOverlay 没让钥匙连线的缓存失效');
   // 连线是按图算的，换图要清
   const setMap = mv.slice(mv.indexOf('  async setMap('));
-  assert.ok(setMap.slice(0, 900).includes('this.keyLink = null'), '换图没清钥匙连线');
+  assert.ok(setMap.slice(0, setMap.indexOf('\n  }')).includes('this.keyLink = null'), '换图没清钥匙连线');
   // 同一把钥匙在拖动/缩放时只改坐标，不重建节点
   assert.ok(/if \(this\.keyLinkRef !== link\) \{/.test(mv), '连线应该按引用判断要不要重建');
   const css = read('renderer/map.css');

@@ -136,7 +136,7 @@ test('listMaps：实验室/迷宫/破冰船已带瓦片底图，能出现在选�
   for (const key of ['the-lab', 'the-labyrinth', 'icebreaker']) {
     const m = byKey(key);
     assert.ok(m, `${key} 不在地图列表里`);
-    assert.strictEqual(m.hasSvg, false, `${key} 本来就没有 SVG`);
+    assert.strictEqual(m.hasSvg, key === 'the-lab', `${key} 简图可用性不正确`);
     assert.ok(m.tiles && Object.keys(m.tiles).length > 0, `${key} 应已识别到本地瓦片`);
     assert.ok(m.hasBasemap, `${key} 应可被选图（hasBasemap）`);
   }

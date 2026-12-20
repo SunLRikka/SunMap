@@ -34,7 +34,7 @@ test('提示浮窗走独立分支：不渲染价格区，高度固定', () => {
   // render 里 notice 分支必须早退，别继续渲染 match 字段
   const renderStart = main.indexOf('function render(p){');
   assert.ok(renderStart > 0, '找不到浮窗 render');
-  const renderBody = main.slice(renderStart, renderStart + 900);
+  const renderBody = main.slice(renderStart, main.indexOf('var m=p.match', renderStart) + 'var m=p.match'.length);
   const noticeAt = renderBody.indexOf('if (p.notice)');
   assert.ok(noticeAt > 0, 'render 没有 notice 分支');
   assert.ok(noticeAt < renderBody.indexOf('var m=p.match'), 'notice 分支必须在渲染价格之前');
