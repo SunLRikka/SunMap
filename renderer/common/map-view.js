@@ -2563,7 +2563,7 @@ export class MapView {
   }
 
   setMapPreferences(config) {
-    const costumes = config.mascotBossUnlocked === true && config.mascotBoss === true;
+    const costumes = config.mascotBossUnlocked === true && config.mascotPaused !== true && config.mascotBoss === true;
     const normal = config.sniperScavNormal === true;
     const areas = config.bossAreas || {};
     const pins = config.markerPins || {};

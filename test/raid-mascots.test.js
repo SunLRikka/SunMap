@@ -142,7 +142,7 @@ test('主窗口关于页第三次连续点击才保存解锁，重置连击后�
   let click, saved;
   vm.runInNewContext(main.slice(start, end), {
     ipcMain: { handle(channel, handler) { assert.equal(channel, 'mascot:avatar-click'); click = handler; } },
-    mainWin: { webContents: sender }, settings, MASCOT_SWITCHES,
+    mainWin: { webContents: sender }, settings, MASCOT_SWITCHES, backpackHud: { close() {} },
     saveSettings() { saved = JSON.stringify(settings); }, broadcast() {},
   });
   assert.equal(click(event, true), false);
@@ -157,6 +157,17 @@ test('主窗口关于页第三次连续点击才保存解锁，重置连击后�
   normalizeMascotSettings(restored);
   assert.equal(restored.mascotBossUnlocked, true);
   assert.ok(MASCOT_SWITCHES.every(key => restored[key] === false));
+  for (const key of MASCOT_SWITCHES) settings[key] = true;
+  assert.equal(click(event, true), false);
+  const paused = JSON.parse(saved);
+  normalizeMascotSettings(paused);
+  assert.equal(paused.mascotPaused, true);
+  assert.ok(MASCOT_SWITCHES.every(key => paused[key] === true));
+  assert.equal(canValue({ ...display, ...paused }), false);
+  assert.equal(click(event, false), false);
+  assert.equal(click(event, true), true);
+  assert.equal(JSON.parse(saved).mascotPaused, false);
+  assert.ok(MASCOT_SWITCHES.every(key => settings[key] === true));
 });
 
 test('状态分别冷却，可关闭单项、等待超时或设为 0', () => {

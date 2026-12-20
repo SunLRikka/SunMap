@@ -1,12 +1,19 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { normalizeRitualPresets, planRitual, priceRitualPreset } = require('../renderer/common/ritual-plan');
+const { normalizeThreshold, normalizeRitualPresets, planRitual, priceRitualPreset } = require('../renderer/common/ritual-plan');
 const { createScanJobs, progressText } = require('../renderer/common/ocr-scan-jobs');
 const { resolveFlashDrivePair } = require('../src/stash-shot-icons');
 
 const item = (id, base, last, minFlea = 0, offers = 8) => ({ id, name: id, minFlea, p: { regular: { base, last, offers } } });
 const plan = (items, options = {}) => planRitual({ items, mode: 'regular', threshold: 350001, limit: 5, ...options });
+
+test('ritual keeps zero and exact preset thresholds within the slider range', () => {
+  for (const value of [0, '0', 350001, 400000, 2000000]) assert.equal(normalizeThreshold(value), Number(value));
+  assert.equal(normalizeThreshold(-1), 0);
+  assert.equal(normalizeThreshold(2000001), 2000000);
+  assert.equal(normalizeThreshold(undefined), 400000);
+});
 
 test('ritual enforces exact threshold and at most five total units even with repeated items', () => {
   const lots = [item('below-boundary', 70000, 7000), item('one-more', 70001, 8000), item('over', 400000, 52000)];

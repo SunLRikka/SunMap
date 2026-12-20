@@ -3166,6 +3166,7 @@ function settingsDefaults() {
     mascotHealthCooldownMinutes: DEFAULT_HEALTH_COOLDOWN,
     mascotHealthStatuses: Object.fromEntries(healthStatuses.map(({ id, enabled }) => [id, enabled])),
     mascotBossUnlocked: false,
+    mascotPaused: false,
     mascotBoss: false,
     showTrader: true,
     markerMinSize: 4,           // 图标最小像素（缩小时图标不低于此，避免看不见）
@@ -6453,6 +6454,11 @@ function openCollectionShot(event, tab, mode) {
   return true;
 }
 
+function libraryTitleBarOverlay(theme) {
+  return { ...(theme === 'wiki' ? { color: '#ffffff', symbolColor: '#232e3b' }
+    : { color: '#101822', symbolColor: '#b8e5f0' }), height: 32 };
+}
+
 function openLibrary(opts) {
   const o = opts || {};
   const goto = (o.tab || o.id || o.q) ? o : null;
@@ -6472,8 +6478,8 @@ function openLibrary(opts) {
     width: Math.min(1240, primary.workArea.width), height: Math.min(840, primary.workArea.height),
     ...restored, ...limits,
     ...(process.platform === 'win32' ? { titleBarStyle: 'hidden',
-      titleBarOverlay: { color: '#101822', symbolColor: '#b8e5f0', height: 32 } } : {}),
-    backgroundColor: '#0b0e13',
+      titleBarOverlay: libraryTitleBarOverlay(settings.libraryTheme) } : {}),
+    backgroundColor: settings.libraryTheme === 'wiki' ? '#f1f4f7' : '#0b0e13',
     title: '塔科夫资料库',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
   });
@@ -8091,13 +8097,20 @@ function setupIpc() {
       mascotTapFrame = frame;
       mascotTaps = 0;
     }
-    if (settings.mascotBossUnlocked || tapped !== true || ++mascotTaps < 3) return false;
-    mascotTaps = 0;
-    for (const key of MASCOT_SWITCHES) settings[key] = false;
-    settings.mascotBossUnlocked = true;
+    if (tapped !== true) return false;
+    if (settings.mascotBossUnlocked) {
+      settings.mascotPaused = !settings.mascotPaused;
+      backpackHud?.close();
+    } else {
+      if (++mascotTaps < 3) return false;
+      mascotTaps = 0;
+      for (const key of MASCOT_SWITCHES) settings[key] = false;
+      settings.mascotBossUnlocked = true;
+      settings.mascotPaused = false;
+    }
     saveSettings();
     broadcast({});
-    return true;
+    return !settings.mascotPaused;
   });
   ipcMain.handle('update:mirrors', () => ({
     rows: updateCheck.configuredMirrors(settings.updateMirrors, settings.updateCustomMirror),
@@ -8213,6 +8226,7 @@ function setupIpc() {
       markerToggles,
       labelToggles,
       mascotBossUnlocked: settings.mascotBossUnlocked && patch?.mascotBossUnlocked !== false,
+      mascotPaused: settings.mascotPaused,
       mascotHealthStatuses: { ...settings.mascotHealthStatuses, ...patch?.mascotHealthStatuses },
       screenshotsPath: resolveScreenshotDir({ ...settings, ...patch }, DOCUMENTS_DIR),
       ...normalizeGameInputSettings({ ...settings, ...patch, experimentalScreenshot: settings.experimentalScreenshot,
@@ -8337,6 +8351,9 @@ function setupIpc() {
     // 本机服务端端口改了：正在跑就按新端口重起，否则设置页写着新端口、实际还挂在老端口上
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'serverPort') && localServer.running()) {
       restartLocalServer().catch(() => {});
+    }
+    if (process.platform === 'win32' && patch?.libraryTheme && libraryWin && !libraryWin.isDestroyed()) {
+      libraryWin.setTitleBarOverlay(libraryTitleBarOverlay(settings.libraryTheme));
     }
     backpackHud.closeIfIneligible();
     const conversionDisplayChanged = ['profitableConversionHints', 'communityNames'].some(key => Object.hasOwn(patch || {}, key));

@@ -15,7 +15,13 @@
 .ritual-table th, .ritual-table td { text-align: left; border-bottom: 1px solid var(--line); padding: 6px; }
 .ritual-table td:nth-child(n+2) { font-variant-numeric: tabular-nums; }
 .ritual-table .ritual-copy { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); }
-.ritual-copy img { width: 26px; height: 26px; object-fit: contain; }
+.ritual-copy img { width: 44px; height: 44px; flex: none; object-fit: contain; }
+.ritual-limit { display: flex; align-items: center; gap: .5rem; padding: .3rem .55rem; margin: 0; border: 1px solid var(--line); }
+.ritual-limit-choice { display: inline-flex; align-items: center; gap: .15rem; }
+.ritual-table .ritual-copy { max-width: 100%; text-align: left; white-space: normal; }
+.ritual-table tr :is(th,td):nth-child(n+2) { white-space: normal; }
+.ritual-outcomes caption { text-align: left; font-weight: 600; padding: .6rem; }
+.ritual-outcomes tr :is(th,td):nth-child(n+2) { text-align: left; }
 .ritual-saved { margin-top: 16px; }
 .ritual-saved form, .ritual-preset-row { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
 .ritual-preset-row span { color: var(--muted); }

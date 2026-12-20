@@ -1442,7 +1442,9 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .qcarry-note { padding: 0 10px 8px; }
 
 /* ---------- 关于 ---------- */
-#about-dialog { width: min(600px, 92vw); overflow-y: auto; --dialog-limit: 91vh; }
+#about-dialog { width: min(600px, 92vw); overflow-y: auto; --dialog-limit: 91vh; padding-top: 0; }
+.about-header { position: sticky; top: 0; z-index: 1; padding-top: 12px; background: var(--panel); }
+#about-close { margin-left: auto; font-size: 1.25em; }
 .mascot-heading { display: flex; align-items: baseline; justify-content: space-between; }
 #mascot-avatar { border: 0; background: none; padding: 0; line-height: 0; }
 #mascot-avatar:active { transform: translateY(3px); }
@@ -1473,7 +1475,7 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 @container (min-height: 108px) {
   .mascot-space img { display: block; max-height: calc(100cqh - 16px); object-fit: contain; }
 }
-body:not(.mascot-companions) :is(.mascot-space, .quick-shot img, .guide-avatar:not(#mascot-avatar img)) { display: none; }
+body:not(.mascot-companions) :is(.mascot-space, .guide-avatar:not(#mascot-avatar img)) { display: none; }
 body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden]), #route-summary:not([hidden])) .mascot-space { visibility: hidden; }
 @media (prefers-reduced-motion: no-preference) {
   .mascot-space img { animation: mascot-bob 5s ease-in-out infinite; }
@@ -1481,7 +1483,7 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
   @keyframes mascot-bob { 0%, 60%, 100% { translate: 0 0; } 80% { translate: 0 -5px; } }
 }
 /* 原画保留作后备，小尺寸采用裁到肩部的专用头像。 */
-.about-title .guide-avatar { content: url('./mascots/wave.png'); }
+.mascot-active .about-title .guide-avatar { content: url('./mascots/wave.png'); }
 .mascot-companions .qcarry-title .guide-avatar { content: url('./mascots/map.png'); }
 .mascot-companions .room-card .guide-avatar { content: url('./mascots/peek.png'); }
 .mascot-companions .qs-wrap .guide-avatar { content: url('./mascots/photo.png'); }
@@ -2341,13 +2343,11 @@ body.bigmap #bigmap-floors button.active {
 .qcarry-packed .carry-choice label { color: var(--accent); }
 
 .quick-shot, .quest-search { display: flex; align-items: center; gap: 5px; }
-.quick-shot img { width: 43px; height: 43px; object-fit: contain; }
 #quest-shot-add { font-size: 14px; font-weight: 600; padding: 7px 13px; color: #adf7ff; background: #103542; border-color: #21859b; }
 .quest-head, .quest-tools { flex-shrink: 0; }
 .quest-search #quest-q { flex: 1; min-width: 0; }
 #quest-q::-webkit-search-cancel-button { display: none; }
 #quest-clear { flex: none; height: 30px; min-width: 50px; }
-@media (max-width: 1150px) { .quick-shot img { display: none; } }
 
 .quest-identity { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; overflow-wrap: anywhere; }
 .quest-identity > div { min-width: 0; }

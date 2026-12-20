@@ -30,6 +30,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { unpackedPath } = require('./paths');
 const https = require('https');
 const { Readable } = require('node:stream');
 const crypto = require('crypto');
@@ -752,6 +753,89 @@ async function downloadSignedAsset(url, entry, target, layer, opts, assetId) {
   return { ok: false, error: opts.signal?.aborted ? 'cancelled' : error };
 }
 
+function releaseDownloadBase(base, version) {
+  return new URL('../v' + version + '/', base).href;
+}
+
+// 搜索从目标向前进行。边的来源、目标和体积都来自对应目标版本的签名清单。
+async function findDeltaChain(from, to, base, entries, budget, opts) {
+  const queue = [{ version: to, bytes: 0, chain: [] }];
+  const distances = new Map([[to, 0]]);
+  const suffix = version => '-to-' + version + '-win-x64.delta';
+  while (queue.length) {
+    opts.signal?.throwIfAborted();
+    queue.sort((a, b) => a.bytes - b.bytes);
+    const { version, bytes, chain } = queue.shift();
+    if (distances.get(version) !== bytes) continue;
+    if (version === from) return chain;
+    const targetBase = releaseDownloadBase(base, version);
+    let assets;
+    try {
+      assets = version === to ? entries : (await fetchSignature(targetBase + MANIFEST_NAME, version, opts)).entries;
+    } catch (error) {
+      if (error.message === 'signature-invalid' || error.message === 'signature-format') throw error;
+      continue;
+    }
+    const zip = assets.get('SunMap-' + version + '-win-x64.zip');
+    const ending = suffix(version);
+    for (const delta of assets.values()) {
+      if (!delta.name.endsWith(ending) || delta.size >= zip.size) continue;
+      const source = delta.name.slice(7, -ending.length);
+      if (compareVersions(source, version) >= 0 || compareVersions(source, from) < 0) continue;
+      const total = bytes + delta.size;
+      if (total >= budget || total >= (distances.get(source) ?? Infinity)) continue;
+      distances.set(source, total);
+      const edge = { from: source, to: version, base: targetBase, zip, delta };
+      queue.push({ version: source, bytes: total, chain: [edge, ...chain] });
+    }
+  }
+  return null;
+}
+
+function extractDeltaBase(zip, root, signal) {
+  const { Worker } = require('node:worker_threads');
+  signal?.throwIfAborted();
+  const workerPath = unpackedPath(path.join(__dirname, 'update-chain-worker.js'), Boolean(process.versions.electron));
+  const worker = new Worker(workerPath, { workerData: { zip, root } });
+  return new Promise((resolve, reject) => {
+    const abort = () => { void worker.terminate(); };
+    signal?.addEventListener('abort', abort, { once: true });
+    let extracted = false;
+    worker.once('message', completed => { extracted = completed === true; });
+    worker.once('error', reject);
+    worker.once('exit', code => {
+      signal?.removeEventListener('abort', abort);
+      if (code === 0 && extracted) resolve();
+      else reject(new Error('delta-stage-failed'));
+    });
+  });
+}
+
+async function restoreDeltaChain(chain, root, dest, opts) {
+  const { restoreZip } = require('./update-delta');
+  const staging = await fs.promises.mkdtemp(path.join(path.dirname(dest), '.update-chain-'));
+  try {
+    for (const [n, edge] of chain.entries()) {
+      opts.signal?.throwIfAborted();
+      const patch = path.join(staging, 'download.delta');
+      const result = await downloadSignedAsset(edge.base + edge.delta.name, edge.delta, patch, 'delta', opts);
+      if (!result.ok) throw new Error(result.error);
+      const last = n === chain.length - 1;
+      const zip = last ? dest : path.join(staging, 'intermediate.zip');
+      opts.onProgress?.({ layer: 'verify' });
+      await restoreZip({ delta: patch, dest: zip, root, from: edge.from, to: edge.to,
+        sha256: edge.zip.sha256, size: edge.zip.size, signal: opts.signal });
+      if (last) return;
+      if (n > 0) await fs.promises.rm(path.join(staging, 'base-' + (n - 1)), { recursive: true, force: true });
+      root = path.join(staging, 'base-' + n);
+      await extractDeltaBase(zip, root, opts.signal);
+      await Promise.all([patch, zip].map(file => fs.promises.unlink(file)));
+    }
+  } finally {
+    await fs.promises.rm(staging, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 async function downloadRelease(release, dest, root, opts = {}) {
   const { restoreZip } = require('./update-delta');
   const { asset, current: from, latest: to } = release;
@@ -778,6 +862,21 @@ async function downloadRelease(release, dest, root, opts = {}) {
         if (opts.signal?.aborted) return { ok: false, error: 'cancelled' };
         opts.onFallback?.(error.message);
       } finally { await fs.promises.unlink(patch).catch(() => {}); }
+    }
+    if (!release.rollback && root && VERSION.test(from) && compareVersions(from, to) < 0 && !delta) {
+      try {
+        const chain = await findDeltaChain(from, to, base, entries, full.size, opts);
+        if (chain) {
+          await restoreDeltaChain(chain, root, dest, opts);
+          return { ok: true, path: dest, sha256: full.sha256, size: full.size, incremental: true, verifyReady };
+        }
+      } catch (error) {
+        if (opts.signal?.aborted || error.message === 'cancelled') return { ok: false, error: 'cancelled' };
+        if (['signature-invalid', 'signature-format', 'signature-file-mismatch'].includes(error.message)) {
+          return { ok: false, error: error.message };
+        }
+        opts.onFallback?.(error.message);
+      }
     }
     const result = await downloadSignedAsset(official, full, dest, 'full', opts, asset.id);
     return result.ok ? { ...result, verifyReady } : result;

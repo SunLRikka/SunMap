@@ -40,8 +40,8 @@
     <div class="topbar-center">
       <!-- 卫星图只有一层时的说明（用户 2026-11-25）：放在「卫星图/抽象图」按钮左边，
            立交桥/海岸线的瓦片源只有地面层，切到卫星图就只剩一层 -->
-      <div class="quick-shot"><img src="./mascots/photo.png" alt="林瞳阳" draggable="false">
-          <button id="quest-shot-add" title="识别任务、剧情、藏身处、仓库和商人截图">截图识别</button>
+      <div class="quick-shot">
+          <button class="recognition-entry" id="quest-shot-add" title="识别任务、剧情、藏身处、仓库和商人截图">截图识别</button>
       </div>
       <span id="floor-hint" class="floor-hint hidden"></span>
       <span id="render-mode-switch" class="render-mode hidden">
@@ -498,7 +498,7 @@
             <h3>藏身处设施等级</h3>
             <div class="facility-toolbar">
               <select id="set-facility-order" aria-label="设施排序"><option value="game">按游戏顺序</option><option value="built">已建优先</option></select>
-              <button type="button" id="settings-hideout-scan">藏身处截图识别</button>
+              <button type="button" class="recognition-entry" id="settings-hideout-scan">藏身处截图识别</button>
               <button type="button" id="settings-hideout-reset">全部归零</button>
               <label><input type="checkbox" id="settings-hideout-keep">保留仓库等级</label>
             </div>
@@ -779,9 +779,11 @@
 
   <dialog id="about-dialog">
     <div class="about-form">
+      <header class="about-header">
       <div class="mascot-heading">
         <h2>关于</h2>
         <button type="button" id="mascot-boss" aria-pressed="false" hidden>Boss 换装</button>
+        <button type="button" id="about-close" aria-label="关闭关于">×</button>
       </div>
       <div class="about-title">
         <button id="mascot-avatar" type="button" title="戳戳林瞳阳" aria-label="戳戳林瞳阳">
@@ -790,6 +792,7 @@
         <b>林瞳阳地图</b>
         <span id="about-ver" class="about-ver">v-</span>
       </div>
+      </header>
       <details class="about-group" open>
         <summary id="upd-heading">版本管理</summary>
         <section class="about-updates" aria-labelledby="upd-heading">
@@ -1006,7 +1009,7 @@
         <div class="ql-filters" role="group" aria-label="任务线显示选项">
           <button type="button" id="ql-hidedone" class="ql-chip" title="把已完成的环节从列表里收起来、从连线图里摘掉（整条线做完就整条收起）；关掉就能看到全部">隐藏已完成</button>
           <button type="button" id="ql-single" class="ql-chip" title="列表：把只有一步的孤立任务也列出来；连线图：把没有前置/后继的任务也画出来（默认不画，它们连不出线）">单步任务</button>
-          <button type="button" id="ql-shot" class="ql-chip" title="识别任务、藏身处等级、仓库物品和商人总览截图">截图识别</button>
+          <button type="button" class="ql-chip recognition-entry" id="ql-shot" title="识别任务、藏身处等级、仓库物品和商人总览截图">截图识别</button>
         </div>
         <button type="button" id="ql-close" title="关闭">×</button>
       </div>
@@ -1033,7 +1036,7 @@
         <h2><img class="guide-avatar" src="./guides/story.png" alt="" draggable="false">剧情</h2>
         <span id="story-count" class="story-count"></span>
         <div class="story-head-actions">
-          <button type="button" id="story-scan">截图识别</button>
+          <button type="button" class="recognition-entry" id="story-scan">截图识别</button>
           <button type="button" id="story-close" aria-label="关闭剧情" title="关闭">×</button>
         </div>
       </div>

@@ -100,6 +100,7 @@
       "tools/update-bosses.js"
     ],
     "asarUnpack": [
+      "src/{update-chain-worker,update-apply}.js",
       "tools/**",
       "src/{econ-worker,econ-index,search-fold,game-mode,refresh-data}.js",
       "node_modules/{socket.io-client,engine.io-client,engine.io-parser,socket.io-parser,@socket.io/component-emitter,debug,ms,ws,xmlhttprequest-ssl}/**"

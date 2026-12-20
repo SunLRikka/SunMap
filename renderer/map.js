@@ -420,6 +420,7 @@ async function init() {
   }
   bindMascots();
   $('#about-ok').addEventListener('click', () => $('#about-dialog').close());
+  $('#about-close').addEventListener('click', () => $('#about-dialog').close());
   $('#btn-about').addEventListener('click', openAbout);
   // 沙箱兜底提示条的「知道了」：只隐藏，不改计数（计数只在首次显示时加，见 maybeShowSandboxBanner）
   const odClose = document.getElementById('ocr-disabled-close');
@@ -1072,7 +1073,8 @@ function traderPortrait(trader) {
 }
 function syncMascots() {
   const cfg = state.cfg;
-  const unlocked = cfg.mascotBossUnlocked === true;
+  const unlocked = cfg.mascotBossUnlocked === true && cfg.mascotPaused !== true;
+  document.body.classList.toggle('mascot-active', unlocked);
   document.body.classList.toggle('mascot-companions', unlocked && cfg.mascotCompanions === true);
   $('#mascot-options-card').hidden = !unlocked;
   $('#mascot-health-options').hidden = !unlocked || cfg.mascotHealth !== true;
@@ -1122,7 +1124,7 @@ function bindMascots() {
   const about = $('#about-dialog');
   about.addEventListener('close', () => { void api.mascotAvatarClick(false).catch(() => {}); });
   about.addEventListener('click', async event => {
-    if (!about.open || !event.isTrusted || state.cfg.mascotBossUnlocked) return;
+    if (!about.open || !event.isTrusted) return;
     const unlocked = await api.mascotAvatarClick(!!event.target.closest('#mascot-avatar')).catch(() => false);
     if (unlocked && about.open) $('#mascot-boss').focus();
   });
@@ -1747,9 +1749,9 @@ function applyPatchToViews(patch) {
   if ('carryReminder' in patch || 'privateQuests' in patch) syncCarryPreferences();
   if ('nearbyReminders' in patch) { clearTimeout(nearbyTimer); nearbyTimer = null; renderTaskRoute(); }
   if ('showTrader' in patch || Object.keys(patch).some(key => key.startsWith('mascot'))) syncMascots();
-  if ('bossAreas' in patch || 'sniperScavNormal' in patch || 'markerPins' in patch || 'mascotBoss' in patch || 'mascotBossUnlocked' in patch) {
+  if ('bossAreas' in patch || 'sniperScavNormal' in patch || 'markerPins' in patch || 'mascotBoss' in patch || ('mascotBossUnlocked' in patch || 'mascotPaused' in patch)) {
     view.setMapPreferences(activeMapPreferences());
-    if ('mascotBoss' in patch || 'mascotBossUnlocked' in patch) renderLegend();
+    if ('mascotBoss' in patch || 'mascotBossUnlocked' in patch || 'mascotPaused' in patch) renderLegend();
   }
   if ('communityNames' in patch) {
     $('#set-community-names').checked = patch.communityNames !== false;
@@ -2659,7 +2661,7 @@ async function applyMainState(s) {
       state.cfg.playerStatusByMode = s.config.playerStatusByMode;
     }
     const displayPatch = {};
-    for (const key of ['sniperScavNormal', 'markerPins', 'mascotBoss', 'mascotBossUnlocked', 'mascotCompanions',
+    for (const key of ['sniperScavNormal', 'markerPins', 'mascotBoss', 'mascotBossUnlocked', 'mascotPaused', 'mascotCompanions',
       'mascotHealth', 'mascotTreasure', 'mascotHealthCooldownMinutes', 'mascotHealthStatuses',
       'showTrader', 'bossAreas', 'nearbyReminders', 'carryReminder', 'privateQuests']) {
       if (Object.hasOwn(s.config || {}, key) && JSON.stringify(state.cfg[key]) !== JSON.stringify(s.config[key])) displayPatch[key] = s.config[key];

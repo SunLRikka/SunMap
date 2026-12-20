@@ -62,7 +62,7 @@ function mountCompactEditor(container, { mode, context, api, traderName, onSaved
   section.className = 'compact-player';
   section.innerHTML = `<div class="player-toolbar">
     <strong>${labels[mode] || ''}</strong>
-    <button type="button" data-scan>识别 PMC 等级</button><button type="button" data-scan>识别商人等级与声望</button></div>
+    <button class="recognition-entry" type="button" data-scan>识别 PMC 等级</button><button class="recognition-entry" type="button" data-scan>识别商人等级与声望</button></div>
     ${playerBar(draft, traderName)}
     <div role="status" class="player-status-message"></div>`;
   const message = section.querySelector('[role=status]');
@@ -125,12 +125,13 @@ export function mountPlayerStatusEditor(container, { mode, context, api, traderN
     '<form class="player-status-form"><fieldset><legend>手动编辑</legend>' +
     playerBar(status, traderName) +
     '<div class="player-status-actions"><button type="submit">保存角色状态</button>' +
-    '<button type="button" data-scan>打开商人总览识别</button></div></fieldset></form>' +
+    '<button class="recognition-entry" type="button" data-scan>打开商人总览识别</button></div></fieldset></form>' +
     '<p class="player-status-message" role="status" aria-live="polite"></p>';
   // 设置对话框外层已有表单，内层提交必须留在角色编辑器中。
   if (onScan) {
     const quick = section.ownerDocument.createElement('button');
     quick.type = 'button';
+    quick.className = 'recognition-entry';
     quick.textContent = '识别 PMC 等级';
     quick.onclick = onScan;
     section.querySelector('.player-pmc').after(quick);
