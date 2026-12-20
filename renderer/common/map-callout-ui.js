@@ -11,6 +11,19 @@ export function bindMapCallouts({ view, getRoom, showHostCallouts, send }) {
   const share = get('callout-share');
   const unshare = get('callout-unshare');
   const menu = get('callout-menu');
+  const pickHint = document.createElement('span');
+  pickHint.className = 'callout-pick-hint';
+  pickHint.textContent = '左键报点 · 右键 / Esc 取消';
+  pickHint.hidden = true;
+  view.el.append(pickHint);
+  view.el.addEventListener('mousemove', event => {
+    if (!view.onCalloutPoint) return;
+    const rect = view.el.getBoundingClientRect();
+    pickHint.hidden = false;
+    pickHint.style.left = Math.max(0, Math.min(event.clientX - rect.left + 14, rect.width - pickHint.offsetWidth)) + 'px';
+    pickHint.style.top = Math.max(0, Math.min(event.clientY - rect.top + 14, rect.height - pickHint.offsetHeight)) + 'px';
+  });
+  view.el.addEventListener('mouseleave', () => { pickHint.hidden = true; });
   const contextAdd = get('callout-menu-add');
   const contextPin = get('callout-menu-pin');
   let context = null;
@@ -23,8 +36,11 @@ export function bindMapCallouts({ view, getRoom, showHostCallouts, send }) {
     view.onCalloutPoint = null;
     view.el.classList.remove('callout-picking');
     button.setAttribute('aria-pressed', 'false');
-    button.textContent = '＋报点';
+    pickHint.hidden = true;
+    pickHint.textContent = '左键报点 · 右键 / Esc 取消';
   }
+
+  view.onCalloutCancel = stopPicking;
 
   function edit(entry) {
     stopPicking();
@@ -127,16 +143,16 @@ export function bindMapCallouts({ view, getRoom, showHostCallouts, send }) {
     context = null;
     menu.hidePopover();
     view.setDrawMode(null);
+    view.setMeasureMode(false);
     view.cancelRouteStartPick('callout');
     view.onCalloutPoint = point => {
       if (!point) {
-        button.textContent = '请点当前楼层内';
+        pickHint.textContent = '请点当前楼层内 · 右键 / Esc 取消';
         return;
       }
       edit({ ...point, id: crypto.randomUUID(), origin: 'new' });
     };
     button.setAttribute('aria-pressed', 'true');
-    button.textContent = '点击地图取点';
     button.blur();
     view.el.classList.add('callout-picking');
   });

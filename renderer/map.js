@@ -514,19 +514,14 @@ async function init() {
     });
   }
 
-  // 尺子测距
-  view.onMeasure = total => {
-    $('#measure-tip').textContent = '尺子 · 总计 ' + Math.round(total) + ' 米（点击继续，Esc 清空）';
-  };
-  onToggle('#btn-measure', (e) => {
-    const on = e.currentTarget.classList.toggle('active');
-    view.setMeasureMode(on);
-    $('#measure-tip').classList.toggle('hidden', !on);
-  });
+  // 操作指引放在按钮上，地图只显示一处测距读数。
+  view.onMeasureModeChange = on => $('#btn-measure').classList.toggle('active', on);
+  onToggle('#btn-measure', () => view.setMeasureMode(!view.measureMode));
   // 标记点击 -> 信息卡片
   view.onMarkerClick = (m) => {
     if (view.onCalloutPoint) return;
     if (m.callout) return calloutUI.edit(m.callout);
+    if (!m.group.startsWith('extract_')) view.revealSwitch(null);
     if (routeStart && ['extract_pmc', 'extract_scav', 'extract_shared'].includes(m.group) && isRoutePoint(m)) {
       const exit = routeOptions.find(p => p.x === m.x && p.z === m.z);
       if (!exit) {
@@ -1376,6 +1371,11 @@ function openSettings() {
   $('#set-keep-trail').checked = !!c.keepRaidTrail;
   $('#set-raid-warning').value = c.raidWarningMode || 'dynamic';
   const minutes = { ...c.raidMinutes };
+  $('#raid-minutes-reset').onclick = async () => {
+    await api.setConfig({ raidMinutes: {} });
+    $('#raid-minutes').querySelectorAll('input').forEach(input => { input.value = ''; });
+    for (const key of Object.keys(minutes)) delete minutes[key];
+  };
   $('#raid-minutes').replaceChildren(...state.maps.map(map => {
     const label = document.createElement('label');
     label.className = 'row';
@@ -1388,7 +1388,7 @@ function openSettings() {
       else minutes[map.id] = null;
       api.setConfig({ raidMinutes: minutes });
     };
-    label.append(map.name, field);
+    label.append(mapNameOf(map.id), field);
     return label;
   }));
   $('#set-mini-radar').checked = c.miniRadar !== false;
@@ -1413,10 +1413,10 @@ function openSettings() {
   renderOcrHotkey();
   // 小地图开关快捷键（默认 F6）
   $('#set-mini-hotkey').value = c.miniHotkey || 'F6';
-  $('#set-route-toggle').value = c.routeToggleHotkey || 'Alt+R';
-  $('#set-route-complete').value = c.routeCompleteHotkey || 'Alt+T';
-  // 大地图快捷键（默认 F7）：不回填的话设置页就是一个空的黑框（用户 2026-11-23）
-  if ($('#set-bigmap-hotkey')) $('#set-bigmap-hotkey').value = c.bigMapHotkey || 'F7';
+  $('#set-route-toggle').value = c.routeToggleHotkey || 'F7';
+  $('#set-route-complete').value = c.routeCompleteHotkey || 'F8';
+  // 大地图快捷键（默认 F9）：不回填的话设置页就是一个空的黑框（用户 2026-11-23）
+  if ($('#set-bigmap-hotkey')) $('#set-bigmap-hotkey').value = c.bigMapHotkey || 'F9';
   // 大地图常驻（用户 2026-12-01，默认关）
   if ($('#set-bigmap-resident')) $('#set-bigmap-resident').checked = !!c.bigmapResident;
   // 雷达大小快捷键（用户 2026-11-23）：默认小键盘 + / -
@@ -2688,7 +2688,7 @@ async function applyMainState(s) {
     }
   }
   // 底图模式：'tiles' = 卫星图，其余 = 抽象图（用户 2026-11-24）
-  view.renderMode = (s.config && s.config.mapRenderMode === 'tiles') ? 'tiles' : 'svg';
+  view.renderMode = state.cfg?.mapRenderMode === 'tiles' ? 'tiles' : 'svg';
   syncRenderModeSwitch();
   // 雷达窗口里那个「居中」按钮改的是同一份配置（api.setConfig({miniAutoCenter})）。
   // 主进程广播新 config 时，把设置页的勾同步过来 —— 否则两边永远对不上
@@ -2910,15 +2910,13 @@ async function applyMainState(s) {
   renderFloorStatus();
 
   // 4) 状态栏
+  renderGoonStatus();
   if (state.detail) {
     $('#st-map').textContent = `地图: ${mapNameOf(state.detail.id)}`;
     $('#st-source').textContent = `识别: ${s.lastMapSource === 'logs' ? '游戏日志'
       : s.lastMapSource === 'manual' ? '手动'
       : s.lastMapSource === 'startup' ? '上次打开' : '-'}`;
-    const bosses = (state.detail.bosses || []).slice(0, 3).map((b) => `${b.boss?.name}${b.spawnChance ? ` ${Math.round(b.spawnChance * 100)}%` : ''}`).join(' / ');
-    $('#st-boss').textContent = bosses ? `Boss: ${bosses}` : 'Boss: -';
   }
-  const modeEl = $('#st-mode');
   // 游戏模式要落进 state：设置里"当前生效"那行、任务卡"需求物资市值"（按 OFF 偏移取价）
   // 读的都是 state.gameMode。以前只在这里用参数 s.gameMode 画状态栏、没回写，
   // 结果那两处永远是 undefined —— 设置里那行是空的，任务卡的市值一律按 PVP 价算。
@@ -2953,14 +2951,6 @@ async function applyMainState(s) {
   }
   syncPreflight(s);
   if (hasConfig || modeChanged) refreshQuestRequirementPanels();
-  if (modeEl) {
-    const mode = s.gameMode || 'pve';
-    const srcTxt = s.gameModeSource === 'logs' ? '日志' : s.gameModeSource === 'config' ? '锁定' : '默认';
-    modeEl.textContent = `模式: ${modeLabel(mode)}（${srcTxt}）`;
-    const d = s.gameModeDetail;
-    modeEl.title = '跳蚤价格按此模式显示（设置里可锁定：PVP / PVE / PVP 赛季）'
-      + (d ? `\n日志：Session mode = ${d.sessionMode || '（没读到）'}，网关 = ${d.gateway || '（没读到）'}` : '');
-  }
   // 设置页开着时，「当前生效」那行要跟着变（点模式按钮 / 日志判定变了都立刻看得到）。
   // 设置页没开就别碰 DOM —— 这个广播可能每 2 秒来一次。
   if (s.gameMode !== undefined || s.gameModeSource !== undefined) {
@@ -3044,6 +3034,7 @@ async function loadMapDetail(entry, mapKey) {
     const meta = entry || state.maps.find((m) => m.key === detail.key) || null;
     await view.setMap(detail, svgText, { tileDirs: meta?.tiles || null });
     calloutUI.sync();
+    if (!BIGMAP) void refreshGoonStatus(detail.key);
     // 地图真画出来了：撤掉"正在加载…"兜底（用户 2026-11-25 的黑屏保护）
     const bootHint = document.getElementById('boot-hint');
     if (bootHint) bootHint.classList.add('hidden');
@@ -3204,6 +3195,16 @@ function pickFloor(value) {
 // 标记信息卡片
 // ---------------------------------------------------------------------------
 function showInfoCard(m, preInfo) {
+  const laboratory = state.detail?.key === 'the-lab';
+  if (laboratory && m.group.startsWith('extract_')) {
+    const floor = view.markerFloorSelection(m);
+    if (floor) {
+      pickFloor(floor);
+      syncFloorPicker();
+      storyToast('已切换到' + floorLabel(view.floors.find(layer => layer.key === floor)?.name || floor));
+    }
+  }
+  const switchMarker = laboratory && m.switchTo ? view.linkedSwitch(m.switchTo) : null;
   const card = $('#info-card');
   // 上一张卡画的钥匙连线 / 闸连线先撤掉：这次点的可能不是它们
   // （fillKeyAcq 会自己再设一遍钥匙连线，闸连线在下面按 m.switchTo 设）
@@ -3253,6 +3254,21 @@ function showInfoCard(m, preInfo) {
     ${extra}
     ${m.keyId ? '<div id="key-acq" class="key-acq"><div class="row muted">正在查这把钥匙的获取方式…</div></div>' : ''}
     ${m.keyId ? '' : `<div class="row">${escapeHtml(m.label)}</div>`}`;
+  if (switchMarker) {
+    const jump = document.createElement('button');
+    jump.type = 'button';
+    jump.className = 'row';
+    jump.textContent = '查看拉闸点 · ' + switchMarker.shortLabel;
+    jump.addEventListener('click', () => {
+      const floor = view.markerFloorSelection(switchMarker);
+      if (floor) pickFloor(floor);
+      syncFloorPicker();
+      view.revealSwitch(switchMarker);
+      focusWorld(switchMarker.x, switchMarker.z);
+      showInfoCard(switchMarker);
+    });
+    card.append(jump);
+  }
   if (m.bossInfo || m.group === 'cultist') {
     const cultist = m.group === 'cultist' || /cultist|sectant/i.test(m.boss || '');
     const id = cultist ? 'cultist-priest' : m.boss;
@@ -3321,6 +3337,8 @@ function showInfoCard(m, preInfo) {
   card.querySelector('#info-close').addEventListener('click', () => {
     card.classList.add('hidden');
     view.clearKeyLink();
+    view.clearSwitchLink();
+    view.revealSwitch(null);
   });
   // 钥匙锁：异步补「怎么获得 / 本图哪儿能捡到」（用户要求点钥匙图标就能看到获取位置）
   // preInfo：「切到下一处用途」时卡片是重画的，keyInfo 结果直接带过来，免得闪一下"正在查…"
@@ -3914,144 +3932,64 @@ function beep(kind) {
   } catch {}
 }
 
-/**
- * 三狗追踪提醒（用户 2026-11-22，仅 PVE）。
- *
- * 主进程在"开始匹配/进图"时判断完会广播 `state.goonAlert`，这里只负责响一声 + 弹窗。
- * 弹窗里列网站最新的 7 条上报，正文说明"你这张图在最近 3 条里出现了几次"。
- */
-// 用 var：applyMainState 可能在模块初始化阶段就被调用，let 会有 TDZ 风险。
-// 从 sessionStorage 读：同一上下文里大地图等窗口重开时别再从头弹一遍（用户报
-// "每次打开大地图都弹三狗"，旧版每个窗口各自从 0 开始，收到旧 at 就弹）。
-var lastOcrDisabledAt = 0;
-var goonShownAt = (() => { try { return Number(sessionStorage.getItem('goonShownAt')) || 0; } catch { return 0; } })();
-function showGoonAlert(a) {
-  const dlg = $('#goon-alert');
-  if (!dlg || !a) return;
-  const manual = !!a.manual;   // 主界面「三狗报告」按钮点开的那种：只查看，不提示
+let goonShownAt = Number(sessionStorage.getItem('goonShownAt')) || 0;
+let goonReport = null;
+let goonToastTimer;
+let goonStatusTimer;
 
-  const title = $('#goon-alert-title');
-  if (title) title.textContent = manual ? '三狗追踪 · 最新上报' : '三狗可能在此处…';
-
-  const label = a.mapName || a.mapKey || '';
-  const sub = $('#goon-alert-sub');
-  if (sub) {
-    if (manual) {
-      const when = a.at ? new Date(a.at).toLocaleString('zh-CN', { hour12: false }) : '';
-      const mine = !a.mapKey
-        ? '当前地图不在三狗刷新范围内。'
-        : (a.hit
-          ? `当前地图「${label}」有命中：最近 3 条本地上报 ${a.localCount} 次，线上 2 小时内 ${a.onlineCount} 次。`
-          : `当前地图「${label}」最近没有上报。`);
-      sub.textContent = mine + (when ? `数据更新于 ${when}。` : '');
-    } else {
-      // 两条规则分开说（用户 2026-11-22）：本地看最近 3 条、线上看 2 小时内
-      const n3 = (a.recent || []).length;
-      const why = a.reason === 'online'
-        ? `追踪网站 2 小时内收到 ${a.onlineCount} 次这张图的线上上报`
-        : a.reason === 'both'
-          ? `最近 ${n3} 次本地上报里有 ${a.localCount} 次，线上 2 小时内还有 ${a.onlineCount} 次`
-          : `追踪网站最近 ${n3} 次本地上报里有 ${a.localCount} 次是这张图`;
-      sub.textContent = `你在「${label}」开始匹配 —— ${why}。`;
-    }
-  }
-
-  const list = $('#goon-alert-list');
-  if (list) {
-    // 用户 2026-11-22：本地在**左**、线上在**右**，各列最新 7 条。
-    const rowsOf = (arr) => (arr.length
-      ? arr.map((r) => {
-        const hit = r.mapKey === a.mapKey;
-        // 只留「地图 + 时间」：上报人名字对判断三狗没用（用户 2026-11-22）
-        return `<div class="goon-alert-row${hit ? ' hit' : ''}">`
-          + `<span class="ga-map">${escapeHtml(r.map || '?')}</span>`
-          + `<span class="ga-when">${escapeHtml(r.agoText || '')}</span>`
-          + '</div>';
-      }).join('')
-      : '<div class="goon-alert-empty">暂无</div>');
-    const cols = [
-      { label: '本地', rows: a.localList || [] },
-      { label: '线上', rows: a.onlineList || [] },
-    ];
-    list.innerHTML = `<div class="goon-alert-cols">${cols.map((c) => (
-      `<div class="goon-alert-col">`
-      + `<div class="goon-alert-group">${c.label} · ${c.rows.length} 条</div>`
-      + rowsOf(c.rows)
-      + '</div>'
-    )).join('')}</div>`;
-  }
-
-  const never = $('#goon-alert-never');
-  const refresh = $('#goon-alert-refresh');
-  const ok = $('#goon-alert-ok');
-  if (never) never.hidden = manual;
-  if (refresh) refresh.hidden = !manual;
-  if (ok) ok.textContent = manual ? '关闭' : '确认';
-
-  // 设置里关掉「声音提示」就不响；手动查看不响（用户主动点的，别吓一跳）
-  if (!manual && (!state.cfg || state.cfg.sound !== false)) beep('goon');
-  if (dlg.open) return;
-  dlg.showModal();
+async function refreshGoonStatus(map) {
+  if (!['customs', 'woods', 'lighthouse', 'shoreline'].includes(map)) return;
+  try {
+    const report = await api.goonReports(false);
+    if (view.detail?.key !== map || report.mapKey !== map) return;
+    if (goonReport?.mapKey !== map || report.at >= goonReport.at) goonReport = report;
+    renderGoonStatus();
+  } catch {}
 }
 
-/** 主界面「三狗报告」按钮：强制拉一次最新上报，按"只查看"的方式展示 */
-async function openGoonReport() {
-  const dlg = $('#goon-alert');
-  if (!dlg) return;
-  // 「不再提示」过的用户，在报告里给一个反悔入口（用户 2026-11-23）。
-  // 不能只信 state.cfg：主进程广播的 config 不一定带 goonAlert（增量广播/字段裁剪），
-  // 那样 state.cfg.goonAlert 是 undefined，按钮永远不出现。所以缺字段就现拉一次。
-  let alertOff = !!(state.cfg && state.cfg.goonAlert === false);
-  if (!state.cfg || state.cfg.goonAlert === undefined) {
-    try {
-      const c = await api.getConfig();
-      if (c && c.goonAlert !== undefined) {
-        state.cfg = { ...(state.cfg || {}), goonAlert: c.goonAlert };
-        alertOff = c.goonAlert === false;
-      }
-    } catch {}
-  }
-  if ($('#goon-alert-enable')) $('#goon-alert-enable').hidden = !alertOff;
-  if ($('#goon-alert-never')) $('#goon-alert-never').hidden = !!alertOff;
-
-  const sub = $('#goon-alert-sub');
-  if (sub && !dlg.open) {
-    sub.textContent = '正在拉取 eftarkov 的上报…';
-    const title = $('#goon-alert-title');
-    if (title) title.textContent = '三狗追踪 · 最新上报';
-    dlg.showModal();
-  }
-  let data = null;
-  try { data = await api.goonReports(); } catch { data = null; }
-  if (!data) {
-    if (sub) sub.textContent = '拉取失败（网络不通或站点改版），稍后再试。';
-    return;
-  }
-  showGoonAlert({ ...data, manual: true });
+function renderGoonStatus() {
+  const status = $('#st-goon');
+  const map = view.detail?.key;
+  const report = goonReport?.mapKey === map ? goonReport : null;
+  const age = Math.max(0, (Date.now() - report?.at) / 60000);
+  const rows = [...(report?.localList || []), ...(report?.onlineList || [])].filter(row => row.mapKey === map);
+  const recent = rows.filter(row => row.minutes != null && row.minutes + age <= 60);
+  const confidence = !report || report.error ? 'unknown' : recent.length || (report.hit && !rows.length && age < 60)
+    ? 'high' : rows.length && age < 120 ? 'medium' : 'safe';
+  clearTimeout(goonStatusTimer);
+  if (confidence === 'high' || confidence === 'medium') goonStatusTimer = setTimeout(renderGoonStatus, 60000);
+  status.dataset.confidence = confidence;
+  const summary = confidence === 'unknown' ? '暂无本图数据'
+    : confidence === 'safe' ? '近期无本图上报'
+    : confidence === 'medium' ? '有较早的本图上报'
+    : `本图近一小时有玩家上报${recent.length ? '（已列出 ' + recent.length + ' 条）' : ''}`;
+  status.title = '三狗 · ' + summary;
+  return summary;
 }
 
-$('#btn-goon')?.addEventListener('click', () => { openGoonReport(); });
-$('#goon-alert-refresh')?.addEventListener('click', () => { openGoonReport(); });
-$('#goon-alert-source')?.addEventListener('click', () => api.openExternal('https://www.eftarkov.com/goon?mode=pve'));
+function showGoonAlert(report, manual = false) {
+  goonReport = report || { error: true };
+  report = goonReport;
+  const summary = renderGoonStatus();
+  const toast = $('#goon-toast');
+  toast.textContent = '三狗 · ' + (report.error ? '读取上报失败' : summary);
+  toast.hidden = false;
+  clearTimeout(goonToastTimer);
+  goonToastTimer = setTimeout(() => { toast.hidden = true; }, 4500);
+  if (!manual) beep('goon');
+}
 
-// 关闭按钮：确认 / 不再提示（不再提示 = 直接把这个功能关掉，设置里可以再打开）
-$('#goon-alert-ok')?.addEventListener('click', () => { $('#goon-alert')?.close(); });
-// 重新开启提醒（用户 2026-11-23）：之前点过「不再提示」的话，报告里能点回来
-$('#goon-alert-enable')?.addEventListener('click', () => {
-  try { api.setConfig({ goonAlert: true }); } catch {}
-  if ($('#set-goon-alert')) $('#set-goon-alert').checked = true;
-  if ($('#goon-alert-enable')) $('#goon-alert-enable').hidden = true;
-  if ($('#goon-alert-never')) $('#goon-alert-never').hidden = false;
-  if (state.cfg) state.cfg.goonAlert = true;
-  $('#goon-alert')?.close();
+$('#btn-goon')?.addEventListener('click', async () => {
+  const button = $('#btn-goon');
+  button.disabled = true;
+  try {
+    showGoonAlert(await api.goonReports(), true);
+  } catch {
+    showGoonAlert({ error: true }, true);
+  } finally {
+    button.disabled = false;
+  }
 });
-
-$('#goon-alert-never')?.addEventListener('click', () => {
-  $('#goon-alert')?.close();
-  try { api.setConfig({ goonAlert: false }); } catch {}
-  if ($('#set-goon-alert')) $('#set-goon-alert').checked = false;
-});
-
 
 window.addEventListener('keydown', event => {
   if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
@@ -4064,15 +4002,14 @@ window.addEventListener('keydown', event => {
 
 // 大地图：Esc 关窗（用户 2026-11-23）
 if (BIGMAP) {
-  // Esc / Tab / F7 都能关（用户 2026-11-23）。
-  // Tab 要 preventDefault，否则焦点会在面板里跳来跳去；F7 是全局快捷键，
-  // 这里再兜一层，免得"窗口有焦点时全局键被吞掉"导致关不掉。
+  // Esc / Tab 关闭大地图；全局快捷键由主进程处理。
+  // Tab 要 preventDefault，否则焦点会在面板里跳来跳去。
   window.addEventListener('keydown', (e) => {
     if (isEditableKeyEvent(e)) return;
     const k = e.key;
     // Esc 先交给地图处理绘制草稿或临时任务定位，下次 Esc 才关闭大地图。
-    if (k === 'Escape' && (routeActive || view?.drawMode || view?.questFocus || selectedQuestTarget || pendingQuestTarget)) return;
-    if (k === 'Escape' || k === 'Tab' || k === 'F7') {
+    if (k === 'Escape' && (routeActive || view?.drawMode || view?.measureMode || view?.measurePoints.length || view?.onCalloutPoint || view?.questFocus || selectedQuestTarget || pendingQuestTarget)) return;
+    if (!e.defaultPrevented && (k === 'Escape' || k === 'Tab')) {
       e.preventDefault();
       e.stopPropagation();
       try { api.bigmapClose(); } catch {}
@@ -4099,7 +4036,11 @@ function syncRenderModeSwitch() {
   if (!show) return;
   const mode = (state.cfg && state.cfg.mapRenderMode === 'tiles') ? 'tiles' : 'svg';
   $('#rm-sat')?.classList.toggle('on', mode === 'tiles');
-  $('#rm-svg')?.classList.toggle('on', mode === 'svg');
+  const abstract = $('#rm-svg');
+  abstract?.classList.toggle('on', mode === 'svg');
+  if (abstract) abstract.title = detail.key === 'the-lab'
+    ? '中文 Wiki 平面图。两处大门采用各自标注位置，均位于撤离区域内。'
+    : '抽象图 · 矢量地图';
 }
 
 /** 切底图：写配置 + 立刻重设一次（不用等下一次广播） */
@@ -4378,6 +4319,10 @@ async function initAnnos() {
   // 标注变化 -> 记到当前地图 + 防抖落盘 + 同步给房间；顺手更新图例里的笔数
   view.onAnnoChange = (list) => {
     const id = currentMapId();
+    if (id && list.length > (anno.store[id]?.length || 0) && !view.groupVisible('anno')) {
+      view.setMarkerToggles({ ...view.markerToggles, anno: true });
+      api.setConfig({ markerToggles: { anno: true } }).catch(() => {});
+    }
     if (id) anno.store[id] = list;
     scheduleAnnoSave();
     syncAnnosToRoom(id, list);
@@ -4394,7 +4339,7 @@ async function initAnnos() {
     }
   };
 
-  // Ctrl+Z 撤销（回车、Esc 由 MapView 的状态机统一处理）
+  // Ctrl+Z 撤销，Esc 由 MapView 处理。
   window.addEventListener('keydown', (e) => {
     if (!anno.active) return;
     if (isEditableKeyEvent(e)) return;

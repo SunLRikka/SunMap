@@ -60,26 +60,26 @@
       <button id="btn-mini" class="toggle" title="显示/隐藏圆形小地图">小地图雷达</button>
       <button id="btn-legend" class="toggle active" title="标记点图例，可配置图钉显示">图例</button>
       <button id="btn-quests" class="toggle active" title="任务栏：搜索/勾选任务，勾选的任务地点会画在地图上">任务栏</button>
-      <button id="btn-measure" class="toggle" title="尺子：在地图上点两点测距（Esc 取消）">尺子</button>
+      <button id="btn-measure" class="toggle" title="尺子 · 左键取两点，右键落定，Esc 清除">尺子</button>
       <button id="btn-draw" class="toggle" type="button" aria-expanded="false" aria-controls="anno-bar">画板</button>
       <button id="btn-route" class="toggle" aria-pressed="false" title="按直线距离排序本图任务点">规划顺路路线</button>
       <button id="btn-import" title="从本地截图文件导入位置">导入截图</button>
       <button id="btn-map-callout" type="button" aria-pressed="false" title="在地图上点击位置添加本地报点">＋报点</button>
       <button id="btn-library" title="离线资料：物品与价格、弹药、藏身处、BOSS">资料库</button>
       <button id="btn-settings" title="高级设置">设置</button>
-      <button id="btn-bigmap" title="大地图：几乎全屏显示（快捷键 F7，Esc 关闭）">大地图</button>
+      <button id="btn-bigmap" title="大地图：几乎全屏显示（Esc 关闭）">大地图</button>
       <button id="btn-about" title="关于林瞳阳地图、检查版本与问题反馈">关于</button>
     </div>
     <!-- 手动标注工具条：常驻顶栏第二行（不悬浮在地图上；点工具即进入标注，「取消」/ Esc / 再点一次退出） -->
     <div id="anno-bar" class="anno-bar" hidden>
       <div class="anno-row">
         <span class="anno-tag">标注</span>
-        <button class="anno-tool" data-tool="pen" title="自由画笔：按住拖动">✎ 画笔</button>
-        <button class="anno-tool" data-tool="path" title="路径规划：点击加点，双击、右键或回车保存">⌇ 路径</button>
-        <button class="anno-tool" data-tool="line" title="直线：按住拖动">／ 直线</button>
-        <button class="anno-tool" data-tool="arrow" title="箭头：按住拖动">➤ 箭头</button>
-        <button class="anno-tool" data-tool="ellipse" title="椭圆：拖出对角线；Shift 画正圆">◯ 椭圆</button>
-        <button class="anno-tool" data-tool="rect" title="矩形：从一个角拖到对角">▭ 矩形</button>
+        <button class="anno-tool" data-tool="pen" title="自由画笔 · 左键绘制，右键保存，Esc 取消">✎ 画笔</button>
+        <button class="anno-tool" data-tool="path" title="路径 · 左键加点，右键保存，Esc 取消">⌇ 路径</button>
+        <button class="anno-tool" data-tool="line" title="直线 · 左键取点或拖动，右键保存">／ 直线</button>
+        <button class="anno-tool" data-tool="arrow" title="箭头 · 左键取点或拖动，右键保存">➤ 箭头</button>
+        <button class="anno-tool" data-tool="ellipse" title="椭圆 · 左键取对角，Shift 画正圆，右键保存">◯ 椭圆</button>
+        <button class="anno-tool" data-tool="rect" title="矩形 · 左键取对角，右键保存">▭ 矩形</button>
         <button class="anno-tool" data-tool="erase" title="橡皮：点一下删掉那一笔">⌫ 橡皮</button>
         <span id="anno-member-color" class="anno-member-color" title="标注使用我的颜色" aria-label="标注颜色"></span>
         <span id="anno-widths" class="anno-widths">
@@ -189,7 +189,7 @@
           <button id="shot-viewer-close" type="button" aria-label="关闭参考配图">×</button>
         </div>
       </dialog>
-      <div id="measure-tip" class="measure-tip hidden">尺子：点击地图选择两点（Esc 取消）</div>
+
     </main>
 
     <button id="quest-edge" class="panel-edge" type="button" aria-controls="quest-panel" title="任务栏（Alt+1）">‹</button>
@@ -283,14 +283,14 @@
   <aside class="statusbar">
     <strong id="raid-clock" hidden></strong>
     <span id="st-map">地图: -</span>
-    <span id="st-mode" title="跳蚤价格按此模式显示（设置里可锁定）">模式: -</span>
+
     <span id="st-source">识别: -</span>
     <span id="st-floor">楼层: -</span>
     <span id="st-pos">位置: -</span>
     <span id="st-heading">朝向: -</span>
     <span id="st-log">日志: -</span>
     <span id="st-shot">截图: -</span>
-    <span id="st-boss">Boss: -</span>
+    <span id="st-goon" class="goon-status" data-confidence="unknown" title="三狗 · 暂无本图数据">三狗</span>
     <span id="st-exfil">最近撤离: -</span>
   </aside>
 
@@ -430,7 +430,7 @@
             <label class="row">健康提示位置 <select id="set-health-position"><option value="radar">雷达旁边</option><option value="top">左上角</option><option value="bottom">左下角</option></select></label>
             <label class="row">快撤不掉预警 <select id="set-raid-warning"><option value="dynamic">动态（直线预计用时 + 90 秒）</option><option value="fixed">固定（低于 5 分钟）</option><option value="off">关闭</option></select></label>
             <label class="row"><input type="checkbox" id="set-keep-trail" /> 保留上一局轨迹复盘</label>
-            <details><summary>各图战局时长（分钟，下局生效）</summary><div id="raid-minutes"></div></details>
+            <details class="raid-minutes-settings"><summary>各图战局时长（分钟，下局生效）</summary><div id="raid-minutes"></div><button type="button" id="raid-minutes-reset">恢复默认时长</button></details>
             <div class="hint">已解析坐标的局内截图会在处理结束后清理。</div>
             <hr class="sec-split" />
             <div class="ql-ctl">
@@ -449,16 +449,16 @@
               <button type="button" id="set-ocr-capture" title="点这里，然后按下你想用的组合键">捕获</button>
             </label>
             <div class="hint" id="set-ocr-hint"></div>
-            <label class="row">大地图开关 <input id="set-bigmap-hotkey" type="text" placeholder="F7" />
-              <button type="button" id="set-bigmap-hotkey-capture" title="点这里，然后按下你想用的键（默认 F7）">捕获</button>
+            <label class="row">大地图开关 <input id="set-bigmap-hotkey" type="text" placeholder="F9" />
+              <button type="button" id="set-bigmap-hotkey-capture" title="点这里，然后按下你想用的键（默认 F9）">捕获</button>
             </label>
             <label class="row">小地图开关 <input id="set-mini-hotkey" type="text" placeholder="F6" />
               <button type="button" id="set-mini-hotkey-capture" title="点这里，然后按下你想用的键（默认 F6）">捕获</button>
             </label>
             <div class="hint" id="set-mini-hotkey-hint"></div>
-            <label class="row">顺路路线开关 <input id="set-route-toggle" type="text" placeholder="Alt+R"><button type="button" id="set-route-toggle-capture">捕获</button></label>
+            <label class="row">顺路路线开关 <input id="set-route-toggle" type="text" placeholder="F7"><button type="button" id="set-route-toggle-capture">捕获</button></label>
             <div class="hint" id="set-route-toggle-hint"></div>
-            <label class="row">完成最近目标 <input id="set-route-complete" type="text" placeholder="Alt+T"><button type="button" id="set-route-complete-capture">捕获</button></label>
+            <label class="row">完成最近目标 <input id="set-route-complete" type="text" placeholder="F8"><button type="button" id="set-route-complete-capture">捕获</button></label>
             <div class="hint" id="set-route-complete-hint"></div>
             <label class="row"><input type="checkbox" id="set-mini-size-keys" /> 启用 = / - 调节雷达大小</label>
             <label class="row">雷达变大 <input id="set-mini-size-up" type="text" placeholder="=" />
@@ -1025,22 +1025,7 @@
 
   <!-- 剧情（storyline）：数据来自 data/storylines.json（eftarkov 剧情页离线快照）。
        列表 → 点开看全部步骤，勾选进度存 settings.story.checked -->
-  <!-- 三狗追踪提醒（用户 2026-11-22，仅 PVE）：匹配/进图时按 eftarkov 最新上报提示 -->
-  <dialog id="goon-alert" class="goon-alert-dialog">
-    <div class="goon-alert-body">
-      <h2 id="goon-alert-title">三狗可能在此处…</h2>
-      <p class="goon-alert-sub" id="goon-alert-sub"></p>
-      <div class="goon-alert-list" id="goon-alert-list"></div>
-      <p class="goon-alert-note">数据来自 eftarkov 玩家上报，仅供参考。PVE <b>线上</b>模式因为预创建房间，三狗可能同时刷在多张图。</p>
-      <div class="dialog-actions">
-        <button type="button" id="goon-alert-refresh" hidden>刷新</button>
-        <button type="button" id="goon-alert-source">中文 Wiki</button>
-        <button type="button" id="goon-alert-never">不再提示</button>
-        <button type="button" id="goon-alert-enable" hidden title="重新开启开始匹配时的三狗提醒">打开提示</button>
-        <button type="button" id="goon-alert-ok" class="primary">确认</button>
-      </div>
-    </div>
-  </dialog>
+  <div id="goon-toast" class="story-toast" role="status" hidden></div>
 
   <dialog id="story-dialog">
     <div class="story-wrap">

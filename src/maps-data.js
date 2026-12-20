@@ -323,6 +323,13 @@ function load(dumpPath, opts = {}) {
   applyOverlay(maps, dataRoot, 'custom_markers.json');
   // 上游 dump 的硬伤修正（transform 写错这种，没有独立修正文件）
   applyMapFixes(maps);
+  if (fs.existsSync(path.join(dataRoot, 'maps', 'laboratory-abstract.svg'))) {
+    const laboratory = maps.find(({ detail }) => detail.id === '5b0fc42d86f7744a585f9105')?.detail;
+    if (laboratory) {
+      laboratory.svgPath = 'laboratory-abstract.svg';
+      laboratory.svgLayer = '一层';
+    }
+  }
   // 先删掉上游串图的撤离点（中心区混进森林的 UN路障 / Scav地堡），再标条件
   const extractFixes = applyExtractFixes(maps, dataRoot);
   const floorFixes = applyFloorFixes(maps, dataRoot);
@@ -459,6 +466,10 @@ function findByName(name) {
 }
 
 /** 列出全部地图（用于下拉选择 / 小地图列表） */
+const WIKI_MAP_ORDER = new Map(['ground-zero', 'factory', 'customs', 'woods', 'lighthouse', 'shoreline',
+  'interchange', 'reserve', 'streets-of-tarkov', 'the-lab', 'icebreaker', 'the-labyrinth', 'terminal']
+  .map((key, index) => [key, index]));
+
 function listMaps() {
   return DATA.maps
     .map((m) => m.detail)
@@ -467,6 +478,7 @@ function listMaps() {
     // 下拉框 / 小地图列表里。识图兜底仍留着（老会话万一写 factory_event 不至于崩），
     // 但玩家不该再看到这两张活动图，也不该看到挂在工厂疫区图上的活动版 Tagilla。
     .filter((d) => !isVariantMap(d))
+    .sort((a, b) => (WIKI_MAP_ORDER.get(a.key) ?? Infinity) - (WIKI_MAP_ORDER.get(b.key) ?? Infinity))
     .map((d) => {
       const tiles = DATA.tileDirs.get(d.id) || null;
       return {

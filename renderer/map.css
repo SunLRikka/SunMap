@@ -153,7 +153,7 @@ button.toggle.warn { border-color: var(--yellow); color: var(--yellow); }
    所以它们的上沿 = 顶栏下沿（顶栏有两行：工具行 + 常驻标注工具条，将来再加行也不会盖住） */
 .workarea { flex: 1; position: relative; display: flex; min-height: 0; }
 #map-root { flex: 1; position: relative; overflow: hidden; min-width: 0; }
-#map-root.callout-picking, #map-root.callout-picking .map-marker { cursor: crosshair; }
+.mapstage.callout-picking, .mapstage.callout-picking .map-marker { cursor: crosshair; }
 #callout-menu { position: fixed; inset: auto; margin: 0; padding: 4px; border-radius: 6px; border: 1px solid #425068; background: #161f30; max-height: var(--dialog-height); overflow: auto; -webkit-app-region: no-drag; }
 #callout-menu button { display: block; width: 100%; text-align: left; }
 #callout-menu button[hidden] { display: none; }
@@ -353,12 +353,6 @@ body.quest-open .info-card { left: calc(var(--quest-width, 310px) + 22px); }
 /* ---------- 参考截图查看器（赛季文件刷点实景） ---------- */
 .info-card .close { position: absolute; top: 4px; right: 6px; background: none; border: none; color: var(--muted); font-size: 24px; line-height: 1; cursor: pointer; padding: 2px 6px; }
 .info-card .close:hover { color: #fff; }
-.measure-tip {
-  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
-  z-index: 30; background: rgba(251, 191, 36, 0.12); border: 1px solid #b45309;
-  color: #fbbf24; padding: 5px 12px; border-radius: 999px; font-size: 12px;
-}
-.measure-tip.hidden { display: none; }
 /* Keep the route status above map overlays, with the location actions below. */
 #workarea:has(> #quest-panel:not(.collapsed)) #map-root { --route-quest-gutter: var(--quest-width, 310px); }
 #workarea:has(> #legend-panel:not(.collapsed)) #map-root { --route-legend-gutter: 244px; }
@@ -367,7 +361,7 @@ body.quest-open .info-card { left: calc(var(--quest-width, 310px) + 22px); }
   grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
 }
 /* Leave the map stage at its original full size. The status row only offsets the floating cards. */
-#map-root:has(> #route-summary:not([hidden])) > :is(.info-card, .measure-tip) { grid-area: 2 / 1; }
+#map-root:has(> #route-summary:not([hidden])) > .info-card { grid-area: 2 / 1; }
 #route-summary {
   grid-area: 1 / 1; justify-self: center; align-self: start;
   display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
@@ -1932,14 +1926,6 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
 }
 .qls-dialog .dialog-actions .primary:hover { filter: brightness(1.08); }
 
-/* ---------------------------------------------------------------------------
-   三狗追踪提醒（用户 2026-11-22，仅 PVE）
-   温和一点：琥珀色描边、不闪不抖，只把"哪张图 / 谁报的 / 多久以前"列清楚
---------------------------------------------------------------------------- */
-.goon-alert-dialog { width: min(680px, 94vw); border-radius: 12px; }
-.goon-alert-body { padding: 16px 18px 14px; }
-.goon-alert-body h2 { font-size: 16px; margin: 0 0 6px; color: #fbbf24; }
-.goon-alert-sub { font-size: 12.5px; line-height: 1.7; color: var(--text); margin: 0 0 10px; }
 /* 本地在左、线上在右，各 7 条（用户 2026-11-22） */
 .goon-alert-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .goon-alert-col { border: 1px solid #2a3444; border-radius: 8px; overflow: hidden; }
@@ -2307,7 +2293,7 @@ body.bigmap #bigmap-floors button.active {
 .carry-choice label { display:inline-flex; align-items:center; cursor:pointer; }
 .carry-choice > span:last-child { color:#6ee7b7; }
 .carry-choice .qcarry-chip { white-space:normal; border-radius:6px; max-width:100%; min-width:0; overflow-wrap:anywhere; }
-#st-boss, #st-exfil { color: var(--text); font-weight: 600; }
+#st-exfil { color: var(--text); font-weight: 600; }
 #st-log { max-width: 7em; white-space: nowrap; }
 #quest-restore, #qcarry-reset { color:#93c5fd; background:#152332; border:1px solid var(--line); padding:3px 6px; cursor:pointer; }
 
@@ -2422,3 +2408,27 @@ body.quest-open .info-card:has(.boss-wiki-details) { width: min(440px, 100% - va
 .player-toolbar, .facility-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 #prestige-resources { display: grid; gap: 6px; margin: 10px 0; }
 .prestige-keep-stash { padding-inline-start: 18px; }
+
+.mapstage.measuring, .mapstage.measuring .map-marker { cursor: crosshair; }
+#btn-map-callout[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.callout-pick-hint {
+  position: absolute; z-index: 35; pointer-events: none; white-space: nowrap;
+  padding: 3px 7px; border-radius: 4px; color: var(--text); background: var(--panel);
+  border: 1px solid var(--line); font-size: 11px;
+}
+.goon-status { display: inline-flex; align-items: center; gap: 5px; }
+.goon-status::before {
+  content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--muted);
+}
+.goon-status[data-confidence="high"]::before { background: #f87171; }
+.goon-status[data-confidence="medium"]::before { background: #facc15; }
+.goon-status[data-confidence="safe"]::before { background: #4ade80; }
+.raid-minutes-settings { padding: 6px 0; }
+.raid-minutes-settings[open] summary { margin-bottom: 8px; }
+#raid-minutes { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 4px 12px; }
+#raid-minutes label { display: grid; grid-template-columns: 1fr 54px; align-items: center; }
+#raid-minutes input {
+  width: 100%; min-width: 0; border: 1px solid var(--line);
+  border-radius: 4px; color: var(--text); background: var(--bg);
+}
+#raid-minutes-reset { margin-top: 8px; }

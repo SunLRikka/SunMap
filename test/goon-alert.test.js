@@ -134,50 +134,15 @@ test('主进程：只在 PVE 提醒，一局一次，局末复位', () => {
   assert.match(main, /goonAlertedRaid = false;\s*\n  }/, '匹配开始没复位提醒额度');
 });
 
-test('界面：温和提示音 + 弹窗列 7 条 + 不再提示能关掉功能', () => {
+test('三狗报告用自动消失提示和底栏置信度灯', () => {
   const js = read('renderer/map.js');
   const html = read('renderer/map.html');
-  assert.match(js, /goon: \{ notes: \[523, 659\]/, '没有三狗提示音');
-  assert.match(js, /function showGoonAlert\(a\)/, '没有弹窗函数');
-  // 必须挂在 applyMainState（状态推送的唯一入口）上，放进 applyPatchToViews 就只有改设置时才会走到
-  const start = js.indexOf('async function applyMainState');
-  const st = js.slice(start, js.indexOf('function onPlayerSettled', start));
-  assert.match(st, /s\.goonAlert && s\.goonAlert\.at/, '状态推送里没处理 goonAlert（弹窗永远不会出现）');
-  assert.match(js, /beep\('goon'\)/, '弹窗没响');
-  assert.match(html, /三狗可能在此处/, '标题文案不对');
-  assert.match(js, /api\.setConfig\(\{ goonAlert: false \}\)/, '「不再提示」没关掉功能');
-  // 上报人名字对判断三狗没用，用户 2026-11-22 要求去掉
-  assert.ok(!/ga-who/.test(js), '还在显示上报人');
-  assert.match(js, /goon-alert-cols/, '不是左右两栏布局');
-  assert.match(js, /a\.localList \|\| \[\]/, '左栏没取本地列表');
-  assert.match(js, /a\.onlineList \|\| \[\]/, '右栏没取线上列表');
-  assert.match(html, /id="goon-alert"/, '没有弹窗节点');
-  assert.match(html, /id="goon-alert-never">不再提示/, '没有「不再提示」');
-  assert.match(html, /id="goon-alert-ok" class="primary">确认/, '没有「确认」');
-  assert.match(html, /id="set-goon-alert"/, '设置页没有开关');
-});
-
-test('主界面「三狗报告」按钮：在小地图雷达左边，点开只查看不提示', () => {
-  const html = read('renderer/map.html');
-  const iGoon = html.indexOf('id="btn-goon"');
-  const iMini = html.indexOf('id="btn-mini"');
-  assert.ok(iGoon > 0, '没有「三狗报告」按钮');
-  assert.ok(iMini > 0, '找不到「小地图雷达」按钮');
-  assert.ok(iGoon < iMini, '「三狗报告」不在小地图雷达左边');
-  assert.match(html.slice(iGoon, iGoon + 200), />三狗报告</, '按钮文字不对');
-  assert.match(html, /id="goon-alert-refresh"/, '弹窗里没有「刷新」按钮');
-
-  const js = read('renderer/map.js');
-  assert.match(js, /async function openGoonReport\(\)/, '没有手动查看的入口');
-  assert.match(js, /await api\.goonReports\(\)/, '没走强制拉取的接口');
-  assert.match(js, /\$\('#btn-goon'\)\?\.addEventListener\('click'/, '按钮没接线');
-  assert.match(js, /\$\('#goon-alert-refresh'\)\?\.addEventListener\('click'/, '刷新按钮没接线');
-  // 手动模式：不响、藏「不再提示」、显示「刷新」、确认变「关闭」
-  assert.match(js, /const manual = !!a\.manual;/, '没识别手动模式');
-  assert.match(js, /if \(never\) never\.hidden = manual;/, '手动模式还显示「不再提示」');
-  assert.match(js, /if \(refresh\) refresh\.hidden = !manual;/, '手动模式没显示「刷新」');
-  assert.match(js, /if \(ok\) ok\.textContent = manual \? '关闭' : '确认';/, '按钮文案没切');
-  assert.match(js, /if \(!manual && \(!state\.cfg \|\| state\.cfg\.sound !== false\)\) beep\('goon'\);/, '手动查看也响了');
+  assert.match(html, /id="st-goon"/);
+  assert.match(html, /id="goon-toast"[^>]*role="status"/);
+  assert.doesNotMatch(html, /id="goon-alert"/);
+  assert.ok(js.includes("if (!manual) beep('goon')"));
+  assert.ok(js.includes('showGoonAlert(await api.goonReports(), true)'));
+  assert.ok(js.includes('goonToastTimer = setTimeout(() => { toast.hidden = true; }, 4500)'));
 });
 
 test('手动拉取的 IPC 走强制刷新，并带上当前地图做命中判断', () => {
@@ -185,10 +150,10 @@ test('手动拉取的 IPC 走强制刷新，并带上当前地图做命中判断
   const at = main.indexOf("ipcMain.handle('goon:reports'");
   assert.ok(at > 0, '没有 goon:reports');
   const block = main.slice(at, at + 500);
-  assert.match(block, /refreshGoon\(true\)/, '没强制刷新（会拿到 5 分钟前的缓存）');
+  assert.match(block, /refreshGoon\(force !== false\)/, '没强制刷新（会拿到 5 分钟前的缓存）');
   assert.match(block, /pickGoonAlert\(c\.reports, mapKey\)/, '没按当前地图算命中');
   const preload = read('preload.js');
-  assert.match(preload, /goonReports: \(\) => ipcRenderer\.invoke\('goon:reports'\)/, 'preload 没暴露');
+  assert.match(preload, /goonReports: \(force = true\) => ipcRenderer\.invoke\('goon:reports', force\)/, 'preload 没暴露');
 });
 
 test('三狗提醒是一次性事件：广播后立刻从持久 state 摘掉（否则新开大地图会重弹）', () => {
@@ -228,14 +193,11 @@ test('邪教徒据点：战士数从 escort 派生，不编坐标；夜间据点
   assert.ok(out[0].pos && out[1].pos, '坐标必须来自 spawns，不能是编的');
 });
 
-test('设置页三狗开关：打开设置时回填当前值，「不再提示」同步勾选框（用户 2026-11-25）', () => {
+test('设置页三狗开关：打开设置时回填当前值', () => {
   const js = read('renderer/map.js');
   // 回填：openSettings 里必须把 goonAlert 写回勾选框，否则永远显示未勾选 = "开关无效"
   assert.match(js, /set-goon-alert'\)\.checked = c\.goonAlert !== false/,
     '设置页没回填三狗开关（打开时永远未勾选，看着像无效）');
-  // 「不再提示」要同步勾选框
-  assert.match(js, /goon-alert-never'\)\?\.addEventListener[\s\S]{0,300}?set-goon-alert'\)\.checked = false/,
-    '「不再提示」没同步设置页勾选框');
   // 字段表里有这个开关（点击才能保存）
   const live = read('renderer/common/settings-live.js');
   assert.match(live, /set-goon-alert', path: 'goonAlert'/, '字段表没绑定三狗开关');

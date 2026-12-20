@@ -128,6 +128,10 @@ const HELPERS = `(() => {
     window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: x, clientY: y, button: 0 }));
     return true;
   };
+  window.__finishDraw = (x, y) => {
+    stage().dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: x, clientY: y, button: 2 }));
+    window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: x, clientY: y, button: 2 }));
+  };
   window.__pickTool = (tool) => {
     // 注意：工具是"点一下进入、再点一下退出"的开关 —— 这里只在没选中时才点，
     // 否则连续选同一个工具会把自己关掉（曾经导致"Shift 正圆"那一步什么都没画出来）
@@ -277,7 +281,7 @@ const LAST_BBOX = `(() => {
     for (const [tool, x1, y1, x2, y2] of tools) {
       await ev(`window.__pickTool(${JSON.stringify(tool)})`);
       await sleep(120);
-      await ev(`window.__drawDrag(${x1}, ${y1}, ${x2}, ${y2})`);
+      await ev(`window.__drawDrag(${x1}, ${y1}, ${x2}, ${y2}); window.__finishDraw(${x2}, ${y2})`);
       await sleep(160);
     }
     // 椭圆：拖出来的多边形包围盒要 ≈ 拖拽的那个矩形（QQ 截图那种内接椭圆）
@@ -288,7 +292,7 @@ const LAST_BBOX = `(() => {
     // 按住 Shift：拖 200x40 -> 画出来必须是 200x200 的正圆
     await ev(`window.__pickTool('ellipse')`);
     await sleep(120);
-    await ev(`window.__drawDrag(520, 660, 720, 700, 8, true)`);
+    await ev(`window.__drawDrag(520, 660, 720, 700, 8, true); window.__finishDraw(720, 700)`);
     await sleep(200);
     const circleBox = await ev(LAST_BBOX);
     check('椭圆 + Shift = 正圆（包围盒宽高相等）',
@@ -296,7 +300,7 @@ const LAST_BBOX = `(() => {
       JSON.stringify(circleBox));
     await ev(`window.__pickTool('rect')`);
     await sleep(120);
-    await ev(`window.__drawDrag(820, 430, 940, 520)`);
+    await ev(`window.__drawDrag(820, 430, 940, 520); window.__finishDraw(940, 520)`);
     await sleep(160);
 
     // 3) 路径：三次点击 + 结束
@@ -307,10 +311,11 @@ const LAST_BBOX = `(() => {
     await ev(`window.__drawClick(900, 840)`);
     await sleep(150);
     const drafting = await ev(`(window.__view._annoDraft ? window.__view._annoDraft.pts.length : 0)`);
-    await ev(`window.__view.finishPath()`);
+    await ev(`window.__finishDraw(900, 840)`);
     await sleep(200);
     st = await ev(ANNO_STATE);
     check('画笔/直线/箭头/椭圆/矩形/路径 都能落笔（7 笔）', st.annos === 7, `annos=${st.annos} 路径草稿点数=${drafting}`);
+    check('右键落定后退出绘制模式', !st.active, JSON.stringify(st.active));
     check('标注图层画出了对应元素', st.dom === 7, `dom=${st.dom}`);
     check('图例里有「我的标注」且计数跟上、用内联小图', st.legend && st.legend.count === 7 && st.legend.swatch,
       JSON.stringify(st.legend));

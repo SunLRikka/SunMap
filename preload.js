@@ -42,7 +42,7 @@ contextBridge.exposeInMainWorld('api', {
   bigmapClose: () => ipcRenderer.invoke('bigmap:close'),
   bigmapSetHotkey: (input) => ipcRenderer.invoke('bigmap:set-hotkey', input),
   // 三狗追踪：主界面「三狗报告」按钮手动拉一次
-  goonReports: () => ipcRenderer.invoke('goon:reports'),
+  goonReports: (force = true) => ipcRenderer.invoke('goon:reports', force),
   ensureMini: () => ipcRenderer.invoke('mini:ensure'),
   setMiniOpacity: (o) => ipcRenderer.invoke('mini:opacity', o),
   // Ctrl + 拖动：平移圆盘里的地图。位置由主进程轮询真实光标后推送（透明窗口上

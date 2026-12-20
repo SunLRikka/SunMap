@@ -3,13 +3,13 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const read = name => fs.readFileSync(require.resolve('../' + name), 'utf8');
-const { mergeHotkeyEnabled } = require('../src/hotkey-enabled');
+const { MAP_HOTKEY_DEFAULTS, migrateMapHotkeys, isHotkeyEnabled, mergeHotkeyEnabled } = require('../src/hotkey-enabled');
 
 test('双热键分别响应自定义改绑并持久保留各自开关', () => {
   const source = read('main.js');
   const settings = { routeToggleHotkey:'Alt+J', routeCompleteHotkey:'Alt+K' };
   const actions = {}, sent = [];
-  const context = { settings, broadcast() {},
+  const context = { settings, MAP_HOTKEY_DEFAULTS, broadcast() {},
     mainWin: { isDestroyed: () => false, webContents: { send: (...args) => sent.push(args) } },
     applyHotkey(name, input, fallback, callback) { actions[input || fallback] = callback; } };
   vm.runInNewContext(source.slice(source.indexOf('function applyRouteHotkeys'), source.indexOf('let routeNoticeWin')) +
@@ -50,4 +50,18 @@ test('完成和撤销经进度队列只改当前目标，恢复部分数量，�
   assert.equal(progress.completedObjectives.size, 0);
   assert.equal(progress.objectiveSubmittedCounts.get('o'), 2);
   assert.equal(revisions, 2);
+});
+
+test('旧默认只迁移一次，自定义绑定和显式启用沿用', () => {
+  const settings = { routeToggleHotkey: 'Alt+R', routeCompleteHotkey: 'Alt+P', bigMapHotkey: 'F7' };
+  migrateMapHotkeys(settings);
+  assert.equal(settings.routeToggleHotkey, 'F7');
+  assert.equal(settings.routeCompleteHotkey, 'Alt+P');
+  assert.equal(settings.bigMapHotkey, 'F9');
+  assert.equal(isHotkeyEnabled(settings, 'bigMapHotkey'), false);
+  settings.routeToggleHotkey = 'Alt+R';
+  settings.hotkeyEnabled = { bigMapHotkey: true };
+  migrateMapHotkeys(settings);
+  assert.equal(settings.routeToggleHotkey, 'Alt+R');
+  assert.equal(isHotkeyEnabled(settings, 'bigMapHotkey'), true);
 });
