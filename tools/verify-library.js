@@ -141,6 +141,22 @@ const clickByText = (text) => `(function(){
       return i && i.len > minLen ? i : null;
     }, w === '仪式圈' ? 8000 : 5000);
     const info = await evaluate(ws, readTab).catch(() => null);
+    if (w === '仪式圈') {
+      const ritual = await evaluate(ws, `(() => {
+        const selector = 'input[aria-label="调整献祭阈值"]';
+        const slider = document.querySelector(selector);
+        slider.value = '1350001';
+        slider.dispatchEvent(new Event('input', { bubbles: true }));
+        slider.dispatchEvent(new Event('change', { bubbles: true }));
+        const buttons = document.querySelectorAll('[name="ritual-item-limit"]');
+        buttons[1].click();
+        const current = document.querySelector(selector);
+        return { count: buttons.length, threshold: current.value, max: current.max,
+          selected: document.querySelector('[name="ritual-item-limit"]:checked').value };
+      })()`);
+      rep.check('仪式圈拖动阈值后切换件数仍保持数值', ritual.count === 5 && ritual.threshold === '1350001'
+        && ritual.max === '2000000' && ritual.selected === '2', JSON.stringify(ritual));
+    }
     const good = ok && info && info.len > minLen;
     rep.check(`页签「${w}」有内容`, good, info ? `文字 ${info.len} 字 / ${info.rows} 行` : '取不到内容');
   }
@@ -165,29 +181,26 @@ const clickByText = (text) => `(function(){
   rep.check('钥匙页能点开详情（详情里有小标题）', !!keysTab && !!opened && !!heads,
     heads ? heads.join(' → ') : '没等到 #detail 里的 h4');
   const iGet = (heads || []).findIndex((h) => h.startsWith('获取方式'));
-  const iUse = (heads || []).findIndex((h) => h.startsWith('用途'));
+  const iUse = (heads || []).findIndex((h) => h.startsWith('使用位置'));
   const iNeed = (heads || []).findIndex((h) => h.startsWith('商人需求'));
-  rep.check('钥匙详情顺序：获取方式 → 用途 → 商人需求',
+  rep.check('钥匙详情顺序：获取方式 → 使用位置 → 商人需求',
     iGet >= 0 && iUse > iGet && iNeed > iUse, `获取 ${iGet} / 用途 ${iUse} / 商人需求 ${iNeed}`);
   const iFlea = (heads || []).findIndex((h) => h.startsWith('跳蚤市场'));
   const iSell = (heads || []).findIndex((h) => h.startsWith('各商人收购价'));
   rep.check('价格排在最后（跳蚤市场 / 各商人收购价都在上面三块之后）',
     iFlea > iNeed && iSell > iFlea, `跳蚤 ${iFlea} / 收购 ${iSell}`);
 
-  // 只能随缘摸的钥匙：不列点位，写「随缘摸出」（用户 2026-11-11：
-  // "只能随机战利品堆摸的钥匙就别标记了，写个'随缘摸出'得了"）。
-  // 当前这把样本（"白鲸"餐厅经理办公室钥匙）正好就是 —— 它只出现在街区那 5 个随机战利品堆里。
-  const chanceNote = await evaluate(ws, `(function(){
-    const el = document.getElementById('detail');
-    if (!el) return null;
-    const t = el.innerText || '';
-    return { hasChance: t.indexOf('随缘摸出') >= 0,
-             hasSpawnHead: t.indexOf('地图内刷新点') >= 0,
-             rows: el.querySelectorAll('table.mini-table tr').length };
-  })()`).catch(() => null);
-  rep.check('只能随缘摸的钥匙：详情里写「随缘摸出」，不列假点位',
-    !!chanceNote && chanceNote.hasChance && chanceNote.hasSpawnHead,
-    chanceNote ? JSON.stringify(chanceNote) : '取不到');
+  // 第一把钥匙会随快照变化。按实际数据核对固定刷点，避免把随机战利品计作固定位置。
+  const spawn = await evaluate(ws, `(async () => {
+    const id = document.querySelector('#detail .detail-sub.mono').textContent.trim();
+    const info = await window.api.keyInfo(id);
+    const counts = new Map(info.spawns.map(g => [g.mapId, g.points.length]));
+    for (const loc of info.spawnLocations) if (!counts.has(loc.mapId)) counts.set(loc.mapId, loc.count || 1);
+    return [...counts.values()].reduce((a, b) => a + b, 0);
+  })()`);
+  const fixed = heads.find(h => h.startsWith('固定位置刷新'));
+  rep.check('钥匙固定刷新点数与地图数据相符', spawn > 0 ? fixed === '固定位置刷新（' + spawn + ' 处）' : !fixed,
+    JSON.stringify({ spawn, fixed }));
 
   // 钥匙详情的「打开中文 Wiki」（用户："也加一个打开中午wiki的按钮" = 中文 wiki）。
   // 物品详情一直有，钥匙漏了；这里验它真在、真指向当前这把钥匙的 /item/<id>。
@@ -197,8 +210,8 @@ const clickByText = (text) => `(function(){
     const id = (document.querySelector('#detail .detail-sub.mono') || {}).textContent || '';
     return { text: (b.textContent || '').trim(), url: b.getAttribute('data-url') || '', id: id.trim() };
   })()`).catch(() => null);
-  rep.check('钥匙详情有「打开中文 Wiki」按钮，且指向这把钥匙的 /item/<id>',
-    !!keyWiki && !keyWiki.missing && keyWiki.text === '打开中文 Wiki'
+  rep.check('钥匙详情有「中文 Wiki」按钮，且指向这把钥匙的 /item/<id>',
+    !!keyWiki && !keyWiki.missing && keyWiki.text === '中文 Wiki'
       && !!keyWiki.id && keyWiki.url === 'https://www.eftarkov.com/item/' + keyWiki.id,
     keyWiki ? `${keyWiki.text} -> ${keyWiki.url}` : '取不到');
 
@@ -336,7 +349,7 @@ const clickByText = (text) => `(function(){
     !!itemOffers && itemOffers.nums >= 10,
     itemOffers ? `前 ${itemOffers.rows} 行里 ${itemOffers.nums} 个数字 / ${itemOffers.dashes} 个破折号：${(itemOffers.sample || []).join(',')}` : '取不到');
   // 多了一列最容易挤坏版面，留一张给人工看（钥匙页那张在最后）
-  await screenshot(ws, path.join(ART, 'verify-library-items.png')).then(
+  if (process.env.TAKOV_VERIFY_NO_SCREENSHOTS !== '1') await screenshot(ws, path.join(ART, 'verify-library-items.png')).then(
     () => {},
     () => {},
   );
@@ -405,7 +418,7 @@ const clickByText = (text) => `(function(){
     !!refreshBtn && refreshBtn.api === 'function' && /跳蚤价/.test(refreshBtn.title || ''),
     refreshBtn ? `${refreshBtn.api} / ${refreshBtn.title}` : '取不到');
 
-  await screenshot(ws, path.join(ART, 'verify-library.png')).then(
+  if (process.env.TAKOV_VERIFY_NO_SCREENSHOTS !== '1') await screenshot(ws, path.join(ART, 'verify-library.png')).then(
     (p) => rep.check('截图已保存', true, p),
     (e) => rep.check('截图已保存', false, String(e.message).slice(0, 120)),
   );

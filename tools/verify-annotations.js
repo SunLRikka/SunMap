@@ -200,6 +200,7 @@ const LAST_BBOX = `(() => {
   // 截图只是留证据：窗口被挡住时 Chromium 不出帧，Page.captureScreenshot 会一直等
   // （以前这一等就是把整个脚本挂住，finally 跑不到、用户的标注留在脏状态）。所以这里失败也不影响验收。
   const shot = async (file) => {
+    if (process.env.TAKOV_VERIFY_NO_SCREENSHOTS === '1') return;
     try {
       const data = await cdp(ws, [['Page.captureScreenshot', { format: 'png' }]], 8000);
       if (typeof data[0] === 'string') {

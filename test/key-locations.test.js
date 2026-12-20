@@ -69,6 +69,7 @@ test('保险箱类钥匙也在索引里（上游 locks 根本没收录，只能�
 
 test('接线：keyInfo 返回 locations，资料库表里有楼层列', () => {
   const main = read('main.js');
+  assert.match(main, /mapName: g\.map, count: g\.points\.length/, 'Wiki 坐标分组必须保留地图名和固定点数');
   assert.match(main, /function ensureKeyLocations\(\)/, 'main.js 没有加载 key-locations.json');
   assert.match(main, /key-locations\.json/, '没读 key-locations.json');
   assert.match(main, /locations: \(ensureKeyLocations\(\)\.get\(id\) \|\| \{\}\)\.locations \|\| \[\]/,

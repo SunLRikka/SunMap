@@ -42,7 +42,7 @@ const ANCHOR = `(() => {
 
 const PIN_STATE = `(() => {
   const pins = [...document.querySelectorAll('.right-pin')];
-  const p = pins[0];
+  const p = pins.at(-1);
   let tx = null, ty = null;
   if (p) {
     const m = /translate\\(([-\\d.]+) ([-\\d.]+)\\)/.exec(p.getAttribute('transform') || '');
@@ -143,8 +143,8 @@ async function main() {
     const dy = Math.abs(st.y - (p1.y - a.top));
     check('图钉正好落在鼠标点的位置上（误差 < 2px）', dx < 2 && dy < 2,
       `偏差 (${dx.toFixed(1)}, ${dy.toFixed(1)}) px`);
-    check('图钉带了说明（长按换位置 / 单击取消）',
-      /右键标点/.test(st.tip) && /取消/.test(st.tip), st.tip);
+    check('图钉带了说明（长按追加 / 单击撤销）',
+      /右键路径点/.test(st.tip) && /撤销/.test(st.tip), st.tip);
     check('人 → 点 的连线也在（雷达窗口和小地图共用同一个 MapView）',
       st.lines === 1, `line 数=${st.lines}`);
   }
@@ -156,7 +156,7 @@ async function main() {
   await mouse(ws, 'mouseReleased', p2.x, p2.y, 'right', 0);
   let st2 = await waitFor(async () => {
     const s = await ev(PIN_STATE);
-    return s && s.count === 1 && s.x != null && Math.abs(s.x - (p2.x - a.left)) < 2 ? s : null;
+    return s && s.count === 2 && s.x != null && Math.abs(s.x - (p2.x - a.left)) < 2 ? s : null;
   }, 6000, 200);
   if (!st2) {
     await ev(`(() => {
@@ -176,13 +176,13 @@ async function main() {
     })()`);
     st2 = await waitFor(async () => {
       const s = await ev(PIN_STATE);
-      return s && s.count === 1 && s.x != null && Math.abs(s.x - (p2.x - a.left)) < 2 ? s : null;
+      return s && s.count === 2 && s.x != null && Math.abs(s.x - (p2.x - a.left)) < 2 ? s : null;
     }, 4000, 200);
   }
-  check('再长按右键另一个位置 -> 还是**只有一颗**（新点顶掉旧点）',
+  check('再长按右键另一个位置 -> 追加第二个路径点',
     !!st2, st2 ? `count=${st2.count}` : '等到超时');
   if (first && st2) {
-    check('旧点确实没了（图钉挪到了新位置，不是多长了一颗）',
+    check('第二个路径点与首点位置不同',
       Math.abs(st2.x - first.x) > 5 || Math.abs(st2.y - first.y) > 5,
       `(${first.x},${first.y}) -> (${st2.x},${st2.y})`);
     check('世界坐标也跟着换了（不是只挪了 transform）',
@@ -190,6 +190,16 @@ async function main() {
       && (Math.abs(st2.world.x - first.world.x) > 0.01 || Math.abs(st2.world.z - first.world.z) > 0.01),
       st2.world ? `${first.world.x.toFixed(1)},${first.world.z.toFixed(1)} -> ${st2.world.x.toFixed(1)},${st2.world.z.toFixed(1)}` : '没有 rightPin');
   }
+
+  await mouse(ws, 'mousePressed', p2.x, p2.y, 'right', 2);
+  await mouse(ws, 'mouseReleased', p2.x, p2.y, 'right', 0);
+  await ev("document.querySelector('#callout-menu-pin').click()");
+  st2 = await waitFor(async () => {
+    const s = await ev(PIN_STATE);
+    return s?.count === 1 && s.world?.x === first.world.x && s.world.z === first.world.z ? s : null;
+  }, 3000, 100);
+  check('右键菜单仅撤销最后一点，首点仍在', !!st2);
+  if (!st2) throw new Error('撤销路径点失败');
 
   // 给这颗节点打个探针标记：拖动之后如果标记还在，说明节点没被重建
   // （比"存一个节点引用到 window 上再比"稳，不依赖页面全局活到那一刻）
@@ -327,14 +337,15 @@ async function main() {
       const o = { bubbles: true, cancelable: true, view: window, button: 2,
         clientX: ${p1.x}, clientY: ${p1.y} };
       el.dispatchEvent(new MouseEvent('mousedown', o));
-      window.dispatchEvent(new MouseEvent('mouseup', o));
+      el.dispatchEvent(new MouseEvent('mouseup', o));
       return true;
     })()`);
+    await ev("document.querySelector('#callout-menu-pin').click()");
     const shortGone = await waitFor(async () => {
       const s = await ev(PIN_STATE);
       return s && s.count === 0 && s.lines === 0 ? s : null;
     }, 4000, 200);
-    check('短按（单击）右键 -> 取消标的点，连线也一起清掉', !!shortGone,
+    check('右键菜单 -> 取消标的点，连线也一起清掉', !!shortGone,
       shortGone ? 'count=0, lines=0' : '等到超时');
   }
 

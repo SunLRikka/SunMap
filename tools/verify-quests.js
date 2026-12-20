@@ -75,6 +75,7 @@ function check(name, ok, detail) {
   const wsUrl = mapTarget.webSocketDebuggerUrl;
   const ev = (expr) => cdp(wsUrl, [['Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true }]]).then((r) => r[0]);
   const shot = async (file) => {
+    if (process.env.TAKOV_VERIFY_NO_SCREENSHOTS === '1') return;
     const data = await cdp(wsUrl, [['Page.captureScreenshot', { format: 'png' }]]);
     if (typeof data[0] === 'string') {
       fs.mkdirSync(ART, { recursive: true });
@@ -220,6 +221,30 @@ function check(name, ok, detail) {
     const cleared = await ev(`document.querySelectorAll('#quest-list .quest-row').length`);
     check('清空搜索后列表恢复', cleared === before, `${cleared} vs ${before}`);
 
+    const participation = await ev(`(async () => {
+      const box = document.querySelector('.quest-row-participation .quest-task-skip:not(:disabled)');
+      if (!box) return null;
+      const row = box.closest('.quest-row');
+      const id = row.dataset.taskId;
+      const find = () => document.querySelector('.quest-row[data-task-id="' + id + '"] .quest-task-skip');
+      const x = box.getBoundingClientRect().left;
+      const before = box.checked;
+      box.click();
+      await new Promise(resolve => setTimeout(resolve, 250));
+      const next = find();
+      const stable = next.checked !== before && Math.abs(next.getBoundingClientRect().left - x) < 1 && !next.closest('.quest-row').querySelector('.quest-detail');
+      next.click();
+      const first = document.querySelector('.quest-row');
+      const toggle = document.querySelector('#qc-optional');
+      toggle.click();
+      await new Promise(resolve => setTimeout(resolve, 250));
+      const kept = first.isConnected;
+      toggle.click();
+      return { stable, kept };
+    })()`);
+    check('本局参与不移位也不展开详情', participation?.stable, JSON.stringify(participation));
+    check('切换可选点位保留原任务行', participation?.kept);
+
     // ---------- 5) 勾选 -> 地图图层 ----------
     // 注意两个容器是**兄弟节点**、不嵌套：区域面在 `.quest-layer`（g.quest-layer），
     // 地点小框/刷新点圈在 `.quest-mark-layer`（g.quest-mark-layer，层序压在物资点之上）。
@@ -241,7 +266,7 @@ function check(name, ok, detail) {
       const rows = [...document.querySelectorAll('#quest-list .quest-row')];
       const byId = new Map(((window.__quest && window.__quest.dump && window.__quest.dump.tasks) || [])
         .map((t) => [String(t.id), t]));
-      const hasZone = (t) => !!t && (t.objectives || []).some((o) => (o.zones || []).length);
+      const hasZone = (t) => !!t && (t.objectives || []).some((o) => !o.optional && o.type !== 'shoot' && (o.zones || []).some(z => z.map === window.__view.detail.id && z.outline?.length >= 3) && !(o.spots || []).length);
       const row = rows.find((r) => hasZone(byId.get(String(r.dataset.taskId)))) || rows[0];
       if (!row) return null;
       row.querySelector('input[type=checkbox]').click();
@@ -350,8 +375,8 @@ function check(name, ok, detail) {
       icons: [...r.querySelectorAll('img.legend-icon')].map((e) => (e.getAttribute('src') || '').split('/').pop()).join(','),
       swatch: r.querySelector('svg.legend-swatch') ? true : false,
     })))()`);
-    const spawnRow = (legendRows || []).find((r) => r.name.includes('出生点'));
-    check('"出生点"图例同时给出 PMC 与 Scav 图标', spawnRow && spawnRow.icons.includes('spawn_pmc') && spawnRow.icons.includes('spawn_scav'),
+    const spawnRow = (legendRows || []).filter(r => r.name.includes('出生点')).map(r => r.icons).join(',');
+    check('"出生点"图例同时给出 PMC 与 Scav 图标', spawnRow && spawnRow.includes('spawn_pmc') && spawnRow.includes('spawn_scav'),
       JSON.stringify(spawnRow || null));
 
     // "地图上画了什么，图例里就必须有什么"：任务区域/刷新点/玩家/轨迹也要有图例项
@@ -371,7 +396,7 @@ function check(name, ok, detail) {
       const rows = [...document.querySelectorAll('#quest-list .quest-row')];
       const byId = new Map(((window.__quest && window.__quest.dump && window.__quest.dump.tasks) || [])
         .map((t) => [String(t.id), t]));
-      const hasZone = (t) => !!t && (t.objectives || []).some((o) => (o.zones || []).length);
+      const hasZone = (t) => !!t && (t.objectives || []).some((o) => !o.optional && o.type !== 'shoot' && (o.zones || []).some(z => z.map === window.__view.detail.id && z.outline?.length >= 3) && !(o.spots || []).length);
       const row = rows.find((r) => hasZone(byId.get(String(r.dataset.taskId)))) || rows[0];
       if (row) row.querySelector('input[type=checkbox]').click();
       return true;
@@ -443,7 +468,7 @@ function check(name, ok, detail) {
       const btn = document.querySelector('.quest-row .quest-detail-btn');
       if (!btn) return null;
       const row = btn.closest('.quest-row');
-      const name = row && row.querySelector('.quest-row-name') ? row.querySelector('.quest-row-name').textContent : '';
+      const name = window.__quest.dump.tasks.find(t => t.id === row.dataset.taskId)?.name;
       btn.click();
       return name;
     })()`);
@@ -458,7 +483,7 @@ function check(name, ok, detail) {
       };
     })()`);
     check('侧边栏任务行有「详情」按钮，点它弹出的是同一张任务卡',
-      Boolean(rowTask) && rowCard && rowCard.title === rowTask && rowCard.buttons.length >= 3 && /tarkov\.dev/.test(rowCard.text),
+      Boolean(rowTask) && rowCard && rowCard.title === rowTask && rowCard.buttons.length >= 3 && ['中文 Wiki', '英文 Wiki'].every(label => rowCard.buttons.includes(label)),
       JSON.stringify(rowCard ? { title: rowCard.title, buttons: rowCard.buttons } : null).slice(0, 200));
     check('点行内「详情」不会把这一行展开/收起（事件不冒泡）',
       await ev(`(() => {
@@ -542,8 +567,8 @@ function check(name, ok, detail) {
       row.querySelector('.quest-row-main').dispatchEvent(new MouseEvent('click', { bubbles: true }));
       await new Promise((r) => setTimeout(r, 300));
       const d = row.querySelector('.quest-detail');
-      const go = d ? d.querySelector('.quest-obj-none .quest-obj-go') : null;
-      return { text: d ? d.textContent.slice(0, 160) : null, goText: go ? go.textContent : null };
+      const go = d ? d.querySelector('.quest-objective-map-go') : null;
+      return { text: d ? d.querySelector('.quest-obj-none')?.textContent : null, goText: go ? go.textContent : null };
     })()`);
     check('展开明细写明"这张图没有该任务的位置"', Boolean(detail && /没有该任务的位置/.test(detail.text)),
       String(detail && detail.text).slice(0, 120));
@@ -551,7 +576,7 @@ function check(name, ok, detail) {
       JSON.stringify(detail && detail.goText));
 
     // 点明细里的按钮：真的切到那张图，并且任务标记出现
-    await ev(`(() => { const b = document.querySelector('#quest-list .quest-detail .quest-obj-none .quest-obj-go'); if (b) b.click(); return true; })()`);
+    await ev(`(() => { const b = document.querySelector('#quest-list .quest-detail .quest-objective-map-go'); if (b) b.click(); return true; })()`);
     // 等地图真的换过去（切图要加载瓦片/详情，1800ms 死等在大图上会不够 —— 实测会停在旧图）
     for (let i = 0; i < 40; i += 1) {
       const id = await ev('window.__view.detail ? window.__view.detail.id : null');

@@ -2109,7 +2109,7 @@ function keyInfo(id, modeArg) {
         if (!byMap.has(p.mapId)) byMap.set(p.mapId, { mapId: p.mapId, map: p.map || null, points: [] });
         byMap.get(p.mapId).points.push({ x: p.x, z: p.z, floor: p.floor || null });
       }
-      return [...byMap.values()];
+      return [...byMap.values()].map(g => ({ ...g, mapName: g.map, count: g.points.length }));
     })(),
     // 没有精确点位、但确实能从"随机战利品堆"里摸出来（街区那 5 个点就是）。
     // 渲染层据此写"随缘摸出"，而不是留白（留白看着像数据没抓到）。
