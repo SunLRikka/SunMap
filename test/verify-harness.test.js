@@ -212,8 +212,10 @@ test('waitFor：条件成立立刻返回，超时返回最后一次的值（不�
 });
 
 // ------------------------------------------------------------------ 端口撞车
-test('portBusy / nextFreePort：被占用的端口会被跳过（别家程序占着 9410 时不许误报成功能坏了）', async () => {
+test('portBusy / nextFreePort：被占用的端口会被跳过（别家程序占着 9410 时不许误报成功能坏了）', async (t) => {
   const net = require('node:net');
+  // Node 22 的测试子进程用 stdout 发送 V8 帧，异步探测的普通日志会干扰父进程解帧。
+  const portLog = t.mock.method(console, 'log', () => {});
   // 先占一个端口，假装是别的程序（实测本机 QQ 就长期占着 9410）
   const srv = net.createServer();
   await new Promise((res) => srv.listen({ port: 0, host: '127.0.0.1' }, res));
@@ -221,6 +223,7 @@ test('portBusy / nextFreePort：被占用的端口会被跳过（别家程序占
   try {
     assert.strictEqual(await portBusy(taken), true, '正在监听的端口必须判为忙');
     const picked = await nextFreePort(taken, 20);
+    assert.strictEqual(portLog.mock.calls[0]?.arguments[0], `  （端口 ${taken} 被别的程序占用，跳过）`);
     assert.notStrictEqual(picked, taken, '不许把被占的端口继续分配出去');
     assert.ok(picked > taken && picked < taken + 20, `应顺延到后面：${taken} -> ${picked}`);
     assert.strictEqual(await portBusy(picked), false, '顺延到的端口必须是空闲的');
