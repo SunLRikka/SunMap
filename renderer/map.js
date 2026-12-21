@@ -30,7 +30,7 @@ import { createNearbySpawnCard, nearbyTaskSpawns, guideSpawnImage } from './comm
 import { routeFloorKey } from './common/radar-navigation.js';
 import { speedSampler, travelText } from './common/navigation-metrics.js';
 const sampleSpeed = speedSampler();
-import { mergeExtractFactions, isCooperativeExtract, recommendExtract, conditionalExit } from './common/extract-merge.js';
+import { mergeExtractFactions, isCooperativeExtract, raidExtractAllowed, conditionalExit } from './common/extract-merge.js';
 import { createScaleStore } from './common/map-scale-store.js';
 import { traderDisplayName, traderOrderIndex } from './common/trader-order.js';
 import { RECOGNITION_TABS, mountRecognitionShell, recognitionState, leaveGuard } from './common/recognition-shell.js';
@@ -107,6 +107,7 @@ const state = {
   peersSig: null,      // 房间成员的图例指纹（变了才重建图例）
   roomMembersSig: null,
   raidExtracts: null,
+  raidRole: null,
   raidExtractsSig: null,
   roomQuestsSig: null, // 队友勾选任务的指纹（变了才重算任务图层）
   lastMapId: null,
@@ -1353,6 +1354,7 @@ function openSettings() {
   renderIgnoredItems();
   const offFloorStyle = offFloorOf(c);
   $('#set-offfloor').value = offFloorStyle;
+  $('#set-pve-coop-extracts').checked = c.showPveCoopExtracts === true;
   $('#set-sniper-normal').checked = c.sniperScavNormal === true;
   $('#set-auto-floor').checked = c.autoFloor !== false;
   $('#set-task-colors').checked = quest.ui.taskColors === true;
@@ -1745,6 +1747,7 @@ function syncCarryPreferences() {
 
 function applyPatchToViews(patch) {
   if (!patch) return;
+  if ('showPveCoopExtracts' in patch) $('#set-pve-coop-extracts').checked = patch.showPveCoopExtracts === true;
   if (patch.carryReminder === false) $('#carry-check').close();
   if ('carryReminder' in patch || 'privateQuests' in patch) syncCarryPreferences();
   if ('nearbyReminders' in patch) { clearTimeout(nearbyTimer); nearbyTimer = null; renderTaskRoute(); }
@@ -2624,6 +2627,8 @@ async function applyMainState(s) {
   lastMainState = s;
   gameInputUI?.update(s.gameInputHealth);
   if (recentChanged && $('#price-filter').checked) renderManualPrices();
+  const raidRoleChanged = state.raidRole !== (s.raidRole ?? null);
+  state.raidRole = s.raidRole ?? null;
   if (Object.hasOwn(s, 'raidExtracts')) state.raidExtracts = s.raidExtracts;
   if (hasConfig) {
     applyRolePatch(s.config);
@@ -2663,7 +2668,7 @@ async function applyMainState(s) {
     const displayPatch = {};
     for (const key of ['sniperScavNormal', 'markerPins', 'mascotBoss', 'mascotBossUnlocked', 'mascotPaused', 'mascotCompanions',
       'mascotHealth', 'mascotTreasure', 'mascotHealthCooldownMinutes', 'mascotHealthStatuses',
-      'showTrader', 'bossAreas', 'nearbyReminders', 'carryReminder', 'privateQuests']) {
+      'showTrader', 'bossAreas', 'nearbyReminders', 'carryReminder', 'privateQuests', 'showPveCoopExtracts']) {
       if (Object.hasOwn(s.config || {}, key) && JSON.stringify(state.cfg[key]) !== JSON.stringify(s.config[key])) displayPatch[key] = s.config[key];
     }
     for (const key of ['communityNames', 'showHostCallouts', 'profitableConversionHints']) {
@@ -2780,10 +2785,16 @@ async function applyMainState(s) {
   const transits = state.detail?.transits?.filter(t => state.raidExtracts?.mapId === state.detail.id &&
     state.raidExtracts.transitIds?.includes(t.id)) || [];
   resetExtracts.title = ['清除本局识别结果', ...transits.map(t => `转移点 · ${t.description}`)].join('\n');
-  const extractSig = JSON.stringify(state.raidExtracts);
+  const extractMode = s.gameMode ?? state.gameMode;
+  view.setRaidContext({ raidRole: state.raidRole, mode: extractMode,
+    showPveCoopExtracts: state.cfg.showPveCoopExtracts, raidExtracts: state.raidExtracts });
+  $('#st-mode').textContent = '模式: ' + modeLabel(extractMode) +
+    (state.raidRole === 'scav' ? ' · Scav' : state.raidRole === 'pmc' ? ' · PMC' : '');
+  const extractSig = JSON.stringify([state.raidExtracts, state.raidRole, extractMode, state.cfg.showPveCoopExtracts]);
   if (extractSig !== state.raidExtractsSig) {
     state.raidExtractsSig = extractSig;
-    renderTaskRoute();
+    if (routeActive) renderTaskRoute();
+    if (view.player) updateTravelStatus(s);
   }
 
   // 0c) 本机服务端（设置页「启动服务端」的状态行）：主进程推过来就直接画，
@@ -2952,6 +2963,7 @@ async function applyMainState(s) {
     if (!BIGMAP) publishQuestPlan();
   }
   syncPreflight(s);
+  if (raidRoleChanged) renderQuestCarry();
   if (hasConfig || modeChanged) refreshQuestRequirementPanels();
   // 设置页开着时，「当前生效」那行要跟着变（点模式按钮 / 日志判定变了都立刻看得到）。
   // 设置页没开就别碰 DOM —— 这个广播可能每 2 秒来一次。
@@ -8445,13 +8457,14 @@ function questSuppressedObjectives() {
 function updateTravelStatus(s) {
   const fixed = routeActive && routeEnd;
   const near = view.highlightNearestExtract(view.player.x, view.player.z, s.gameMode ?? state.gameMode, $('#route-faction').value, fixed);
-  const text = near ? (fixed ? '指定撤离' : '最近撤离') + ' ' + near.label + ' · ' + Math.round(near.meters) + '米' : '最近撤离: -';
-  $('#st-exfil').textContent = text + ' · ' + travelText(view.speed, near?.meters);
+  const text = near ? (fixed && near.x === fixed.x && near.z === fixed.z ? '指定撤离' : '最近撤离') + ' ' + near.label + ' · ' + Math.round(near.meters) + '米' : '最近撤离: -';
+  $('#st-exfil').textContent = text + ' · ' + travelText(view.speed, near?.meters, state.raidRole === 'scav' ? 4.5 : 0);
 }
 
 let quickBusy = false, quickUndo, quickId = 0;
 async function routeCommand(command, undoId) {
   if (quickBusy) return;
+  if (command === 'complete' && state.raidRole === 'scav') return;
   if (command === 'toggle') {
     routeActive ? clearTaskRoute() : startTaskRoute();
     return api.routeNotice(routeActive ? '顺路路线已开启' : '顺路路线已关闭');
@@ -8627,7 +8640,8 @@ function startTaskRoute() {
 function renderTaskRoute() {
   if (!state.detail) return;
   const mapId = currentMapId();
-  const tasks = (nearbySpawnCard && view.player) || routeActive ? remainingRouteTaskPoints(mapId) : [];
+  const tasks = state.raidRole !== 'scav' && ((nearbySpawnCard && view.player) || routeActive)
+    ? remainingRouteTaskPoints(mapId) : [];
   if (nearbySpawnCard) nearbySpawnCard.update(nearbyTimer || state.cfg.nearbyReminders === false ? [] : nearbyTaskSpawns({
     position: view.player, detail: state.detail, points: tasks.filter(point => point.isSpawn),
   }));
@@ -8644,7 +8658,10 @@ function refreshRouteOptions() {
   const mapId = currentMapId();
   const rawExtracts = (state.detail.extracts || []).filter(Boolean);
   const statuses = raidExtractStatuses(state.raidExtracts, mapId);
-  const extracts = mergeExtractFactions(rawExtracts).filter(e => isRoutePoint(e.position)).map(e => {
+  const raidRole = state.raidRole;
+  const mode = view.raidContext?.mode ?? state.gameMode;
+  const extracts = mergeExtractFactions(rawExtracts).filter(e => isRoutePoint(e.position) &&
+    raidExtractAllowed(e, { raidRole, mode, showPveCoopExtracts: state.cfg?.showPveCoopExtracts })).map(e => {
     const status = raidExtractStatus(statuses, extractMarkerIds(e, rawExtracts));
     // OCR 读到的是自己的撤离列表，阵营下拉只用于未知时的静态回退。
     return { ...routePoint(e.position, e.name), exitKey: `${e.id}:${e.position.x}:${e.position.z}`,
@@ -8652,12 +8669,14 @@ function refreshRouteOptions() {
       caption: [e.name, conditionalExit(e) || status === 'conditional' ? '条件' : '稳定', e.conditionShort,
         status === 'absent' ? '本局未识别' : status === 'unavailable' ? '已关闭' : ''].filter(Boolean).join(' · '),
       faction: statuses ? 'shared' : e.faction, cooperative: isCooperativeExtract(e), status, available: e.available !== false };
-  });
+  }).filter(e => raidRole !== 'scav' || (e.available && (!statuses || ['available', 'conditional'].includes(e.status))));
   const factionSelect = $('#route-faction');
-  factionSelect.disabled = Boolean(statuses);
+  if (raidRole || state.cfg?.routeFaction) factionSelect.value = raidRole || state.cfg.routeFaction;
+  factionSelect.disabled = Boolean(statuses || raidRole);
   const availability = $('#route-available');
-  availability.hidden = !statuses;
-  availability.textContent = statuses ? `本局可撤离 ${extracts.filter(e => e.status === 'available').length} 处` : '';
+  availability.hidden = !statuses && raidRole !== 'scav';
+  const count = extracts.filter(e => e.available && (!statuses || e.status === 'available')).length;
+  availability.textContent = `本局可撤离 ${count} 处`;
   routeOptions = extracts;
   const endSelect = $('#route-end');
   const signature = JSON.stringify(routeOptions.map(e => [e.exitKey, e.caption]));
@@ -8669,7 +8688,7 @@ function refreshRouteOptions() {
   // 只保留当前地图上仍存在的手动终点，状态变化由下拉标签提示。
   if (routeEnd) routeEnd = routeOptions.find(e => e.exitKey === routeEnd.exitKey);
   endSelect.value = routeEnd === null ? 'none' : routeEnd?.exitKey ?? 'auto';
-  return { extracts: extracts.filter(e => recommendExtract(e, state.gameMode)), faction: factionSelect.value };
+  return { extracts, faction: raidRole || factionSelect.value };
 }
 
 function drawRoutePlan(plan, mapId) {
@@ -8683,13 +8702,13 @@ function drawRoutePlan(plan, mapId) {
   const status = $('#route-status');
   status.textContent = next
     ? `下一站 ${next.label} · ${Math.round(plan.legs[0].distance)} 米 · 剩余直线 ${Math.round(plan.totalDistance)} 米 · ${travelText(view.speed, plan.legs[0].distance)}`
-    : '本图暂无可规划的任务点或撤离终点';
+    : state.raidRole === 'scav' ? '当前为 Scav 局 · 暂无可规划的撤离点' : '本图暂无可规划的任务点或撤离终点';
   status.title = `${status.textContent}。撤离条件以游戏内列表为准。`;
   if (view.setRoute(plan, { onCancel: clearTaskRoute })) {
     const points = plan.points.map(({ x, z, y, floor, label }) => ({ x, z, y, floor, label }));
     const options = {};
     if (routeEnd?.exitKey) options.fixedExit = true;
-    if ($('#route-faction').value === 'scav') options.faction = 'scav';
+    if (state.raidRole === 'scav' || $('#route-faction').value === 'scav') options.faction = 'scav';
     publishLocalRoute(points.length > 1 ? { mapId, points, ...options } : null);
   }
 }
@@ -10145,7 +10164,7 @@ function syncPreflight(s) {
   if (BIGMAP) return;
   const dialog = $('#carry-check');
   const request = s.preflight;
-  const valid = () => request && request.until > Date.now() && state.cfg.carryReminder !== false &&
+  const valid = () => state.raidRole !== 'scav' && request && request.until > Date.now() && state.cfg.carryReminder !== false &&
     lastMainState?.preflight?.id === request.id && lastMainState.mapId === request.mapId &&
     currentMapId() === request.mapId && state.questEpoch === s.questEpoch && state.gameMode === s.gameMode;
   if (s !== lastMainState) return;
@@ -10278,7 +10297,18 @@ function renderQuestCarry() {
   const body = $('#qcarry-body');
   const count = $('#qcarry-count');
   if (!box || !body || !count) return;
+  if (state.raidRole === 'scav') {
+    $('#qcarry-member').hidden = true;
+    $('#qcarry-private').hidden = true;
+    $('#qcarry-details').close();
+    $('#qcarry-details-open').disabled = true;
+    $('#qcarry-reset').hidden = true;
+    count.textContent = '';
+    body.textContent = '当前为 Scav 局';
+    return;
+  }
 
+  $('#qcarry-details-open').disabled = false;
   const mapId = currentMapId();
   const picker = $('#qcarry-member');
   $('#quest-restore').hidden = !quest.hiddenObjectives.size;

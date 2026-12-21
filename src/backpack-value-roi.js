@@ -2,7 +2,7 @@
 
 const { isStashDivider } = require('./stash-shot-roi');
 
-function detectBackpackRegions({ width, height, pixels }, { includeEquipment = true, excludedEquipment } = {}) {
+function detectBackpackRegions({ width, height, pixels }, { includeEquipment = true, excludedEquipment, inRaid = false } = {}) {
   const result = (status, regions = []) => ({ status, regions });
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 640 || height < 480
     || !pixels || pixels.length !== width * height * 4) return result('none');
@@ -95,9 +95,9 @@ function detectBackpackRegions({ width, height, pixels }, { includeEquipment = t
     && vertical(right + at(338), at(273)) > .82;
   const rightFrameBottom = coverage(right + at(6), right + at(825), x =>
     divider(x, viewBottom) || divider(x, viewBottom - 1) || divider(x, viewBottom + 1));
-  // Recognize the right stash viewport even while the own-inventory column
-  // looks identical. Prefer to abstain on an unrecognized framed right panel.
-  if (!rightLoot && rightFrameBottom >= .78) return result('stash');
+  // Lootable containers also have a bottom rail but lack the corpse equipment tiles.
+  // Only a confirmed raid can disambiguate that frame from the out-of-raid stash.
+  if (!inRaid && !rightLoot && rightFrameBottom >= .78) return result('stash');
 
   const pockets = findPockets(own, viewTop + at(9), viewBottom - at(190));
   if (!pockets) return result('none');
@@ -107,7 +107,7 @@ function detectBackpackRegions({ width, height, pixels }, { includeEquipment = t
   const backpack = bag.length ? grids(bag[0].x, bag[0].y, viewBottom, 'backpack', null, true) : [];
   const rig = grids(own + at(174), Math.max(viewTop, pockets.y - at(500)),
     pockets.y - at(32), 'rig');
-  if (!rightLoot && !rig.length && !backpack.length) return result('none');
+  if (!inRaid && !rightLoot && !rig.length && !backpack.length) return result('none');
   const regions = [...rig, ...pocketRegions(pockets, 'pockets'), ...backpack];
   if (includeEquipment) {
     // Equipment stays fixed when the middle inventory column scrolls. The

@@ -43,7 +43,7 @@ function updateTelemetry() {
   const vertical = navNext?.vertical > 0 ? '↑' : navNext?.vertical < 0 ? '↓' : '';
   const first = [target && Math.round(target.meters) + 'm', vertical + floorTravel(detail, navState.position, navNext || { point: nearest }),
     place || (!navNext && nearest?.label)].filter(Boolean).join(' · ');
-  const second = travelText(speed, target?.meters);
+  const second = travelText(speed, target?.meters, navState?.raidRole === 'scav' ? 4.5 : 0);
   document.getElementById('mini-nav-info').textContent = first;
   document.getElementById('mini-nav-stats').textContent = second;
   navCaption.title = [target?.point?.label || nearest?.label, first, second].filter(Boolean).join(' · ');
@@ -344,7 +344,9 @@ async function applyState(s, superseded) {
     fallbackConfig ??= api.getConfig().catch(() => ({}));
     s = { ...s, config: await fallbackConfig };
     if (superseded()) return;
-  }
+  } else fallbackConfig = Promise.resolve(s.config);
+  view.setRaidContext({ raidRole: s.raidRole ?? null, mode: s.gameMode,
+    showPveCoopExtracts: s.config?.showPveCoopExtracts, raidExtracts: s.raidExtracts });
   // 标点要在 mapId 的 early-return 之前同步：还没认出地图时主窗口也可能已经标了点。
   // 雷达不设 onRightPinChange，setRightPin 不会再广播回去，不会回环。
   if (s) {

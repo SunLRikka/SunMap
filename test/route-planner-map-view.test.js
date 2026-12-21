@@ -436,6 +436,49 @@ test('关闭图例仍绘制本局和手选出口，自动最近优先稳定出�
   assert.equal(count(), 2);
 });
 
+test('主图和雷达强制绘制本局 Scav 出口，隐藏 PMC 任务与 PvE 合作出口，结束后恢复', async t => {
+  const exits = [
+    { id: 'pmc', name: 'PMC', faction: 'pmc', position: { x: 5, y: 0, z: 0 } },
+    { id: 'coop', name: '合作撤离点', faction: 'shared', position: { x: 10, y: 0, z: 0 } },
+    { id: 'scav', name: '通风管道', faction: 'scav', position: { x: 20, y: 0, z: 0 } },
+  ];
+  const { view, flush } = await fixture(t, exits);
+  view.iconSet = new Set(['extract_pmc', 'extract_scav', 'extract_shared']);
+  view.setMarkerToggles({ extract_scav: false });
+  view.setLabelToggles({ extract_scav: false });
+  view.setQuests([{ id: 'quest', label: 'PMC 任务', mine: true, zones: [], spots: [{ x: 12, y: 0, z: 12 }] }]);
+  view.setQuestFocus({ x: 3, y: 0, z: 3 });
+  const markers = group => view.overlaySvg.querySelectorAll('.map-marker').filter(el => el.getAttribute('data-group') === group);
+  const shown = group => markers('extract_' + group).length;
+  const raidExtracts = { mapId: 'fictional-map', entries: exits.map(({ id }) => ({ id, status: 'available' })) };
+  for (const mini of [false, true]) {
+    view.mini = mini;
+    view.setRaidContext({ raidRole: 'scav', mode: 'pve', raidExtracts });
+    flush();
+    assert.equal(shown('pmc'), 0);
+    assert.equal(shown('shared'), 0);
+    assert.equal(shown('scav'), 1);
+    const marker = markers('extract_scav')[0];
+    assert.equal(marker.querySelector('image').getAttribute('href'), 'app://data/icons/extract_scav.png');
+    assert.equal(marker.querySelector('text').textContent, '通风管道');
+    assert.equal(view.overlaySvg.querySelector('.quest-focus'), null);
+    assert.equal(view.overlaySvg.querySelector('.quest-spot'), null);
+    const near = view.nearestExtract(0, 0, 'pve', 'pmc', exits[1].position);
+    assert.equal(near.label, '通风管道');
+    assert.equal(near.meters, 20);
+
+    view.setRaidContext({ raidRole: 'scav', mode: 'pve', showPveCoopExtracts: true, raidExtracts });
+    flush();
+    assert.equal(shown('shared'), 1);
+    view.setRaidContext({ raidRole: null, mode: 'regular', raidExtracts: null });
+    flush();
+    assert.equal(shown('pmc'), 1);
+    assert.equal(shown('scav'), 0);
+    assert.equal(shown('shared'), 1);
+    assert.ok(view.overlaySvg.querySelector('.quest-focus'));
+  }
+});
+
 test('合并的撤离点保留条件、点击与两个阵营的 ID，全队纯绿只在人人可撤时出现', async t => {
   const door = { id: 'pmc-exit', name: 'Door', faction: 'pmc', condition: '电源接通后撤离', conditionShort: '需供电',
     position: { x: 20, z: 20, y: 8 } };

@@ -63,6 +63,17 @@ test('动态预警跟随手选终点、阵营和本局可用列表，自动判�
   assert.equal(evacuationETA({ ...state, raidExtracts }, detail, 1001), 20);
 });
 
+test('PvE 禁用合作出口后，已识别和指定的合作出口均不进入动态预警', () => {
+  const coop = { id: 'coop', faction: 'shared', name: 'Scav 营地（合作撤离点）', position: { x: 45, z: 0 } };
+  const detail = { id: 'a', extracts: [coop] };
+  const raidExtracts = { mapId: 'a', entries: [{ id: 'coop', status: 'available' }] };
+  const localRoute = { mapId: 'a', fixedExit: true, points: [pos, coop.position] };
+  const pve = { ...state, gameMode: 'pve', raidRole: 'scav', raidExtracts, localRoute };
+  assert.equal(evacuationETA(pve, detail, 1001), Infinity);
+  assert.equal(evacuationETA({ ...pve, showPveCoopExtracts: true }, detail, 1001), 10);
+  assert.equal(evacuationETA({ ...pve, gameMode: 'regular' }, detail, 1001), 10);
+});
+
 test('主图和雷达只用一个倒计时，进场预估、正式开局和截图校时依次更新，关闭时不预警', () => {
   const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
   const renderer = name => fs.readFileSync(path.join(__dirname, '..', 'renderer', name), 'utf8');

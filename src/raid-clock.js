@@ -1,5 +1,5 @@
 'use strict';
-const { conditionalExit, factionKind } = require('../renderer/common/extract-eligibility');
+const { preferredExits, raidExtractAllowed, factionKind } = require('../renderer/common/extract-eligibility');
 
 function readClock(lines = []) {
   for (const { text, box, confidence } of lines || []) {
@@ -12,7 +12,7 @@ function readClock(lines = []) {
   return null;
 }
 
-function evacuationETA({ position, trail, raidExtracts, mapId, localRoute }, map, now, faction = 'pmc') {
+function evacuationETA({ position, trail, raidExtracts, mapId, localRoute, raidRole, gameMode, showPveCoopExtracts }, map, now, faction = 'pmc') {
   if (!position || !map || map.id !== mapId) return Infinity;
   const distance = p => Math.hypot(p.x - position.x, p.z - position.z);
   const prev = trail?.at(-2), last = trail?.at(-1);
@@ -20,10 +20,18 @@ function evacuationETA({ position, trail, raidExtracts, mapId, localRoute }, map
   const available = raidExtracts?.mapId === map.id ? raidExtracts.entries : null;
   const route = localRoute?.mapId === mapId ? localRoute : null;
   const pace = speed > .2 && speed <= 10 ? speed : 4.5;
-  if (route?.fixedExit) return distance(route.points.at(-1)) / pace;
-  const side = route?.faction || faction;
-  const exits = (map.extracts || []).filter(e => e.position && e.available !== false && !conditionalExit(e) &&
-    (available ? available.some(r => r.id === e.id && r.status === 'available') : ['shared', side].includes(factionKind(e))));
+  const side = raidRole || route?.faction || faction;
+  const all = (map.extracts || []).filter(e => e.position);
+  const candidates = all.filter(e => raidExtractAllowed(e, { mode: gameMode, raidRole, showPveCoopExtracts }));
+  const fixed = route?.fixedExit && route.points.at(-1);
+  if (fixed) {
+    const atEnd = all.filter(e => Math.hypot(e.position.x - fixed.x, e.position.z - fixed.z) < 3);
+    const usable = atEnd.some(e => candidates.includes(e) && (raidRole !== 'scav' || !available ||
+      available.some(r => r.id === e.id && ['available', 'conditional'].includes(r.status))));
+    if (usable || (!atEnd.length && raidRole !== 'scav')) return distance(fixed) / pace;
+  }
+  const exits = preferredExits(candidates.filter(e => available || ['shared', side].includes(factionKind(e)))
+    .map(e => ({ ...e, status: available ? available.find(r => r.id === e.id)?.status || 'absent' : null })));
   return Math.min(...exits.map(e => distance(e.position))) / pace;
 }
 
@@ -52,7 +60,7 @@ function createRaidClock() {
 }
 
 function endRaidPatch(state, keep, at) {
-  return { raidDeadline: null, raidWarning: null, raidEndedAt: at, raidMapId: null, raidExtracts: null,
+  return { raidDeadline: null, raidWarning: null, raidEndedAt: at, raidMapId: null, raidExtracts: null, raidRole: null,
     trail: keep ? state.trail : [], position: null, quaternion: null, headingDeg: null, positionAt: null,
     floor: 'auto', lastFile: null, localRoute: null, preflight: null, raidStallAlert: null };
 }

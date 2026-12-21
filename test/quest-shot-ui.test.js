@@ -96,7 +96,8 @@ test('主进程：收图、两种模式识别、不限张数、退出清理都�
   assert.match(main, /if \(!settings\.autoDeleteScreenshots \|\| importedScreenshotOriginals\.has/, '清理必须服从设置并保留手动导入原件');
   assert.ok(!/settings\.autoDeleteShots\b/.test(main), '还在用不存在的 autoDeleteShots 配置键');
   // 后台定位截图只删局内用的；局外/藏身处截图不能被顺手清掉
-  assert.match(main, /isInRaid: inRaidNow\(\), hasPosition: !!position/);
+  assert.match(main, /isInRaid: inRaidNow\(\)/);
+  assert.match(main, /hasPosition: !!position/);
   assert.match(main, /dispatchShot\([^]*?\(\) => deleteRaidScreenshot\(info\)/);
   assert.match(read('src/shot-pipeline.js'), /: isInRaid && context\.hasPosition\) await remove\(\)/, '局外截图也会被后台删除');
   for (const ch of ['quest-shot:start', 'quest-shot:stop', 'quest-shot:state', 'quest-shot:remove', 'quest-shot:ocr']) {

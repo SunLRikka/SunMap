@@ -22,19 +22,8 @@
  */
 
 import * as eligibility from './extract-eligibility.js';
-const { factionKind, recommendExtract, conditionalExit } = globalThis.SunMapExtractEligibility || eligibility.default;
-export { factionKind, recommendExtract, conditionalExit };
-
-export function preferredExits(points) {
-  const eligible = points.filter(e => e.available !== false && (!e.status || ['available', 'conditional'].includes(e.status)));
-  const stable = eligible.filter(e => !conditionalExit(e));
-  return stable.length ? stable : eligible;
-}
-
-export function isCooperativeExtract(extract) {
-  const text = [extract.name, extract.faction, extract.condition, extract.conditionShort, extract.conditions].join(' ');
-  return /合作|co[\s_-]*op(?:erative)?\b/i.test(text);
-}
+const { factionKind, recommendExtract, conditionalExit, isCooperativeExtract, raidExtractAllowed, forceRaidExtract, preferredExits } = globalThis.SunMapExtractEligibility || eligibility.default;
+export { factionKind, recommendExtract, conditionalExit, isCooperativeExtract, raidExtractAllowed, forceRaidExtract, preferredExits };
 
 const num = (v, dflt) => (Number.isFinite(Number(v)) ? Number(v) : dflt);
 
@@ -94,6 +83,7 @@ export function mergeExtractFactions(extracts, opts = {}) {
     const merged = {
       ...a,
       faction: 'shared',
+      ...(isCooperativeExtract(a) || isCooperativeExtract(b) ? { cooperative: true } : {}),
       position: {
         x: (num(pa.x, 0) + num(pb.x, 0)) / 2,
         y: (num(pa.y, 0) + num(pb.y, 0)) / 2,

@@ -3,6 +3,7 @@
 /**
  * 解析器：截图文件名 -> 位置；游戏日志行 -> 地图事件
  */
+const { logRaidRole } = require('./raid-role');
 const {
   SCREENSHOT_RE_STRICT,
   SCREENSHOT_RE_TOLERANT,
@@ -90,7 +91,9 @@ function parseLogLine(line) {
     const bundleName = bundle.replace(/_preset$/i, '');
     const rcidMatch = line.match(/rcid:\s*([A-Za-z0-9_]+)/i);
     const rcid = rcidMatch ? rcidMatch[1] : null;
+    const raidRole = logRaidRole(line);
     return {
+      ...(raidRole && { raidRole }),
       type: 'scene-preset',
       ts,
       bundleName,
@@ -107,9 +110,10 @@ function parseLogLine(line) {
     const raidCode = line.match(/\bLocation:\s*([A-Za-z0-9_]+)/i)?.[1];
     const sid = line.match(/\bSid:\s*([A-Za-z0-9_.-]{8,160})(?=[\s,']|$)/i)?.[1];
     const shortId = line.match(/\bshortId:\s*([A-Za-z0-9]{6})(?=[\s,']|$)/i)?.[1]?.toUpperCase();
+    const raidRole = logRaidRole(line);
     if (reconnect || raidCode) {
       return { type: reconnect ? 'reconnect' : 'network-game-create', ts,
-        ...(raidCode && { raidCode }), ...((sid || shortId) && {
+        ...(raidRole && { raidRole }), ...(raidCode && { raidCode }), ...((sid || shortId) && {
           raidIdentity: { ...(sid && { sid }), ...(shortId && { shortId }) },
         }) };
     }
@@ -146,7 +150,8 @@ function parseLogLine(line) {
     if (token.startsWith('Matching with group id')) {
       return { type: 'matching-start', ts, groupId: phase[2] || null };
     }
-    return { type: RAID_PHASE_TYPES[token] || 'raid-phase', ts, token };
+    const raidRole = logRaidRole(line);
+    return { type: RAID_PHASE_TYPES[token] || 'raid-phase', ts, token, ...(raidRole && { raidRole }) };
   }
 
   // 6) 一局结束：打完（撤离/阵亡）回到菜单时游戏会重新加载一次档案。

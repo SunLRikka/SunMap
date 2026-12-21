@@ -96,6 +96,7 @@ test('所有注册设置逐项写非默认值，异步落盘后重启回显，�
   const dir = freshDir(t);
   let app = boot(dir);
   const expected = new Map();
+  assert.equal(app.settings.showPveCoopExtracts, false);
   for (const field of LIVE_FIELDS) {
     const initial = get(app.settings, field.path);
     const value = sample(field, initial, dir);

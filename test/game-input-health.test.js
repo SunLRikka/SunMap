@@ -74,7 +74,8 @@ test('only a confirmed automatic keypress claims a newly written shot from its o
 
 test('watcher dispatch keeps automatic, manual and recognition screenshots on their own paths', async () => {
   const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
-  const start = main.indexOf('function handleWatchedScreenshot(');
+  const start = main.indexOf('function backpackContext(');
+  const end = main.indexOf('async function initializeGameInputHealth()', start);
   let automatic = true;
   const calls = [];
   const context = vm.createContext({
@@ -86,9 +87,9 @@ test('watcher dispatch keeps automatic, manual and recognition screenshots on th
     raidExtractCapture: { consume: () => calls.push('extract') },
     currentGameMode: () => 'pve', state: {}, settings: {}, raidSession: 'test', raidSeenAt: 10,
     backpackHud: { revision: () => 0, gridRevision: () => 0 }, backpackShotRevision: 0,
-    backpackSkipReason: () => null, raidScreenshotJob: { consume: () => calls.push('backpack') },
+    manualBackpack: { active: () => false }, backpackSkipReason: () => null, raidScreenshotJob: { consume: () => calls.push('backpack') },
   });
-  vm.runInContext(main.slice(start, main.indexOf('\n}', start) + 2), context);
+  vm.runInContext(main.slice(start, end), context);
   const directory = path.resolve('shots');
   const shot = { dir: directory, file: 'screen.png', fileCreatedAt: 50 };
   const position = { x: 2 };

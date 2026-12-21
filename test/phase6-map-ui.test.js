@@ -798,7 +798,7 @@ test('共享钥匙去重，消耗品按各自任务和进度计算', async () =>
 
 test('大地图用本局可撤点更新雷达路线，未知时回退阵营，清除时发布 null', async () => {
   const { planRoute, extractForFaction } = await import('../renderer/common/route-planner.js');
-  const { mergeExtractFactions, isCooperativeExtract, recommendExtract, conditionalExit } = await import('../renderer/common/extract-merge.js');
+  const { mergeExtractFactions, isCooperativeExtract, raidExtractAllowed, conditionalExit } = await import('../renderer/common/extract-merge.js');
   const { raidExtractStatuses, raidExtractStatus, extractMarkerIds } = await import('../renderer/common/phase6-map-ui.js');
   const { routeFloorKey } = await import('../renderer/common/radar-navigation.js');
   const { isRoutePoint } = await import('../renderer/common/route-planner-contract.js');
@@ -819,7 +819,7 @@ test('大地图用本局可撤点更新雷达路线，未知时回退阵营，�
     api: { setLocalRoute: route => { payloads.push(route); return Promise.resolve(true); } },
     view: { player: { x: 0, z: 0 }, setRoute(_plan, options) { onCancel = options.onCancel; return true; },
       cancelRouteStartPick() {}, clearRoute() { const callback = onCancel; onCancel = null; callback?.('clear'); } },
-    travelText: () => '', conditionalExit, planRoute, extractForFaction, Option: class { constructor(label, value) { Object.assign(this, { label, value }); } }, mergeExtractFactions, isCooperativeExtract, recommendExtract, isRoutePoint, routeFloorKey, raidExtractStatuses, raidExtractStatus, extractMarkerIds });
+    travelText: () => '', conditionalExit, planRoute, extractForFaction, Option: class { constructor(label, value) { Object.assign(this, { label, value }); } }, mergeExtractFactions, isCooperativeExtract, raidExtractAllowed, isRoutePoint, routeFloorKey, raidExtractStatuses, raidExtractStatus, extractMarkerIds });
   vm.runInContext(source.slice(source.indexOf('let routeActive = false;'), source.indexOf('function currentMapId()')), context);
   vm.runInContext('startTaskRoute()', context);
   assert.equal(payloads.at(-1).points.at(-1).label, 'PMC door');
@@ -833,7 +833,13 @@ test('大地图用本局可撤点更新雷达路线，未知时回退阵营，�
     { x: 0, z: 0, floor: null, label: '当前位置' }, { x: 20, z: 0, floor: null, label: 'Open' },
   ] });
   assert.equal($('#route-available').textContent, '本局可撤离 1 处');
-  vm.runInContext('clearTaskRoute()', context);
+  state.raidRole = 'scav';
+  vm.runInContext("remainingRouteTaskPoints = () => { throw new Error('Scav 不应读取 PMC 任务'); }; renderTaskRoute()", context);
   assert.equal(payloads.length, 3);
+  assert.equal(payloads.at(-1).faction, 'scav');
+  assert.equal(payloads.at(-1).points.at(-1).label, 'Open');
+  assert.equal($('#route-faction').value, 'scav');
+  vm.runInContext('clearTaskRoute()', context);
+  assert.equal(payloads.length, 4);
   assert.equal(payloads.at(-1), null);
 });

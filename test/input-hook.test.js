@@ -122,7 +122,8 @@ test('雷达悬停：进入圆盘才登记理由，离开就撤', () => {
 test('收起查价浮窗时不跟踪 F 键', () => {
   // 钩子里的 keydown 只该管收浮窗，不许再管 F
   const bind = slice(main, 'function bindInputHook()', 'function setInputHook(');
-  const keydown = slice(bind, "uIOhook.on('keydown'", '});');
+  const keydown = slice(bind, "uIOhook.on('keydown'", "uIOhook.on('keyup'");
+  assert.match(keydown, /UiohookKey\.M[\s\S]+manualBackpack\.trigger\(\)/);
   assert.ok(!keydown.includes('fKeyHeld'), 'keydown 里不该再跟踪 F');
   assert.ok(!/keycode === 33/.test(keydown), 'keydown 里不该再判 F 键（33）');
   // 2026-11-13：从"只认 Tab"改成"任意键都收框"，F1~F24 与 PrintScreen 除外

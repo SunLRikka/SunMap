@@ -88,6 +88,7 @@ const { fetchGoonReports, pickGoonAlert, GOON_MAP_KEYS } = require('./src/goon-t
 const { ScreenshotWatcher } = require('./src/screenshot-watcher');
 const { defaultScreenshotDir, resolveScreenshotDir } = require('./src/screenshot-path');
 const { parseScreenshotFilename } = require('./src/parsers');
+const { createManualBackpack } = require('./src/manual-backpack');
 const { createBackpackCropReader } = require('./src/backpack-value-crops');
 const { normalizeLocalRoute, normalizeTeamColor, normalizePeerColors } = require('./src/raid-experience-state');
 const { createRaidExtractCapture } = require('./src/raid-extracts-capture');
@@ -2948,9 +2949,8 @@ function applyRouteHotkeys() {
 }
 
 let routeNoticeWin;
-function showRouteNotice(message, undo) {
+function showRouteNotice(message, undo, area = screen.getPrimaryDisplay().workArea) {
   if (routeNoticeWin && !routeNoticeWin.isDestroyed()) routeNoticeWin.destroy();
-  const area = screen.getPrimaryDisplay().workArea;
   const win = routeNoticeWin = new BrowserWindow({ width: 440, height: 52,
     x: Math.round(area.x + (area.width - 440) / 2), y: area.y + 65, frame: false, show: false,
     focusable: false, skipTaskbar: true, resizable: false, backgroundColor: '#11212d',
@@ -3160,6 +3160,7 @@ function settingsDefaults() {
     markerGroupScales: {},
     markerPins: {},
     sniperScavNormal: false,
+    showPveCoopExtracts: false,
     mascotCompanions: false,
     mascotTreasure: false,
     mascotHealth: false,
@@ -3509,6 +3510,7 @@ const state = {
   prestigeEpochs: {},
   mapId: null,        // detail.id
   raidExtracts: null,
+  raidRole: null,
   raidMapId: null,
   localRoute: null,
   mapKey: null,
@@ -4379,6 +4381,10 @@ function feedRaidAlerts(ev) {
   scheduleRaidAlert();
 }
 
+const { inferRaidRole } = require('./src/raid-role');
+let loggedRaidRole = null;
+let ocrOnlyRaid = false;
+let raidPreflightReady = false;
 const raidPreflight = require('./src/raid-preflight').createRaidPreflight();
 const raidContinuity = require('./src/raid-continuity').createRaidContinuity();
 function applyLogEvent(ev) {
@@ -4405,7 +4411,11 @@ function stopClock() {
 setInterval(() => {
   if (!state.raidDeadline || !inRaidNow()) return;
   const now = Date.now();
-  if (raidClock.check(now, settings.raidWarningMode, state, mapsData.getById(state.raidMapId), settings.routeFaction)) {
+  if (ocrOnlyRaid && now >= state.raidDeadline) {
+    applyLogEvent({ type: 'profile-selected', ts: now });
+    return;
+  }
+  if (raidClock.check(now, settings.raidWarningMode, { ...state, showPveCoopExtracts: settings.showPveCoopExtracts }, mapsData.getById(state.raidMapId), settings.routeFaction)) {
     broadcast({ raidWarning: now });
     shell.beep();
   }
@@ -4413,6 +4423,7 @@ setInterval(() => {
 
 function applyRaidLogEvent(ev) {
   if (ev.type === 'profile-selected' && state.positionAt && ev.ts < state.positionAt) return;
+  if (['profile-selected', 'matching-start', 'matching-completed'].includes(ev.type)) raidPreflightReady = false;
   if (ev.type === 'game-started' && state.raidMapId) {
     const at = ev.ts || Date.now();
     if (!countdownSeen) { countdownSeen = true; raidSeenAt = at; }
@@ -4455,7 +4466,13 @@ function applyRaidLogEvent(ev) {
     broadcast(endRaidPatch(state, settings.keepRaidTrail, Date.now()));
   }
   // 回到菜单时结束战局，后续截图不再参与局内估值和清理。
-  if (ev.type === 'profile-selected') state.raidMapId = null;
+  if (ev.type === 'profile-selected') {
+    state.raidMapId = null;
+    loggedRaidRole = null;
+    ocrOnlyRaid = false;
+    invalidateRaidExtractCapture();
+    if (state.raidRole) broadcast({ raidRole: null });
+  }
   if (ev.type === 'profile-selected' && raidSeen) {
     // 进图时保留匹配期间核对过的携带清单，回到角色选择再结束本局。
     resetQuestPlan();
@@ -4502,6 +4519,9 @@ function applyRaidLogEvent(ev) {
       raidSeenAt = 0;
     }
     state.raidMapId = null;
+    loggedRaidRole = null;
+    ocrOnlyRaid = false;
+    if (state.raidRole) broadcast({ raidRole: null });
     stopClock();
     resetRaidExtracts();
     // 新的一局开始了：把提醒额度复位。**不在这里提醒** —— 匹配那一刻日志里还没有地图，
@@ -4509,6 +4529,16 @@ function applyRaidLogEvent(ev) {
     // 而 scene-preset 通常只在 1~2 秒后就到，那时地图是确定的。
     goonAlertedRaid = false;
   }
+
+  if (['network-game-create', 'game-spawned', 'reconnect'].includes(ev.type) || ev.raidRole) raidPreflightReady = true;
+  if (ev.raidRole) {
+    loggedRaidRole = ev.raidRole;
+    if (state.raidRole !== ev.raidRole) {
+      if (ev.raidRole === 'scav') raidPreflight.reset();
+      broadcast({ raidRole: ev.raidRole, ...(ev.raidRole === 'scav' && { preflight: null, localRoute: null }) });
+    }
+  }
+  if (ev.type === 'raid-role') return;
 
   // 进图行 = 新一局（或过图）：上一局的玩家位置与轨迹都不再适用，
   // 否则新局一开始就会在图上留一条上一局的假路线，并且玩家箭头停在旧位置。
@@ -4533,6 +4563,7 @@ function applyRaidLogEvent(ev) {
     // 识图统一走 mapsData.getByRaidCode：活动图（工厂疫区 factory_event）和主图共用 key，
     // 这里要是自己去查 RAIDCODE_TO_MAPKEY，人在疫区里会给你开普通工厂。
     const detail = mapsData.getByRaidCode(raidCode);
+    ocrOnlyRaid = false;
     state.raidMapId = detail?.id ?? null;
     if (!detail) {
       appLog(`UNMAPPED raidCode: ${raidCode} by ${ev.type} (日志里有这张图，但表里没有)`);
@@ -4555,7 +4586,9 @@ function applyRaidLogEvent(ev) {
     refreshGameMode(); // 换局 = 可能换模式（PVE/PVP 混着玩）
   }
   // 认不出来的 bundle 由 logWatcherStatus('unknown-map') 统一记日志（见 startWatchers）
-  state.preflight = raidPreflight.feed(ev, state.raidMapId);
+  const preflight = state.raidRole === 'scav' ? null : raidPreflight.feed(ev, state.raidMapId);
+  // 场景行常早于角色字段，等到连接或进场信号再显示携带核对。
+  state.preflight = raidPreflightReady ? preflight : null;
   broadcast({ logSummary: { ...state.logSummary, lastEvent: ev } });
 }
 
@@ -5028,10 +5061,16 @@ function bindInputHook() {
   // 所以「Ctrl + 按住圆盘平移地图」只能在全局钩子里起头（用户 2026-11-15）。
   let ctrlDown = false;
   let avoidHeld = null;
+  let manualBackpackHeld = false;
   const isCtrlKey = (code) => code === UiohookKey.Ctrl || code === UiohookKey.CtrlRight || code === 29 || code === 3613;
   uIOhook.on('keydown', (e) => {
     // 字母热键（M 等）先判：它们不走 globalShortcut，靠这里触发
-    handleLetterHotkey(e);
+    if (e.keycode === UiohookKey.M && !e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey) {
+      if (!manualBackpackHeld) {
+        manualBackpackHeld = true;
+        void manualBackpack.trigger().then(handled => { if (!handled) handleLetterHotkey(e); });
+      }
+    } else handleLetterHotkey(e);
     if (settings?.miniAvoid && avoidHeld == null && !e.altKey && !e.ctrlKey && !e.metaKey &&
         getHookKeys().get(e.keycode) === String(settings.miniAvoidKey || 'O').trim().toUpperCase() && miniVisibleForHotkeys()) {
       avoidHeld = e.keycode;
@@ -5048,6 +5087,7 @@ function bindInputHook() {
   uIOhook.on('keyup', (e) => {
     if (avoidHeld === e.keycode) avoidHeld = null;
     if (e.keycode === UiohookKey.O) raidExtractHotkey.keyup();
+    if (e.keycode === UiohookKey.M) manualBackpackHeld = false;
     if (isCtrlKey(e.keycode)) ctrlDown = false;
   });
   // 松鼠标 = 结束钩子里起头的手势（平移地图 / 拖动窗口），只能钩子里收尾
@@ -6766,7 +6806,7 @@ async function runBackpackAnalysis(bytes, context) {
   const source = centerOcrFrame(original);
   const { width, height } = source.getSize();
   const pixels = source.toBitmap();
-  if (mascotEnabled(settings, 'mascotHealth')) {
+  if (!context.manual && mascotEnabled(settings, 'mascotHealth')) {
     const frame = { width, height, pixels };
     const page = readHealthPage(frame);
     const alerts = page ? healthReactions(page) : detectHealth(frame);
@@ -6785,6 +6825,7 @@ async function runBackpackAnalysis(bytes, context) {
   if (context.healthOnly || !canValue(settings)) return { reason: '未检测到身体异常', nonBackpack: true };
   const detection = detectBackpackRegions({ width, height, pixels }, {
     excludedEquipment: context.excludedEquipment,
+    inRaid: context.isInRaid,
   });
   if (detection.status !== 'inventory') return { reason: '未检测到背包', nonBackpack: true };
   const gridLayout = await locateBackpackGrid(original.getSize(), context);
@@ -6834,6 +6875,40 @@ async function runBackpackAnalysis(bytes, context) {
   }
 }
 
+const manualBackpack = createManualBackpack({
+  getContext: () => settings && canValue(settings) && inRaidNow() && state.raidMapId && !questShot && !sunmapFocused()
+    ? { ...backpackContext(settings.screenshotsPath), manual: true }
+    : null,
+  snapshot: async () => {
+    const { foreground, isCursorShowing } = await windowSnapshot(readWindowState);
+    return { foreground, reserved: isCursorShowing === false &&
+      [...letterHotkeys.values()].some(binding => binding.key === 'M') };
+  },
+  eligible: context => canValue(settings) && canAnalyzeBackpack(context),
+  capture: async context => {
+    if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) await initPaddleOcr();
+    if (!paddleReady || !canAnalyzeBackpack(context)) return null;
+    const io = fs.promises;
+    await io.mkdir(QUEST_SHOT_TMP_ROOT, { recursive: true });
+    const scratch = await io.mkdtemp(path.join(QUEST_SHOT_TMP_ROOT, 'bag-manual-'));
+    const captureFile = path.join(scratch, 'capture.png');
+    try {
+      const reply = JSON.parse(await paddleRequest(JSON.stringify({
+        raidScreen: [0, 0, 10000, 10000], captureOnly: true, captureFile,
+      }), 6000, () => canAnalyzeBackpack(context)));
+      if (reply?.error) throw new Error(reply.error);
+      return await io.readFile(captureFile);
+    } finally {
+      await io.unlink(captureFile).catch(() => {});
+      await io.rmdir(scratch).catch(() => {});
+    }
+  },
+  analyze: runBackpackAnalysis,
+  publish: backpackHud.show,
+  notice: message => showRouteNotice(message, null, screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea),
+  log: message => appLog(`[backpack] ${message}`),
+});
+
 const failedScreenshotDir = path.join(USER_DATA_DIR, 'failed-screenshots');
 
 async function retainFailedScreenshot(file, bytes, reason) {
@@ -6858,10 +6933,16 @@ const raidScreenshotJob = createRaidScreenshotJob({
 // 优先用游戏截图，缺失时仅采集游戏 HUD 的撤离区域。
 const raidExtractCapture = createRaidExtractCapture({
   retainFailure: retainFailedScreenshot,
-  getContext: () => settings.ocrEnabled !== false && state.raidMapId && inRaidNow() && !questShot ? {
-    mapId: state.raidMapId, startedAt: raidSeenAt, session: raidSession, directory: settings.screenshotsPath,
-  } : null,
+  getContext: () => {
+    if (settings.ocrEnabled === false || questShot) return null;
+    const inRaid = state.raidMapId && inRaidNow();
+    if (!inRaid && raidSeen) return null;
+    const mapId = inRaid ? state.raidMapId : state.mapId;
+    return mapId ? { mapId, startedAt: raidSeenAt, session: raidSession,
+      directory: settings.screenshotsPath, fallback: !inRaid } : null;
+  },
   getExtracts: mapId => mapsData.getById(mapId)?.extracts,
+  getFaction: () => state.raidRole,
   getTransits: mapId => mapsData.getById(mapId)?.transits,
   isForeground: async () => {
     const { foreground, isCursorShowing } = await windowSnapshot(readWindowState);
@@ -6877,8 +6958,27 @@ const raidExtractCapture = createRaidExtractCapture({
     return image.isEmpty() ? null : { ...image.getSize(), pixels: image.toBitmap() };
   },
   tempRoot: QUEST_SHOT_TMP_ROOT,
-  calibrate: (at, seconds) => broadcast({ raidDeadline: raidClock.sync(at, seconds) }),
-  publish: raidExtracts => broadcast({ raidExtracts }),
+  calibrate: (at, seconds, job) => {
+    if (!job.fallback) broadcast({ raidDeadline: raidClock.sync(at, seconds) });
+  },
+  publish: (raidExtracts, { at, seconds, fallback }) => {
+    const map = mapsData.getById(raidExtracts.mapId);
+    let ocrRaid = {};
+    if (fallback && map) {
+      ocrOnlyRaid = raidSeen = countdownSeen = enteredMap = true;
+      raidSeenAt = at;
+      ocrRaid = { raidMapId: map.id,
+        raidDeadline: seconds == null ? raidClock.start(at, map, settings.raidMinutes) : raidClock.sync(at, seconds) };
+    }
+    const raidRole = loggedRaidRole || state.raidRole || inferRaidRole(raidExtracts.entries,
+      map?.extracts || []);
+    const becameScav = raidRole === 'scav' && state.raidRole !== 'scav';
+    if (becameScav) {
+      raidPreflight.reset();
+      appLog('[raid] 根据本局 HUD 撤离点识别为 Scav');
+    }
+    broadcast({ ...ocrRaid, raidExtracts, raidRole, ...(becameScav && { preflight: null, localRoute: null }) });
+  },
   log: message => appLog(`[extracts] ${message}`),
 });
 const raidExtractHotkey = raidExtractCapture.hotkey;
@@ -8884,7 +8984,8 @@ function setupIpc() {
   ipcMain.handle('raid-extracts:reset', event => {
     const sender = event.senderFrame;
     if (!sender || sender.parent || !['app://renderer/map.html', 'app://renderer/map.html?bigmap=1'].includes(sender.url)) return false;
-    resetRaidExtracts();
+    if (ocrOnlyRaid) applyLogEvent({ type: 'profile-selected', ts: Date.now() });
+    else resetRaidExtracts();
     return true;
   });
   ipcMain.handle('route:notice', (event, message, undo) => {
@@ -8976,23 +9077,28 @@ async function checkGameInputHealth() {
   return promise;
 }
 
+function backpackContext(directory) {
+  return { isInRaid: inRaidNow(), mode: currentGameMode(), map: state.mapId, session: raidSession,
+    startedAt: raidSeenAt, directory, threshold: settings.backpackValueThreshold,
+    hudRevision: backpackHud.revision(), gridRevision: backpackHud.gridRevision(),
+    excludedEquipment: settings.excludedEquipment, protectFirNeeds: settings.protectFirNeeds,
+    protectNonFirNeeds: settings.protectNonFirNeeds, shotRevision: backpackShotRevision };
+}
+
 function handleWatchedScreenshot(info, position) {
   const automatic = screenshotTrigger.takeAutomaticShot(info);
   observeGameInput(info, automatic ? null : position);
   const capture = questShot;
-  const context = { isAutoScreenshot: automatic, isInRaid: inRaidNow(), hasPosition: !!position,
-    popup: !!capture, mode: currentGameMode(), map: state.mapId, session: raidSession, startedAt: raidSeenAt,
-    directory: info.dir, threshold: settings.backpackValueThreshold, hudRevision: backpackHud.revision(),
-    gridRevision: backpackHud.gridRevision(), fileCreatedAt: info.fileCreatedAt,
-    excludedEquipment: settings.excludedEquipment,
-    protectFirNeeds: settings.protectFirNeeds, protectNonFirNeeds: settings.protectNonFirNeeds,
-    shotRevision: !automatic && !capture && inRaidNow() ? ++backpackShotRevision : backpackShotRevision };
+  const manualInProgress = manualBackpack.active();
+  if (!manualInProgress && !automatic && !capture && inRaidNow()) ++backpackShotRevision;
+  const context = { ...backpackContext(info.dir), isAutoScreenshot: automatic, hasPosition: !!position,
+    popup: !!capture, fileCreatedAt: info.fileCreatedAt };
   if (!automatic && settings.resetAutoShot !== false) screenshotTrigger.resetTimer();
   const probe = windowSnapshot(readWindowState);
   const copy = capture && !automatic && capture.originalDir && info.dir === path.resolve(capture.originalDir)
     ? questShotTakeFile(info.file) : false;
   function analyze(healthOnly) {
-    if (healthOnly && !mascotEnabled(settings, 'mascotHealth')) return;
+    if (manualInProgress || (healthOnly && !mascotEnabled(settings, 'mascotHealth'))) return;
     if (context.shotRevision !== backpackShotRevision) return;
     if (backpackSkipReason(context)) return;
     return raidScreenshotJob.consume(info.dir, info.file, { ...context, healthOnly });

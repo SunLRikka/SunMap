@@ -89,6 +89,31 @@ test('O 截图只校时，OO 截图同时识别撤离点，等待消费结束', 
   assert.equal(f.published.length, 1);
 });
 
+test('缺少局内日志时，OO 用当前地图实时识别 Scav 出口', async t => {
+  const captured = [];
+  const f = await fixture(t, {
+    getContext: () => ({ mapId: 'streets', startedAt: 0, fallback: true }),
+    getExtracts: () => [
+      { id: 'vent', faction: 'scav', name: '通风管道' },
+      { id: 'catacomb', faction: 'scav', name: '墓穴入口' },
+      { id: 'pmc', faction: 'pmc', name: '院子' },
+    ],
+    async request(wire) {
+      const cmd = JSON.parse(wire);
+      assert.ok(cmd.raidHud);
+      assert.equal(cmd.file, undefined);
+      await fs.writeFile(cmd.captureFile, 'normalized-crop');
+      return JSON.stringify({ lines: [row('撤离点01 通风管道 已开放', 10), row('撤离点02 墓穴入口 已开放', 10)] });
+    },
+    publish: (result, source) => captured.push({ result, source }),
+  });
+  f.press();
+  f.live();
+  await until(() => captured.length === 1);
+  assert.equal(captured[0].source.fallback, true);
+  assert.deepEqual(captured[0].result.entries.map(entry => entry.id), ['vent', 'catacomb']);
+});
+
 async function until(condition) {
   for (let n = 0; n < 200; n++) {
     if (await condition()) return;

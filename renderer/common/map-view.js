@@ -22,7 +22,7 @@ import { calloutFloor, mapLandmarkKey } from './map-callouts.js';
 import { peerInitial, peerLabel, relTime, staleLevel, peerLegendLabel } from './room.js';
 import { effectiveMemberColor, extractHighlight, extractMarkerIds, memberColorValue, raidExtractStatuses, SELF_MEMBER_COLOR, TEAM_EXTRACT_COLOR } from './phase6-map-ui.js';
 import { floorLabelAtPoint, floorAtPoint, markerOnFloor } from './floor-names.js';
-import { mergeExtractFactions, isCooperativeExtract, recommendExtract } from './extract-merge.js';
+import { mergeExtractFactions, isCooperativeExtract, raidExtractAllowed, forceRaidExtract } from './extract-merge.js';
 import { clippedMiddle, distances } from './measure.js';
 import { conditionalExit, preferredExits } from './extract-merge.js';
 import { raidExtractStatus } from './phase6-map-ui.js';
@@ -1759,6 +1759,15 @@ export class MapView {
     this.#renderOverlay();
   }
 
+  setRaidContext({ raidRole, mode, showPveCoopExtracts, raidExtracts }) {
+    const signature = JSON.stringify([raidRole, mode, showPveCoopExtracts, raidExtracts]);
+    if (signature === this.raidContextSignature) return;
+    this.raidContextSignature = signature;
+    this.raidContext = { raidRole, mode, showPveCoopExtracts };
+    this.raidExtracts = raidExtracts;
+    this.#renderOverlay();
+  }
+
   /** 当前地图上**别人**画的标注（带 owner，用来按人开关） */
   setPeerAnnos(list) {
     this.peerAnnos = Array.isArray(list) ? list : [];
@@ -2379,6 +2388,7 @@ export class MapView {
     // 这个层是"任务点"和"任务标记"共用的（都要求压在物资点之上），
     // 这里只清自己画的那两种，别把标记渲染刚放进去的 .map-marker 一起清了。
     this.questMarkLayer.querySelectorAll('.quest-dot, .quest-spot, .quest-name, .quest-focus').forEach((o) => o.remove());
+    if (this.raidContext?.raidRole === 'scav') return;
     this.#renderQuestFocus();
     const items = this.questItems || [];
     if (!this.proj || !items.length) return;
@@ -3118,7 +3128,9 @@ export class MapView {
         el.appendChild(poly);
       }
       // 所有标记一律只画图标本体——不加任何底盘/圆形背景（主窗口与雷达一致）
-      let label = this.mini
+      const forcedExtractLabel = m.extractIds && forceRaidExtract(m, this.raidContext?.raidRole,
+        raidExtractStatus(raidStatuses, m.extractIds));
+      let label = forcedExtractLabel ? m.shortLabel || m.label : this.mini
         ? (miniLabeled && miniLabeled.has(m) ? shortText(m.shortLabel || m.label, 8) : null)
         : (this.#labelVisible(m) ? (m.shortLabel || m.label) : null);
       const fs = markerFontSize(this, m.group, textScale, gScale);
@@ -3126,7 +3138,7 @@ export class MapView {
       const isExtract = m.group.startsWith('extract_');
       const secondary = m.group === 'wikiDoll' || m.group === 'loose' || m.group.startsWith('loot:');
       if (overview && secondary && !pin) label = null;
-      if (grid && label && icon) {
+      if (grid && label && icon && !forcedExtractLabel) {
         const width = textWidth(label, fs) + (isExtract ? 8 : 14);
         const height = fs + (isExtract ? 4 : 6);
         const fits = grid.reserve(s.x, s.y + iconSize / 2 + 1 + height / 2, width, height, false, pin);
@@ -3928,10 +3940,13 @@ export class MapView {
   nearestExtract(x, z, mode, faction = 'pmc', fixed = null) {
     if (!this.markerCache) this.markerCache = this.#buildMarkers();
     const statuses = raidExtractStatuses(this.raidExtracts, this.detail?.id);
-    const candidates = this.markerCache.filter(m => m.extractIds);
-    const manual = candidates.find(m => fixed && m.x === fixed.x && m.z === fixed.z);
+    const context = { ...this.raidContext, mode };
+    faction = context.raidRole || faction;
+    const candidates = this.markerCache.filter(m => m.extractIds && raidExtractAllowed(m, context));
+    const manual = fixed && candidates.find(m => m.x === fixed.x && m.z === fixed.z &&
+      (context.raidRole !== 'scav' || !statuses || ['available', 'conditional'].includes(raidExtractStatus(statuses, m.extractIds))));
     const choices = manual ? [manual] : preferredExits(candidates.filter(m =>
-      recommendExtract(m, mode) && (statuses || m.group === 'extract_shared' || m.group === 'extract_' + faction))
+      statuses || m.group === 'extract_shared' || m.group === 'extract_' + faction)
       .map(marker => ({ ...marker, marker, status: raidExtractStatus(statuses, marker.extractIds) })));
     let best = null, bestD = Infinity;
     for (const m of choices) {
@@ -3983,6 +3998,8 @@ export class MapView {
     const statuses = raidExtractStatuses(this.raidExtracts, this.detail?.id);
     const end = this.#route?.points.at(-1) || this.radarRouteEnd;
     for (const m of this.markerCache) {
+      if (m.extractIds && !raidExtractAllowed(m, this.raidContext)) continue;
+      if (m.group === 'wikiTask' && this.raidContext?.raidRole === 'scav') continue;
       // 用 #off 而不是直接读 markerToggles：室内地名在"老存档没这个键"时要跟着「地名」走
       const revealedSwitch = this.revealedSwitch?.detail === this.detail && m.group === 'switch'
         && m.x === this.revealedSwitch.marker.x && m.z === this.revealedSwitch.marker.z
