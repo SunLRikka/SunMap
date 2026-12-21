@@ -55,12 +55,16 @@ test('ROI separates ordinary view, stash, own sections, and positively identifie
   assert.deepEqual(det.regions.filter(r => r.source === 'right').map(r => r.container), ['pockets', 'pockets', 'pockets', 'pockets', 'backpack']);
 });
 
-test('手动估值在纯背包、容器和尸体界面识别自己的格子并保留 FIR 需求', async () => {
-  const { createManualBackpack } = require('../src/manual-backpack');
+test('手动游戏截图计算纯背包、容器和尸体界面的估值并保留 FIR 需求', async () => {
+  const path = require('node:path');
+  const { dispatchShot, windowSnapshot } = require('../src/shot-pipeline');
+  const { createRaidScreenshotJob } = require('../src/raid-screenshot-job');
   const item = { ...plainItem, w: 1, h: 1 };
+  const requirement = { kind: 'task', fir: true, count: 1, text: '需要带出' };
   for (const layout of ['inventory', 'container', 'corpse']) {
     const { image, h, rect, pockets, loot, label } = gameFrame();
     pockets(875, 645);
+    rect(1055, 230, 86, 168);
     rect(1051, 875, 86, 84);
     label(1051, 875);
     if (layout !== 'inventory') {
@@ -72,55 +76,43 @@ test('手动估值在纯背包、容器和尸体界面识别自己的格子并�
       loot();
       pockets(1686, 570);
     }
-    const outcomes = [], notices = [];
-    const scan = createManualBackpack({
-      getContext: () => ({ isInRaid: true }), snapshot: () => ({ foreground: true }), eligible: () => true,
-      capture: () => image.pixels,
+    const events = [];
+    let provisional;
+    const name = `${layout}.png`;
+    const job = createRaidScreenshotJob({
+      read: file => { events.push(file); return image.pixels; },
+      eligible: context => context.isInRaid,
       async analyze(pixels, context) {
         const detection = detectBackpackRegions({ ...image, pixels }, { inRaid: context.isInRaid });
         assert.equal(detection.status, 'inventory', layout);
         const payload = await analyzeBackpackImage({ ...image, detection, economyItems: { items: [item] },
-          getNeeds: () => ({ rows: [{ kind: 'task', fir: true, count: 1 }] }),
+          getNeeds: () => ({ rows: [requirement] }),
+          onProvisional: result => { provisional = result; },
           ocrBox: async box => box.x < 1686 ? item.name : '' });
         return { payload, context };
       },
-      publish: result => outcomes.push(result.payload), notice: text => notices.push(text), log() {},
+      publish: result => events.push(result.payload), onNoItems: () => events.push('notice'),
     });
-    assert.equal(await scan.trigger(), true);
-    const [result] = outcomes;
+    const snapshot = await windowSnapshot(key => key === 'foreground');
+    await dispatchShot({ ...snapshot, isInRaid: true, isAutoScreenshot: false, hasPosition: true }, {
+      backpack: context => job.consume('screens', name, { ...context, healthOnly: false }),
+    }, () => events.push('remove'));
+    const [file, result, removal] = events;
+    assert.equal(file, path.join('screens', name));
     assert.equal(result?.status, 'inventory', layout);
+    assert.equal(removal, 'remove');
+    assert.equal(events.length, 3);
     const own = result.rows.find(row => row.source === 'backpack');
     assert.equal(own?.itemId, item.id, layout);
     assert.equal(own.bounds.x, 1051);
+    const first = provisional?.rows.find(row => row.source === 'backpack');
+    assert.deepEqual(first?.requirements, [requirement]);
+    assert.equal(first.advice, 'keep');
+    assert.equal(own.fir, 'absent');
+    assert.ok(['equipment', 'rig', 'pockets'].every(source => result.regions.some(region => region.source === source)));
     if (layout === 'container') assert.equal(result.regions.some(region => region.source === 'right'), false);
     if (layout === 'corpse') assert.ok(result.regions.some(region => region.source === 'right'));
-    assert.deepEqual(notices, []);
-    assert.equal(rowOf({ getNeeds: () => ({ rows: [{ kind: 'task', fir: true, count: 1 }] }) }, { fir: 'confirmed' }).advice, 'keep');
   }
-});
-
-test('M 的空格、界面不匹配与采集失败报提示，离开游戏或过期结果不显示', async () => {
-  const { createManualBackpack } = require('../src/manual-backpack');
-  const notices = [], logs = [];
-  let foreground = true, valid = true, error = false, result = { reason: '未检测到背包', nonBackpack: true };
-  const scan = createManualBackpack({
-    getContext: () => ({}), snapshot: () => ({ foreground }), eligible: () => valid,
-    capture: () => { if (error) throw new Error('capture failed'); return Buffer.from([1]); },
-    analyze: () => result, publish: () => assert.fail('no results'),
-    notice: text => notices.push(text), log: text => logs.push(text),
-  });
-  assert.equal(await scan.trigger(), true);
-  result = { payload: { rows: [] } };
-  await scan.trigger();
-  error = true;
-  await scan.trigger();
-  foreground = false;
-  assert.equal(await scan.trigger(), false);
-  foreground = true;
-  valid = false;
-  assert.equal(await scan.trigger(), false);
-  assert.deepEqual(notices, Array(3).fill('未识别到可估值物品'));
-  assert.match(logs.join('\n'), /未检测到背包[\s\S]+未检测到物品格子[\s\S]+capture failed/);
 });
 
 test('a region cropped through its last item is not scanned, and the detector skips closed game view', async () => {

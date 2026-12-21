@@ -88,7 +88,6 @@ const { fetchGoonReports, pickGoonAlert, GOON_MAP_KEYS } = require('./src/goon-t
 const { ScreenshotWatcher } = require('./src/screenshot-watcher');
 const { defaultScreenshotDir, resolveScreenshotDir } = require('./src/screenshot-path');
 const { parseScreenshotFilename } = require('./src/parsers');
-const { createManualBackpack } = require('./src/manual-backpack');
 const { createBackpackCropReader } = require('./src/backpack-value-crops');
 const { normalizeLocalRoute, normalizeTeamColor, normalizePeerColors } = require('./src/raid-experience-state');
 const { createRaidExtractCapture } = require('./src/raid-extracts-capture');
@@ -5061,16 +5060,10 @@ function bindInputHook() {
   // 所以「Ctrl + 按住圆盘平移地图」只能在全局钩子里起头（用户 2026-11-15）。
   let ctrlDown = false;
   let avoidHeld = null;
-  let manualBackpackHeld = false;
   const isCtrlKey = (code) => code === UiohookKey.Ctrl || code === UiohookKey.CtrlRight || code === 29 || code === 3613;
   uIOhook.on('keydown', (e) => {
-    // 字母热键（M 等）先判：它们不走 globalShortcut，靠这里触发
-    if (e.keycode === UiohookKey.M && !e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey) {
-      if (!manualBackpackHeld) {
-        manualBackpackHeld = true;
-        void manualBackpack.trigger().then(handled => { if (!handled) handleLetterHotkey(e); });
-      }
-    } else handleLetterHotkey(e);
+    // 字母热键不走 globalShortcut，靠这里触发。
+    handleLetterHotkey(e);
     if (settings?.miniAvoid && avoidHeld == null && !e.altKey && !e.ctrlKey && !e.metaKey &&
         getHookKeys().get(e.keycode) === String(settings.miniAvoidKey || 'O').trim().toUpperCase() && miniVisibleForHotkeys()) {
       avoidHeld = e.keycode;
@@ -5087,7 +5080,6 @@ function bindInputHook() {
   uIOhook.on('keyup', (e) => {
     if (avoidHeld === e.keycode) avoidHeld = null;
     if (e.keycode === UiohookKey.O) raidExtractHotkey.keyup();
-    if (e.keycode === UiohookKey.M) manualBackpackHeld = false;
     if (isCtrlKey(e.keycode)) ctrlDown = false;
   });
   // 松鼠标 = 结束钩子里起头的手势（平移地图 / 拖动窗口），只能钩子里收尾
@@ -6806,7 +6798,7 @@ async function runBackpackAnalysis(bytes, context) {
   const source = centerOcrFrame(original);
   const { width, height } = source.getSize();
   const pixels = source.toBitmap();
-  if (!context.manual && mascotEnabled(settings, 'mascotHealth')) {
+  if (mascotEnabled(settings, 'mascotHealth')) {
     const frame = { width, height, pixels };
     const page = readHealthPage(frame);
     const alerts = page ? healthReactions(page) : detectHealth(frame);
@@ -6827,7 +6819,7 @@ async function runBackpackAnalysis(bytes, context) {
     excludedEquipment: context.excludedEquipment,
     inRaid: context.isInRaid,
   });
-  if (detection.status !== 'inventory') return { reason: '未检测到背包', nonBackpack: true };
+  if (detection.status !== 'inventory') return { reason: '未检测到背包', nonBackpack: true, noItems: true };
   const gridLayout = await locateBackpackGrid(original.getSize(), context);
   if (!canValue(settings) || !canAnalyzeBackpack(context)) return { reason: '背包估值已取消' };
   if (!ensureEconIndex() || !econByText) return { reason: '物价索引不可用', failed: true };
@@ -6875,40 +6867,6 @@ async function runBackpackAnalysis(bytes, context) {
   }
 }
 
-const manualBackpack = createManualBackpack({
-  getContext: () => settings && canValue(settings) && inRaidNow() && state.raidMapId && !questShot && !sunmapFocused()
-    ? { ...backpackContext(settings.screenshotsPath), manual: true }
-    : null,
-  snapshot: async () => {
-    const { foreground, isCursorShowing } = await windowSnapshot(readWindowState);
-    return { foreground, reserved: isCursorShowing === false &&
-      [...letterHotkeys.values()].some(binding => binding.key === 'M') };
-  },
-  eligible: context => canValue(settings) && canAnalyzeBackpack(context),
-  capture: async context => {
-    if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) await initPaddleOcr();
-    if (!paddleReady || !canAnalyzeBackpack(context)) return null;
-    const io = fs.promises;
-    await io.mkdir(QUEST_SHOT_TMP_ROOT, { recursive: true });
-    const scratch = await io.mkdtemp(path.join(QUEST_SHOT_TMP_ROOT, 'bag-manual-'));
-    const captureFile = path.join(scratch, 'capture.png');
-    try {
-      const reply = JSON.parse(await paddleRequest(JSON.stringify({
-        raidScreen: [0, 0, 10000, 10000], captureOnly: true, captureFile,
-      }), 6000, () => canAnalyzeBackpack(context)));
-      if (reply?.error) throw new Error(reply.error);
-      return await io.readFile(captureFile);
-    } finally {
-      await io.unlink(captureFile).catch(() => {});
-      await io.rmdir(scratch).catch(() => {});
-    }
-  },
-  analyze: runBackpackAnalysis,
-  publish: backpackHud.show,
-  notice: message => showRouteNotice(message, null, screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea),
-  log: message => appLog(`[backpack] ${message}`),
-});
-
 const failedScreenshotDir = path.join(USER_DATA_DIR, 'failed-screenshots');
 
 async function retainFailedScreenshot(file, bytes, reason) {
@@ -6927,6 +6885,10 @@ const raidScreenshotJob = createRaidScreenshotJob({
   retainFailure: retainFailedScreenshot,
   eligible: canAnalyzeBackpack, analyze: runBackpackAnalysis, publish: backpackHud.show,
   onNonBackpack: () => backpackHud.close({ invalidate: false }),
+  onNoItems: () => {
+    if (!canValue(settings)) return;
+    showRouteNotice('未识别到可估值物品', null, screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea);
+  },
   log: message => appLog(`[backpack] ${message}`),
 });
 
@@ -9089,8 +9051,7 @@ function handleWatchedScreenshot(info, position) {
   const automatic = screenshotTrigger.takeAutomaticShot(info);
   observeGameInput(info, automatic ? null : position);
   const capture = questShot;
-  const manualInProgress = manualBackpack.active();
-  if (!manualInProgress && !automatic && !capture && inRaidNow()) ++backpackShotRevision;
+  if (!automatic && !capture && inRaidNow()) ++backpackShotRevision;
   const context = { ...backpackContext(info.dir), isAutoScreenshot: automatic, hasPosition: !!position,
     popup: !!capture, fileCreatedAt: info.fileCreatedAt };
   if (!automatic && settings.resetAutoShot !== false) screenshotTrigger.resetTimer();
@@ -9098,7 +9059,7 @@ function handleWatchedScreenshot(info, position) {
   const copy = capture && !automatic && capture.originalDir && info.dir === path.resolve(capture.originalDir)
     ? questShotTakeFile(info.file) : false;
   function analyze(healthOnly) {
-    if (manualInProgress || (healthOnly && !mascotEnabled(settings, 'mascotHealth'))) return;
+    if (healthOnly && !mascotEnabled(settings, 'mascotHealth')) return;
     if (context.shotRevision !== backpackShotRevision) return;
     if (backpackSkipReason(context)) return;
     return raidScreenshotJob.consume(info.dir, info.file, { ...context, healthOnly });

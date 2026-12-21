@@ -77,8 +77,6 @@ string Handle(string command)
                 using var crop = hasRaidHud ? ReadRaidHud(raidHud, root) : ReadLegacyRaidRegion(raidRegion);
                 if (!Cv2.ImEncode(".png", crop, out var data)) throw new InvalidOperationException("Could not encode raid crop");
                 using (var output = new FileStream(captureFile, FileMode.CreateNew, FileAccess.Write)) output.Write(data);
-                if (root.TryGetProperty("captureOnly", out var captureOnly) && captureOnly.ValueKind == JsonValueKind.True)
-                    return "{}";
                 var rows = engine.Read(crop, 0, 0, false);
                 return JsonSerializer.Serialize(new OcrReply(string.Join('\n', rows.Select(row => row.Text)), rows), OcrJson.Default.OcrReply);
             }

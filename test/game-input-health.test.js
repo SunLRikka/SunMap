@@ -87,18 +87,20 @@ test('watcher dispatch keeps automatic, manual and recognition screenshots on th
     raidExtractCapture: { consume: () => calls.push('extract') },
     currentGameMode: () => 'pve', state: {}, settings: {}, raidSession: 'test', raidSeenAt: 10,
     backpackHud: { revision: () => 0, gridRevision: () => 0 }, backpackShotRevision: 0,
-    manualBackpack: { active: () => false }, backpackSkipReason: () => null, raidScreenshotJob: { consume: () => calls.push('backpack') },
+    backpackSkipReason: () => null,
+    raidScreenshotJob: { consume: (dir, file, shot) => calls.push(['backpack', dir, file, shot.isInRaid, shot.healthOnly]) },
   });
   vm.runInContext(main.slice(start, end), context);
   const directory = path.resolve('shots');
   const shot = { dir: directory, file: 'screen.png', fileCreatedAt: 50 };
   const position = { x: 2 };
   assert.notEqual(context.handleWatchedScreenshot(shot, position), false);
+  await new Promise(setImmediate);
   assert.deepEqual(calls.splice(0), [['health', null]]);
   automatic = false;
   assert.notEqual(context.handleWatchedScreenshot(shot, position), false);
   await new Promise(setImmediate);
-  assert.deepEqual(calls.splice(0), [['health', position], 'backpack']);
+  assert.deepEqual(calls.splice(0), [['health', position], ['backpack', directory, shot.file, true, false]]);
   context.questShot = { originalDir: directory };
   assert.equal(context.handleWatchedScreenshot(shot, position), false);
   assert.deepEqual(calls.splice(0), [['health', position], 'recognition']);
