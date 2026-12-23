@@ -77,7 +77,9 @@ function syncRadarRoute(state) {
 }
 
 function drawRadarRoute() {
-  if (!navNext || !navState?.position || navState.mapId !== view.detail?.id || !view.proj) {
+  // 只借用方向线，不向路线跟踪器注入虚拟途经点，也不改变缩放和底栏信息。
+  const target = navNext?.point || (!navState?.localRoute && navState?.config?.miniNearestExtract !== false && nearest);
+  if (!target || !navState?.position || navState.mapId !== view.detail?.id || !view.proj) {
     nav.hidden = true;
     return;
   }
@@ -86,14 +88,14 @@ function drawRadarRoute() {
   const vp = view.getViewport();
   const square = document.body.classList.contains('square');
   const from = radarScreenPoint(navState.position, view.proj, vp, width, height);
-  const to = radarScreenPoint(navNext.point, view.proj, vp, width, height);
+  const to = radarScreenPoint(target, view.proj, vp, width, height);
   const edge = radarEdge(to, width, height, square);
   nav.hidden = false;
   navArrow.style.display = edge.offscreen ? '' : 'none';
   // 导航 SVG 是独立覆盖层，给下方玩家箭头留出净空。
   const span = Math.hypot(edge.x - from.x, edge.y - from.y);
   const gap = Math.min(1, 16 / (span || 1));
-  navTarget.style.display = edge.offscreen || span < 22 ? 'none' : '';
+  navTarget.style.display = edge.offscreen || (navNext && span < 22) ? 'none' : '';
   navLine.style.display = radarEdge(from, width, height, square, 0).offscreen ? 'none' : '';
   navArrow.setAttribute('transform', `translate(${edge.x} ${edge.y}) rotate(${edge.heading})`);
   navTarget.setAttribute('cx', edge.x);

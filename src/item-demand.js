@@ -1,5 +1,6 @@
 'use strict';
 
+const { currentPrestigeTask } = require('../renderer/common/prestige-tasks');
 const indices = new WeakMap();
 const nameKey = name => String(name).normalize('NFKC').replace(/\s*\(PV[EP]\)$/i, '').trim();
 const rank = { fir: 4, plain: 3, key: 2, pool: 1 };
@@ -31,7 +32,8 @@ function demandIndex(tasks) {
   return index;
 }
 
-function taskAllowed(task, { mode, faction, edition }) {
+function taskAllowed(task, { mode, faction, edition, prestigeLevel }) {
+  if (!currentPrestigeTask(task, mode, prestigeLevel)) return false;
   if (task.modes?.length && !task.modes.includes(mode)) return false;
   if (/[(（]PVE[)）]/i.test(task.name) && mode !== 'pve' || /[(（]PVP[)）]/i.test(task.name) && mode === 'pve') return false;
   const rules = task.wikiRequirements || {};
@@ -59,6 +61,8 @@ function taskDemands(tasks, itemId, summaryRows, options) {
   }
   for (const row of summaryRows) {
     const matches = byName.get(nameKey(row.name)) || [];
+    // 旧快照的同名行没有档位，数量也可能相同。以本阶段实际目标为准。
+    if (matches.some(t => t.prestigeStage) || nameKey(row.name) === '新起点') continue;
     const task = row.questId ? byId.get(row.questId) : matches.length === 1 ? matches[0] : null;
     if (!task) {
       if (!row.questId && !matches.length && taskAllowed(row, options)) rows.set(row.name, { ...row, category: row.fir ? 'fir' : 'plain' });

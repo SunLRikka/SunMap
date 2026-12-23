@@ -164,6 +164,7 @@
         <span id="route-available" hidden></span>
         <select id="route-faction" aria-label="撤离点阵营"><option value="pmc">PMC</option><option value="scav">Scav</option></select>
         <select id="route-end" aria-label="撤离点终点" title="也可点击地图上的撤离点指定终点"><option value="auto">自动选择撤离点</option><option value="none">仅规划任务</option></select>
+        <label title="只规划到自动或手动选择的撤离点"><input type="checkbox" id="route-exit-only"> 不跟踪任务（仅撤离）</label>
         <button type="button" id="route-clear">清除路线 ×</button>
         <div id="route-progress" hidden>
           <button type="button" id="route-complete" hidden>完成此目标</button>
@@ -354,7 +355,7 @@
         <p class="settings-live">更改即时生效并自动保存。输入文字后按回车或移开焦点。</p>
         <nav class="settings-nav" aria-label="设置分区">
           <button type="button" data-settings-page="general" aria-pressed="true">常用</button>
-          <button type="button" data-settings-page="levels" aria-pressed="false">角色与设施</button>
+          <button type="button" data-settings-page="levels" aria-pressed="false">角色与档案</button>
           <button type="button" data-settings-page="appearance" aria-pressed="false">外观与资料库</button>
           <button type="button" data-settings-page="map" aria-pressed="false">地图显示</button>
           <button type="button" data-settings-page="value" aria-pressed="false">背包估值</button>
@@ -438,7 +439,7 @@
               <label class="row"><input type="checkbox" id="show-trader" /> 任务详情显示商人头像</label>
               <button type="button" id="set-log-sync" class="ql-sync active" title="日志识别任务：自动读游戏日志里的任务通知来同步任务栏和任务线。点一下可暂停/恢复">日志识别任务：开</button>
               <button type="button" id="set-log-refresh" title="立刻重新扫一遍日志（换过目录、改过文件后点这个）">重新读取</button>
-              <button type="button" id="set-log-prestige">转生管理</button>
+              <button type="button" id="settings-profile-link">前往角色与档案设置 →</button>
             </div>
             <div class="hint" id="set-log-state" role="status" aria-live="polite">等待任务日志…</div>
           </section>
@@ -485,7 +486,8 @@
       <div class="settings-panel" data-settings-panel="levels" hidden>
         <div class="settings-grid">
           <section class="settings-card">
-            <h3>玩家与商人等级</h3>
+            <h3>玩家档案与任务跟踪</h3>
+            <button type="button" id="set-log-prestige">转生管理</button>
             <div id="settings-player-inline"></div>
             <label class="row">游戏版本 <select id="gameEdition"><option>白边</option><option>黑边</option><option>蓝边</option><option>黑边+蓝边</option></select></label>
             <label class="row">PvE 阵营 <select id="pveFaction"><option>USEC</option><option>BEAR</option></select></label>
@@ -493,6 +495,7 @@
             <p class="hint" id="stash-floor" hidden>仓库保底 Lv 4，归零和转生后保留。</p>
             <label class="row">临近任务最多差 <input id="nearQuestLimit" type="number" min="0" max="999" value="3" style="width:65px"> 个前置</label>
             <label class="row"><input type="checkbox" id="trackNonFir"> 收集清单跟踪不带√需求</label>
+            <label class="row"><input type="checkbox" data-carry-pref="carryReminder"> 不提示本图要带（免打扰）</label>
             <button type="button" id="settings-player-status">在资料库打开</button>
           </section>
           <section class="settings-card">
@@ -587,6 +590,7 @@
               <label class="row">雷达窗口大小 <input type="range" id="set-mini-size" min="180" max="560" step="10" /></label>
               <label class="row">雷达形状 <select id="set-mini-shape"><option value="circle">圆形</option><option value="square">方形</option></select></label>
               <label class="row"><input type="checkbox" id="set-mini-auto-center" /> 定位后自动居中</label>
+              <label class="row"><input type="checkbox" id="set-mini-nearest-extract"> 未规划路线时，小雷达指向最近可用撤离点（优先稳定点）</label>
               <label class="row"><input type="checkbox" id="set-mini-auto-zoom" /> 雷达自动缩放</label>
               <label class="row"><input type="checkbox" id="set-mini-avoid" /> 游戏前台显示指针时避让</label>
               <label class="row">避让方式 <select id="set-mini-avoid-style"><option value="hide">完全隐藏</option><option value="fade">半透明并穿透鼠标</option></select></label>
@@ -595,8 +599,6 @@
               <label class="row">默认倍率 <input type="number" id="set-mini-default-zoom" min="0.5" max="4" step="0.05" /></label>
               <label class="row">室内及刷点群倍率 <input type="number" id="set-mini-indoor-zoom" min="0.5" max="4" step="0.05" /></label>
               <label class="row"><input type="checkbox" id="set-nearby-reminders" /> 附近刷点提醒</label>
-              <label class="row"><input type="checkbox" data-carry-pref="carryReminder"> 不提示本图要带（免打扰）</label>
-              <label class="row"><input type="checkbox" data-carry-pref="privateQuests"> 不同步自己的任务</label>
               <label class="row"><input type="checkbox" id="set-auto-show-map" /> 匹配时打开，战局结束时关闭</label>
             </div>
           </section>
@@ -696,6 +698,7 @@
             <h3><img class="guide-avatar" src="./guides/room.png" alt="" draggable="false">房间（联机）<span id="room-state" class="room-state off">未联机</span></h3>
             <p class="hint">默认关闭。启用并加入房间后才会共享位置。</p>
             <label class="row"><input type="checkbox" id="set-room-enabled" /> 启用房间</label>
+            <label class="row"><input type="checkbox" data-carry-pref="privateQuests"> 不同步自己的任务</label>
             <label>服务器地址 <input id="set-room-url" type="text" placeholder="例如 192.168.1.10 或 wss://room.example.com" /></label>
             <div class="room-row">
               <label>端口 <input id="set-room-port" type="number" min="1" max="65535" /></label>

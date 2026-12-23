@@ -296,6 +296,15 @@ test('radar renderer tracks Training and PVP before auxiliary loads finish, and 
   assert.equal(view.getViewport().cx, before.cx);
   questsFetch.resolve({ tasks: [] });
   await tick();
+  const nearest = view.nearestExtract;
+  view.nearestExtract = () => ({ x: 250, z: 0, label: '稳定撤离点', meters: 175 });
+  for (const miniNearestExtract of [undefined, false, true]) {
+    push('PVP', 'pvp-map', 75, { config: { miniNearestExtract } });
+    await tick();
+    assert.equal(nav.hidden, miniNearestExtract === false);
+    assert.match(document.getElementById('mini-nav-info').textContent, /175m/);
+  }
+  view.nearestExtract = nearest;
   const auto = { miniMapAutoZoom: true, miniMapDefaultZoom: 1, miniMapIndoorZoom: 1.8 };
   push('PVP', 'pvp-map', 75, { config: auto });
   await tick();
@@ -453,6 +462,17 @@ test('主图和雷达强制绘制本局 Scav 出口，隐藏 PMC 任务与 PvE �
   const raidExtracts = { mapId: 'fictional-map', entries: exits.map(({ id }) => ({ id, status: 'available' })) };
   for (const mini of [false, true]) {
     view.mini = mini;
+    view.setMarkerToggles({ extract_scav: undefined });
+    view.setRaidContext({ raidRole: 'pmc', mode: 'pve', raidExtracts });
+    flush();
+    assert.equal(shown('scav'), 0);
+    assert.equal(shown('pmc'), 1);
+    assert.equal(shown('shared'), 0);
+    view.setMarkerToggles({ extract_scav: true });
+    flush();
+    assert.equal(shown('scav'), 1);
+    assert.equal(view.nearestExtract(20, 0, 'pve').x, 5);
+    view.setMarkerToggles({ extract_scav: false });
     view.setRaidContext({ raidRole: 'scav', mode: 'pve', raidExtracts });
     flush();
     assert.equal(shown('pmc'), 0);

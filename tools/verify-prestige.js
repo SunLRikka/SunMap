@@ -23,7 +23,7 @@ const settings = original ? JSON.parse(original) : {
 const cutoff = settings.quests.logCutoff.pve;
 const profile = makeProfile('sunmap-prestige-', {
   ...settings, gameMode: 'pve', room: { enabled: false },
-  screenshotsPath: '', autoDeleteScreenshots: false, miniVisible: false,
+  gameInputSetupDone: true, autoDeleteScreenshots: false, miniVisible: false,
 });
 
 async function run() {
@@ -48,6 +48,7 @@ async function run() {
     const before = await saved();
     await click('story-close');
     await click('btn-settings');
+    await click('settings-profile-link');
     await click('set-log-prestige');
     assert.match(await text('prestige-status'), /PvE · 一转/);
     assert.ok(await evalPage("document.querySelector('#prestige-dialog').matches(':modal')"));
@@ -78,6 +79,7 @@ async function run() {
     assert.equal(await storySteps(), 0);
     await click('story-close');
     await click('btn-settings');
+    await click('settings-profile-link');
     await click('set-log-prestige');
     await evalPage("Array.from(document.querySelectorAll('#prestige-history button')).find(button => button.textContent === '设为生效').click()");
     assert.ok(await waitFor(async () => (await text('prestige-status')).includes('二转')));

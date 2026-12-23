@@ -2,6 +2,12 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = publish();
   else globalThis.AquaPrestigeTasks = publish();
 })(function () {
+  // 档案记录已完成的转数。做完当前这条也要等玩家登记新档位，不能自动提前囤下一转。
+  function currentPrestigeTask(task, mode, level = 0) {
+    return !task.prestigeStage || (task.prestigeStage === level + 1 &&
+      (!task.modes?.length || task.modes.includes(mode)));
+  }
+
   function completedPrestigeIds(tasks, mode, profiles) {
     const level = profiles?.[mode]?.prestigeLevel || 0;
     return new Set(tasks.filter(task => Number.isInteger(task.prestigeStage) &&
@@ -34,5 +40,5 @@
     }();
   }
 
-  return { completedPrestigeIds, withPrestigeDone };
+  return { completedPrestigeIds, withPrestigeDone, currentPrestigeTask };
 });

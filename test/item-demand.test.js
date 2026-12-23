@@ -34,3 +34,30 @@ test('未解锁有需求，无√且普通保护关闭仍自留', () => {
     protectNonFirNeeds:false, getNeeds: () => ({ flea, rows:[{kind:'task'}] }) });
   assert.equal(result.rows[0].advice,'keep');
 });
+
+test('PvE 已二转只为三转囤货，F3、估值和批量需求隔离同名阶段及存档变更', () => {
+  const { allTaskNeedRowsFor, taskNeedSummaryFor } = require('../src/quest-inventory');
+  const { completedPrestigeIds } = require('../renderer/common/prestige-tasks');
+  const stage = tasks.find(t => t.prestigeStage === 3);
+  const objective = stage.objectives.find(o => o.type === 'giveItem');
+  const itemId = objective.itemIds[0];
+  const done = completedPrestigeIds(tasks, 'pve', { pve: { prestigeLevel: 2 } });
+  const config = { ...options, prestigeLevel: 2, done };
+  const input = { ...config, tasks, itemId, dump: require('../data/requirements-dump.json'), doneIds: done };
+  const legacy = input.dump.modes.regular[itemId];
+  const ids = rows => rows.filter(row => row.name.startsWith('新起点')).map(row => row.questId);
+  const lookup = patch => taskDemands(tasks, itemId, legacy, { ...config, ...patch });
+  assert.deepEqual(ids(lookup()), [stage.id]);
+  assert.deepEqual(ids(taskNeedSummaryFor(input).rows), [stage.id]);
+  assert.deepEqual(ids(allTaskNeedRowsFor(input)[itemId]), [stage.id]);
+  assert.deepEqual(ids(lookup({ prestigeLevel: 3 })), [tasks.find(t => t.prestigeStage === 4).id]);
+  assert.deepEqual(ids(lookup({ prestigeLevel: 6 })), []);
+  assert.deepEqual(ids(lookup({ completed: new Set([objective.id]) })), []);
+  assert.deepEqual(ids(lookup({ submitted: { [objective.id]: objective.count } })), []);
+  done.add(stage.id);
+  assert.deepEqual(ids(lookup()), []);
+  assert.deepEqual(ids(taskNeedSummaryFor(input).rows), []);
+  const regular = data.createQuestCatalog(q.tasks).forMode('regular');
+  const regularInput = { ...input, mode: 'regular', tasks: regular };
+  assert.deepEqual(ids(taskNeedSummaryFor(regularInput).rows), [regular.find(t => t.prestigeStage === 3).id]);
+});

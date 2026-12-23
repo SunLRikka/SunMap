@@ -1630,7 +1630,7 @@ function needsOfItem(itemId, mode, { backpack = false } = {}) {
   let inventory;
   try {
     inventory = questInventoryStore.read();
-    if (reqDump) taskSummary = taskNeedSummaryFor({ dump: reqDump, tasks: ensureQuestTasks(mode), mode, itemId,
+    if (reqDump) taskSummary = taskNeedSummaryFor({ dump: reqDump, tasks: ensureQuestTasks(mode), mode, prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0, itemId,
       doneIds: inventoryDoneIds(mode), completedObjectives: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode), inventory });
   } catch (e) {
     inventoryUnavailable = true;
@@ -1638,7 +1638,7 @@ function needsOfItem(itemId, mode, { backpack = false } = {}) {
   }
   const baseRows = taskSummary ? taskSummary.rows : reqDump ? filterTaskNeeds(taskNeedsFor(reqDump, mode, itemId), doneTaskNames(mode)) : [];
   const status = settings.playerStatusByMode?.[mode];
-  const rawTasks = taskDemands(ensureQuestTasks(mode), itemId, baseRows, {
+  const rawTasks = taskDemands(ensureQuestTasks(mode), itemId, baseRows, { prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0,
     mode, edition: settings.questEdition, faction: settings.questFaction,
     done: inventoryDoneIds(mode), completed: inventoryCompletedObjectives(mode), submitted: inventorySubmittedCounts(mode),
   });
@@ -1719,7 +1719,7 @@ function readQuestInventory(e, request) {
   const lookup = id => econById?.get(id);
   ensureEconIndex();
   noteEconUsed();
-  const result = questInventoryFor({ dump: reqDump, tasks, mode, questId, doneIds: inventoryDoneIds(mode),
+  const result = questInventoryFor({ dump: reqDump, tasks, mode, prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0, questId, doneIds: inventoryDoneIds(mode),
     completedObjectives: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode), inventory: questInventoryStore.read(), itemNameById: id => questItemNames?.[id] || lookup(id)?.name });
   for (const row of result.items) {
     const names = [lookup(row.itemId)?.icon, row.itemId + '-icon.webp', row.itemId + '.webp'];
@@ -1833,7 +1833,7 @@ async function previewStashShot(e, request) {
     const hideoutLevels = effectiveHideoutLevels(mode);
     const { matched, unresolved } = mergeStashResults(results);
     const rows = matched.map(row => {
-      const taskNeeds = taskNeedSummaryFor({ dump: reqDump, tasks: taskList, mode, itemId: row.itemId, doneIds, completedObjectives: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode), inventory: inventorySnapshot }).rows;
+      const taskNeeds = taskNeedSummaryFor({ dump: reqDump, tasks: taskList, mode, prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0, itemId: row.itemId, doneIds, completedObjectives: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode), inventory: inventorySnapshot }).rows;
       const hideoutNeeds = filterHideoutNeeds(hideoutNeedsFor(hideoutNeedIndex, row.itemId), hideoutLevels);
       const item = econById?.get(row.itemId);
       const icon = item?.icon || `${row.itemId}-icon.webp`;
@@ -3044,6 +3044,7 @@ function settingsDefaults() {
     miniSize: 220,               // 雷达窗口边长（DIP，180~560；设置页可调，改动即时生效）
     // 雷达形状（用户 2026-11-22）：circle = 圆形（默认）| square = 方形
     miniShape: 'circle',
+    miniNearestExtract: true,
     miniAutoCenter: true,        // 定位后自动居中到玩家（用户 2026-11-15 要求恢复这个开关）
     miniScale: 1.0,
     miniPos: null,               // 小地图悬浮窗位置 {x,y}（拖动后自动记忆）
@@ -3179,12 +3180,12 @@ function settingsDefaults() {
     // （保险箱/锁门/BTR 站/任务区域/队友/轨迹/标注），其余一律关掉，
     // 免得新装好的地图一打开就是一片图标海，什么都看不见。
     // 老存档没有这两项 → 由渲染层按"全部开启"兜住；这里只影响全新安装。
+    scavLegendAuto: true,
     markerToggles: {
-      // 用户 2026-11-15：全新安装默认就把撤离点全打开（含名字），新图打开就能看到出口
       // 出生点拆成 PMC / Scav / 共用三类（2026-11-30），默认仍全部关着
       spawn_pmc: false, spawn_scav: false, spawn_all: false,
       boss: false, extract_shared: true, transit: true,
-      extract_scav: true, label: false,
+      label: false,
       'loot:medbag-smu06': false, 'loot:medcase': false, 'loot:wooden-ammo-box': false,
       switch: false, hazard: false, weapon: false,
       'season:technical': false, 'season:test': false,
@@ -3293,6 +3294,8 @@ function loadSettings() {
   let merged = defaults;
   try {
     const raw = stripRetiredSettings(readJsonFile(SETTINGS_FILE));
+    // 3.6.2 的 true 是出厂值，旧档没有记录勾选来源。升级后恢复随阵营切换，明确关闭的设置保留。
+    if (raw.scavLegendAuto == null && raw.markerToggles?.extract_scav === true) delete raw.markerToggles.extract_scav;
     merged = {
       ...defaults,
       ...raw,
@@ -6439,7 +6442,7 @@ function libraryCollectionState(event) {
   const inventory = questInventoryStore.read();
   ensureNeedsIndex();
   if (!reqDump) throw new Error('Collection requirements unavailable');
-  const taskNeeds = allTaskNeedRowsFor({ dump: reqDump, tasks: ensureQuestTasks(), mode,
+  const taskNeeds = allTaskNeedRowsFor({ dump: reqDump, tasks: ensureQuestTasks(), mode, prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0,
     doneIds: inventoryDoneIds(mode), completedObjectives: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode), inventory });
   planTaskNeeds(taskNeeds, ensureQuestTasks(), { done: inventoryDoneIds(mode),
     checked: settings.quests?.byMode?.[mode]?.checked, faction: profileKey(settings, mode).faction }, settings);

@@ -19,9 +19,12 @@
     return mode !== 'pve' || showPveCoopExtracts === true || !isCooperativeExtract(extract);
   }
 
-  function raidExtractAllowed(extract, { mode, showPveCoopExtracts, raidRole } = {}) {
-    return recommendExtract(extract, mode, showPveCoopExtracts) &&
-      (raidRole !== 'scav' || factionKind(extract) !== 'pmc');
+  function raidExtractAllowed(extract, { mode, showPveCoopExtracts, raidRole, showScavExtracts } = {}) {
+    if (!recommendExtract(extract, mode, showPveCoopExtracts)) return false;
+    const faction = factionKind(extract);
+    if (raidRole === 'scav') return faction !== 'pmc';
+    // 未识别阵营时规划器还需按下拉框或 OCR 选择。两张地图绘制时始终传入图例的明确值。
+    return faction !== 'scav' || (showScavExtracts ?? !raidRole);
   }
 
   function forceRaidExtract(extract, raidRole, status) {

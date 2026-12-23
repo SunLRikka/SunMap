@@ -169,6 +169,7 @@ function objectiveDom() {
   class Element {
     constructor(tag) { this.tagName = tag; this.children = []; this.dataset = {}; this.attributes = {}; this.className = ''; this.text = ''; this.handlers = {}; this.style = {}; }
     get ownerDocument() { return doc; }
+    get parentElement() { return this.parent; }
     getBoundingClientRect() { return this.rect || { top: 0, bottom: 0 }; }
     get textContent() { return this.text + this.children.map(child => child.textContent).join(''); }
     set textContent(value) { this.text = String(value); this.children = []; }
@@ -256,7 +257,7 @@ async function objectiveHarness(guide = null) {
     ...await import('../renderer/common/quest-item-dependencies.mjs'),
     api: { gotoMap: sel => calls.push(['goto', sel.id, sel.x, sel.z]), selectMap: sel => calls.push(['select', sel.id]), openLibrary: sel => calls.push(['library', sel.tab, sel.id]) },
     view,
-    ...await import('../renderer/common/wiki-guides.js'), state, questObjectiveModel, objectiveMapGroups, resolveQuestPoint, groupGuideImages, createQuestMapResolver, guideNavigationTarget, wireLightboxImage,
+    ...await import('../renderer/common/wiki-guides.js'), ...await import('../renderer/common/quest-guide-points.js'), state, questObjectiveModel, objectiveMapGroups, resolveQuestPoint, groupGuideImages, createQuestMapResolver, guideNavigationTarget, wireLightboxImage,
     openReferenceImage() {}, currentMapId: () => state.map, focusWorld: (x, z) => calls.push(['focus', x, z]),
     typeLabel: t => t, mapNameOf: id => id, questItemName: id => id, questOwnersOf: () => new Set(),
     questCarryForTask: () => ({ empty: true }), questInventory: { create: () => { const panel = doc.createElement('div'); panel.className = 'test-inventory-panel'; return panel; } },
@@ -842,4 +843,129 @@ test('大地图用本局可撤点更新雷达路线，未知时回退阵营，�
   vm.runInContext('clearTaskRoute()', context);
   assert.equal(payloads.length, 4);
   assert.equal(payloads.at(-1), null);
+});
+
+test('急诊室的故事按攻略八个唯一标记排序，折叠与展开后保持各自坐标', async () => {
+  const { audit } = require('../tools/audit-quest-points');
+  const id = '64f3176921045e77405d63b5';
+  const { report } = audit();
+  assert.deepEqual(report.find(r => r[1] === id).slice(2, 5), [3, 8, 8]);
+  const dump = JSON.parse(fs.readFileSync(path.join(__dirname, '../data/quests-dump.json')));
+  require('../src/quests-data').applyQuestsOverlay(dump, path.join(__dirname, '../data'));
+  const task = dump.tasks.find(t => t.id === id);
+  const spots = task.objectives[0].spots;
+  const ids = [...require('../data/task-guides.json').guides[id].guideHtml.matchAll(/data-marker="([^"]+)"/g)].map(m => m[1]);
+  assert.equal(new Set(spots.map(p => p.x + ',' + p.z)).size, 8);
+  assert.deepEqual(spots.map(p => p.markerId), ids);
+  assert.equal(new Set(spots.map(p => p.label)).size, 8);
+  const { ctx, calls, state } = await objectiveHarness();
+  state.map = spots[0].map;
+  for (const count of [4, 8]) {
+    const panel = ctx.questObjectives({ ...task, objectives: [{ ...task.objectives[0], spots: spots.slice(0, count) }] }, state.map);
+    const visible = () => panel.querySelectorAll('.quest-obj-point').filter(p => !p.hidden);
+    assert.equal(visible().length, count === 4 ? 4 : 3);
+    const toggle = panel.querySelector('.quest-point-toggle');
+    if (count === 4) assert.equal(toggle, null);
+    else {
+      assert.equal(toggle.textContent, '+5 展开');
+      toggle.click();
+      assert.equal(visible().length, 8);
+      visible()[7].click();
+      assert.deepEqual(calls.at(-1), ['focus', spots[7].x, spots[7].z]);
+      toggle.click();
+      assert.equal(visible().length, 3);
+    }
+  }
+});
+
+test('攻略固定导航按点位滚动、高亮、校正图片偏移，折叠和回顶可取消旧请求', async t => {
+  const { indexGuidePoints, mountGuidePoints } = await import('../renderer/common/quest-guide-points.js');
+  const { questObjectiveModel } = await import('../renderer/common/phase6-map-ui.js');
+  const doc = objectiveDom();
+  const body = doc.createElement('div'), rich = doc.createElement('div');
+  body.className = 'quest-card-body';
+  body.scrollTop = 0;
+  doc.card.append(body);
+  body.append(rich);
+  const spots = [1, 2, 3].map(i => ({ map: 'm', x: i, z: i }));
+  const model = questObjectiveModel({ objectives: [{ text: '收集', spots }] }, 'm');
+  for (const i of [1, 2, 3]) {
+    const block = doc.createElement('p');
+    block.textContent = (i === 1 ? '刷点#' : '刷新点 #' ) + i;
+    rich.append(block);
+  }
+  const indexed = indexGuidePoints(rich, model);
+  assert.equal(indexed.size, 3);
+  const frames = [];
+  const old = global.requestAnimationFrame;
+  global.requestAnimationFrame = fn => frames.push(fn);
+  t.after(() => { if (old) global.requestAnimationFrame = old; else delete global.requestAnimationFrame; });
+  let selected;
+  mountGuidePoints(doc.card, model, indexed, null, (_, p) => { selected = p; nav.selectPoint(p); }, String);
+  const nav = doc.card.querySelector('.quest-point-nav');
+  assert.equal(nav.parent, body.parent);
+  const blocks = body.querySelectorAll('.quest-point-section');
+  const buttons = nav.querySelector('.quest-point-strip').children;
+  const target = blocks[1];
+  assert.equal(target.dataset.pointIndex, '2');
+  target.isConnected = true;
+  let top = 210;
+  target.getBoundingClientRect = () => ({ top: top - body.scrollTop });
+  buttons[1].click();
+  assert.equal(selected, spots[1]);
+  assert.equal(body.scrollTop, 210);
+  assert.ok(target.classList.contains('quest-guide-target'));
+  assert.equal(buttons[1].getAttribute('aria-pressed'), 'true');
+  await Promise.resolve();
+  top += 35;
+  frames.shift()();
+  assert.equal(body.scrollTop, 245);
+  nav.children[1].click();
+  assert.ok(blocks.every(b => !b.open));
+  nav.children[1].click();
+  assert.ok(blocks.every(b => b.open));
+  buttons[1].click();
+  nav.children[2].click();
+  await Promise.resolve();
+  frames.shift()();
+  assert.equal(body.scrollTop, 0);
+});
+
+test('全库编号段落均有独立点位锚点，已校准的图片 ID 按攻略出现顺序重排', async () => {
+  const { indexGuidePoints, orderGuideSpots } = await import('../renderer/common/quest-guide-points.js');
+  const { questObjectiveModel } = await import('../renderer/common/phase6-map-ui.js');
+  const { applyTaskWikiData } = await import('../renderer/common/task-wiki-data.js');
+  const dump = structuredClone(require('../data/quests-dump.json'));
+  require('../src/quests-data').applyQuestsOverlay(dump, path.join(__dirname, '../data'));
+  applyTaskWikiData(dump, require('../data/task-spawn-images.json'));
+  const { guides } = require('../data/task-guides.json');
+  orderGuideSpots(dump.tasks, guides);
+  let tasks = 0;
+  for (const task of dump.tasks) {
+    const html = guides[task.id]?.guideHtml || '';
+    const numbered = /刷(?:新)?点\s*[#＃]?\s*\d+/;
+    if (!numbered.test(html)) continue;
+    const doc = objectiveDom(), rich = doc.createElement('div');
+    for (const [, inner] of html.matchAll(/<p\b[^>]*>(.*?)<\/p>/gs)) {
+      const p = doc.createElement('p');
+      p.textContent = inner.replace(/<[^>]+>/g, '');
+      const link = inner.match(/data-map="([^"]+)" data-marker="([^"]+)"/);
+      if (link) {
+        const a = doc.createElement('a');
+        a.setAttribute('data-map', link[1]);
+        a.setAttribute('data-marker', link[2]);
+        p.append(a);
+      }
+      rich.append(p);
+    }
+    const paragraphs = rich.children.filter(p => numbered.test(p.textContent));
+    if (paragraphs.length < 2) continue;
+    const indexed = indexGuidePoints(rich, questObjectiveModel(task));
+    const hits = paragraphs.map(p => indexed.get(p));
+    assert.ok(hits.every(Boolean), task.name);
+    assert.equal(new Set(hits.map(h => h.point)).size, hits.length, task.name);
+    for (const [i, hit] of hits.entries()) assert.equal(hit.entry.points[i].point, hit.point, task.name);
+    tasks++;
+  }
+  assert.ok(tasks >= 52);
 });

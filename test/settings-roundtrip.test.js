@@ -191,3 +191,28 @@ test('资料库重开仍按最后一次选择隐藏或显示远期任务', () =>
     assert.equal(open().checked, checked);
   }
 });
+
+test('玩家档案、任务共享、雷达引导和主动勾选的 Scav 图例经过旧档迁移、保存与重启', async t => {
+  const html = fs.readFileSync(path.join(__dirname, '../renderer/map.html'), 'utf8');
+  const panel = key => html.split('data-settings-panel="' + key + '"')[1].split('data-settings-panel=')[0];
+  for (const id of ['settings-player-inline', 'gameEdition', 'pveFaction', 'pvpFaction', 'nearQuestLimit', 'trackNonFir', 'set-log-prestige']) {
+    assert.ok(panel('levels').includes('id="' + id + '"'), id);
+    assert.equal(html.split('id="' + id + '"').length, 2);
+  }
+  assert.match(panel('room'), /data-carry-pref="privateQuests"/);
+  assert.doesNotMatch(panel('map'), /privateQuests|carryReminder/);
+  assert.match(panel('general'), /settings-profile-link/);
+  const dir = freshDir(t);
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ markerToggles: { extract_scav: true }, privateQuests: true }));
+  const app = boot(dir);
+  assert.equal(app.settings.markerToggles.extract_scav, undefined);
+  assert.equal(app.settings.miniNearestExtract, true);
+  assert.equal(app.settings.privateQuests, true);
+  const changes = { gameEdition: '黑边', pveFaction: 'BEAR', pvpFaction: 'USEC', nearQuestLimit: 8,
+    trackNonFir: false, privateQuests: false, carryReminder: false, miniNearestExtract: false };
+  app.apply({ ...changes, markerToggles: { extract_scav: true } });
+  await app.settingsPump();
+  const saved = boot(dir).settings;
+  for (const [key, value] of Object.entries(changes)) assert.equal(saved[key], value, key);
+  assert.equal(saved.markerToggles.extract_scav, true);
+});

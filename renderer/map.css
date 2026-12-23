@@ -1813,6 +1813,16 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
 .quest-obj-actions:empty { display: none; }
 .quest-obj-points { display: flex; gap: 4px; overflow-x: auto; padding: 3px 1px; }
 .quest-obj-points .quest-obj-go { white-space: nowrap; }
+.quest-obj-points.expanded { flex-wrap: wrap; }
+.quest-obj-points button[hidden] { display: none; }
+.quest-point-nav, .quest-point-strip { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.quest-point-nav { flex: none; padding: 4px 0 6px; border-bottom: 1px solid var(--line); }
+.quest-point-strip { flex: 1; overflow-x: auto; }
+.quest-point-nav button { flex: none; font-size: 11px; padding: 3px 5px; white-space: nowrap; }
+.quest-point-strip [aria-pressed="true"], .quest-point-section > summary { color: var(--accent); }
+.quest-point-strip [aria-pressed="true"] { border-color: var(--accent); }
+.quest-point-section > summary { padding: 6px 0; cursor: pointer; }
+.quest-obj-points [aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
 .quest-obj-point.current { color: var(--accent); border-color: var(--accent); }
 /* 任务行右侧的「详情」按钮（和地图上点任务点弹出的是同一张卡） */
 /* 任务行右上角：「详情」在上、「完成」在下（用户指定：完成按钮要在详情按钮下方，

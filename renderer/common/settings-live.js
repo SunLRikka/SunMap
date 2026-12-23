@@ -100,6 +100,7 @@ export const LIVE_FIELDS = [
   { sel: '#set-mini-display', path: 'miniDisplayId', kind: 'str' },
   { sel: '#set-mini-opacity', path: 'miniOpacity', kind: 'num', min: 0.2, max: 1, fallback: 0.9 },
   { sel: '#set-mini-auto-center', path: 'miniAutoCenter', kind: 'bool' },
+  { sel: '#set-mini-nearest-extract', path: 'miniNearestExtract', kind: 'bool' },
   { sel: '#set-mini-auto-zoom', path: 'miniMapAutoZoom', kind: 'bool' },
   { sel: '#set-mini-avoid', path: 'miniAvoid', kind: 'bool' },
   { sel: '#set-mini-avoid-style', path: 'miniAvoidStyle', kind: 'str' },
@@ -162,7 +163,7 @@ export const LIVE_ACTIONS = [
   // 「目录」卡片里的日志识别控件（用户 2026-12-01）：开关 / 重新读取 / 我转生了。
   // 开关本身写的是 quest.ui.logSync（任务栏那份的同一份状态），不是 settings 里的字段，
   // 所以只能登记成 action，不能进 LIVE_FIELDS。
-  '#set-log-sync', '#set-log-refresh', '#set-log-prestige',
+  '#settings-profile-link', '#set-log-sync', '#set-log-refresh', '#set-log-prestige',
 ];
 
 /** 一个控件该在哪个事件上即时生效 */

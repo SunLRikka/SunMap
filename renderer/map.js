@@ -20,6 +20,7 @@ import { floorLabel, currentFloor } from './common/floor-names.js';
 import { planRoute, extractForFaction, quickObjective } from './common/route-planner.js';
 import { isRoutePoint } from './common/route-planner-contract.js';
 import { DOLL_CATEGORIES, taskSpawnKey } from './common/fieldfix-contract.js';
+import { orderGuideSpots, indexGuidePoints, mountGuidePoints, compactPointButtons } from './common/quest-guide-points.js';
 import { buildKeyMenu, nearestTaskGuide } from './common/wiki-guides.js';
 import { tasksForMode, mapBringList } from './common/quest-filter.js';
 import { markerPin } from './common/label-grid.js';
@@ -330,6 +331,7 @@ async function init() {
     $('#price-value').select();
   });
   const settingsDialog = $('#settings-dialog');
+  $('#settings-profile-link').addEventListener('click', () => showSettingsPage(settingsDialog, 'levels'));
   for (const button of settingsDialog.querySelectorAll('[data-settings-page]')) {
     button.addEventListener('click', () => showSettingsPage(settingsDialog, button.dataset.settingsPage));
   }
@@ -579,7 +581,12 @@ async function init() {
     routeEnd = undefined;
     renderTaskRoute();
   });
+  $('#route-exit-only').addEventListener('change', event => {
+    if (event.target.checked && routeEnd === null) routeEnd = undefined;
+    renderTaskRoute();
+  });
   $('#route-end').addEventListener('change', event => {
+    if (event.target.value === 'none') $('#route-exit-only').checked = false;
     const id = event.target.value;
     routeEnd = id === 'none' ? null : routeOptions.find(p => p.exitKey === id);
     renderTaskRoute();
@@ -1404,6 +1411,7 @@ function openSettings() {
   $('#set-map-opacity').value = c.mapOpacity ?? 1;
   $('#set-mini-opacity').value = c.miniOpacity ?? 0.9;
   $('#set-mini-auto-center').checked = c.miniAutoCenter !== false;
+  $('#set-mini-nearest-extract').checked = c.miniNearestExtract !== false;
   $('#set-mini-auto-zoom').checked = c.miniMapAutoZoom === true;
   $('#set-mini-avoid').checked = c.miniAvoid !== false;
   $('#set-mini-avoid-style').value = c.miniAvoidStyle || 'hide';
@@ -2365,7 +2373,7 @@ function blockPrestigeTask(id) {
     dialog.addEventListener('close', () => {
       if (dialog.returnValue !== 'open') return;
       openSettings();
-      showSettingsPage($('#settings-dialog'), 'general');
+      showSettingsPage($('#settings-dialog'), 'levels');
       const button = $('#set-log-prestige');
       button.scrollIntoView({ block: 'center' });
       button.focus();
@@ -2633,7 +2641,7 @@ async function applyMainState(s) {
   if (hasConfig) {
     applyRolePatch(s.config);
     // 雷达窗口、顶栏和独立录键 IPC 都能修改设置，重开对话框也要用最新值。
-    for (const key of ['miniAutoCenter', 'miniVisible', 'miniSize', 'miniSizeHotkeys',
+    for (const key of ['miniAutoCenter', 'miniNearestExtract', 'miniVisible', 'miniSize', 'miniSizeHotkeys',
       'miniSizeUpHotkey', 'miniSizeDownHotkey', 'bigMapHotkey', 'raidStallAlerts']) {
       if (Object.hasOwn(s.config, key)) state.cfg[key] = s.config[key];
     }
@@ -2793,6 +2801,7 @@ async function applyMainState(s) {
   const extractSig = JSON.stringify([state.raidExtracts, state.raidRole, extractMode, state.cfg.showPveCoopExtracts]);
   if (extractSig !== state.raidExtractsSig) {
     state.raidExtractsSig = extractSig;
+    if (raidRoleChanged && state.detail) renderLegend();
     if (routeActive) renderTaskRoute();
     if (view.player) updateTravelStatus(s);
   }
@@ -5009,6 +5018,7 @@ function ensureQuestData() {
     quest.conflicts = conflicts;
     quest.dump = normalizeQuestMaps(applyTaskWikiData(dump, wiki), state.maps);
     quest.allTasks = quest.dump.tasks || [];
+    orderGuideSpots(quest.allTasks, quest.guides);
     quest.tradersById = new Map((dump.traders || []).map(t => [t.id, t]));
     selectQuestCatalog(normMode(quest.progressMode || state.gameMode));
     $('#quest-level').value = String(quest.ui.levelMax || 0);
@@ -8235,6 +8245,7 @@ function ensureGuideData() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const dump = await res.json();
       quest.guides = dump.guides || {};
+      orderGuideSpots(quest.allTasks, quest.guides);
       quest.guideMeta = { fetchedAt: dump.fetchedAt || null, siteName: dump.siteName || '逃离塔科夫中文Wiki', siteUrl: dump.siteUrl || 'https://www.eftarkov.com' };
     } catch (e) {
       console.warn('任务攻略数据缺失', e);
@@ -8289,14 +8300,16 @@ function wireGuideContent(card, task, mapId, guide, focus = null) {
   const model = questObjectiveModel(task, mapId);
   const completed = entry => questLine.done?.has(task.id) || quest.completedObjectives?.has(entry.objective.id);
   const resolver = createQuestMapResolver(quest.dump?.maps, state.maps);
+  const indexed = new Map();
   for (const rich of card.querySelectorAll('.qg-guide')) {
+    for (const [block, hit] of indexGuidePoints(rich, model)) indexed.set(block, hit);
     let focusedGuide = null;
     if (focus) {
       focusedGuide = document.createElement('div');
       focusedGuide.className = 'qg-rich quest-focused-guide';
     }
     groupGuideImages(rich, model, mapId, mapNameOf, completed, guide?.map, resolver,
-      focus && { ...focus, container: focusedGuide });
+      focus && { ...focus, container: focusedGuide }, indexed);
     if (focusedGuide?.children.length) focus.container.appendChild(focusedGuide);
   }
   for (const img of card.querySelectorAll('.qg-rich img[data-shot]')) {
@@ -8309,6 +8322,8 @@ function wireGuideContent(card, task, mapId, guide, focus = null) {
     if (img.classList.contains('qg-reward-icon')) img.addEventListener('error', () => { img.hidden = true; });
     else wireLightboxImage(img, openReferenceImage, img.alt || '任务攻略配图');
   }
+  mountGuidePoints(card, model, indexed, focus,
+    (map, point, entry) => navigateQuestObjective(map, point, task, entry, true), mapNameOf);
   const seenGuideHeadings = new WeakMap();
   const headingText = value => String(value || '').replace(/[\s\p{P}\p{S}]/gu, '');
   for (const a of card.querySelectorAll('.qg-rich a[data-map]')) {
@@ -8316,7 +8331,7 @@ function wireGuideContent(card, task, mapId, guide, focus = null) {
     const block = a.closest('p, li, div') || a;
     const coordinates = ['data-x', 'data-z'].every(attr => a.hasAttribute(attr) && a.getAttribute(attr).trim() !== '')
       ? { x: Number(a.getAttribute('data-x')), z: Number(a.getAttribute('data-z')) } : null;
-    const target = targetMap && guideNavigationTarget(model, targetMap, block.textContent, a.getAttribute('data-marker'), coordinates);
+    const target = indexed.get(block) || targetMap && guideNavigationTarget(model, targetMap, block.textContent, a.getAttribute('data-marker'), coordinates);
     if (!targetMap) {
       a.removeAttribute('href');
       a.textContent = '地图未收录';
@@ -8325,7 +8340,7 @@ function wireGuideContent(card, task, mapId, guide, focus = null) {
     const parent = block.parentElement;
     const objectivePoints = target.entry?.points.filter(({ point }) => point.map === targetMap);
     // 正文仍保留每张配图与说明，只合并链接前后没有额外内容的重复目标标题。
-    if (parent && block !== a && objectivePoints?.length > 1 && block.querySelectorAll('a, img').length === 1 &&
+    if (!indexed.has(block) && parent && block !== a && objectivePoints?.length > 1 && block.querySelectorAll('a, img').length === 1 &&
         headingText(block.textContent.replace(a.textContent, '')) === headingText(target.entry.objective.text)) {
       const key = `${targetMap}:${target.entry.index}`;
       let seen = seenGuideHeadings.get(parent);
@@ -8338,7 +8353,7 @@ function wireGuideContent(card, task, mapId, guide, focus = null) {
     a.title = target.point ? '在地图上高亮此位置' : target.points.length ? '此目标有多个收录点，可逐个定位' : '攻略没有可确认的坐标';
     a.addEventListener('click', e => {
       e.preventDefault();
-      navigateQuestObjective(targetMap, target.point, task, target.entry);
+      navigateQuestObjective(targetMap, target.point, task, target.entry, indexed.has(block));
     });
     if (!target.point && target.points.length > 1) {
       const choices = document.createElement('span');
@@ -8348,7 +8363,7 @@ function wireGuideContent(card, task, mapId, guide, focus = null) {
         go.type = 'button';
         go.textContent = `点位 ${index + 1}`;
         go.title = `${point.x.toFixed(1)}, ${point.z.toFixed(1)}`;
-        bindQuestLocation(go, targetMap, point, task, target.entry);
+        bindQuestLocation(go, targetMap, point, task, target.entry, true);
         choices.append(go);
       });
       a.after(choices);
@@ -8587,6 +8602,7 @@ function clearTaskRoute() {
   quickStops = [];
   routeStart = null;
   routeEnd = undefined;
+  $('#route-exit-only').checked = false;
   nextRouteStop = null;
   const endSelect = $('#route-end');
   endSelect.value = 'auto';
@@ -8648,7 +8664,8 @@ function renderTaskRoute() {
   if (!routeActive) return;
   const { extracts, faction } = refreshRouteOptions();
   if (!routeStart) return;
-  const plan = planRoute({ start: routeStart, tasks, extracts, faction, end: routeEnd });
+  const exitOnly = $('#route-exit-only').checked;
+  const plan = planRoute({ start: routeStart, tasks, extracts, faction, end: routeEnd, exitOnly });
   if (!plan) return;
   drawRoutePlan(plan, mapId);
 }
@@ -8702,6 +8719,7 @@ function drawRoutePlan(plan, mapId) {
   const status = $('#route-status');
   status.textContent = next
     ? `下一站 ${next.label} · ${Math.round(plan.legs[0].distance)} 米 · 剩余直线 ${Math.round(plan.totalDistance)} 米 · ${travelText(view.speed, plan.legs[0].distance)}`
+    : $('#route-exit-only').checked ? '仅撤离 · 暂无可规划的撤离点'
     : state.raidRole === 'scav' ? '当前为 Scav 局 · 暂无可规划的撤离点' : '本图暂无可规划的任务点或撤离终点';
   status.title = `${status.textContent}。撤离条件以游戏内列表为准。`;
   if (view.setRoute(plan, { onCancel: clearTaskRoute })) {
@@ -9437,14 +9455,15 @@ function questRow(task, mapId, opts = {}) {
 let pendingQuestTarget = null;
 let selectedQuestTarget = null;
 function questLocationKey(mapId, point, task, entry) {
-  return JSON.stringify([mapId || '', task?.id || '', entry?.index ?? null, point?.x ?? null, point?.z ?? null]);
+  return JSON.stringify([mapId || '', task?.id || '', entry?.index ?? null, point?.x ?? null, point?.y ?? null, point?.z ?? null, point?.markerId]);
 }
 
 function syncQuestLocationButtons() {
   const active = selectedQuestTarget?.key;
   for (const button of document.querySelectorAll('[data-quest-location]')) {
     const selected = button.dataset.questLocation === active;
-    button.textContent = selected ? '取消定位' : button.dataset.locationLabel;
+    button.textContent = selected && !button.dataset.guidePoint ? '取消定位' : button.dataset.locationLabel;
+    if (button.dataset.guidePoint) button.classList.toggle('current', selected);
     button.setAttribute('aria-pressed', String(selected));
   }
   const hint = $('#quest-focus-clear');
@@ -9461,15 +9480,16 @@ function clearQuestLocation(cancelPending = true) {
   syncQuestLocationButtons();
 }
 
-function bindQuestLocation(button, mapId, point, task, entry) {
+function bindQuestLocation(button, mapId, point, task, entry, guidePoint = false) {
   button.dataset.questLocation = questLocationKey(mapId, point, task, entry);
   button.dataset.locationLabel = button.textContent;
   const selected = button.dataset.questLocation === selectedQuestTarget?.key;
-  button.textContent = selected ? '取消定位' : button.dataset.locationLabel;
+  if (guidePoint) button.dataset.guidePoint = 'true';
+  button.textContent = selected && !guidePoint ? '取消定位' : button.dataset.locationLabel;
   button.setAttribute('aria-pressed', String(selected));
   button.addEventListener('click', e => {
     e.stopPropagation();
-    navigateQuestObjective(mapId, point, task, entry);
+    navigateQuestObjective(mapId, point, task, entry, guidePoint);
   });
 }
 function highlightQuestTarget(task, entry, mapId) {
@@ -9483,23 +9503,30 @@ function highlightQuestTarget(task, entry, mapId) {
 
 function applyPendingQuestTarget() {
   if (!pendingQuestTarget || currentMapId() !== pendingQuestTarget.mapId) return;
-  const { mapId, point, task, entry } = pendingQuestTarget;
+  const { mapId, point, task, entry, guidePoint } = pendingQuestTarget;
   pendingQuestTarget = null;
   if (view.questFocus) view.clearQuestFocus();
   selectedQuestTarget = { taskId: task?.id, index: entry?.index, mapId, point, key: questLocationKey(mapId, point, task, entry) };
   if (point) view.setQuestFocus({ x: point.x, z: point.z, label: entry?.objective.text || task?.name || '任务目标' });
   highlightQuestTarget(task, entry, mapId);
   syncQuestLocationButtons();
+  if (guidePoint && point) {
+    const reveal = () => {
+      if (selectedQuestTarget?.point === point && guideOf(task.id)?.guideHtml) revealQuestGuide(task, entry, mapId, point);
+    };
+    if (!quest.guides && !guideOf(task.id)) ensureGuideData().then(reveal);
+    else reveal();
+  }
 }
 
 /** 切换地图或目标点，复用资料库跨图聚焦 IPC；地图图钉只用于本次定位。 */
-function navigateQuestObjective(mapId, point = null, task = null, entry = null) {
+function navigateQuestObjective(mapId, point = null, task = null, entry = null, guidePoint = false) {
   if (!mapId) return;
   if (entry && pendingQuestItemPickups(task, entry.objective.id, quest.completedObjectives).length) point = null;
   const located = point && Number.isFinite(point.x) && Number.isFinite(point.z);
   const key = questLocationKey(mapId, located ? point : null, task, entry);
-  if (selectedQuestTarget?.key === key) { clearQuestLocation(); return; }
-  pendingQuestTarget = { mapId, point: located ? point : null, task, entry };
+  if (!guidePoint && selectedQuestTarget?.key === key) { clearQuestLocation(); return; }
+  pendingQuestTarget = { mapId, point: located ? point : null, task, entry, guidePoint };
   if (currentMapId() === mapId) {
     if (located) focusWorld(point.x, point.z);
     applyPendingQuestTarget();
@@ -9521,9 +9548,10 @@ function revealQuestContent(element) {
   }
 }
 
-function revealQuestGuide(task, entry, mapId) {
+function revealQuestGuide(task, entry, mapId, point = null) {
   const card = $('#info-card');
   if (card.dataset.taskId !== task.id || card.classList.contains('hidden')) showQuestCard({ id: task.id }, null);
+  if (point && card.querySelector('.quest-point-nav')?.selectPoint(point)) return;
   for (const node of card.querySelectorAll('.quest-guide-target')) node.classList.remove('quest-guide-target');
   const blocks = [...card.querySelectorAll('[data-objective-index]')].filter(node =>
     node.closest('.quest-guide-map-group') || node.closest('.quest-focused-guide'));
@@ -9758,12 +9786,14 @@ function questObjectives(task, mapId, focus = null) {
         const go = document.createElement('button');
         go.type = 'button';
         go.className = 'quest-obj-go quest-obj-point';
-        go.textContent = `点位${index + 1}`;
+        go.textContent = entry.hasGuideSpots && o.zones?.includes(point) ? '判定区' : `点位${index + 1}`;
         go.title = `${mapNameOf(point.map)} · ${point.x.toFixed(1)}, ${point.z.toFixed(1)}`;
         if (preferredPoint === point) go.classList.add('current');
-        bindQuestLocation(go, point.map, point, task, entry);
+        if (point.label) go.title += ' · ' + point.label;
+        bindQuestLocation(go, point.map, point, task, entry, true);
         points.append(go);
       });
+      compactPointButtons(points);
       content.append(points);
     }
   }
@@ -9899,11 +9929,12 @@ function questObjectives(task, mapId, focus = null) {
         const go = document.createElement('button');
         go.type = 'button';
         go.className = 'quest-obj-go quest-objective-point-go';
-        go.textContent = `点位${index + 1}`;
+        go.textContent = kind === '区域' && entry.hasGuideSpots ? '判定区' : `点位${index + 1}`;
         go.title = `${kind} · ${point.x.toFixed(1)}, ${point.z.toFixed(1)}`;
-        bindQuestLocation(go, map.id, point, task, entry);
+        bindQuestLocation(go, map.id, point, task, entry, true);
         pointRow.appendChild(go);
       });
+      compactPointButtons(pointRow);
       if (points.length) group.appendChild(pointRow);
     }
     menu.appendChild(group);

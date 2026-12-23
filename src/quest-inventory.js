@@ -6,6 +6,7 @@ const { createHash, randomUUID } = require('node:crypto');
 const { MODES, QUEST_INVENTORY_FILENAME, emptyQuestInventory } = require('./quest-inventory-contract');
 const { recipeMode } = require('./game-mode');
 const { foldText } = require('./search-fold');
+const { currentPrestigeTask } = require('../renderer/common/prestige-tasks');
 
 const BACKUP_FILES = ['settings.json', 'annotations.json', 'state.json'];
 const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
@@ -326,7 +327,7 @@ function matchingObjectives(task, itemId) {
       || objective.item === itemId || objective.item?.id === itemId || objective.itemId === itemId));
 }
 
-function taskIndex(tasks) {
+function taskIndex(tasks, mode, prestigeLevel) {
   const byName = new Map();
   const byId = new Map();
   for (const task of Array.isArray(tasks) ? tasks : []) {
@@ -339,7 +340,19 @@ function taskIndex(tasks) {
     }
   }
   const excluded = tasks?.excluded || [];
-  return { byName, byId, excludedIds: new Set(excluded.map(t => t.id)),
+  const prestigeRows = new Map();
+  const prestige = prestigeLevel == null ? null : byName.get(taskName('新起点'))?.find(t =>
+    t.prestigeStage && currentPrestigeTask(t, mode, prestigeLevel));
+  for (const o of prestige?.objectives || []) {
+    if (o.type !== 'giveItem' || o.optional || !validCount(o.count)) continue;
+    for (const itemId of new Set(o.itemIds?.length ? o.itemIds : [o.item])) {
+      if (!validId(itemId)) continue;
+      const rows = prestigeRows.get(itemId) || [];
+      rows.push({ questId: prestige.id, name: prestige.name, count: o.count, foundInRaid: objectiveFir(o) });
+      prestigeRows.set(itemId, rows);
+    }
+  }
+  return { byName, byId, prestigeRows, filterPrestige: prestigeLevel != null, excludedIds: new Set(excluded.map(t => t.id)),
     excludedNames: new Set(excluded.map(t => taskName(t.name)).filter(name => !byName.has(name))) };
 }
 
@@ -381,7 +394,13 @@ function requirementsTable(dump, mode) {
 }
 
 function resolvedRows(table, itemId, index) {
-  const source = own(table, itemId) ? table[itemId] : null;
+  let source = own(table, itemId) ? table[itemId] : null;
+  if (index.filterPrestige) {
+    // 旧需求表只有同名行，PvE 甚至没有这些行。按本转实际交付项补回，避免跨阶段累加。
+    source = (Array.isArray(source) ? source : []).filter(row => taskName(row?.name) !== taskName('新起点')
+      && !index.byId.get(row?.questId || row?.taskId || row?.task?.id)?.prestigeStage);
+    source.push(...index.prestigeRows.get(itemId) || []);
+  }
   if (!Array.isArray(source)) return [];
   const groups = new Map();
   const resolved = source.filter((row) => row && row.name && validCount(row.count) && row.count > 0)
@@ -502,21 +521,22 @@ function summarizeResolved(resolved, itemId, done, slice, index, completedObject
   return { rows, totalRequired, firRequired, total, fir, held: total, remaining, firRemaining };
 }
 
-function taskNeedSummaryFor({ dump, tasks, mode, itemId, doneIds, completedObjectives, submittedCounts = {}, inventory }) {
+function taskNeedSummaryFor({ dump, tasks, mode, prestigeLevel, itemId, doneIds, completedObjectives, submittedCounts = {}, inventory }) {
   const table = requirementsTable(dump, mode);
   const slice = validateInventory(inventory ?? emptyQuestInventory()).byMode[mode];
-  const index = taskIndex(tasks);
+  const index = taskIndex(tasks, mode, prestigeLevel);
   return summarizeResolved(resolvedRows(table, itemId, index), itemId, doneSet(doneIds), slice, index, completedObjectives, submittedCounts);
 }
 
 /** 批量读取与单个物品相同的需求行，避免为每个物品重复构建任务索引和校验库存。 */
-function allTaskNeedRowsFor({ dump, tasks, mode, doneIds, completedObjectives, submittedCounts = {}, inventory }) {
+function allTaskNeedRowsFor({ dump, tasks, mode, prestigeLevel, doneIds, completedObjectives, submittedCounts = {}, inventory }) {
   const table = requirementsTable(dump, mode);
   const slice = validateInventory(inventory ?? emptyQuestInventory()).byMode[mode];
-  const index = taskIndex(tasks);
+  const index = taskIndex(tasks, mode, prestigeLevel);
   const done = doneSet(doneIds);
   const completed = doneSet(completedObjectives);
-  return Object.fromEntries(Object.keys(table).map(itemId => [itemId,
+  const ids = new Set([...Object.keys(table), ...index.prestigeRows.keys()]);
+  return Object.fromEntries([...ids].map(itemId => [itemId,
     summarizeResolved(resolvedRows(table, itemId, index), itemId, done, slice, index, completed, submittedCounts).rows,
   ]));
 }
@@ -536,15 +556,15 @@ function remainingTaskNeedsFor(options) {
   return remaining.sort((a, b) => b.count - a.count);
 }
 
-function questInventoryFor({ dump, tasks, mode, questId, doneIds, completedObjectives, submittedCounts = {}, inventory, itemNameById }) {
+function questInventoryFor({ dump, tasks, mode, prestigeLevel, questId, doneIds, completedObjectives, submittedCounts = {}, inventory, itemNameById }) {
   const table = requirementsTable(dump, mode);
   const slice = validateInventory(inventory ?? emptyQuestInventory()).byMode[mode];
-  const index = taskIndex(tasks);
+  const index = taskIndex(tasks, mode, prestigeLevel);
   const done = doneSet(doneIds);
   const completed = doneSet(completedObjectives);
   const task = index.byId.get(questId);
   const items = [];
-  for (const itemId of Object.keys(table)) {
+  for (const itemId of new Set([...Object.keys(table), ...index.prestigeRows.keys()])) {
     const resolved = resolvedRows(table, itemId, index);
     const matching = resolved.filter(({ candidates }) => candidates.includes(questId));
     if (!matching.length) continue;

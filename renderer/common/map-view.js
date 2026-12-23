@@ -2307,6 +2307,7 @@ export class MapView {
 
   /** 某个图例开关是否被关掉（缺省 = 显示；"地图上出现什么，图例里就必须有什么"这条约束靠它统一） */
   #off(key) {
+    if (key === 'extract_scav' && this.markerToggles?.extract_scav == null) return this.raidContext?.raidRole !== 'scav';
     if (key === 'wikiTask' || key === 'wikiOther' || key.startsWith('season:')) return true;
     // 室内地名是后加的分组，老存档里没有这个键：**跟着「地名」走**。
     // 否则 label:false 的老用户（默认就是关的）升级后会突然冒出一屏店名 —— 升级前后必须一模一样。
@@ -2599,7 +2600,7 @@ export class MapView {
       for (const key of Object.keys(MARKER_GROUPS)) {
         // labelUpper 不进默认值：老存档没有这个键时要跟着「地名」走（见 #off 的兜底），
         // 先填个 true 就再也分不出"没设置过"和"用户打开的"了。
-        if (key !== 'labelUpper') defaults[key] = !['wikiOther', 'wikiTask'].includes(key);
+        if (key !== 'labelUpper' && key !== 'extract_scav') defaults[key] = !['wikiOther', 'wikiTask'].includes(key);
       }
       // 老配置里出生点还是一个整体开关（spawn）：拆成 PMC/Scav/共用之后，
       // 三个新键跟着它走 —— 否则"关着出生点"的用户升级后突然满屏都是点。
@@ -3997,8 +3998,9 @@ export class MapView {
     const floorTarget = this.offFloorStyle === 'all' ? null : currentFloor;
     const statuses = raidExtractStatuses(this.raidExtracts, this.detail?.id);
     const end = this.#route?.points.at(-1) || this.radarRouteEnd;
+    const visibility = { ...this.raidContext, showScavExtracts: this.markerToggles?.extract_scav === true };
     for (const m of this.markerCache) {
-      if (m.extractIds && !raidExtractAllowed(m, this.raidContext)) continue;
+      if (m.extractIds && !raidExtractAllowed(m, visibility)) continue;
       if (m.group === 'wikiTask' && this.raidContext?.raidRole === 'scav') continue;
       // 用 #off 而不是直接读 markerToggles：室内地名在"老存档没这个键"时要跟着「地名」走
       const revealedSwitch = this.revealedSwitch?.detail === this.detail && m.group === 'switch'
