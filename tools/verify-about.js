@@ -126,6 +126,7 @@ function check(name, ok, detail) {
       repoText: repo ? repo.textContent.trim() : null,
       myRepoHref: myRepo ? myRepo.getAttribute('href') : null,
       feats,
+      license: document.querySelector('#third-party-sources')?.textContent || '',
       note: (document.querySelector('.about-note') || {}).textContent || '',
       desc: (document.querySelector('.about-desc') || {}).textContent || '',
       qq: (document.querySelector('#about-qq') || {}).textContent || '',
@@ -138,6 +139,7 @@ function check(name, ok, detail) {
   check('未保留旧群入口', !about.qq);
   check('功能简介条目齐全（≥7 条且含房间联机）', about.feats.length >= 7 && about.feats.some((t) => t.includes('房间联机')), `${about.feats.length} 条`);
   check('写明「可离线使用」', /可离线使用/.test(about.note), about.note.slice(0, 40) + '…');
+  check('关于页区分 MITNC 新贡献和既有 MIT 代码', /MITNC-1\.0.*上游 MIT 代码继续适用 MIT/.test(about.license));
   check('有一句话简介', about.desc.length > 30, `${about.desc.length} 字`);
   await shot('about-page.png');
 

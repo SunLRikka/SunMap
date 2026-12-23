@@ -7,7 +7,7 @@
 《逃离塔科夫》Windows x64 地图助手。进局自动切图，按游戏截图键更新位置。你也可以标任务、查物价，和队友一起核对这局要带的东西。
 
 [![Build & Release (Windows)](https://github.com/SunLRikka/SunMap/actions/workflows/build.yml/badge.svg)](https://github.com/SunLRikka/SunMap/actions/workflows/build.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MITNC-1.0 + MIT](https://img.shields.io/badge/license-MITNC--1.0%20%2B%20MIT-blue.svg)](LICENSE)
 [![爱发电](https://img.shields.io/badge/%E8%B5%9E%E5%8A%A9-%E7%88%B1%E5%8F%91%E7%94%B5-765C86.svg)](https://ifdian.net/a/SunLRikka)
 
 **[下载 Windows 免安装版](https://github.com/SunLRikka/SunMap/releases/latest)** · [更新与迁移](#更新与迁移) · [更新日志](CHANGELOG.md) · [反馈问题](https://github.com/SunLRikka/SunMap/issues)
@@ -231,7 +231,9 @@ PvE、常规 PvP 和赛季 PvP 的进度分开保存。任意地图的计数目�
 
 ## 许可与数据来源
 
-程序采用 [MIT 许可](LICENSE)。地图和资料快照来自 [tarkov.dev](https://tarkov.dev) 与[逃离塔科夫中文 Wiki](https://www.eftarkov.com)。点位、名称与价格可能随游戏更新变化。游戏素材归 Battlestate Games 所有，攻略与截图归相应权利人所有。本工具与 Battlestate Games 无隶属关系。
+v3.6.3 后由 SunLRikka 持有版权的新增内容和修改部分适用 MITNC-1.0（MIT + NO CLAUDE）。已按 MIT 发布的代码和上游 MIT 代码继续适用 MIT。MITNC-1.0 排除 Anthropic 及条款列明的相关主体，允许其他使用者在遵守条款的前提下商用和再分发。独立用户仍可自行选择工具。详见[完整许可](LICENSE)和 [MITNC-1.0 原文](https://github.com/the-shop/mitnc/blob/main/LICENSE)。
+
+地图和资料快照来自 [tarkov.dev](https://tarkov.dev) 与[逃离塔科夫中文 Wiki](https://www.eftarkov.com)。点位、名称与价格可能随游戏更新变化。游戏素材归 Battlestate Games 所有，攻略与截图归相应权利人所有。本工具与 Battlestate Games 无隶属关系。
 
 ## 致谢 / Credits
 
