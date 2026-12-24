@@ -12,9 +12,19 @@
 }
 .conversion-hint strong { white-space: nowrap; }
 #conversion-hint {
+  font-size: 13px;
+  line-height: 19px;
   margin-top: 6px;
   padding-top: 5px;
   border-top: 1px dashed rgba(255,255,255,0.12);
+}
+#conversion-hint summary {
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 #conversion-hint .conversion-route { white-space: normal; overflow-wrap: anywhere; }
 .conversion-breakdown { display: block; max-height: 100px; overflow: auto; white-space: pre-line; overflow-wrap: anywhere; color: #d7dce5; }

@@ -1,0 +1,77 @@
+'use strict';
+
+const MODES = { regular: 'pvp', pve: 'pve', pvps: 'season' };
+const price = n => Number.isSafeInteger(n) && n > 0;
+
+function median(values) {
+  const sorted = values.sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return Math.round((sorted[mid] + sorted[sorted.length - 1 - mid]) / 2);
+}
+
+function parseWikiFlea(html, mode) {
+  // Cookie 被忽略或 CDN 返回其他模式时，不能拿默认 PVP 行情覆盖 PVE。
+  const config = html.match(/<script\b[^>]*id=["']tarkov-config["'][^>]*>([^<]*)<\/script>/i);
+  if (!Object.hasOwn(MODES, mode) || !config) return null;
+  try { if (JSON.parse(config[1]).mode !== MODES[mode]) return null; } catch { return null; }
+  const match = html.match(/跳蚤当前报价数量\s*<\/div>\s*<div\b[^>]*>\s*([\d,]+)\s*</);
+  const offers = match ? Number(match[1].replaceAll(',', '')) : null;
+  const result = Number.isSafeInteger(offers) ? { offers } : {};
+  const canvas = html.match(/<canvas\b[^>]*\btarkov-price-chart\b[^>]*>/i)?.[0] || '';
+  function series(key) {
+    const raw = canvas.match(new RegExp(`\\bdata-${key}=["']([^"']*)["']`))?.[1];
+    try {
+      const data = JSON.parse(raw?.replace(/&quot;|&#34;/g, '"') || '[]');
+      return Array.isArray(data) ? data : [];
+    } catch { return []; }
+  }
+  const labels = series('labels'), high = series('price'), low = series('price-min');
+  if (labels.length === high.length && high.length === low.length) {
+    // 按同一时刻配对，避免坏点造成整条曲线错位。单个瞬时极值不应左右参考价。
+    const history = labels.map((label, i) => [label, low[i], high[i]])
+      .filter(([label, l, h]) => typeof label === 'string' && label && price(l) && price(h) && h >= l)
+      .slice(-30);
+    if (history.length >= 3) {
+      result.history = history;
+      result.buy = median(history.map(([, l]) => l));
+      result.sell = median(history.map(([, l, h]) => (l + h) / 2));
+    }
+  }
+  return Object.keys(result).length ? result : null;
+}
+
+async function syncWikiFlea(items, previous, { mode, ids, fetchPage = fetch, now = Date.now() } = {}) {
+  const old = new Map(previous.map(item => [item.id, item.p]));
+  for (const item of items) {
+    for (const key of Object.keys(MODES)) {
+      const cached = old.get(item.id)?.[key]?.wikiFlea;
+      if (!cached || !item.p[key] || now - cached.at > 24 * 3600_000) continue;
+      // 历史曲线可跨刷新复用，旧报价数不能盖过新快照。
+      const { offers, ...curve } = cached;
+      if (curve.history) item.p[key].wikiFlea = curve;
+    }
+  }
+  if (!Object.hasOwn(MODES, mode)) return 0;
+  const candidates = items.filter(it => /^[a-f0-9]{24}$/.test(it.id) && it.p[mode] &&
+    (ids ? ids.has(it.id) : price(it.p[mode].avg) || price(it.p[mode].last)));
+  // 桌面定时刷新限量轮换，避免每十分钟逐页请求数千次。维护脚本可显式指定物品。
+  const offset = Math.floor(now / 600_000) * 8 % (candidates.length || 1);
+  const batch = ids ? candidates : candidates.slice(offset).concat(candidates.slice(0, offset)).slice(0, 8);
+  let updated = 0;
+  for (const item of batch) {
+    try {
+      const response = await fetchPage('https://www.eftarkov.com/item/' + item.id, {
+        headers: { Cookie: 'tarkov_mode=' + MODES[mode] }, signal: AbortSignal.timeout(4000),
+      });
+      if (!response.ok) break;
+      const quote = parseWikiFlea(await response.text(), mode);
+      if (!quote) continue;
+      const cached = item.p[mode].wikiFlea;
+      item.p[mode].wikiFlea = quote.history ? { ...quote, at: now } : { ...cached, ...quote };
+      updated++;
+    } catch { break; } // Wiki 不可用仍发布常规行情。
+  }
+  return updated;
+}
+
+module.exports = { parseWikiFlea, syncWikiFlea };

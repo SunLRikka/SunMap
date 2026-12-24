@@ -28,6 +28,8 @@ import { chanceSpotsText } from './common/key-chance.js';
 import './common/display-names.js';
 import './common/trader-level.js';
 import { mountPlayerStatusEditor } from './common/player-status-editor.js';
+import './common/flea-market.js';
+const { blockedOnFlea, fleaQuote } = globalThis.AquaFleaMarket;
 import { cashOfferSnapshotFor, cashOffersFor, offerMissingUnlocks, selectCashOffer, traderIdFor, unlockContext } from './common/offer-unlocks.js';
 import { RUB_ID, aggregateCollection, collectionProgress, unfinishedLevels, remainingHideoutCost } from './common/library-collection.js';
 
@@ -85,17 +87,16 @@ function noFleaIdSet() {
   if (!noFleaCache || noFleaCache.src !== econ) {
     const ids = new Set();
     for (const x of (econ && econ.items) || []) {
-      if ((x.types || []).indexOf('noFlea') >= 0) ids.add(x.id);
+      if (blockedOnFlea(x)) ids.add(x.id);
     }
     noFleaCache = { src: econ, ids: ids };
   }
   return noFleaCache.ids;
 }
-// 这件东西能不能在跳蚤买。noFlea 是权威判据 —— 上游对这 278 件（多半是弹药）
-// 也给了 offers 残留数字，照抄就会显示一个买不到的数量。
+// 禁售物品也可能残留报价数，物品限制与报价分开判断。
 function cannotBuyOnFlea(item) {
   if (!item) return true;
-  if ((item.types || []).indexOf('noFlea') >= 0) return true;
+  if (blockedOnFlea(item)) return true;
   return noFleaIdSet().has(item.id);
 }
 // 交换/制作里的 count 可能是小数（ref 的以物易物有 155.1 这种）
@@ -601,16 +602,21 @@ function itemNameHtml(item, name, short) {
     (short ? '<span class="cell-sub">' + escapeHtml(short) + '</span>' : '') + '</span></span>';
 }
 function fleaBlockHtml(item) {
-  const q = priceRec(item, state.mode) || {};
+  const record = item.p?.[state.mode];
+  const q = { ...record, ...fleaQuote(record) };
+  const blocked = cannotBuyOnFlea(item);
   let html = statGrid([
     ['基准价', rub(q.base)],
     ['当前最低价', rub(q.last)],
+    ['参考买价 / 卖价', blocked ? '—' : rub(q.referenceBuy) + ' / ' + rub(q.referenceSell)],
     ['24h 均价', rub(q.avg)],
     ['24h 最低 / 最高', rub(q.low24) + ' / ' + rub(q.high24)],
     ['48h 变化', changeHtml(q)],
     ['在卖（挂单数）', cannotBuyOnFlea(item) ? '—' : num(q.offers)],
   ]);
-  html += '<div class="detail-note">数据时间：' + escapeHtml(fmtTime(q.updated || q.scan)) + '</div>';
+  const source = q.wikiFlea?.history ? '中文 Wiki 近期行情' : q.avg > 0 ? '24h 均价' : '最新报价';
+  html += '<div class="detail-note">数据时间：' + escapeHtml(fmtTime(q.updated || q.scan)) +
+    (!blocked && q.referenceSell ? ' · 参考价依据：' + source : '') + '</div>';
   return html;
 }
 
@@ -830,7 +836,7 @@ function itemRow(it) {
     flea: flea == null ? null : flea,
     // 挂单数跟着模式走（PVE 和 PVP 是两套市场，同一个物品数量差很多）；
     // 买不到的一律 null（见 cannotBuyOnFlea），表格里就是破折号。
-    offers: cannotBuyOnFlea(it) ? null : (q.offers == null ? null : q.offers),
+    offers: cannotBuyOnFlea(it) ? null : fleaQuote(it.p?.[state.mode]).offers,
     perSlot: flea != null && cells > 0 ? flea / cells : null,
     best: best ? best.p : null,
     weight: it.weight,
@@ -1003,6 +1009,7 @@ function showAmmoDetail(id) {
     ['精度修正', dec2(a.accuracyModifier)],
     ['后座修正', dec2(a.recoilModifier)],
     ['堆叠上限', num(a.stackMaxSize)],
+    ['跳蚤解锁等级', cannotBuyOnFlea(a) ? '不可交易' : 'Lv ' + (itemById(id)?.minFlea || 15)],
     ['重量', a.weight == null ? '—' : Number(a.weight).toFixed(3) + ' kg'],
   ]);
   html += '<h4>跳蚤 / 商人（' + escapeHtml(modeLabel()) + '）</h4>' + fleaBlockHtml(a);
@@ -1127,7 +1134,7 @@ function renderKeys() {
       k: k, key: k.id, name: k.name,
       uses: k.uses, weight: k.weight, maps: maps,
       flea: p.last != null ? p.last : (p.avg != null ? p.avg : p.base),
-      offers: cannotBuyOnFlea(k) ? null : (p.offers == null ? null : p.offers),
+      offers: cannotBuyOnFlea(k) ? null : fleaQuote(k.p?.[state.mode]).offers,
       best: best ? best.p : null,
     });
   }
@@ -1768,7 +1775,7 @@ function renderResale() {
   for (const it of all) {
     if (!matchFields(it, ['name', 'short', 'id'], q)) continue;
     const p = priceRec(it, state.mode);
-    if (!p || !(p.last > 0) || p.offers === 0 || it.fleaAllowed === false || it.types?.includes('noFlea')) continue;
+    if (!p || !(p.last > 0) || fleaQuote(p).offers === 0 || cannotBuyOnFlea(it)) continue;
     const selected = selectCashOffer(cashOffersFor(it, p.buy, snapshot), state.offerContext, state.onlyUnlocked);
     if (!selected) continue;
     const { offer: best } = selected;

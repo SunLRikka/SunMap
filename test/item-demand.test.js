@@ -8,6 +8,25 @@ const q = require('../data/quests-dump.json');
 data.applyQuestsOverlay(q, require('node:path').join(__dirname, '../data'));
 const tasks = data.createQuestCatalog(q.tasks).forMode('pve');
 const options = { mode: 'pve', done: new Set(), completed: new Set(), submitted: {} };
+test('任意食物和饮品按组计数，关闭低难度提醒仍保留指定需求和其他任务', () => {
+  const task = tasks.find(t => /赚点快钱.*2.*PVE/i.test(t.name));
+  assert.deepEqual(task.objectives.map(o => o.anyItem.label).sort(), ['食物', '饮品']);
+  for (const o of task.objectives) {
+    const id = o.itemIds[0];
+    const rows = [{ questId: task.id, name: task.name, count: 5, fir: true }];
+    const lookup = showEasyFir => taskDemands(tasks, id, rows, { ...options, showEasyFir, submitted: { [o.id]: 2 } });
+    const demand = lookup(true).find(r => r.questId === task.id);
+    assert.equal(demand.count, 3);
+    assert.equal(demand.anyItem.label, o.anyItem.label);
+    assert.equal(lookup(false).some(r => r.questId === task.id), false);
+  }
+  const mixed = [
+    { id: 'fixed', objectives: [{ type: 'giveItem', itemIds: ['a'], count: 2, itemTotal: 2, fir: true }] },
+    { id: 'armor', objectives: [{ type: 'giveItem', text: '上交战局中找到的物品：四级及以上装甲板', itemIds: ['a','b'] }] },
+    { id: 'easy', objectives: [{ type: 'giveItem', text: '上交任意在战局中找到的医疗物品', itemIds: ['a','b'] }] },
+  ];
+  assert.deepEqual(taskDemands(mixed, 'a', [], { ...options, showEasyFir: false }).map(r => r.category), ['fir', 'pool']);
+});
 test('PVE 口粮指定埋藏和任意候选互斥，机械钥匙可反查任务', () => {
   const iskra = require('../data/economy-dump.json').items.find(i => i.shortEn === 'Iskra');
   const rows = taskDemands(tasks, iskra.id, [], options);

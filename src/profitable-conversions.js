@@ -1,6 +1,7 @@
 'use strict';
 
-const { bestBackpackPrice } = require('./backpack-value');
+const { blockedOnFlea, fleaQuote } = require('../renderer/common/flea-market');
+const { fleaAccess } = require('./item-demand');
 const { isMode, recipeMode } = require('./game-mode');
 const { formatTraderLevel } = require('../renderer/common/trader-level');
 const { missingUnlocks, hasKnownTaskUnlock } = require('../renderer/common/player-state');
@@ -21,31 +22,24 @@ function fleaListingFee(base, quote, count = 1, intelligenceLevel = 0) {
   return Number.isSafeInteger(fee) ? Math.ceil(fee * (intelligenceLevel >= 3 ? 0.7 : 1)) : null;
 }
 
-// The existing backpack quote selector owns quote validity and current-mode-only
-// semantics. If vendor beats even gross flea, there is no fee calculation to do.
-function netSale(item, mode, count, intelligenceLevel, pmcLevel) {
-  if (!item) return null;
-  const gross = bestBackpackPrice(item, mode);
-  const fleaLocked = positiveInt(item.minFlea) && !(pmcLevel >= item.minFlea);
-  if (!fleaLocked && !gross.priceComplete) return null;
-  if (gross.priceSource === 'trader') {
-    const total = gross.unitPrice * count;
-    return positiveInt(total) ? total : null;
-  }
-  const record = item.p?.[mode];
-  let vendor = 0;
-  const vendorOffers = Array.isArray(record?.sell) ? record.sell : [];
-  for (const offer of vendorOffers) {
-    if (positiveInt(offer?.p)) vendor = Math.max(vendor, offer.p);
-  }
-  const vendorTotal = vendor * count;
-  if (fleaLocked) return positiveInt(vendorTotal) ? vendorTotal : null;
-  if (gross.priceSource !== 'flea') return null;
-  const fee = fleaListingFee(record.base, gross.unitPrice, count, intelligenceLevel);
-  const grossTotal = gross.unitPrice * count;
-  if (fee === null || !positiveInt(grossTotal)) return null;
-  const best = Math.max(grossTotal - fee, vendorTotal);
-  return positiveInt(best) ? best : null;
+// 低等级时也要计入材料解锁后可卖的价值，否则会把暂时只能卖商人的差额误报成利润。
+function netSale(item, mode, count, intelligenceLevel, pmcLevel, input) {
+  const record = item?.p?.[mode];
+  if (!record) return null;
+  const vendor = (Array.isArray(record.sell) ? record.sell : []).reduce((best, row) =>
+    positiveInt(row?.p) ? Math.max(best, row.p) : best, 0) * count;
+  if (blockedOnFlea(item)) return positiveInt(vendor) ? vendor : null;
+  const { offers, referenceSell } = fleaQuote(record);
+  const level = fleaAccess(item, pmcLevel).list;
+  if (offers === 0 || !positiveInt(referenceSell) || (level && !positiveInt(pmcLevel))) return null;
+  if (!input && level && pmcLevel < level) return null;
+  // 产物按当前能成交的较低价估算，不把历史高价当作可兑现收入。
+  const price = !input && positiveInt(record.last) ? Math.min(record.last, referenceSell) : referenceSell;
+  const fee = fleaListingFee(record.base, price, count, intelligenceLevel);
+  if (fee === null) return null;
+  const net = price * count - fee;
+  const total = input ? Math.max(net, vendor) : net;
+  return positiveInt(total) ? total : null;
 }
 
 function tally(lines) {
@@ -101,10 +95,7 @@ function bestConversionHint({ index, itemsById, itemId, mode, context, count = n
   const levels = context.hideoutLevels || {};
   const intelligenceLevel = levels['intelligence-center'] ?? levels['5d484fdf654e7600691aadf8'] ?? 0;
   const pmcLevel = context.playerStatus?.pmcLevel;
-  // Unknown access can understate the direct-sale comparison and manufacture
-  // a profit. Require known access when a valid flea quote could be the baseline.
-  if (!positiveInt(pmcLevel) && positiveInt(item.minFlea) && bestBackpackPrice(item, mode).priceSource === 'flea') return null;
-  const sell = (entry, units) => netSale(entry, mode, units, intelligenceLevel, pmcLevel);
+  const sell = (entry, units) => netSale(entry, mode, units, intelligenceLevel, pmcLevel, entry === item);
   let best = null;
   for (const { kind, recipe, inputs, outputs, stationKey } of candidates) {
     if (recipe.mode !== recipeMode(mode) || outputs.has(itemId)) continue;
@@ -120,14 +111,14 @@ function bestConversionHint({ index, itemsById, itemId, mode, context, count = n
     for (const [id, units] of inputs) {
       if (id === itemId) continue;
       const material = itemsById.get(id);
-      const quote = material && bestBackpackPrice(material, mode);
-      const noFlea = material?.fleaAllowed === false || material?.types?.includes('noFlea');
+      const noFlea = blockedOnFlea(material);
       const listing = material?.p?.[mode];
-      // Vendor bids describe the opportunity cost of owned no-flea material.
-      // When buying at flea, use the current listing rather than the bid.
-      const price = noFlea ? quote?.unitPrice : positiveInt(material?.minFlea) && !(pmcLevel >= material.minFlea)
-        ? null : [listing?.last, listing?.avg].find(positiveInt);
-      if (!quote?.priceComplete || !positiveInt(price)) { otherCost = NaN; break; }
+      const { offers, referenceBuy } = fleaQuote(listing);
+      const level = fleaAccess(material, pmcLevel).buy;
+      // 缺少可买报价时不推配方。辅料不能按低于当前采购价的历史价格入账。
+      const price = noFlea ? sell(material, 1) : offers === 0 || (level && !(pmcLevel >= level))
+        ? null : Math.max(referenceBuy || 0, positiveInt(listing?.last) ? listing.last : 0);
+      if (!positiveInt(price)) { otherCost = NaN; break; }
       otherCost += price * units;
       materials.push({ name: material.name || material.nameEn || id, count: units, unitCost: price, owned: Boolean(noFlea) });
     }

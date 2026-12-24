@@ -144,6 +144,7 @@ const { clockText } = require('./src/time-text');
 const { normalizeAccelerator, acceleratorAdvice, OCR_HOTKEY_DEFAULT, MINI_HOTKEY_DEFAULT } = require('./src/hotkey');
 const { keyFromCode, shortcutIdentity, eventShortcut, hookKeyMap, useSystemHotkey, createSystemHotkeyGate } = require('./src/game-hotkey-gate');
 const { taskNeedsFor, buildHideoutIndex, hideoutNeedsFor, summarizeNeeds, filterHideoutNeeds, filterTaskNeeds } = require('./src/ocr-needs');
+const { blockedOnFlea, fleaQuote } = require('./renderer/common/flea-market');
 const { taskDemands, fleaAccess } = require('./src/item-demand');
 const { hideoutName } = require('./src/hideout-names');
 const { createHideoutLevelStore } = require('./src/hideout-level-store');
@@ -158,7 +159,7 @@ const { createQuestInventoryStore, questInventoryFor, taskNeedSummaryFor, allTas
 const { parseStashBalances, validStashBalances, stashUnitValue, stashSubtotal } = require('./src/stash-assets');
 const { isCurrency, needsStackQuantity, recognizeStashImage, mergeStashResults } = require('./src/stash-shot');
 const { loadStashItemIcon } = require('./src/stash-shot-icons');
-const { createBackpackPurchaseLookup } = require('./src/backpack-purchase');
+const { createBackpackPurchaseLookup, cashOffers, purchaseConditions } = require('./src/backpack-purchase');
 const { requiresFirOnly } = require('./src/stash-shot-needs');
 const { QUEST_INVENTORY_FILENAME, IPC_QUEST_INVENTORY_QUEST, IPC_QUEST_INVENTORY_ADJUST,
   IPC_QUEST_INVENTORY_CHANGED, MODES: INVENTORY_MODES } = require('./src/quest-inventory-contract');
@@ -1640,6 +1641,7 @@ function needsOfItem(itemId, mode, { backpack = false } = {}) {
   const status = settings.playerStatusByMode?.[mode];
   const rawTasks = taskDemands(ensureQuestTasks(mode), itemId, baseRows, { prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0,
     mode, edition: settings.questEdition, faction: settings.questFaction,
+    showEasyFir: backpack || settings.f3Display?.easyFir !== false,
     done: inventoryDoneIds(mode), completed: inventoryCompletedObjectives(mode), submitted: inventorySubmittedCounts(mode),
   });
   const tasks = !rawTasks.length || backpack ? rawTasks : planTaskNeeds({ rows: rawTasks }, ensureQuestTasks(mode),
@@ -2138,11 +2140,12 @@ function keyInfo(id, modeArg) {
 
 /** 拿一件物品的跳蚤价 + 商人价（复用 library.js 的价格口径） */
 function priceSummary(item, mode) {
-  const p = item && item.p ? (item.p[mode] || item.p.regular) : null;
+  const p = item?.p?.[mode];
   // updated：上游 tarkov.dev 的这条价格**实际更新时间**（用户 2026-11-25：
   // 浮窗该显示它，而不是我们本地 fetch 的 fetchedAt —— 两者能差好几个小时）。
   const out = { flea: null, avg24: null, sell: [], buy: [], mode: mode, updated: (p && p.updated) || null };
   if (!p) return out;
+  if (!blockedOnFlea(item)) Object.assign(out, fleaQuote(p), { wikiHistory: !!p.wikiFlea?.history });
   if (p.last != null) out.flea = p.last;
   else if (p.avg != null) out.flea = p.avg;
   // 不再拿基准价（p.base）兜底。基准价是物品手册价，不是成交价：
@@ -2153,8 +2156,9 @@ function priceSummary(item, mode) {
   for (const s of (p.sell || [])) {
     if (s && s.p != null) out.sell.push({ name: traderName(s.t), p: s.p });
   }
-  for (const b of (p.buy || [])) {
-    if (b && b.p != null) out.buy.push({ name: traderName(b.t), p: b.p });
+  for (const b of cashOffers(item, mode, econFetchedAt, require('./data/cash-offer-unlocks.json'))) {
+    if (b && b.p != null) out.buy.push({ name: traderName(b.t), p: b.p,
+      conditions: purchaseConditions(b, id => ensureQuestCatalog().find(id)?.name) });
   }
   out.sell.sort((a, b) => b.p - a.p); // 收购价从高到低（玩家最关心谁给的钱多）
   out.buy.sort((a, b) => a.p - b.p);  // 买价从低到高
@@ -2691,6 +2695,7 @@ async function runFetchScript(script, extraArgs = [], timeoutMs = 180000) {
         input = Buffer.from(JSON.stringify(portraits));
       }
     }
+    if (script === 'fetch-economy.js') extraArgs = [...extraArgs, '--wiki-mode=' + state.gameMode];
     const cands = resolveNodeBin();
     let lastReason = '';
     for (let i = 0; i < cands.length; i++) {
@@ -3154,7 +3159,7 @@ function settingsDefaults() {
     communityNames: true,
     nameSchemes: { active: 'default', schemes: [] },
     showHostCallouts: true,
-    f3Display: { primary: 'avg24' }, questEdition: '', questFaction: '',
+    f3Display: { primary: 'avg24', easyFir: true }, questEdition: '', questFaction: '',
     profitableConversionHints: true,
     gameModeDefaultRev: 0,      // 老存档一次性迁移标记（见 loadSettings），别删
     markerScale: 0.5,           // 标记大小乘数
@@ -6798,7 +6803,7 @@ function refreshOcrConversion() {
   if (!payload?.itemId || !ocrPriceWin || ocrPriceWin.isDestroyed() || !ocrPriceWin.isVisible()) return;
   try {
     const item = econById?.get(payload.itemId);
-    showOcrPriceWin({ ...payload, match: item ? priceSummary(item, payload.mode) : payload.match,
+    showOcrPriceWin({ ...payload, needs: needsOfItem(payload.itemId, payload.mode), match: item ? priceSummary(item, payload.mode) : payload.match,
       conversionHint: conversionHintForOcr(payload.itemId, payload.mode) });
   } catch (error) { appLog('[conversion] F3 刷新失败：' + error.message); }
 }
@@ -7032,7 +7037,8 @@ function ocrPriceHeight(payload) {
   else h += 20;                  // "未匹配到物品"那一行
   if (m.sell && m.sell.length) h += 22;
   if (m.avg24 != null) h += 21;
-  if (m.buy && m.buy.length) h += 22;
+  if (m.buy && m.buy.length) h += m.buy[0].conditions ? 44 : 22;
+  if (matched && (m.offers != null || m.referenceBuy != null)) h += 22;
   const nd = (payload && payload.needs) || {};
   const rows = (nd.rows || []).length;
   const more = (nd.more && nd.more.tasks ? 1 : 0) + (nd.more && nd.more.hideout ? 1 : 0);
@@ -7040,8 +7046,8 @@ function ocrPriceHeight(payload) {
   const inventoryRows = nd.inventory || nd.inventoryUnavailable ? 1 : 0;
   if (rows || more || inventoryRows) h += 12 + (Math.min(rows, 4) + more + inventoryRows) * 20;
   if (nd.flea && payload?.display?.level !== false) h += 20;
-  if (matched && payload.conversionHint?.extraPerSlot > 0) h += 155;
-  if (nd.inventory) h += 56; // 双计数调数控件及各自的 +/- 按钮
+  if (matched && payload.conversionHint?.extraPerSlot > 0) h += 32;
+  if (nd.inventory) h += nd.inventory.firRequired ? 56 : 30;
   return Math.max(120, Math.min(560, Math.round(h)));
 }
 
@@ -7126,6 +7132,7 @@ function ocrPriceHtml() {
     .row.sell .v { color: #4ade80; }
     .row.buy .v { color: #60a5fa; }
     .row.sub .v.dim { color: #7c8595; font-size: 11px; }
+    .flea-locked { color: #f87171; font-weight: 700; }
     .row.avg24 .k { color: #9aa3b2; }
     .row.avg24 .v { color: #cbd2dd; font-size: 12px; }
     .row.avg24 .v .ch { font-weight: 700; margin-left: 6px; }
@@ -7200,8 +7207,11 @@ function ocrPriceHtml() {
       inventoryControls.style.display = inventoryItem ? 'flex' : 'none';
       var fill = inventoryControls.querySelector?.('[data-inventory-action="fill"]');
       if (fill) fill.hidden = !inventory || !inventory.totalRequired;
-      document.getElementById('inventory-held').textContent = inventoryItem ? '总数 ' + inventory.total : '';
-      document.getElementById('inventory-fir').textContent = inventoryItem ? '带√ ' + inventory.fir : '';
+      var showFir = inventoryItem && inventory.firRequired > 0;
+      document.getElementById('inventory-held').textContent = inventoryItem ? '库存 ' + inventory.total : '';
+      var firLabel = document.getElementById('inventory-fir');
+      firLabel.textContent = showFir ? '含 ' + inventory.fir + ' 带√' : '';
+      if (firLabel.parentElement) firLabel.parentElement.style.display = showFir ? 'flex' : 'none';
       // 提示型浮窗：不渲染价格区，只显示一句说明（见 showOcrNotice）
       if (p.notice) {
         document.getElementById('conversion-hint').hidden = true;
@@ -7240,7 +7250,7 @@ function ocrPriceHtml() {
       if(matched && primary==='bag' && p.bagPrice!=null) rows.push('<div class="row primary"><span>背包估值</span><span class="v">₽ '+fmt(p.bagPrice)+'</span></div>');
       if(matched && opt.flea!==false){
         if(m.flea!=null) rows.push('<div class="row flea"><span class="k">跳蚤价'+atHtml(p)+'</span><span class="v">₽ '+fmt(m.flea)+'</span></div>');
-        else rows.push('<div class="row flea"><span class="k">跳蚤价</span><span class="v none-v" title="没有 24h 成交记录，通常是跳蚤市场无法上架（不显示基准价，那个价卖不出去）">无</span></div>');
+        else rows.push('<div class="row flea"><span class="k">跳蚤价</span><span class="v none-v" title="暂无跳蚤成交价，交易条件见下方等级">无</span></div>');
       }
       // 顺序：跳蚤价 → 24h均价 → 收购价 → 商人售价。
       // 24h均价紧跟跳蚤价（两者是同一件事的两个口径，涨跌幅也挂在这一行），
@@ -7251,6 +7261,12 @@ function ocrPriceHtml() {
         rows.push('<div class="row avg24"><span class="k">24h均价</span><span class="v">₽ '+fmt(m.avg24)+ch+'</span></div>');
       }
       if(primary==='avg24' && m.avg24!=null && opt.avg24!==false) rows.unshift(rows.pop().replace('row avg24','row avg24 primary'));
+      if(matched && opt.flea!==false && (m.offers!=null || m.referenceBuy!=null)){
+        var offerText = m.offers==null ? '' : ' · 报价 '+fmt(m.offers);
+        var source = m.wikiHistory ? '中文 Wiki 近期行情' : m.avg24 > 0 ? '24h 均价' : '最新报价';
+        var ref = m.referenceBuy==null ? '—' : '₽ '+fmt(m.referenceBuy)+' / '+fmt(m.referenceSell);
+        rows.push('<div class="row sub"><span class="k" title="参考价依据：'+source+'">参考买 / 卖'+offerText+'</span><span class="v">'+ref+'</span></div>');
+      }
       if(opt.sell!==false && m.sell&&m.sell.length){
         var b=m.sell[0];
         rows.push('<div class="row sell"><span class="k">收购价 · '+esc(b.name)+'</span><span class="v">₽ '+fmt(b.p)+'</span></div>');
@@ -7258,6 +7274,7 @@ function ocrPriceHtml() {
       if(opt.buy!==false && m.buy&&m.buy.length){
         var bb=m.buy[0];
         rows.push('<div class="row buy"><span class="k">商人售价 · '+esc(bb.name)+'</span><span class="v">₽ '+fmt(bb.p)+'</span></div>');
+        if(bb.conditions) rows.push('<div class="row sub"><span class="k">'+esc(bb.conditions)+'</span></div>');
       }
       if(!matched) rows.push('<div class="none">' + (p.text ? '未匹配到物品：「'+p.text+'」' : '未识别到文字') + '</div>');
       // 任务 / 藏身处需求：卖掉就废了的那种（FIR）用红字标出来
@@ -7267,21 +7284,24 @@ function ocrPriceHtml() {
         var protection = flea.protect && !nr.some(function(row){ return row.fir; }) &&
           '<span class="need-pill" title="跳蚤市场尚未解锁，建议先保留这件物品">自留</span>';
         var level = flea.blocked ? '不可交易' : (flea.buy ? 'Lv ' + flea.buy : '—');
-        var locked = flea.protect ? '<span class="need-pill" title="当前 PMC 等级低于跳蚤市场解锁等级">跳蚤未解</span>' : '';
-        rows.push('<div class="row"><span>跳蚤</span><span>' + level + locked + (protection || '') + '</span></div>');
+        var locked = flea.locked || flea.protect;
+        rows.push('<div class="row"><span>跳蚤</span><span' + (locked ? ' class="flea-locked"' : '') + '>' +
+          level + (locked ? ' · 跳蚤未解锁' : '') + (protection || '') + '</span></div>');
       }
       if (nr.length || nd.inventory || nd.inventoryUnavailable) {
         var nb = [], demandRows = [];
         if (nd.inventory?.totalRequired) {
           var iv = nd.inventory;
           var complete = iv.remaining === 0;
-          nb.push('<div class="need inventory'+(complete?' complete':'')+'">需求进度 '+iv.held+' / '+iv.totalRequired+'（√ '+Math.min(iv.fir,iv.firRequired)+' / '+iv.firRequired+'） · '+(complete?'已集齐':'还缺 '+iv.remaining)+'</div>');
+          var subset = iv.firRequired ? '（含 '+iv.firRequired+' 带√）' : '';
+          var shortage = complete ? '已集齐' : '还缺 '+iv.remaining + (iv.firRemaining ? '（含 '+iv.firRemaining+' 带√）' : '');
+          nb.push('<div class="need inventory'+(complete?' complete':'')+'">共需 '+iv.totalRequired+subset+' · '+shortage+'</div>');
         } else if (nd.inventoryUnavailable) nb.push('<div class="need inventory">仓库库存读取失败</div>');
         for (var i=0;i<nr.length;i++){
           var r = nr[i];
           if(opt[r.category||r.kind]===false) continue;
           var link = r.questId || r.moduleId;
-          var tag = ({pool:'候选',key:'钥匙'})[r.category] || (r.kind === 'task' ? '任务' : '藏身处');
+          var tag = r.anyItem ? '任意：' + esc(r.anyItem.label) : ({pool:'候选',key:'钥匙'})[r.category] || (r.kind === 'task' ? '任务' : '藏身处');
           var count = r.category !== 'key' && Number.isSafeInteger(r.count) && r.count > 0 ? ' ×' + r.count : '';
           var gap = r.minRemainingPrereqs > 0 ? '<span class="need-pill" title="还需完成 ' +
             r.minRemainingPrereqs + ' 个前置任务">差' + r.minRemainingPrereqs + '前置</span>' : '';
@@ -7311,6 +7331,7 @@ function ocrPriceHtml() {
       function fitWindow() {
         if (card && window.api?.ocrResize) window.api.ocrResize(Math.ceil(card.getBoundingClientRect().height) + 12);
       }
+      document.getElementById('conversion-hint')?.querySelector?.('details')?.addEventListener('toggle', fitWindow);
       var moreNeeds = document.getElementById('more-needs');
       moreNeeds?.addEventListener('toggle', function(){
         if (!moreNeeds.isConnected) return;

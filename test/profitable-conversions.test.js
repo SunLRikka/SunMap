@@ -139,11 +139,54 @@ test('unknown direct-sale flea access does not create a saving relative to an ar
   const items = [{ ...flea('input', 20000, 20000, 1000), minFlea: 25 }, noFlea('cost', 1000), noFlea('reward', 14000)];
   const context = { hideoutLevels: { workbench: 2 }, playerStatus: { pmcLevel: null } };
   assert.equal(bestConversionHint(fixture({ items, context })), null);
-  assert.ok(bestConversionHint(fixture({ items, context: { ...context, playerStatus: { pmcLevel: 24 } } })));
+  assert.equal(bestConversionHint(fixture({ items, context: { ...context, playerStatus: { pmcLevel: 24 } } })), null);
 });
 
 test('eligible barter hints display Roman loyalty in the shared payload', () => {
   const options = fixture({ recipes: { barters: [barter()] }, nameTrader: () => 'Mechanic',
     context: { playerStatus: { traders: { 'trader-id': { level: 2 } } } } });
   assert.equal(bestConversionHint(options).levelLabel, 'LL II');
+});
+
+test('未解锁时仍按跳蚤净卖价计入成本，拒绝低商人价制造的虚假利润', () => {
+  const items = [{ ...flea('input', 1000, 30000, 500, { wikiFlea: { sell: 30000, offers: 10 } }), minFlea: 20 },
+    noFlea('cost', 1000), noFlea('reward', 25000)];
+  for (const pmcLevel of [17, 25]) {
+    assert.equal(bestConversionHint(fixture({ items, context: { hideoutLevels: { workbench: 2 }, playerStatus: { pmcLevel } } })), null);
+  }
+  const costly = flea('cost', 2000, 5000, 1, { wikiFlea: { buy: 35000 } });
+  assert.equal(bestConversionHint(fixture({ items: [noFlea('input', 10000), costly, noFlea('reward', 25000)] })), null);
+});
+
+test('随包配方不提示 Kite 换斑蝰蛇和一堆药换军用饼干', () => {
+  const itemsById = new Map(require('../data/economy-dump.json').items.map(i => [i.id, i]));
+  const { barters } = require('../data/market-dump.json');
+  for (const [input, output] of [['Gunpowder "Kite"', '斑蝰蛇'], ['Pile of meds', '军用饼干']]) {
+    const recipes = barters.filter(r => r.require.some(x => itemsById.get(x.item)?.nameEn === input)
+      && r.reward.some(x => itemsById.get(x.item)?.name.includes(output)));
+    assert.ok(recipes.length);
+    for (const recipe of recipes) {
+      const index = buildConversionIndex({ barters: [recipe] });
+      const itemId = recipe.require[0].item;
+      assert.ok(index.has(itemId));
+      for (const pmcLevel of [17, 25]) {
+        const context = { playerStatus: { pmcLevel, traders: { [recipe.traderId]: { level: 4 } } } };
+        assert.equal(bestConversionHint({ index, itemsById, itemId, slots: 1, mode: recipe.mode, context }), null);
+      }
+    }
+  }
+});
+
+test('F3 转换提示默认折叠，摘要只显示净利与目标，展开含材料', () => {
+  const code = readFileSync(path.join(__dirname, '../renderer/common/profitable-conversion-view.js'), 'utf8');
+  const context = vm.createContext({ document: { createElement: tag => ({ ...element(), tag }) } });
+  vm.runInContext(code, context);
+  const host = { ...element(), id: 'conversion-hint' };
+  context.AquaConversionHint.render(host, bestConversionHint(fixture()));
+  const [details] = host.children;
+  assert.equal(details.tag, 'details');
+  assert.ok(!details.open);
+  assert.equal(details.children[0].tag, 'summary');
+  assert.match(details.children[0].textContent, /净利 .*25,000.*reward/);
+  assert.match(details.children.at(-1).textContent, /每批投入 input.*cost/);
 });

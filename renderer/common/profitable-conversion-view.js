@@ -30,12 +30,19 @@
       `产物净售 ₽${numbers.format(hint.proceeds)} · 其他耗材 ₽${numbers.format(hint.otherCost)} · 比直卖多 ₽${numbers.format(hint.batchGain)}/批`,
     ] : [];
     host.title = [route, estimate, ...breakdown].join('\n');
-    host.append(detail, value);
     if (host.id === 'conversion-hint' && breakdown.length) {
+      const details = doc.createElement('details');
+      const summary = doc.createElement('summary');
+      summary.textContent = '净利 +₽' + numbers.format(hint.batchGain) + '/批 · ' + rewards;
+      host.title = '';
+      summary.title = summary.textContent;
       const recipe = doc.createElement('span');
       recipe.className = 'conversion-breakdown';
       recipe.textContent = breakdown.join('\n');
-      host.append(recipe);
+      details.append(summary, detail, value, recipe);
+      host.append(details);
+    } else {
+      host.append(detail, value);
     }
     host.hidden = false;
   }
