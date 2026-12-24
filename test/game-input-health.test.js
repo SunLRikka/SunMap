@@ -100,7 +100,7 @@ test('watcher dispatch keeps automatic, manual and recognition screenshots on th
   automatic = false;
   assert.notEqual(context.handleWatchedScreenshot(shot, position), false);
   await new Promise(setImmediate);
-  assert.deepEqual(calls.splice(0), [['health', position], ['backpack', directory, shot.file, true, false]]);
+  assert.deepEqual(calls.splice(0), [['health', position], 'extract', ['backpack', directory, shot.file, true, false]]);
   context.questShot = { originalDir: directory };
   assert.equal(context.handleWatchedScreenshot(shot, position), false);
   assert.deepEqual(calls.splice(0), [['health', position], 'recognition']);
@@ -136,4 +136,38 @@ test('experimental trigger cancels stale raid and key changes, with a strictly b
   pending.callback();
   assert.equal(pressed.length, 1);
   assert.equal(stopped, 1);
+});
+
+test('退局与主菜单在重连过滤前撤销定时器，旧日志不影响本局', () => {
+  const { parseLogLine } = require('../src/parsers');
+  const { leavesRaid } = require('../src/game-screenshot-trigger');
+  const source = require('node:fs').readFileSync(require.resolve('../main.js'), 'utf8');
+  for (const text of ['GameEnded', 'CompleteSelectedProfile', 'MainMenuShown', 'GameState: MainMenu', 'LeaveRaid']) {
+    const ev = parseLogLine('2026-12-24 10:30:00.000|version|Info|application|' + text);
+    let cancelled = 0, stopped = 0;
+    const ctx = { leavesRaid, screenshotConfirmedRaid: ev.ts - 5000, raidContinuity: { feed: () => [] } };
+    ctx.screenshotTrigger = createScreenshotTrigger({
+      getContext: () => ctx.screenshotConfirmedRaid && { key: 'F8' },
+      makeWorker: () => ({ stop: () => stopped++ }), schedule: () => 1, cancel: () => cancelled++ });
+    require('node:vm').runInNewContext(source.slice(source.indexOf('function stopRaidScreenshots()'), source.indexOf('const { createRaidClock,')), ctx);
+    ctx.screenshotTrigger.sync();
+    ctx.applyLogEvent({ ...ev, ts: ev.ts - 6000 });
+    assert.equal(stopped, 0);
+    ctx.applyLogEvent(ev);
+    ctx.screenshotTrigger.sync();
+    assert.equal(cancelled, 1);
+    assert.equal(stopped, 1);
+    assert.equal(ctx.screenshotConfirmedRaid, null);
+  }
+});
+
+test('已定位的有效截图目录才隐藏导入按钮，尊重常显和目录变更', async () => {
+  const { hideScreenshotImport } = await import('../renderer/common/navigation-metrics.js');
+  const shots = { path: 'shots', status: 'ok' };
+  const config = { positionedShotDir: 'shots' };
+  assert.equal(hideScreenshotImport({}, shots), false);
+  assert.equal(hideScreenshotImport(config, shots), true);
+  assert.equal(hideScreenshotImport(config, { ...shots, status: 'missing' }), false);
+  assert.equal(hideScreenshotImport(config, { ...shots, path: 'new' }), false);
+  assert.equal(hideScreenshotImport({ ...config, alwaysShowImport: true }, shots), false);
 });

@@ -57,3 +57,40 @@ test('附近卡片可切换和放大对应的图，实时刷新不会丢失已�
   card.update([]);
   assert.equal(root.hidden, true);
 });
+
+test('财不外露按 Wiki 标记绑定六个刷点，顺路下一站优先，切图和本局排查按不同粒度处理', async () => {
+  const { createRadarGuide, guideSpawnImages } = await nearby;
+  const dump = JSON.parse(JSON.stringify(require('../data/quests-dump.json')));
+  require('../src/quests-data').applyQuestsOverlay(dump, require('node:path').resolve(__dirname, '../data'));
+  const task = dump.tasks.find(task => task.name === '财不外露');
+  const html = require('../data/task-guides.json').guides[task.id].guideHtml;
+  const obj = task.objectives.find(o => o.spots.length === 6);
+  const points = obj.spots.map((spot, i) => ({ ...spot, mapId: spot.map, spawnKey: spot.markerId,
+    images: guideSpawnImages(html, spot.map, obj.text, i + 1, 6, spot.markerId) }));
+  assert.ok(points.every(p => p.images.length));
+  const guide = createRadarGuide();
+  const next = points[0];
+  const update = points => guide.update({ position: obj.spots[1], detail, next, points });
+  update(points);
+  assert.equal(guide.preview(1).spawnKey, next.spawnKey);
+  assert.equal(guide.preview(1).count, points.flatMap(p => p.images).length);
+  guide.cycle(1);
+  update(points);
+  assert.equal(guide.preview(1).src, next.images[1]);
+  guide.cycle(-1);
+  assert.equal(guide.preview(1).src, next.images[0]);
+  const source = require('node:fs').readFileSync(require.resolve('../renderer/map.js'), 'utf8');
+  const decisions = new Map();
+  const ctx = { routeStopDecisions: decisions, radarGuide: guide, currentMapId: () => next.mapId,
+    renderTaskRoute: () => update(points.filter(p => !decisions.has(p.spawnKey))) };
+  const vm = require('node:vm');
+  vm.runInNewContext(source.slice(source.indexOf('function handleRouteStop('), source.indexOf('async function completeRouteObjective(')) +
+    source.slice(source.indexOf('async function routeCommand('), source.indexOf('let routeActive = false;')), ctx);
+  await ctx.routeCommand('guide-inspect', next.spawnKey);
+  ctx.renderTaskRoute();
+  assert.equal(decisions.get(next.spawnKey), 'inspect');
+  assert.notEqual(guide.preview(1).spawnKey, next.spawnKey);
+  assert.equal(guide.preview(1).count, points.slice(1).flatMap(p => p.images).length);
+  guide.update({ position: { x: 0, z: 0 }, detail, points });
+  assert.equal(guide.preview(1), null);
+});

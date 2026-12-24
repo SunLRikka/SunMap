@@ -561,3 +561,44 @@ test('范围默认关闭，反复平移缩放只留当前帧，关掉范围保�
   assert.equal(zones().length, 0);
   assert.equal(view.markerLayer.querySelectorAll('.map-marker').length, 2);
 });
+
+test('定位无朝向也能显示最近撤离，OO 替换后原指定出口失效并实时刷新', async t => {
+  const exits = ['东门', '西门'].map((name, i) => ({ name, id: name, faction: 'pmc', position: { x: i * 40 + 10, z: 0, y: 0 } }));
+  const { view } = await fixture(t, exits);
+  const source = require('node:fs').readFileSync(require.resolve('../renderer/map.js'), 'utf8');
+  const status = {}, ctx = { view, state: { raidRole: 'pmc' }, routeActive: true, routeEnd: exits[0].position,
+    $: sel => sel === '#st-exfil' ? status : { value: 'pmc' }, travelText: () => '' };
+  require('node:vm').runInNewContext(source.slice(source.indexOf('function updateTravelStatus('), source.indexOf('let quickBusy')), ctx);
+  view.setPlayer({ x: 0, y: 0, z: 0 }, null);
+  ctx.updateTravelStatus({});
+  assert.match(status.textContent, /指定撤离 东门 · 10米/);
+  view.setRaidContext({ raidRole: 'pmc', raidExtracts: { mapId: view.detail.id, entries: [{ id: '西门', status: 'available' }] } });
+  ctx.updateTravelStatus({});
+  assert.match(status.textContent, /最近撤离 西门 · 50米/);
+  view.setPlayer({ x: 48, y: 0, z: 0 }, null);
+  ctx.updateTravelStatus({});
+  assert.match(status.textContent, /西门 · 2米/);
+});
+
+test('点击任务点切到目标层并居中，异层任务框和刷点随手动楼层切换淡显', async t => {
+  const { view, flush } = await fixture(t);
+  // fixture 使用空白底图，补入真实 SVG 才有的可选层。
+  view.floors.push({ key: 'upper' });
+  const point = { x: 18, y: 8, z: 0 }, zone = { x: -20, z: 0, bottom: -1, top: 1 };
+  view.setQuests([{ id: 'q', label: '任务', mine: true, zones: [zone], spots: [point] }]);
+  flush();
+  const opacity = name => view.questMarkLayer.querySelector(name).getAttribute('opacity');
+  assert.equal(opacity('.quest-spot'), '0.35');
+  const source = require('node:fs').readFileSync(require.resolve('../renderer/map.js'), 'utf8');
+  let center;
+  const ctx = { view, pendingQuestTarget: { mapId: 'm', point }, currentMapId: () => 'm', questLocationKey: () => 'key',
+    pickFloor: layer => view.setFloor(layer), syncFloorPicker() {}, focusWorld: (x,z) => { center = [x,z]; },
+    highlightQuestTarget() {}, syncQuestLocationButtons() {} };
+  require('node:vm').runInNewContext(source.slice(source.indexOf('function applyPendingQuestTarget()'), source.indexOf('function navigateQuestObjective(')), ctx);
+  ctx.applyPendingQuestTarget();
+  flush();
+  assert.equal(view.floor, 'upper');
+  assert.deepEqual(center, [18, 0]);
+  assert.equal(opacity('.quest-dot'), '0.35');
+  assert.notEqual(opacity('.quest-spot'), '0.35');
+});

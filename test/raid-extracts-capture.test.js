@@ -232,3 +232,28 @@ test('OO associates a late game PNG after two blank live frames', async t => {
   await until(() => f.published.length === 1);
   assert.deepEqual(f.published, [gate]);
 });
+
+test('OO 实时帧建立无日志战局后，同次游戏截图覆盖出口且不合并旧列表', async t => {
+  const context = { mapId: 'customs', session: 's', startedAt: 0, fallback: true };
+  let result;
+  const f = await fixture(t, {
+    getContext: () => context, read: async () => shotPng,
+    getExtracts: () => [{ id: 'old', name: '3号门' }, { id: 'new', name: '通往储备站的铁路' }],
+    request: async wire => {
+      const cmd = JSON.parse(wire);
+      await fs.writeFile(cmd.captureFile, 'crop');
+      return JSON.stringify({ lines: [row('撤离点01 ' + (cmd.file ? '通往储备站的铁路' : '3号门') + ' 已开放', 10)] });
+    },
+    publish(raid, { at }) {
+      result = raid;
+      if (context.fallback) Object.assign(context, { fallback: false, startedAt: at });
+    },
+  });
+  context.directory = f.directory;
+  f.press();
+  f.live();
+  for (let i = 0; !result && i < 100; i++) await delay(5);
+  assert.deepEqual(result.entries.map(e => e.id), ['old']);
+  await f.controller.consume({ dir: f.directory, path: path.join(f.directory, 'hud.png'), at: 1300 });
+  assert.deepEqual(result.entries.map(e => e.id), ['new']);
+});

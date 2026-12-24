@@ -50,7 +50,7 @@ test('街区 OCR 用整图匹配，Scav 专属出口占多数时优先用稳定�
   assert.equal(evacuationETA(state, street, 0), 1);
   assert.equal(inferRaidRole([entries[0], entries[2]], street.extracts), null);
   const examples = [
-    ['customs', '通往储备站的铁路', '通往军事基地的铁路'], ['shoreline', 'Admin Basement', '行政楼地下室'],
+    ['customs', '通往军事基地的铁路', '通往储备站的铁路'], ['shoreline', 'Admin Basement', '行政楼地下室'],
     ['interchange', 'Emercom 检查点', 'EMERCOM 检查站'], ['reserve', '仓库密闭门', '库房密闭门'],
     ['woods', 'Scav Bunker', 'Scav地堡'], ['lighthouse', 'Industrial Zone Gates', '厂区大门'],
   ];

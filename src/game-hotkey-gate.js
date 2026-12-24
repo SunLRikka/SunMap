@@ -2,6 +2,7 @@
 
 const { normalizeAccelerator } = require('./hotkey');
 const aliases = {
+  NumpadAdd: 'numadd', NumpadSubtract: 'numsub',
   Space: 'Space', Tab: 'Tab', Enter: 'Return', NumpadEnter: 'Return', Escape: 'Escape',
   Backspace: 'Backspace', Delete: 'Delete', Insert: 'Insert', Home: 'Home', End: 'End',
   PageUp: 'PageUp', PageDown: 'PageDown', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right',

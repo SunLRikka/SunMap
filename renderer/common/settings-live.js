@@ -25,6 +25,8 @@ export const LIVE_FIELDS = [
   { sel: '#set-logs', path: 'logsPath', kind: 'str' },
   { sel: '#set-shots', path: 'screenshotsPath', kind: 'str' },
   // ---- 定位与显示 ----
+  { sel: '#set-always-show-import', path: 'alwaysShowImport', kind: 'bool' },
+  { sel: '#set-mini-spawn-guide', path: 'miniSpawnGuide', kind: 'bool' },
   { sel: '#set-auto-zoom', path: 'autoZoom', kind: 'bool' },
   { sel: '#set-pve-coop-extracts', path: 'showPveCoopExtracts', kind: 'bool' },
   { sel: '#set-sniper-normal', path: 'sniperScavNormal', kind: 'bool' },

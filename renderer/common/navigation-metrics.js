@@ -22,6 +22,11 @@ export function travelText(speed, meters, estimateSpeed = 0) {
   return (speed == null ? '--' : speed.toFixed(1)) + 'm/s · ETA ' + eta;
 }
 
+export function hideScreenshotImport(config, shots) {
+  return !config.alwaysShowImport && shots?.status === 'ok' && !!shots.path &&
+    config.positionedShotDir === shots.path;
+}
+
 export function localPlace(detail, p) {
   if (!p || !Number.isFinite(p.y)) return '';
   for (const list of [detail.roomLabels, detail.labels]) {

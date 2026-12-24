@@ -2363,6 +2363,8 @@ export class MapView {
     const screen = this.#worldToScreen(p.x, p.y);
     const ring = document.createElementNS(ns(), 'circle');
     ring.setAttribute('class', 'quest-focus');
+    const layer = this.questFloorSelection(this.questFocus);
+    if (layer && layer !== this.#resolveFloorLayer()) ring.setAttribute('opacity', '0.35');
     ring.setAttribute('cx', String(screen.x));
     ring.setAttribute('cy', String(screen.y));
     ring.setAttribute('r', '20');
@@ -2410,7 +2412,12 @@ export class MapView {
     // 小地图上的任务标记尺寸调小：区域小框/刷新点圈在雷达上太大会盖住地图
     const questBox = (this.mini ? QUEST_BOX * 0.6 : QUEST_BOX) * zoneScale;
     const spotR = (this.mini ? 4 : 6.5) * spotScale;
-    const py = this.player ? this.player.y : null;
+    const currentLayer = this.#resolveFloorLayer();
+    const offLayer = point => {
+      const layer = this.questFloorSelection(point);
+      return layer && !markerOnFloor({ floor: this.floor, player: this.player, marker: point,
+        markerLayer: layer, currentLayer });
+    };
     // 雷达：圆盘外的任务区域/刷新点不画（透明小窗最怕无谓的 DOM；主窗口 cullR=0，不裁）
     const cullR = this.#miniDiscRadius();
     const frag = document.createDocumentFragment();     // 区域面（留在最底层）
@@ -2425,8 +2432,7 @@ export class MapView {
       // 鼠标悬停能看到"是谁勾选的"（自己 + 队友，合并显示时都列出来）
       const ownerTip = item.ownersText ? `（${item.ownersText} 勾选）` : '';
       for (const z of showZones ? item.zones || [] : []) {
-        // 不在当前楼层的区域淡化（有定位时才有意义）——不隐藏，因为有些区域跨层
-        const offFloor = py != null && z.top != null && z.bottom != null && (z.top < py - 1.5 || z.bottom > py + 1.5);
+        const offFloor = offLayer(z);
         const pc = this.proj.project(z.x, z.z);
         // 地点标记（小框）在圆盘内才画；区域另按"整块包围盒是否压到圆盘"判定
         let boxNear = cullR <= 0 || Math.hypot(pc.x - this.view.cx, pc.y - this.view.cy) <= cullR + questBox;
@@ -2472,7 +2478,7 @@ export class MapView {
         box.setAttribute('fill-opacity', offFloor ? '0.14' : '0.3');
         box.setAttribute('stroke', color);
         box.setAttribute('stroke-width', '1.8');
-        if (offFloor) box.setAttribute('stroke-dasharray', '3 2');
+        if (offFloor) box.setAttribute('opacity', '0.35');
         box.setAttribute('class', 'quest-dot');
         if (z.optional) {
           box.setAttribute('stroke', '#c9a3ff');
@@ -2487,7 +2493,7 @@ export class MapView {
         });
         markFrag.appendChild(box);
         // 任务名称：先收集，循环完按距离去重再画（同一任务多个刷点挤在一起时只标最下面那个）
-        if (showNames && item.label) namePts.push({ x: sc.x, y: sc.y, label: item.label, pin: zonePin });
+        if (showNames && item.label) namePts.push({ x: sc.x, y: sc.y, label: item.label, offFloor, pin: zonePin });
       }
       for (const sp of showSpots ? item.spots || [] : []) {
         const pr = this.proj.project(sp.x, sp.z);
@@ -2506,7 +2512,9 @@ export class MapView {
         c.setAttribute('stroke-width', '1.8');
         c.setAttribute('stroke-dasharray', '4 3');
         c.setAttribute('class', 'quest-spot');
-        if (s.optional) {
+        const offFloor = offLayer(sp);
+        if (offFloor) c.setAttribute('opacity', '0.35');
+        if (sp.optional) {
           c.setAttribute('stroke', '#c9a3ff');
           c.setAttribute('stroke-dasharray', '1 3');
         }
@@ -2517,7 +2525,7 @@ export class MapView {
           if (this.onQuestClick) this.onQuestClick(item, sp);
         });
         markFrag.appendChild(c);
-        if (showNames && item.label) namePts.push({ x: s.x, y: s.y, label: item.label, pin: spotPin });
+        if (showNames && item.label) namePts.push({ x: s.x, y: s.y, label: item.label, offFloor, pin: spotPin });
       }
     }
     // ---- 任务名称（用户 2026-11-26）----
@@ -2537,6 +2545,7 @@ export class MapView {
         t.setAttribute('y', String(p.y + (this.mini ? 11 : 16)));   // 图标正下方
         t.setAttribute('text-anchor', 'middle');
         t.setAttribute('class', 'quest-name');
+        if (p.offFloor) t.setAttribute('opacity', '0.35');
         t.setAttribute('font-size', this.mini ? '9' : '11.5');
         t.setAttribute('fill', '#fde68a');
         // 描边 + paint-order：文字压在任务图标或深色地图上都看得清
@@ -3944,8 +3953,8 @@ export class MapView {
     const context = { ...this.raidContext, mode };
     faction = context.raidRole || faction;
     const candidates = this.markerCache.filter(m => m.extractIds && raidExtractAllowed(m, context));
-    const manual = fixed && candidates.find(m => m.x === fixed.x && m.z === fixed.z &&
-      (context.raidRole !== 'scav' || !statuses || ['available', 'conditional'].includes(raidExtractStatus(statuses, m.extractIds))));
+    const manual = fixed && candidates.find(m => m.available !== false && m.x === fixed.x && m.z === fixed.z &&
+      (!statuses || ['available', 'conditional'].includes(raidExtractStatus(statuses, m.extractIds))));
     const choices = manual ? [manual] : preferredExits(candidates.filter(m =>
       statuses || m.group === 'extract_shared' || m.group === 'extract_' + faction)
       .map(marker => ({ ...marker, marker, status: raidExtractStatus(statuses, marker.extractIds) })));
@@ -4082,6 +4091,13 @@ export class MapView {
   }
 
   floorForMarker(marker) { return this.#markerFloorLayer(marker); }
+
+  questFloorSelection(point) {
+    const y = Number.isFinite(point.y) ? point.y : (point.bottom + point.top) / 2;
+    if (!Number.isFinite(y) && !point.wikiFloorLayer) return null;
+    const layer = this.#markerFloorLayer({ ...point, y });
+    return this.floors.some(f => f.key === layer) ? layer : null;
+  }
 
   markerFloorSelection(marker) {
     if (!Number.isFinite(marker.y) && !marker.wikiFloorLayer) return null;

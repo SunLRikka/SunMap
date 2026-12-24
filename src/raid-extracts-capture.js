@@ -24,7 +24,7 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFac
   schedule = setTimeout, cancel = clearTimeout }) {
   // On December 12, 2026, the game PNG reached the watcher about 2.4 s
   // after OO. Leave enough time for PNG encoding and watcher dispatch.
-  const shotWindowMs = 3000;
+  const shotWindowMs = 5000;
   const liveWindowMs = 1500;
   let active;
   const readsInFlight = new Map();
@@ -147,6 +147,14 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFac
       if (entries.length && !job.clockOnly) {
         if (!live) job.filePublished = true;
         publish({ mapId: job.mapId, entries, ...(transitIds?.length ? { transitIds } : {}) }, { at, seconds, fallback: job.fallback });
+        // 无日志时实时帧会创建 OCR 战局，同一次 OO 的文件仍须能覆盖该帧。
+        if (live && job.fallback && active === job) {
+          const after = getContext();
+          if (after?.startedAt === at && after.mapId === job.mapId && after.session === job.session) {
+            job.startedAt = at;
+            job.fallback = after.fallback;
+          }
+        }
       }
       const lines = Array.isArray(result?.lines) ? result.lines.length : 0;
       const duration = now() - job.at;

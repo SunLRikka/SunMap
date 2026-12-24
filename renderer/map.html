@@ -462,11 +462,11 @@
             <div class="hint" id="set-route-toggle-hint"></div>
             <label class="row">完成最近目标 <input id="set-route-complete" type="text" placeholder="F8"><button type="button" id="set-route-complete-capture">捕获</button></label>
             <div class="hint" id="set-route-complete-hint"></div>
-            <label class="row"><input type="checkbox" id="set-mini-size-keys" /> 启用 = / - 调节雷达大小</label>
-            <label class="row">雷达变大 <input id="set-mini-size-up" type="text" placeholder="=" />
+            <label class="row"><input type="checkbox" id="set-mini-size-keys" /> 启用小键盘 + / - 调节雷达大小</label>
+            <label class="row">雷达变大 <input id="set-mini-size-up" type="text" placeholder="小键盘 +" />
               <button type="button" id="set-mini-size-up-capture">捕获</button>
             </label>
-            <label class="row">雷达变小 <input id="set-mini-size-down" type="text" placeholder="-" />
+            <label class="row">雷达变小 <input id="set-mini-size-down" type="text" placeholder="小键盘 -" />
               <button type="button" id="set-mini-size-down-capture">捕获</button>
             </label>
             <div class="hint">点击「捕获」后按下新快捷键，按 Esc 取消。</div>
@@ -523,6 +523,7 @@
         <div class="settings-grid">
           <section class="settings-card">
             <h3>定位与显示</h3>
+            <label class="row row-check"><input type="checkbox" id="set-always-show-import" /> 常显导入截图按钮</label>
             <label class="row row-check"><input type="checkbox" id="set-auto-zoom" /> 定位后自动缩放</label>
             <label class="row row-check"><input type="checkbox" id="set-task-colors" /> 用不同颜色区分任务</label>
             <label class="row">其它楼层的标记
@@ -591,6 +592,8 @@
               <label class="row">雷达形状 <select id="set-mini-shape"><option value="circle">圆形</option><option value="square">方形</option></select></label>
               <label class="row"><input type="checkbox" id="set-mini-auto-center" /> 定位后自动居中</label>
               <label class="row"><input type="checkbox" id="set-mini-nearest-extract"> 未规划路线时，小雷达指向最近可用撤离点（优先稳定点）</label>
+              <label class="row"><input type="checkbox" id="set-mini-spawn-guide" /> 附近刷点提醒 · 雷达显示攻略图</label>
+              <div class="hint">距刷点 35 米内自动显示，优先顺路下一站。主键盘 − / = 翻图，反引号（&#96;）标记本局已找过。</div>
               <label class="row"><input type="checkbox" id="set-mini-auto-zoom" /> 雷达自动缩放</label>
               <label class="row"><input type="checkbox" id="set-mini-avoid" /> 游戏前台显示指针时避让</label>
               <label class="row">避让方式 <select id="set-mini-avoid-style"><option value="hide">完全隐藏</option><option value="fade">半透明并穿透鼠标</option></select></label>

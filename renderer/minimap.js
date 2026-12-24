@@ -341,7 +341,21 @@ function centerOnMap(scaleOverride) {
 
 let fallbackConfig;
 
+const guidePanel = document.getElementById('mini-guide');
+const guideImage = document.getElementById('mini-guide-image');
+guideImage.onerror = () => { guidePanel.hidden = true; };
+function renderRadarGuide(state) {
+  const guide = state.miniGuide;
+  guidePanel.hidden = !guide || !state.position || guide.mapId !== state.mapId || guide.epoch !== state.questEpoch;
+  if (guidePanel.hidden) return;
+  if (guideImage.getAttribute('src') !== guide.src) guideImage.src = guide.src;
+  else if (guideImage.complete && !guideImage.naturalWidth) guidePanel.hidden = true;
+  document.getElementById('mini-guide-label').textContent = guide.label;
+  document.getElementById('mini-guide-controls').textContent = `−  ${guide.index}/${guide.count}  =   ·   反引号 已找过`;
+}
+
 async function applyState(s, superseded) {
+  renderRadarGuide(s);
   if (s.config === undefined) {
     fallbackConfig ??= api.getConfig().catch(() => ({}));
     s = { ...s, config: await fallbackConfig };

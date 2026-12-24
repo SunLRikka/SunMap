@@ -26,9 +26,9 @@ function evacuationETA({ position, trail, raidExtracts, mapId, localRoute, raidR
   const fixed = route?.fixedExit && route.points.at(-1);
   if (fixed) {
     const atEnd = all.filter(e => Math.hypot(e.position.x - fixed.x, e.position.z - fixed.z) < 3);
-    const usable = atEnd.some(e => candidates.includes(e) && (raidRole !== 'scav' || !available ||
+    const usable = atEnd.some(e => candidates.includes(e) && e.available !== false && (!available ||
       available.some(r => r.id === e.id && ['available', 'conditional'].includes(r.status))));
-    if (usable || (!atEnd.length && raidRole !== 'scav')) return distance(fixed) / pace;
+    if (usable || (!atEnd.length && !available && raidRole !== 'scav')) return distance(fixed) / pace;
   }
   const exits = preferredExits(candidates.filter(e => available || ['shared', side].includes(factionKind(e)))
     .map(e => ({ ...e, status: available ? available.find(r => r.id === e.id)?.status || 'absent' : null })));

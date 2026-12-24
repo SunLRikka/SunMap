@@ -158,7 +158,7 @@ function parseLogLine(line) {
   //    进图那一刻没有这一行，所以它是日志里最干净的"本局结束"信号
   //    （GameEnded / EndOfRaid 这类明确的结束行在 134 个会话里一次都没出现）。
   //    启动游戏、切换档案时也会有，所以调用方要结合"当前是否在局内"再判断。
-  if (/\|application\|(?:CompleteSelectedProfile|GameEnded|EndOfRaid|GameStopped|MainMenuShown|ShowMainMenu|ReturnToMainMenu|MainMenu)\b/.test(line)) {
+  if (/\|application\|\s*(?:CompleteSelectedProfile|GameEnded|EndOfRaid|GameStopped|GameFinished|RaidEnded|LeaveRaid|ExitRaid|MainMenuShown|ShowMainMenu|ReturnToMainMenu|MainMenu|MainMenuScreen(?:\.Show)?|GameState\s*[:=]\s*(?:MainMenu|InMenu|OutOfRaid))\b/i.test(line)) {
     return { type: 'profile-selected', ts };
   }
 
