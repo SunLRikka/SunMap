@@ -78,7 +78,8 @@ const { planTaskNeeds, clearTaskPlan } = require('./src/quest-planning');
 const { createCustomQuestProgressStore } = require('./src/custom-quest-progress');
 const annotations = require('./src/annotations');
 const { TRAY_ICON_PNG_B64 } = require('./src/tray-icon');
-const { readJsonFile } = require('./src/json-file');
+const { readJsonObject } = require('./src/json-file');
+const { createSettingsWriter } = require('./src/settings-writer');
 const { LogWatcher, sessionDirTime } = require('./src/log-watcher');
 const { detectPrestige, STARTER_QUESTS } = require('./src/prestige');
 const { loadPrestigeByMode, updatePrestige, resetPrestigeProgress, keepCurrentProgress } = require('./src/prestige-state');
@@ -96,11 +97,10 @@ const { createBackpackHud, backpackHudBounds, savedBackpackHudBounds, backpackGr
 const { MAP_HOTKEY_DEFAULTS, migrateMapHotkeys, mergeHotkeyEnabled, isHotkeyEnabled, hotkeyEnabledPatch } = require('./src/hotkey-enabled');
 const { createRaidScreenshotJob } = require('./src/raid-screenshot-job');
 const { windowSnapshot, dispatchShot, healthAnchor } = require('./src/shot-pipeline');
-const { detectBackpackRegions, analyzeBackpackImage, bestBackpackPrice } = require('./src/backpack-value');
-const { canValue, detectHealth, mascotEnabled, normalizeMascotSettings, MASCOT_SWITCHES,
+const { analyzeBackpackImage, bestBackpackPrice } = require('./src/backpack-value');
+const { canValue, mascotEnabled, normalizeMascotSettings, MASCOT_SWITCHES,
   DEFAULT_HEALTH_COOLDOWN, healthStatuses } = require('./src/raid-mascots');
-const { readHealthPage } = require('./src/health-page-reader');
-const { healthReactions } = require('./src/health-page');
+const { scanFrame, scanInWorker } = require('./src/backpack-worker');
 const { BACKPACK_RESULT_CHANNEL, BACKPACK_DISMISS_CHANNEL, DEFAULT_BACKPACK_SETTINGS, normalizeBackpackSettings } = require('./src/backpack-value-contract');
 const { stripRetiredSettings } = require('./src/settings-migration');
 const { createRaidAlerts, MIN_LEAD_SEC, MAX_LEAD_SEC } = require('./src/raid-alerts');
@@ -734,6 +734,7 @@ function relaunchApp(opts = {}) {
   const args = [...flags, '--relaunched-child', ...(!app.isPackaged ? [app.getAppPath()] : []),
     ...sourceArgs.filter((arg) => !flags.has(arg))];
   const cwd = app.isPackaged ? path.dirname(exe) : app.getAppPath();
+  try { flushAnnotations(); } catch {}
   try { flushSettingsSync(); } catch {}
   try { fs.rmSync(RUNNING_FLAG, { force: true }); } catch {}
   try { app.releaseSingleInstanceLock(); } catch {}
@@ -1010,18 +1011,20 @@ const ANNOTATIONS_FILE = path.join(app.getPath('userData'), 'annotations.json');
 // 关键是**别再用系统的 %TEMP%**，这样里面的一切都是我们自己的，清起来不会误伤别人。
 const OCR_TMP_DIR = path.join(app.getPath('userData'), 'ocr-tmp');
 // 任务截图临时目录也放纯 ASCII 路径：Paddle 子进程的 stdin 在中文用户名下可能把
-// C:\Users\张默涵\... 解成乱码，导致 Image.open 失败。放 ProgramData 后旧 helper 也能读。
+// %USERPROFILE%\... 解成乱码，导致 Image.open 失败。放 ProgramData 后旧 helper 也能读。
 const QUEST_SHOT_TMP_ROOT = (() => {
   const programData = process.env.ProgramData || 'C:\\ProgramData';
   const candidate = path.join(programData, 'SunMap', 'quest-shot');
   return /^[\x00-\x7F]+$/.test(candidate) ? candidate : 'C:\\SunMapCache\\quest-shot';
 })();
 let annoSaveTimer = null;
+let annoDirty = false;
 function flushAnnotations() {
-  if (!annoSaveTimer) return;
+  if (!annoDirty) return;
   clearTimeout(annoSaveTimer);
   annoSaveTimer = null;
-  annotations.save(ANNOTATIONS_FILE);
+  if (annotations.save(ANNOTATIONS_FILE)) annoDirty = false;
+  else appLog('[annotations] 标注保存失败，已保留原文件，请检查文件格式及目录权限');
 }
 
 // ---------------------------------------------------------------------------
@@ -3346,7 +3349,7 @@ function loadSettings() {
   const defaults = settingsDefaults();
   let merged = defaults;
   try {
-    const raw = stripRetiredSettings(readJsonFile(SETTINGS_FILE));
+    const raw = stripRetiredSettings(readJsonObject(SETTINGS_FILE));
     // 仅迁移旧版默认键，升级后仍允许用户重新指定主键盘。
     if (!raw.miniSizeKeysMigrated) {
       if (raw.miniSizeUpHotkey === '=') raw.miniSizeUpHotkey = defaults.miniSizeUpHotkey;
@@ -3362,7 +3365,15 @@ function loadSettings() {
       labelToggles: { ...defaults.labelToggles, ...(raw.labelToggles || {}) },
       room: { ...defaults.room, ...(raw.room || {}) },
     };
-  } catch {}
+  } catch (error) {
+    // 启动会自动保存迁移结果，不能把读取失败的旧存档当成首次使用。
+    if (error.code !== 'ENOENT') {
+      settingsReadFailed = true;
+      // 无法确认用户是否关闭了自动删除，不能按新安装的默认值清理截图。
+      merged.autoDeleteScreenshots = false;
+      appLog('[settings] 设置读取失败，已暂停本次运行的设置写入，请检查文件后重启');
+    }
+  }
   // 身份标识第一次用的时候生成一次就固定下来：换房间/重连/重启后颜色和图例勾选不会跳
   if (!/^[A-Za-z0-9_-]{4,40}$/.test(String(merged.room.peerId || ''))) {
     merged.room.peerId = randomPeerId();
@@ -3494,52 +3505,24 @@ function loadSettings() {
 // 网络盘、或者被杀软实时扫描），一次同步写盘能把主进程卡几百毫秒到一秒。
 // 主进程一卡，整个窗口的鼠标键盘事件全排队 —— 用户看到的就是"点一下，整台机器像卡死一秒，
 // 然后自己好了"（而且跟点哪儿、雷达开不开都没关系）。
-// 现在：同一轮里的多次改动合并成一次；写盘走异步 API（在线程池里做），事件循环永远不被挡住。
-let settingsSaveTimer = null;
-let settingsSaving = false;
-let settingsDirty = false;
-const SETTINGS_SAVE_DELAY = 80; // 合并窗口：连点几下只落一次盘
-
-function settingsBody() {
-  try { return JSON.stringify(customQuestProgress.forDisk(settings), null, 2); }
-  catch (error) { appLog(`[custom-quests] 保存失败: ${error.message}`); return null; }
-}
-
-function scheduleSettingsSave() {
-  if (settingsSaveTimer || settingsSaving) return;
-  settingsSaveTimer = setTimeout(settingsPump, SETTINGS_SAVE_DELAY);
-  // 别让这个定时器拖住进程退出（退出前有 flushSettingsSync 兜底）
-  if (settingsSaveTimer.unref) settingsSaveTimer.unref();
-}
-
-async function settingsPump() {
-  settingsSaveTimer = null;
-  if (settingsSaving || !settingsDirty) return;
-  settingsDirty = false;
-  const body = settingsBody();
-  if (body == null) return;
-  settingsSaving = true;
-  try { await fs.promises.writeFile(SETTINGS_FILE, body); } catch {}
-  settingsSaving = false;
-  // 写这一份的期间又改过：再排一次，保证"最后一次状态"一定落盘
-  if (settingsDirty) scheduleSettingsSave();
-}
+// 同一轮的改动合并，写入和刷盘异步完成，只在最后替换文件名。
+let settingsReadFailed = false;
+const settingsWriter = createSettingsWriter({
+  file: SETTINGS_FILE, log: message => appLog(message),
+  serialize() {
+    if (settingsReadFailed) return null;
+    try { return JSON.stringify(customQuestProgress.forDisk(settings), null, 2); }
+    catch (error) { appLog(`[custom-quests] 保存失败: ${error.message}`); return null; }
+  },
+});
 
 function saveSettings() {
-  settingsDirty = true;
-  // 配置改了：下一次广播必须带上完整 config（否则渲染层会一直沿用旧设置）。
-  // 用 var 声明见下面的说明，这里只保证赋值不抛。
   configDirty = true;
-  scheduleSettingsSave();
+  settingsWriter.request();
 }
 
-/** 退出兜底：把还没落盘的改动同步写一次（这时候已经不在乎阻塞了） */
 function flushSettingsSync() {
-  if (settingsSaveTimer) { clearTimeout(settingsSaveTimer); settingsSaveTimer = null; }
-  if (!settingsDirty) return;
-  settingsDirty = false;
-  const body = settingsBody();
-  if (body != null) { try { fs.writeFileSync(SETTINGS_FILE, body); } catch {} }
+  settingsWriter.flush();
 }
 
 // ---- 卡顿探针：主进程事件循环一旦被同步调用拖住，整个窗口的鼠标键盘都会排队 ----
@@ -4837,6 +4820,19 @@ async function handleAvoidKey(at) {
   await pollMiniAvoidance();
 }
 
+function syncMiniPolling() {
+  const visible = miniVisibleForHotkeys();
+  if (visible && settings?.miniAvoid) {
+    avoidTimer ??= setInterval(pollMiniAvoidance, 150);
+  } else {
+    clearInterval(avoidTimer);
+    avoidTimer = null;
+    if (avoiding) setMiniAvoidance(null);
+  }
+  if (!visible) stopMiniUnlockWatch();
+  else if (!avoiding && settings.miniClickThrough && !miniUnlockTimer) startMiniUnlockWatch();
+}
+
 async function pollMiniAvoidance() {
   if (avoidPolling) return;
   avoidPolling = true;
@@ -4846,7 +4842,7 @@ async function pollMiniAvoidance() {
     const foreground = enabled && await gameForegroundNow();
     // SunMapWindowState 的 mouse 命令用 GetCursorInfo 返回指针是否隐藏。
     const locked = foreground === true ? await mouseLockedNow() : null;
-    if (win !== miniWin) return;
+    if (win !== miniWin || !avoidTimer || !settings?.miniAvoid || !miniVisibleForHotkeys()) return;
     setMiniAvoidance(miniAvoid.mode({ enabled, foreground, locked, now: Date.now(),
       style: settings?.miniAvoidStyle, dragging: !!(miniDrag || miniPan) }));
   } finally { avoidPolling = false; }
@@ -4885,9 +4881,9 @@ function stopMiniUnlockWatch() {
 /** 锁定（点击穿透）期间轮询光标：放在雷达上显示按钮，只在小条上才接管鼠标 */
 function startMiniUnlockWatch() {
   stopMiniUnlockWatch();
-  if (!miniAlive() || !settings.miniClickThrough) return;
+  if (!miniVisibleForHotkeys() || !settings.miniClickThrough) return;
   miniUnlockTimer = setInterval(() => {
-    if (!miniAlive() || !settings.miniClickThrough) return stopMiniUnlockWatch();
+    if (!miniVisibleForHotkeys() || !settings.miniClickThrough) return stopMiniUnlockWatch();
     try {
       const b = miniWin.getBounds();
       const c = screen.getCursorScreenPoint();
@@ -5485,17 +5481,17 @@ function createMainWindow() {
     return m ? { w: Number(m[1]), h: Number(m[2]) } : null;
   })();
 
-  const { restoreLayout, rememberLayout } = require('./src/main-window-layout');
+  const { restoreLayout, rememberLayout, windowLimits } = require('./src/main-window-layout');
   const restored = !recSize && restoreLayout(settings.mainLayout, screen.getAllDisplays(), screen.getPrimaryDisplay());
   const maximize = !recSize && (!restored || settings.mainLayout.maximized);
   const windowStrip = process.platform === 'win32' && !recSize;
   mainWin = new BrowserWindow({
-    width: recSize ? recSize.w : Math.min(1600, Math.max(1100, wa.width - 80)),
-    height: recSize ? recSize.h : Math.min(1000, Math.max(700, wa.height - 80)),
+    width: recSize ? recSize.w : Math.min(wa.width, 1600, Math.max(1100, wa.width - 80)),
+    height: recSize ? recSize.h : Math.min(wa.height, 1000, Math.max(700, wa.height - 80)),
     ...restored,
     ...(windowStrip ? { titleBarStyle: 'hidden',
       titleBarOverlay: { color: '#101822', symbolColor: '#b8e5f0', height: 32 } } : {}),
-    minWidth: 900, minHeight: 560,
+    ...windowLimits(restored ? screen.getDisplayMatching(restored) : screen.getPrimaryDisplay()),
     backgroundColor: '#0b0e13',
     title: APP_TITLE,
     show: false, // 等第一帧画好再 show，避免切换时闪白
@@ -6378,10 +6374,10 @@ function createMiniWindow(reason = 'startup') {
   const selfWin = miniWin;
   miniWin.on('closed', () => {
     if (miniWin !== selfWin) { miniLog('closed (已被新窗口替换，忽略)'); return; }
-    miniLog('closed'); stopMiniDrag('closed'); stopMiniPan('closed'); stopMiniUnlockWatch(); miniWin = null; miniHidden = false; broadcastMiniStatus();
+    miniLog('closed'); stopMiniDrag('closed'); stopMiniPan('closed'); stopMiniUnlockWatch(); miniWin = null; miniHidden = false; syncMiniPolling(); broadcastMiniStatus();
   });
-  miniWin.on('hide', () => { miniHidden = true; stopMiniDrag('hide'); stopMiniPan('hide'); miniLog('hide'); broadcastMiniStatus(); });
-  miniWin.on('show', () => { miniHidden = false; miniLog('show'); miniReassert(); });
+  miniWin.on('hide', () => { miniHidden = true; syncMiniPolling(); stopMiniDrag('hide'); stopMiniPan('hide'); miniLog('hide'); broadcastMiniStatus(); });
+  miniWin.on('show', () => { miniHidden = false; syncMiniPolling(); miniLog('show'); miniReassert(); });
   miniWin.on('minimize', () => { miniLog('minimize -> restore'); try { miniWin.restore(); } catch {} });
   miniWin.on('moved', () => {
     // 非拖动路径（系统/其他代码）移动后也记住位置
@@ -6602,13 +6598,13 @@ function openLibrary(opts) {
     else if (goto) libraryWin.webContents.send('library:goto', goto);
     return libraryWin;
   }
-  const { restoreLayout, rememberLayout } = require('./src/main-window-layout');
+  const { restoreLayout, rememberLayout, windowLimits } = require('./src/main-window-layout');
   const limits = { minWidth: 940, minHeight: 600 };
   const primary = screen.getPrimaryDisplay();
   const restored = restoreLayout(settings.libraryLayout, screen.getAllDisplays(), primary, limits);
   libraryWin = new BrowserWindow({
     width: Math.min(1240, primary.workArea.width), height: Math.min(840, primary.workArea.height),
-    ...restored, ...limits,
+    ...restored, ...windowLimits(restored ? screen.getDisplayMatching(restored) : primary, limits),
     ...(process.platform === 'win32' ? { titleBarStyle: 'hidden',
       titleBarOverlay: libraryTitleBarOverlay(settings.libraryTheme) } : {}),
     backgroundColor: settings.libraryTheme === 'wiki' ? '#f1f4f7' : '#0b0e13',
@@ -6618,7 +6614,7 @@ function openLibrary(opts) {
   pendingLibraryGoto = goto;
   const win = libraryWin;
   if (restored && settings.libraryLayout.maximized) win.maximize();
-  rememberLayout(win, screen, layout => { settings.libraryLayout = layout; saveSettings(); });
+  rememberLayout(win, screen, layout => { settings.libraryLayout = layout; saveSettings(); }, limits);
   win.on('closed', () => {
     if (libraryWin === win) { libraryWin = null; pendingLibraryGoto = null; }
   });
@@ -6890,18 +6886,33 @@ async function locateBackpackGrid(originalSize, context, healthOnly = false) {
   } catch { return null; }
 }
 
-async function runBackpackAnalysis(bytes, context) {
+async function runBackpackAnalysis(bytes, context, signal) {
+  const started = performance.now();
   const original = nativeImage.createFromBuffer(bytes);
   if (original.isEmpty()) return { reason: '图片解码失败', failed: true };
   // Slot borders are only a few pixels wide. Locate them before interpolation
   // blends their colors, then map every OCR crop to the 1080p frame.
   const source = centerOcrFrame(original);
   const { width, height } = source.getSize();
-  const pixels = source.toBitmap();
-  if (mascotEnabled(settings, 'mascotHealth')) {
-    const frame = { width, height, pixels };
-    const page = readHealthPage(frame);
-    const alerts = page ? healthReactions(page) : detectHealth(frame);
+  const options = { health: mascotEnabled(settings, 'mascotHealth'), inventory: !context.healthOnly && canValue(settings),
+    excludedEquipment: context.excludedEquipment, inRaid: context.isInRaid };
+  const frame = { width, height, pixels: source.toBitmap() };
+  const decoded = performance.now();
+  let scanned;
+  try {
+    scanned = await scanInWorker(unpackedPath(path.join(__dirname, 'src', 'backpack-worker.js'), app.isPackaged),
+      frame, options, signal);
+  } catch (error) {
+    if (signal?.aborted) return { reason: '背包估值已取消' };
+    appLog('[backpack] 检测线程不可用，回退到本地检测');
+    if (!frame.pixels.byteLength) frame.pixels = source.toBitmap();
+    scanned = { ...scanFrame(frame, options), pixels: frame.pixels };
+  }
+  const detected = performance.now();
+  if (detected - started > 150) appLog(`[backpack] 解码 ${Math.round(decoded - started)}ms 检测 ${Math.round(detected - decoded)}ms`);
+  const { alerts, page, detection } = scanned;
+  const pixels = Buffer.from(scanned.pixels.buffer, scanned.pixels.byteOffset, scanned.pixels.byteLength);
+  if (alerts) {
     if (page && !alerts.length) return { reason: '健康页没有可确认的提示', nonBackpack: true };
     if (alerts.length) {
       const gridLayout = await locateBackpackGrid(original.getSize(), context, true);
@@ -6915,10 +6926,7 @@ async function runBackpackAnalysis(bytes, context) {
     }
   }
   if (context.healthOnly || !canValue(settings)) return { reason: '未检测到身体异常', nonBackpack: true };
-  const detection = detectBackpackRegions({ width, height, pixels }, {
-    excludedEquipment: context.excludedEquipment,
-    inRaid: context.isInRaid,
-  });
+  if (!detection || signal?.aborted) return { reason: '背包估值已取消' };
   if (detection.status !== 'inventory') return { reason: '未检测到背包', nonBackpack: true, noItems: true };
   const gridLayout = await locateBackpackGrid(original.getSize(), context);
   if (!canValue(settings) || !canAnalyzeBackpack(context)) return { reason: '背包估值已取消' };
@@ -6944,22 +6952,22 @@ async function runBackpackAnalysis(bytes, context) {
       return { ...decorated, gridLayout, display: backpackDisplaySettings(),
         rows: decorated.rows.map(row => ({ ...row, purchaseQuotes: purchase(econById.get(row.itemId)) })) };
     };
-    const payload = await analyzeBackpackImage({ width, height, pixels, detection, byText: econByText,
+    const payload = await analyzeBackpackImage({ width, height, pixels, detection, signal, byText: econByText,
       mode: context.mode, threshold: context.threshold, getNeeds: backpackNeeds, loadItemIcon: loadStashItemIcon,
       protectFirNeeds: context.protectFirNeeds, protectNonFirNeeds: context.protectNonFirNeeds,
       pricing: { strategy: settings.backpackStrategy, preferManual: settings.backpackPreferManual,
         manual: settings.backpackPrices },
       backpackIgnoreInsured: settings.backpackIgnoreInsured,
       onProvisional: provisional => {
-        if (canValue(settings) && canAnalyzeBackpack(context)) backpackHud.show({ payload: decorate(provisional), context });
+        if (!signal?.aborted && canValue(settings) && canAnalyzeBackpack(context)) backpackHud.show({ payload: decorate(provisional), context });
       },
       ocrBox: async box => {
-        if (!canValue(settings) || !canAnalyzeBackpack(context) || Date.now() >= deadline) throw new Error('Backpack OCR expired');
+        if (signal?.aborted || !canValue(settings) || !canAnalyzeBackpack(context) || Date.now() >= deadline) throw new Error('Backpack OCR expired');
         return readCrop(mapOcrBox(box, { width, height }, normalizedSize));
       },
     });
     if (!canValue(settings)) return { reason: '背包估值已关闭', nonBackpack: true };
-    if (canAnalyzeBackpack(context)) broadcast({ recentBackpack: { mode: context.mode,
+    if (!signal?.aborted && canAnalyzeBackpack(context)) broadcast({ recentBackpack: { mode: context.mode,
       ids: [...new Set(payload.rows.map(row => row.itemId).filter(Boolean))] } });
     return { payload: decorate(payload), context };
   } finally {
@@ -8024,13 +8032,11 @@ async function applyUpdateAndRestart() {
       throw error;
     }
     failure = 'extract-failed';
-    const ex = updateApply.extractTo(zip, stagingDir);
-    if (!ex.ok) throw new Error('解压失败：' + ex.error);
-    appLog(`[update] 已解压 ${ex.files.length} 个文件到暂存目录`);
-
-    failure = 'plan-failed';
-    const built = updateApply.buildPlan(stagingDir, targetDir);
-    if (!built.ok) throw new Error('生成替换计划失败：' + built.error);
+    const built = await updateApply.prepareInstall(zip, stagingDir, targetDir);
+    if (!built.ok) {
+      failure = built.stage || 'extract-failed';
+      throw new Error(built.error);
+    }
 
     failure = 'runner-failed';
     // 更新器本体：electron-builder 把它放在 `resources/updater/sunmap-updater.exe`
@@ -8068,10 +8074,10 @@ async function applyUpdateAndRestart() {
     child.unref();
     appLog(`[update] 已启动更新器 pid=${child.pid}，本进程即将退出`);
 
-    // 给渲染层一点时间显示"正在重启"，然后硬退出（不要走 quit 的清理流程，
-    // 那会写配置和日志，和更新器抢文件句柄）
-    // 直至退出都保持安装锁，避免重复启动更新器。
+    // app.exit 跳过 before-quit。更新器会等本进程退出，先保存最后一笔改动。
     setTimeout(() => {
+      flushAnnotations();
+      flushSettingsSync();
       try { app.exit(0); } catch { process.exit(0); }
     }, 350);
     return { ok: true, state: updateState() };
@@ -8494,6 +8500,7 @@ function setupIpc() {
     syncWatchers();
     const tWatch = Date.now();
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'miniClickThrough')) applyMiniClickThrough();
+    if (patch && Object.hasOwn(patch, 'miniAvoid')) syncMiniPolling();
     // 进图倒计时提示的"提前几秒"：立刻生效（不用重开日志监听）
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'alertLeadSec') && raidAlerts) raidAlerts.setLeadSec(patch.alertLeadSec);
     // 自动开图开关：立刻生效（关掉时状态机自己复位，不会残留"以为在匹配"的状态）
@@ -9055,6 +9062,7 @@ function setupIpc() {
   ipcMain.handle('annotations:get', () => annotations.get());
   ipcMain.handle('annotations:set', (_e, data) => {
     const next = annotations.set(data);
+    annoDirty = true;
     clearTimeout(annoSaveTimer);
     annoSaveTimer = setTimeout(flushAnnotations, 500);
     // 标注变了要让小地图知道：雷达只在收到这个时间戳变化时才去重取（不做每秒 IPC）
@@ -10305,7 +10313,7 @@ app.whenReady().then(async () => {
   syncLocalServer(); // 本机服务端（默认关：勾了「开机自动开房」才会起）
   if (settings.miniVisible) createMiniWindow('startup');
   startMiniWatchdog();
-  avoidTimer = setInterval(pollMiniAvoidance, 150);
+  syncMiniPolling();
   startInputHook(); // 钩子常驻：启动装一次、退出卸（按需启停会让全屏游戏按 F3 掉焦点）
 
   // OCR 查价（快捷键可在设置页改，默认 F3）：截取鼠标上方小区域识别物品名，查跳蚤价+商人价
@@ -10395,6 +10403,8 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
+// 窗口 close 仍可能在 before-quit 后记下最后的位置。
+app.on('will-quit', flushSettingsSync);
 app.on('before-quit', () => {
   reallyQuit = true;
   destroyAppTray();

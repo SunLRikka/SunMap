@@ -99,9 +99,9 @@ function applyHarness() {
     update, updateState: () => ({ ...update }), pushUpdateState() {}, appLog() {}, path,
     app: { isPackaged: true }, process: { execPath: 'SunMap.exe', resourcesPath: 'resources' },
     UPDATE_DIR: 'updates', fs: { existsSync: () => true, mkdirSync() {}, copyFileSync() {}, writeFileSync() {}, promises: { unlink: async () => {} } },
-    updateApply: { extractTo: () => ({ ok: true, files: [] }), buildPlan: () => ({ ok: true, plan: { write: [], remove: [], keep: [] } }) },
+    updateApply: { prepareInstall: async () => ({ ok: true, plan: { write: [], remove: [], keep: [] } }) },
     require: name => name === 'child_process' ? { spawn: () => child } : { hashFile: async () => 'digest' },
-    setTimeout: () => { mock.scheduled = true; },
+    setTimeout: callback => { mock.scheduled = true; mock.exitTimer = callback; },
   };
   return { apply: vm.runInNewContext(`(${fn})`, mock), child, mock, update };
 }
@@ -121,6 +121,12 @@ test('更新器启动失败时不退出或泄露路径，再次启动成功后�
   assert.equal((await retry).ok, true);
   assert.equal(mock.scheduled, true);
   assert.equal((await apply()).error, 'busy');
+  const calls = [];
+  mock.flushAnnotations = () => calls.push('annotations');
+  mock.flushSettingsSync = () => calls.push('settings');
+  mock.app.exit = () => calls.push('exit');
+  mock.exitTimer();
+  assert.deepEqual(calls, ['annotations', 'settings', 'exit']);
 });
 
 test('安装前签名校验失败会删除候选包并阻止解压', async () => {
@@ -128,7 +134,7 @@ test('安装前签名校验失败会删除候选包并阻止解压', async () =>
   update.verifyReady = async () => { throw new Error('signature-file-mismatch'); };
   let removed;
   mock.fs.promises.unlink = async file => { removed = file; };
-  mock.updateApply.extractTo = () => assert.fail('验签失败后不应解压');
+  mock.updateApply.prepareInstall = () => assert.fail('验签失败后不应解压');
   assert.equal((await apply()).error, 'signature-file-mismatch');
   assert.equal(removed, 'release.zip');
   assert.equal(update.ready, null);
@@ -136,7 +142,7 @@ test('安装前签名校验失败会删除候选包并阻止解压', async () =>
 
 test('下载文件丢失时清除待安装状态，解压失败时允许重试', async () => {
   const { apply, mock, update } = applyHarness();
-  mock.updateApply.extractTo = () => ({ ok: false, error: 'private path' });
+  mock.updateApply.prepareInstall = () => ({ ok: false, error: 'private path' });
   assert.equal((await apply()).error, 'extract-failed');
   assert.equal(update.ready, 'release.zip');
   mock.fs.existsSync = () => false;

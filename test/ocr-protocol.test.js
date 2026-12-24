@@ -84,7 +84,7 @@ test('两端哨兵字符串必须一致，且 Python 每条响应都发哨兵', 
 
 test('stdin 也必须 UTF-8：中文用户名路径不能被 GBK 解成乱码', () => {
   // 2026-11-17 用户反馈：识物可以，添加任务不行。日志里截图路径是
-  // C:\Users\张默涵\AppData\Local\Temp\...，Node 写 UTF-8，Python 默认 stdin 是 GBK，
+  // %USERPROFILE%\AppData\Local\Temp\...，Node 写 UTF-8，Python 默认 stdin 是 GBK，
   // PIL 打开乱码路径失败 -> 每张图都返回空。必须把 stdin 也包成 UTF-8。
   const py = read('ocr-helper/paddle_ocr.py');
   const serve = py.slice(py.indexOf('def main_serve('), py.indexOf('def main_once('));

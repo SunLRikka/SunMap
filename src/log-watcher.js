@@ -287,17 +287,32 @@ class LogWatcher {
  * @param {string} dirFull 目录绝对路径
  * @returns {number|null}
  */
+const sessionLog = /(?:^| )(?:application|backend|push-notifications)_\d+\.log$/i;
+function sessionMtime(newest) {
+  if (!newest) return null;
+  const d = new Date(newest);
+  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds());
+}
+
+async function fallbackSessionTsAsync(dir) {
+  let newest = 0;
+  for (const file of await fs.promises.readdir(dir).catch(() => [])) {
+    if (!sessionLog.test(file)) continue;
+    const stat = await fs.promises.stat(path.join(dir, file)).catch(() => null);
+    if (stat) newest = Math.max(newest, stat.mtimeMs);
+  }
+  return sessionMtime(newest);
+}
+
 function fallbackSessionTs(dirFull) {
   try {
-    const files = fs.readdirSync(dirFull).filter((n) => /(?:^| )(?:application|backend|push-notifications)_\d+\.log$/i.test(n));
+    const files = fs.readdirSync(dirFull).filter(n => sessionLog.test(n));
     if (!files.length) return null;
     let newest = 0;
     for (const f of files) {
       try { newest = Math.max(newest, fs.statSync(path.join(dirFull, f)).mtimeMs); } catch {}
     }
-    if (!newest) return null;
-    const d = new Date(newest);
-    return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds());
+    return sessionMtime(newest);
   } catch {
     return null;
   }
@@ -313,7 +328,7 @@ function fallbackSessionTs(dirFull) {
  * `log_..._9-27-38`、地图监听盯着 `log_..._10-24-50` —— 任务监听按**字符串**排序，
  * 而 '9' > '1'，于是早上 9 点的会话被当成最新的。两个监听器必须用同一套口径。
  */
-function sessionDirTime(name, dirFull) {
+function namedSessionTime(name) {
   const m = String(name || '').match(SESSION_DIR_RE) || String(name || '').match(/^log_(\d{4}\.\d{1,2}\.\d{1,2}_\d{1,2}-\d{1,2}-\d{1,2})$/i);
   if (m) {
     // 规范时间戳: 2026.09.07_23-03-04 -> UTC（名字里写的是本机本地时间，这里按"本地时间当 UTC"统一）
@@ -325,6 +340,12 @@ function sessionDirTime(name, dirFull) {
       return { timestamp, version: m[2] || null };
     }
   }
+  return null;
+}
+
+function sessionDirTime(name, dirFull) {
+  const named = namedSessionTime(name);
+  if (named) return named;
   const ts = fallbackSessionTs(dirFull);
   return ts == null ? null : { timestamp: ts, version: null };
 }
@@ -343,4 +364,20 @@ function listSessionDirs(root) {
   return dirs.sort((a, b) => b.timestamp - a.timestamp);
 }
 
-module.exports = { LogWatcher, fallbackSessionTs, sessionDirTime, listSessionDirs };
+// Dirent 已包含类型，常规会话名可直接取时间，避免逐目录同步 stat。
+async function listSessionDirsAsync(root) {
+  if (!root) return [];
+  const dirs = [];
+  for (const entry of await fs.promises.readdir(root, { withFileTypes: true })) {
+    const name = entry.name;
+    const full = path.resolve(root, name);
+    if (!entry.isDirectory() && !(entry.isSymbolicLink() &&
+        (await fs.promises.stat(full).catch(() => null))?.isDirectory())) continue;
+    const named = namedSessionTime(name);
+    const timestamp = named?.timestamp ?? await fallbackSessionTsAsync(full);
+    if (timestamp != null) dirs.push({ name, full, timestamp, version: named?.version ?? null });
+  }
+  return dirs.sort((a, b) => b.timestamp - a.timestamp);
+}
+
+module.exports = { LogWatcher, fallbackSessionTs, sessionDirTime, listSessionDirs, listSessionDirsAsync };

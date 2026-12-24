@@ -77,7 +77,7 @@ test('主进程：收图、两种模式识别、不限张数、退出清理都�
   assert.ok(!/questShot\.files\.length\s*>=\s*/.test(main), '不该再"收满就丢图"');
   assert.match(main, /function questShotTakeFile\(/, '没有收图函数');
   assert.match(main, /questShotTakeFile\(info\.file\)/, '截图监听没接到收图函数');
-  // 临时目录必须在纯 ASCII 路径（ProgramData），不能落在 C:\Users\中文名 下
+  // 临时目录必须在纯 ASCII 路径（ProgramData），不能落在 %USERPROFILE% 下
   assert.match(main, /const QUEST_SHOT_TMP_ROOT/, '没有 ASCII 临时目录常量');
   assert.match(main, /return path\.join\(QUEST_SHOT_TMP_ROOT/, '临时目录没走 ASCII 根目录');
   // 必须复制到临时目录再识别：原图可能被"自动删除截图"删掉

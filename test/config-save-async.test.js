@@ -31,25 +31,37 @@ function body(src, name) {
   return src.slice(at, end < 0 ? at + 2000 : end + 2);
 }
 
-test('saveSettings 不再同步写盘，改成合并 + 异步', () => {
-  const fn = body(main, 'saveSettings');
-  assert.ok(fn, '找不到 saveSettings');
-  assert.ok(!/writeFileSync/.test(fn), 'saveSettings 里还在 writeFileSync —— 每次交互都会卡主进程');
-  assert.match(fn, /settingsDirty\s*=\s*true/, 'saveSettings 没标记脏位');
-  assert.match(fn, /scheduleSettingsSave\(\)/, 'saveSettings 没走合并调度');
-
-  const pump = body(main, 'settingsPump');
-  assert.match(pump, /fs\.promises\.writeFile\(SETTINGS_FILE/, '落盘没用异步写');
-  // 写这一份期间又改过：必须再排一次，否则"最后一次改动"会丢
-  assert.match(pump, /if \(settingsDirty\) scheduleSettingsSave\(\)/, '写完发现又脏了却没有补写');
-
-  const sched = body(main, 'scheduleSettingsSave');
-  assert.match(sched, /setTimeout\(settingsPump/, '没有合并窗口（每次改动都立刻写一次）');
-  assert.match(sched, /settingsSaveTimer\s*\|\|\s*settingsSaving/, '没有"正在写/已排队"的闸门');
+test('连续编辑合并，写入期间的新内容在下一轮异步写入', async () => {
+  const { createSettingsWriter } = require('../src/settings-writer');
+  const tasks = new Set(), writes = [];
+  let body = 'a', finish;
+  const writer = createSettingsWriter({
+    serialize: () => body, log: assert.fail, writeSync: assert.fail,
+    schedule(fn) { tasks.add(fn); return fn; }, cancel: fn => tasks.delete(fn),
+    write(file, text) { writes.push(text); return new Promise(resolve => { finish = resolve; }); },
+  });
+  writer.request();
+  body = 'b';
+  writer.request();
+  assert.deepEqual(writes, []);
+  assert.equal(tasks.size, 1);
+  const pending = [...tasks][0]();
+  body = 'c';
+  writer.request();
+  assert.equal(tasks.size, 0);
+  finish();
+  await pending;
+  assert.equal(tasks.size, 1);
+  const next = [...tasks][0]();
+  finish();
+  await next;
+  assert.deepEqual(writes, ['b', 'c']);
+  assert.equal(tasks.size, 0);
+  writer.flush();
 });
 
 test('退出前要把没落盘的改动同步补上（否则刚改完就关会丢配置）', () => {
-  assert.match(body(main, 'flushSettingsSync'), /writeFileSync\(SETTINGS_FILE/, '兜底写盘没有同步版本');
+  assert.match(body(main, 'flushSettingsSync'), /settingsWriter\.flush\(\)/);
   const quit = main.slice(main.indexOf("app.on('before-quit'"), main.indexOf("app.on('before-quit'") + 600);
   assert.match(quit, /flushSettingsSync\(\)/, 'before-quit 里没调用 flushSettingsSync');
 });

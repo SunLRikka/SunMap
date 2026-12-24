@@ -5,7 +5,7 @@
  *
  * 为什么不能再用默认的 `~/.paddlex`：
  *   Paddle Inference 的 C++ `Config` 在 Windows 上打不开非 ASCII 路径。
- *   用户名是中文（`C:\Users\老实人`）时，Python 能看见模型文件，C++ 读到的却是空
+ *   用户名是中文（`%USERPROFILE%`）时，Python 能看见模型文件，C++ 读到的却是空
  *   JSON，最后报 `json.exception.parse_error.101 ... empty input`。
  *   所以缓存必须放在纯 ASCII、且不在用户目录下的位置。
  *
@@ -23,7 +23,7 @@ function isAsciiPath(p) {
   return typeof p === 'string' && p.length > 0 && /^[\x00-\x7F]+$/.test(p);
 }
 
-/** 是否落在 C:\Users\...（含 Public）。用户明确要求 OCR 不碰 C 盘用户目录。 */
+/** 是否落在 系统用户目录（含 Public）。用户明确要求 OCR 不碰 C 盘用户目录。 */
 function isUnderWindowsUsers(p) {
   if (!p) return false;
   const abs = path.win32.resolve(String(p));

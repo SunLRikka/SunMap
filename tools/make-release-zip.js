@@ -116,6 +116,15 @@ function verifyInstallFileCount(files) {
  * @param {string} outFile
  * @param {{onProgress?:Function}} [opts]
  */
+function visitFileBlocks(file, consume) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const block = Buffer.allocUnsafe(1024 * 1024);
+    let n;
+    while ((n = fs.readSync(fd, block, 0, block.length, null))) consume(block.subarray(0, n));
+  } finally { fs.closeSync(fd); }
+}
+
 function writeZip(files, outFile, opts = {}) {
   const fd = fs.openSync(outFile, 'w');
   const central = [];
@@ -128,17 +137,20 @@ function writeZip(files, outFile, opts = {}) {
   try {
     for (let i = 0; i < files.length; i++) {
       const { abs, rel } = files[i];
-      const data = fs.readFileSync(abs);
+      const size = fs.statSync(abs).size;
       const nameBuf = Buffer.from(rel, 'utf8');
       // 小于 1KB 的已压缩格式（webp/png 等）直接 store，省下压缩开销；其余用 deflate
       const isPrecompressed = /\.(webp|png|jpg|jpeg|gif|mp4|woff2?|asar|pak|dll|exe|zip)$/i.test(rel);
-      const useDeflate = !isPrecompressed && data.length > 1024;
-      const body = useDeflate
-        ? zlib.deflateRawSync(data, { level: 6 })
-        : data;
+      // ASAR、运行时和大型 DLL 按块计算 CRC 和写出，沿用原 ZIP 头与压缩选择。
+      const useDeflate = !isPrecompressed && size > 1024;
+      const stream = !useDeflate && size >= 4 * 1024 * 1024;
+      const data = stream ? null : fs.readFileSync(abs);
+      const body = useDeflate ? zlib.deflateRawSync(data, { level: 6 }) : data;
       const method = useDeflate ? 8 : 0;
-      const crc = zlib.crc32(data) >>> 0;
-
+      const compSize = stream ? size : body.length;
+      let crc = 0;
+      if (stream) visitFileBlocks(abs, block => { crc = zlib.crc32(block, crc) >>> 0; });
+      else crc = zlib.crc32(data) >>> 0;
       const local = Buffer.alloc(30);
       local.writeUInt32LE(0x04034b50, 0);       // 签名
       local.writeUInt16LE(20, 4);               // 解压所需版本
@@ -147,17 +159,18 @@ function writeZip(files, outFile, opts = {}) {
       local.writeUInt16LE(dosTime, 10);
       local.writeUInt16LE(dosDate, 12);
       local.writeUInt32LE(crc, 14);
-      local.writeUInt32LE(body.length, 18);     // 压缩后大小
-      local.writeUInt32LE(data.length, 22);     // 原始大小
+      local.writeUInt32LE(compSize, 18);     // 压缩后大小
+      local.writeUInt32LE(size, 22);     // 原始大小
       local.writeUInt16LE(nameBuf.length, 26);
       local.writeUInt16LE(0, 28);               // extra 长度
 
       fs.writeSync(fd, local);
       fs.writeSync(fd, nameBuf);
-      fs.writeSync(fd, body);
+      if (stream) visitFileBlocks(abs, block => fs.writeFileSync(fd, block));
+      else fs.writeFileSync(fd, body);
 
-      central.push({ rel, nameBuf, method, crc, compSize: body.length, size: data.length, offset });
-      offset += local.length + nameBuf.length + body.length;
+      central.push({ rel, nameBuf, method, crc, compSize, size, offset });
+      offset += local.length + nameBuf.length + compSize;
 
       if (opts.onProgress) {
         try { opts.onProgress({ done: i + 1, total: files.length, rel }); } catch {}

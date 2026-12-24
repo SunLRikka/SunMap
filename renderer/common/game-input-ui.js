@@ -42,6 +42,9 @@ export function initGameInputUI({ api, openSettings, openDir, getConfig, openRoo
   const error = $('setup-error');
   let health, healthSignature, dismissed, noticeSignature;
   let setupOffered = false;
+  const laterKey = 'sunmap.gameInputLater';
+  let later = false;
+  try { later = localStorage.getItem(laterKey) === '1'; } catch {}
   const complete = mountTutorials(getConfig(), () => showSetup(health));
 
   const setupKey = $('setup-shot-key');
@@ -85,15 +88,17 @@ export function initGameInputUI({ api, openSettings, openDir, getConfig, openRoo
     const activity = next.activity?.issue === 'no-shots'
       ? '日志显示已进场约两分钟，尚未发现新截图。可试按游戏截图键并检查截图目录。'
       : next.activity?.issue === 'no-raid' ? '已收到多张定位截图，日志尚未识别到战局。可检查游戏日志目录。' : '';
-    const message = invalid.length ? invalid.join('、') + '，请检查设置。' : activity;
-    noticeSignature = invalid.length ? JSON.stringify([next.logs, next.shots])
+    const resume = later && !next.setupDone;
+    $('game-input-settings').textContent = resume ? '继续设置' : '前往设置';
+    const message = resume ? '首次设置尚未完成，请确认游戏目录和截图键。' : invalid.length ? invalid.join('、') + '，请检查设置。' : activity;
+    noticeSignature = resume ? 'setup' : invalid.length ? JSON.stringify([next.logs, next.shots])
       : JSON.stringify(next.activity);
     if (!message) dismissed = null;
-    banner.classList.toggle('hidden', !autoSetup || !next.setupDone || !message || noticeSignature === dismissed);
+    banner.classList.toggle('hidden', !autoSetup || (!next.setupDone && !resume) || !message || noticeSignature === dismissed);
     $('game-input-notice').textContent = message;
     $('game-input-open-shots').hidden = next.shots.status !== 'ok';
 
-    if (autoSetup && !next.setupDone && !setupOffered) {
+    if (autoSetup && !later && !next.setupDone && !setupOffered) {
       setupOffered = true;
       if (!$('settings-dialog').open) showSetup(next);
     }
@@ -122,30 +127,38 @@ export function initGameInputUI({ api, openSettings, openDir, getConfig, openRoo
 
   async function closeSetup(confirm) {
     try {
-      const patch = { gameInputSetupDone: true };
-      if (confirm) {
-        for (const name of ['shots', 'logs']) {
-          const value = health?.[name];
-          const problem = directoryError(name, value?.path);
-          if (problem || value.status !== 'ok') {
-            error.textContent = problem || statusText[value.status];
-            return;
-          }
+      if (!confirm) {
+        setup.close();
+        if (health && !health.setupDone) {
+          later = true;
+          try { localStorage.setItem(laterKey, '1'); } catch {}
+          healthSignature = dismissed = null;
+          update(health);
         }
-        patch.gameScreenshotKey = setupKey.dataset.code || DEFAULT_KEY;
-        patch.room = { sharePos: $('setup-share-pos').checked };
+        return;
       }
+      const patch = { gameInputSetupDone: true };
+      for (const name of ['shots', 'logs']) {
+        const value = health?.[name];
+        const problem = directoryError(name, value?.path);
+        if (problem || value.status !== 'ok') {
+          error.textContent = problem || statusText[value.status];
+          return;
+        }
+      }
+      patch.gameScreenshotKey = setupKey.dataset.code || DEFAULT_KEY;
+      patch.room = { sharePos: $('setup-share-pos').checked };
       const result = await api.setConfig(patch);
-      if (confirm && !result.gameScreenshotKey) {
+      if (!result.gameScreenshotKey) {
         error.textContent = '请捕获有效截图键，例如 PrintScreen、F8、P 或 1。';
         return;
       }
       setup.close();
-      if (confirm) {
-        getConfig().room = result.room;
-        complete('setup');
-        if ($('setup-room').checked) openRoom();
-      }
+      later = false;
+      try { localStorage.removeItem(laterKey); } catch {}
+      getConfig().room = result.room;
+      complete('setup');
+      if ($('setup-room').checked) openRoom();
       await check();
     } catch (problem) { error.textContent = problem.message; }
   }
@@ -160,6 +173,7 @@ export function initGameInputUI({ api, openSettings, openDir, getConfig, openRoo
     void closeSetup(false);
   });
   $('game-input-settings').onclick = () => {
+    if (later && !health?.setupDone) return showSetup(health);
     openSettings();
     $(health?.logs.status !== 'ok' ? 'set-logs' : health?.shots.status !== 'ok' ? 'set-shots' : 'set-game-shot-key').focus();
   };

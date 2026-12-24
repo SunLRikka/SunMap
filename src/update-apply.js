@@ -53,6 +53,17 @@ const isOcrPath = (key) => OCR_ROOTS.some((root) => key === root || key.startsWi
 const ONNX_OCR_ROOT = 'resources/ocr_onnx';
 const ONNX_OCR_FILES = ['sunmapocr.exe', 'det.onnx', 'rec.onnx', 'ppocrv5_dict.txt', 'onnxruntime.dll', 'opencvsharpextern.dll'];
 
+// 旧版本没有逐文件安装清单。解压目录可能还放着用户的截图和备份，
+// 只有已知的分发资源能凭“新包里没有”判定退役。
+function managedResource(key) {
+  return isOcrPath(key) || key.startsWith(ONNX_OCR_ROOT + '/')
+    || /^resources\/app\.asar\.unpacked\/(data|node_modules|src|tools)\//.test(key)
+    || /^resources\/app\/(boot\.cjs|package\.json)$/.test(key)
+    || /^resources\/updater\/(sunmap|aquamap)-updater\.exe$/.test(key)
+    || /^resources\/(app\.(asar|pak)|static-assets\.pack|[^/]+\.dll|(?:sunmap|aquamap)windowstate\.exe|license-(?:sunmap|aquamap)\.txt)$/.test(key)
+    || /^locales\/[a-z0-9-]+\.pak$/.test(key);
+}
+
 /**
  * 判断某个相对路径是否受保护（等于保护项，或在其内部）。
  *
@@ -71,6 +82,28 @@ function isProtected(rel) {
   return invalid || protectedKeys.has(top) || top.startsWith(ROLLBACK_PREFIX) || top.startsWith('.aquamap-update-rollback-') || top.startsWith('.sunmap_data.import-');
 }
 
+// 按需读取中央目录和单个条目，避免完整包、旧 ASAR 和新 ASAR 同时常驻。
+function openZip(file) {
+  const fd = fs.openSync(file, 'r');
+  let length;
+  try { length = fs.fstatSync(fd).size; } catch (error) { fs.closeSync(fd); throw error; }
+  return {
+    length,
+    slice(start, end) {
+      if (start < 0 || end < start || end > length) throw new Error('zip-range');
+      const data = Buffer.allocUnsafe(end - start);
+      let done = 0;
+      while (done < data.length) {
+        const n = fs.readSync(fd, data, done, data.length - done, start + done);
+        if (!n) throw new Error('zip-truncated');
+        done += n;
+      }
+      return data;
+    },
+    close() { fs.closeSync(fd); },
+  };
+}
+
 /**
  * 最小 zip 读取器：只支持本项目自己产出的 zip（deflate / store，无 zip64、无加密）。
  *
@@ -82,17 +115,22 @@ function isProtected(rel) {
  *                  localOffset:number, crc:number}>}
  */
 function readZipEntries(zipPath) {
-  const buf = Buffer.isBuffer(zipPath) ? zipPath : fs.readFileSync(zipPath);
+  if (typeof zipPath === 'string') {
+    const file = openZip(zipPath);
+    try { return readZipEntries(file); } finally { file.close(); }
+  }
+  const start = Math.max(0, zipPath.length - 65557);
+  const tail = zipPath.slice(start, zipPath.length);
   // 从尾部找 EOCD（签名 0x06054b50），最多回退 64KB（zip 注释最长 65535）
   let eocd = -1;
-  const minPos = Math.max(0, buf.length - 65557);
-  for (let i = buf.length - 22; i >= minPos; i--) {
-    if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  for (let i = tail.length - 22; i >= 0; i--) {
+    if (tail.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
   }
   if (eocd < 0) throw new Error('不是有效的 zip（找不到中央目录）');
 
-  const count = buf.readUInt16LE(eocd + 10);
-  let off = buf.readUInt32LE(eocd + 16);
+  const count = tail.readUInt16LE(eocd + 10);
+  const buf = zipPath.slice(tail.readUInt32LE(eocd + 16), start + eocd);
+  let off = 0;
   const entries = [];
   for (let i = 0; i < count; i++) {
     if (off + 46 > buf.length) throw new Error('中央目录已损坏');
@@ -119,17 +157,21 @@ function readZipEntries(zipPath) {
  * @param {object} entry readZipEntries 返回的条目
  * @returns {Buffer}
  */
-function extractEntry(buf, entry) {
+function entryOffset(buf, entry) {
   const lo = entry.localOffset;
-  if (buf.readUInt32LE(lo) !== 0x04034b50) throw new Error('本地文件头签名不正确');
-  const nameLen = buf.readUInt16LE(lo + 26);
-  const extraLen = buf.readUInt16LE(lo + 28);
-  const start = lo + 30 + nameLen + extraLen;
+  const header = buf.slice(lo, lo + 30);
+  if (header.readUInt32LE(0) !== 0x04034b50) throw new Error('本地文件头签名不正确');
+  return lo + 30 + header.readUInt16LE(26) + header.readUInt16LE(28);
+}
+
+function extractEntry(buf, entry) {
+  const start = entryOffset(buf, entry);
   const body = buf.slice(start, start + entry.compSize);
   let out;
   if (entry.method === 0) out = body;
   else if (entry.method === 8) out = zlib.inflateRawSync(body);
   else throw new Error('不支持的压缩方式：' + entry.method);
+  if (out.length !== entry.size) throw new Error('zip-size-mismatch');
   if (zlib.crc32) {
     const crc = zlib.crc32(out) >>> 0;
     if (crc !== entry.crc) throw new Error('CRC 校验失败：' + entry.name);
@@ -148,10 +190,11 @@ function extractEntry(buf, entry) {
  * @returns {{ok:boolean, error?:string, files?:Array<{rel:string, size:number}>}}
  */
 function extractTo(zipPath, stagingDir) {
+  let buf;
   try {
     fs.rmSync(stagingDir, { recursive: true, force: true });
     fs.mkdirSync(stagingDir, { recursive: true });
-    const buf = fs.readFileSync(zipPath);
+    buf = openZip(zipPath);
     const entries = readZipEntries(buf);
     const files = [];
     const seen = new Set();
@@ -176,7 +219,23 @@ function extractTo(zipPath, stagingDir) {
     // 这里用 throw + 统一 catch 而不是 for 里 return：return 会把"已经写进去的那几个文件"留下。
     try { fs.rmSync(stagingDir, { recursive: true, force: true }); } catch {}
     return { ok: false, error: (e && e.message) || 'extract-failed' };
-  }
+  } finally { buf?.close(); }
+}
+
+function prepareInstall(zip, root, targetDir) {
+  const { Worker } = require('node:worker_threads');
+  const { unpackedPath } = require('./paths');
+  const file = unpackedPath(path.join(__dirname, 'update-chain-worker.js'), Boolean(process.versions.electron));
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(file, { workerData: { zip, root, targetDir } });
+    let result;
+    worker.once('message', value => { result = value; });
+    worker.once('error', reject);
+    worker.once('exit', code => {
+      if (code || !result) reject(new Error('update-worker-failed'));
+      else resolve(result);
+    });
+  });
 }
 
 /**
@@ -246,11 +305,16 @@ function buildPlan(stagingDir, targetDir, { retireLegacyOcr = false } = {}) {
         } else if (!retireOcr && isOcrPath(key) && !incomingDirs.has(key)) {
           empties = false;
         } else if (ent.isDirectory()) {
+          if (!incomingDirs.has(key) && key !== 'resources' && key !== 'locales' &&
+              !/^resources\/(app|app\.asar\.unpacked|updater)$/.test(key) && !managedResource(key + '/')) {
+            empties = false;
+            continue;
+          }
           const childEmpties = scan(abs) && !incomingDirs.has(key);
           // 只清理发布资源子目录。按子目录先行排列，执行器仍须重新检查为空。
           if (childEmpties && key.startsWith('resources/')) removeDirs.push(rel);
           else empties = false;
-        } else if (ent.isFile() && !incomingSet.has(key)) {
+        } else if (ent.isFile() && !incomingSet.has(key) && managedResource(key)) {
           stale.push(rel);
         } else {
           // 保留现有文件及链接，不能把它们所在的树视为空目录。
@@ -308,5 +372,5 @@ async function pruneLegacyEmptyDirs(resourcesDir, { retireLegacyOcr = false } = 
 
 module.exports = {
   PROTECTED, isProtected, readZipEntries, extractEntry,
-  extractTo, buildPlan, pruneLegacyEmptyDirs,
+  extractTo, buildPlan, pruneLegacyEmptyDirs, prepareInstall, openZip, entryOffset,
 };

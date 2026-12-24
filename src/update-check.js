@@ -507,13 +507,21 @@ async function checkHistory(opts = {}) {
   });
 }
 
+// 元数据和签名响应可能一直滴流，单独限制每个源的总等待时间，保留后续源的机会。
+function sourceSignal(opts, budget) {
+  const limit = AbortSignal.timeout(budget);
+  return opts.signal ? AbortSignal.any([opts.signal, limit]) : limit;
+}
+
 async function checkReleases(endpoint, opts, normalize) {
   const sources = opts.acceleration === true && !opts.apiUrl ? updateSources(endpoint, opts) : [{ url: opts.apiUrl || endpoint }];
   let firstError;
   for (const source of sources) {
     let res;
     try {
-      res = await request(source.url, { ...opts, mirrorOrigin: source.mirrorOrigin });
+      if (opts.signal?.aborted) return { ok: false, error: 'cancelled' };
+      const signal = sourceSignal(opts, opts.metadataTimeoutMs ?? (sources.length > 1 ? 6000 : 15000));
+      res = await request(source.url, { ...opts, signal, mirrorOrigin: source.mirrorOrigin });
       if (res.statusCode === 404 && !source.mirrorOrigin) return { ok: false, error: 'no-release' };
       if (res.statusCode !== 200) throw new Error('http-' + res.statusCode);
       if (isHtml(res.headers)) throw new Error('bad-json');
@@ -679,7 +687,8 @@ async function fetchSignature(url, version, opts, assetId) {
   for (const source of updateSources(url, opts, assetId)) {
     let response;
     try {
-      response = await request(source.url, { ...opts, mirrorOrigin: source.mirrorOrigin, timeoutMs: 5000 });
+      response = await request(source.url, { ...opts, mirrorOrigin: source.mirrorOrigin, timeoutMs: 5000,
+        signal: sourceSignal(opts, opts.signatureTimeoutMs ?? 5000) });
       if (response.statusCode !== 200 || isHtml(response.headers)) continue;
       const envelope = await readJson(response.body, 32768);
       // GitHub may return release asset metadata instead of bytes on the API endpoint.
@@ -727,17 +736,44 @@ async function probeSource(source, kind, opts) {
   }
 }
 
+// 首批有效候选短暂竞速即可开下。失败时继续等待尚未完成的探测，最后保留官方直连和资产 API。
+async function* rankedSources(sources, kind, opts) {
+  if (sources.length === 1) { yield sources[0]; return; }
+  const controller = new AbortController();
+  const signal = opts.signal ? AbortSignal.any([controller.signal, opts.signal]) : controller.signal;
+  const ready = [], tried = new Set();
+  let wake, timer;
+  const first = new Promise(resolve => { wake = resolve; });
+  const all = Promise.all(sources.map(async source => {
+    const result = await probeSource(source, kind, { ...opts, signal });
+    if (result) { ready.push(result); wake(); }
+  }));
+  function* batch() {
+    for (const source of ready.splice(0).sort((a, b) => b.rate - a.rate)) {
+      tried.add(source.url);
+      yield source;
+    }
+  }
+  try {
+    await Promise.race([all, first]);
+    if (ready.length) {
+      await Promise.race([all, new Promise(resolve => { timer = setTimeout(resolve, opts.probeGraceMs ?? 150); })]);
+      yield* batch();
+    }
+    await all;
+    yield* batch();
+    for (const source of sources) if (!source.mirrorOrigin && !tried.has(source.url)) yield source;
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
+
 async function downloadSignedAsset(url, entry, target, layer, opts, assetId) {
   const kind = layer === 'delta' ? 'delta' : 'zip';
   const sources = updateSources(url, opts, assetId);
-  const ranked = sources.length === 1 ? sources : (await Promise.all(sources.map(source => probeSource(source, kind, opts))))
-    .filter(Boolean).sort((a, b) => b.rate - a.rate);
-  // A slow redirect can fail the short Range probe while the normal GET succeeds.
-  for (const source of sources) {
-    if (!source.mirrorOrigin && !ranked.some(candidate => candidate.url === source.url)) ranked.push(source);
-  }
   let error = 'no-update-source';
-  for (const source of ranked) {
+  for await (const source of rankedSources(sources, kind, opts)) {
     if (opts.signal?.aborted) return { ok: false, error: 'cancelled' };
     opts.onProgress?.({ got: 0, total: entry.size, layer });
     const result = await downloadAsset(source.url, target, {

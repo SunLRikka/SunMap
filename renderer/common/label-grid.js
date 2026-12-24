@@ -41,6 +41,22 @@ export function markerPin(pins, key) {
   return value === 1 || value === 2 ? value : 0;
 }
 
+// 优先级仅有少数档。按可见顺序入桶，保留同级标记的稳定顺序。
+export function orderVisibleMarkers(markers, pins, mini) {
+  const buckets = [];
+  for (const marker of markers) {
+    const rank = 1 + mapPriority(marker, pins);
+    (buckets[rank] ??= []).push(marker);
+  }
+  const result = [];
+  for (const group of buckets) {
+    if (!group) continue;
+    if (mini) group.sort((a, b) => a._miniD - b._miniD);
+    for (const marker of group) result.push(marker);
+  }
+  return result;
+}
+
 export function mapPriority(m, pins) {
   if (markerPin(pins, m.group) === 2) return -1;
   if (m.offFloor) return 9;

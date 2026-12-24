@@ -6,7 +6,7 @@ const {
   QuestEventStream, identifyQuestEvent, pushNotificationFiles,
   sessionModeTimeline, modeAt, normalizeMode,
 } = require('./quest-events');
-const { listSessionDirs } = require('./log-watcher');
+const { listSessionDirs, listSessionDirsAsync } = require('./log-watcher');
 const {
   QUEST_LOG_DIAGNOSTIC_EVENT, QUEST_LOG_STATES: S,
   emptyQuestLogDiagnostic, questLogDiagnosticEvent,
@@ -32,7 +32,7 @@ class QuestLogWatcher extends EventEmitter {
   reset() {
     this.session = null;
     this.files = new Map();
-    this.seen = new Set();
+    this.seen = new Map();
     this.activeSessions = new Set();
     this.pendingMode = new Map();
     this.firstTimestamp = null;
@@ -55,11 +55,36 @@ class QuestLogWatcher extends EventEmitter {
 
   start() {
     if (this.timer) return;
-    this.scan();
-    this.timer = setInterval(() => this.scan(), POLL_MS);
+    const run = this.run = { refresh: 0 };
+    // Windows 父目录时间可能不变。通知失效时仍定期重扫，活动文件继续每轮跟读。
+    try {
+      run.watch = fs.watch(this.root, () => { run.refresh = 0; });
+      run.watch.on('error', () => { run.watch?.close(); run.watch = null; run.refresh = 0; });
+    } catch {}
+    const poll = async () => {
+      if (this.run !== run || run.busy) return;
+      run.busy = true;
+      try {
+        if (Date.now() >= run.refresh) {
+          run.refresh = Date.now() + (run.watch ? 15000 : POLL_MS);
+          try { run.dirs = await listSessionDirsAsync(this.root); }
+          catch (err) {
+            run.refresh = 0;
+            if (this.run === run) this.scan(() => { throw err; });
+            return;
+          }
+        }
+        if (this.run === run) this.scan(() => run.dirs);
+      } catch (err) { this.log('[questlog] poll failed: ' + (err.code || 'scan')); }
+      finally { run.busy = false; }
+    };
+    this.timer = setInterval(poll, POLL_MS);
+    void poll();
   }
 
   stop() {
+    this.run?.watch?.close();
+    this.run = null;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.publish({ state: S.STOPPED, lastError: null });
@@ -120,17 +145,17 @@ class QuestLogWatcher extends EventEmitter {
     } finally { fs.closeSync(fd); }
   }
 
-  scan() {
+  scan(getDirs = () => this.sessionDirs()) {
     const patch = {};
     let error = null;
     let dirs;
-    try { dirs = this.sessionDirs(); }
+    try { dirs = getDirs(); }
     catch (err) {
       if (err.code === 'ENOENT' || err.code === 'ENOTDIR') dirs = [];
       else { error = this.errorInfo(err, 'list-sessions'); dirs = null; }
     }
     if (!dirs || !dirs.length) {
-      if (dirs) { this.session = null; this.activeSessions.clear(); this.files.clear(); this.pendingMode.clear(); this.firstTimestamp = null; }
+      if (dirs) { this.session = null; this.activeSessions.clear(); this.seen.clear(); this.files.clear(); this.pendingMode.clear(); this.firstTimestamp = null; }
       this.finishDiagnostic(dirs ? emptyQuestLogDiagnostic() : patch, error, false, false);
       return;
     }
@@ -144,6 +169,7 @@ class QuestLogWatcher extends EventEmitter {
     // 只追踪启动时的最新会话、以及运行期间出现的新会话；旧会话尾段继续读。
     const active = dirs.filter((d) => d.timestamp >= this.firstTimestamp || this.activeSessions.has(d.full)).slice(0, MAX_ACTIVE_SESSIONS);
     this.activeSessions = new Set(active.map((d) => d.full));
+    for (const full of this.seen.keys()) if (!this.activeSessions.has(full)) this.seen.delete(full);
     const entries = [];
     let currentFile = null;
     for (const session of active) {
@@ -193,8 +219,12 @@ class QuestLogWatcher extends EventEmitter {
           const timeline = timelineFor(session);
           for (const raw of result.events) {
             const ev = identifyQuestEvent(raw);
-            if (this.seen.has(ev.eventId)) continue;
-            this.seen.add(ev.eventId);
+            let ids = this.seen.get(session.full);
+            if (!ids) this.seen.set(session.full, ids = new Set());
+            // 同一通知可能在两个会话重放，任一会话仍活动时都要记得它。
+            const duplicate = [...this.seen.values()].some(set => set.has(ev.eventId));
+            ids.add(ev.eventId);
+            if (duplicate) continue;
             const mode = normalizeMode(modeAt(timeline, ev.dt));
             events.push({ ...ev, mode, session: session.name });
             if (mode === "unknown") this.pendingMode.set(ev.eventId, { event: ev, session });

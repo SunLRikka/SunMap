@@ -26,6 +26,11 @@ test('复盘没有玩家坐标时仍投影轨迹，关闭复盘后清空', () =>
     trail:[{x:1,z:2},{x:3,z:4}] };
   draw.call(view);
   assert.equal(attrs.points,'1,2 3,4');
+  view.off = name => name === 'trail';
+  view.proj.project = () => assert.fail('隐藏时不应逐点投影');
+  draw.call(view);
+  assert.equal(attrs.points, '');
+  view.off = () => false;
   view.trail = [];
   draw.call(view);
   assert.equal(attrs.points,'');

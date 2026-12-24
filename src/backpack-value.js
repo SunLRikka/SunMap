@@ -213,13 +213,15 @@ async function parseLabel(byText, text, slot, image, cell, equipmentTypes, loadI
  */
 async function analyzeBackpackImage({ width, height, pixels, detection, economyItems, byText,
   mode = 'regular', pricing, threshold, ocrBox, getNeeds, protect, protectFirNeeds, protectNonFirNeeds,
-  includeEquipment = true, excludedEquipment, backpackIgnoreInsured, onProvisional, loadItemIcon }) {
+  includeEquipment = true, excludedEquipment, backpackIgnoreInsured, onProvisional, loadItemIcon, signal }) {
   const image = { width, height, pixels };
   const { status, regions } = detection ?? detectBackpackRegions(image, { includeEquipment, excludedEquipment });
   const occurrences = [];
   if (status === 'inventory' && typeof ocrBox === 'function') {
     const index = byText ?? buildEconIndex(Array.isArray(economyItems) ? { items: economyItems } : economyItems).byText;
-    for (const region of regions) for (const box of region.equipmentTypes ? [region] : detectStashSlots(image, region)) {
+    for (const [i, region] of regions.entries()) for (const box of detection?.slots?.[i] ??
+        (region.equipmentTypes ? [region] : detectStashSlots(image, region))) {
+      signal?.throwIfAborted();
       const equipmentInset = region.equipmentTypes ? Math.round(box.w * (region.container === 'special1' ? .34
         : region.equipmentTypes.includes('specialSlot') ? 0 : .31)) : 0;
       const labelBox = { ...box, x: box.x + equipmentInset, w: box.w - equipmentInset };
@@ -270,6 +272,7 @@ async function analyzeBackpackImage({ width, height, pixels, detection, economyI
         reason: label.item ? null : label.reason, displayName: label.displayName });
     }
   }
+  signal?.throwIfAborted();
   const payloadFor = () => ({ status, mode, regions, imageSize: { width, height },
     ...valueBackpackRows({ pricing, occurrences, mode, threshold, protect, protectFirNeeds, protectNonFirNeeds, backpackIgnoreInsured,
       getNeeds: typeof getNeeds === 'function' ? cachedNeeds : undefined }) });

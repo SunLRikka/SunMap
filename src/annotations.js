@@ -14,9 +14,8 @@
  * 这里只做"清洗 + 读写"：不接受非法 kind/颜色/NaN 坐标，并对数量设上限，
  * 免得一个坏文件把渲染层拖死。
  */
-const fs = require('fs');
 const crypto = require('crypto');
-const { readJsonFile } = require('./json-file');
+const { readJsonObject, writeJsonAtomicSync } = require('./json-file');
 
 const KINDS = new Set(['pen', 'path', 'line', 'arrow', 'ellipse', 'rect']);
 const MAX_STROKES_PER_MAP = 400;   // 每张图最多多少笔
@@ -27,6 +26,7 @@ const COLOR_RE = /^#[0-9a-f]{6}$/i;
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 
 let DATA = {};
+let unreadableFile = null;
 
 /** 老数据没有 id（id 是 v2.0 房间联机时加的）：补一个并固定下来 */
 function newId() {
@@ -77,9 +77,11 @@ function sanitize(raw) {
 }
 
 function load(file) {
+  unreadableFile = null;
   try {
-    DATA = sanitize(readJsonFile(file));
-  } catch {
+    DATA = sanitize(readJsonObject(file));
+  } catch (error) {
+    if (error.code !== 'ENOENT') unreadableFile = file;
     DATA = {};
   }
   return DATA;
@@ -95,8 +97,9 @@ function set(next) {
 }
 
 function save(file) {
+  if (file === unreadableFile) return false;
   try {
-    fs.writeFileSync(file, JSON.stringify(DATA));
+    writeJsonAtomicSync(file, JSON.stringify(DATA));
     return true;
   } catch {
     return false;

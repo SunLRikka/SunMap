@@ -3908,7 +3908,7 @@ function showQuestCard(item, zone) {
   card.querySelector('#qc-check').addEventListener('click', () => {
     setQuestChecked(task.id, !quest.checked.has(task.id));
     refreshQuests();
-    saveQuestCfg();
+    saveQuestCfg(true).catch(() => {});
     qlScheduleSync(); // 勾上任务 -> 任务线上前面的环节自动记成已完成
     card.classList.add('hidden');
   });
@@ -4676,7 +4676,7 @@ function applyQuestLogProgress(data) {
   }
 
   if (changed) {
-    saveQuestCfg();
+    saveQuestCfg(true).catch(() => {});
     refreshQuests();
     if (questLine.lines) qlRepaintSoon();
   }
@@ -5508,7 +5508,7 @@ function qsUndo(changes) {
   for (const id of changes.failedRemoved) questLine.failed.add(id);
   refreshQuests();
   if ($('#questline-dialog') && $('#questline-dialog').open) qlRender();
-  saveQuestCfg();
+  saveQuestCfg(true).catch(() => {});
 }
 
 /** 取消：识别过就回滚这次全部改动；没识别就直接关 */
@@ -5573,7 +5573,7 @@ function qsApplyMatched(res) {
   changes.ignoredRemoved = [...ignoredBefore].filter(id => !questLine.ignored.has(id));
   changes.doneAdded = [...questLine.done].filter((id) => !doneBefore.has(id) && !changes.doneMarked.includes(id));
   if ($('#questline-dialog') && $('#questline-dialog').open) qlRender();
-  saveQuestCfg();
+  saveQuestCfg(true).catch(() => {});
   return changes;
 }
 
@@ -6120,7 +6120,7 @@ function qlSyncFromActive() {
     changed = true;
   }
   if (changed) {
-    saveQuestCfg();
+    saveQuestCfg(true).catch(() => {});
     // 已完成 = 任务列表里默认不显示，推断出新的就得立刻刷（不然关掉弹窗还挂在那儿）
     refreshQuests();
   }
@@ -6264,7 +6264,7 @@ function qlSetTaskIgnored(taskId, ignored) {
     }
   }
 
-  saveQuestCfg();
+  saveQuestCfg(true).catch(() => {});
   refreshQuests(); // 默认不显示「不想做」的任务，这一行马上从列表里消失
   // 任务线弹窗开着就一起重画 —— 它按 questLine.ignored 画红色删除线，
   // 不重画的话点了「不想做」任务线里毫无变化（用户 2026-11-15 报的）。
@@ -6339,7 +6339,7 @@ function qlSetTaskDone(taskId, done, { silent = false, at = null, cascade = true
   if (fresh.length) qgHoldFresh(fresh);
   // 整条线「全部完成」要连改十几环：逐环刷界面会把列表重画十几遍，silent 交给调用方收尾
   if (silent) return true;
-  saveQuestCfg();
+  saveQuestCfg(true).catch(() => {});
   refreshQuests(); // 任务面板里默认不显示已完成的任务
   const dlg = $('#questline-dialog');
   if (dlg && dlg.open) qlRender();
@@ -6443,7 +6443,7 @@ function qlStepEl(step) {
 function qlSetTaskChecked(taskId, on) {
   if (!setQuestChecked(taskId, on)) return false;
   refreshQuests();
-  saveQuestCfg();
+  saveQuestCfg(true).catch(() => {});
   qlScheduleSync();
   return true;
 }
@@ -6724,7 +6724,7 @@ function renderQuestLines() {
           for (const id of (t.ids && t.ids.length ? t.ids : [t.id])) setQuestChecked(id, false);
         }
       }
-      saveQuestCfg();
+      saveQuestCfg(true).catch(() => {});
       refreshQuests();
       qlRender();
       if (!allDone && at) burstFireworks(at.x, at.y, { count: 64, power: 8.4 });
@@ -7745,7 +7745,6 @@ const story = {
   index: null,          // objId -> [{story, step, key}]，日志靠它把任务 id 对回剧情步骤
   current: null,        // 当前展开的剧情 id
   worldOffset: { x: 0, z: 0 }, // 上游剧情点整体世界坐标偏移（story-point-fixes.json 的 _offset）
-  saveTimer: null,
   toastTimer: null,
 };
 window.__story = story; // 可视化自检用
@@ -7947,7 +7946,6 @@ function buildStoryIndex() {
 }
 
 function saveStoryCfg(immediate = false) {
-  clearTimeout(story.saveTimer);
   const persist = () => api.setConfig({
     prestigeEpochs,
     story: {
@@ -7958,7 +7956,8 @@ function saveStoryCfg(immediate = false) {
     },
   });
   if (immediate) return persist();
-  story.saveTimer = setTimeout(() => persist().catch(() => {}), 400);
+  // 窗口关闭会取消渲染层定时器。进度立即交给主进程合并落盘。
+  persist().catch(() => {});
 }
 
 /**
@@ -9098,7 +9097,7 @@ function reviewLegacyObjectives() {
         progress.objectiveSubmittedCounts.delete(id);
       } else quest.hiddenObjectives.add(id);
     }
-    saveQuestCfg();
+    saveQuestCfg(true).catch(() => {});
     publishQuestPlan();
     refreshQuests();
     refreshQuestCardForMap(true);
@@ -9129,7 +9128,7 @@ function refreshQuests({ listOnly = false } = {}) {
 
   reviewLegacyObjectives();
   const progress = quest.byMode?.[quest.progressMode];
-  if (progress && quest.conflicts && reconcileQuestConflicts(progress, quest.conflicts, quest.tasksById)) saveQuestCfg();
+  if (progress && quest.conflicts && reconcileQuestConflicts(progress, quest.conflicts, quest.tasksById)) saveQuestCfg(true).catch(() => {});
   const { query, trader, mapOnly, locationOnly, checkedOnly, peerCheckedOnly,
     levelMax, showKill, showDone, showFailed, showIgnored, groupByTrader, taskColors } = quest.ui;
   const searchAll = $('#quest-search-all').checked && !!query.trim();
@@ -9451,7 +9450,7 @@ function questRow(task, mapId, opts = {}) {
       renderMapSelect();
       refreshQuestStatLight();
     }
-    saveQuestCfg();
+    saveQuestCfg(true).catch(() => {});
     // 勾上 = 我正在做这个任务 -> 任务线上它前面的环节按定义已经做完了，顺手推断一次
     qlScheduleSync();
   });
@@ -10215,7 +10214,7 @@ function questDetail(task, mapId) {
       questLine.ignored.delete(task.id);
       questLine.failed.add(task.id);
     }
-    saveQuestCfg();
+    saveQuestCfg(true).catch(() => {});
     refreshQuests();
     qlRepaintSoon();
     flashQuestStat(failed ? '已撤销失败' : '已移至「失败」');

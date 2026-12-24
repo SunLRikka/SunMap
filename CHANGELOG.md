@@ -4,6 +4,15 @@
 
 ## [未发布]
 
+## [3.6.5] — 2026-12-25
+
+- 优化地图标记排序、雷达隐藏时的后台占用和任务日志跟踪。连续截图时优先处理最新的背包估值。
+- 调整显示器或缩放比例后，主窗口和资料库会适应当前工作区。首次引导选择「稍后」后，可从顶部提示继续设置。
+- 自动更新可更早开始下载，减少慢源等待和安装包解压时的卡顿。
+- 设置和地图标注保存失败时保留原文件。读取设置异常时暂时关闭截图自动删除。
+- 修复快速退出、重启或更新时可能丢失最后一次任务、剧情和标注改动的问题。
+- 自动更新时保留安装目录中与程序无关的个人文件和文件夹。
+
 ## [3.6.4] — 2026-12-25
 
 - 可调雷达攻略图距离（默认 50 米）、钥匙刷点和锁点高亮时长、O / OO 截图接收时限。「搜索全部」和跳蚤可购材料筛选会记住上次选择。
@@ -867,7 +876,7 @@
   - 商人页切出 10 行，但 OCR 0 行；
   - 角色页 19ms 就失败；
   - 同一时段 F3 查价正常，PaddleOCR 已就绪。
-- **根因**：`paddle_ocr.py` 只把 stdout 包成 UTF-8，**stdin 仍是 Windows 默认 GBK**。任务截图路径是 `C:\Users\张默涵\AppData\Local\Temp\...`，Node 写进去的是 UTF-8，Python 按 GBK 解成乱码路径，PIL 打不开，于是每张图都返回空。F3 查价只传数字坐标，不经过文件名，所以正常。
+- **根因**：`paddle_ocr.py` 只把 stdout 包成 UTF-8，**stdin 仍是 Windows 默认 GBK**。任务截图路径是 `%USERPROFILE%\AppData\Local\Temp\...`，Node 写进去的是 UTF-8，Python 按 GBK 解成乱码路径，PIL 打不开，于是每张图都返回空。F3 查价只传数字坐标，不经过文件名，所以正常。
 - **修法**：
   - `main_serve()` 里同时把 `sys.stdin` 包成 UTF-8；补 `test/ocr-protocol.test.js` 断言。已用中文路径截图手动验证，能正常返回文字和 `__OCR_END__`。
 - 注意：helper 的 exe 重建在本机被 Windows `EndUpdateResourceW` 权限卡住；源码修复已就绪，正式包建议在有权限的机器上重建 helper。
@@ -906,19 +915,19 @@
 - **测试**：右键路径/中键拖动/截图收图与自动截图测试全过；全量 **987 项 / 985 pass / 0 fail / 2 skip**。
 - 版本 **2.6.3**，目录版已打包。
 
-### 2026-11-17 第八十三批：PaddleOCR 模型缓存移出 C:\Users，避开中文用户名路径崩溃
+### 2026-11-17 第八十三批：PaddleOCR 模型缓存移出系统用户目录，避开中文用户名路径崩溃
 
 - **用户反馈**：别人机器（Windows 用户 `老实人`）的 OCR 报：
   ```text
   MODEL_LOAD_FAIL: [json.exception.parse_error.101] parse error at line 1, column 1:
   attempting to parse an empty input
   ```
-  栈在 `paddle_static/runner.py` 的 `paddle_inference.create_predictor(config)`。模型文件有字节，复制 `C:\Users\19137\.paddlex\...` 也没用。
-- **根因**：Paddle Inference 的 C++ `Config` 在 Windows 上打不开非 ASCII 路径。默认缓存 `C:\Users\老实人\.paddlex\...` 含中文，C++ 读到空 JSON；Python 的 `os.path.exists()` 仍能看见文件，所以 PaddleX 还会打印 "Model files already exist"。实测同一份模型放中文路径必现，放纯 ASCII 路径正常。
+  栈在 `paddle_static/runner.py` 的 `paddle_inference.create_predictor(config)`。模型文件有字节，复制 `%USERPROFILE%\.paddlex\...` 也没用。
+- **根因**：Paddle Inference 的 C++ `Config` 在 Windows 上打不开非 ASCII 路径。默认缓存 `%USERPROFILE%\.paddlex\...` 含中文，C++ 读到空 JSON；Python 的 `os.path.exists()` 仍能看见文件，所以 PaddleX 还会打印 "Model files already exist"。实测同一份模型放中文路径必现，放纯 ASCII 路径正常。
 - **改法**：
   - `main.js#initPaddleOcr()` 在 spawn 前创建缓存目录，并在 `childEnv` 里显式设置 `PADDLE_PDX_CACHE_HOME`，覆盖用户环境里的旧值。
-  - `ocr-helper/paddle_ocr.py` 也做同样兜底：手动运行 exe 时同样拒绝 `C:\Users` / 非 ASCII 路径；会把旧 `~/.paddlex` 里完整（`inference.json` 可解析、`pdiparams` 大小正常）的 det/rec 模型迁到新目录，坏缓存跳过让它重新下载。
-- **测试**：新增 `test/paddle-cache.test.js`（路径选择、ProgramData 中文回退、C:\Users 拒绝、主进程/helper 接线）；OCR 相关 20 项全过；全量 **987 项 / 986 pass / 0 fail / 1 skip**。
+  - `ocr-helper/paddle_ocr.py` 也做同样兜底：手动运行 exe 时同样拒绝 `系统用户目录` / 非 ASCII 路径；会把旧 `~/.paddlex` 里完整（`inference.json` 可解析、`pdiparams` 大小正常）的 det/rec 模型迁到新目录，坏缓存跳过让它重新下载。
+- **测试**：新增 `test/paddle-cache.test.js`（路径选择、ProgramData 中文回退、拒绝系统用户目录、主进程/helper 接线）；OCR 相关 20 项全过；全量 **987 项 / 986 pass / 0 fail / 1 skip**。
 - 版本 **2.6.3**，目录版已打包。
 
 ### 2026-11-17 第八十二批：任务线工具栏加「截图添任务」+ 日志能不能更新任务线的结论
@@ -1624,7 +1633,7 @@
 
 同一轮里用户连提四件事，一起落地：
 
-**① 首次进入的目录默认值 + 日志目录轮询**（用户原话："设置中的截图目录默认为 C://Users//用户名//Documents//Escape from Tarkov\Screenshots；游戏日志目录，把这下面的几个都轮询一遍…如果轮询都没有查到这个文件夹的话，那么就显示需要手动设置"）
+**① 首次进入的目录默认值 + 日志目录轮询**（用户原话："设置中的截图目录默认为 %USERPROFILE%\Documents\Escape from Tarkov\Screenshots；游戏日志目录，把这下面的几个都轮询一遍…如果轮询都没有查到这个文件夹的话，那么就显示需要手动设置"）
 - 截图目录仍是 `os.homedir()/Documents/Escape from Tarkov/Screenshots`（本来就是这个，钉住不改）。
 - 新增 `steamLogsCandidates()`：按用户给的清单生成 **14 个**候选（C~I 盘 × `SteamLibrary` / `steam`，顺序先整轮 SteamLibrary 再整轮 steam），全部指向 `…\Escape from Tarkov\build\Logs`，优先于原来的注册表 / 常见路径。
 - `detectGameDirs()` 找不到任何存在的日志目录时返回 **null**，不再塞一个不存在的 `Documents\…\Logs` 假装设好了；`DEFAULT_LOGS_DIR` 常量与那条兜底候选一并删除。`loadSettings()` 全新安装时 `logsPath: ''`，目录无效时探测不到就清空（老存档里的假路径也一起清掉）。

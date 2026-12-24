@@ -2,7 +2,8 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { readZipEntries, extractEntry, isProtected } = require('../src/update-apply');
+const { createHash } = require('node:crypto');
+const { openZip, entryOffset, readZipEntries, extractEntry, isProtected } = require('../src/update-apply');
 const { digest, restoreZip } = require('../src/update-delta');
 
 // Index individual ASAR members so a header change or shifted files do not
@@ -23,7 +24,15 @@ function asarRanges(bytes) {
 }
 
 function buildDelta(root, zip, from, to, dest) {
-  const bytes = fs.readFileSync(zip);
+  const bytes = openZip(zip);
+  try { return buildFromArchive(root, bytes, from, to, dest); }
+  finally { bytes.close(); }
+}
+
+function buildFromArchive(root, bytes, from, to, dest) {
+  function visit(start, end, consume) {
+    for (let i = start; i < end; i += 1024 * 1024) consume(bytes.slice(i, Math.min(i + 1024 * 1024, end)));
+  }
   const entries = readZipEntries(bytes);
   const files = [], ops = [], chunks = [];
   let cursor = 0, payload = 0;
@@ -36,7 +45,7 @@ function buildDelta(root, zip, from, to, dest) {
   function copy(pos, index, offset, count) {
     if (pos < cursor || pos + count > bytes.length) throw new Error('overlapping ranges');
     if (pos > cursor) {
-      chunks.push(bytes.subarray(cursor, pos));
+      chunks.push([cursor, pos]);
       add(-1, payload, pos - cursor);
       payload += pos - cursor;
     }
@@ -58,7 +67,7 @@ function buildDelta(root, zip, from, to, dest) {
     const licenseFile = sourceName === 'resources/LICENSE-SunMap.txt';
     if (before !== after && !appFile && !licenseFile && !/^[^/]+\.exe$/i.test(name)) return null;
     if (entry.method !== 0 || !src) continue;
-    const pos = target.byteOffset - bytes.byteOffset;
+    const pos = entryOffset(bytes, entry);
     if (before === after) copy(pos, index, 0, src.length);
     else if (sourceName === 'resources/app.asar') {
       const previous = new Map(asarRanges(src).map(r => [r.sha, r.offset]));
@@ -83,13 +92,21 @@ function buildDelta(root, zip, from, to, dest) {
     }
   }
   copy(bytes.length, -1, 0, 0);
-  const manifest = { format: 1, from, to, size: bytes.length, sha256: digest(bytes), files, ops };
+  const hash = createHash('sha256');
+  visit(0, bytes.length, block => hash.update(block));
+  const manifest = { format: 1, from, to, size: bytes.length, sha256: hash.digest('hex'), files, ops };
   const header = Buffer.from(JSON.stringify(manifest));
   if (files.length > 500 || ops.length > 60000 || header.length > 4 * 1024 * 1024 ||
       4 + header.length + payload >= bytes.length) return null;
   const len = Buffer.alloc(4);
   len.writeUInt32LE(header.length);
-  fs.writeFileSync(dest, Buffer.concat([len, header, ...chunks]));
+  // 差量只保存未命中区段的偏移，写出时再按块读取，避免拼接整份补丁。
+  const fd = fs.openSync(dest, 'w');
+  try {
+    fs.writeFileSync(fd, len);
+    fs.writeFileSync(fd, header);
+    for (const [start, end] of chunks) visit(start, end, block => fs.writeFileSync(fd, block));
+  } finally { fs.closeSync(fd); }
   return manifest;
 }
 
@@ -98,7 +115,10 @@ async function main() {
   const zip = `dist/SunMap-${to}-win-x64.zip`;
   const delta = `dist/SunMap-${from}-to-${to}-win-x64.delta`;
   const manifest = buildDelta(root, zip, from, to, delta);
-  if (!manifest) return console.log('Runtime changed or no savings. Full ZIP only.');
+  if (!manifest) {
+    if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'delta=full-only\n');
+    return console.log('Runtime changed or no savings. Full ZIP only.');
+  }
   const dest = `${delta}.check`;
   try {
     await restoreZip({ root, delta, dest, from, to, sha256: manifest.sha256, size: manifest.size });
@@ -108,6 +128,7 @@ async function main() {
   } finally {
     if (fs.existsSync(dest)) fs.unlinkSync(dest);
   }
+  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'delta=' + path.basename(delta) + '\n');
   console.log('Delta reconstruction verified', delta, fs.statSync(delta).size);
 }
 if (require.main === module) main().catch(e => { console.error(e); process.exitCode = 1; });

@@ -17,10 +17,10 @@ function part(source, start, end) {
 }
 
 // 在两个独立上下文执行主进程实际的合并、异步写盘和读档逻辑，隔离窗口与库存通知。
-function boot(dir) {
+function boot(dir, appLog = assert.fail) {
   const file = path.join(dir, 'settings.json');
   const ctx = vm.createContext({
-    ...require('../src/json-file'), ...require('../src/settings-migration'), ...require('../src/quest-filters'),
+    ...require('../src/settings-writer'), ...require('../src/json-file'), ...require('../src/settings-migration'), ...require('../src/quest-filters'),
     ...require('../src/hotkey'), ...require('../src/hotkey-enabled'), ...require('../src/raid-alerts'),
     ...require('../src/raid-mascots'), ...require('../src/mini-geometry'), ...require('../src/game-input-health'),
     ...require('../src/backpack-value-contract'), ...require('../src/backpack-hud'), ...require('../src/screenshot-path'),
@@ -30,10 +30,11 @@ function boot(dir) {
     fs, SETTINGS_FILE: file, DOCUMENTS_DIR: dir, DEFAULT_SCREENSHOTS_DIR: path.join(dir, 'shots'),
     INVENTORY_MODES: ['pve', 'regular', 'pvps'], randomPeerId: () => 'test-peer',
     customQuestProgress: createCustomQuestProgressStore(file, dir),
-    appLog: assert.fail, state: { prestigeEpochs: {} }, currentGameMode: () => 'pve', resetQuestPlan() {},
+    appLog, state: { prestigeEpochs: {} }, currentGameMode: () => 'pve', resetQuestPlan() {},
     setTimeout: () => ({}), clearTimeout() {}, configDirty: false,
   });
   vm.runInContext(part(main, 'function isGroupScale(', '// ---- 卡顿探针'), ctx);
+  ctx.writer = vm.runInContext('settingsWriter', ctx);
   ctx.settings = ctx.loadSettings();
   ctx.customQuestProgress.initialize(ctx.settings);
   vm.runInContext('function apply(patch) {' +
@@ -94,6 +95,88 @@ function freshDir(t) {
   return dir;
 }
 
+test('设置无法解析或顶层类型错误，启动迁移与退出都不覆盖原件', async t => {
+  const dir = freshDir(t);
+  const file = path.join(dir, 'settings.json');
+  for (const original of ['{"quests":', 'null', '[]', '"text"']) {
+    fs.writeFileSync(file, original);
+    const logs = [];
+    const app = boot(dir, msg => logs.push(msg));
+    assert.equal(app.settings.autoDeleteScreenshots, false);
+    app.saveSettings();
+    await app.writer.pump();
+    app.flushSettingsSync();
+    assert.equal(fs.readFileSync(file, 'utf8'), original);
+    assert.ok(logs.some(msg => msg.includes('读取失败')));
+    assert.ok(!fs.existsSync(path.join(dir, 'custom-quest-progress.json')));
+  }
+});
+
+test('退出覆盖在途写入，旧异步快照稍后完成也不能回盖', async t => {
+  const dir = freshDir(t);
+  for (const changeAgain of [false, true]) {
+    const app = boot(dir);
+    app.settings.miniVisible = true;
+    app.saveSettings();
+    const pending = app.writer.pump();
+    if (changeAgain) {
+      app.settings.miniVisible = false;
+      app.saveSettings();
+    }
+    app.flushSettingsSync();
+    assert.equal(boot(dir).settings.miniVisible, !changeAgain);
+    await pending;
+    assert.equal(boot(dir).settings.miniVisible, !changeAgain);
+    assert.ok(!fs.readdirSync(dir).some(name => name.includes('.tmp-')));
+  }
+});
+
+test('设置写失败保留原件，不循环重试，退出时补写最新设置', async t => {
+  const dir = freshDir(t);
+  const file = path.join(dir, 'settings.json');
+  const original = '\uFEFF{"miniVisible":false,"legacy":7}';
+  fs.writeFileSync(file, original);
+  const logs = [];
+  const app = boot(dir, msg => logs.push(msg));
+  app.settings.miniVisible = true;
+  const rename = fs.renameSync;
+  const blocked = t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === file) throw Object.assign(new Error(), { code: 'EBUSY' });
+    return rename(from, to);
+  });
+  app.saveSettings();
+  await app.writer.pump();
+  blocked.mock.restore();
+  assert.equal(fs.readFileSync(file, 'utf8'), original);
+  assert.ok(!fs.readdirSync(dir).some(name => name.includes('.tmp-')));
+  assert.ok(logs.some(msg => msg.includes('EBUSY')));
+  app.flushSettingsSync();
+  const saved = boot(dir).settings;
+  assert.equal(saved.miniVisible, true);
+  assert.equal(saved.legacy, 7);
+});
+
+test('进度变更立即发送，任务筛选仍合并，剧情勾选不依赖关闭前的计时器', () => {
+  const sent = [];
+  const context = vm.createContext({
+    api: { setConfig: async patch => sent.push(patch) }, prestigeEpochs: {},
+    quest: { ui: {}, byMode: { pve: { checked: [] } } }, questLine: { expanded: [] },
+    setQuestChecked(id) { context.quest.byMode.pve.checked.push(id); return true; },
+    refreshQuests() {}, qlScheduleSync() {},
+    story: { byMode: {}, checked: new Set(['s']), choices: {} },
+    serializeByMode: x => x, serializeStoryByMode: x => x, clearTimeout() {}, setTimeout() { return 1; },
+  });
+  vm.runInContext(part(map, 'function qlSetTaskChecked(', '\n}\n') + '\n}\n' +
+    part(map, 'function saveQuestCfg(', 'let questItemSubmission') +
+    part(map, 'function saveStoryCfg(', '\n}\n') + '\n}', context);
+  context.saveQuestCfg();
+  assert.equal(sent.length, 0);
+  context.qlSetTaskChecked('q', true);
+  context.saveStoryCfg();
+  assert.deepEqual(sent[0].quests.byMode.pve.checked, ['q']);
+  assert.deepEqual([...sent[1].story.checked], ['s']);
+});
+
 test('所有注册设置逐项写非默认值，异步落盘后重启回显，再反向写入并退出', async t => {
   const dir = freshDir(t);
   let app = boot(dir);
@@ -107,7 +190,7 @@ test('所有注册设置逐项写非默认值，异步落盘后重启回显，�
     app.apply(patchFor(field, { checked: value, value: String(value) }));
     expected.set(field, value);
   }
-  await app.settingsPump();
+  await app.writer.pump();
   app = boot(dir);
   const controls = paint(app.settings);
   for (const [field, value] of expected) {
@@ -191,7 +274,7 @@ test('地图交互阈值的出厂值、异常旧档、边界和独立补丁往�
   for (const field of fields) assert.equal(app.settings[field.path], field.fallback);
   for (const edge of ['max', 'min']) {
     for (const field of fields) app.apply({ [field.path]: field[edge] + (edge === 'max' ? 1 : -1) });
-    await app.settingsPump();
+    await app.writer.pump();
     app = boot(dir);
     const controls = paint(app.settings);
     for (const field of fields) {
@@ -210,7 +293,7 @@ test('旧雷达默认键只迁移一次，重新指定主键盘后仍与引导�
   assert.equal(app.settings.miniSizeDownHotkey, 'numsub');
   app.apply({ ...keys, gameInputSetupDone: true, gameScreenshotKey: 'F8',
     screenshotsPath: dir, positionedShotDir: dir, room: { sharePos: false } });
-  await app.settingsPump();
+  await app.writer.pump();
   const saved = boot(dir).settings;
   for (const [key, value] of Object.entries({ ...keys, gameInputSetupDone: true,
     gameScreenshotKey: 'F8', positionedShotDir: dir, screenshotsPath: dir })) assert.equal(saved[key], value, key);
@@ -284,7 +367,7 @@ test('玩家档案、任务共享、雷达引导和主动勾选的 Scav 图例�
   const changes = { gameEdition: '黑边', pveFaction: 'BEAR', pvpFaction: 'USEC', nearQuestLimit: 8,
     trackNonFir: false, privateQuests: false, carryReminder: false, miniNearestExtract: false };
   app.apply({ ...changes, markerToggles: { extract_scav: true } });
-  await app.settingsPump();
+  await app.writer.pump();
   const saved = boot(dir).settings;
   for (const [key, value] of Object.entries(changes)) assert.equal(saved[key], value, key);
   assert.equal(saved.markerToggles.extract_scav, true);

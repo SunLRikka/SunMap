@@ -59,7 +59,7 @@ test('标注存储：单笔点数与每图笔数有上限', () => {
   assert.strictEqual(clean2.customs[0].pts.length, ann.MAX_POINTS_PER_STROKE);
 });
 
-test('标注存储：写盘 / 读回一致（含每笔的 id）', () => {
+test('标注存储：写盘 / 读回一致（含每笔的 id）', t => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'anno-')), 'annotations.json');
   const data = { customs: [{ kind: 'rect', color: '#38bdf8', width: 6, pts: [{ x: 10, z: 20 }, { x: 30, z: 40 }] }] };
   ann.set(data);
@@ -88,6 +88,18 @@ test('标注存储：写盘 / 读回一致（含每笔的 id）', () => {
   fs.writeFileSync(file, '{ 这不是 json');
   ann.load(file);
   assert.deepStrictEqual(ann.get(), {});
+  ann.set(data);
+  assert.equal(ann.save(file), false);
+  assert.equal(fs.readFileSync(file, 'utf8'), '{ 这不是 json');
+  fs.writeFileSync(file, '{}');
+  ann.load(file);
+  ann.set(data);
+  const full = t.mock.method(fs, 'fsyncSync', () => { throw Object.assign(new Error(), { code: 'ENOSPC' }); });
+  assert.equal(ann.save(file), false);
+  full.mock.restore();
+  assert.equal(fs.readFileSync(file, 'utf8'), '{}');
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['annotations.json']);
+  assert.equal(ann.save(file), true);
   fs.rmSync(path.dirname(file), { recursive: true, force: true });
 });
 

@@ -3,9 +3,9 @@
 /**
  * PaddleOCR 模型缓存目录。
  *
- * 中文用户名（C:\Users\老实人）会让 Paddle Inference 的 C++ Config 打不开模型
+ * 中文用户名（%USERPROFILE%）会让 Paddle Inference 的 C++ Config 打不开模型
  * JSON，报 `parse_error.101 ... empty input`。这里钉住：缓存必须走纯 ASCII、
- * 不在 C:\Users 下的目录，供历史 Paddle helper 使用。
+ * 不在系统用户目录下的目录，供历史 Paddle helper 使用。
  */
 
 const test = require('node:test');
@@ -13,6 +13,10 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const drive = path.win32.parse(process.cwd()).root;
+const usersRoot = path.win32.join(drive, 'Users');
+const programData = path.win32.join(drive, 'ProgramData');
+const cache = path.win32.join(programData, 'AquaMap', 'paddlex');
 
 const ROOT = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf-8');
@@ -24,33 +28,33 @@ const {
   pickPaddleCacheDir,
 } = require('../src/paddle-cache');
 
-test('默认缓存目录在 ProgramData，不在 C:\\Users', () => {
-  const dir = resolvePaddleCacheDir({ ProgramData: 'C:\\ProgramData' });
-  assert.strictEqual(dir, 'C:\\ProgramData\\AquaMap\\paddlex');
-  assert.ok(!/^C:\\Users\\/i.test(dir), '缓存不能落在用户目录');
+test('默认缓存目录在 ProgramData，不在系统用户目录', () => {
+  const dir = resolvePaddleCacheDir({ ProgramData: programData });
+  assert.strictEqual(dir, cache);
+  assert.ok(!isUnderWindowsUsers(dir), '缓存不能落在用户目录');
   assert.ok(isAsciiPath(dir));
 });
 
 test('ProgramData 自身含中文时退回纯 ASCII 根目录', () => {
-  const dir = resolvePaddleCacheDir({ ProgramData: 'C:\\程序数据' });
-  assert.strictEqual(dir, 'C:\\AquaMapCache\\paddlex');
+  const dir = resolvePaddleCacheDir({ ProgramData: path.win32.join(drive, '程序数据') });
+  assert.strictEqual(dir, path.win32.join(path.win32.parse(dir).root, 'AquaMapCache', 'paddlex'));
   assert.ok(isAsciiPath(dir));
 });
 
 test('中文路径判定为不安全，ASCII 路径判定为安全', () => {
-  assert.strictEqual(isAsciiPath('C:\\Users\\老实人\\.paddlex'), false);
-  assert.strictEqual(isAsciiPath('C:\\ProgramData\\AquaMap\\paddlex'), true);
+  assert.strictEqual(isAsciiPath(path.win32.join(usersRoot, "测试用户", ".paddlex")), false);
+  assert.strictEqual(isAsciiPath(cache), true);
 });
 
-test('C:\\Users 下即使纯 ASCII 也不接受', () => {
-  assert.strictEqual(isUnderWindowsUsers('C:\\Users\\Public\\AquaMap\\paddlex'), true);
-  assert.strictEqual(isUnderWindowsUsers('C:\\ProgramData\\AquaMap\\paddlex'), false);
-  const dir = resolvePaddleCacheDir({ ProgramData: 'C:\\Users\\Public' });
-  assert.strictEqual(dir, 'C:\\AquaMapCache\\paddlex');
+test('系统用户目录下即使纯 ASCII 也不接受', () => {
+  assert.strictEqual(isUnderWindowsUsers(path.win32.join(usersRoot, "sample", "AquaMap", "paddlex")), true);
+  assert.strictEqual(isUnderWindowsUsers(cache), false);
+  const dir = resolvePaddleCacheDir({ ProgramData: path.win32.join(usersRoot, "sample") });
+  assert.strictEqual(dir, path.win32.join(path.win32.parse(dir).root, 'AquaMapCache', 'paddlex'));
 });
 
 test('pickPaddleCacheDir 会建目录并确认可写', () => {
-  const root = fs.mkdtempSync(path.join('C:\\ProgramData', 'aquamap-paddle-test-'));
+  const root = fs.mkdtempSync(path.join(process.env.ProgramData || os.tmpdir(), 'aquamap-paddle-test-'));
   try {
     const dir = pickPaddleCacheDir({ ProgramData: root });
     assert.ok(dir, '没有选出可写目录');
@@ -73,7 +77,7 @@ test('helper 自己也会拒绝用户目录/非 ASCII 路径（手动运行也�
   const py = read('ocr-helper/paddle_ocr.py');
   assert.match(py, /def _configure_paddle_cache\(\)/, 'helper 没有缓存路径兜底');
   assert.match(py, /PADDLE_PDX_CACHE_HOME/, 'helper 没设置 PaddleX 缓存环境变量');
-  assert.match(py, /def _is_under_windows_users\(/, 'helper 没拒绝 C:\\Users');
+  assert.match(py, /def _is_under_windows_users\(/, 'helper 没拒绝系统用户目录');
   assert.match(py, /AquaMap", "paddlex"/, 'helper 没有 ProgramData 候选目录');
   assert.match(py, /_PADDLE_CACHE_DIR = _configure_paddle_cache\(\)/, 'helper 没执行缓存配置');
   assert.ok(

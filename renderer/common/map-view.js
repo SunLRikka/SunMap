@@ -1,6 +1,6 @@
 import { keyMatches } from './wiki-guides.js';
 import { bossCostume, bossKey } from './boss-costume.js';
-import { LabelGrid, mapPriority, markerPin } from './label-grid.js';
+import { LabelGrid, mapPriority, markerPin, orderVisibleMarkers } from './label-grid.js';
 import { dollCategoriesForPoint, dollMatches } from './doll-categories.js';
 import { isEditableKeyEvent } from './keyboard-input.js';
 import { isRoutePoint } from './route-planner-contract.js';
@@ -3012,25 +3012,24 @@ export class MapView {
         this.playerEl.innerHTML = '';
       }
       // 复盘只保留轨迹，不能依赖仍有实时玩家坐标。
-      if (this.proj && this.trail.length && (this.mini || !this.player || !this.#off('player'))) {
+      if (this.proj && this.trail.length && !this.#off('trail') && (this.mini || !this.player || !this.#off('player'))) {
         const pts = this.trail.map((t) => {
           const q = this.proj.project(t.x, t.z);
           const s2 = this.#worldToScreen(q.x, q.y);
           return `${s2.x},${s2.y}`;
         });
         this.trailEl.setAttribute('stroke', this.memberColor || SELF_MEMBER_COLOR);
-        this.trailEl.setAttribute('points', this.#off('trail') ? '' : pts.join(' '));
+        this.trailEl.setAttribute('points', pts.join(' '));
         this.trailEl.setAttribute('stroke-width', String(this.mini ? 3 : Math.max(2, 2.5 / this.view.scale * 2)));
-        this.trailEl.setAttribute('opacity', this.#off('trail') ? '0' : '0.7');
+        this.trailEl.setAttribute('opacity', '0.7');
       } else {
         this.trailEl.setAttribute('points', '');
       }
     }
     // 标记（图标 + 中文名标签，复刻原站样式）
-    const markers = this.#visibleMarkers();
     const grid = this.labelGrid;
-    if (grid) markers.sort((a, b) => mapPriority(a, this.markerPins) - mapPriority(b, this.markerPins)
-      || (this.mini ? a._miniD - b._miniD : 0));
+    const visible = this.#visibleMarkers();
+    const markers = grid ? orderVisibleMarkers(visible, this.markerPins, this.mini) : visible;
     // 分两个层收：普通标记进 markerLayer，任务点进 questMarkLayer（层序见 #overlayLayerSpecs）。
     // 任务点必须压在物资点之上，否则箱子图标一密就把任务地点盖掉了。
     if (!this.markerLayer || !this.markerLayer.isConnected) {

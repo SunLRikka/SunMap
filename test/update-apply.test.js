@@ -337,6 +337,22 @@ function checkedPlan(...args) {
   return built.plan;
 }
 
+test('更新只清理已知资源，保留混放的个人文件、独立工具和未知子目录', () => {
+  const root = tmpDir('mixed-install');
+  const target = seedInstall(root, 2);
+  const personal = ['笔记.txt', 'settings.json', 'photos/keep.png', '备份/resources/app.asar',
+    '我的工具.exe', 'resources/备份/old.dll', 'resources/notes.txt', 'locales/笔记.txt'];
+  for (const file of personal) write(target, file);
+  const retired = ['resources/app.pak', 'resources/app/boot.cjs', 'locales/fr.pak'];
+  for (const file of retired) write(target, file);
+  const plan = checkedPlan(stageCandidate(root, target), target);
+  for (const file of personal) {
+    assert.ok(!plan.remove.includes(file) && !plan.write.includes(file), file);
+    assert.ok(!plan.removeDirs.some(dir => file.startsWith(dir + '/')), file);
+  }
+  for (const file of retired) assert.ok(plan.remove.includes(file), file);
+});
+
 test('buildPlan：资源目录按从内到外清理，旧 OCR 仅在明确停运后移除', () => {
   const root = tmpDir('phase');
   const target = seedInstall(root, 19);

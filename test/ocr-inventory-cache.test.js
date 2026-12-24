@@ -224,6 +224,7 @@ test('日志历史恢复、实时完成和手动完成经 config:set 写回，�
     const current = f.ctx.settings.quests.byMode;
     const mode = logContext.quest.progressMode;
     f.ctx.configSet({ quests: { byMode: { ...current, [mode]: { done: [...logContext.questLine.done] } } } });
+    return Promise.resolve();
   } });
   vm.runInContext(logBody, logContext);
   const history = { modes: { pvps: { done: ['q1'] } } };
@@ -254,13 +255,13 @@ test('背包配置落盘并在重建设置页后恢复，热键独立启用不�
   const file = path.join(dir, 'settings.json');
   Object.assign(f.ctx, require('../src/hotkey-enabled'), require('../src/game-input-health'), {
     normalizeBackpackSettings: require('../src/backpack-value-contract').normalizeBackpackSettings,
-    fs, SETTINGS_FILE: file, configDirty: false,
+    ...require('../src/settings-writer'), fs, SETTINGS_FILE: file, configDirty: false,
     customQuestProgress: { forDisk: value => value },
     clearTimeout() {}, setTimeout: () => ({ unref() {} }),
   });
   const body = segment('    const previousQuests = settings.quests;', '    // 图例单独倍率');
   vm.runInContext('function configSet(patch) { const markerToggles = {}, labelToggles = {}; ' + body + ' }', f.ctx);
-  vm.runInContext(segment('let settingsSaveTimer = null;', '// ---- 卡顿探针'), f.ctx);
+  vm.runInContext(segment('let settingsReadFailed = false;', '// ---- 卡顿探针'), f.ctx);
   for (const [checked, threshold] of [[false, 0], [true, 23500]]) {
     f.ctx.configSet({ backpackValueEnabled: checked, backpackValueThreshold: threshold, hotkeyEnabled: { bigMapHotkey: false } });
     f.ctx.configSet({ hotkeyEnabled: { miniHotkey: true } });

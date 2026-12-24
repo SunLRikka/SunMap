@@ -189,6 +189,47 @@ function usingRoot(fn) {
   try { fn(root); } finally { fs.rmSync(root, { recursive: true, force: true }); }
 }
 
+test('切换到第十三个会话后回收旧事件，当前会话重放不重复扣减', () => usingRoot(root => {
+  const events = [];
+  const watcher = new QuestLogWatcher(root, batch => events.push(...batch));
+  let first, latest;
+  for (let i = 1; i <= 13; i++) {
+    const dir = fixtureSession(root, i);
+    first ??= dir;
+    latest = path.join(dir, 'push-notifications_000.log');
+    fs.writeFileSync(latest, note(i));
+    watcher.scan();
+  }
+  fs.appendFileSync(latest, note(13));
+  watcher.scan();
+  assert.equal(events.length, 13);
+  assert.equal(watcher.seen.has(first), false);
+  assert.equal(watcher.seen.size, 12);
+}));
+
+test('异步扫描识别非标准目录，监听器停止后忽略旧扫描结果', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ql-watch-'));
+  const watcher = new QuestLogWatcher(root);
+  t.after(() => { watcher.stop(); fs.rmSync(root, { recursive: true, force: true }); });
+  const other = path.join(root, 'session');
+  fs.mkdirSync(other);
+  fs.writeFileSync(path.join(other, 'application_001.log'), '');
+  fixtureSession(root, 9);
+  const { listSessionDirs, listSessionDirsAsync } = require('../src/log-watcher');
+  assert.deepStrictEqual(await listSessionDirsAsync(root), listSessionDirs(root));
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  t.mock.method(fs.promises, 'readdir', () => pending);
+  let calls = 0;
+  watcher.scan = () => calls++;
+  watcher.start();
+  watcher.stop();
+  finish([]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls, 0);
+  assert.equal(watcher.timer, null);
+});
+
 test('四个同日会话切换，上一会话迟到事件与新会话轮转均能增量读取', () => usingRoot(root => {
   const sessions = ['17-38-36', '19-58-09', '20-06-20', '20-40-07'];
   const directoryTime = new Date('2026-02-01T12:00:00Z');

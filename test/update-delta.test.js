@@ -98,6 +98,48 @@ test('changed runtime, corrupted delta and wrong local base fail closed or fall 
   }
 });
 
+test('首个有效下载源就绪后无需等待慢探测，成功后取消其余探测', async t => {
+  const f = fixture(t);
+  const direct = f.release.asset.browser_download_url;
+  let cancelled = 0, beforeTimeout = false;
+  const result = await downloadRelease(f.release, f.dest, null, f.transport(async (url, { headers, signal }) => {
+    if (headers.Range && url !== direct) {
+      return new Promise((resolve, reject) => signal.addEventListener('abort', () => {
+        cancelled++;
+        reject(signal.reason);
+      }, { once: true }));
+    }
+    if (!headers.Range) beforeTimeout = cancelled === 0;
+    return new Response(f.zip);
+  }, { acceleration: true, probeGraceMs: 1, probeTimeoutMs: 2000 }));
+  assert.equal(result.ok, true);
+  assert.ok(beforeTimeout);
+  assert.ok(cancelled > 0);
+  await result.verifyReady(f.dest);
+});
+
+test('分块构建、增量还原和安装线程保留大文件内容与桥接包布局', async t => {
+  const f = fixture(t);
+  const { prepareInstall } = require('../src/update-apply');
+  const block = Buffer.alloc(5 * 1024 * 1024 + 71, 13);
+  for (const dir of [f.root, f.next]) fs.writeFileSync(path.join(dir, 'main.dll'), block);
+  fs.writeFileSync(path.join(f.next, 'resources', 'app.pak'), 'bridge');
+  const zip = f.dest + '.zip';
+  writeZip(walk(f.next), zip);
+  const manifest = buildDelta(f.root, zip, f.from, f.to, f.delta);
+  assert.ok(manifest);
+  await restoreZip({ ...f, ...manifest });
+  assert.ok(fs.readFileSync(f.dest).equals(fs.readFileSync(zip)));
+  const staging = f.dest + '.stage';
+  const result = await prepareInstall(f.dest, staging, f.root);
+  assert.equal(result.ok, true, result.error);
+  assert.equal(fs.readFileSync(path.join(staging, 'resources', 'app.pak'), 'utf8'), 'bridge');
+  assert.ok(fs.readFileSync(path.join(staging, 'main.dll')).equals(block));
+  const failed = await prepareInstall(f.dest + '.missing', staging, f.root);
+  assert.equal(failed.stage, 'extract-failed');
+  assert.ok(!fs.existsSync(staging));
+});
+
 test('concurrent probes choose the fastest ZIP source, skip HTML, and fail over after a stall', async t => {
   const f = fixture(t);
   const original = f.release.asset.browser_download_url;

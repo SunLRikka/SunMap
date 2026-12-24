@@ -96,7 +96,7 @@ jobs:
           TARGET="${{ steps.ver.outputs.version }}"
           verify_base() {
             local TAG="$1" DIR="$2" ZIP HASH
-            if ! git diff --quiet "$TAG" HEAD -- updater ocr-helper; then return 1; fi
+            if ! git diff --quiet "$TAG" HEAD -- updater ocr-helper tools/ocr-runtime.lock.json ':(exclude)ocr-helper/paddle_ocr.py'; then return 1; fi
             git show "$TAG:package-lock.json" > previous-lock.json || return 1
             node -e "if (require('./previous-lock.json').packages['node_modules/electron'].version !== require('./package-lock.json').packages['node_modules/electron'].version) process.exit(1)" || return 1
             ZIP="SunMap-${TAG#v}-win-x64.zip"
@@ -163,12 +163,13 @@ jobs:
           cp dist/latest.json dist/files.json release/
           if [[ -n "${{ steps.base.outputs.version }}" ]]; then
             node tools/make-release-delta.js previous "${{ steps.base.outputs.version }}" "${{ steps.ver.outputs.version }}"
-            for f in dist/*.delta; do if [[ -f "$f" ]]; then cp "$f" release/; fi; done
-          fi
-          # 修复版本必须从上一正式版生成并重建验证增量，避免再次只发布全量。
-          if [[ "${{ steps.ver.outputs.publish }}" == true && "${{ steps.ver.outputs.version }}" == 3.3.7 ]]; then
-            if [[ ! -s release/SunMap-3.3.6-to-3.3.7-win-x64.delta ]]; then
-              echo "::error::v3.3.7 is missing the verified delta from v3.3.6"
+            # 只收本次已重建核验的基线差量。运行时不兼容或无收益时显式退回全量。
+            DELTA="SunMap-${{ steps.base.outputs.version }}-to-${{ steps.ver.outputs.version }}-win-x64.delta"
+            if grep -Fxq "delta=$DELTA" "$GITHUB_OUTPUT"; then
+              test -s "dist/$DELTA"
+              cp "dist/$DELTA" release/
+            elif ! grep -Fxq "delta=full-only" "$GITHUB_OUTPUT"; then
+              echo "::error::Missing verified delta result for $DELTA"
               exit 1
             fi
           fi

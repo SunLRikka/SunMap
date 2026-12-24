@@ -39,8 +39,9 @@ function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publis
       report('跳过：读取截图失败');
       return undefined;
     });
-    const current = { file, readPromise, context, report, finish };
+    const current = { file, readPromise, context, report, finish, controller: new AbortController() };
     if (job) {
+      job.controller.abort();
       pending?.report('跳过：待处理截图已被更新截图替换');
       if (pending) pending.readPromise.then(pending.finish);
       pending = current;
@@ -56,7 +57,9 @@ function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publis
       if (bytes === undefined) return;
       if (!bytes) { report('跳过：截图格式或大小无效'); return; }
       if (!eligible(context)) { report('跳过：估值条件已变化'); return; }
-      const result = await analyze(bytes, context);
+      if (current.controller.signal.aborted) { report('跳过：已有更新截图'); return; }
+      const result = await analyze(bytes, context, current.controller.signal);
+      if (current.controller.signal.aborted) { report('跳过：已有更新截图'); return; }
       if (result?.failed) await retainFailure?.(current.file, bytes, result.reason);
       if (!eligible(context)) { report('跳过：估值结果已过期'); return; }
       if (pending) { report('跳过：已有更新截图'); return; }
@@ -73,6 +76,7 @@ function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publis
         report(`已交付健康提示 · ${alerts.length} 项`);
       } else report(Number.isSafeInteger(rows) ? `已交付估值 · ${rows} 项` : '已交付估值');
     }).catch(async () => {
+      if (current.controller.signal.aborted) { report('跳过：已有更新截图'); return; }
       report('跳过：背包估值失败');
       if (input) await retainFailure?.(current.file, input, '背包估值失败');
     }).catch(() => report('识别失败留样未完成')).finally(() => {

@@ -37,11 +37,11 @@ def _is_ascii_path(p):
 
 
 def _is_under_windows_users(p):
-    """判断路径是否落在 C:\\Users\\...（含 Public）下。
+    """判断路径是否落在 系统用户目录（含 Public）下。
 
     Paddle Inference 的 C++ Config 在 Windows 上打不开非 ASCII 路径；而中文用户名
-    的默认缓存正好在 C:\\Users\\<中文名>\\.paddlex。这里不仅拒绝非 ASCII，也拒绝
-    整个 C:\\Users，避免 ASCII 用户名仍然把缓存留在用户目录里。
+    的默认缓存正好在 %USERPROFILE%\\.paddlex。这里不仅拒绝非 ASCII，也拒绝
+    整个系统用户目录，避免 ASCII 用户名仍然把缓存留在用户目录里。
     """
     try:
         p = os.path.abspath(p)
@@ -308,7 +308,7 @@ def recognize_file(path, box=None):
 
 def main_serve():
     # 强制 UTF-8 输入/输出。
-    # stdin 也必须转：任务截图路径里带 Windows 用户名（C:\Users\张默涵\...），
+    # stdin 也必须转：任务截图路径里带 Windows 用户名（%USERPROFILE%\...），
     # Node 写进来的是 UTF-8，而 Windows 默认 stdin 是 GBK；不转会读到乱码路径，
     # PIL 打开失败 -> 每条都返回空，表现就是「识物可以，添加任务不行」。
     sys.stdin = io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8", errors="replace")
