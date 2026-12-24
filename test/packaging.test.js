@@ -56,9 +56,9 @@ test('build 配置里不许出现 "//" 注释键（electron-builder 的 schema �
     `这些注释键会被 electron-builder 拒绝：${bad.join(', ')}。说明写到注释里（如 docs/ 或 HANDOFF.md），别塞进 package.json`);
 });
 
-test('本地和 CI 在构建目录版前校验 OCR，CI 在生成 ZIP 前验 ASAR', () => {
+test('本地和 CI 在构建目录版前校验 OCR 并补拉物品图，CI 在生成 ZIP 前验 ASAR', () => {
   for (const name of ['dist', 'dist:dir', 'dist:ci']) {
-    assert.equal(pkg.scripts[`pre${name}`], 'npm run verify:ocr');
+    assert.equal(pkg.scripts[`pre${name}`], 'npm run verify:ocr && npm run fetch:item-icons');
   }
   const ci = fs.readFileSync(path.join(ROOT, '.github/workflows/build.yml'), 'utf-8');
   const steps = ['npm run prepare:ocr', 'npm run dist', 'node tools/verify-asar.js', 'node tools/prepare-update-bridge.js', 'node tools/make-release-zip.js'];

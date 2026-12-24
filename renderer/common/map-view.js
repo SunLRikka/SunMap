@@ -1340,6 +1340,7 @@ export class MapView {
     if (prevId && detail && prevId !== detail.id) {
       this.cancelDraw();
       this.clearQuestFocus();
+      this.revealLibraryKey(null);
       this.cancelRouteStartPick('map-change');
       this.clearRoute('map-change');
     }
@@ -3077,7 +3078,8 @@ export class MapView {
     }
     let questsRendered = false;
     for (const m of markers) {
-      const pin = grid ? markerPin(this.markerPins, m.group) : 0;
+      const focusedKey = m === this.libraryKey;
+      const pin = focusedKey ? 1 : grid ? markerPin(this.markerPins, m.group) : 0;
       if (!questsRendered && pin !== 2) {
         this.#renderQuests();
         questsRendered = true;
@@ -3106,7 +3108,7 @@ export class MapView {
       const baseline = Math.max(this.markerMinSize, Math.min(this.markerMaxSize, baseSize * uiScale));
       const iconSize = this.mini ? radarIconSize(m.group, uiScale * gScale)
         : baseline * dampedMarkerZoom(this.view.scale / (ref * DEFAULT_ZOOM_FACTOR), MAP_MARKER_ZOOM.icon) * gScale;
-      if (grid && !isLabelGroup(m.group)) {
+      if (grid && !focusedKey && !isLabelGroup(m.group)) {
         // Keep every exit and any specifically selected key. Thin secondary icons only
         // in overview, so adjacent points can be inspected individually at close zoom.
         const required = mapPriority(m) <= 1 || this.view.scale >= ref * 2.5 ||
@@ -3268,6 +3270,12 @@ export class MapView {
       el.setAttribute('data-group', m.group);
       el.setAttribute('data-legend', legendGroupIdOf(m.group) || '');
       el.classList.add('map-marker');
+      if (focusedKey) {
+        const ring = document.createElementNS(ns(), 'circle');
+        ring.setAttribute('class', 'library-key-ring');
+        ring.setAttribute('r', String(iconSize / 2 + 8));
+        el.appendChild(ring);
+      }
       if (m.callout || m.landmarkKey) el.aquaMarker = m;
       el.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -3991,6 +3999,21 @@ export class MapView {
     return bestD <= 2 ? best : null;
   }
 
+  // 资料库可定位到只存在于 Wiki 的坐标。临时点独立于图例、楼层过滤和持久化设置。
+  revealLibraryKey(target) {
+    clearTimeout(this.libraryKeyTimer);
+    this.libraryKey = null;
+    if (target?.key && target.mapId === this.detail?.id && Number.isFinite(target.x) && Number.isFinite(target.z)) {
+      const { group, keyId, name } = target.key;
+      const label = (group === 'lock' ? '钥匙锁' : '钥匙刷点') + (name ? ' · ' + name : '');
+      const marker = group === 'lock' ? this.lockMarkerAt(keyId, target.x, target.z) : null;
+      this.libraryKey = { ...marker, group, keyId, x: target.x, z: target.z, offFloor: false,
+        color: MARKER_GROUPS[group].color, label, shortLabel: label };
+      this.libraryKeyTimer = setTimeout(() => this.revealLibraryKey(null), 12000);
+    }
+    this.#requestRender();
+  }
+
   // 标记（先取候选，再按"图钉开关"与"楼层高度"过滤）
   #visibleMarkers() {
     if (!this.markerCache) this.markerCache = this.#buildMarkers();
@@ -4040,8 +4063,11 @@ export class MapView {
         m._miniD = d;
         if (d > cullR) continue;
       }
+      const focus = this.libraryKey;
+      if (focus && focus.group === m.group && focus.x === m.x && focus.z === m.z) continue;
       picks.push(m);
     }
+    if (this.libraryKey) picks.push(this.libraryKey);
     // 小地图：标记密到"糊成一团"时按重要度丢弃次要标记，只留看得清的关键点。
     // 注意不能"整类一起丢"：以前第一刀就是全部地名，走进密集区时雷达上的字会整体消失。
     if (this.mini) {

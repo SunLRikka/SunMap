@@ -102,44 +102,43 @@ export function createRitualUI(api, host, render) {
     const base = plan ? `基准价 ${money(plan.baseSum)}${plan.over < 0 ? `（还差 ${money(-plan.over)}）` : ''}` : '';
     const cost = plan?.costSum == null ? '跳蚤成本不可用' : `跳蚤成本 ${money(plan.costSum)}`;
     UI.append(make('p', `${modeLabel} · ${affordability} · ${plan ? `${base} · ${cost} · ${plan.qty} 件 / ${MAX_ITEMS} 件` : '当前条件下没有达标方案'}`, 'ritual-summary'));
-    UI.append(make('p', '按基准价合计，跳蚤成本按 24h 均价计算，缺失时使用当前最低价，两者均缺失时标为不可用。更换物品后需重新核算，时间和奖励以游戏为准。'));
+    UI.lastElementChild.title = '跳蚤成本优先使用 24 小时均价，缺失时使用当前最低价';
     if (hasIncompatible) UI.append(make('p', '此方案含不可献祭的物品，可返回自动方案重新计算。', 'ritual-notice'));
     const status = make('p', notice, 'ritual-notice');
     status.setAttribute('role', 'status');
     UI.append(status);
     if (plan) {
-      const table = make('table', '', 'ritual-table');
-      const header = table.createTHead().insertRow();
-      for (const text of ['物品（点击复制跳蚤搜索词）', '数量', '基准单价', '基准小计', '跳蚤单价（24h 均价优先）', '跳蚤小计', '']) header.append(make('th', text));
-      const body = table.createTBody();
+      const slots = make('div', '', 'ritual-slots');
       for (const row of plan.items) {
         if (!matches(row.name)) continue;
-        const line = body.insertRow();
-        const term = fleaSearchTerm(itemById.get(row.id) || row);
-        const copy = button(row.name, async () => {
-          try { await navigator.clipboard.writeText(term); status.textContent = `已复制搜索词：${term}`; }
-          catch { status.textContent = '复制失败，请再试一次。'; }
-        }, 'ritual-copy');
-        copy.disabled = row.incompatible === true;
-        copy.title = row.incompatible ? row.reason : `复制搜索词：${term}`;
-        const src = iconUrl(row);
-        if (src) {
+        const item = itemById.get(row.id) || row;
+        const term = fleaSearchTerm(item);
+        // 与游戏里的献祭格一一对应，同种物品占多格时也按单件显示价格。
+        for (let n = 0; n < row.count; n++) {
+          const card = make('article', '', 'ritual-card');
+          const copy = button(row.name, async () => {
+            try { await navigator.clipboard.writeText(term); status.textContent = '已复制搜索词：' + term; }
+            catch { status.textContent = '复制失败，请再试一次。'; }
+          }, 'ritual-copy');
+          copy.disabled = row.incompatible === true;
+          copy.title = row.incompatible ? row.reason : '复制搜索词：' + term;
           const img = make('img');
-          img.alt = ''; img.src = src;
-          img.addEventListener('error', () => img.remove());
+          img.alt = '';
+          const sources = [item.grid && iconUrl({ icon: item.grid }), iconUrl(item),
+            'app://renderer/common/item-placeholder.svg'].filter(Boolean);
+          img.addEventListener('error', () => { if (sources.length) img.src = sources.shift(); });
+          img.src = sources.shift();
           copy.prepend(img);
+          card.append(copy, make('strong', row.reason || '成本 ' + money(row.cost), 'ritual-cost'),
+            make('span', '基准价 ' + money(row.base), 'ritual-base'));
+          const actions = make('div', '', 'ritual-actions');
+          actions.append(button('详情', () => openItem(row.id)));
+          if (!active) actions.append(button('临时排除', () => { excluded.add(row.id); render(); }));
+          card.append(actions);
+          slots.append(card);
         }
-        line.insertCell().append(copy, button('详情', () => openItem(row.id)));
-        for (const text of [row.count, money(row.base), money(row.base * row.count), row.reason || money(row.cost), row.reason ? '—' : money(row.cost * row.count)]) line.insertCell().textContent = text;
-        if (!active) line.insertCell().append(button('临时排除', () => { excluded.add(row.id); render(); }));
-        else line.insertCell();
       }
-      if (!body.rows.length) {
-        const cell = body.insertRow().insertCell();
-        cell.colSpan = 7;
-        cell.textContent = '没有符合搜索的物品。';
-      }
-      UI.append(table);
+      UI.append(slots.childElementCount ? slots : make('p', '没有符合搜索的物品。'));
     }
     const outcomes = make('table', '', 'ritual-table ritual-outcomes');
     outcomes.append(make('caption', '阈值对应结果'));

@@ -166,6 +166,7 @@ button.toggle.warn { border-color: var(--yellow); color: var(--yellow); }
 .mapstage-overlay { position: absolute; inset: 0; pointer-events: none; }
 .mapstage-overlay svg { width: 100%; height: 100%; overflow: visible; /* 拖动时视口外的标记也要露出来 */ }
 .map-marker { pointer-events: auto; cursor: pointer; }
+.library-key-ring { fill: none; stroke: #fef08a; stroke-width: 3; filter: drop-shadow(0 0 4px #ff9800); pointer-events: none; }
 /* 队友标记：可点（点了跳到他那儿）；轨迹不吃事件，免得挡住地图拖动 */
 .peer-mark { pointer-events: auto; cursor: pointer; }
 .peer-mark .peer-arrow { pointer-events: none; }

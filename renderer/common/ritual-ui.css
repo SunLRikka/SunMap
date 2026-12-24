@@ -14,11 +14,18 @@
 .ritual-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
 .ritual-table th, .ritual-table td { text-align: left; border-bottom: 1px solid var(--line); padding: 6px; }
 .ritual-table td:nth-child(n+2) { font-variant-numeric: tabular-nums; }
-.ritual-table .ritual-copy { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); }
-.ritual-copy img { width: 44px; height: 44px; flex: none; object-fit: contain; }
+.ritual-notice:empty { display: none; }
+.ritual-slots { display: grid; grid-template-columns: repeat(5, minmax(148px, 1fr)); gap: 10px; overflow-x: auto; padding-block: 8px; }
+.ritual-card { display: flex; flex-direction: column; gap: 6px; padding: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; text-align: center; font-variant-numeric: tabular-nums; }
+.ritual-card:hover { border-color: var(--accent); }
+.ritual-card .ritual-copy { display: flex; flex-direction: column; gap: 8px; align-items: center; flex: 1; width: 100%; padding: 6px; white-space: normal; overflow-wrap: anywhere; line-height: 1.4; font-weight: 600; }
+.ritual-copy img { width: 100%; height: clamp(108px, 11vw, 152px); object-fit: contain; }
+.ritual-cost { color: var(--accent); }
+.ritual-base { color: var(--muted); font-size: .9rem; }
+.ritual-actions { display: flex; gap: 6px; margin-top: 4px; }
+.ritual-actions button { flex: auto; font-size: .86rem; padding: 5px 4px; }
 .ritual-limit { display: flex; align-items: center; gap: .5rem; padding: .3rem .55rem; margin: 0; border: 1px solid var(--line); }
 .ritual-limit-choice { display: inline-flex; align-items: center; gap: .15rem; }
-.ritual-table .ritual-copy { max-width: 100%; text-align: left; white-space: normal; }
 .ritual-table tr :is(th,td):nth-child(n+2) { white-space: normal; }
 .ritual-outcomes caption { text-align: left; font-weight: 600; padding: .6rem; }
 .ritual-outcomes tr :is(th,td):nth-child(n+2) { text-align: left; }

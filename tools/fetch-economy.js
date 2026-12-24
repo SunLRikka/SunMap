@@ -43,9 +43,13 @@ const NO_CACHE = process.env.TARKOV_NO_CACHE === '1';
  * 先写 .tmp 再 rename —— rename 在同一分区上是原子的，读到的永远是完整文件。
  */
 function writeAtomic(file, text) {
-  const tmp = `${file}.tmp`;
-  fs.writeFileSync(tmp, text);
-  fs.renameSync(tmp, file);
+  const tmp = `${file}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(tmp, text);
+    fs.renameSync(tmp, file);
+  } finally {
+    if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+  }
 }
 
 const TRADER_ZH = {
@@ -55,10 +59,15 @@ const TRADER_ZH = {
   'mr-kerman': '克尔曼', voevoda: '沃耶沃达', survivor: '幸存者',
 };
 
+// 只信上游实际返回的响应时间。离线重建沿用同一份原始数据记录的时间。
+let economyFetchedAt = null;
 async function get(mode, name) {
+  const primary = mode === 'regular' && name === 'items';
   const file = path.join(CACHE, `${mode}-${name}.json`);
   if (!REFRESH && fs.existsSync(file) && fs.statSync(file).size > 1024) {
-    return JSON.parse(fs.readFileSync(file, 'utf8')).data;
+    const cached = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (primary) economyFetchedAt = cached.sunmapFetchedAt || null;
+    return cached.data;
   }
   // 内部模式键和上游路径名不是一回事：PVPS 在 json.tarkov.dev 上叫 pvp-season
   const upstream = UPSTREAM_MODE[mode] || mode;
@@ -66,15 +75,22 @@ async function get(mode, name) {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`${url} -> HTTP ${r.status}`);
   const text = await r.text();
+  const parsed = JSON.parse(text);
+  if (!parsed?.data) throw new Error(url + ' 缺少 data');
+  if (primary) {
+    const time = Date.parse(r.headers.get('date'));
+    if (Number.isFinite(time)) economyFetchedAt = new Date(time).toISOString();
+    parsed.sunmapFetchedAt = economyFetchedAt;
+  }
   // 缓存写入失败（打包后 resources 只读）不能算抓取失败，否则永远拿不到新价
   if (!NO_CACHE) {
     try {
       fs.mkdirSync(CACHE, { recursive: true });
-      fs.writeFileSync(file, text);
+      writeAtomic(file, primary ? JSON.stringify(parsed) : text);
     } catch (e) { console.warn(`[warn] 缓存写入失败（忽略）：${e.message}`); }
   }
   console.log(`[fetch] ${mode}/${name} ${(text.length / 1048576).toFixed(1)} MB`);
-  return JSON.parse(text).data;
+  return parsed.data;
 }
 
 const pick = (o, keys) => {
@@ -136,6 +152,9 @@ function priceOf(it) {
 
   const listR = Object.values(itemsR.items || itemsR);
   const listP = Object.values(itemsP.items || itemsP);
+  if (![listR, listP].every(list => list.length && list.every(item => item?.id))) {
+    throw new Error('物品列表为空或损坏，保留上次快照');
+  }
   const byP = new Map(listP.map((x) => [x.id, x]));
   const byS = new Map(Object.values(itemsS.items || itemsS).map((x) => [x.id, x]));
   const zh = zhR || {};
@@ -228,7 +247,7 @@ function priceOf(it) {
   });
   console.log('[wiki] 中文 Wiki 跳蚤行情更新 ' + updated + ' 件');
   const payload = {
-    fetchedAt: new Date().toISOString(),
+    fetchedAt: economyFetchedAt,
     source: 'json.tarkov.dev (tarkov.dev)',
     attribution: '跳蚤历史价格及报价数补充自中文 Wiki（www.eftarkov.com），物品与价格数据来自 tarkov.dev（https://tarkov.dev），游戏素材版权归 Battlestate Games 所有。',
     modes: MODES,
@@ -262,6 +281,13 @@ function priceOf(it) {
     data: idx,
   }));
   console.log(`[out] ${IDX} ${(fs.statSync(IDX).size / 1024).toFixed(0)} KB（${Object.keys(idx).length} 件）`);
+  // 缺图不能使已经落盘的价格快照被报告为刷新失败。
+  try {
+    const bundled = process.env.TARKOV_REFRESH_DIR ? await require('../src/refresh-data').readRefreshInput() : [];
+    await require('./fetch-item-icons').syncItemIcons(items, {
+      dir: path.join(DATA, 'item-icons'), bundled, background: process.argv.includes('--background'),
+    });
+  } catch (error) { console.warn('[warn] 物品图标补拉失败：' + error.message); }
   const withPrice = items.filter((i) => i.p.regular.last || i.p.regular.avg).length;
   console.log(`[out] ${OUT} ${(fs.statSync(OUT).size / 1048576).toFixed(2)} MB`);
   console.log(`[out] 物品 ${items.length}（有价 ${withPrice}）分类 ${payload.categories.length} 弹药 ${ammo.length} 防具 ${gear.length} 钥匙 ${keys.length}`);
