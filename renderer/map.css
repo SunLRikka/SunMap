@@ -2166,7 +2166,37 @@ body.bigmap #bigmap-floors button.active {
 .trader-shot-panel legend { padding: 0 6px; font-weight: 600; }
 .trader-shot-panel .muted { color: var(--muted); }
 .trader-shot-panel input[type="checkbox"] { accent-color: var(--accent); }
-.trader-shot-panel input[type="number"] { width: 88px; }
+#trader-shot-panel .player-pmc {
+  display: inline-flex; align-items: center; gap: 8px; max-width: 100%; flex-wrap: wrap;
+  box-sizing: border-box; background: var(--panel2); padding: 8px 12px; border-radius: 6px;
+}
+#trader-shot-panel input[type=number] {
+  flex: 0 1 5.5em; width: 5.5em; min-width: 0; max-width: 100%; box-sizing: border-box;
+}
+#trader-shot-panel .trader-strip { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
+#trader-shot-panel .trader-tile { min-width: 0; overflow-wrap: anywhere; }
+#trader-shot-panel .trader-tile label { max-width: 100%; flex-wrap: wrap; justify-content: center; }
+#trader-shot-panel .trader-tile img { height: 108px; }
+#trader-shot-panel .player-status-review { color: var(--text); font-size: 14px; }
+#trader-shot-panel .player-status-review:not(:empty) + .qs-status:empty,
+#trader-shot-panel:has(.player-status-review form) #trader-shot-grid,
+#stash-shot-panel:has(.stash-shot-comparison:not([hidden])) .stash-shot-capture,
+#stash-shot-panel .stash-shot-controls[hidden], #qs-grid:empty { display: none; }
+#stash-shot-panel .stash-shot-controls { flex-wrap: wrap; }
+.stash-item-matches { min-width: 9em; max-width: min(320px, 100%); }
+#stash-shot-panel > .warn { padding: 8px; color: #fbbf24; background: #fbbf2412; }
+#quest-shot-dialog .mixed-group { border-top: 1px solid var(--line); margin-top: 12px; padding: 10px 0; }
+.mixed-group > label { font-weight: 600; color: var(--accent); font-size: 14px; }
+.mixed-group > small { display: block; overflow-wrap: anywhere; }
+#quest-shot-dialog .qs-actions { position: sticky; bottom: 0; background: var(--panel); padding-block: 8px; z-index: 2; }
+#game-input-setup b { color: #fbbf24; background: #fbbf2412; padding: 2px 5px; border-radius: 3px; }
+#tutorial-dialog { width: min(510px, 90vw); }
+#tutorial-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-block: 16px; }
+#tutorial-list button { padding: 10px; text-align: left; }
+#tutorial-detail:not(:empty) { background: var(--panel2); margin-bottom: 12px; padding: 14px; line-height: 1.6; }
+#tutorial-entry { color: var(--accent); }
+#tutorial-entry[hidden], #tutorial-skip[hidden] { display: none; }
+.quest-search label { white-space: nowrap; font-size: 12px; cursor: pointer; }
 .trader-shot-panel .player-status-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .trader-shot-panel .player-review-source { padding: 6px 0; border-bottom: 1px solid var(--line); }
 .trader-shot-panel .player-review-source h3 { font-size: 13px; overflow-wrap: anywhere; }
@@ -2340,11 +2370,18 @@ body.bigmap #bigmap-floors button.active {
 #qcarry-details header :is(h2, p) { margin: 0 0 6px; }
 #qcarry-details-body { overflow-wrap: anywhere; }
 #qcarry-details-body ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 8px; padding: 0; list-style: none; }
-#qcarry-details-body img { width: 36px; height: 36px; object-fit: contain; vertical-align: middle; }
-#qcarry-details-body strong { display: block; }
+#qcarry-details-body img { width: 92px; height: 92px; object-fit: contain; vertical-align: middle; }
+#qcarry-details-body strong { color: #facc15; }
+#qcarry-details-body .carry-icon { background: var(--bg); border-radius: 8px; padding: 4px; }
+#qcarry-details-body .carry-name {
+  font-size: 15px; font-weight: 600; color: var(--accent); white-space: normal;
+  max-width: 100%; text-align: left; border: 0; background: transparent;
+}
+#qcarry-details-body .carry-name:hover { text-decoration: underline; }
+.carry-flea { display: block; color: #e4c389; font-size: 12px; }
 #qcarry-details-body button { margin: 4px 4px 0 0; }
 #qcarry-details-body input { width: 55px; }
-#qcarry-details-body li { padding: 8px; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; }
+#qcarry-details-body li { padding: 12px; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; }
 #qcarry-details-body li span { display: block; margin-top: 4px; color: var(--muted); }
 .qcarry-packed { min-width: 0; border-top: 1px solid var(--line); padding-top: 4px; }
 .qcarry-packed > summary { font-size: 11px; color: #86efac; cursor: pointer; }

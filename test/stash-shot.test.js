@@ -101,7 +101,7 @@ function fixture(t) {
   const stat = file => ['fixture.png', 'other.png'].includes(file) ? { mtimeMs: file === 'fixture.png' ? 1 : 2 } : fs.statSync(file);
   store.applyDelta({ mode: 'pve', itemId: 'a', delta: 1 });
   store.applyDelta({ mode: 'regular', itemId: 'b', delta: 10 });
-  const context = vm.createContext({ ...require('../src/stash-assets'), URL, mainWin: { isDestroyed: () => false, webContents: sender }, bigmapWin: null, INVENTORY_MODES: ['pve', 'pvps', 'regular'], currentGameMode: () => context.mode,
+  const context = vm.createContext({ ...require('../src/stash-review'), ...require('../src/stash-shot'), ...require('../src/stash-assets'), URL, mainWin: { isDestroyed: () => false, webContents: sender }, bigmapWin: null, INVENTORY_MODES: ['pve', 'pvps', 'regular'], currentGameMode: () => context.mode,
     mode: 'pve', settings: { quests: {} }, ocrScanEntries: new Set(), questShot: null, appLog() {}, scanProgressReporter: () => () => {},
     detachQuestShot: () => { const shot = context.questShot; context.questShot = null; return { shot }; }, disposeScanCapture: async () => {}, dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: ['fixture.png'] }) }, ensureNeedsIndex() {}, ensureEconIndex: () => true, recipeMode,
     reqDump: { modes: { pve: table, regular: table } }, econByText: byText, econById: new Map([[a.id, a], [b.id, b], [c.id, c]]), hideoutNeedIndex: new Map(),
@@ -130,7 +130,7 @@ test('实际 IPC 处理函数和临时库存：预览只读、核对绝对持有
   const preview = await f.preview();
   assert.deepEqual(compact(preview.rows), [['a', 2, { total: 1, fir: 0 }, 1], ['b', 3, { total: 0, fir: 0 }, 0]]);
   assert.deepEqual(f.store.read().byMode.pve, { a: { total: 1, fir: 0 } });
-  assert.throws(() => f.confirm([{ itemId: 'c', total: 1, fir: 0 }]), /未知仓库物品/);
+  assert.throws(() => f.confirm([{ itemId: 'missing', total: 1, fir: 0 }]), /未知仓库物品/);
   f.context.mode = 'regular';
   assert.throws(() => f.confirm([{ itemId: 'a', total: 2, fir: 0 }]), /mode has changed/);
   f.context.mode = 'pve';
@@ -203,7 +203,7 @@ test('主窗口 UI 生命周期、采集和确认的 preload 入口已接通', (
   const html = fs.readFileSync(path.join(repo, 'renderer/map.html'), 'utf8');
   const renderer = fs.readFileSync(path.join(repo, 'renderer/map.js'), 'utf8');
   const ui = fs.readFileSync(path.join(repo, 'renderer/common/stash-shot-ui.js'), 'utf8');
-  assert.match(main, /ipcMain.handle\('quest-inventory:stash-preview', previewStashShot\)/);
+  assert.match(main, /ipcMain.handle\('quest-inventory:stash-preview', \(event, request\) => previewStashShot\(event, request\)\)/);
   assert.match(main, /ipcMain.handle\('quest-inventory:stash-confirm', confirmStashShot\)/);
   assert.match(preload, /questInventoryStashPreview:.*roiMode.*screenshotIds.*quest-inventory:stash-preview/);
   assert.match(preload, /questInventoryStashConfirm:.*quest-inventory:stash-confirm/);
@@ -244,6 +244,7 @@ class Element {
   replaceChildren(...nodes) { for (const n of [...this.children]) n.remove(); this.append(...nodes); }
   setAttribute(name, value) { this.attrs.set(name, value); }
   addEventListener(type, cb) { this.listeners.set(type, cb); }
+  click() { return this.dispatch('click'); }
   dispatch(type) { if (!this.disabled) return this.listeners.get(type)?.({ target: this }); }
   querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
   querySelectorAll(selector) {
@@ -316,7 +317,8 @@ test('仓库 UI：自动收图可选择，手选保留，数量编辑、选中�
   const cards = rows.querySelectorAll('.stash-shot-card');
   assert.equal(cards.length, 3);
   assert.equal(cards[0].querySelector('img').src, 'app://data/item-icons/a-icon.webp');
-  assert.deepEqual(cards.map(card => card.querySelectorAll('input')[0].checked), [true, false, false]);
+  assert.deepEqual(cards.map(card => card.querySelectorAll('input')[0].checked), [true, true, false]);
+  cards[1].querySelector('input').checked = false;
   const value = cards[0].querySelectorAll('input')[1]; value.value = '4'; value.dispatch('input');
   assert.equal(cards[0].querySelector('.stash-shot-delta').textContent, '+3');
   await state.apply();
@@ -549,18 +551,18 @@ test('独立 UI 智能、带√及全部同步口径，保留库存下降和堆�
     return [Number(input.value), Number(fir.value), checked.checked];
   });
   assert.equal(select.value, 'smart');
-  assert.deepEqual(values(), [[5, 2, false], [4, 1, true], [7, 4, false], [2, 0, false]]);
+  assert.deepEqual(values(), [[5, 2, true], [4, 1, true], [7, 4, false], [2, 0, false]]);
   select.value = 'fir'; select.dispatch('change');
-  assert.deepEqual(values(), [[5, 2, false], [4, 1, true], [7, 4, false], [2, 0, false]]);
+  assert.deepEqual(values(), [[5, 2, true], [4, 1, true], [7, 4, false], [2, 0, false]]);
   assert.equal(!canApply, false);
   const [, total, fir] = rows.querySelectorAll('.stash-shot-card')[1].querySelectorAll('input');
   fir.value = '5'; fir.dispatch('input');
   assert.equal(!canApply, true);
   total.value = '6'; total.dispatch('input');
   select.value = 'all'; select.dispatch('change');
-  assert.deepEqual(values(), [[5, 2, false], [6, 5, true], [7, 4, false], [2, 0, true]]);
+  assert.deepEqual(values(), [[5, 2, true], [6, 5, true], [7, 4, false], [2, 0, true]]);
   await state.apply();
-  assert.deepEqual(submitted[0].rows, [{ itemId: 'b', total: 6, fir: 5 }, { itemId: 'd', total: 2, fir: 0 }]);
+  assert.deepEqual(submitted[0].rows, [{ itemId: 'a', total: 5, fir: 2 }, { itemId: 'b', total: 6, fir: 5 }, { itemId: 'd', total: 2, fir: 0 }]);
 });
 
 test('对齐相邻截图的完整威士忌格只清理同一物品和位置的残缺框', () => {
@@ -686,4 +688,53 @@ test('防撕布为横向 2×1，深色纹理不会生成中间分隔线', () => 
     assert.deepEqual([first.cols, first.rows], [ripstop.w, ripstop.h], kind);
     assert.equal(slots.filter(slot => slot.y === y + cell && slot.x <= divider).length, 2, kind);
   }
+});
+
+test('仓库核对删除误识、手动补录和改数后按模式整批替换', async t => {
+  const f = fixture(t);
+  const data = await f.preview();
+  const { panel, rows } = uiFixture();
+  const ui = require('../renderer/common/stash-shot-ui').wire({ panel, getMode: () => 'pve',
+    api: { questInventoryStashConfirm: async req => f.confirm(req.rows) } });
+  ui.openMixed(data);
+  rows.querySelector('.stash-shot-description').querySelector('button').dispatch('click');
+  const input = panel.querySelector('.stash-item-search');
+  input.value = '其他'; input.dispatch('input');
+  const select = panel.querySelector('.stash-item-matches');
+  assert.equal(select.children.length, 1);
+  select.value = select.children[0].value;
+  const add = panel.querySelectorAll('button').find(b => b.textContent === '添加物品');
+  add.dispatch('click'); add.dispatch('click');
+  assert.equal(rows.querySelectorAll('.stash-shot-card').length, 2);
+  const [, total, fir] = rows.querySelector('.stash-shot-card').querySelectorAll('input');
+  total.value = '6'; fir.value = '2'; fir.dispatch('input');
+  input.value = '气体'; input.dispatch('input');
+  select.value = select.children[0].value;
+  rows.querySelectorAll('button').find(button => button.textContent === '替换为所选').click();
+  assert.equal(await ui.apply(true), true);
+  assert.deepEqual(f.store.read().byMode.pve, { b: { total: 3, fir: 0 }, a: { total: 6, fir: 2 } });
+  assert.equal(f.store.read().byMode.regular.b.total, 10);
+});
+
+test('未拍到的库存也检查并发修改，确认空批次仅清空本模式', async t => {
+  const f = fixture(t);
+  f.store.applyDelta({ mode: 'pve', itemId: 'c', delta: 4 });
+  await f.preview();
+  f.store.applyDelta({ mode: 'pve', itemId: 'c', delta: 1 });
+  assert.throws(() => f.confirm([]), /库存已变化/);
+  await f.preview();
+  f.confirm([]);
+  assert.deepEqual(f.store.read().byMode.pve, {});
+  assert.equal(f.store.read().byMode.regular.b.total, 10);
+});
+
+test('半面巾短名与 OCR 近形字在中性底色选普通款，迷彩冲突保留待核对', async () => {
+  const { itemsForLabel, resolveSlotItem } = require('../src/stash-shot');
+  const items = ['default', 'green', 'green'].map((bg, i) => ({ id: String(i), bg, short: '半面巾' }));
+  const fits = itemsForLabel(new Map([['半面巾', items]]), '半面中');
+  const frame = { width: 64, height: 64, pixels: Buffer.alloc(64 * 64 * 4, 38) };
+  const slot = { x: 0, y: 0, w: 64, h: 64, cols: 1, rows: 1 };
+  assert.equal(await resolveSlotItem(frame, slot, 64, fits, null), items[0]);
+  frame.pixels.fill(Buffer.from([20, 32, 24, 255]));
+  assert.equal(await resolveSlotItem(frame, slot, 64, fits, null), null);
 });

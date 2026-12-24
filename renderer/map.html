@@ -42,6 +42,7 @@
            立交桥/海岸线的瓦片源只有地面层，切到卫星图就只剩一层 -->
       <div class="quick-shot">
           <button class="recognition-entry" id="quest-shot-add" title="识别任务、剧情、藏身处、仓库和商人截图">截图识别</button>
+          <button type="button" id="tutorial-entry" hidden>教程</button>
       </div>
       <span id="floor-hint" class="floor-hint hidden"></span>
       <span id="render-mode-switch" class="render-mode hidden">
@@ -209,6 +210,7 @@
       <div class="quest-tools">
         <div class="quest-search">
           <input id="quest-q" type="search" placeholder="搜索任务 / 目标 / 商人 / #编号" autocomplete="off" />
+          <label title="搜索全部（忽略下方筛选条件）"><input type="checkbox" id="quest-search-all">搜索全部</label>
           <button id="quest-clear" type="button" aria-label="清空任务搜索">清空</button>
         </div>
         <div class="quest-chips">
@@ -323,21 +325,33 @@
       <div id="qcarry-details-body"></div>
     </form>
   </dialog>
+  <dialog id="tutorial-dialog" aria-labelledby="tutorial-title">
+    <h2 id="tutorial-title">新手教程</h2>
+    <div id="tutorial-list"></div>
+    <section id="tutorial-detail"></section>
+    <button type="button" id="tutorial-skip">跳过全部</button>
+    <button type="button" id="tutorial-close">关闭</button>
+  </dialog>
+
   <dialog id="game-input-setup" aria-labelledby="game-input-title">
     <form method="dialog" class="settings settings-section">
-      <h2 id="game-input-title">设置战局定位</h2>
-      <p>确认游戏日志、截图目录和游戏里的截图键。可以稍后在设置中完成。</p>
-      <label>游戏日志目录 <input id="setup-logs" type="text" readonly /></label>
-      <div class="hint" id="setup-logs-status"></div>
-      <button id="setup-logs-pick" type="button">选择日志目录…</button>
-      <label>截图目录 <input id="setup-shots" type="text" readonly /></label>
+      <h2 id="game-input-title">首次设置 · 战局定位与联机</h2>
+      <label><b>必填</b> 截图目录 <input id="setup-shots" type="text" readonly /></label>
+      <div class="hint">文档\Escape from Tarkov\Screenshots</div>
       <div class="hint" id="setup-shots-status"></div>
       <button id="setup-shots-pick" type="button">选择截图目录…</button>
+      <label><b>必填</b> 游戏日志目录 <input id="setup-logs" type="text" readonly /></label>
+      <div class="hint">Steam 默认路径 …\Escape from Tarkov\build\Logs</div>
+      <div class="hint" id="setup-logs-status"></div>
+      <button id="setup-logs-pick" type="button">选择日志目录…</button>
       <div class="row">
-        <label>游戏内截图键 <input id="setup-shot-key" type="text" placeholder="PrintScreen" readonly /></label>
+        <label><b>必填</b> 游戏内截图键 <input id="setup-shot-key" type="text" placeholder="PrintScreen" readonly /></label>
         <button type="button" id="setup-shot-key-capture">捕获</button>
       </div>
-      <div class="hint">单击输入框后按下游戏内绑定的按键，或输入键名，例如 PrintScreen、F8。</div>
+      <div class="hint">默认 PrintScreen，改过键位请点「捕获」后按游戏内截图键。</div>
+      <h3>房间联机 · 可选</h3>
+      <label class="row"><input id="setup-share-pos" type="checkbox" checked /> 加入房间后共享位置与轨迹（推荐）</label>
+      <label class="row"><input id="setup-room" type="checkbox" /> 保存后打开房间设置，填写服务器和房间号</label>
       <p class="hint warn" id="setup-error" role="status"></p>
       <div class="row">
         <button id="setup-later" type="button">稍后设置</button>
@@ -396,6 +410,7 @@
         <div class="settings-grid">
           <section class="settings-card">
             <h3>目录</h3>
+            <div class="hint">Steam 日志 …\Escape from Tarkov\build\Logs<br>截图 文档\Escape from Tarkov\Screenshots</div>
             <label>游戏日志目录 <input id="set-logs" type="text" /></label>
             <div class="hint warn" id="set-logs-need" hidden>需要手动设置游戏日志目录。</div>
             <div class="dir-row">
@@ -910,6 +925,7 @@
           攻略与截图版权归原站与原作者所有，本项目免费提供，源码公开。</p>
       </details>
       <div class="dialog-actions">
+        <button type="button" id="about-tutorials">重看教程</button>
         <button type="button" id="about-ok">知道了</button>
       </div>
     </div>
@@ -987,6 +1003,7 @@
       </div>
       <div id="stash-shot-panel" role="tabpanel" aria-labelledby="qs-tab-stash" hidden>
 
+      <div class="warn">本次识别将全量覆盖当前记录库存（未拍到的物品默认已消耗）。取消勾选或删除的物品也将清零。</div>
       <div id="stash-shot-rows"></div>
       <details id="stash-shot-unresolved" hidden><summary>未识别文字</summary><pre></pre></details>
       <div id="stash-shot-status" class="qs-status" role="status"></div>

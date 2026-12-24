@@ -181,3 +181,27 @@ test('实拍塔科夫之旅按像素判定七个框，只补记第 1 至 4 步',
   assert.deepEqual(changes.keys, [1, 2, 3, 4].map(key));
   assert.equal(state.checked.has(key(6)), false);
 });
+
+test('仅拍到未勾选主要目标时按 Wiki 顺序补前置，不越过当前目标和可选项', async () => {
+  const { buildStoryShotPlan } = await logic;
+  const shot = { ...evidence([goal(24)], [goal(16)]), rows: [
+    { type: 'main', text: goal(24), status: 'unchecked' },
+    { type: 'optional', text: goal(16), status: 'unchecked' },
+  ] };
+  const { groups: [g] } = buildStoryShotPlan([shot], context({ checked: new Set([key(1)]) }));
+  assert.deepEqual(g.candidates.map(row => row.key), journey.steps.slice(1, 23).filter(s => s.index !== 16).map(s => key(s.index)));
+  assert.ok(g.candidates.every(row => row.inferred));
+  shot.rows[0].status = 'unknown';
+  assert.equal(buildStoryShotPlan([shot], context()).groups[0].candidates.length, 0);
+});
+
+test('切换剧情重置滚动，同章更新保留阅读位置', () => {
+  const code = require('node:fs').readFileSync('renderer/map.js', 'utf8');
+  const story = { current: 'one', data: { storylines: [{ id: 'one' }, { id: 'two' }] } };
+  const steps = { scrollTop: 270 };
+  const $ = id => id === '#story-steps' ? steps : { classList: { add() {}, remove() {} }, replaceChildren() {} };
+  const open = require('node:vm').runInNewContext('(' + code.match(/function openStory\(id\) \{[\s\S]*?\n\}/)[0] + ')',
+    { story, $, renderStorySteps() {} });
+  open('one'); assert.equal(steps.scrollTop, 270);
+  open('two'); assert.equal(steps.scrollTop, 0);
+});

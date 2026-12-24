@@ -19,6 +19,7 @@ const isRelevant = (item, taskItems) => !isCurrency(item) && !isQuestItem(item)
 const LABEL_ALIASES = new Map([
   ['细鳞大马哈', '细鳞大马哈鱼罐头'],
   ['士力架', '士腻架'],
+  ['半面中', '半面巾'], ['半面市', '半面巾'],
 ]);
 function itemsForLabel(byText, text) {
   const key = foldText(text);
@@ -58,7 +59,7 @@ function recognizeStashText(text, byText, taskItems) {
   }
   return { matched: [...matched.values()], unresolved };
 }
-module.exports = { recognizeStashText, itemsForLabel, slotBackground, beefCan, needsStackQuantity, isCurrency, isRelevant, resolveSlotItem };
+module.exports = { isQuestItem, recognizeStashText, itemsForLabel, slotBackground, beefCan, needsStackQuantity, isCurrency, isRelevant, resolveSlotItem };
 
 const { detectStashRegions, detectStashSlots, detectFoundInRaid } = require('./stash-shot-roi');
 
@@ -130,6 +131,11 @@ function needsStackQuantity(item) {
 async function resolveSlotItem(image, slot, cell, fits, loadItemIcon, readStack) {
   if (fits.length < 2) return fits[0] || null;
   if (isFlashDrivePair(slot, fits)) return resolveFlashDrivePair(image, slot, fits, loadItemIcon);
+  // 普通半面巾与三种迷彩共用短名，绿色还有两个变体。仅在中性底色且普通款唯一时消歧。
+  if (fits.every(item => item.short === '半面巾') && slotBackground(image, slot, cell) === 'black') {
+    const plain = fits.filter(item => item.bg === 'default');
+    if (plain.length === 1) return plain[0];
+  }
   if (fits.every(item => ['blue', 'green', 'red', 'black'].includes(item.bg))
     && new Set(fits.map(item => item.bg)).size === fits.length) {
     const bg = slotBackground(image, slot, cell);
@@ -186,7 +192,7 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
         if (!itemsFor(text).length && slot.cols === 1) {
           const x = slot.x + Math.round(slot.w * .46);
           const narrow = await readLabel({ x, y: slot.y, w: slot.x + slot.w - x, h: Math.round(region.cell * .30) });
-          if (itemsFor(narrow).length && foldText(narrow).length === 1) text = narrow;
+          if (itemsFor(narrow).length && (foldText(narrow).length === 1 || foldText(narrow) === '半面巾')) text = narrow;
         }
       }
       if (!text) { if (slot.cols === 1 && slot.rows === 1) unidentified.push({ ...slot, cell: region.cell }); continue; }

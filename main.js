@@ -157,7 +157,10 @@ const { buildConversionIndex, bestConversionHint, withBackpackConversionHints } 
 const { recognizeHideoutBar, hasCompleteBuiltArea, completeHideoutReview } = require('./src/hideout-shot');
 const { createQuestInventoryStore, questInventoryFor, taskNeedSummaryFor, allTaskNeedRowsFor } = require('./src/quest-inventory');
 const { parseStashBalances, validStashBalances, stashUnitValue, stashSubtotal } = require('./src/stash-assets');
-const { isCurrency, needsStackQuantity, recognizeStashImage, mergeStashResults } = require('./src/stash-shot');
+const { classifyShot, routeShots } = require('./src/shot-classifier');
+const { detectStashRegions } = require('./src/stash-shot-roi');
+const { replacementRows } = require('./src/stash-review');
+const { isCurrency, isQuestItem, needsStackQuantity, recognizeStashImage, mergeStashResults } = require('./src/stash-shot');
 const { loadStashItemIcon } = require('./src/stash-shot-icons');
 const { createBackpackPurchaseLookup, cashOffers, purchaseConditions } = require('./src/backpack-purchase');
 const { requiresFirOnly } = require('./src/stash-shot-needs');
@@ -1749,7 +1752,7 @@ let stashPreview = null;
 const stashResetEpochs = {};
 let stashShotOwner = null;
 let stashOwnerDestroyed = null;
-async function previewStashShot(e, request) {
+async function previewStashShot(e, request, batch) {
   const { mode } = inventoryRequest(e, { ...request, scope: 'stash' }, 'scope');
   const roiMode = request.roiMode ?? 'auto';
   if (!['auto', 'container', 'stash'].includes(roiMode)) throw new Error('无效仓库识别区域');
@@ -1765,7 +1768,9 @@ async function previewStashShot(e, request) {
   ocrScanEntries.add('stash');
   try {
     let files;
-    if (ids.length) {
+    if (batch) {
+      files = batch.map(file => file.path);
+    } else if (ids.length) {
       if (questShot?.mode !== 'stash' || stashShotOwner !== e.sender) throw new Error('截图会话已失效，请重新收集');
       const captured = new Map(questShot.files.map(f => [f.name, f.path]));
       if (ids.some(id => !captured.has(id))) throw new Error('截图会话中没有选中的文件');
@@ -1847,8 +1852,11 @@ async function previewStashShot(e, request) {
         firstSeen: !Object.hasOwn(inventory, row.itemId), iconUrl: safeIcon ? `app://data/item-icons/${icon}` : '' };
     });
     if ((stashResetEpochs[mode] || 0) !== resetEpoch) throw new Error('仓库已重置，请重新识别');
-    stashPreview = { mode, sender: e.sender, rows };
-    return { mode, rows, unresolved, images: files.length, balances, previousBalances: settings.stashBalancesByMode?.[mode] || null };
+    const catalog = [...econById.values()].filter(item => !isCurrency(item) && !isQuestItem(item) && item.name)
+      .map(({ id, name, short, nameEn, icon }) => ({ itemId: id, name, short, nameEn, expected: inventory[id],
+        iconUrl: icon ? 'app://data/item-icons/' + icon : '' }));
+    stashPreview = { mode, sender: e.sender, inventory, ids: new Set(catalog.map(item => item.itemId)) };
+    return { mode, rows, catalog, unresolved, images: files.length, balances, previousBalances: settings.stashBalancesByMode?.[mode] || null };
   } finally {
     ocrScanEntries.delete('stash');
     if (capture) await disposeScanCapture(capture);
@@ -1857,13 +1865,8 @@ async function previewStashShot(e, request) {
 function confirmStashShot(e, request) {
   const { mode } = inventoryRequest(e, { ...request, scope: 'stash' }, 'scope');
   if (!stashPreview || stashPreview.mode !== mode || stashPreview.sender !== e.sender || !Array.isArray(request.rows)) throw new Error('识别预览已失效');
-  const allowed = new Map(stashPreview.rows.map(row => [row.itemId, row]));
-  const rows = request.rows.map(({ itemId, total, fir }) => {
-    const row = allowed.get(itemId);
-    if (!row) throw new Error('未知仓库物品');
-    return { itemId, total, fir, expected: row.expected };
-  });
-  const changes = questInventoryStore.setCounts({ mode, rows });
+  const rows = replacementRows(stashPreview.inventory, questInventoryStore.read().byMode[mode], stashPreview.ids, request.rows);
+  const changes = rows.length ? questInventoryStore.setCounts({ mode, rows }) : [];
   stashPreview = null;
   for (const change of changes) notifyInventoryChanged(change);
   return changes;
@@ -2311,7 +2314,7 @@ function questShotStart(mode) {
   const id = `${Date.now()}-${questShotSeq}`;
   const dir = questShotTempDir(id);
   try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { appLog(`[quest-shot] 建临时目录失败：${e.message}`); }
-  const m = ['trader', 'traders', 'hideout', 'stash', 'story'].includes(mode) ? mode : 'character';
+  const m = ['auto', 'trader', 'traders', 'hideout', 'stash', 'story'].includes(mode) ? mode : 'character';
   questShot = { id, dir, mode: m, gameMode: currentGameMode(), originalDir: settings.screenshotsPath, files: [], importedOriginals: new Set() };
   screenshotTrigger.sync();
   void checkGameInputHealth();
@@ -2471,10 +2474,47 @@ async function questShotRecognize(event, request) {
   verifyStashShotSender(event);
   if (!questShot || questShot.mode === 'stash') return { ok: false, error: '没有正在进行的截图会话' };
   if (!questShot.files.length) return { ok: false, error: '还没有截到图' };
+  if (questShot.mode === 'auto' && request?.entry === 'auto') return recognizeMixedShots(event, detachQuestShot());
   const entry = questShot.mode === 'hideout' ? 'hideout' : 'task';
   if (request?.entry !== entry) return { ok: false, error: '截图入口已切换，请重新收集' };
   if (ocrScanEntries.has(entry)) return { ok: false, error: '此入口正在识别' };
   const capture = detachQuestShot();
+  try { return await recognizeShotGroup(event, request, capture); }
+  finally { await disposeScanCapture(capture); }
+}
+
+async function recognizeMixedShots(event, capture) {
+  const { gameMode, files } = capture.shot;
+  try {
+    return await routeShots(files, async file => {
+      const text = await runOcrFile(file.path);
+      if (text == null) throw new Error('OCR 引擎未就绪');
+      const type = classifyShot(text);
+      if (type && type !== 'stash') return type;
+      const img = await readScanImage(file.path);
+      if (img.isEmpty()) return null;
+      const grid = detectStashRegions({ ...img.getSize(), pixels: img.toBitmap() });
+      // 自动模式会全量覆盖库存，必须实测到仓库网格。
+      return grid.length ? 'stash' : null;
+    }, async (type, batch) => {
+      if (gameMode !== currentGameMode()) throw new Error('游戏模式已切换');
+      if (type === 'stash') return previewStashShot(event, { mode: gameMode }, batch);
+      if (type === 'traders') {
+        const screenshots = [];
+        for (const file of batch) screenshots.push(...(await scanTraderStatus(event, null, file)).screenshots);
+        return { screenshots };
+      }
+      const entry = type === 'hideout' ? 'hideout' : 'task';
+      if (ocrScanEntries.has(entry)) throw new Error('此入口正在识别');
+      return recognizeShotGroup(event, { entry }, { shot: { gameMode, mode: type, files: batch } });
+    });
+  } finally {
+    await disposeScanCapture(capture);
+  }
+}
+
+async function recognizeShotGroup(event, request, capture) {
+  const { entry } = request;
   const { files, mode } = capture.shot;
   const report = scanProgressReporter(event.sender, entry, request.requestId);
   const hideoutCards = [];
@@ -2528,7 +2568,6 @@ async function questShotRecognize(event, request) {
     }
   } finally {
     ocrScanEntries.delete(entry);
-    await disposeScanCapture(capture);
   }
   if (mode === 'story') return { ok: true, mode, gameMode: capture.shot.gameMode, images: files.length, failed, shots: storyShots };
   if (mode === 'hideout') {
@@ -6416,14 +6455,15 @@ function verifyTraderStatusSender(event) {
   return win;
 }
 
-async function scanTraderStatus(event, token) {
+async function scanTraderStatus(event, token, batchFile) {
   const owner = verifyTraderStatusSender(event);
   if (traderStatusScanRunning) throw new Error('商人截图正在识别');
   traderStatusScanRunning = true;
   let scratch, temporaryFile;
   try {
     let file;
-    if (token != null) {
+    if (batchFile) file = batchFile.path;
+    else if (token != null) {
       const entry = questShot?.mode === 'traders' && questShot.files.find(item => item.token === token);
       if (!entry || owner !== mainWin) throw new Error('本次截图收集已结束');
       file = entry.path;
@@ -8050,7 +8090,7 @@ function scheduleUpdateCheck() {
 function setupIpc() {
   ipcMain.handle(IPC_QUEST_INVENTORY_QUEST, readQuestInventory);
   ipcMain.handle(IPC_QUEST_INVENTORY_ADJUST, adjustQuestInventory);
-  ipcMain.handle('quest-inventory:stash-preview', previewStashShot);
+  ipcMain.handle('quest-inventory:stash-preview', (event, request) => previewStashShot(event, request));
   ipcMain.handle('quest-inventory:stash-confirm', confirmStashShot);
   ipcMain.handle('quest-inventory:stash-balances', (event, { mode, balances } = {}) => {
     if (event.sender === libraryWin?.webContents) verifyLibrarySender(event);
@@ -8098,7 +8138,7 @@ function setupIpc() {
     if (!detail) return false;
     return send({ kind: 'boss', id: target.id, mapId: detail.id });
   });
-  ipcMain.handle('player-progress:scan', scanTraderStatus);
+  ipcMain.handle('player-progress:scan', (event, token) => scanTraderStatus(event, token));
   ipcMain.handle('player-progress:apply-scan', applyTraderStatusScan);
   ipcMain.handle('player-progress:get', (event, mode) => {
     verifyLibrarySender(event);
@@ -8174,6 +8214,13 @@ function setupIpc() {
     }
   });
   // 钥匙详情：用在哪里（按地图归并）+ 怎么获得（商人/跳蚤/交换）+ 任务与藏身处需求
+  ipcMain.handle('keys:flea', (_event, ids, mode) => {
+    if (!isMode(mode) || !Array.isArray(ids) || ids.some(id => typeof id !== 'string')) return {};
+    ensureEconIndex();
+    noteEconUsed();
+    const level = settings.playerStatusByMode?.[mode]?.pmcLevel;
+    return Object.fromEntries([...new Set(ids)].map(id => [id, fleaAccess(econById?.get(id), level, true)]));
+  });
   ipcMain.handle('keys:info', (_e, id, mode) => keyInfo(id, mode));
   // 钥匙 -> 用到它的地图名（列表里搜"海岸线"就能筛出海岸线的钥匙）
   ipcMain.handle('keys:map-index', () => {

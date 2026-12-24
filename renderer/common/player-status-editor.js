@@ -212,6 +212,7 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
     if (fields) fields.disabled = value;
     onBusy(value);
   }
+  recognize.review = showReview;
   return recognize;
   async function recognize(token) {
     if (busy || (token && review.querySelector('form'))) {
@@ -286,8 +287,11 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
       }
 
     }
-    review.querySelector('form').addEventListener('submit', async event => {
+    review.querySelector('form').addEventListener('submit', event => {
       event.preventDefault();
+      if (onApplied) void recognize.applyReview();
+    });
+    recognize.applyReview = async () => {
       if (busy) return;
       const picked = [...review.querySelectorAll('[data-proposal]')].filter(row => row.querySelector('[name="apply"]').checked);
       if (!picked.length) { message.textContent = '请勾选要采用的识别结果。'; return; }
@@ -305,11 +309,12 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
         review.replaceChildren();
         message.textContent = '已保存 ' + (labels[mode] || mode) + ' 角色状态。';
         onApplied?.();
+        return true;
       } catch (error) {
         message.textContent = error.message;
       } finally {
         setBusy(false);
       }
-    });
+    };
   }
 }
