@@ -120,6 +120,8 @@ test('五个更新脚本以纯 Node 运行，接收 stdin 并只写临时刷新�
       }
       if (url.host !== 'json.tarkov.dev') throw new Error('unexpected URL: ' + url);
       const name = url.pathname.split('/').pop();
+      if (name === 'items') return Response.json({ data: { items: [{ id: 'fixture', name: '测试物品' }] } },
+        { headers: { date: 'Thu, 24 Dec 2026 08:00:00 GMT' } });
       if (name === 'barters') return Response.json({ data: [{ id: 'fixture-barter', requiredItems: [{ item: 'fixture', count: 2 }] }] });
       if (name === 'crafts') return Response.json({ data: [] });
       if (name === 'tasks') return Response.json({ data: { tasks: [{ id: 'fixture-quest', traderRequirements: [{
@@ -133,6 +135,7 @@ test('五个更新脚本以纯 Node 运行，接收 stdin 并只写临时刷新�
   fs.writeFileSync(mockFile, fakeUpstream);
   const map = { id: 'fixture-map', name: '测试图', detail: { id: 'fixture-map', bosses: [], spawns: [] } };
   const inputs = {
+    'fetch-economy': ['fixture-icon.webp', 'fixture-grid.webp'],
     'fetch-market': { items: [{ id: 'fixture', p: { regular: { avg: 123 } } }] },
     'fetch-bosses': ['fixture-boss.webp'],
     'fetch-quests': { maps: [map] },
@@ -150,11 +153,15 @@ test('五个更新脚本以纯 Node 运行，接收 stdin 并只写临时刷新�
   const read = name => JSON.parse(fs.readFileSync(path.join(refresh, name), 'utf8'));
   for (const name of ['economy-dump.json', 'price-index.json', 'market-dump.json',
     'quests-dump.json', 'bosses-dump.json', 'bosses-live.json']) assert.ok(read(name).fetchedAt, name);
+  assert.equal(read('economy-dump.json').items[0].id, 'fixture');
+  assert.equal(read('economy-dump.json').fetchedAt, '2026-12-24T08:00:00.000Z');
+  assert.deepEqual(fs.readdirSync(path.join(refresh, 'item-icons')), ['manifest.json']);
+  assert.deepEqual(read('item-icons/manifest.json').missingItems, []);
   const gates = read('quests-dump.json').tasks.find(task => task.id === 'fixture-quest').traderLevelsByMode;
   assert.equal(gates.regular[0].level, 2);
   assert.equal(gates.pve[0].level, 3);
   assert.equal(read('market-dump.json').barters.find(b => b.mode === 'regular').sourcePrice, 246);
   assert.equal(read('bosses-live.json').maps[map.id].bosses[0].id, 'fixture-boss');
   assert.deepEqual(fs.readdirSync(refresh).sort(), ['boss-update.log', 'bosses-dump.json', 'bosses-live.json',
-    'economy-dump.json', 'market-dump.json', 'price-index.json', 'quests-dump.json']);
+    'economy-dump.json', 'item-icons', 'market-dump.json', 'price-index.json', 'quests-dump.json']);
 });

@@ -37,16 +37,16 @@ test('每个有坐标的刷点和锁点都能独立定位，坐标缺失不生�
   assert.deepEqual(JSON.parse(JSON.stringify(payload)), { mapId: 'a', x: 0, z: -1,
     key: { group: 'wikiKey', keyId: 'key', name: '钥匙' } });
   assert.match(map, /pendingFocus = \{[^}]*key: f.key/);
-  assert.match(map, /view.revealLibraryKey\(target\);\s*focusWorld\(target.x, target.z\)/);
+  assert.match(map, /view.revealLibraryKey\(target, state\.cfg\.keyHighlightSec\);\s*focusWorld\(target.x, target.z\)/);
 });
 
 test('关闭图例时只点亮指定钥匙或锁，跳转替换旧目标，超时恢复，跨图不泄漏', () => {
   const methods = view.slice(view.indexOf('  revealLibraryKey('), view.indexOf('  #miniDiscRadius() {'))
     .replaceAll('this.#', 'this.').replace('#visibleMarkers()', 'visibleMarkers()');
-  const timers = new Set();
+  const timers = new Set(), durations = [];
   const v = vm.runInNewContext('new (class { ' + methods + ' })()', {
     raidExtractStatuses: () => null, MARKER_GROUPS: { lock: {}, wikiKey: {} },
-    setTimeout(fn, ms) { assert.equal(ms, 12000); timers.add(fn); return fn; },
+    setTimeout(fn, ms) { durations.push(ms); timers.add(fn); return fn; },
     clearTimeout(fn) { timers.delete(fn); },
   });
   const toggles = Object.freeze({ wikiKey: false, lock: false });
@@ -58,7 +58,8 @@ test('关闭图例时只点亮指定钥匙或锁，跳转替换旧目标，超�
   v.revealLibraryKey(target);
   assert.equal(v.visibleMarkers().length, 1);
   assert.equal(v.visibleMarkers()[0].group, 'wikiKey');
-  v.revealLibraryKey({ ...target, key: { group: 'lock', keyId: 'k' }, x: 3, z: 4 });
+  v.revealLibraryKey({ ...target, key: { group: 'lock', keyId: 'k' }, x: 3, z: 4 }, 27);
+  assert.deepEqual(durations, [12000, 27000]);
   assert.equal(timers.size, 1);
   assert.equal(v.visibleMarkers()[0].group, 'lock');
   [...timers][0]();

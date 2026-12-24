@@ -3127,6 +3127,9 @@ function settingsDefaults() {
     followPlayer: true,
     alwaysShowImport: false,
     miniSpawnGuide: false,
+    miniSpawnRadius: 50,
+    keyHighlightSec: 12,
+    raidShotWindowSec: 5,
     autoZoom: false,            // 定位自动缩放
     showAllMarkers: false,      // 表层显示全部标记
     // 上次看的那张图（用户 2026-11-21：「每次打开地图默认是上一次开启的地图，
@@ -3277,6 +3280,7 @@ function settingsDefaults() {
       // 三个筛选的出厂值：**一个都不选**（用户 2026-11-11："软件默认任务过滤应该是一个不选"）。
       // 以前 本图/有地点/已勾选 全开，新装打开就是"还没有勾选任何任务"的空列表，
       // 用户根本看不到任务库长什么样，还以为数据没加载。
+      searchAll: false,
       mapOnly: false,           // 只看当前地图
       locationOnly: false,      // 只看有地点的
       checkedOnly: false,       // 只看已勾选
@@ -6997,7 +7001,7 @@ const raidExtractCapture = createRaidExtractCapture({
     if (!inRaid && raidSeen) return null;
     const mapId = inRaid ? state.raidMapId : state.mapId;
     return mapId ? { mapId, startedAt: raidSeenAt, session: raidSession,
-      directory: settings.screenshotsPath, fallback: !inRaid } : null;
+      directory: settings.screenshotsPath, shotWindowSec: settings.raidShotWindowSec, fallback: !inRaid } : null;
   },
   getExtracts: mapId => mapsData.getById(mapId)?.extracts,
   getFaction: () => loggedRaidRole,

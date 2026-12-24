@@ -5,6 +5,44 @@ const nearby = import('../renderer/common/nearby-spawn.js');
 const p = (spawnKey, x, y) => ({ spawnKey, x, y, z: 0, label: spawnKey });
 const detail = { svgLayer: 'Ground', layers: [{ name: 'Second Level', svgLayer: 'Upper', extents: [{ height: [4, 8] }] }] };
 
+test('雷达刷点默认 50 米，原地修改距离可立即显示或清空边界点', async () => {
+  const { createRadarGuide } = await nearby;
+  const guide = createRadarGuide();
+  const position = p('player', 0, 0);
+  const points = [15, 50, 51, 150, 151].map(x => ({ ...p(String(x), x, 0), images: ['a'] }));
+  for (const [radius, count] of [[undefined, 2], [150, 4], [15, 1]]) {
+    guide.update({ position, detail, points, radius });
+    assert.equal(guide.preview(1).count, count);
+  }
+  guide.update({ position, detail, points: points.slice(1), radius: 15 });
+  assert.equal(guide.preview(1), null);
+});
+
+test('定位不变时，收到雷达距离变更就更新 IPC，重复广播不回写', async () => {
+  const { createRadarGuide } = await nearby;
+  const src = require('node:fs').readFileSync(require.resolve('../renderer/map.js'), 'utf8');
+  const part = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)));
+  const sent = [];
+  const cfg = { miniSpawnGuide: false, miniSpawnRadius: 50, nearbyReminders: false };
+  const ctx = { state: { cfg, detail, questEpoch: 1 }, view: { player: p('player', 0, 0) },
+    createRadarGuide, api: { setMiniGuide: guide => sent.push(guide?.spawnKey ?? null) },
+    routeActive: false, lastRoutePositionKey: null, nearbyTimer: null, nearbySpawnCard: { update() {} },
+    currentMapId: () => 'map', remainingRouteTaskPoints: () =>
+      [{ ...p('A', 50, 0), isSpawn: true, mapId: 'map', images: ['a'] }] };
+  require('node:vm').runInNewContext(part('const radarGuide =', 'async function routeCommand(') +
+    part('function renderTaskRoute()', 'function refreshRouteOptions()') +
+    'function broadcast() {' + part('  const routePositionKey =', '  // 3) 楼层') + '}', ctx);
+  ctx.broadcast();
+  cfg.miniSpawnGuide = true;
+  ctx.broadcast();
+  cfg.miniSpawnRadius = 49;
+  ctx.broadcast();
+  cfg.miniSpawnRadius = 51;
+  ctx.broadcast();
+  ctx.broadcast();
+  assert.deepEqual(sent, [null, 'A', null, 'A']);
+});
+
 test('附近刷点优先同层，过滤过远和重复点位，使用当前位置重算排序', async () => {
   const { nearbyTaskSpawns } = await nearby;
   const points = [p('same-far', 20, 6), p('same-near', 12, 6), p('off-floor', 0, 0), p('very-far', 200, 6), p('same-near', 12, 6)];

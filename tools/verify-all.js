@@ -53,6 +53,10 @@ const SUITES = [
     script: 'verify-settings-live.js', kind: 'spawn', group: 'dev', port: 9345, timeoutMs: 240000,
   },
   {
+    id: 'settings-roundtrip', title: '雷达、钥匙、撤离截图与筛选设置重启回读',
+    script: 'verify-settings-roundtrip.js', kind: 'spawn', group: 'dev', port: 9468, timeoutMs: 180000,
+  },
+  {
     id: 'raster', title: '瓦片底图（实验室/迷宫/破冰船）+ 楼层下拉 + 雷达开关',
     script: 'verify-raster.js', kind: 'spawn', group: 'dev', port: 9333, timeoutMs: 240000,
   },

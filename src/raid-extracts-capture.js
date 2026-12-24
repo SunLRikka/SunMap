@@ -24,7 +24,6 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFac
   schedule = setTimeout, cancel = clearTimeout }) {
   // On December 12, 2026, the game PNG reached the watcher about 2.4 s
   // after OO. Leave enough time for PNG encoding and watcher dispatch.
-  const shotWindowMs = 5000;
   const liveWindowMs = 1500;
   let active;
   const readsInFlight = new Map();
@@ -58,7 +57,7 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFac
     const job = active;
     if (!job || !current(job) || job.shot || !job.directory || typeof info?.path !== 'string'
         || typeof info.dir !== 'string' || path.resolve(info.dir) !== path.resolve(job.directory)
-        || !/\.png$/i.test(info.path) || info.at < job.at || now() - job.at > shotWindowMs) return false;
+        || !/\.png$/i.test(info.path) || info.at < job.at || now() - job.at > (job.shotWindowSec ?? 5) * 1000) return false;
     cancel(job.timer);
     const file = info.path;
     const input = Promise.resolve().then(() => read(file)).catch(() => null);

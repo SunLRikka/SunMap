@@ -1333,6 +1333,9 @@ function openSettings() {
   $('#set-shots').value = c.screenshotsPath || '';
   $('#set-always-show-import').checked = c.alwaysShowImport === true;
   $('#set-mini-spawn-guide').checked = c.miniSpawnGuide === true;
+  $('#set-mini-spawn-radius').value = c.miniSpawnRadius;
+  $('#set-key-highlight').value = c.keyHighlightSec;
+  $('#set-raid-shot-window').value = c.raidShotWindowSec;
   $('#set-auto-zoom').checked = c.autoZoom !== false;
   // 功能开关（用户 2026-11-26）：不回填的话 checkbox 永远停在 HTML 默认（未勾选），
   // 用户看到的就是"每次打开设置识物都是取消状态"—— 配置其实没变，只是界面没同步。
@@ -1857,6 +1860,7 @@ function applyControlNow(sel) {
   const el = $(sel);
   if (!field || !el) return null;
   const value = readLiveValue(field, el);
+  if (el.type === 'number' && field.kind === 'int') el.value = value;
   if (value && (sel === '#set-logs' || sel === '#set-shots')) {
     const problem = directoryError(sel === '#set-logs' ? 'logs' : 'shots', value);
     $('#set-game-input-status').textContent = problem;
@@ -2697,7 +2701,8 @@ async function applyMainState(s) {
     const displayPatch = {};
     for (const key of ['sniperScavNormal', 'markerPins', 'mascotBoss', 'mascotBossUnlocked', 'mascotPaused', 'mascotCompanions',
       'mascotHealth', 'mascotTreasure', 'mascotHealthCooldownMinutes', 'mascotHealthStatuses',
-      'showTrader', 'bossAreas', 'miniSpawnGuide', 'nearbyReminders', 'carryReminder', 'privateQuests', 'showPveCoopExtracts']) {
+      'showTrader', 'bossAreas', 'miniSpawnGuide', 'miniSpawnRadius', 'keyHighlightSec', 'raidShotWindowSec',
+      'nearbyReminders', 'carryReminder', 'privateQuests', 'showPveCoopExtracts']) {
       if (Object.hasOwn(s.config || {}, key) && JSON.stringify(state.cfg[key]) !== JSON.stringify(s.config[key])) displayPatch[key] = s.config[key];
     }
     for (const key of ['communityNames', 'showHostCallouts', 'profitableConversionHints']) {
@@ -2935,9 +2940,9 @@ async function applyMainState(s) {
   if (view.player && state.detail) updateTravelStatus(s);
   updateRaidClock(s, view);
 
-  // 只以定位坐标驱动路线，不能用回写路线触发的状态广播再次计算。
+  // 开关和距离等主进程接收配置后再重算，避免首张攻略图被旧开关拒收。路线回写不触发重算。
   const routePositionKey = view.player && JSON.stringify([currentMapId(), view.player.x, view.player.y, view.player.z, view.speed,
-    state.cfg.miniSpawnGuide, state.raidRole, state.questEpoch]);
+    state.cfg.miniSpawnGuide, state.cfg.miniSpawnRadius, state.raidRole, state.questEpoch]);
   if (routePositionKey !== lastRoutePositionKey) {
     lastRoutePositionKey = routePositionKey;
     if (routeActive && isRoutePoint(view.player)) {
@@ -4887,7 +4892,12 @@ function initQuests() {
 
   // 搜索（防抖，输入时列表实时收窄）。**只重画列表**（listOnly）：
   // 搜索词跟地图标记 / 图例 / 地图下拉 / 「本图要带」都没关系，重算那一坨纯属浪费。
-  $('#quest-search-all').addEventListener('change', () => refreshQuests({ listOnly: true }));
+  $('#quest-search-all').checked = quest.ui.searchAll === true;
+  $('#quest-search-all').addEventListener('change', e => {
+    quest.ui.searchAll = e.target.checked;
+    saveQuestCfg(true).catch(() => {});
+    refreshQuests({ listOnly: true });
+  });
   $('#quest-clear').addEventListener('click', () => {
     const input = $('#quest-q');
     input.value = '';
@@ -8516,6 +8526,7 @@ function saveQuestCfg(immediate = false) {
         byMode,
         open: quest.ui.open !== false,
         panelOpen: quest.ui.panelOpen,
+        searchAll: quest.ui.searchAll === true,
         mapOnly: quest.ui.mapOnly !== false,
         locationOnly: quest.ui.locationOnly !== false,
         // 关键：必须带上 filtersRev。主进程 config:set 对 quests 是整体替换，
@@ -8811,7 +8822,7 @@ function renderTaskRoute() {
   }
   if (api.setMiniGuide) {
     const next = routeActive && nextRouteStop;
-    radarGuide.update({ position: view.player, detail: state.detail, next,
+    radarGuide.update({ position: view.player, detail: state.detail, next, radius: state.cfg.miniSpawnRadius,
       points: state.cfg.miniSpawnGuide && !nearbyTimer
         ? tasks.filter(p => p.isSpawn || p.spawnKey === next?.spawnKey) : [] });
     publishRadarGuide();
@@ -10822,7 +10833,7 @@ function applyPendingFocus() {
     if (target.tries <= 12) { requestAnimationFrame(applyPendingFocus); return; }
   }
   pendingFocus = null;
-  view.revealLibraryKey(target);
+  view.revealLibraryKey(target, state.cfg.keyHighlightSec);
   focusWorld(target.x, target.z);
   // 兜底：万一还有一次 setMap 在聚焦之后才落地（会把视口重置成"整图适配"），
   // 下一帧发现视野偏了就再聚焦一次。跨图跳转以前就是死在这一步。

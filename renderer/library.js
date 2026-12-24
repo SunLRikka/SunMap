@@ -261,6 +261,7 @@ const SOURCE_LINKS = [
 ];
 
 const LS_MODE = 'tarkov-lib-mode';
+const LS_FLEA_MATERIALS = 'sunmap.library.onlyFleaMaterials';
 const LS_COLLECT = 'tarkov-lib-collect-overrides-v2';
 const LS_TRAITS = 'tarkov-lib-traits-v1';
 const PAGE_SIZE = 100;
@@ -292,7 +293,7 @@ const state = {
   offerContext: null,
   communityNames: true,
   onlyUnlocked: false,
-  onlyFleaMaterials: false,
+  onlyFleaMaterials: lsGet(LS_FLEA_MATERIALS, '0') === '1',
   traits: { selected: [], budget: 20 },   // 特质模拟器（选择 + 点数预算）
   btrSort: { key: 'spawnTime', dir: 'asc' }, // BTR 路线表排序（本地偏好，不落 localStorage）
   keyMaps: null, // { 钥匙id: [地图名] }：主进程从 maps-dump 的锁算出来的（搜索"海岸线"能筛出钥匙）
@@ -2691,6 +2692,7 @@ function wireChrome() {
   document.addEventListener('change', function (e) {
     if (e.target.matches('[data-act="only-flea-materials"]')) {
       state.onlyFleaMaterials = e.target.checked;
+      lsSet(LS_FLEA_MATERIALS, state.onlyFleaMaterials ? '1' : '0');
       state.pages.craft = state.pages.barter = 1;
       render().then(() => $('#list-host [data-act="only-flea-materials"]')?.focus());
       return;

@@ -432,6 +432,7 @@
               <button id="set-check-game-input" type="button">检查目录和键位</button>
               <button id="set-open-game-setup" type="button">打开设置引导</button>
             </div>
+            <label class="row" title="按 O 后在此时间内收到的游戏截图可用于校时，双击 O 还会识别撤离点">O / OO 截图接收时限（秒） <input id="set-raid-shot-window" type="number" min="1" max="10" step="1" /></label>
             <div class="hint" id="set-game-input-status" role="status"></div>
             <details class="settings-fold">
               <summary>高级 · 实验性自动截图</summary>
@@ -540,6 +541,7 @@
             <h3>定位与显示</h3>
             <label class="row row-check"><input type="checkbox" id="set-always-show-import" /> 常显导入截图按钮</label>
             <label class="row row-check"><input type="checkbox" id="set-auto-zoom" /> 定位后自动缩放</label>
+            <label class="row">资料库钥匙刷点与锁点高亮（秒） <input id="set-key-highlight" type="number" min="1" max="60" step="1" /></label>
             <label class="row row-check"><input type="checkbox" id="set-task-colors" /> 用不同颜色区分任务</label>
             <label class="row">其它楼层的标记
               <select id="set-offfloor" title="物资箱/标记不在当前楼层时怎么画">
@@ -608,7 +610,8 @@
               <label class="row"><input type="checkbox" id="set-mini-auto-center" /> 定位后自动居中</label>
               <label class="row"><input type="checkbox" id="set-mini-nearest-extract"> 未规划路线时，小雷达指向最近可用撤离点（优先稳定点）</label>
               <label class="row"><input type="checkbox" id="set-mini-spawn-guide" /> 附近刷点提醒 · 雷达显示攻略图</label>
-              <div class="hint">距刷点 35 米内自动显示，优先顺路下一站。主键盘 − / = 翻图，反引号（&#96;）标记本局已找过。</div>
+              <label class="row">攻略图触发距离（米） <input id="set-mini-spawn-radius" type="number" min="15" max="150" step="1" /></label>
+              <div class="hint">进入设定范围后自动显示，优先顺路下一站。主键盘 − / = 翻图，反引号（&#96;）标记本局已找过。</div>
               <label class="row"><input type="checkbox" id="set-mini-auto-zoom" /> 雷达自动缩放</label>
               <label class="row"><input type="checkbox" id="set-mini-avoid" /> 游戏前台显示指针时避让</label>
               <label class="row">避让方式 <select id="set-mini-avoid-style"><option value="hide">完全隐藏</option><option value="fade">半透明并穿透鼠标</option></select></label>

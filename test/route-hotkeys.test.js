@@ -34,6 +34,7 @@ test('完成和撤销经进度队列只改当前目标，恢复部分数量，�
       tasksById:new Map([['q', { objectives:[{id:'o', count:4}, {id:'other'}] }]]) },
     state: { questEpoch:1 }, questLine:{done:new Set()}, view:{player:null},
     api:{routeNotice:(message, id) => notices.push([message,id])}, currentMapId:()=>'map',
+    createRadarGuide: (await import('../renderer/common/nearby-spawn.js')).createRadarGuide,
     document:{querySelectorAll:()=>[]}, saveObjectiveCount, objectiveCount, quickObjective,
     blockPrestigeTask:()=>false, refreshQuests() {}, saveQuestCfg() {}, renderTaskRoute(){ revisions++; },
     pendingQuestItemPickups:()=>[{id:'other'}], point,

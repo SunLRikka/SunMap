@@ -137,8 +137,8 @@ export function createRadarGuide() {
     return selected || pages[0];
   }
   return {
-    update({ position, detail, points, next }) {
-      const nearby = nearbyTaskSpawns({ position, detail, points, radius: 35, limit: Infinity });
+    update({ position, detail, points, next, radius = 50 }) {
+      const nearby = nearbyTaskSpawns({ position, detail, points, radius, limit: Infinity });
       const target = nearby.findIndex(p => p.spawnKey === next?.spawnKey);
       if (target > 0) nearby.unshift(...nearby.splice(target, 1));
       pages = nearby.flatMap(point => (point.images || []).map(src => ({ point, src })));

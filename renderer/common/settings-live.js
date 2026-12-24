@@ -27,6 +27,9 @@ export const LIVE_FIELDS = [
   // ---- 定位与显示 ----
   { sel: '#set-always-show-import', path: 'alwaysShowImport', kind: 'bool' },
   { sel: '#set-mini-spawn-guide', path: 'miniSpawnGuide', kind: 'bool' },
+  { sel: '#set-mini-spawn-radius', path: 'miniSpawnRadius', kind: 'int', min: 15, max: 150, fallback: 50 },
+  { sel: '#set-key-highlight', path: 'keyHighlightSec', kind: 'int', min: 1, max: 60, fallback: 12 },
+  { sel: '#set-raid-shot-window', path: 'raidShotWindowSec', kind: 'int', min: 1, max: 10, fallback: 5 },
   { sel: '#set-auto-zoom', path: 'autoZoom', kind: 'bool' },
   { sel: '#set-pve-coop-extracts', path: 'showPveCoopExtracts', kind: 'bool' },
   { sel: '#set-sniper-normal', path: 'sniperScavNormal', kind: 'bool' },

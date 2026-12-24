@@ -98,7 +98,7 @@ test('主进程：收图、两种模式识别、不限张数、退出清理都�
   // 后台定位截图只删局内用的；局外/藏身处截图不能被顺手清掉
   assert.match(main, /isInRaid: inRaidNow\(\)/);
   assert.match(main, /hasPosition: !!position/);
-  assert.match(main, /dispatchShot\([^]*?\(\) => deleteRaidScreenshot\(info\)/);
+  assert.match(main, /dispatchShot\([^]*?async \(\) => \{ await hud; return deleteRaidScreenshot\(info\); \}/);
   assert.match(read('src/shot-pipeline.js'), /: isInRaid && context\.hasPosition\) await remove\(\)/, '局外截图也会被后台删除');
   for (const ch of ['quest-shot:start', 'quest-shot:stop', 'quest-shot:state', 'quest-shot:remove', 'quest-shot:ocr']) {
     assert.ok(main.includes(`'${ch}'`), `缺少 IPC：${ch}`);

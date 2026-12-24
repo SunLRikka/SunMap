@@ -44,7 +44,9 @@ function boot(dir) {
 
 function paint(cfg) {
   const controls = new Map();
-  const createElement = () => ({ dataset: {}, parentElement: {}, append() {}, replaceChildren() {}, showModal() {} });
+  const createElement = () => ({ dataset: {}, parentElement: {}, children: [],
+    append(...children) { this.children.push(...children); },
+    replaceChildren(...children) { this.children = children; }, showModal() {} });
   function $(sel) {
     if (!controls.has(sel)) controls.set(sel, createElement());
     return controls.get(sel);
@@ -125,7 +127,7 @@ test('任务面板和快捷筛选经过任务配置序列化，窄窗口尊重�
   const dir = freshDir(t);
   const app = boot(dir);
   const { loadProgressByMode, serializeByMode } = require('../renderer/common/quest-progress');
-  const ui = { panelOpen: true, open: false, hideCarryMet: true, carryOnly: true, hideDonePrereqs: true };
+  const ui = { panelOpen: true, open: false, hideCarryMet: true, carryOnly: true, hideDonePrereqs: true, searchAll: true };
   for (const [, key] of map.matchAll(/chip\('#qc-[^']+', '([^']+)'\)/g)) ui[key] = !app.settings.quests[key];
   const ctx = vm.createContext({
     quest: { ui, byMode: loadProgressByMode(app.settings.quests) }, questLine: { expanded: [] },
@@ -151,7 +153,7 @@ test('独立控件与主图快捷开关经增量合并和退出写回，保留�
     markerPins: { extract_pmc: true }, showTrader: false, carryReminder: false, privateQuests: true,
     gameEdition: '蓝边', pveFaction: 'BEAR', pvpFaction: 'BEAR', nearQuestLimit: 0, trackNonFir: false,
     libraryFontSize: 20, libraryTheme: 'wiki', questEdition: 'eod', questFaction: 'BEAR',
-    raidMinutes: { woods: 34 }, f3Display: { primary: 'bag', fir: false, plain: false, key: false },
+    raidMinutes: { woods: 34 }, f3Display: { primary: 'bag', easyFir: false, fir: false, plain: false, key: false },
     backpackRecentOnly: true, backpackIgnored: ['item'], backpackFilters: { insured: false },
     activePriceId: 'b', activePriceName: '备用', backpackPrices: { pve: { item: 10 } },
     otherPricePlans: [{ id: 'a', name: '常用', prices: {} }],
@@ -165,11 +167,82 @@ test('独立控件与主图快捷开关经增量合并和退出写回，保留�
     assert.deepEqual(JSON.parse(JSON.stringify(restored[key])), value, key);
   }
   assert.equal(controls('#f3-primary').value, 'bag');
+  const easyFir = controls('#f3-fields').children.find(label => label.children[1].includes('低难度任意带√'));
+  assert.equal(easyFir.children[0].checked, false);
   assert.equal(controls('#demand-side').value, 'BEAR');
   assert.equal(controls('#gameEdition').value, '蓝边');
   assert.equal(controls('#nearQuestLimit').value, 0);
   assert.equal(controls('#trackNonFir').checked, false);
   assert.equal(controls('#price-filter').checked, true);
+});
+
+test('地图交互阈值的出厂值、异常旧档、边界和独立补丁往返一致', async t => {
+  const dir = freshDir(t);
+  const fields = ['miniSpawnRadius', 'keyHighlightSec', 'raidShotWindowSec']
+    .map(key => LIVE_FIELDS.find(f => f.path === key));
+  const initial = boot(dir).settings;
+  const raw = {};
+  for (const field of fields) {
+    assert.equal(initial[field.path], field.fallback);
+    raw[field.path] = 'invalid';
+  }
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(raw));
+  let app = boot(dir);
+  for (const field of fields) assert.equal(app.settings[field.path], field.fallback);
+  for (const edge of ['max', 'min']) {
+    for (const field of fields) app.apply({ [field.path]: field[edge] + (edge === 'max' ? 1 : -1) });
+    await app.settingsPump();
+    app = boot(dir);
+    const controls = paint(app.settings);
+    for (const field of fields) {
+      assert.equal(app.settings[field.path], field[edge], field.path);
+      assert.equal(controls(field.sel).value, field[edge], field.sel);
+    }
+  }
+});
+
+test('旧雷达默认键只迁移一次，重新指定主键盘后仍与引导设置一起保留', async t => {
+  const dir = freshDir(t);
+  const keys = { miniSizeUpHotkey: '=', miniSizeDownHotkey: '-' };
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(keys));
+  const app = boot(dir);
+  assert.equal(app.settings.miniSizeUpHotkey, 'numadd');
+  assert.equal(app.settings.miniSizeDownHotkey, 'numsub');
+  app.apply({ ...keys, gameInputSetupDone: true, gameScreenshotKey: 'F8',
+    screenshotsPath: dir, positionedShotDir: dir, room: { sharePos: false } });
+  await app.settingsPump();
+  const saved = boot(dir).settings;
+  for (const [key, value] of Object.entries({ ...keys, gameInputSetupDone: true,
+    gameScreenshotKey: 'F8', positionedShotDir: dir, screenshotsPath: dir })) assert.equal(saved[key], value, key);
+  assert.equal(saved.room.sharePos, false);
+});
+
+test('资料库可购材料筛选和分节教程从本地存储重开恢复', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../renderer/library.js'), 'utf8');
+  const tutorial = fs.readFileSync(path.join(__dirname, '../renderer/common/tutorials.js'), 'utf8');
+  const values = new Map();
+  const localStorage = { getItem: k => values.get(k), setItem: (k, v) => values.set(k, v) };
+  function open() {
+    const ctx = { localStorage, document: { getElementById: id => id === 'tutorial-entry' ? ctx.entry : {
+      replaceChildren() {}, append() {} }, createElement: () => ({}) }, entry: {} };
+    vm.runInNewContext(part(source, 'function lsGet(', 'function loadCollect()') +
+      source.match(/const LS_FLEA_MATERIALS = [^;]+;/)[0] +
+      'this.state = {' + source.match(/onlyFleaMaterials: lsGet[^\n]+/)[0] + '};' +
+      'this.change = e => {' + part(source, '      state.onlyFleaMaterials =', '      state.pages.craft') + '};' +
+      tutorial.replaceAll('export ', '') + 'this.finish = mountTutorials({});', ctx);
+    return ctx;
+  }
+  const first = open();
+  assert.equal(first.state.onlyFleaMaterials, false);
+  first.change({ target: { checked: true } });
+  first.finish('scan');
+  const again = open();
+  assert.equal(again.state.onlyFleaMaterials, true);
+  assert.equal(again.entry.textContent, first.entry.textContent);
+  again.change({ target: { checked: false } });
+  again.finish('skip-all');
+  assert.equal(open().state.onlyFleaMaterials, false);
+  assert.equal(open().entry.hidden, true);
 });
 
 test('资料库重开仍按最后一次选择隐藏或显示远期任务', () => {

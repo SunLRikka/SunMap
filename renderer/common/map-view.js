@@ -4000,7 +4000,7 @@ export class MapView {
   }
 
   // 资料库可定位到只存在于 Wiki 的坐标。临时点独立于图例、楼层过滤和持久化设置。
-  revealLibraryKey(target) {
+  revealLibraryKey(target, seconds = 12) {
     clearTimeout(this.libraryKeyTimer);
     this.libraryKey = null;
     if (target?.key && target.mapId === this.detail?.id && Number.isFinite(target.x) && Number.isFinite(target.z)) {
@@ -4009,7 +4009,7 @@ export class MapView {
       const marker = group === 'lock' ? this.lockMarkerAt(keyId, target.x, target.z) : null;
       this.libraryKey = { ...marker, group, keyId, x: target.x, z: target.z, offFloor: false,
         color: MARKER_GROUPS[group].color, label, shortLabel: label };
-      this.libraryKeyTimer = setTimeout(() => this.revealLibraryKey(null), 12000);
+      this.libraryKeyTimer = setTimeout(() => this.revealLibraryKey(null), seconds * 1000);
     }
     this.#requestRender();
   }

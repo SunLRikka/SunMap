@@ -59,11 +59,28 @@ async function fixture(t, options = {}) {
     await fs.rmdir(root);
   });
   return { commands, published, logged, tempRoot, directory, controller,
+    setShotWindow: seconds => { context.shotWindowSec = seconds; },
     advance: ms => { clock += ms; }, rescan: () => watcher.rescan(false), live: () => timer?.(),
     empty: () => { empty = true; }, changeRaid: () => { context = { ...context, session: 'two' }; },
     press: () => { controller.hotkey.keydown(); controller.hotkey.keyup(); clock += 100; controller.hotkey.keydown(); controller.hotkey.keyup(); },
   };
 }
+
+test('OO 接受时限内的截图，下一次按键采用新时限', async t => {
+  const f = await fixture(t, { read: async () => shotPng });
+  const info = { path: path.join(f.directory, 'hud.png'), dir: f.directory, at: 99999 };
+  f.press();
+  f.advance(5001);
+  assert.equal(f.controller.consume(info), undefined);
+  f.setShotWindow(7);
+  f.press();
+  f.advance(7000);
+  await f.controller.consume(info);
+  assert.equal(f.published.length, 1);
+  f.press();
+  f.advance(7001);
+  assert.equal(f.controller.consume(info), undefined);
+});
 
 test('O 截图只校时，OO 截图同时识别撤离点，等待消费结束', async t => {
   const times = [];

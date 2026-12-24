@@ -160,8 +160,9 @@ test('钥匙有多个用途：用途行右边有箭头，点一下切到下一�
   // 跨图：记下待重开的锁，交给 applyPendingKeyCard（图装好之后才办得到）
   assert.match(map, /pendingKeyCard = \{ mapId: u\.mapId, keyId, x, z, name: keyName/, '跨图没记 pendingKeyCard');
   assert.match(map, /if \(api\.gotoMap\) api\.gotoMap\(\{ id: u\.mapId, x, z \}\);\s*\n\s*\}/, '跨图没切图');
-  assert.match(map, /applyPendingFocus\(\);\s*applyPendingQuestTarget\(\);\s*\/\/ 1b2\)[\s\S]{0,120}?applyPendingKeyCard\(\);/,
+  assert.match(map, /applyPendingFocus\(\);\s*\/\/ 1b2\)[\s\S]{0,120}?applyPendingKeyCard\(\);/,
     '新图装好后没调 applyPendingKeyCard（卡片会留在上一张图那扇门上）');
+  assert.match(map, /view\.setFloor\(s\.floor\);\s*applyPendingQuestTarget\(\);/, '任务跳层须在战局楼层同步后执行');
   // 重画时不闪"正在查这把钥匙的获取方式…"
   assert.match(map, /if \(m\.keyId\) fillKeyAcq\(card, m, preInfo\);/, 'showInfoCard 没把 preInfo 传下去');
   assert.match(map, /let info = preInfo \|\| null;\s*\n\s*if \(!info\) \{/, 'fillKeyAcq 没走预取的 info');
