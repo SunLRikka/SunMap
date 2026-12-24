@@ -2,6 +2,34 @@ export const RUB_ID = '5449016a4bdc2d6f028b456f';
 const COLLECTION_MODES = ['regular', 'pve', 'pvps'];
 const count = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
 
+const currencies = new Map([
+  [RUB_ID, 'rub'], ['5696686a4bdc2da3298b456a', 'usd'], ['569668774bdc2da2298b4568', 'eur'],
+]);
+
+// 仓库截图把货币单独记在余额里。FIR 是总库存的子集，不能再相加。
+export function hideoutStock(req, collection) {
+  const currency = currencies.get(req.item);
+  const stock = collection.inventory?.byMode?.[collection.mode]?.[req.item];
+  const fir = !!(req.fir || req.foundInRaid);
+  const value = currency ? collection.stashBalances?.[currency] : fir ? stock?.fir : stock?.total;
+  const held = currency && value == null ? null : count(value);
+  const need = count(req.count);
+  return { held, need, fir, currency, recorded: value != null,
+    missing: held == null ? null : Math.max(0, need - held) };
+}
+
+// 交易资格与配方解锁相互独立。不能把基准价或其他模式的报价当作在售凭据。
+export function materialFleaReason(item, mode, pmcLevel) {
+  if (!item) return '物品资料缺失';
+  if (item.types?.includes('noFlea') || item.fleaAllowed === false) return '跳蚤禁售';
+  const level = item.minFlea;
+  if (!Number.isInteger(level) || level < 0) return '跳蚤等级未知';
+  if (level > 0 && !(pmcLevel >= level)) return '跳蚤需 PMC Lv ' + level;
+  const quote = item.p?.[mode];
+  if (!(quote?.last > 0) || (quote.offers != null && quote.offers <= 0)) return '跳蚤暂无在售报价';
+  return '';
+}
+
 // Only these mode-specific progress fields affect the collection projection.
 export function collectionProgress(quests, mode) {
   const progress = quests?.byMode?.[mode] || {};

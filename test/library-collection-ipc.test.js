@@ -47,6 +47,7 @@ function fixture() {
 test('资料库只读快照使用当前模式的库存版本、OCR 等级与任务进度', () => {
   const f = fixture(), snapshot = f.ctx.libraryCollectionState(f.event);
   assert.equal(snapshot.mode, 'pve');
+  assert.equal(snapshot.pmcLevel, 20);
   assert.equal(snapshot.inventory, f.inventory);
   assert.equal(snapshot.hideoutLevels, f.hideoutLevels);
   assert.equal(snapshot.quests, f.quests);

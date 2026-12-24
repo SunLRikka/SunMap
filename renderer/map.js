@@ -658,7 +658,7 @@ async function init() {
   // 所以这里只记下目标，等 applyMainState 把那张图装好之后再聚焦。
   api.onMapFocus((f) => {
     if (!f || !f.mapId) return;
-    pendingFocus = { mapId: f.mapId, x: Number(f.x), z: Number(f.z) };
+    pendingFocus = { mapId: f.mapId, x: Number(f.x), z: Number(f.z), key: f.key };
     // 主进程在发这条之前已经广播过新地图了，这里**不要**再 selectMap：
     // 多一次广播就多一次 applyMainState，重复 setMap 会把刚聚焦好的视野重置掉。
     // 只有当前图已经是目标图时才立刻聚焦，否则等状态推送把图装好（applyMainState 1b）。
@@ -10650,6 +10650,7 @@ function applyPendingFocus() {
     if (target.tries <= 12) { requestAnimationFrame(applyPendingFocus); return; }
   }
   pendingFocus = null;
+  view.revealLibraryKey(target);
   focusWorld(target.x, target.z);
   // 兜底：万一还有一次 setMap 在聚焦之后才落地（会把视口重置成"整图适配"），
   // 下一帧发现视野偏了就再聚焦一次。跨图跳转以前就是死在这一步。

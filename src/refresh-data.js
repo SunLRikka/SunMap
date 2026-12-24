@@ -11,7 +11,8 @@ const REFRESH_FILES = new Set([
 // 用户目录中的刷新结果只覆盖运行时可更新的资源，其他数据始终使用随包快照。
 function refreshOverlayPath(refreshDir, relativePath) {
   if (!refreshDir) return null;
-  if (REFRESH_FILES.has(relativePath) || /^boss-portraits\/[\w-]+\.webp$/.test(relativePath)) {
+  if (REFRESH_FILES.has(relativePath) || /^item-icons\/[\w-]+-(icon|grid)\.webp$/.test(relativePath) ||
+      /^boss-portraits\/[\w-]+\.webp$/.test(relativePath)) {
     return path.join(refreshDir, relativePath);
   }
   return null;

@@ -2565,7 +2565,7 @@ const PRICE_UPDATE_INTERVAL = 10 * 60 * 1000;   // 和上游同步：tarkov.dev 
 // 价格相关 dump：economy（跳蚤价 + 商人价）、market（交换/制作/藏身处的成本都按它折算）。
 // age=0 → 每次检查都判定"过期"，必刷。
 const PRICE_FILES = [
-  { name: 'economy-dump.json', script: 'fetch-economy.js', age: 0 },
+  { name: 'economy-dump.json', script: 'fetch-economy.js', age: 0, args: ['--background'] },
   { name: 'market-dump.json',  script: 'fetch-market.js',  age: 0 },
 ];
 // 每天一次的重数据：任务、地图底图/点位。只在启动时检查 —— 定时器不碰它们，
@@ -2682,6 +2682,9 @@ async function runFetchScript(script, extraArgs = [], timeoutMs = 180000) {
     let input;
     if (REFRESH_DIR) {
       await fs.promises.mkdir(REFRESH_DIR, { recursive: true });
+      if (script === 'fetch-economy.js') {
+        input = Buffer.from(JSON.stringify(await fs.promises.readdir(path.join(DATA_DIR, 'item-icons'))));
+      }
       if (script === 'fetch-market.js') input = await fs.promises.readFile(refreshFile('economy-dump.json'));
       if (script === 'fetch-quests.js' || script === 'update-bosses.js') {
         input = await fs.promises.readFile(path.join(DATA_DIR, 'maps-dump.json'));
@@ -2786,7 +2789,7 @@ async function maybeAutoUpdate(opts = {}) {
     // 价格变了：主进程的 OCR 索引、需求/交换索引全部按旧价缓存过，必须作废，
     // 否则浮窗和钥匙页还在按旧价报数。
     if (pricesUpdated) {
-      lastPriceUpdateAt = new Date().toISOString();
+      lastPriceUpdateAt = readSnapshotTime(refreshFile('economy-dump.json'));
       resetPriceCaches();
       sendPricesUpdated();
     }
@@ -3572,6 +3575,11 @@ function readFetchedAt(file) {
   if (!m) return 0;
   const t = new Date(m[1]).getTime();
   return Number.isFinite(t) ? t : 0;
+}
+
+function readSnapshotTime(file) {
+  const timestamp = readFetchedAt(file);
+  return timestamp ? new Date(timestamp).toISOString() : null;
 }
 
 function readTail(file, bytes) {
@@ -6454,7 +6462,8 @@ function libraryCollectionState(event) {
     return [{ id, name: item?.name || id, total, fir, unitPrice,
       subtotal: stashSubtotal(unitPrice, total), stackCount: needsStackQuantity(item || {}) ? total : null }];
   });
-  return { mode, inventory, taskNeeds, stashRows, stashBalances: settings.stashBalancesByMode?.[mode] || null,
+  return { mode, inventory, taskNeeds, stashRows, pmcLevel: settings.playerStatusByMode?.[mode]?.pmcLevel ?? null,
+    stashBalances: settings.stashBalancesByMode?.[mode] || null,
     hideoutLevels: allEffectiveLevels(), stashLocked: stashLocked(settings),
     collectionResetByMode: settings.collectionResetByMode,
     quests: settings.quests };
@@ -8539,6 +8548,9 @@ function setupIpc() {
     const z = Number(sel.z);
     if (Number.isFinite(x) && Number.isFinite(z) && mainWin && !mainWin.isDestroyed()) {
       const payload = { mapId: detail.id, x, z };
+      if (['wikiKey', 'lock'].includes(sel.group) && typeof sel.keyId === 'string' && /^[\w-]{1,80}$/.test(sel.keyId)) {
+        payload.key = { group: sel.group, keyId: sel.keyId, name: String(sel.keyName || '').slice(0, 160) };
+      }
       const send = () => { try { mainWin.webContents.send('map:focus', payload); } catch {} };
       if (mainWin.webContents.isLoading()) mainWin.webContents.once('did-finish-load', send);
       else send();
