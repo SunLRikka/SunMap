@@ -1,3 +1,4 @@
+import { directoryError, mountTutorials } from './tutorials.js';
 import { beginKeyCapture } from './keyboard-input.js';
 
 const $ = id => document.getElementById(id);
@@ -31,7 +32,7 @@ function bindKeyInput(input, button, save) {
   });
 }
 
-export function initGameInputUI({ api, openSettings, openDir, autoSetup = true }) {
+export function initGameInputUI({ api, openSettings, openDir, getConfig, openRoom, autoSetup = true }) {
   const setup = $('game-input-setup');
   const banner = $('game-input-banner');
   const key = $('set-game-shot-key');
@@ -41,6 +42,7 @@ export function initGameInputUI({ api, openSettings, openDir, autoSetup = true }
   const error = $('setup-error');
   let health, healthSignature, dismissed, noticeSignature;
   let setupOffered = false;
+  const complete = mountTutorials(getConfig(), () => showSetup(health));
 
   const setupKey = $('setup-shot-key');
   bindKeyInput(key, $('set-game-shot-key-capture'), saveKey);
@@ -59,6 +61,8 @@ export function initGameInputUI({ api, openSettings, openDir, autoSetup = true }
   function showSetup(snapshot) {
     if (setup.open) return;
     applySetup(snapshot);
+    $('setup-share-pos').checked = getConfig().room?.sharePos !== false;
+    $('setup-room').checked = false;
     error.textContent = '';
     setup.showModal();
   }
@@ -104,6 +108,8 @@ export function initGameInputUI({ api, openSettings, openDir, autoSetup = true }
         const picked = await api.pickFolder({ title: name === 'logs' ? '选择游戏日志目录' : '选择截图目录', defaultPath: field.value });
         if (picked?.error) throw new Error(picked.error);
         if (!picked?.path) return;
+        const problem = directoryError(name, picked.path);
+        if (problem) throw new Error(problem);
         await api.setConfig({ [name === 'logs' ? 'logsPath' : 'screenshotsPath']: picked.path });
         await check();
         const savedKey = setupKey.dataset.code;
@@ -117,13 +123,29 @@ export function initGameInputUI({ api, openSettings, openDir, autoSetup = true }
   async function closeSetup(confirm) {
     try {
       const patch = { gameInputSetupDone: true };
-      if (confirm) patch.gameScreenshotKey = setupKey.dataset.code || DEFAULT_KEY;
+      if (confirm) {
+        for (const name of ['shots', 'logs']) {
+          const value = health?.[name];
+          const problem = directoryError(name, value?.path);
+          if (problem || value.status !== 'ok') {
+            error.textContent = problem || statusText[value.status];
+            return;
+          }
+        }
+        patch.gameScreenshotKey = setupKey.dataset.code || DEFAULT_KEY;
+        patch.room = { sharePos: $('setup-share-pos').checked };
+      }
       const result = await api.setConfig(patch);
       if (confirm && !result.gameScreenshotKey) {
         error.textContent = '请捕获有效截图键，例如 PrintScreen、F8、P 或 1。';
         return;
       }
       setup.close();
+      if (confirm) {
+        getConfig().room = result.room;
+        complete('setup');
+        if ($('setup-room').checked) openRoom();
+      }
       await check();
     } catch (problem) { error.textContent = problem.message; }
   }

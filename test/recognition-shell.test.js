@@ -19,7 +19,7 @@ test('既有验收脚本通过共享底栏和卡片定位，保持可执行语�
 });
 
 test('注册表生成全部面板入口，仅挂载一次浮条，底栏无遗留按钮', () => {
-  assert.deepEqual(Object.keys(RECOGNITION_TABS), ['task', 'story', 'hideout', 'stash', 'traders']);
+  assert.deepEqual(Object.keys(RECOGNITION_TABS), ['auto', 'task', 'story', 'hideout', 'stash', 'traders']);
   assert.equal(RECOGNITION_TABS.story.queue, RECOGNITION_TABS.task.queue);
   assert.doesNotMatch(html, /id="(?:qs-ok|qs-cancel|trader-shot-run|stash-shot-confirm)"/);
   assert.equal(html.match(/class="qs-actions"/g).length, 1);

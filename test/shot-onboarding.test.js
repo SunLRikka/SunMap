@@ -1,0 +1,112 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { classifyShot, routeShots } = require('../src/shot-classifier');
+const { directoryError, tutorialProgress, lessons } = require('../renderer/common/tutorials.js');
+
+test('自动分类按类型保序分流，单张失败或类型不明不写入其他组', async () => {
+  const files = ['商人 俄商 治疗师 机械师 声望', '仓库 口袋', '章节 主要目标', '容器', '角色 交易 藏身处', '任务名称', '任务 任务奖励', '工作台 医疗站']
+    .map((text, i) => ({ name: String(i), text }));
+  const batch = await routeShots(files, f => classifyShot(f.text, f.name === '3'), async (type, images) => {
+    if (type === 'hideout') throw new Error('失败');
+    return { mode: type, count: images.length };
+  });
+  assert.deepEqual(batch.results.map(r => [r.type, r.names, r.result.count]), [
+    ['traders', ['0'], 1], ['stash', ['1', '3'], 2], ['story', ['2'], 1],
+    ['character', ['5'], 1], ['trader', ['6'], 1],
+  ]);
+  assert.deepEqual(batch.skipped, ['4', '7（失败）']);
+});
+
+test('目录校验接受斜杠与大小写差异，拒绝父级、相似名与会话子目录', () => {
+  assert.equal(directoryError('logs', 'D:\\Escape from Tarkov\\build\\Logs\\'), '');
+  assert.equal(directoryError('shots', 'D:/文档/Escape from Tarkov/screenshots/'), '');
+  assert.match(directoryError('shots', 'D:\\Escape from Tarkov\\'), /Screenshots/);
+  assert.match(directoryError('shots', 'D:/OtherScreenshots'), /Screenshots/);
+  assert.match(directoryError('logs', 'D:/Logs/log_2026.01.01_7-02-03'), /build\\Logs/);
+});
+
+test('教程可独立完成、去重、跳过全部，重看不会丢失进度', () => {
+  let p = tutorialProgress([], 'setup');
+  assert.equal(p.label, '教程 1/6');
+  p = tutorialProgress([...p.done, '旧课程'], 'scan');
+  assert.deepEqual(tutorialProgress(p.done, 'scan'), p);
+  assert.equal(p.complete, false);
+  const skipped = tutorialProgress(p.done, 'skip-all');
+  for (const [id] of lessons) p = tutorialProgress(p.done, id);
+  assert.equal(p.complete, true);
+  assert.deepEqual(p, skipped);
+  assert.deepEqual(tutorialProgress(p.done, 'tasks'), p);
+});
+
+test('搜索全部仅在有关键词时绕过状态、等级、地图、商人和小队筛选', async () => {
+  const { filterTasks } = await import('../renderer/common/quest-filter.js');
+  const tasks = [{ id: '1', name: '旧任务', level: 52 }, { id: '2', name: '其他' }];
+  const opts = { query: '旧任务', doneIds: new Set(['1']), traderId: 'other', mapId: 'customs',
+    checkedOnly: true, levelMax: 2, squadOnly: true, peerCheckedOnly: true, showFailed: true };
+  const run = patch => filterTasks(tasks, new Map(), { ...opts, ...patch });
+  assert.deepEqual(run({}), []);
+  assert.deepEqual(run({ searchAll: true }), [tasks[0]]);
+  assert.deepEqual(run({ searchAll: true, query: '  ' }), []);
+});
+
+test('钥匙沿用 F3 的最低购买等级与不可交易标识', async () => {
+  const { keyFleaHint } = await import('../renderer/common/quest-carry-view.js');
+  const { fleaAccess } = require('../src/item-demand');
+  const hint = (level, item = { minFlea: 0 }) => keyFleaHint(fleaAccess(item, level, true), level);
+  assert.match(hint(14), /未解锁.*15/);
+  assert.equal(hint(15), '跳蚤可买');
+  assert.match(hint(null), /等级未知/);
+  assert.match(hint(25, { types: ['noFlea'] }), /不可交易/);
+});
+
+
+test('主进程混合采集仅使用已收集的文件，复用原识别器并在整批结束后释放一次', async () => {
+  const fs = require('node:fs'), vm = require('node:vm');
+  const source = fs.readFileSync('main.js', 'utf8');
+  new vm.Script(source);
+  const start = source.indexOf('async function recognizeMixedShots(');
+  const end = source.indexOf('async function recognizeShotGroup(', start);
+  const seen = [];
+  const context = {
+    classifyShot, routeShots, currentGameMode: () => 'pve', ocrScanEntries: new Set(),
+    runOcrFile: async file => file, readScanImage: async () => ({ isEmpty: () => false, getSize: () => ({}), toBitmap: () => [] }),
+    detectStashRegions: () => [{}],
+    previewStashShot: (_event, { mode }, batch) => seen.push(['stash', mode, batch.length]),
+    scanTraderStatus: async (_event, token, file) => {
+      seen.push(['traders', file.name]); return { screenshots: [file] };
+    },
+    recognizeShotGroup: (_event, { entry }, { shot }) => seen.push([entry, shot.mode]),
+    disposeScanCapture: capture => seen.push(['released', capture.shot.files.length]),
+  };
+  const run = vm.runInNewContext('(' + source.slice(start, end).trim() + ')', context);
+  const files = ['商人总览', '仓库 背包', '章节 主要目标', '容器', '已建造', '任务 进度', '任务奖励'].map(path => ({ name: path, path }));
+  const result = await run({}, { shot: { gameMode: 'pve', files } });
+  assert.deepEqual(result.skipped, []);
+  assert.deepEqual(seen, [['traders', '商人总览'], ['stash', 'pve', 2], ['task', 'story'],
+    ['hideout', 'hideout'], ['task', 'character'], ['task', 'trader'], ['released', 7]]);
+});
+
+test('混合核对只保存勾选组，部分失败后不重复应用已成功的组', () => {
+  const { mixedReview } = require('../renderer/common/mixed-review.js');
+  const doc = { createElement() {
+    return { ownerDocument: doc, addEventListener() {}, append(...nodes) {
+      for (const n of nodes) if (typeof n === 'object') n.parentElement = this;
+    } };
+  } };
+  const review = mixedReview(doc.createElement(), () => {});
+  const first = review.add('任务', ['1']), retry = review.add('仓库', ['2']), skip = review.add('剧情', ['3']);
+  let calls = 0;
+  first.apply = () => { calls++; };
+  retry.apply = () => false;
+  skip.apply = () => assert.fail('未选择的组不应保存');
+  assert.equal(review.canApply(), false);
+  first.check.checked = retry.check.checked = true;
+  assert.equal(review.canApply(), true);
+  return assert.rejects(review.apply(() => {}), /仓库/).then(async () => {
+    retry.apply = () => true;
+    await review.apply(() => {});
+    assert.equal(calls, 1);
+    assert.equal(review.canApply(), false);
+  });
+});

@@ -17,7 +17,7 @@ function fnBody(name) {
 }
 
 test('同入口防重复，任务与藏身处独立占用，复用 OCR 串行管道', () => {
-  const recognize = fnBody('questShotRecognize');
+  const recognize = fnBody('questShotRecognize') + fnBody('recognizeShotGroup');
   assert.match(recognize, /entry = questShot\.mode === 'hideout' \? 'hideout' : 'task'/);
   assert.match(recognize, /if \(ocrScanEntries\.has\(entry\)\)/);
   assert.match(recognize, /ocrScanEntries\.add\(entry\)/);
@@ -42,7 +42,7 @@ test('提示浮窗走独立分支：不渲染价格区，高度固定', () => {
 });
 
 test('识别提交先卸下采集会话，后续 stop 不删除正在读取的批次', () => {
-  const recognize = fnBody('questShotRecognize');
+  const recognize = fnBody('questShotRecognize') + fnBody('recognizeShotGroup');
   assert.ok(recognize.indexOf('detachQuestShot()') < recognize.indexOf('await initPaddleOcr()'));
   assert.match(fnBody('detachQuestShot'), /questShot = null/);
   assert.match(recognize, /finally \{[^}]*disposeScanCapture\(capture\)/s);

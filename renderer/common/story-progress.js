@@ -60,7 +60,7 @@ function storyShotText(text) {
 }
 
 function storyShotChapter(group, sl, steps, checked, choices) {
-  const positions = text => steps.flatMap((s, i) => storyShotText(s.title) === storyShotText(text) ? [i] : []);
+  const positions = text => steps.flatMap((s, i) => goalSignature(s.title) === goalSignature(text) ? [i] : []);
   const hits = group.main.map(positions);
   group.targets = hits.map(p => p.length === 1 ? p[0] + 1 : null);
   group.candidates = [];
@@ -156,8 +156,16 @@ export function buildStoryShotPlan(shots, { storylines, visibleSteps, checked, c
   }
   for (const [sl, group] of chapters) {
     const steps = visibleSteps(sl);
-    group.reason = group.rows ? explicitStoryShotChapter(group, sl, steps, checked)
-      : storyShotChapter(group, sl, steps, checked, choices);
+    const mainRows = group.rows?.filter(row => row.type === 'main');
+    if (mainRows?.length && mainRows.every(row => row.status === 'unchecked' && row.text)) {
+      // 只有当前未完成项时，沿用 Wiki 可见路线的分支检查和最早目标边界。
+      group.main = mainRows.map(row => row.text);
+      group.reason = storyShotChapter(group, sl, steps, checked, choices);
+      for (const step of group.candidates) step.inferred = true;
+    } else {
+      group.reason = group.rows ? explicitStoryShotChapter(group, sl, steps, checked)
+        : storyShotChapter(group, sl, steps, checked, choices);
+    }
   }
   return { mode, groups: [...chapters.values()], skipped, choices: { ...choices }, checked: new Set(checked) };
 }

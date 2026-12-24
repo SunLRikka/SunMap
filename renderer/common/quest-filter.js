@@ -549,6 +549,7 @@ export function filterTasks(tasks, tradersById, opts = {}) {
   const { query = '', traderId = '', mapId = null, mapOnly = true, locationOnly = true, checkedOnly = false,
     checked = null, peerCheckedOnly = false, peerChecked = null, showKill = false, levelMax = 0,
     doneIds, showDone, ignoredIds, showIgnored, failedIds, showFailed, blockedObjectives, completedObjectives } = opts;
+  if (opts.searchAll && query.trim()) return tasks.filter(task => matchesQuery(task, query, tradersById.get(task.trader)));
   const statusOnly = showDone || showIgnored || showFailed;
   const out = [];
   for (const task of tasks) {

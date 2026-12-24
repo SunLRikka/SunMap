@@ -165,6 +165,7 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('map:focus', h);
   },
   // 钥匙页：用在哪里 / 怎么获得（主进程从 maps-dump 的锁 + economy + market 现算）
+  keyFlea: (ids, mode) => ipcRenderer.invoke('keys:flea', ids, mode),
   keyInfo: (id, mode) => ipcRenderer.invoke('keys:info', id, mode),
   keyMapIndex: () => ipcRenderer.invoke('keys:map-index'),
   // 藏身处设施清单（设置页「藏身处设施等级」）：[{key, name, maxLevel}]

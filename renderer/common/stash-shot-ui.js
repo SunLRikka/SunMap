@@ -40,6 +40,58 @@
     const all = button('全选', () => setAll(true));
     const none = button('全不选', () => setAll(false));
     compare.append(summary, all, none); rows.before(compare); compare.hidden = true;
+    const search = make('input', 'stash-item-search');
+    search.placeholder = '输入物品名或简称';
+    const matches = make('select', 'stash-item-matches');
+    matches.setAttribute('aria-label', '待添加物品');
+    const insert = button('添加物品', () => {
+      const item = result?.catalog?.find(row => row.itemId === matches.value);
+      if (!item || busy) return;
+      const existing = cards.find(card => card.itemId === item.itemId);
+      if (existing) {
+        existing.checked.checked = true;
+        existing.node.closest?.('details')?.setAttribute('open', '');
+        existing.input.focus?.();
+      } else {
+        const row = { ...item, count: 1, foundInRaidCount: 0, manual: true };
+        appendCard(row);
+        rows.prepend(cards.at(-1).node);
+      }
+      updateButtons();
+    });
+    function replaceItem(card) {
+      const item = result?.catalog?.find(row => row.itemId === matches.value);
+      if (!item) { report('请先在上方搜索并选择正确物品。'); search.focus(); return; }
+      if (cards.some(other => other.itemId === item.itemId)) {
+        report('该物品已在清单中，请直接修改数量。');
+        return;
+      }
+      const count = Number(card.input.value), foundInRaidCount = Number(card.firInput.value);
+      if (!card.input.value || !card.firInput.value || ![count, foundInRaidCount].every(n => Number.isSafeInteger(n) && n >= 0)
+          || foundInRaidCount > count) { report('请先修正该行数量。'); return; }
+      card.remove.click();
+      appendCard({ ...item, count, foundInRaidCount, manual: true });
+      rows.prepend(cards.at(-1).node);
+      updateButtons();
+      report('已替换为' + item.name + '，请核对数量。');
+    }
+    function findItems() {
+      matches.replaceChildren();
+      const q = search.value.trim().toLowerCase();
+      if (q) for (const item of result?.catalog || []) {
+        if (![item.name, item.short, item.nameEn].some(s => s?.toLowerCase().includes(q))) continue;
+        const option = make('option', '', item.name);
+        option.value = item.itemId;
+        matches.append(option);
+        if (matches.children.length === 60) break;
+      }
+      insert.disabled = busy || !matches.children.length;
+    }
+    search.addEventListener('input', findItems);
+    const editor = make('div', 'stash-shot-controls');
+    editor.append(search, matches, insert);
+    rows.before(editor);
+    editor.hidden = true;
     const selectedFiles = new Set();
     let canApply = false;
     let files = [], cards = [], result = null, active = false, capturing = false, busy = false, unsubscribe = null;
@@ -47,16 +99,17 @@
     function updateButtons() {
       roi.disabled = busy || !!result;
       countMode.disabled = busy;
-      all.disabled = none.disabled = busy;
+      all.disabled = none.disabled = search.disabled = matches.disabled = busy;
+      insert.disabled = busy || !matches.children.length;
       const selected = cards.filter(card => card.checked.checked);
       const validCount = input => input.value !== '' && Number.isSafeInteger(Number(input.value)) && Number(input.value) >= 0;
       const valid = selected.every(card => validCount(card.input) && validCount(card.firInput)
         && Number(card.firInput.value) <= Number(card.input.value));
-      canApply = !busy && active && selected.length > 0 && valid && !!result && result.mode === getMode();
+      canApply = !busy && active && (selected.length > 0 || result?.catalog?.some(item => item.expected)) && valid && !!result && result.mode === getMode();
       onState({ capturing, busy, canApply, files: files.length, selected: selectedFiles.size });
       summary.textContent = `识别 ${cards.length} 种 · 已选 ${selected.length} 种`;
       for (const card of cards) {
-        card.checked.disabled = busy;
+        card.replace.disabled = card.remove.disabled = card.checked.disabled = busy;
         card.input.disabled = card.firInput.disabled = busy;
         card.node.classList.toggle('selected', card.checked.checked);
         for (const [input, prior, output] of [[card.input, card.previous, card.delta], [card.firInput, card.previousFir, card.firDelta]]) {
@@ -71,6 +124,7 @@
     function setAll(value) { for (const card of cards) card.checked.checked = value; updateButtons(); }
     function clearPreview() {
       cash.replaceChildren();
+      editor.hidden = true;
       result = null; cards = []; rows.replaceChildren(); compare.hidden = true; unresolved.hidden = true;
       unresolved.querySelector('pre').textContent = ''; updateButtons();
     }
@@ -142,59 +196,76 @@
     function showPreview(data) {
       clearPreview(); result = data;
       renderCash(data);
-      for (const row of data.rows || []) {
-        const node = make('div', 'stash-shot-card');
-        const checked = make('input'); checked.type = 'checkbox';
-        const previous = Number(row.previousTotal ?? row.expected?.total ?? row.previousHeld ?? 0);
-        const previousFir = Number(row.previousFir ?? row.expected?.fir ?? previous);
-        const firCount = Math.min(row.count, Math.max(0, Number(row.foundInRaidCount) || 0));
-        const useFir = countMode.value === 'fir' || (countMode.value === 'smart' && row.requiresFirOnly === true);
-        checked.checked = !row.quantityUncertain && row.count >= previous && firCount >= previousFir && (!useFir || firCount > 0);
-        checked.setAttribute('aria-label', '同步 ' + row.name);
-        const image = make('div', 'stash-shot-icon', '□');
-        if (typeof row.iconUrl === 'string' && /^app:\/\/data\/item-icons\/[a-zA-Z0-9_-]+\.webp$/.test(row.iconUrl)) {
-          const img = make('img'); img.alt = ''; img.loading = 'lazy';
-          img.addEventListener('error', () => img.remove()); img.src = row.iconUrl; image.append(img);
-        }
-        const description = make('div', 'stash-shot-description'); description.append(make('strong', '', row.name));
-        if (row.labels?.length) description.append(make('small', '', [...new Set(row.labels)].join(' / ')));
-        description.append(make('small', 'stash-shot-count-basis', useFir ? (firCount ? '优先带√' : '无√，未选') : '按总数'));
-        const numbers = make('div', 'stash-shot-numbers');
-        const recognized = make('span', 'stash-shot-recognized', `总数 ${row.count} · √ ${firCount}`), held = make('span', '', `现有 ${previous} · √ ${previousFir}`);
-        const input = make('input'); input.type = 'number'; input.min = '0'; input.step = '1'; input.value = String(row.count);
-        input.setAttribute('aria-label', '同步总数 ' + row.name);
-        const firInput = make('input'); firInput.type = 'number'; firInput.min = '0'; firInput.step = '1'; firInput.value = String(firCount);
-        firInput.setAttribute('aria-label', '同步带√数量 ' + row.name);
-        const edit = make('label', 'stash-shot-edit', '总数'); edit.append(input);
-        const firEdit = make('label', 'stash-shot-edit', '带√'); firEdit.append(firInput);
-        const delta = make('span', 'stash-shot-delta');
-        const firDelta = make('span', 'stash-shot-delta');
-        const edits = make('div', 'stash-shot-edits'); edits.append(edit, delta, firEdit, firDelta);
-        if (row.stackCount != null) description.append(make('small', '', '识别堆叠总数 ' + row.stackCount));
-        if (row.quantityUncertain) description.append(make('small', 'stash-shot-quantity-note', '有堆叠按 1 计入，请核对并修改同步总数'));
-        const estimate = make('small');
-        const showEstimate = () => { estimate.textContent = '物资小计 ₽ ' + ((Number(row.unitPrice) || 0) * (Number(input.value) || 0)).toLocaleString(); };
-        input.addEventListener('input', showEstimate);
-        showEstimate();
-        description.append(estimate);
-        numbers.append(recognized, held, edits); node.append(checked, image, description, numbers); rows.append(node);
-        checked.addEventListener('change', updateButtons);
-        input.addEventListener('input', updateButtons);
-        firInput.addEventListener('input', updateButtons);
-        if (groupScanRows) {
-          const changes = [row.count - previous, firCount - previousFir];
-          node.dataset.change = row.quantityUncertain ? 'skip' : Math.min(...changes) < 0
-            ? (Math.max(...changes) > 0 ? 'mixed' : 'down') : Math.max(...changes) > 0 ? 'up' : 'same';
-        }
-        cards.push({ node, checked, input, firInput, delta, firDelta, previous, previousFir, itemId: row.itemId });
-      }
+      search.value = ''; findItems(); editor.hidden = !data.catalog;
+      for (const row of data.rows || []) appendCard(row);
       groupScanRows?.(rows, cards.map(card => card.node));
-      compare.hidden = !cards.length;
+      compare.hidden = false;
       const review = data.unresolved || [];
       unresolved.hidden = !review.length;
-      unresolved.querySelector('summary').textContent = `待核对（${review.length}）`;
-      unresolved.querySelector('pre').textContent = review.map(r => `${r.text} · ${r.reason}`).join('\n');
+      unresolved.querySelector('summary').textContent = '待核对（' + review.length + '）';
+      unresolved.querySelector('pre').textContent = review.map(r => r.text + ' · ' + r.reason).join('\n');
       updateButtons();
+    }
+    function appendCard(row) {
+      const node = make('div', 'stash-shot-card');
+      const checked = make('input'); checked.type = 'checkbox';
+      const previous = Number(row.previousTotal ?? row.expected?.total ?? row.previousHeld ?? 0);
+      const previousFir = Number(row.previousFir ?? row.expected?.fir ?? previous);
+      const firCount = Math.min(row.count, Math.max(0, Number(row.foundInRaidCount) || 0));
+      const useFir = countMode.value === 'fir' || (countMode.value === 'smart' && row.requiresFirOnly === true);
+      checked.checked = row.manual || (!row.quantityUncertain && (!useFir || firCount > 0));
+      checked.setAttribute('aria-label', '同步 ' + row.name);
+      const image = make('div', 'stash-shot-icon', '□');
+      if (typeof row.iconUrl === 'string' && /^app:\/\/data\/item-icons\/[a-zA-Z0-9_-]+\.webp$/.test(row.iconUrl)) {
+        const img = make('img'); img.alt = ''; img.loading = 'lazy';
+        img.addEventListener('error', () => img.remove()); img.src = row.iconUrl; image.append(img);
+      }
+      const description = make('div', 'stash-shot-description'); description.append(make('strong', '', row.name));
+      if (row.labels?.length) description.append(make('small', '', [...new Set(row.labels)].join(' / ')));
+      description.append(make('small', 'stash-shot-count-basis', useFir ? (firCount ? '优先带√' : '无√，未选') : '按总数'));
+      const numbers = make('div', 'stash-shot-numbers');
+      const recognized = make('span', 'stash-shot-recognized', `总数 ${row.count} · √ ${firCount}`), held = make('span', '', `现有 ${previous} · √ ${previousFir}`);
+      const input = make('input'); input.type = 'number'; input.min = '0'; input.step = '1'; input.value = String(row.count);
+      input.setAttribute('aria-label', '同步总数 ' + row.name);
+      const firInput = make('input'); firInput.type = 'number'; firInput.min = '0'; firInput.step = '1'; firInput.value = String(firCount);
+      firInput.setAttribute('aria-label', '同步带√数量 ' + row.name);
+      const edit = make('label', 'stash-shot-edit', '总数'); edit.append(input);
+      const firEdit = make('label', 'stash-shot-edit', '带√'); firEdit.append(firInput);
+      const delta = make('span', 'stash-shot-delta');
+      const firDelta = make('span', 'stash-shot-delta');
+      const edits = make('div', 'stash-shot-edits'); edits.append(edit, delta, firEdit, firDelta);
+      if (row.stackCount != null) description.append(make('small', '', '识别堆叠总数 ' + row.stackCount));
+      if (row.quantityUncertain) description.append(make('small', 'stash-shot-quantity-note', '有堆叠按 1 计入，请核对并修改同步总数'));
+      const estimate = make('small');
+      const showEstimate = () => { estimate.textContent = '物资小计 ₽ ' + ((Number(row.unitPrice) || 0) * (Number(input.value) || 0)).toLocaleString(); };
+      input.addEventListener('input', showEstimate);
+      showEstimate();
+      if (row.unitPrice != null) description.append(estimate);
+      numbers.append(recognized, held, edits); node.append(checked, image, description, numbers); rows.append(node);
+      checked.addEventListener('change', updateButtons);
+      input.addEventListener('input', updateButtons);
+      firInput.addEventListener('input', updateButtons);
+      if (groupScanRows) {
+        const changes = [row.count - previous, firCount - previousFir];
+        node.dataset.change = row.quantityUncertain ? 'skip' : Math.min(...changes) < 0
+          ? (Math.max(...changes) > 0 ? 'mixed' : 'down') : Math.max(...changes) > 0 ? 'up' : 'same';
+      }
+      const remove = button('删除', () => {
+        if (busy) return;
+        const group = node.closest?.('details');
+        node.remove();
+        cards = cards.filter(card => card.node !== node);
+        if (group) {
+          const size = group.querySelectorAll('.stash-shot-card').length;
+          if (!size) group.remove();
+          else group.querySelector('summary').textContent = group.querySelector('summary').textContent.replace(/\d+$/, size);
+        }
+        updateButtons();
+      });
+      const replace = button('替换为所选', () => replaceItem(card));
+      const card = { node, checked, input, firInput, delta, firDelta, previous, previousFir, itemId: row.itemId, remove, replace, source: row };
+      description.append(remove, replace);
+      cards.push(card);
     }
     function preview(screenshotIds) {
       if (busy || !capturing || (screenshotIds && !screenshotIds.length)) return;
@@ -211,18 +282,19 @@
       if (!active || job.phase !== 'ready' || result) return false;
       if (job.mode !== getMode()) { report('游戏模式已切换，请重新识别。'); return false; }
       showPreview(job.result);
-      report(cards.length ? '请核对数量。库存减少或堆叠数量待核对时，默认未选。' : '无可同步物品，请检查截图。');
+      report(cards.length ? '请核对总数和带√数量，误识可在上方搜索正确物品，再点原行的「替换为所选」。' : '未识别到物品，可手动添加。确认空清单将清空库存。');
       return true;
     }
     countMode.addEventListener('change', () => {
       if (result) {
         for (const card of cards) {
-          const source = result.rows.find(row => row.itemId === card.itemId);
+          const source = card.source;
+          if (source.manual) continue;
           const useFir = countMode.value === 'fir' || (countMode.value === 'smart' && source.requiresFirOnly === true);
           const total = Number(card.input.value), fir = Number(card.firInput.value);
           card.checked.checked = card.input.value !== '' && card.firInput.value !== ''
             && Number.isSafeInteger(total) && Number.isSafeInteger(fir) && fir <= total
-            && !source.quantityUncertain && total >= card.previous && fir >= card.previousFir && (!useFir || fir > 0);
+            && !source.quantityUncertain && (!useFir || fir > 0);
           card.node.querySelector('.stash-shot-count-basis').textContent = useFir ? (fir ? '优先带√' : '无√，未选') : '按总数';
         }
         updateButtons();
@@ -230,8 +302,9 @@
       }
     });
     roi.addEventListener('change', () => { clearPreview(); report('范围已更改，请重新识别。'); });
-    async function apply() {
+    async function apply(mixed = false) {
       if (!canApply || busy || result.mode !== getMode()) return;
+      if (!cards.some(card => card.checked.checked && Number(card.input.value)) && !root.confirm('清单为空，确认清空当前模式的全部记录库存？')) return false;
       busy = true; updateButtons();
       const { mode } = result;
       const selected = cards.filter(card => card.checked.checked)
@@ -246,6 +319,7 @@
       clearPreview();
       const count = changes?.length ?? selected.length;
       report(`已同步 ${count} 种。`);
+      if (mixed) return true;
       // Closing via the map calls deactivate(), which requires busy to be clear.
       try { await onConfirmed({ mode, changes, count }); }
       catch (error) { report(`已同步 ${count} 种，关闭失败：${error?.message || error || '请手动关闭'}`); }
@@ -280,7 +354,7 @@
       } finally { busy = false; updateButtons(); }
     }
     updateButtons();
-    return { activate, deactivate, openReview, apply, scan: () => preview([...selectedFiles]) };
+    return { activate, deactivate, openReview, openMixed(data) { active = true; showPreview(data); }, apply, scan: () => preview([...selectedFiles]) };
   }
   root.AquaStashShotUI = { wire };
   if (typeof module !== 'undefined' && module.exports) module.exports = { wire };

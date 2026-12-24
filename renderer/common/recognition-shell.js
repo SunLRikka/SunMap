@@ -1,13 +1,15 @@
 export const RECOGNITION_TABS = Object.freeze({
+  auto: { label: '自动分类', panel: 'qs-capture-panel', queue: null, undo: false, apply: '确认所选分类',
+    guide: ['混合收集任务、剧情、商人、仓库和藏身处。按游戏截图键或导入截图。', '按界面文字分组，无法判断的截图会跳过。请逐组核对，仓库确认后全量覆盖。'] },
   task: { label: '任务', panel: 'qs-capture-panel', queue: 'task', undo: true, apply: '确认同步',
     guide: ['打开角色 → 任务，露出完整任务名。按游戏截图键或导入截图。', '长列表可分次截图。角色页只识别进行中的任务，核对后同步任务线。'],
     traderGuide: ['打开商人 → 任务，截全左侧列表。按游戏截图键或导入截图。', '棕色为进行中，蓝色为已完成，纯黑为失败。暗红带锁跳过，白色按右上角文字判断。'] },
   story: { label: '剧情进度', panel: 'qs-capture-panel', queue: 'task', undo: true, apply: '确认补记',
-    guide: ['打开角色 → 任务 → 剧情，让章节与目标同屏。按游戏截图键或导入截图。', '可连续截取不同章节。核对后只补记选中的主要目标。'] },
+    guide: ['打开角色 → 任务 → 剧情，让章节与目标同屏。按游戏截图键或导入截图。', '可连续截取不同章节。仅截未完成目标时可反推前置步骤，核对后补记。'] },
   hideout: { label: '藏身处等级', panel: 'qs-capture-panel', queue: 'hideout', undo: true, apply: '确认同步',
     guide: ['打开藏身处并滚动底栏。按游戏截图键或导入截图。', '核对设施等级，跳过不确定的项。同步后更新材料需求。'] },
   stash: { label: '仓库物品', panel: 'stash-shot-panel', queue: 'stash', undo: false, apply: '确认库存',
-    guide: ['打开仓库或容器。按游戏截图键或导入截图。', '滚动截图会合并重叠物品，无法对齐时取最大值。只覆盖勾选物品的数量。'] },
+    guide: ['打开仓库或容器。按游戏截图键或导入截图。', '本次识别将全量覆盖当前记录库存（未拍到的物品默认已消耗）。'] },
   traders: { label: '商人总览', panel: 'trader-shot-panel', queue: null, undo: false, apply: '保存勾选结果',
     guide: ['打开商人总览，让 PMC 等级、头像和声望同屏。按游戏截图键或导入截图。', '只识别最后一张。核对后勾选要保存的项，留空保留原值。'] },
 });

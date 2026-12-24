@@ -55,6 +55,13 @@ export function carryDetailGroups(bring, carriedBy, hideMet = false) {
   ].map(group => ({ ...group, rows: group.rows.filter(row => !hideMet || !row.met) })).filter(group => group.rows.length);
 }
 
+export function keyFleaHint(access, level) {
+  if (access?.blocked) return '跳蚤不可交易';
+  if (!access?.buy) return '跳蚤等级未知';
+  if (access.protect) return 'PMC 等级未解锁 · 需 Lv ' + access.buy;
+  return level > 0 ? '跳蚤可买' : '跳蚤需 PMC Lv ' + access.buy + ' · 等级未知';
+}
+
 export function renderCarryDetails(container, groups, actions = {}) {
   const doc = container.ownerDocument;
   const fragment = doc.createDocumentFragment();
@@ -66,9 +73,7 @@ export function renderCarryDetails(container, groups, actions = {}) {
     const list = doc.createElement('ul');
     for (const row of rows) {
       const item = doc.createElement('li');
-      const label = doc.createElement('strong');
-      label.textContent = row.name;
-      item.append(label);
+      const key = row.key.startsWith('k:');
       const button = (text, fn) => {
         const el = doc.createElement('button');
         el.type = 'button';
@@ -79,16 +84,28 @@ export function renderCarryDetails(container, groups, actions = {}) {
       };
       row.itemIds.forEach((id, index) => {
         const name = row.names[index] || row.name;
-        const open = button(name, () => actions.item(id));
+        const open = button('', () => actions.item(id));
+        open.className = 'carry-icon';
+        open.title = '在资料库查看' + name;
         const img = doc.createElement('img');
-        img.src = 'app://data/item-icons/' + encodeURIComponent(id) + '.webp';
-        img.alt = '';
-        img.onerror = () => { img.hidden = true; };
-        open.prepend(img);
-        const copy = button('复制名称', async () => {
-          try { await navigator.clipboard.writeText(name); copy.textContent = '已复制'; }
-          catch { copy.textContent = '复制失败'; }
+        img.src = 'app://data/item-icons/' + encodeURIComponent(id) + '-icon.webp';
+        img.alt = name;
+        open.append(img);
+        const copy = button(name, async () => {
+          try { await navigator.clipboard.writeText(name); feedback.textContent = '已复制'; }
+          catch { feedback.textContent = '复制失败'; }
         });
+        copy.className = 'carry-name';
+        copy.title = '点击复制物品名称';
+        const feedback = doc.createElement('small');
+        feedback.setAttribute('role', 'status');
+        item.append(feedback);
+        if (key) actions.hint?.(item, [id]);
+        else {
+          const amount = doc.createElement('strong');
+          amount.textContent = row.name.slice(name.length);
+          item.append(amount);
+        }
       });
       if (row.editable) {
         if (row.count > 1) {
