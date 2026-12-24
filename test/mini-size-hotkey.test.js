@@ -13,12 +13,12 @@ test('主进程：两个槽位 + 默认小键盘 + / - + 走 resizeMiniBy', () =
   const main = read('main.js');
   assert.match(main, /miniSizeUpHotkey: \{ label: '雷达变大'/, '缺变大槽位');
   assert.match(main, /miniSizeDownHotkey: \{ label: '雷达变小'/, '缺变小槽位');
-  assert.match(main, /miniSizeUpHotkey: '='/, '默认不是小键盘 +');
-  assert.match(main, /miniSizeDownHotkey: '-'/, '默认不是小键盘 -');
+  assert.match(main, /miniSizeUpHotkey: 'numadd'/, '默认不是小键盘 +');
+  assert.match(main, /miniSizeDownHotkey: 'numsub'/, '默认不是小键盘 -');
   assert.match(main, /function applyMiniSizeHotkeys\(\)/, '没有统一的注册函数');
   assert.match(main, /applyMiniSizeHotkeys\(\);/, '启动没调用');
-  assert.match(main, /applyHotkey\('miniSizeUpHotkey', settings && settings\.miniSizeUpHotkey, '=', \(\) => \{ resizeMiniBy\(-1\); \}\)/, '变大没注册');
-  assert.match(main, /applyHotkey\('miniSizeDownHotkey', settings && settings\.miniSizeDownHotkey, '-', \(\) => \{ resizeMiniBy\(1\); \}\)/, '变小没注册');
+  assert.match(main, /applyHotkey\('miniSizeUpHotkey', settings && settings\.miniSizeUpHotkey, 'numadd', \(\) => \{ resizeMiniBy\(-1\); \}\)/, '变大没注册');
+  assert.match(main, /applyHotkey\('miniSizeDownHotkey', settings && settings\.miniSizeDownHotkey, 'numsub', \(\) => \{ resizeMiniBy\(1\); \}\)/, '变小没注册');
   // 和 Alt+滚轮同一个步长（20px）
   assert.match(main, /const step = Number\(deltaY\) < 0 \? 20 : -20;/, '步长被改了');
   assert.match(main, /ipcMain\.handle\('mini:set-size-hotkeys'/, '没有改键接口');
@@ -52,4 +52,12 @@ test('雷达大小键在旧配置沿用总开关，新配置可以独立开关�
   settings.hotkeyEnabled = mergeHotkeyEnabled(settings.hotkeyEnabled, hotkeyEnabledPatch({ miniSizeHotkeys: false }));
   assert.deepStrictEqual(settings.hotkeyEnabled, { miniSizeUpHotkey: false, miniSizeDownHotkey: false, bigMapHotkey: false });
   assert.match(main, /function clearGameHotkey[\s\S]*?foregroundHotkeyGate\?\.release\(name\)[\s\S]*?clearLetterHotkey\(name\)/);
+});
+
+test('小键盘调节大小与主键盘翻图不冲突，全局钩子和本地键码一致', () => {
+  const { keyFromCode, hookKeyMap, eventShortcut } = require('../src/game-hotkey-gate');
+  const keys = { NumpadAdd: 78, NumpadSubtract: 74, Minus: 12, Equal: 13, Backquote: 41 };
+  const hook = hookKeyMap(keys);
+  for (const [code, number] of Object.entries(keys)) assert.equal(hook.get(number), keyFromCode(code));
+  assert.deepEqual([...hook.values()].map(key => eventShortcut(key, {})), ['numadd', 'numsub', '-', '=', '\x60']);
 });

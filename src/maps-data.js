@@ -186,7 +186,17 @@ function applyExtractFixes(maps, dataRoot, file = EXTRACT_FIXES_FILE) {
     const detail = m.detail;
     if (!detail) continue;
     const entry = ovMaps[detail.id] || ovMaps[m.id] || ovMaps[detail.key];
-    if (!entry || !Array.isArray(entry.removeExtracts) || !entry.removeExtracts.length) continue;
+    if (!entry) continue;
+    // 保留稳定 ID，旧名也能识别，避免同一个铁路出口在地图和 HUD 上各占一条。
+    for (const exit of detail.extracts || []) {
+      const patch = entry.updateExtracts?.[exit?.name];
+      if (!patch) continue;
+      if (patch.faction) exit.faction = patch.faction;
+      if (patch.available === false) exit.available = false;
+      exit.aliases = [...new Set([...(exit.aliases || []), ...(patch.aliases || []), ...(patch.name ? [exit.name] : [])])];
+      if (patch.name) exit.name = patch.name;
+    }
+    if (!Array.isArray(entry.removeExtracts) || !entry.removeExtracts.length) continue;
     const drop = new Set(entry.removeExtracts.map((x) => String(x)));
     const list = Array.isArray(detail.extracts) ? detail.extracts : [];
     const kept = list.filter((e) => !e || !drop.has(String(e.name)));

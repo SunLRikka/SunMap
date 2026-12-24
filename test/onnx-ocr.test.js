@@ -92,7 +92,7 @@ sys.stdout.buffer.write(struct.pack('<II', *i.size) + i.tobytes('raw', 'BGRA'))`
       const live = await recognizeRaidExtracts({ ...crop, extracts, origin: { x: 0, y: 0 }, ocrBox: () => result });
       assert.deepEqual(live.map(({ id, status }) => [extracts.find(point => point.id === id).name, status]), [
         ['宿舍载具撤离点', 'conditional'], ['ZB-013', 'conditional'], ['ZB-1011', 'available'],
-        ['老加油站', 'conditional'], ['通往军事基地的铁路', 'available'],
+        ['老加油站', 'conditional'], ['通往储备站的铁路', 'available'],
         ['铁路通道（信号弹）', 'conditional'], ['地下室锅炉房（合作撤离）', 'conditional'],
       ]);
     }

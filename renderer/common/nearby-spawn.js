@@ -110,17 +110,50 @@ export function createNearbySpawnCard(root, { openImage, onInspect, onSkip, onSk
 }
 
 // 同一个攻略经常先介绍钥匙，再介绍目标物。只用同图、同目标段落内的图，歧义时保留空态。
-export function guideSpawnImage(html, mapId, text, ordinal, count) {
-  if (!html || !text) return null;
+export function guideSpawnImage(...args) {
+  return guideSpawnImages(...args)[0] || null;
+}
+
+export function guideSpawnImages(html, mapId, text, ordinal, count, markerId) {
+  if (!html || (!markerId && !text)) return [];
   const compact = value => value.replace(/<[^>]+>|&nbsp;|[\s\p{P}]/gu, '');
   const hits = [];
   const blocks = html.split(/(?=<p\b[^>]*>(?:(?!<\/p>)[\s\S])*?data-marker=")/i);
   for (const block of blocks) {
     const heading = block.split('</p>')[0];
-    if (!heading.includes(`data-map="${mapId}"`) || !compact(heading).includes(compact(text))) continue;
+    if (!heading.includes(`data-map="${mapId}"`)) continue;
+    if (markerId ? !heading.includes(`data-marker="${markerId}"`) : !compact(heading).includes(compact(text))) continue;
     const shots = [...block.matchAll(/data-shot="([\w-]+)"/g)].map(m => m[1]);
     if (shots.length) hits.push(shots);
   }
-  const id = hits.length === 1 && count === 1 ? hits[0][0] : hits.length === count ? hits[ordinal - 1]?.[0] : null;
-  return id ? `app://data/task-shots/${id}.webp` : null;
+  const ids = markerId ? hits.flat() : hits.length === count ? hits[ordinal - 1] : null;
+  return [...new Set(ids || [])].map(id => `app://data/task-shots/${id}.webp`);
+}
+
+// 一个刷点可以有多张不同角度的图，翻页按图，排查按刷点。手动翻图后定位广播不抢回第一页。
+export function createRadarGuide() {
+  let pages = [], selected = null;
+  function current() {
+    return selected || pages[0];
+  }
+  return {
+    update({ position, detail, points, next }) {
+      const nearby = nearbyTaskSpawns({ position, detail, points, radius: 35, limit: Infinity });
+      const target = nearby.findIndex(p => p.spawnKey === next?.spawnKey);
+      if (target > 0) nearby.unshift(...nearby.splice(target, 1));
+      pages = nearby.flatMap(point => (point.images || []).map(src => ({ point, src })));
+      if (selected) selected = pages.find(page => page.src === selected.src &&
+        page.point.spawnKey === selected.point.spawnKey) || null;
+    },
+    cycle(step) {
+      if (pages.length) selected = pages[(pages.indexOf(current()) + step + pages.length) % pages.length];
+    },
+    current,
+    preview(epoch) {
+      const page = current();
+      if (!page) return null;
+      const { mapId, label, spawnKey } = page.point;
+      return { epoch, mapId, label, spawnKey, src: page.src, index: pages.indexOf(page) + 1, count: pages.length };
+    },
+  };
 }

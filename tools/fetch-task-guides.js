@@ -303,7 +303,7 @@ function parseTask(html, id) {
     source: 'https://www.eftarkov.com/task/<id>',
     siteName: '逃离塔科夫中文Wiki',
     siteUrl: 'https://www.eftarkov.com',
-    attribution: '任务说明、攻略与截图来自「逃离塔科夫中文Wiki」（https://www.eftarkov.com），本软件为开源非商业项目，内容版权归原作者所有。',
+    attribution: '任务说明、攻略与截图来自「逃离塔科夫中文Wiki」（https://www.eftarkov.com），本软件为源码公开的非商业项目，内容版权归原作者所有。',
     count: Object.keys(guides).length,
     failures,
     guides,

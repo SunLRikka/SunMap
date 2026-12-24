@@ -296,6 +296,15 @@ test('radar renderer tracks Training and PVP before auxiliary loads finish, and 
   assert.equal(view.getViewport().cx, before.cx);
   questsFetch.resolve({ tasks: [] });
   await tick();
+  const nearest = view.nearestExtract;
+  view.nearestExtract = () => ({ x: 250, z: 0, label: '稳定撤离点', meters: 175 });
+  for (const miniNearestExtract of [undefined, false, true]) {
+    push('PVP', 'pvp-map', 75, { config: { miniNearestExtract } });
+    await tick();
+    assert.equal(nav.hidden, miniNearestExtract === false);
+    assert.match(document.getElementById('mini-nav-info').textContent, /175m/);
+  }
+  view.nearestExtract = nearest;
   const auto = { miniMapAutoZoom: true, miniMapDefaultZoom: 1, miniMapIndoorZoom: 1.8 };
   push('PVP', 'pvp-map', 75, { config: auto });
   await tick();
@@ -436,6 +445,60 @@ test('关闭图例仍绘制本局和手选出口，自动最近优先稳定出�
   assert.equal(count(), 2);
 });
 
+test('主图和雷达强制绘制本局 Scav 出口，隐藏 PMC 任务与 PvE 合作出口，结束后恢复', async t => {
+  const exits = [
+    { id: 'pmc', name: 'PMC', faction: 'pmc', position: { x: 5, y: 0, z: 0 } },
+    { id: 'coop', name: '合作撤离点', faction: 'shared', position: { x: 10, y: 0, z: 0 } },
+    { id: 'scav', name: '通风管道', faction: 'scav', position: { x: 20, y: 0, z: 0 } },
+  ];
+  const { view, flush } = await fixture(t, exits);
+  view.iconSet = new Set(['extract_pmc', 'extract_scav', 'extract_shared']);
+  view.setMarkerToggles({ extract_scav: false });
+  view.setLabelToggles({ extract_scav: false });
+  view.setQuests([{ id: 'quest', label: 'PMC 任务', mine: true, zones: [], spots: [{ x: 12, y: 0, z: 12 }] }]);
+  view.setQuestFocus({ x: 3, y: 0, z: 3 });
+  const markers = group => view.overlaySvg.querySelectorAll('.map-marker').filter(el => el.getAttribute('data-group') === group);
+  const shown = group => markers('extract_' + group).length;
+  const raidExtracts = { mapId: 'fictional-map', entries: exits.map(({ id }) => ({ id, status: 'available' })) };
+  for (const mini of [false, true]) {
+    view.mini = mini;
+    view.setMarkerToggles({ extract_scav: undefined });
+    view.setRaidContext({ raidRole: 'pmc', mode: 'pve', raidExtracts });
+    flush();
+    assert.equal(shown('scav'), 0);
+    assert.equal(shown('pmc'), 1);
+    assert.equal(shown('shared'), 0);
+    view.setMarkerToggles({ extract_scav: true });
+    flush();
+    assert.equal(shown('scav'), 1);
+    assert.equal(view.nearestExtract(20, 0, 'pve').x, 5);
+    view.setMarkerToggles({ extract_scav: false });
+    view.setRaidContext({ raidRole: 'scav', mode: 'pve', raidExtracts });
+    flush();
+    assert.equal(shown('pmc'), 0);
+    assert.equal(shown('shared'), 0);
+    assert.equal(shown('scav'), 1);
+    const marker = markers('extract_scav')[0];
+    assert.equal(marker.querySelector('image').getAttribute('href'), 'app://data/icons/extract_scav.png');
+    assert.equal(marker.querySelector('text').textContent, '通风管道');
+    assert.equal(view.overlaySvg.querySelector('.quest-focus'), null);
+    assert.equal(view.overlaySvg.querySelector('.quest-spot'), null);
+    const near = view.nearestExtract(0, 0, 'pve', 'pmc', exits[1].position);
+    assert.equal(near.label, '通风管道');
+    assert.equal(near.meters, 20);
+
+    view.setRaidContext({ raidRole: 'scav', mode: 'pve', showPveCoopExtracts: true, raidExtracts });
+    flush();
+    assert.equal(shown('shared'), 1);
+    view.setRaidContext({ raidRole: null, mode: 'regular', raidExtracts: null });
+    flush();
+    assert.equal(shown('pmc'), 1);
+    assert.equal(shown('scav'), 0);
+    assert.equal(shown('shared'), 1);
+    assert.ok(view.overlaySvg.querySelector('.quest-focus'));
+  }
+});
+
 test('合并的撤离点保留条件、点击与两个阵营的 ID，全队纯绿只在人人可撤时出现', async t => {
   const door = { id: 'pmc-exit', name: 'Door', faction: 'pmc', condition: '电源接通后撤离', conditionShort: '需供电',
     position: { x: 20, z: 20, y: 8 } };
@@ -497,4 +560,45 @@ test('范围默认关闭，反复平移缩放只留当前帧，关掉范围保�
   flush();
   assert.equal(zones().length, 0);
   assert.equal(view.markerLayer.querySelectorAll('.map-marker').length, 2);
+});
+
+test('定位无朝向也能显示最近撤离，OO 替换后原指定出口失效并实时刷新', async t => {
+  const exits = ['东门', '西门'].map((name, i) => ({ name, id: name, faction: 'pmc', position: { x: i * 40 + 10, z: 0, y: 0 } }));
+  const { view } = await fixture(t, exits);
+  const source = require('node:fs').readFileSync(require.resolve('../renderer/map.js'), 'utf8');
+  const status = {}, ctx = { view, state: { raidRole: 'pmc' }, routeActive: true, routeEnd: exits[0].position,
+    $: sel => sel === '#st-exfil' ? status : { value: 'pmc' }, travelText: () => '' };
+  require('node:vm').runInNewContext(source.slice(source.indexOf('function updateTravelStatus('), source.indexOf('let quickBusy')), ctx);
+  view.setPlayer({ x: 0, y: 0, z: 0 }, null);
+  ctx.updateTravelStatus({});
+  assert.match(status.textContent, /指定撤离 东门 · 10米/);
+  view.setRaidContext({ raidRole: 'pmc', raidExtracts: { mapId: view.detail.id, entries: [{ id: '西门', status: 'available' }] } });
+  ctx.updateTravelStatus({});
+  assert.match(status.textContent, /最近撤离 西门 · 50米/);
+  view.setPlayer({ x: 48, y: 0, z: 0 }, null);
+  ctx.updateTravelStatus({});
+  assert.match(status.textContent, /西门 · 2米/);
+});
+
+test('点击任务点切到目标层并居中，异层任务框和刷点随手动楼层切换淡显', async t => {
+  const { view, flush } = await fixture(t);
+  // fixture 使用空白底图，补入真实 SVG 才有的可选层。
+  view.floors.push({ key: 'upper' });
+  const point = { x: 18, y: 8, z: 0 }, zone = { x: -20, z: 0, bottom: -1, top: 1 };
+  view.setQuests([{ id: 'q', label: '任务', mine: true, zones: [zone], spots: [point] }]);
+  flush();
+  const opacity = name => view.questMarkLayer.querySelector(name).getAttribute('opacity');
+  assert.equal(opacity('.quest-spot'), '0.35');
+  const source = require('node:fs').readFileSync(require.resolve('../renderer/map.js'), 'utf8');
+  let center;
+  const ctx = { view, pendingQuestTarget: { mapId: 'm', point }, currentMapId: () => 'm', questLocationKey: () => 'key',
+    pickFloor: layer => view.setFloor(layer), syncFloorPicker() {}, focusWorld: (x,z) => { center = [x,z]; },
+    highlightQuestTarget() {}, syncQuestLocationButtons() {} };
+  require('node:vm').runInNewContext(source.slice(source.indexOf('function applyPendingQuestTarget()'), source.indexOf('function navigateQuestObjective(')), ctx);
+  ctx.applyPendingQuestTarget();
+  flush();
+  assert.equal(view.floor, 'upper');
+  assert.deepEqual(center, [18, 0]);
+  assert.equal(opacity('.quest-dot'), '0.35');
+  assert.notEqual(opacity('.quest-spot'), '0.35');
 });

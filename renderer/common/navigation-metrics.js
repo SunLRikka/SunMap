@@ -16,9 +16,15 @@ export function speedSampler() {
 }
 
 const clock = seconds => Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
-export function travelText(speed, meters) {
-  const eta = speed >= .2 && Number.isFinite(meters) ? clock(Math.ceil(meters / speed)) : '--';
+export function travelText(speed, meters, estimateSpeed = 0) {
+  const pace = speed >= .2 ? speed : estimateSpeed;
+  const eta = pace >= .2 && Number.isFinite(meters) ? clock(Math.ceil(meters / pace)) : '--';
   return (speed == null ? '--' : speed.toFixed(1)) + 'm/s · ETA ' + eta;
+}
+
+export function hideScreenshotImport(config, shots) {
+  return !config.alwaysShowImport && shots?.status === 'ok' && !!shots.path &&
+    config.positionedShotDir === shots.path;
 }
 
 export function localPlace(detail, p) {

@@ -22,7 +22,7 @@ import { calloutFloor, mapLandmarkKey } from './map-callouts.js';
 import { peerInitial, peerLabel, relTime, staleLevel, peerLegendLabel } from './room.js';
 import { effectiveMemberColor, extractHighlight, extractMarkerIds, memberColorValue, raidExtractStatuses, SELF_MEMBER_COLOR, TEAM_EXTRACT_COLOR } from './phase6-map-ui.js';
 import { floorLabelAtPoint, floorAtPoint, markerOnFloor } from './floor-names.js';
-import { mergeExtractFactions, isCooperativeExtract, recommendExtract } from './extract-merge.js';
+import { mergeExtractFactions, isCooperativeExtract, raidExtractAllowed, forceRaidExtract } from './extract-merge.js';
 import { clippedMiddle, distances } from './measure.js';
 import { conditionalExit, preferredExits } from './extract-merge.js';
 import { raidExtractStatus } from './phase6-map-ui.js';
@@ -1759,6 +1759,15 @@ export class MapView {
     this.#renderOverlay();
   }
 
+  setRaidContext({ raidRole, mode, showPveCoopExtracts, raidExtracts }) {
+    const signature = JSON.stringify([raidRole, mode, showPveCoopExtracts, raidExtracts]);
+    if (signature === this.raidContextSignature) return;
+    this.raidContextSignature = signature;
+    this.raidContext = { raidRole, mode, showPveCoopExtracts };
+    this.raidExtracts = raidExtracts;
+    this.#renderOverlay();
+  }
+
   /** 当前地图上**别人**画的标注（带 owner，用来按人开关） */
   setPeerAnnos(list) {
     this.peerAnnos = Array.isArray(list) ? list : [];
@@ -2298,6 +2307,7 @@ export class MapView {
 
   /** 某个图例开关是否被关掉（缺省 = 显示；"地图上出现什么，图例里就必须有什么"这条约束靠它统一） */
   #off(key) {
+    if (key === 'extract_scav' && this.markerToggles?.extract_scav == null) return this.raidContext?.raidRole !== 'scav';
     if (key === 'wikiTask' || key === 'wikiOther' || key.startsWith('season:')) return true;
     // 室内地名是后加的分组，老存档里没有这个键：**跟着「地名」走**。
     // 否则 label:false 的老用户（默认就是关的）升级后会突然冒出一屏店名 —— 升级前后必须一模一样。
@@ -2353,6 +2363,8 @@ export class MapView {
     const screen = this.#worldToScreen(p.x, p.y);
     const ring = document.createElementNS(ns(), 'circle');
     ring.setAttribute('class', 'quest-focus');
+    const layer = this.questFloorSelection(this.questFocus);
+    if (layer && layer !== this.#resolveFloorLayer()) ring.setAttribute('opacity', '0.35');
     ring.setAttribute('cx', String(screen.x));
     ring.setAttribute('cy', String(screen.y));
     ring.setAttribute('r', '20');
@@ -2379,6 +2391,7 @@ export class MapView {
     // 这个层是"任务点"和"任务标记"共用的（都要求压在物资点之上），
     // 这里只清自己画的那两种，别把标记渲染刚放进去的 .map-marker 一起清了。
     this.questMarkLayer.querySelectorAll('.quest-dot, .quest-spot, .quest-name, .quest-focus').forEach((o) => o.remove());
+    if (this.raidContext?.raidRole === 'scav') return;
     this.#renderQuestFocus();
     const items = this.questItems || [];
     if (!this.proj || !items.length) return;
@@ -2399,7 +2412,12 @@ export class MapView {
     // 小地图上的任务标记尺寸调小：区域小框/刷新点圈在雷达上太大会盖住地图
     const questBox = (this.mini ? QUEST_BOX * 0.6 : QUEST_BOX) * zoneScale;
     const spotR = (this.mini ? 4 : 6.5) * spotScale;
-    const py = this.player ? this.player.y : null;
+    const currentLayer = this.#resolveFloorLayer();
+    const offLayer = point => {
+      const layer = this.questFloorSelection(point);
+      return layer && !markerOnFloor({ floor: this.floor, player: this.player, marker: point,
+        markerLayer: layer, currentLayer });
+    };
     // 雷达：圆盘外的任务区域/刷新点不画（透明小窗最怕无谓的 DOM；主窗口 cullR=0，不裁）
     const cullR = this.#miniDiscRadius();
     const frag = document.createDocumentFragment();     // 区域面（留在最底层）
@@ -2414,8 +2432,7 @@ export class MapView {
       // 鼠标悬停能看到"是谁勾选的"（自己 + 队友，合并显示时都列出来）
       const ownerTip = item.ownersText ? `（${item.ownersText} 勾选）` : '';
       for (const z of showZones ? item.zones || [] : []) {
-        // 不在当前楼层的区域淡化（有定位时才有意义）——不隐藏，因为有些区域跨层
-        const offFloor = py != null && z.top != null && z.bottom != null && (z.top < py - 1.5 || z.bottom > py + 1.5);
+        const offFloor = offLayer(z);
         const pc = this.proj.project(z.x, z.z);
         // 地点标记（小框）在圆盘内才画；区域另按"整块包围盒是否压到圆盘"判定
         let boxNear = cullR <= 0 || Math.hypot(pc.x - this.view.cx, pc.y - this.view.cy) <= cullR + questBox;
@@ -2461,7 +2478,7 @@ export class MapView {
         box.setAttribute('fill-opacity', offFloor ? '0.14' : '0.3');
         box.setAttribute('stroke', color);
         box.setAttribute('stroke-width', '1.8');
-        if (offFloor) box.setAttribute('stroke-dasharray', '3 2');
+        if (offFloor) box.setAttribute('opacity', '0.35');
         box.setAttribute('class', 'quest-dot');
         if (z.optional) {
           box.setAttribute('stroke', '#c9a3ff');
@@ -2476,7 +2493,7 @@ export class MapView {
         });
         markFrag.appendChild(box);
         // 任务名称：先收集，循环完按距离去重再画（同一任务多个刷点挤在一起时只标最下面那个）
-        if (showNames && item.label) namePts.push({ x: sc.x, y: sc.y, label: item.label, pin: zonePin });
+        if (showNames && item.label) namePts.push({ x: sc.x, y: sc.y, label: item.label, offFloor, pin: zonePin });
       }
       for (const sp of showSpots ? item.spots || [] : []) {
         const pr = this.proj.project(sp.x, sp.z);
@@ -2495,7 +2512,9 @@ export class MapView {
         c.setAttribute('stroke-width', '1.8');
         c.setAttribute('stroke-dasharray', '4 3');
         c.setAttribute('class', 'quest-spot');
-        if (s.optional) {
+        const offFloor = offLayer(sp);
+        if (offFloor) c.setAttribute('opacity', '0.35');
+        if (sp.optional) {
           c.setAttribute('stroke', '#c9a3ff');
           c.setAttribute('stroke-dasharray', '1 3');
         }
@@ -2506,7 +2525,7 @@ export class MapView {
           if (this.onQuestClick) this.onQuestClick(item, sp);
         });
         markFrag.appendChild(c);
-        if (showNames && item.label) namePts.push({ x: s.x, y: s.y, label: item.label, pin: spotPin });
+        if (showNames && item.label) namePts.push({ x: s.x, y: s.y, label: item.label, offFloor, pin: spotPin });
       }
     }
     // ---- 任务名称（用户 2026-11-26）----
@@ -2526,6 +2545,7 @@ export class MapView {
         t.setAttribute('y', String(p.y + (this.mini ? 11 : 16)));   // 图标正下方
         t.setAttribute('text-anchor', 'middle');
         t.setAttribute('class', 'quest-name');
+        if (p.offFloor) t.setAttribute('opacity', '0.35');
         t.setAttribute('font-size', this.mini ? '9' : '11.5');
         t.setAttribute('fill', '#fde68a');
         // 描边 + paint-order：文字压在任务图标或深色地图上都看得清
@@ -2589,7 +2609,7 @@ export class MapView {
       for (const key of Object.keys(MARKER_GROUPS)) {
         // labelUpper 不进默认值：老存档没有这个键时要跟着「地名」走（见 #off 的兜底），
         // 先填个 true 就再也分不出"没设置过"和"用户打开的"了。
-        if (key !== 'labelUpper') defaults[key] = !['wikiOther', 'wikiTask'].includes(key);
+        if (key !== 'labelUpper' && key !== 'extract_scav') defaults[key] = !['wikiOther', 'wikiTask'].includes(key);
       }
       // 老配置里出生点还是一个整体开关（spawn）：拆成 PMC/Scav/共用之后，
       // 三个新键跟着它走 —— 否则"关着出生点"的用户升级后突然满屏都是点。
@@ -3118,7 +3138,9 @@ export class MapView {
         el.appendChild(poly);
       }
       // 所有标记一律只画图标本体——不加任何底盘/圆形背景（主窗口与雷达一致）
-      let label = this.mini
+      const forcedExtractLabel = m.extractIds && forceRaidExtract(m, this.raidContext?.raidRole,
+        raidExtractStatus(raidStatuses, m.extractIds));
+      let label = forcedExtractLabel ? m.shortLabel || m.label : this.mini
         ? (miniLabeled && miniLabeled.has(m) ? shortText(m.shortLabel || m.label, 8) : null)
         : (this.#labelVisible(m) ? (m.shortLabel || m.label) : null);
       const fs = markerFontSize(this, m.group, textScale, gScale);
@@ -3126,7 +3148,7 @@ export class MapView {
       const isExtract = m.group.startsWith('extract_');
       const secondary = m.group === 'wikiDoll' || m.group === 'loose' || m.group.startsWith('loot:');
       if (overview && secondary && !pin) label = null;
-      if (grid && label && icon) {
+      if (grid && label && icon && !forcedExtractLabel) {
         const width = textWidth(label, fs) + (isExtract ? 8 : 14);
         const height = fs + (isExtract ? 4 : 6);
         const fits = grid.reserve(s.x, s.y + iconSize / 2 + 1 + height / 2, width, height, false, pin);
@@ -3928,10 +3950,13 @@ export class MapView {
   nearestExtract(x, z, mode, faction = 'pmc', fixed = null) {
     if (!this.markerCache) this.markerCache = this.#buildMarkers();
     const statuses = raidExtractStatuses(this.raidExtracts, this.detail?.id);
-    const candidates = this.markerCache.filter(m => m.extractIds);
-    const manual = candidates.find(m => fixed && m.x === fixed.x && m.z === fixed.z);
+    const context = { ...this.raidContext, mode };
+    faction = context.raidRole || faction;
+    const candidates = this.markerCache.filter(m => m.extractIds && raidExtractAllowed(m, context));
+    const manual = fixed && candidates.find(m => m.available !== false && m.x === fixed.x && m.z === fixed.z &&
+      (!statuses || ['available', 'conditional'].includes(raidExtractStatus(statuses, m.extractIds))));
     const choices = manual ? [manual] : preferredExits(candidates.filter(m =>
-      recommendExtract(m, mode) && (statuses || m.group === 'extract_shared' || m.group === 'extract_' + faction))
+      statuses || m.group === 'extract_shared' || m.group === 'extract_' + faction)
       .map(marker => ({ ...marker, marker, status: raidExtractStatus(statuses, marker.extractIds) })));
     let best = null, bestD = Infinity;
     for (const m of choices) {
@@ -3982,7 +4007,10 @@ export class MapView {
     const floorTarget = this.offFloorStyle === 'all' ? null : currentFloor;
     const statuses = raidExtractStatuses(this.raidExtracts, this.detail?.id);
     const end = this.#route?.points.at(-1) || this.radarRouteEnd;
+    const visibility = { ...this.raidContext, showScavExtracts: this.markerToggles?.extract_scav === true };
     for (const m of this.markerCache) {
+      if (m.extractIds && !raidExtractAllowed(m, visibility)) continue;
+      if (m.group === 'wikiTask' && this.raidContext?.raidRole === 'scav') continue;
       // 用 #off 而不是直接读 markerToggles：室内地名在"老存档没这个键"时要跟着「地名」走
       const revealedSwitch = this.revealedSwitch?.detail === this.detail && m.group === 'switch'
         && m.x === this.revealedSwitch.marker.x && m.z === this.revealedSwitch.marker.z
@@ -4063,6 +4091,13 @@ export class MapView {
   }
 
   floorForMarker(marker) { return this.#markerFloorLayer(marker); }
+
+  questFloorSelection(point) {
+    const y = Number.isFinite(point.y) ? point.y : (point.bottom + point.top) / 2;
+    if (!Number.isFinite(y) && !point.wikiFloorLayer) return null;
+    const layer = this.#markerFloorLayer({ ...point, y });
+    return this.floors.some(f => f.key === layer) ? layer : null;
+  }
 
   markerFloorSelection(marker) {
     if (!Number.isFinite(marker.y) && !marker.wikiFloorLayer) return null;

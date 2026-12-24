@@ -164,6 +164,7 @@
         <span id="route-available" hidden></span>
         <select id="route-faction" aria-label="撤离点阵营"><option value="pmc">PMC</option><option value="scav">Scav</option></select>
         <select id="route-end" aria-label="撤离点终点" title="也可点击地图上的撤离点指定终点"><option value="auto">自动选择撤离点</option><option value="none">仅规划任务</option></select>
+        <label title="只规划到自动或手动选择的撤离点"><input type="checkbox" id="route-exit-only"> 不跟踪任务（仅撤离）</label>
         <button type="button" id="route-clear">清除路线 ×</button>
         <div id="route-progress" hidden>
           <button type="button" id="route-complete" hidden>完成此目标</button>
@@ -282,6 +283,7 @@
 
   <aside class="statusbar">
     <strong id="raid-clock" hidden></strong>
+    <span id="st-mode">模式: -</span>
     <span id="st-map">地图: -</span>
 
     <span id="st-source">识别: -</span>
@@ -353,7 +355,7 @@
         <p class="settings-live">更改即时生效并自动保存。输入文字后按回车或移开焦点。</p>
         <nav class="settings-nav" aria-label="设置分区">
           <button type="button" data-settings-page="general" aria-pressed="true">常用</button>
-          <button type="button" data-settings-page="levels" aria-pressed="false">角色与设施</button>
+          <button type="button" data-settings-page="levels" aria-pressed="false">角色与档案</button>
           <button type="button" data-settings-page="appearance" aria-pressed="false">外观与资料库</button>
           <button type="button" data-settings-page="map" aria-pressed="false">地图显示</button>
           <button type="button" data-settings-page="value" aria-pressed="false">背包估值</button>
@@ -387,7 +389,7 @@
             <h3>功能开关</h3>
             <label class="row"><input type="checkbox" id="set-mini-radar" /> 小地图</label>
             <label class="row"><input type="checkbox" id="set-ocr-enabled" /> 识物与资料库刷新</label>
-            <label class="row"><input type="checkbox" id="set-backpack-value" /> 局内背包截图估值</label>
+            <label class="row"><input type="checkbox" id="set-backpack-value" /> 局内背包截图估值（打开背包或搜刮界面后按游戏截图键）</label>
             <div class="hint" id="set-mini-radar-off" hidden>小地图已停用，相关快捷键和自动开关暂停。</div>
           </section>
         </div>
@@ -437,7 +439,7 @@
               <label class="row"><input type="checkbox" id="show-trader" /> 任务详情显示商人头像</label>
               <button type="button" id="set-log-sync" class="ql-sync active" title="日志识别任务：自动读游戏日志里的任务通知来同步任务栏和任务线。点一下可暂停/恢复">日志识别任务：开</button>
               <button type="button" id="set-log-refresh" title="立刻重新扫一遍日志（换过目录、改过文件后点这个）">重新读取</button>
-              <button type="button" id="set-log-prestige">转生管理</button>
+              <button type="button" id="settings-profile-link">前往角色与档案设置 →</button>
             </div>
             <div class="hint" id="set-log-state" role="status" aria-live="polite">等待任务日志…</div>
           </section>
@@ -460,11 +462,11 @@
             <div class="hint" id="set-route-toggle-hint"></div>
             <label class="row">完成最近目标 <input id="set-route-complete" type="text" placeholder="F8"><button type="button" id="set-route-complete-capture">捕获</button></label>
             <div class="hint" id="set-route-complete-hint"></div>
-            <label class="row"><input type="checkbox" id="set-mini-size-keys" /> 启用 = / - 调节雷达大小</label>
-            <label class="row">雷达变大 <input id="set-mini-size-up" type="text" placeholder="=" />
+            <label class="row"><input type="checkbox" id="set-mini-size-keys" /> 启用小键盘 + / - 调节雷达大小</label>
+            <label class="row">雷达变大 <input id="set-mini-size-up" type="text" placeholder="小键盘 +" />
               <button type="button" id="set-mini-size-up-capture">捕获</button>
             </label>
-            <label class="row">雷达变小 <input id="set-mini-size-down" type="text" placeholder="-" />
+            <label class="row">雷达变小 <input id="set-mini-size-down" type="text" placeholder="小键盘 -" />
               <button type="button" id="set-mini-size-down-capture">捕获</button>
             </label>
             <div class="hint">点击「捕获」后按下新快捷键，按 Esc 取消。</div>
@@ -484,7 +486,8 @@
       <div class="settings-panel" data-settings-panel="levels" hidden>
         <div class="settings-grid">
           <section class="settings-card">
-            <h3>玩家与商人等级</h3>
+            <h3>玩家档案与任务跟踪</h3>
+            <button type="button" id="set-log-prestige">转生管理</button>
             <div id="settings-player-inline"></div>
             <label class="row">游戏版本 <select id="gameEdition"><option>白边</option><option>黑边</option><option>蓝边</option><option>黑边+蓝边</option></select></label>
             <label class="row">PvE 阵营 <select id="pveFaction"><option>USEC</option><option>BEAR</option></select></label>
@@ -492,6 +495,7 @@
             <p class="hint" id="stash-floor" hidden>仓库保底 Lv 4，归零和转生后保留。</p>
             <label class="row">临近任务最多差 <input id="nearQuestLimit" type="number" min="0" max="999" value="3" style="width:65px"> 个前置</label>
             <label class="row"><input type="checkbox" id="trackNonFir"> 收集清单跟踪不带√需求</label>
+            <label class="row"><input type="checkbox" data-carry-pref="carryReminder"> 不提示本图要带（免打扰）</label>
             <button type="button" id="settings-player-status">在资料库打开</button>
           </section>
           <section class="settings-card">
@@ -519,6 +523,7 @@
         <div class="settings-grid">
           <section class="settings-card">
             <h3>定位与显示</h3>
+            <label class="row row-check"><input type="checkbox" id="set-always-show-import" /> 常显导入截图按钮</label>
             <label class="row row-check"><input type="checkbox" id="set-auto-zoom" /> 定位后自动缩放</label>
             <label class="row row-check"><input type="checkbox" id="set-task-colors" /> 用不同颜色区分任务</label>
             <label class="row">其它楼层的标记
@@ -528,6 +533,7 @@
                 <option value="hide">隐藏</option>
               </select>
             </label>
+            <label class="row row-check"><input type="checkbox" id="set-pve-coop-extracts" /> PvE 模式下显示合作撤离点</label>
             <label class="row row-check"><input type="checkbox" id="set-sniper-normal" /> 狙击手 Scav 始终按当前楼层样式显示</label>
             <label class="row"><input type="checkbox" id="set-auto-floor" /> 按玩家高度切换楼层</label>
             <label class="row">地图透明度 <input type="range" id="set-map-opacity" min="0.2" max="1" step="0.05" /></label>
@@ -585,6 +591,9 @@
               <label class="row">雷达窗口大小 <input type="range" id="set-mini-size" min="180" max="560" step="10" /></label>
               <label class="row">雷达形状 <select id="set-mini-shape"><option value="circle">圆形</option><option value="square">方形</option></select></label>
               <label class="row"><input type="checkbox" id="set-mini-auto-center" /> 定位后自动居中</label>
+              <label class="row"><input type="checkbox" id="set-mini-nearest-extract"> 未规划路线时，小雷达指向最近可用撤离点（优先稳定点）</label>
+              <label class="row"><input type="checkbox" id="set-mini-spawn-guide" /> 附近刷点提醒 · 雷达显示攻略图</label>
+              <div class="hint">距刷点 35 米内自动显示，优先顺路下一站。主键盘 − / = 翻图，反引号（&#96;）标记本局已找过。</div>
               <label class="row"><input type="checkbox" id="set-mini-auto-zoom" /> 雷达自动缩放</label>
               <label class="row"><input type="checkbox" id="set-mini-avoid" /> 游戏前台显示指针时避让</label>
               <label class="row">避让方式 <select id="set-mini-avoid-style"><option value="hide">完全隐藏</option><option value="fade">半透明并穿透鼠标</option></select></label>
@@ -593,8 +602,6 @@
               <label class="row">默认倍率 <input type="number" id="set-mini-default-zoom" min="0.5" max="4" step="0.05" /></label>
               <label class="row">室内及刷点群倍率 <input type="number" id="set-mini-indoor-zoom" min="0.5" max="4" step="0.05" /></label>
               <label class="row"><input type="checkbox" id="set-nearby-reminders" /> 附近刷点提醒</label>
-              <label class="row"><input type="checkbox" data-carry-pref="carryReminder"> 不提示本图要带（免打扰）</label>
-              <label class="row"><input type="checkbox" data-carry-pref="privateQuests"> 不同步自己的任务</label>
               <label class="row"><input type="checkbox" id="set-auto-show-map" /> 匹配时打开，战局结束时关闭</label>
             </div>
           </section>
@@ -694,6 +701,7 @@
             <h3><img class="guide-avatar" src="./guides/room.png" alt="" draggable="false">房间（联机）<span id="room-state" class="room-state off">未联机</span></h3>
             <p class="hint">默认关闭。启用并加入房间后才会共享位置。</p>
             <label class="row"><input type="checkbox" id="set-room-enabled" /> 启用房间</label>
+            <label class="row"><input type="checkbox" data-carry-pref="privateQuests"> 不同步自己的任务</label>
             <label>服务器地址 <input id="set-room-url" type="text" placeholder="例如 192.168.1.10 或 wss://room.example.com" /></label>
             <div class="room-row">
               <label>端口 <input id="set-room-port" type="number" min="1" max="65535" /></label>
@@ -895,11 +903,11 @@
           <li>英文 Escape from Tarkov Wiki 提供撤离条件参考和英文条目链接。 <a href="https://escapefromtarkov.fandom.com/wiki/Escape_from_Tarkov_Wiki">来源</a></li>
           <li>客户端与房间服务使用 Electron、Socket.IO、ws、uiohook-napi 和其依赖。构建工具与依赖版本见各自锁文件。</li>
           <li>截图识别使用 PP-OCRv5 模型和字典。ONNX 模型经 RapidOCR 分发，字典源自 PaddleOCR。OCR 运行时使用 ONNX Runtime、OpenCV / OpenCvSharp 和 Clipper2，旧版辅助程序也使用 PaddleOCR。Windows 包附带 Microsoft .NET 运行时与 Visual C++ Redistributable，许可证和通知见包内 OCR 第三方通知。</li>
-          <li>MIT 授权适用于本项目源码。第三方代码、模型、Wiki 内容与游戏素材分别适用其上游许可或权利条款。再次使用第三方内容时请依据各来源的适用许可。</li>
+          <li>v3.6.3 后由 SunLRikka 持有版权的新增内容和修改部分适用 MITNC-1.0（MIT + NO CLAUDE）。已按 MIT 发布的代码和上游 MIT 代码继续适用 MIT。第三方代码、模型、Wiki 内容与游戏素材分别适用其上游许可或权利条款。再次使用第三方内容时请依据各来源的适用许可。</li>
         </ul>
         <p class="about-note">地图与识别可离线使用。检查更新、刷新资料与加入房间时会联网。
           本项目与 Battlestate Games 无关，游戏素材版权归 Battlestate Games 所有；
-          攻略与截图版权归原站与原作者所有，本项目开源非商业。</p>
+          攻略与截图版权归原站与原作者所有，本项目免费提供，源码公开。</p>
       </details>
       <div class="dialog-actions">
         <button type="button" id="about-ok">知道了</button>

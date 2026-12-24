@@ -55,6 +55,66 @@ test('ROI separates ordinary view, stash, own sections, and positively identifie
   assert.deepEqual(det.regions.filter(r => r.source === 'right').map(r => r.container), ['pockets', 'pockets', 'pockets', 'pockets', 'backpack']);
 });
 
+test('手动游戏截图计算纯背包、容器和尸体界面的估值并保留 FIR 需求', async () => {
+  const path = require('node:path');
+  const { dispatchShot, windowSnapshot } = require('../src/shot-pipeline');
+  const { createRaidScreenshotJob } = require('../src/raid-screenshot-job');
+  const item = { ...plainItem, w: 1, h: 1 };
+  const requirement = { kind: 'task', fir: true, count: 1, text: '需要带出' };
+  for (const layout of ['inventory', 'container', 'corpse']) {
+    const { image, h, rect, pockets, loot, label } = gameFrame();
+    pockets(875, 645);
+    rect(1055, 230, 86, 168);
+    rect(1051, 875, 86, 84);
+    label(1051, 875);
+    if (layout !== 'inventory') {
+      h(1686, 1264, 840);
+      rect(1862, 810, 170, 84);
+      label(1862, 810);
+    }
+    if (layout === 'corpse') {
+      loot();
+      pockets(1686, 570);
+    }
+    const events = [];
+    let provisional;
+    const name = `${layout}.png`;
+    const job = createRaidScreenshotJob({
+      read: file => { events.push(file); return image.pixels; },
+      eligible: context => context.isInRaid,
+      async analyze(pixels, context) {
+        const detection = detectBackpackRegions({ ...image, pixels }, { inRaid: context.isInRaid });
+        assert.equal(detection.status, 'inventory', layout);
+        const payload = await analyzeBackpackImage({ ...image, detection, economyItems: { items: [item] },
+          getNeeds: () => ({ rows: [requirement] }),
+          onProvisional: result => { provisional = result; },
+          ocrBox: async box => box.x < 1686 ? item.name : '' });
+        return { payload, context };
+      },
+      publish: result => events.push(result.payload), onNoItems: () => events.push('notice'),
+    });
+    const snapshot = await windowSnapshot(key => key === 'foreground');
+    await dispatchShot({ ...snapshot, isInRaid: true, isAutoScreenshot: false, hasPosition: true }, {
+      backpack: context => job.consume('screens', name, { ...context, healthOnly: false }),
+    }, () => events.push('remove'));
+    const [file, result, removal] = events;
+    assert.equal(file, path.join('screens', name));
+    assert.equal(result?.status, 'inventory', layout);
+    assert.equal(removal, 'remove');
+    assert.equal(events.length, 3);
+    const own = result.rows.find(row => row.source === 'backpack');
+    assert.equal(own?.itemId, item.id, layout);
+    assert.equal(own.bounds.x, 1051);
+    const first = provisional?.rows.find(row => row.source === 'backpack');
+    assert.deepEqual(first?.requirements, [requirement]);
+    assert.equal(first.advice, 'keep');
+    assert.equal(own.fir, 'absent');
+    assert.ok(['equipment', 'rig', 'pockets'].every(source => result.regions.some(region => region.source === source)));
+    if (layout === 'container') assert.equal(result.regions.some(region => region.source === 'right'), false);
+    if (layout === 'corpse') assert.ok(result.regions.some(region => region.source === 'right'));
+  }
+});
+
 test('a region cropped through its last item is not scanned, and the detector skips closed game view', async () => {
   const { image, h, v } = gameFrame();
   h(100, 100, 85); v(100, 100, 84); v(184, 100, 84);

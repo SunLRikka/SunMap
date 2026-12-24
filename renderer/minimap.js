@@ -43,7 +43,7 @@ function updateTelemetry() {
   const vertical = navNext?.vertical > 0 ? '↑' : navNext?.vertical < 0 ? '↓' : '';
   const first = [target && Math.round(target.meters) + 'm', vertical + floorTravel(detail, navState.position, navNext || { point: nearest }),
     place || (!navNext && nearest?.label)].filter(Boolean).join(' · ');
-  const second = travelText(speed, target?.meters);
+  const second = travelText(speed, target?.meters, navState?.raidRole === 'scav' ? 4.5 : 0);
   document.getElementById('mini-nav-info').textContent = first;
   document.getElementById('mini-nav-stats').textContent = second;
   navCaption.title = [target?.point?.label || nearest?.label, first, second].filter(Boolean).join(' · ');
@@ -77,7 +77,9 @@ function syncRadarRoute(state) {
 }
 
 function drawRadarRoute() {
-  if (!navNext || !navState?.position || navState.mapId !== view.detail?.id || !view.proj) {
+  // 只借用方向线，不向路线跟踪器注入虚拟途经点，也不改变缩放和底栏信息。
+  const target = navNext?.point || (!navState?.localRoute && navState?.config?.miniNearestExtract !== false && nearest);
+  if (!target || !navState?.position || navState.mapId !== view.detail?.id || !view.proj) {
     nav.hidden = true;
     return;
   }
@@ -86,14 +88,14 @@ function drawRadarRoute() {
   const vp = view.getViewport();
   const square = document.body.classList.contains('square');
   const from = radarScreenPoint(navState.position, view.proj, vp, width, height);
-  const to = radarScreenPoint(navNext.point, view.proj, vp, width, height);
+  const to = radarScreenPoint(target, view.proj, vp, width, height);
   const edge = radarEdge(to, width, height, square);
   nav.hidden = false;
   navArrow.style.display = edge.offscreen ? '' : 'none';
   // 导航 SVG 是独立覆盖层，给下方玩家箭头留出净空。
   const span = Math.hypot(edge.x - from.x, edge.y - from.y);
   const gap = Math.min(1, 16 / (span || 1));
-  navTarget.style.display = edge.offscreen || span < 22 ? 'none' : '';
+  navTarget.style.display = edge.offscreen || (navNext && span < 22) ? 'none' : '';
   navLine.style.display = radarEdge(from, width, height, square, 0).offscreen ? 'none' : '';
   navArrow.setAttribute('transform', `translate(${edge.x} ${edge.y}) rotate(${edge.heading})`);
   navTarget.setAttribute('cx', edge.x);
@@ -339,12 +341,28 @@ function centerOnMap(scaleOverride) {
 
 let fallbackConfig;
 
+const guidePanel = document.getElementById('mini-guide');
+const guideImage = document.getElementById('mini-guide-image');
+guideImage.onerror = () => { guidePanel.hidden = true; };
+function renderRadarGuide(state) {
+  const guide = state.miniGuide;
+  guidePanel.hidden = !guide || !state.position || guide.mapId !== state.mapId || guide.epoch !== state.questEpoch;
+  if (guidePanel.hidden) return;
+  if (guideImage.getAttribute('src') !== guide.src) guideImage.src = guide.src;
+  else if (guideImage.complete && !guideImage.naturalWidth) guidePanel.hidden = true;
+  document.getElementById('mini-guide-label').textContent = guide.label;
+  document.getElementById('mini-guide-controls').textContent = `−  ${guide.index}/${guide.count}  =   ·   反引号 已找过`;
+}
+
 async function applyState(s, superseded) {
+  renderRadarGuide(s);
   if (s.config === undefined) {
     fallbackConfig ??= api.getConfig().catch(() => ({}));
     s = { ...s, config: await fallbackConfig };
     if (superseded()) return;
-  }
+  } else fallbackConfig = Promise.resolve(s.config);
+  view.setRaidContext({ raidRole: s.raidRole ?? null, mode: s.gameMode,
+    showPveCoopExtracts: s.config?.showPveCoopExtracts, raidExtracts: s.raidExtracts });
   // 标点要在 mapId 的 early-return 之前同步：还没认出地图时主窗口也可能已经标了点。
   // 雷达不设 onRightPinChange，setRightPin 不会再广播回去，不会回环。
   if (s) {

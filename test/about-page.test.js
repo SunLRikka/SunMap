@@ -101,7 +101,7 @@ test('品牌入口移除旧项目链接，赞助使用本项目的爱发电页�
   assert.equal(pkg.build.appId, 'com.sunlrikka.sunmap');
 });
 
-test('README 仅在末尾致谢保留来源，随包附带 MIT 原文和双方版权', () => {
+test('README 仅在末尾致谢保留来源，随包保留上游 MIT 原文和双方版权', () => {
   const doc = read('README.md').trim();
   const credits = doc.match(/^## 致谢 \/ Credits\r?\n([\s\S]*)/m);
   assert.ok(credits, 'README 包含致谢');
@@ -111,4 +111,22 @@ test('README 仅在末尾致谢保留来源，随包附带 MIT 原文和双方�
   assert.doesNotMatch(doc.slice(0, credits.index), /Aqua ?Map|淼图|原项目地址|二次开发|1048014387|Water_?miao|NepPure/i);
   assert.match(read('LICENSE'), /Copyright \(c\) 2026 NepPure\r?\nCopyright \(c\) 2026 SunLRikka/);
   assert.ok(JSON.parse(read('package.json')).build.extraResources.some(r => r.from === 'LICENSE' && r.to === 'LICENSE-SunMap.txt'));
+});
+
+test('新贡献采用 MITNC，已发布及上游 MIT 代码保持原许可，客户端与服务端声明一致', () => {
+  const license = read('LICENSE');
+  const server = read('server/LICENSE');
+  assert.strictEqual(server, license.split('\n---\n\n第三方数据与素材说明')[0]);
+  for (const file of ['README.md', 'renderer/map.html', 'LICENSE']) {
+    assert.match(read(file), /v3\.6\.3 后由 SunLRikka 持有版权.*MITNC-1\.0.*上游 MIT 代码继续适用 MIT/);
+  }
+  assert.match(server, /LicenseRef-MITNC-1\.0\s+Copyright \(c\) 2026 SunLRikka/);
+  assert.match(server, /2\. NO CLAUDE EXCLUSION AND RESERVATION OF RIGHTS/);
+  assert.match(server, /MIT License\s+Copyright \(c\) 2026 NepPure/);
+  for (const dir of ['', 'server/']) {
+    assert.strictEqual(JSON.parse(read(dir + 'package.json')).license, 'SEE LICENSE IN LICENSE');
+    assert.strictEqual(JSON.parse(read(dir + 'package-lock.json')).packages[''].license, 'SEE LICENSE IN LICENSE');
+  }
+  assert.match(read('server/Dockerfile'), /^COPY .* LICENSE \.\/$/m);
+  assert.match(read('tools/make-server-exe.js'), /banner: .*SERVER_DIR, 'LICENSE'/);
 });

@@ -452,7 +452,7 @@ if (require.main === module) (async () => {
   const out = {
     fetchedAt: new Date().toISOString(),
     source: `${BASE}/task`,
-    attribution: '任务说明与坐标来自「逃离塔科夫中文Wiki」（https://www.eftarkov.com），本软件为开源非商业项目，内容版权归原作者所有。',
+    attribution: '任务说明与坐标来自「逃离塔科夫中文Wiki」（https://www.eftarkov.com），本软件为源码公开的非商业项目，内容版权归原作者所有。',
     modesById,
     patches,
     tasks,

@@ -56,7 +56,7 @@ const fs = require('fs');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { createInputActivity, directoryHealth, screenshotKey, normalizeGameInputSettings } = require('./src/game-input-health');
-const { createScreenshotTrigger } = require('./src/game-screenshot-trigger');
+const { createScreenshotTrigger, leavesRaid } = require('./src/game-screenshot-trigger');
 const { pathToFileURL } = require('url');
 const os = require('os');
 
@@ -1630,7 +1630,7 @@ function needsOfItem(itemId, mode, { backpack = false } = {}) {
   let inventory;
   try {
     inventory = questInventoryStore.read();
-    if (reqDump) taskSummary = taskNeedSummaryFor({ dump: reqDump, tasks: ensureQuestTasks(mode), mode, itemId,
+    if (reqDump) taskSummary = taskNeedSummaryFor({ dump: reqDump, tasks: ensureQuestTasks(mode), mode, prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0, itemId,
       doneIds: inventoryDoneIds(mode), completedObjectives: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode), inventory });
   } catch (e) {
     inventoryUnavailable = true;
@@ -1638,7 +1638,7 @@ function needsOfItem(itemId, mode, { backpack = false } = {}) {
   }
   const baseRows = taskSummary ? taskSummary.rows : reqDump ? filterTaskNeeds(taskNeedsFor(reqDump, mode, itemId), doneTaskNames(mode)) : [];
   const status = settings.playerStatusByMode?.[mode];
-  const rawTasks = taskDemands(ensureQuestTasks(mode), itemId, baseRows, {
+  const rawTasks = taskDemands(ensureQuestTasks(mode), itemId, baseRows, { prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0,
     mode, edition: settings.questEdition, faction: settings.questFaction,
     done: inventoryDoneIds(mode), completed: inventoryCompletedObjectives(mode), submitted: inventorySubmittedCounts(mode),
   });
@@ -1719,7 +1719,7 @@ function readQuestInventory(e, request) {
   const lookup = id => econById?.get(id);
   ensureEconIndex();
   noteEconUsed();
-  const result = questInventoryFor({ dump: reqDump, tasks, mode, questId, doneIds: inventoryDoneIds(mode),
+  const result = questInventoryFor({ dump: reqDump, tasks, mode, prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0, questId, doneIds: inventoryDoneIds(mode),
     completedObjectives: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode), inventory: questInventoryStore.read(), itemNameById: id => questItemNames?.[id] || lookup(id)?.name });
   for (const row of result.items) {
     const names = [lookup(row.itemId)?.icon, row.itemId + '-icon.webp', row.itemId + '.webp'];
@@ -1833,7 +1833,7 @@ async function previewStashShot(e, request) {
     const hideoutLevels = effectiveHideoutLevels(mode);
     const { matched, unresolved } = mergeStashResults(results);
     const rows = matched.map(row => {
-      const taskNeeds = taskNeedSummaryFor({ dump: reqDump, tasks: taskList, mode, itemId: row.itemId, doneIds, completedObjectives: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode), inventory: inventorySnapshot }).rows;
+      const taskNeeds = taskNeedSummaryFor({ dump: reqDump, tasks: taskList, mode, prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0, itemId: row.itemId, doneIds, completedObjectives: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode), inventory: inventorySnapshot }).rows;
       const hideoutNeeds = filterHideoutNeeds(hideoutNeedsFor(hideoutNeedIndex, row.itemId), hideoutLevels);
       const item = econById?.get(row.itemId);
       const icon = item?.icon || `${row.itemId}-icon.webp`;
@@ -2948,9 +2948,8 @@ function applyRouteHotkeys() {
 }
 
 let routeNoticeWin;
-function showRouteNotice(message, undo) {
+function showRouteNotice(message, undo, area = screen.getPrimaryDisplay().workArea) {
   if (routeNoticeWin && !routeNoticeWin.isDestroyed()) routeNoticeWin.destroy();
-  const area = screen.getPrimaryDisplay().workArea;
   const win = routeNoticeWin = new BrowserWindow({ width: 440, height: 52,
     x: Math.round(area.x + (area.width - 440) / 2), y: area.y + 65, frame: false, show: false,
     focusable: false, skipTaskbar: true, resizable: false, backgroundColor: '#11212d',
@@ -3045,6 +3044,7 @@ function settingsDefaults() {
     miniSize: 220,               // 雷达窗口边长（DIP，180~560；设置页可调，改动即时生效）
     // 雷达形状（用户 2026-11-22）：circle = 圆形（默认）| square = 方形
     miniShape: 'circle',
+    miniNearestExtract: true,
     miniAutoCenter: true,        // 定位后自动居中到玩家（用户 2026-11-15 要求恢复这个开关）
     miniScale: 1.0,
     miniPos: null,               // 小地图悬浮窗位置 {x,y}（拖动后自动记忆）
@@ -3068,16 +3068,18 @@ function settingsDefaults() {
     // 代价是常驻一个渲染进程（约 +200MB）。默认关 = 保持老行为（关窗即释放）。
     bigmapResident: false,
     // 雷达大小快捷调节（用户 2026-11-23）：默认小键盘的 - 和 +，一次 20px
-    miniSizeUpHotkey: '=',
-    miniSizeDownHotkey: '-',
+    miniSizeUpHotkey: 'numadd',
+    miniSizeDownHotkey: 'numsub',
     // 底图模式（用户 2026-11-24）：'svg' 抽象图（默认）| 'tiles' 卫星图
     mapRenderMode: 'svg',
-    // 雷达大小快捷键（= / -）总开关（用户 2026-11-24）：可能和游戏按键冲突，给个关掉的入口。
-    // 2026-11-25 用户要求改成**默认关**：= / - 先还给系统/游戏，需要的人自己去设置里勾。
+    // 雷达大小键迁到小键盘，沿用用户已有的启用状态。
+    miniSizeKeysMigrated: true,
     miniSizeHotkeys: false,
     mapOpacity: 1.0,
     rotateWithHeading: false,
     followPlayer: true,
+    alwaysShowImport: false,
+    miniSpawnGuide: false,
     autoZoom: false,            // 定位自动缩放
     showAllMarkers: false,      // 表层显示全部标记
     // 上次看的那张图（用户 2026-11-21：「每次打开地图默认是上一次开启的地图，
@@ -3160,6 +3162,7 @@ function settingsDefaults() {
     markerGroupScales: {},
     markerPins: {},
     sniperScavNormal: false,
+    showPveCoopExtracts: false,
     mascotCompanions: false,
     mascotTreasure: false,
     mascotHealth: false,
@@ -3179,12 +3182,12 @@ function settingsDefaults() {
     // （保险箱/锁门/BTR 站/任务区域/队友/轨迹/标注），其余一律关掉，
     // 免得新装好的地图一打开就是一片图标海，什么都看不见。
     // 老存档没有这两项 → 由渲染层按"全部开启"兜住；这里只影响全新安装。
+    scavLegendAuto: true,
     markerToggles: {
-      // 用户 2026-11-15：全新安装默认就把撤离点全打开（含名字），新图打开就能看到出口
       // 出生点拆成 PMC / Scav / 共用三类（2026-11-30），默认仍全部关着
       spawn_pmc: false, spawn_scav: false, spawn_all: false,
       boss: false, extract_shared: true, transit: true,
-      extract_scav: true, label: false,
+      label: false,
       'loot:medbag-smu06': false, 'loot:medcase': false, 'loot:wooden-ammo-box': false,
       switch: false, hazard: false, weapon: false,
       'season:technical': false, 'season:test': false,
@@ -3293,6 +3296,13 @@ function loadSettings() {
   let merged = defaults;
   try {
     const raw = stripRetiredSettings(readJsonFile(SETTINGS_FILE));
+    // 仅迁移旧版默认键，升级后仍允许用户重新指定主键盘。
+    if (!raw.miniSizeKeysMigrated) {
+      if (raw.miniSizeUpHotkey === '=') raw.miniSizeUpHotkey = defaults.miniSizeUpHotkey;
+      if (raw.miniSizeDownHotkey === '-') raw.miniSizeDownHotkey = defaults.miniSizeDownHotkey;
+    }
+    // 3.6.2 的 true 是出厂值，旧档没有记录勾选来源。升级后恢复随阵营切换，明确关闭的设置保留。
+    if (raw.scavLegendAuto == null && raw.markerToggles?.extract_scav === true) delete raw.markerToggles.extract_scav;
     merged = {
       ...defaults,
       ...raw,
@@ -3509,6 +3519,7 @@ const state = {
   prestigeEpochs: {},
   mapId: null,        // detail.id
   raidExtracts: null,
+  raidRole: null,
   raidMapId: null,
   localRoute: null,
   mapKey: null,
@@ -3764,6 +3775,7 @@ function broadcast(patch) {
   // 转生重置和新日志快照一起送达，但后续状态广播不能重复清空进度。
   const { questReset, ...nextState } = patch;
   Object.assign(state, nextState);
+  if (!state.position || state.raidRole === 'scav' || !settings?.miniSpawnGuide) state.miniGuide = null;
   screenshotTrigger.sync();
   // 记住最后看的那张图：下次启动直接恢复到它（见 whenReady 里的"启动地图"）。
   // 放在这里是因为换图的所有入口（日志识别 / 手动选图 / 资料库跳转）最后都走 broadcast，
@@ -4379,9 +4391,19 @@ function feedRaidAlerts(ev) {
   scheduleRaidAlert();
 }
 
+const { inferRaidRole } = require('./src/raid-role');
+let loggedRaidRole = null;
+let ocrOnlyRaid = false;
+let raidPreflightReady = false;
 const raidPreflight = require('./src/raid-preflight').createRaidPreflight();
 const raidContinuity = require('./src/raid-continuity').createRaidContinuity();
+function stopRaidScreenshots() {
+  screenshotConfirmedRaid = null;
+  screenshotTrigger.stop();
+}
+
 function applyLogEvent(ev) {
+  if (leavesRaid(ev, screenshotConfirmedRaid)) stopRaidScreenshots();
   if (ev.type === 'raid-stall') {
     if (settings.raidStallAlerts !== false) {
       broadcast({ raidStallAlert: { kind: ev.kind, message: ev.message, at: Date.now() } });
@@ -4405,7 +4427,12 @@ function stopClock() {
 setInterval(() => {
   if (!state.raidDeadline || !inRaidNow()) return;
   const now = Date.now();
-  if (raidClock.check(now, settings.raidWarningMode, state, mapsData.getById(state.raidMapId), settings.routeFaction)) {
+  if (now >= state.raidDeadline && screenshotConfirmedRaid != null) stopRaidScreenshots();
+  if (ocrOnlyRaid && now >= state.raidDeadline) {
+    applyLogEvent({ type: 'profile-selected', ts: now });
+    return;
+  }
+  if (raidClock.check(now, settings.raidWarningMode, { ...state, showPveCoopExtracts: settings.showPveCoopExtracts }, mapsData.getById(state.raidMapId), settings.routeFaction)) {
     broadcast({ raidWarning: now });
     shell.beep();
   }
@@ -4413,6 +4440,7 @@ setInterval(() => {
 
 function applyRaidLogEvent(ev) {
   if (ev.type === 'profile-selected' && state.positionAt && ev.ts < state.positionAt) return;
+  if (['profile-selected', 'matching-start', 'matching-completed'].includes(ev.type)) raidPreflightReady = false;
   if (ev.type === 'game-started' && state.raidMapId) {
     const at = ev.ts || Date.now();
     if (!countdownSeen) { countdownSeen = true; raidSeenAt = at; }
@@ -4443,19 +4471,27 @@ function applyRaidLogEvent(ev) {
   }
   // 回放历史日志也会更新地图。补读的旧进场记录不能启动系统按键模拟。
   if (ev.type === 'game-started' && enteredMap && Number.isFinite(ev.ts)
-      && Math.abs(Date.now() - ev.ts) < 60_000) screenshotConfirmedRaid = raidSeenAt;
+      && Math.abs(Date.now() - ev.ts) < 60_000) {
+    screenshotConfirmedRaid = raidSeenAt;
+    screenshotTrigger.sync();
+  }
   feedRaidAlerts(ev);
   feedAutoShow(ev);
   if (ev.type === 'profile-selected' && (raidSeen || state.raidDeadline || state.position)) {
     stopClock();
-    screenshotConfirmedRaid = null;
     backpackHud.close();
     raidPreflight.reset();
     room?.newRaid(ev.ts || Date.now());
     broadcast(endRaidPatch(state, settings.keepRaidTrail, Date.now()));
   }
   // 回到菜单时结束战局，后续截图不再参与局内估值和清理。
-  if (ev.type === 'profile-selected') state.raidMapId = null;
+  if (ev.type === 'profile-selected') {
+    state.raidMapId = null;
+    loggedRaidRole = null;
+    ocrOnlyRaid = false;
+    invalidateRaidExtractCapture();
+    if (state.raidRole) broadcast({ raidRole: null });
+  }
   if (ev.type === 'profile-selected' && raidSeen) {
     // 进图时保留匹配期间核对过的携带清单，回到角色选择再结束本局。
     resetQuestPlan();
@@ -4502,6 +4538,9 @@ function applyRaidLogEvent(ev) {
       raidSeenAt = 0;
     }
     state.raidMapId = null;
+    loggedRaidRole = null;
+    ocrOnlyRaid = false;
+    if (state.raidRole) broadcast({ raidRole: null });
     stopClock();
     resetRaidExtracts();
     // 新的一局开始了：把提醒额度复位。**不在这里提醒** —— 匹配那一刻日志里还没有地图，
@@ -4509,6 +4548,16 @@ function applyRaidLogEvent(ev) {
     // 而 scene-preset 通常只在 1~2 秒后就到，那时地图是确定的。
     goonAlertedRaid = false;
   }
+
+  if (['network-game-create', 'game-spawned', 'reconnect'].includes(ev.type) || ev.raidRole) raidPreflightReady = true;
+  if (ev.raidRole) {
+    loggedRaidRole = ev.raidRole;
+    if (state.raidRole !== ev.raidRole) {
+      if (ev.raidRole === 'scav') raidPreflight.reset();
+      broadcast({ raidRole: ev.raidRole, ...(ev.raidRole === 'scav' && { preflight: null, localRoute: null }) });
+    }
+  }
+  if (ev.type === 'raid-role') return;
 
   // 进图行 = 新一局（或过图）：上一局的玩家位置与轨迹都不再适用，
   // 否则新局一开始就会在图上留一条上一局的假路线，并且玩家箭头停在旧位置。
@@ -4533,6 +4582,7 @@ function applyRaidLogEvent(ev) {
     // 识图统一走 mapsData.getByRaidCode：活动图（工厂疫区 factory_event）和主图共用 key，
     // 这里要是自己去查 RAIDCODE_TO_MAPKEY，人在疫区里会给你开普通工厂。
     const detail = mapsData.getByRaidCode(raidCode);
+    ocrOnlyRaid = false;
     state.raidMapId = detail?.id ?? null;
     if (!detail) {
       appLog(`UNMAPPED raidCode: ${raidCode} by ${ev.type} (日志里有这张图，但表里没有)`);
@@ -4555,12 +4605,19 @@ function applyRaidLogEvent(ev) {
     refreshGameMode(); // 换局 = 可能换模式（PVE/PVP 混着玩）
   }
   // 认不出来的 bundle 由 logWatcherStatus('unknown-map') 统一记日志（见 startWatchers）
-  state.preflight = raidPreflight.feed(ev, state.raidMapId);
+  const preflight = state.raidRole === 'scav' ? null : raidPreflight.feed(ev, state.raidMapId);
+  // 场景行常早于角色字段，等到连接或进场信号再显示携带核对。
+  state.preflight = raidPreflightReady ? preflight : null;
   broadcast({ logSummary: { ...state.logSummary, lastEvent: ev } });
 }
 
 function applyPosition(pos) {
   const start = performance.now();
+  if (pos.dir && settings.screenshotsPath && path.resolve(pos.dir) === path.resolve(settings.screenshotsPath)
+      && settings.positionedShotDir !== settings.screenshotsPath) {
+    settings.positionedShotDir = settings.screenshotsPath;
+    saveSettings();
+  }
   const headingDeg = pos.quaternion ? require('./src/projection').quaternionToEuler(pos.quaternion)[0] : null;
   const trail = [...state.trail, { x: pos.x, z: pos.z, at: pos.at, file: pos.file }].slice(-200);
   broadcast({
@@ -4895,11 +4952,20 @@ function miniVisibleForHotkeys() {
   try { return miniAlive() && miniWin.isVisible() && !miniWin.isMinimized(); } catch { return false; }
 }
 
+function dispatchGuideKey(key) {
+  if (!state.miniGuide || !miniVisibleForHotkeys() || !mainWin || mainWin.isDestroyed()) return false;
+  const command = key === '-' ? 'guide-prev' : key === '=' ? 'guide-next' : key === '\x60' ? 'guide-inspect' : null;
+  if (!command) return false;
+  mainWin.webContents.send('route:command', command, state.miniGuide.spawnKey);
+  return true;
+}
+
 // 只对匹配的裸键检查前台，未匹配的按键直接返回。
 async function handleLetterHotkey(e) {
-  if (!letterHotkeys.size || sunmapFocused()) return;
+  if ((!letterHotkeys.size && !state.miniGuide) || sunmapFocused()) return;
   const key = eventShortcut(getHookKeys().get(e.keycode), e);
   if (!key) return;
+  if (dispatchGuideKey(key)) return;
   const entry = [...letterHotkeys.values()].find(binding => binding.key === key);
   if (!entry || entry.busy || Date.now() - entry.lastAt < 400) return;
   entry.busy = true;
@@ -4919,7 +4985,7 @@ function dispatchLocalHotkey(e, input) {
   const url = e.senderFrame?.url || '';
   if (!url.startsWith('app://renderer/')) return;
   const key = eventShortcut(keyFromCode(String(input?.code || '')), input || {});
-  if (!key) return;
+  if (!key || dispatchGuideKey(key)) return;
   for (const slot of Object.values(HOTKEY_SLOTS)) {
     if (!slot.action || shortcutIdentity(slot.now) !== key) continue;
     invokeSlotHotkey(slot);
@@ -5028,10 +5094,17 @@ function bindInputHook() {
   // 所以「Ctrl + 按住圆盘平移地图」只能在全局钩子里起头（用户 2026-11-15）。
   let ctrlDown = false;
   let avoidHeld = null;
+  const guideKeysHeld = new Set();
   const isCtrlKey = (code) => code === UiohookKey.Ctrl || code === UiohookKey.CtrlRight || code === 29 || code === 3613;
   uIOhook.on('keydown', (e) => {
-    // 字母热键（M 等）先判：它们不走 globalShortcut，靠这里触发
-    handleLetterHotkey(e);
+    // 字母热键不走 globalShortcut，靠这里触发。
+    // 按住反引号只处理一次，避免键盘自动重复把整组刷点全部标完。
+    if (!guideKeysHeld.has(e.keycode)) {
+      if (state.miniGuide && [UiohookKey.Minus, UiohookKey.Equal, UiohookKey.Backquote].includes(e.keycode)) {
+        guideKeysHeld.add(e.keycode);
+      }
+      handleLetterHotkey(e);
+    }
     if (settings?.miniAvoid && avoidHeld == null && !e.altKey && !e.ctrlKey && !e.metaKey &&
         getHookKeys().get(e.keycode) === String(settings.miniAvoidKey || 'O').trim().toUpperCase() && miniVisibleForHotkeys()) {
       avoidHeld = e.keycode;
@@ -5046,6 +5119,7 @@ function bindInputHook() {
     hideOcrPriceWin();
   });
   uIOhook.on('keyup', (e) => {
+    guideKeysHeld.delete(e.keycode);
     if (avoidHeld === e.keycode) avoidHeld = null;
     if (e.keycode === UiohookKey.O) raidExtractHotkey.keyup();
     if (isCtrlKey(e.keycode)) ctrlDown = false;
@@ -5670,13 +5744,13 @@ function placeMini(x, y) {
 /**
  * 应用「雷达大小」快捷键（用户 2026-11-24）。
  * 开关关闭时：把这个槽位占过的所有组合都注销，**不注册新的**，
- * 这样 = / - 完全还给系统/游戏，不再被软件截获。
+ * 避免占用游戏原有的组合键。
  */
 function applyMiniSizeHotkeys() {
   // 每个槽独立启用，缺少新配置时沿用旧的雷达大小总开关。
   if (!settings) return;
-  applyHotkey('miniSizeUpHotkey', settings && settings.miniSizeUpHotkey, '=', () => { resizeMiniBy(-1); });
-  applyHotkey('miniSizeDownHotkey', settings && settings.miniSizeDownHotkey, '-', () => { resizeMiniBy(1); });
+  applyHotkey('miniSizeUpHotkey', settings && settings.miniSizeUpHotkey, 'numadd', () => { resizeMiniBy(-1); });
+  applyHotkey('miniSizeDownHotkey', settings && settings.miniSizeDownHotkey, 'numsub', () => { resizeMiniBy(1); });
 }
 
 function resizeMiniBy(deltaY) {
@@ -6407,7 +6481,7 @@ function libraryCollectionState(event) {
   const inventory = questInventoryStore.read();
   ensureNeedsIndex();
   if (!reqDump) throw new Error('Collection requirements unavailable');
-  const taskNeeds = allTaskNeedRowsFor({ dump: reqDump, tasks: ensureQuestTasks(), mode,
+  const taskNeeds = allTaskNeedRowsFor({ dump: reqDump, tasks: ensureQuestTasks(), mode, prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0,
     doneIds: inventoryDoneIds(mode), completedObjectives: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode), inventory });
   planTaskNeeds(taskNeeds, ensureQuestTasks(), { done: inventoryDoneIds(mode),
     checked: settings.quests?.byMode?.[mode]?.checked, faction: profileKey(settings, mode).faction }, settings);
@@ -6785,8 +6859,9 @@ async function runBackpackAnalysis(bytes, context) {
   if (context.healthOnly || !canValue(settings)) return { reason: '未检测到身体异常', nonBackpack: true };
   const detection = detectBackpackRegions({ width, height, pixels }, {
     excludedEquipment: context.excludedEquipment,
+    inRaid: context.isInRaid,
   });
-  if (detection.status !== 'inventory') return { reason: '未检测到背包', nonBackpack: true };
+  if (detection.status !== 'inventory') return { reason: '未检测到背包', nonBackpack: true, noItems: true };
   const gridLayout = await locateBackpackGrid(original.getSize(), context);
   if (!canValue(settings) || !canAnalyzeBackpack(context)) return { reason: '背包估值已取消' };
   if (!ensureEconIndex() || !econByText) return { reason: '物价索引不可用', failed: true };
@@ -6852,16 +6927,26 @@ const raidScreenshotJob = createRaidScreenshotJob({
   retainFailure: retainFailedScreenshot,
   eligible: canAnalyzeBackpack, analyze: runBackpackAnalysis, publish: backpackHud.show,
   onNonBackpack: () => backpackHud.close({ invalidate: false }),
+  onNoItems: () => {
+    if (!canValue(settings)) return;
+    showRouteNotice('未识别到可估值物品', null, screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea);
+  },
   log: message => appLog(`[backpack] ${message}`),
 });
 
 // 优先用游戏截图，缺失时仅采集游戏 HUD 的撤离区域。
 const raidExtractCapture = createRaidExtractCapture({
   retainFailure: retainFailedScreenshot,
-  getContext: () => settings.ocrEnabled !== false && state.raidMapId && inRaidNow() && !questShot ? {
-    mapId: state.raidMapId, startedAt: raidSeenAt, session: raidSession, directory: settings.screenshotsPath,
-  } : null,
+  getContext: () => {
+    if (settings.ocrEnabled === false || questShot) return null;
+    const inRaid = state.raidMapId && inRaidNow();
+    if (!inRaid && raidSeen) return null;
+    const mapId = inRaid ? state.raidMapId : state.mapId;
+    return mapId ? { mapId, startedAt: raidSeenAt, session: raidSession,
+      directory: settings.screenshotsPath, fallback: !inRaid } : null;
+  },
   getExtracts: mapId => mapsData.getById(mapId)?.extracts,
+  getFaction: () => loggedRaidRole,
   getTransits: mapId => mapsData.getById(mapId)?.transits,
   isForeground: async () => {
     const { foreground, isCursorShowing } = await windowSnapshot(readWindowState);
@@ -6877,8 +6962,27 @@ const raidExtractCapture = createRaidExtractCapture({
     return image.isEmpty() ? null : { ...image.getSize(), pixels: image.toBitmap() };
   },
   tempRoot: QUEST_SHOT_TMP_ROOT,
-  calibrate: (at, seconds) => broadcast({ raidDeadline: raidClock.sync(at, seconds) }),
-  publish: raidExtracts => broadcast({ raidExtracts }),
+  calibrate: (at, seconds, job) => {
+    if (!job.fallback) broadcast({ raidDeadline: raidClock.sync(at, seconds) });
+  },
+  publish: (raidExtracts, { at, seconds, fallback }) => {
+    const map = mapsData.getById(raidExtracts.mapId);
+    let ocrRaid = {};
+    if (fallback && map) {
+      ocrOnlyRaid = raidSeen = countdownSeen = enteredMap = true;
+      raidSeenAt = at;
+      ocrRaid = { raidMapId: map.id,
+        raidDeadline: seconds == null ? raidClock.start(at, map, settings.raidMinutes) : raidClock.sync(at, seconds) };
+    }
+    const raidRole = loggedRaidRole || inferRaidRole(raidExtracts.entries,
+      map?.extracts || []);
+    const becameScav = raidRole === 'scav' && state.raidRole !== 'scav';
+    if (becameScav) {
+      raidPreflight.reset();
+      appLog('[raid] 根据本局 HUD 撤离点识别为 Scav');
+    }
+    broadcast({ ...ocrRaid, raidExtracts, raidRole, ...(becameScav && { preflight: null, localRoute: null }) });
+  },
   log: message => appLog(`[extracts] ${message}`),
 });
 const raidExtractHotkey = raidExtractCapture.hotkey;
@@ -8294,7 +8398,6 @@ function setupIpc() {
     // 否则会出现"圆形窗口 + 方形 CSS"或反过来的错位（用户 2026-11-25）
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'miniShape')) applyMiniWindowShape();
     // 雷达大小快捷键：开关或键位变化时立刻重新应用 —— 关掉必须真的 unregister，
-    // 否则 = / - 还被软件占着，游戏里照样收不到（用户 2026-11-24）。
     const miniSizeHotkeysChanged = patch && (
       Object.hasOwn(patch.hotkeyEnabled || {}, 'miniSizeUpHotkey')
       || Object.hasOwn(patch.hotkeyEnabled || {}, 'miniSizeDownHotkey')
@@ -8506,8 +8609,8 @@ function setupIpc() {
   // 雷达大小快捷键（用户 2026-11-23）：改键后立刻重注册
   ipcMain.handle('mini:set-size-hotkeys', (_e, patch) => {
     const p = patch || {};
-    if (p.up != null) settings.miniSizeUpHotkey = normalizeAccelerator(p.up) || '=';
-    if (p.down != null) settings.miniSizeDownHotkey = normalizeAccelerator(p.down) || '-';
+    if (p.up != null) settings.miniSizeUpHotkey = normalizeAccelerator(p.up) || 'numadd';
+    if (p.down != null) settings.miniSizeDownHotkey = normalizeAccelerator(p.down) || 'numsub';
     saveSettings();
     applyMiniSizeHotkeys();
     broadcast({});
@@ -8884,12 +8987,19 @@ function setupIpc() {
   ipcMain.handle('raid-extracts:reset', event => {
     const sender = event.senderFrame;
     if (!sender || sender.parent || !['app://renderer/map.html', 'app://renderer/map.html?bigmap=1'].includes(sender.url)) return false;
-    resetRaidExtracts();
+    if (ocrOnlyRaid) applyLogEvent({ type: 'profile-selected', ts: Date.now() });
+    else resetRaidExtracts();
     return true;
   });
   ipcMain.handle('route:notice', (event, message, undo) => {
     if (event.sender !== mainWin?.webContents || event.senderFrame !== event.sender.mainFrame || typeof message !== 'string') return;
     showRouteNotice(message, Number.isSafeInteger(undo) ? undo : null);
+  });
+  ipcMain.on('mini:guide', (event, guide) => {
+    if (event.sender !== mainWin?.webContents) return;
+    if (guide && (!settings.miniSpawnGuide || guide.mapId !== state.mapId || guide.epoch !== state.questEpoch ||
+        !state.position || state.raidRole === 'scav' || !/^app:\/\/data\/task-shots\/[\w-]+\.webp$/.test(guide.src))) return;
+    if (JSON.stringify(guide) !== JSON.stringify(state.miniGuide)) broadcast({ miniGuide: guide });
   });
   ipcMain.handle('route:local', (event, route) => {
     const sender = event.senderFrame;
@@ -8976,18 +9086,24 @@ async function checkGameInputHealth() {
   return promise;
 }
 
+function backpackContext(directory) {
+  return { isInRaid: inRaidNow(), mode: currentGameMode(), map: state.mapId, session: raidSession,
+    startedAt: raidSeenAt, directory, threshold: settings.backpackValueThreshold,
+    hudRevision: backpackHud.revision(), gridRevision: backpackHud.gridRevision(),
+    excludedEquipment: settings.excludedEquipment, protectFirNeeds: settings.protectFirNeeds,
+    protectNonFirNeeds: settings.protectNonFirNeeds, shotRevision: backpackShotRevision };
+}
+
 function handleWatchedScreenshot(info, position) {
   const automatic = screenshotTrigger.takeAutomaticShot(info);
   observeGameInput(info, automatic ? null : position);
   const capture = questShot;
-  const context = { isAutoScreenshot: automatic, isInRaid: inRaidNow(), hasPosition: !!position,
-    popup: !!capture, mode: currentGameMode(), map: state.mapId, session: raidSession, startedAt: raidSeenAt,
-    directory: info.dir, threshold: settings.backpackValueThreshold, hudRevision: backpackHud.revision(),
-    gridRevision: backpackHud.gridRevision(), fileCreatedAt: info.fileCreatedAt,
-    excludedEquipment: settings.excludedEquipment,
-    protectFirNeeds: settings.protectFirNeeds, protectNonFirNeeds: settings.protectNonFirNeeds,
-    shotRevision: !automatic && !capture && inRaidNow() ? ++backpackShotRevision : backpackShotRevision };
+  if (!automatic && !capture && inRaidNow()) ++backpackShotRevision;
+  const context = { ...backpackContext(info.dir), isAutoScreenshot: automatic, hasPosition: !!position,
+    popup: !!capture, fileCreatedAt: info.fileCreatedAt };
   if (!automatic && settings.resetAutoShot !== false) screenshotTrigger.resetTimer();
+  // OO 已限定会话、文件夹和时间窗。等前台/鼠标探针返回可能错过截图，或把 HUD 分到背包。
+  const hud = !capture && !automatic ? raidExtractCapture.consume(info) : null;
   const probe = windowSnapshot(readWindowState);
   const copy = capture && !automatic && capture.originalDir && info.dir === path.resolve(capture.originalDir)
     ? questShotTakeFile(info.file) : false;
@@ -8999,9 +9115,9 @@ function handleWatchedScreenshot(info, position) {
   }
   void probe.then(snapshot => dispatchShot({ ...context, ...snapshot }, {
     popup: () => copy,
-    hud: () => context.session === raidSession && context.startedAt === raidSeenAt && raidExtractCapture.consume(info),
+    hud: () => hud,
     health: () => analyze(true), backpack: () => analyze(false),
-  }, () => deleteRaidScreenshot(info))).catch(error => appLog('[shots] ' + error.message));
+  }, async () => { await hud; return deleteRaidScreenshot(info); })).catch(error => appLog('[shots] ' + error.message));
   return context.isInRaid && !capture;
 }
 
@@ -9070,6 +9186,7 @@ function startWatchers() {
     else if (s.state === 'unknown-map') appLog(`UNKNOWN map bundle: ${s.bundle} (rcid=${s.rcid}) sample=${s.sample}`);
     else appLog(`log watcher: ${s.state}${s.message ? ' ' + s.message : ''}`);
     if (s.state === 'no-session' || (s.state === 'watching' && s.session && s.session !== raidSession)) {
+      stopRaidScreenshots();
       raidSession = s.session || null;
       // 游戏重启会换日志目录。同局重连须保留窗口和本局状态，等待服务端战局标识。
       if (raidContinuity.sessionChanged()) {
@@ -9123,6 +9240,7 @@ let room = null;
 let questPlan = null;
 function resetQuestPlan() {
   state.questEpoch++;
+  state.miniGuide = null;
   state.questSkipped = [];
   questPlan = null;
   pushQuests();

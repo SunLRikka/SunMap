@@ -51,7 +51,8 @@ test('设置页「目录」卡片提供日志开关、重新读取和转生管�
   assert.match(card, /<hr class="sec-split" \/>/, '目录卡片里没有分隔线');
   assert.match(card, /id="set-log-sync"[^>]*class="ql-sync active"[^>]*>日志识别任务：开</, '没有日志识别开关（或默认没开）');
   assert.match(card, /id="set-log-refresh"[^>]*>重新读取</, '没有「重新读取」按钮');
-  assert.match(card, /id="set-log-prestige"[^>]*>转生管理</, '没有转生管理入口');
+  assert.match(card, /id="settings-profile-link"[^>]*>前往角色与档案设置/);
+  assert.match(html, /data-settings-panel="levels"[^]*?id="set-log-prestige"[^>]*>转生管理</);
   assert.match(card, /id="set-log-state"/, '没有状态行（读没读到日志得能看见）');
   // 控件必须排在目录输入之后：先填目录，再开关识别
   assert.ok(card.indexOf('id="set-logs"') < card.indexOf('id="set-log-sync"'), '开关应该在目录输入框下面');

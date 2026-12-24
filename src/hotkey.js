@@ -68,6 +68,7 @@ const NAMED_KEYS = {
   right: 'Right',
   printscreen: 'PrintScreen',
   capslock: 'Capslock',
+  numadd: 'numadd', numsub: 'numsub',
   numlock: 'Numlock',
   scrolllock: 'Scrolllock',
 };

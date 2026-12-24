@@ -78,6 +78,8 @@ async function bundle() {
     format: 'cjs',
     logLevel: 'warning',
     legalComments: 'none',
+    // 单文件服务端没有相邻的许可文件，随内嵌脚本保留许可全文。
+    banner: { js: '/*!\n' + fs.readFileSync(path.join(SERVER_DIR, 'LICENSE'), 'utf8') + '*/' },
     // ws 的可选加速依赖：装了就快一点、没装也能跑（ws 自己在 try/catch 里 require）。
     // 在 SEA 里它们本来也加载不到，留成运行时 require 让它走 ws 的兜底分支。
     external: ['bufferutil', 'utf-8-validate'],

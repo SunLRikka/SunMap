@@ -122,3 +122,52 @@ test('新截图在估值忙碌时排队，非背包关闭 HUD 且旧结果不会
   await tick();
   assert.deepEqual(events, [['read', 'bag.png'], ['read', 'outside.png'], ['close']]);
 });
+
+test('手动背包截图界面不匹配或格子为空时记录原因并给出短提示', async () => {
+  const events = [];
+  const job = createRaidScreenshotJob({
+    read: () => Buffer.from('screenshot'), eligible: () => true,
+    analyze: (_bytes, context) => context.result,
+    publish: () => events.push('publish'),
+    onNonBackpack: () => events.push('close'),
+    onNoItems: () => events.push('notice'),
+    log: message => events.push(message),
+  });
+  const mismatch = { reason: '未检测到背包', nonBackpack: true, noItems: true };
+  await job.consume('screens', 'mismatch.png', { result: mismatch });
+  await job.consume('screens', 'empty.png', { result: { payload: { status: 'inventory', rows: [] } } });
+  await job.consume('screens', 'health.png', { healthOnly: true, result: mismatch });
+  assert.deepEqual(events.map(event => event.split(' · ')[0]), [
+    'close', 'notice', '跳过：未检测到背包',
+    'close', 'notice', '跳过：未检测到物品格子',
+    'close', '跳过：未检测到背包',
+  ]);
+  assert.match(events[2], /截图 "mismatch\.png"$/);
+  assert.match(events[5], /截图 "empty\.png"$/);
+});
+
+test('被更新截图替换或已离开战局的结果不弹空截图提示', async () => {
+  const firstAnalysis = deferred();
+  const secondAnalysis = deferred();
+  const events = [];
+  let active = true;
+  const job = createRaidScreenshotJob({
+    read: () => Buffer.from('screenshot'), eligible: () => active,
+    analyze: (_bytes, context) => context.analysis,
+    publish: () => events.push('publish'),
+    onNonBackpack: () => events.push('close'),
+    onNoItems: () => events.push('notice'),
+    log: message => events.push(message.split(' · ')[0]),
+  });
+  const first = job.consume('screens', 'first.png', { analysis: firstAnalysis.promise });
+  await tick();
+  const second = job.consume('screens', 'second.png', { analysis: secondAnalysis.promise });
+  const mismatch = { reason: '未检测到背包', nonBackpack: true, noItems: true };
+  firstAnalysis.resolve(mismatch);
+  await first;
+  await tick();
+  active = false;
+  secondAnalysis.resolve(mismatch);
+  await second;
+  assert.deepEqual(events, ['跳过：已有更新截图', '跳过：估值结果已过期']);
+});

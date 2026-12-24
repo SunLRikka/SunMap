@@ -79,7 +79,7 @@ if (files.length) {
     ok(fs.existsSync(path.join(resources, entry)), `资源含 ${entry}`);
   }
   ok(fs.readFileSync(path.join(resources, 'LICENSE-SunMap.txt')).equals(
-    fs.readFileSync(path.join(import.meta.dirname, '..', 'LICENSE'))), '随包 MIT 许可与仓库原文一致');
+    fs.readFileSync(path.join(import.meta.dirname, '..', 'LICENSE'))), '随包许可与仓库原文一致');
   const externalOcrDirs = new Set([OCR_DIR, ...LEGACY_DIRS]);
   ok(!files.some(name => name.toLowerCase().split('/').some(part => externalOcrDirs.has(part))),
     '不应把 OCR 原生运行时或旧 PaddleOCR 收进 ASAR');

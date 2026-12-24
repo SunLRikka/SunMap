@@ -188,7 +188,10 @@ export function questObjectiveModel(task, currentMap) {
         if (Number.isFinite(point.x) && Number.isFinite(point.z)) points.push({ point, kind });
       }
     }
-    const entry = { objective, index, maps: [...mapIds], points };
+    // 线索刷点与原生判定区并存时，编号始终跟随攻略中的刷新点。
+    const hasGuideSpots = objective.spots?.some(point => point?.markerId);
+    if (hasGuideSpots && objective.zones?.length) points.sort((a, b) => Number(a.kind === '区域') - Number(b.kind === '区域'));
+    const entry = { objective, index, maps: [...mapIds], points, hasGuideSpots };
     for (const id of mapIds) ensureMap(id).entries.push(entry);
     return [entry];
   });
@@ -272,7 +275,7 @@ export function matchGuideObjective(model, mapId, text, marker) {
 }
 
 /** 攻略正文和图片按原先顺序整体归组；切图后当前地图自动在最上方展开。 */
-export function groupGuideImages(rich, model, currentMap, mapName, completed, guideMaps, resolver = null, focus = null) {
+export function groupGuideImages(rich, model, currentMap, mapName, completed, guideMaps, resolver = null, focus = null, indexed = null) {
   const doc = rich.ownerDocument;
   const maps = model.maps;
   const resolve = value => resolver?.resolve(value) || maps.find(map => map.id === value)?.id || null;
@@ -305,6 +308,8 @@ export function groupGuideImages(rich, model, currentMap, mapName, completed, gu
       if (byMarker.length === 1) pointMatch = byMarker[0];
       else if (byCoords.length === 1) pointMatch = byCoords[0];
     }
+    const indexedPoint = indexed?.get(block);
+    if (indexedPoint) { pointMatch = indexedPoint; context = indexedPoint.point.map; }
     const matched = pointMatch?.entry || matchGuideObjective(model, context, block.textContent, linked[0]?.getAttribute('data-marker'));
     if (matched) {
       if (entry !== matched) linkedPoint = null;

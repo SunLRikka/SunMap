@@ -122,7 +122,7 @@ test('海关七点含同名阵营点、储备站铁路别名与远侧状态列�
   const entries = await recognizeRaidExtracts(input);
   assert.deepEqual(resolve(entries).map(([name, , status]) => [name, status]), [
     ['宿舍载具撤离点', 'conditional'], ['ZB-013', 'conditional'], ['ZB-1011', 'available'],
-    ['老加油站', 'conditional'], ['通往军事基地的铁路', 'available'], ['铁路通道（信号弹）', 'conditional'],
+    ['老加油站', 'conditional'], ['通往储备站的铁路', 'available'], ['铁路通道（信号弹）', 'conditional'],
     ['地下室锅炉房（合作撤离）', 'conditional'],
   ]);
   assert.deepEqual(resolve(entries).slice(2, 4).map(row => row[1]), ['pmc', 'pmc']);
@@ -139,7 +139,7 @@ test('海关整行编号、黏连计时、括号及官中别名只命中本图',
     '撤离点04 旧加油站？？：？？：？？', '撤离点05 通往储备站的铁路', '撤离点06 铁路通道 ( 信号弹 ) 04:55',
     '撤离点07地下室锅炉房合作撤离'];
   assert.deepEqual(rows.map(s => matchName(s, names)?.extract.name), ['宿舍载具撤离点', 'ZB-013', 'ZB-1011',
-    '老加油站', '通往军事基地的铁路', '铁路通道（信号弹）', '地下室锅炉房（合作撤离）']);
+    '老加油站', '通往储备站的铁路', '铁路通道（信号弹）', '地下室锅炉房（合作撤离）']);
   assert.equal(matchName('撤离点01 ZB-1019', names, true), null);
 });
 
@@ -185,4 +185,20 @@ test('海岸线七行，亮色天空、同名阵营、缺字、错字及拆分�
   assert.equal(extracts.find(e => e.id === results[1].id).faction, 'pmc');
   const scav = await recognizeRaidExtracts({ ...input, faction: 'scav' });
   assert.equal(extracts.find(e => e.id === scav[1].id).faction, 'scav');
+});
+
+test('海关 PMC 与 Scav 共用储备站铁路，旧名兼容且不会误判 Scav', () => {
+  const md = require('../src/maps-data');
+  const { nameIndex, matchName } = require('../src/raid-extracts');
+  const { inferRaidRole } = require('../src/raid-role');
+  md.load(require.resolve('../data/maps-dump.json'));
+  const exits = md.getByKey('customs').extracts;
+  const railway = exits.find(e => e.name === '通往储备站的铁路');
+  assert.equal(railway.faction, 'shared');
+  assert.equal(exits.some(e => e.name === '通往军事基地的铁路'), false);
+  assert.equal(inferRaidRole([{ id: railway.id }], exits), null);
+  for (const side of ['pmc','scav']) {
+    const index = nameIndex(exits, side);
+    for (const name of [railway.name, '通往军事基地的铁路']) assert.equal(matchName(name, index).extract.id, railway.id);
+  }
 });

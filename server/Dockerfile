@@ -17,7 +17,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
-COPY protocol.js server.js ./
+COPY protocol.js server.js LICENSE ./
 
 # PERSIST=1 时写 /data。命名卷会继承这里的属主；bind mount 需要自己 chown 1000:1000
 RUN mkdir -p /data && chown -R node:node /data /app

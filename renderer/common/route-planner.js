@@ -137,14 +137,14 @@ function nearestNeighbor2Opt(distances, startCosts, terminalCosts) {
  * null makes an open route. A point fixes an arbitrary endpoint.
  * Legs report planar metres and signed height change, or null without both heights.
  */
-export function planRoute({ start, tasks = [], extracts = [], faction = 'pmc', end } = {}) {
+export function planRoute({ start, tasks = [], extracts = [], faction = 'pmc', end, exitOnly = false } = {}) {
   if (!isRoutePoint(start)) return null;
   const fixed = isRoutePoint(end) ? end : null;
   const seen = new Set([locationKey(start)]);
   if (fixed) seen.add(locationKey(fixed));
-  const stops = uniquePoints(Array.isArray(tasks) ? tasks : [], seen);
+  const stops = uniquePoints(!exitOnly && Array.isArray(tasks) ? tasks : [], seen);
   const side = String(faction).toLowerCase() === 'scav' ? 'scav' : 'pmc';
-  const exits = end === undefined && Array.isArray(extracts)
+  const exits = (end === undefined || (exitOnly && end === null)) && Array.isArray(extracts)
     ? uniquePoints(preferredExits(extracts.filter(point => extractForFaction(point, side)))) : [];
   const terminalFrom = from => fixed ? { point: fixed, cost: distance(from, fixed) } : closestPoint(from, exits);
   const exact = stops.length <= EXACT_ROUTE_LIMIT;

@@ -5,6 +5,7 @@ const path = require('node:path');
 const { createDoublePress } = require('./raid-experience-state');
 const { readRaidPng } = require('./raid-screenshot-job');
 const { setTimeout: delay } = require('node:timers/promises');
+const { inferRaidRole } = require('./raid-role');
 const { recognizeRaidExtracts } = require('./raid-extracts');
 const { RAID_EXTRACT_SIZE } = require('./ocr-frame');
 
@@ -18,12 +19,12 @@ async function readCompleteRaidPng(file) {
   return null;
 }
 
-function createRaidExtractCapture({ getContext, getExtracts, getTransits, isForeground, ensureReady, request, decodeImage,
+function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFaction, isForeground, ensureReady, request, decodeImage,
   tempRoot, publish, calibrate, retainFailure, log = () => {}, now = Date.now, read = readCompleteRaidPng,
   schedule = setTimeout, cancel = clearTimeout }) {
   // On December 12, 2026, the game PNG reached the watcher about 2.4 s
   // after OO. Leave enough time for PNG encoding and watcher dispatch.
-  const shotWindowMs = 3000;
+  const shotWindowMs = 5000;
   const liveWindowMs = 1500;
   let active;
   const readsInFlight = new Map();
@@ -31,7 +32,7 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, isFore
   function current(job) {
     const context = getContext();
     return active === job && context?.mapId === job.mapId && context?.startedAt === job.startedAt
-      && context?.session === job.session && context?.directory === job.directory;
+      && context?.session === job.session && context?.directory === job.directory && context?.fallback === job.fallback;
   }
 
   function invalidate() {
@@ -85,10 +86,16 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, isFore
       if (!canDispatch()) return;
       const extracts = getExtracts(job.mapId);
       let transitIds;
-      const recognize = (image, result) => {
+      const recognize = async (image, result) => {
         transitIds = undefined;
-        return recognizeRaidExtracts({ ...image, extracts, origin: { x: 0, y: 0 }, ocrBox: () => result,
-          transits: getTransits?.(job.mapId), onTransits: ids => { transitIds = ids; } });
+        const options = { ...image, extracts, faction: getFaction?.(), origin: { x: 0, y: 0 }, ocrBox: () => result,
+          transits: getTransits?.(job.mapId), onTransits: ids => { transitIds = ids; } };
+        const matches = await recognizeRaidExtracts(options);
+        if (!options.faction && inferRaidRole(matches, extracts || []) === 'scav') {
+          // 左右阵营偶尔有同名的不同出口。得知身份后复用这次 OCR 的行重新消歧。
+          return recognizeRaidExtracts({ ...options, faction: 'scav' });
+        }
+        return matches;
       };
       if (!extracts?.length && !calibrate) return;
       // The watcher only forwards new local game PNGs. The foreground check applies to live pixels.
@@ -135,10 +142,19 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, isFore
       if (!image && screenshot) await retainFailure?.(screenshot, bytes, '撤离截图解码失败');
       if (!image || !canPublish()) return;
       const seconds = require('./raid-clock').readClock(result?.lines);
-      if (seconds != null) calibrate?.(live ? now() : job.shotAt, seconds);
+      const at = live ? now() : job.shotAt;
+      if (seconds != null) calibrate?.(at, seconds, job);
       if (entries.length && !job.clockOnly) {
         if (!live) job.filePublished = true;
-        publish({ mapId: job.mapId, entries, ...(transitIds?.length ? { transitIds } : {}) });
+        publish({ mapId: job.mapId, entries, ...(transitIds?.length ? { transitIds } : {}) }, { at, seconds, fallback: job.fallback });
+        // 无日志时实时帧会创建 OCR 战局，同一次 OO 的文件仍须能覆盖该帧。
+        if (live && job.fallback && active === job) {
+          const after = getContext();
+          if (after?.startedAt === at && after.mapId === job.mapId && after.session === job.session) {
+            job.startedAt = at;
+            job.fallback = after.fallback;
+          }
+        }
       }
       const lines = Array.isArray(result?.lines) ? result.lines.length : 0;
       const duration = now() - job.at;

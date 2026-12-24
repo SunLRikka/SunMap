@@ -23,7 +23,7 @@ async function readRaidPng(file) {
 }
 
 /** enqueue 保留布尔接口，consume 等到分析和失败留样都结束。 */
-function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publish, onNonBackpack, retainFailure, log }) {
+function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publish, onNonBackpack, onNoItems, retainFailure, log }) {
   let job = null;
   let pending = null;
   function enqueue(dir, name, context, finish) {
@@ -59,12 +59,15 @@ function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publis
       const result = await analyze(bytes, context);
       if (result?.failed) await retainFailure?.(current.file, bytes, result.reason);
       if (!eligible(context)) { report('跳过：估值结果已过期'); return; }
-      if (result?.nonBackpack) onNonBackpack?.();
+      if (pending) { report('跳过：已有更新截图'); return; }
+      const rows = result?.payload?.rows?.length;
+      const empty = rows === 0;
+      if (result?.nonBackpack || empty) onNonBackpack?.();
+      if (!context.healthOnly && (result?.noItems || empty)) onNoItems?.();
       if (typeof result?.reason === 'string') { report(`跳过：${result.reason}`); return; }
       if (!result) { report('跳过：估值无结果'); return; }
-      if (pending) { report('跳过：已有更新截图'); return; }
+      if (empty) { report('跳过：未检测到物品格子'); return; }
       publish(result);
-      const rows = result.payload?.rows?.length;
       if (result.payload?.status === 'health') {
         const alerts = result.payload.healthTargets || result.payload.alerts || [];
         report(`已交付健康提示 · ${alerts.length} 项`);

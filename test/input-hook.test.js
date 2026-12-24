@@ -122,10 +122,17 @@ test('雷达悬停：进入圆盘才登记理由，离开就撤', () => {
 test('收起查价浮窗时不跟踪 F 键', () => {
   // 钩子里的 keydown 只该管收浮窗，不许再管 F
   const bind = slice(main, 'function bindInputHook()', 'function setInputHook(');
-  const keydown = slice(bind, "uIOhook.on('keydown'", '});');
+  const keydown = slice(bind, "uIOhook.on('keydown'", "uIOhook.on('keyup'");
   assert.ok(!keydown.includes('fKeyHeld'), 'keydown 里不该再跟踪 F');
   assert.ok(!/keycode === 33/.test(keydown), 'keydown 里不该再判 F 键（33）');
   // 2026-11-13：从"只认 Tab"改成"任意键都收框"，F1~F24 与 PrintScreen 除外
   assert.match(keydown, /KEEP_KEY\.has\(e\.keycode\)/, '任意键收框的排除集合不见了');
   assert.match(keydown, /hideOcrPriceWin\(\)/, '按键没有收浮窗/识别框');
+});
+
+test('背包估值没有独立 M 热键或前台直采入口', () => {
+  const bind = slice(main, 'function bindInputHook()', 'function setInputHook(');
+  assert.match(bind, /uIOhook\.on\('keydown', \(e\) => \{[\s\S]*?handleLetterHotkey\(e\)/);
+  assert.doesNotMatch(bind, /UiohookKey\.M\b/);
+  assert.doesNotMatch(main, /manualBackpack|captureOnly|bag-manual-/);
 });

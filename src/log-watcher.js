@@ -14,7 +14,7 @@ const { SESSION_DIR_RE } = require('./constants');
 const { parseLogLine } = require('./parsers');
 const { RaidStallAlerts } = require('./raid-stall-alerts');
 
-const APPLICATION_LOG = /(?:^| )application_\d+\.log$/i;
+const APPLICATION_LOG = /(?:^| )application(?:_\d+)?\.log$/i;
 const WATCHED_LOG = /(?:^| )(?:application|errors)(?:_\d+)?\.log$/i;
 const LOG_TIMESTAMP = /^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?)[| ]/;
 

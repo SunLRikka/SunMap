@@ -114,7 +114,7 @@ test('D1 同一目标多个地点：直接点击同一行的点位按钮', () =>
   assert.match(mapJs, /entry\.points\.filter\(\(\{ point \}\) => point\.map === groupMap\)/, '默认点位没有按本图过滤');
   assert.match(mapJs, /for \(const entry of groups\.current\) renderEntry\(entry, mapId, list\);/);
   assert.match(mapJs, /if \(targets\.length > 1\)/, '单地点目标不该显示箭头');
-  assert.match(mapJs, /bindQuestLocation\(go, point\.map, point, task, entry\);/);
+  assert.match(mapJs, /bindQuestLocation\(go, point\.map, point, task, entry, true\);/);
   assert.match(css, /\.quest-obj-points \{ display: flex;[^}]*overflow-x: auto/);
 });
 

@@ -51,7 +51,7 @@ function createRaidContinuity() {
           if (type === 'reconnect' && (field || raidIdentity)) reconnectConfirmed = true;
           if (field || raidIdentity) sessionChanged = false;
           pendingMatch = pendingScene = null;
-          return [];
+          return event.raidRole ? [{ type: 'raid-role', raidRole: event.raidRole, ts }] : [];
         }
         if (field || pendingMatch || pendingScene) {
           const events = nextRaid(event);
@@ -59,7 +59,7 @@ function createRaidContinuity() {
           return events;
         }
         identity = { ...identity, ...raidIdentity };
-        return [];
+        return event.raidRole ? [{ type: 'raid-role', raidRole: event.raidRole, ts }] : [];
       }
 
       if (active && (type === 'matching-start' || type === 'matching-completed')) {

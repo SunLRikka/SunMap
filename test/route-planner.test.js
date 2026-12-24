@@ -142,3 +142,16 @@ test('手动排查点以稳定键去重，脚下、多目标共坐标和终点�
   assert.equal(moved.totalDistance, 43);
   assert.equal(moved.tasks.length, 2);
 });
+
+test('仅撤离跳过所有任务，自动优先稳定出口，手选终点不变，退出后恢复', async () => {
+  const { planRoute } = await planner;
+  const start = point(0, 0), stable = point(20, 0), car = point(5, 0, { conditional: true });
+  const options = { start, tasks: [point(10, 1)], extracts: [car, stable], exitOnly: true };
+  for (const end of [undefined, null, car]) {
+    const plan = planRoute({ ...options, end });
+    assert.deepEqual(plan.points, [start, end || stable]);
+    assert.deepEqual(plan.tasks, []);
+  }
+  assert.equal(planRoute({ ...options, exitOnly: false }).tasks.length, 1);
+  assert.deepEqual(planRoute({ ...options, extracts: [] }).points, [start]);
+});

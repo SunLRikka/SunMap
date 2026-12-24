@@ -294,3 +294,24 @@ test('背包配置落盘并在重建设置页后恢复，热键独立启用不�
     assert.equal(rows.get('#set-mini-hotkey').checked, true);
   }
 });
+
+test('主进程 PvE 已二转，查价与背包只显示当前三转，完成后不提前显示四转', () => {
+  const { ctx } = fixture(true);
+  const data = require('../src/quests-data');
+  const dump = structuredClone(require('../data/quests-dump.json'));
+  data.applyQuestsOverlay(dump, path.resolve(__dirname, '../data'));
+  const tasks = data.createQuestCatalog(dump.tasks).forMode('pve').filter(t => t.prestigeStage);
+  const stage = tasks.find(t => t.prestigeStage === 3);
+  const id = stage.objectives.find(o => o.type === 'giveItem').itemIds[0];
+  ctx.ensureQuestTasks = () => tasks;
+  ctx.completedPrestigeIds = require('../renderer/common/prestige-tasks').completedPrestigeIds;
+  ctx.settings.prestigeByMode = { pve: { prestigeLevel: 2 } };
+  ctx.reqDump = require('../data/requirements-dump.json');
+  vm.runInContext(segment('function backpackNeeds(', 'async function locateBackpackGrid'), ctx);
+  for (const done of [[], [stage.id]]) {
+    ctx.settings.quests.byMode.pve.done = done;
+    for (const result of [ctx.needsOfItem(id, 'pve'), ctx.backpackNeeds(id, 'pve')]) {
+      assert.deepEqual(Array.from(result.rows.filter(r => r.name?.includes('新起点')), r => r.questId), done.length ? [] : [stage.id]);
+    }
+  }
+});

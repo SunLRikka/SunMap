@@ -140,4 +140,10 @@ function createScreenshotTrigger({ getContext, makeWorker = startKeyWorker, rand
   return { sync, stop, takeAutomaticShot, resetTimer };
 }
 
-module.exports = { createScreenshotTrigger, screenshotInterval, virtualKey };
+// 匹配和退局事件可能被同局重连逻辑暂存。按键模拟不能等待下一条战局标识。
+function leavesRaid(event, confirmedAt) {
+  if (Number.isFinite(event.ts) && Number.isFinite(confirmedAt) && event.ts < confirmedAt) return false;
+  return ['profile-selected', 'matching-start', 'matching-completed', 'transit', 'scene-preset'].includes(event.type);
+}
+
+module.exports = { leavesRaid, createScreenshotTrigger, screenshotInterval, virtualKey };

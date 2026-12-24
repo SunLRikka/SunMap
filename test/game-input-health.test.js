@@ -74,7 +74,8 @@ test('only a confirmed automatic keypress claims a newly written shot from its o
 
 test('watcher dispatch keeps automatic, manual and recognition screenshots on their own paths', async () => {
   const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
-  const start = main.indexOf('function handleWatchedScreenshot(');
+  const start = main.indexOf('function backpackContext(');
+  const end = main.indexOf('async function initializeGameInputHealth()', start);
   let automatic = true;
   const calls = [];
   const context = vm.createContext({
@@ -86,18 +87,20 @@ test('watcher dispatch keeps automatic, manual and recognition screenshots on th
     raidExtractCapture: { consume: () => calls.push('extract') },
     currentGameMode: () => 'pve', state: {}, settings: {}, raidSession: 'test', raidSeenAt: 10,
     backpackHud: { revision: () => 0, gridRevision: () => 0 }, backpackShotRevision: 0,
-    backpackSkipReason: () => null, raidScreenshotJob: { consume: () => calls.push('backpack') },
+    backpackSkipReason: () => null,
+    raidScreenshotJob: { consume: (dir, file, shot) => calls.push(['backpack', dir, file, shot.isInRaid, shot.healthOnly]) },
   });
-  vm.runInContext(main.slice(start, main.indexOf('\n}', start) + 2), context);
+  vm.runInContext(main.slice(start, end), context);
   const directory = path.resolve('shots');
   const shot = { dir: directory, file: 'screen.png', fileCreatedAt: 50 };
   const position = { x: 2 };
   assert.notEqual(context.handleWatchedScreenshot(shot, position), false);
+  await new Promise(setImmediate);
   assert.deepEqual(calls.splice(0), [['health', null]]);
   automatic = false;
   assert.notEqual(context.handleWatchedScreenshot(shot, position), false);
   await new Promise(setImmediate);
-  assert.deepEqual(calls.splice(0), [['health', position], 'backpack']);
+  assert.deepEqual(calls.splice(0), [['health', position], 'extract', ['backpack', directory, shot.file, true, false]]);
   context.questShot = { originalDir: directory };
   assert.equal(context.handleWatchedScreenshot(shot, position), false);
   assert.deepEqual(calls.splice(0), [['health', position], 'recognition']);
@@ -133,4 +136,38 @@ test('experimental trigger cancels stale raid and key changes, with a strictly b
   pending.callback();
   assert.equal(pressed.length, 1);
   assert.equal(stopped, 1);
+});
+
+test('退局与主菜单在重连过滤前撤销定时器，旧日志不影响本局', () => {
+  const { parseLogLine } = require('../src/parsers');
+  const { leavesRaid } = require('../src/game-screenshot-trigger');
+  const source = require('node:fs').readFileSync(require.resolve('../main.js'), 'utf8');
+  for (const text of ['GameEnded', 'CompleteSelectedProfile', 'MainMenuShown', 'GameState: MainMenu', 'LeaveRaid']) {
+    const ev = parseLogLine('2026-12-24 10:30:00.000|version|Info|application|' + text);
+    let cancelled = 0, stopped = 0;
+    const ctx = { leavesRaid, screenshotConfirmedRaid: ev.ts - 5000, raidContinuity: { feed: () => [] } };
+    ctx.screenshotTrigger = createScreenshotTrigger({
+      getContext: () => ctx.screenshotConfirmedRaid && { key: 'F8' },
+      makeWorker: () => ({ stop: () => stopped++ }), schedule: () => 1, cancel: () => cancelled++ });
+    require('node:vm').runInNewContext(source.slice(source.indexOf('function stopRaidScreenshots()'), source.indexOf('const { createRaidClock,')), ctx);
+    ctx.screenshotTrigger.sync();
+    ctx.applyLogEvent({ ...ev, ts: ev.ts - 6000 });
+    assert.equal(stopped, 0);
+    ctx.applyLogEvent(ev);
+    ctx.screenshotTrigger.sync();
+    assert.equal(cancelled, 1);
+    assert.equal(stopped, 1);
+    assert.equal(ctx.screenshotConfirmedRaid, null);
+  }
+});
+
+test('已定位的有效截图目录才隐藏导入按钮，尊重常显和目录变更', async () => {
+  const { hideScreenshotImport } = await import('../renderer/common/navigation-metrics.js');
+  const shots = { path: 'shots', status: 'ok' };
+  const config = { positionedShotDir: 'shots' };
+  assert.equal(hideScreenshotImport({}, shots), false);
+  assert.equal(hideScreenshotImport(config, shots), true);
+  assert.equal(hideScreenshotImport(config, { ...shots, status: 'missing' }), false);
+  assert.equal(hideScreenshotImport(config, { ...shots, path: 'new' }), false);
+  assert.equal(hideScreenshotImport({ ...config, alwaysShowImport: true }, shots), false);
 });
