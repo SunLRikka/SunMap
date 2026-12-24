@@ -93,6 +93,7 @@ function summary() {
  * @param {string} dataDir 数据目录（含 quests-overlay.json）
  * @returns {{applied:number, skipped:number, total:number}}
  */
+const { anyItemGroup } = require('./item-demand');
 const { restrictions, profileKey, allowed } = require('./quest-profile');
 
 function applyQuestsOverlay(dump, dataDir) {
@@ -168,6 +169,8 @@ function applyQuestWikiMetadata(dump, dataDir) {
   for (const task of dump.tasks || []) {
     Object.assign(task, restrictions[task.id]);
     for (const objective of task.objectives || []) {
+      const group = anyItemGroup(objective);
+      if (group) objective.anyItem = group;
       objective.optional = objective.optional === true || /[（(]可选项[）)]/.test(objective.text);
       objective.squadShared = objective.squadShared === true || sharedKills.has(objective.id);
     }

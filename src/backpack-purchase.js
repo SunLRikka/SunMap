@@ -3,11 +3,28 @@
 const { TRADER_IDS, hasKnownTaskUnlock, missingUnlocks } = require('../renderer/common/player-state');
 const { formatTraderLevel } = require('../renderer/common/trader-level');
 
+const { blockedOnFlea } = require('../renderer/common/flea-market');
 const positive = price => Number.isSafeInteger(price) && price > 0;
 
-function createBackpackPurchaseLookup({ mode, fetchedAt, snapshot, context, traderName, taskName }) {
-  const matchingSnapshot = fetchedAt && snapshot?.schemaVersion === 1
+function cashOffers(item, mode, fetchedAt, snapshot) {
+  const matching = fetchedAt && snapshot?.schemaVersion === 1
     && Array.isArray(snapshot.traders) && snapshot.economyFetchedAt === fetchedAt ? snapshot.byMode?.[mode] : null;
+  if (!matching) return item.p?.[mode]?.buy || [];
+  return (matching[item.id] || []).map(row => ({
+    t: snapshot.traders[row[0]], p: row[1], level: row[2], taskUnlock: row[3],
+  }));
+}
+
+function purchaseConditions(offer, taskName) {
+  const conditions = [];
+  if (positive(offer.level) && offer.level <= 4) conditions.push('信任度 ' + formatTraderLevel(offer.level));
+  for (const id of new Set([offer.taskUnlock].flat())) {
+    if (typeof id === 'string' && id) conditions.push('完成「' + (taskName(id) || '待确认任务') + '」');
+  }
+  return conditions.join(' · ');
+}
+
+function createBackpackPurchaseLookup({ mode, fetchedAt, snapshot, context, traderName, taskName }) {
   const { playerStatus } = context;
   const progress = { ...context, doneTaskIds: new Set(context.doneTaskIds) };
   const describe = ({ type, id, level }) => type === 'trader'
@@ -19,7 +36,7 @@ function createBackpackPurchaseLookup({ mode, fetchedAt, snapshot, context, trad
     if (!record) return [];
     const result = [];
     const fleaPrice = record.last;
-    const fleaAllowed = !item.types?.includes('noFlea') && item.fleaAllowed !== false;
+    const fleaAllowed = !blockedOnFlea(item);
     if (fleaAllowed && positive(fleaPrice) && (record.offers == null || positive(record.offers))) {
       // 快照的 0 表示无额外物品限制，仍需达到跳蚤市场的基础等级。
       const level = item.minFlea === 0 ? 15 : positive(item.minFlea) ? item.minFlea : null;
@@ -29,9 +46,7 @@ function createBackpackPurchaseLookup({ mode, fetchedAt, snapshot, context, trad
       result.push({ source: 'flea', name: '跳蚤购入', price: fleaPrice, level, state, reason });
     }
 
-    const cash = matchingSnapshot ? (matchingSnapshot[item.id] || []).map(row => ({
-      t: snapshot.traders[row[0]], p: row[1], level: row[2], taskUnlock: row[3],
-    })) : record.buy || [];
+    const cash = cashOffers(item, mode, fetchedAt, snapshot);
     let cheapest;
     for (const offer of cash) {
       if (!offer?.t || !positive(offer.p) || offer.p > (cheapest?.price ?? Infinity)) continue;
@@ -52,4 +67,4 @@ function createBackpackPurchaseLookup({ mode, fetchedAt, snapshot, context, trad
   };
 }
 
-module.exports = { createBackpackPurchaseLookup };
+module.exports = { createBackpackPurchaseLookup, cashOffers, purchaseConditions };

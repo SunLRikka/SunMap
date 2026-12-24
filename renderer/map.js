@@ -1338,7 +1338,7 @@ function openSettings() {
   $('#f3-primary').onchange = e => { f3.primary = e.target.value; api.setConfig({ f3Display: f3 }); };
   $('#f3-fields').replaceChildren(...Object.entries({
     avg24:'24h 均价', flea:'最新跳蚤价', sell:'商人收购价', buy:'商人售价', conversion:'转换提示',
-    level:'跳蚤等级', hideout:'藏身处', fir:'指定带√', plain:'指定不带√', pool:'任意候选', key:'开门钥匙',
+    level:'跳蚤等级', hideout:'藏身处', fir:'指定带√', plain:'指定不带√', pool:'任意候选', easyFir:'低难度任意带√（食物、饮品、医疗）', key:'开门钥匙',
   }).map(([key, text]) => {
     const label = document.createElement('label');
     const box = document.createElement('input');
@@ -3814,7 +3814,7 @@ function showQuestCard(item, zone) {
   }
   if (obj && obj.itemIds && obj.itemIds.length) {
     const names = obj.itemIds.slice(0, 6).map((i) => questItemLink(i));
-    rows.push(`<div class="row desc">可交/可拾取（共 ${obj.itemTotal || obj.itemIds.length} 件）: ${names.join('、')}${(obj.itemTotal || obj.itemIds.length) > 6 ? ' 等' : ''}</div>`);
+    rows.push(`<div class="row desc">${obj.anyItem ? '任意：' + escapeHtml(obj.anyItem.label) + ' ×' + obj.anyItem.count : '可交/可拾取（共 ' + obj.itemIds.length + ' 种）'}: ${names.join('、')}${obj.itemIds.length > 6 ? ' 等' : ''}</div>`);
   }
   const guide = guideOf(task.id);
   const wiki = { type: 'task', id: task.id, en: task.wiki };
@@ -9663,7 +9663,7 @@ function questObjectives(task, mapId, focus = null) {
     if (optionalObjective(o)) tag.prepend('可选 · ');
     const txt = document.createElement('span');
     txt.className = 'quest-obj-text';
-    txt.textContent = o.text || '（无描述）';
+    txt.textContent = o.anyItem ? (o.text || '') + '（任意：' + o.anyItem.label + ' ×' + o.anyItem.count + '）' : o.text || '（无描述）';
     content.append(tag, txt);
     const pickups = complete(entry) ? [] : pendingQuestItemPickups(task, o.id, quest.completedObjectives);
     if (pickups.length) {

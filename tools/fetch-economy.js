@@ -21,6 +21,7 @@ const fs = require('fs');
 const path = require('path');
 const { MODES, UPSTREAM_MODE } = require('../src/game-mode');
 
+const { syncWikiFlea } = require('../src/wiki-flea');
 const REPO = path.join(__dirname, '..');
 const BASE = 'https://json.tarkov.dev';
 const CACHE = path.join(REPO, 'build', 'upstream');
@@ -217,10 +218,19 @@ function priceOf(it) {
     }
   }
 
+  // --wiki-mode=pve --wiki-ids=id1,id2 可定向刷新。离线构建不发额外请求。
+  const ids = arg('wiki-ids', '');
+  let previous = [];
+  try { previous = JSON.parse(fs.readFileSync(OUT, 'utf8')).items || []; } catch {}
+  const updated = await syncWikiFlea(items, previous, {
+    mode: REFRESH || ids ? arg('wiki-mode', 'regular') : null,
+    ids: ids ? new Set(ids.split(',')) : null,
+  });
+  console.log('[wiki] 中文 Wiki 跳蚤行情更新 ' + updated + ' 件');
   const payload = {
     fetchedAt: new Date().toISOString(),
     source: 'json.tarkov.dev (tarkov.dev)',
-    attribution: '物品与价格数据来自 tarkov.dev（https://tarkov.dev），游戏素材版权归 Battlestate Games 所有。',
+    attribution: '跳蚤历史价格及报价数补充自中文 Wiki（www.eftarkov.com），物品与价格数据来自 tarkov.dev（https://tarkov.dev），游戏素材版权归 Battlestate Games 所有。',
     modes: MODES,
     traders,
     categories: [...cats.values()].sort((a, b) => String(a.name).localeCompare(String(b.name), 'zh')),

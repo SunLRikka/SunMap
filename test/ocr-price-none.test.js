@@ -107,6 +107,48 @@ function loadPopup() {
   return { jumps, rows: () => el('rows').innerHTML, emit: (p) => onResult(p), el };
 }
 
+test('布洛芬无需求仍标红，M856 展示 25 级和维和者信任度，任务条件随报价更新', () => {
+  const { fleaAccess } = require('../src/item-demand');
+  const market = require('../renderer/common/flea-market');
+  const purchase = require('../src/backpack-purchase');
+  const economy = require('../data/economy-dump.json');
+  const summary = new Function('require', 'market', 'purchase', 'econFetchedAt', 'traderName', 'ensureQuestCatalog',
+    'const {blockedOnFlea, fleaQuote}=market, {cashOffers,purchaseConditions}=purchase;' +
+    priceSummaryBody() + '\nreturn priceSummary;')(
+      () => require('../data/cash-offer-unlocks.json'), market, purchase, economy.fetchedAt,
+      id => economy.traders[id]?.name || id, () => ({ find: () => ({ name: '任务<一>' }) }));
+  const popup = loadPopup();
+  function render(item, pmcLevel) {
+    popup.emit({ name: item.name, match: summary(item, 'regular'),
+      needs: { rows: [], flea: fleaAccess(item, pmcLevel, false) } });
+    return popup.rows();
+  }
+  const ibu = economy.items.find(x => x.short === '布洛芬');
+  const locked = render(ibu, 17);
+  assert.match(locked, /class="flea-locked">Lv 20 · 跳蚤未解锁/);
+  assert.match(main, /\.flea-locked \{ color: #f87171/);
+  assert.doesNotMatch(locked, /自留/);
+  assert.doesNotMatch(render(ibu, 20), /flea-locked/);
+  const ammo = economy.items.find(x => x.short === 'M856');
+  const rows = render(ammo, 17);
+  assert.match(rows, /Lv 25/);
+  assert.match(rows, /维和者.*信任度 I/);
+  assert.doesNotMatch(rows, /不可交易|无法上架/);
+  assert.equal(fleaAccess({ ...ammo, fleaAllowed: false }, 30).blocked, true);
+  const offer = { t: 'trader', level: 3, taskUnlock: 'task', p: 500 };
+  assert.equal(purchase.purchaseConditions(offer, () => '前置'), '信任度 III · 完成「前置」');
+});
+
+test('F3 参考价、零报价和普通需求不显示带√数量', () => {
+  const popup = loadPopup();
+  popup.emit({ name: '物品', itemId: 'i', match: { offers: 0, referenceBuy: 100, referenceSell: 110 },
+    needs: { inventory: { total: 3, fir: 1, totalRequired: 4, firRequired: 0, remaining: 1 } } });
+  assert.match(popup.rows(), /报价 0.*₽ 100 \/ 110/);
+  assert.match(popup.rows(), /共需 4 · 还缺 1/);
+  assert.doesNotMatch(popup.rows(), /√/);
+  assert.equal(popup.el('inventory-fir').textContent, '');
+});
+
 test('价格口径：跳蚤价只认 last / avg，不再用基准价兜底', () => {
   const body = priceSummaryBody();
   assert.match(body, /if \(p\.last != null\) out\.flea = p\.last;/, '跳蚤价没用 last');
@@ -157,7 +199,7 @@ test('「无」的样式：灰、比价格小一号，并说明原因', () => {
   assert.ok(css, '没有 .row.flea .v.none-v 样式');
   assert.match(css[0], /color:\s*#7c8595/, '「无」不是灰色（别跟金黄色价格混在一起）');
   assert.match(css[0], /font-size:\s*13px/, '「无」的字号应该比价格（15px）小一号');
-  assert.match(main, /title="没有 24h 成交记录，通常是跳蚤市场无法上架/,
+  assert.match(main, /title="暂无跳蚤成交价，交易条件见下方等级/,
     '「无」没有说明原因（玩家会以为是数据没抓到）');
 });
 

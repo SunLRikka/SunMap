@@ -1,9 +1,20 @@
 'use strict';
 
 const { currentPrestigeTask } = require('../renderer/common/prestige-tasks');
+const { blockedOnFlea } = require('../renderer/common/flea-market');
 const indices = new WeakMap();
 const nameKey = name => String(name).normalize('NFKC').replace(/\s*\(PV[EP]\)$/i, '').trim();
 const rank = { fir: 4, plain: 3, key: 2, pool: 1 };
+
+function anyItemGroup(o) {
+  if (!['giveItem', 'findItem'].includes(o.type)) return null;
+  const text = String(o.text || '');
+  if (!(o.itemIds?.length > 1 || /任意|任选/.test(text) || (!o.item && !o.itemIds?.length && /物品[：:]/.test(text)))) return null;
+  const label = text.replace(/^(?:上交|找到|寻找)\s*/, '').replace(/^(?:任意(?:样式的)?|任选)\s*/, '')
+    .replace(/^(?:在)?战局[中内](?:找到|带出)的?\s*/, '').replace(/^物品[：:]\s*/, '')
+    .replace(/\s*\d+\s*个$/, '').trim().replace(/^饮料$/, '饮品') || '物品';
+  return { label, count: o.count || 1, lowDifficulty: /^(?:食物|食品|饮品|医疗物品)$/.test(label) };
+}
 
 function demandIndex(tasks) {
   if (indices.has(tasks)) return indices.get(tasks);
@@ -22,9 +33,11 @@ function demandIndex(tasks) {
       for (const id of new Set((o.requiredKeys || []).flat())) add(id, { task, o, type: 'key' });
       if (!['giveItem','findItem','plantItem','mark','useItem','buildWeapon','sellItem'].includes(o.type)) continue;
       const ids = new Set(o.itemIds?.length ? o.itemIds : [o.item]);
-      const pool = ids.size > 1 || o.itemTotal > 1 || o.optional || /任意|任选/.test(o.text);
-      const fir = o.foundInRaid || o.fir || /战局中找到|战局内找到|战局内带出|found in raid/i.test(o.text);
-      for (const id of ids) add(id, { task, o, type: pool ? 'pool' : fir ? 'fir' : 'plain', fir: !!fir });
+      // itemTotal 是候选种数乘以所需件数，单种物品要两件也会大于一。
+      const group = o.anyItem || anyItemGroup(o);
+      const pool = group || ids.size > 1 || o.optional || /任意|任选/.test(o.text);
+      const fir = o.foundInRaid || o.fir || /战局[中内](?:找到|带出)|found in raid/i.test(o.text);
+      for (const id of ids) add(id, { task, o, type: pool ? 'pool' : fir ? 'fir' : 'plain', fir: !!fir, group });
     }
   }
   const index = { byItem, byId, byName };
@@ -47,11 +60,11 @@ function taskDemands(tasks, itemId, summaryRows, options) {
   const { done, completed, submitted } = options;
   const { byItem, byId, byName } = demandIndex(tasks);
   const rows = new Map(), groups = new Map();
-  function put(task, type, count, fir) {
+  function put(task, type, count, fir, group) {
     if (!task || done.has(task.id) || !taskAllowed(task, options)) return;
     const old = rows.get(task.id);
     if (old && rank[old.category] > rank[type]) return;
-    rows.set(task.id, { name: task.name, questId: task.id, count, fir, category: type,
+    rows.set(task.id, { name: task.name, questId: task.id, count, fir, category: type, ...(group ? { anyItem: group } : {}),
       priority: type === 'pool' ? '可替代' : type === 'key' ? '留一把' : fir ? '优先囤' : '按需囤' });
   }
   for (const entry of byItem.get(itemId) || []) {
@@ -76,7 +89,8 @@ function taskDemands(tasks, itemId, summaryRows, options) {
   for (const entries of groups.values()) {
     const task = entries[0].task;
     const totals = {};
-    for (const { o, type, fir } of entries) {
+    for (const { o, type, fir, group } of entries) {
+      if (options.showEasyFir === false && group?.lowDifficulty && fir) continue;
       if (completed.has(o.id)) continue;
       // 找到与上交常指同一批物资，优先采用上交口径。
       if (o.type === 'findItem' && entries.some(e => e.o.type === 'giveItem' && e.type !== 'key')) continue;
@@ -84,17 +98,18 @@ function taskDemands(tasks, itemId, summaryRows, options) {
       if (count <= 0) continue;
       totals[type] = type === 'key' ? 1 : (totals[type] || 0) + count;
       const old = rows.get(task.id);
-      put(task, type, Math.max(old?.category === type ? old.count : 0, totals[type]), !!fir);
+      put(task, type, Math.max(old?.category === type ? old.count : 0, totals[type]), !!fir, group);
     }
   }
   return [...rows.values()].sort((a,b) => rank[b.category] - rank[a.category]);
 }
 
 function fleaAccess(item, pmcLevel, hasNeeds) {
-  const blocked = item?.types?.includes('noFlea') || item?.fleaAllowed === false;
+  const blocked = !!item && blockedOnFlea(item);
   const buy = blocked ? null : item?.minFlea === 0 ? 15 : item?.minFlea || null;
   const list = blocked ? null : item?.minFleaSell || buy;
-  return { buy, list, blocked, shared: !!buy && !item.minFleaSell, protect: !!(hasNeeds && buy && pmcLevel > 0 && pmcLevel < buy) };
+  const locked = !!buy && pmcLevel > 0 && pmcLevel < buy;
+  return { buy, list, blocked, shared: !!buy && !item.minFleaSell, locked, protect: !!hasNeeds && locked };
 }
 
-module.exports = { taskDemands, fleaAccess };
+module.exports = { taskDemands, fleaAccess, anyItemGroup };
