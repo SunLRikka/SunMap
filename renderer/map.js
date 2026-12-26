@@ -2650,7 +2650,7 @@ async function applyMainState(s) {
   }
   const recentChanged = s.recentBackpack && JSON.stringify(lastMainState?.recentBackpack) !== JSON.stringify(s.recentBackpack);
   lastMainState = s;
-  gameInputUI?.update(s.gameInputHealth);
+  gameInputUI?.update(s.gameInputHealth, s);
   if (s.config) {
     state.cfg.positionedShotDir = s.config.positionedShotDir;
     state.cfg.alwaysShowImport = s.config.alwaysShowImport;

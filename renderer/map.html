@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="common/shot-recognition-panel.css" />
   <link rel="stylesheet" href="common/library-appearance.css" />
   <link rel="stylesheet" href="common/player-bar.css" />
+  <link rel="stylesheet" href="common/tutorials.css" />
   <link rel="stylesheet" href="common/hideout-grid.css" />
   <link rel="stylesheet" href="common/ocr-scan-jobs.css" />
   <link rel="stylesheet" href="common/quest-requirements.css" />
@@ -326,38 +327,48 @@
     </form>
   </dialog>
   <dialog id="tutorial-dialog" aria-labelledby="tutorial-title">
-    <h2 id="tutorial-title">新手教程</h2>
+    <header class="learn-head"><img src="./guides/tasks.png" alt=""><div><small>林瞳阳地图 · 入门手册</small><h2 id="tutorial-title">新手教程</h2></div>
+      <button type="button" id="tutorial-close" aria-label="关闭教程">关闭</button></header>
     <div id="tutorial-list"></div>
     <section id="tutorial-detail"></section>
-    <button type="button" id="tutorial-skip">跳过全部</button>
-    <button type="button" id="tutorial-close">关闭</button>
+    <footer class="learn-buttons"><button type="button" id="tutorial-sources">资料来源与致谢</button>
+      <button type="button" id="tutorial-skip">跳过全部</button></footer>
   </dialog>
 
   <dialog id="game-input-setup" aria-labelledby="game-input-title">
-    <form method="dialog" class="settings settings-section">
-      <h2 id="game-input-title">首次设置 · 战局定位与联机</h2>
-      <div class="hint">选好目录后会立即保存。点「稍后设置」可保留目录，之后从顶部提示继续。</div>
-      <label><b>必填</b> 截图目录 <input id="setup-shots" type="text" readonly /></label>
-      <div class="hint">文档\Escape from Tarkov\Screenshots</div>
-      <div class="hint" id="setup-shots-status"></div>
-      <button id="setup-shots-pick" type="button">选择截图目录…</button>
-      <label><b>必填</b> 游戏日志目录 <input id="setup-logs" type="text" readonly /></label>
-      <div class="hint">Steam 默认路径 …\Escape from Tarkov\build\Logs</div>
-      <div class="hint" id="setup-logs-status"></div>
-      <button id="setup-logs-pick" type="button">选择日志目录…</button>
-      <div class="row">
-        <label><b>必填</b> 游戏内截图键 <input id="setup-shot-key" type="text" placeholder="PrintScreen" readonly /></label>
-        <button type="button" id="setup-shot-key-capture">捕获</button>
-      </div>
-      <div class="hint">默认 PrintScreen，改过键位请点「捕获」后按游戏内截图键。</div>
-      <h3>房间联机 · 可选</h3>
-      <label class="row"><input id="setup-share-pos" type="checkbox" checked /> 加入房间后共享位置与轨迹（推荐）</label>
-      <label class="row"><input id="setup-room" type="checkbox" /> 保存后打开房间设置，填写服务器和房间号</label>
-      <p class="hint warn" id="setup-error" role="status"></p>
-      <div class="row">
-        <button id="setup-later" type="button">稍后设置</button>
-        <button id="setup-confirm" type="button">确认键位并保存</button>
-      </div>
+    <form method="dialog">
+      <header class="learn-head"><img src="./guides/camera.png" alt=""><div><small>首次设置 · 战局定位与联机</small><h2 id="game-input-title">让地图找到你</h2></div>
+        <button id="setup-rescan" type="button">重新检测</button></header>
+      <section class="input-step" id="setup-directories">
+        <h3><i>1</i>找到游戏 <small>选择后立即保存，稍后可继续</small></h3>
+        <div class="setup-paths">
+          <div><label for="setup-logs">游戏日志目录 · 进局切图</label>
+            <div><input id="setup-logs" type="text" readonly /><button id="setup-logs-pick" type="button">选择日志目录…</button></div>
+            <small>Steam 示例　…\Escape from Tarkov\build\Logs</small><strong id="setup-logs-status"></strong></div>
+          <div><label for="setup-shots">截图目录 · 更新位置</label>
+            <div><input id="setup-shots" type="text" readonly /><button id="setup-shots-pick" type="button">选择截图目录…</button></div>
+            <small>文档\Escape from Tarkov\Screenshots</small><strong id="setup-shots-status"></strong></div>
+        </div>
+      </section>
+      <section class="input-step" id="setup-keys">
+        <h3><i>2</i>确认游戏截图键</h3>
+        <div class="setup-key-row"><input id="setup-shot-key" type="text" aria-label="游戏内截图键" placeholder="PrintScreen" readonly />
+          <button type="button" id="setup-shot-key-capture">捕获</button><span>默认 PrintScreen。改过键位？点「捕获」后按游戏里的截图键。</span></div>
+        <label><input type="checkbox" id="setup-delete"> 自动删除已处理的局内截图</label>
+        <small>要保留原图请取消勾选，立即生效。手动导入的原件始终保留。</small>
+      </section>
+      <section class="input-step" id="setup-verify">
+        <h3><i>3</i>验证定位 <small>未进局也可先保存</small></h3>
+        <div id="setup-checks" role="status"><span id="setup-readable"></span><span id="setup-watching"></span><span id="setup-coordinate"></span></div>
+        <p>进局后按一次游戏截图键，地图会显示你的位置和朝向。每截一张更新一次，系统截屏没有坐标。</p>
+      </section>
+      <details id="setup-network" class="input-step"><summary>房间联机 · 可选</summary>
+        <label><input id="setup-share-pos" type="checkbox" checked /> 加入房间后向同房间队友共享位置与轨迹</label>
+        <label><input id="setup-room" type="checkbox" /> 保存后打开房间设置，填写服务器和房间号</label>
+        <small>单人使用无需加入。请只与信任的队友分享房间信息。</small></details>
+      <p class="hint warn" id="setup-error" role="alert"></p>
+      <footer class="learn-buttons"><button id="setup-later" type="button">稍后设置</button>
+        <button id="setup-confirm" class="learn-primary" type="button">确认键位并保存</button></footer>
     </form>
   </dialog>
   <dialog id="settings-dialog">
@@ -894,7 +905,7 @@
           <small>局内提示只看新截图，短暂显示。宝物提示需开启 OCR 和背包估值，门槛为 0 时不提示。</small>
         </fieldset>
       </details>
-      <details class="about-group">
+      <details class="about-group" id="about-sources">
         <summary>项目介绍与素材来源</summary>
         <button type="button" id="about-sponsor">爱发电赞助</button>
         <p class="about-desc">林瞳阳地图 (SunMap) 是《逃离塔科夫》的第三方地图工具，支持截图定位、离线识别与小队协作。</p>
@@ -915,11 +926,12 @@
         <h4>第三方数据与素材说明</h4>
         <ul class="about-feats" id="third-party-sources">
           <li>《逃离塔科夫》及游戏衍生素材的权利归 Battlestate Games 和各自权利人。本项目为独立社区工具，未经 Battlestate Games 认可或背书。</li>
-          <li>Aquamap 与 tarkov-offline-map 是 SunMap 的上游源码项目。 <a href="https://github.com/Watermiao1/Aquamap">来源</a></li>
+          <li>感谢 <a href="https://github.com/Watermiao1/Aquamap">Watermiao1 / Aquamap</a> 和 <a href="https://github.com/NepPure/tarkov-offline-map">NepPure / tarkov-offline-map</a> 的作者与贡献者开放源码。</li>
           <li>tarkov.dev / The Hideout 提供地图点位、物品、任务和经济资料。地图 SVG 另见 tarkov-dev-svg-maps 的上游许可。 <a href="https://github.com/the-hideout/tarkov-dev-svg-maps">来源</a></li>
           <li>kaedeori 提供中文数据、地图配置与瓦片、图标、头像及赛季文件点位和参考截图。 <a href="https://member.kaedeori.com/">来源</a></li>
           <li>逃离塔科夫中文 Wiki 提供任务和剧情说明、条件、攻略与截图，以及地图、Boss、撤离点和赛季特质资料。 <a href="https://www.eftarkov.com/">来源</a></li>
           <li>英文 Escape from Tarkov Wiki 提供撤离条件参考和英文条目链接。 <a href="https://escapefromtarkov.fandom.com/wiki/Escape_from_Tarkov_Wiki">来源</a></li>
+          <li>感谢 TarkovBTR 社区整理线路和站点，资料经 <a href="https://www.eftarkov.com/btr">中文 Wiki 的 BTR 专页</a>收录。游戏素材归 Battlestate Games 所有，攻略与截图归各自权利人所有。本工具为非官方社区项目。</li>
           <li>客户端与房间服务使用 Electron、Socket.IO、ws、uiohook-napi 和其依赖。构建工具与依赖版本见各自锁文件。</li>
           <li>截图识别使用 PP-OCRv5 模型和字典。ONNX 模型经 RapidOCR 分发，字典源自 PaddleOCR。OCR 运行时使用 ONNX Runtime、OpenCV / OpenCvSharp 和 Clipper2，旧版辅助程序也使用 PaddleOCR。Windows 包附带 Microsoft .NET 运行时与 Visual C++ Redistributable，许可证和通知见包内 OCR 第三方通知。</li>
           <li>v3.6.3 后由 SunLRikka 持有版权的新增内容和修改部分适用 MITNC-1.0（MIT + NO CLAUDE）。已按 MIT 发布的代码和上游 MIT 代码继续适用 MIT。第三方代码、模型、Wiki 内容与游戏素材分别适用其上游许可或权利条款。再次使用第三方内容时请依据各来源的适用许可。</li>

@@ -43,6 +43,7 @@ const has = (f) => process.argv.includes(f);
  *   manual —— 需要打包产物 / 真实鼠标 / 你自己的服务端地址，只能手动跑（runner 只列命令）
  */
 const SUITES = [
+  { id: 'tutorials', title: '新手教程、首次定位和跟做', script: 'verify-tutorials.js', kind: 'spawn', group: 'dev', port: 9465, timeoutMs: 150000 },
   // ---------------------------------------------------------------- 自起实例
   {
     id: 'questline-layout', title: '旧任务线排版（长名称 / 紧凑分组 / 字号 / 窄屏 / 交互保留）',

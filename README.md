@@ -12,11 +12,19 @@
 
 **[下载 Windows 免安装版](https://github.com/SunLRikka/SunMap/releases/latest)** · [更新与迁移](#更新与迁移) · [更新日志](CHANGELOG.md) · [反馈问题](https://github.com/SunLRikka/SunMap/issues)
 
-**v3.6.1 亮点**　实验室可切换三层简图，点击撤离点可跳到关联拉闸。画板和尺子用左键绘制、右键落定，Esc 取消。F3 查价支持直接调整物品数量。
+**v3.7.0 新手教程**　点顶栏「教程」，选一节看图，点「带我操作」跟着亮框走。暂停后可以续学，已学完可从「关于 → 重看教程」重新进入。
 
 资料库支持单独调节字号，默认 14 px。制作解锁条件可打开任务详情，BOSS 页可按刷新地图定位。森林的地下 1 层可在楼层菜单中选择。
 
 ## 第一局，先找到自己
+
+首次打开会自动检测目录。「目录可读」说明路径可用，「截图监听中」说明程序正在等待新文件，收到局内坐标后地图才会显示玩家箭头。要保留局内截图，请先取消「自动删除已处理的局内截图」。单人使用可以跳过房间设置。
+
+<img src="renderer/guides/lesson-setup-1.webp" width="660" alt="在首次设置中核对游戏日志和截图目录">
+
+想先熟悉任务流程？搜「油料快车」，勾「搜索全部」，选中任务并切到海关。当前示例中，四处地点任选一处，打开「本图要带 → 放大详情」就能看到需要一个 MS2000 指示器。
+
+<img src="renderer/guides/lesson-carry-3.webp" width="540" alt="海关油料快车携带清单示例">
 
 <img align="right" src="renderer/guides/camera.png" width="108" alt="林瞳阳举起相机">
 
@@ -238,3 +246,7 @@ v3.6.3 后由 SunLRikka 持有版权的新增内容和修改部分适用 MITNC-1
 ## 致谢 / Credits
 
 SunMap 源自 [Aquamap](https://github.com/Watermiao1/Aquamap)。感谢 Aquamap 和上游项目 [tarkov-offline-map](https://github.com/NepPure/tarkov-offline-map) 的作者与贡献者开放源码，为林瞳阳地图的开发打下基础。
+
+感谢 [tarkov.dev / The Hideout](https://tarkov.dev) 提供地图点位、任务、物品和市场资料，感谢 [tarkov-dev-svg-maps](https://github.com/the-hideout/tarkov-dev-svg-maps) 的矢量地图贡献者和 [kaedeori](https://member.kaedeori.com/) 的中文数据、地图瓦片、图标与赛季资料整理者。
+
+感谢[逃离塔科夫中文 Wiki](https://www.eftarkov.com/) 的攻略、截图和剧情资料作者，[英文 Wiki](https://escapefromtarkov.fandom.com/wiki/Escape_from_Tarkov_Wiki) 的撤离资料贡献者，以及整理 [BTR 线路](https://www.eftarkov.com/btr)的 TarkovBTR 社区。感谢 [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) 和 [RapidOCR](https://github.com/RapidAI/RapidOCR) 等开源文字识别项目。游戏与相关素材权利归 Battlestate Games 和各自权利人所有。

@@ -307,7 +307,7 @@ test('资料库可购材料筛选和分节教程从本地存储重开恢复', ()
   const localStorage = { getItem: k => values.get(k), setItem: (k, v) => values.set(k, v) };
   function open() {
     const ctx = { localStorage, document: { getElementById: id => id === 'tutorial-entry' ? ctx.entry : {
-      replaceChildren() {}, append() {} }, createElement: () => ({}) }, entry: {} };
+      replaceChildren() {}, append() {} }, createElement: () => ({ append() {} }) }, entry: {} };
     vm.runInNewContext(part(source, 'function lsGet(', 'function loadCollect()') +
       source.match(/const LS_FLEA_MATERIALS = [^;]+;/)[0] +
       'this.state = {' + source.match(/onlyFleaMaterials: lsGet[^\n]+/)[0] + '};' +

@@ -28,6 +28,7 @@ function bindKeyInput(input, button, save) {
     onCaptured(code) {
       showKey(input, code);
       if (save) void save();
+      else input.dispatchEvent(new Event('key-captured'));
     },
   });
 }
@@ -61,20 +62,73 @@ export function initGameInputUI({ api, openSettings, openDir, getConfig, openRoo
     showKey(setupKey, snapshot?.key);
   }
 
+  const cleanup = $('setup-delete');
+  let watching = false, located = false;
+  function verify(snapshot) {
+    const readable = snapshot?.shots.status === 'ok' && snapshot?.logs.status === 'ok';
+    for (const [id, ok, yes, no] of [
+      ['readable', readable, '目录可读', '检查目录'],
+      ['watching', watching, '截图监听中', '等待监听'],
+      ['coordinate', located, '已收到坐标', '等待局内截图'],
+    ]) {
+      const el = $('setup-' + id);
+      el.textContent = (ok ? '✓ ' + yes : '○ ' + no);
+      el.classList.toggle('ready', ok);
+    }
+  }
+  cleanup.onchange = async () => {
+    cleanup.disabled = true;
+    try {
+      const cfg = await api.setConfig({ autoDeleteScreenshots: cleanup.checked });
+      getConfig().autoDeleteScreenshots = cleanup.checked = cfg.autoDeleteScreenshots;
+      $('set-auto-delete').checked = cleanup.checked;
+    } catch (problem) {
+      cleanup.checked = !cleanup.checked;
+      error.textContent = problem.message;
+    } finally { cleanup.disabled = false; }
+  };
+  async function detectMissingPaths() {
+    const found = await api.scanGameInput();
+    const patch = {};
+    if (!health?.logs.path && found.logsPath) patch.logsPath = found.logsPath;
+    if (!health?.shots.path && found.screenshotsPath) patch.screenshotsPath = found.screenshotsPath;
+    if (Object.keys(patch).length) await api.setConfig(patch);
+    await check();
+  }
+  $('setup-rescan').onclick = async () => {
+    try {
+      await detectMissingPaths();
+      error.textContent = '已重新检测。已选路径会保留，需要时请手动更换。';
+    } catch (problem) { error.textContent = problem.message; }
+  };
+
   function showSetup(snapshot) {
     if (setup.open) return;
     applySetup(snapshot);
+    cleanup.checked = !!getConfig().autoDeleteScreenshots;
+    verify(snapshot);
     $('setup-share-pos').checked = getConfig().room?.sharePos !== false;
     $('setup-room').checked = false;
     error.textContent = '';
     setup.showModal();
+    setup.scrollTop = 0;
   }
 
-  function update(next) {
+  function update(next, state) {
+    if (state) {
+      if (state.shotWatcherStatus) watching = state.shotWatcherStatus.state === 'watching';
+      if ('position' in state) located = Boolean(state.position && state.positionAt);
+    }
+    if (setup.open) verify(next || health);
     if (!next) return;
     const signature = JSON.stringify(next);
     if (signature === healthSignature) return;
     health = next;
+    if (setup.open) {
+      const saved = setupKey.dataset.code;
+      applySetup(next);
+      showKey(setupKey, saved);
+    }
     healthSignature = signature;
     $('set-game-input-status').textContent = [
       `日志目录 ${statusText[next.logs.status]}`,
@@ -117,9 +171,9 @@ export function initGameInputUI({ api, openSettings, openDir, getConfig, openRoo
         if (problem) throw new Error(problem);
         await api.setConfig({ [name === 'logs' ? 'logsPath' : 'screenshotsPath']: picked.path });
         await check();
-        const savedKey = setupKey.dataset.code;
-        applySetup(health);
-        showKey(setupKey, savedKey);
+        if (health.shots.status === 'ok' && health.logs.status === 'ok') {
+          field.dispatchEvent(new Event('directories-ready'));
+        }
         error.textContent = '';
       } catch (problem) { error.textContent = problem.message; }
     };
@@ -158,6 +212,7 @@ export function initGameInputUI({ api, openSettings, openDir, getConfig, openRoo
       try { localStorage.removeItem(laterKey); } catch {}
       getConfig().room = result.room;
       complete('setup');
+      setup.dispatchEvent(new Event('setup-saved'));
       if ($('setup-room').checked) openRoom();
       await check();
     } catch (problem) { error.textContent = problem.message; }
@@ -186,12 +241,7 @@ export function initGameInputUI({ api, openSettings, openDir, getConfig, openRoo
   $('set-open-game-setup').onclick = async () => {
     const status = $('set-game-input-status');
     try {
-      const found = await api.scanGameInput();
-      const patch = {};
-      if (!health?.logs.path && found.logsPath) patch.logsPath = found.logsPath;
-      if (!health?.shots.path && found.screenshotsPath) patch.screenshotsPath = found.screenshotsPath;
-      if (Object.keys(patch).length) await api.setConfig(patch);
-      await check();
+      await detectMissingPaths();
       $('settings-dialog').close();
       showSetup(health);
     } catch (problem) { status.textContent = problem.message; }

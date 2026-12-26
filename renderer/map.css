@@ -2190,13 +2190,6 @@ body.bigmap #bigmap-floors button.active {
 .mixed-group > label { font-weight: 600; color: var(--accent); font-size: 14px; }
 .mixed-group > small { display: block; overflow-wrap: anywhere; }
 #quest-shot-dialog .qs-actions { position: sticky; bottom: 0; background: var(--panel); padding-block: 8px; z-index: 2; }
-#game-input-setup b { color: #fbbf24; background: #fbbf2412; padding: 2px 5px; border-radius: 3px; }
-#tutorial-dialog { width: min(510px, 90vw); }
-#tutorial-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-block: 16px; }
-#tutorial-list button { padding: 10px; text-align: left; }
-#tutorial-detail:not(:empty) { background: var(--panel2); margin-bottom: 12px; padding: 14px; line-height: 1.6; }
-#tutorial-entry { color: var(--accent); }
-#tutorial-entry[hidden], #tutorial-skip[hidden] { display: none; }
 .quest-search label { white-space: nowrap; font-size: 12px; cursor: pointer; }
 .trader-shot-panel .player-status-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .trader-shot-panel .player-review-source { padding: 6px 0; border-bottom: 1px solid var(--line); }
