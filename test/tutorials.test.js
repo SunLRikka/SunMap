@@ -29,3 +29,17 @@ test('教程入口不替玩家提交或绕过识别离开守卫', () => {
   assert.match(src,/\.removeEventListener\(/);
   assert.equal(tutorialStep(null,'bad'),0);
 });
+
+test('日志同步是任务的默认来源，勾选、截图和完成按钮只用于补记', () => {
+  const steps = id => lessons.find(([key]) => key === id)[4];
+  const setup = steps('setup')[0].text;
+  const tasks = steps('tasks').map(s => s.text).join(' ');
+  for (const label of ['切图', '接取', '完成', '失败', '截图文件名']) assert.ok(setup.includes(label), label);
+  for (const label of ['自动勾选', '日志识别任务', '重新读取', '无需', '漏记', '失败后重新接取']) {
+    assert.ok(tasks.includes(label), label);
+  }
+  assert.match(steps('scan')[1].text, /角色页.*进行中.*商人页/);
+  const html = fs.readFileSync(path.join(__dirname, '../renderer/map.html'), 'utf8');
+  assert.match(html, /<b>任务清单<\/b>[^<]*接取、完成和失败/);
+  assert.match(html, /for="setup-logs"[^>]*>[^<]*切图[^<]*任务同步/);
+});

@@ -61,7 +61,7 @@
       <button id="btn-goon" title="三狗追踪：eftarkov 玩家最新上报（本地 / 线上）">三狗报告</button>
       <button id="btn-mini" class="toggle" title="显示/隐藏圆形小地图">小地图雷达</button>
       <button id="btn-legend" class="toggle active" title="标记点图例，可配置图钉显示">图例</button>
-      <button id="btn-quests" class="toggle active" title="任务栏：搜索/勾选任务，勾选的任务地点会画在地图上">任务栏</button>
+      <button id="btn-quests" class="toggle active" title="查看日志同步的任务、搜索目标或手动补记">任务栏</button>
       <button id="btn-measure" class="toggle" title="尺子 · 左键取两点，右键落定，Esc 清除">尺子</button>
       <button id="btn-draw" class="toggle" type="button" aria-expanded="false" aria-controls="anno-bar">画板</button>
       <button id="btn-route" class="toggle" aria-pressed="false" title="按直线距离排序本图任务点">规划顺路路线</button>
@@ -203,7 +203,7 @@
         <span class="quest-title">任务</span>
         <div class="quest-head-actions">
           <button id="questline-open" title="按系列和前置关系查看任务，可逐项或整条标记完成">任务线</button>
-          <button id="story-open" title="查看章节，手动勾选或用截图补记进度">剧情</button>
+          <button id="story-open" title="查看章节和已同步的关联步骤，手动或用截图补记进度">剧情</button>
           <button id="quest-carry-only-open" type="button" title="折叠上方任务列表">仅看要带</button>
         </div>
         <button id="quest-close" title="收起任务栏">×</button>
@@ -342,7 +342,7 @@
       <section class="input-step" id="setup-directories">
         <h3><i>1</i>找到游戏 <small>选择后立即保存，稍后可继续</small></h3>
         <div class="setup-paths">
-          <div><label for="setup-logs">游戏日志目录 · 进局切图</label>
+          <div><label for="setup-logs">游戏日志目录 · 切图与任务同步</label>
             <div><input id="setup-logs" type="text" readonly /><button id="setup-logs-pick" type="button">选择日志目录…</button></div>
             <small>Steam 示例　…\Escape from Tarkov\build\Logs</small><strong id="setup-logs-status"></strong></div>
           <div><label for="setup-shots">截图目录 · 更新位置</label>
@@ -434,7 +434,7 @@
               <button type="button" id="set-shots-pick" title="选择文件夹">选择文件夹…</button>
               <button type="button" id="set-shots-open" title="在资源管理器里打开这个目录">打开文件夹</button>
             </div>
-            <div class="hint">日志用于识别战局和任务。手动截图后，从文件名读取坐标。</div>
+            <div class="hint">游戏日志用于切图和判断游戏模式。「日志识别任务」默认开启，按模式同步接取、完成和失败。位置和朝向来自游戏截图文件名。</div>
             <div class="row">
               <label>游戏内截图键 <input id="set-game-shot-key" type="text" placeholder="PrintScreen" readonly /></label>
               <button type="button" id="set-game-shot-key-capture">捕获</button>
@@ -461,12 +461,12 @@
             <label class="row">快撤不掉预警 <select id="set-raid-warning"><option value="dynamic">动态（直线预计用时 + 90 秒）</option><option value="fixed">固定（低于 5 分钟）</option><option value="off">关闭</option></select></label>
             <label class="row"><input type="checkbox" id="set-keep-trail" /> 保留上一局轨迹复盘</label>
             <details class="raid-minutes-settings"><summary>各图战局时长（分钟，下局生效）</summary><div id="raid-minutes"></div><button type="button" id="raid-minutes-reset">恢复默认时长</button></details>
-            <div class="hint">已解析坐标的局内截图会在处理结束后清理。</div>
+            <div class="hint">开启自动删除后，含坐标的局内截图处理后会清理。弹窗收集的游戏截图复制成功后也会清理，手动导入的原件始终保留。</div>
             <hr class="sec-split" />
             <div class="ql-ctl">
               <label class="row"><input type="checkbox" id="show-trader" /> 任务详情显示商人头像</label>
               <button type="button" id="set-log-sync" class="ql-sync active" title="日志识别任务：自动读游戏日志里的任务通知来同步任务栏和任务线。点一下可暂停/恢复">日志识别任务：开</button>
-              <button type="button" id="set-log-refresh" title="立刻重新扫一遍日志（换过目录、改过文件后点这个）">重新读取</button>
+              <button type="button" id="set-log-refresh" title="重新读取近期任务通知，补记任务进度">重新读取</button>
               <button type="button" id="settings-profile-link">前往角色与档案设置 →</button>
             </div>
             <div class="hint" id="set-log-state" role="status" aria-live="polite">等待任务日志…</div>
@@ -908,16 +908,16 @@
       <details class="about-group" id="about-sources">
         <summary>项目介绍与素材来源</summary>
         <button type="button" id="about-sponsor">爱发电赞助</button>
-        <p class="about-desc">林瞳阳地图 (SunMap) 是《逃离塔科夫》的第三方地图工具，支持截图定位、离线识别与小队协作。</p>
+        <p class="about-desc">林瞳阳地图 (SunMap) 是《逃离塔科夫》的第三方地图工具，支持日志同步任务、截图定位、离线识别与小队协作。</p>
         <ul class="about-feats">
-          <li><b>日志识图</b>：启动游戏后会自动识别你所在的图；局内按 <b>你绑定的键</b> 即可在图上定位</li>
+          <li><b>日志识图与截图定位</b>　进局时根据游戏日志自动切图。按<b>游戏截图键</b>后，从截图文件名读取位置和朝向。</li>
           <li><b>悬浮小地图</b>：可拖动的圆形雷达置顶在游戏上，支持滚轮缩放与点击穿透</li>
           <li><b>标记与图例</b>：撤离点 / Boss / 钥匙锁 / 物资箱等分类开关，还能按大类只留图标不显示文字</li>
-          <li><b>任务清单</b>：搜索勾选任务，把目标地点画在地图上，并查看中文任务描述、攻略与截图</li>
-          <li><b>资料库</b>：离线查物品价格、弹药、防具、钥匙、藏身处与制作 / 交换、BOSS</li>
+          <li><b>任务清单</b>　默认按模式同步日志中的接取、完成和失败通知。点任务名看目标，缺记录时可手动或用截图补记。</li>
+          <li><b>资料库</b>　离线查物品、弹药、防具、钥匙、藏身处、制作、交换和 Boss。价格以最近一次可用报价为准。</li>
           <li><b>手动标注</b>：画笔 / 路径 / 直线 / 箭头 / 椭圆 / 矩形，按地图保存</li>
-          <li><b>房间联机</b>：填自己的服务器地址，与队友同步位置、标注、任务和「我已带」状态（可选）</li>
-          <li><b>离线识别</b>：查看撤离点、背包估值与商人等级，核对后再导入库存</li>
+          <li><b>房间联机</b>　与队友填相同的服务器、端口和房间号。按需共享位置、标注、任务和「我已带」状态。</li>
+          <li><b>离线识别</b>　支持撤离点识别与背包估值。用「截图识别」可连续收集或手动导入任务、剧情、商人、仓库和藏身处截图。请逐组核对，确认库存会全量覆盖当前记录。</li>
         </ul>
         <div class="about-row">
           <span class="about-label">本项目地址</span>

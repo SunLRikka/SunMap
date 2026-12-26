@@ -20,11 +20,22 @@ async function run() {
     fs.mkdirSync(logs);
     const stamp = new Date(Date.now() - new Date().getTimezoneOffset() * 60000 - 120000).toISOString().slice(0, 23).replace('T', ' ');
     fs.writeFileSync(path.join(logs, session + ' application_000.log'), [
+      'Session mode: Pve',
       'scene preset path:maps/customs_preset.bundle rcid:bigmap.scenespreset.asset',
       "TRACE-NetworkGameCreate profileStatus: 'Location: bigmap, Sid: server-raid-123, Side: Usec'",
       'GameSpawned:73(0.5) real:82.94(0.59) diff:9.94',
       'GameStarted:110.54(11.72) real:121.37(12.02) diff:10.83',
     ].map(msg => stamp + '|1.1.5.1.47473|Info|application|' + msg + '\n').join(''));
+    const notices = path.join(logs, session + ' push-notifications_000.log');
+    fs.writeFileSync(notices, '');
+    const notifyTask = (id, type, suffix) => {
+      const eventId = 'tutorial-' + type;
+      fs.appendFileSync(notices, JSON.stringify({
+        type: 'new_message', eventId, dialogId: '54cb50c76803fa8b248b4571',
+        message: { type, dt: Math.floor(Date.now() / 1000), _id: eventId,
+          templateId: id + ' ' + suffix, text: 'quest started', hasRewards: type === 12 },
+      }, null, 2) + '\n');
+    };
     const shots = profile.path('Screenshots');
     fs.renameSync(profile.shots, shots);
     const config = JSON.parse(profile.read('settings.json'));
@@ -96,8 +107,17 @@ async function run() {
     await ready('!!el(".quest-check-hit input")');
     await ready('el(".learn-tip")?.dataset.step === "2"');
     await snap('search','#quest-list');
-    if (!await ev('el(".quest-check-hit input").checked')) await click('.quest-check-hit input');
-    await ready('!!el(".quest-row.checked")');
+    // 用真实通知路径验收，避免教程把已自动接取的任务教成再次手动勾选。
+    const taskId = await ev('window.__quest.dump.tasks.find(t => t.name === "油料快车").id');
+    assert.match(taskId, /^[a-f0-9]{24}$/);
+    const row = '.quest-row[data-task-id="' + taskId + '"]';
+    const selected = 'el(' + JSON.stringify(row) + ')';
+    await ready(selected + ' && !' + selected + '.classList.contains("checked")');
+    notifyTask(taskId, 10, 'description');
+    await ready(selected + '?.classList.contains("checked")');
+    await ready('el(".learn-tip").textContent.includes("已接取，无需补勾")');
+    await click('.learn-tip .learn-primary');
+    await ready('el(".learn-tip")?.dataset.step === "3"');
     await click('.quest-row.checked .quest-row-name');
     await ev('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}))');
     await snap('tasks','.quest-row.checked');
@@ -161,6 +181,8 @@ async function run() {
     await inGuide('scan','#quest-shot-add');
     await click('#quest-shot-dialog [data-action="close"]');
     await ready('!el("#quest-shot-dialog").open');
+    notifyTask(taskId, 12, 'successMessageText');
+    await ready('window.__questLine.done.has("' + taskId + '") && !window.__quest.checked.has("' + taskId + '")');
     await click('#btn-about');
     await snap('about','#about-dialog');
     await click('#about-tutorials');

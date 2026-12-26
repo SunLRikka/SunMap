@@ -9,45 +9,45 @@ export function directoryError(kind, path) {
 // 图解和跟做共用同一组步骤。所有写操作交给原控件和原有的确认、离开守卫。
 const step = (title, text, target, event = 'click', ready = '') => ({ title, text, target, event, ready });
 const scan = '#quest-shot-dialog ';
-const openScan = step('打开截图识别', '在地图顶栏点「截图识别」。需要批量录入时，可把不同页面的截图放在一起。', '#quest-shot-add', 'click', '#quest-shot-dialog[open]');
+const openScan = step('打开截图识别', '在地图顶栏点「截图识别」。任务日志不全时可用截图补录。多种页面可一起导入。', '#quest-shot-add', 'click', '#quest-shot-dialog[open]');
 const review = step('核对后再决定', '按分类逐组核对，检查数量和漏识别项。仓库会全量覆盖记录，没拍全请取消。是否应用由你决定。', scan + '[data-action="apply"]', 'read');
 export const lessons = [
   ['setup', '定位与房间联机', 'room', '找到你的位置，再和队友会合', [
-    step('核对两个目录', '日志决定进局切到哪张图，截图文件名提供坐标。要选 Logs 和 Screenshots 本身。目录错误时点「选择」更换。', '#setup-directories', 'directories-ready'),
+    step('核对两个目录', '选 Logs，进局自动切图，默认还会按模式同步任务接取、完成和失败。选 Screenshots，地图从游戏截图文件名读取位置和朝向。', '#setup-directories', 'directories-ready'),
     step('用游戏里的截图键', '默认 PrintScreen，改过就点「捕获」再按实际按键。要保留局内截图，请取消自动删除。', '#setup-keys', 'key-captured'),
     step('按需开启房间共享', '展开房间联机，核对是否分享位置与轨迹。仅和信任的队友共用房间；单人可跳过。', '#setup-network', 'toggle'),
     step('保存后进局验证', '确认两项可读取，保存后进局按游戏截图键。等底栏显示监听中，新截图会更新箭头和朝向。', '#setup-confirm', 'setup-saved'),
     step('打开小地图雷达', '点顶栏「小地图雷达」查看周围和路线。位置随新截图刷新，游戏内移动后再截一张。', '#btn-mini', 'click', '#btn-mini.active'),
   ]],
-  ['tasks', '录入任务', 'tasks', '从任务名找到地图上的目标', [
-    step('搜索正在做的任务', '在任务栏输入任务名，例如「油料快车」。若只显示已勾选的任务，下一步打开「搜索全部」。', '#quest-q', 'input'),
-    step('找不到？搜索全部', '保留关键词，勾选「搜索全部」暂时绕过地图、等级和商人筛选。', '#quest-search-all', 'change', '#quest-search-all:checked'),
-    step('勾选目标任务', '在搜索结果中勾选你接取的任务。海关「油料快车」有多个备选油罐车，只需要标记其中一辆。', '.quest-row:not(.checked) .quest-check-hit input', 'change'),
-    step('展开目标', '点击已勾选的任务名，查看目标与地点。切到对应地图即可看到任务区域，点击标记查看攻略。', '.quest-row.checked .quest-row-name'),
-    step('完成后再标记', '游戏内交付后再点完成。这里只需认清按钮，不要为了练习改动进度。', '.quest-row.checked .quest-row-done', 'read'),
+  ['tasks', '录入任务', 'tasks', '日志自动同步，漏掉的再补录', [
+    step('先查自动同步的任务', '游戏里接任务后，地图读到接取通知会自动勾选。在任务栏搜「油料快车」试试。没找到？保留关键词，下一步打开「搜索全部」。', '#quest-q', 'input'),
+    step('找不到？搜索全部', '输入关键词后，勾「搜索全部」可跨筛选查找。若状态没同步，核对游戏模式，在「设置 → 常用 → 目录」确认「日志识别任务」已开，再点「重新读取」。', '#quest-search-all', 'change', '#quest-search-all:checked'),
+    step('缺记录时再补勾', '已勾选的无需再点。游戏里已接但地图漏记，或失败后重新接取时，可手动勾选或用「截图识别 → 任务」补录。', '#quest-list .quest-row .quest-check-hit input', 'change'),
+    step('展开目标', '点已接取的任务名看目标和地点。「油料快车」只需在海关标记任意一辆油罐车。点地图标记查看攻略。', '.quest-row.checked .quest-row-name'),
+    step('交付后看同步结果', '游戏里交付后，地图读到完成通知会自动标记并取消勾选。失败也会单独记录。只有漏记时才手动点「完成」，练习时请勿改动进度。', '.quest-row.checked .quest-row-done, .quest-row-done.on', 'read'),
   ]],
   ['scan', '截图识别', 'camera', '多张收集，逐组核对', [
     openScan,
-    step('选自动分类或单项', '混合截图选「自动分类」。只识别任务时选「任务」，截全任务名称和左侧列表。', '#qs-tab-auto', 'click', '#qs-tab-auto[aria-selected="true"]'),
+    step('选自动分类或单项', '混合页面选「自动分类」。单独选「任务」时，角色页只识别进行中，需补已完成或失败时选商人页，截全左侧列表。', '#qs-tab-auto', 'click', '#qs-tab-auto[aria-selected="true"]'),
     step('连续截图或导入', '开始收集后，在游戏中逐页截图，或用「导入截图」多选本地图片。手动导入无需开启目录监听。', scan + '[data-action="import"]', 'click'),
     step('检查缩略图再识别', '收集完成后点「开始识别」，等待处理完成。没有图片时可先看图解。', scan + '[data-action="scan"]'),
     review,
   ]],
   ['carry', '本图要带', 'pack', '进局前核对钥匙和任务物资', [
-    step('切到任务地图', '先勾选一项需要物资的任务，例如「油料快车」，再从地图下拉框选择海关。', '#map-select', 'change'),
+    step('切到任务地图', '在任务栏确认「油料快车」已接取，再从地图下拉框选择海关。日志已同步的任务无需重复勾选。', '#map-select', 'change'),
     step('看清单和缺口', '在任务栏底部找到「本图要带」，点「放大详情」。缺少清单时检查地图、勾选和是否已经完成。', '#qcarry-details-open', 'click', '#qcarry-details[open]'),
     step('查钥匙或物品', '点名称可复制，点图标看资料。核对所需数量、钥匙与队友已带情况，缺的再准备。', '#qcarry-details-body .carry-name'),
     step('装包后标记', '确认物品在背包里再点「我已带齐」。多件物品可按实际填写数量，误点可撤销。', '#qcarry-details-body', 'read'),
   ]],
   ['story', '剧情进度', 'story', '按章节核对分支与前置条件', [
     step('进入剧情页', '在任务栏上方打开「剧情」。先核对当前游戏模式，避免记到另一份进度。', '#story-open', 'click', '#story-dialog[open]'),
-    step('选章节，核对分支', '点击你在做的章节，核对当前分支和未完成的主要目标。没有把握的步骤先留空。', '.story-card', 'click', '#story-detail:not(.hidden)'),
+    step('选章节，核对分支', '日志可以补记关联任务已完成的剧情步骤。点开章节，核对当前分支和未完成目标，没有把握的步骤先留空。', '.story-card', 'click', '#story-detail:not(.hidden)'),
     step('识别剧情截图', '在游戏中让章节名和未完成目标同屏。在剧情页点「截图识别」，选「剧情进度」收集或导入。', '#story-scan', 'click', '#qs-tab-story[aria-selected="true"]'),
     step('确认补记范围', '识别器可能推断已完成的前置步骤。先取消不确定的项目，再自行确认补记。', scan + '[data-action="apply"]', 'read'),
   ]],
   ['price', '查价与库存', 'gear', '看价格、任务需求与带勾数量', [
     step('打开设置', '点「设置」进入「常用」，检查识物功能。', '#btn-settings', 'click', '#settings-dialog[open]'),
-    step('检查识物和快捷键', '开启「识物与资料库刷新」。在游戏中指向物品按查价键（默认 F3），核对跳蚤等级、价格时间和任务需求。', '#set-ocr-enabled', 'change', '#set-ocr-enabled:checked'),
+    step('检查识物和快捷键', '确认「识物与资料库刷新」已开。游戏中指向物品，等名称显示后按查价键（默认 F3），查看报价时间、跳蚤等级和任务需求。', '#set-ocr-enabled', 'change', '#set-ocr-enabled:checked'),
     step('回到地图', '改动即时保存。关闭设置，准备从截图同步库存。', '#settings-close'),
     openScan,
     step('切到仓库物品', '打开仓库和容器，逐屏截全要保留的物品，或手动导入。重复和漏拍都可能影响总数。', '#qs-tab-stash', 'click', '#qs-tab-stash[aria-selected="true"]'),
@@ -193,7 +193,12 @@ export function mountTutorials(config, openSetup) {
           node.showPopover();
         }
       }
-      const next = [...document.querySelectorAll(current.target)].find(el => top.contains(el) && visible(el));
+      let next = [...document.querySelectorAll(current.target)].find(el => top.contains(el) && visible(el));
+      // 日志已勾选的任务不能再引导玩家点一次，也不能改指列表里的下一项。
+      const row = next?.matches('.quest-check-hit input') && next.closest('.quest-row');
+      const synced = row && next.checked;
+      const completed = row && row.querySelector('.quest-row-done.on');
+      if (completed || synced) next = row.querySelector('.quest-row-name');
       if (next && next !== target) next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       target = next;
       const rect = target?.getBoundingClientRect();
@@ -203,7 +208,9 @@ export function mountTutorials(config, openSetup) {
       if (open) {
         hint = top === document.body && ['tasks','carry','story'].includes(id) ? '展开任务栏，准备好对应任务。也可以看图解或跳到下一步。'
           : '请先打开对应页面或完成上一步。暂无样本时可看图解或点下一步。';
-      } else if (current.ready && document.querySelector(current.ready)) hint = '这一步已就绪，可直接点下一步。';
+      } else if (completed) hint = '这项任务已完成。想看当前目标，请改搜正在做的任务。';
+      else if (synced) hint = '已接取，无需补勾。点下一步查看目标。';
+      else if (current.ready && document.querySelector(current.ready)) hint = '这一步已就绪，可直接点下一步。';
       if (reason.textContent !== hint) reason.textContent = hint;
       const width = tip.offsetWidth, height = tip.offsetHeight;
       const clamp = (v, max) => Math.max(10, Math.min(v, max - 10));
