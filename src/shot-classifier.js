@@ -7,8 +7,12 @@ function classifyShot(text, grid = false) {
   const s = String(text || '').normalize('NFKC').replace(/\s/g, '').toLowerCase();
   // 底部导航同时有交易、角色、藏身处，不能用单个导航词判断当前页。
   if (/主要目标|主线目标|mainobjectives|可选目标/.test(s) && /章节|剧情|chapter|storyline/.test(s)) return 'story';
+  // 交易页上方也会有一整排商人头像，先判断商人任务的专有控件。
+  if (/显示已完成|显示未解锁/.test(s) && /行动任务|核心任务|准备就绪|进行中/.test(s)) return 'trader';
   if (/商人总览|traderoverview/.test(s) || traders.filter(re => re.test(s)).length >= 3 &&
       /声望|忠诚|信誉|standing|loyalty|商人|traders|[+-]?\d[.,]\d\d/.test(s)) return 'traders';
+  // 滚动到底栏右侧后，发电机、工作台等早期设施可能全部在屏外。
+  if (/建造条件|升级条件/.test(s) && /圣诞树|太阳能|情报中心|武器架|图书馆|比特币矿/.test(s)) return 'hideout';
   if (/已建成|未建造|已建造|待建造|已建区|builtareas/.test(s) ||
       [/发电机|generator/, /工作台|workbench/, /医疗站|medstation/, /通风|vents/, /卫生间|lavatory/].filter(re => re.test(s)).length >= 2) return 'hideout';
   if (/任务|quests|tasks/.test(s) && /接受任务|交付任务|完成任务|任务奖励|任务详情|acceptquest|finishquest/.test(s)) return 'trader';

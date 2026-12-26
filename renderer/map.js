@@ -46,6 +46,7 @@ import { buildQuestGraph, graphIdsFor, layoutQuestGraph, edgePath, inferDoneFrom
 import { burstFireworks, centerOf } from './common/fireworks.js';
 import './common/prestige-tasks.js';
 import { createPrestigePanel } from './common/prestige-panel.js';
+import { mountOperations, operationReview, canApplyTasks } from './common/operation-tasks.js';
 import { QUEST_MODES, normMode, loadProgressByMode, serializeByMode, reconcileQuestConflicts, objectiveCount, saveObjectiveCount } from './common/quest-progress.js';
 import { blockedQuestObjectives, pendingQuestItemPickups, questItemPickupMaps } from './common/quest-item-dependencies.mjs';
 import { taskBlockedOnMap } from './common/quest-filter.js';
@@ -4571,6 +4572,7 @@ function applyQuestProgress(mode) {
   if (!quest.byMode) quest.byMode = loadProgressByMode((state.cfg && state.cfg.quests) || {});
   const p = quest.byMode[m];
   quest.progressMode = m;
+  quest.operations?.sync();
   quest.checked = p.checked;
   if (quest.sessionMode !== m) {
     quest.sessionMode = m;
@@ -5201,7 +5203,7 @@ function qsRenderMode() {
 }
 
 /** 识别结果列表：改了什么 + 存疑的（存疑的一律不动，交给用户自己看） */
-function qsRenderResult(res, changes, el = $('#qs-status')) {
+function qsRenderResult(res, changes, el = $('#qs-status'), onChange = qsUpdateActions) {
   if (!el) return;
   el.className = 'qs-status';
   el.innerHTML = '';
@@ -5209,13 +5211,14 @@ function qsRenderResult(res, changes, el = $('#qs-status')) {
   const trader = res.mode === 'trader';
   const bs = res.byStatus || {};
   const head = document.createElement('div');
-  head.className = n ? 'ok' : 'warn';
-  head.textContent = `识别 ${res.images} 张 · 命中 ${n} 个任务`
-    + (trader
+  head.className = n || res.operations?.length ? 'ok' : 'warn';
+  head.textContent = `识别 ${res.images} 张` + (n ? ` · 普通任务 ${n} 个` : '')
+    + (!n ? '' : trader
       ? `（进行中 ${bs.active || 0} · 已完成 ${bs.done || 0} · 失败 ${bs.failed || 0} · 状态未定 ${bs.unknown || 0}）`
       : '（加进任务栏）')
     + (res.failed ? ` · ${res.failed} 张没识别出字` : '');
   el.appendChild(head);
+  if (trader) operationReview(el, res, changes, onChange);
 
   if (n) {
     const ul = document.createElement('ul');
@@ -5236,7 +5239,7 @@ function qsRenderResult(res, changes, el = $('#qs-status')) {
     if (!changes) groupScanRows(ul, [...ul.children]);
     el.appendChild(ul);
   }
-  if (trader && changes) {
+  if (trader && n && changes) {
     const sync = document.createElement('div');
     sync.className = 'ok';
     sync.textContent = `已同步任务线：标记已完成 ${changes.doneMarked.length} 个、失败 ${changes.failedMarked.length} 个，`
@@ -5263,7 +5266,7 @@ function qsRenderResult(res, changes, el = $('#qs-status')) {
     }
     el.appendChild(ul);
   }
-  if (!n && !(res.ambiguous || []).length) {
+  if (!n && !res.operations?.length && !res.operationSkipped && !res.operationIncomplete && !(res.ambiguous || []).length) {
     const tip = document.createElement('div');
     tip.className = 'bad';
     tip.textContent = trader
@@ -5330,7 +5333,8 @@ function qsOptions() {
     files: stash ? stashState.selected : files.length,
     collected: stash ? stashState.files : files.length,
     count: questShot.storyPreview?.selected.size,
-    canApply: tab === 'auto' ? questShot.mixed?.canApply() === true : stash ? stashState.canApply : tab === 'traders' ? questShot.traderResults : true,
+    canApply: tab === 'auto' ? questShot.mixed?.canApply() === true : stash ? stashState.canApply : tab === 'traders' ? questShot.traderResults :
+      tab === 'task' && questShot.stage === 'review' ? canApplyTasks(questShot.review?.result) : true,
     ready: questShot.jobs?.get(qsJobEntry(tab))?.phase === 'ready',
   };
 }
@@ -5354,6 +5358,7 @@ function qsUpdateActions() {
 }
 
 async function qsActivateEntry(requestedMode) {
+  if (questShot.tab === 'task' && requestedMode === 'trader') qsRememberTaskMode('trader');
   if (questShot.tab === 'traders') {
     await qsStartCapture();
     questShot.traderResults = false;
@@ -5440,6 +5445,7 @@ async function qsSwitchMode(mode) {
 
 /** watcher 由两套捕获共享：先等待旧面板释放，再启动新面板。 */
 async function qsSwitchTab(tab, requestedMode) {
+  if (tab === 'task' && questShot.tab === tab && requestedMode === 'trader') return qsSwitchMode(requestedMode);
   if (!Object.hasOwn(RECOGNITION_TABS, tab) || (tab === questShot.tab && (tab !== 'traders' || !requestedMode)) ||
       !qsMayLeave('switch')) return;
   questShot.switching = true;
@@ -5497,6 +5503,8 @@ async function qsClose() {
 
 /** 撤销：把这次落到四个集合上的改动按清单原样退回去（用户原来的进度一根手指都不碰） */
 function qsUndo(changes) {
+  if (changes.operations) quest.operations.undo(changes.operations);
+  if (changes.operationsOnly) return;
   for (const id of changes.added) quest.checked.delete(id);
   for (const id of changes.unchecked) quest.checked.add(id);
   for (const id of changes.doneMarked) questLine.done.delete(id);
@@ -5532,7 +5540,11 @@ async function qsCancel() {
         qsTabStatus(`撤销失败：${error.message || error}`);
         return;
       } finally { questShot.busy = false; qsUpdateActions(); }
-    } else qsUndo(questShot.changes);
+    } else {
+      if (questShot.review?.mode !== qsEntryMode('task')) return qsSetStatus('请切回同步时的游戏模式再撤销。', 'bad');
+      try { qsUndo(questShot.changes); }
+      catch (error) { return qsSetStatus('撤销失败，' + error.message, 'bad'); }
+    }
   }
   await qsClose();
 }
@@ -5544,6 +5556,13 @@ async function qsCancel() {
  */
 function qsApplyMatched(res) {
   const changes = qsEmptyChanges();
+  if (res.operations?.some(row => !row.skip && row.goal.trim())) {
+    changes.operations = quest.operations.apply(res.operations);
+  }
+  if (!res.matched.length) {
+    changes.operationsOnly = true;
+    return changes;
+  }
   const trader = res.mode === 'trader';
   const doneBefore = new Set(questLine.done);
   const ignoredBefore = new Set(questLine.ignored);
@@ -5896,8 +5915,13 @@ async function qsMixed(apply) {
             await api.updateHideoutLevels(mode, levels);
           };
         } else {
-          qsRenderResult(result, null, body);
-          group.check.disabled = !result.matched.length;
+          const update = () => {
+            group.check.disabled = !canApplyTasks(result);
+            if (group.check.disabled) group.check.checked = false;
+            qsUpdateActions();
+          };
+          qsRenderResult(result, null, body, update);
+          update();
           group.apply = () => qsApplyMatched(result);
         }
       } catch (error) {
@@ -5967,6 +5991,7 @@ async function qsDispatch(action) {
 }
 
 function wireQuestShot() {
+  quest.operations = mountOperations($('#quest-operations'), hideoutMode, () => qsOpen('task', 'trader'));
   questShot.jobs = window.AquaScanJobs.createScanJobs({ subscribe: api.onOcrScanProgress });
   questShot.renderShell = mountRecognitionShell($('#quest-shot-dialog'), questShot.jobs,
     window.AquaScanJobs.wireScanStatus, qsOpenReview, qsDispatch);

@@ -29,6 +29,10 @@ function createCustomQuestProgressStore(settingsFile, dataDir) {
   function initialize(settings) {
     const base = JSON.parse(fs.readFileSync(path.join(dataDir, 'quests-dump.json'), 'utf8'));
     baseIds = new Set((base.tasks || []).map(t => t.id));
+    if (fs.existsSync(path.join(dataDir, 'holiday-2026.json'))) {
+      const { dinner } = require('../data/holiday-2026.json');
+      if (!baseIds.has(dinner.id)) localIds.add(dinner.id);
+    }
     const overlayFile = path.join(dataDir, 'quests-overlay.json');
     const overlay = fs.existsSync(overlayFile) ? JSON.parse(fs.readFileSync(overlayFile, 'utf8')) : {};
     for (const t of overlay.tasks || []) if (t.id && !baseIds.has(t.id)) localIds.add(t.id);

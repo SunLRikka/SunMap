@@ -4,7 +4,8 @@ const fs = require('node:fs');
 
 test('顺序表覆盖快照，已建分区内保持顺序，新增设施不丢失', async () => {
   const { HIDEOUT_ORDER, orderFacilities } = await import('../renderer/common/hideout-grid.js');
-  const keys = require('../data/market-dump.json').hideout.modules.map(m => m.normalizedName);
+  const { addHolidayTree } = require('../src/holiday-content');
+  const keys = addHolidayTree(structuredClone(require('../data/market-dump.json'))).hideout.modules.map(m => m.normalizedName);
   assert.deepEqual([...HIDEOUT_ORDER].sort(), keys.sort());
   const shuffled = ['future', ...HIDEOUT_ORDER].reverse().map(key => ({ key }));
   const levels = { security: 2, stash: 3, generator: 0 };

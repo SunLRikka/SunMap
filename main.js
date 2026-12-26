@@ -73,6 +73,7 @@ let appLogFlushing = null;
 
 const mapsData = require('./src/maps-data');
 const questsData = require('./src/quests-data');
+const { addHolidayTree, addHolidayNeeds } = require('./src/holiday-content');
 const { profileKey, stashLocked, effectiveLevels } = require('./src/quest-profile');
 const { planTaskNeeds, clearTaskPlan } = require('./src/quest-planning');
 const { createCustomQuestProgressStore } = require('./src/custom-quest-progress');
@@ -138,6 +139,7 @@ const { matchItems } = require('./src/item-match');
 const { completedPrestigeIds } = require('./renderer/common/prestige-tasks');
 const { recognizeStoryImage } = require('./src/story-shot');
 const { buildQuestIndex, matchQuestLines, leftHalfBox, questListBox } = require('./src/quest-shot');
+const { recognizeOperation } = require('./src/operation-shot');
 const { detectRows, traderListBox, traderStatusBox, statusFromBadge, statusOfClass, CLASS } = require('./src/quest-shot-rows');
 const { migrateQuestFilters } = require('./src/quest-filters');
 const { clockText } = require('./src/time-text');
@@ -1485,7 +1487,7 @@ function ensureNeedsIndex() {
   let ok = false;
   try {
     const reqFile = path.join(DATA_DIR, 'requirements-dump.json');
-    if (fs.existsSync(reqFile)) reqDump = readJsonRetry(reqFile);
+    if (fs.existsSync(reqFile)) reqDump = addHolidayNeeds(readJsonRetry(reqFile));
     ok = !!reqDump;
   } catch (e) {
     reqDump = null;
@@ -1494,7 +1496,7 @@ function ensureNeedsIndex() {
   try {
     const mktFile = refreshFile('market-dump.json');
     if (fs.existsSync(mktFile)) {
-      const mkt = readJsonRetry(mktFile);
+      const mkt = addHolidayTree(readJsonRetry(mktFile));
       hideoutModules = (mkt && mkt.hideout && mkt.hideout.modules) || [];
       hideoutNeedIndex = buildHideoutIndex(hideoutModules);
       barterByReward = new Map();
@@ -1545,7 +1547,9 @@ function hideoutFacilityList() {
   return (hideoutModules || []).map((m) => {
     const key = String((m && m.normalizedName) || '');
     const max = ((m && m.levels) || []).reduce((acc, lv) => Math.max(acc, Number(lv && lv.level) || 0), 0);
-    return { key, name: hideoutName(key), maxLevel: max, icon: /^[a-f0-9]{24}$/.test(m.id) ? 'app://data/hideout-icons/' + m.id + '.webp' : '' };
+    const icon = m.iconItem ? 'app://data/item-icons/' + m.iconItem + '-icon.webp'
+      : /^[a-f0-9]{24}$/.test(m.id) ? 'app://data/hideout-icons/' + m.id + '.webp' : '';
+    return { key, name: hideoutName(key), maxLevel: max, icon };
   }).filter((m) => m.key && m.maxLevel > 0);
 }
 
@@ -2375,6 +2379,8 @@ async function questShotTakeFile(fileName, importedPath) {
   const idx = capture.nextIndex = (capture.nextIndex || 0) + 1;
   if (importedPath) fileName = `import-${idx}${path.extname(fileName).toLowerCase()}`;
   const dst = path.join(capture.dir, `${String(idx).padStart(2, '0')}-${fileName}`);
+  // 手选旧图不能把倒计时从导入这一刻重新起算。
+  const takenAt = importedPath ? (await fs.promises.stat(src).catch(() => null))?.mtimeMs : Date.now();
   try {
     await fs.promises.copyFile(src, dst);
   } catch (e) {
@@ -2403,7 +2409,7 @@ async function questShotTakeFile(fileName, importedPath) {
     return false;
   }
   const entry = { name: fileName, thumb, w, h, at: Date.now(), token: `${capture.id}:${idx}` };
-  capture.files.push({ ...entry, imported: !!importedPath, path: dst, gameMode: capture.gameMode });
+  capture.files.push({ ...entry, takenAt, imported: !!importedPath, path: dst, gameMode: capture.gameMode });
   appLog(`[quest-shot] 收到第 ${idx} 张：${fileName} (${w}x${h})`);
   if (capture.mode === 'stash') {
     try { if (stashShotOwner && !stashShotOwner.isDestroyed()) stashShotOwner.send('stash-shot:file', entry); } catch {}
@@ -2444,14 +2450,24 @@ function ensureQuestCatalog() {
  * 暗红带锁（未解锁）的行**连 OCR 都不做**：用户 2026-11-13 "只认纯黑，没解锁的不理他"。
  * 别把它认出名字再塞进"状态未定"列表 —— 那也是"理他"了，还白烧一次识别。
  */
-async function recognizeTraderImage(f, onRow) {
+async function recognizeTraderImage(f, onRow, onOperation) {
   const img = readNativeImage(f.path);
   if (img.isEmpty()) return [];
   const size = img.getSize();
   const W = size.width, H = size.height;
-  const bands = detectRows(img.toBitmap(), W, H, traderListBox(W, H));
+  const pixels = img.toBitmap();
+  const bands = detectRows(pixels, W, H, traderListBox(W, H));
   const badge = await runOcrFile(f.path, traderStatusBox(W, H));
   const badgeStatus = statusFromBadge(badge);
+  const operation = await recognizeOperation({
+    pixels, width: W, height: H, badge, selected: bands.find(b => b.cls === CLASS.selected),
+    takenAt: f.takenAt, read: box => runOcrFile(f.path, box),
+  });
+  if (operation) {
+    // 单独核对行动任务，避免把左栏同名任务或未选中的普通任务同步到任务线。
+    onOperation(operation);
+    return [];
+  }
   const out = [];
   let skippedLocked = 0;
   for (let k = 0; k < bands.length; k++) {
@@ -2527,6 +2543,8 @@ async function recognizeShotGroup(event, request, capture) {
   const hideoutCards = [];
   const hideoutFrames = [];
   const storyShots = [];
+  const operations = [];
+  let operationSkipped = 0, operationIncomplete = 0;
   const lines = [];
   let failed = 0;
   const t0 = Date.now();
@@ -2561,9 +2579,16 @@ async function recognizeShotGroup(event, request, capture) {
         hideoutFrames.push(cards.builtArea);
         hideoutCards.push(...cards);
       } else if (mode === 'trader') {
+        let action = false;
         const rows = await recognizeTraderImage(f, (row, rows) => {
           report({ done: i, total: files.length, row, rows, phase: 'row' });
+        }, op => {
+          action = true;
+          if (op.skip) operationSkipped++;
+          else if (op.incomplete || f.gameMode && f.gameMode !== capture.shot.gameMode) operationIncomplete++;
+          else operations.push(op);
         });
+        if (action) continue;
         if (!rows.length) { failed++; appLog(`[quest-shot] 第 ${i + 1} 张没切出任务行：${f.name}`); }
         for (const r of rows) lines.push(r);
       } else {
@@ -2594,6 +2619,7 @@ async function recognizeShotGroup(event, request, capture) {
     failed,
     lines: lines.length,
     byStatus,
+    operations, operationSkipped, operationIncomplete,
     matched: res.matched,
     ambiguous: res.ambiguous,
     unmatched: res.unmatched,
@@ -4003,7 +4029,9 @@ function registerAppProtocol() {
       // 另外原来一律 `cache-control: no-store`，每次缩放都重新读盘，雪上加霜。
       const overlay = rel.startsWith('data/') ? refreshOverlayPath(REFRESH_DIR, rel.slice(5)) : null;
       const refreshedBody = overlay ? await readRefreshOverlay(overlay) : null;
-      const body = refreshedBody ?? await fs.promises.readFile(full);
+      let body = refreshedBody ?? await fs.promises.readFile(full);
+      if (rel === 'data/market-dump.json') body = JSON.stringify(addHolidayTree(JSON.parse(body)));
+      if (rel === 'data/requirements-dump.json') body = JSON.stringify(addHolidayNeeds(JSON.parse(body)));
       // 上游部分 Boss 头像实际是 PNG，保留既有 .webp URL。
       const contentType = type === 'image/webp' && rel.startsWith('data/boss-portraits/') && isPng(body)
         ? 'image/png' : type;

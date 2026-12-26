@@ -42,7 +42,7 @@ function hideoutCardBoxes(width, height, bitmap) {
   }).filter(box => box.w >= 60 * scale);
 }
 
-const SINGLE_LEVEL = new Set(['gym', 'cultist-circle', 'library', 'solar-power', 'air-filtering-unit', 'scav-case', 'booze-generator']);
+const SINGLE_LEVEL = new Set(['gym', 'cultist-circle', 'christmas-tree', 'library', 'solar-power', 'air-filtering-unit', 'scav-case', 'booze-generator']);
 const normalize = text => String(text || '').replace(/\s+/g, '').toLowerCase();
 
 function parseHideoutCard(text, { leftmost = false, badge = null } = {}) {
@@ -133,7 +133,8 @@ function completeHideoutReview(cards, completeBuiltArea) {
   if (!reviewed.has(WALL) && BEHIND_WALL.some(id => reviewed.has(id))) infer(WALL, 6, 'inferred-wall');
   if (completeBuiltArea) {
     for (const id of Object.keys(HIDEOUT_NAMES)) {
-      if (!reviewed.has(id)) infer(id, 0, 'inferred-zero');
+      // 限时设施不在画面中不能证明玩家没建过。
+      if (id !== 'christmas-tree' && !reviewed.has(id)) infer(id, 0, 'inferred-zero');
     }
   }
   return [...reviewed.values()];

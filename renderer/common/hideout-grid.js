@@ -7,7 +7,7 @@ export const HIDEOUT_ORDER = Object.freeze([
   'workbench', 'intelligence-center', 'shooting-range', 'library', 'scav-case',
   'illumination', 'hall-of-fame', 'air-filtering-unit', 'solar-power', 'booze-generator',
   'bitcoin-farm', 'gym', 'defective-wall', 'weapon-rack', 'gear-rack',
-  'cultist-circle',
+  'cultist-circle', 'christmas-tree',
 ]);
 const rank = new Map(HIDEOUT_ORDER.map((key, index) => [key, index]));
 export function orderFacilities(facilities, levels, builtFirst = false) {

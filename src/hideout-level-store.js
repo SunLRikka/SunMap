@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { HIDEOUT_NAMES } = require('./hideout-names');
 const MODES = ['regular', 'pve', 'pvps'];
-const MAX_LEVEL = { stash: 4, 'defective-wall': 6, library: 1, gym: 1, 'cultist-circle': 1, 'air-filtering-unit': 1, 'scav-case': 1, 'booze-generator': 1, 'solar-power': 1 };
+const MAX_LEVEL = { stash: 4, 'defective-wall': 6, library: 1, gym: 1, 'cultist-circle': 1, 'christmas-tree': 1, 'air-filtering-unit': 1, 'scav-case': 1, 'booze-generator': 1, 'solar-power': 1 };
 const validLevel = (id, level) => Object.hasOwn(HIDEOUT_NAMES, id) && Number.isInteger(level) && level >= 0 && level <= (MAX_LEVEL[id] || 3);
 
 function cleanSlice(raw) {

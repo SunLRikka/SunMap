@@ -160,6 +160,9 @@ function applyQuestsOverlay(dump, dataDir) {
   } catch {
     // 补录数据坏了就当没有，别影响主任务库
   }
+  if (fs.existsSync(path.join(dataDir, 'holiday-2026.json'))) {
+    applied += require('./holiday-content').addHolidayTask(dump);
+  }
   applyQuestWikiMetadata(dump, dataDir);
   return { applied, patched, skipped, total: (dump.tasks || []).length };
 }

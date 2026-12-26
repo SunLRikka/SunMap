@@ -1,0 +1,57 @@
+{
+  "source": "游戏 1.4 PVE 商人任务与藏身处画面、任务接取通知（2026-12-27），物品 ID 来自 tarkov.dev",
+  "dinner": {
+    "id": "6b23950e626dbe7e720e00a7",
+    "name": "圣诞晚餐",
+    "trader": "54cb50c76803fa8b248b4571",
+    "recipe": [
+      {
+        "item": "635a758bfefc88a93f021b8a",
+        "name": "咸狗牛肉肠",
+        "count": 5
+      },
+      {
+        "item": "57347d692459774491567cf1",
+        "name": "豌豆罐头",
+        "count": 5
+      },
+      {
+        "item": "5bc9b156d4351e00367fbce9",
+        "name": "DevilDog蛋黄酱",
+        "count": 5
+      },
+      {
+        "item": "5d40407c86f774318526545a",
+        "name": "Tarkovskaya瓶装伏特加",
+        "count": 1
+      },
+      {
+        "item": "5d403f9186f7743cac3f229b",
+        "name": "Dan Jackiel瓶装威士忌",
+        "count": 1
+      },
+      {
+        "item": "67586af7036d7f3da60c3612",
+        "name": "一罐酸黄瓜",
+        "count": 3
+      }
+    ]
+  },
+  "balls": [
+    {
+      "item": "5df8a6a186f77412640e2e80",
+      "name": "圣诞树装饰球（红）",
+      "count": 1
+    },
+    {
+      "item": "5df8a72c86f77412640e2e83",
+      "name": "圣诞树装饰球（银）",
+      "count": 1
+    },
+    {
+      "item": "5df8a77486f77412672a1e3f",
+      "name": "圣诞树装饰球（紫）",
+      "count": 1
+    }
+  ]
+}

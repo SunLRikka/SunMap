@@ -85,7 +85,7 @@ test('主进程：收图、两种模式识别、不限张数、退出清理都�
   assert.match(main, /function questShotRecognize\(/, '没有识别函数');
   // 角色页整块 OCR（老行为不动）；商人页按像素切行、逐行 OCR + 右上角徽标
   assert.match(main, /questListBox\(f\.w, f\.h\)/, '角色页没有按任务列表区域裁剪识别范围');
-  assert.match(main, /detectRows\(img\.toBitmap\(\), W, H, traderListBox\(W, H\)\)/, '商人页没有按像素切行');
+  assert.match(main, /const pixels = img\.toBitmap\(\);\s+const bands = detectRows\(pixels, W, H, traderListBox\(W, H\)\)/, '商人页没有按像素切行');
   assert.match(main, /traderStatusBox\(W, H\)/, '商人页没读右上角状态徽标');
   assert.match(main, /runOcrFile\(f\.path, box\)/, '没有按文件识别');
   assert.match(main, /buildQuestIndex\(ensureQuestTasks\(\)\)/, '没有用任务表建索引');

@@ -1633,6 +1633,23 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
   background: var(--panel2); color: var(--text);
   border: 1px solid var(--line); border-radius: 6px;
 }
+.quest-operations { flex: none; margin: 0 7px 5px; border: 1px solid var(--line); border-radius: 6px; background: #111e29; }
+.quest-operations > summary { padding: 6px 9px; cursor: pointer; color: #97dfee; font-size: 13px; }
+.quest-operations > summary::after { content: '行动任务'; float: right; color: var(--muted); }
+.op-body { padding: 0 8px 7px; overflow-y: auto; max-height: min(30vh, 310px); font-size: 13px; }
+.op-body .chip { margin-right: 5px; }
+.op-card { border-top: 1px solid var(--line); padding: 6px 0; line-height: 1.55; overflow-wrap: anywhere; }
+.op-card label { color: #c9e5ec; cursor: pointer; }
+.op-card label input { vertical-align: middle; margin: 0 5px 2px 0; }
+.op-card.op-muted { opacity: .68; }
+.op-tools { display: flex; align-items: center; gap: 5px; margin-top: 4px; color: #e6c988; }
+.op-tools span { margin-right: auto; }
+.op-tools select { width: auto; font-size: 12px; padding: 3px; }
+.op-title { display: block; color: #8fdcec; margin: 8px 0 3px; }
+.op-hint { color: var(--muted); margin-top: 6px; line-height: 1.5; }
+.op-review { display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: 6px; margin-block: 9px; padding-block: 6px; border-top: 1px solid var(--line); }
+.op-review input[type=text] { min-width: 0; width: 100%; grid-column: span 2; }
+.op-review input:last-child { grid-column: 1/-1; }
 .quest-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 0 6px 10px; }
 .quest-foot {
   padding: 6px 10px; border-top: 1px solid var(--line);
@@ -2356,7 +2373,7 @@ body.bigmap #bigmap-floors button.active {
 .quest-obj-count { font-variant-numeric: tabular-nums; color: var(--text); }
 .qi-partial-value, .quest-obj-count input { width: 5.5em; font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; padding: 3px 4px; }
 .qi-partial-value:focus, .quest-obj-count input:focus { outline: 1px solid var(--accent); }
-.quest-carry-only > :is(#quest-restore, .quest-head, .quest-tools, .quest-list, .mascot-space, .quest-foot) { display: none; }
+.quest-carry-only > :is(#quest-restore, .quest-head, .quest-tools, .quest-operations, .quest-list, .mascot-space, .quest-foot) { display: none; }
 .quest-carry-only .qcarry-body { max-height: 65vh; }
 #qcarry-head { flex-wrap: wrap; }
 #qcarry-details { width: min(900px, calc(100vw - 32px)); max-height: calc(100vh - 32px); }

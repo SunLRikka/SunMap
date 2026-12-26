@@ -144,6 +144,55 @@ const check = report.check;
   const st3 = await ev(`window.api.questShotState()`);
   check('取消能关掉弹窗并停止收集', closed.open === false && st3.active === false, JSON.stringify(st3));
 
+  const board = await ev(`(async () => {
+    const root = document.querySelector('#quest-operations');
+    root.open = true;
+    root.querySelector('button').click();
+    await new Promise(resolve => setTimeout(resolve, 600));
+    const ready = document.querySelector('#quest-shot-dialog').open &&
+      document.querySelector('.qs-mode.active')?.dataset.qsMode === 'trader';
+    const guide = document.querySelector('.qs-lead').textContent;
+    document.querySelector('.qs-actions [data-action=close]').click();
+    root.open = false;
+    return { ready, guide: /日常.*周常/.test(guide), count: root.querySelector('summary').textContent };
+  })()`);
+  check('行动任务单独列出日常和周常，截图入口直达商人模式',
+    board.ready && board.guide && /日常.*周常/.test(board.count), JSON.stringify(board));
+
+  const demo = await ev(`(async () => {
+    const { mountOperations, operationReview } = await import('./common/operation-tasks.js');
+    const container = document.createElement('details'), review = document.createElement('div');
+    review.hidden = true;
+    document.body.append(review);
+    const nonce = 'verify-' + crypto.randomUUID();
+    let mode = nonce;
+    try {
+      const desk = mountOperations(container, () => mode, () => {});
+      const now = Date.now();
+      const sample = { title: '寻物上交', trader: '滑雪者', goal: '上交物资 0/2',
+        kind: 'daily', takenAt: now, expiresAt: now + 3600000 };
+      const result = { operations: [sample, { ...sample, kind: 'weekly', goal: '上交饮料 0/3', expiresAt: now + 2 * 86400000 }] };
+      operationReview(review, result, null, () => {});
+      const checked = review.querySelectorAll('input[type=checkbox]');
+      const empty = container.querySelectorAll('.op-card').length === 0;
+      checked[1].click();
+      const changes = desk.apply(result.operations);
+      const added = container.querySelectorAll('.op-card').length;
+      mode += '-other';
+      desk.sync();
+      const other = container.querySelectorAll('.op-card').length;
+      mode = nonce;
+      desk.sync();
+      const restored = container.querySelectorAll('.op-card').length;
+      desk.undo(changes);
+      return [empty, checked.length, added, other, restored, container.querySelectorAll('.op-card').length];
+    } finally {
+      review.remove();
+      for (const suffix of ['', '-other']) localStorage.removeItem('sunmap.operations.v1.' + nonce + suffix);
+    }
+  })()`);
+  check('核对勾选后写入、模式隔离、切回与撤销', JSON.stringify(demo) === '[true,2,1,0,1,0]', JSON.stringify(demo));
+
   report.finish();
 })().catch((e) => {
   console.error('验收脚本出错:', e.message);
