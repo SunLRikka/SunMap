@@ -861,6 +861,15 @@ test('大地图用本局可撤点更新雷达路线，未知时回退阵营，�
   vm.runInContext('routeEnd = undefined; renderTaskRoute()', context);
   assert.equal($('#route-end').value, 'auto');
   assert.equal(payloads.at(-1), null);
+  state.detail.extracts[1].exitPreference = 'noBackpack';
+  state.cfg = { extractPreferences: { noBackpack: true } };
+  vm.runInContext('renderTaskRoute()', context);
+  assert.match($('#route-available').textContent, /按偏好优先 1 处/);
+  assert.equal(payloads.at(-1).points.at(-1).label, state.detail.extracts[1].name);
+  assert.equal(payloads.at(-1).fixedExit, undefined);
+  state.cfg.extractPreferences.noBackpack = false;
+  vm.runInContext('renderTaskRoute()', context);
+  assert.equal(payloads.at(-1), null);
 });
 
 test('急诊室的故事按攻略八个唯一标记排序，折叠与展开后保持各自坐标', async () => {

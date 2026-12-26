@@ -410,6 +410,19 @@ async function main() {
       return { ratio: (d * v.view.scale) / (window.__mini.discWidth() / 2), R };
     })()`);
 
+    // 手动选图还在局外，截图不会触发定位。给隔离的海关战局补齐登场日志。
+    const session = '2026.09.18_9-00-14_1.4.0.0';
+    const dir = path.join(prof.logs, 'log_' + session);
+    fs.mkdirSync(dir);
+    const now = new Date();
+    const stamp = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 23).replace('T', ' ');
+    fs.writeFileSync(path.join(dir, session + ' application_000.log'), [
+      'scene preset path:maps/customs_preset.bundle rcid:bigmap.scenespreset.asset',
+      'GameSpawned:73(0.5) real:82.94(0.59) diff:9.94',
+      'GameStarted:110.54(11.72) real:121.37(12.02) diff:10.83',
+    ].map(msg => stamp + '|1.4.0.0|Info|application|' + msg + '\n').join(''));
+    const inCustoms = await wait(() => mapEval('window.api.getState().then(s => s.mapKey === "customs" && !!s.raidDeadline)'));
+    check('隔离日志已确认海关进局', inCustoms === true);
     fs.writeFileSync(path.join(prof.shots, shotName('-120.50', '210.25')), PNG_1X1);
     const pos1 = await wait(() => mapEval('window.api.getState().then((s) => s.position)'), 8000, 250);
     check('假截图产生了定位（走的是真实截图监听链路）', !!pos1, JSON.stringify(pos1));

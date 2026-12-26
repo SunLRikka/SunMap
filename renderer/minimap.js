@@ -362,7 +362,7 @@ async function applyState(s, superseded) {
     if (superseded()) return;
   } else fallbackConfig = Promise.resolve(s.config);
   view.setRaidContext({ raidRole: s.raidRole ?? null, mode: s.gameMode,
-    showPveCoopExtracts: s.config?.showPveCoopExtracts, raidExtracts: s.raidExtracts });
+    showPveCoopExtracts: s.config?.showPveCoopExtracts, raidExtracts: s.raidExtracts, extractPreferences: s.config?.extractPreferences });
   // 标点要在 mapId 的 early-return 之前同步：还没认出地图时主窗口也可能已经标了点。
   // 雷达不设 onRightPinChange，setRightPin 不会再广播回去，不会回环。
   if (s) {

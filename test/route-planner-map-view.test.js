@@ -450,6 +450,26 @@ test('关闭图例仍绘制本局和手选出口，自动最近优先稳定出�
   assert.equal(count(), 2);
 });
 
+test('主图和雷达在不换图的情况下即时切换撤离偏好，手选和关闭状态优先', async t => {
+  const safe = { id: 'safe', faction: 'pmc', name: '普通出口', position: { x: 10, z: 5, y: 0 } };
+  const flare = { id: 'flare', faction: 'pmc', name: '铁路通道（信号弹）', exitPreference: 'greenFlare',
+    position: { x: 60, z: 5, y: 0 } };
+  const { view } = await fixture(t, [safe, flare]);
+  const use = (greenFlare, status = 'conditional') => view.setRaidContext({ mode: 'pve', raidRole: 'pmc',
+    extractPreferences: { greenFlare }, raidExtracts: { mapId: 'fictional-map',
+      entries: [{ id: safe.id, status: 'available' }, { id: flare.id, status }] } });
+  const nearest = fixed => view.nearestExtract(0, 0, 'pve', 'pmc', fixed)?.marker.extractName;
+  use(false);
+  assert.equal(nearest(), safe.name);
+  use(true);
+  assert.equal(nearest(), flare.name);
+  assert.equal(nearest(safe.position), safe.name);
+  use(true, 'unavailable');
+  assert.equal(nearest(), safe.name);
+  use(false);
+  assert.equal(nearest(), safe.name);
+});
+
 test('主图和雷达强制绘制本局 Scav 出口，隐藏 PMC 任务与 PvE 合作出口，结束后恢复', async t => {
   const exits = [
     { id: 'pmc', name: 'PMC', faction: 'pmc', position: { x: 5, y: 0, z: 0 } },

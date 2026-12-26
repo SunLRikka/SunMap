@@ -50,20 +50,33 @@
       : '';
   }
 
-  function preferredExits(points) {
-    // 识别到点名不代表玩家带了信号弹、钥匙或车费。没有稳定出口时等玩家手选。
-    return points.filter(e => e.available !== false && !conditionalExit(e) &&
-      (e.status === 'available' || (!e.seasonCheck && !e.status)));
+  // 只有装备能独立满足的条件才接受偏好。原始地图和渲染标记都走同一判断。
+  function allowsExitPreference(e) {
+    return !e.isRandomExtract && e.chance == null && !e.conditions && !e.transferItem &&
+      !e.switches?.length && e.extractType !== 'vehicle' && !isCooperativeExtract(e);
+  }
+
+  function preferredExits(points, preferences) {
+    // 本局白字可能被识别为「有条件」。偏好只改变选点顺序，不能把它标成已开放。
+    const preferred = [], stable = [];
+    for (const e of points) {
+      if (e.available === false || (e.seasonCheck && e.status == null)) continue;
+      if (e.status != null && e.status !== 'available' && e.status !== 'conditional') continue;
+      if (e.exitPreference && preferences?.[e.exitPreference] === true && allowsExitPreference(e)) {
+        preferred.push(e);
+      } else if (!conditionalExit(e)) stable.push(e);
+    }
+    return preferred.length ? preferred : stable;
   }
 
   // HUD 变绿只说明当前可用，不能消除车辆、开关、纸条等固有条件。
   function conditionalExit(e) {
-    return Boolean(e.conditional || e.status === 'conditional' || e.condition || e.conditionShort ||
+    return Boolean(e.exitPreference || e.conditional || e.status === 'conditional' || e.condition || e.conditionShort ||
       e.conditions || e.chance || e.isRandomExtract || isCooperativeExtract(e) || e.transferItem || e.switches?.length ||
       /载具|黑车|信号弹|合作|装甲列车|旧加油站|老加油站/.test(e.name || e.label));
   }
 
-  const api = { seasonVehicle, seasonCheck, seasonExitHint, factionKind, isCooperativeExtract, recommendExtract, raidExtractAllowed, forceRaidExtract, preferredExits, conditionalExit };
+  const api = { seasonVehicle, seasonCheck, seasonExitHint, factionKind, isCooperativeExtract, recommendExtract, raidExtractAllowed, forceRaidExtract, allowsExitPreference, preferredExits, conditionalExit };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else globalThis.SunMapExtractEligibility = api;
 })();

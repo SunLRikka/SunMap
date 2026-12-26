@@ -19,11 +19,13 @@
         },
         "峭壁斜坡": {
           "short": "需红镐+伞绳·免甲",
-          "text": "需携带红色登山镐（Red Rebel）与伞绳（Paracord），且不能穿护甲背心"
+          "text": "需携带红色登山镐（Red Rebel）与伞绳（Paracord），且不能穿护甲背心",
+          "preference": "redRebel"
         },
         "下水道检修孔": {
           "short": "免背包",
-          "text": "不能装备背包（No backpack）"
+          "text": "不能装备背包（No backpack）",
+          "preference": "noBackpack"
         },
         "装甲列车": {
           "short": "列车到站",
@@ -83,7 +85,8 @@
       "extracts": {
         "山间小路": {
           "short": "需红镐+伞绳·免甲",
-          "text": "需携带红色登山镐（Red Rebel）与伞绳（Paracord），且不能穿护甲背心"
+          "text": "需携带红色登山镐（Red Rebel）与伞绳（Paracord），且不能穿护甲背心",
+          "preference": "redRebel"
         },
         "装甲列车": {
           "short": "列车到站",
@@ -104,7 +107,8 @@
       "extracts": {
         "攀岩者之路": {
           "short": "需红镐+伞绳·免甲",
-          "text": "需携带红色登山镐（Red Rebel）与伞绳（Paracord），且不能穿护甲背心"
+          "text": "需携带红色登山镐（Red Rebel）与伞绳（Paracord），且不能穿护甲背心",
+          "preference": "redRebel"
         },
         "码头的船": {
           "short": "需绿烟",
@@ -112,7 +116,8 @@
         },
         "毁坏的房屋围栏": {
           "short": "免背包",
-          "text": "不能装备背包（No backpack）：撤离前必须把背包丢在地上，否则不会开启"
+          "text": "不能装备背包（No backpack）：撤离前必须把背包丢在地上，否则不会开启",
+          "preference": "noBackpack"
         },
         "山边地堡": {
           "short": "需纸条",
@@ -183,7 +188,8 @@
         },
         "通风管道": {
           "short": "免背包",
-          "text": "不能装备背包（No backpack）"
+          "text": "不能装备背包（No backpack）",
+          "preference": "noBackpack"
         }
       }
     },
@@ -222,7 +228,8 @@
         },
         "Mira 大道（信号弹）": {
           "short": "需信号弹",
-          "text": "在信号区域内朝天发射绿色信号弹（RSP-30 或 26x75mm 绿色弹）才开放，高度不够不会开启；右下角的「信号弹发射区域」提示变成「可通行」即可撤离。小贴士：黄色公交车旁的尸体里百分百刷一个绿色信号棒，注意有人会把它换成黄色信号棒"
+          "text": "在信号区域内朝天发射绿色信号弹（RSP-30 或 26x75mm 绿色弹）才开放，高度不够不会开启；右下角的「信号弹发射区域」提示变成「可通行」即可撤离。小贴士：黄色公交车旁的尸体里百分百刷一个绿色信号棒，注意有人会把它换成黄色信号棒",
+          "preference": "greenFlare"
         }
       }
     },
@@ -240,11 +247,13 @@
       "extracts": {
         "医疗帐篷大门": {
           "short": "需钥匙",
-          "text": "需要「工厂紧急出口钥匙」开门后进入撤离"
+          "text": "需要「工厂紧急出口钥匙」开门后进入撤离",
+          "preference": "factoryKey"
         },
         "地下室": {
           "short": "需钥匙",
-          "text": "需要「工厂紧急出口钥匙」开门后进入撤离"
+          "text": "需要「工厂紧急出口钥匙」开门后进入撤离",
+          "preference": "factoryKey"
         },
         "走私者小道": {
           "short": "需纸条",

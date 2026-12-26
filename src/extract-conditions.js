@@ -23,6 +23,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { allowsExitPreference } = require('../renderer/common/extract-eligibility');
 
 const CONDITIONS_FILE = 'extract-conditions.json';
 const wikiMaps = {
@@ -89,7 +90,7 @@ function deriveParts(e) {
   }
   // 名字里自带的关键词（上游数据没有结构化字段，名字本身就是约定）
   const name = String(e.name || '');
-  if (name.includes('信号弹')) parts.push({ text: FLARE_TEXT, short: FLARE_SHORT });
+  if (name.includes('信号弹')) parts.push({ text: FLARE_TEXT, short: FLARE_SHORT, preference: 'greenFlare' });
   if (name.includes('合作')) parts.push({ text: COOP_TEXT, short: COOP_SHORT });
   if (name.includes('装甲列车')) parts.push({ text: TRAIN_TEXT, short: TRAIN_SHORT });
   if (name.includes('载具') || e.extractType === 'vehicle') parts.push({ text: VEHICLE_TEXT, short: VEHICLE_SHORT });
@@ -114,6 +115,7 @@ function curatedFor(e, table) {
     short: String(hit.short || '').trim(),
     // 人工表可以标 random:true 表示"不保证每局都能用"（绿烟要有人放、载具不一定刷）
     random: hit.random === true,
+    preference: hit.preference,
   };
 }
 
@@ -125,7 +127,8 @@ function joinParts(parts) {
   let short = parts.map((p) => p.short).filter(Boolean).join('+');
   if (!short && text) short = '有条件';
   if (!text) return null;
-  return { text, short, random: parts.some((p) => p.random === true) };
+  return { text, short, random: parts.some((p) => p.random === true),
+    preference: parts.length === 1 ? parts[0].preference : undefined };
 }
 
 /**
@@ -170,10 +173,13 @@ function applyExtractConditions(maps, dataRoot, file = CONDITIONS_FILE) {
     const entry = byMap[detail.id] || byMap[m.id];
     let mapApplied = 0;
     for (const e of detail.extracts) {
+      delete e.exitPreference;
       const cond = deriveExtractCondition(e, entry);
       if (!cond) continue;
       e.condition = cond.text;
       e.conditionShort = cond.short;
+      // 装备只能满足已确认的单一条件。人工说明会覆盖上游文字，不能连新增的限制一起忽略。
+      if (cond.preference && !cond.random && allowsExitPreference(e)) e.exitPreference = cond.preference;
       if (curatedFor(e, entry)?.text && Object.hasOwn(wikiMaps, detail.key)) {
         e.conditionWiki = 'https://escapefromtarkov.fandom.com/wiki/' + wikiMaps[detail.key] + '#Extractions';
       }

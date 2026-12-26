@@ -31,6 +31,10 @@ export const LIVE_FIELDS = [
   { sel: '#set-key-highlight', path: 'keyHighlightSec', kind: 'int', min: 1, max: 60, fallback: 12 },
   { sel: '#set-raid-shot-window', path: 'raidShotWindowSec', kind: 'int', min: 1, max: 10, fallback: 5 },
   { sel: '#set-auto-zoom', path: 'autoZoom', kind: 'bool' },
+  { sel: '#set-prefer-flare', path: 'extractPreferences.greenFlare', kind: 'bool' },
+  { sel: '#set-prefer-red-rebel', path: 'extractPreferences.redRebel', kind: 'bool' },
+  { sel: '#set-prefer-no-backpack', path: 'extractPreferences.noBackpack', kind: 'bool' },
+  { sel: '#set-prefer-factory-key', path: 'extractPreferences.factoryKey', kind: 'bool' },
   { sel: '#set-pve-coop-extracts', path: 'showPveCoopExtracts', kind: 'bool' },
   { sel: '#set-sniper-normal', path: 'sniperScavNormal', kind: 'bool' },
   { sel: '#set-offfloor', path: 'offFloorStyle', kind: 'str' },
@@ -221,6 +225,19 @@ export function patchFor(field, el) {
 export function fieldOf(sel) {
   return LIVE_FIELDS.find((f) => f.sel === sel) || null;
 }
+
+export function paintExtractPreferences(doc, config) {
+  let selected = 0;
+  for (const { sel, path } of LIVE_FIELDS) {
+    const [group, key] = path.split('.');
+    if (group !== 'extractPreferences') continue;
+    const checked = config.extractPreferences?.[key] === true;
+    doc.querySelector(sel).checked = checked;
+    if (checked) selected++;
+  }
+  doc.querySelector('#extract-preference-summary').textContent = selected ? `已选 ${selected} 项` : '仅稳定出口';
+}
+
 export function paintBackpackSettings(doc, config) {
   for (const field of LIVE_FIELDS.filter(field => field.sel.startsWith('#set-backpack-'))) {
     const input = doc.querySelector(field.sel);

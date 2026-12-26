@@ -563,6 +563,15 @@
                 <option value="hide">隐藏</option>
               </select>
             </label>
+            <details class="settings-fold" id="extract-preferences">
+              <summary>撤离偏好 · <span id="extract-preference-summary">仅稳定出口</span></summary>
+              <div class="hint">顺路路线、雷达和动态预警优先选符合下列条件的出口。没有匹配时选稳定出口。手选终点优先。</div>
+              <label class="row row-check"><input type="checkbox" id="set-prefer-flare" /> 已带绿色信号弹</label>
+              <label class="row row-check"><input type="checkbox" id="set-prefer-red-rebel" /> 已带红镐和伞绳，撤离时不穿护甲背心</label>
+              <label class="row row-check"><input type="checkbox" id="set-prefer-no-backpack" /> 撤离时可以不带背包</label>
+              <label class="row row-check"><input type="checkbox" id="set-prefer-factory-key" /> 已带工厂紧急出口钥匙</label>
+              <div class="hint">跨局保留，换装备后请调整。仍需核对本局列表。绿信号弹要在发射区朝天打，等游戏提示「可通行」。</div>
+            </details>
             <label class="row row-check"><input type="checkbox" id="set-pve-coop-extracts" /> PvE 模式下显示合作撤离点</label>
             <label class="row row-check"><input type="checkbox" id="set-sniper-normal" /> 狙击手 Scav 始终按当前楼层样式显示</label>
             <label class="row"><input type="checkbox" id="set-auto-floor" /> 按玩家高度切换楼层</label>
@@ -621,7 +630,7 @@
               <label class="row">雷达窗口大小 <input type="range" id="set-mini-size" min="180" max="560" step="10" /></label>
               <label class="row">雷达形状 <select id="set-mini-shape"><option value="circle">圆形</option><option value="square">方形</option></select></label>
               <label class="row"><input type="checkbox" id="set-mini-auto-center" /> 定位后自动居中</label>
-              <label class="row"><input type="checkbox" id="set-mini-nearest-extract"> 未规划路线时，小雷达只指向最近的稳定撤离点</label>
+              <label class="row"><input type="checkbox" id="set-mini-nearest-extract"> 未规划路线时，小雷达按撤离偏好指向最近的合适出口</label>
               <label class="row"><input type="checkbox" id="set-mini-spawn-guide" /> 附近刷点提醒 · 雷达显示攻略图</label>
               <label class="row">攻略图触发距离（米） <input id="set-mini-spawn-radius" type="number" min="15" max="150" step="1" /></label>
               <div class="hint">进入设定范围后自动显示，优先顺路下一站。主键盘 − / = 翻图，反引号（&#96;）标记本局已找过。</div>

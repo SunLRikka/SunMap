@@ -16,7 +16,7 @@ import { appendBossDetails, bossWikiMediaUrl, findBossDetails, loadBossDetails }
 import { MapView, MARKER_GROUPS, makeProjection, isNewLocation, rightPinSignature, bossGroupKey } from './common/map-view.js';
 import { participationState, optionalObjective, requiredMaps, questNumbers, roomQuestNumbers, roomQuestNumberQuery, compactObjectiveModel, questLocationGroups, questPanelWidth, filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, formatBringKeys, peerQuestIndex, checkedCountByMap as questCountsByMap } from './common/quest-filter.js';
 import { peersSignature, peerInitial, sortPeers, roomHint as roomHintFor, pruneRoomToOnline } from './common/room.js';
-import { LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf, paintBackpackSettings, showSettingsPage } from './common/settings-live.js';
+import { LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf, paintBackpackSettings, paintExtractPreferences, showSettingsPage } from './common/settings-live.js';
 import { chanceSpotsText } from './common/key-chance.js';
 import { floorLabel, currentFloor } from './common/floor-names.js';
 import { planRoute, extractForFaction, quickObjective } from './common/route-planner.js';
@@ -1370,6 +1370,7 @@ function openSettings() {
   renderIgnoredItems();
   const offFloorStyle = offFloorOf(c);
   $('#set-offfloor').value = offFloorStyle;
+  paintExtractPreferences(document, c);
   $('#set-pve-coop-extracts').checked = c.showPveCoopExtracts === true;
   $('#set-sniper-normal').checked = c.sniperScavNormal === true;
   $('#set-auto-floor').checked = c.autoFloor !== false;
@@ -1765,6 +1766,7 @@ function syncCarryPreferences() {
 
 function applyPatchToViews(patch) {
   if (!patch) return;
+  if ('extractPreferences' in patch) paintExtractPreferences(document, state.cfg);
   if ('showPveCoopExtracts' in patch) $('#set-pve-coop-extracts').checked = patch.showPveCoopExtracts === true;
   if (patch.carryReminder === false) $('#carry-check').close();
   if ('carryReminder' in patch || 'privateQuests' in patch) syncCarryPreferences();
@@ -2701,7 +2703,7 @@ async function applyMainState(s) {
     for (const key of ['sniperScavNormal', 'markerPins', 'mascotBoss', 'mascotBossUnlocked', 'mascotPaused', 'mascotCompanions',
       'mascotHealth', 'mascotTreasure', 'mascotHealthCooldownMinutes', 'mascotHealthStatuses',
       'showTrader', 'bossAreas', 'miniSpawnGuide', 'miniSpawnRadius', 'keyHighlightSec', 'raidShotWindowSec',
-      'nearbyReminders', 'carryReminder', 'privateQuests', 'showPveCoopExtracts']) {
+      'nearbyReminders', 'carryReminder', 'privateQuests', 'showPveCoopExtracts', 'extractPreferences']) {
       if (Object.hasOwn(s.config || {}, key) && JSON.stringify(state.cfg[key]) !== JSON.stringify(s.config[key])) displayPatch[key] = s.config[key];
     }
     for (const key of ['communityNames', 'showHostCallouts', 'profitableConversionHints']) {
@@ -2820,10 +2822,10 @@ async function applyMainState(s) {
   resetExtracts.title = ['清除本局识别结果', ...transits.map(t => `转移点 · ${t.description}`)].join('\n');
   const extractMode = s.gameMode ?? state.gameMode;
   view.setRaidContext({ raidRole: state.raidRole, mode: extractMode,
-    showPveCoopExtracts: state.cfg.showPveCoopExtracts, raidExtracts: state.raidExtracts });
+    showPveCoopExtracts: state.cfg.showPveCoopExtracts, raidExtracts: state.raidExtracts, extractPreferences: state.cfg.extractPreferences });
   $('#st-mode').textContent = '模式: ' + modeLabel(extractMode) +
     (state.raidRole === 'scav' ? ' · Scav' : state.raidRole === 'pmc' ? ' · PMC' : '');
-  const extractSig = JSON.stringify([state.raidExtracts, state.raidRole, extractMode, state.cfg.showPveCoopExtracts]);
+  const extractSig = JSON.stringify([state.raidExtracts, state.raidRole, extractMode, state.cfg.showPveCoopExtracts, state.cfg.extractPreferences]);
   if (extractSig !== state.raidExtractsSig) {
     state.raidExtractsSig = extractSig;
     if (raidRoleChanged && state.detail) renderLegend();
@@ -8625,7 +8627,9 @@ function questSuppressedObjectives() {
 function updateTravelStatus(s) {
   const fixed = routeActive && routeEnd;
   const near = view.highlightNearestExtract(view.player.x, view.player.z, s.gameMode ?? state.gameMode, $('#route-faction').value, fixed);
-  const text = near ? (fixed && near.x === fixed.x && near.z === fixed.z ? '指定撤离' : '最近撤离') + ' ' + near.label + ' · ' + Math.round(near.meters) + '米' : '最近撤离: -';
+  const kind = fixed && near?.x === fixed.x && near?.z === fixed.z ? '指定撤离'
+    : near?.marker?.exitPreference ? '优先撤离' : '最近撤离';
+  const text = near ? kind + ' ' + near.label + ' · ' + Math.round(near.meters) + '米' : '最近撤离: -';
   const check = seasonCheck(state.detail, s.gameMode ?? state.gameMode);
   $('#st-exfil').title = seasonExitHint(state.detail, s.gameMode ?? state.gameMode);
   $('#st-exfil').textContent = check && !near ? '赛季撤离 · 请先识别本局出口' : text + ' · ' + travelText(view.speed, near?.meters, state.raidRole === 'scav' ? 4.5 : 0);
@@ -8842,7 +8846,8 @@ function renderTaskRoute() {
   if (routeActive) {
     const { extracts, faction } = refreshRouteOptions();
     const exitOnly = $('#route-exit-only').checked;
-    const plan = routeStart && planRoute({ start: routeStart, tasks, extracts, faction, end: routeEnd, exitOnly });
+    const plan = routeStart && planRoute({ start: routeStart, tasks, extracts, faction, end: routeEnd, exitOnly,
+      extractPreferences: state.cfg?.extractPreferences });
     if (plan) drawRoutePlan(plan, mapId);
   }
   if (api.setMiniGuide) {
@@ -8877,7 +8882,7 @@ function refreshRouteOptions() {
     const warning = status === 'unavailable' ? '识别为关闭' : status === 'absent' ? '本局未识别'
       : e.available === false ? '仅手选' : check && status !== 'available' ? '赛季待核对' : '';
     return { ...routePoint(e.position, e.name), seasonCheck: check, exitKey: `${e.id}:${e.position.x}:${e.position.z}`,
-      conditional, warning,
+      conditional, warning, exitPreference: e.exitPreference,
       caption: [e.name, warning || (conditional ? '条件' : status === 'available' ? '本局识别' : '稳定'),
         car ? '欧元' : e.conditionShort].filter(Boolean).join(' · '),
       faction: statuses ? 'shared' : e.faction, cooperative: isCooperativeExtract(e), status, available: e.available !== false };
@@ -8897,13 +8902,16 @@ function refreshRouteOptions() {
   // 只有手选才会写入 routeEnd。双击 O 再次识别时更新提示，不把手选切回自动。
   if (routeEnd) routeEnd = routeOptions.find(e => e.exitKey === routeEnd.exitKey);
   endSelect.value = routeEnd === null ? 'none' : routeEnd?.exitKey ?? 'auto';
-  const count = preferredExits(extracts.filter(e => extractForFaction(e, faction))).length;
+  const choices = preferredExits(extracts.filter(e => extractForFaction(e, faction)), state.cfg?.extractPreferences);
+  const count = choices.length;
+  const prioritized = routeEnd === undefined && choices[0]?.exitPreference;
   const availability = $('#route-available');
   const manualHint = routeEnd?.warning || (routeEnd?.conditional ? '有撤离条件' : '');
   const noStable = routeEnd === undefined && count === 0;
-  availability.hidden = !manualHint && !noStable && !check && !statuses && raidRole !== 'scav';
+  availability.hidden = !manualHint && !prioritized && !noStable && !check && !statuses && raidRole !== 'scav';
   availability.title = seasonExitHint(state.detail, mode) || '手选只指定导航终点，实际开放状态以游戏为准';
   availability.textContent = manualHint ? `手选 · ${manualHint}，请核对游戏列表`
+    : prioritized ? `按偏好优先 ${count} 处 · 请核对条件`
     : noStable ? (check && !statuses ? '赛季撤离 · 先识别或手动选点' : '暂无稳定出口 · 核对条件后可手选')
     : check ? `本局识别可用 ${count} 处 · 请核对条件` : `本局可撤离 ${count} 处`;
   return { extracts, faction };

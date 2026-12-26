@@ -12,7 +12,7 @@ function readClock(lines = []) {
   return null;
 }
 
-function evacuationETA({ position, trail, raidExtracts, mapId, localRoute, raidRole, gameMode, showPveCoopExtracts }, map, now, faction = 'pmc') {
+function evacuationETA({ position, trail, raidExtracts, mapId, localRoute, raidRole, gameMode, showPveCoopExtracts, extractPreferences }, map, now, faction = 'pmc') {
   if (!position || !map || map.id !== mapId) return Infinity;
   const distance = p => Math.hypot(p.x - position.x, p.z - position.z);
   const prev = trail?.at(-2), last = trail?.at(-1);
@@ -30,7 +30,8 @@ function evacuationETA({ position, trail, raidExtracts, mapId, localRoute, raidR
     if (atEnd.some(e => candidates.includes(e)) || (!atEnd.length && !available && raidRole !== 'scav')) return distance(fixed) / pace;
   }
   const exits = preferredExits(candidates.filter(e => available || ['shared', side].includes(factionKind(e)))
-    .map(e => ({ ...e, seasonCheck: seasonCheck(map, gameMode), status: available ? available.find(r => r.id === e.id)?.status || 'absent' : null })));
+    .map(e => ({ ...e, seasonCheck: seasonCheck(map, gameMode), status: available ? available.find(r => r.id === e.id)?.status || 'absent' : null })),
+    extractPreferences);
   return Math.min(...exits.map(e => distance(e.position))) / pace;
 }
 
@@ -51,7 +52,7 @@ function createRaidClock() {
       if (!deadline || deadline <= now || warned.has(mode) || mode === 'off') return false;
       const remaining = (deadline - now) / 1000;
       const eta = mode === 'fixed' ? null : evacuationETA(state, map, now, faction);
-      // 只剩条件出口时也没有可靠路程，沿用赛季的五分钟提醒，不自动选一个条件出口。
+      // 没有符合偏好的出口也没有稳定出口时，沿用赛季的五分钟提醒。
       const fallback = mode !== 'fixed' && !Number.isFinite(eta) && (seasonCheck(map, state?.gameMode) ||
         (state?.position && state.mapId === map?.id && map?.extracts?.length));
       if (mode === 'fixed' || fallback ? remaining >= 300 : !Number.isFinite(eta) || remaining > eta + 90) return false;

@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { createCustomQuestProgressStore } = require('../src/custom-quest-progress');
-const { LIVE_FIELDS, patchFor, readLiveValue, paintBackpackSettings } = require('../renderer/common/settings-live');
+const { LIVE_FIELDS, patchFor, readLiveValue, paintBackpackSettings, paintExtractPreferences } = require('../renderer/common/settings-live');
 const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
 const map = fs.readFileSync(path.join(__dirname, '../renderer/map.js'), 'utf8');
 const get = (obj, key) => key.split('.').reduce((v, k) => v?.[k], obj);
@@ -55,7 +55,7 @@ function paint(cfg) {
   const ctx = vm.createContext({
     $, document: { createElement, querySelector: $ }, state: { cfg, maps: [] }, quest: { ui: cfg.quests },
     api: { mascotAvatarClick: async () => {} }, gameInputUI: null, normMode: () => 'pve',
-    offFloorOf: c => c.offFloorStyle, paintBackpackSettings,
+    offFloorOf: c => c.offFloorStyle, paintBackpackSettings, paintExtractPreferences,
     s: { config: cfg, displays: [{ id: 42 }] },
   });
   for (const name of ['renderIgnoredItems', 'renderManualPrices', 'renderGameModeNow', 'syncModeButtons',
@@ -182,6 +182,7 @@ test('所有注册设置逐项写非默认值，异步落盘后重启回显，�
   let app = boot(dir);
   const expected = new Map();
   assert.equal(app.settings.showPveCoopExtracts, false);
+  assert.deepEqual({ ...app.settings.extractPreferences }, { greenFlare: false, redRebel: false, noBackpack: false, factoryKey: false });
   for (const field of LIVE_FIELDS) {
     const initial = get(app.settings, field.path);
     const value = sample(field, initial, dir);

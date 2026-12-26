@@ -3246,6 +3246,7 @@ function settingsDefaults() {
     markerPins: {},
     sniperScavNormal: false,
     showPveCoopExtracts: false,
+    extractPreferences: { greenFlare: false, redRebel: false, noBackpack: false, factoryKey: false },
     mascotCompanions: false,
     mascotTreasure: false,
     mascotHealth: false,
@@ -3393,6 +3394,7 @@ function loadSettings() {
       gameInputSetupDone: raw.gameInputSetupDone ?? Boolean(raw.logsPath),
       markerToggles: { ...defaults.markerToggles, ...(raw.markerToggles || {}) },
       labelToggles: { ...defaults.labelToggles, ...(raw.labelToggles || {}) },
+      extractPreferences: { ...defaults.extractPreferences, ...raw.extractPreferences },
       room: { ...defaults.room, ...(raw.room || {}) },
     };
   } catch (error) {
@@ -4503,7 +4505,9 @@ setInterval(() => {
     applyLogEvent({ type: 'profile-selected', ts: now });
     return;
   }
-  if (raidClock.check(now, settings.raidWarningMode, { ...state, showPveCoopExtracts: settings.showPveCoopExtracts }, mapsData.getById(state.raidMapId), settings.routeFaction)) {
+  if (raidClock.check(now, settings.raidWarningMode, {
+    ...state, showPveCoopExtracts: settings.showPveCoopExtracts, extractPreferences: settings.extractPreferences,
+  }, mapsData.getById(state.raidMapId), settings.routeFaction)) {
     broadcast({ raidWarning: now });
     shell.beep();
   }
@@ -8461,6 +8465,7 @@ function setupIpc() {
       backpackHudBounds: settings.backpackHudBounds,
       quests: { ...settings.quests, ...questPatch, logCutoff: previousQuests?.logCutoff || {} },
       story: storyPatch || settings.story,
+      extractPreferences: { ...settings.extractPreferences, ...patch?.extractPreferences },
       room: { ...settings.room, ...((patch && patch.room) || {}) },
     };
     if (Object.hasOwn(patch || {}, 'hotkeyEnabled')) {

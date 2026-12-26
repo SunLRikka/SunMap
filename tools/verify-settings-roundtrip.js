@@ -13,6 +13,10 @@ const fields = [
   ['raid-shot-window', 'raidShotWindowSec', 5, 8],
   ['mini-spawn-guide', 'miniSpawnGuide', false, true],
   ['always-show-import', 'alwaysShowImport', false, true],
+  ['prefer-flare', 'extractPreferences.greenFlare', false, true],
+  ['prefer-red-rebel', 'extractPreferences.redRebel', false, true],
+  ['prefer-no-backpack', 'extractPreferences.noBackpack', false, true],
+  ['prefer-factory-key', 'extractPreferences.factoryKey', false, true],
 ];
 
 async function run(profile, restart) {
@@ -32,6 +36,8 @@ async function run(profile, restart) {
         const el = $('#set-' + id);
         const page = el.closest('[data-settings-panel]').dataset.settingsPanel;
         $('[data-settings-page="' + page + '"]').click();
+        const fold = el.closest('details');
+        if (fold && !fold.open) fold.querySelector('summary').click();
         if (el.disabled || !el.getClientRects().length) throw Error(id + ' 不可用');
         values[key] = el.type === 'checkbox' ? el.checked : el.valueAsNumber;
         if (${restart}) continue;
@@ -59,7 +65,7 @@ async function run(profile, restart) {
     if (!restart) await evaluate(lib.webSocketDebuggerUrl, selector + '.click()');
     report.check('配置写盘', await waitFor(() => {
       const c = JSON.parse(profile.read('settings.json'));
-      return fields.every(([, key, , changed]) => c[key] === changed) && c.f3Display.easyFir === false && c.quests.searchAll;
+      return fields.every(([, key, , changed]) => key.split('.').reduce((v, k) => v?.[k], c) === changed) && c.f3Display.easyFir === false && c.quests.searchAll;
     }));
     await exec('setTimeout(() => window.close(), 100)');
     if (!await waitFor(() => !app.alive, 10000)) throw Error('隔离实例未正常退出');

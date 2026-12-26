@@ -1760,12 +1760,12 @@ export class MapView {
     this.#renderOverlay();
   }
 
-  setRaidContext({ raidRole, mode, showPveCoopExtracts, raidExtracts }) {
-    const signature = JSON.stringify([raidRole, mode, showPveCoopExtracts, raidExtracts]);
+  setRaidContext({ raidRole, mode, showPveCoopExtracts, raidExtracts, extractPreferences }) {
+    const signature = JSON.stringify([raidRole, mode, showPveCoopExtracts, raidExtracts, extractPreferences]);
     if (signature === this.raidContextSignature) return;
     this.raidContextSignature = signature;
     if (this.raidContext?.mode !== mode) this.markerCache = null;
-    this.raidContext = { raidRole, mode, showPveCoopExtracts };
+    this.raidContext = { raidRole, mode, showPveCoopExtracts, extractPreferences };
     this.raidExtracts = raidExtracts;
     this.#renderOverlay();
   }
@@ -3966,7 +3966,8 @@ export class MapView {
     const manual = fixed && candidates.find(m => m.x === fixed.x && m.z === fixed.z);
     const choices = manual ? [manual] : preferredExits(candidates.filter(m =>
       statuses || m.group === 'extract_shared' || m.group === 'extract_' + faction)
-      .map(marker => ({ ...marker, marker, seasonCheck: seasonCheck(this.detail, mode), status: raidExtractStatus(statuses, marker.extractIds) })));
+      .map(marker => ({ ...marker, marker, seasonCheck: seasonCheck(this.detail, mode), status: raidExtractStatus(statuses, marker.extractIds) })),
+      context.extractPreferences);
     let best = null, bestD = Infinity;
     for (const m of choices) {
       const d = Math.hypot(m.x - x, m.z - z);
@@ -4207,7 +4208,7 @@ export class MapView {
           conditionShort: car ? '欧元' : e.conditionShort || null,    // 短标签（地图文字后面拼）
           isRandomExtract: e.isRandomExtract === true, // 不保证每局可用（信息卡挂红标签）
           extractIds: extractMarkerIds(e, rawExtracts),
-          conditional: conditionalExit(e), available: e.available,
+          conditional: conditionalExit(e), available: e.available, exitPreference: e.exitPreference,
           wikiFloorLayer: e.wikiFloorLayer,
           extractName: e.name,                                  // 点开信息卡时按原名查表
           switchTo: swLink ? swLink.to : null,                  // 闸的世界坐标（没有就是 null）
