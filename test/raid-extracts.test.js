@@ -45,6 +45,34 @@ test('立交桥暗色 HUD 的编号白字保留检查站和安全屋，缺少可
   assert.equal(closed[0].status, 'unavailable');
 });
 
+test('立交桥淡入的深底灰字保留铁路和安全屋，不把红字、背景或未编号文字当作可用', async () => {
+  const width = 615, height = 720;
+  const exits = [{ id: 'rail', name: '铁路撤离点' }, { id: 'safe', name: '安全屋撤离点', condition: '需钥匙' }];
+  const title = line('找到撤离点', 160, 12);
+  const rail = line('撤离点03 铁路撤离点', 128, 155, 180, .93);
+  const safe = line('撤离点02 安全屋撤离点', 128, 109, 196, .94);
+  const read = (lines, bg = 48, red = false) => {
+    const pixels = Buffer.alloc(width * height * 4, bg);
+    for (const [[x, y], [right]] of [rail.box, safe.box]) {
+      for (let i = 0; i < (right - x) * 18; i += 23) {
+        pixels.set([151, 156, 160, 255], ((y + Math.floor(i / (right - x))) * width + x + i % (right - x)) * 4);
+      }
+    }
+    if (red) paint(pixels, width, 128, 155, [40, 45, 210]);
+    return recognizeRaidExtracts({ width, height, pixels, extracts: exits, origin: { x: 0, y: 0 },
+      ocrBox: () => ({ lines }) });
+  };
+  assert.deepEqual(await read([title, safe, rail]), [
+    { id: 'safe', status: 'conditional' }, { id: 'rail', status: 'available' },
+  ]);
+  assert.deepEqual(await read([rail]), []);
+  assert.deepEqual(await read([title, { ...rail, text: '铁路撤离点' }]), []);
+  assert.deepEqual(await read([title, { ...rail, confidence: .89 }]), []);
+  assert.deepEqual(await read([title, rail], 132), []);
+  assert.deepEqual(await read([title, rail], 48, true), [{ id: 'rail', status: 'unavailable' }]);
+  assert.deepEqual(await read([title, rail, line('已关闭', 420, 155)]), [{ id: 'rail', status: 'unavailable' }]);
+});
+
 test('整图 ROI 只请求一次，颜色、中文后缀和独立状态列均可识别', async () => {
   const width = 1000, height = 600;
   const pixels = Buffer.alloc(width * height * 4);

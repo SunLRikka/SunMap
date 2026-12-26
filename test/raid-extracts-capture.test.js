@@ -250,6 +250,62 @@ test('OO associates a late game PNG after two blank live frames', async t => {
   assert.deepEqual(f.published, [gate]);
 });
 
+test('OO 等列表淡入再取实时帧，校时扣除 OCR 等待，超过时限不再取帧', async t => {
+  let timer, times = [], count = 0;
+  const f = await fixture(t, {
+    schedule(fn, ms) { timer = { fn, ms }; return fn; },
+    calibrate(at, seconds) { times.push([at, seconds]); },
+    async request(wire, timeout, valid) {
+      f.advance(100);
+      assert.ok(valid());
+      count++;
+      const cmd = JSON.parse(wire);
+      await fs.writeFile(cmd.captureFile, 'crop');
+      f.advance(2400);
+      return JSON.stringify({ lines: [row('03:40', 420), row('撤离点01 3号门 已开放', 10)] });
+    },
+  });
+  f.press();
+  assert.ok(timer.ms > 600 && timer.ms < 1500);
+  f.advance(timer.ms);
+  timer.fn();
+  await until(() => f.published.length === 1);
+  assert.deepEqual(times, [[1100 + timer.ms + 100, 220]]);
+  f.press();
+  f.advance(1501);
+  timer.fn();
+  await delay(15);
+  assert.equal(count, 1);
+});
+
+test('OO 首张只有倒计时允许补一张，单按 O 不调用实时采集也不消费第二张', async t => {
+  const calls = [];
+  const f = await fixture(t, {
+    calibrate() {}, read: async () => shotPng,
+    async request(wire) {
+      const cmd = JSON.parse(wire);
+      calls.push(cmd.file ? 'file' : 'live');
+      await fs.writeFile(cmd.captureFile, 'crop');
+      return JSON.stringify({ lines: [row(calls.length === 3 ? '撤离点01 3号门 已开放' : '03:40', 420)] });
+    },
+  });
+  const shot = n => f.controller.consume({ path: path.join(f.directory, n + '.png'), dir: f.directory, at: 99999 });
+  f.controller.hotkey.keydown();
+  f.controller.hotkey.keyup();
+  await shot(1);
+  assert.equal(shot(2), undefined);
+  f.advance(800);
+  f.press();
+  await shot(3);
+  assert.deepEqual(f.published, []);
+  await shot(4);
+  assert.deepEqual(f.published, [gate]);
+  assert.equal(shot(5), undefined);
+  f.live();
+  await delay(15);
+  assert.deepEqual(calls, ['file', 'file', 'file']);
+});
+
 test('OO 实时帧建立无日志战局后，同次游戏截图覆盖出口且不合并旧列表', async t => {
   const context = { mapId: 'customs', session: 's', startedAt: 0, fallback: true };
   let result;

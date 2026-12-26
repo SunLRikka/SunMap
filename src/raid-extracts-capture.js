@@ -22,9 +22,9 @@ async function readCompleteRaidPng(file) {
 function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFaction, isForeground, ensureReady, request, decodeImage,
   tempRoot, publish, calibrate, retainFailure, log = () => {}, now = Date.now, read = readCompleteRaidPng,
   schedule = setTimeout, cancel = clearTimeout }) {
-  // On December 12, 2026, the game PNG reached the watcher about 2.4 s
-  // after OO. Leave enough time for PNG encoding and watcher dispatch.
-  const liveWindowMs = 1500;
+  // 1.4 立交桥实测，OO 后 0.6 秒可能只出现倒计时。等列表展开再取帧，
+  // 保留原来的实时采集截止时间，游戏 PNG 仍按玩家设置的时限接收。
+  const liveDelayMs = 1100, liveWindowMs = 1500;
   let active;
   const readsInFlight = new Map();
 
@@ -46,22 +46,26 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFac
     if (active) cancel(active.timer);
     const context = getContext();
     if (!context) return;
-    const job = { ...context, at: now(), clockOnly };
+    const job = { ...context, at: now(), clockOnly, fileAttempts: 0 };
     active = job;
-    if (!clockOnly) job.timer = schedule(() => { if (!job.shot) void run(job, 'live'); }, 350);
+    if (!clockOnly) job.timer = schedule(() => {
+      job.liveDue = true;
+      if (!job.filePending && !job.filePublished) void run(job, 'live');
+    }, liveDelayMs);
   }
   const hotkey = createDoublePress({ now, enabled: () => !!getContext(),
     firstPress: () => { if (calibrate) begin(true); }, trigger: () => begin(false) });
 
   function queueScreenshot(info) {
     const job = active;
-    if (!job || !current(job) || job.shot || !job.directory || typeof info?.path !== 'string'
+    if (!job || !current(job) || job.filePublished || job.filePending || job.fileAttempts >= (job.clockOnly ? 1 : 2)
+        || !job.directory || typeof info?.path !== 'string'
         || typeof info.dir !== 'string' || path.resolve(info.dir) !== path.resolve(job.directory)
         || !/\.png$/i.test(info.path) || info.at < job.at || now() - job.at > (job.shotWindowSec ?? 5) * 1000) return false;
-    cancel(job.timer);
     const file = info.path;
     const input = Promise.resolve().then(() => read(file)).catch(() => null);
-    job.shot = true;
+    job.filePending = true;
+    job.fileAttempts++;
     readsInFlight.set(file, input);
     void input.then(() => { if (readsInFlight.get(file) === input) readsInFlight.delete(file); });
     job.shotAt = info.fileCreatedAt || info.at;
@@ -105,8 +109,15 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFac
       await fs.mkdir(tempRoot, { recursive: true });
       scratch = await fs.mkdtemp(path.join(tempRoot, 'extracts-'));
       file = path.join(scratch, 'region.png');
+      // OCR 可能排队数秒。用请求实际取得执行权的时间校时，避免把识别耗时加回倒计时。
+      let capturedAt;
       const call = async args => {
-        const reply = JSON.parse(await request(JSON.stringify(args), 6000, canDispatch));
+        capturedAt = now();
+        const reply = JSON.parse(await request(JSON.stringify(args), 6000, () => {
+          if (!canDispatch()) return false;
+          capturedAt = now();
+          return true;
+        }));
         if (reply?.error) throw new Error(reply.error);
         return reply;
       };
@@ -141,7 +152,7 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFac
       if (!image && screenshot) await retainFailure?.(screenshot, bytes, '撤离截图解码失败');
       if (!image || !canPublish()) return;
       const seconds = require('./raid-clock').readClock(result?.lines);
-      const at = live ? now() : job.shotAt;
+      const at = live ? capturedAt : job.shotAt;
       if (seconds != null) calibrate?.(at, seconds, job);
       if (entries.length && !job.clockOnly) {
         if (!live) job.filePublished = true;
@@ -170,7 +181,9 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFac
       if (inputFile) await fs.unlink(inputFile).catch(() => {});
       if (scratch) await fs.rmdir(scratch).catch(() => {});
       if (!live) {
-        if (!job.filePublished && current(job)) void run(job, 'live');
+        // 首张只有倒计时或文件不完整时，同一次 OO 允许再接一张。单按 O 仍只用文件校时。
+        job.filePending = false;
+        if (job.liveDue && !job.filePublished && current(job)) void run(job, 'live');
       }
     }
   }

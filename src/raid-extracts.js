@@ -159,6 +159,7 @@ function recognizeTransits(lines, transits = []) {
 
 function colorStatus(box, pixels, width, allowDimText = false) {
   const colors = { available: 0, conditional: 0, unavailable: 0, neutral: 0 };
+  let gray = 0, dark = 0;
   for (let y = box.top; y < box.bottom; y++) {
     for (let x = box.left, p = (y * width + x) * 4; x < box.right; x++, p += 4) {
       const b = pixels[p], g = pixels[p + 1], r = pixels[p + 2];
@@ -166,12 +167,21 @@ function colorStatus(box, pixels, width, allowDimText = false) {
       else if (r >= 145 && g >= 105 && Math.abs(r - g) <= 80 && Math.min(r, g) - b >= 40) colors.conditional++;
       else if (r >= 135 && r - g >= 44 && r - b >= 44) colors.unavailable++;
       else if (Math.min(r, g, b) >= 170 && Math.max(r, g, b) - Math.min(r, g, b) <= 24) colors.neutral++;
+      else if (allowDimText) {
+        const lo = Math.min(r, g, b), hi = Math.max(r, g, b);
+        if (hi < 80) dark++;
+        else if (lo >= 145 && hi - lo <= 24) gray++;
+      }
     }
   }
   const total = Object.values(colors).reduce((sum, n) => sum + n, 0);
   const area = (box.right - box.left) * (box.bottom - box.top);
   // 立交桥暗背景下，EMERCOM 和安全屋的亮白笔画只占行框 2.5%～3.2%。
   // 仅对标题、编号、精确点名都齐全的高置信白字降低门槛，不放宽彩色状态判定。
+  // 列表淡入时整行可能没有一个亮白像素。只认深底上稀疏的灰白笔画，遇到彩色状态保持原判定。
+  const strokes = gray + colors.neutral;
+  if (allowDimText && total === colors.neutral && dark > area * 0.55 &&
+      strokes >= Math.max(8, area * 0.035) && strokes <= area * 0.20) return 'neutral';
   const dim = allowDimText && colors.neutral >= total * 0.9;
   if (total < Math.max(8, area * (dim ? 0.02 : 0.035)) || total > area * 0.72) return null;
   return Object.keys(colors).find(color => colors[color] >= total * 0.72) || null;

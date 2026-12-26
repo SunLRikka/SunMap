@@ -91,7 +91,7 @@ Get-FileHash .\SunMap-*-win-x64.zip -Algorithm SHA256
 
 <img align="right" src="renderer/guides/gear.png" width="104" alt="林瞳阳抱着装备准备撤离">
 
-连按两次 <kbd>O</kbd>，等右上角列表完全展开。下图前三行是撤离点，橙色的「前往储备站」会转去另一张地图。只想结束这局时，选撤离点。
+连按两次 <kbd>O</kbd>，等右上角列表完全展开。如果首张游戏截图只拍到倒计时，等识别结束后可在接收时限内补拍一张。默认时限 5 秒，可在「设置 → 常用」调整。下图前三行是撤离点，橙色的「前往储备站」会转去另一张地图。只想结束这局时，选撤离点。
 
 <img src="docs/guide/exits.png" width="444" alt="游戏右上角的撤离列表局部，白色撤离点下方是橙色转移点">
 
