@@ -1443,6 +1443,7 @@ let hideoutModules = null;   // market-dump.hideout.modules 原样留着：设�
 let needsLoaded = false;
 // 交换配方（market-dump.barters）按"产出物品"翻过来：拿它查"这把钥匙怎么来的"
 let barterByReward = null;
+let hasSeasonBarters = false;
 let conversionIndex = null;
 
 /**
@@ -1497,6 +1498,7 @@ function ensureNeedsIndex() {
       hideoutModules = (mkt && mkt.hideout && mkt.hideout.modules) || [];
       hideoutNeedIndex = buildHideoutIndex(hideoutModules);
       barterByReward = new Map();
+      hasSeasonBarters = !!mkt?.barters?.some(b => b?.mode === 'pvps');
       conversionIndex = buildConversionIndex(mkt);
       for (const b of (mkt && mkt.barters) || []) {
         for (const rw of (b && b.reward) || []) {
@@ -1515,6 +1517,7 @@ function ensureNeedsIndex() {
     hideoutNeedIndex = null;
     hideoutModules = null;
     barterByReward = null;
+    hasSeasonBarters = false;
     conversionIndex = null;
     appLog(`[needs] market-dump.json 读取失败（30 秒后自动重试）：${(e && e.message) || e}`);
   }
@@ -1601,6 +1604,7 @@ function clearEconIndexes() {
   hideoutNeedIndex = null;
   hideoutModules = null;
   barterByReward = null;
+  hasSeasonBarters = false;
   conversionIndex = null;
 }
 
@@ -1668,7 +1672,7 @@ function needsOfItem(itemId, mode, { backpack = false } = {}) {
       ...hideout.map(r => ({ ...r, kind: 'hideout', text: r.module + ' Lv' + r.level })),
     ],
     more: { tasks: 0, hideout: 0 },
-    flea: fleaAccess(econById?.get(itemId), status?.pmcLevel, tasks.length || hideout.length),
+    flea: fleaAccess(econById?.get(itemId), status?.pmcLevel, tasks.length || hideout.length, mode),
   };
   if (counted && !inventoryUnavailable) {
     // 候选物品能记录仓库数量，凑齐进度只统计确定需要这种物品的条目。
@@ -2026,8 +2030,8 @@ function bartersFor(itemId, mode, limit = 4) {
   ensureNeedsIndex();
   noteEconUsed();
   if (!barterByReward) return [];
-  // 交换配方只有 regular/pve 两套：PVPS 走 recipeMode()（= regular），否则钥匙卡片上一条都查不到
-  const rm = recipeMode(mode);
+  // 只有旧快照才回退，不能把赛季中未出售的常规配方拼进来。
+  const rm = recipeMode(mode, hasSeasonBarters);
   const list = (barterByReward.get(itemId) || []).filter((b) => !b.mode || b.mode === rm);
   return list.slice(0, limit).map((b) => ({
     trader: barterTraderName(b),
@@ -2083,7 +2087,7 @@ function keyInfo(id, modeArg) {
   noteEconUsed();
   const usage = usageFor(ensureKeyUsageIndex(), id);
   const item = econById ? econById.get(id) : null;
-  const p = item && item.p ? (item.p[mode] || item.p.regular) : null;
+  const p = item && item.p ? (item.p[mode] || (mode === 'pvps' ? null : item.p.regular)) : null;
   const buy = ((p && p.buy) || []).filter((b) => b && b.p != null);
   // 先建索引（ensureKeySpawnIndex 顺带把 keySpawnChance 填好），再读它 ——
   // 别在 return 的字面量里依赖求值顺序，那样加字段的人一挪位置就悄悄变成 false。
@@ -7310,7 +7314,7 @@ function ocrPriceHtml() {
       var matched = !!p.name;
       if(matched && primary==='bag' && p.bagPrice!=null) rows.push('<div class="row primary"><span>背包估值</span><span class="v">₽ '+fmt(p.bagPrice)+'</span></div>');
       if(matched && opt.flea!==false){
-        if(m.flea!=null) rows.push('<div class="row flea"><span class="k">跳蚤价'+atHtml(p)+'</span><span class="v">₽ '+fmt(m.flea)+'</span></div>');
+        if(m.flea!=null) rows.push('<div class="row flea"><span class="k">'+(p.mode==='pvps'?'跳蚤参考':'跳蚤价')+atHtml(p)+'</span><span class="v">₽ '+fmt(m.flea)+'</span></div>');
         else rows.push('<div class="row flea"><span class="k">跳蚤价</span><span class="v none-v" title="暂无跳蚤成交价，交易条件见下方等级">无</span></div>');
       }
       // 顺序：跳蚤价 → 24h均价 → 收购价 → 商人售价。
@@ -7344,7 +7348,7 @@ function ocrPriceHtml() {
       if (flea && opt.level !== false) {
         var protection = flea.protect && !nr.some(function(row){ return row.fir; }) &&
           '<span class="need-pill" title="跳蚤市场尚未解锁，建议先保留这件物品">自留</span>';
-        var level = flea.blocked ? '不可交易' : (flea.buy ? 'Lv ' + flea.buy : '—');
+        var level = flea.blocked ? '不可交易' : flea.season ? '维和者全局任务后 · 欧元' : (flea.buy ? 'Lv ' + flea.buy : '—');
         var locked = flea.locked || flea.protect;
         rows.push('<div class="row"><span>跳蚤</span><span' + (locked ? ' class="flea-locked"' : '') + '>' +
           level + (locked ? ' · 跳蚤未解锁' : '') + (protection || '') + '</span></div>');
@@ -8238,7 +8242,7 @@ function setupIpc() {
     ensureEconIndex();
     noteEconUsed();
     const level = settings.playerStatusByMode?.[mode]?.pmcLevel;
-    return Object.fromEntries([...new Set(ids)].map(id => [id, fleaAccess(econById?.get(id), level, true)]));
+    return Object.fromEntries([...new Set(ids)].map(id => [id, fleaAccess(econById?.get(id), level, true, mode)]));
   });
   ipcMain.handle('keys:info', (_e, id, mode) => keyInfo(id, mode));
   // 钥匙 -> 用到它的地图名（列表里搜"海岸线"就能筛出海岸线的钥匙）

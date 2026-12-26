@@ -123,7 +123,7 @@ test('五个更新脚本以纯 Node 运行，接收 stdin 并只写临时刷新�
       if (name === 'items') return Response.json({ data: { items: [{ id: 'fixture', name: '测试物品' }] } },
         { headers: { date: 'Thu, 24 Dec 2026 08:00:00 GMT' } });
       if (name === 'barters') return Response.json({ data: [{ id: 'fixture-barter', requiredItems: [{ item: 'fixture', count: 2 }] }] });
-      if (name === 'crafts') return Response.json({ data: [] });
+      if (name === 'crafts') return Response.json({ data: [{ id: 'fixture-craft', productItem: { item: 'fixture', count: 1 } }] });
       if (name === 'tasks') return Response.json({ data: { tasks: [{ id: 'fixture-quest', traderRequirements: [{
         requirementType: 'level', compareMethod: '>=', value: url.pathname.startsWith('/pve/') ? 3 : 2,
         trader: '54cb57776803fa99248b456e',
@@ -160,6 +160,7 @@ test('五个更新脚本以纯 Node 运行，接收 stdin 并只写临时刷新�
   const gates = read('quests-dump.json').tasks.find(task => task.id === 'fixture-quest').traderLevelsByMode;
   assert.equal(gates.regular[0].level, 2);
   assert.equal(gates.pve[0].level, 3);
+  assert.ok(read('market-dump.json').crafts.some(c => c.mode === 'pvps' && c.id === 'fixture-craft'));
   assert.equal(read('market-dump.json').barters.find(b => b.mode === 'regular').sourcePrice, 246);
   assert.equal(read('bosses-live.json').maps[map.id].bosses[0].id, 'fixture-boss');
   assert.deepEqual(fs.readdirSync(refresh).sort(), ['boss-update.log', 'bosses-dump.json', 'bosses-live.json',

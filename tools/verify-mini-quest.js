@@ -123,8 +123,8 @@ function check(name, ok, detail) {
   const radarQuestDom = () => miniEval(`({
     items: (window.__view.questItems || []).length,
     polys: document.querySelectorAll('.quest-layer polygon').length,
-    dots: document.querySelectorAll('.quest-layer .quest-dot').length,
-    spots: document.querySelectorAll('.quest-layer .quest-spot').length,
+    dots: document.querySelectorAll('.quest-mark-layer .quest-dot').length,
+    spots: document.querySelectorAll('.quest-mark-layer .quest-spot').length,
   })`);
 
   /** 按任务名筛选任务栏 -> 点那一行的勾选框（和玩家自己勾选走同一条路） */
@@ -202,8 +202,8 @@ function check(name, ok, detail) {
     const mainSide = await mapEval(`({
       items: (window.__view.questItems || []).length,
       polys: document.querySelectorAll('.quest-layer polygon').length,
-      dots: document.querySelectorAll('.quest-layer .quest-dot').length,
-      spots: document.querySelectorAll('.quest-layer .quest-spot').length,
+      dots: document.querySelectorAll('.quest-mark-layer .quest-dot').length,
+      spots: document.querySelectorAll('.quest-mark-layer .quest-spot').length,
     })`);
 
     // 1) 数据一致：两边算出的是同一批任务（同一份勾选、同一份 dump）
@@ -225,11 +225,13 @@ function check(name, ok, detail) {
       const at = z ? { x: z.x, z: z.z } : { x: sp.x, z: sp.z };
       const p = v.proj.project(at.x, at.z);
       v.setViewport({ cx: p.x, cy: p.y, scale: 1.2, rot: 0 });
+      // 视口重画合并在下一帧，后台小窗还有计时器兜底。
+      await new Promise(resolve => setTimeout(resolve, 220));
       return {
-        centered: true,
+        centered: true, zoneEnabled: v.markerToggles?.['quest:zone'] !== false,
         polys: document.querySelectorAll('.quest-layer polygon').length,
-        dots: document.querySelectorAll('.quest-layer .quest-dot').length,
-        spots: document.querySelectorAll('.quest-layer .quest-spot').length,
+        dots: document.querySelectorAll('.quest-mark-layer .quest-dot').length,
+        spots: document.querySelectorAll('.quest-mark-layer .quest-spot').length,
       };
     })()`);
     check('雷达圆盘内真的画出了任务区域/刷新点',

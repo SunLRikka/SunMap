@@ -17,9 +17,7 @@
  * `Regular` ↔ `gw-pvp.…`，所以赛季要是走独立网关（`gw-pvp-season.…` 之类），也能认出来。
  * 两个信号都认不出时**不要瞎猜**：返回 null，界面上照旧显示"默认"，让用户手动锁。
  *
- * **配方/交换/任务需求只有两套**：market-dump 的 barters/crafts 和 requirements-dump
- * 的 modes 都只有 `regular` / `pve`（各 892 / 214 / 两套需求表）。赛季用的是常规那套配方，
- * 所以查这些表时要走 `recipeMode()`，别直接拿 `pvps` 去查（查不到 = 整页空白）。
+ * 制作和交换从 1.4 起读取独立赛季表。尚无赛季快照的旧数据走常规表。
  */
 
 /** 内部模式键（顺序 = 界面按钮顺序） */
@@ -54,10 +52,10 @@ function modeLabel(mode) {
 
 /**
  * 配方 / 交换 / 任务需求这些"只有两套"的表用哪个模式查。
- * PVPS 归到 regular：赛季角色的制作、交换、任务需求和常规 PVP 一致（数据源就没分）。
+ * 新配方快照按模式独立。旧快照、任务需求与 Boss 表仍只有两套。
  */
-function recipeMode(mode) {
-  return String(mode) === 'pvps' ? 'regular' : String(mode);
+function recipeMode(mode, hasSeason = false) {
+  return String(mode) === 'pvps' && !hasSeason ? 'regular' : String(mode);
 }
 
 /**

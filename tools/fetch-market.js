@@ -2,7 +2,7 @@
 /**
  * 市场经济数据汇总（构建期跑一次，应用里完全离线）
  *
- * 数据源: json.tarkov.dev 的 {regular,pve}/{barters,crafts,hideout,traders}
+ * 数据源: json.tarkov.dev 的 {regular,pve,pvp-season}/{barters,crafts,hideout,traders}
  *   - barters  商人以物易物：requiredItems -> require，offeredItem -> reward
  *   - crafts   工作台配方：requiredItems -> require（带 tool 标记），productItem -> reward
  *   - hideout  藏身处模块与升级材料（两模式结构相同，有 pve 就优先用 pve）
@@ -20,7 +20,7 @@
  *
  * 输出: data/market-dump.json
  *   { fetchedAt, source, attribution, barters[], crafts[], hideout: { mode, modules[] } }
- *   每条 barter/craft 都带 mode: "regular"(=PVP) | "pve"
+ *   每条 barter/craft 的 mode 对应 regular、pve 或 pvps
  *
  * 用法:
  *   node tools/fetch-market.js [--refresh] [--cache=build/upstream] [--mode=regular,pve]
@@ -41,7 +41,7 @@ const arg = (name, dflt) => {
   return a && a.includes('=') ? a.split('=')[1] : dflt;
 };
 const CACHE = path.resolve(REPO, arg('cache', path.join('build', 'upstream')));
-const MODES = arg('mode', 'regular,pve').split(',').filter(Boolean);
+const MODES = arg('mode', 'regular,pve,pvps').split(',').filter(Boolean);
 const REFRESH = process.argv.includes('--refresh');
 // 打包后 resources 目录不一定可写（主进程会传 TARKOV_NO_CACHE=1）：缓存只是省流量，
 // 写不进去绝不能让抓取失败。
@@ -70,7 +70,7 @@ async function get(mode, name) {
       console.warn(`[warn] ${mode}/${name} 缓存解析失败，改用联网：${e.message}`);
     }
   }
-  const url = `${BASE}/${mode}/${name}`;
+  const url = `${BASE}/${mode === 'pvps' ? 'pvp-season' : mode}/${name}`;
   let lastErr;
   for (let i = 0; i < 3; i++) {
     try {
@@ -112,6 +112,7 @@ async function loadPrices() {
       };
       put(it.id, 'regular', per('regular'));
       put(it.id, 'pve', per('pve'));
+      put(it.id, 'pvps', per('pvps'));
     }
     return { map, from: 'data/economy-dump.json' };
   }
@@ -200,6 +201,8 @@ function sumPrice(prices, mode, items, field) {
         reward: c.productItem ? [{ item: c.productItem.item, count: c.productItem.count }] : [],
       });
     }
+    // 刷新时宁可保留上一份完整快照，也不要把一次超时当成配方下架。
+    if (!raw.length || !cr.length) throw new Error(mode + ' 缺少交换或制作数据，保留原快照');
     per[mode] = { barters: raw.length, crafts: cr.length };
   }
 

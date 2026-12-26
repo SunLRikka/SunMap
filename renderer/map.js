@@ -33,7 +33,7 @@ import { createNearbySpawnCard, nearbyTaskSpawns, guideSpawnImages, createRadarG
 import { routeFloorKey } from './common/radar-navigation.js';
 import { speedSampler, travelText, hideScreenshotImport } from './common/navigation-metrics.js';
 const sampleSpeed = speedSampler();
-import { mergeExtractFactions, isCooperativeExtract, raidExtractAllowed, conditionalExit } from './common/extract-merge.js';
+import { mergeExtractFactions, isCooperativeExtract, raidExtractAllowed, conditionalExit, seasonCheck, seasonExitHint, seasonVehicle } from './common/extract-merge.js';
 import { createScaleStore } from './common/map-scale-store.js';
 import { traderDisplayName, traderOrderIndex } from './common/trader-order.js';
 import { RECOGNITION_TABS, mountRecognitionShell, recognitionState, leaveGuard } from './common/recognition-shell.js';
@@ -3292,6 +3292,7 @@ function showInfoCard(m, preInfo) {
     <button class="close" id="info-close">×</button>
     <h4>${keyIcon ? `<img class="info-key-icon" src="app://data/icons/${escapeHtml(keyIcon)}" alt="">` : ''}${escapeHtml(m.shortLabel || m.label)}</h4>
     ${m.keyId ? '' : `<div class="row">类型: ${groupLabel(m.group)}</div>`}
+    ${m.seasonHint ? `<div class="row"><b>赛季规则</b>　${escapeHtml(m.seasonHint)}</div>` : ''}
     ${(m.condition || m.isRandomExtract) ? `<div class="row"><b>撤离条件</b>：
       ${m.isRandomExtract ? '<span class="tag-random" title="不保证每局都能用">随机</span>' : ''}
       ${escapeHtml(m.condition || '不保证每局可用（随机撤离点）')}</div>` : ''}
@@ -8602,7 +8603,9 @@ function updateTravelStatus(s) {
   const fixed = routeActive && routeEnd;
   const near = view.highlightNearestExtract(view.player.x, view.player.z, s.gameMode ?? state.gameMode, $('#route-faction').value, fixed);
   const text = near ? (fixed && near.x === fixed.x && near.z === fixed.z ? '指定撤离' : '最近撤离') + ' ' + near.label + ' · ' + Math.round(near.meters) + '米' : '最近撤离: -';
-  $('#st-exfil').textContent = text + ' · ' + travelText(view.speed, near?.meters, state.raidRole === 'scav' ? 4.5 : 0);
+  const check = seasonCheck(state.detail, s.gameMode ?? state.gameMode);
+  $('#st-exfil').title = seasonExitHint(state.detail, s.gameMode ?? state.gameMode);
+  $('#st-exfil').textContent = check && !near ? '赛季撤离 · 请先识别本局出口' : text + ' · ' + travelText(view.speed, near?.meters, state.raidRole === 'scav' ? 4.5 : 0);
 }
 
 let quickBusy = false, quickUndo, quickId = 0;
@@ -8835,13 +8838,15 @@ function refreshRouteOptions() {
   const statuses = raidExtractStatuses(state.raidExtracts, mapId);
   const raidRole = state.raidRole;
   const mode = view.raidContext?.mode ?? state.gameMode;
+  const check = seasonCheck(state.detail, mode);
   const extracts = mergeExtractFactions(rawExtracts).filter(e => isRoutePoint(e.position) &&
     raidExtractAllowed(e, { raidRole, mode, showPveCoopExtracts: state.cfg?.showPveCoopExtracts })).map(e => {
     const status = raidExtractStatus(statuses, extractMarkerIds(e, rawExtracts));
     // OCR 读到的是自己的撤离列表，阵营下拉只用于未知时的静态回退。
-    return { ...routePoint(e.position, e.name), exitKey: `${e.id}:${e.position.x}:${e.position.z}`,
+    const car = seasonVehicle(mode, e.name);
+    return { ...routePoint(e.position, e.name), seasonCheck: check, exitKey: `${e.id}:${e.position.x}:${e.position.z}`,
       conditional: conditionalExit(e) || status === 'conditional',
-      caption: [e.name, conditionalExit(e) || status === 'conditional' ? '条件' : '稳定', e.conditionShort,
+      caption: [e.name, check ? (status === 'available' ? '本局识别' : '赛季待核对') : conditionalExit(e) || status === 'conditional' ? '条件' : '稳定', car ? '欧元' : e.conditionShort,
         status === 'absent' ? '本局未识别' : status === 'unavailable' ? '已关闭' : ''].filter(Boolean).join(' · '),
       faction: statuses ? 'shared' : e.faction, cooperative: isCooperativeExtract(e), status, available: e.available !== false };
   }).filter(e => raidRole !== 'scav' || (e.available && (!statuses || ['available', 'conditional'].includes(e.status))));
@@ -8849,9 +8854,10 @@ function refreshRouteOptions() {
   if (raidRole || state.cfg?.routeFaction) factionSelect.value = raidRole || state.cfg.routeFaction;
   factionSelect.disabled = Boolean(statuses || raidRole);
   const availability = $('#route-available');
-  availability.hidden = !statuses && raidRole !== 'scav';
+  availability.hidden = !check && !statuses && raidRole !== 'scav';
+  availability.title = seasonExitHint(state.detail, mode);
   const count = extracts.filter(e => e.available && (!statuses || e.status === 'available')).length;
-  availability.textContent = `本局可撤离 ${count} 处`;
+  availability.textContent = check ? (statuses ? `本局识别可用 ${count} 处 · 请核对条件` : '赛季撤离 · 先识别或手动选点') : `本局可撤离 ${count} 处`;
   routeOptions = extracts;
   const endSelect = $('#route-end');
   const signature = JSON.stringify(routeOptions.map(e => [e.exitKey, e.caption]));

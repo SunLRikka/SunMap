@@ -93,8 +93,8 @@ test('主进程：配置能锁 pvps，配方/需求表走 recipeMode', () => {
     '还在用"任何一次赛季网关 -> PVPS"的老规则（会把 PVP 判成 PVPS）');
   // 认不出不能沿用上一次判定：refreshGameMode 每次都要覆盖缓存（含 null）
   assert.match(js, /state\.gameModeLogs = detectGameMode\(\);/, 'refreshGameMode 没有每次覆盖判定缓存');
-  // 交换配方：不过 recipeMode 的话钥匙卡片上"怎么获得"一条都没有
-  assert.match(js, /const rm = recipeMode\(mode\);[\s\S]{0,200}b\.mode === rm/, 'bartersFor 没走 recipeMode');
+  // 交换配方使用快照内的模式，兼容旧数据。
+  assert.match(js, /const rm = recipeMode\(mode, hasSeasonBarters\);[\s\S]{0,200}b\.mode === rm/, 'bartersFor 没走 recipeMode');
   // 任务需求表同理
   assert.match(js, /taskNeedsFor\(reqDump, recipeMode\(mode\), id\)/, '任务需求没走 recipeMode');
 });
@@ -113,9 +113,9 @@ test('资料库：顶栏三个模式按钮 + 只有两套的表都走 recipeMode
   assert.match(js, /mode !== 'regular' && mode !== 'pve' && mode !== 'pvps'/, 'setMode 不接受 pvps');
   // 上次选择 / 主进程模式都要认 pvps
   assert.match(js, /saved === 'pve' \|\| saved === 'regular' \|\| saved === 'pvps'/, '初始化不认上次的 pvps');
-  // 配方、交换、BOSS、任务需求四张表都只有两套
-  assert.match(js, /c\.mode !== recipeMode\(state\.mode\)/, '制作表没走 recipeMode');
-  assert.match(js, /b\.mode !== recipeMode\(state\.mode\)/, '交换表没走 recipeMode');
+  // 配方和交换有三套。Boss 和任务需求仍使用两套。
+  assert.match(js, /const tableMode = recipeMode\(state\.mode, mk\.crafts\);[\s\S]{0,120}c\.mode !== tableMode/, '制作表没走 recipeMode');
+  assert.match(js, /const tableMode = recipeMode\(state\.mode, mk\.barters\);[\s\S]{0,120}b\.mode !== tableMode/, '交换表没走 recipeMode');
   assert.match(js, /dump\.modes\[recipeMode\(state\.mode\)\]/, 'BOSS 表没走 recipeMode');
   assert.match(src('src/quest-inventory.js'), /dump\?\.modes\?\.\[recipeMode\(mode\)\]/, '主进程任务需求表没走 recipeMode');
   assert.match(js, /api\.libraryCollectionState\(\)/, '收集页未读取当前模式的主进程任务需求');

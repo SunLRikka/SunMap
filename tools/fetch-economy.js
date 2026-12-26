@@ -99,6 +99,21 @@ const pick = (o, keys) => {
   return out;
 };
 
+// 1.4 刚开服时中文表仍返回英文。只翻译有明确赛季后缀的文件，保留原始英文名和物品 ID。
+const season2Names = new Map([
+  ['Briefcase with documents', '装有文件的公文包'], ['Financial documents', '财务文件'],
+  ['Medical documents', '医疗文件'], ['Technical documentation', '技术文档'],
+  ['PMC personnel files', 'PMC 人员档案'], ['Project documentation', '项目文件'],
+  ['Blueprints and technical documentation', '蓝图与技术文件'], ['Test documentation', '测试文件'],
+  ['User documentation', '用户文档'],
+]);
+function documentName(zh, en) {
+  const match = /^(.*) \(Season 2\)$/i.exec(en || '');
+  if (!match) return zh;
+  const name = zh && zh !== en && /[\u4e00-\u9fff]/.test(zh) ? zh : season2Names.get(match[1]);
+  return !name ? zh : /第二赛季|赛季\s*2|Season 2/i.test(name) ? name : name + '（第二赛季）';
+}
+
 const AMMO_KEYS = ['caliber', 'damage', 'armorDamage', 'fragmentationChance', 'ricochetChance',
   'penetrationPower', 'penetrationPowerDeviation', 'accuracyModifier', 'recoilModifier',
   'initialSpeed', 'lightBleedModifier', 'heavyBleedModifier', 'stackMaxSize', 'tracer', 'tracerColor',
@@ -200,13 +215,14 @@ function priceOf(it) {
     const types = it.types || [];
     const props = it.properties || {};
     const propsType = props.propertiesType || null;
-    const name = zhName(it.id) || (isKey(it.name) ? (enName(it.id) || it.id) : it.name);
+    const original = isKey(it.name) ? enName(it.id) : it.name;
+    const name = documentName(zhName(it.id), original) || original || it.id;
     const short = zhShort(it.id) || (isKey(it.shortName) ? enShort(it.id) : it.shortName) || null;
     const rec = {
       id: it.id,
       name,
       short,
-      nameEn: isKey(it.name) ? enName(it.id) : it.name,
+      nameEn: original,
       shortEn: isKey(it.shortName) ? enShort(it.id) : it.shortName,
       w: it.width || 1,
       h: it.height || 1,

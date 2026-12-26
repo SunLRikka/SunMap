@@ -22,8 +22,8 @@
  */
 
 import * as eligibility from './extract-eligibility.js';
-const { factionKind, recommendExtract, conditionalExit, isCooperativeExtract, raidExtractAllowed, forceRaidExtract, preferredExits } = globalThis.SunMapExtractEligibility || eligibility.default;
-export { factionKind, recommendExtract, conditionalExit, isCooperativeExtract, raidExtractAllowed, forceRaidExtract, preferredExits };
+const { factionKind, recommendExtract, conditionalExit, isCooperativeExtract, raidExtractAllowed, forceRaidExtract, preferredExits, seasonCheck, seasonExitHint, seasonVehicle } = globalThis.SunMapExtractEligibility || eligibility.default;
+export { factionKind, recommendExtract, conditionalExit, isCooperativeExtract, raidExtractAllowed, forceRaidExtract, preferredExits, seasonCheck, seasonExitHint, seasonVehicle };
 
 const num = (v, dflt) => (Number.isFinite(Number(v)) ? Number(v) : dflt);
 

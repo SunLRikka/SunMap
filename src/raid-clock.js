@@ -1,5 +1,5 @@
 'use strict';
-const { preferredExits, raidExtractAllowed, factionKind } = require('../renderer/common/extract-eligibility');
+const { preferredExits, raidExtractAllowed, factionKind, seasonCheck } = require('../renderer/common/extract-eligibility');
 
 function readClock(lines = []) {
   for (const { text, box, confidence } of lines || []) {
@@ -31,7 +31,7 @@ function evacuationETA({ position, trail, raidExtracts, mapId, localRoute, raidR
     if (usable || (!atEnd.length && !available && raidRole !== 'scav')) return distance(fixed) / pace;
   }
   const exits = preferredExits(candidates.filter(e => available || ['shared', side].includes(factionKind(e)))
-    .map(e => ({ ...e, status: available ? available.find(r => r.id === e.id)?.status || 'absent' : null })));
+    .map(e => ({ ...e, seasonCheck: seasonCheck(map, gameMode), status: available ? available.find(r => r.id === e.id)?.status || 'absent' : null })));
   return Math.min(...exits.map(e => distance(e.position))) / pace;
 }
 
@@ -52,7 +52,9 @@ function createRaidClock() {
       if (!deadline || deadline <= now || warned.has(mode) || mode === 'off') return false;
       const remaining = (deadline - now) / 1000;
       const eta = mode === 'fixed' ? null : evacuationETA(state, map, now, faction);
-      if (mode === 'fixed' ? remaining >= 300 : !Number.isFinite(eta) || remaining > eta + 90) return false;
+      // 未识别出口时无法估算路程，但不能因此吞掉赛季的倒计时提醒。
+      const fallback = mode !== 'fixed' && !Number.isFinite(eta) && seasonCheck(map, state?.gameMode);
+      if (mode === 'fixed' || fallback ? remaining >= 300 : !Number.isFinite(eta) || remaining > eta + 90) return false;
       warned.add(mode);
       return true;
     },

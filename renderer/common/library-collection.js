@@ -22,6 +22,7 @@ export function hideoutStock(req, collection) {
 export function materialFleaReason(item, mode, pmcLevel) {
   if (!item) return '物品资料缺失';
   if (item.types?.includes('noFlea') || item.fleaAllowed === false) return '跳蚤禁售';
+  if (mode === 'pvps') return '请核对维和者全局任务和欧元报价';
   const level = item.minFlea;
   if (!Number.isInteger(level) || level < 0) return '跳蚤等级未知';
   if (level > 0 && !(pmcLevel >= level)) return '跳蚤需 PMC Lv ' + level;

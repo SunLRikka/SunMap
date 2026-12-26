@@ -87,7 +87,8 @@ async function getJson(url) {
   const maps = {};
   const byMapId = new Map(dump.maps.map((m) => [m.detail.id, m.detail]));
   let total = 0;
-  let seasonSeen = 0;
+  // 原类型表与参考图属于第一赛季。不同赛季的同名物品和点位不能合并。
+  const season = 1;
   const imageDir = path.join(REPO, 'data', 'season-images');
   if (WANT_IMAGES) fs.mkdirSync(imageDir, { recursive: true });
 
@@ -103,8 +104,8 @@ async function getJson(url) {
     }
     const out = [];
     for (const e of list) {
-      const t = meta[e.item?.id];
-      seasonSeen = e.season || seasonSeen;
+      if (e.season !== season || !Object.hasOwn(meta, e.item?.id)) continue;
+      const t = meta[e.item.id];
       out.push({
         uuid: e.uuid,
         itemId: e.item?.id,
@@ -133,7 +134,7 @@ async function getJson(url) {
 
   const result = {
     fetchedAt: new Date().toISOString(),
-    season: seasonSeen || 1,
+    season,
     source: `${BASE}/api/tarkov/season-document/location/list`,
     note: '赛季文件刷点 = 版本活动在各地图刷新的"赛季文件"位置（社区提交 + 官方审核通过）。',
     types: meta,
@@ -141,7 +142,11 @@ async function getJson(url) {
     total,
     maps,
   };
-  fs.writeFileSync(path.join(REPO, 'data', 'season-documents.json'), JSON.stringify(result, null, 2));
+  const archive = path.join(REPO, 'data', 'season-documents.json');
+  if (!total || (fs.existsSync(archive) && total < JSON.parse(fs.readFileSync(archive, 'utf8')).total)) {
+    throw new Error('第一赛季返回的点位不全，保留原归档');
+  }
+  fs.writeFileSync(archive, JSON.stringify(result, null, 2));
   console.log(`\n[done] 赛季 ${result.season}，共 ${total} 个刷点，覆盖 ${Object.keys(maps).length} 张地图 -> data/season-documents.json`);
   console.log('       mapId->key 对照:', [...byMapId.entries()].slice(0, 3).map(([i, d]) => `${i}=${d.key}`).join(' '), '...');
 })().catch((e) => { console.error('[fatal]', e); process.exit(1); });

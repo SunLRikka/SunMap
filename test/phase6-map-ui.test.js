@@ -820,6 +820,7 @@ test('大地图用本局可撤点更新雷达路线，未知时回退阵营，�
     api: { setLocalRoute: route => { payloads.push(route); return Promise.resolve(true); } },
     view: { player: { x: 0, z: 0 }, setRoute(_plan, options) { onCancel = options.onCancel; return true; },
       cancelRouteStartPick() {}, clearRoute() { const callback = onCancel; onCancel = null; callback?.('clear'); } },
+    ...require('../renderer/common/extract-eligibility'),
     travelText: () => '', conditionalExit, planRoute, extractForFaction, Option: class { constructor(label, value) { Object.assign(this, { label, value }); } }, mergeExtractFactions, isCooperativeExtract, raidExtractAllowed, isRoutePoint, routeFloorKey, raidExtractStatuses, raidExtractStatus, extractMarkerIds });
   vm.runInContext(source.slice(source.indexOf('let routeActive = false;'), source.indexOf('function currentMapId()')), context);
   vm.runInContext('startTaskRoute()', context);

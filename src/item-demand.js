@@ -104,8 +104,10 @@ function taskDemands(tasks, itemId, summaryRows, options) {
   return [...rows.values()].sort((a,b) => rank[b.category] - rank[a.category]);
 }
 
-function fleaAccess(item, pmcLevel, hasNeeds) {
+function fleaAccess(item, pmcLevel, hasNeeds, mode) {
   const blocked = !!item && blockedOnFlea(item);
+  // 全局任务不是个人等级门槛。客户端尚无经过验证的全局完成信号。
+  if (mode === 'pvps') return { season: true, buy: null, list: null, blocked, shared: false, locked: false, protect: false };
   const buy = blocked ? null : item?.minFlea === 0 ? 15 : item?.minFlea || null;
   const list = blocked ? null : item?.minFleaSell || buy;
   const locked = !!buy && pmcLevel > 0 && pmcLevel < buy;

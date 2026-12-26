@@ -57,6 +57,7 @@ export function carryDetailGroups(bring, carriedBy, hideMet = false) {
 
 export function keyFleaHint(access, level) {
   if (access?.blocked) return '跳蚤不可交易';
+  if (access?.season) return '维和者全局任务后用欧元交易';
   if (!access?.buy) return '跳蚤等级未知';
   if (access.protect) return 'PMC 等级未解锁 · 需 Lv ' + access.buy;
   return level > 0 ? '跳蚤可买' : '跳蚤需 PMC Lv ' + access.buy + ' · 等级未知';

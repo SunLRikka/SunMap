@@ -48,8 +48,8 @@
     if (item.canSacrifice === false || item.propsType === 'ItemPropertiesKey' || item.types?.some(type => INCOMPATIBLE_TYPES.has(type))) {
       return { ...row, base: 0, incompatible: true, reason: '不可用于仪式圈' };
     }
-    if (!Number.isInteger(minFlea) || minFlea < 0) return { ...row, reason: '跳蚤解锁等级未知' };
-    if (minFlea > 0 && !(pmcLevel >= minFlea)) return { ...row, reason: `跳蚤需要 PMC Lv ${minFlea}` };
+    if (mode !== 'pvps' && (!Number.isInteger(minFlea) || minFlea < 0)) return { ...row, reason: '跳蚤解锁等级未知' };
+    if (mode !== 'pvps' && minFlea > 0 && !(pmcLevel >= minFlea)) return { ...row, reason: `跳蚤需要 PMC Lv ${minFlea}` };
     if (item.types?.includes('noFlea') || item.fleaAllowed === false || !validPrice(base) || !validPrice(cost)
       || (row.offers != null && !validPrice(row.offers))) {
       return { ...row, reason: '当前模式无跳蚤报价' };

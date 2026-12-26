@@ -39,10 +39,10 @@ function createBackpackPurchaseLookup({ mode, fetchedAt, snapshot, context, trad
     const fleaAllowed = !blockedOnFlea(item);
     if (fleaAllowed && positive(fleaPrice) && (record.offers == null || positive(record.offers))) {
       // 快照的 0 表示无额外物品限制，仍需达到跳蚤市场的基础等级。
-      const level = item.minFlea === 0 ? 15 : positive(item.minFlea) ? item.minFlea : null;
+      const level = mode === 'pvps' ? null : item.minFlea === 0 ? 15 : positive(item.minFlea) ? item.minFlea : null;
       const state = !level || !positive(playerStatus?.pmcLevel) ? 'unknown'
         : playerStatus.pmcLevel < level ? 'locked' : 'available';
-      const reason = state === 'locked' ? `需 Lv${level}` : state === 'unknown' && level ? `Lv${level} 可购` : '';
+      const reason = mode === 'pvps' ? '维和者全局任务后用欧元交易' : state === 'locked' ? `需 Lv${level}` : state === 'unknown' && level ? `Lv${level} 可购` : '';
       result.push({ source: 'flea', name: '跳蚤购入', price: fleaPrice, level, state, reason });
     }
 

@@ -98,6 +98,8 @@ const clickByText = (text) => `(function(){
   await sleep(600);
   const afterPvps = await evaluate(ws, priceOf).catch(() => null);
   rep.check('PVPS（PVP 赛季）按钮存在', !!pvpsClicked);
+  const note = await evaluate(ws, "document.querySelector('#season-market:not([hidden])')?.textContent || ''");
+  rep.check('PVPS 明示全局任务、欧元结算与卢布估值', /全局任务.*欧元.*卢布/.test(note));
   rep.check('切到 PVPS 价格会变（不是常规 PVP 的副本）', !!afterPvps && afterPvps !== before, `${before} -> ${afterPvps}`);
   await evaluate(ws, clickByText('PVP')).catch(() => {}); // 复位，别影响后面的用例
   await sleep(300);
@@ -192,7 +194,7 @@ const clickByText = (text) => `(function(){
 
   // 第一把钥匙会随快照变化。按实际数据核对固定刷点，避免把随机战利品计作固定位置。
   const spawn = await evaluate(ws, `(async () => {
-    const id = document.querySelector('#detail .detail-sub.mono').textContent.trim();
+    const id = document.querySelector('#detail [data-key-id]').dataset.keyId;
     const info = await window.api.keyInfo(id);
     const counts = new Map(info.spawns.map(g => [g.mapId, g.points.length]));
     for (const loc of info.spawnLocations) if (!counts.has(loc.mapId)) counts.set(loc.mapId, loc.count || 1);
@@ -207,7 +209,7 @@ const clickByText = (text) => `(function(){
   const keyWiki = await evaluate(ws, `(function(){
     const b = document.querySelector('#detail [data-act="open-url"]');
     if (!b) return { missing: true };
-    const id = (document.querySelector('#detail .detail-sub.mono') || {}).textContent || '';
+    const id = document.querySelector('#detail [data-key-id]')?.dataset.keyId || '';
     return { text: (b.textContent || '').trim(), url: b.getAttribute('data-url') || '', id: id.trim() };
   })()`).catch(() => null);
   rep.check('钥匙详情有「中文 Wiki」按钮，且指向这把钥匙的 /item/<id>',
@@ -221,7 +223,7 @@ const clickByText = (text) => `(function(){
   // 拿当前选中的这把钥匙当样本（名字 + id 都从详情里读，不写死数据）。
   const keySample = await evaluate(ws, `(function(){
     const name = (document.querySelector('#detail .detail-name') || {}).textContent || '';
-    const id = (document.querySelector('#detail .detail-sub.mono') || {}).textContent || '';
+    const id = document.querySelector('#detail [data-key-id]')?.dataset.keyId || '';
     return { name: name.trim(), id: id.trim() };
   })()`).catch(() => null);
   rep.check('拿到一把钥匙的名字和 id（下面三件事都拿它当样本）',
@@ -358,7 +360,7 @@ const clickByText = (text) => `(function(){
   //   卢布                     —— 压根没有挂单数据
   //   一件纯弹药（types 带 noFlea，上游却给了 offers 残留数字）—— 从 dump 里现找，不写死名字。
   // 注意别拿"弹药包"（ammoBox）当样本：那个**能**在跳蚤交易，显示数字是对的（踩过一次）。
-  const noFleaSample = (dump.items || []).find((x) => ((x.types || []).indexOf('noFlea') >= 0)
+  const noFleaSample = (dump.items || []).find((x) => require('../renderer/common/flea-market').blockedOnFlea(x)
     && (x.types || []).indexOf('ammo') >= 0
     && x.p && x.p.regular && typeof x.p.regular.offers === 'number');
   const samples = [{ q: '卢布', label: '卢布', upstream: null }];

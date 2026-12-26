@@ -34,7 +34,7 @@ for (const [method, key] of [['renderCraft', 'crafts'], ['renderBarter', 'barter
       itemById: id => items[id], itemIconHtml: () => '', priceById: () => 20, selectHtml: () => '',
       traderName: String, stationLabel: String, offerTools: () => '', UNLOCK_COLUMN: {},
       hideDetail() {}, renderList: cfg => { result = cfg; } });
-    vm.runInContext(format + section('function pmcLabel(', '/* ---------- 7.8') + method + '()', ctx);
+    vm.runInContext(section('function recipeMode(', '// 搜索一律走') + format + section('function pmcLabel(', '/* ---------- 7.8') + method + '()', ctx);
     assert.equal(result.rows[0].cost, 40);
     assert.match(result.tools, /only-flea-materials/);
     const cell = key => result.columns.find(c => c.key === key).cell(result.rows[0]);

@@ -159,12 +159,8 @@ function debounce(fn, ms) {
 // 模式短标签：PVP / PVE / PVPS（PVP 赛季）。渲染层不能 require src/game-mode.js，
 // 规则那边有一份权威版（src/game-mode.js），这里只做"键 -> 标签"。
 function modeLabel(mode = state.mode) { return mode === 'pve' ? 'PVE' : mode === 'pvps' ? 'PVPS' : 'PVP'; }
-/**
- * 配方 / 交换 / 任务需求用哪个模式查。
- * market-dump 的 barters/crafts 和 requirements-dump 的 modes 都只有 regular/pve 两套
- * （各 892 / 214 / 两张需求表），赛季角色用的是常规那套 —— 直接拿 'pvps' 去查会整页空白。
- */
-function recipeMode(mode) { return mode === 'pvps' ? 'regular' : mode; }
+// 新快照的制作和交换按三种模式区分，旧快照和 Boss 仍按两种模式查表。
+function recipeMode(mode, table) { return mode === 'pvps' && !table?.some(r => r?.mode === 'pvps') ? 'regular' : mode; }
 // 搜索一律走 foldText（见 renderer/common/search-fold.js）：括号/引号/全角/空格都统一，
 // 所以搜 `3-[b-TG`、`hawk 火药`、`"hawk"火药` 都能命中带括号引号的物品名。
 //
@@ -501,7 +497,7 @@ function itemById(id) {
 
 function priceRec(item, mode) {
   if (!item || !item.p) return null;
-  return item.p[mode] || item.p.regular || null;
+  return item.p[mode] || (mode === 'pvps' ? null : item.p.regular) || null;
 }
 // 统一"用哪个价"：当前最低价 -> 24h 均价 -> 基准价。所有成本/利润都走这里，
 // 免得各页签各写一套导致同一件物品在不同页签价格不一致。
@@ -918,7 +914,7 @@ function showItemDetail(id) {
     ['尺寸', escapeHtml((it.w || 0) + '×' + (it.h || 0)) + '（' + cells + ' 格）'],
     ['重量', it.weight == null ? '—' : Number(it.weight).toFixed(2) + ' kg'],
     ['单格价值', rub(perSlot)],
-    ['跳蚤解锁等级', it.minFlea == null ? '—' : 'Lv ' + it.minFlea],
+    state.mode === 'pvps' ? ['跳蚤市场', '维和者全局任务后 · 欧元'] : ['跳蚤解锁等级', it.minFlea == null ? '—' : 'Lv ' + it.minFlea],
   ]);
   html += '<h4>跳蚤市场（' + escapeHtml(modeLabel()) + '）</h4>' + fleaBlockHtml(it);
   html += '<h4>各商人收购价</h4>' + sellTableHtml(it);
@@ -1011,7 +1007,7 @@ function showAmmoDetail(id) {
     ['精度修正', dec2(a.accuracyModifier)],
     ['后座修正', dec2(a.recoilModifier)],
     ['堆叠上限', num(a.stackMaxSize)],
-    ['跳蚤解锁等级', cannotBuyOnFlea(a) ? '不可交易' : 'Lv ' + (itemById(id)?.minFlea || 15)],
+    state.mode === 'pvps' ? ['跳蚤市场', '维和者全局任务后 · 欧元'] : ['跳蚤解锁等级', cannotBuyOnFlea(a) ? '不可交易' : 'Lv ' + (itemById(id)?.minFlea || 15)],
     ['重量', a.weight == null ? '—' : Number(a.weight).toFixed(3) + ' kg'],
   ]);
   html += '<h4>跳蚤 / 商人（' + escapeHtml(modeLabel()) + '）</h4>' + fleaBlockHtml(a);
@@ -1170,7 +1166,7 @@ function showKeyDetail(id) {
   if (!k) { hideDetail(); return; }
   const p = priceRec(k, state.mode) || {};
   const best = bestSell(k, state.mode);
-  let html = '<div class="detail-title">' + itemIconHtml(k, 'big') + '<div><div class="detail-name">' + escapeHtml(k.name) + '</div>' +
+  let html = '<div class="detail-title" data-key-id="' + escapeHtml(k.id) + '">' + itemIconHtml(k, 'big') + '<div><div class="detail-name">' + escapeHtml(k.name) + '</div>' +
     '<div class="detail-sub">' + escapeHtml(k.short || '') + '</div>' +
     '</div>' + copyNameButton(k.name) + '</div>';
   html += statGrid([
@@ -1584,6 +1580,7 @@ const UNLOCK_COLUMN = {
         : type === 'trader' ? traderName(id) + ' LL ' + formatTraderLevel(level)
           : type === 'pmc' ? '跳蚤需要 PMC Lv ' + level
           : type === 'task' ? '完成任务：' + (taskNamesById?.has(id) ? globalThis.AquaDisplayNames.taskName(taskNamesById.get(id)) : id)
+            : type === 'peace-market' ? '维和者全局任务进度请在游戏内核对'
             : type === 'offer-unknown' ? '报价缺少解锁条件'
               : '角色进度暂不可用';
       let content = escapeHtml(message);
@@ -1665,8 +1662,9 @@ function renderCraft() {
   const context = state.offerContext;
   const stationSet = {};
   const rows = [];
+  const tableMode = recipeMode(state.mode, mk.crafts);
   for (const c of mk.crafts || []) {
-    if (c.mode && c.mode !== recipeMode(state.mode)) continue;
+    if (c.mode && c.mode !== tableMode) continue;
     stationSet[c.stationId] = 1;
     if (stationFilter && c.stationId !== stationFilter) continue;
     const missing = offerMissingUnlocks('craft', c, context);
@@ -1735,8 +1733,9 @@ function renderBarter() {
   const context = state.offerContext;
   const traderSet = {};
   const rows = [];
+  const tableMode = recipeMode(state.mode, mk.barters);
   for (const b of mk.barters || []) {
-    if (b.mode && b.mode !== recipeMode(state.mode)) continue;
+    if (b.mode && b.mode !== tableMode) continue;
     traderSet[b.traderId] = 1;
     if (traderFilter && b.traderId !== traderFilter) continue;
     const missing = offerMissingUnlocks('barter', b, context);
@@ -1809,7 +1808,8 @@ function renderResale() {
     if (!selected) continue;
     const { offer: best } = selected;
     const missing = [...selected.missing];
-    if (Number.isInteger(it.minFlea) && it.minFlea > 0 && !(state.offerContext?.playerStatus?.pmcLevel >= it.minFlea)) {
+    if (state.mode === 'pvps') missing.push({ type: 'peace-market' });
+    else if (Number.isInteger(it.minFlea) && it.minFlea > 0 && !(state.offerContext?.playerStatus?.pmcLevel >= it.minFlea)) {
       missing.push({ type: 'pmc', level: it.minFlea });
     }
     if (state.onlyUnlocked && missing.length) continue;
@@ -2411,6 +2411,7 @@ function paintTabs() {
 }
 
 function paintMode() {
+  $('#season-market').hidden = (collectionTab() ? state.collection?.mode || state.gameMode : state.mode) !== 'pvps';
   for (const b of $('#mode-switch').querySelectorAll('[data-mode]')) {
     const linked = collectionTab();
     b.disabled = linked;

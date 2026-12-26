@@ -566,7 +566,7 @@ test('定位无朝向也能显示最近撤离，OO 替换后原指定出口失�
   const exits = ['东门', '西门'].map((name, i) => ({ name, id: name, faction: 'pmc', position: { x: i * 40 + 10, z: 0, y: 0 } }));
   const { view } = await fixture(t, exits);
   const source = require('node:fs').readFileSync(require.resolve('../renderer/map.js'), 'utf8');
-  const status = {}, ctx = { view, state: { raidRole: 'pmc' }, routeActive: true, routeEnd: exits[0].position,
+  const status = {}, ctx = { view, ...require('../renderer/common/extract-eligibility'), state: { raidRole: 'pmc' }, routeActive: true, routeEnd: exits[0].position,
     $: sel => sel === '#st-exfil' ? status : { value: 'pmc' }, travelText: () => '' };
   require('node:vm').runInNewContext(source.slice(source.indexOf('function updateTravelStatus('), source.indexOf('let quickBusy')), ctx);
   view.setPlayer({ x: 0, y: 0, z: 0 }, null);

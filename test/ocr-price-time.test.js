@@ -45,7 +45,7 @@ test('主进程：数据时间优先取上游 updated，拿不到才退回 fetch
 });
 
 test('浮窗：小时间挂在「跳蚤价」后面，样式不抢眼也不撑高', () => {
-  assert.match(main, /<span class="k">跳蚤价'\+atHtml\(p\)\+'<\/span>/, '「跳蚤价」后面没插入时间');
+  assert.match(main, /<span class="k">'\+\(p\.mode==='pvps'\?'跳蚤参考':'跳蚤价'\)\+atHtml\(p\)\+'<\/span>/, '「跳蚤价」后面没插入时间');
   assert.match(main, /function atHtml\(p\)\{/, '没有 atHtml（会渲染出空标签）');
   assert.match(main, /if\(!p\.priceClock\) return '';/, '没时间时没短路');
   // 样式：字号小于正文、灰色

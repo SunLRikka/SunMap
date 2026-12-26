@@ -31,8 +31,27 @@
     return raidRole === 'scav' && factionKind(extract) !== 'pmc' && status != null && status !== 'absent';
   }
 
+  // 1.4 公告只列出受影响的地图与规则类型，未给出逐点名单。不得按坐标猜测。
+  const restrictedMaps = new Set(['ground-zero', 'interchange', 'customs', 'woods',
+    'shoreline', 'lighthouse', 'streets-of-tarkov']);
+  function seasonCheck(map, mode) {
+    return mode === 'pvps' && restrictedMaps.has(map?.key);
+  }
+
+  function seasonVehicle(mode, name) {
+    return mode === 'pvps' && /载具|黑车|V-Ex\b/i.test(name || '');
+  }
+
+  function seasonExitHint(map, mode, name) {
+    if (mode !== 'pvps') return '';
+    if (seasonVehicle(mode, name)) return '赛季载具撤离用欧元支付，不增加 Fence 声望。请核对本局车辆和费用。';
+    return seasonCheck(map, mode)
+      ? '本图部分出口受联合国（UNTAR）敌对关系、开放时间、单人、技能或装备限制。请按本局列表核对该出口。'
+      : '';
+  }
+
   function preferredExits(points) {
-    const eligible = points.filter(e => e.available !== false && (!e.status || ['available', 'conditional'].includes(e.status)));
+    const eligible = points.filter(e => (!e.seasonCheck || e.status === 'available') && e.available !== false && (!e.status || ['available', 'conditional'].includes(e.status)));
     const stable = eligible.filter(e => !conditionalExit(e));
     return stable.length ? stable : eligible;
   }
@@ -44,7 +63,7 @@
       /载具|黑车|信号弹|合作|装甲列车|旧加油站|老加油站/.test(e.name || e.label));
   }
 
-  const api = { factionKind, isCooperativeExtract, recommendExtract, raidExtractAllowed, forceRaidExtract, preferredExits, conditionalExit };
+  const api = { seasonVehicle, seasonCheck, seasonExitHint, factionKind, isCooperativeExtract, recommendExtract, raidExtractAllowed, forceRaidExtract, preferredExits, conditionalExit };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else globalThis.SunMapExtractEligibility = api;
 })();

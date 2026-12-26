@@ -30,7 +30,7 @@ function netSale(item, mode, count, intelligenceLevel, pmcLevel, input) {
     positiveInt(row?.p) ? Math.max(best, row.p) : best, 0) * count;
   if (blockedOnFlea(item)) return positiveInt(vendor) ? vendor : null;
   const { offers, referenceSell } = fleaQuote(record);
-  const level = fleaAccess(item, pmcLevel).list;
+  const level = fleaAccess(item, pmcLevel, false, mode).list;
   if (offers === 0 || !positiveInt(referenceSell) || (level && !positiveInt(pmcLevel))) return null;
   if (!input && level && pmcLevel < level) return null;
   // 产物按当前能成交的较低价估算，不把历史高价当作可兑现收入。
@@ -60,15 +60,16 @@ function buildConversionIndex({ barters = [], crafts = [], hideout } = {}) {
   const byInput = new Map();
   const stations = new Map((hideout?.modules || []).map(station => [station.id, station.normalizedName]));
   for (const [kind, list] of [['barter', barters], ['craft', crafts]]) {
+    const hasSeason = list?.some(r => r?.mode === 'pvps');
     for (const recipe of list || []) {
       const ownerId = kind === 'craft' ? recipe?.stationId : recipe?.traderId;
       if (!validId(recipe?.id) || !validId(ownerId) || !positiveInt(recipe.level)) continue;
-      if (!['regular', 'pve'].includes(recipe.mode) || (kind === 'barter' && !formatTraderLevel(recipe.level))) continue;
+      if (!isMode(recipe.mode) || (kind === 'barter' && !formatTraderLevel(recipe.level))) continue;
       if (!hasKnownTaskUnlock(recipe)) continue;
       const inputs = tally(recipe.require);
       const outputs = tally(recipe.reward);
       if (!inputs || !outputs) continue;
-      const entry = { kind, recipe, inputs, outputs, stationKey: stations.get(ownerId) };
+      const entry = { kind, recipe, hasSeason, inputs, outputs, stationKey: stations.get(ownerId) };
       for (const itemId of inputs.keys()) {
         if (!byInput.has(itemId)) byInput.set(itemId, []);
         byInput.get(itemId).push(entry);
@@ -97,8 +98,8 @@ function bestConversionHint({ index, itemsById, itemId, mode, context, count = n
   const pmcLevel = context.playerStatus?.pmcLevel;
   const sell = (entry, units) => netSale(entry, mode, units, intelligenceLevel, pmcLevel, entry === item);
   let best = null;
-  for (const { kind, recipe, inputs, outputs, stationKey } of candidates) {
-    if (recipe.mode !== recipeMode(mode) || outputs.has(itemId)) continue;
+  for (const { kind, recipe, hasSeason, inputs, outputs, stationKey } of candidates) {
+    if (recipe.mode !== recipeMode(mode, hasSeason) || outputs.has(itemId)) continue;
     const unlockRecipe = stationKey && levels[recipe.stationId] == null ? { ...recipe, stationId: stationKey } : recipe;
     if (missingUnlocks(unlockRecipe, context).length) continue;
     const inputCount = inputs.get(itemId);

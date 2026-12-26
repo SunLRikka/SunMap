@@ -96,6 +96,14 @@ function makeFakeLogs(root, bundle, rcid) {
   return { dir, file };
 }
 
+// 进图只切地图。模拟倒计时与真正登场后，才允许截图参与定位。
+const enterRaid = async file => {
+  const stamp = ts(new Date());
+  const lines = ['GameSpawned:73(0.5) real:82.94(0.59) diff:9.94', 'GameStarted:110.54(11.72) real:121.37(12.02) diff:10.83'];
+  fs.appendFileSync(file, lines.map(line => stamp + '|1.4.0.0|Info|application|' + line + '\n').join(''));
+  await sleep(1300);
+};
+
 const appendPreset = (file, bundle, rcid, when) =>
   fs.appendFileSync(file, `${ts(when)}|1.1.5.1.47473|Info|application|scene preset path:maps/${bundle}.bundle rcid:${rcid}.scenespreset.asset\n`);
 
@@ -113,7 +121,7 @@ const appendPreset = (file, bundle, rcid, when) =>
   const cfg0 = await mapEval('window.api.getConfig()');
   if (!cfg0) throw new Error('拿不到配置');
   const toggles0 = cfg0.markerToggles || null;
-  console.log(`原配置: logsPath=${cfg0.logsPath}\n        screenshotsPath=${cfg0.screenshotsPath}`);
+  console.log('已读取隔离实例的目录配置，结束后还原');
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'raid-reset-'));
   const logsRoot = path.join(tmp, 'Logs');
@@ -149,6 +157,8 @@ const appendPreset = (file, bundle, rcid, when) =>
     check('假进图行被识别为森林', st1.mapKey === 'woods', `mapKey=${st1.mapKey}`);
 
     // --- 丢一张假截图 -> 定位 + 轨迹 ---
+    appendPreset(logFile, 'woods_preset', 'woods', new Date());
+    await enterRaid(logFile);
     const shotName = '2026-09-18[22-00]_120.50, 3.20, -40.75_0.01518, 0.90924, -0.03197, 0.41476_15.47 (0).png';
     fs.writeFileSync(path.join(shots, shotName), PNG_1x1);
     await sleep(2000);
@@ -163,9 +173,17 @@ const appendPreset = (file, bundle, rcid, when) =>
 
     // --- 新一局（进图行时间晚于定位时间）-> 必须清空 ---
     await sleep(1100); // 保证进图行的时间戳晚于定位时间
+    fs.appendFileSync(logFile, ts(new Date()) + '|1.4.0.0|Info|application|MatchingCompleted:0\n');
     appendPreset(logFile, 'customs_preset', 'bigmap', new Date());
-    await sleep(2000);
-    const st3 = await mapEval('window.api.getState()');
+    // 只有场景行不足以排除同局重连，等 NetworkGameCreate 确认后才清空。
+    fs.appendFileSync(logFile, ts(new Date()) + '|1.4.0.0|Info|application|TRACE-NetworkGameCreate Location: bigmap\n');
+    let st3;
+    for (let i = 0; i < 30; i++) {
+      await sleep(200);
+      st3 = await mapEval('window.api.getState()');
+      if (st3.mapKey === 'customs' && !st3.position) break;
+    }
+    await sleep(250);
     check('新一局清空了玩家位置', !st3.position, `position=${JSON.stringify(st3.position)}`);
     check('新一局清空了轨迹', (st3.trail || []).length === 0, `trail=${(st3.trail || []).length}`);
     check('新一局切到了海关', st3.mapKey === 'customs', `mapKey=${st3.mapKey}`);
@@ -173,7 +191,22 @@ const appendPreset = (file, bundle, rcid, when) =>
     check(`${tag}上的玩家点/轨迹 DOM 也清掉了`,
       dom3 && !dom3.player && dom3.playerDom === 0 && dom3.trailPts === 0, JSON.stringify(dom3));
 
+    // 使用真实海关底图和出口数据校验雷达，测试结束不留下模式和本局状态。
+    const preview = await mapEval(`(() => {
+      const v = window.__view;
+      const original = v.raidExtracts;
+      try {
+        v.raidExtracts = null;
+        const point = v.nearestExtract(10, 10, 'regular');
+        const unknown = v.nearestExtract(10, 10, 'pvps');
+        v.raidExtracts = { mapId: v.detail.id, entries: [{ id: point.marker.extractIds[0], status: 'available' }] };
+        return [v.detail.key, !!point, !!unknown, !!v.nearestExtract(10, 10, 'pvps')];
+      } finally { v.raidExtracts = original; }
+    })()`);
+    check('赛季海关只自动推荐本局已识别可用的出口', preview[0] === 'customs' && preview[1] && !preview[2] && preview[3], JSON.stringify(preview));
+
     // --- 回放"更旧"的进图行：不能把当前定位抹掉 ---
+    await enterRaid(logFile);
     fs.writeFileSync(path.join(shots, '2026-09-18[22-05]_130.50, 3.20, -30.75_0.01518, 0.90924, -0.03197, 0.41476_15.47 (0).png'), PNG_1x1);
     await sleep(1800);
     const st4 = await mapEval('window.api.getState()');

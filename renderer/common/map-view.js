@@ -22,7 +22,7 @@ import { calloutFloor, mapLandmarkKey } from './map-callouts.js';
 import { peerInitial, peerLabel, relTime, staleLevel, peerLegendLabel } from './room.js';
 import { effectiveMemberColor, extractHighlight, extractMarkerIds, memberColorValue, raidExtractStatuses, SELF_MEMBER_COLOR, TEAM_EXTRACT_COLOR } from './phase6-map-ui.js';
 import { floorLabelAtPoint, floorAtPoint, markerOnFloor } from './floor-names.js';
-import { mergeExtractFactions, isCooperativeExtract, raidExtractAllowed, forceRaidExtract } from './extract-merge.js';
+import { mergeExtractFactions, isCooperativeExtract, raidExtractAllowed, forceRaidExtract, seasonCheck, seasonExitHint, seasonVehicle } from './extract-merge.js';
 import { clippedMiddle, distances } from './measure.js';
 import { conditionalExit, preferredExits } from './extract-merge.js';
 import { raidExtractStatus } from './phase6-map-ui.js';
@@ -1764,6 +1764,7 @@ export class MapView {
     const signature = JSON.stringify([raidRole, mode, showPveCoopExtracts, raidExtracts]);
     if (signature === this.raidContextSignature) return;
     this.raidContextSignature = signature;
+    if (this.raidContext?.mode !== mode) this.markerCache = null;
     this.raidContext = { raidRole, mode, showPveCoopExtracts };
     this.raidExtracts = raidExtracts;
     this.#renderOverlay();
@@ -2309,7 +2310,7 @@ export class MapView {
   /** 某个图例开关是否被关掉（缺省 = 显示；"地图上出现什么，图例里就必须有什么"这条约束靠它统一） */
   #off(key) {
     if (key === 'extract_scav' && this.markerToggles?.extract_scav == null) return this.raidContext?.raidRole !== 'scav';
-    if (key === 'wikiTask' || key === 'wikiOther' || key.startsWith('season:')) return true;
+    if (key === 'wikiTask' || key === 'wikiOther' || (key.startsWith('season:') && this.seasonNo !== 2)) return true;
     // 室内地名是后加的分组，老存档里没有这个键：**跟着「地名」走**。
     // 否则 label:false 的老用户（默认就是关的）升级后会突然冒出一屏店名 —— 升级前后必须一模一样。
     if (key === 'labelUpper' && this.markerToggles && !('labelUpper' in this.markerToggles)) {
@@ -2835,7 +2836,8 @@ export class MapView {
     this.seasonTypes = data?.types || null;
     this.seasonNo = data?.season || null;
     const entry = data?.maps ? data.maps[mapId] : null;
-    this.seasonDocs = entry?.points?.length ? entry.points : null;
+    // 第一赛季底图资料保留在离线包中，不能当成第二赛季文件刷点。
+    this.seasonDocs = this.seasonNo === 2 && entry?.points?.length ? entry.points : null;
     this.markerCache = null;
     this.markerCounts = null;
     this.#renderOverlay();
@@ -3964,7 +3966,7 @@ export class MapView {
       (!statuses || ['available', 'conditional'].includes(raidExtractStatus(statuses, m.extractIds))));
     const choices = manual ? [manual] : preferredExits(candidates.filter(m =>
       statuses || m.group === 'extract_shared' || m.group === 'extract_' + faction)
-      .map(marker => ({ ...marker, marker, status: raidExtractStatus(statuses, marker.extractIds) })));
+      .map(marker => ({ ...marker, marker, seasonCheck: seasonCheck(this.detail, mode), status: raidExtractStatus(statuses, marker.extractIds) })));
     let best = null, bestD = Infinity;
     for (const m of choices) {
       const d = Math.hypot(m.x - x, m.z - z);
@@ -4185,6 +4187,8 @@ export class MapView {
       // 三层来源：上游 conditions 字符串 + data/extract-conditions.json 人工表 + switches/名字推导。
       const name = globalThis.AquaDisplayNames.locationName(detail.id, e.name, this.communityNames);
       const shortLabel = name;
+      const rules = seasonExitHint(detail, this.raidContext?.mode, e.name);
+      const car = seasonVehicle(this.raidContext?.mode, e.name);
       // 「这个撤离点要拉哪个闸」：上游的 extracts[].switches 永远是空数组，只能查人工表
       // （见 renderer/common/extract-switch-links.js）。查到了就把闸的世界坐标挂在标记上，
       // 点这个撤离点时渲染层据此画一条黄色虚线过去。
@@ -4198,8 +4202,9 @@ export class MapView {
         {
           cooperative: isCooperativeExtract(e), outline: e.outline, wikiDetails: e.conditionWiki ? { ...e.wikiDetails, wikiEn: e.conditionWiki } : e.wikiDetails,
           shortLabel,
-          condition: e.condition || null,              // 完整句子（信息卡里展示）
-          conditionShort: e.conditionShort || null,    // 短标签（地图文字后面拼）
+          seasonHint: rules,
+          condition: car ? null : e.condition || null,              // 完整句子（信息卡里展示）
+          conditionShort: car ? '欧元' : e.conditionShort || null,    // 短标签（地图文字后面拼）
           isRandomExtract: e.isRandomExtract === true, // 不保证每局可用（信息卡挂红标签）
           extractIds: extractMarkerIds(e, rawExtracts),
           conditional: conditionalExit(e), available: e.available,
