@@ -844,6 +844,23 @@ test('大地图用本局可撤点更新雷达路线，未知时回退阵营，�
   vm.runInContext('clearTaskRoute()', context);
   assert.equal(payloads.length, 4);
   assert.equal(payloads.at(-1), null);
+  // Scav 局也能手动补选漏识别点，识别刷新只更新状态，不替换导航。
+  state.raidExtracts.entries = [{ id: 'conditional-door', status: 'conditional' }];
+  vm.runInContext('startTaskRoute()', context);
+  assert.match($('#route-available').textContent, /暂无稳定出口/);
+  assert.equal(payloads.at(-1), null);
+  vm.runInContext("routeEnd = routeOptions.find(e => e.label === 'Open'); renderTaskRoute()", context);
+  assert.match($('#route-end').value, /^open-door:/);
+  assert.match($('#route-available').textContent, /手选.*未识别/);
+  assert.equal(payloads.at(-1).fixedExit, true);
+  assert.equal(payloads.at(-1).points.at(-1).label, 'Open');
+  state.raidExtracts.entries.push({ id: 'open-door', status: 'unavailable' });
+  vm.runInContext('renderTaskRoute()', context);
+  assert.match($('#route-end').value, /^open-door:/);
+  assert.match($('#route-available').textContent, /识别为关闭/);
+  vm.runInContext('routeEnd = undefined; renderTaskRoute()', context);
+  assert.equal($('#route-end').value, 'auto');
+  assert.equal(payloads.at(-1), null);
 });
 
 test('急诊室的故事按攻略八个唯一标记排序，折叠与展开后保持各自坐标', async () => {

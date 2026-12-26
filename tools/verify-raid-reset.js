@@ -211,6 +211,29 @@ const appendPreset = (file, bundle, rcid, when) =>
     await sleep(1800);
     const st4 = await mapEval('window.api.getState()');
     check('重新定位回来', !!st4.position, JSON.stringify(st4.position));
+    const manual = await mapEval(`(async () => {
+      const v = window.__view, el = id => document.getElementById(id);
+      const end = el('route-end');
+      const select = value => { end.value = value; end.dispatchEvent(new Event('change', { bubbles: true })); };
+      const current = async () => (await window.api.getState()).localRoute;
+      el('btn-route').click();
+      try {
+        const marker = v.markerCache.find(m => m.extractIds && m.extractName === '十字路口');
+        const flare = [...end.options].find(o => o.text.includes('信号弹'));
+        select(flare.value);
+        const guided = await current();
+        const picked = guided?.fixedExit && guided.points.at(-1).label.includes('信号弹') && end.value === flare.value;
+        v.onMarkerClick(marker);
+        const changed = await current();
+        const switched = changed?.fixedExit && changed.points.at(-1).label === marker.extractName &&
+          end.selectedOptions[0].text.includes(marker.extractName);
+        select('auto');
+        const automatic = await current();
+        return { picked, switched, auto: end.value === 'auto' && !automatic?.fixedExit &&
+          !automatic?.points.at(-1).label.includes('信号弹') };
+      } finally { el('route-clear').click(); }
+    })()`);
+    check('顺路路线可下拉手选信号弹、点图改为十字路口，再切回自动', manual?.picked && manual.switched && manual.auto, JSON.stringify(manual));
 
     const old = new Date(Date.now() - 3600 * 1000); // 1 小时前的进图行（模拟日志回放/重连）
     appendPreset(logFile, 'woods_preset', 'woods', old);

@@ -157,7 +157,7 @@ function recognizeTransits(lines, transits = []) {
   return [...ids];
 }
 
-function colorStatus(box, pixels, width) {
+function colorStatus(box, pixels, width, allowDimText = false) {
   const colors = { available: 0, conditional: 0, unavailable: 0, neutral: 0 };
   for (let y = box.top; y < box.bottom; y++) {
     for (let x = box.left, p = (y * width + x) * 4; x < box.right; x++, p += 4) {
@@ -170,8 +170,10 @@ function colorStatus(box, pixels, width) {
   }
   const total = Object.values(colors).reduce((sum, n) => sum + n, 0);
   const area = (box.right - box.left) * (box.bottom - box.top);
-  // Dense solid fills and mixed background colors aren't good glyph evidence.
-  if (total < Math.max(8, area * 0.035) || total > area * 0.72) return null;
+  // 立交桥暗背景下，EMERCOM 和安全屋的亮白笔画只占行框 2.5%～3.2%。
+  // 仅对标题、编号、精确点名都齐全的高置信白字降低门槛，不放宽彩色状态判定。
+  const dim = allowDimText && colors.neutral >= total * 0.9;
+  if (total < Math.max(8, area * (dim ? 0.02 : 0.035)) || total > area * 0.72) return null;
   return Object.keys(colors).find(color => colors[color] >= total * 0.72) || null;
 }
 
@@ -233,8 +235,9 @@ async function recognizeRaidExtracts({ width, height, origin, pixels, extracts, 
     });
     statusColumns.sort((a, b) => a.left - b.left);
     const explicit = match.status || statusColumns[0]?.status;
+    const allowDimText = slot && heading && line.confidence >= 0.90 && matchName(text, names)?.extract === match.extract;
     const color = !explicit && hasPixels
-      ? colorStatus(line, pixels, width) || (prefix && colorStatus(prefix, pixels, width))
+      ? colorStatus(line, pixels, width, allowDimText) || (prefix && colorStatus(prefix, pixels, width))
       : null;
     const extract = match.extract;
     const annotated = NAME_ANNOTATION.test(extract.name || '');

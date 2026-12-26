@@ -51,9 +51,9 @@
   }
 
   function preferredExits(points) {
-    const eligible = points.filter(e => (!e.seasonCheck || e.status === 'available') && e.available !== false && (!e.status || ['available', 'conditional'].includes(e.status)));
-    const stable = eligible.filter(e => !conditionalExit(e));
-    return stable.length ? stable : eligible;
+    // 识别到点名不代表玩家带了信号弹、钥匙或车费。没有稳定出口时等玩家手选。
+    return points.filter(e => e.available !== false && !conditionalExit(e) &&
+      (e.status === 'available' || (!e.seasonCheck && !e.status)));
   }
 
   // HUD 变绿只说明当前可用，不能消除车辆、开关、纸条等固有条件。

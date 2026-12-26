@@ -19,6 +19,32 @@ function paint(pixels, width, x, y, [b,g,r]) {
   }
 }
 
+test('立交桥暗色 HUD 的编号白字保留检查站和安全屋，缺少可靠锚点时不放宽', async () => {
+  const md = require('../src/maps-data');
+  md.load(require.resolve('../data/maps-dump.json'));
+  const { extracts } = md.getByKey('interchange');
+  const width = 615, height = 720, pixels = Buffer.alloc(width * height * 4, 35);
+  const lines = [line('找到撤离点', 160, 12), line('撤离点02 安全屋撤离点', 128, 109, 196, .92),
+    line('撤离点03 EMERCOM检查站', 128, 156, 227, .94), line('撤离点05 河畔之路（信号弹）', 128, 249, 239, .92)];
+  for (const row of lines.slice(1, 3)) {
+    const [[x, y], [right]] = row.box;
+    for (let i = 0; i < (right - x) * 18; i += 40) {
+      pixels.set([184, 184, 184, 255], ((y + Math.floor(i / (right - x))) * width + x + i % (right - x)) * 4);
+    }
+  }
+  const read = rows => recognizeRaidExtracts({ width, height, pixels, extracts, origin: { x: 0, y: 0 },
+    faction: 'pmc', ocrBox: () => ({ lines: rows }) });
+  const entries = await read(lines);
+  assert.deepEqual(entries.map(e => [extracts.find(x => x.id === e.id).name, e.status]), [
+    ['安全屋撤离点', 'conditional'], ['EMERCOM 检查站', 'available'], ['河畔之路（信号弹）', 'conditional'],
+  ]);
+  assert.deepEqual(await read([lines[2]]), []);
+  assert.deepEqual(await read([lines[0], { ...lines[2], confidence: .85 }]), []);
+  assert.deepEqual(await read([lines[0], { ...lines[2], text: 'EMERCOM检查站' }]), []);
+  const closed = await read([lines[0], { ...lines[2], text: lines[2].text + ' 已关闭' }]);
+  assert.equal(closed[0].status, 'unavailable');
+});
+
 test('整图 ROI 只请求一次，颜色、中文后缀和独立状态列均可识别', async () => {
   const width = 1000, height = 600;
   const pixels = Buffer.alloc(width * height * 4);

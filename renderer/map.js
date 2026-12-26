@@ -33,7 +33,7 @@ import { createNearbySpawnCard, nearbyTaskSpawns, guideSpawnImages, createRadarG
 import { routeFloorKey } from './common/radar-navigation.js';
 import { speedSampler, travelText, hideScreenshotImport } from './common/navigation-metrics.js';
 const sampleSpeed = speedSampler();
-import { mergeExtractFactions, isCooperativeExtract, raidExtractAllowed, conditionalExit, seasonCheck, seasonExitHint, seasonVehicle } from './common/extract-merge.js';
+import { mergeExtractFactions, isCooperativeExtract, raidExtractAllowed, preferredExits, conditionalExit, seasonCheck, seasonExitHint, seasonVehicle } from './common/extract-merge.js';
 import { createScaleStore } from './common/map-scale-store.js';
 import { traderDisplayName, traderOrderIndex } from './common/trader-order.js';
 import { RECOGNITION_TABS, mountRecognitionShell, recognitionState, leaveGuard } from './common/recognition-shell.js';
@@ -533,11 +533,10 @@ async function init() {
       const exit = routeOptions.find(p => p.x === m.x && p.z === m.z);
       if (!exit) {
         showInfoCard(m);
-        flashQuestStat('此撤离点不在当前阵营或本局可选列表中');
+        flashQuestStat('此撤离点不符合当前阵营或合作撤离设置');
         return;
       }
-      routeEnd = exit;
-      renderTaskRoute();
+      selectRouteEnd(exit);
       return;
     }
     showInfoCard(m);
@@ -592,8 +591,7 @@ async function init() {
   $('#route-end').addEventListener('change', event => {
     if (event.target.value === 'none') $('#route-exit-only').checked = false;
     const id = event.target.value;
-    routeEnd = id === 'none' ? null : routeOptions.find(p => p.exitKey === id);
-    renderTaskRoute();
+    selectRouteEnd(id === 'none' ? null : routeOptions.find(p => p.exitKey === id));
   });
   // 点地图上的任务区域中心点/刷新点 -> 任务详情卡
   view.onQuestClick = (item, zone) => showQuestCard(item, zone);
@@ -8856,6 +8854,12 @@ function renderTaskRoute() {
   }
 }
 
+function selectRouteEnd(exit) {
+  routeEnd = exit;
+  renderTaskRoute();
+  if (view.player) updateTravelStatus(lastMainState || {});
+}
+
 // Starting without a known position must still allow choosing the destination first.
 function refreshRouteOptions() {
   const mapId = currentMapId();
@@ -8869,20 +8873,19 @@ function refreshRouteOptions() {
     const status = raidExtractStatus(statuses, extractMarkerIds(e, rawExtracts));
     // OCR 读到的是自己的撤离列表，阵营下拉只用于未知时的静态回退。
     const car = seasonVehicle(mode, e.name);
+    const conditional = conditionalExit(e) || status === 'conditional';
+    const warning = status === 'unavailable' ? '识别为关闭' : status === 'absent' ? '本局未识别'
+      : e.available === false ? '仅手选' : check && status !== 'available' ? '赛季待核对' : '';
     return { ...routePoint(e.position, e.name), seasonCheck: check, exitKey: `${e.id}:${e.position.x}:${e.position.z}`,
-      conditional: conditionalExit(e) || status === 'conditional',
-      caption: [e.name, check ? (status === 'available' ? '本局识别' : '赛季待核对') : conditionalExit(e) || status === 'conditional' ? '条件' : '稳定', car ? '欧元' : e.conditionShort,
-        status === 'absent' ? '本局未识别' : status === 'unavailable' ? '已关闭' : ''].filter(Boolean).join(' · '),
+      conditional, warning,
+      caption: [e.name, warning || (conditional ? '条件' : status === 'available' ? '本局识别' : '稳定'),
+        car ? '欧元' : e.conditionShort].filter(Boolean).join(' · '),
       faction: statuses ? 'shared' : e.faction, cooperative: isCooperativeExtract(e), status, available: e.available !== false };
-  }).filter(e => raidRole !== 'scav' || (e.available && (!statuses || ['available', 'conditional'].includes(e.status))));
+  });
   const factionSelect = $('#route-faction');
   if (raidRole || state.cfg?.routeFaction) factionSelect.value = raidRole || state.cfg.routeFaction;
   factionSelect.disabled = Boolean(statuses || raidRole);
-  const availability = $('#route-available');
-  availability.hidden = !check && !statuses && raidRole !== 'scav';
-  availability.title = seasonExitHint(state.detail, mode);
-  const count = extracts.filter(e => e.available && (!statuses || e.status === 'available')).length;
-  availability.textContent = check ? (statuses ? `本局识别可用 ${count} 处 · 请核对条件` : '赛季撤离 · 先识别或手动选点') : `本局可撤离 ${count} 处`;
+  const faction = raidRole || factionSelect.value;
   routeOptions = extracts;
   const endSelect = $('#route-end');
   const signature = JSON.stringify(routeOptions.map(e => [e.exitKey, e.caption]));
@@ -8891,11 +8894,19 @@ function refreshRouteOptions() {
     for (const e of routeOptions) endSelect.add(new Option(e.caption, e.exitKey));
     endSelect.dataset.options = signature;
   }
-  // OO 更新后，已关闭或未列出的旧终点不能继续覆盖本局建议。
-  if (routeEnd) routeEnd = routeOptions.find(e => e.exitKey === routeEnd.exitKey && e.available &&
-    (!statuses || ['available', 'conditional'].includes(e.status)));
+  // 只有手选才会写入 routeEnd。双击 O 再次识别时更新提示，不把手选切回自动。
+  if (routeEnd) routeEnd = routeOptions.find(e => e.exitKey === routeEnd.exitKey);
   endSelect.value = routeEnd === null ? 'none' : routeEnd?.exitKey ?? 'auto';
-  return { extracts, faction: raidRole || factionSelect.value };
+  const count = preferredExits(extracts.filter(e => extractForFaction(e, faction))).length;
+  const availability = $('#route-available');
+  const manualHint = routeEnd?.warning || (routeEnd?.conditional ? '有撤离条件' : '');
+  const noStable = routeEnd === undefined && count === 0;
+  availability.hidden = !manualHint && !noStable && !check && !statuses && raidRole !== 'scav';
+  availability.title = seasonExitHint(state.detail, mode) || '手选只指定导航终点，实际开放状态以游戏为准';
+  availability.textContent = manualHint ? `手选 · ${manualHint}，请核对游戏列表`
+    : noStable ? (check && !statuses ? '赛季撤离 · 先识别或手动选点' : '暂无稳定出口 · 核对条件后可手选')
+    : check ? `本局识别可用 ${count} 处 · 请核对条件` : `本局可撤离 ${count} 处`;
+  return { extracts, faction };
 }
 
 function drawRoutePlan(plan, mapId) {

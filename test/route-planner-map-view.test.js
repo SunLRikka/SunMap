@@ -440,6 +440,11 @@ test('关闭图例仍绘制本局和手选出口，自动最近优先稳定出�
   view.setPeers([], { raidExtracts:{ mapId:'fictional-map', entries:[{ id:'safe', status:'available' }] } });
   flush();
   assert.equal(count(), 1);
+  assert.equal(view.nearestExtract(0, 0, 'pve', 'pmc', car.position).x, 10);
+  view.setPeers([], { raidExtracts: { mapId: 'fictional-map', entries: [{ id: 'car', status: 'conditional' }] } });
+  assert.equal(view.nearestExtract(0, 0, 'pve'), null);
+  assert.equal(view.nearestExtract(0, 0, 'pve', 'pmc', safe.position).x, 45);
+  view.setPeers([], { raidExtracts:{ mapId:'fictional-map', entries:[{ id:'safe', status:'available' }] } });
   view.setRoute({ points:[{x:0,z:0},car.position] });
   flush();
   assert.equal(count(), 2);
@@ -562,7 +567,7 @@ test('范围默认关闭，反复平移缩放只留当前帧，关掉范围保�
   assert.equal(view.markerLayer.querySelectorAll('.map-marker').length, 2);
 });
 
-test('定位无朝向也能显示最近撤离，OO 替换后原指定出口失效并实时刷新', async t => {
+test('定位无朝向时显示手选出口，OO 漏识别仍保留，切回自动后实时刷新', async t => {
   const exits = ['东门', '西门'].map((name, i) => ({ name, id: name, faction: 'pmc', position: { x: i * 40 + 10, z: 0, y: 0 } }));
   const { view } = await fixture(t, exits);
   const source = require('node:fs').readFileSync(require.resolve('../renderer/map.js'), 'utf8');
@@ -573,6 +578,9 @@ test('定位无朝向也能显示最近撤离，OO 替换后原指定出口失�
   ctx.updateTravelStatus({});
   assert.match(status.textContent, /指定撤离 东门 · 10米/);
   view.setRaidContext({ raidRole: 'pmc', raidExtracts: { mapId: view.detail.id, entries: [{ id: '西门', status: 'available' }] } });
+  ctx.updateTravelStatus({});
+  assert.match(status.textContent, /指定撤离 东门 · 10米/);
+  ctx.routeEnd = undefined;
   ctx.updateTravelStatus({});
   assert.match(status.textContent, /最近撤离 西门 · 50米/);
   view.setPlayer({ x: 48, y: 0, z: 0 }, null);

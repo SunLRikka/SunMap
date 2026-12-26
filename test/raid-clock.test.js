@@ -63,6 +63,20 @@ test('动态预警跟随手选终点、阵营和本局可用列表，自动判�
   assert.equal(evacuationETA({ ...state, raidExtracts }, detail, 1001), 20);
 });
 
+test('只识别到信号弹时不自动估算撤离路程，手选漏识别出口后按玩家指定位置估算', () => {
+  const flare = { id: 'flare', name: '河畔之路（信号弹）', position: { x: 9, z: 0 } };
+  const detail = { ...map, extracts: [map.extracts[0], flare] };
+  const raidExtracts = { mapId: 'a', entries: [{ id: 'flare', status: 'conditional' }] };
+  const localRoute = { mapId: 'a', fixedExit: true, points: [pos, map.extracts[0].position] };
+  assert.equal(evacuationETA({ ...state, raidExtracts }, detail, 1001), Infinity);
+  assert.equal(evacuationETA({ ...state, raidExtracts, localRoute }, detail, 1001), 100);
+  const clock = createRaidClock();
+  clock.sync(0, 301);
+  assert.equal(clock.check(0, 'dynamic', { ...state, raidExtracts }, detail), false);
+  assert.equal(clock.check(2000, 'dynamic', { ...state, raidExtracts }, detail), true);
+  assert.equal(clock.check(3000, 'dynamic', { ...state, raidExtracts }, detail), false);
+});
+
 test('PvE 禁用合作出口后，已识别和指定的合作出口均不进入动态预警', () => {
   const coop = { id: 'coop', faction: 'shared', name: 'Scav 营地（合作撤离点）', position: { x: 45, z: 0 } };
   const detail = { id: 'a', extracts: [coop] };

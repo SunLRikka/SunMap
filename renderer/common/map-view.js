@@ -3261,7 +3261,7 @@ export class MapView {
           el.appendChild(dot);
         });
       }
-      const raidLabel = { available: '本局可撤离', conditional: '本局有待满足的条件', unavailable: '本局不可撤离', absent: '未列入本局撤离列表' }[highlight?.status];
+      const raidLabel = { available: '本局可撤离', conditional: '本局有待满足的条件', unavailable: '本局不可撤离', absent: '本局未识别，请核对游戏列表' }[highlight?.status];
       const teamLabel = highlight?.team ? '全队可撤离'
         : highlight?.owners.some(owner => owner.name !== '我') ? `可用成员：${highlight.owners.map(owner => owner.name).join('、')}` : null;
       const markerTip = m.condition ? `${m.label} ｜ ${m.condition}` : m.label;
@@ -3962,8 +3962,8 @@ export class MapView {
     const context = { ...this.raidContext, mode };
     faction = context.raidRole || faction;
     const candidates = this.markerCache.filter(m => m.extractIds && raidExtractAllowed(m, context));
-    const manual = fixed && candidates.find(m => m.available !== false && m.x === fixed.x && m.z === fixed.z &&
-      (!statuses || ['available', 'conditional'].includes(raidExtractStatus(statuses, m.extractIds))));
+    // 手选的是导航终点，不改变本局识别状态，也不受漏识别影响。
+    const manual = fixed && candidates.find(m => m.x === fixed.x && m.z === fixed.z);
     const choices = manual ? [manual] : preferredExits(candidates.filter(m =>
       statuses || m.group === 'extract_shared' || m.group === 'extract_' + faction)
       .map(marker => ({ ...marker, marker, seasonCheck: seasonCheck(this.detail, mode), status: raidExtractStatus(statuses, marker.extractIds) })));

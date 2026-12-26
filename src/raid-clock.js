@@ -26,9 +26,8 @@ function evacuationETA({ position, trail, raidExtracts, mapId, localRoute, raidR
   const fixed = route?.fixedExit && route.points.at(-1);
   if (fixed) {
     const atEnd = all.filter(e => Math.hypot(e.position.x - fixed.x, e.position.z - fixed.z) < 3);
-    const usable = atEnd.some(e => candidates.includes(e) && e.available !== false && (!available ||
-      available.some(r => r.id === e.id && ['available', 'conditional'].includes(r.status))));
-    if (usable || (!atEnd.length && !available && raidRole !== 'scav')) return distance(fixed) / pace;
+    // 手选只决定路程估算。阵营与 PVE 合作设置仍然生效，识别结果不替玩家改终点。
+    if (atEnd.some(e => candidates.includes(e)) || (!atEnd.length && !available && raidRole !== 'scav')) return distance(fixed) / pace;
   }
   const exits = preferredExits(candidates.filter(e => available || ['shared', side].includes(factionKind(e)))
     .map(e => ({ ...e, seasonCheck: seasonCheck(map, gameMode), status: available ? available.find(r => r.id === e.id)?.status || 'absent' : null })));
@@ -52,8 +51,9 @@ function createRaidClock() {
       if (!deadline || deadline <= now || warned.has(mode) || mode === 'off') return false;
       const remaining = (deadline - now) / 1000;
       const eta = mode === 'fixed' ? null : evacuationETA(state, map, now, faction);
-      // 未识别出口时无法估算路程，但不能因此吞掉赛季的倒计时提醒。
-      const fallback = mode !== 'fixed' && !Number.isFinite(eta) && seasonCheck(map, state?.gameMode);
+      // 只剩条件出口时也没有可靠路程，沿用赛季的五分钟提醒，不自动选一个条件出口。
+      const fallback = mode !== 'fixed' && !Number.isFinite(eta) && (seasonCheck(map, state?.gameMode) ||
+        (state?.position && state.mapId === map?.id && map?.extracts?.length));
       if (mode === 'fixed' || fallback ? remaining >= 300 : !Number.isFinite(eta) || remaining > eta + 90) return false;
       warned.add(mode);
       return true;
