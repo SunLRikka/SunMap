@@ -59,3 +59,71 @@ test('同名日常和周常分列，重拍更新进度并保留周期和完成�
   assert.deepEqual(mergeOperations([], [daily], daily.expiresAt), []);
   assert.deepEqual(mergeOperations([], [weekly], now - 120000), []);
 });
+
+test('日常和周常都保留反常组合，重拍只更新相同条件的进度', async () => {
+  const { mergeOperations } = await board;
+  const text = '目标\nと\n2\n消灭目标：Scav\n从高于\n50\n米\n使用\n近战\n武器\n头部\n0 / 1\n奖励\n经验';
+  for (const clock of ['23:56:39', '6天23:55:21']) {
+    const parse = objective => parseOperation({ ...detail, title: '歼灭', clock, objective });
+    const first = parse(text);
+    assert.equal(first.goal, '消灭目标:Scav 从高于 50 米 使用 近战 武器 头部 0/1');
+    const alternatives = [['50', '80'], ['近战', '突击步枪'], ['Scav', 'PMC'], ['头部', '胸部'], ['0 / 1', '0 / 3']];
+    const rows = mergeOperations([], [first, ...alternatives.map(([from, to]) => parse(text.replace(from, to)))], now);
+    assert.equal(rows.length, 1 + alternatives.length);
+    const newer = parse(text.replace('0 / 1', '1/1').replace('50\n米', '50米'));
+    const updated = mergeOperations(rows, [newer], now);
+    assert.equal(updated.length, rows.length);
+    assert.equal(updated[0].goal, newer.goal);
+    assert.deepEqual(updated.slice(1), rows.slice(1));
+  }
+});
+
+test('保留型号中的斜杠、正文中的奖励字样、长目标末尾的限制及多项进度', async () => {
+  const { mergeOperations } = await board;
+  const parse = objective => parseOperation({ ...detail, objective });
+  const source = '使用 MP-153/155 击杀 Scav\n0/3\n上交 EXP 标志的奖励物品\n0/5\n任务奖励\n经验';
+  const first = parse(source);
+  assert.equal(first.goal, '使用 MP-153/155 击杀 Scav 0/3\n上交 EXP 标志的奖励物品 0/5');
+  const other = parse(source.replace('153', '133'));
+  const updated = parse(source.replace('0/3', '1/3').replace('0/5', '2/5'));
+  const rows = mergeOperations([], [first, other, updated], now);
+  assert.deepEqual(rows.map(r => r.goal), [updated.goal, other.goal]);
+  const prefix = '上交在战局中找到或合成的物品\n0/11\n'.repeat(12);
+  const long = mergeOperations([], [parse(prefix + '红球'), parse(prefix + '银球')], now);
+  assert.deepEqual(long.map(r => r.goal.slice(-2)), ['红球', '银球']);
+});
+
+test('新标题可通过选中行倒计时和最近的行动任务分组识别，普通限时任务不截流', async () => {
+  const pixels = Buffer.alloc(1280 * 720 * 4);
+  async function scan(section, clock = '6天22:00:00', badge = detail.badge) {
+    const replies = ['未收录的标题', clock, section, '消灭目标：Scav\n50米外\n近战\n0/1\n奖励'];
+    const boxes = [];
+    const result = await recognizeOperation({ width: 1280, height: 720, pixels, badge, takenAt: now,
+      selected: { y: 600, h: 42 }, read: async box => { boxes.push(box); return replies.shift(); } });
+    if (boxes[2]) assert.equal(boxes[2].y + boxes[2].h, 600);
+    return result;
+  }
+  const hit = await scan('核心任务\n任务甲\n三 行动任务\n歼灭');
+  assert.equal(hit.title, '未收录的标题');
+  assert.equal(hit.kind, 'weekly');
+  assert.equal(hit.goal, '消灭目标:Scav 50米外 近战 0/1');
+  assert.equal(await scan('行动任务\n三 核心任务\n任务乙'), null);
+  assert.equal(await scan('行动任务', ''), null);
+  assert.equal(await scan(''), null);
+  assert.deepEqual(await scan('行动任务', '22:00:00', '准备就绪'), { skip: true });
+});
+
+test('长目标超出常规裁框时向下补读，不能确认奖励边界时保留原结果', async () => {
+  const head = '消灭目标：Scav\n50米外';
+  const args = { width: 1280, height: 720, pixels: Buffer.alloc(1280 * 720 * 4),
+    badge: detail.badge, takenAt: now, selected: { y: 600, h: 42 } };
+  async function scan(extra) {
+    const results = ['歼灭', detail.clock, head, extra], boxes = [];
+    const row = await recognizeOperation({ ...args, read: async box => { boxes.push(box); return results.shift(); } });
+    assert.equal(boxes[3].y, boxes[2].y);
+    assert.ok(boxes[3].h > boxes[2].h);
+    return row.goal;
+  }
+  assert.equal(await scan(head + '\n近战\n武器\n0/1\n奖励\n经验'), '消灭目标:Scav 50米外 近战 武器 0/1');
+  assert.equal(await scan('无关的界面文字'), '消灭目标:Scav 50米外');
+});

@@ -1,12 +1,13 @@
 // 个人行动任务仅保存在本机当前模式。普通任务的前置推断、房间与导出都不消费这些记录。
 const kinds = { daily: '日常', weekly: '周常' };
 const key = mode => 'sunmap.operations.v1.' + mode;
-const clean = value => String(value || '').trim().slice(0, 180);
+const clean = value => String(value || '').trim();
+// 只有行尾独立的计数才忽略已完成数量。型号、口径、距离和要求总数都属于任务条件。
+const objectiveKey = s => s.replace(/(^|[ \t])\d+[ \t]*\/[ \t]*(\d+)[ \t]*$/gm, '$1/$2').replace(/\s+/g, '');
 
 export function sameOperation(a, b) {
-  const goal = s => s.replace(/\d+\s*\/\s*(\d+)/g, '/$1').replace(/\s+/g, '');
   return a.trader === b.trader && a.title === b.title && a.location === b.location &&
-    goal(a.goal) === goal(b.goal) && Math.abs(a.expiresAt - b.expiresAt) < 120000;
+    objectiveKey(a.goal) === objectiveKey(b.goal) && Math.abs(a.expiresAt - b.expiresAt) < 120000;
 }
 
 export function mergeOperations(previous, incoming, now) {
@@ -16,8 +17,8 @@ export function mergeOperations(previous, incoming, now) {
     if (raw.skip || !Object.hasOwn(kinds, kind) || !clean(raw.goal) ||
         !Number.isFinite(takenAt) || !Number.isFinite(expiresAt) || expiresAt <= now ||
         takenAt > now + 60000 || expiresAt <= takenAt || expiresAt - takenAt > 7 * 86400000) continue;
-    const item = { kind, takenAt, expiresAt, title: clean(raw.title), location: clean(raw.location),
-      trader: clean(raw.trader), goal: clean(raw.goal), done: false };
+    const item = { kind, takenAt, expiresAt, title: clean(raw.title).slice(0, 180), location: clean(raw.location).slice(0, 25),
+      trader: clean(raw.trader).slice(0, 25), goal: clean(raw.goal), done: false };
     const i = rows.findIndex(r => sameOperation(r, item));
     if (i < 0) rows.push(item);
     else if (rows[i].takenAt <= takenAt) {
@@ -82,12 +83,14 @@ export function operationReview(host, result, changes, changed) {
     box.append(check, cycle(row, kind => { row.kind = kind; row.corrected = true; }),
       element('strong', row.title), element('span', '剩 ' + timeLeft(row.expiresAt, Date.now())));
     for (const [field, label] of [['trader', '商人'], ['location', '地点'], ['goal', '目标和进度']]) {
-      const input = element('input');
-      input.type = 'text';
+      const input = element(field === 'goal' ? 'textarea' : 'input');
+      if (field !== 'goal') {
+        input.type = 'text';
+        input.maxLength = 25;
+      }
       input.placeholder = label;
       input.ariaLabel = label;
       input.value = row[field];
-      input.maxLength = field === 'goal' ? 180 : 25;
       input.oninput = () => { row[field] = input.value; changed(); };
       box.append(input);
     }
@@ -149,7 +152,7 @@ export function mountOperations(host, mode, openShots) {
         done.onchange = () => update(idx, { done: done.checked });
         const label = element('label');
         label.append(done, [row.trader, row.title, row.location].filter(Boolean).join(' · '));
-        const goal = element('div', row.goal);
+        const goal = element('div', row.goal, 'op-goal');
         card.classList.toggle('op-muted', row.done || row.expiresAt <= now);
         const tools = element('div', '', 'op-tools');
         const time = element('span', row.done ? '已完成' : timeLeft(row.expiresAt, now));

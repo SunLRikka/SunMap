@@ -174,6 +174,10 @@ const check = report.check;
       const result = { operations: [sample, { ...sample, kind: 'weekly', goal: '上交饮料 0/3', expiresAt: now + 2 * 86400000 }] };
       operationReview(review, result, null, () => {});
       const checked = review.querySelectorAll('input[type=checkbox]');
+      const editor = review.querySelector('textarea[aria-label="目标和进度"]');
+      const longGoal = '上交物资 0/2\\n'.repeat(22) + '50 米外用近战武器击杀 Scav 0/1';
+      editor.value = longGoal;
+      editor.dispatchEvent(new Event('input', { bubbles: true }));
       const empty = container.querySelectorAll('.op-card').length === 0;
       checked[1].click();
       const changes = desk.apply(result.operations);
@@ -184,14 +188,15 @@ const check = report.check;
       mode = nonce;
       desk.sync();
       const restored = container.querySelectorAll('.op-card').length;
+      const complete = editor.maxLength < 0 && container.querySelector('.op-goal')?.textContent === longGoal;
       desk.undo(changes);
-      return [empty, checked.length, added, other, restored, container.querySelectorAll('.op-card').length];
+      return [empty, checked.length, added, other, restored, complete, container.querySelectorAll('.op-card').length];
     } finally {
       review.remove();
       for (const suffix of ['', '-other']) localStorage.removeItem('sunmap.operations.v1.' + nonce + suffix);
     }
   })()`);
-  check('核对勾选后写入、模式隔离、切回与撤销', JSON.stringify(demo) === '[true,2,1,0,1,0]', JSON.stringify(demo));
+  check('多行目标完整保存、勾选写入、模式隔离、切回与撤销', JSON.stringify(demo) === '[true,2,1,0,1,true,0]', JSON.stringify(demo));
 
   report.finish();
 })().catch((e) => {
