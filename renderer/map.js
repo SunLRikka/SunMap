@@ -570,7 +570,7 @@ async function init() {
   $('#route-reset-stops').addEventListener('click', () => {
     routeStopDecisions.clear();
     skippedRouteTasks.clear();
-    renderTaskRoute();
+    renderTaskRoute(true);
   });
   nearbySpawnCard = createNearbySpawnCard($('#nearby-spawn-card'), {
     openImage: openReferenceImage,
@@ -594,12 +594,12 @@ async function init() {
     api.setConfig({ routeFaction: state.cfg.routeFaction }).catch(() => {});
     $('#route-end').value = 'auto';
     routeEnd = undefined;
-    renderTaskRoute();
+    renderTaskRoute(true);
     if (view.player) updateTravelStatus(lastMainState || {});
   });
   $('#route-exit-only').addEventListener('change', event => {
     if (event.target.checked && routeEnd === null) routeEnd = undefined;
-    renderTaskRoute();
+    renderTaskRoute(true);
   });
   $('#route-end').addEventListener('change', event => {
     if (event.target.value === 'none') $('#route-exit-only').checked = false;
@@ -2712,9 +2712,7 @@ async function applyMainState(s) {
     }
   }
   if (lastMainState?.position && s.position === null) {
-    routeStopDecisions.clear();
-    skippedRouteTasks.clear();
-    if (routeActive) clearTaskRoute();
+    if (routeActive) clearTaskRoute('position-lost');
   }
   const recentChanged = s.recentBackpack && JSON.stringify(lastMainState?.recentBackpack) !== JSON.stringify(s.recentBackpack);
   lastMainState = s;
@@ -2879,6 +2877,10 @@ async function applyMainState(s) {
   // 也一起从任务面板的「谁勾选」与图例统计里消失（他回来时同一份数据立刻又能显示）。
   // 不做这一步的后果就是用户报的那条："人退出房间了，标注还挂在图上，右边却没他的图例"。
   if (s.questEpoch !== state.questEpoch) {
+    routeMemoryEpoch = null;
+    if (routeActive) clearTaskRoute('map-change');
+    routeEnd = undefined;
+    if (selectedQuestTarget) clearQuestLocation(false);
     state.questEpoch = s.questEpoch;
     searchKeys.clear();
     syncKeySearch();
@@ -3024,6 +3026,7 @@ async function applyMainState(s) {
     sampleSpeed(s);
     lastPosAt = null; // 下一张截图是新一轮的「第一次定位」
   }
+  restoreTaskRoute(s);
   // 位置可单独到达。OO、阵营与地图加载也要刷新，不能依赖下一次玩家移动或路线重绘。
   if (view.player && state.detail) updateTravelStatus(s);
   updateRaidClock(s, view);
@@ -3390,7 +3393,7 @@ function showInfoCard(m, preInfo) {
     ${dist != null ? `<div class="row">距你: ${dist.toFixed(0)} 米</div>` : ''}
     ${extra}
     ${m.keyId ? '<div id="key-acq" class="key-acq"><div class="row muted">正在查这把钥匙的获取方式…</div></div>' : ''}
-    ${m.keyId ? '' : `<div class="row">${escapeHtml(m.label)}</div>`}`;
+    ${m.keyId ? '' : `<div class="row">${escapeHtml(m.fieldGuide || m.label)}</div>`}`;
   if (switchMarker) {
     const jump = document.createElement('button');
     jump.type = 'button';
@@ -4023,7 +4026,7 @@ function groupLabel(group) {
   };
   if (group && group.startsWith('loot:')) return '物资箱';
   if (group && group.startsWith('season:')) return '赛季文件刷点';
-  return map[group] || group;
+  return map[group] || MARKER_GROUPS[group]?.label || group;
 }
 
 /** 极简 HTML 转义：外部数据（上报人昵称等）不能直接当 HTML 塞 */
@@ -4692,7 +4695,7 @@ function resetQuestProgress(info) {
   dollRequest++;
   scheduleDollTracking();
   clearQuestLocation();
-  if (routeActive) clearTaskRoute();
+  if (routeActive) clearTaskRoute('map-change');
   return true;
 }
 
@@ -4952,7 +4955,7 @@ function initQuests() {
   quest.pickRoute = memberPicker($('#route-members'), '顺路跟踪', '全队', () => {
     routeStopDecisions.clear();
     skippedRouteTasks.clear();
-    renderTaskRoute();
+    renderTaskRoute(true);
   }, true);
   quest.pickPeers = memberPicker($('#quest-peers'), '队友已接', '全部队友', () => {
     quest.ui.peerCheckedOnly = true;
@@ -8763,7 +8766,7 @@ function updateTravelStatus(s) {
   const text = near ? kind + ' ' + near.label + ' · ' + Math.round(near.meters) + '米' : '最近撤离: -';
   const check = seasonCheck(state.detail, s.gameMode ?? state.gameMode);
   $('#st-exfil').title = seasonExitHint(state.detail, s.gameMode ?? state.gameMode);
-  $('#st-exfil').textContent = check && !near ? '赛季撤离 · 请先识别本局出口' : text + ' · ' + travelText(view.speed, near?.meters, state.raidRole === 'scav' ? 4.5 : 0);
+  $('#st-exfil').textContent = check && !near ? '赛季撤离 · 请先识别本局出口' : text + ' · ' + travelText(view.speed, near?.meters);
 }
 
 let quickBusy = false, quickUndo, quickId = 0;
@@ -8813,7 +8816,7 @@ async function routeCommand(command, undoId) {
         if (routeStopDecisions.get(point.spawnKey) !== 'peer-skip') return;
         routeStopDecisions.delete(point.spawnKey);
         quickUndo = null;
-        renderTaskRoute();
+        renderTaskRoute(true);
         return api.routeNotice('已恢复队友点位 · ' + point.label);
       }
       if (!progress.completedObjectives.has(point.objectiveId)) return;
@@ -8846,6 +8849,7 @@ async function routeCommand(command, undoId) {
 }
 
 let routeActive = false;
+let routeMemoryEpoch = null;
 let quickStops = [];
 let routeStart = null;
 let localRouteSignature = null;
@@ -8866,11 +8870,60 @@ let nearbySpawnCard = null;
 const routeStopDecisions = new Map();
 const skippedRouteTasks = new Set();
 
+// 仅在用户操作后写入，避免每张定位图都保存，或用加载途中的空列表覆盖重连记录。
+function rememberTaskRoute(enabled = state.cfg?.routeTracking?.enabled === true) {
+  if (!api.saveRouteMemory || BIGMAP || routeMemoryEpoch == null || routeMemoryEpoch !== state.questEpoch ||
+      currentMapId() !== lastMainState?.mapId) return;
+  const prefs = { enabled, exitOnly: $('#route-exit-only').checked, tasksOnly: routeEnd === null };
+  state.cfg.routeTracking = prefs;
+  const t = selectedQuestTarget;
+  const point = t?.point;
+  api.saveRouteMemory({
+    ...prefs, epoch: state.questEpoch, map: currentMapId(), members: quest.pickRoute.selection(),
+    target: enabled && t && { taskId: t.taskId, index: t.index, mapId: t.mapId,
+      point: point && { x: point.x, y: point.y, z: point.z, markerId: point.markerId } },
+    start: enabled && !isRoutePoint(view.player) ? routeStart : null,
+    end: routeEnd === null ? 'none' : routeEnd?.exitKey ?? 'auto',
+    decisions: [...routeStopDecisions], skipped: [...skippedRouteTasks],
+  }).catch(error => console.warn('顺路跟踪保存失败', error));
+}
+
+function restoreTaskRoute(s) {
+  if (BIGMAP || !s.mapId || currentMapId() !== s.mapId || s.questEpoch !== state.questEpoch) return;
+  const prefs = state.cfg.routeTracking;
+  if (routeMemoryEpoch !== s.questEpoch) {
+    routeMemoryEpoch = s.questEpoch;
+    const saved = s.raidMapId === s.mapId && s.routeResume?.map === s.mapId ? s.routeResume : null;
+    $('#route-exit-only').checked = prefs?.exitOnly === true;
+    routeEnd = prefs?.tasksOnly && !prefs.exitOnly ? null : undefined;
+    quest.pickRoute.restore(saved?.members);
+    for (const [key, action] of saved?.decisions || []) routeStopDecisions.set(key, action);
+    for (const task of saved?.skipped || []) skippedRouteTasks.add(task);
+    if (saved && prefs?.enabled) {
+      if (saved.end !== 'none' && saved.end !== 'auto') routeEnd = { exitKey: saved.end };
+      if (routeEnd) refreshRouteOptions();
+      if (saved.start && !isRoutePoint(view.player)) routeStart = routePoint(saved.start, '手选起点');
+      const t = saved.target;
+      if (t) {
+        selectedQuestTarget = { ...t, key: questLocationKey(s.mapId, t.point, { id: t.taskId }, t) };
+        if (t.point) view.setQuestFocus({ ...t.point, label: quest.tasksById?.get(t.taskId)?.name || '任务目标' });
+        syncQuestLocationButtons(false);
+      }
+    }
+  }
+  // 等本局第一次定位，不自动进入手选起点模式，避免截走地图点击。
+  if (prefs?.enabled && !routeActive && (routeStart || (s.raidMapId === s.mapId && isRoutePoint(view.player)))) {
+    setTaskRouteVisible(true);
+    lastRoutePositionKey = undefined;
+    if (routeStart) renderTaskRoute();
+  }
+}
+
 function handleRouteStop(point, action) {
   if (!point?.spawnKey || point.mapId !== currentMapId()) return;
   if (action === 'task') skippedRouteTasks.add(point.taskId);
   else routeStopDecisions.set(point.spawnKey, action);
-  renderTaskRoute();
+  renderTaskRoute(true);
 }
 
 async function completeRouteObjective(point) {
@@ -8947,11 +9000,12 @@ function setTaskRouteVisible(active) {
   button.classList.toggle('active', active);
 }
 
-function clearTaskRoute() {
+function clearTaskRoute(reason) {
+  if (!routeActive) return;
   quickStops = [];
   routeStart = null;
-  routeEnd = undefined;
-  $('#route-exit-only').checked = false;
+  // 「仅规划任务」是模式，关闭时只解除具体出口。
+  if (reason !== 'position-lost' && routeEnd !== null) routeEnd = undefined;
   nextRouteStop = null;
   const endSelect = $('#route-end');
   endSelect.value = 'auto';
@@ -8961,6 +9015,7 @@ function clearTaskRoute() {
   delete endSelect.dataset.options;
   endSelect.options.length = 2;
   setTaskRouteVisible(false);
+  if (reason !== 'map-change' && reason !== 'position-lost') rememberTaskRoute(false);
   view.cancelRouteStartPick();
   view.clearRoute();
   publishLocalRoute(null);
@@ -8974,7 +9029,7 @@ function publishLocalRoute(route) {
   const rejected = () => {
     if (localRouteSignature === signature) localRouteSignature = null;
   };
-  Promise.resolve(api.setLocalRoute(route)).then(accepted => {
+  Promise.resolve(api.setLocalRoute(route, state.questEpoch)).then(accepted => {
     if (accepted === false) rejected();
   }, rejected);
 }
@@ -8990,6 +9045,7 @@ function routePoint(point, label) {
 function startTaskRoute() {
   if (!state.detail || view.drawMode) return;
   setTaskRouteVisible(true);
+  rememberTaskRoute(true);
   quest.pickRoute(questMembers());
   if (!routeStart) refreshRouteOptions();
   if (isRoutePoint(view.player)) {
@@ -8999,15 +9055,16 @@ function startTaskRoute() {
     $('#route-status').textContent = '暂无当前位置 · 点击地图空白处选取起点';
     if (!view.beginRouteStartPick(point => {
       routeStart = routePoint(point, '手选起点');
-      renderTaskRoute();
-    }, reason => { if (reason !== 'position') clearTaskRoute(); })) clearTaskRoute();
+      renderTaskRoute(true);
+    }, reason => { if (reason !== 'position') clearTaskRoute(reason); })) clearTaskRoute();
   } else {
     renderTaskRoute();
   }
 }
 
-function renderTaskRoute() {
+function renderTaskRoute(remember = false) {
   if (!state.detail) return;
+  if (remember) rememberTaskRoute();
   const mapId = currentMapId();
   const tasks = state.raidRole !== 'scav' && (((nearbySpawnCard || state.cfg?.miniSpawnGuide) && view.player) || routeActive)
     ? remainingRouteTaskPoints(mapId) : [];
@@ -9032,7 +9089,7 @@ function renderTaskRoute() {
 
 function selectRouteEnd(exit) {
   routeEnd = exit;
-  renderTaskRoute();
+  renderTaskRoute(true);
   if (view.player) updateTravelStatus(lastMainState || {});
 }
 
@@ -9866,7 +9923,7 @@ function questLocationKey(mapId, point, task, entry) {
   return JSON.stringify([mapId || '', task?.id || '', entry?.index ?? null, point?.x ?? null, point?.y ?? null, point?.z ?? null, point?.markerId]);
 }
 
-function syncQuestLocationButtons() {
+function syncQuestLocationButtons(remember = true) {
   const active = selectedQuestTarget?.key;
   for (const button of document.querySelectorAll('[data-quest-location]')) {
     const selected = button.dataset.questLocation === active;
@@ -9877,7 +9934,7 @@ function syncQuestLocationButtons() {
   const hint = $('#quest-focus-clear');
   if (hint) hint.hidden = !selectedQuestTarget;
   $('#quest-focus-actions').hidden = !selectedQuestTarget;
-  renderTaskRoute();
+  renderTaskRoute(remember);
 }
 
 function clearQuestLocation(cancelPending = true) {

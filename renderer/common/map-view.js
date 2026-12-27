@@ -114,6 +114,8 @@ export const MARKER_GROUPS = {
   switch: { label: '开关', color: '#fb923c' },
   hazard: { label: '危险', color: '#f472b6' },
   weapon: { label: '固定武器', color: '#94a3b8' },
+  fieldPassage: { label: '实测通道', color: '#67e8f9' },
+  fieldHoliday: { label: '节日点位', color: '#fda4af' },
   loose: { label: '散落物资', color: '#facc15' },
   wikiDoll: { label: '玩偶刷点', color: '#f0abfc' },
   sniperScav: { label: '狙击手 Scav', color: '#fda4af' },
@@ -245,6 +247,7 @@ export function legendGroupIdOf(groupKey) {
   if (isBossGroup(k) || k === 'spawn' || k.startsWith('spawn_')) return 'g-threat';
   if (k === 'lock' || k === 'switch') return 'g-access';
   if (k === 'hazard' || k === 'weapon') return 'g-hazard';
+  if (k === 'fieldPassage' || k === 'fieldHoliday') return 'g-field';
   if (k.startsWith('season:')) return 'g-season';
   if (k.startsWith('loot:') || k === 'loose') return 'g-loot';
   if (k === 'sniperScav' || k === 'cultist') return 'g-threat';
@@ -293,6 +296,7 @@ export const LEGEND_TEXT_GROUPS = new Set([
   'g-threat',     // Boss 名字（出生点按缩放判定，通常不写）
   'g-access',     // 钥匙锁 / 开关（放大到参考缩放的 0.6 倍后写名字）
   'g-hazard',     // 危险 / 固定武器（同上）
+  'g-field',
   'g-wiki-doll', 'g-wiki-key', 'g-season',
   'g-loot',       // 物资箱（放大后写名字；散落物资不写）
   'g-quest',      // 任务标记：图标正下方的任务名（用户 2026-11-26，跟着这个 Aa 开关走）
@@ -359,7 +363,8 @@ export function trimMiniMarkers(picks, cap) {
 /** 小地图上"值得写名字"的标记类型（与 #visibleMarkers 里那批关键标记一致） */
 function miniLabelWorthy(group) {
   const g = String(group || '');
-  return g.startsWith('season:') || g.startsWith('extract') || isBossGroup(g) || g === 'btrStop' || g === 'transit';
+  return g.startsWith('season:') || g.startsWith('extract') || isBossGroup(g) || g === 'btrStop' || g === 'transit'
+    || g === 'fieldHoliday' || g === 'fieldPassage';
 }
 
 /**
@@ -3140,6 +3145,19 @@ export class MapView {
         poly.setAttribute('transform', `translate(${-s.x} ${-s.y})`);
         el.appendChild(poly);
       }
+      // 轨迹只随所属标记悬停预览，避免覆盖玩家的右键标点或参与顺路路线计算。
+      if (!this.mini && m.fieldTrail?.length) {
+        const preview = document.createElementNS(ns(), 'polyline');
+        preview.setAttribute('class', 'field-trail');
+        preview.setAttribute('pointer-events', 'none');
+        preview.setAttribute('stroke', m.color);
+        preview.setAttribute('points', m.fieldTrail.map(([x, z]) => {
+          const p = this.proj.project(x, z);
+          const at = this.#worldToScreen(p.x, p.y);
+          return `${at.x - s.x},${at.y - s.y}`;
+        }).join(' '));
+        el.appendChild(preview);
+      }
       // 所有标记一律只画图标本体——不加任何底盘/圆形背景（主窗口与雷达一致）
       const forcedExtractLabel = m.extractIds && forceRaidExtract(m, this.raidContext?.raidRole,
         raidExtractStatus(raidStatuses, m.extractIds));
@@ -3152,7 +3170,7 @@ export class MapView {
       const isExtract = m.group.startsWith('extract_') || m.group === 'transit';
       const secondary = m.group === 'wikiDoll' || m.group === 'loose' || m.group.startsWith('loot:');
       if (overview && secondary && !pin) label = null;
-      if (grid && label && icon && !forcedExtractLabel) {
+      if (grid && label && (icon || m.fieldGuide) && !forcedExtractLabel) {
         const width = textWidth(label, fs) + (isExtract ? 8 : 14);
         const height = fs + (isExtract ? 4 : 6);
         const fits = grid.reserve(s.x, s.y + iconSize / 2 + 1 + height / 2, width, height, m.group === 'transit', pin);
@@ -3231,6 +3249,7 @@ export class MapView {
         dot.setAttribute('stroke', '#0b0e13');
         dot.setAttribute('stroke-width', this.mini ? '2' : '1.2');
         el.appendChild(dot);
+        if (label && m.fieldGuide) el.appendChild(labelPill(label, iconSize, fs));
       }
       // 不在当前楼层：整块淡下去 + 一圈虚线（"这儿有个箱子，但不在你这一层"）。
       // 地名不加圈：它是文字，套个虚线圈看着像被框住的重点。
@@ -3265,7 +3284,7 @@ export class MapView {
       const raidLabel = { available: '本局可撤离', conditional: '本局有待满足的条件', unavailable: '本局不可撤离', absent: '本局未识别，请核对游戏列表' }[highlight?.status];
       const teamLabel = highlight?.team ? '全队可撤离'
         : highlight?.owners.some(owner => owner.name !== '我') ? `可用成员：${highlight.owners.map(owner => owner.name).join('、')}` : null;
-      const markerTip = m.condition ? `${m.label} ｜ ${m.condition}` : m.label;
+      const markerTip = [m.label, m.condition || m.fieldGuide].filter(Boolean).join(' ｜ ');
       const tipText = [markerTip, raidLabel, teamLabel].filter(Boolean).join(' ｜ ');
       this.#tip(el, m.floorText ? `${tipText} · ${m.floorText}` : tipText);
       // 供验收脚本按"图例大类"数图标 / 文字（视觉验收要把"只看图标"量化，不能只靠肉眼）
@@ -4223,6 +4242,11 @@ export class MapView {
       const label = e.name ? globalThis.AquaDisplayNames.locationName(detail.id, e.name, this.communityNames, transit) : transit;
       if (q) push('transit', q.x, q.z, q.y, label, { dashed: true, shortLabel: label, wikiDetails: e.wikiDetails });
     }
+    // 实走的通道不参与撤离点推荐。短名画在图上，完整走法供悬停和信息卡使用。
+    for (const { kind, name, position, guide, trail } of detail.fieldNotes || []) {
+      const { x, y, z } = position;
+      push(kind === 'holiday' ? 'fieldHoliday' : 'fieldPassage', x, z, y, name, { fieldGuide: guide, fieldTrail: trail });
+    }
     const bossSpawns = detail.bosses?.length || detail.wikiBossRanges?.length ? resolveBossSpawns(detail) : [];
     const bossGuides = new Set(bossSpawns.map(spawn => spawn.guide).filter(Boolean));
     for (const g of detail.wikiGuides || []) {
@@ -4560,6 +4584,11 @@ export class MapView {
     groups.push({
       id: 'g-hazard', label: '危险 · 固定武器',
       items: ['hazard', 'weapon'].map(entry).filter(Boolean),
+    });
+
+    groups.push({
+      id: 'g-field', label: '实地记录',
+      items: ['fieldPassage', 'fieldHoliday'].map(entry).filter(Boolean),
     });
 
     // 6) 物资箱 · 散落物资

@@ -43,11 +43,11 @@ test('预警与本局识别使用同一地图，不能复用别图的可用状�
   const map = { key: 'customs', id: 'm', extracts: [{ id: 'a', position: { x: 45, z: 0 } }] };
   const s = { gameMode: 'pvps', mapId: map.id, position: { x: 0, z: 0 } };
   assert.equal(evacuationETA(s, map, 0), Infinity);
-  assert.equal(evacuationETA({ ...s, gameMode: 'regular' }, map, 0), 10);
+  assert.equal(evacuationETA({ ...s, gameMode: 'regular' }, map, 0), 15);
   const raidExtracts = { mapId: 'other', entries: [{ id: 'a', status: 'available' }] };
   assert.equal(evacuationETA({ ...s, raidExtracts }, map, 0), Infinity);
   raidExtracts.mapId = map.id;
-  assert.equal(evacuationETA({ ...s, raidExtracts }, map, 0), 10);
+  assert.equal(evacuationETA({ ...s, raidExtracts }, map, 0), 15);
   raidExtracts.entries[0].status = 'conditional';
   assert.equal(evacuationETA({ ...s, raidExtracts }, map, 0), Infinity);
 });

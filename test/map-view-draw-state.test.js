@@ -54,6 +54,33 @@ async function fixture(t) {
   return { view, changes, modes, down, move, up, click, key, tool };
 }
 
+test('实地记录按地图独立合并，图例能分别隐藏节日点位和实测通道', async t => {
+  const maps = require('../src/maps-data');
+  const root = require('node:path').join(__dirname, '../data');
+  const { view } = await fixture(t);
+  maps.load(require('node:path').join(root, 'maps-dump.json'));
+  const detail = maps.getByKey('interchange');
+  assert.equal(detail.fieldNotes.length, 3);
+  assert.equal(maps.applyOverlay([{ detail }], root, 'field-notes.json').applied, 0);
+  assert.equal(maps.getByKey('customs').fieldNotes.filter(n => n.kind === 'passage').length, 2);
+  for (const key of ['shoreline', 'streets-of-tarkov']) {
+    assert.equal(maps.getByKey(key).fieldNotes[0].kind, 'passage');
+  }
+  assert.equal(maps.getByKey('factory').fieldNotes, undefined);
+  view.detail = { fieldNotes: detail.fieldNotes };
+  const group = view.getLegend().find(g => g.id === 'g-field');
+  assert.ok(group.text);
+  assert.deepEqual(group.items.map(i => [i.id, i.count]), [['fieldPassage', 2], ['fieldHoliday', 1]]);
+  const tree = view.markerCache.find(m => m.group === 'fieldHoliday');
+  assert.equal(tree.label, '圣诞树');
+  assert.match(tree.fieldGuide, /装饰球/);
+  assert.ok(Math.hypot(tree.x - 237, tree.z + 69) < 2);
+  assert.equal(tree.y, 22.6);
+  view.detail = {};
+  view.markerCache = null;
+  assert.ok(!view.getLegend().some(g => g.id === 'g-field'));
+});
+
 test('right click commits confirmed path vertices and exits drawing', async t => {
   const { view, changes, click, move, down, up, key, tool } = await fixture(t);
   tool('path');

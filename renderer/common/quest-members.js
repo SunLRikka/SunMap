@@ -36,9 +36,9 @@ export function memberPicker(button, label, all, onChange, mine = false) {
     menu.style.top = above ? 'auto' : rect.bottom + 4 + 'px';
     menu.style.bottom = above ? innerHeight - rect.top + 4 + 'px' : 'auto';
   });
-  return function update(members) {
+  function update(members) {
     const next = JSON.stringify(members.map(m => [m.id, m.name]));
-    if (ids) {
+    if (ids && !mine) {
       ids = new Set(selectedMembers(members, ids).map(m => m.id));
       if (!ids.size) ids = null;
     }
@@ -75,5 +75,12 @@ export function memberPicker(button, label, all, onChange, mine = false) {
       button.title = label + ' · ' + chosen.map(m => m.name).join('、');
     }
     return chosen;
+  }
+  // 路线早于房间重连恢复。尚未上线的成员不参与计算，等其再次共享后再按原 ID 选中。
+  update.selection = () => ids && [...ids];
+  update.restore = saved => {
+    ids = saved === null ? null : new Set(saved || ['self']);
+    signature = null;
   };
+  return update;
 }

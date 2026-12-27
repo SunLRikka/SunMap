@@ -1,4 +1,6 @@
 import { currentFloor, compactFloor } from './floor-names.js';
+import * as travel from './travel-time.js';
+const travelSeconds = globalThis.SunMapTravelSeconds || travel.default.travelSeconds;
 
 // 同一定位会被配置、房间和路线广播重复投递，不能算作静止样本。
 export function speedSampler() {
@@ -16,9 +18,9 @@ export function speedSampler() {
 }
 
 const clock = seconds => Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
-export function travelText(speed, meters, estimateSpeed = 0) {
-  const pace = speed >= .2 ? speed : estimateSpeed;
-  const eta = pace >= .2 && Number.isFinite(meters) ? clock(Math.ceil(meters / pace)) : '--';
+export function travelText(speed, meters) {
+  const seconds = travelSeconds(meters, speed);
+  const eta = Number.isFinite(seconds) ? clock(Math.ceil(seconds)) : '--';
   return (speed == null ? '--' : speed.toFixed(1)) + 'm/s · ETA ' + eta;
 }
 

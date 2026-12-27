@@ -45,7 +45,7 @@ function updateTelemetry() {
   const destination = navNext?.exit ? navNext.point.label || nearest?.label : navNext ? '下一站' : nearest?.label;
   const first = [target && Math.round(target.meters) + 'm', vertical + floorTravel(detail, navState.position, navNext || { point: nearest }),
     destination, place && place !== destination && place].filter(Boolean).join(' · ');
-  const second = travelText(speed, target?.meters, navState?.raidRole === 'scav' ? 4.5 : 0);
+  const second = travelText(speed, target?.meters);
   document.getElementById('mini-nav-info').textContent = first;
   document.getElementById('mini-nav-stats').textContent = second;
   navCaption.title = [target?.point?.label || nearest?.label, first, second].filter(Boolean).join(' · ');

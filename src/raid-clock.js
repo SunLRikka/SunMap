@@ -1,4 +1,5 @@
 'use strict';
+const { travelSeconds } = require('../renderer/common/travel-time');
 const { preferredExits, raidExtractAllowed, factionKind, seasonCheck } = require('../renderer/common/extract-eligibility');
 
 function readClock(lines = []) {
@@ -19,7 +20,6 @@ function evacuationETA({ position, trail, raidExtracts, mapId, localRoute, raidR
   const speed = prev && last.at > prev.at && now - last.at < 15000 ? distance(prev) * 1000 / (last.at - prev.at) : 0;
   const available = raidExtracts?.mapId === map.id ? raidExtracts.entries : null;
   const route = localRoute?.mapId === mapId ? localRoute : null;
-  const pace = speed > .2 && speed <= 10 ? speed : 4.5;
   const side = raidRole || route?.faction || faction;
   const all = (map.extracts || []).filter(e => e.position);
   const candidates = all.filter(e => raidExtractAllowed(e, { mode: gameMode, raidRole, showPveCoopExtracts }));
@@ -27,12 +27,12 @@ function evacuationETA({ position, trail, raidExtracts, mapId, localRoute, raidR
   if (fixed) {
     const atEnd = all.filter(e => Math.hypot(e.position.x - fixed.x, e.position.z - fixed.z) < 3);
     // 手选只决定路程估算。阵营与 PVE 合作设置仍然生效，识别结果不替玩家改终点。
-    if (atEnd.some(e => candidates.includes(e)) || (!atEnd.length && !available && raidRole !== 'scav')) return distance(fixed) / pace;
+    if (atEnd.some(e => candidates.includes(e)) || (!atEnd.length && !available && raidRole !== 'scav')) return travelSeconds(distance(fixed), speed);
   }
   const exits = preferredExits(candidates.filter(e => available || ['shared', side].includes(factionKind(e)))
     .map(e => ({ ...e, seasonCheck: seasonCheck(map, gameMode), status: available ? available.find(r => r.id === e.id)?.status || 'absent' : null })),
     extractPreferences);
-  return Math.min(...exits.map(e => distance(e.position))) / pace;
+  return travelSeconds(Math.min(...exits.map(e => distance(e.position))), speed);
 }
 
 function createRaidClock() {

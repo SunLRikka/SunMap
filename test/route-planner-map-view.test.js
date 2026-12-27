@@ -148,6 +148,35 @@ async function fixture(t, extractFixtures) {
   return { view, load, flush, down, up, move, key, routeLayer, steps };
 }
 
+test('实测通道虚线随缩放重投影，不拦截点击，隐藏图例或换图后撤掉', async t => {
+  const { view, flush, load } = await fixture(t, []);
+  const detail = map('field');
+  detail.extracts = [];
+  detail.fieldNotes = [{ kind: 'passage', name: '拱门', guide: '往楼后走',
+    position: { x: 0, y: 0, z: 0 }, trail: [[0, 0], [10, 0], [10, 5]] }];
+  await view.setMap(detail, null);
+  view.setViewport({ cx: 0, cy: 0, scale: 4, rot: 0 });
+  flush();
+  const preview = () => view.overlaySvg.querySelector('.field-trail');
+  const marker = preview().closest('.map-marker');
+  assert.equal(preview().getAttribute('pointer-events'), 'none');
+  assert.equal(marker.querySelector('text').textContent, '拱门');
+  assert.match(marker.querySelector('title').textContent, /往楼后走/);
+  const first = preview().getAttribute('points');
+  assert.match(first, /40,0/);
+  view.setViewport({ cx: 0, cy: 0, scale: 5, rot: 0 });
+  flush();
+  assert.notEqual(first, preview().getAttribute('points'));
+  view.setMarkerToggles({ fieldPassage: false });
+  flush();
+  assert.equal(preview(), null);
+  view.setMarkerToggles({ fieldPassage: true });
+  flush();
+  assert.ok(preview());
+  await load('next');
+  assert.equal(preview(), null);
+});
+
 test('route draws above dense markers, remains visible across floors, and reprojects on both maps', async t => {
   const { view, load, flush, routeLayer, steps } = await fixture(t);
   const points = [

@@ -8,7 +8,11 @@ test('同帧不重采样，速度平滑、静止回退、跨图清空', async ()
   assert.equal(update(2, 1000), 2);
   assert.equal(update(2, 1000), 2);
   assert.equal(update(9, 2000), 4);
-  assert.equal(travelText(4, 240), '4.0m/s · ETA 1:00');
+  assert.equal(travelText(4, 240), '4.0m/s · ETA 1:20');
+  assert.equal(travelText(5, 60), '5.0m/s · ETA 0:15');
+  assert.equal(travelText(0, 450), '0.0m/s · ETA 2:30');
+  assert.equal(travelText(null, undefined), '--m/s · ETA --');
+  assert.equal(travelText(.3, 450), '0.3m/s · ETA 2:30');
   assert.equal(update(9, 3000), 0);
   assert.equal(update(9, 4000, 'b'), null);
 });

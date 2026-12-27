@@ -8,11 +8,40 @@ function raidKey(identity, mode, map) {
   return createHash('sha256').update(JSON.stringify([identity.sid, mode, map])).digest('hex');
 }
 
+// 只存用户选过的目标与处理结果。路线、队友昵称、攻略图片以及玩家轨迹都不进备份。
+function sanitizeRouteResume(input, map) {
+  if (!map || !input || input.map !== map) return null;
+  const id = v => typeof v === 'string' && v.length > 0 && v.length <= 160;
+  const coord = v => Number.isFinite(v) && Math.abs(v) <= 100000;
+  const list = v => Array.isArray(v) ? v.slice(0, 512) : [];
+  const point = p => coord(p?.x) && coord(p.z)
+    ? { x: p.x, z: p.z, ...(coord(p.y) && { y: p.y }), ...(id(p.markerId) && { markerId: p.markerId }) } : null;
+  const decisions = [];
+  for (const row of list(input.decisions)) {
+    if (!Array.isArray(row) || !['inspect', 'skip', 'peer-skip'].includes(row[1]) ||
+        typeof row[0] !== 'string' || row[0].length > 512) continue;
+    let key;
+    try { key = JSON.parse(row[0]); } catch { continue; }
+    if (!Array.isArray(key) || key.length !== 6 || key[0] !== map || !id(key[1]) ||
+        !(id(key[2]) || Number.isInteger(key[2])) || !coord(key[3]) ||
+        !(key[4] === null || coord(key[4])) || !coord(key[5])) continue;
+    decisions.push([JSON.stringify(key), row[1]]);
+  }
+  const t = input.target;
+  const target = t?.mapId === map && id(t.taskId) && Number.isInteger(t.index) && t.index >= 0
+    ? { mapId: map, taskId: t.taskId, index: t.index, point: point(t.point) } : null;
+  const members = input.members === null ? null : list(input.members).filter(v => id(v) && (v === 'self' || v.startsWith('peer:'))).slice(0, 32);
+  return { map, target, decisions, skipped: [...new Set(list(input.skipped).filter(id))],
+    members: members && !members.length ? ['self'] : members,
+    start: point(input.start), end: id(input.end) ? input.end : 'auto' };
+}
+
 function readRaidResume(saved, key, map, now) {
   if (!key || saved?.key !== key || !Number.isFinite(saved.at) || now < saved.at || now - saved.at > 90 * 60_000) return null;
   const plan = sanitizeQuestPlan(saved.plan);
   if (plan && plan.map !== map) return null;
   const role = ['scav','pmc'].includes(saved.role) ? saved.role : null;
-  return plan || role ? { plan, role } : null;
+  const route = sanitizeRouteResume(saved.route, map);
+  return plan || role || route ? { plan, role, ...(route && { route }) } : null;
 }
-module.exports = { raidKey, readRaidResume };
+module.exports = { raidKey, readRaidResume, sanitizeRouteResume };

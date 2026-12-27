@@ -47,7 +47,7 @@ test('街区 OCR 用整图匹配，Scav 专属出口占多数时优先用稳定�
   const condition = street.extracts.find(e => e.name.includes('Klimov 大街'));
   const state = { mapId: street.id, raidRole: 'scav', position: { x: stable.position.x + 4.5, z: stable.position.z },
     raidExtracts: { mapId: street.id, entries }, localRoute: { mapId: street.id, fixedExit: true, points: [condition.position] } };
-  assert.equal(evacuationETA(state, street, 0), 1);
+  assert.equal(evacuationETA(state, street, 0), 1.5);
   assert.equal(inferRaidRole([entries[0], entries[2]], street.extracts), null);
   const examples = [
     ['customs', '通往军事基地的铁路', '通往储备站的铁路'], ['shoreline', 'Admin Basement', '行政楼地下室'],

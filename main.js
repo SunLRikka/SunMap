@@ -3605,6 +3605,7 @@ let settings = null;
 // ---------------------------------------------------------------------------
 const state = {
   questEpoch: 0,
+  routeResume: null,
   prestigeEpochs: {},
   mapId: null,        // detail.id
   raidExtracts: null,
@@ -3970,6 +3971,7 @@ function mergedDump() {
     mapsData.applyOverlay(raw.maps, DATA_DIR);
     mapsData.applyWoodsUnderground(raw.maps, DATA_DIR);
     mapsData.applyOverlay(raw.maps, DATA_DIR, 'custom_markers.json');
+    mapsData.applyOverlay(raw.maps, DATA_DIR, 'field-notes.json');
     mapsData.applyExtractFixes(raw.maps, DATA_DIR);
     mapsData.applyExtractConditions(raw.maps, DATA_DIR);
     mapsData.applyBossOverlay(raw.maps, DATA_DIR, refreshFile('bosses-live.json'));
@@ -4493,7 +4495,7 @@ function feedRaidAlerts(ev) {
 
 const { inferRaidRole } = require('./src/raid-role');
 let loggedRaidRole = null;
-const { raidKey, readRaidResume } = require('./src/raid-resume');
+const { raidKey, readRaidResume, sanitizeRouteResume } = require('./src/raid-resume');
 let currentRaidKey = null;
 
 function forgetRaidPlan() {
@@ -4505,7 +4507,8 @@ function forgetRaidPlan() {
 function rememberRaidPlan() {
   if (!currentRaidKey || state.mapId !== state.raidMapId) return;
   const role = state.raidRoleOverride;
-  if (role || questPlan) settings.raidResume = { key: currentRaidKey, at: Date.now(), plan: questPlan, role };
+  const route = state.routeResume;
+  if (role || questPlan || route) settings.raidResume = { key: currentRaidKey, at: Date.now(), plan: questPlan, role, ...(route && { route }) };
   else if (settings.raidResume?.key === currentRaidKey) delete settings.raidResume;
   else return;
   saveSettings();
@@ -4528,13 +4531,14 @@ function resumeRaidPlan(identity, ts) {
   const saved = readRaidResume(settings.raidResume, currentRaidKey, state.mapId, Date.now());
   if (saved) {
     questPlan = saved.plan;
+    state.routeResume = saved.route || null;
     state.questEpoch++;
     state.questSkipped = questPlan?.hidden || [];
     state.questCarried = questPlan?.carried || [];
     setRaidRoleOverride(saved.role);
     pushQuests();
-    appLog('[raid] 同一战局，已恢复本局参与和携带记录');
-  } else if (questPlan || state.raidRoleOverride) rememberRaidPlan();
+    appLog('[raid] 同一战局，已恢复本局记录');
+  } else if (questPlan || state.raidRoleOverride || state.routeResume) rememberRaidPlan();
 }
 let ocrOnlyRaid = false;
 let raidPreflightReady = false;
@@ -9359,7 +9363,21 @@ function setupIpc() {
       if (wasMultiple !== (state.miniGuide?.count > 1)) syncSystemHotkeysForForeground();
     }
   });
-  ipcMain.handle('route:local', (event, route) => {
+  ipcMain.handle('route:memory', (event, data) => {
+    if (event.sender !== mainWin?.webContents || data?.epoch !== state.questEpoch || data.map !== state.mapId ||
+        typeof data.enabled !== 'boolean' || typeof data.exitOnly !== 'boolean') return false;
+    const route = sanitizeRouteResume(data, state.mapId);
+    if (!route) return false;
+    settings.routeTracking = { enabled: data.enabled, exitOnly: data.exitOnly, tasksOnly: !data.exitOnly && route.end === 'none' };
+    if (state.mapId === state.raidMapId) {
+      state.routeResume = route;
+      if (currentRaidKey) rememberRaidPlan();
+      else saveSettings();
+    } else saveSettings();
+    return true;
+  });
+  ipcMain.handle('route:local', (event, route, epoch) => {
+    if (epoch != null && epoch !== state.questEpoch) return false;
     const sender = event.senderFrame;
     const url = sender?.url;
     if (!sender || sender.parent || !['app://renderer/map.html', 'app://renderer/map.html?bigmap=1'].includes(url)) return false;
@@ -9606,6 +9624,8 @@ function resetQuestPlan() {
   // 保留备份供同一服务器战局重连，其他战局的编号无法命中。
   forgetRaidPlan();
   state.questEpoch++;
+  state.routeResume = null;
+  state.localRoute = null;
   state.miniGuide = null;
   state.questSkipped = [];
   state.questCarried = [];

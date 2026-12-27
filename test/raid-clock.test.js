@@ -21,15 +21,16 @@ test('GameStarted 按图计时，右上角 OCR 补起或覆盖，重连不延时
   clock.reset();
   assert.equal(clock.sync(30, 5), 5030);
 });
-test('静止按 4.5 m/s，动态留 90 秒、固定不足五分钟，每条件每局一次', () => {
-  assert.equal(evacuationETA(state, map, 1001), 100);
+test('静止按 3 m/s，动态留 90 秒、固定不足五分钟，每条件每局一次', () => {
+  assert.equal(evacuationETA(state, map, 1001), 150);
   assert.equal(evacuationETA({ ...state, raidExtracts: { mapId: 'a', entries: [] } }, map, 1001), Infinity);
   const clock = createRaidClock();
   clock.sync(1, 300);
   assert.equal(clock.check(1, 'fixed'), false);
   assert.equal(clock.check(2, 'fixed'), true);
   assert.equal(clock.check(2, 'dynamic', state, map), false);
-  assert.equal(clock.check(110001, 'dynamic', state, map), true);
+  assert.equal(clock.check(60000, 'dynamic', state, map), false);
+  assert.equal(clock.check(60001, 'dynamic', state, map), true);
   clock.sync(3, 100);
   assert.equal(clock.check(4, 'dynamic', state, map), false);
   assert.equal(clock.check(4, 'fixed'), false);
@@ -54,13 +55,13 @@ test('动态预警跟随手选终点、阵营和本局可用列表，自动判�
     { id: 'car', name: '黑车', position: { x: 9, z: 0 } },
     { id: 'random', isRandomExtract: true, position: { x: 18, z: 0 } },
   ] };
-  assert.equal(evacuationETA(state, detail, 1001), 100);
-  assert.equal(evacuationETA(state, detail, 1001, 'scav'), 20);
+  assert.equal(evacuationETA(state, detail, 1001), 150);
+  assert.equal(evacuationETA(state, detail, 1001, 'scav'), 30);
   const localRoute = { mapId: 'a', fixedExit: true, points: [pos, { x: 900, z: 0 }] };
-  assert.equal(evacuationETA({ ...state, localRoute }, detail, 1001), 200);
-  assert.equal(evacuationETA({ ...state, localRoute: { ...localRoute, mapId: 'b' } }, detail, 1001), 100);
+  assert.equal(evacuationETA({ ...state, localRoute }, detail, 1001), 300);
+  assert.equal(evacuationETA({ ...state, localRoute: { ...localRoute, mapId: 'b' } }, detail, 1001), 150);
   const raidExtracts = { mapId: 'a', entries: [{ id: 'scav', status: 'available' }, { id: 'car', status: 'available' }] };
-  assert.equal(evacuationETA({ ...state, raidExtracts }, detail, 1001), 20);
+  assert.equal(evacuationETA({ ...state, raidExtracts }, detail, 1001), 30);
 });
 
 test('只识别到信号弹时不自动估算撤离路程，手选漏识别出口后按玩家指定位置估算', () => {
@@ -69,7 +70,7 @@ test('只识别到信号弹时不自动估算撤离路程，手选漏识别出�
   const raidExtracts = { mapId: 'a', entries: [{ id: 'flare', status: 'conditional' }] };
   const localRoute = { mapId: 'a', fixedExit: true, points: [pos, map.extracts[0].position] };
   assert.equal(evacuationETA({ ...state, raidExtracts }, detail, 1001), Infinity);
-  assert.equal(evacuationETA({ ...state, raidExtracts, localRoute }, detail, 1001), 100);
+  assert.equal(evacuationETA({ ...state, raidExtracts, localRoute }, detail, 1001), 150);
   const clock = createRaidClock();
   clock.sync(0, 301);
   assert.equal(clock.check(0, 'dynamic', { ...state, raidExtracts }, detail), false);
@@ -84,8 +85,16 @@ test('PvE 禁用合作出口后，已识别和指定的合作出口均不进入�
   const localRoute = { mapId: 'a', fixedExit: true, points: [pos, coop.position] };
   const pve = { ...state, gameMode: 'pve', raidRole: 'scav', raidExtracts, localRoute };
   assert.equal(evacuationETA(pve, detail, 1001), Infinity);
-  assert.equal(evacuationETA({ ...pve, showPveCoopExtracts: true }, detail, 1001), 10);
-  assert.equal(evacuationETA({ ...pve, gameMode: 'regular' }, detail, 1001), 10);
+  assert.equal(evacuationETA({ ...pve, showPveCoopExtracts: true }, detail, 1001), 15);
+  assert.equal(evacuationETA({ ...pve, gameMode: 'regular' }, detail, 1001), 15);
+});
+
+test('短距离参考当前速度，停下、长距离和过期采样按持续赶路估计', () => {
+  const sprint = { ...state, trail: [{ x: -40, z: 0, at: 1 }, { ...pos, at: 8001 }] };
+  const near = { ...map, extracts: [{ position: { x: 60, z: 0 } }] };
+  assert.equal(evacuationETA(sprint, near, 8001), 15);
+  assert.equal(evacuationETA(sprint, near, 25000), 20);
+  assert.equal(evacuationETA(sprint, map, 8001), 150);
 });
 
 test('主图和雷达只用一个倒计时，进场预估、正式开局和截图校时依次更新，关闭时不预警', () => {

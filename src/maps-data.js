@@ -337,6 +337,7 @@ function load(dumpPath, opts = {}) {
   const manual = applyOverlay(maps, dataRoot, opts.overlayPath || OVERLAY_FILE);
   applyWoodsUnderground(maps, dataRoot);
   applyOverlay(maps, dataRoot, 'custom_markers.json');
+  applyOverlay(maps, dataRoot, 'field-notes.json');
   // 上游 dump 的硬伤修正（transform 写错这种，没有独立修正文件）
   applyMapFixes(maps);
   if (fs.existsSync(path.join(dataRoot, 'maps', 'laboratory-abstract.svg'))) {

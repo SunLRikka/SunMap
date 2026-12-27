@@ -63,10 +63,10 @@ test('动态预警跟随装备偏好，手选和本局缺席仍优先于偏好',
   const map = { id: 'm', key: 'interchange', extracts: [safe, flare].map(({ status, ...e }) => ({ ...e, position: { x: e.x, z: e.z } })) };
   const state = { gameMode: 'pvps', mapId: map.id, position: start, raidRole: 'pmc', extractPreferences: greenFlare };
   const eta = (entries, patch) => evacuationETA({ ...state, raidExtracts: { mapId: map.id, entries }, ...patch }, map, 1000);
-  assert.equal(eta([safe, flare]), 100);
-  assert.equal(eta([safe, flare], { extractPreferences: {} }), 10);
-  assert.equal(eta([safe, flare], { localRoute: { mapId: map.id, fixedExit: true, points: [start, safe] } }), 10);
-  assert.equal(eta([safe]), 10);
+  assert.equal(eta([safe, flare]), 150);
+  assert.equal(eta([safe, flare], { extractPreferences: {} }), 15);
+  assert.equal(eta([safe, flare], { localRoute: { mapId: map.id, fixedExit: true, points: [start, safe] } }), 15);
+  assert.equal(eta([safe]), 15);
   assert.equal(eta([{ ...flare, status: 'unavailable' }]), Infinity);
   assert.equal(eta([flare], { raidRole: 'scav' }), Infinity);
 });
