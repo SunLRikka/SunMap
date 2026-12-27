@@ -285,6 +285,22 @@ function calibrate(detail, config) {
   return { transform: fit(anchors, affine), validation, candidateCount };
 }
 
+// 室外地形起伏较大。优先使用同层最近标定点的代表高度，不能把它当成实测的刷点高度。
+function wikiMarkerHeight(detail, floorKey, x, z, references) {
+  const key = String(floorKey);
+  const floor = floorMappings[detail.id]?.[key];
+  if (!floor) return undefined;
+  if (floor.localY) {
+    const usable = references.filter(p => Number.isFinite(p.y));
+    const sameFloor = usable.filter(p => p.sourceFloor === key);
+    const candidates = sameFloor.length ? sameFloor : usable;
+    if (!candidates.length) return undefined;
+    return candidates.reduce((a, b) => Math.hypot(a.x - x, a.z - z) < Math.hypot(b.x - x, b.z - z) ? a : b).y;
+  }
+  const y = floor.extentY ? extentHeight(detail, floor, x, z) : floor.y;
+  return detail.id === customs ? dormHeight(x, z, key) ?? y : y;
+}
+
 function convert(detail, config, sourceRooms = [], { dollsOnly = false } = {}) {
   const floors = floorMappings[detail.id];
   if (!floors || config.mapId !== detail.id) throw new Error('Unverified map/floor mapping');
@@ -317,16 +333,8 @@ function convert(detail, config, sourceRooms = [], { dollsOnly = false } = {}) {
       if (matches.length !== 1) throw new Error('Unknown source item: ' + category);
       itemIds = [matches[0].id];
     }
-    // Outdoor elevations vary by terrain. Use the nearest same-floor lock or
-    // extract as a representative height, never claim an exact source height.
-    let y = floor.extentY ? extentHeight(detail, floor, x, z) : floor.y;
-    if (detail.id === customs) y = dormHeight(x, z, String(marker.floor_key)) ?? y;
-    if (floor.localY) {
-      const sameFloor = references.filter(p => p.sourceFloor === String(marker.floor_key));
-      const reference = sameFloor.length ? sameFloor : references;
-      const nearest = reference.reduce((a, b) => Math.hypot(a.x - x, a.z - z) < Math.hypot(b.x - x, b.z - z) ? a : b);
-      y = nearest.y;
-    }
+    const y = wikiMarkerHeight(detail, marker.floor_key, x, z, references);
+    if (!Number.isFinite(y)) throw new Error('Missing marker elevation: ' + marker.id);
     existing.add(marker.id);
     lootLoose.push({ id: 'wiki:' + marker.id, name: marker.title, position: { x: +x.toFixed(3), y: +y.toFixed(3), z: +z.toFixed(3) }, wikiFloorLayer: floor.layer, wikiSourceFloor: String(marker.floor_key), wikiSourcePosition: { x: Number(marker.x), y: Number(marker.y) }, wikiSourceCategory: category, ...(region ? { wikiCalibrationRegion: region } : {}), wikiDetails: wikiDetails(marker, itemIds), items: [...new Set(itemIds.filter(Boolean))].map(id => ({ id })), highValue: false, source: 'eftarkov.com' });
   }
@@ -394,4 +402,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch(e => { console.error(e.message); process.exitCode = 1; });
-module.exports = { parseMapConfig, calibrate, convert, floorMappings, mapAxisFit, wikiDetails, convertRooms, extentHeight };
+module.exports = { parseMapConfig, calibrate, convert, floorMappings, mapAxisFit, wikiDetails, convertRooms, extentHeight, wikiMarkerHeight };

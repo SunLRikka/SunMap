@@ -29,7 +29,7 @@
     countMode.value = 'smart';
     countLabel.append(countMode); controls.append(countLabel);
     const fileHeader = make('div', 'stash-shot-file-header');
-    const fileCount = make('span', '', '等待截图');
+    const fileCount = make('span');
     const fileList = make('div', 'stash-shot-files');
     const capture = make('div', 'stash-shot-capture');
     fileHeader.append(fileCount); capture.append(fileHeader, fileList);
@@ -130,9 +130,20 @@
       result = null; cards = []; rows.replaceChildren(); compare.hidden = true; unresolved.hidden = true;
       unresolved.querySelector('pre').textContent = ''; updateButtons();
     }
+    function refreshCapture() {
+      const phase = jobs?.get('stash')?.phase;
+      capture.hidden = !!result || !active;
+      fileList.hidden = !capturing;
+      if (capturing) {
+        fileCount.textContent = files.length ? `已收 ${files.length} 张 · 已选 ${selectedFiles.size} 张` : '正在收集，等待游戏截图或手动导入';
+      } else {
+        fileCount.textContent = phase === 'ready' ? '上一批仓库物品待核对，已暂停收图。请核对结果或重新收集。'
+          : phase === 'running' ? '上一批仓库物品正在识别，暂不收图。' : '尚未收图，请点击「开始收集」。';
+      }
+    }
     function renderFiles() {
       fileList.replaceChildren();
-      fileCount.textContent = files.length ? `已收 ${files.length} 张 · 已选 ${selectedFiles.size} 张` : '等待截图';
+      refreshCapture();
       if (!files.length) root.SunMapShotPanel.empty(fileList);
       for (const file of files) {
         const tile = make('div', 'stash-shot-file');
@@ -197,6 +208,7 @@
     }
     function showPreview(data) {
       clearPreview(); result = data;
+      refreshCapture();
       renderCash(data);
       search.value = ''; findItems(); editor.hidden = !data.catalog;
       for (const row of data.rows || []) appendCard(row);
@@ -336,10 +348,7 @@
       if (active) return;
       active = true; busy = true; clearPreview(); report('');
       try {
-        if (['running', 'ready'].includes(jobs.get('stash')?.phase)) {
-          report('识别进度与结果在地图底部。');
-          return;
-        }
+        if (['running', 'ready'].includes(jobs.get('stash')?.phase)) return;
         unsubscribe = api.onStashShotFile(onFile);
         const state = await api.stashShotState();
         const captureState = state?.active ? state : await api.stashShotStart();
@@ -347,7 +356,7 @@
         syncFiles(captureState);
       } catch (error) {
         active = false; if (typeof unsubscribe === 'function') unsubscribe(); unsubscribe = null; throw error;
-      } finally { busy = false; updateButtons(); }
+      } finally { busy = false; refreshCapture(); updateButtons(); }
     }
     async function deactivate() {
       if (busy) { report('仓库识别正在运行，请稍候。'); return false; }
@@ -362,7 +371,7 @@
       } finally { busy = false; updateButtons(); }
     }
     updateButtons();
-    return { activate, deactivate, openReview, openMixed(data) { active = true; showPreview(data); }, apply, scan: () => preview([...selectedFiles]) };
+    return { activate, deactivate, refreshCapture, openReview, openMixed(data) { active = true; showPreview(data); }, apply, scan: () => preview([...selectedFiles]) };
   }
   root.AquaStashShotUI = { wire };
   if (typeof module !== 'undefined' && module.exports) module.exports = { wire };

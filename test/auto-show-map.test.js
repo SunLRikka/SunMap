@@ -34,6 +34,25 @@ const NOW = Date.parse('2026-11-02T13:13:00+08:00');
 const mk = (opts = {}) => createAutoShow({ enabled: true, now: () => NOW, ...opts });
 const ev = (type, ts = NOW - 1000) => ({ type, ts });
 
+test('1.4 空组号仍能及时开图，转移在读档后重新开图，退出不会吞掉下一次读档', () => {
+  const parse = text => parseLogLine('2026-12-27 19:59:18.000|1.4.0.0.49581|Debug|application|' + text);
+  const s = mk();
+  const match = parse('Matching with group id: \r');
+  assert.equal(match.groupId, null);
+  assert.equal(s.feed(match), 'show');
+  assert.equal(s.feed(parse('MatchingCompleted:4.0')), null);
+  assert.equal(parse('Matching with group id: invalid'), null);
+  s.feed(parse('GameStarted:12'));
+  assert.equal(s.feed(parse('CompleteSelectedProfile')), 'minimize');
+  const transfer = parse('Transit reconnect status:MatchWait raidMode:Online location:Shoreline settingsLocal:False');
+  assert.equal(transfer.type, 'transit');
+  assert.equal(transfer.toRaidCode, 'Shoreline');
+  assert.equal(s.feed(transfer), 'show');
+  assert.equal(s.feed(parse('CompleteSelectedProfile')), 'minimize');
+  assert.equal(parse('[Transit] Count:1, EventPlayer:False'), null);
+  assert.equal(parse('Transit reconnect status:Free raidMode:Online location:Shoreline'), null);
+});
+
 test('开关关着：开始匹配/本局结束都不动窗口', () => {
   const s = createAutoShow({ enabled: false, now: () => NOW });
   assert.strictEqual(s.feed(ev('matching-start')), null);

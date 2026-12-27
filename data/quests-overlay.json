@@ -1,5 +1,5 @@
 {
- "fetchedAt": "2026-12-12T16:44:50.665Z",
+ "fetchedAt": "2026-12-27T16:06:14.665Z",
  "source": "https://www.eftarkov.com/task",
  "attribution": "任务说明与坐标来自「逃离塔科夫中文Wiki」（https://www.eftarkov.com），本软件为源码公开的非商业项目，内容版权归原作者所有。",
  "tasks": [
@@ -8995,6 +8995,847 @@
      }
     ]
    }
+  },
+  {
+   "id": "6b15df609298d1d930024d69",
+   "name": "The Guiding Hand - In Beast's Skin",
+   "nameEn": "The Guiding Hand - In Beast's Skin",
+   "trader": "5c0647fdd443bc2504c2d371",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://escapefromtarkov.fandom.com/wiki/The_Guiding_Hand_-_In_Beast's_Skin",
+   "requires": [
+    "6afff81825e7cd0e1237ebbb"
+   ],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "6b15df609298d1d930024d69-0",
+     "type": "taskStatus",
+     "text": "完成所有三项Povodyr试验",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Jaeger",
+    "mapText": "不限制地图",
+    "items": []
+   }
+  },
+  {
+   "id": "6afff81825e7cd0e1237ebd3",
+   "name": "The Guiding Hand - The Mark",
+   "nameEn": "The Guiding Hand - The Mark",
+   "trader": "5c0647fdd443bc2504c2d371",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://escapefromtarkov.fandom.com/wiki/The_Guiding_Hand_-_The_Mark",
+   "requires": [
+    "6afff81825e7cd0e1237ebbb"
+   ],
+   "maps": [
+    "5704e4dad2720bb55b8b4567",
+    "5704e5fad2720bc05b8b4567",
+    "5704e554d2720bac5b8b456e"
+   ],
+   "objectives": [
+    {
+     "id": "6afff81825e7cd0e1237ebd3-0",
+     "type": "plantItem",
+     "text": "把杀手的刀埋藏在灯塔山间小路撤离点旁的沙袋上",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "6afee583485e0a6ca804e6bc"
+     ],
+     "itemTotal": 1,
+     "zones": [
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": -178.81,
+       "y": 6.55,
+       "z": -73.98,
+       "top": 8.55,
+       "bottom": 4.55,
+       "outline": [
+        [
+         -190.81,
+         -85.98
+        ],
+        [
+         -190.81,
+         -61.98
+        ],
+        [
+         -166.81,
+         -61.98
+        ],
+        [
+         -166.81,
+         -85.98
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6afff81825e7cd0e1237ebd3-1",
+     "type": "plantItem",
+     "text": "把杀手的刀埋藏在储备站峭壁斜坡撤离点旁的红色箱子上",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e5fad2720bc05b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "6afee583485e0a6ca804e6bc"
+     ],
+     "itemTotal": 1,
+     "zones": [
+      {
+       "map": "5704e5fad2720bc05b8b4567",
+       "x": -1.56,
+       "y": 0,
+       "z": 199.34,
+       "top": 2,
+       "bottom": -2,
+       "outline": [
+        [
+         -13.56,
+         187.34
+        ],
+        [
+         -13.56,
+         211.34
+        ],
+        [
+         10.44,
+         211.34
+        ],
+        [
+         10.44,
+         187.34
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6afff81825e7cd0e1237ebd3-2",
+     "type": "plantItem",
+     "text": "把杀手的刀埋藏在海岸线攀岩者之路撤离点河对面的树上",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e554d2720bac5b8b456e"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "6afee583485e0a6ca804e6bc"
+     ],
+     "itemTotal": 1,
+     "zones": [
+      {
+       "map": "5704e554d2720bac5b8b456e",
+       "x": -182.48,
+       "y": -2.7,
+       "z": -369.35,
+       "top": -0.7,
+       "bottom": -4.7,
+       "outline": [
+        [
+         -194.48,
+         -381.35
+        ],
+        [
+         -194.48,
+         -357.35
+        ],
+        [
+         -170.48,
+         -357.35
+        ],
+        [
+         -170.48,
+         -381.35
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Jaeger",
+    "mapText": "灯塔、海岸线、储备站",
+    "items": [
+     {
+      "id": "6afee583485e0a6ca804e6bc",
+      "name": "Killer's knife",
+      "count": 3
+     }
+    ]
+   }
+  },
+  {
+   "id": "6afff81825e7cd0e1237ebe4",
+   "name": "The Guiding Hand - Master of The Dark",
+   "nameEn": "The Guiding Hand - Master of The Dark",
+   "trader": "5c0647fdd443bc2504c2d371",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://escapefromtarkov.fandom.com/wiki/The_Guiding_Hand_-_Master_of_The_Dark",
+   "requires": [
+    "6afff81825e7cd0e1237ebbb"
+   ],
+   "maps": [
+    "56f40101d2720b2a4d8b45d6",
+    "5714dbc024597771384a510d",
+    "5704e4dad2720bb55b8b4567",
+    "5704e3c2d2720bac5b8b4567"
+   ],
+   "objectives": [
+    {
+     "id": "6afff81825e7cd0e1237ebe4-0",
+     "type": "shoot",
+     "text": "在 森林 22:00 至 06:00 期间击杀任意目标 3 名",
+     "count": 3,
+     "optional": false,
+     "maps": [
+      "5704e3c2d2720bac5b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6afff81825e7cd0e1237ebe4-1",
+     "type": "shoot",
+     "text": "在 立交桥 22:00 至 06:00 期间击杀任意目标 3 名",
+     "count": 3,
+     "optional": false,
+     "maps": [
+      "5714dbc024597771384a510d"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6afff81825e7cd0e1237ebe4-2",
+     "type": "shoot",
+     "text": "在 灯塔 22:00 至 06:00 期间击杀任意目标 3 名",
+     "count": 3,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6afff81825e7cd0e1237ebe4-3",
+     "type": "shoot",
+     "text": "在 海关 22:00 至 06:00 期间击杀任意目标 3 名",
+     "count": 3,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Jaeger",
+    "mapText": "海关、森林、灯塔、立交桥",
+    "items": []
+   }
+  },
+  {
+   "id": "6afff81825e7cd0e1237ebe3",
+   "name": "The Guiding Hand - Blind Ones",
+   "nameEn": "The Guiding Hand - Blind Ones",
+   "trader": "5c0647fdd443bc2504c2d371",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://escapefromtarkov.fandom.com/wiki/The_Guiding_Hand_-_Blind_Ones",
+   "requires": [
+    "6afff81825e7cd0e1237ebbb"
+   ],
+   "maps": [
+    "5704e4dad2720bb55b8b4567",
+    "5704e5fad2720bc05b8b4567",
+    "5704e3c2d2720bac5b8b4567"
+   ],
+   "objectives": [
+    {
+     "id": "6afff81825e7cd0e1237ebe3-0",
+     "type": "shoot",
+     "text": "在森林、灯塔或储备站一命消灭 PMC 2 名而不死亡",
+     "count": 2,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567",
+      "5704e5fad2720bc05b8b4567",
+      "5704e3c2d2720bac5b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Jaeger",
+    "mapText": "森林、灯塔、储备站",
+    "items": []
+   }
+  },
+  {
+   "id": "6afff81825e7cd0e1237ebbb",
+   "name": "The Guiding Hand - Trails",
+   "nameEn": "The Guiding Hand - Trails",
+   "trader": "5c0647fdd443bc2504c2d371",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://escapefromtarkov.fandom.com/wiki/The_Guiding_Hand_-_Trails",
+   "requires": [
+    "6afff81825e7cd0e1237ebb5"
+   ],
+   "maps": [
+    "56f40101d2720b2a4d8b45d6",
+    "5704e4dad2720bb55b8b4567",
+    "5704e3c2d2720bac5b8b4567"
+   ],
+   "objectives": [
+    {
+     "id": "6afff81825e7cd0e1237ebbb-0",
+     "type": "visit",
+     "text": "在灯塔地图的海岸线转移点旁找到Povodyr的痕迹",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "5704e4dad2720bb55b8b4567",
+       "x": -285.25,
+       "y": 6.55,
+       "z": -143.98,
+       "top": 8.55,
+       "bottom": 4.55,
+       "outline": [
+        [
+         -297.25,
+         -155.98
+        ],
+        [
+         -297.25,
+         -131.98
+        ],
+        [
+         -273.25,
+         -131.98
+        ],
+        [
+         -273.25,
+         -155.98
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6afff81825e7cd0e1237ebbb-1",
+     "type": "visit",
+     "text": "在森林地图的灯塔转移点旁找到Povodyr的痕迹",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e3c2d2720bac5b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "5704e3c2d2720bac5b8b4567",
+       "x": 482.9,
+       "y": -12.56,
+       "z": 326.15,
+       "top": -10.56,
+       "bottom": -14.56,
+       "outline": [
+        [
+         470.9,
+         314.15
+        ],
+        [
+         470.9,
+         338.15
+        ],
+        [
+         494.9,
+         338.15
+        ],
+        [
+         494.9,
+         314.15
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6afff81825e7cd0e1237ebbb-2",
+     "type": "visit",
+     "text": "在海关地图的储备站转移点旁找到Povodyr的痕迹",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 657.81,
+       "y": 0,
+       "z": 119.28,
+       "top": 2,
+       "bottom": -2,
+       "outline": [
+        [
+         645.81,
+         107.28
+        ],
+        [
+         645.81,
+         131.28
+        ],
+        [
+         669.81,
+         131.28
+        ],
+        [
+         669.81,
+         107.28
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Jaeger",
+    "mapText": "海关、森林、灯塔",
+    "items": [
+     {
+      "id": "6b0843309a948e17c30168dc",
+      "name": "Note about a mark",
+      "count": 3
+     }
+    ]
+   }
+  },
+  {
+   "id": "6afff81825e7cd0e1237ebb5",
+   "name": "The Guiding Hand - Failed Retreat",
+   "nameEn": "The Guiding Hand - Failed Retreat",
+   "trader": "5c0647fdd443bc2504c2d371",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://escapefromtarkov.fandom.com/wiki/The_Guiding_Hand_-_Failed_Retreat",
+   "requires": [],
+   "maps": [
+    "5704e5fad2720bc05b8b4567"
+   ],
+   "objectives": [
+    {
+     "id": "6afff81825e7cd0e1237ebb5-0",
+     "type": "visit",
+     "text": "在储备站调查森林转移点",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e5fad2720bc05b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "5704e5fad2720bc05b8b4567",
+       "x": 206.99,
+       "y": 0,
+       "z": -216.86,
+       "top": 2,
+       "bottom": -2,
+       "outline": [
+        [
+         194.99,
+         -228.86
+        ],
+        [
+         194.99,
+         -204.86
+        ],
+        [
+         218.99,
+         -204.86
+        ],
+        [
+         218.99,
+         -228.86
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6afff81825e7cd0e1237ebb5-1",
+     "type": "visit",
+     "text": "在储备站调查第一营房",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e5fad2720bc05b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "5704e5fad2720bc05b8b4567",
+       "x": 189.45,
+       "y": 0,
+       "z": -217.35,
+       "top": 2,
+       "bottom": -2,
+       "outline": [
+        [
+         177.45,
+         -229.35
+        ],
+        [
+         177.45,
+         -205.35
+        ],
+        [
+         201.45,
+         -205.35
+        ],
+        [
+         201.45,
+         -229.35
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6afff81825e7cd0e1237ebb5-2",
+     "type": "visit",
+     "text": "在储备站调查第二营房",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e5fad2720bc05b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "5704e5fad2720bc05b8b4567",
+       "x": 156.11,
+       "y": 0,
+       "z": -234.74,
+       "top": 2,
+       "bottom": -2,
+       "outline": [
+        [
+         144.11,
+         -246.74
+        ],
+        [
+         144.11,
+         -222.74
+        ],
+        [
+         168.11,
+         -222.74
+        ],
+        [
+         168.11,
+         -246.74
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Jaeger",
+    "mapText": "储备站",
+    "items": []
+   }
+  },
+  {
+   "id": "6afff81825e7cd0e1237ed7f",
+   "name": "No One Walks Away from This Business",
+   "nameEn": "No One Walks Away from This Business",
+   "trader": "5ac3b934156ae10c4430e83c",
+   "level": 1,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": null,
+   "requires": [],
+   "maps": [
+    "56f40101d2720b2a4d8b45d6",
+    "5704e554d2720bac5b8b456e"
+   ],
+   "objectives": [
+    {
+     "id": "6afff81825e7cd0e1237ed7f-0",
+     "type": "mark",
+     "text": "在海关使用 MS2000 指示器标记 拖车停车场 撤离点",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "5991b51486f77447b112d44f"
+     ],
+     "itemTotal": 1,
+     "zones": [
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": -328.41,
+       "y": 0,
+       "z": -225.19,
+       "top": 2,
+       "bottom": -2,
+       "outline": [
+        [
+         -340.41,
+         -237.19
+        ],
+        [
+         -340.41,
+         -213.19
+        ],
+        [
+         -316.41,
+         -213.19
+        ],
+        [
+         -316.41,
+         -237.19
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6afff81825e7cd0e1237ed7f-1",
+     "type": "mark",
+     "text": "在海岸线使用 MS2000 指示器标记 通往海关的路 撤离点",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e554d2720bac5b8b456e"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "5991b51486f77447b112d44f"
+     ],
+     "itemTotal": 1,
+     "zones": [
+      {
+       "map": "5704e554d2720bac5b8b456e",
+       "x": -849.85,
+       "y": -2.7,
+       "z": 3.16,
+       "top": -0.7,
+       "bottom": -4.7,
+       "outline": [
+        [
+         -861.85,
+         -8.84
+        ],
+        [
+         -861.85,
+         15.16
+        ],
+        [
+         -837.85,
+         15.16
+        ],
+        [
+         -837.85,
+         -8.84
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6afff81825e7cd0e1237ed7f-2",
+     "type": "findQuestItem",
+     "text": "找到并获取由GPS标记的Ragman箱子",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e554d2720bac5b8b456e"
+     ],
+     "item": "6b1476bd0403e5faa9011923",
+     "requiredKeys": [
+      [
+       "5a0eb6ac86f7743124037a28"
+      ]
+     ],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": [
+      {
+       "map": "5704e554d2720bac5b8b456e",
+       "x": 94.79,
+       "y": -47.26,
+       "z": 112.29
+      }
+     ]
+    },
+    {
+     "id": "6afff81825e7cd0e1237ed7f-3",
+     "type": "giveQuestItem",
+     "text": "上交箱子",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": "6b1476bd0403e5faa9011923",
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6afff81825e7cd0e1237ed7f-4",
+     "type": "shoot",
+     "text": "在海岸线村庄或疗养院击杀 Scav 10名",
+     "count": 10,
+     "optional": false,
+     "maps": [
+      "5704e554d2720bac5b8b456e"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Ragman",
+    "mapText": "海关、海岸线",
+    "items": [
+     {
+      "id": "5991b51486f77447b112d44f",
+      "name": "MS2000指示器",
+      "count": 3
+     },
+     {
+      "id": "5a0eb6ac86f7743124037a28",
+      "name": "别墅后门钥匙",
+      "count": 1
+     },
+     {
+      "id": "5991b51486f77447b112d44f",
+      "name": "MS2000指示器",
+      "count": 2
+     },
+     {
+      "id": "6b1476bd0403e5faa9011923",
+      "name": "Case with Ragman's goods",
+      "count": 1
+     }
+    ]
+   }
   }
  ],
  "patches": {
@@ -9921,5 +10762,9 @@
   "6a5e9a5e11ef8ccb6404a18b": [
    "pvps"
   ]
+ },
+ "itemNames": {
+  "6afee583485e0a6ca804e6bc": "杀手的刀",
+  "6b1476bd0403e5faa9011923": "Ragman 的货箱"
  }
 }

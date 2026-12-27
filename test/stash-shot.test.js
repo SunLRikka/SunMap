@@ -265,6 +265,44 @@ function uiFixture() {
   return { panel, rows };
 }
 
+test('仓库上一批识别和待核对期间明确停收，重新收集可收到新图', async () => {
+  const { panel } = uiFixture();
+  const jobs = require('../renderer/common/ocr-scan-jobs').createScanJobs({makeId:()=> 'batch'});
+  const map = fs.readFileSync(path.join(repo,'renderer/map.js'), 'utf8');
+  const questShot = { jobs, tab: 'stash', stage: 'idle', stashState: {}, files: [] };
+  let finish, listener, approved = false;
+  const ctx = vm.createContext({ questShot, state: { cfg: {} }, confirm: () => approved,
+    ...await import('../renderer/common/recognition-shell.js'), qsRenderMode() {} });
+  vm.runInContext(map.slice(map.indexOf('function qsJobEntry('), map.indexOf('function qsGuard(')) +
+    map.slice(map.indexOf('function qsUpdateActions('), map.indexOf('function qsOpeningTab(')) +
+    map.slice(map.indexOf('async function qsDispatch('), map.indexOf('function wireQuestShot(')), ctx);
+  const ui = questShot.stash = require('../renderer/common/stash-shot-ui').wire({ panel, jobs, getMode:()=> 'pve',
+    onState(next) { questShot.stashState = next; ctx.qsUpdateActions(); }, api:{
+    stashShotState:async()=>({active:false}), stashShotStart:async()=>({active:true,files:[]}),
+    onStashShotFile(cb){ listener=cb; return ()=>{listener=null;}; },
+  } });
+  jobs.onChange(ui.refreshCapture);
+  jobs.onChange(ctx.qsUpdateActions);
+  jobs.start('stash','pve',()=>new Promise(resolve=>{finish=resolve;}));
+  const hint = () => panel.querySelector('.stash-shot-file-header').querySelector('span').textContent;
+  await ui.activate();
+  assert.match(hint(),/暂不收图/);
+  assert.equal(jobs.clear('stash'),false);
+  finish({mode:'pve',rows:[]});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(hint(),/待核对.*暂停收图/);
+  assert.equal(listener,undefined);
+  await ctx.qsDispatch('restart');
+  assert.equal(jobs.get('stash').phase, 'ready');
+  assert.equal(listener, undefined);
+  approved = true;
+  await ctx.qsDispatch('restart');
+  assert.equal(jobs.get('stash'), undefined);
+  assert.equal(questShot.stage, 'collecting');
+  listener({name:'2026-12-27[22-55] (0).png'});
+  assert.match(hint(),/已收 1 张/);
+});
+
 test('仓库 UI：自动收图可选择，手选保留，数量编辑、选中状态和确认写入同步', async () => {
   const { wire } = require('../renderer/common/stash-shot-ui');
   const { panel, rows } = uiFixture();

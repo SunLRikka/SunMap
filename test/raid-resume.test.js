@@ -11,6 +11,34 @@ const map = 'map123456';
 const identity = {sid:'same-server-raid',shortId:'abc123'};
 const plan = {map,hidden:['door'],carried:['i:tool|2','k:one|two']};
 
+test('1.4 海关首次 Create 前重连中断，连续读档保留本局勾选，超时、换图、新匹配和退出仍清理', () => {
+  const {parseLogLine} = require('../src/parsers');
+  function retry() {
+    const tracker = createRaidContinuity();
+    const track = createProfileTracker();
+    const log = (time, msg) => {
+      const line = '2026-12-27 ' + time + '.000|1.4.0.0|Info|application|' + msg;
+      const event = parseLogLine(line);
+      track(line,event);
+      return tracker.feed(event).map(e=>e.type);
+    };
+    log('23:07:35','Matching with group id: ');
+    log('23:07:37','scene preset path:maps/customs_preset.bundle rcid:bigmap');
+    log('23:07:47','MatchingCompleted:10');
+    assert.deepEqual(log('23:07:57','Reconnecting aborted. ErrorCode: 0'),[]);
+    for (const time of ['23:08:06','23:08:13']) assert.deepEqual(log(time,'CompleteSelectedProfile ProfileId: ' + '1'.repeat(24)),[]);
+    return log;
+  }
+  const log = retry();
+  assert.deepEqual(log('23:08:24','scene preset path:maps/customs_preset.bundle rcid:bigmap'),['scene-preset']);
+  assert.deepEqual(log('23:08:32',"TRACE-NetworkGameCreate profileStatus: 'Location: bigmap, Sid: raid-same'"),['network-game-create']);
+  assert.deepEqual(retry()('23:08:32',"TRACE-NetworkGameCreate profileStatus: 'Location: BigMap, Sid: raid-same'"),['network-game-create']);
+  for (const msg of ['Matching with group id: 1','LeaveRaid','scene preset path:maps/shoreline_preset.bundle rcid:shoreline']) {
+    assert.equal(retry()('23:08:24',msg)[0],'profile-selected');
+  }
+  assert.equal(retry()('23:11:00','CompleteSelectedProfile ProfileId: ' + '1'.repeat(24))[0],'profile-selected');
+});
+
 test('同会话按出战档识别街区 Scav，显式 Side 优先，不对外暴露档案 ID', () => {
   const track = createProfileTracker();
   const profile = '1'.repeat(24);

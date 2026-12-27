@@ -63,8 +63,8 @@ function systemVariants(accel) {
   return variants;
 }
 
-/** 系统热键覆盖桌面；本应用有焦点时交还给 DOM，以便输入框和录入器收到原始按键。 */
-function createSystemHotkeyGate({ appFocused, list, register, unregister, report = () => {}, recovered = () => {} }) {
+/** 切出游戏靠注销释放键位。两次轮询间收到的回调，在执行前再核对前台和绑定。 */
+function createSystemHotkeyGate({ appFocused, confirm = () => true, list, register, unregister, report = () => {}, recovered = () => {} }) {
   const live = new Map();
   const retryAt = new Map();
   let stopped = false;
@@ -95,7 +95,12 @@ function createSystemHotkeyGate({ appFocused, list, register, unregister, report
       if (live.has(name) || (retryAt.get(name) || 0) > Date.now()) continue;
       const wanted = desired.get(name);
       const item = { wanted, registered: [] };
-      const invoke = () => {
+      const invoke = async () => {
+        if (stopped || appFocused() || live.get(name) !== item) return;
+        try {
+          const allowed = confirm();
+          if (allowed !== true && await allowed !== true) return;
+        } catch { return; }
         if (stopped || appFocused() || live.get(name) !== item) return;
         const current = list().find(b => b.name === name);
         if (current?.accel === binding.accel) current.action();

@@ -36,7 +36,7 @@
     .route-planner-layer .route-other-floor { opacity: .56; }
     /* 图片卡与圆盘并列，贴边时不被圆形裁掉。距离和图序留在标题右边。 */
     #mini-guide {
-      position:absolute; z-index:8; width:var(--guide-width,54%); box-sizing:border-box; container-type:inline-size;
+      position:absolute; z-index:8; width:var(--guide-width,78%); box-sizing:border-box; container-type:inline-size;
       display:grid; grid-template-columns:minmax(0,1fr); gap:2px; padding:3px; color:#edfafa; background:#0b151ef2; border:1px solid #d5ad68;
       border-radius:7px; box-shadow:0 2px 8px #0008; font:600 clamp(9px,3.3vw,13px)/1.35 system-ui,sans-serif;
     }
@@ -59,6 +59,17 @@
     #mini-guide-controls [data-command=guide-inspect] { background:#216450; color:#e4fff5; }
     #mini-guide-controls button:hover { background:#337c92; }
     #mini-guide-controls button:disabled { opacity:.46; cursor:default; }
+    /* 宽图把标题和操作贴在照片边缘，给雷达正中的玩家箭头留出空间。 */
+    @container (min-width: 112px) {
+      #mini-guide:has(#mini-guide-image:not([hidden])) :is(header, #mini-guide-controls) {
+        position:absolute; left:3px; right:3px; background:#07121cda; border-radius:3px;
+        font-size:clamp(10px,4vw,15px);
+      }
+      #mini-guide header { top:3px; }
+      #mini-guide-controls { bottom:3px; }
+      #mini-guide-controls button { height:clamp(18px,7vw,29px); background:#223647bc; }
+      #mini-guide:is([data-position=top], [data-position=bottom]) #mini-guide-image { max-height:calc(50vh - 21px); }
+    }
     @container (width < 96px) {
       #mini-guide header { flex-direction:column; align-items:stretch; gap:0; }
       #mini-guide-label { flex:auto; }

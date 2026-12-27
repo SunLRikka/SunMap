@@ -88,7 +88,8 @@ function createAutoShow(opts = {}) {
       // 转移后游戏回大厅加载再进新图，中间必然有一条 profile-selected ——
       // 那行平时代表"本局结束"，转移时它只是过场。打个标记让它别收地图。
       if (ev.type === 'transit') {
-        inTransit = true;
+        // 新版 MatchWait 前已经读过档，再回菜单就是转移失败或退出。
+        inTransit = !ev.afterProfile;
         phase = 'matching';   // 新图马上要来
         log('自动开图：识别到转移（transit），保持地图打开');
         return 'show';

@@ -56,6 +56,7 @@ const fs = require('fs');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { createInputActivity, directoryHealth, screenshotKey, normalizeGameInputSettings } = require('./src/game-input-health');
+const { createGameImeGuard } = require('./src/game-ime-guard');
 const { createScreenshotTrigger, leavesRaid } = require('./src/game-screenshot-trigger');
 const { pathToFileURL } = require('url');
 const os = require('os');
@@ -2990,7 +2991,8 @@ async function detectGameDirs() {
 // SunMap 内统一由渲染层派发，输入控件可正常收到键盘事件。
 const HOTKEY_SLOTS = {
   routeToggleHotkey: { label: '顺路路线', extra: [] },
-  routeCompleteHotkey: { label: '完成路线目标', extra: [] },
+  routeCompleteHotkey: { label: '处理最近目标', extra: [] },
+  routeExitOnlyHotkey: { label: '仅撤离', extra: [] },
   ocrHotkey: { label: 'OCR 查价', now: null, extra: [], prevWant: null, err: null },      // 当前真正注册成功的键（null = 没注册上）
   miniHotkey: { label: '小地图开关', now: null, extra: [], prevWant: null, err: null },
   bigMapHotkey: { label: '大地图', now: null, extra: [], prevWant: null, err: null },
@@ -3019,8 +3021,8 @@ function clearGameHotkey(name) {
 }
 
 function applyRouteHotkeys() {
-  for (const [name, key, command] of [['routeToggleHotkey', MAP_HOTKEY_DEFAULTS.routeToggleHotkey, 'toggle'], ['routeCompleteHotkey', MAP_HOTKEY_DEFAULTS.routeCompleteHotkey, 'complete']]) {
-    const info = applyHotkey(name, settings[name], key, () => {
+  for (const [name, command] of [['routeToggleHotkey', 'toggle'], ['routeCompleteHotkey', 'complete'], ['routeExitOnlyHotkey', 'exit-only']]) {
+    const info = applyHotkey(name, settings[name], MAP_HOTKEY_DEFAULTS[name], () => {
       if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('route:command', command);
     });
     broadcast({ [name]: info });
@@ -3139,6 +3141,7 @@ function settingsDefaults() {
     miniHotkey: MINI_HOTKEY_DEFAULT,
     ...MAP_HOTKEY_DEFAULTS,
     hotkeyEnabled: {},
+    gameOnlyHotkeys: true,
     // 2026-12-01 移除 bigmapOnlyWhenLocked（用户：「这个设置去掉，不生效」）：
     // 曾经的「仅在操作人物时打开大地图」在无边框/窗口模式下鼠标一直是锁的，
     // 判定不可靠，留着只会让人以为按了没反应。现在 F7 任何时候都能开。
@@ -3161,7 +3164,8 @@ function settingsDefaults() {
     alwaysShowImport: false,
     miniSpawnGuide: true,
     miniGuidePosition: 'top',
-    miniGuideSize: 54,
+    miniGuideSize: 78,
+    miniGuideSizeMigrated: true,
     miniGuidePrev: true,
     miniGuideNext: true,
     miniGuidePoint: true,
@@ -3214,6 +3218,8 @@ function settingsDefaults() {
     carryReminder: true,
     privateQuests: false,
     autoShowMap: true,
+    rememberRecognitionTab: false,
+    gameImeGuard: false,
     // 三狗追踪提醒（用户 2026-11-22）：**只做 PVE**（PVP/PVPS 明确不做）。
     // 开始匹配/进图时，若 eftarkov 追踪网站最近 3 次上报里有这张图，就响一声并弹提示。
     goonAlert: true,
@@ -3389,6 +3395,8 @@ function loadSettings() {
   let merged = defaults;
   try {
     const raw = stripRetiredSettings(readJsonObject(SETTINGS_FILE));
+    // 旧版默认 54% 在 320px 雷达上只有 173px。保留用户另选的宽度，包括升级后手动调回 54%。
+    if (!raw.miniGuideSizeMigrated && raw.miniGuideSize === 54) raw.miniGuideSize = defaults.miniGuideSize;
     // 仅迁移旧版默认键，升级后仍允许用户重新指定主键盘。
     if (!raw.miniSizeKeysMigrated) {
       if (raw.miniSizeUpHotkey === '=') raw.miniSizeUpHotkey = defaults.miniSizeUpHotkey;
@@ -3425,6 +3433,7 @@ function loadSettings() {
     ['miniHotkey', defaults.miniHotkey],
     ['routeToggleHotkey', defaults.routeToggleHotkey],
     ['routeCompleteHotkey', defaults.routeCompleteHotkey],
+    ['routeExitOnlyHotkey', defaults.routeExitOnlyHotkey],
     ['bigMapHotkey', defaults.bigMapHotkey],
     ['miniSizeUpHotkey', defaults.miniSizeUpHotkey],
     ['miniSizeDownHotkey', defaults.miniSizeDownHotkey],
@@ -5084,7 +5093,7 @@ function applyMiniClickThrough() {
 // RegisterHotKey 会把键**全局吞掉**，于是用户在浏览器、聊天框里按 M 打不出字
 // （用户 2026-11-25：「鼠标不锁定的时候应该能用 M 打字」）。
 // 改用 uiohook 只观察已配置的裸键，键原样送到当前窗口。
-// 应用内由 DOM 处理；应用外仅在游戏前台或雷达可见时触发。
+// 默认仅响应游戏前台，关闭限制后兼容原有雷达和应用内入口。
 const guideHotkeys = require('./renderer/common/guide-hotkeys');
 const letterHotkeys = new Map();
 let uioKeyToChar = null;
@@ -5104,13 +5113,24 @@ function miniVisibleForHotkeys() {
   try { return miniAlive() && miniWin.isVisible() && !miniWin.isMinimized(); } catch { return false; }
 }
 
-function dispatchGuideKey(key) {
+function guideKeyTaken(key) {
+  return keyFromCode(settings.gameScreenshotKey) === key ||
+    Object.values(HOTKEY_SLOTS).some(slot => slot.action && shortcutIdentity(slot.now) === key);
+}
+
+let lastGuidePress;
+function dispatchGuideKey(key, source = 'hook') {
   if (!state.miniGuide || !miniVisibleForHotkeys() || !mainWin || mainWin.isDestroyed()) return false;
   const command = guideHotkeys[key]?.command;
   if (!command) return false;
   // 旧档可能已将相同按键用于截图或其他动作，优先保留已有绑定。
-  if (keyFromCode(settings.gameScreenshotKey) === key ||
-      Object.values(HOTKEY_SLOTS).some(slot => slot.action && shortcutIdentity(slot.now) === key)) return false;
+  if (guideKeyTaken(key)) return false;
+  // 系统快捷键和非拦截监听可能同时收到同一次按键，避免连翻两张。
+  const now = Date.now();
+  const { spawnKey } = state.miniGuide;
+  if (lastGuidePress?.key === key && lastGuidePress.spawnKey === spawnKey &&
+      lastGuidePress.source !== source && now - lastGuidePress.at < 120) return true;
+  lastGuidePress = { key, source, spawnKey, at: now };
   mainWin.webContents.send('route:command', command, state.miniGuide.spawnKey);
   return true;
 }
@@ -5118,23 +5138,30 @@ function dispatchGuideKey(key) {
 // 只对匹配的裸键检查前台，未匹配的按键直接返回。
 async function handleLetterHotkey(e) {
   if ((!letterHotkeys.size && !state.miniGuide) || sunmapFocused()) return;
-  const key = eventShortcut(getHookKeys().get(e.keycode), e);
+  let key = eventShortcut(getHookKeys().get(e.keycode), e);
   if (!key) return;
-  if (dispatchGuideKey(key)) return;
+  if (state.miniGuide?.count > 1 && (key === 'numsub' || key === 'numadd') && !guideKeyTaken(key)) {
+    if (key === 'numsub') key = '-';
+    if (key === 'numadd') key = '=';
+  }
+  const guide = state.miniGuide && guideHotkeys[key]?.command ? state.miniGuide : null;
   const entry = [...letterHotkeys.values()].find(binding => binding.key === key);
-  if (!entry || entry.busy || Date.now() - entry.lastAt < 400) return;
-  entry.busy = true;
+  if (!guide && (!entry || entry.busy || Date.now() - entry.lastAt < 400)) return;
+  if (!guide) entry.busy = true;
   try {
-    const foreground = miniVisibleForHotkeys() ? null : await gameForegroundNow();
-    if (sunmapFocused() || letterHotkeys.get(entry.name) !== entry) return;
-    if (foreground !== true && !miniVisibleForHotkeys()) return;
+    const foreground = settings.gameOnlyHotkeys === false && miniVisibleForHotkeys() ? null : await gameForegroundNow();
+    if (sunmapFocused() || (entry && letterHotkeys.get(entry.name) !== entry)) return;
+    if (foreground !== true && (settings.gameOnlyHotkeys !== false || !miniVisibleForHotkeys())) return;
+    if (guide && guide.epoch === state.miniGuide?.epoch && guide.spawnKey === state.miniGuide?.spawnKey && dispatchGuideKey(key)) return;
+    if (!entry || (guide && (entry.busy || Date.now() - entry.lastAt < 400))) return;
     entry.lastAt = Date.now();
     entry.action({ mouseLockedTrusted: true });
-  } catch {} finally { entry.busy = false; }
+  } catch {} finally { if (!guide) entry.busy = false; }
 }
 
 // SunMap 键盘入口来自渲染层，只有焦点窗口的主 frame 可以派发。
 function dispatchLocalHotkey(e, input) {
+  if (settings.gameOnlyHotkeys !== false) return;
   const win = BrowserWindow.getFocusedWindow();
   if (!win || win.webContents !== e.sender || e.senderFrame !== e.sender.mainFrame) return;
   const url = e.senderFrame?.url || '';
@@ -5159,6 +5186,17 @@ function invokeSlotHotkey(slot) {
 const inputHookReasons = new Set();
 let inputHookBound = false;
 let inputHookOn = false;
+
+async function handleBackpackKey(e, keys) {
+  const tab = keys.Tab != null && e.keycode === keys.Tab;
+  if (!tab && e.keycode !== keys.Escape) return;
+  const revision = backpackHud.revision();
+  if (settings.gameOnlyHotkeys !== false && await gameForegroundNow().catch(() => null) !== true) return;
+  if (revision !== backpackHud.revision()) return;
+  if (backpackDismissKey(e.keycode, keys, settings, e.altKey)
+      && (e.keycode === keys.Escape || (inRaidNow() && !sunmapFocused()))) backpackHud.close();
+  else if (tab) backpackHud.clearGrid();
+}
 
 /** 绑监听器（只绑一次，不装钩子）。绑了不 start 是零成本的。 */
 function bindInputHook() {
@@ -5255,7 +5293,8 @@ function bindInputHook() {
     // 字母热键不走 globalShortcut，靠这里触发。
     // 按住反引号只处理一次，避免键盘自动重复把整组刷点全部标完。
     if (!guideKeysHeld.has(e.keycode)) {
-      if (state.miniGuide && [UiohookKey.Minus, UiohookKey.Equal, UiohookKey.Backquote].includes(e.keycode)) {
+      if (state.miniGuide && [UiohookKey.Minus, UiohookKey.Equal, UiohookKey.Backquote,
+        UiohookKey.NumpadSubtract, UiohookKey.NumpadAdd].includes(e.keycode)) {
         guideKeysHeld.add(e.keycode);
       }
       handleLetterHotkey(e);
@@ -5266,9 +5305,7 @@ function bindInputHook() {
       void handleAvoidKey(Date.now());
     }
     if (e.keycode === UiohookKey.O) raidExtractHotkey.keydown(e);
-    if (backpackDismissKey(e.keycode, UiohookKey, settings, e.altKey)
-        && (e.keycode === UiohookKey.Escape || (inRaidNow() && !sunmapFocused()))) backpackHud.close();
-    else if (UiohookKey.Tab != null && e.keycode === UiohookKey.Tab) backpackHud.clearGrid();
+    void handleBackpackKey(e, UiohookKey);
     if (isCtrlKey(e.keycode)) ctrlDown = true;
     if (KEEP_KEY.has(e.keycode)) return;
     hideOcrPriceWin();
@@ -5306,7 +5343,7 @@ function setInputHook(reason, on) {
 
 /** 装上常驻钩子（启动时调一次；已装则跳过） */
 function startInputHook() {
-  if (!uiohook || inputHookOn) return;
+  if (VERIFY_QUIET || !uiohook || inputHookOn) return;
   bindInputHook();
   try {
     uiohook.uIOhook.start();
@@ -6094,7 +6131,7 @@ function startMiniPan() {
 // Windows 窗口状态查询：在首次查询时启动一个只读助手。
 let localWindowState;
 function readWindowState(command) {
-  if (process.platform !== 'win32') return Promise.resolve(null);
+  if (VERIFY_QUIET || process.platform !== 'win32') return Promise.resolve(null);
   if (!localWindowState) {
     const { createWindowState } = require('./src/window-state.local');
     localWindowState = createWindowState({
@@ -6305,11 +6342,13 @@ function createBigMapWindow() {
 function gameForegroundNow() { return readWindowState('foreground'); }
 function mouseLockedNow() { return readWindowState('mouse'); }
 
-// 系统热键覆盖桌面，兼容游戏 Raw Input；SunMap 获得焦点时释放给 DOM 输入控件。
+// 切出游戏时注销系统热键。仅在回调里忽略动作仍会让其他应用收不到 F 键。
 let foregroundHotkeyGate = null;
 let systemHotkeyTimer = null;
+let hotkeyProbe = 0;
 function reportHotkeyStatus(name, accel) {
   const slot = HOTKEY_SLOTS[name];
+  if (!slot) return;
   if (slot.unavailable === accel || (!slot.unavailable && !accel)) return;
   slot.unavailable = accel;
   const errors = Object.values(HOTKEY_SLOTS).filter(s => s.unavailable)
@@ -6317,11 +6356,24 @@ function reportHotkeyStatus(name, accel) {
   broadcast({ hotkeyErrors: errors });
 }
 
+function systemHotkeyBindings() {
+  const bindings = Object.entries(HOTKEY_SLOTS).filter(([, slot]) => slot.system && slot.action && slot.now)
+    .map(([name, slot]) => ({ name, accel: slot.now, action: () => invokeSlotHotkey(slot) }));
+  // 只有游戏前台且确有多张图时才让系统接管标点键，桌面模式继续用非拦截监听。
+  if (settings.gameOnlyHotkeys !== false && state.miniGuide?.count > 1 && miniVisibleForHotkeys()) {
+    for (const accel of ['-', '=']) {
+      if (!guideKeyTaken(accel)) bindings.push({ name: guideHotkeys[accel].command, accel,
+        action: () => dispatchGuideKey(accel, 'system') });
+    }
+  }
+  return bindings;
+}
+
 function getForegroundHotkeyGate() {
   if (!foregroundHotkeyGate) foregroundHotkeyGate = createSystemHotkeyGate({
     appFocused: sunmapFocused,
-    list: () => Object.entries(HOTKEY_SLOTS).filter(([, slot]) => slot.system && slot.action && slot.now)
-      .map(([name, slot]) => ({ name, accel: slot.now, action: () => invokeSlotHotkey(slot) })),
+    confirm: () => settings.gameOnlyHotkeys === false ? true : gameForegroundNow(),
+    list: systemHotkeyBindings,
     register: (accel, action) => globalShortcut.register(accel, action),
     unregister: accel => { try { globalShortcut.unregister(accel); } catch {} },
     report: (name, accel) => {
@@ -6333,8 +6385,10 @@ function getForegroundHotkeyGate() {
   return foregroundHotkeyGate;
 }
 function syncSystemHotkeysForForeground() {
-  getForegroundHotkeyGate().sync();
-  const active = Object.values(HOTKEY_SLOTS).some(slot => slot.system && slot.now && slot.action);
+  if (VERIFY_QUIET) return;
+  const gate = getForegroundHotkeyGate();
+  const probe = ++hotkeyProbe;
+  const active = state.miniGuide?.count > 1 || Object.values(HOTKEY_SLOTS).some(slot => slot.system && slot.now && slot.action);
   if (active && !systemHotkeyTimer) {
     systemHotkeyTimer = setInterval(syncSystemHotkeysForForeground, 100);
     systemHotkeyTimer.unref?.();
@@ -6342,12 +6396,19 @@ function syncSystemHotkeysForForeground() {
     clearInterval(systemHotkeyTimer);
     systemHotkeyTimer = null;
   }
+  if (!active || sunmapFocused()) return gate.releaseAll();
+  if (settings.gameOnlyHotkeys === false) return gate.sync();
+  return gameForegroundNow().catch(() => null).then(foreground => {
+    if (probe !== hotkeyProbe) return;
+    if (foreground === true) gate.sync();
+    else gate.releaseAll();
+  });
 }
 
 async function toggleBigMap(fromHotkey, opts = {}) {
   // **已经开着 -> 先关，不管焦点在哪**（用户 2026-11-23）。
   // 顺序很重要：大地图有焦点时游戏必然不是前台，如果先做前台判断，
-  // 这里会直接 return，变成"在窗口里按 F7 关不掉"。
+  // 这里会直接 return，导致允许全局热键时也无法用快捷键关掉大地图。
   if (bigmapAlive()) {
     // 窗口存在但**看不见**（隐藏 / 被挤到屏幕外 / 被系统吞掉层级）时，
     // 用户按快捷键的本意是"给我打开"，不是"关掉这个我看不见的东西"
@@ -8409,6 +8470,22 @@ function setupIpc() {
   // 要等到"下一个状态事件"才会出现 —— 队友不动、你也不按截图键，那就一直空着。
   ipcMain.handle('state:get', () => ({ ...state, config: settings, room: room ? room.snapshot() : null, ...envFields() }));
   ipcMain.handle('config:get', () => settings);
+  function requireImeSettings(event) {
+    if (event.sender !== mainWin?.webContents || event.senderFrame !== event.sender.mainFrame ||
+        event.senderFrame?.url !== 'app://renderer/map.html') throw new Error('请从主窗口设置管理输入法助手');
+  }
+  ipcMain.handle('ime-guard:status', () => gameImeGuard.status());
+  ipcMain.handle('ime-guard:install', async event => {
+    requireImeSettings(event);
+    if (VERIFY_QUIET) throw new Error('验收模式禁止安装助手');
+    if (settings.gameImeGuard && !(await gameImeGuard.status()).installed) {
+      gameImeGuard.stop();
+      settings.gameImeGuard = false;
+      saveSettings();
+      broadcast({ config: settings });
+    }
+    return gameImeGuard.install();
+  });
   ipcMain.handle('input-health:check', () => checkGameInputHealth());
   ipcMain.handle('input-health:scan', () => detectGameDirs());
   ipcMain.handle('screenshots:experimental', async (_event, enabled) => {
@@ -8468,6 +8545,7 @@ function setupIpc() {
     try { appLog(String(msg).slice(0, 400)); } catch {}
   });
   ipcMain.handle('config:set', (_e, patch) => {
+    if (Object.hasOwn(patch || {}, 'gameImeGuard')) requireImeSettings(_e);
     validateHotkeyPatch(settings, patch, HOTKEY_SLOTS);
     if (Object.hasOwn(patch || {}, 'gameScreenshotKey') && patch.gameScreenshotKey != null && !screenshotKey(patch.gameScreenshotKey)) {
       throw new Error('请输入有效键名，例如 PrintScreen、F8、KeyP、Digit1。');
@@ -8663,6 +8741,7 @@ function setupIpc() {
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'alertLeadSec') && raidAlerts) raidAlerts.setLeadSec(patch.alertLeadSec);
     // 自动开图开关：立刻生效（关掉时状态机自己复位，不会残留"以为在匹配"的状态）
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'autoShowMap') && autoShow) autoShow.setEnabled(patch.autoShowMap);
+    if (Object.hasOwn(patch || {}, 'gameImeGuard')) gameImeGuard.sync(!VERIFY_QUIET && settings.gameImeGuard);
     // 勾选任务变了：同步给房间（队友的图上就有你的勾选）
     if (patch && (Object.hasOwn(patch, 'quests') || Object.hasOwn(patch, 'privateQuests'))) pushQuests();
     const roleChanged = ['gameEdition', 'pveFaction', 'pvpFaction'].some(key => Object.hasOwn(patch || {}, key));
@@ -8689,7 +8768,8 @@ function setupIpc() {
     if (patch && (Object.prototype.hasOwnProperty.call(patch, 'ocrHotkey') || Object.hasOwn(patch.hotkeyEnabled || {}, 'ocrHotkey'))) applyOcrHotkey(settings.ocrHotkey);
     // 小地图开关快捷键：同上
     if (patch && (Object.prototype.hasOwnProperty.call(patch, 'miniHotkey') || Object.hasOwn(patch.hotkeyEnabled || {}, 'miniHotkey'))) applyMiniHotkey(settings.miniHotkey);
-    if (['routeToggleHotkey', 'routeCompleteHotkey'].some(k => Object.hasOwn(patch || {}, k) || Object.hasOwn(patch?.hotkeyEnabled || {}, k))) applyRouteHotkeys();
+    if (['routeToggleHotkey', 'routeCompleteHotkey', 'routeExitOnlyHotkey'].some(k => Object.hasOwn(patch || {}, k) || Object.hasOwn(patch?.hotkeyEnabled || {}, k))) applyRouteHotkeys();
+    if (Object.hasOwn(patch || {}, 'gameOnlyHotkeys')) syncSystemHotkeysForForeground();
     if (Object.hasOwn(patch || {}, 'bigMapHotkey') || Object.hasOwn(patch?.hotkeyEnabled || {}, 'bigMapHotkey')) {
       const info = applyHotkey('bigMapHotkey', settings.bigMapHotkey, MAP_HOTKEY_DEFAULTS.bigMapHotkey, (o) => toggleBigMap(true, o));
       broadcast({ bigMapHotkey: info });
@@ -9267,7 +9347,11 @@ function setupIpc() {
         !state.position || state.raidRole === 'scav' || typeof guide.spawnKey !== 'string' ||
         !Number.isFinite(guide.x) || !Number.isFinite(guide.z) ||
         (guide.src !== null && !/^app:\/\/data\/task-shots\/[\w-]+\.webp$/.test(guide.src)))) return;
-    if (JSON.stringify(guide) !== JSON.stringify(state.miniGuide)) broadcast({ miniGuide: guide });
+    if (JSON.stringify(guide) !== JSON.stringify(state.miniGuide)) {
+      const wasMultiple = state.miniGuide?.count > 1;
+      broadcast({ miniGuide: guide });
+      if (wasMultiple !== (state.miniGuide?.count > 1)) syncSystemHotkeysForForeground();
+    }
   });
   ipcMain.handle('route:local', (event, route) => {
     const sender = event.senderFrame;
@@ -9299,6 +9383,11 @@ let shotWatcher = null;
 
 // 第一次手动截图前，游戏可能还没建目录。先建目录再开始监听，避免错过第一张。
 const gameInputActivity = createInputActivity();
+const gameImeGuard = createGameImeGuard({
+  directory: USER_DATA_DIR, log: appLog,
+  // 使用与浏览器一致的系统证书和代理，下载公开发布包不带登录信息。
+  request: (url, options) => net.fetch(url, { ...options, credentials: 'omit' }),
+});
 let gameInputHealthTimer = null;
 let pendingInputHealth = null;
 let inputActivityNotice = null;
@@ -10430,6 +10519,7 @@ app.whenReady().then(async () => {
   // 在创建任何窗口之前先接管 app://，防止系统弹出协议选择框。
   registerAppProtocol();
   settings = loadSettings();
+  gameImeGuard.sync(!VERIFY_QUIET && settings.gameImeGuard);
   try { customQuestProgress.initialize(settings); }
   catch (error) { appLog(`[custom-quests] 加载失败: ${error.message}`); }
   // 把 loadSettings 里的一次性迁移（尤其 quests.filtersRev）立刻落盘：
@@ -10506,6 +10596,7 @@ app.whenReady().then(async () => {
   // 系统热键在桌面和 SunMap 的 DOM 派发间切换。
   syncSystemHotkeysForForeground();
   app.on('browser-window-focus', () => {
+    hotkeyProbe++;
     foregroundHotkeyGate?.releaseAll();
     backpackHud.clearGrid();
   });
@@ -10590,6 +10681,7 @@ app.on('before-quit', () => {
   reallyQuit = true;
   destroyAppTray();
   screenshotTrigger.stop();
+  gameImeGuard.stop();
   clearInterval(gameInputHealthTimer);
   // 正常退出：删掉异常退出标记，下次启动就不会误清缓存
   try { fs.rmSync(RUNNING_FLAG, { force: true }); } catch {}

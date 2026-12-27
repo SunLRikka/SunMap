@@ -37,7 +37,10 @@ export function footerActions(tab, state, { busy, files, canApply = true, count,
     case 'idle': return [close, button('start', '开始收集')];
     case 'collecting': return [button('import', '导入截图'), close,
       button('scan', tab === 'traders' && files > 1 ? '识别最后一张' : '开始识别', !files)];
-    case 'recognizing': return ready ? [close, button('review', '核对结果')] : [close];
+    case 'recognizing':
+      if (!ready) return [close];
+      return tab === 'stash' ? [button('restart', '重新收集'), close, button('review', '核对结果')]
+        : [close, button('review', '核对结果')];
     case 'review':
       if (tab === 'story' && !count) return [close];
       return [button('close', '取消'), button('apply', meta.apply + (tab === 'story' ? ' ' + count + ' 步' : ''), !canApply)];
@@ -67,7 +70,7 @@ export function mountRecognitionShell(dialog, jobs, wireStatus, onReview, dispat
     const button = event.target.closest('button[data-action]');
     if (button && !button.disabled) dispatch(button.dataset.action);
   });
-  let previous = '', previousGuide;
+  let previous = '', previousGuide, previousOperations;
   return (tab, mode, state, options) => {
     // 完成条保留作业，弹窗关闭或本批清空后再露出。仓库取消勾选不等于清空截图。
     status.classList.toggle('scan-deferred', dialog.open && leaveGuard(state, 'background', {
@@ -75,7 +78,8 @@ export function mountRecognitionShell(dialog, jobs, wireStatus, onReview, dispat
     }) !== 'allow');
     const meta = RECOGNITION_TABS[tab];
     const lines = mode === 'trader' && meta.traderGuide || meta.guide;
-    if (previousGuide !== lines) {
+    if (previousGuide !== lines || previousOperations !== options.showOperations) {
+      previousOperations = options.showOperations;
       previousGuide = lines;
       guide.textContent = (lines === meta.traderGuide && options.showOperations ? [meta.operationGuide, lines[1]] : lines).join('\n');
       for (const panel of dialog.querySelectorAll('[role=tabpanel]')) panel.hidden = panel.id !== meta.panel;

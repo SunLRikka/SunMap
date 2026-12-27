@@ -3,6 +3,24 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
+test('手动完成后只恢复对应任务、地图、完成分组，手动收起也保留', async () => {
+  const { rememberObjectiveGroups } = await import('../renderer/common/quest-render-state.js');
+  const group = (taskId, mapId, completed, open = false) => ({
+    open, dataset: { mapId, completed: String(completed) }, closest: () => ({ dataset: { taskId } }),
+  });
+  let nodes = [group('eagle', 'shoreline', false, true), group('eagle', '', true, true),
+    group('eagle', 'woods', false)];
+  const list = { querySelectorAll: selector => selector.endsWith('[open]') ? nodes.filter(g => g.open) : nodes };
+  const restore = rememberObjectiveGroups(list);
+  nodes = [group('other', 'shoreline', false), group('eagle', 'shoreline', true),
+    group('eagle', 'woods', false), group('eagle', '', true), group('eagle', 'shoreline', false)];
+  restore();
+  assert.deepEqual(nodes.map(g => g.open), [false, false, false, true, true]);
+  nodes[4].open = false;
+  rememberObjectiveGroups(list)();
+  assert.equal(nodes[4].open, false);
+});
+
 test('the full carry view groups shared keys and consumables by their requirements and owners', async () => {
   const { carryDetailGroups } = await import('../renderer/common/quest-carry-view.js');
   const { memberCarryForMap } = await import('../renderer/common/phase6-map-ui.js');

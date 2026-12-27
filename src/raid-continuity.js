@@ -5,6 +5,8 @@
 function createRaidContinuity() {
   let active = false;
   let connectingAt = null;
+  let loadingMap = null;
+  let retryAt = null;
   let identity = {};
   let sessionChanged = false;
   let reconnectAt = null;
@@ -16,6 +18,8 @@ function createRaidContinuity() {
   function clear() {
     active = false;
     connectingAt = null;
+    loadingMap = null;
+    retryAt = null;
     identity = {};
     sessionChanged = false;
     reconnectAt = null;
@@ -34,15 +38,39 @@ function createRaidContinuity() {
 
   return {
     sessionChanged() {
-      sessionChanged = active || Boolean(identity.sid && Number.isFinite(connectingAt));
+      sessionChanged = active || retryAt !== null || Boolean(identity.sid && Number.isFinite(connectingAt));
       return sessionChanged;
     },
 
-    feed(event) {
+    feed: function feed(event) {
       const { type, ts, raidIdentity } = event;
       const reconnecting = reconnectAt !== null && (!Number.isFinite(ts) || ts - reconnectAt <= 90_000);
       const connection = type === 'network-game-create' || type === 'reconnect';
       if (active && Number.isFinite(startedAt) && Number.isFinite(ts) && ts < startedAt) return [];
+
+      // 1.4 海关在第一次 Create 之前就可能 Reconnecting aborted，随后连续两次读档。
+      // 只保住当前加载中的计划，不用地图名恢复历史备份。拿到 Sid 后仍按完整编号判定。
+      if (type === 'reconnect-aborted') {
+        if (!active && !identity.sid && loadingMap && Number.isFinite(ts)) retryAt ??= ts;
+        return [];
+      }
+      if (retryAt !== null) {
+        if (ts < retryAt) return [];
+        const changed = type === 'matching-start' ||
+          (event.raidCode && event.raidCode.toLowerCase() !== loadingMap.toLowerCase());
+        if (changed || ts - retryAt > 180_000) {
+          clear();
+          const next = feed(event);
+          return type === 'profile-selected' ? next : [{ type: 'profile-selected', ts }, ...next];
+        }
+        if ((type === 'profile-selected' && event.profileLoaded) || type === 'session-mode') return [];
+        if (connection || type === 'game-spawned' || type === 'game-started') {
+          retryAt = null;
+          sessionChanged = false;
+        }
+      }
+      if (!active && type === 'scene-preset' && event.raidCode) loadingMap = event.raidCode;
+      if (type === 'matching-start') loadingMap = null;
 
       // 街区加载失败时还没有 GameSpawned。游戏会先回读主档，再用同一 Sid 发 Create。
       // 只在短暂的加载阶段忽略这种回读，真正的退出事件、新匹配和不同战局照常清理。

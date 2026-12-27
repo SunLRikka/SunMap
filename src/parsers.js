@@ -125,6 +125,10 @@ function parseLogLine(line) {
     return { type: 'location-loaded', ts };
   }
 
+  // 1.4 转移到下一张图时先读档，再进入 MatchWait。GameStarted 后的 Count 只是累计次数。
+  const transfer = line.match(/\|application\|Transit reconnect status:MatchWait\s+raidMode:Online\s+location:([A-Za-z0-9_]+)\b/i);
+  if (transfer) return { type: 'transit', ts, toRaidCode: transfer[1], afterProfile: true };
+
   // 4) [Transit] Flag:Common, RaidId:..., Count:0, Locations:factory4_day ->
   const transit = line.match(/\[Transit\][\s\S]*?Locations:\s*([A-Za-z0-9_]+)\s*->\s*([A-Za-z0-9_]+)?/i);
   if (transit) {
@@ -144,6 +148,7 @@ function parseLogLine(line) {
   if (/\[FAST RECONNECT\]/i.test(line) && !/\[Transit\]/i.test(line)) {
     return { type: 'reconnect', ts };
   }
+  if (/\|application\|Reconnecting aborted\b/i.test(line)) return { type: 'reconnect-aborted', ts };
   const phase = line.match(RAID_PHASE_RE);
   if (phase) {
     const token = phase[1];
@@ -170,7 +175,8 @@ function parseLogLine(line) {
  * 只认 "…|application|<token>" 这种消息开头的行，不会误伤正文里提到这些词的其它行。
  * 注意 GameSpawn: 与 GameSpawned: 靠冒号区分（GameSpawned 不会命中 GameSpawn:）。
  */
-const RAID_PHASE_RE = /\|application\|(Matching with group id:\s*(\d+)|MatchingCompleted:|GamePrepared:|GameCreated:|GamePooled:|GameRunned:|GameSpawn:|PlayerSpawnEvent:|GameSpawned:|GameStarting:|GameStarted:)/;
+// 1.4 的空组号行也是真正的排队起点，不能等到一分钟后的 MatchingCompleted 才提示。
+const RAID_PHASE_RE = /\|application\|(Matching with group id:[ \t]*(?:(\d+)|\r?$)|MatchingCompleted:|GamePrepared:|GameCreated:|GamePooled:|GameRunned:|GameSpawn:|PlayerSpawnEvent:|GameSpawned:|GameStarting:|GameStarted:)/;
 
 const RAID_PHASE_TYPES = {
   'MatchingCompleted:': 'matching-completed',

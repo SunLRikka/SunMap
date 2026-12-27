@@ -2,7 +2,7 @@
 
 const HOTKEY_SETTING_NAMES = Object.freeze([
   'ocrHotkey', 'miniHotkey', 'bigMapHotkey',
-  'routeToggleHotkey', 'routeCompleteHotkey',
+  'routeToggleHotkey', 'routeCompleteHotkey', 'routeExitOnlyHotkey',
   'miniSizeUpHotkey', 'miniSizeDownHotkey',
 ]);
 
@@ -41,10 +41,25 @@ function hotkeyEnabledPatch(configPatch, settings) {
 const MAP_HOTKEY_DEFAULTS = Object.freeze({
   routeToggleHotkey: 'F7',
   routeCompleteHotkey: 'F8',
-  bigMapHotkey: 'F9',
+  routeExitOnlyHotkey: 'F9',
+  bigMapHotkey: 'F10',
 });
 
 function migrateMapHotkeys(settings) {
+  if (!settings.routeExitOnlyMigrated) {
+    // 大地图原来默认关闭。已经用上 F9 的玩家保留原绑定，不让新快捷键抢占。
+    if (settings.bigMapHotkey === 'F9' && !isHotkeyEnabled(settings, 'bigMapHotkey')) {
+      settings.bigMapHotkey = MAP_HOTKEY_DEFAULTS.bigMapHotkey;
+    }
+    const { shortcutIdentity, keyFromCode } = require('./game-hotkey-gate');
+    const taken = keyFromCode(settings.gameScreenshotKey) === 'F9' ||
+      HOTKEY_SETTING_NAMES.some(name => name !== 'routeExitOnlyHotkey' &&
+        isHotkeyEnabled(settings, name) && shortcutIdentity(settings[name]) === 'F9');
+    if (taken && settings.routeExitOnlyHotkey === 'F9') {
+      settings.hotkeyEnabled = { ...settings.hotkeyEnabled, routeExitOnlyHotkey: false };
+    }
+    settings.routeExitOnlyMigrated = true;
+  }
   if (settings.mapHotkeysMigrated) return;
   const oldDefaults = { routeToggleHotkey: 'Alt+R', routeCompleteHotkey: 'Alt+T', bigMapHotkey: 'F7' };
   for (const [key, previous] of Object.entries(oldDefaults)) {
@@ -75,7 +90,7 @@ function validateHotkeyPatch(settings, patch, slots) {
   if (shot) occupied.set(shot, { label: '游戏截图', changed: 'gameScreenshotKey' in patch });
   for (const name of HOTKEY_SETTING_NAMES) {
     const key = shortcutIdentity(next[name]);
-    const label = slots[name].label;
+    const label = slots[name]?.label || name;
     const changed = Object.hasOwn(patch, name) || enabled?.[name] === true;
     if (!key && changed) throw new Error(label + '的按键无效，请点击捕获后按下组合键');
     if (!key || !isHotkeyEnabled(next, name)) continue;

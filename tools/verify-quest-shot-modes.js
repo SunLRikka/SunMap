@@ -79,8 +79,11 @@ const check = report.check;
   } return false; })()`);
   check('主窗口与截图弹窗都加载出来了', ready === true);
 
-  // 打开弹窗（默认角色模式）
+  // 通用入口默认自动分类，任务子模式仍然独立记忆。
   await ev(`document.querySelector('#quest-shot-add').click()`);
+  await sleep(500);
+  check('通用入口默认自动分类', await ev(`document.querySelector(".qs-tab.active")?.dataset.qsTab === "auto"`));
+  await ev(`document.querySelector("#qs-tab-task").click()`);
   await sleep(500);
   const init = await ev(`(() => {
     const dlg = document.querySelector('#quest-shot-dialog');
@@ -145,16 +148,24 @@ const check = report.check;
   check('取消能关掉弹窗并停止收集', closed.open === false && st3.active === false, JSON.stringify(st3));
 
   const board = await ev(`(async () => {
+    const original = (await window.api.getConfig()).showOperations;
     const root = document.querySelector('#quest-operations');
-    root.open = true;
-    root.querySelector('button').click();
-    await new Promise(resolve => setTimeout(resolve, 600));
-    const ready = document.querySelector('#quest-shot-dialog').open &&
-      document.querySelector('.qs-mode.active')?.dataset.qsMode === 'trader';
-    const guide = document.querySelector('.qs-lead').textContent;
-    document.querySelector('.qs-actions [data-action=close]').click();
-    root.open = false;
-    return { ready, guide: /日常.*周常/.test(guide), count: root.querySelector('summary').textContent };
+    const wasOpen = root.open;
+    try {
+      await window.api.setConfig({showOperations:true});
+      root.open = true;
+      root.querySelector('button').click();
+      await new Promise(resolve => setTimeout(resolve, 600));
+      const ready = document.querySelector('#quest-shot-dialog').open &&
+        document.querySelector('.qs-mode.active')?.dataset.qsMode === 'trader';
+      const guide = document.querySelector('.qs-lead').textContent;
+      document.querySelector('.qs-actions [data-action=close]').click();
+      return { ready, guide: /日常.*周常/.test(guide), count: root.querySelector('summary').textContent };
+    } finally {
+      root.open = wasOpen;
+      await window.api.setConfig({showOperations:original});
+      if ((await window.api.getConfig()).showOperations !== original) throw Error('行动任务设置未恢复');
+    }
   })()`);
   check('行动任务单独列出日常和周常，截图入口直达商人模式',
     board.ready && board.guide && /日常.*周常/.test(board.count), JSON.stringify(board));

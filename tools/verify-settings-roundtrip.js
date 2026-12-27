@@ -18,7 +18,7 @@ const fields = [
   ['backpack-filter-review', 'backpackFilters.review', true, false],
   ['backpack-cell', 'backpackHudShowPerSlot', true, false],
   ['stash-sell-hints', 'stashSellHints', true, false],
-  ['mini-guide-size', 'miniGuideSize', 54, 72],
+  ['mini-guide-size', 'miniGuideSize', 78, 72],
   ['mini-guide-position', 'miniGuidePosition', 'top', 'right'],
   ['mini-guide-prev', 'miniGuidePrev', true, false],
   ['mini-guide-next', 'miniGuideNext', true, false],

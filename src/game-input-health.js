@@ -78,6 +78,9 @@ function normalizeGameInputSettings(config) {
   return {
     gameScreenshotKey: screenshotKey(config.gameScreenshotKey),
     gameInputSetupDone: config.gameInputSetupDone === true,
+    gameImeGuard: config.gameImeGuard === true,
+    gameOnlyHotkeys: config.gameOnlyHotkeys !== false,
+    rememberRecognitionTab: config.rememberRecognitionTab === true,
     experimentalScreenshot: config.experimentalScreenshot === true && config.experimentalScreenshotConsent === true,
     experimentalScreenshotConsent: config.experimentalScreenshotConsent === true,
     experimentalScreenshotMin,

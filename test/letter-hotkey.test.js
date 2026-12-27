@@ -39,7 +39,7 @@ test('非拦截监听失败关闭并保留窗口助手', () => {
   const fn = main.slice(main.indexOf('async function handleLetterHotkey('), main.indexOf('// SunMap 键盘入口'));
   assert.match(fn, /await gameForegroundNow\(\)/);
   assert.match(fn, /sunmapFocused\(\)/);
-  assert.match(fn, /foreground !== true && !miniVisibleForHotkeys\(\)/);
+  assert.match(fn, /foreground !== true && \(settings.gameOnlyHotkeys !== false \|\| !miniVisibleForHotkeys\(\)/);
   assert.match(fn, /entry.lastAt/);
   assert.match(main, /function mouseLockedNow\(\) \{ return readWindowState\('mouse'\); \}/);
 });

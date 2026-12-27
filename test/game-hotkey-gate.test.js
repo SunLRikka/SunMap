@@ -97,6 +97,12 @@ test('主进程非拦截裸键仅在游戏前台或雷达真正可见时触发�
   await ctx.handleLetterHotkey({ keycode: 12 }); assert.equal(hits, 1);
   foreground = false; visible = true;
   bind('miniSizeUpHotkey', '=');
+  await ctx.handleLetterHotkey({ keycode: 13 }); assert.equal(hits, 1);
+  foreground = null; await ctx.handleLetterHotkey({keycode:13}); assert.equal(hits, 1);
+  ctx.state.miniGuide = {spawnKey:'spot'};
+  await ctx.handleLetterHotkey({keycode:41}); assert.deepEqual(commands, []);
+  ctx.state.miniGuide = null;
+  ctx.settings.gameOnlyHotkeys = false;
   await ctx.handleLetterHotkey({ keycode: 13 }); assert.equal(hits, 2);
   bind('ocrHotkey', '='); ctx.clearLetterHotkey('miniSizeUpHotkey');
   minimized = true; await ctx.handleLetterHotkey({ keycode: 13 }); assert.equal(hits, 2);
@@ -109,6 +115,91 @@ test('主进程非拦截裸键仅在游戏前台或雷达真正可见时触发�
   for (const keycode of [12, 13, 41]) await ctx.handleLetterHotkey({ keycode });
   await ctx.handleLetterHotkey({ keycode: 13, shiftKey: true });
   assert.deepEqual(commands, ['guide-prev', 'guide-next', 'guide-inspect', 'guide-point'].map(cmd => ['route:command', cmd, 'spot']));
+});
+
+test('雷达仅在有多图且可见时请求系统翻图键，主键盘不重复，未占用的小键盘也可翻图', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  const commands = [], registered = new Map();
+  let foreground = true, visible = true;
+  const ctx = vm.createContext({
+    ...require('../src/game-hotkey-gate'), settings: {}, HOTKEY_SLOTS: {},
+    state: { miniGuide: { count: 4, spawnKey: 'island', epoch: 1 } },
+    uiohook: { UiohookKey: { Minus: 12, Equal: 13, NumpadSubtract: 74, NumpadAdd: 78 } },
+    guideHotkeys: require('../renderer/common/guide-hotkeys'),
+    mainWin: { isDestroyed: () => false, webContents: { send: (...args) => commands.push(args) } },
+    BrowserWindow: { getFocusedWindow: () => null }, gameForegroundNow: async () => foreground,
+    miniAlive: () => true, miniWin: { isVisible: () => visible, isMinimized: () => false },
+  });
+  vm.runInContext(source.slice(source.indexOf('const letterHotkeys = new Map()'), source.indexOf('// SunMap 键盘入口')) +
+    source.slice(source.indexOf('function systemHotkeyBindings()'), source.indexOf('function getForegroundHotkeyGate()')), ctx);
+  const gate = createSystemHotkeyGate({
+    appFocused: () => false, list: ctx.systemHotkeyBindings, confirm: ctx.gameForegroundNow,
+    register: (key, fn) => registered.set(key, fn), unregister: key => registered.delete(key),
+  });
+  gate.sync();
+  assert.deepEqual([...registered.keys()], ['-', '=']);
+  await registered.get('-')();
+  await ctx.handleLetterHotkey({ keycode: 12 });
+  await ctx.handleLetterHotkey({ keycode: 13 });
+  await registered.get('=')();
+  for (const keycode of [74, 78]) await ctx.handleLetterHotkey({ keycode });
+  assert.deepEqual(commands, ['guide-prev', 'guide-next', 'guide-prev', 'guide-next']
+    .map(command => ['route:command', command, 'island']));
+  for (foreground of [false, null]) {
+    await registered.get('-')();
+    await ctx.handleLetterHotkey({ keycode: 78 });
+  }
+  foreground = true;
+  ctx.HOTKEY_SLOTS.size = { now: 'numsub', action() {} };
+  await ctx.handleLetterHotkey({ keycode: 74 });
+  assert.equal(commands.length, 4);
+  ctx.settings.gameScreenshotKey = 'Minus';
+  ctx.HOTKEY_SLOTS.other = { now: '=', action() {} };
+  gate.sync();
+  assert.equal(registered.size, 0);
+  delete ctx.settings.gameScreenshotKey;
+  delete ctx.HOTKEY_SLOTS.other;
+  visible = false; gate.sync(); assert.equal(registered.size, 0);
+  visible = true; ctx.state.miniGuide.count = 1; gate.sync(); assert.equal(registered.size, 0);
+  ctx.state.miniGuide.count = 4; ctx.settings.gameOnlyHotkeys = false;
+  gate.sync(); assert.equal(registered.size, 0);
+});
+
+test('前台核对期间切出再切回，旧绑定回调不会执行', async () => {
+  let finish, handler, count = 0;
+  const gate = createSystemHotkeyGate({
+    appFocused: () => false, confirm: () => new Promise(resolve => { finish = resolve; }),
+    list: () => [{ name: 'next', accel: '=', action: () => count++ }],
+    register: (_key, fn) => { handler = fn; return true; }, unregister() {},
+  });
+  gate.sync();
+  const pending = handler();
+  gate.releaseAll();
+  gate.sync();
+  finish(true);
+  await pending;
+  assert.equal(count, 0);
+});
+
+test('桌面 Esc 和 Tab 不关闭背包估值，明确关闭前台限制后兼容原操作', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  const actions = [], keys = { Escape: 1, Tab: 15 };
+  let foreground = false;
+  const ctx = vm.createContext({
+    settings: {}, gameForegroundNow: async () => foreground, inRaidNow: () => true, sunmapFocused: () => false,
+    backpackDismissKey: require('../src/backpack-hud').backpackDismissKey,
+    backpackHud: { revision: () => 1, close: () => actions.push('close'), clearGrid: () => actions.push('grid') },
+  });
+  vm.runInContext(source.slice(source.indexOf('async function handleBackpackKey('), source.indexOf('function bindInputHook()')), ctx);
+  for (foreground of [false, null, true]) {
+    await ctx.handleBackpackKey({ keycode: 1 }, keys);
+    await ctx.handleBackpackKey({ keycode: 15, altKey: true }, keys);
+  }
+  assert.deepEqual(actions, ['close', 'grid']);
+  foreground = false;
+  ctx.settings.gameOnlyHotkeys = false;
+  await ctx.handleBackpackKey({ keycode: 15 }, keys);
+  assert.deepEqual(actions, ['close', 'grid', 'close']);
 });
 
 test('输入框、选择框、可编辑节点、焦点元素及 shadow path 一律豁免', async () => {

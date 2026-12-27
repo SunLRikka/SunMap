@@ -108,6 +108,12 @@ function applyQuestsOverlay(dump, dataDir) {
     }
     const overlay = JSON.parse(fs.readFileSync(file, 'utf-8'));
     const tasks = Array.isArray(overlay.tasks) ? overlay.tasks : [];
+    // 新赛季任务有时先于物品目录上线。补齐已核对的任务物品，保留上游已有的名字。
+    for (const [id, name] of Object.entries(overlay.itemNames || {})) {
+      if (!/^[a-f0-9]{24}$/i.test(id) || typeof name !== 'string' || !name.trim()) continue;
+      dump.items ||= {};
+      dump.items[id] ||= name.trim();
+    }
     dump.tasks = dump.tasks || [];
     const ids = new Set();
     const names = new Set();

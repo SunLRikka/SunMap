@@ -27,7 +27,8 @@ function captureHarness() {
     },
   };
   const context = vm.createContext({
-    ...require('../renderer/common/recognition-shell.js'), state: { cfg: {} }, questShot, $, prestigeEpochs: {}, localStorage: { setItem: (key, value) => storage.set(key, value) },
+    ...require('../renderer/common/recognition-shell.js'), state: { cfg: {} }, questShot, $, prestigeEpochs: {},
+    localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
     api: {
       async questShotStart(mode) { calls.push('quest:start:' + mode); return { active: true, mode, files: [] }; },
       async questShotStop() { calls.push('quest:stop'); },
@@ -41,6 +42,31 @@ function captureHarness() {
   vm.runInContext(source.slice(start, end), context);
   return { context, questShot, calls, storage, $ };
 }
+
+test('截图识别默认自动分类，记忆全部有效页签，失效记录和明确入口各自按预期处理', async () => {
+  const { context, questShot, storage, $ } = captureHarness();
+  const dlg = $('#quest-shot-dialog');
+  dlg.open = false;
+  dlg.show = () => { dlg.open = true; };
+  await context.qsOpen();
+  assert.equal(questShot.tab, 'auto');
+  await context.qsSwitchTab('task');
+  assert.equal(context.qsOpeningTab(), 'auto');
+  context.state.cfg.rememberRecognitionTab = true;
+  for (const tab of Object.keys(context.RECOGNITION_TABS)) {
+    context.qsRememberTab(tab);
+    assert.equal(context.qsOpeningTab(), tab);
+    assert.equal(context.qsOpeningTab('story'), 'story');
+  }
+  storage.set('sunmap.questShot.tab', '__proto__');
+  assert.equal(context.qsOpeningTab(), 'auto');
+  await context.qsSwitchTab('stash');
+  questShot.stash.deactivate = async () => false;
+  await context.qsSwitchTab('hideout');
+  assert.equal(context.qsOpeningTab(), 'stash');
+  context.state.cfg.rememberRecognitionTab = false;
+  assert.equal(context.qsOpeningTab(), 'auto');
+});
 
 test('截图一级 Tab：等待旧捕获停止，记忆任务模式，关闭仓库也释放会话', async () => {
   const { context, questShot, calls, storage, $ } = captureHarness();
@@ -827,12 +853,14 @@ test('大地图用本局可撤点更新雷达路线，未知时回退阵营，�
   vm.runInContext(source.slice(source.indexOf('let routeActive = false;'), source.indexOf('function currentMapId()')), context);
   vm.runInContext('startTaskRoute()', context);
   assert.equal(payloads.at(-1).points.at(-1).label, 'PMC door');
+  assert.equal($('#route-end').options[0].textContent, '自动选择 · PMC door');
   assert.equal($('#route-available').hidden, true);
   state.raidExtracts = { mapId: 'map', entries: [
     { id: 'conditional-door', status: 'conditional' }, { id: 'open-door', status: 'available' },
   ] };
   vm.runInContext('renderTaskRoute(); renderTaskRoute()', context);
   assert.equal(payloads.length, 2);
+  assert.equal($('#route-end').options[0].textContent, '自动选择 · Open');
   assert.deepEqual(JSON.parse(JSON.stringify(payloads.at(-1))), { mapId: 'map', points: [
     { x: 0, z: 0, floor: null, label: '当前位置' }, { x: 20, z: 0, floor: null, label: 'Open' },
   ] });

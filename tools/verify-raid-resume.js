@@ -27,7 +27,7 @@ async function run() {
     const log = msg => fs.appendFileSync(file, stamp + '|1.1.5.1.47473|Info|application|' + msg + '\n');
     log('scene preset path:maps/shoreline_preset.bundle rcid:shoreline');
     const connect = sid => log("TRACE-NetworkGameCreate profileStatus: 'Location: Shoreline, Sid: " + sid + ", Side: Usec'");
-    connect('server-raid-alpha');
+    log('MatchingCompleted:10');
     for (const restart of [false,true]) {
       const result = await launchReady({ port: await nextFreePort(port), userData: profile.userData,
         logFile: profile.path('electron.log'), match: t => t.url === 'app://renderer/map.html' });
@@ -67,6 +67,11 @@ async function run() {
         await ev(`rowsById[0]().querySelector('.quest-task-skip').click();
           el('#qcarry-body .carry-choice input').click();
           el('#raid-role').value = 'pmc'; el('#raid-role').dispatchEvent(new Event('change'))`);
+        await ready('__quest.hiddenObjectives.size === 4 && __quest.carried.size === 1', '进场前参与和携带未记录');
+        log('Reconnecting aborted. ErrorCode: 0');
+        for (let i = 0; i < 2; i++) log('CompleteSelectedProfile ProfileId: ' + '1'.repeat(24));
+        log('scene preset path:maps/shoreline_preset.bundle rcid:shoreline');
+        connect('server-raid-alpha');
         assert.ok(await waitFor(() => {
           const r = JSON.parse(profile.read('settings.json')).raidResume;
           return r?.plan?.hidden?.length === 4 && r.plan.carried.length === 1 && r.role === 'pmc';

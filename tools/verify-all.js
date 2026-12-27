@@ -78,6 +78,7 @@ const SUITES = [
     script: 'verify-prestige.js', kind: 'spawn', group: 'ui', port: 9421, timeoutMs: 120000,
   },
   { id: 'raid-resume', title: '本局参与、携带清单与同局重启恢复', script: 'verify-raid-resume.js', kind: 'spawn', group: 'ui', port: 9477, timeoutMs: 120000 },
+  { id: 'carry-recognition', title: '清单布局与截图识别默认页签', script: 'verify-carry-recognition.js', kind: 'spawn', group: 'ui', port: 9482, timeoutMs: 90000 },
   { id: 'guide-navigation', title: '多点攻略导航、档案与撤离引导', script: 'verify-guide-navigation.js', kind: 'spawn', group: 'ui', port: 9476, timeoutMs: 120000 },
   { id: 'prestige-resources', title: '角色与档案及剧情顶栏', script: 'verify-prestige-resources.js', kind: 'spawn', group: 'ui', port: 9439, timeoutMs: 90000 },
   {

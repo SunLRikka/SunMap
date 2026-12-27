@@ -37,6 +37,7 @@ const CALIB_OUT = path.join(REPO, 'build', 'quests-overlay-calibration.json');
 const QUEST_DUMP = path.join(REPO, 'data', 'quests-dump.json');
 const MAPS_DUMP = path.join(REPO, 'data', 'maps-dump.json');
 const wikiMarkers = require('./fetch-wiki-markers');
+const { projectWikiPoint } = require('./calibrate-wiki-markers');
 
 const UA = 'SunMap (+https://github.com/SunLRikka/SunMap; open-source offline companion)';
 
@@ -50,14 +51,6 @@ const ONLY = arg('only', null); // 任务名包含就只抓它（冒烟）
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function retry(label, fn, tries = 3) {
-  let lastErr;
-  for (let i = 0; i < tries; i++) {
-    try { return await fn(); } catch (e) { lastErr = e; await sleep(700 * (i + 1)); }
-  }
-  throw new Error(`${label} 失败：${lastErr && lastErr.message}`);
-}
-
 function decode(s) {
   return String(s)
     .replace(/&nbsp;/g, ' ')
@@ -70,13 +63,30 @@ function decode(s) {
 }
 const strip = (s) => decode(String(s).replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
 
-async function getText(url) {
-  return retry(url, async () => {
-    const r = await fetch(url, { headers: { 'user-agent': UA, accept: 'text/html' }, signal: AbortSignal.timeout(30000) });
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    return r.text();
-  });
+// 列表、详情、地图串行读取，共用间隔。站点限流或繁忙时结束这批，保留原快照。
+function createWikiReader(request = fetch, wait = sleep) {
+  let first = true;
+  return async url => {
+    for (let attempt = 0; ; attempt++) {
+      if (!first) await wait(3000 * 2 ** attempt);
+      first = false;
+      let response;
+      try {
+        response = await request(url, { headers: { 'user-agent': UA, accept: 'text/html' }, signal: AbortSignal.timeout(30000) });
+        if (response.ok) return await response.text();
+      } catch (error) {
+        if (attempt >= 2) throw new Error(`${url} 失败：${error.message}`);
+        continue;
+      }
+      await response.body?.cancel();
+      if (response.status === 429 || response.status === 503 || response.headers?.has('retry-after')) {
+        throw new Error(`Wiki 暂停抓取，HTTP ${response.status}，请稍后再试`);
+      }
+      if (response.status < 500 || attempt >= 2) throw new Error(`${url} 失败：HTTP ${response.status}`);
+    }
+  };
 }
+const getText = createWikiReader();
 
 // ---------------------------------------------------------------------------
 // 1) 任务列表页：全量任务 {id, name, trader, mapText}
@@ -116,7 +126,6 @@ async function fetchTaskList(read = getText) {
       }
       if (!next) break;
       if (page >= 60 || next !== `/task?mode=${mode}&page=${page + 1}`) throw new Error(`Wiki 分页异常：${next}`);
-      await sleep(120);
     }
     console.log(`[列表] ${mode} 共 ${seen.size} 条`);
   }
@@ -144,7 +153,8 @@ function parseDetail(html) {
   for (let k = 0; k < cardIdx.length; k++) {
     const block = html.slice(cardIdx[k], cardIdx[k + 1] || cardIdx[k] + 20000);
     const name = (block.match(/task-og-name[^>]*>([^<]+)</) || [])[1];
-    const mapBtn = block.match(/href="(\/map\/([a-f0-9]{24})\?marker=([a-f0-9]{24}))"/);
+    const mapBtn = block.match(/href="\/map\/([a-f0-9]{24})\?marker=([a-f0-9]{24}(?:(?:%2C|,)[a-f0-9]{24})*)"/i);
+    const markerIds = mapBtn ? mapBtn[2].split(/%2C|,/i) : [];
     const floorKey = (block.match(/data-floor-key="([^"]*)"/) || [])[1] || '';
     const mw = Number((block.match(/data-map-width="([\d.]+)"/) || [])[1]) || 0;
     const mh = Number((block.match(/data-map-height="([\d.]+)"/) || [])[1]) || 0;
@@ -152,8 +162,9 @@ function parseDetail(html) {
       .map((x) => ({ x: Number(x[1]), y: Number(x[2]) }));
     cards.push({
       name: name ? strip(decode(name)) : '',
-      mapId: mapBtn ? mapBtn[2] : null,
-      markerId: mapBtn ? mapBtn[3] : null,
+      mapId: mapBtn ? mapBtn[1] : null,
+      markerId: markerIds.length === 1 ? markerIds[0] : null,
+      markerIds,
       floorKey, mw, mh, markers,
     });
   }
@@ -196,8 +207,7 @@ function buildZone(entry, cal, floorKey, mkx, mky, dimW, dimH, skipped, label) {
     skipped.push(`${label}：坐标或楼层尚未通过标定`);
     return null;
   }
-  const h = { y: floor.y, top: floor.y + 2, bottom: floor.y - 2 };
-  const w = cal.transform(mkx, mky);
+  const w = projectWikiPoint(entry.detail, cal.transform, floorKey, mkx, mky);
   const [c1, c2] = entry.detail.bounds;
   const lo = Math.min(c1[0], c2[0]) - 50, hi = Math.max(c1[0], c2[0]) + 50;
   const zlo = Math.min(c1[1], c2[1]) - 50, zhi = Math.max(c1[1], c2[1]) + 50;
@@ -205,9 +215,15 @@ function buildZone(entry, cal, floorKey, mkx, mky, dimW, dimH, skipped, label) {
     skipped.push(`${label}：换算出界 (${w.x.toFixed(0)}, ${w.z.toFixed(0)})`);
     return null;
   }
+  const height = wikiMarkers.wikiMarkerHeight(entry.detail, floorKey, w.x, w.z, cal.validation || []);
+  if (!Number.isFinite(height) || Math.abs(height) >= 100) {
+    skipped.push(`${label}：缺少可靠楼层高度`);
+    return null;
+  }
+  const y = +height.toFixed(2);
   return {
-    map: entry.id, x: +w.x.toFixed(2), y: h.y, z: +w.z.toFixed(2),
-    top: h.y + (h.top - h.y), bottom: h.y - (h.y - h.bottom),
+    map: entry.id, x: +w.x.toFixed(2), y, z: +w.z.toFixed(2),
+    top: +(y + 2).toFixed(2), bottom: +(y - 2).toFixed(2),
     outline: [
       [+(w.x - 12).toFixed(2), +(w.z - 12).toFixed(2)],
       [+(w.x - 12).toFixed(2), +(w.z + 12).toFixed(2)],
@@ -291,12 +307,12 @@ if (require.main === module) (async () => {
     const parsed = parseDetail(html);
     details.push({ row, ...parsed });
     if (!structured.has(row.id)) for (const c of parsed.cards) if (c.mapId) needMaps.add(c.mapId);
-    await sleep(150);
   }
   process.stdout.write('\n');
 
   console.log(`[3/4] 抓互动地图页做坐标标定（${needMaps.size} 张图）…`);
   const calib = new Map();
+  const mapMarkers = new Map();
   const calibReport = [];
   for (const mapId of needMaps) {
     const entry = mapById.get(mapId);
@@ -309,6 +325,7 @@ if (require.main === module) (async () => {
     const html = await getText(`${BASE}/map/${mapId}`);
     try {
       const cfg = wikiMarkers.parseMapConfig(html);
+      mapMarkers.set(mapId, cfg.markers);
       if (!wikiMarkers.floorMappings[mapId]) throw new Error('楼层映射未验证');
       const dimensions = new Set(cfg.floors.map(f => f.width + 'x' + f.height));
       if (dimensions.size !== 1) throw new Error('楼层尺寸不一致');
@@ -321,7 +338,6 @@ if (require.main === module) (async () => {
       console.log(' 跳过落点：' + error.message);
       calibReport.push({ mapId, mapName, error: error.message });
     }
-    await sleep(200);
   }
 
   console.log('[4/4] 生成补录任务…');
@@ -350,7 +366,7 @@ if (require.main === module) (async () => {
         const entry = mapById.get(card.mapId);
         const pbCal = calib.get(card.mapId);
         if (entry && entry.detail) {
-          for (const mk of card.markers) {
+          for (const mk of objectiveMarkers(card, mapMarkers.get(card.mapId))) {
             const zone = buildZone(entry, pbCal, card.floorKey, mk.x, mk.y, card.mw, card.mh, skippedZones, `${d.row.name} / ${text.slice(0, 16)}`);
             if (zone) { zones.push(zone); zonesTotal++; }
           }
@@ -397,7 +413,7 @@ if (require.main === module) (async () => {
         const entry = c.mapId ? mapById.get(c.mapId) : null;
         const pbCal = c.mapId ? calib.get(c.mapId) : null;
         if (entry && entry.detail && c.markers.length) {
-          for (const mk of c.markers) {
+          for (const mk of objectiveMarkers(c, mapMarkers.get(c.mapId))) {
             const zone = buildZone(entry, pbCal, c.floorKey, mk.x, mk.y, c.mw, c.mh, skippedZones, `${d.row.name} / ${c.name.slice(0, 16)}`);
             if (zone) { zones.push(zone); zonesTotal++; }
           }
@@ -474,4 +490,12 @@ if (require.main === module) (async () => {
   process.exitCode = 1;
 });
 
-module.exports = { parseTaskPage, fetchTaskList, parseDetail, linkSeasonQuests };
+// 同图多目标会重复展示整组标记。用地图页的说明和位置交叉匹配，避免给每个目标都挂上整组坐标。
+function objectiveMarkers(card, markers = []) {
+  if (card.markerIds.length <= 1) return card.markers;
+  const matched = markers.filter(m => card.markerIds.includes(m.id) && String(m.floor_key) === card.floorKey &&
+    m.description?.split(/\r?\n/)[0].trim() === card.name);
+  return card.markers.filter(p => matched.some(m => Math.abs(m.x - p.x) < 0.001 && Math.abs(m.y - p.y) < 0.001));
+}
+
+module.exports = { parseTaskPage, fetchTaskList, parseDetail, linkSeasonQuests, objectiveMarkers, buildZone, createWikiReader };

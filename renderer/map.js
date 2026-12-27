@@ -2,7 +2,7 @@ import { mixedReview } from './common/mixed-review.js';
 import { carryHelpContext, carryHelp, carryShortage, keyNeededBy, carriedCount, setCarriedCount, carrySatisfied, setCarryOnly, carryDetailGroups, renderCarryDetails, keyFleaHint, carryTaskLabel, carryFleaLabel } from './common/quest-carry-view.js';
 import { updateRaidClock } from './common/raid-clock.js';
 import { jsonTransfer } from './common/json-transfer.mjs';
-import { roomQuestRenderSignature, questListRenderSignature } from './common/quest-render-state.js';
+import { roomQuestRenderSignature, questListRenderSignature, rememberObjectiveGroups } from './common/quest-render-state.js';
 import { directoryError } from './common/tutorials.js';
 import { initGameInputUI } from './common/game-input-ui.js';
 import { ITEM_SEARCH_KEYS, queryTokens, matchFields } from './common/item-search.js';
@@ -395,6 +395,7 @@ async function init() {
   wireAccelCapture('#set-mini-hotkey-capture', '#set-mini-hotkey');
   wireAccelCapture('#set-route-toggle-capture', '#set-route-toggle');
   wireAccelCapture('#set-route-complete-capture', '#set-route-complete');
+  wireAccelCapture('#set-route-exit-only-capture', '#set-route-exit-only');
   api.onRouteCommand(routeCommand);
   // 大地图快捷键（用户 2026-11-23）：同一套捕获，但下发走 bigmap:set-hotkey（要顺带重注册）
   wireAccelCapture('#set-bigmap-hotkey-capture', '#set-bigmap-hotkey', (accel) => api.bigmapSetHotkey(accel));
@@ -515,7 +516,8 @@ async function init() {
     api.openExternal(url.href);
   });
   // 关于页里的外部链接（项目地址与反馈 / tarkov.dev / 中文 Wiki）：一律交给系统浏览器，渲染层不做任何跳转
-  for (const a of document.querySelectorAll('#about-dialog a[href^="http"]')) {
+  $('#set-ime-install').addEventListener('click', () => refreshImeGuard(true));
+  for (const a of document.querySelectorAll('#about-dialog a[href^="http"], #ime-source')) {
     a.addEventListener('click', (e) => {
       e.preventDefault();
       api.openExternal(e.currentTarget.href);
@@ -1328,6 +1330,29 @@ async function clearSettingsStory() {
   }
 }
 
+let imeDownloading = false;
+async function refreshImeGuard(install = false) {
+  if (imeDownloading) return;
+  const button = $('#set-ime-install'), toggle = $('#set-game-ime-guard'), hint = $('#ime-status');
+  button.disabled = toggle.disabled = true;
+  imeDownloading = install;
+  if (install) hint.textContent = '正在从 GitHub 下载并校验助手…';
+  try {
+    const info = await (install ? api.installImeGuard() : api.imeGuardStatus());
+    if (!install && imeDownloading) return;
+    button.hidden = info.installed || !info.supported;
+    button.disabled = button.hidden;
+    toggle.disabled = !info.supported || !info.installed;
+    if (toggle.disabled || install) toggle.checked = false;
+    hint.textContent = !info.supported ? '仅支持 Windows。' : 'TarkovImeGuard v' + info.version + ' · ' +
+      (!info.installed ? '可选下载，校验通过后可手动开启。' : info.failed ? '启动失败，请检查系统拦截记录后重试。' : '文件已校验，勾选后随地图运行。');
+  } catch (error) {
+    hint.textContent = '助手不可用，' + (error.message || '请重试');
+    button.hidden = button.disabled = false;
+    button.textContent = '重试下载';
+  } finally { if (install) imeDownloading = false; }
+}
+
 function openSettings() {
   const c = state.cfg;
   $('#set-logs').value = c.logsPath || '';
@@ -1341,7 +1366,7 @@ function openSettings() {
   $('#set-always-show-import').checked = c.alwaysShowImport === true;
   $('#set-mini-spawn-guide').checked = c.miniSpawnGuide === true;
   $('#set-mini-guide-position').value = c.miniGuidePosition || 'top';
-  $('#set-mini-guide-size').value = c.miniGuideSize ?? 54;
+  $('#set-mini-guide-size').value = c.miniGuideSize ?? 78;
   $('#set-mini-guide-prev').checked = c.miniGuidePrev !== false;
   $('#set-mini-guide-next').checked = c.miniGuideNext !== false;
   $('#set-mini-guide-point').checked = c.miniGuidePoint !== false;
@@ -1404,6 +1429,9 @@ function openSettings() {
   $('#set-nearby-reminders').checked = c.nearbyReminders !== false;
   syncCarryPreferences();
   $('#set-auto-show-map').checked = !!c.autoShowMap;
+  $('#set-remember-recognition-tab').checked = c.rememberRecognitionTab === true;
+  $('#set-game-ime-guard').checked = c.gameImeGuard === true;
+  void refreshImeGuard();
   $('#set-auto-delete').checked = !!c.autoDeleteScreenshots;
   $('#set-operations').checked = c.showOperations === true;
   $('#set-shot-reset').checked = c.resetAutoShot !== false;
@@ -1456,8 +1484,9 @@ function openSettings() {
   $('#set-mini-hotkey').value = c.miniHotkey || 'F6';
   $('#set-route-toggle').value = c.routeToggleHotkey || 'F7';
   $('#set-route-complete').value = c.routeCompleteHotkey || 'F8';
-  // 大地图快捷键（默认 F9）：不回填的话设置页就是一个空的黑框（用户 2026-11-23）
-  if ($('#set-bigmap-hotkey')) $('#set-bigmap-hotkey').value = c.bigMapHotkey || 'F9';
+  $('#set-route-exit-only').value = c.routeExitOnlyHotkey || 'F9';
+  $('#set-game-only-hotkeys').checked = c.gameOnlyHotkeys !== false;
+  if ($('#set-bigmap-hotkey')) $('#set-bigmap-hotkey').value = c.bigMapHotkey || 'F10';
   // 大地图常驻（用户 2026-12-01，默认关）
   if ($('#set-bigmap-resident')) $('#set-bigmap-resident').checked = !!c.bigmapResident;
   // 雷达大小快捷键（用户 2026-11-23）：默认小键盘 + / -
@@ -1542,7 +1571,8 @@ function renderOcrHotkey() {
 
 function renderMiniHotkey() {
   renderHotkeyHint('#set-route-toggle-hint', '#set-route-toggle', state.routeToggleHotkey, '开关顺路路线');
-  renderHotkeyHint('#set-route-complete-hint', '#set-route-complete', state.routeCompleteHotkey, '同层优先，只完成一个子目标');
+  renderHotkeyHint('#set-route-complete-hint', '#set-route-complete', state.routeCompleteHotkey, '同层最近优先，自己的目标标为完成，队友独有的点仅在本机跳过');
+  renderHotkeyHint('#set-route-exit-only-hint', '#set-route-exit-only', state.routeExitOnlyHotkey, '规划中切换仅撤离，再按恢复任务路线');
   renderHotkeyHint('#set-mini-hotkey-hint', '#set-mini-hotkey', state.miniHotkey, '按一下开/关小地图雷达');
 }
 
@@ -1912,7 +1942,7 @@ function applyControlNow(sel) {
     return value;
   }
   const patch = patchFor(field, el);
-  if (/Hotkey[s]?$/.test(field.path)) {
+  if (field.path !== 'gameOnlyHotkeys' && /Hotkey[s]?$/.test(field.path)) {
     saveHotkey(document, api, () => api.setConfig(patch)).then(ok => {
       if (!ok && field.kind === 'bool') el.checked = !value;
     });
@@ -2685,6 +2715,9 @@ async function applyMainState(s) {
       state.cfg.showOperations = s.config.showOperations;
       $('#quest-operations').hidden = s.config.showOperations !== true;
     }
+    for (const key of ['gameOnlyHotkeys', 'gameImeGuard', 'rememberRecognitionTab', 'routeExitOnlyHotkey']) {
+      if (Object.hasOwn(s.config, key)) state.cfg[key] = s.config[key];
+    }
     state.cfg.positionedShotDir = s.config.positionedShotDir;
     state.cfg.alwaysShowImport = s.config.alwaysShowImport;
   }
@@ -2890,6 +2923,7 @@ async function applyMainState(s) {
   if (s.miniHotkey !== undefined) state.miniHotkey = s.miniHotkey;
   if (s.routeToggleHotkey) state.routeToggleHotkey = s.routeToggleHotkey;
   if (s.routeCompleteHotkey) state.routeCompleteHotkey = s.routeCompleteHotkey;
+  if (s.routeExitOnlyHotkey) state.routeExitOnlyHotkey = s.routeExitOnlyHotkey;
   renderMiniHotkey();
   // 刚连上（含重连、渲染层重载后重新挂上）：把当前这张图上我画过的标注补发一遍。
   // 补发必须由渲染层做 —— 它手里才是实时的标注列表：主进程那份要等 600ms 防抖才收到，
@@ -5457,8 +5491,24 @@ async function qsActivateEntry(requestedMode) {
   await qsStartCapture();
 }
 
-async function qsOpen(requestedTab = 'task', requestedMode) {
-  const tab = Object.hasOwn(RECOGNITION_TABS, requestedTab) ? requestedTab : 'task';
+function qsOpeningTab(requestedTab) {
+  if (typeof requestedTab === 'string' && Object.hasOwn(RECOGNITION_TABS, requestedTab)) return requestedTab;
+  if (state.cfg?.rememberRecognitionTab === true) {
+    try {
+      const saved = localStorage.getItem('sunmap.questShot.tab');
+      if (Object.hasOwn(RECOGNITION_TABS, saved)) return saved;
+    } catch {}
+  }
+  return 'auto';
+}
+
+function qsRememberTab(tab) {
+  if (state.cfg?.rememberRecognitionTab !== true) return;
+  try { localStorage.setItem('sunmap.questShot.tab', tab); } catch {}
+}
+
+async function qsOpen(requestedTab, requestedMode) {
+  const tab = qsOpeningTab(requestedTab);
   const dlg = $('#quest-shot-dialog');
   if (!dlg || questShot.busy || questShot.switching || questShot.importing) return;
   if (dlg.open) {
@@ -5473,6 +5523,7 @@ async function qsOpen(requestedTab = 'task', requestedMode) {
     await qsActivateEntry(requestedMode);
     if (typeof dlg.show === 'function') dlg.show();
     else dlg.setAttribute('open', '');
+    qsRememberTab(tab);
   } catch (error) {
     qsTabStatus(`无法启动截图收集：${error.message || error}`);
     if (!dlg.open) dlg.show();
@@ -5521,6 +5572,7 @@ async function qsSwitchTab(tab, requestedMode) {
     questShot.files = [];
     qsRenderMode();
     await qsActivateEntry(requestedMode);
+    qsRememberTab(tab);
   } catch (error) { qsTabStatus(`无法切换识别类型：${error.message || error}`); }
   finally {
     questShot.switching = false;
@@ -6012,6 +6064,12 @@ async function qsDispatch(action) {
   }
   if (action === 'undo' && stage === 'applied') return qsCancel();
   if (action === 'review') return qsOpenReview(qsJobEntry(tab));
+  if (action === 'restart' && tab === 'stash' && stage === 'recognizing') {
+    const job = questShot.jobs.get('stash');
+    if (job?.phase !== 'ready' || !confirm('丢弃上一批未核对的仓库结果，重新开始收集截图？已记录的库存和截图原件会保留。')) return;
+    if (questShot.jobs.get('stash') !== job || !questShot.jobs.clear('stash')) return;
+    return qsDispatch('start');
+  }
   if (action === 'import' && stage === 'collecting') {
     questShot.importing = true;
     qsRenderMode();
@@ -6057,6 +6115,7 @@ function wireQuestShot() {
   questShot.renderShell = mountRecognitionShell($('#quest-shot-dialog'), questShot.jobs,
     window.AquaScanJobs.wireScanStatus, qsOpenReview, qsDispatch);
   questShot.jobs.onChange(entry => {
+    if (entry === 'stash') questShot.stash?.refreshCapture();
     if (entry === qsJobEntry(questShot.tab) && $('#quest-shot-dialog')?.open) qsUpdateActions();
   });
   try { qsRememberTaskMode(localStorage.getItem('aquamap.questShot.taskMode')); } catch {}
@@ -6082,7 +6141,7 @@ function wireQuestShot() {
   });
   api.onCollectionShot?.((tab, mode) => { void qsOpen(tab, mode); });
   const addBtn = $('#quest-shot-add');
-  if (addBtn) addBtn.addEventListener('click', qsOpen);
+  if (addBtn) addBtn.addEventListener('click', () => qsOpen());
   $('#story-scan')?.addEventListener('click', () => {
     storyClose();
     void qsOpen('story');
@@ -8726,22 +8785,43 @@ async function routeCommand(command, undoId) {
     routeActive ? clearTaskRoute() : startTaskRoute();
     return api.routeNotice(routeActive ? '顺路路线已开启' : '顺路路线已关闭');
   }
+  if (command === 'exit-only') {
+    if (!routeActive) return api.routeNotice('请先开启顺路路线');
+    const toggle = $('#route-exit-only');
+    toggle.click();
+    return api.routeNotice(toggle.checked ? '仅撤离已开启' : '已恢复任务路线');
+  }
   const progress = quest.byMode?.[quest.progressMode];
   if (!progress) return api.routeNotice('任务进度尚未就绪');
   quickBusy = true;
   try {
     if (command === 'undo') {
       if (!quickUndo || undoId !== quickUndo.id || quickUndo.progress !== progress ||
-          quickUndo.epoch !== state.questEpoch || !progress.completedObjectives.has(quickUndo.point.objectiveId)) return;
+          quickUndo.epoch !== state.questEpoch || quickUndo.point.mapId !== currentMapId()) return;
       const { point, before } = quickUndo;
+      if (point.peerOnly) {
+        if (routeStopDecisions.get(point.spawnKey) !== 'peer-skip') return;
+        routeStopDecisions.delete(point.spawnKey);
+        quickUndo = null;
+        renderTaskRoute();
+        return api.routeNotice('已恢复队友点位 · ' + point.label);
+      }
+      if (!progress.completedObjectives.has(point.objectiveId)) return;
       await setQuestItemSubmitted(point.taskId, point.objectiveId, before, true, true);
       quickUndo = null;
       renderTaskRoute();
       return api.routeNotice('已撤销 · ' + point.label);
     }
     if (command !== 'complete' || !routeActive) return api.routeNotice('请先开启顺路路线');
-    const point = quickObjective(quickStops.filter(p => !p.peerOnly), view.player, p => routeFloorKey(state.detail, p));
+    const point = quickObjective(quickStops, view.player, p => routeFloorKey(state.detail, p));
     if (!point || point.mapId !== currentMapId()) return api.routeNotice('路线中没有待完成的任务目标');
+    if (point.peerOnly) {
+      // 沿用本地点位排除表，不写任务进度，也不广播队友的完成状态。
+      if (!point.spawnKey) return;
+      quickUndo = { point, progress, id: ++quickId, epoch: state.questEpoch };
+      handleRouteStop(point, 'peer-skip');
+      return api.routeNotice('仅本机跳过 · ' + point.label, quickUndo.id);
+    }
     const obj = quest.tasksById.get(point.taskId)?.objectives?.find(o => o.id === point.objectiveId);
     if (!obj || progress.completedObjectives.has(obj.id) || blockPrestigeTask(point.taskId)) return;
     const record = { point, progress, before: objectiveCount(progress, obj), id: ++quickId, epoch: state.questEpoch };
@@ -8865,6 +8945,8 @@ function clearTaskRoute() {
   nextRouteStop = null;
   const endSelect = $('#route-end');
   endSelect.value = 'auto';
+  endSelect.options[0].textContent = '自动选择撤离点';
+  endSelect.title = '';
   routeOptions = [];
   delete endSelect.dataset.options;
   endSelect.options.length = 2;
@@ -8998,6 +9080,9 @@ function refreshRouteOptions() {
 
 function drawRoutePlan(plan, mapId) {
   quickStops = plan.points.slice(1);
+  // 自动规划会把终点计入总路程。让玩家看得到这次为何先往远处走。
+  const automatic = $('#route-end').options[0];
+  automatic.textContent = routeEnd === undefined && plan.end?.label ? '自动选择 · ' + plan.end.label : '自动选择撤离点';
   const next = plan.points[1];
   nextRouteStop = next?.spawnKey ? next : null;
   $('#route-progress').hidden = !nextRouteStop;
@@ -9009,7 +9094,7 @@ function drawRoutePlan(plan, mapId) {
     ? `下一站 ${next.label} · ${Math.round(plan.legs[0].distance)} 米 · 剩余直线 ${Math.round(plan.totalDistance)} 米 · ${travelText(view.speed, plan.legs[0].distance)}`
     : $('#route-exit-only').checked ? '仅撤离 · 暂无可规划的撤离点'
     : state.raidRole === 'scav' ? '当前为 Scav 局 · 暂无可规划的撤离点' : '本图暂无可规划的任务点或撤离终点';
-  status.title = `${status.textContent}。撤离条件以游戏内列表为准。`;
+  status.title = `${status.textContent}。① 为起点，按全程直线距离排序，未考虑水域、围墙和通行条件。撤离条件以游戏内列表为准。`;
   if (view.setRoute(plan, { onCancel: clearTaskRoute })) {
     const points = plan.points.map(({ x, z, y, floor, label }) => ({ x, z, y, floor, label }));
     const options = {};
@@ -9271,7 +9356,10 @@ function refreshQuests({ listOnly = false } = {}) {
   quest.hiddenObjectives, quest.carried, quest.expanded, quest.collapsedTraders, quest.openedMapGroups);
   if (lastQuestListRender?.signature === signature && lastQuestListRender.dump === quest.dump
       && lastQuestListRender.guides === quest.guides && (listOnly || lastQuestListRender.syncedMap)) return;
-  lastQuestListRender = { signature, dump: quest.dump, guides: quest.guides, syncedMap: !listOnly || quest.lastDrawn == null };
+  const restoreGroups = quest.expanded.size && lastQuestListRender?.mapId === nextMapId &&
+    lastQuestListRender?.mode === quest.progressMode ? rememberObjectiveGroups(list) : null;
+  lastQuestListRender = { signature, mapId: nextMapId, mode: quest.progressMode,
+    dump: quest.dump, guides: quest.guides, syncedMap: !listOnly || quest.lastDrawn == null };
 
   const tasks = quest.dump.tasks || [];
   const mapId = nextMapId;
@@ -9383,6 +9471,8 @@ function refreshQuests({ listOnly = false } = {}) {
     if (general.length) list.appendChild(questMapSection(null, general, mapId, true));
   }
   syncQuestColorStrips();
+  // 在恢复滚动位置之前展开，否则浏览器会按折叠后的高度截断 scrollTop。
+  restoreGroups?.();
   list.scrollTop = keepScroll;
   const taskCard = $('#info-card');
   if (taskCard?.querySelector('.quest-objectives') && taskCard.questDone !== questLine.done.has(taskCard.dataset.taskId)) {

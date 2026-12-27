@@ -27,11 +27,11 @@ test('主进程：窗口几乎全屏 + 复用 map.html', () => {
   assert.match(fn, /backgroundThrottling: false/, '没关后台节流');
 });
 
-test('开关：按一下开、再按一下关，快捷键可配且默认 F9', () => {
+test('开关：按一下开、再按一下关，快捷键可配且默认 F10', () => {
   const main = read('main.js');
   const fn = main.slice(main.indexOf('function toggleBigMap('), main.indexOf('function createMiniWindow'));
   assert.match(fn, /if \(bigmapAlive\(\)\) \{[\s\S]*?dismissBigMap\('再按一次'\)/, '再按一下没关');
-  assert.equal(require('../src/hotkey-enabled').MAP_HOTKEY_DEFAULTS.bigMapHotkey, 'F9');
+  assert.equal(require('../src/hotkey-enabled').MAP_HOTKEY_DEFAULTS.bigMapHotkey, 'F10');
   // 2026-11-26：action 接收 opts（字母热键会传 mouseLockedTrusted 跳过前台判断）
   assert.match(main, /applyHotkey\('bigMapHotkey', settings\.bigMapHotkey, MAP_HOTKEY_DEFAULTS\.bigMapHotkey, \(o\) => \{ toggleBigMap\(true, o\); \}\)/, '启动没注册');
   assert.match(main, /ipcMain\.handle\('bigmap:toggle'/, '没有 toggle IPC');
@@ -62,12 +62,12 @@ test('渲染层：?bigmap=1 藏外围界面 + Esc 关闭 + 顶栏按钮', () => 
   assert.match(html, /id="btn-bigmap"/, '顶栏没有大地图按钮');
 });
 
-test('旧版默认 M 和 F7 迁移至 F9，用户自定义键保留', () => {
+test('旧版默认 M 和 F7 迁移至 F10，用户自定义键保留', () => {
   const main = read('main.js');
   assert.match(main, /\['bigMapHotkey', defaults\.bigMapHotkey\],/, '没参与快捷键归一化');
   assert.match(main, /migrateMapHotkeys\(merged\)/);
   const { migrateMapHotkeys } = require('../src/hotkey-enabled');
-  for (const [key, expected] of [['M', 'F9'], ['F7', 'F9'], ['F10', 'F10']]) {
+  for (const [key, expected] of [['M', 'F10'], ['F7', 'F10'], ['F11', 'F11']]) {
     const cfg = { bigMapHotkey: key };
     migrateMapHotkeys(cfg);
     assert.equal(cfg.bigMapHotkey, expected);
@@ -87,7 +87,7 @@ test('快捷键使用只读窗口状态助手，并维持前台判断及未知�
   const reads = [], registrations = [], opens = [], closed = [];
   let fg = false, focused = false, raid = false, alive = false, helpers = 0;
   const ctx = vm.createContext({
-    process: { platform: 'win32' }, path, __dirname: ROOT, app: { isPackaged: false }, appLog() {},
+    VERIFY_QUIET:false, settings:{}, state:{}, process: { platform: 'win32' }, path, __dirname: ROOT, app: { isPackaged: false }, appLog() {},
     require: (name) => {
       assert.strictEqual(name, './src/window-state.local');
       return { createWindowState: ({ executable }) => {
@@ -117,7 +117,7 @@ test('快捷键使用只读窗口状态助手，并维持前台判断及未知�
   await ctx.syncSystemHotkeysForForeground();
   fg = null;
   await ctx.syncSystemHotkeysForForeground();
-  assert.deepStrictEqual(registrations, [['register', 'F7'], ['register', 'Shift+F7']]);
+  assert.deepStrictEqual(registrations, [['register', 'F7'], ['register', 'Shift+F7'], ['unregister','F7'], ['unregister','Shift+F7']]);
   assert.strictEqual(await ctx.toggleBigMap(true), false);
   raid = true; focused = true;
   await ctx.syncSystemHotkeysForForeground();
@@ -126,6 +126,9 @@ test('快捷键使用只读窗口状态助手，并维持前台判断及未知�
   focused = false;
   assert.strictEqual(await ctx.toggleBigMap(true), true);
   fg = false;
+  await ctx.syncSystemHotkeysForForeground();
+  assert.equal(registrations.length, 4);
+  ctx.settings.gameOnlyHotkeys = false;
   await ctx.syncSystemHotkeysForForeground();
   assert.deepStrictEqual(registrations, [['register', 'F7'], ['register', 'Shift+F7'], ['unregister', 'F7'], ['unregister', 'Shift+F7'], ['register', 'F7'], ['register', 'Shift+F7']]);
   const count = reads.length;
@@ -209,7 +212,7 @@ test('大地图开着时按 F7 必须能关（关闭要排在前台判断之前�
 
 test('设置页的大地图快捷键要回填（否则是个空黑框）', () => {
   const js = read('renderer/map.js');
-  assert.match(js, /\$\('#set-bigmap-hotkey'\)\.value = c\.bigMapHotkey \|\| 'F9';/, '没有回填当前值');
+  assert.match(js, /\$\('#set-bigmap-hotkey'\)\.value = c\.bigMapHotkey \|\| 'F10';/, '没有回填当前值');
 });
 
 // ── 2026-12-01：大地图常驻（用户："可以一直隐藏，而不是按下再渲染窗口，对吧？"）──

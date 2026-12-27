@@ -87,6 +87,8 @@ for (const [tab, meta] of Object.entries(RECOGNITION_TABS)) {
 }
 
 test('后台作业不会覆盖当前核对，剧情无勾选只显示关闭', () => {
+  assert.deepEqual(footerActions('stash', 'recognizing', {ready:true}).map(a=>a.id),['restart','close','review']);
+  assert.ok(footerActions('stash', 'recognizing', {ready:true,busy:true}).every(a=>a.disabled));
   const sequence = [{}, { capturing: true }, { pending: true }, { stage: 'review', pending: true }, { stage: 'applied' }];
   assert.deepEqual(sequence.map(recognitionState), ['idle', 'collecting', 'recognizing', 'review', 'applied']);
   assert.equal(recognitionState({ stage: 'recognizing', pending: false }), 'idle');

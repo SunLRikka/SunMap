@@ -20,6 +20,81 @@ const overlay = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'quests-overl
 const dump = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'quests-dump.json'), 'utf8'));
 const mapsDump = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'maps-dump.json'), 'utf8'));
 
+test('任务快照跨页面间隔至少三秒，暂时失败退避，限流或繁忙立即停止', async () => {
+  const { createWikiReader } = require('../tools/fetch-quests-overlay');
+  for (const status of [429, 503]) {
+    const waits = [], codes = [200, 502, 200, status];
+    const read = createWikiReader(async () => new Response('page', { status: codes.shift() }), ms => waits.push(ms));
+    assert.equal(await read('list'), 'page');
+    assert.equal(await read('detail'), 'page');
+    await assert.rejects(read('map'), /暂停抓取/);
+    assert.deepEqual(waits, [3000, 6000, 3000]);
+  }
+});
+
+test('新赛季补录物品用中文名，上游已有的名称不被覆盖', () => {
+  const knife = overlay.tasks.find(t => t.name.endsWith(' - The Mark')).objectives[0].itemIds[0];
+  const box = overlay.tasks.find(t => t.name === 'No One Walks Away from This Business').objectives[2].item;
+  const snapshot = { items: {}, tasks: [] };
+  questsData.applyQuestsOverlay(snapshot, path.join(ROOT, 'data'));
+  assert.equal(snapshot.items[knife], '杀手的刀');
+  assert.equal(snapshot.items[box], 'Ragman 的货箱');
+  snapshot.items[knife] = '上游物品名';
+  questsData.applyQuestsOverlay(snapshot, path.join(ROOT, 'data'));
+  assert.equal(snapshot.items[knife], '上游物品名');
+});
+
+test('1.4 任务跨图点位、前置、指示器、埋藏和击杀数量', () => {
+  const line = overlay.tasks.filter(t => t.name.startsWith('The Guiding Hand - '));
+  const ragman = overlay.tasks.find(t => t.name === 'No One Walks Away from This Business');
+  assert.equal(line.length, 6);
+  assert.ok(line.every(t => t.wiki.startsWith('https://escapefromtarkov.fandom.com/wiki/')));
+  const trails = line.find(t => t.name.endsWith('Trails'));
+  assert.equal(line.filter(t => t.requires.includes(trails.id)).length, 4);
+  assert.equal(new Set(trails.objectives.flatMap(o=>o.maps)).size,3);
+  const objectives = [...line,ragman].flatMap(t=>t.objectives);
+  assert.equal(objectives.length,20);
+  const locations = objectives.flatMap(o => [...o.zones,...o.spots]);
+  assert.equal(locations.length,12);
+  assert.ok(locations.every(p => [p.x, p.y, p.z].every(Number.isFinite)));
+  assert.ok(objectives.flatMap(o => o.zones).every(p => p.bottom < p.y && p.top > p.y));
+  assert.equal(new Set(locations.map(p => [p.map,p.x,p.z].join('/'))).size,12);
+  assert.deepEqual(objectives.filter(o=>o.type==='shoot').map(o=>o.count).sort((a,b)=>a-b),[2,3,3,3,3,10]);
+  assert.deepEqual(ragman.objectives.slice(0,2).map(o=>[o.type,o.itemTotal]),[['mark',1],['mark',1]]);
+  assert.equal(ragman.objectives[2].requiredKeys[0].length,1);
+  assert.equal(ragman.objectives[2].item,ragman.objectives[3].item);
+  assert.equal(line.flatMap(t=>t.objectives).filter(o=>o.type==='plantItem' && o.itemTotal===1).length,3);
+});
+
+test('中文 Wiki 多标记链接按说明、楼层和坐标区分同图任务点', () => {
+  const {parseDetail,objectiveMarkers} = require('../tools/fetch-quests-overlay');
+  const id='a'.repeat(24), b='b'.repeat(24);
+  const [card] = parseDetail('<div class="task-og-card"><div class="task-og-name">目标</div>' +
+    '<a href="/map/'+id+'?marker='+id+'%2C'+b+'"></a><div data-floor-key="1">' +
+    '<span data-marker-x="1" data-marker-y="2"></span><span data-marker-x="3" data-marker-y="4"></span>').cards;
+  assert.equal(card.mapId,id);
+  assert.deepEqual(objectiveMarkers(card),[]);
+  const marker={id:b,description:'目标\n需钥匙',floor_key:'1',x:3,y:4};
+  assert.deepEqual(objectiveMarkers(card,[marker,{...marker,id,x:1,y:2,description:'其他'}]),[{x:3,y:4}]);
+  assert.deepEqual(objectiveMarkers(card,[{...marker,floor_key:'2'}]),[]);
+});
+
+test('室外目标用同层最近标定点估算高度，缺少高度时不写入无效范围', () => {
+  const { buildZone } = require('../tools/fetch-quests-overlay');
+  const entry = mapsDump.maps.find(m => m.detail.key === 'woods');
+  const [x, z] = entry.detail.bounds[0];
+  const cal = { width: 20, height: 30, transform: () => ({ x, z }), validation: [
+    { sourceFloor: '-1', x, z, y: -8 }, { sourceFloor: '1', x: x + 10, z, y: 1 },
+    { sourceFloor: '1', x: x + 2, z, y: 5 },
+  ] };
+  const skipped = [];
+  const zone = () => buildZone(entry, cal, '1', 2, 3, 20, 30, skipped, '森林');
+  assert.deepEqual([zone().bottom, zone().y, zone().top], [3, 5, 7]);
+  cal.validation = [];
+  assert.equal(zone(), null);
+  assert.match(skipped[0], /高度/);
+});
+
 test('补录层合并：追加 + 按任务名去重 + 幂等', () => {
   const d1 = JSON.parse(JSON.stringify(dump));
   const before = d1.tasks.length;

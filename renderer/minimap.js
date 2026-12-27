@@ -374,7 +374,7 @@ function renderRadarGuide(state) {
   guideMarker.hidden = true;
   if (!activeGuide) return;
   guidePanel.dataset.position = config.miniGuidePosition || 'top';
-  guidePanel.style.setProperty('--guide-width', (config.miniGuideSize || 54) + '%');
+  guidePanel.style.setProperty('--guide-width', (config.miniGuideSize || 78) + '%');
   if (guideImage.getAttribute('src') !== guide.src) {
     guideImage.hidden = guideEmpty.hidden = true;
     if (!guide.src) {

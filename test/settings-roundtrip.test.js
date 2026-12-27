@@ -59,7 +59,7 @@ function paint(cfg) {
     s: { config: cfg, displays: [{ id: 42 }] },
   });
   for (const name of ['renderIgnoredItems', 'renderManualPrices', 'renderGameModeNow', 'syncModeButtons',
-    'syncCarryPreferences', 'applyMiniSettingsDisabled', 'renderOcrHotkey', 'renderMiniHotkey',
+    'refreshImeGuard', 'syncCarryPreferences', 'applyMiniSettingsDisabled', 'renderOcrHotkey', 'renderMiniHotkey',
     'syncAppearance', 'renderPlayerSettings', 'renderHideoutLevels', 'renderRoomStatus', 'renderRoomColors',
     'refreshServerStatus', 'syncRangeVals', 'showSettingsPage']) ctx[name] = () => {};
   vm.runInContext(part(map, 'function openSettings()', '\n}\n') + '\n}\n' +
@@ -77,7 +77,7 @@ function sample(field, initial, dir) {
     miniGuidePosition: 'left', miniShape: 'square', miniDisplayId: '42', miniAvoidStyle: 'fade', miniAvoidKey: 'P',
     miniPlayerStyle: 'avatar', backpackStrategy: 'average', backpackSort: 'advice-asc', 'room.pass': ' keep spaces ',
     'room.url': 'localhost', 'room.roomId': 'room-test', 'room.nick': '测试',
-    ocrHotkey: 'F9', miniHotkey: 'F10', routeToggleHotkey: 'Alt+Y', routeCompleteHotkey: 'Alt+U',
+    ocrHotkey: 'F4', routeExitOnlyHotkey: 'Alt+I', miniHotkey: 'F2', routeToggleHotkey: 'Alt+Y', routeCompleteHotkey: 'Alt+U',
     bigMapHotkey: 'M', miniSizeUpHotkey: 'F11', miniSizeDownHotkey: 'F12',
   };
   if (field.kind === 'bool') return !(initial ?? field.fallback);
@@ -283,6 +283,25 @@ test('地图交互阈值的出厂值、异常旧档、边界和独立补丁往�
       assert.equal(controls(field.sel).value, field[edge], field.sel);
     }
   }
+});
+
+test('雷达参考图旧默认宽度只升级一次，自选宽度保留，前台限制和页签记忆可持久切换', async t => {
+  const dir = freshDir(t);
+  const file = path.join(dir, 'settings.json');
+  fs.writeFileSync(file, JSON.stringify({ miniGuideSize: 65 }));
+  assert.equal(boot(dir).settings.miniGuideSize, 65);
+  fs.writeFileSync(file, JSON.stringify({ miniGuideSize: 54 }));
+  const app = boot(dir);
+  assert.equal(app.settings.miniGuideSize, 78);
+  assert.equal(app.settings.gameOnlyHotkeys, true);
+  assert.equal(app.settings.gameImeGuard, false);
+  assert.equal(app.settings.rememberRecognitionTab, false);
+  app.apply({ miniGuideSize: 54, gameOnlyHotkeys: false, rememberRecognitionTab: true });
+  await app.writer.pump();
+  const saved = boot(dir).settings;
+  assert.equal(saved.miniGuideSize, 54);
+  assert.equal(saved.gameOnlyHotkeys, false);
+  assert.equal(saved.rememberRecognitionTab, true);
 });
 
 test('旧雷达默认键只迁移一次，重新指定主键盘后仍与引导设置一起保留', async t => {

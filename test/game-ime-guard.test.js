@@ -1,0 +1,93 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { PassThrough } = require('node:stream');
+const { EventEmitter } = require('node:events');
+const { createHash } = require('node:crypto');
+const { createGameImeGuard, REPO } = require('../src/game-ime-guard');
+
+async function setup(t, platform = 'win32') {
+  const directory = await fs.mkdtemp(path.join(__dirname, 'ime-test-'));
+  const data = Buffer.from('test payload');
+  const release = { version:'test', size:data.length, sha256:createHash('sha256').update(data).digest('hex') };
+  const state = { downloads:0, children:[], bytes:data, status:200,
+    file:path.join(directory,'optional','TarkovImeGuard-test.exe') };
+  const guard = createGameImeGuard({directory,platform,release,
+    async request(url, {signal}) {
+      assert.equal(url, REPO + '/releases/download/vtest/TarkovImeGuard.exe');
+      assert.ok(signal);
+      state.downloads++;
+      return {ok:state.status === 200, status:state.status, body:[state.bytes]};
+    },
+    launch(file, args, opts) {
+      assert.equal(file, state.file);
+      assert.deepEqual(args, ['--stdio']);
+      assert.equal(opts.windowsHide,true);
+      const proc = Object.assign(new EventEmitter(), {stdin:new PassThrough(), stdout:new PassThrough(),
+        kill() { this.stopped=true; this.stdout.end(); }});
+      state.children.push(proc);
+      return proc;
+    }
+  });
+  t.after(async () => { guard.stop(); await fs.rm(directory,{recursive:true,force:true}); });
+  return {guard,state};
+}
+
+test('未下载、关闭、非 Windows 均不联网或启动，安装单飞且独立于启用', async t => {
+  const {guard,state} = await setup(t);
+  await guard.sync(false);
+  await guard.sync(true);
+  assert.equal(state.downloads,0);
+  assert.equal((await guard.status()).installed,false);
+  const results = await Promise.all([guard.install(),guard.install()]);
+  assert.ok(results.every(s => s.installed && !s.running));
+  await guard.install();
+  assert.equal(state.downloads,1);
+  assert.equal(state.children.length,0);
+  const other = await setup(t,'linux');
+  await assert.rejects(other.guard.install(),/Windows/);
+  assert.equal(other.state.downloads,0);
+});
+
+test('下载大小、摘要或 HTTP 异常均不落盘，启动前再次校验', async t => {
+  const {guard,state} = await setup(t);
+  const valid = state.bytes;
+  state.status=503;
+  await assert.rejects(guard.install(),/503/);
+  state.status=200;
+  for (const bytes of [Buffer.alloc(valid.length + 1), Buffer.alloc(valid.length), valid.subarray(1)]) {
+    state.bytes=bytes;
+    await assert.rejects(guard.install(),/大小|校验/);
+    await assert.rejects(fs.access(state.file));
+  }
+  state.bytes=valid;
+  await guard.install();
+  await fs.writeFile(state.file,Buffer.alloc(valid.length));
+  await guard.sync(true);
+  assert.equal(state.children.length,0);
+  assert.equal((await guard.status()).installed,false);
+});
+
+test('取消待启动、握手、主动停止和意外退出均不留下助手', async t => {
+  const {guard,state} = await setup(t);
+  await guard.install();
+  const pending=guard.sync(true);
+  guard.stop();
+  await pending;
+  assert.equal(state.children.length,0);
+  await guard.sync(true);
+  await guard.sync(true);
+  assert.equal(state.children.length,1);
+  const child=state.children[0];
+  child.stdout.write('ready\n');
+  await new Promise(resolve=>setTimeout(resolve,450));
+  assert.equal(child.stdin.read()?.toString(),'check\n');
+  await guard.sync(false);
+  assert.ok(child.stopped);
+  await guard.sync(true);
+  state.children[1].emit('exit',1);
+  const info=await guard.status();
+  assert.ok(!info.running && info.failed);
+});

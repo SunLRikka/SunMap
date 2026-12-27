@@ -98,12 +98,13 @@ async function run() {
     const showing = 'document.querySelector("#mini-guide").hidden === false && document.querySelector("#mini-guide-image").naturalWidth > 0';
     assert.ok(await waitFor(() => radar(showing)), '攻略图片加载失败');
     assert.ok(await radar('!document.querySelector("#mini-guide-marker").hidden'), '未绘制刷点位置');
-    for (const [miniSize, miniGuideSize, miniGuidePosition] of [[180,40,'left'], [180,88,'bottom'], [320,54,'top']]) {
+    for (const [miniSize, miniGuideSize, miniGuidePosition] of [[180,40,'left'], [180,88,'bottom'], [320,54,'top'], [320,78,'top']]) {
       await ev('api.setConfig(' + JSON.stringify({miniSize,miniGuideSize,miniGuidePosition}) + ')');
       assert.ok(await waitFor(() => radar(`(() => {
         const panel = document.querySelector('#mini-guide');
         const rect = panel.getBoundingClientRect();
         return Math.abs(innerWidth - ${miniSize}) <= 1 && Math.abs(rect.width / innerWidth - ${miniGuideSize}/100) < .01 &&
+          (${miniGuideSize} !== 78 || (rect.bottom <= innerHeight / 2 - 8 && panel.querySelector('img').clientWidth > 235)) &&
           panel.dataset.position === '${miniGuidePosition}' && rect.top >= 0 && rect.bottom <= innerHeight &&
           rect.left >= 0 && rect.right <= innerWidth && panel.scrollWidth <= panel.clientWidth &&
           [...panel.querySelectorAll('button')].every(b => b.scrollWidth <= b.clientWidth && b.scrollHeight <= b.clientHeight);
@@ -116,8 +117,17 @@ async function run() {
         card.querySelector('[data-command=guide-prev]').hidden &&
         !card.querySelector('[data-command=guide-point]').disabled && card.scrollWidth <= card.clientWidth;
     })()`)), '攻略图位置、宽度、按钮未联动');
+    await ev("api.setConfig({miniGuidePrev:true})");
+    assert.ok(await waitFor(() => radar("!!document.querySelector('[data-command=guide-prev]:enabled:not([hidden])')")),
+      '上一图按钮没有恢复');
     const current = () => ev('api.getState().then(s => s.miniGuide?.spawnKey)');
     const first = await current();
+    const index = () => ev('api.getState().then(s => s.miniGuide?.index)');
+    const initial = await index();
+    await radar("document.querySelector('[data-command=guide-next]').click()");
+    assert.ok(await waitFor(async () => (await index()) !== initial), '下一图未切换');
+    await radar("document.querySelector('[data-command=guide-prev]').click()");
+    assert.ok(await waitFor(async () => (await index()) === initial), '上一图未恢复');
     await radar("document.querySelector('[data-command=guide-point]').click()");
     assert.ok(await waitFor(async () => { const key = await current(); return key && key !== first; }), '换点失败');
     const second = await current();

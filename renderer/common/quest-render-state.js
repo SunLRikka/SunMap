@@ -13,3 +13,16 @@ export function roomQuestRenderSignature(room, peers) {
 export function questListRenderSignature(state, filters, ...sets) {
   return JSON.stringify([state, filters, sets.map(sorted)]);
 }
+
+// 进度保存后整张列表可能因筛选而重建。只恢复原先打开的组，不能把另一任务的同名地图一起展开。
+export function rememberObjectiveGroups(list) {
+  const key = group => JSON.stringify([group.closest('.quest-objectives').dataset.taskId,
+    group.dataset.mapId, group.dataset.completed]);
+  const opened = new Set(Array.from(list.querySelectorAll('.quest-objective-map-group[open]'), key));
+  return () => {
+    if (!opened.size) return;
+    for (const group of list.querySelectorAll('.quest-objective-map-group')) {
+      if (opened.has(key(group))) group.open = true;
+    }
+  };
+}

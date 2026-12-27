@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld('api', {
   getUpdateMirrors: () => ipcRenderer.invoke('update:mirrors'),
   getConfigDefaults: () => ipcRenderer.invoke('config:defaults'),
   getConfig: () => ipcRenderer.invoke('config:get'),
+  imeGuardStatus: () => ipcRenderer.invoke('ime-guard:status'),
+  installImeGuard: () => ipcRenderer.invoke('ime-guard:install'),
   checkGameInput: () => ipcRenderer.invoke('input-health:check'),
   scanGameInput: () => ipcRenderer.invoke('input-health:scan'),
   setExperimentalScreenshot: enabled => ipcRenderer.invoke('screenshots:experimental', enabled),

@@ -1417,9 +1417,16 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 }
 
 /* ---------- 本图要带（任务栏最底端的汇总条） ---------- */
-/* 常驻在列表下面、不随列表滚动：flex:0 0 auto + 自己的滚动区，列表再长也挤不掉它 */
+/* 两张清单先按内容分配高度，只有都放得下时才给中间的看板娘留空间。 */
+.quest-content {
+  flex: 1 1 0; min-height: 0;
+  display: grid; grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, max-content) minmax(0, 1fr) minmax(0, max-content);
+}
+.quest-content > .mascot-space { grid-row: 2; }
 .quest-carry {
-  flex: 0 0 auto; border-top: 1px solid var(--line);
+  grid-row: 3; display: flex; flex-direction: column; min-height: 0; overflow-y: auto;
+  border-top: 1px solid var(--line);
   background: rgba(13, 17, 24, 0.98);
 }
 .quest-carry.hidden { display: none; }
@@ -1434,8 +1441,8 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .qcarry-switches { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; padding: 3px 6px; }
 .qcarry-switches label { cursor: pointer; }
 .qcarry-body {
-  display: grid; gap: 4px; padding: 0 10px 8px;
-  max-height: 132px; overflow: auto;
+  display: grid; align-content: start; gap: 4px; padding: 0 10px 8px;
+  min-height: 0; overflow: auto;
 }
 .qcarry-body.hidden { display: none; }
 .qcarry-row { display: flex; gap: 6px; align-items: baseline; }
@@ -1660,7 +1667,7 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
 .op-review { display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: 6px; margin-block: 9px; padding-block: 6px; border-top: 1px solid var(--line); }
 .op-review input[type=text] { min-width: 0; width: 100%; grid-column: span 2; }
 .op-review textarea { grid-column: 1/-1; width: 100%; min-width: 0; font-family: inherit; line-height: 1.5; resize: vertical; }
-.quest-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 0 6px 10px; }
+.quest-list { grid-row: 1; min-height: 0; overflow-y: auto; padding: 0 6px 10px; }
 .quest-foot {
   padding: 6px 10px; border-top: 1px solid var(--line);
   font-size: 11px; color: var(--muted);
@@ -1698,6 +1705,8 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
    `contain-intrinsic-size: auto 56px` 的 auto 是必须的：它会记住这一行上一次
    真正渲染出来的高度，展开过明细的高行不会在滚回来时先按 56px 占位再跳一下。 */
 .quest-row { border-radius: 6px; margin: 1px 0; content-visibility: auto; contain-intrinsic-size: auto 56px; }
+/* 重建列表时，按 56px 占位高度恢复滚动会跳回顶部。只让已展开的任务立即参与实际高度计算。 */
+.quest-row:has(> .quest-detail) { content-visibility: visible; }
 .quest-row:hover { background: rgba(255,255,255,0.045); }
 .quest-row.checked { background: rgba(34,211,238,0.10); }
 .quest-row.hot { box-shadow: inset 0 0 0 1px var(--accent); }
@@ -2420,8 +2429,9 @@ body.bigmap #st-role { display:none; }
 .quest-obj-count { font-variant-numeric: tabular-nums; color: var(--text); }
 .qi-partial-value, .quest-obj-count input { width: 5.5em; font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; padding: 3px 4px; }
 .qi-partial-value:focus, .quest-obj-count input:focus { outline: 1px solid var(--accent); }
-.quest-carry-only > :is(#quest-restore, .quest-head, .quest-tools, .quest-operations, .quest-list, .mascot-space, .quest-foot) { display: none; }
-.quest-carry-only .qcarry-body { max-height: 65vh; }
+.quest-carry-only > :is(#quest-restore, .quest-head, .quest-tools, .quest-operations, .quest-foot),
+.quest-carry-only .quest-content > :is(.quest-list, .mascot-space) { display: none; }
+.quest-carry-only .quest-content { grid-template-rows: 0 0 minmax(0, 1fr); }
 #qcarry-head { flex-wrap: wrap; }
 #qcarry-details { width: min(900px, calc(100vw - 32px)); max-height: calc(100vh - 32px); }
 #qcarry-details header { display: flex; align-items: start; justify-content: space-between; gap: 16px; }

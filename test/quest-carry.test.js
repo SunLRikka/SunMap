@@ -331,8 +331,9 @@ test('接线：底栏挂在任务列表最下面、每次 refreshQuests 都重�
   const css = read('renderer/map.css');
   assert.ok(css.includes('.quest-carry'), '缺少 .quest-carry 样式');
   assert.ok(css.includes('.qcarry-chip'), '缺少物品/钥匙小标签样式');
-  assert.ok(/\.quest-carry \{[\s\S]{0,160}?flex: 0 0 auto/.test(css), '底栏不能被列表挤走');
-  assert.ok(/\.qcarry-body \{[\s\S]{0,160}?max-height/.test(css), '清单太长要自己滚，别把面板撑爆');
+  assert.match(css, /\.quest-content \{[^}]*grid-template-rows:\s*minmax\(0, max-content\) minmax\(0, 1fr\) minmax\(0, max-content\)/);
+  assert.match(css, /\.qcarry-body \{[^}]*overflow: auto/, '清单过长时单独滚动');
+  assert.doesNotMatch(css, /\.qcarry-body \{[^}]*max-height:/, '清单有空位时应继续展开');
 });
 
 
