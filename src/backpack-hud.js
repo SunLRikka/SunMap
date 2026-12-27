@@ -48,9 +48,10 @@ function backpackDismissKey(code, keys, settings, altKey = false) {
 function visibleInventory(payload, display) {
   if (!Array.isArray(payload.rows)) return payload;
   const ignored = new Set(Array.isArray(display?.backpackIgnored) ? display.backpackIgnored : []);
-  const rows = payload.rows.map(row => row.insuredLow
-    ? { ...row, advice: display?.backpackIgnoreInsured ? 'value' : 'low' } : row)
-    .filter(row => !ignored.has(row.itemId) && display?.backpackFilters?.[row.advice] !== false);
+  // 忽略物品会扣除估价。类别勾选只改变列表和格子，否则只勾「待确认」时已识别物品会被算成 0。
+  const inventory = payload.rows.filter(row => !ignored.has(row.itemId)).map(row => row.insuredLow
+    ? { ...row, advice: display?.backpackIgnoreInsured ? 'value' : 'low' } : row);
+  const rows = inventory.filter(row => display?.backpackFilters?.[row.advice] !== false);
   if (rows.length === payload.rows.length && !payload.rows.some(r => r.insuredLow)) return payload;
   const totals = { knownValue: 0, pricedRows: 0, unresolvedRows: 0, keepRows: 0, lowRows: 0 };
   for (const row of rows) {
@@ -59,7 +60,11 @@ function visibleInventory(payload, display) {
     if (row.advice === 'keep') totals.keepRows++;
     if (row.advice === 'low') totals.lowRows++;
   }
-  return { ...payload, rows, totals };
+  const summary = inventory.length === rows.length ? {} : {
+    inventoryRows: inventory.length,
+    inventoryValue: inventory.reduce((sum, row) => sum + (Number.isFinite(row.totalPrice) ? row.totalPrice : 0), 0),
+  };
+  return { ...payload, rows, totals, ...summary };
 }
 
 function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, gridUrl, channel, log, isGameForeground }) {

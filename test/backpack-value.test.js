@@ -38,6 +38,25 @@ function gameFrame() {
   return { image: { width, height, pixels }, h, v, rect, label, pockets, loot, pixel };
 }
 
+test('胸挂上下独立口袋有窄缝，上一格底边不能吞掉下一瓶水', () => {
+  const { image, rect, pockets, label } = gameFrame();
+  pockets(875, 386);
+  rect(1242, 61, 86, 84);
+  rect(1242, 152, 86, 168);
+  label(1242, 152);
+  const rig = detectBackpackRegions(image, { inRaid:true }).regions.filter(r => r.source === 'rig');
+  assert.deepEqual(rig.flatMap(r => detectStashSlots(image, r)).map(s => [s.x,s.y,s.cols,s.rows]), [[1242,152,1,2]]);
+});
+
+test('低价吃喝不标低价，药品仍按价分类，任务、自留与待核对优先', () => {
+  const item = { ...plainItem, types:['provisions'], propsType:'ItemPropertiesFoodDrink' };
+  assert.equal(rowOf({}, { item }).advice, 'food');
+  assert.equal(rowOf({ threshold:0 }, { item }).advice, 'food');
+  assert.equal(rowOf({ protect:()=>true }, { item }).advice, 'keep');
+  assert.equal(rowOf({ mode:'pvps' }, { item }).advice, 'review');
+  assert.equal(rowOf({}, { item:{ ...item, propsType:'ItemPropertiesMedKit' } }).advice, 'low');
+});
+
 test('ROI separates ordinary view, stash, own sections, and positively identified right loot', () => {
   const { image, pockets, rect, h, loot } = gameFrame();
   assert.deepEqual(detectBackpackRegions(image), { status: 'none', regions: [] });
@@ -206,6 +225,26 @@ function projectCard(pixel, box, item, pad = 0) {
     pixel(box.x + x, box.y + y, mark ? [222, 222, 222] : [pixels[i] * .9, pixels[i + 1] * .9 + 3, pixels[i + 2] * .9]);
   }
 }
+
+test('背包短标签结合占格、特殊槽、口袋热键和本地图标，模糊图标不猜', async () => {
+  const { image, pixel, label } = gameFrame();
+  const { byText } = require('../src/econ-index').buildEconIndex(require('../data/economy-dump.json'));
+  const regions = ['pockets','special2','backpack','backpack','backpack','backpack'].map((source,i) => ({
+    source:i === 1 ? 'equipment' : source, cell:84, x:100 + 100 * i, y:100, cols:1, rows:i > 2 ? 2 : 1, w:84, h:i > 2 ? 168 : 84,
+    ...(i === 1 ? { equipmentTypes:['specialSlot'], container:source } : {}),
+  }));
+  for (const r of regions) label(r.x,r.y);
+  projectCard(pixel, regions[3], byText.get('碱')[0]);
+  const { rows } = await analyzeBackpackImage({ ...image, byText, mode:'pve', getNeeds:emptyNeeds,
+    detection:{status:'inventory', regions, slots:regions.map(r => [r])},
+    ocrBox:({x,h}) => [x >= 130 ? '军用绷带' : '带\n8', h > 30 ? '绿色信号\n26×75' : '绿色信号',
+      'H202', '刷', '刷', '绿色信号 26×75'][Math.floor(x/100)-1] });
+  assert.match(rows[0].name, /军用绷带/);
+  assert.match(rows[1].name, /RSP-30/);
+  assert.match(rows[2].name, /双氧水/);
+  assert.equal(rows[3].itemId, byText.get('碱')[0].id);
+  assert.deepEqual(rows.slice(4).map(row=>row.advice), ['review','review']);
+});
 
 test('同简称 M856A1 两格散装各读取一次数量，包装按件估值，耐久数字不冒充堆叠', async () => {
   const { image, pockets, rect, pixel, label } = gameFrame();

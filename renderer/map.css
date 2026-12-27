@@ -459,6 +459,14 @@ body.bigmap #route-summary { margin-top: 68px; }
   display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; min-width: 0;
 }
 .legend-head button { padding: 2px 6px; font-size: 11px; }
+#legend-destination:not([hidden]) { display: grid; gap: 5px; margin-bottom: 8px; }
+#legend-destination select { width: 100%; min-width: 0; font-size: 12px; }
+#legend-destination > div, .marker-directions, #route-markers:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px; }
+#route-markers { max-height: 5em; overflow-y: auto; }
+#route-markers button { max-width: 18em; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+#legend-destination button, .marker-directions button { font-size: 11px; padding: 3px 6px; }
+.marker-directions { margin-top: 6px; }
+#route-summary.direct > :is(#route-available, #route-members, #route-faction, #route-end, label, #route-reset-stops) { display: none; }
 .legend-section { margin-bottom: 10px; }
 .legend-title { font-size: 12px; color: var(--muted); margin: 4px 0; }
 /* 大类组头：一个批量开关（左） + 组名 + "已开/总数" + 文字开关 "Aa"（右） */
@@ -1821,7 +1829,7 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
   background: var(--bg); color: var(--text); font: inherit; font-size: 11px;
 }
 .qi-search { flex: 1 1 105px; }
-.qi-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 5px; max-height: min(36vh, 340px); overflow-y: auto; overscroll-behavior: contain; }
+.qi-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 5px; max-height: min(36vh, 340px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .qi-item { display: grid; align-content: start; min-width: 0; gap: 5px; padding: 6px; border: 1px solid var(--line); border-radius: 5px; }
 .qi-heading { display: flex; min-width: 0; align-items: center; gap: 5px; }
 .qi-icon { width: 24px; height: 24px; flex: none; object-fit: contain; }
@@ -1840,6 +1848,8 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
 .qi-adjust { min-width: 20px; min-height: 20px; padding: 0 3px; }
 .qi-adjust:disabled { opacity: .45; }
 .qi-submit { display: inline-flex; gap: 3px; align-items: center; font-size: 11px; white-space: nowrap; }
+.qi-submission { display: flex; align-items: center; flex-basis: 100%; gap: 7px; min-height: 24px; }
+.qi-submission:has(.qi-submit[hidden]) { display: none; }
 .qi-submitted { margin: 0; }
 .qi-filters[hidden], .qi-item[hidden], .qi-submit[hidden], .qi-partial[hidden], .qi-icon[hidden], .qi-purchases[hidden] { display: none; }
 .qi-status:not(:empty), .qi-no-matches { margin-top: 3px; color: var(--muted); font-size: 11px; }

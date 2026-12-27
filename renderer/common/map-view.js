@@ -115,7 +115,7 @@ export const MARKER_GROUPS = {
   hazard: { label: '危险', color: '#f472b6' },
   weapon: { label: '固定武器', color: '#94a3b8' },
   fieldPassage: { label: '实测通道', color: '#67e8f9' },
-  fieldHoliday: { label: '节日点位', color: '#fda4af' },
+  fieldHoliday: { label: '圣诞树', color: '#fda4af' },
   loose: { label: '散落物资', color: '#facc15' },
   wikiDoll: { label: '玩偶刷点', color: '#f0abfc' },
   sniperScav: { label: '狙击手 Scav', color: '#fda4af' },

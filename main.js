@@ -8431,7 +8431,7 @@ function setupIpc() {
     broadcast({});
   });
   ipcMain.on('backpack-value:filter', (event, key, checked) => {
-    if (!backpackHud.sentByHud(event) || !['keep','low','review','value'].includes(key) || typeof checked !== 'boolean') return;
+    if (!backpackHud.sentByHud(event) || !['keep','food','low','review','value'].includes(key) || typeof checked !== 'boolean') return;
     settings.backpackFilters = { ...settings.backpackFilters, [key]: checked };
     saveSettings();
     backpackHud.refresh(backpackDisplaySettings());

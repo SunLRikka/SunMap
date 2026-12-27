@@ -171,6 +171,7 @@
         <select id="route-end" aria-label="撤离点终点" title="也可点击地图上的撤离点指定终点"><option value="auto">自动选择撤离点</option><option value="none">仅规划任务</option></select>
         <label title="只规划到自动或手动选择的撤离点"><input type="checkbox" id="route-exit-only"> 不跟踪任务（仅撤离）</label>
         <button type="button" id="route-clear">清除路线 ×</button>
+        <div id="route-markers" hidden></div>
         <div id="route-progress" hidden>
           <button type="button" id="route-complete" hidden>完成此目标</button>
           <button type="button" id="route-inspect">已排查</button>
@@ -282,8 +283,16 @@
         </div>
         <button id="legend-close" title="收起标记点图例" aria-label="收起标记点图例">×</button>
         <div class="legend-extra-actions">
+          <button type="button" id="legend-navigate" aria-expanded="false" aria-controls="legend-destination">图例导航</button>
           <button type="button" id="reset-raid-extracts" title="复位本局缓存的撤离点识别结果" hidden>复位撤离点</button>
         </div>
+      </div>
+      <div id="legend-destination" hidden>
+        <select aria-label="选择图例" id="legend-category"></select>
+        <select aria-label="选择点位" id="legend-point"></select>
+        <div><button type="button" id="legend-preview">查看</button>
+          <button type="button" id="legend-direct">导航</button>
+          <button type="button" id="legend-via">加入顺路</button></div>
       </div>
       <div id="legend-body" class="legend-body"></div>
       <div class="mascot-space" aria-hidden="true"><img src="./mascots/map.png" alt="" draggable="false"></div>
@@ -801,7 +810,7 @@
               <option value="unitPrice-asc">单价从低到高</option><option value="unitPrice-desc">单价从高到低</option>
             </select></label>
             <div class="hint">点击估值表头可改排序，自动记住排序和筛选。“可舍弃优先”先列未受保护的低价物品。</div>
-            <div class="row">显示类别 <label><input type="checkbox" id="set-backpack-filter-keep" /> 自留</label> <label><input type="checkbox" id="set-backpack-filter-low" /> 低价</label> <label><input type="checkbox" id="set-backpack-filter-value" /> 常规</label> <label><input type="checkbox" id="set-backpack-filter-review" /> 待确认</label></div>
+            <div class="row">显示类别 <label><input type="checkbox" id="set-backpack-filter-keep" /> 自留</label> <label title="食物和饮料单独显示，低价也不会提示丢弃"><input type="checkbox" id="set-backpack-filter-food" /> 吃喝</label> <label><input type="checkbox" id="set-backpack-filter-low" /> 低价</label> <label><input type="checkbox" id="set-backpack-filter-value" /> 常规</label> <label><input type="checkbox" id="set-backpack-filter-review" /> 待确认</label></div>
             <div class="hint">HUD 显示列</div>
             <label class="row"><input type="checkbox" id="set-backpack-slots" /> 占格</label>
             <label class="row"><input type="checkbox" id="set-backpack-cell" /> 单格价</label>

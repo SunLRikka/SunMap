@@ -14,8 +14,8 @@
     if (payload?.status === 'inventory' && payload.display?.backpackGridEnabled !== false && width > 0 && height > 0) {
       for (const { bounds, advice, itemId, conversionHint, insured } of payload.rows || []) {
         if (insured && payload.display?.backpackIgnoreInsured) continue;
-        const markType = payload.display?.profitableConversionHints !== false && advice !== 'keep' && conversionHint?.extraPerSlot > 0 ? 'conversion' : advice;
-        if (!itemId || !bounds || !['keep', 'low', 'value', 'conversion'].includes(markType)) continue;
+        const markType = payload.display?.profitableConversionHints !== false && !['keep','food'].includes(advice) && conversionHint?.extraPerSlot > 0 ? 'conversion' : advice;
+        if (!itemId || !bounds || !['keep', 'food', 'low', 'value', 'conversion'].includes(markType)) continue;
         const { x, y, w, h } = bounds;
         if (![x, y, w, h].every(Number.isFinite) || x < 0 || y < 0 || w <= 0 || h <= 0
             || x + w > width || y + h > height) continue;

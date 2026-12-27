@@ -620,12 +620,16 @@ test('定位无朝向时显示手选出口，OO 漏识别仍保留，切回自�
   const exits = ['东门', '西门'].map((name, i) => ({ name, id: name, faction: 'pmc', position: { x: i * 40 + 10, z: 0, y: 0 } }));
   const { view } = await fixture(t, exits);
   const source = require('node:fs').readFileSync(require.resolve('../renderer/map.js'), 'utf8');
-  const status = {}, ctx = { view, ...require('../renderer/common/extract-eligibility'), state: { raidRole: 'pmc' }, routeActive: true, routeEnd: exits[0].position,
+  const status = {}, ctx = { view, ...require('../renderer/common/extract-eligibility'), state: { raidRole: 'pmc' }, routeActive: true, directMarker: null, routeEnd: exits[0].position,
     $: sel => sel === '#st-exfil' ? status : { value: 'pmc' }, travelText: () => '' };
   require('node:vm').runInNewContext(source.slice(source.indexOf('function updateTravelStatus('), source.indexOf('let quickBusy')), ctx);
   view.setPlayer({ x: 0, y: 0, z: 0 }, null);
   ctx.updateTravelStatus({});
   assert.match(status.textContent, /指定撤离 东门 · 10米/);
+  ctx.directMarker = { x: 4, z: 5, label: '圣诞树' };
+  ctx.updateTravelStatus({});
+  assert.doesNotMatch(status.textContent, /指定撤离|圣诞树/);
+  ctx.directMarker = null;
   view.setRaidContext({ raidRole: 'pmc', raidExtracts: { mapId: view.detail.id, entries: [{ id: '西门', status: 'available' }] } });
   ctx.updateTravelStatus({});
   assert.match(status.textContent, /指定撤离 东门 · 10米/);

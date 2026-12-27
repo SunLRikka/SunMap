@@ -88,7 +88,17 @@ function iconScore(image, slot, icon) {
   return best;
 }
 
-async function matchStashItemIcon(image, slot, candidates, loadItemIcon = loadStashItemIcon) {
+// 竖放的单字物品常被 OCR 当作噪点。和生成缩略图索引使用同一组候选。
+function singleGlyphItems(byText) {
+  const items = [];
+  for (const [key, group] of byText) {
+    if (!/^\p{Script=Han}$/u.test(key)) continue;
+    for (const item of group) if (item.w === 1 && item.h === 2 && item.short === key) items.push(item);
+  }
+  return items;
+}
+
+async function matchStashItemIcon(image, slot, candidates, loadItemIcon = loadStashItemIcon, minimum = .61) {
   if (typeof loadItemIcon !== 'function' || !candidates.length) return null;
   const equipped = slot.source === 'equipment';
   const shape = equipped && Math.abs(slot.w / slot.h - 1) < .2 ? 'icon' : 'grid';
@@ -104,7 +114,7 @@ async function matchStashItemIcon(image, slot, candidates, loadItemIcon = loadSt
   if (ranked.some(match => !match)) return null;
   ranked.sort((a, b) => b.score - a.score);
   const [winner, second] = ranked;
-  return winner?.score >= .61 && (!second || winner.score - second.score >= .08) ? winner.item : null;
+  return winner?.score >= minimum && (!second || winner.score - second.score >= .08) ? winner.item : null;
 }
 
 const SECURE_FLASH = '590c621186f774138d11ea29';
@@ -121,4 +131,4 @@ async function resolveFlashDrivePair(image, slot, candidates, loadItemIcon) {
     || candidates.find(item => item.id === SECURE_FLASH);
 }
 
-module.exports = { loadStashItemIcon, matchStashItemIcon, iconScore, isFlashDrivePair, resolveFlashDrivePair };
+module.exports = { loadStashItemIcon, matchStashItemIcon, singleGlyphItems, iconScore, isFlashDrivePair, resolveFlashDrivePair };

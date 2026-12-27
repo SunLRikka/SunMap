@@ -54,6 +54,98 @@ test('完成和撤销经进度队列只改当前目标，恢复部分数量，�
   assert.equal(revisions, 2);
 });
 
+test('未开顺路时 F8 只完成本人最近的已接目标，稳定信号五站同步消失并可撤销', async () => {
+  const src = read('renderer/map.js');
+  const cut = (start,end) => src.slice(src.indexOf(start), src.indexOf(end,src.indexOf(start)));
+  const task = require('../data/quests-dump.json').tasks.find(t => t.name === '稳定信号');
+  const [obj] = task.objectives;
+  const player = obj.zones.at(-1), map = player.map;
+  const progress = { checked:new Set([task.id]), completedObjectives:new Set(), objectiveSubmittedCounts:new Map() };
+  const notices = [];
+  const ctx = vm.createContext({
+    ...await import('../renderer/common/quest-progress.js'),
+    ...await import('../renderer/common/quest-filter.js'),
+    ...await import('../renderer/common/quest-members.js'),
+    ...await import('../renderer/common/quest-item-dependencies.mjs'),
+    ...await import('../renderer/common/fieldfix-contract.js'),
+    ...await import('../renderer/common/route-planner.js'),
+    ...await import('../renderer/common/route-planner-contract.js'),
+    ...await import('../renderer/common/nearby-spawn.js'),
+    quest:{byMode:{pve:progress}, progressMode:'pve', ...progress, hiddenObjectives:new Set(),
+      dump:{ tasks:[task] }, ui:{}, tasksById:new Map([[task.id,task]]), tradersById:new Map(),
+      pickRoute(){ throw Error('不应读取上次路线成员'); }},
+    state:{ questEpoch:3, cfg:{}, detail:{id:map} }, questLine:{done:new Set()},
+    selectedQuestTarget:{taskId:task.id,index:0,mapId:map,point:player},
+    clearQuestLocation(){ ctx.selectedQuestTarget = null; },
+    view:{player:null, setQuests(items){ this.items = items; }},
+    currentMapId:()=>map, routeFloorKey:()=>0, memberColorValue:()=>null, SELF_MEMBER_COLOR:'#ffffff', sortPeers:p=>p,
+    document:{ querySelectorAll:()=>[] }, api:{routeNotice:(message,id)=>notices.push({message,id})},
+    blockPrestigeTask:()=>false, saveQuestCfg(){}, refreshQuests(){ ctx.syncQuestLayer(); },
+    scheduleDollTracking(){}, questOwnersText:()=>'', renderTaskRoute(){}, syncQuestColorStrips(){},
+  });
+  vm.runInContext(cut('let questItemSubmission', 'function updateTravelStatus(') +
+    cut('let quickBusy', 'function setTaskRouteVisible(') + cut('function routePoint(', 'function startTaskRoute(') +
+    cut('function syncQuestLayer()', 'function syncQuestColorStrips('), ctx);
+  ctx.syncQuestLayer();
+  assert.equal(ctx.view.items[0].zones.length,5);
+  await ctx.routeCommand('complete');
+  assert.match(notices.at(-1).message, /先截图定位/);
+  assert.equal(progress.completedObjectives.size,0);
+  ctx.view.player = player;
+  await ctx.routeCommand('complete');
+  assert.match(notices.at(-1).message, /已完成 · 稳定信号/);
+  assert.deepEqual([...progress.completedObjectives], [obj.id]);
+  assert.equal(ctx.selectedQuestTarget,null);
+  assert.equal(ctx.view.items.length,0);
+  assert.equal(vm.runInContext('routeActive',ctx),false);
+  ctx.state.room = { quests:{friend:[task.id]}, peers:[{id:'friend', plan:{hidden:[]}}] };
+  ctx.syncQuestLayer();
+  assert.equal(ctx.view.items[0].mine,false);
+  assert.equal(ctx.view.items[0].zones.length,5);
+  ctx.state.room.peers[0].plan.hidden.push(obj.id);
+  ctx.syncQuestLayer();
+  assert.equal(ctx.view.items.length,0);
+  await ctx.routeCommand('undo', notices.at(-1).id);
+  assert.equal(ctx.view.items[0].mine,true);
+  assert.equal(ctx.view.items[0].zones.length,5);
+});
+
+test('独立大地图跟随主窗口进度和撤销，自己的回写保留原有集合', async () => {
+  const src = read('renderer/map.js');
+  const progress = await import('../renderer/common/quest-progress.js');
+  const previous = progress.serializeByMode(progress.loadProgressByMode({}));
+  previous.pve.checked.push('task');
+  const ctx = { ...progress, quest:{byMode:progress.loadProgressByMode({byMode:previous}),sessionMode:'pve'},
+    lastMainState:{config:{quests:{byMode:previous}}}, questLine:{}, withPrestigeDone:set=>set };
+  vm.runInNewContext(src.slice(src.indexOf('function syncBigMapProgress('), src.indexOf('function resetQuestProgress(')),ctx);
+  const byMode = structuredClone(previous);
+  byMode.pve.completedObjectives.push('goal');
+  assert.equal(ctx.syncBigMapProgress({byMode},'pve'),true);
+  assert.equal(ctx.quest.completedObjectives.has('goal'),true);
+  const first = ctx.quest.completedObjectives;
+  assert.equal(ctx.syncBigMapProgress({byMode},'pve'),false);
+  assert.equal(ctx.quest.completedObjectives,first);
+  ctx.lastMainState.config.quests = { byMode };
+  assert.equal(ctx.syncBigMapProgress({byMode:previous},'pve'),true);
+  assert.equal(ctx.quest.completedObjectives.size,0);
+  assert.equal(ctx.quest.checked.has('task'),true);
+});
+
+test('圣诞晚餐连续上交和撤回不重建任务列表、库存面板或目标组', async () => {
+  const src = read('renderer/map.js');
+  const progress = { checked:new Set(['dinner']), completedObjectives:new Set(), objectiveSubmittedCounts:new Map() };
+  const task = {id:'dinner',objectives:[{id:'pickle', type:'giveItem', count:3, maps:[]}]};
+  const ctx = { ...await import('../renderer/common/quest-progress.js'), state:{questEpoch:1},
+    quest:{...progress, byMode:{pve:progress}, progressMode:'pve', tasksById:new Map([[task.id,task]]), hiddenObjectives:new Set()},
+    questLine:{done:new Set()}, saveQuestCfg(){}, renderQuestCarry(){}, syncParticipation(){},
+    refreshQuests:()=>assert.fail('数量变更不应重建列表'), document:{querySelectorAll:()=>assert.fail('不应重建目标组')} };
+  vm.runInNewContext(src.slice(src.indexOf('let questItemSubmission'),src.indexOf('function questSuppressedObjectives')),ctx);
+  for (const n of [1,2,3,2,0]) {
+    await ctx.setQuestItemSubmitted(task.id,'pickle',n);
+    assert.equal(ctx.objectiveCount(progress,task.objectives[0]),n);
+  }
+});
+
 test('旧默认只迁移一次，自定义绑定和显式启用沿用', () => {
   const settings = { routeToggleHotkey: 'Alt+R', routeCompleteHotkey: 'Alt+P', bigMapHotkey: 'F7' };
   migrateMapHotkeys(settings);
@@ -84,7 +176,7 @@ test('F8 取同层最近的队友点，仅在本机跳过并可撤销，F9 来�
   const notices = [], decisions = new Map();
   const toggle = { checked:false, click(){ this.checked = !this.checked; } };
   const context = {state:{questEpoch:2}, quest:{byMode:{pve:{}},progressMode:'pve'}, view:{player:{x:0,z:0}},
-    quickBusy:false,quickId:0,quickUndo:null,routeActive:true,quickStops:[mine,peer],routeStopDecisions:decisions,
+    quickBusy:false,quickId:0,quickUndo:null,routeActive:true,directMarker:null,quickStops:[mine,peer],routeStopDecisions:decisions,
     routeFloorKey:()=>0, quickObjective:(await import('../renderer/common/route-planner.js')).quickObjective,
     currentMapId:()=>'map',renderTaskRoute(){}, $:()=>toggle,api:{routeNotice:(msg,id)=>notices.push({msg,id})}};
   vm.runInNewContext(src.slice(src.indexOf('async function routeCommand('),src.indexOf('let routeActive = false;')) +

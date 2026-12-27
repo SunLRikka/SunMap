@@ -59,7 +59,8 @@ th:nth-child(n + 2):nth-last-child(n + 2), .numeric { text-align: right; white-s
 .item strong { font-weight: 580; overflow-wrap: anywhere; }
 .ignore { color: #b6c6cc; background: transparent; border: 1px solid #536064; border-radius: 4px; cursor: pointer; font-size: 11px; }
 .ignore:hover { color: #ffd280; }
-#filters { display: flex; gap: 8px; padding: 4px; -webkit-app-region: no-drag; }
+#filters { display: flex; flex-wrap: wrap; gap: 4px 8px; padding: 4px; -webkit-app-region: no-drag; }
+#filters label { white-space: nowrap; }
 .item img { width: 30px; height: 30px; object-fit: contain; float: left; margin-right: 5px; }
 .item div { overflow: hidden; }
 small { display: block; }
@@ -72,6 +73,7 @@ small { display: block; }
 summary.recommendation { cursor: pointer; }
 .advice ul { margin: 3px 0; padding-left: 16px; }
 tr[data-advice="keep"] .recommendation { color: #e5c474; background: #3b3120; }
+tr[data-advice="food"] .recommendation { color: #93d9b1; background: #1b3528; }
 tr[data-advice="low"] { background: #281918; }
 tr[data-advice="low"] .item { box-shadow: inset 2px 0 #b8423b; }
 tr[data-advice="low"] .numeric { color: #ed9d96; }

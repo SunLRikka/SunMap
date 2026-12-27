@@ -1,0 +1,123 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const source = fs.readFileSync(require.resolve('../renderer/map.js'),'utf8');
+const field = Object.values(require('../data/field-notes.json').maps).flatMap(m => m.fieldNotes);
+const holiday = field.find(m => m.kind === 'holiday');
+const tree = { group:'fieldHoliday', label:holiday.name, ...holiday.position };
+const passage = { group:'fieldPassage', label:'实测通道', x:30, z:50 };
+
+function controls() {
+  const nodes = new Map();
+  return id => {
+    if (!nodes.has(id)) nodes.set(id, {
+      dataset:{}, classList:{toggle(){},remove(){}}, setAttribute(){}, options:[{}],
+      replaceChildren(...children) { this.children = children; this.value = children[0]?.value || ''; },
+    });
+    return nodes.get(id);
+  };
+}
+
+test('图例可以直接选圣诞树、查看与加入顺路，重排保留选点，切图不沿用旧点', async () => {
+  const $ = controls();
+  const { bindLegendNavigation } = await import('../renderer/common/legend-navigation.js');
+  const choices = [], second = {...passage,x:80};
+  const markers = [passage, second, tree];
+  const view = {detail:{}, player:{x:0,z:0},
+    getLegend:()=>[{items:['player','anno','quest:zone','peer:pos:a','fieldPassage','fieldHoliday']
+      .map(id=>({id,label:id,count:1}))}],
+    markersOfGroup:id=>markers.filter(m=>m.group === id),
+  };
+  const original = global.Option;
+  try {
+    global.Option = class { constructor(label,value) { Object.assign(this,{label,value}); } };
+    const refresh = bindLegendNavigation($,view,m=>choices.push(['preview',m]),(m,via)=>choices.push([via,m]));
+    $('#legend-destination').hidden = true;
+    $('#legend-navigate').onclick();
+    const category = $('#legend-category'), point = $('#legend-point');
+    assert.equal(category.children.length,2);
+    assert.equal(category.value,tree.group);
+    assert.match(point.children[0].label,/圣诞树.*米/);
+    $('#legend-preview').onclick();
+    $('#legend-direct').onclick();
+    category.value = passage.group;
+    category.onchange();
+    point.value = point.children[1].value;
+    markers.reverse();
+    refresh(view.getLegend());
+    $('#legend-via').onclick();
+    view.detail = {};
+    $('#legend-direct').onclick();
+    assert.deepEqual(choices,[['preview',tree],[false,tree],[true,second]]);
+    refresh([]);
+    assert.equal($('#legend-via').disabled,true);
+  } finally {
+    if (original === undefined) delete global.Option;
+    else global.Option = original;
+  }
+});
+
+test('直接导航只连目标，转顺路与已选任务和撤离点一起重排，图例不进入 F8 完成队列', async () => {
+  const $ = controls(), routes = [];
+  const start = {x:0,z:0}, exit = {x:400,z:0,exitKey:'end',label:'出口'};
+  const task = {x:10,z:0,taskId:'task',objectiveId:'goal',label:'任务'};
+  const ctx = vm.createContext({ $, start, exit, state:{detail:{id:'map'},cfg:{}}, currentMapId:()=>'map',
+    ...await import('../renderer/common/legend-navigation.js'),
+    ...await import('../renderer/common/route-planner.js'),
+    ...await import('../renderer/common/route-planner-contract.js'),
+    document:{createElement:()=>({})}, routeFloorKey:()=>null, storyToast(){}, travelText:()=>'',
+    api:{}, quest:{pickRoute(){}}, questMembers:()=>[], remainingRouteTaskPoints:()=>[task],
+    refreshRouteOptions:()=>({extracts:[exit],faction:'pmc'}), clearTaskRoute(){}, publishLocalRoute:r=>routes.push(r),
+    view:{player:start, setRoute:()=>true},
+  });
+  const cut = (a,b) => source.slice(source.indexOf(a),source.indexOf(b,source.indexOf(a)));
+  vm.runInContext(cut('let routeActive = false;', 'async function completeRouteObjective(') +
+    cut('function setTaskRouteVisible(', 'function clearTaskRoute(') +
+    cut('function routePoint(', 'function selectRouteEnd(') +
+    cut('function drawRoutePlan(', 'function currentMapId(') + 'routeEnd = exit;',ctx);
+  $('#route-exit-only').checked = true;
+  ctx.navigateMarker(tree,false);
+  assert.deepEqual(Array.from(routes.at(-1).points,p=>p.label),['当前位置','圣诞树']);
+  assert.equal(routes.at(-1).fixedExit,undefined);
+  assert.equal(vm.runInContext('quickObjective(quickStops,start,routeFloorKey)',ctx),null);
+  $('#route-markers').children[0].onclick();
+  ctx.navigateMarker(tree,true);
+  assert.equal($('#route-exit-only').checked,false);
+  assert.deepEqual(Array.from(routes.at(-1).points,p=>p.label),['当前位置','任务','圣诞树','出口']);
+  assert.equal(routes.at(-1).fixedExit,true);
+  assert.equal(vm.runInContext('quickObjective(quickStops,start,routeFloorKey).taskId',ctx),'task');
+  $('#route-markers').children[0].onclick();
+  assert.deepEqual(Array.from(routes.at(-1).points,p=>p.label),['当前位置','任务','出口']);
+  ctx.state.raidRole = 'scav';
+  ctx.navigateMarker(passage,true);
+  assert.deepEqual(Array.from(routes.at(-1).points,p=>p.label),['当前位置','实测通道','出口']);
+  ctx.state.cfg.routeTracking = {enabled:true};
+  ctx.navigateMarker(tree,false);
+  const back = $('#route-markers').children.find(b=>b.textContent === '返回原路线');
+  back.onclick();
+  assert.deepEqual(Array.from(routes.at(-1).points,p=>p.label),['当前位置','实测通道','出口']);
+});
+
+test('未定位时连续加两个图例只等待一次手选起点，换目标不清空已选点', async () => {
+  const $ = controls(), frames = [];
+  let picker, cancel;
+  const ctx = vm.createContext({ $, state:{detail:{id:'test'},cfg:{}}, routeStart:null, routeActive:false,
+    routeMarkers:new Map(), directMarker:null, document:{createElement:()=>({})},
+    ...await import('../renderer/common/legend-navigation.js'),
+    ...await import('../renderer/common/route-planner-contract.js'),
+    renderTaskRoute(){ frames.push(ctx.routeStart); }, rememberTaskRoute(){}, setTaskRouteVisible(){},
+    routePoint:(p,label)=>({...p,label}), quest:{pickRoute(){}}, questMembers:()=>[], storyToast(){},
+    refreshRouteOptions(){}, clearTaskRoute:()=>assert.fail('更换目标不可清空手选起点'),
+    view:{beginRouteStartPick(pick,abort){ cancel?.('replaced'); picker = pick; cancel = abort; return true; }},
+  });
+  vm.runInContext(source.slice(source.indexOf('function markerDestination('),source.indexOf('function rememberTaskRoute(')) +
+    source.slice(source.indexOf('function startTaskRoute('),source.indexOf('function renderTaskRoute(')),ctx);
+  ctx.navigateMarker(tree,true);
+  ctx.navigateMarker(passage,true);
+  assert.equal(ctx.routeMarkers.size,2);
+  assert.match($('#route-status').textContent,/选取起点/);
+  assert.equal(frames.length,0);
+  picker({x:15,z:10});
+  assert.deepEqual(frames,[{x:15,z:10,label:'手选起点'}]);
+});

@@ -71,6 +71,7 @@ test('实地记录按地图独立合并，图例能分别隐藏节日点位和�
   const group = view.getLegend().find(g => g.id === 'g-field');
   assert.ok(group.text);
   assert.deepEqual(group.items.map(i => [i.id, i.count]), [['fieldPassage', 2], ['fieldHoliday', 1]]);
+  assert.equal(group.items.find(i => i.id === 'fieldHoliday').label, '圣诞树');
   const tree = view.markerCache.find(m => m.group === 'fieldHoliday');
   assert.equal(tree.label, '圣诞树');
   assert.match(tree.fieldGuide, /装饰球/);

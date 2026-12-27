@@ -78,6 +78,20 @@ function detectBackpackRegions({ width, height, pixels }, { includeEquipment = t
         while (Math.round(y + (rows + 1) * cell) < Math.min(to + at(2), viewBottom)
           && vertical(x, y + rows * cell) >= .79) rows++;
         if (!rows) continue;
+        // 胸挂上下两个独立口袋只隔几像素。上一格底边可能借到下一格的竖线，
+        // 只有下一条顶边能在整数格处闭合时，给它让出这列。
+        if (cols === 1 && (source === 'rig' || container === 'rig')) {
+          const closes = top => {
+            const bottom = top + Math.round(rows * cell);
+            for (let dy = -at(2); dy <= at(2); dy++) if (columnHeader(x, bottom + dy)) return true;
+            return false;
+          };
+          if (!closes(y)) {
+            let next = y + at(5);
+            while (next <= y + at(11) && !(columnHeader(x, next) && closes(next))) next++;
+            if (next <= y + at(11)) continue;
+          }
+        }
         regions.push(makeRegion(source, x, y, cols, rows, container));
         if (limitToFirst) return regions;
         x = end - 1;

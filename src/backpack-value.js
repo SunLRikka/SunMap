@@ -5,13 +5,14 @@ const { detectBackpackRegions, isInsuredSlot } = require('./backpack-value-roi')
 const { detectStashSlots, detectFoundInRaid } = require('./stash-shot-roi');
 const { itemsForLabel, resolveSlotItem, needsStackQuantity } = require('./stash-shot');
 const { buildEconIndex } = require('./econ-index');
+const { singleGlyphItems, matchStashItemIcon } = require('./stash-shot-icons');
 
 const yieldToRenderer = () => new Promise(resolve => setImmediate(resolve));
 
 const goodCount = value => Number.isSafeInteger(value) && value > 0;
 const isTaskItem = item => item?.questItem === true || item?.isQuestItem === true || item?.taskItem === true
   || item?.types?.some(type => /^(?:quest|task)(?:[-_ ]?item)?$/i.test(type));
-const croppedLabels = new Map([['pmagd-6', 'PMAG D-60'], ['#fireklea', '#FireKlean']]);
+const croppedLabels = new Map([['pmagd-6', 'PMAG D-60'], ['#fireklea', '#FireKlean'], ['h202', 'H2O2']]);
 const isMoney = item => ['Roubles', 'Dollars', 'Euros'].includes(item.nameEn);
 
 function bestBackpackPrice(item, mode, pricing = {}) {
@@ -136,9 +137,12 @@ function valueBackpackRows({ pricing, occurrences = [], mode = 'regular', thresh
     if (price.unitPrice === null) reasons.push('当前模式无报价');
     else if (!price.priceComplete) reasons.push('跳蚤报价未确认');
     const review = reason || perSlot === null || !price.priceComplete || reasons.includes('需求未确认');
-    const low = !protectedItem && !review && perSlot < cutoff;
+    // provisions 也包含针剂、绷带等药品。食物和饮品单列，任务缺口和待核对仍优先。
+    const food = item.propsType === 'ItemPropertiesFoodDrink';
+    const low = !protectedItem && !review && !food && perSlot < cutoff;
     if (low && occurrence.insured) base.insuredLow = true;
-    const advice = protectedItem ? 'keep' : review ? 'review' : low && !(backpackIgnoreInsured && occurrence.insured) ? 'low' : 'value';
+    const advice = protectedItem ? 'keep' : review ? 'review' : food ? 'food'
+      : low && !(backpackIgnoreInsured && occurrence.insured) ? 'low' : 'value';
     if (totalPrice !== null) { totals.knownValue += totalPrice; totals.pricedRows++; }
     if (review && protectedItem) base.needsReview = true;
     if (review) totals.unresolvedRows++;
@@ -176,7 +180,8 @@ async function readText(ocrBox, box) {
 async function parseLabel(byText, text, slot, image, cell, equipmentTypes, loadItemIcon, readStack) {
   if (slot.container === 'armband' && /^evas[l1]on$/i.test(text)) text = 'Evasion';
   if (equipmentTypes?.includes('specialSlot') && /^[千于]扰器$/.test(text)) text = '干扰器';
-  if (slot.source === 'pockets') text = text.replace(/^[5-8]\s+/, '');
+  if (equipmentTypes?.includes('specialSlot')) text = text.replace(/^([绿红黄]色信号)棒?\s*26[×xX]75$/, '$1棒');
+  if (slot.source === 'pockets') text = text.replace(/^[5-8]\s+|\s+[5-8]$/g, '');
   if (slot.cols === 1 && slot.rows === 2 && /^aquamar[l1]?$/i.test(text)) text = 'Aquamari';
   let candidates = itemsForLabel(byText, text), count = null;
   if (!candidates.length) {
@@ -225,6 +230,7 @@ async function analyzeBackpackImage({ width, height, pixels, detection, economyI
   const occurrences = [];
   if (status === 'inventory' && typeof ocrBox === 'function') {
     const index = byText ?? buildEconIndex(Array.isArray(economyItems) ? { items: economyItems } : economyItems).byText;
+    let glyphs;
     for (const [i, region] of regions.entries()) for (const box of detection?.slots?.[i] ??
         (region.equipmentTypes ? [region] : detectStashSlots(image, region))) {
       signal?.throwIfAborted();
@@ -258,6 +264,20 @@ async function analyzeBackpackImage({ width, height, pixels, detection, economyI
           const retryCrop = { ...extended, h: Math.min(box.h, Math.max(extended.h, Math.round(region.cell * .24))) };
           const retryText = await readText(ocrBox, retryCrop);
           let retry = await parse(retryText);
+          if (!retry.item && slot.source === 'pockets' && /(?:^|\s)[5-8](?:\s|$)/.test(retryText)) {
+            // 左侧热键数字会和右上角简称粘在一起。
+            const inset = Math.round(region.cell * .36);
+            retry = await parse(await readText(ocrBox, { x: box.x + inset, y: box.y + 1,
+              w: box.w - inset - 1, h: Math.round(region.cell * .25) }));
+          }
+          if (!retry.item && region.equipmentTypes?.includes('specialSlot') && /色信号/.test(retryText)) {
+            retry = await parse(await readText(ocrBox, { ...extended, h: Math.round(region.cell * .43) }));
+          }
+          if (!retry.item && slot.cols === 1 && slot.rows === 2 && text.length <= 1 && retryText.length <= 1) {
+            glyphs ??= singleGlyphItems(index);
+            const item = await matchStashItemIcon(image, slot, glyphs, loadItemIcon, .8);
+            if (item) retry = { item, count: null };
+          }
           if (!retry.item && region.equipmentTypes?.includes('gun')) {
             // Some custom weapon labels append a preset nickname after the base item.
             // Recover the base only when its exact standalone short name is unique.

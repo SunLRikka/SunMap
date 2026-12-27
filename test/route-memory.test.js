@@ -88,6 +88,23 @@ function windowModel(saved, player) {
   return { ctx, $, s, written, run: code => vm.runInContext(code, ctx) };
 }
 
+test('本局恢复图例途经和直达目标时用当前地图重查名称，移除已失效的点', async () => {
+  const marker = { group:'fieldHoliday', x:33, y:8, z:65, label:'旧名称', images:['private'] };
+  const saved = resume.sanitizeRouteResume({ ...route, markers:[marker, {...marker,x:35},{x:0,z:0}], direct:marker },map);
+  assert.deepEqual(saved.direct,{group:'fieldHoliday', x:33,y:8,z:65});
+  const {ctx,s,run} = windowModel(saved,{x:1,z:2});
+  Object.assign(ctx,await import('../renderer/common/legend-navigation.js'));
+  ctx.view.markersOfGroup = () => [{ ...marker, label:'圣诞树' }];
+  ctx.routePoint = (p,label) => ({ x:p.x, y:p.y, z:p.z, label });
+  ctx.restoreTaskRoute(s);
+  assert.equal(run('directMarker.label'),'圣诞树');
+  assert.equal(run('routeMarkers.size'),1);
+  assert.equal(run('Array.from(routeMarkers.values())[0].label'),'圣诞树');
+  ctx.clearTaskRoute('map-change');
+  assert.equal(run('routeMarkers.size'),0);
+  assert.equal(run('directMarker'),null);
+});
+
 test('重读目标、已搜、跳过和出口，优先使用新定位，重复位置广播不覆盖新操作', () => {
   const { ctx, $, s, run, written } = windowModel(route, { x: 42, z: 43 });
   ctx.restoreTaskRoute(s);

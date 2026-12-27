@@ -607,7 +607,7 @@ test('market value groups pick the lowest quoted substitute and disclose missing
   assert.equal(panel.hidden, true);
 });
 
-test('多件物品步进器按件上交，状态与需求数量同一行', async () => {
+test('多件物品支持全交和按件上交，首件显示部分进度并保留原有控件', async () => {
   let count = 0;
   const f = await fixture({
     questInventoryQuest: async ({ mode, questId }) => ({ mode, questId, items: [{
@@ -617,7 +617,7 @@ test('多件物品步进器按件上交，状态与需求数量同一行', async
     canSubmit: () => true,
     setSubmitted: async (questId, objectiveId, value) => {
       assert.equal(objectiveId, 'goal');
-      count = value;
+      count = value === true ? 2 : value === false ? 0 : value;
     },
   });
   f.inventory.setMode('pve');
@@ -628,7 +628,8 @@ test('多件物品步进器按件上交，状态与需求数量同一行', async
   assert.equal(line.querySelectorAll('.qi-counts').length, 1);
   assert.equal(line.querySelectorAll('.qi-progress').length, 1);
   assert.equal(stepper.hidden, false);
-  assert.equal(panel.querySelectorAll('.qi-submit')[0].hidden, true);
+  assert.equal(panel.querySelectorAll('.qi-submit')[0].hidden, false);
+  const [all] = panel.querySelectorAll('.qi-submitted');
   const [up] = stepper.querySelectorAll('.qi-partial-plus');
   const [down] = stepper.querySelectorAll('.qi-partial-minus');
   const [value] = stepper.querySelectorAll('.qi-partial-value');
@@ -636,12 +637,17 @@ test('多件物品步进器按件上交，状态与需求数量同一行', async
   up.click();
   await tick();
   assert.equal(value.value, '1');
+  assert.equal(all.indeterminate, true);
+  assert.equal(line.querySelectorAll('.qi-progress')[0].textContent, '已交 1/2');
+  assert.equal(panel.querySelectorAll('.qi-partial-plus')[0], up);
   assert.equal(value.max, '2');
   assert.equal(stepper.querySelectorAll('.qi-partial-total')[0].textContent, '/2');
   assert.equal(down.disabled, false);
   up.click();
   await tick();
   assert.equal(up.disabled, true);
+  assert.equal(all.checked, true);
+  assert.equal(all.indeterminate, false);
   assert.equal(value.value, '2');
   value.valueAsNumber = 3;
   value.dispatch('change');
@@ -650,5 +656,13 @@ test('多件物品步进器按件上交，状态与需求数量同一行', async
   value.dispatch('change');
   await tick();
   assert.equal(count, 0);
+  assert.equal(value.value, '0');
+  all.checked = true;
+  all.dispatch('change');
+  await tick();
+  assert.equal(value.value, '2');
+  all.checked = false;
+  all.dispatch('change');
+  await tick();
   assert.equal(value.value, '0');
 });

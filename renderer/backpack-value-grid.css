@@ -4,6 +4,7 @@ body { margin: 0; overflow: hidden; pointer-events: none; }
   position: fixed;
 }
 .mark[data-advice="keep"] { --frame: #d8ad59; }
+.mark[data-advice="food"] { --frame: #93d9b1; }
 .mark[data-advice="low"] {
   --frame: #873c3a;
   background: rgb(0 0 0 / 8%);

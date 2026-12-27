@@ -159,8 +159,10 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
     partialValue.step = '1';
     partialValue.setAttribute('aria-label', `${item.name} · 已交数量`);
     const partialTotal = el('span', 'qi-partial-total');
-    partial.append(el('span', 'qi-stepper-label', '已交'), decrement, partialValue, partialTotal, increment);
-    controls.append(submitLabel, partial);
+    partial.append(decrement, partialValue, partialTotal, increment);
+    const submission = el('div', 'qi-submission');
+    submission.append(submitLabel, partial);
+    controls.append(submission);
     row.append(heading, countLine, stock, controls);
     const r = { row, name, icon, counts, firBadge, stock, progress, submitLabel, checkbox, partial, partialValue, partialTotal, decrement, increment, item, iconFile: undefined,
       minus: nonFir.minus, plus: nonFir.plus, nonFirValue: nonFir.value,
@@ -255,7 +257,8 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
       r.stock.textContent = `合计持有 ${item.total}`;
       const ready = item.ready ?? (item.remaining === 0);
       r.state = item.submitted === true ? 'submitted' : ready ? 'ready' : 'collecting';
-      r.progress.textContent = progressLabels[r.state];
+      r.progress.textContent = item.submittedCount > 0 && !item.submitted
+        ? `已交 ${item.submittedCount}/${item.questCount}` : progressLabels[r.state];
       r.row.classList.toggle('qi-complete', r.state !== 'collecting');
       r.nonFirValue.textContent = String(item.total - item.fir);
       r.firValue.textContent = String(item.fir);
@@ -335,13 +338,16 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
       const pending = submissions.get(submissionKey(p, r.item));
       const multi = tracked && r.item.questCount > 1 && isCount(r.item.submittedCount);
       const disabled = !tracked || !editable || p.readFailed || Boolean(pending);
-      r.submitLabel.hidden = !tracked || multi;
-      r.checkbox.checked = pending?.value ?? (r.item.submitted === true);
-      r.checkbox.disabled = multi || disabled;
+      r.submitLabel.hidden = !tracked;
+      const value = pending?.value ?? (multi ? r.item.submittedCount : r.item.submitted === true);
+      r.checkbox.checked = value === true || value === r.item.questCount;
+      r.checkbox.indeterminate = multi && typeof value === 'number' && value > 0 && value < r.item.questCount;
+      r.checkbox.disabled = disabled;
+      r.submitLabel.title = multi ? '勾选表示全部已交，取消清零。也可以按件调整数量。' : '标记已交';
       r.checkbox.setAttribute('aria-label', `${r.item.name} · 已交`);
       r.partial.hidden = !multi;
       if (!multi) continue;
-      const count = pending?.value ?? r.item.submittedCount;
+      const count = value === true ? r.item.questCount : value === false ? 0 : value;
       r.partialValue.disabled = disabled;
       r.partialValue.max = String(r.item.questCount);
       if (disabled || r.partialValue !== doc.activeElement) r.partialValue.value = String(count);

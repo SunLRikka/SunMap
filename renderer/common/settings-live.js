@@ -114,6 +114,7 @@ export const LIVE_FIELDS = [
   { sel: '#set-backpack-sort', path: 'backpackSort', kind: 'str', fallback: '' },
   { sel: '#set-backpack-filter-low', path: 'backpackFilters.low', kind: 'bool', fallback: true },
   { sel: '#set-backpack-filter-keep', path: 'backpackFilters.keep', kind: 'bool', fallback: true },
+  { sel: '#set-backpack-filter-food', path: 'backpackFilters.food', kind: 'bool', fallback: true },
   { sel: '#set-backpack-filter-value', path: 'backpackFilters.value', kind: 'bool', fallback: true },
   { sel: '#set-backpack-filter-review', path: 'backpackFilters.review', kind: 'bool', fallback: true },
   { sel: '#set-backpack-slots', path: 'backpackHudShowSlots', kind: 'bool', fallback: true },
