@@ -472,7 +472,8 @@ test('侧栏头部给标题和关闭按钮留出空间，附加操作单独换�
   assert.match(head, /<\/div>\s*<button id="quest-close"/, '关闭按钮独占一列');
   assert.match(css, /\.quest-head \{[^}]*grid-template-columns: max-content minmax\(0, 1fr\) auto/);
   assert.match(css, /#quest-close \{[^}]*width: 18px/, '× 没有固定尺寸');
-  assert.match(html, /<div class="legend-extra-actions">\s*<button [^>]*id="reset-raid-extracts"[^>]* hidden/);
+  // 图例导航常驻首位，复位按钮显示时不能挤走它。
+  assert.match(html, /<div class="legend-extra-actions">\s*<button [^>]*id="legend-navigate"[^>]*>图例导航<\/button>\s*<button [^>]*id="reset-raid-extracts"[^>]* hidden/);
   assert.match(css, /\.legend-extra-actions \{[^}]*grid-column: 1 \/ -1/);
 });
 

@@ -3416,7 +3416,8 @@ function showInfoCard(m, preInfo) {
     ${dist != null ? `<div class="row">距你: ${dist.toFixed(0)} 米</div>` : ''}
     ${extra}
     ${m.keyId ? '<div id="key-acq" class="key-acq"><div class="row muted">正在查这把钥匙的获取方式…</div></div>' : ''}
-    ${m.keyId ? '' : `<div class="row">${escapeHtml(m.fieldGuide || m.label)}</div>`}`;
+    ${m.fieldGuide ? `<div class="row"><b>实地记录</b>　${escapeHtml(m.fieldGuide)}</div>`
+      : m.keyId ? '' : `<div class="row">${escapeHtml(m.label)}</div>`}`;
   if (isRoutePoint(m) && fixedLegendGroup(m.group)) {
     const directions = document.createElement('div');
     directions.className = 'marker-directions';

@@ -3293,8 +3293,8 @@ export class MapView {
       const raidLabel = { available: '本局可撤离', conditional: '本局有待满足的条件', unavailable: '本局不可撤离', absent: '本局未识别，请核对游戏列表' }[highlight?.status];
       const teamLabel = highlight?.team ? '全队可撤离'
         : highlight?.owners.some(owner => owner.name !== '我') ? `可用成员：${highlight.owners.map(owner => owner.name).join('、')}` : null;
-      const markerTip = [m.label, m.condition || m.fieldGuide].filter(Boolean).join(' ｜ ');
-      const tipText = [markerTip, raidLabel, teamLabel].filter(Boolean).join(' ｜ ');
+      const markerTip = m.condition ? `${m.label} ｜ ${m.condition}` : m.label;
+      const tipText = [markerTip, m.fieldGuide, raidLabel, teamLabel].filter(Boolean).join(' ｜ ');
       this.#tip(el, m.floorText ? `${tipText} · ${m.floorText}` : tipText);
       // 供验收脚本按"图例大类"数图标 / 文字（视觉验收要把"只看图标"量化，不能只靠肉眼）
       el.setAttribute('data-group', m.group);
