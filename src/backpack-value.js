@@ -57,8 +57,14 @@ function protectionFor(context, getNeeds, protect, { protectFirNeeds, protectNon
       const noGap = verified && needs.inventory?.remaining === 0 && !(needs.inventory?.firRemaining > 0);
       const { remaining, firRemaining } = needs.inventory || {};
       const knowGapKinds = verified && Number.isSafeInteger(remaining) && Number.isSafeInteger(firRemaining);
-      for (const row of noGap ? [] : needs.rows) {
-        if (row.category === 'pool') continue;
+      for (const row of needs.rows) {
+        // 交付和开门可能共用一把钥匙。交付数量凑齐时，开门用途依然存在。
+        const door = row.kind === 'task' && (row.category === 'key' || row.opensDoor);
+        if (door && protectNonFirNeeds) {
+          reasons.add('任务开门钥匙');
+          requirements.push({ kind: 'task', text: row.text + ' · 开门', count: 1, fir: false });
+        }
+        if (noGap || row.category === 'pool' || row.category === 'key') continue;
         if (row?.kind !== 'task' && row?.kind !== 'hideout') { verified = false; continue; }
         if (knowGapKinds && (row.fir ? firRemaining === 0 : remaining === firRemaining)) continue;
         if (row.fir ? !protectFirNeeds || fir === 'absent' : !protectNonFirNeeds) continue;

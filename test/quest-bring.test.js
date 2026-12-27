@@ -109,3 +109,14 @@ test('接线：侧边栏明细最上面有黄色高亮的「进图要带」，�
   assert.ok(/\.quest-bring \{[\s\S]{0,200}?rgba\(250,204,21/.test(css), '黄色高亮（和需求一致）');
   assert.ok(css.includes('.qbadge.bring'), '角标样式也要有');
 });
+
+test('医疗隐私的每辆救护车只保留一个判定区，不合并高度不同的轮廓', () => {
+  const dump = structuredClone(require('../data/quests-dump.json'));
+  const task = dump.tasks.find(t => t.name === '医疗隐私 - 1');
+  const zones = task.objectives.filter(o => o.zones?.length);
+  const extra = { ...zones[0].zones[0], y: 12345 };
+  zones[0].zones.push(extra);
+  require('../src/quests-data').applyQuestsOverlay(dump, require('node:path').resolve(__dirname, '../data'));
+  assert.deepEqual(zones.map(o => o.zones.length), [2,1,1,1]);
+  assert.ok(zones[0].zones.includes(extra));
+});

@@ -141,19 +141,27 @@ export function createRadarGuide() {
       const nearby = nearbyTaskSpawns({ position, detail, points, radius, limit: Infinity });
       const target = nearby.findIndex(p => p.spawnKey === next?.spawnKey);
       if (target > 0) nearby.unshift(...nearby.splice(target, 1));
-      pages = nearby.flatMap(point => (point.images || []).map(src => ({ point, src })));
+      // 无图点仍保留距离和坐标，不借用相邻刷点的图片。
+      pages = nearby.flatMap(point => (point.images?.length ? point.images : [null]).map(src => ({ point, src })));
       if (selected) selected = pages.find(page => page.src === selected.src &&
         page.point.spawnKey === selected.point.spawnKey) || null;
     },
     cycle(step) {
       if (pages.length) selected = pages[(pages.indexOf(current()) + step + pages.length) % pages.length];
     },
+    nextPoint() {
+      const page = current();
+      if (!page) return;
+      const other = p => p.point.spawnKey !== page.point.spawnKey;
+      selected = pages.slice(pages.indexOf(page) + 1).find(other) || pages.find(other) || page;
+    },
     current,
     preview(epoch) {
       const page = current();
       if (!page) return null;
-      const { mapId, label, spawnKey } = page.point;
-      return { epoch, mapId, label, spawnKey, src: page.src, index: pages.indexOf(page) + 1, count: pages.length };
+      const { mapId, label, spawnKey, x, z, meters } = page.point;
+      return { epoch, mapId, label, spawnKey, x, z, meters: Math.round(meters), src: page.src,
+        index: pages.indexOf(page) + 1, count: pages.length, multiple: pages.some(p => p.point.spawnKey !== spawnKey) };
     },
   };
 }

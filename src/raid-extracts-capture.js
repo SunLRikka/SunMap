@@ -178,8 +178,10 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFac
       const lines = Array.isArray(result?.lines) ? result.lines.length : 0;
       const duration = now() - job.at;
       const sampleCount = live ? ' · ' + attempts + ' 次采集' : ` · 截图 ${JSON.stringify(path.basename(screenshot))}`;
+      // 只记已命中的地图名称和状态，避免把性能浮层等无关的 OCR 文本写进日志。
+      const exits = entries.map(({ id, status }) => (extracts.find(e => e?.id === id)?.name || id) + '=' + status);
       log([entries.length + ' 个点', source, 'map=' + job.mapId,
-        image.width + '×' + image.height, duration + 'ms', 'OCR ' + lines + ' 行'].join(' · ') + sampleCount);
+        image.width + '×' + image.height, duration + 'ms', 'OCR ' + lines + ' 行', ...exits].join(' · ') + sampleCount);
     } catch {
       if (attempted && current(job)) {
         log(`识别失败 · ${source} · map=${job.mapId}${screenshot ? ` · 截图 ${JSON.stringify(path.basename(screenshot))}` : ''}`);

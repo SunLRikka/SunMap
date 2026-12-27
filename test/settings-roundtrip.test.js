@@ -74,8 +74,8 @@ function sample(field, initial, dir) {
     logsPath: path.join(dir, 'logs'), screenshotsPath: path.join(dir, 'screens'),
     updateProxyMode: 'manual', updateProxyAddress: 'http://localhost:1234', gameMode: 'pvps',
     facilityOrder: 'built', healthPosition: 'top', raidWarningMode: 'fixed', offFloorStyle: 'hide',
-    miniShape: 'square', miniDisplayId: '42', miniAvoidStyle: 'fade', miniAvoidKey: 'P',
-    miniPlayerStyle: 'avatar', backpackStrategy: 'average', 'room.pass': ' keep spaces ',
+    miniGuidePosition: 'left', miniShape: 'square', miniDisplayId: '42', miniAvoidStyle: 'fade', miniAvoidKey: 'P',
+    miniPlayerStyle: 'avatar', backpackStrategy: 'average', backpackSort: 'advice-asc', 'room.pass': ' keep spaces ',
     'room.url': 'localhost', 'room.roomId': 'room-test', 'room.nick': '测试',
     ocrHotkey: 'F9', miniHotkey: 'F10', routeToggleHotkey: 'Alt+Y', routeCompleteHotkey: 'Alt+U',
     bigMapHotkey: 'M', miniSizeUpHotkey: 'F11', miniSizeDownHotkey: 'F12',
@@ -262,7 +262,7 @@ test('独立控件与主图快捷开关经增量合并和退出写回，保留�
 
 test('地图交互阈值的出厂值、异常旧档、边界和独立补丁往返一致', async t => {
   const dir = freshDir(t);
-  const fields = ['miniSpawnRadius', 'keyHighlightSec', 'raidShotWindowSec']
+  const fields = ['miniGuideSize', 'miniSpawnRadius', 'keyHighlightSec', 'raidShotWindowSec']
     .map(key => LIVE_FIELDS.find(f => f.path === key));
   const initial = boot(dir).settings;
   const raw = {};

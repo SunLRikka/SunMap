@@ -122,6 +122,7 @@ class LogWatcher {
       // 切换会话：关闭旧尾巴，打开最新会话（回补最近 2MB 历史）
       this.closeTails();
       this.currentDir = latest;
+      this.trackProfile = require('./raid-role').createProfileTracker();
       this.stallAlerts.reset();
       this.openMissing(latest, true);
       this.needSync = latest.full;
@@ -255,6 +256,7 @@ class LogWatcher {
         offset = end + 1;
         if (!line.trim()) continue;
         const ev = t.application ? parseLogLine(line) : null;
+        if (ev) this.trackProfile?.(line, ev);
         const stamp = line.match(LOG_TIMESTAMP)?.[1];
         if (stamp) t.at = Date.parse(stamp.replace(' ', 'T'));
         const at = ev?.ts ?? (Number.isFinite(t.at) ? t.at : now);

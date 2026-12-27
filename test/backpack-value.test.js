@@ -345,6 +345,17 @@ test('先交付价格和带数量的任务需求，再根据 √ 释放或保持
   assert.deepEqual(confirmed.requirements, before.requirements);
 });
 
+test('任务开门钥匙在其它需求已满足时仍自留，包括兼作交付的钥匙', () => {
+  for (const usage of [{ category: 'key' }, { opensDoor: true, fir: true }]) {
+    const getNeeds = () => ({ rows: [{ kind: 'task', text: '开锁任务', ...usage }],
+      inventory: { remaining: 0, firRemaining: 0 } });
+    const result = rowOf({ getNeeds }, { fir: 'absent' });
+    assert.equal(result.advice, 'keep');
+    assert.deepEqual(result.requirements, [{ kind: 'task', text: '开锁任务 · 开门', count: 1, fir: false }]);
+    assert.equal(rowOf({ getNeeds, protectNonFirNeeds: false }).advice, 'low');
+  }
+});
+
 test('FIR 与非 FIR 缺口独立保护，未知需求仍待核对', () => {
   const task = { kind: 'task', text: '带√任务', count: 2, fir: true };
   const hideout = { kind: 'hideout', text: '普通藏身处', count: 1, fir: false };

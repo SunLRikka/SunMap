@@ -348,7 +348,7 @@ function createRoomServer(opts = {}) {
       map: null,
       pos: null,
       quests: initialQuests.length ? initialQuests : null,
-      plan: initialQuests.length ? P.sanitizeQuestPlan(m.plan) : null,
+      plan: P.sharedQuestPlan(initialQuests, m.plan),
       joinedAt: Date.now(),
       lastSeen: Date.now(),
       lastPosAt: 0,
@@ -485,7 +485,7 @@ function createRoomServer(opts = {}) {
     const ids = P.sanitizeQuests(m);
     if (!ids) return;
     peer.quests = ids.length ? ids : null;
-    peer.plan = ids.length ? P.sanitizeQuestPlan(m.plan) : null;
+    peer.plan = P.sharedQuestPlan(ids, m.plan);
     // 不回给发送者本人：他自己就有这份勾选
     broadcast(peer.room, { t: 'peer-quests', id: peer.id, ids, ...(peer.plan ? { plan: peer.plan } : {}) }, peer.id);
   }

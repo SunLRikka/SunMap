@@ -25,6 +25,7 @@ test('主地图标记按图层阻尼缩放，撤离文字保留分组倍率', as
   const view = { markerMinSize: 9, markerMaxSize: 26, markerLabelScale: 1.25 };
   assert.equal(markerFontSize(view, 'extract_pmc', 1), 12.5);
   assert.equal(markerFontSize(view, 'extract_scav', 1, 2), 25);
+  assert.equal(markerFontSize(view, 'transit', .5, 2), markerFontSize(view, 'extract_pmc', .5, 2));
   assert.equal(markerFontSize(view, 'loot:rare', 2), 15.6);
   assert.equal(markerFontSize({ ...view, mini: true }, 'extract_pmc', 1), 12.5);
 });

@@ -75,7 +75,12 @@ function planTaskNeeds(rowsByItem, tasks, progress, settings) {
   const { counts, longTerm } = lastPlan;
   const threshold = Math.max(0, settings.nearQuestLimit ?? 3);
   for (const [item, rows] of Object.entries(rowsByItem)) {
-    rowsByItem[item] = rows.filter(row => row.fir || settings.trackNonFir !== false).map(row => {
+    // 开门钥匙可反复用，不参与收集清单的带勾筛选。F3 有单独的钥匙开关。
+    rowsByItem[item] = rows.flatMap(row => {
+      if (!row.fir && settings.trackNonFir === false && row.category !== 'key') {
+        if (!row.opensDoor) return [];
+        row = { ...row, category: 'key', count: 1 };
+      }
       const n = counts.get(row.questId);
       const priority = longTerm.has(row.questId) || row.name === '收藏家' ? 0 : n <= threshold ? 1 : 2;
       return { ...row, priority, minRemainingPrereqs: Number.isFinite(n) ? n : null };

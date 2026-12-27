@@ -82,7 +82,8 @@ export function mountRecognitionShell(dialog, jobs, wireStatus, onReview, dispat
       dialog.querySelector('#' + meta.panel).setAttribute('aria-labelledby', 'qs-tab-' + tab);
     }
     const actions = footerActions(tab, state, options);
-    const key = JSON.stringify(actions);
+    const hint = state === 'review' && !options.busy && options.reviewHint;
+    const key = JSON.stringify([actions, hint]);
     if (key === previous) return;
     previous = key;
     footer.replaceChildren(...actions.map(({ id, label, disabled }) => {
@@ -94,5 +95,11 @@ export function mountRecognitionShell(dialog, jobs, wireStatus, onReview, dispat
       button.disabled = disabled;
       return button;
     }));
+    if (hint) {
+      const message = doc.createElement('span');
+      message.setAttribute('role', 'status');
+      message.textContent = hint;
+      footer.prepend(message);
+    }
   };
 }

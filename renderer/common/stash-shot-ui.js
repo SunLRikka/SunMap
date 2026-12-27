@@ -107,8 +107,10 @@
         && Number(card.firInput.value) <= Number(card.input.value));
       canApply = !busy && active && (selected.length > 0 || result?.catalog?.some(item => item.expected)) && valid && !!result && result.mode === getMode();
       onState({ capturing, busy, canApply, files: files.length, selected: selectedFiles.size });
-      summary.textContent = `识别 ${cards.length} 种 · 已选 ${selected.length} 种`;
+      const sell = cards.filter(card => card.source.canSell && !card.source.quantityUncertain && Number(card.input.value) > 0).length;
+      summary.textContent = `识别 ${cards.length} 种 · 已选 ${selected.length} 种` + (sell ? ` · 可卖 ${sell} 种` : '');
       for (const card of cards) {
+        if (card.hint) card.hint.hidden = !validCount(card.input) || Number(card.input.value) === 0;
         card.replace.disabled = card.remove.disabled = card.checked.disabled = busy;
         card.input.disabled = card.firInput.disabled = busy;
         card.node.classList.toggle('selected', card.checked.checked);
@@ -221,6 +223,12 @@
         img.addEventListener('error', () => img.remove()); img.src = row.iconUrl; image.append(img);
       }
       const description = make('div', 'stash-shot-description'); description.append(make('strong', '', row.name));
+      let hint;
+      if (row.canSell && !row.quantityUncertain) {
+        hint = make('small', 'stash-sale', '可卖 · 任务和藏身处暂无需求');
+        hint.title = '按当前模式已记录的任务、藏身处升级判断。自用、制作和交换请自行留足。';
+        description.append(hint);
+      }
       if (row.labels?.length) description.append(make('small', '', [...new Set(row.labels)].join(' / ')));
       description.append(make('small', 'stash-shot-count-basis', useFir ? (firCount ? '优先带√' : '无√，未选') : '按总数'));
       const numbers = make('div', 'stash-shot-numbers');
@@ -263,7 +271,7 @@
         updateButtons();
       });
       const replace = button('替换为所选', () => replaceItem(card));
-      const card = { node, checked, input, firInput, delta, firDelta, previous, previousFir, itemId: row.itemId, remove, replace, source: row };
+      const card = { node, hint, checked, input, firInput, delta, firDelta, previous, previousFir, itemId: row.itemId, remove, replace, source: row };
       description.append(remove, replace);
       cards.push(card);
     }

@@ -63,7 +63,15 @@ function validateHotkeyPatch(settings, patch, slots) {
   const enabled = hotkeyEnabledPatch(patch, settings);
   const next = { ...settings, ...patch, hotkeyEnabled: mergeHotkeyEnabled(settings.hotkeyEnabled, enabled) };
   const occupied = new Map();
+  if (next.miniSpawnGuide) {
+    for (const [key, binding] of Object.entries(require('../renderer/common/guide-hotkeys'))) {
+      occupied.set(key, { label: binding.label, changed: false });
+    }
+  }
   const shot = keyFromCode(next.gameScreenshotKey);
+  if (shot && occupied.has(shot) && 'gameScreenshotKey' in patch) {
+    throw new Error('快捷键冲突：' + shot + ' 已用于「' + occupied.get(shot).label + '」，请换键或关闭雷达刷点提醒。');
+  }
   if (shot) occupied.set(shot, { label: '游戏截图', changed: 'gameScreenshotKey' in patch });
   for (const name of HOTKEY_SETTING_NAMES) {
     const key = shortcutIdentity(next[name]);

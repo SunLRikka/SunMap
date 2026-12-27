@@ -62,10 +62,63 @@ test('position heartbeats and ordering cannot dirty a task render, but plans and
   const room = { status: 'online', caps: ['quests'], quests: { a: ['one'], b: ['two'] } };
   const baseline = roomQuestRenderSignature(room, peers);
   assert.equal(roomQuestRenderSignature(room, [peers[1], { ...peers[0], pos: { x: 100 } }]), baseline);
+  assert.notEqual(roomQuestRenderSignature(room, [peers[0], { ...peers[1], map: 'customs' }]), baseline);
   assert.notEqual(roomQuestRenderSignature({ ...room, quests: { a: ['one'] } }, peers), baseline);
   assert.notEqual(roomQuestRenderSignature(room, [{ ...peers[0], plan: { hidden: ['a1'] } }, peers[1]]), baseline);
   assert.equal(questListRenderSignature(['customs'], [true], new Set(['a', 'b'])),
     questListRenderSignature(['customs'], [true], new Set(['b', 'a'])));
   assert.notEqual(questListRenderSignature(['customs'], [true], new Set(['a'])),
     questListRenderSignature(['customs'], [false], new Set(['a'])));
+});
+
+test('按任务汇总 MS2000 用量，跳蚤只显示一次购买门槛', async () => {
+  const {mapBringList} = await import('../renderer/common/quest-filter.js');
+  const {carryTaskLabel, carryFleaLabel, carryDetailGroups} = await import('../renderer/common/quest-carry-view.js');
+  const mark = id => ({id, type:'mark', maps:['map'], item:'ms', text:''});
+  const tasks = [{id:'a',name:'医疗隐私',objectives:[mark('x')]},{id:'b',name:'麻醉',objectives:[mark('y'), mark('z')]}];
+  const bring = mapBringList(tasks,'map',{itemName: () => 'MS2000'});
+  const [group] = carryDetailGroups({keys:[],members:[{id:'self',name:'我',bring}]},new Map());
+  const [row] = group.rows;
+  assert.equal(row.count,3);
+  assert.deepEqual(tasks.map(t=>carryTaskLabel(t.name,t.id,row.taskCounts)),['医疗隐私 ×1','麻醉 ×2']);
+  assert.equal(carryFleaLabel({buy:17,protect:true}), '跳蚤 Lv 17');
+  assert.equal(carryFleaLabel({blocked:true}), '不可交易');
+});
+
+test('同图代带按接收人、任务和物品隔离，重连和迟加入回放全量记录，停共享后失效', async () => {
+  const { carryHelpContext, carryHelp, setCarriedCount, carriedCount, carryDetailGroups } = await import('../renderer/common/quest-carry-view.js');
+  const { sanitizeQuestPlan } = require('../server/protocol');
+  const hose = { id:'hose', count:3, name:'软管', taskCounts:new Map([['chem',2],['other',1]]) };
+  const a = new Set(['i:hose|1']);
+  const room = { status:'online', caps:['quest-plan'], self:{id:'helper'}, peers:[{id:'mate'}] };
+  const ctx = () => carryHelpContext(room, 'customs', a, true, id => id);
+  const edit = carryHelp(hose, 'peer:mate', ctx()).edits[0];
+  setCarriedCount(a, edit.key, 2);
+  assert.equal(carriedCount(a,'i:hose'), 1);
+  assert.equal(carryHelp(hose, 'self', ctx()).assigned, 0);
+  assert.equal(carryHelp(hose, 'peer:mate', ctx()).assigned, 2);
+  assert.equal(carryHelp({...hose, taskCounts:new Map([['other',1]])},'peer:mate',ctx()).assigned, 0);
+  const plan = sanitizeQuestPlan({ map:'customs', carried:[...a] });
+  const replay = () => ({ ...room, self:{id:'mate'}, peers:[{id:'helper', plan}] });
+  const receiver = (map = 'customs', share = true) => carryHelpContext(replay(), map, new Set(), share, id => id);
+  assert.equal(carryHelp(hose,'self',receiver()).assigned, 2);
+  const { carryShortage } = await import('../renderer/common/quest-carry-view.js');
+  const { mapBringList } = await import('../renderer/common/quest-filter.js');
+  const tasks = [...hose.taskCounts].map(([id, count]) => ({ id, name:id,
+    objectives:[{id:'plant-' + id, type:'plantItem', item:'hose', count, maps:['customs']}] }));
+  const [item] = mapBringList(tasks, 'customs', { includeObjectives:true, itemName:id=>id }).items;
+  assert.deepEqual(carryShortage(item,'i:hose',new Set(),receiver()),
+    { left:1, taskIds:['other'], objectiveIds:['plant-other'] });
+  assert.equal(carryShortage(item,'i:hose',new Set(['i:hose|1']),receiver()).left,0);
+  assert.equal(carryHelp(hose,'peer:mate',ctx()).localOnly,true);
+  room.caps.push('quest-assist');
+  assert.equal(carryHelp(hose,'peer:mate',ctx()).localOnly,false);
+  assert.equal(carryHelp(hose,'self',receiver('woods')).assigned, 0);
+  assert.equal(carryHelp(hose,'self',receiver('customs', false)).assigned, 0);
+  const bring = { keys:[],members:[{id:'self',name:'我',bring:{items:[hose]}}] };
+  assert.equal(carryDetailGroups(bring,new Map([['self', new Set(['i:hose|1'])]]),true,receiver()).length,0);
+  setCarriedCount(a,edit.key,0);
+  assert.deepEqual([...a], ['i:hose|1']);
+  room.caps = [];
+  assert.equal(ctx(),null);
 });

@@ -40,6 +40,7 @@ function fixture(withHideout = false) {
     questInventoryFor, taskNeedSummaryFor, taskNeedsFor, filterTaskNeeds, hideoutNeedsFor, filterHideoutNeeds, summarizeNeeds,
     hideoutName: id => id, hideoutNeedIndex: withHideout ? new Map([['a', [{ module: 'workbench', level: 1, count: 1 }, { module: 'workbench', level: 2, count: 2 }]]]) : null,
     hideoutLevelStore: { read: () => ({ byMode: hideoutByMode }) }, appLog: msg => logs.push(msg), noteEconUsed() {}, ensureNeedsIndex() {},
+    screenshotTrigger: { sync() {} },
     reqDump: { modes: { regular: { a: rows }, pve: { a: rows } } }, ensureQuestTasks: () => tasks, ensureQuestCatalog: () => ({ forMode: () => tasks }), ...require('../src/settings-migration'), questItemNames: { a: '物资' }, econById: null,
     normalizeMascotSettings: require('../src/raid-mascots').normalizeMascotSettings,
     keepCurrentProgress: require('../src/prestige-state').keepCurrentProgress,
@@ -315,4 +316,56 @@ test('主进程 PvE 已二转，查价与背包只显示当前三转，完成后
       assert.deepEqual(Array.from(result.rows.filter(r => r.name?.includes('新起点')), r => r.questId), done.length ? [] : [stage.id]);
     }
   }
+});
+
+test('已接开门任务的每把备选钥匙在关闭非 FIR 囤货时仍可查到，完成后消失', () => {
+  const {ctx} = fixture();
+  ctx.settings.trackNonFir = false;
+  const task = ctx.ensureQuestTasks()[0];
+  task.objectives = [{ id: 'door', type: 'visit', requiredKeys: [['key219','key220']] }];
+  const progress = ctx.settings.quests.byMode.pvps;
+  progress.checked = [task.id];
+  for (const id of task.objectives[0].requiredKeys[0]) {
+    const [row] = ctx.needsOfItem(id, 'pvps').rows;
+    assert.equal(row.questId, task.id);
+    assert.equal(row.category, 'key');
+    assert.equal(row.minRemainingPrereqs, 0);
+  }
+  progress.completedObjectives = ['door'];
+  assert.equal(ctx.needsOfItem('key219', 'pvps').rows.length, 0);
+});
+
+test('F3 查询并发、旧请求退出、浮窗关闭、异常都按实际占用暂停或恢复截图', async () => {
+  const f = fixture(), {ctx} = f, history = [];
+  let visible = false;
+  ctx.ocrPriceWin.isVisible = () => visible;
+  // 用实际计时器的准入条件替代按键发送，测试实例不访问系统桌面或输入设备。
+  Object.assign(ctx, { process: { platform:'win32' }, reallyQuit:false, enteredMap:true,
+    inRaidNow: () => true, screenshotConfirmedRaid:1, raidSeenAt:1, raidSession:'fixture', questShot:null, path,
+    createScreenshotTrigger: options => options });
+  Object.assign(ctx.settings, { experimentalScreenshot:true, screenshotsPath:'shots', logsPath:'logs' });
+  Object.assign(ctx.state, { raidMapId:'map', logWatcherStatus:{state:'watching'},
+    gameInputHealth:{shots:{path:'shots',status:'ok'},logs:{path:'logs',status:'ok'}} });
+  const trigger = vm.runInContext('(' + segment('createScreenshotTrigger({\n  getContext() {', '\n});\n\nfunction observeGameInput') + '\n}))',ctx);
+  assert.ok(trigger.getContext());
+  ctx.screenshotTrigger.sync = () => history.push(!trigger.getContext());
+  const a = deferred(), b = deferred();
+  f.deferNext(a.promise);
+  const first = f.trigger();
+  f.move(201);
+  f.deferNext(b.promise);
+  const second = f.trigger();
+  assert.deepEqual(history, [true, true]);
+  a.resolve('旧物资');
+  await first;
+  assert.equal(history.at(-1), true);
+  visible = true;
+  b.resolve('物资');
+  await second;
+  assert.equal(history.at(-1), true);
+  visible = false;
+  assert.equal(ctx.priceBlocksScreenshots(), false);
+  ctx.screen.getCursorScreenPoint = () => { throw Error('test'); };
+  await ctx.triggerOcrPrice();
+  assert.deepEqual(history.slice(-2), [true, false]);
 });

@@ -1,4 +1,6 @@
 import { traderDisplayName, traderOrderIndex, btrTraderId, traderById } from './trader-order.js';
+import * as implicitModule from './implicit-carry.js';
+const { implicitCarryIds } = globalThis.AquaImplicitCarry || implicitModule.default;
 
 /**
  * 任务侧边栏的纯逻辑：搜索 / 筛选 / 分组（按商人）。
@@ -219,16 +221,7 @@ export function questBringList(task, itemName = (id) => String(id)) {
       if (ids.length) add(ids[0], Math.max(1, Number(o.itemTotal) || each));
     }
 
-    const text = String(o.text || '');
-    const markTool = nameOf(MARK_TOOL_ID);
-    if ((MARK_TOOL_RE.test(text) || (o.type === 'mark' && /标记/.test(text))) && !counted.has(markTool)) {
-      add(MARK_TOOL_ID, each);
-    }
-    const camera = nameOf(CAMERA_ID);
-    const noCargo = !o.item && !(o.itemIds || []).length;
-    if (noCargo && CAMERA_RE.test(text) && !/热成像/.test(text) && !counted.has(camera)) {
-      add(CAMERA_ID, each);
-    }
+    for (const id of implicitCarryIds(o)) if (!counted.has(nameOf(id))) add(id, each);
   }
   return { keys, items: [...itemMap.values()], empty: keys.length === 0 && itemMap.size === 0 };
 }
@@ -241,21 +234,6 @@ export function formatBringKeys(keys) {
     .join('、');
 }
 
-/** 文案里"顺带提到"的携带物：数据里既没有 item 也没有 itemIds，只能从文字认。
- *
- *  两条不同的规则，别合并：
- *  - **MS2000 指示器是工具**，不是货物。所以只要文案提到就要带，除非这个目标的结构化
- *    物品里已经把它算进去了（"将MS200指示器放在医疗物资箱上" 那种 itemIds 就是它）。
- *    覆盖三种写法：73 条 `mark` 目标（item 全是 null）、"使用 MS2000 标记器标记 BTR 备用路轮"
- *    （plantItem，货物是路轮）、"将一个 MS2000 标记器带入战局"（findItem 次要目标，连地图都没有）。
- *  - **WIFI 摄像头是货物**，只有"这个目标没有别的结构化物品"时才按文案补。否则
- *    "在森林 Prapor 安放 WI-FI 摄像头的地点藏匿金公鸡雕像" 会被误判成要带摄像头（实际带雕像）。
- *    热成像摄像头是枪口配件，不算。
- */
-const MARK_TOOL_ID = '5991b51486f77447b112d44f';
-const CAMERA_ID = '5b4391a586f7745321235ab2';
-const MARK_TOOL_RE = /MS2000|MS200|指示器|标记器/;
-const CAMERA_RE = /摄像头/;
 /** "带入战局"这种目标没有地图归属（maps 为空），但它确实是"进图要带" —— 归到任务所在图 */
 const CARRY_TEXT_RE = /带入战局|带进战局|携带|随身/;
 
@@ -345,9 +323,16 @@ export function mapBringList(tasks, mapId, opts = {}) {
           if (task.name && !cur.tasks.includes(task.name)) cur.tasks.push(task.name);
           if (!cur.taskIds.includes(task.id)) cur.taskIds.push(task.id);
         } else {
-          itemMap.set(k, { id, name: n, count, alt: alt || 0, tasks: task.name ? [task.name] : [], taskIds: [task.id] });
+          itemMap.set(k, { id, name: n, count, alt: alt || 0, taskCounts: new Map(), tasks: task.name ? [task.name] : [], taskIds: [task.id] });
         }
-        if (opts.includeObjectives && o.id) (itemMap.get(k).objectiveIds ||= []).push(o.id);
+        const item = itemMap.get(k);
+        item.taskCounts.set(task.id, (item.taskCounts.get(task.id) || 0) + count);
+        if (opts.includeObjectives && o.id) {
+          (item.objectiveIds ||= []).push(o.id);
+          const byTask = item.taskObjectives ||= new Map();
+          if (!byTask.has(task.id)) byTask.set(task.id, []);
+          byTask.get(task.id).push(o.id);
+        }
       };
 
       if (BRING_TYPES.has(o.type)) {
@@ -363,14 +348,9 @@ export function mapBringList(tasks, mapId, opts = {}) {
 
       // 文案里隐含的携带物（每个目标各算一次，数量取目标的 count）
       const each = Math.max(1, Number(o.count) || 1);
-      const mentionsMarkTool = MARK_TOOL_RE.test(text) || (o.type === 'mark' && /标记/.test(text));
-      if (mentionsMarkTool && !counted.has(MARK_TOOL_ID)) {
-        // "带入战局"类目标只是提醒你要带，不能和真正消耗它的目标叠加
-        if (!bringOnly || !taskIds.has(MARK_TOOL_ID)) addItem(MARK_TOOL_ID, each, 0);
-      }
-      const noCargo = !o.item && !(o.itemIds || []).length;
-      if (noCargo && CAMERA_RE.test(text) && !/热成像/.test(text) && !counted.has(CAMERA_ID)) {
-        if (!bringOnly || !taskIds.has(CAMERA_ID)) addItem(CAMERA_ID, each, 0);
+      // "带入战局"类目标只是提醒你要带，不能和真正消耗它的目标叠加。
+      for (const id of implicitCarryIds(o)) {
+        if (!counted.has(id) && (!bringOnly || !taskIds.has(id))) addItem(id, each, 0);
       }
     };
 

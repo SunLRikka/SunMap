@@ -101,7 +101,11 @@ test('混合核对只保存勾选组，部分失败后不重复应用已成功�
   retry.apply = () => false;
   skip.apply = () => assert.fail('未选择的组不应保存');
   assert.equal(review.canApply(), false);
+  assert.match(review.reason(), /勾选/);
   first.check.checked = retry.check.checked = true;
+  retry.valid = () => false;
+  assert.match(review.reason(), /仓库/);
+  retry.valid = () => true;
   assert.equal(review.canApply(), true);
   return assert.rejects(review.apply(() => {}), /仓库/).then(async () => {
     retry.apply = () => true;

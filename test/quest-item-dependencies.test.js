@@ -22,7 +22,7 @@ test('切图重置房间计划时用存档进度同步跨图拾取和放置', as
   const functions = ['resetQuestPlan', 'pushQuests'].map(name =>
     main.match(new RegExp(`^function ${name}\\(\\) \\{[\\s\\S]*?^\\}`, 'm'))[0]);
   const resetQuestPlan = runInNewContext([...functions, 'resetQuestPlan'].join('\n'), {
-    state, settings, questSlice, blockedQuestObjectives,
+    state, settings, questSlice, blockedQuestObjectives, forgetRaidPlan() {},
     questPlan: { hidden: [pickup.id] },
     room: { sendQuests: (ids, { hidden }) => sent.push([ids, [...hidden]]) },
     currentGameMode: () => 'pve',

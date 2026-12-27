@@ -23,6 +23,55 @@ export function setCarriedCount(records, key, count) {
   if (Number.isSafeInteger(count) && count > 0) records.add(key.startsWith('k:') ? key : key + '|' + count);
 }
 
+// 沿用旧服可透传的 i: 编码。代带单独按接收人、任务和物品计数，绝不增加自己的库存。
+export function carryHelpKey(peerId, taskId, itemId, alt = 0) {
+  if (![peerId, taskId, itemId].every(id => typeof id === 'string' && /^[\w-]{1,48}$/.test(id))) return null;
+  return `i:help|${peerId}|${taskId}|${itemId}|${alt || 0}`;
+}
+
+export function carryHelpContext(room, mapId, mine, allowed, nameOf) {
+  if (!allowed || !room?.self?.id || room.status !== 'online' || !room.caps?.includes('quest-plan')) return null;
+  const people = [{ id: room.self.id, name: '我', records: mine }];
+  for (const peer of room.peers || []) {
+    if (peer.id === room.self.id || (peer.pos?.map || peer.map || mapId) !== mapId) continue;
+    people.push({ id: peer.id, name: nameOf(peer.id), records: new Set(peer.plan?.map === mapId ? peer.plan.carried : []) });
+  }
+  return { people, self: room.self.id, localOnly: !room.caps.includes('quest-assist') && !room.selfQuests?.length };
+}
+
+export function carryHelp(item, memberId, context) {
+  const result = { assigned: 0, contributions: [], edits: [], covered: new Set(), localOnly: context?.localOnly };
+  if (!context || !item?.taskCounts?.size) return result;
+  const target = memberId === 'self' ? context.self : memberId.slice(5);
+  if (!context.people.some(p => p.id === target)) return result;
+  for (const [taskId, count] of item.taskCounts) {
+    const key = carryHelpKey(target, taskId, item.id, item.alt);
+    if (!key) continue;
+    let supplied = 0, mine = 0;
+    for (const person of context.people) {
+      if (target === person.id) continue;
+      const n = Math.min(count, carriedCount(person.records, key, count));
+      if (!n) continue;
+      if (person.id === context.self) mine = n;
+      supplied += n;
+      result.contributions.push({ taskId, name: person.name, count: n });
+    }
+    result.assigned += Math.min(count, supplied);
+    if (supplied >= count) result.covered.add(taskId);
+    if (target !== context.self) result.edits.push({ key, taskId, count, mine, left: Math.max(0, count - supplied) });
+  }
+  return result;
+}
+
+// 两个任务都要同一件物品时，核对漏带不能把队友已经代带的那一项一起跳过。
+export function carryShortage(item, key, mine, context) {
+  const help = carryHelp(item, 'self', context);
+  const left = Math.max(0, (item.count || 1) - carriedCount(mine, key, item.count || 1) - help.assigned);
+  const taskIds = (item.taskIds || []).filter(id => !help.covered.has(id));
+  const objectiveIds = item.taskObjectives ? taskIds.flatMap(id => item.taskObjectives.get(id) || []) : item.objectiveIds || [];
+  return { left, taskIds, objectiveIds: left ? objectiveIds : [] };
+}
+
 export function carrySatisfied(carriedBy, key, memberId, required = 1) {
   if (key.startsWith('k:')) return [...carriedBy.values()].some(records => records.has(key));
   return carriedCount(carriedBy.get(memberId), key, required) >= required;
@@ -34,7 +83,7 @@ export function keyNeededBy(members, ids) {
     .map(member => member.name);
 }
 
-export function carryDetailGroups(bring, carriedBy, hideMet = false) {
+export function carryDetailGroups(bring, carriedBy, hideMet = false, context = null) {
   function status(key, memberId, count) {
     const owners = bring.members.filter(m => (key.startsWith('k:') || m.id === memberId)
       && carriedCount(carriedBy.get(m.id), key, count) >= count).map(m => m.name);
@@ -51,11 +100,15 @@ export function carryDetailGroups(bring, carriedBy, hideMet = false) {
     { name: '钥匙', rows: keys },
     ...bring.members.map(member => ({
       name: member.name + ' · 消耗品', color: member.color,
-      rows: member.bring.items.map(item => ({
-        ...status('i:' + item.id, member.id, item.count),
-        name: item.name + ' ×' + item.count + (item.alt > 1 ? '（' + item.alt + ' 种可选）' : ''),
-        tasks: item.tasks, taskIds: item.taskIds, itemIds: [item.id], names: [item.name],
-      })),
+      rows: member.bring.items.map(item => {
+        const info = status('i:' + item.id, member.id, item.count);
+        const help = carryHelp(item, member.id, context);
+        const packed = carriedCount(carriedBy.get(member.id), info.key, item.count);
+        return { ...info, help, packed, met: packed + help.assigned >= item.count,
+          name: item.name + ' ×' + item.count + (item.alt > 1 ? '（' + item.alt + ' 种可选）' : ''),
+          tasks: item.tasks, taskIds: item.taskIds, taskCounts: item.taskCounts, itemIds: [item.id], names: [item.name],
+        };
+      }),
     })),
   ].map(group => ({ ...group, rows: group.rows.filter(row => !hideMet || !row.met) })).filter(group => group.rows.length);
 }
@@ -66,6 +119,16 @@ export function keyFleaHint(access, level) {
   if (!access?.buy) return '跳蚤等级未知';
   if (access.protect) return 'PMC 等级未解锁 · 需 Lv ' + access.buy;
   return level > 0 ? '跳蚤可买' : '跳蚤需 PMC Lv ' + access.buy + ' · 等级未知';
+}
+
+export function carryTaskLabel(name, id, taskCounts) {
+  return name + ' ×' + (taskCounts?.get(id) ?? 1);
+}
+
+export function carryFleaLabel(access) {
+  if (access?.blocked) return '不可交易';
+  if (access?.season) return '全局任务后 · 欧元';
+  return access?.buy ? '跳蚤 Lv ' + access.buy : '跳蚤等级未知';
 }
 
 export function renderCarryDetails(container, groups, actions = {}) {
@@ -80,17 +143,21 @@ export function renderCarryDetails(container, groups, actions = {}) {
     for (const row of rows) {
       const item = doc.createElement('li');
       const key = row.key.startsWith('k:');
-      const button = (text, fn) => {
+      const button = (text, fn, parent = item) => {
         const el = doc.createElement('button');
         el.type = 'button';
         el.textContent = text;
         el.onclick = fn;
-        item.append(el);
+        parent.append(el);
         return el;
       };
       row.itemIds.forEach((id, index) => {
         const name = row.names[index] || row.name;
-        const open = button('', () => actions.item(id));
+        const line = doc.createElement('div');
+        line.className = 'carry-detail-entry';
+        if (index) line.append('或 ');
+        item.append(line);
+        const open = button('', () => actions.item(id), line);
         open.className = 'carry-icon';
         open.title = '在资料库查看' + name;
         const img = doc.createElement('img');
@@ -100,18 +167,18 @@ export function renderCarryDetails(container, groups, actions = {}) {
         const copy = button(name, async () => {
           try { await navigator.clipboard.writeText(name); feedback.textContent = '已复制'; }
           catch { feedback.textContent = '复制失败'; }
-        });
+        }, line);
         copy.className = 'carry-name';
         copy.title = '点击复制物品名称';
         const feedback = doc.createElement('small');
         feedback.setAttribute('role', 'status');
-        item.append(feedback);
-        if (key) actions.hint?.(item, [id]);
-        else {
+        line.append(feedback);
+        if (!key) {
           const amount = doc.createElement('strong');
           amount.textContent = row.name.slice(name.length);
-          item.append(amount);
+          line.append(amount);
         }
+        actions.hint?.(line, id);
       });
       if (row.editable) {
         if (row.count > 1) {
@@ -127,11 +194,35 @@ export function renderCarryDetails(container, groups, actions = {}) {
         const full = row.mine >= row.count;
         button(full ? '撤销已带' : '我已带齐', () => actions.carry(row.key, full ? 0 : row.count));
       }
-      for (const id of row.taskIds || []) button(actions.taskName(id), () => actions.task(id));
+      for (const id of row.taskIds || []) {
+        const edit = row.help?.edits.find(e => e.taskId === id);
+        const task = actions.taskName(id);
+        const line = doc.createElement('div');
+        line.className = 'carry-task-line';
+        button(carryTaskLabel(task, id, row.taskCounts), () => actions.task(id), line);
+        if (edit) {
+          const label = doc.createElement('label');
+          const input = doc.createElement('input');
+          input.type = 'number';
+          input.min = '0';
+          input.max = String(edit.count);
+          input.value = String(edit.mine);
+          input.dataset.assist = edit.key;
+          input.setAttribute('aria-label', heading.textContent + ' ' + task + ' 代带数量');
+          input.onchange = () => actions.carry(edit.key, Math.max(0, Math.min(edit.count, Math.trunc(input.valueAsNumber || 0))));
+          label.append(row.help.localOnly ? '我代带（仅本机） ' : '我代带 ', input);
+          line.append(label);
+        }
+        for (const entry of row.help?.contributions || []) {
+          if (entry.taskId === id) line.append(entry.name + ' 代带 ×' + entry.count);
+        }
+        item.append(line);
+      }
       for (const detail of [
         row.neededBy?.length ? `需要：${row.neededBy.join('、')}` : '',
         !row.taskIds?.length && row.tasks?.length ? `任务：${row.tasks.join('、')}` : '',
-        row.owners.length ? `已带：${row.owners.join('、')}` : '暂无已带记录',
+        row.owners.length ? `已带：${row.owners.join('、')}` : row.help?.assigned || row.packed
+          ? `合计已带 ${Math.min(row.count, row.packed + row.help.assigned)}/${row.count}` : '暂无已带记录',
       ]) {
         if (!detail) continue;
         const text = doc.createElement('span');

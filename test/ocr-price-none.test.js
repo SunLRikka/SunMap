@@ -247,3 +247,25 @@ test('行序：跳蚤价 → 24h均价 → 收购价 → 商人售价', () => {
   assert.ok(avg < sell, '24h均价 应该排在 收购价 前面（两个口径挨着放，商人价靠后）');
   assert.ok(sell < buy, '收购价应该在 商人售价 前面');
 });
+
+test('双用途物品切换显示类别，开门提示不重复计入上交数量', () => {
+  const popup = loadPopup();
+  const payload = { name:'220', needs:{rows:[{kind:'task',category:'plain',opensDoor:true,count:1,text:'化学品 - 1',questId:'q'}]} };
+  popup.emit({ ...payload, display:{plain:false} });
+  assert.match(popup.rows(), />钥匙<.*化学品 - 1/);
+  assert.doesNotMatch(popup.rows(), /化学品 - 1 ×/);
+  popup.emit({ ...payload, display:{plain:false,key:false} });
+  assert.doesNotMatch(popup.rows(), /化学品 - 1/);
+  popup.emit({ ...payload, display:{key:false} });
+  assert.match(popup.rows(), /化学品 - 1 ×1/);
+});
+
+test('F3 记忆需求排序时保留筛选和原始跳转，不重写缓存行', () => {
+  const popup = loadPopup();
+  const needs = {rows:[{kind:'task',category:'pool',questId:'p',text:'候选',count:5},
+    {kind:'task',questId:'q',text:'任务乙',count:2},{kind:'hideout',moduleId:'water',text:'水站',count:3}]};
+  popup.emit({name:'物品',needs,display:{order:'count', pool:false}});
+  assert.match(popup.rows(), /data-jump="2".*水站.*data-jump="1".*任务乙/);
+  assert.doesNotMatch(popup.rows(), /候选/);
+  assert.equal(needs.rows[0].questId,'p');
+});

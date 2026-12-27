@@ -7,4 +7,40 @@ function requiresFirOnly(taskNeeds, hideoutNeeds) {
   return pending.length > 0 && pending.every(need => need.fir === true || need.foundInRaid === true);
 }
 
-module.exports = { requiresFirOnly };
+// 整批只读一次进度。库存已经够用不代表需求消失，开门钥匙和可替代物也得保留。
+function stashNeedLookup({ dump, tasks, mode, inventory, done, completed, submitted, prestigeLevel,
+    hideoutIndex, levels, enabled, faction, edition }) {
+  const { allTaskNeedRowsFor } = require('./quest-inventory');
+  const { taskDemands } = require('./item-demand');
+  const { filterHideoutNeeds, hideoutNeedsFor } = require('./ocr-needs');
+  const rows = allTaskNeedRowsFor({ dump, tasks, mode, inventory, doneIds: done,
+    completedObjectives: completed, submittedCounts: submitted, prestigeLevel });
+  const options = { mode, done, completed, submitted, prestigeLevel, faction, edition, showEasyFir: true };
+  const ready = enabled && tasks?.length > 0 && hideoutIndex?.size > 0 && levels && Object.keys(rows).length > 0;
+  // 有些标记、安放目标只在文案里提到工具，需求表和 itemIds 都找不到。
+  const implicit = new Set();
+  if (ready) {
+    const { implicitCarryIds } = require('../renderer/common/implicit-carry');
+    const { currentPrestigeTask } = require('../renderer/common/prestige-tasks');
+    for (const task of tasks) {
+      if (done.has(task.id) || !currentPrestigeTask(task, mode, prestigeLevel) ||
+          (task.modes?.length && !task.modes.includes(mode))) continue;
+      for (const o of task.objectives || []) {
+        if (!completed.has(o.id)) for (const id of implicitCarryIds(o)) implicit.add(id);
+      }
+    }
+  }
+  const cache = new Map();
+  return itemId => {
+    if (!cache.has(itemId)) {
+      const base = rows[itemId] || [];
+      const upgrades = hideoutIndex ? filterHideoutNeeds(hideoutNeedsFor(hideoutIndex, itemId), levels) : [];
+      const info = { requiresFirOnly: requiresFirOnly(base, upgrades) };
+      if (ready && !implicit.has(itemId) && !base.length && !upgrades.length && !taskDemands(tasks, itemId, base, options).length) info.canSell = true;
+      cache.set(itemId, info);
+    }
+    return cache.get(itemId);
+  };
+}
+
+module.exports = { requiresFirOnly, stashNeedLookup };

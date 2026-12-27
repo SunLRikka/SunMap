@@ -6,10 +6,12 @@ contextBridge.exposeInMainWorld('api', {
   windowStrip: process.argv.includes('--sunmap-window-strip'),
   localHotkey: (key) => ipcRenderer.send('hotkey:local', key),
   getState: () => ipcRenderer.invoke('state:get'),
+  miniGuideCommand: (command, spawnKey, epoch) => ipcRenderer.send('mini:guide-command', command, spawnKey, epoch),
   setMiniGuide: guide => ipcRenderer.send('mini:guide', guide),
   setLocalRoute: route => ipcRenderer.invoke('route:local', route),
   routeNotice: (message, undo) => ipcRenderer.invoke('route:notice', message, undo),
   onRouteCommand: fn => ipcRenderer.on('route:command', (_event, command, undo) => fn(command, undo)),
+  setRaidRole: (role, epoch) => ipcRenderer.invoke('raid:role', role, epoch),
   resetRaidExtracts: () => ipcRenderer.invoke('raid-extracts:reset'),
   onState: (cb) => {
     const h = (_e, state) => cb(state);
@@ -138,6 +140,7 @@ contextBridge.exposeInMainWorld('api', {
   },
   dismissBackpackValue: () => ipcRenderer.send('backpack-value:dismiss'),
   ignoreBackpackItem: id => ipcRenderer.send('backpack-value:ignore', id),
+  sortBackpack: sort => ipcRenderer.send('backpack-value:sort', sort),
   filterBackpack: (key, checked) => ipcRenderer.send('backpack-value:filter', key, checked),
   editBackpackPrice: itemId => ipcRenderer.send('backpack-value:edit', itemId),
   onEditBackpackPrice: callback => {

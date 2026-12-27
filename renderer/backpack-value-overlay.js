@@ -17,6 +17,7 @@
     ['unitPrice', byId('unit-heading'), byId('sort-unit')],
     ['totalPrice', byId('total-heading'), byId('sort-total')],
     ['perSlot', byId('cell-heading'), byId('sort-cell')],
+    ['advice', byId('advice-heading'), byId('sort-advice')],
   ];
   let phase;
   let revision = 0;
@@ -57,6 +58,17 @@
   function orderEntries(entries) {
     const key = visibleSortKey();
     if (!key) return [...entries].sort((a, b) => Number(!a.itemId) - Number(!b.itemId));
+    if (key === 'advice') {
+      // 待核对和无有效报价的项目保持在最后，不能因此被标成可丢。
+      const rank = entry => {
+        if (!entry.itemId || entry.needsReview || entry.advice === 'review') return 3;
+        if (entry.advice === 'keep') return ascending ? 2 : 0;
+        if (entry.advice === 'low' && Number.isFinite(entry.perSlot)) return ascending ? 0 : 2;
+        return 1;
+      };
+      return [...entries].sort((a,b) => rank(a) - rank(b) ||
+        (a.advice === 'low' && b.advice === 'low' ? a.perSlot - b.perSlot : 0));
+    }
     const priced = [], unpriced = [];
     for (const entry of entries) {
       if (entry.itemId && Number.isFinite(entry[key])) priced.push(entry);
@@ -100,6 +112,17 @@
       box.checked = display.backpackFilters?.[box.dataset.filter] !== false;
       box.onchange = () => window.api.filterBackpack(box.dataset.filter, box.checked);
     }
+    if (!sorting && typeof display.backpackSort === 'string') {
+      const [key, direction] = display.backpackSort.split('-');
+      sortKey = key;
+      ascending = direction !== 'desc';
+    }
+    const showSlots = display.backpackHudShowSlots !== false;
+    const showCell = display.backpackHudShowPerSlot !== false;
+    const showAdvice = display.backpackHudShowAdvice !== false;
+    byId('slots-heading').hidden = !showSlots;
+    byId('cell-heading').hidden = !showCell;
+    byId('advice-heading').hidden = !showAdvice;
     const showUnit = display.backpackHudShowUnitPrice !== false;
     const showTotal = display.backpackHudShowTotalPrice !== false;
     const showSource = display.backpackHudShowSource !== false;
@@ -123,7 +146,7 @@
       const row = document.createElement('tr');
       row.dataset.advice = Object.hasOwn(advice, entry.advice) ? entry.advice : 'review';
       const item = cell(row, '', 'item');
-      if (/^app:\/\/data\/item-icons\/[a-zA-Z0-9_-]+\.webp$/.test(entry.iconUrl ?? '')) {
+      if (display.backpackHudShowIcon !== false && /^app:\/\/data\/item-icons\/[a-zA-Z0-9_-]+\.webp$/.test(entry.iconUrl ?? '')) {
         const icon = document.createElement('img');
         icon.src = entry.iconUrl;
         icon.alt = '';
@@ -154,9 +177,9 @@
         label.append(ignore);
       }
       item.append(label);
-      cell(row, Number.isFinite(entry.width) && Number.isFinite(entry.height) ? `${entry.width}×${entry.height}` : '—', 'numeric');
-      if (showUnit) cell(row, roubles(entry.unitPrice), 'numeric');
+      if (showSlots) cell(row, Number.isFinite(entry.width) && Number.isFinite(entry.height) ? `${entry.width}×${entry.height}` : '—', 'numeric');
       let priceColumn;
+      if (showUnit) priceColumn = cell(row, roubles(entry.unitPrice), 'numeric');
       if (showTotal) {
         priceColumn = cell(row, roubles(entry.totalPrice), 'numeric');
         if (showSource && priceSources[entry.priceSource]) {
@@ -165,7 +188,7 @@
           priceColumn.append(detail);
         }
       }
-      const perSlot = cell(row, roubles(entry.perSlot), 'numeric');
+      const perSlot = showCell ? cell(row, roubles(entry.perSlot), 'numeric') : label;
       if (showSource && Array.isArray(entry.purchaseQuotes)) {
         priceColumn ??= perSlot;
         for (const quote of entry.purchaseQuotes) {
@@ -180,6 +203,7 @@
           priceColumn.append(buy);
         }
       }
+      if (!showAdvice) { fragment.append(row); continue; }
       const reasons = Array.isArray(entry.reasons) ? entry.reasons : [];
       const task = reasons.includes('任务缺口');
       const hideout = reasons.includes('藏身处缺口');
@@ -244,6 +268,8 @@
       ascending = sortKey === key ? !ascending : true;
       sortKey = key;
       try { window.localStorage.setItem(sortStorageKey, JSON.stringify({ key, ascending })); } catch {}
+      const sort = key + (ascending ? '-asc' : '-desc');
+      window.api?.sortBackpack?.(sort);
       render(current, true);
     });
   }

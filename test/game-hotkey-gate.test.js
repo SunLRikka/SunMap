@@ -80,7 +80,8 @@ test('主进程非拦截裸键仅在游戏前台或雷达真正可见时触发�
   const segment = source.slice(source.indexOf('const letterHotkeys = new Map()'),source.indexOf('// SunMap 键盘入口'));
   let foreground = false, focused = false, visible = false, minimized = false, alive = true, hits = 0;
   const commands = [];
-  const ctx = vm.createContext({ state: {}, mainWin: { isDestroyed: () => false, webContents: { send: (...args) => commands.push(args) } },
+  const ctx = vm.createContext({ state: {}, settings: {}, HOTKEY_SLOTS: {}, keyFromCode: require('../src/game-hotkey-gate').keyFromCode,
+    guideHotkeys: require('../renderer/common/guide-hotkeys'), mainWin: { isDestroyed: () => false, webContents: { send: (...args) => commands.push(args) } },
     uiohook: { UiohookKey: { Minus: 12, Equal: 13, Backquote: 41 } }, hookKeyMap, eventShortcut,
     shortcutIdentity: require('../src/game-hotkey-gate').shortcutIdentity,
     BrowserWindow: { getFocusedWindow: () => focused ? {} : null },
@@ -106,7 +107,8 @@ test('主进程非拦截裸键仅在游戏前台或雷达真正可见时触发�
   ctx.clearLetterHotkey('ocrHotkey'); await ctx.handleLetterHotkey({ keycode: 13 }); assert.equal(hits, 3);
   ctx.state.miniGuide = { spawnKey: 'spot' };
   for (const keycode of [12, 13, 41]) await ctx.handleLetterHotkey({ keycode });
-  assert.deepEqual(commands, ['guide-prev', 'guide-next', 'guide-inspect'].map(cmd => ['route:command', cmd, 'spot']));
+  await ctx.handleLetterHotkey({ keycode: 13, shiftKey: true });
+  assert.deepEqual(commands, ['guide-prev', 'guide-next', 'guide-inspect', 'guide-point'].map(cmd => ['route:command', cmd, 'spot']));
 });
 
 test('输入框、选择框、可编辑节点、焦点元素及 shadow path 一律豁免', async () => {

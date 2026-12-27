@@ -12,7 +12,18 @@ const fields = [
   ['mini-spawn-radius', 'miniSpawnRadius', 50, 87],
   ['key-highlight', 'keyHighlightSec', 12, 23],
   ['raid-shot-window', 'raidShotWindowSec', 5, 8],
-  ['mini-spawn-guide', 'miniSpawnGuide', false, true],
+  ['mini-spawn-guide', 'miniSpawnGuide', true, false],
+  ['backpack-sort', 'backpackSort', '', 'advice-asc'],
+  ['backpack-filter-low', 'backpackFilters.low', true, false],
+  ['backpack-filter-review', 'backpackFilters.review', true, false],
+  ['backpack-cell', 'backpackHudShowPerSlot', true, false],
+  ['stash-sell-hints', 'stashSellHints', true, false],
+  ['mini-guide-size', 'miniGuideSize', 54, 72],
+  ['mini-guide-position', 'miniGuidePosition', 'top', 'right'],
+  ['mini-guide-prev', 'miniGuidePrev', true, false],
+  ['mini-guide-next', 'miniGuideNext', true, false],
+  ['mini-guide-point', 'miniGuidePoint', true, false],
+  ['mini-guide-inspect', 'miniGuideInspect', true, false],
   ['always-show-import', 'alwaysShowImport', false, true],
   ['prefer-flare', 'extractPreferences.greenFlare', false, true],
   ['prefer-red-rebel', 'extractPreferences.redRebel', false, true],
@@ -20,16 +31,64 @@ const fields = [
   ['prefer-factory-key', 'extractPreferences.factoryKey', false, true],
 ];
 
+// 用合成识别结果复现长列表末尾的确认动作，实际保存和重启回读均在临时档内。
+async function exerciseMixedReview() {
+  const { mixedReview } = await import('./common/mixed-review.js');
+  const { mountRecognitionShell } = await import('./common/recognition-shell.js');
+  const { mountMixedTraderReview } = await import('./common/player-status-editor.js');
+  const dialog = document.querySelector('#quest-shot-dialog').cloneNode(true);
+  const panel = dialog.querySelector('#trader-shot-panel');
+  const container = dialog.querySelector('#qs-status');
+  const traderId = Object.values(window.AquaPlayerState.TRADER_IDS)[0];
+  let saves = 0, applying;
+  const render = mountRecognitionShell(dialog, null, () => document.createElement('div'), null, action => {
+    if (action === 'apply') applying = review.apply(() => {});
+  });
+  const update = () => render('auto', 'auto', 'review', { canApply: review.canApply(), reviewHint: review.reason() });
+  const review = mixedReview(container, update);
+  const confirm = () => dialog.querySelector('[data-action=apply]');
+  // 真实点击只有在已连接的表单上才会触发 change。隔离 ID，避免触发主窗口业务监听。
+  const host = document.createElement('div');
+  host.attachShadow({ mode: 'open' }).append(dialog);
+  document.body.append(host);
+  try {
+    update();
+    const group = review.add('商人总览', ['商人总览.png'], panel);
+    const shots = [{ pmcLevel: 19, traders: [{ traderId, level: 2, standing: 0.37 }] }];
+    mountMixedTraderReview(group, panel, shots, {
+      mode: 'pve', traderName: id => id, api: { async applyTraderStatusScan(mode, rows) {
+        if (++saves === 1) throw new Error('模拟保存失败');
+        await window.api.applyTraderStatusScan(mode, rows);
+      } },
+    }, update);
+    const initial = confirm().disabled && !!dialog.querySelector('.qs-actions [role=status]');
+    panel.querySelector('[name=apply]').click();
+    const linked = group.check.checked && !confirm().disabled;
+    panel.querySelector('[data-select=none]').click();
+    const none = !group.check.checked && confirm().disabled;
+    panel.querySelector('[data-select=all]').click();
+    confirm().click();
+    const failed = await applying.catch(e => e.message);
+    const retry = failed === '模拟保存失败' && !confirm().disabled && !container.inert;
+    confirm().click();
+    await applying;
+    const applied = group.done && group.check.disabled && confirm().disabled && saves === 2;
+    review.release();
+    const released = panel.hidden && !container.contains(panel);
+    return { ok: initial && linked && none && retry && applied && released, initial, linked, none, retry, applied, released };
+  } finally { review.release(); host.remove(); }
+}
+
 async function run(profile, restart) {
   const port = await nextFreePort(Number(process.argv.find(a => a.startsWith('--port='))?.split('=')[1]) || 9468);
   const { app, target } = await launchReady({ port, userData: profile.userData, logFile: profile.path('electron.log'),
     match: t => t.url.endsWith('/map.html') });
   const exec = expr => evaluate(target.webSocketDebuggerUrl, expr);
   try {
-    if (!await waitFor(() => exec('!!(window.__settings && window.__quest && window.api)'), 30000)) throw Error('主图未就绪');
+    if (!await waitFor(() => exec('!!(window.__settings && window.__quest?.dump && window.api)'), 30000)) throw Error('主图未就绪');
     if (await exec('window.api.getConfig().then(c => c.logsPath)') !== profile.logs) throw Error('配置目录不符');
-    await exec("document.querySelector('#btn-settings').click()");
-    if (!await waitFor(() => exec("document.querySelector('#settings-dialog').open"))) throw Error('设置未打开');
+    await exec("window.addEventListener('error', e => window.settingsIssue = e.message + ' at ' + e.lineno); document.querySelector('#btn-settings').click()");
+    if (!await waitFor(() => exec("document.querySelector('#settings-dialog').open"))) throw Error('设置未打开 ' + await exec('window.settingsIssue'));
     await exec("document.querySelector('[data-settings-page=hotkeys]').click()");
     const hotkey = async (code, key) => exec(`(() => {
       document.querySelector('#set-ocr-capture').click();
@@ -38,6 +97,8 @@ async function run(profile, restart) {
       }));
     })()`);
     if (!restart) {
+      report.check('刷点快捷键显示在键盘上', await waitFor(() => exec(`
+        document.querySelector('#hotkey-board [data-key="="]')?.title.includes('切换刷点')`)));
       await hotkey('F6', 'F6');
       report.check('冲突提示具体用途并保留 F3', await waitFor(() => exec(`document.querySelector('#hotkey-conflict').textContent.includes('小地图') &&
         document.querySelector('#set-ocr-hotkey').value === 'F3'`)));
@@ -56,13 +117,16 @@ async function run(profile, restart) {
         const fold = el.closest('details');
         if (fold && !fold.open) fold.querySelector('summary').click();
         if (el.disabled || !el.getClientRects().length) throw Error(id + ' 不可用');
-        values[key] = el.type === 'checkbox' ? el.checked : el.valueAsNumber;
+        values[key] = el.type === 'checkbox' ? el.checked : el.tagName === 'SELECT' ? el.value : el.valueAsNumber;
         if (${restart}) continue;
         if (el.type === 'checkbox') el.click();
-        else { el.value = changed; el.dispatchEvent(new Event('change', { bubbles: true })); }
+        else { el.value = changed; el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'input' : 'change', { bubbles: true })); }
       }
       const fir = [...$('#f3-fields').children].find(el => el.textContent.includes('低难度任意带√')).querySelector('input');
       const peers = [...$('#f3-fields').children].find(el => el.textContent.includes('队友已接')).querySelector('input');
+      const order = $('#f3-order');
+      values.order = order.value;
+      if (!${restart}) { order.value = 'fir'; order.dispatchEvent(new Event('change')); }
       values.peers = peers.checked;
       if (!${restart}) peers.click();
       values.easyFir = fir.checked;
@@ -76,8 +140,17 @@ async function run(profile, restart) {
     for (const [, key, initial, changed] of fields) {
       report.check(label + ' ' + key, result[key] === (restart ? changed : initial), result[key]);
     }
+    report.check(label + ' F3 需求排序', result.order === (restart ? 'fir' : 'default'));
     report.check(label + ' F3 队友需求', result.peers === restart);
     report.check(label + ' F3 与任务搜索', result.easyFir === !restart && result.searchAll === restart);
+    if (!restart) {
+      const checked = await exec('(' + exerciseMixedReview.toString() + ')()');
+      report.check('自动分类勾选、全不选、重试及确认写盘', checked?.ok, JSON.stringify(checked));
+    } else {
+      const saved = await exec('api.getConfig().then(c => c.playerStatusByMode.pve)');
+      report.check('重启回读自动分类的角色与商人', saved?.pmcLevel === 19 &&
+        Object.values(saved.traders).some(t => t.level === 2 && t.standing === 0.37));
+    }
     await exec("window.api.openLibrary({tab: 'craft'})");
     const lib = await waitForTarget(port, t => t.url.endsWith('/library.html'));
     const selector = 'document.querySelector(\'[data-act="only-flea-materials"]\')';
@@ -88,7 +161,9 @@ async function run(profile, restart) {
       const c = JSON.parse(profile.read('settings.json'));
       return fields.every(([, key, , changed]) => key.split('.').reduce((v, k) => v?.[k], c) === changed) && c.f3Display.easyFir === false && c.quests.searchAll;
     }));
-    await exec('setTimeout(() => window.close(), 100)');
+    // 静默窗口在后台可能冻结定时器。直接关闭，仍走正常退出和配置落盘。
+    await evaluate(lib.webSocketDebuggerUrl, 'window.close()');
+    await exec('window.close()');
     if (!await waitFor(() => !app.alive, 10000)) throw Error('隔离实例未正常退出');
   } finally {
     if (app.alive) app.kill();

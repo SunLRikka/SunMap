@@ -152,3 +152,30 @@ test('reward categories keep local item links and resolve every bundled bare ID'
   assert.match(html, /6B13 突击甲（丛林迷彩）<\/a>/);
   assert.equal((html.match(/class="qg-reward-row"/g) || []).length, 4);
 });
+
+test('已接取和已完成的任务将未录入条件列作参考，不推断前置任务已完成', async () => {
+  const {createQuestRequirementPanel} = await import('../renderer/common/quest-requirements.js');
+  for (const [key,label] of [['checkedTaskIds','已接取'], ['peerTaskIds','队友已接取'], ['doneTaskIds','已完成']]) {
+    const panel = createQuestRequirementPanel({ createElement: element }, task);
+    const data = { ...context, [key]: new Set([task.id]) };
+    panel.refreshRequirements(data);
+    const fold = panel.children[0];
+    assert.equal(fold.open, false);
+    assert.ok(fold.children[0].textContent.includes(label));
+    const text = JSON.stringify(fold);
+    assert.match(text, /qr-reference/);
+    assert.doesNotMatch(text, /qr-(locked|missing)|已满足|26\/42/);
+    assert.equal(data.doneTaskIds.has('locked'), false);
+  }
+});
+
+test('解锁汇总只统计一次任选条件，备注不参与计数', async () => {
+  const { createQuestRequirementPanel, isQuestAvailable } = await import('../renderer/common/quest-requirements.js');
+  const any = { traderId: prapor, options: [{tier: 1, count: 1}, {tier: 2, count: 3}] };
+  const t = { id: 'goal', wikiRequirements: { any, notes: ['游戏内确认'] } };
+  const ctx = { ...context, tasksById: new Map([['done', {id:'done',trader:prapor,wikiRequirements:{tier:1}}]]) };
+  const panel = createQuestRequirementPanel({createElement:element}, t);
+  panel.refreshRequirements(ctx);
+  assert.equal(isQuestAvailable(t,ctx), true);
+  assert.match(panel.children[0].children[0].textContent, /1\/1/);
+});

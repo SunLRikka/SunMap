@@ -4,6 +4,7 @@
 // network identity. Hold those lines while a raid is active.
 function createRaidContinuity() {
   let active = false;
+  let connectingAt = null;
   let identity = {};
   let sessionChanged = false;
   let reconnectAt = null;
@@ -14,6 +15,7 @@ function createRaidContinuity() {
 
   function clear() {
     active = false;
+    connectingAt = null;
     identity = {};
     sessionChanged = false;
     reconnectAt = null;
@@ -32,8 +34,8 @@ function createRaidContinuity() {
 
   return {
     sessionChanged() {
-      sessionChanged = active;
-      return active;
+      sessionChanged = active || Boolean(identity.sid && Number.isFinite(connectingAt));
+      return sessionChanged;
     },
 
     feed(event) {
@@ -42,6 +44,17 @@ function createRaidContinuity() {
       const connection = type === 'network-game-create' || type === 'reconnect';
       if (active && Number.isFinite(startedAt) && Number.isFinite(ts) && ts < startedAt) return [];
 
+      // 街区加载失败时还没有 GameSpawned。游戏会先回读主档，再用同一 Sid 发 Create。
+      // 只在短暂的加载阶段忽略这种回读，真正的退出事件、新匹配和不同战局照常清理。
+      if (!active && identity.sid && Number.isFinite(connectingAt)) {
+        const age = ts - connectingAt;
+        if (type === 'profile-selected' && event.profileLoaded && age >= 0 && age <= 180000) return [];
+        if (type === 'matching-start' || (connection && raidIdentity?.sid && identity.sid !== raidIdentity.sid)) {
+          const events = nextRaid(event);
+          if (connection) { identity = raidIdentity; connectingAt = ts; }
+          return events;
+        }
+      }
       if (active && connection) {
         const field = ['sid', 'shortId'].find(key => identity[key] && raidIdentity?.[key]);
         const same = field && identity[field] === raidIdentity[field];
@@ -56,6 +69,7 @@ function createRaidContinuity() {
         if (field || pendingMatch || pendingScene) {
           const events = nextRaid(event);
           identity = raidIdentity || {};
+          connectingAt = ts;
           return events;
         }
         identity = { ...identity, ...raidIdentity };
@@ -90,7 +104,10 @@ function createRaidContinuity() {
         if (!active) startedAt = ts;
         active = true;
       }
-      if (connection && raidIdentity) identity = { ...identity, ...raidIdentity };
+      if (connection && raidIdentity) {
+        identity = { ...identity, ...raidIdentity };
+        connectingAt = ts;
+      }
       if (type === 'profile-selected' || type === 'transit') clear();
       return [event];
     },

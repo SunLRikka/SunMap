@@ -24,8 +24,8 @@ function element(tagName) {
 
 function setup(code = script, storage = new Map()) {
   const ids = Object.fromEntries(['panel', 'rows', 'scroll', 'empty', 'summary', 'dismiss',
-    'unit-heading', 'total-heading', 'cell-heading', 'sort-unit', 'sort-total', 'sort-cell', 'marks'].map(id => [id, element(id)]));
-  for (const id of ['sort-unit', 'sort-total', 'sort-cell']) ids[id].append(element('span'));
+    'slots-heading', 'advice-heading', 'sort-advice', 'unit-heading', 'total-heading', 'cell-heading', 'sort-unit', 'sort-total', 'sort-cell', 'marks'].map(id => [id, element(id)]));
+  for (const id of ['sort-unit', 'sort-total', 'sort-cell', 'sort-advice']) ids[id].append(element('span'));
   ids['cell-heading'].hidden = false;
   const document = { ...element('document'), getElementById: id => ids[id], createElement: element, createDocumentFragment: () => element('fragment') };
   const calls = { dismissals: 0, unsubscribed: false, render: null };
@@ -246,4 +246,23 @@ test('购买价格紧邻估值显示，独立标示跳蚤解锁与商人任务�
     ['跳蚤购入 ₽62,000', 'available', undefined],
     ['俄商购入 ₽48,000 · 待确认', 'unknown', '购买条件待确认'],
   ]);
+});
+
+test('已保存的建议排序优先列低价或自留，隐藏列、未确认和未定价项目不冒充可舍弃', () => {
+  const { window, ids, render } = setup();
+  const saved = [];
+  window.api.sortBackpack = order => saved.push(order);
+  const payload = {status:'inventory', rows:['review','keep','low','value'].map((advice,i) =>
+    ({ itemId:'x'+i, name:advice, advice, perSlot:5+i })), display:{backpackSort:'advice-asc',
+      backpackHudShowSlots:false, backpackHudShowPerSlot:false} };
+  const order = () => ids.rows.children.map(r=>r.dataset.advice);
+  render(payload);
+  assert.deepEqual(order(),['low','value','keep','review']);
+  assert.equal(ids.rows.children[0].children.length,4);
+  ids['sort-advice'].events.click();
+  assert.deepEqual(saved,['advice-desc']);
+  assert.deepEqual(order(),['keep','value','low','review']);
+  render({...payload, display:{...payload.display,backpackHudShowAdvice:false}});
+  assert.equal(ids['advice-heading'].hidden,true);
+  assert.equal(ids.rows.children[0].children.length,3);
 });

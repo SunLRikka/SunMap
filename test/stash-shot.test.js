@@ -10,7 +10,7 @@ const { buildEconIndex } = require('../src/econ-index');
 const { recognizeStashText, recognizeStashImage, mergeStashResults } = require('../src/stash-shot');
 const { detectStashRegions, detectStashSlots, detectFoundInRaid } = require('../src/stash-shot-roi');
 const { createQuestInventoryStore, taskNeedSummaryFor } = require('../src/quest-inventory');
-const { requiresFirOnly } = require('../src/stash-shot-needs');
+const { stashNeedLookup } = require('../src/stash-shot-needs');
 const { loadStashItemIcon } = require('../src/stash-shot-icons');
 const { filterHideoutNeeds, hideoutNeedsFor } = require('../src/ocr-needs');
 const { recipeMode } = require('../src/game-mode');
@@ -109,7 +109,7 @@ function fixture(t) {
     runOcrFile: async (file, box) => { calls.push({ file, box }); return mockOCR(image, box, file === 'other.png' ? { '0,0': '气体分析仪', '2,0': '电源线×4' } : sampleLabels); }, recognizeStashImage, mergeStashResults,
     questInventoryStore: store, notifyInventoryChanged: change => changed.push(change),
     inventoryDoneIds: () => [], inventoryCompletedObjectives: () => new Set(), ensureQuestTasks: () => [], effectiveHideoutLevels: () => ({}),
-    taskNeedSummaryFor, requiresFirOnly, filterHideoutNeeds, hideoutNeedsFor, loadStashItemIcon,
+    taskNeedSummaryFor, stashNeedLookup, filterHideoutNeeds, hideoutNeedsFor, loadStashItemIcon,
   });
   vm.runInContext(main.slice(main.indexOf('function inventorySubmittedCounts('), main.indexOf('function readQuestInventory(')), context);
   vm.runInContext(main.slice(main.indexOf('let stashPreview = null;'), main.indexOf('function reconcileQuestInventoryProgress(')), context);
@@ -532,7 +532,7 @@ test('独立 UI 智能、带√及全部同步口径，保留库存下降和堆�
     onStashShotFile: () => () => {},
     questInventoryStashPreview: async () => ({ mode: 'pve', rows: [
       { itemId: 'a', name: 'A', count: 5, foundInRaidCount: 2, requiresFirOnly: true, expected: { total: 3, fir: 3 } },
-      { itemId: 'b', name: 'B', count: 4, foundInRaidCount: 1, expected: { total: 2, fir: 0 } },
+      { itemId: 'b', name: 'B', count: 4, foundInRaidCount: 1, canSell: true, expected: { total: 2, fir: 0 } },
       { itemId: 'c', name: 'C', count: 7, foundInRaidCount: 4, quantityUncertain: true },
       { itemId: 'd', name: 'D', count: 2, foundInRaidCount: 0, requiresFirOnly: true, expected: { total: 0, fir: 0 } },
     ] }),
@@ -551,6 +551,7 @@ test('独立 UI 智能、带√及全部同步口径，保留库存下降和堆�
     return [Number(input.value), Number(fir.value), checked.checked];
   });
   assert.equal(select.value, 'smart');
+  assert.equal(rows.querySelectorAll('.stash-sale').length, 1);
   assert.deepEqual(values(), [[5, 2, true], [4, 1, true], [7, 4, false], [2, 0, false]]);
   select.value = 'fir'; select.dispatch('change');
   assert.deepEqual(values(), [[5, 2, true], [4, 1, true], [7, 4, false], [2, 0, false]]);

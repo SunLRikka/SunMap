@@ -144,6 +144,7 @@ function makePeer(url) {
     }),
     send: (o) => ws.send(JSON.stringify(o)),
     hello: () => ws.send(JSON.stringify({ t: 'hello', v: P.PROTO, room: P.roomKey(ROOM_ID, ROOM_PASS), nick: PEER_NICK, pid: PEER_PID })),
+    questFrames: () => inbox.filter(msg => msg.t === 'peer-quests'),
     next(t, timeout = 8000) {
       const i = inbox.findIndex((m) => m.t === t);
       if (i >= 0) return Promise.resolve(inbox.splice(i, 1)[0]);
@@ -232,6 +233,31 @@ function makePeer(url) {
       if (ready && ready.map && ready.quests && ready.mapId) break;
     }
     check('海关已加载 + 任务库已就绪', !!(ready && ready.map && ready.quests), JSON.stringify(ready));
+
+    const transits = await ev(`(async () => {
+      const painted = () => new Promise(resolve => setTimeout(resolve, 110));
+      const v = window.__view;
+      const scales = v.groupScales, icons = v.markerToggles, labels = v.labelToggles;
+      const read = () => v.markerCache.filter(m => m.group === 'transit' && m._el?.isConnected)
+        .map(m => m._el.querySelector('text')?.textContent || '');
+      try {
+        v.setMarkerToggles({ transit: true });
+        v.setMarkerGroupScales({ ...scales, transit: 2 });
+        v.setLabelToggles({ 'g-extract': true });
+        await painted();
+        const visible = read();
+        v.setLabelToggles({ 'g-extract': false });
+        await painted();
+        return { visible, hidden: read() };
+      } finally {
+        v.markerToggles = icons;
+        v.labelToggles = labels;
+        v.setMarkerGroupScales(scales);
+      }
+    })()`);
+    check('海关两倍图例显示四个转移目的地，关闭文字仍保留图标',
+      transits?.visible.length === 4 && new Set(transits.visible).size === 4 && transits.visible.every(name => /^前往.+/.test(name))
+      && transits.hidden.length === 4 && !transits.hidden.some(Boolean), JSON.stringify(transits));
 
     const candidates = await ev(`(() => {
       const v = window.__view, q = window.__quest;
@@ -514,6 +540,31 @@ function makePeer(url) {
     })()`);
     check('本图要带切换多人和本人，本局退出后去除钥匙并可恢复',
       carry?.both && carry.before > 0 && !carry.after && carry.restored === carry.before, JSON.stringify(carry));
+    const chemical = await ev("window.__quest.dump.tasks.find(t=>t.name==='化学实验')?.id");
+    peer.send({ t:'quests', ids:[chemical] });
+    await sleep(700);
+    const startFrame = peer.questFrames().length;
+    const assisted = await ev(`(async () => {
+      document.querySelector('#qcarry-member').click();
+      const menu = document.querySelector('#qcarry-member-menu');
+      menu.querySelector('input').click();
+      menu.hidePopover();
+      const hose = () => [...document.querySelectorAll('#qcarry-body .carry-choice')].find(el => el.textContent.includes('波纹软管') && el.querySelector('.carry-assist'));
+      const send = hose()?.querySelector('.carry-assist');
+      if (!send) return null;
+      send.click();
+      await new Promise(resolve=>setTimeout(resolve,400));
+      const yes = hose()?.dataset.carried === 'true' && hose().textContent.includes('我 代带');
+      const record = (await api.getState()).questCarried.find(s=>s.startsWith('i:help|'));
+      hose()?.querySelector('.carry-assist').click();
+      return {yes, cleared:hose()?.dataset.carried === 'false', record};
+    })()`);
+    check('为队友代带化学实验波纹软管并撤销', assisted?.yes && assisted.cleared &&
+      assisted.record?.startsWith('i:help|' + PEER_PID + '|' + chemical + '|'), JSON.stringify(assisted));
+    await sleep(450);
+    const frames = peer.questFrames().slice(startFrame);
+    const includesHelp = frame => frame?.plan?.carried?.includes(assisted?.record);
+    check('队友端按顺序收到代带记录和撤销快照', frames.some(includesHelp) && !includesHelp(frames.at(-1)));
     peer.send({ t: 'quests', ids: [] });
     await sleep(600);
     check('关闭任务共享后从选择器移除', await ev("document.querySelector('#quest-peers').hidden"));

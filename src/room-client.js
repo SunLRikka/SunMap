@@ -463,8 +463,8 @@ class RoomClient {
    * 服务端没声明 quests 能力（老服务端）时静默跳过，不影响位置与标注。
    */
   sendQuests(ids, plan) {
-    this.myPlan = P.sanitizeQuestPlan(plan);
     const list = sanitizeQuestIds(ids) || [];
+    this.myPlan = P.sharedQuestPlan(list, plan);
     this.myQuests = list;
     return this.flushQuests();
   }
@@ -597,7 +597,7 @@ class RoomClient {
       pid: this.cfg.peerId,
       ver: this.cfg.ver,
       ...(quests.length ? { quests } : {}),
-      ...(quests.length && this.myPlan ? { plan: this.myPlan } : {}),
+      ...(this.cfg.shareQuests && this.myPlan ? { plan: this.myPlan } : {}),
     });
   }
 

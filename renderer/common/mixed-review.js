@@ -27,13 +27,21 @@ export function mixedReview(container, update) {
     groups.push(group);
     return group;
   }
+  function reason() {
+    const pending = selected();
+    if (!pending.length) return '请勾选要同步的分类或商人条目';
+    const invalid = pending.find(group => !group.apply || !group.valid());
+    return invalid ? '请检查' + invalid.title + '的勾选和输入' : '';
+  }
   return {
-    add,
-    canApply: () => selected().length > 0 && selected().every(group => group.apply && group.valid()),
+    add, reason,
+    canApply: () => !reason(),
     async apply(verify) {
       // 各类保存接口独立，失败后只重试尚未成功的组。
+      if (container.inert) throw new Error('正在同步所选分类');
       const pending = selected();
-      if (!pending.length || !pending.every(group => group.apply && group.valid())) throw new Error('请先核对所选分类');
+      const problem = reason();
+      if (problem) throw new Error(problem);
       container.inert = true;
       try {
         for (const group of pending) {

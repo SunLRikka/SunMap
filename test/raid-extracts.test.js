@@ -73,6 +73,34 @@ test('立交桥淡入的深底灰字保留铁路和安全屋，不把红字、�
   assert.deepEqual(await read([title, rail, line('已关闭', 420, 155)]), [{ id: 'rail', status: 'unavailable' }]);
 });
 
+test('森林性能浮层遮挡标题时，三条精确编号可恢复淡入的郊区，仍排除红字、转移和歧义', async () => {
+  const md = require('../src/maps-data');
+  md.load(require.resolve('../data/maps-dump.json'));
+  const { extracts, transits } = md.getByKey('woods');
+  const id = extracts.find(e => e.name === '郊区').id;
+  const width = 615, height = 720;
+  const bridge = line('撤离点01友谊之桥（合作撤离）', 128, 62, 250);
+  const car = line('撤离点02大桥载具撤离点', 129, 109, 212);
+  const outskirts = line('撤离点03郊区', 129, 156, 129, .932);
+  const flare = line('撤离点04输电通道（信号弹）', 129, 203, 238);
+  const read = async (rows, color = [154, 155, 158]) => {
+    const pixels = Buffer.alloc(width * height * 4, 45);
+    if (color) paint(pixels, width, 129, 156, color);
+    const lines = [line('撤离点 GPU CPU', 203, 14), ...rows, line('转移点01前往工厂', 129, 250)];
+    return (await recognizeRaidExtracts({ width, height, pixels, extracts, transits, origin: { x: 0, y: 0 },
+      faction: 'pmc', ocrBox: () => ({ lines }) })).filter(e => e.id === id);
+  };
+  const rows = [bridge, car, outskirts, flare];
+  assert.deepEqual(await read(rows), [{ id, status: 'available' }]);
+  assert.deepEqual(await read(rows, [34, 30, 205]), [{ id, status: 'unavailable' }]);
+  assert.deepEqual(await read(rows, null), []);
+  assert.deepEqual(await read([bridge, bridge, outskirts]), []);
+  assert.deepEqual(await read([bridge, car, { ...outskirts, confidence: .89 }]), []);
+  assert.deepEqual(await read([bridge, car, { ...outskirts, text: '郊区' }]), []);
+  assert.deepEqual(await read([bridge, car, { ...outskirts, text: '转移点03郊区' }]), []);
+  assert.deepEqual(await read([bridge, car, outskirts, line('已关闭', 404, 156)]), [{ id, status: 'unavailable' }]);
+});
+
 test('整图 ROI 只请求一次，颜色、中文后缀和独立状态列均可识别', async () => {
   const width = 1000, height = 600;
   const pixels = Buffer.alloc(width * height * 4);

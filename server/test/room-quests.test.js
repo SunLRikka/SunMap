@@ -125,6 +125,33 @@ test('four online teammates retain independent quest snapshots through map chang
   }
 });
 
+test('没有本人任务时只透传代带，支持迟加入、撤销和重连，停共享即清空', async () => {
+  const { srv, url } = await start();
+  const help = 'i:help|peerBBBB|chemical|hose|0|1';
+  const plan = { map: 'customs', hidden: ['private'], carried: [help, 'k:mine', 'i:help|bad'] };
+  const expected = { map: 'customs', hidden: [], carried: [help] };
+  let a, b;
+  try {
+    a = (await join(url, { pid: 'peerAAAA', initial: { plan } })).p;
+    const late = await join(url, { pid: 'peerBBBB' });
+    b = late.p;
+    assert.ok(late.w.caps.includes('quest-assist'));
+    assert.deepEqual(late.w.peers[0].plan, expected);
+    assert.equal(late.w.quests.peerAAAA, undefined);
+    for (const [raw, wanted] of [[{...plan, carried:['k:mine']}, undefined], [plan, expected], [null, undefined]]) {
+      a.send({ t: 'quests', ids: [], plan: raw });
+      assert.deepEqual((await b.next('peer-quests')).plan, wanted);
+    }
+    a.close();
+    await b.next('peer-left');
+    a = (await join(url, { pid: 'peerAAAA', initial: { plan } })).p;
+    assert.deepEqual((await b.next('peer-join')).peer.plan, expected);
+  } finally {
+    a?.close(); b?.close();
+    await new Promise(r => srv.close(r));
+  }
+});
+
 test('服务端：welcome 带能力与已有勾选，变更广播给其他人，空列表也广播', async () => {
   const { srv, url } = await start();
   try {

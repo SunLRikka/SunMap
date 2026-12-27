@@ -172,6 +172,19 @@ function applyQuestWikiMetadata(dump, dataDir) {
   for (const task of dump.tasks || []) {
     Object.assign(task, restrictions[task.id]);
     for (const objective of task.objectives || []) {
+      // 同一辆救护车的判定区在快照中重复了两次。只合并同目标的完整重复记录，
+      // 保留不同楼层、轮廓、攻略图以及其他目标在同一个位置的独立操作。
+      for (const field of ['zones', 'spots']) {
+        const points = objective[field];
+        if (!Array.isArray(points) || points.length < 2) continue;
+        const seen = new Set();
+        objective[field] = points.filter(point => {
+          const key = JSON.stringify(point);
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+      }
       const group = anyItemGroup(objective);
       if (group) objective.anyItem = group;
       objective.optional = objective.optional === true || /[（(]可选项[）)]/.test(objective.text);

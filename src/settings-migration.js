@@ -9,6 +9,7 @@ function stripRetiredSettings(source) {
   }
   // 旧档和 IPC 也可能绕过数字框。增量补丁缺少的字段不能回写默认值。
   for (const [key, min, max, fallback] of [
+    ['miniGuideSize', 40, 88, 54],
     ['miniSpawnRadius', 15, 150, 50],
     ['keyHighlightSec', 1, 60, 12],
     ['raidShotWindowSec', 1, 10, 5],
@@ -17,6 +18,8 @@ function stripRetiredSettings(source) {
     const n = settings[key];
     settings[key] = Number.isFinite(n) ? Math.max(min, Math.min(max, Math.round(n))) : fallback;
   }
+  if (Object.hasOwn(settings, 'miniGuidePosition') &&
+      !['top', 'bottom', 'left', 'right', 'center'].includes(settings.miniGuidePosition)) settings.miniGuidePosition = 'top';
   return settings;
 }
 

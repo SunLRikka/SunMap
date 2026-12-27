@@ -41,8 +41,10 @@ function updateTelemetry() {
   if (navCaption.hidden) return;
   const target = navNext || nearest;
   const vertical = navNext?.vertical > 0 ? '↑' : navNext?.vertical < 0 ? '↓' : '';
+  // 有顺路任务时距离指向下一站，不能让玩家误以为这是到撤离点的距离。
+  const destination = navNext?.exit ? navNext.point.label || nearest?.label : navNext ? '下一站' : nearest?.label;
   const first = [target && Math.round(target.meters) + 'm', vertical + floorTravel(detail, navState.position, navNext || { point: nearest }),
-    place || (!navNext && nearest?.label)].filter(Boolean).join(' · ');
+    destination, place && place !== destination && place].filter(Boolean).join(' · ');
   const second = travelText(speed, target?.meters, navState?.raidRole === 'scav' ? 4.5 : 0);
   document.getElementById('mini-nav-info').textContent = first;
   document.getElementById('mini-nav-stats').textContent = second;
@@ -77,6 +79,7 @@ function syncRadarRoute(state) {
 }
 
 function drawRadarRoute() {
+  drawGuideMarker();
   // 只借用方向线，不向路线跟踪器注入虚拟途经点，也不改变缩放和底栏信息。
   const target = navNext?.point || (!navState?.localRoute && navState?.config?.miniNearestExtract !== false && nearest);
   if (!target || !navState?.position || navState.mapId !== view.detail?.id || !view.proj) {
@@ -343,24 +346,67 @@ let fallbackConfig;
 
 const guidePanel = document.getElementById('mini-guide');
 const guideImage = document.getElementById('mini-guide-image');
-guideImage.onerror = () => { guidePanel.hidden = true; };
+const guideMarker = document.getElementById('mini-guide-marker');
+const guideControls = document.getElementById('mini-guide-controls');
+const guideEmpty = document.getElementById('mini-guide-empty');
+let activeGuide;
+function drawGuideMarker() {
+  guideMarker.hidden = !activeGuide || activeGuide.mapId !== view.detail?.id || !view.proj;
+  if (guideMarker.hidden) return;
+  const { width, height } = view.el.getBoundingClientRect();
+  const to = radarScreenPoint(activeGuide, view.proj, view.getViewport(), width, height);
+  const edge = radarEdge(to, width, height, document.body.classList.contains('square'));
+  guideMarker.classList.toggle('edge', edge.offscreen);
+  guideMarker.style.transform = 'translate(-50%,-50%) rotate(' + edge.heading + 'deg)';
+  guideMarker.style.left = edge.x + 'px';
+  guideMarker.style.top = edge.y + 'px';
+}
+guideControls.addEventListener('click', e => {
+  const button = e.target.closest('button');
+  if (button && !button.disabled && activeGuide) api.miniGuideCommand(button.dataset.command, activeGuide.spawnKey, activeGuide.epoch);
+});
 function renderRadarGuide(state) {
   const guide = state.miniGuide;
-  guidePanel.hidden = !guide || !state.position || guide.mapId !== state.mapId || guide.epoch !== state.questEpoch;
-  if (guidePanel.hidden) return;
-  if (guideImage.getAttribute('src') !== guide.src) guideImage.src = guide.src;
-  else if (guideImage.complete && !guideImage.naturalWidth) guidePanel.hidden = true;
-  document.getElementById('mini-guide-label').textContent = guide.label;
-  document.getElementById('mini-guide-controls').textContent = `−  ${guide.index}/${guide.count}  =   ·   反引号 已找过`;
+  const config = state.config || {};
+  guidePanel.hidden = !guide || !state.position || guide.mapId !== state.mapId || guide.epoch !== state.questEpoch ||
+    state.raidRole === 'scav' || !config.miniSpawnGuide;
+  activeGuide = guidePanel.hidden ? null : guide;
+  guideMarker.hidden = true;
+  if (!activeGuide) return;
+  guidePanel.dataset.position = config.miniGuidePosition || 'top';
+  guidePanel.style.setProperty('--guide-width', (config.miniGuideSize || 54) + '%');
+  if (guideImage.getAttribute('src') !== guide.src) {
+    guideImage.hidden = guideEmpty.hidden = true;
+    if (!guide.src) {
+      guideImage.removeAttribute('src');
+    } else {
+      guideImage.onload = guideImage.onerror = () => {
+        if (guideImage.getAttribute('src') !== guide.src || !guideImage.complete) return;
+        guideImage.hidden = !guideImage.naturalWidth;
+        guideEmpty.hidden = !guideImage.hidden;
+      };
+      guideImage.src = guide.src;
+    }
+  }
+  if (!guide.src) { guideImage.hidden = true; guideEmpty.hidden = false; }
+  const label = document.getElementById('mini-guide-label');
+  label.title = label.textContent = guide.label;
+  document.getElementById('mini-guide-info').textContent = guide.meters + 'm ' + guide.index + '/' + guide.count;
+  for (const button of guideControls.children) {
+    button.hidden = config[button.dataset.setting] === false;
+    button.disabled = button.dataset.command === 'guide-point' ? !guide.multiple :
+      button.dataset.command !== 'guide-inspect' && guide.count < 2;
+  }
+  guideControls.hidden = !guideControls.querySelector('button:not([hidden])');
 }
 
 async function applyState(s, superseded) {
-  renderRadarGuide(s);
   if (s.config === undefined) {
     fallbackConfig ??= api.getConfig().catch(() => ({}));
     s = { ...s, config: await fallbackConfig };
     if (superseded()) return;
   } else fallbackConfig = Promise.resolve(s.config);
+  renderRadarGuide(s);
   view.setRaidContext({ raidRole: s.raidRole ?? null, mode: s.gameMode,
     showPveCoopExtracts: s.config?.showPveCoopExtracts, raidExtracts: s.raidExtracts, extractPreferences: s.config?.extractPreferences });
   // 标点要在 mapId 的 early-return 之前同步：还没认出地图时主窗口也可能已经标了点。
@@ -708,7 +754,7 @@ function endMapPan(e) {
 document.body.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
   // 右下角"锁 / 解锁"小条照旧可点；点击穿透状态下不接管鼠标
-  if (e.target instanceof Element && e.target.closest('#mini-lockbar')) return;
+  if (e.target instanceof Element && e.target.closest('#mini-lockbar, #mini-guide-controls')) return;
   if (clickThrough) return;
   e.preventDefault();
   api.miniPing();

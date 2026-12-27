@@ -1,0 +1,90 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { launchReady } = require('./lib/spawn-electron');
+const { evaluate, waitFor, sleep } = require('./lib/cdp');
+const { makeProfile } = require('./lib/suite');
+const { nextFreePort } = require('./verify-all');
+
+async function run() {
+  const port = Number(process.argv.find(arg => arg.startsWith('--port='))?.split('=')[1]) || 9477;
+  const names = ['医疗隐私 - 1', '麻醉', '你渴望电力吗'];
+  const tasks = names.map(name => require('../data/quests-dump.json').tasks.find(t => t.name === name));
+  const ids = tasks.map(t => t.id);
+  const profile = makeProfile('raid-resume-', {
+    gameInputSetupDone: true, gameMode: 'pve', carryReminder: false, autoShowMap: false,
+    experimentalScreenshot: false, goonAlert: false, minimizeToTray: false,
+    quests: { checkedOnly: true, byMode: { pve: { checked: ids } } },
+  });
+  let app;
+  try {
+    const session = '2026.09.18_9-00-14_1.1.5.1.47473';
+    const dir = path.join(profile.logs, 'log_' + session);
+    fs.mkdirSync(dir);
+    const file = path.join(dir, session + ' application_000.log');
+    const stamp = new Date(Date.now() - new Date().getTimezoneOffset() * 60000 - 120000).toISOString().slice(0,23).replace('T',' ');
+    const log = msg => fs.appendFileSync(file, stamp + '|1.1.5.1.47473|Info|application|' + msg + '\n');
+    log('scene preset path:maps/shoreline_preset.bundle rcid:shoreline');
+    const connect = sid => log("TRACE-NetworkGameCreate profileStatus: 'Location: Shoreline, Sid: " + sid + ", Side: Usec'");
+    connect('server-raid-alpha');
+    for (const restart of [false,true]) {
+      const result = await launchReady({ port: await nextFreePort(port), userData: profile.userData,
+        logFile: profile.path('electron.log'), match: t => t.url === 'app://renderer/map.html' });
+      app = result.app;
+      const ev = expr => evaluate(result.target.webSocketDebuggerUrl,expr);
+      const ready = async (expr,label) => assert.ok(await waitFor(() => ev(expr),15000),label);
+      await ready("window.__view?.detail?.key === 'shoreline' && window.__quest?.dump && window.__quest?.checked.size === 3", '海岸线或已接任务未就绪');
+      await ev(`window.el = selector => document.querySelector(selector);
+        window.rowsById = ${JSON.stringify(ids)}.map(id => () => el('.quest-row[data-task-id="' + id + '"]'));
+        if (!el('#btn-quests').classList.contains('active')) el('#btn-quests').click();`);
+      await ready('rowsById.every(get => !!get()?.querySelector(".quest-task-skip"))', '参与选择未出现');
+      if (!restart) {
+        await ready('document.querySelectorAll("#qcarry-body .carry-entry").length >= 3', '本图清单缺失');
+        await ev("el('#qcarry-details-open').click()");
+        await ready('document.querySelectorAll("#qcarry-details-body .carry-flea:not(:empty)").length >= 3','跳蚤信息未显示');
+        assert.ok(await ev(`(() => {
+          const details = el('#qcarry-details-body');
+          const keys = [...details.querySelectorAll('li')].find(item => item.textContent.includes('219'));
+          const entries = keys?.querySelectorAll('.carry-detail-entry');
+          return entries?.length === 2 && entries[0].getBoundingClientRect().bottom <= entries[1].getBoundingClientRect().top &&
+            entries[1].textContent.includes('220') && details.textContent.includes('医疗隐私 - 1 ×4') && details.textContent.includes('麻醉 ×3');
+        })()`), '备选钥匙分行或任务用量有误');
+        await ev(`[...el('#qcarry-details-body').querySelectorAll('button')].find(b => b.textContent === '麻醉 ×3').click()`);
+        await ready('!!rowsById[1]().querySelector(".quest-detail .qb-row .carry-flea:not(:empty)")', '跳转任务后未显示物品购买等级');
+        assert.ok(await ev(`(async () => {
+          const row = rowsById[1]();
+          const entry = row.querySelector('.qb-row');
+          if (entry.textContent.includes('全任务') || entry.scrollWidth > entry.clientWidth ||
+              !row.querySelector('.qr-fold summary')?.textContent.includes('已接取')) return false;
+          let copied;
+          // 只测试传给剪贴板的纯物品名，不修改操作系统剪贴板。
+          Object.defineProperty(navigator, 'clipboard', {configurable:true, value:{writeText: async name => { copied = name; }}});
+          try { entry.querySelector('.carry-copy').click(); await Promise.resolve(); }
+          finally { delete navigator.clipboard; }
+          return copied && copied === entry.querySelector('[data-quest-item]').textContent;
+        })()`),'已接前置、物品数量、排版或复制异常');
+        await ev(`rowsById[0]().querySelector('.quest-task-skip').click();
+          el('#qcarry-body .carry-choice input').click();
+          el('#raid-role').value = 'pmc'; el('#raid-role').dispatchEvent(new Event('change'))`);
+        assert.ok(await waitFor(() => {
+          const r = JSON.parse(profile.read('settings.json')).raidResume;
+          return r?.plan?.hidden?.length === 4 && r.plan.carried.length === 1 && r.role === 'pmc';
+        }), '本局状态未写盘');
+      } else {
+        await ready(`__quest.hiddenObjectives.size === 4 && __quest.carried.size === 1 && el('#raid-role').value === 'pmc' &&
+          !rowsById[0]().querySelector('.quest-task-skip').checked`, '重启同局未恢复本局状态');
+        connect('server-raid-beta');
+        await ready(`__quest.hiddenObjectives.size === 0 && __quest.carried.size === 0 && !el('#raid-role').value &&
+          rowsById[0]().querySelector('.quest-task-skip').checked && __quest.checked.size === 3`, '同图新战局串用旧方案');
+      }
+      await ev('setTimeout(() => window.close(),100)');
+      assert.ok(await waitFor(() => !app.alive,10000), '隔离客户端未退出');
+    }
+    console.log('PASS 海岸线清单、跳蚤等级、按任务用量、复制、同局重启恢复与换局清空');
+  } finally {
+    if (app?.alive) { app.kill(); await sleep(1000); }
+    profile.cleanup();
+  }
+}
+run().catch(error => { console.error(error); process.exitCode = 1; });

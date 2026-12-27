@@ -132,3 +132,25 @@ test('财不外露按 Wiki 标记绑定六个刷点，顺路下一站优先，�
   guide.update({ position: { x: 0, z: 0 }, detail, points });
   assert.equal(guide.preview(1), null);
 });
+
+test('雷达换点跳过同一刷点的其余角度，无图点保留真实坐标，已搜对过期点无效', async () => {
+  const { createRadarGuide } = await nearby;
+  const guide = createRadarGuide();
+  const points = [{ ...p('a', 1, 0), images: ['1', '2'] }, { ...p('b', 3, 0), z: 4 }];
+  const args = { position: p('player', 0, 0), detail, points };
+  guide.update(args);
+  guide.cycle(1);
+  assert.equal(guide.preview(5).src, '2');
+  guide.nextPoint();
+  guide.update(args);
+  const { x, z, meters, src, spawnKey } = guide.preview(5);
+  assert.deepEqual([x,z,meters,src,spawnKey], [3,4,5,null,'b']);
+  guide.nextPoint();
+  assert.equal(guide.preview(5).src, '1');
+  guide.update({ ...args, points: [points[0]] });
+  assert.equal(guide.preview(5).multiple, false);
+  const source = require('node:fs').readFileSync(require.resolve('../renderer/map.js'), 'utf8');
+  const ctx = { radarGuide: guide, handleRouteStop: () => assert.fail('过期点不能写入决定') };
+  require('node:vm').runInNewContext(source.slice(source.indexOf('async function routeCommand('), source.indexOf('let routeActive = false;')), ctx);
+  await ctx.routeCommand('guide-inspect', 'b');
+});

@@ -182,7 +182,7 @@ export function radarIconSize(group, scale = 1) {
 
 export function markerFontSize(view, group, sf, groupScale = 1) {
   const scale = view.markerLabelScale || 1;
-  if (!view.mini && group.startsWith('extract_')) return 10 * sf * scale * groupScale;
+  if (!view.mini && (group.startsWith('extract_') || group === 'transit')) return 10 * sf * scale * groupScale;
   const raw = (view.mini ? 10 : 12) * sf * scale;
   return Math.max(view.markerMinSize * 0.55, Math.min(view.markerMaxSize * 0.6, raw));
 }
@@ -3148,13 +3148,14 @@ export class MapView {
         : (this.#labelVisible(m) ? (m.shortLabel || m.label) : null);
       const fs = markerFontSize(this, m.group, textScale, gScale);
       const overview = !this.mini && this.view.scale < ref * MAP_MARKER_ZOOM.overview;
-      const isExtract = m.group.startsWith('extract_');
+      // 同一图例下的转移目的地也要跟随倍率，避免缩小时被普通物资的 9px 门槛吞掉。
+      const isExtract = m.group.startsWith('extract_') || m.group === 'transit';
       const secondary = m.group === 'wikiDoll' || m.group === 'loose' || m.group.startsWith('loot:');
       if (overview && secondary && !pin) label = null;
       if (grid && label && icon && !forcedExtractLabel) {
         const width = textWidth(label, fs) + (isExtract ? 8 : 14);
         const height = fs + (isExtract ? 4 : 6);
-        const fits = grid.reserve(s.x, s.y + iconSize / 2 + 1 + height / 2, width, height, false, pin);
+        const fits = grid.reserve(s.x, s.y + iconSize / 2 + 1 + height / 2, width, height, m.group === 'transit', pin);
         if (!fits || (!isExtract && !pin && fs < 9)) label = null;
       }
       if (icon) {

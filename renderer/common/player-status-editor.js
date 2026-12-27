@@ -199,7 +199,21 @@ export function mountPlayerStatusEditor(container, { mode, context, api, traderN
   return section;
 }
 
-export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, currentStatus, onReview, onApplied }) {
+// 商人卡片和分类复选框分处长列表两端。勾选条目时同步更新该组与公共确认按钮。
+export function mountMixedTraderReview(group, panel, screenshots, options, update) {
+  const editor = mountTraderStatusScan(panel, {
+    ...options, onBusy: () => {},
+    onSelection: selected => {
+      group.check.checked = selected;
+      update();
+    },
+  });
+  editor.review(screenshots);
+  group.valid = () => !!panel.querySelector('[name="apply"]:checked');
+  group.apply = async () => !!(await editor.applyReview());
+}
+
+export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, currentStatus, onReview, onApplied, onSelection }) {
   const message = panel.querySelector('[role="status"]');
   const review = panel.querySelector('.player-status-review');
   panel.querySelector('#trader-shot-mode').textContent = labels[mode] || mode;
@@ -249,9 +263,12 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
       '<p class="muted">勾选并修正要采用的结果。空白字段会保留原值。</p>' +
       (count ? '<div class="player-status-actions"><button type="button" data-select="all">全选</button>' +
         '<button type="button" data-select="none">全不选</button></div>' : '') + groups + '</fieldset></form>';
+    const notifySelection = () => onSelection?.(!!review.querySelector('[name="apply"]:checked'));
+    if (onSelection) for (const check of review.querySelectorAll('[name="apply"]')) check.addEventListener('change', notifySelection);
     for (const button of review.querySelectorAll('[data-select]')) {
       button.addEventListener('click', () => {
         for (const input of review.querySelectorAll('[name="apply"]')) input.checked = button.dataset.select === 'all';
+        notifySelection();
       });
     }
     bindPlayerBar(review);
@@ -312,6 +329,7 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
         return true;
       } catch (error) {
         message.textContent = error.message;
+        if (onSelection) throw error;
       } finally {
         setBusy(false);
       }

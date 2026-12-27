@@ -92,6 +92,44 @@ async function run() {
     assert.ok(await waitFor(() => radar('!document.querySelector("#mini-nav").hidden')), '缺少撤离引导');
     await ev('el("#btn-route").click(); el("#route-exit-only").click()');
     await ready('api.getState().then(s => s.localRoute?.points.length === 2)', '仅撤离应直达终点');
+    const spot = await ev('(({x,y,z}) => ({x,y,z}))(spots[0])');
+    writeShot(profile.shots, spot);
+    await ready('api.getState().then(s => !!s.miniGuide?.src)', '近点没有对应攻略图');
+    const showing = 'document.querySelector("#mini-guide").hidden === false && document.querySelector("#mini-guide-image").naturalWidth > 0';
+    assert.ok(await waitFor(() => radar(showing)), '攻略图片加载失败');
+    assert.ok(await radar('!document.querySelector("#mini-guide-marker").hidden'), '未绘制刷点位置');
+    for (const [miniSize, miniGuideSize, miniGuidePosition] of [[180,40,'left'], [180,88,'bottom'], [320,54,'top']]) {
+      await ev('api.setConfig(' + JSON.stringify({miniSize,miniGuideSize,miniGuidePosition}) + ')');
+      assert.ok(await waitFor(() => radar(`(() => {
+        const panel = document.querySelector('#mini-guide');
+        const rect = panel.getBoundingClientRect();
+        return Math.abs(innerWidth - ${miniSize}) <= 1 && Math.abs(rect.width / innerWidth - ${miniGuideSize}/100) < .01 &&
+          panel.dataset.position === '${miniGuidePosition}' && rect.top >= 0 && rect.bottom <= innerHeight &&
+          rect.left >= 0 && rect.right <= innerWidth && panel.scrollWidth <= panel.clientWidth &&
+          [...panel.querySelectorAll('button')].every(b => b.scrollWidth <= b.clientWidth && b.scrollHeight <= b.clientHeight);
+      })()`)), '雷达边界尺寸裁剪了刷点提示 ' + [miniSize,miniGuideSize,miniGuidePosition].join('/'));
+    }
+    await ev("api.setConfig({miniGuidePosition:'right',miniGuideSize:65,miniGuidePrev:false,miniSpawnRadius:150})");
+    assert.ok(await waitFor(() => radar(`(() => {
+      const card = document.querySelector('#mini-guide'), rect = card.getBoundingClientRect();
+      return card.dataset.position === 'right' && Math.abs(rect.width / innerWidth - .65) < .01 &&
+        card.querySelector('[data-command=guide-prev]').hidden &&
+        !card.querySelector('[data-command=guide-point]').disabled && card.scrollWidth <= card.clientWidth;
+    })()`)), '攻略图位置、宽度、按钮未联动');
+    const current = () => ev('api.getState().then(s => s.miniGuide?.spawnKey)');
+    const first = await current();
+    await radar("document.querySelector('[data-command=guide-point]').click()");
+    assert.ok(await waitFor(async () => { const key = await current(); return key && key !== first; }), '换点失败');
+    const second = await current();
+    await radar("document.querySelector('[data-command=guide-inspect]').click()");
+    assert.ok(await waitFor(async () => (await current()) !== second), '本局已搜未更新');
+    assert.ok(await ev("task.objectives.every(o => !__quest.completedObjectives.has(o.id))"), '已搜不应完成任务');
+    await ev("el('#raid-role').value = 'scav'; el('#raid-role').dispatchEvent(new Event('change'))");
+    await ready("api.getState().then(s => s.raidRole === 'scav' && !s.miniGuide)", '手动 Scav 未生效');
+    assert.ok(await waitFor(() => radar('document.querySelector("#mini-guide").hidden')), 'Scav 仍显示 PMC 攻略图');
+    await ev("el('#raid-role').value = ''; el('#raid-role').dispatchEvent(new Event('change'))");
+    await ready("api.getState().then(s => s.raidRole === 'pmc' && !s.raidRoleOverride)", '恢复自动身份失败');
+    console.log('PASS 雷达刷点位置与图片、调整位置和宽度、隐藏按钮、换点、已搜和本局身份');
     console.log('PASS 街区八点、攻略导航和滚动、设置分区和写入、雷达引导开关及仅撤离路线');
   } catch (error) {
     if (app) console.error(profile.read('app.log').split('\n').filter(l => /raid|场景|map switch|shots|watcher|LogEvent|地图|进图/.test(l)).slice(-9).join('\n'));

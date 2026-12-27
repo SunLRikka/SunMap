@@ -100,6 +100,10 @@ function taskDemands(tasks, itemId, summaryRows, options) {
       const old = rows.get(task.id);
       put(task, type, Math.max(old?.category === type ? old.count : 0, totals[type]), !!fir, group);
     }
+    // 例如「化学品 - 1」的 220 钥匙同时用于开门和上交。每任务只占一行，
+    // 但上交优先级较高时仍需保留未完成的开门用途，供查价筛选回退。
+    const row = rows.get(task.id);
+    if (row && totals.key && row.category !== 'key') row.opensDoor = true;
   }
   return [...rows.values()].sort((a,b) => rank[b.category] - rank[a.category]);
 }

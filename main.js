@@ -165,7 +165,7 @@ const { replacementRows } = require('./src/stash-review');
 const { isCurrency, isQuestItem, needsStackQuantity, recognizeStashImage, mergeStashResults } = require('./src/stash-shot');
 const { loadStashItemIcon } = require('./src/stash-shot-icons');
 const { createBackpackPurchaseLookup, cashOffers, purchaseConditions } = require('./src/backpack-purchase');
-const { requiresFirOnly } = require('./src/stash-shot-needs');
+const { stashNeedLookup } = require('./src/stash-shot-needs');
 const { QUEST_INVENTORY_FILENAME, IPC_QUEST_INVENTORY_QUEST, IPC_QUEST_INVENTORY_ADJUST,
   IPC_QUEST_INVENTORY_CHANGED, MODES: INVENTORY_MODES } = require('./src/quest-inventory-contract');
 const { buildUsageIndex, usageFor, groupByMap, mapNamesByKey, KEY_ACQUIRE_NOTES, KEY_ACQUIRE_SPOTS } = require('./src/key-usage');
@@ -1846,25 +1846,24 @@ async function previewStashShot(e, request, batch) {
     const inventorySnapshot = questInventoryStore.read();
     const balances = results.map(result => result.balances).filter(Boolean).at(-1) || null;
     const inventory = inventorySnapshot.byMode[mode];
-    const doneIds = inventoryDoneIds(mode);
-    const taskList = ensureQuestTasks();
-    const hideoutLevels = effectiveHideoutLevels(mode);
+    const needs = stashNeedLookup({ dump: reqDump, tasks: ensureQuestTasks(mode), mode, inventory: inventorySnapshot,
+      done: inventoryDoneIds(mode), completed: inventoryCompletedObjectives(mode), submitted: inventorySubmittedCounts(mode),
+      prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0, faction: settings.questFaction, edition: settings.questEdition,
+      hideoutIndex: hideoutNeedIndex, levels: effectiveHideoutLevels(mode), enabled: settings.stashSellHints !== false });
     const { matched, unresolved } = mergeStashResults(results);
     const rows = matched.map(row => {
-      const taskNeeds = taskNeedSummaryFor({ dump: reqDump, tasks: taskList, mode, prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0, itemId: row.itemId, doneIds, completedObjectives: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode), inventory: inventorySnapshot }).rows;
-      const hideoutNeeds = filterHideoutNeeds(hideoutNeedsFor(hideoutNeedIndex, row.itemId), hideoutLevels);
       const item = econById?.get(row.itemId);
       const icon = item?.icon || `${row.itemId}-icon.webp`;
       const safeIcon = /^[a-zA-Z0-9_.-]+$/.test(icon) && fs.existsSync(path.join(DATA_DIR, 'item-icons', icon));
       const previous = inventory[row.itemId] ?? { total: 0, fir: 0 };
       const unitPrice = stashUnitValue(item, mode);
-      return { ...row, unitPrice, subtotal: stashSubtotal(unitPrice, row.count), requiresFirOnly: requiresFirOnly(taskNeeds, hideoutNeeds), expected: previous,
+      return { ...row, unitPrice, subtotal: stashSubtotal(unitPrice, row.count), ...needs(row.itemId), expected: previous,
         previousTotal: previous.total, previousFir: previous.fir, previousHeld: previous.total,
         firstSeen: !Object.hasOwn(inventory, row.itemId), iconUrl: safeIcon ? `app://data/item-icons/${icon}` : '' };
     });
     if ((stashResetEpochs[mode] || 0) !== resetEpoch) throw new Error('仓库已重置，请重新识别');
     const catalog = [...econById.values()].filter(item => !isCurrency(item) && !isQuestItem(item) && item.name)
-      .map(({ id, name, short, nameEn, icon }) => ({ itemId: id, name, short, nameEn, expected: inventory[id],
+      .map(({ id, name, short, nameEn, icon }) => ({ itemId: id, name, short, nameEn, expected: inventory[id], ...needs(id),
         iconUrl: icon ? 'app://data/item-icons/' + icon : '' }));
     stashPreview = { mode, sender: e.sender, inventory, ids: new Set(catalog.map(item => item.itemId)) };
     return { mode, rows, catalog, unresolved, images: files.length, balances, previousBalances: settings.stashBalancesByMode?.[mode] || null };
@@ -3160,7 +3159,13 @@ function settingsDefaults() {
     rotateWithHeading: false,
     followPlayer: true,
     alwaysShowImport: false,
-    miniSpawnGuide: false,
+    miniSpawnGuide: true,
+    miniGuidePosition: 'top',
+    miniGuideSize: 54,
+    miniGuidePrev: true,
+    miniGuideNext: true,
+    miniGuidePoint: true,
+    miniGuideInspect: true,
     miniSpawnRadius: 50,
     keyHighlightSec: 12,
     raidShotWindowSec: 5,
@@ -3199,6 +3204,7 @@ function settingsDefaults() {
     // （省约 300MB 内存）。
     ocrEnabled: true,
     ...DEFAULT_BACKPACK_SETTINGS,
+    stashSellHints: true,
     backpackIgnored: [], backpackFilters: {}, backpackRecentOnly: false,
     backpackHudBounds: null,
     // 软件缩放倍率（用户 2026-11-26）：1 = 100%。只缩放主窗口，小地图不受影响
@@ -3588,6 +3594,7 @@ const state = {
   mapId: null,        // detail.id
   raidExtracts: null,
   raidRole: null,
+  raidRoleOverride: null,
   raidMapId: null,
   localRoute: null,
   mapKey: null,
@@ -3802,7 +3809,10 @@ function refreshGameMode() {
   if (r.mode !== prev || r.source !== prevSrc || JSON.stringify(state.gameModeDetail || null) !== prevDetail) {
     const d = state.gameModeDetail;
     appLog(`[gamemode] ${r.mode}（来源 ${r.source || '默认'}${d ? `；日志 Session mode=${d.sessionMode || '?'} 网关=${d.gateway || '?'}` : ''}）`);
-    if (r.mode !== prev) resetQuestPlan();
+    if (r.mode !== prev) {
+      resetQuestPlan();
+      currentRaidKey = null;
+    }
     broadcast({ gameMode: r.mode, gameModeSource: r.source, gameModeDetail: state.gameModeDetail });
     // 换了模式 = 换了一套进度：房间那边队友看到的勾选也要跟着换
     if (room) pushQuests();
@@ -4468,6 +4478,49 @@ function feedRaidAlerts(ev) {
 
 const { inferRaidRole } = require('./src/raid-role');
 let loggedRaidRole = null;
+const { raidKey, readRaidResume } = require('./src/raid-resume');
+let currentRaidKey = null;
+
+function forgetRaidPlan() {
+  if (!currentRaidKey || settings?.raidResume?.key !== currentRaidKey) return;
+  delete settings.raidResume;
+  saveSettings();
+}
+
+function rememberRaidPlan() {
+  if (!currentRaidKey || state.mapId !== state.raidMapId) return;
+  const role = state.raidRoleOverride;
+  if (role || questPlan) settings.raidResume = { key: currentRaidKey, at: Date.now(), plan: questPlan, role };
+  else if (settings.raidResume?.key === currentRaidKey) delete settings.raidResume;
+  else return;
+  saveSettings();
+}
+
+function setRaidRoleOverride(role) {
+  const map = mapsData.getById(state.raidMapId || state.mapId);
+  const raidRole = role || loggedRaidRole || inferRaidRole(state.raidExtracts?.entries || [], map?.extracts || []);
+  if (raidRole === 'scav') raidPreflight.reset();
+  broadcast({ raidRoleOverride: role, raidRole, preflight: null, localRoute: null });
+  rememberRaidPlan();
+}
+
+function resumeRaidPlan(identity, ts) {
+  const key = raidKey(identity, state.gameMode, state.raidMapId);
+  // 短码重连、重复网络事件不能覆盖刚刚操作的本局计划，也不能重复推进 questEpoch。
+  if (!key || key === currentRaidKey || !Number.isFinite(ts) || Math.abs(Date.now() - ts) > 90 * 60_000) return;
+  currentRaidKey = key;
+  if (state.mapId !== state.raidMapId) return;
+  const saved = readRaidResume(settings.raidResume, currentRaidKey, state.mapId, Date.now());
+  if (saved) {
+    questPlan = saved.plan;
+    state.questEpoch++;
+    state.questSkipped = questPlan?.hidden || [];
+    state.questCarried = questPlan?.carried || [];
+    setRaidRoleOverride(saved.role);
+    pushQuests();
+    appLog('[raid] 同一战局，已恢复本局参与和携带记录');
+  } else if (questPlan || state.raidRoleOverride) rememberRaidPlan();
+}
 let ocrOnlyRaid = false;
 let raidPreflightReady = false;
 const raidPreflight = require('./src/raid-preflight').createRaidPreflight();
@@ -4490,7 +4543,15 @@ function applyLogEvent(ev) {
   if (!events.length && ev.type === 'reconnect' && ev.raidIdentity) {
     appLog('[raid] 继续当前战局，保留任务、撤离点和小地图状态');
   }
-  for (const { raidIdentity, ...event } of events) applyRaidLogEvent(event);
+  for (const { raidIdentity, ...event } of events) {
+    if (event.type === 'profile-selected' && state.positionAt && event.ts < state.positionAt) continue;
+    if (['profile-selected', 'matching-start', 'matching-completed', 'transit'].includes(event.type)) {
+      currentRaidKey = null;
+      state.raidRoleOverride = null;
+    }
+    applyRaidLogEvent(event);
+    if (raidIdentity && state.raidMapId) resumeRaidPlan(raidIdentity, event.ts);
+  }
 }
 
 const { createRaidClock, endRaidPatch } = require('./src/raid-clock');
@@ -4516,7 +4577,6 @@ setInterval(() => {
 }, 1000).unref();
 
 function applyRaidLogEvent(ev) {
-  if (ev.type === 'profile-selected' && state.positionAt && ev.ts < state.positionAt) return;
   if (['profile-selected', 'matching-start', 'matching-completed'].includes(ev.type)) raidPreflightReady = false;
   if (ev.type === 'game-started' && state.raidMapId) {
     const at = ev.ts || Date.now();
@@ -4630,7 +4690,7 @@ function applyRaidLogEvent(ev) {
   if (['network-game-create', 'game-spawned', 'reconnect'].includes(ev.type) || ev.raidRole) raidPreflightReady = true;
   if (ev.raidRole) {
     loggedRaidRole = ev.raidRole;
-    if (state.raidRole !== ev.raidRole) {
+    if (!state.raidRoleOverride && state.raidRole !== ev.raidRole) {
       if (ev.raidRole === 'scav') raidPreflight.reset();
       broadcast({ raidRole: ev.raidRole, ...(ev.raidRole === 'scav' && { preflight: null, localRoute: null }) });
     }
@@ -5025,6 +5085,7 @@ function applyMiniClickThrough() {
 // （用户 2026-11-25：「鼠标不锁定的时候应该能用 M 打字」）。
 // 改用 uiohook 只观察已配置的裸键，键原样送到当前窗口。
 // 应用内由 DOM 处理；应用外仅在游戏前台或雷达可见时触发。
+const guideHotkeys = require('./renderer/common/guide-hotkeys');
 const letterHotkeys = new Map();
 let uioKeyToChar = null;
 function getHookKeys() {
@@ -5045,8 +5106,11 @@ function miniVisibleForHotkeys() {
 
 function dispatchGuideKey(key) {
   if (!state.miniGuide || !miniVisibleForHotkeys() || !mainWin || mainWin.isDestroyed()) return false;
-  const command = key === '-' ? 'guide-prev' : key === '=' ? 'guide-next' : key === '\x60' ? 'guide-inspect' : null;
+  const command = guideHotkeys[key]?.command;
   if (!command) return false;
+  // 旧档可能已将相同按键用于截图或其他动作，优先保留已有绑定。
+  if (keyFromCode(settings.gameScreenshotKey) === key ||
+      Object.values(HOTKEY_SLOTS).some(slot => slot.action && shortcutIdentity(slot.now) === key)) return false;
   mainWin.webContents.send('route:command', command, state.miniGuide.spawnKey);
   return true;
 }
@@ -6829,7 +6893,7 @@ const BACKPACK_GRID_URL = 'app://renderer/backpack-value-grid.html';
 let backpackShotRevision = 0;
 function backpackDisplaySettings() {
   return { ...normalizeBackpackSettings(settings), backpackIgnored: settings.backpackIgnored,
-    backpackFilters: settings.backpackFilters, profitableConversionHints: settings.profitableConversionHints !== false,
+    backpackSort: settings.backpackSort, backpackFilters: settings.backpackFilters, profitableConversionHints: settings.profitableConversionHints !== false,
     mascotHealth: mascotEnabled(settings, 'mascotHealth'),
     mascotHealthCooldownMinutes: settings.mascotHealthCooldownMinutes,
     mascotHealthStatuses: settings.mascotHealthStatuses,
@@ -7061,11 +7125,11 @@ const raidExtractCapture = createRaidExtractCapture({
     if (!inRaid && raidSeen) return null;
     const mapId = inRaid ? state.raidMapId : state.mapId;
     return mapId ? { mapId, startedAt: raidSeenAt, session: raidSession,
-      auto: !!(inRaid && settings.experimentalScreenshot && settings.experimentalScreenshotConsent && raidSession),
+      auto: !!(inRaid && settings.experimentalScreenshot && settings.experimentalScreenshotConsent && raidSession && !priceBlocksScreenshots()),
       directory: settings.screenshotsPath, shotWindowSec: settings.raidShotWindowSec, fallback: !inRaid } : null;
   },
   getExtracts: mapId => mapsData.getById(mapId)?.extracts,
-  getFaction: () => loggedRaidRole,
+  getFaction: () => state.raidRoleOverride || loggedRaidRole,
   getTransits: mapId => mapsData.getById(mapId)?.transits,
   isForeground: async () => {
     const { foreground, isCursorShowing } = await windowSnapshot(readWindowState);
@@ -7093,7 +7157,7 @@ const raidExtractCapture = createRaidExtractCapture({
       ocrRaid = { raidMapId: map.id,
         raidDeadline: seconds == null ? raidClock.start(at, map, settings.raidMinutes) : raidClock.sync(at, seconds) };
     }
-    const raidRole = loggedRaidRole || inferRaidRole(raidExtracts.entries,
+    const raidRole = state.raidRoleOverride || loggedRaidRole || inferRaidRole(raidExtracts.entries,
       map?.extracts || []);
     const becameScav = raidRole === 'scav' && state.raidRole !== 'scav';
     if (becameScav) {
@@ -7223,7 +7287,9 @@ function showOcrPriceWin(payload) {
     // 补发"最新"那一份（不一定是建窗时传进来的那份，见上面的 ocrPricePayload）
     if (ocrPricePayload) ocrPriceWin.webContents.send('ocr:result', ocrPricePayload);
   });
-  ocrPriceWin.on('closed', () => { ocrPriceWin = null; ocrPricePayload = null; });
+  ocrPriceWin.on('show', () => screenshotTrigger.sync());
+  ocrPriceWin.on('hide', () => screenshotTrigger.sync());
+  ocrPriceWin.on('closed', () => { ocrPriceWin = null; ocrPricePayload = null; screenshotTrigger.sync(); });
   return ocrPriceWin;
 }
 
@@ -7419,9 +7485,21 @@ function ocrPriceHtml() {
           var shortage = complete ? '已集齐' : '还缺 '+iv.remaining + (iv.firRemaining ? '（含 '+iv.firRemaining+' 带√）' : '');
           nb.push('<div class="need inventory'+(complete?' complete':'')+'">共需 '+iv.totalRequired+subset+' · '+shortage+'</div>');
         } else if (nd.inventoryUnavailable) nb.push('<div class="need inventory">仓库库存读取失败</div>');
-        for (var i=0;i<nr.length;i++){
+        // 只改变展示顺序，点击跳转仍然使用原始行号。
+        var order = nr.map(function(_, i){ return i; });
+        function rankNeed(r) {
+          if (opt.order === 'count') return -(r.count || 0);
+          if (opt.order === 'fir') return r.fir ? 0 : 1;
+          if (opt.order === 'task' || opt.order === 'hideout') return r.kind === opt.order ? 0 : 1;
+          return 0;
+        }
+        if (opt.order) order.sort(function(a,b){ return rankNeed(nr[a]) - rankNeed(nr[b]); });
+        for (var i of order){
           var r = nr[i];
-          if(opt[r.category||r.kind]===false) continue;
+          if (opt[r.category || r.kind] === false) {
+            if (!r.opensDoor || opt.key === false) continue;
+            r = { ...r, category: 'key', fir: false, anyItem: null };
+          }
           var link = r.questId || r.moduleId;
           var tag = r.peer ? '队友' : r.anyItem ? '任意：' + esc(r.anyItem.label) : ({pool:'候选',key:'钥匙'})[r.category] || (r.kind === 'task' ? '任务' : '藏身处');
           var count = r.category !== 'key' && Number.isSafeInteger(r.count) && r.count > 0 ? (r.peer ? ' · 目标 ×' : ' ×') + r.count : '';
@@ -7542,6 +7620,10 @@ let lastOcrHit = null;
 // 连点 F3 的作废令牌：每次进入 triggerOcrPrice 自增，上一轮在 await 之后发现
 // 自己不是最新一轮就立刻退出 —— 否则几轮探测会叠在一起，浮窗跟着"跳跳跳"。
 let ocrRunSeq = 0;
+let priceChecking = 0;
+function priceBlocksScreenshots() {
+  return priceChecking > 0 || Boolean(ocrPriceWin && !ocrPriceWin.isDestroyed() && ocrPriceWin.isVisible());
+}
 
 /** 把查价结果显示出来（新结果和缓存复用走同一条路）。 */
 function showOcrPopup(pt, disp, payload) {
@@ -7574,7 +7656,10 @@ async function triggerOcrPrice() {
     return;
   }
   const t0 = Date.now();
+  // 查价抓帧至浮窗关闭期间都不能模拟截图键。连按 F3 时旧请求退出不能解除新请求的暂停。
+  priceChecking++;
   try {
+    screenshotTrigger.sync();
     // 识别任务截图期间禁用查价：PaddleOCR 是单进程串行服务，两条请求同时塞进管道
     // 会互相读到对方的输出（任务识别会少行、查价会认错东西）。给个浮窗说明，别静默。
     const pt = screen.getCursorScreenPoint();
@@ -7820,6 +7905,9 @@ async function triggerOcrPrice() {
     // 不再定时消失：改为"鼠标按下就隐藏"（见 uiohook 的 mousedown 监听）
   } catch (e) {
     appLog && appLog('OCR 查价失败: ' + e.message);
+  } finally {
+    priceChecking--;
+    screenshotTrigger.sync();
   }
 }
 
@@ -8265,6 +8353,12 @@ function setupIpc() {
     backpackHud.refresh(backpackDisplaySettings());
     broadcast({});
   });
+  ipcMain.on('backpack-value:sort', (event, sort) => {
+    if (!backpackHud.sentByHud(event) || typeof sort !== 'string' || !/^(unitPrice|totalPrice|perSlot|advice)-(asc|desc)$/.test(sort)) return;
+    settings.backpackSort = sort;
+    saveSettings();
+    broadcast({});
+  });
   ipcMain.on('backpack-value:filter', (event, key, checked) => {
     if (!backpackHud.sentByHud(event) || !['keep','low','review','value'].includes(key) || typeof checked !== 'boolean') return;
     settings.backpackFilters = { ...settings.backpackFilters, [key]: checked };
@@ -8488,6 +8582,7 @@ function setupIpc() {
       peerColors: normalizePeerColors(Object.hasOwn(patch || {}, 'peerColors') ? patch.peerColors : settings.peerColors),
       hotkeyEnabled: mergeHotkeyEnabled(settings.hotkeyEnabled, hotkeyEnabledPatch(patch, settings)),
       ...normalizeBackpackSettings(patch, settings),
+      backpackFilters: { ...settings.backpackFilters, ...patch?.backpackFilters },
       backpackHudBounds: settings.backpackHudBounds,
       quests: { ...settings.quests, ...questPatch, logCutoff: previousQuests?.logCutoff || {} },
       story: storyPatch || settings.story,
@@ -8614,7 +8709,7 @@ function setupIpc() {
     if (['mascotBossUnlocked', 'mascotHealth', 'mascotHealthCooldownMinutes', 'mascotHealthStatuses',
       'mascotTreasure', 'ocrEnabled', 'backpackValueEnabled'].some(key => Object.hasOwn(patch || {}, key))) {
       backpackHud.close();
-    } else if (patch?.backpackIgnored || conversionDisplayChanged || Object.keys(DEFAULT_BACKPACK_SETTINGS).some(key => Object.hasOwn(patch || {}, key))) {
+    } else if (patch?.backpackIgnored || patch?.backpackFilters || patch?.backpackSort !== undefined || conversionDisplayChanged || Object.keys(DEFAULT_BACKPACK_SETTINGS).some(key => Object.hasOwn(patch || {}, key))) {
       backpackHud.refresh(backpackDisplaySettings());
     }
     if (patch?.questFaction !== undefined || patch?.questEdition !== undefined) {
@@ -8641,7 +8736,8 @@ function setupIpc() {
   ipcMain.handle('room:quest-plan', (event, plan) => {
     if (event.sender !== mainWin?.webContents || plan?.epoch !== state.questEpoch || plan.map !== state.mapId) return false;
     questPlan = require('./server/protocol').sanitizeQuestPlan(plan);
-    broadcast({ questSkipped: questPlan?.hidden || [] });
+    rememberRaidPlan();
+    broadcast({ questSkipped: questPlan?.hidden || [], questCarried: questPlan?.carried || [] });
     pushQuests();
     return true;
   });
@@ -9142,6 +9238,12 @@ function setupIpc() {
     }
   });
   ipcMain.handle('state:sync-mini', () => state);
+  ipcMain.handle('raid:role', (event, role, epoch) => {
+    if (event.sender !== mainWin?.webContents || event.senderFrame !== event.sender.mainFrame ||
+        ![null, 'pmc', 'scav'].includes(role) || state.questEpoch !== epoch) return false;
+    setRaidRoleOverride(role);
+    return true;
+  });
   ipcMain.handle('raid-extracts:reset', event => {
     const sender = event.senderFrame;
     if (!sender || sender.parent || !['app://renderer/map.html', 'app://renderer/map.html?bigmap=1'].includes(sender.url)) return false;
@@ -9153,10 +9255,18 @@ function setupIpc() {
     if (event.sender !== mainWin?.webContents || event.senderFrame !== event.sender.mainFrame || typeof message !== 'string') return;
     showRouteNotice(message, Number.isSafeInteger(undo) ? undo : null);
   });
+  ipcMain.on('mini:guide-command', (event, command, spawnKey, epoch) => {
+    if (event.sender !== miniWin?.webContents || event.senderFrame !== event.sender.mainFrame ||
+        !state.miniGuide || spawnKey !== state.miniGuide.spawnKey || epoch !== state.questEpoch ||
+        !Object.values(guideHotkeys).some(binding => binding.command === command)) return;
+    if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('route:command', command, spawnKey);
+  });
   ipcMain.on('mini:guide', (event, guide) => {
-    if (event.sender !== mainWin?.webContents) return;
+    if (event.sender !== mainWin?.webContents || event.senderFrame !== event.sender.mainFrame) return;
     if (guide && (!settings.miniSpawnGuide || guide.mapId !== state.mapId || guide.epoch !== state.questEpoch ||
-        !state.position || state.raidRole === 'scav' || !/^app:\/\/data\/task-shots\/[\w-]+\.webp$/.test(guide.src))) return;
+        !state.position || state.raidRole === 'scav' || typeof guide.spawnKey !== 'string' ||
+        !Number.isFinite(guide.x) || !Number.isFinite(guide.z) ||
+        (guide.src !== null && !/^app:\/\/data\/task-shots\/[\w-]+\.webp$/.test(guide.src)))) return;
     if (JSON.stringify(guide) !== JSON.stringify(state.miniGuide)) broadcast({ miniGuide: guide });
   });
   ipcMain.handle('route:local', (event, route) => {
@@ -9196,7 +9306,7 @@ const screenshotTrigger = createScreenshotTrigger({
   getContext() {
     if (process.platform !== 'win32' || reallyQuit || !settings?.experimentalScreenshot
         || !enteredMap || !inRaidNow() || screenshotConfirmedRaid !== raidSeenAt
-        || !state.raidMapId || !raidSession || questShot
+        || !state.raidMapId || !raidSession || questShot || priceBlocksScreenshots()
         || state.logWatcherStatus?.state !== 'watching') return null;
     const { shots, logs } = state.gameInputHealth || {};
     if (shots?.path !== settings.screenshotsPath || logs?.path !== settings.logsPath
@@ -9397,9 +9507,13 @@ function inRaidNow() {
 let room = null;
 let questPlan = null;
 function resetQuestPlan() {
+  // 主动换图、换房间或重置档案时作废本局备份。日志暂时退回菜单时已分离战局编号，
+  // 保留备份供同一服务器战局重连，其他战局的编号无法命中。
+  forgetRaidPlan();
   state.questEpoch++;
   state.miniGuide = null;
   state.questSkipped = [];
+  state.questCarried = [];
   questPlan = null;
   pushQuests();
 }

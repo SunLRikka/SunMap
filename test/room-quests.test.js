@@ -280,6 +280,24 @@ test('队友只更新计划也要广播，旧服务端仅发送任务，清空�
   assert.equal(client.snapshot().peers[0].plan, undefined);
 });
 
+test('本人未接任务可单独同步代带，关闭共享不在握手中泄露', () => {
+  const { RoomClient } = require('../src/room-client');
+  const client = new RoomClient({ WebSocketImpl: class {}, onLog() {} });
+  const sent = [];
+  client.ws = { readyState: 1, send: data => sent.push(JSON.parse(data)) };
+  client.cfg = { shareQuests: true };
+  client.state.caps = ['quests', 'quest-plan', 'quest-assist'];
+  const help = 'i:help|friend|chemical|hose|0|1';
+  client.sendQuests([], { map: 'customs', carried: ['k:mine', help], hidden: ['private'] });
+  const expected = { map: 'customs', hidden: [], carried: [help] };
+  assert.deepEqual(sent.at(-1).plan, expected);
+  client.onOpen();
+  assert.deepEqual(sent.at(-1).plan, expected);
+  client.cfg.shareQuests = false;
+  client.onOpen();
+  assert.equal(sent.at(-1).plan, undefined);
+});
+
 test('同一任务逐目标合并，取消仅隐藏本人地点，宽度受视口限制', async () => {
   const { questLocationGroups, questPanelWidth } = await import('../renderer/common/quest-filter.js');
   const task = { objectives: ['a','b','c'].map((id, x) => ({ id, type: 'visit', zones: [{ map: 'shore', x, z: 0 }] })) };

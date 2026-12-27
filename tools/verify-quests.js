@@ -222,7 +222,12 @@ function check(name, ok, detail) {
     check('清空搜索后列表恢复', cleared === before, `${cleared} vs ${before}`);
 
     const participation = await ev(`(async () => {
-      const box = document.querySelector('.quest-row-participation .quest-task-skip:not(:disabled)');
+      const accept = document.querySelector('#quest-list .quest-row:not(.checked) .quest-check-hit input:not(:disabled)');
+      if (!accept) return null;
+      const candidate = accept.closest('.quest-row');
+      const absent = !candidate.querySelector('.quest-task-skip');
+      accept.click();
+      const box = candidate.querySelector('.quest-row-participation .quest-task-skip:not(:disabled)');
       if (!box) return null;
       const row = box.closest('.quest-row');
       const id = row.dataset.taskId;
@@ -240,8 +245,11 @@ function check(name, ok, detail) {
       await new Promise(resolve => setTimeout(resolve, 250));
       const kept = first.isConnected;
       toggle.click();
-      return { stable, kept };
+      const restored = find().closest('.quest-row');
+      restored.querySelector('.quest-check-hit input').click();
+      return { stable, kept, absent, removed: !restored.querySelector('.quest-task-skip') };
     })()`);
+    check('未接与取消接取的任务均不显示本局参与', participation?.absent && participation?.removed);
     check('本局参与不移位也不展开详情', participation?.stable, JSON.stringify(participation));
     check('切换可选点位保留原任务行', participation?.kept);
 

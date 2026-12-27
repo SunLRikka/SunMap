@@ -245,7 +245,8 @@ async function recognizeRaidExtracts({ width, height, origin, pixels, extracts, 
     });
     statusColumns.sort((a, b) => a.left - b.left);
     const explicit = match.status || statusColumns[0]?.status;
-    const allowDimText = slot && heading && line.confidence >= 0.90 && matchName(text, names)?.extract === match.extract;
+    const exactSlot = slot && line.confidence >= 0.90 && matchName(text, names)?.extract === match.extract;
+    const allowDimText = heading && exactSlot;
     const color = !explicit && hasPixels
       ? colorStatus(line, pixels, width, allowDimText) || (prefix && colorStatus(prefix, pixels, width))
       : null;
@@ -255,7 +256,19 @@ async function recognizeRaidExtracts({ width, height, origin, pixels, extracts, 
     const knownRequirement = (slot || heading) && annotated;
     const status = explicit || (color === 'neutral' ? (conditional ? 'conditional' : 'available') : color)
       || (knownRequirement ? 'conditional' : null);
-    matches.push({ ...line, id: extract.id, status, conditional, numbered: slot, anchored: slot || heading });
+    matches.push({ ...line, id: extract.id, status, conditional, exactSlot, slotLeft: prefix?.left ?? line.left, numbered: slot, anchored: slot || heading });
+  }
+  // 倒计时上方的性能浮层会遮住标题。森林「郊区」在淡入时只剩灰字，
+  // 用另外两个对齐、独立且精确匹配的编号出口代替标题，只恢复确实有灰白笔画的行。
+  if (hasPixels && !titles.length) {
+    const anchors = matches.filter(m => m.exactSlot);
+    for (const m of anchors) {
+      if (m.status) continue;
+      const others = anchors.filter(a => a.id !== m.id && !nearbyRow(a, m) &&
+        Math.abs(a.slotLeft - m.slotLeft) <= roi.w * .035 && Math.abs(a.cy - m.cy) <= roi.h * .30);
+      if (!others.some(a => others.some(b => a.id !== b.id && !nearbyRow(a, b)))) continue;
+      if (colorStatus(m, pixels, width, true) === 'neutral') m.status = m.conditional ? 'conditional' : 'available';
+    }
   }
   // Clouds can fill the entire glyph box with white. Require a numbered row,
   // two independently colored rows and bright pixels before accepting white-on-white.

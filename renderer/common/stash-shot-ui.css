@@ -21,6 +21,7 @@
 .stash-shot-description { min-width: 0; line-height: 1.35; }
 .stash-shot-description strong { display: block; font-size: 13px; overflow-wrap: anywhere; }
 .stash-shot-description small { display: block; color: #98a5b7; font-size: 11px; overflow-wrap: anywhere; }
+.stash-shot-description .stash-sale { color: #76e3bc; font-weight: 600; }
 .stash-shot-numbers { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 12px; color: #b7c1cd; font-size: 12px; align-items: center; }
 .stash-shot-edit { display: flex; align-items: center; white-space: nowrap; gap: 6px; }
 .stash-shot-edit input { width: 92px; min-width: 0; padding: 3px; box-sizing: border-box; font-variant-numeric: tabular-nums; }

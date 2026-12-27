@@ -27,6 +27,12 @@ export const LIVE_FIELDS = [
   // ---- 定位与显示 ----
   { sel: '#set-always-show-import', path: 'alwaysShowImport', kind: 'bool' },
   { sel: '#set-mini-spawn-guide', path: 'miniSpawnGuide', kind: 'bool' },
+  { sel: '#set-mini-guide-position', path: 'miniGuidePosition', kind: 'str' },
+  { sel: '#set-mini-guide-size', path: 'miniGuideSize', kind: 'int', min: 40, max: 88, fallback: 54 },
+  { sel: '#set-mini-guide-prev', path: 'miniGuidePrev', kind: 'bool' },
+  { sel: '#set-mini-guide-next', path: 'miniGuideNext', kind: 'bool' },
+  { sel: '#set-mini-guide-point', path: 'miniGuidePoint', kind: 'bool' },
+  { sel: '#set-mini-guide-inspect', path: 'miniGuideInspect', kind: 'bool' },
   { sel: '#set-mini-spawn-radius', path: 'miniSpawnRadius', kind: 'int', min: 15, max: 150, fallback: 50 },
   { sel: '#set-key-highlight', path: 'keyHighlightSec', kind: 'int', min: 1, max: 60, fallback: 12 },
   { sel: '#set-raid-shot-window', path: 'raidShotWindowSec', kind: 'int', min: 1, max: 10, fallback: 5 },
@@ -101,6 +107,16 @@ export const LIVE_FIELDS = [
   { sel: '#set-backpack-protect-fir', path: 'protectFirNeeds', kind: 'bool', fallback: true },
   { sel: '#set-backpack-protect-non-fir', path: 'protectNonFirNeeds', kind: 'bool', fallback: true },
   { sel: '#set-backpack-scale', path: 'backpackHudScale', kind: 'num', min: 0.75, max: 1.5, fallback: 1 },
+  { sel: '#set-stash-sell-hints', path: 'stashSellHints', kind: 'bool', fallback: true },
+  { sel: '#set-backpack-sort', path: 'backpackSort', kind: 'str', fallback: '' },
+  { sel: '#set-backpack-filter-low', path: 'backpackFilters.low', kind: 'bool', fallback: true },
+  { sel: '#set-backpack-filter-keep', path: 'backpackFilters.keep', kind: 'bool', fallback: true },
+  { sel: '#set-backpack-filter-value', path: 'backpackFilters.value', kind: 'bool', fallback: true },
+  { sel: '#set-backpack-filter-review', path: 'backpackFilters.review', kind: 'bool', fallback: true },
+  { sel: '#set-backpack-slots', path: 'backpackHudShowSlots', kind: 'bool', fallback: true },
+  { sel: '#set-backpack-cell', path: 'backpackHudShowPerSlot', kind: 'bool', fallback: true },
+  { sel: '#set-backpack-icon', path: 'backpackHudShowIcon', kind: 'bool', fallback: true },
+  { sel: '#set-backpack-advice', path: 'backpackHudShowAdvice', kind: 'bool', fallback: true },
   { sel: '#set-backpack-unit', path: 'backpackHudShowUnitPrice', kind: 'bool' },
   { sel: '#set-backpack-total', path: 'backpackHudShowTotalPrice', kind: 'bool' },
   { sel: '#set-backpack-source', path: 'backpackHudShowSource', kind: 'bool' },
@@ -252,6 +268,7 @@ export function paintBackpackSettings(doc, config) {
 }
 
 import { paintKeyboard } from './hotkey-board.js';
+import './guide-hotkeys.js';
 
 export async function saveHotkey(doc, api, save) {
   const error = doc.querySelector('#hotkey-conflict');
@@ -328,6 +345,11 @@ export function bindHotkeyEnableControls(doc, api) {
       .map(([, key, name]) => [config[key], name]);
     const shot = config.gameScreenshotKey;
     if (shot) bindings.push([shot.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'num'), '游戏截图']);
+    if (config.miniSpawnGuide) {
+      for (const [key, { label }] of Object.entries(globalThis.SunMapGuideHotkeys || {})) {
+        if (!bindings.some(([bound]) => bound === key)) bindings.push([key, label + '（图片卡显示时）']);
+      }
+    }
     paintKeyboard(doc.querySelector('#hotkey-board'), bindings);
     if (miniSize) {
       const zoomKeys = controls.filter(({ key }) => key === 'miniSizeUpHotkey' || key === 'miniSizeDownHotkey');

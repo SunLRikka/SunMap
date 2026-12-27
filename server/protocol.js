@@ -21,7 +21,7 @@ const PROTO = 2; // 协议大版本：不一致直接拒（客户端会提示"�
  * 新客户端连老服务端 = 该功能静默关闭，老客户端连新服务端 = 忽略不认识的字段。
  * quests = 允许客户端共享"我勾选的任务"（整份任务 id 列表，服务端只做校验与转发）。
  */
-const CAPS = ['quests', 'raid-context', 'callouts', 'quest-plan'];
+const CAPS = ['quests', 'raid-context', 'callouts', 'quest-plan', 'quest-assist'];
 const CALLOUT_MAX = 48;
 const CALLOUT_NAME_MAX = 32;
 const CALLOUT_COORD_MAX = 100000;
@@ -229,6 +229,14 @@ function sanitizeQuestPlan(plan) {
   return hidden.length || carried.length ? { map, hidden, carried } : null;
 }
 
+// 没有共享任务的成员仍可为队友代带，只透传代带记录，不泄露本人的进度与携带清单。
+function sharedQuestPlan(ids, raw) {
+  const plan = sanitizeQuestPlan(raw);
+  if (!plan || ids.length) return plan;
+  const carried = plan.carried.filter(value => /^i:help\|(?:[\w-]{1,48}\|){3}\d+\|[1-9]\d*$/.test(value));
+  return carried.length ? { map: plan.map, hidden: [], carried } : null;
+}
+
 function sanitizeQuests(msg) {
   if (!msg || typeof msg !== 'object') return null;
   if (!Array.isArray(msg.ids)) return null;
@@ -312,6 +320,7 @@ module.exports = {
   sanitizeAnno,
   sanitizeQuests,
   sanitizeQuestPlan,
+  sharedQuestPlan,
   sanitizeStoredAnno,
   clampWidth,
 };

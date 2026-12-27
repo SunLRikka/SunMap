@@ -104,6 +104,8 @@ test('O 截图只校时，OO 截图同时识别撤离点，等待消费结束', 
   f.press();
   await shot();
   assert.deepEqual(times, [[100,220],[100,220]]);
+  assert.match(f.logged.at(-1), /3号门=available/);
+  assert.doesNotMatch(f.logged.at(-1), /撤离点01|03:40/);
   assert.equal(f.published.length, 1);
 });
 

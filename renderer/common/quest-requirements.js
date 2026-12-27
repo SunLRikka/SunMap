@@ -5,7 +5,7 @@ const { TRADER_IDS } = globalThis.AquaPlayerState || playerStateModule.default;
 const crownIds = Object.entries(TRADER_IDS).filter(([name]) => !['ref', 'fence'].includes(name)).map(([, id]) => id);
 
 const LL_LABELS = [null, 'I', 'II', 'III', '👑'];
-const stateLabels = { done: '已完成', active: '进行中', locked: '未解锁', met: '已满足', missing: '未满足', unknown: '游戏内核对' };
+const stateLabels = { done: '已完成', active: '进行中', locked: '未解锁', met: '已满足', missing: '未满足', unknown: '游戏内核对', reference: '解锁要求参考' };
 const hasTask = (ids, id) => ids instanceof Set ? ids.has(id) : ids?.includes(id) === true;
 
 export function questRequirementModel(task, { tasksById, tradersById, checkedTaskIds, doneTaskIds, playerStatus,
@@ -70,7 +70,7 @@ export function questRequirementModel(task, { tasksById, tradersById, checkedTas
 }
 
 export function isQuestAvailable(task, context) {
-  if (hasTask(context.checkedTaskIds, task.id)) return true;
+  if (hasTask(context.checkedTaskIds, task.id) || hasTask(context.peerTaskIds, task.id)) return true;
   const { prerequisites, requirements } = questRequirementModel(task, context);
   const alternatives = requirements.filter(row => row.alternative);
   return prerequisites.every(row => row.state === 'done' || row.accepted)
@@ -129,19 +129,26 @@ export function createQuestRequirementPanel(doc, task, { onTask, onTrader, onHid
     const model = questRequirementModel(task, context);
     const direct = [...model.prerequisites, ...model.requirements];
     if (expanded) model.prerequisites = prerequisiteChain(task, context);
-    const signature = JSON.stringify([expanded, context.hideDone, model]);
+    // 已接取是解锁证据，但不代表资料库中列出的每一条前置都实际完成了。
+    const confirmed = hasTask(context.peerTaskIds, task.id) ? '队友已接取'
+      : hasTask(context.doneTaskIds, task.id) ? '已完成' : hasTask(context.checkedTaskIds, task.id) ? '已接取' : '';
+    const signature = JSON.stringify([expanded, context.hideDone, confirmed, model]);
     if (signature === previous) return;
     previous = signature;
     panel.replaceChildren();
     panel.hidden = !model.prerequisites.length && !model.requirements.length;
     if (panel.hidden) return;
     const met = row => row.state === 'done' || row.state === 'met' || row.accepted;
-    const wasOpen = fold ? fold.open : direct.some(row => !met(row));
+    const alternatives = direct.filter(row => row.alternative);
+    const gates = direct.filter(row => !row.alternative && row.state !== 'unknown');
+    if (alternatives.length) gates.push({ state: alternatives.some(met) ? 'met' : 'missing' });
+    const wasOpen = fold ? fold.open : !confirmed && gates.some(row => !met(row));
     fold = doc.createElement('details');
     fold.className = 'qr-fold';
     fold.open = wasOpen;
     const title = doc.createElement('summary');
-    title.textContent = `前置条件：已满足 ${direct.filter(met).length}/${direct.length}`;
+    title.textContent = confirmed ? `前置条件 · ${confirmed}，查看解锁要求`
+      : gates.length ? `前置条件：已满足 ${gates.filter(met).length}/${gates.length}` : '前置条件 · 游戏内核对';
     fold.append(title);
     panel.append(fold);
     if (model.prerequisites.length) {
@@ -162,7 +169,12 @@ export function createQuestRequirementPanel(doc, task, { onTask, onTrader, onHid
     }
     const jump = row => onTask && (() => onTask(row.id));
     const trader = row => row.traderId && onTrader && (!row.tier || row.state === 'missing') && (() => onTrader(row.traderId, row.tier));
-    const visible = rows => rows.filter(row => !context.hideDone || !met(row));
+    const visible = rows => rows.filter(row => !context.hideDone || !met(row)).map(row => {
+      if (!confirmed || met(row)) return row;
+      // 保留可跳转的条件原文，隐藏与已接取事实冲突的本地计数。
+      const label = row.label.replace(/（\d+\/\d+）$/, '').replace(/ (?:—|[IV]+|👑|\d+)\//, ' ');
+      return { ...row, label, title: label, state: 'reference' };
+    });
     section(expanded ? '全部前置（依次解锁）' : '直接前置', visible(model.prerequisites), jump, fold);
     section('PMC 与商人要求', visible(model.requirements), trader, fold);
   };

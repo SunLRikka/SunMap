@@ -289,6 +289,9 @@
   <aside class="statusbar">
     <strong id="raid-clock" hidden></strong>
     <span id="st-mode">模式: -</span>
+    <label id="st-role">本局 <select id="raid-role" aria-label="本局身份" title="仅本局生效，返回自动可重新按日志和撤离点判断">
+      <option value="">自动</option><option value="pmc">PMC</option><option value="scav">Scav</option>
+    </select></label>
     <span id="st-map">地图: -</span>
 
     <span id="st-source">识别: -</span>
@@ -643,7 +646,18 @@
               <label class="row"><input type="checkbox" id="set-mini-nearest-extract"> 未规划路线时，小雷达按撤离偏好指向最近的合适出口</label>
               <label class="row"><input type="checkbox" id="set-mini-spawn-guide" /> 附近刷点提醒 · 雷达显示攻略图</label>
               <label class="row">攻略图触发距离（米） <input id="set-mini-spawn-radius" type="number" min="15" max="150" step="1" /></label>
-              <div class="hint">进入设定范围后自动显示，优先顺路下一站。主键盘 − / = 翻图，反引号（&#96;）标记本局已找过。</div>
+              <label class="row">图片位置 <select id="set-mini-guide-position">
+                <option value="top">上方</option><option value="bottom">下方</option>
+                <option value="left">左侧</option><option value="right">右侧</option><option value="center">居中</option>
+              </select></label>
+              <label class="row">图片宽度（雷达的 40%～88%） <input id="set-mini-guide-size" type="number" min="40" max="88" step="1" /></label>
+              <div class="row" style="flex-wrap:wrap">显示按钮
+                <label><input type="checkbox" id="set-mini-guide-prev" /> 上一图</label>
+                <label><input type="checkbox" id="set-mini-guide-next" /> 下一图</label>
+                <label><input type="checkbox" id="set-mini-guide-point" /> 下一点</label>
+                <label><input type="checkbox" id="set-mini-guide-inspect" /> 已搜</label>
+              </div>
+              <div class="hint">优先提示顺路下一站。主键盘 − / = 翻图，Shift + = 跳到下一刷点，反引号（&#96;）标记本局已搜。隐藏按钮或开启点击穿透后仍可用快捷键。</div>
               <label class="row"><input type="checkbox" id="set-mini-auto-zoom" /> 雷达自动缩放</label>
               <label class="row"><input type="checkbox" id="set-mini-avoid" /> 游戏前台显示指针时避让</label>
               <label class="row">避让方式 <select id="set-mini-avoid-style"><option value="hide">完全隐藏</option><option value="fade">半透明并穿透鼠标</option></select></label>
@@ -651,7 +665,7 @@
               <div class="hint">单击避让 5 秒，双击 8 秒。避让期间使用雷达开关键或拖拽可临时恢复。</div>
               <label class="row">默认倍率 <input type="number" id="set-mini-default-zoom" min="0.5" max="4" step="0.05" /></label>
               <label class="row">室内及刷点群倍率 <input type="number" id="set-mini-indoor-zoom" min="0.5" max="4" step="0.05" /></label>
-              <label class="row"><input type="checkbox" id="set-nearby-reminders" /> 附近刷点提醒</label>
+              <label class="row"><input type="checkbox" id="set-nearby-reminders" /> 主地图也显示附近刷点提醒</label>
               <label class="row"><input type="checkbox" id="set-auto-show-map" /> 匹配时打开，战局结束时关闭</label>
             </div>
           </section>
@@ -662,6 +676,8 @@
         <div class="settings-grid">
           <section class="settings-card">
             <h3>估值与保护</h3>
+            <label class="row"><input type="checkbox" id="set-stash-sell-hints" /> 仓库识别提示可卖物品</label>
+            <small>按本模式未完成任务和藏身处后续升级判断。自用、制作和交换请自行留足。</small>
             <label class="row">单价依据 <select id="set-backpack-strategy">
               <option value="latest">最新报价</option><option value="average">市场均价</option>
               <option value="lower">最新与均价取低</option><option value="low24">24 小时低价</option>
@@ -706,6 +722,7 @@
             <label class="row"><input type="checkbox" id="set-profitable-conversion-hints" /> 显示有利可图的转换提示</label>
             <details><summary>F3 查价显示</summary>
               <label class="row">主价 <select id="f3-primary"><option value="avg24">24h 均价</option><option value="flea">最新跳蚤价</option><option value="bag">跟随背包估值</option></select></label>
+              <label class="row">需求排序 <select id="f3-order"><option value="default">默认</option><option value="fir">带√优先</option><option value="count">数量多优先</option><option value="hideout">藏身处优先</option><option value="task">任务优先</option></select></label>
               <div id="f3-fields"></div>
               <label class="row">需求版本 <select id="demand-edition"><option value="">全部</option><option value="eod">黑边</option><option value="standard">非黑边</option></select></label>
               <label class="row">需求阵营 <select id="demand-side"><option value="">全部</option><option>BEAR</option><option>USEC</option></select></label>
@@ -714,7 +731,19 @@
           <section class="settings-card">
             <h3>悬浮窗显示</h3>
             <label class="row">估值 HUD 缩放 <input type="range" id="set-backpack-scale" min="0.75" max="1.5" step="0.05" /></label>
+            <label class="row">上次排序 <select id="set-backpack-sort">
+              <option value="">原始顺序</option><option value="advice-asc">可舍弃优先</option><option value="advice-desc">自留优先</option>
+              <option value="perSlot-asc">单格价从低到高</option><option value="perSlot-desc">单格价从高到低</option>
+              <option value="totalPrice-asc">总价从低到高</option><option value="totalPrice-desc">总价从高到低</option>
+              <option value="unitPrice-asc">单价从低到高</option><option value="unitPrice-desc">单价从高到低</option>
+            </select></label>
+            <div class="hint">点击估值表头可改排序，自动记住排序和筛选。“可舍弃优先”先列未受保护的低价物品。</div>
+            <div class="row">显示类别 <label><input type="checkbox" id="set-backpack-filter-keep" /> 自留</label> <label><input type="checkbox" id="set-backpack-filter-low" /> 低价</label> <label><input type="checkbox" id="set-backpack-filter-value" /> 常规</label> <label><input type="checkbox" id="set-backpack-filter-review" /> 待确认</label></div>
             <div class="hint">HUD 显示列</div>
+            <label class="row"><input type="checkbox" id="set-backpack-slots" /> 占格</label>
+            <label class="row"><input type="checkbox" id="set-backpack-cell" /> 单格价</label>
+            <label class="row"><input type="checkbox" id="set-backpack-icon" /> 物品图片</label>
+            <label class="row"><input type="checkbox" id="set-backpack-advice" /> 建议与原因</label>
             <label class="row"><input type="checkbox" id="set-backpack-unit" /> 物品单价</label>
             <label class="row"><input type="checkbox" id="set-backpack-total" /> 物品总价</label>
             <label class="row"><input type="checkbox" id="set-backpack-source" /> 价格来源</label>
