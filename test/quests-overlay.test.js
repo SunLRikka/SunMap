@@ -66,6 +66,38 @@ test('1.4 任务跨图点位、前置、指示器、埋藏和击杀数量', () =
   assert.equal(line.flatMap(t=>t.objectives).filter(o=>o.type==='plantItem' && o.itemTotal===1).length,3);
 });
 
+test('Ragman 货箱任务按实测通知 ID 匹配 PvE，发放三件仅需分图各标一处', () => {
+  const { questEventFromNotification, mergeQuestProgress } = require('../src/quest-events');
+  const id = '6afff81825e7cd0e1237ed7f';
+  const marker = '5991b51486f77447b112d44f';
+  const started = questEventFromNotification({ type: 'new_message', message: {
+    type: 10, templateId: id + ' description', items: Array.from({ length: 3 }, () => ({ _tpl: marker })),
+  } });
+  const snapshot = { tasks: [] };
+  questsData.applyQuestsOverlay(snapshot, path.join(ROOT, 'data'));
+  const catalog = questsData.createQuestCatalog(snapshot.tasks);
+  const task = catalog.forMode('pve', {}).find(t => t.id === started.questId);
+  assert.ok(mergeQuestProgress([started]).checked.has(task.id));
+  const maps = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/maps-dump.json'))).maps;
+  const [customs, shoreline, box, hand, kills] = task.objectives;
+  assert.equal(started.items.length, 3);
+  assert.match(task.hints.join(''), /发放 3 .*共需 2/);
+  for (const [obj, map, exit] of [[customs, '海关', '拖车停车场'], [shoreline, '海岸线', '通往海关的路']]) {
+    const detail = maps.find(m => m.detail.name === map).detail;
+    assert.deepEqual(obj.maps, [detail.id]);
+    assert.deepEqual(obj.itemIds, [marker]);
+    assert.equal(obj.itemTotal, 1);
+    const pos = detail.extracts.find(e => e.faction === 'pmc' && e.name === exit).position;
+    const [zone] = obj.zones;
+    assert.ok(Math.hypot(zone.x - pos.x, zone.z - pos.z) < 20 && Math.abs(zone.y - pos.y) < 2);
+  }
+  assert.equal(box.item, hand.item);
+  assert.deepEqual(box.requiredKeys, [['5a0eb6ac86f7743124037a28']]);
+  assert.deepEqual(kills.maps, shoreline.maps);
+  assert.match(kills.text, /别墅区和疗养院合计击杀 10 名 Scav/);
+  assert.equal(kills.count, 10);
+});
+
 test('中文 Wiki 多标记链接按说明、楼层和坐标区分同图任务点', () => {
   const {parseDetail,objectiveMarkers} = require('../tools/fetch-quests-overlay');
   const id='a'.repeat(24), b='b'.repeat(24);

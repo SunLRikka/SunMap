@@ -110,6 +110,7 @@ export const LIVE_FIELDS = [
   { sel: '#set-backpack-protect-non-fir', path: 'protectNonFirNeeds', kind: 'bool', fallback: true },
   { sel: '#set-backpack-scale', path: 'backpackHudScale', kind: 'num', min: 0.75, max: 1.5, fallback: 1 },
   { sel: '#set-stash-sell-hints', path: 'stashSellHints', kind: 'bool', fallback: true },
+  { sel: '#set-stash-sell-first', path: 'stashSellFirst', kind: 'bool', fallback: true },
   { sel: '#set-backpack-sort', path: 'backpackSort', kind: 'str', fallback: '' },
   { sel: '#set-backpack-filter-low', path: 'backpackFilters.low', kind: 'bool', fallback: true },
   { sel: '#set-backpack-filter-keep', path: 'backpackFilters.keep', kind: 'bool', fallback: true },
@@ -312,6 +313,7 @@ export function showSettingsPage(dialog, page) {
     button.setAttribute('aria-pressed', String(button.dataset.settingsPage === page));
   }
   dialog.querySelector('#settings-reset-status').textContent = '';
+  dialog.refreshPreview?.(page);
   dialog.scrollTop = 0;
 }
 

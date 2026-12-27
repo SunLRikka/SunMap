@@ -107,10 +107,14 @@
         && Number(card.firInput.value) <= Number(card.input.value));
       canApply = !busy && active && (selected.length > 0 || result?.catalog?.some(item => item.expected)) && valid && !!result && result.mode === getMode();
       onState({ capturing, busy, canApply, files: files.length, selected: selectedFiles.size });
-      const sell = cards.filter(card => card.source.canSell && !card.source.quantityUncertain && Number(card.input.value) > 0).length;
-      summary.textContent = `识别 ${cards.length} 种 · 已选 ${selected.length} 种` + (sell ? ` · 可卖 ${sell} 种` : '');
+      const sell = cards.filter(card => card.source.canSell && !card.source.quantityUncertain && validCount(card.input)
+        && validCount(card.firInput) && Number(card.firInput.value) <= Number(card.input.value) && Number(card.input.value) > 0).length;
+      const advice = result?.saleStatus === 'unavailable' ? ' · 需求数据不全，暂停建议'
+        : sell || result?.saleStatus === 'ready' ? ` · 可卖 ${sell} 种` : '';
+      summary.textContent = `识别 ${cards.length} 种 · 已选 ${selected.length} 种` + advice;
       for (const card of cards) {
-        if (card.hint) card.hint.hidden = !validCount(card.input) || Number(card.input.value) === 0;
+        if (card.hint) card.hint.hidden = !validCount(card.input) || !validCount(card.firInput)
+          || Number(card.firInput.value) > Number(card.input.value) || Number(card.input.value) === 0;
         card.replace.disabled = card.remove.disabled = card.checked.disabled = busy;
         card.input.disabled = card.firInput.disabled = busy;
         card.node.classList.toggle('selected', card.checked.checked);
@@ -236,9 +240,12 @@
       }
       const description = make('div', 'stash-shot-description'); description.append(make('strong', '', row.name));
       let hint;
-      if (row.canSell && !row.quantityUncertain) {
-        hint = make('small', 'stash-sale', '可卖 · 任务和藏身处暂无需求');
-        hint.title = '按当前模式已记录的任务、藏身处升级判断。自用、制作和交换请自行留足。';
+      if (result.saleStatus === 'ready' && row.quantityUncertain) {
+        description.append(make('small', 'stash-review', '待核对 · 堆叠数量不确定'));
+      } else if (!row.quantityUncertain && (row.canSell || row.keepReason)) {
+        hint = row.canSell ? make('small', 'stash-sale', '可卖 · 任务和藏身处暂无需求')
+          : make('small', 'stash-keep', '保留 · ' + row.keepReason + '需要');
+        hint.title = '按当前模式全部未完成任务和藏身处后续升级判断。自用、制作和交换请自行留足。';
         description.append(hint);
       }
       if (row.labels?.length) description.append(make('small', '', [...new Set(row.labels)].join(' / ')));
@@ -267,7 +274,7 @@
       firInput.addEventListener('input', updateButtons);
       if (groupScanRows) {
         const changes = [row.count - previous, firCount - previousFir];
-        node.dataset.change = row.quantityUncertain ? 'skip' : Math.min(...changes) < 0
+        node.dataset.change = row.quantityUncertain ? 'skip' : row.canSell && result.sellFirst ? 'sell' : Math.min(...changes) < 0
           ? (Math.max(...changes) > 0 ? 'mixed' : 'down') : Math.max(...changes) > 0 ? 'up' : 'same';
       }
       const remove = button('删除', () => {

@@ -6,6 +6,8 @@
   <title>林瞳阳地图</title>
   <link rel="stylesheet" href="common/shot-viewer.css" />
   <link rel="stylesheet" href="map.css" />
+  <link rel="stylesheet" href="common/radar-guide.css" />
+  <link rel="stylesheet" href="common/settings-preview.css" />
   <link rel="stylesheet" href="common/stash-shot-ui.css" />
   <link rel="stylesheet" href="common/shot-recognition-panel.css" />
   <link rel="stylesheet" href="common/library-appearance.css" />
@@ -469,6 +471,13 @@
             <label class="row"><input type="checkbox" id="set-auto-delete" /> 自动删除已处理的截图</label>
             <label class="row"><input type="checkbox" id="set-shot-reset" /> 手动截图后重置自动截图计时器</label>
             <label class="row">健康提示位置 <select id="set-health-position"><option value="radar">雷达旁边</option><option value="top">左上角</option><option value="bottom">左下角</option></select></label>
+            <figure class="sp-inline" id="health-preview">
+              <div class="sp-screen" aria-hidden="true">
+                <div class="sp-health"><b>健康</b><i></i><i></i><i></i></div>
+                <div class="sp-small-radar"></div>
+              </div>
+              <figcaption></figcaption>
+            </figure>
             <label class="row">快撤不掉预警 <select id="set-raid-warning"><option value="dynamic">动态（直线预计用时 + 90 秒）</option><option value="fixed">固定（低于 5 分钟）</option><option value="off">关闭</option></select></label>
             <label class="row"><input type="checkbox" id="set-keep-trail" /> 保留上一局轨迹复盘</label>
             <details class="raid-minutes-settings"><summary>各图战局时长（分钟，下局生效）</summary><div id="raid-minutes"></div><button type="button" id="raid-minutes-reset">恢复默认时长</button></details>
@@ -575,6 +584,42 @@
         </section>
       </div>
       <div class="settings-panel" data-settings-panel="map" hidden>
+        <aside id="display-preview" aria-label="地图与雷达实时预览">
+          <div class="sp-tools">
+            <strong>实时预览</strong>
+            <button type="button" data-scene="map" aria-pressed="true">大地图</button>
+            <button type="button" data-scene="radar" aria-pressed="false">雷达</button>
+            <button type="button" class="sp-toggle" aria-expanded="true" aria-controls="sp-canvas">收起</button>
+          </div>
+          <div id="sp-canvas" aria-hidden="true" inert>
+            <div class="sp-map">
+              <div class="sp-tile"></div><div class="sp-zone"></div>
+              <b class="sp-place">海关</b>
+              <span class="sp-exit"><img src="app://data/icons/extract_pmc.png" alt="">撤离点</span>
+              <img class="sp-lock" src="app://data/icons/lock.png" alt="">
+              <i class="sp-player"></i>
+            </div>
+            <div class="sp-radar" hidden>
+              <div class="sp-disc"><div class="sp-tile"></div><i class="sp-player"></i><img class="sp-avatar" alt="" hidden></div>
+              <section id="mini-guide">
+                <header><span id="mini-guide-label">任务刷点</span><span id="mini-guide-info">12m 1/3</span></header>
+                <img id="mini-guide-image" alt="" loading="lazy" src="app://data/task-shots/202310212036023668-1.webp">
+                <div id="mini-guide-controls">
+                  <button type="button" data-command="guide-prev">−</button>
+                  <button type="button" data-command="guide-next">=</button>
+                  <button type="button" data-command="guide-point">换点</button>
+                  <button type="button" data-command="guide-inspect">已搜</button>
+                </div>
+              </section>
+            </div>
+          </div>
+          <div class="sp-info"></div>
+          <div class="sp-options" hidden>
+            <button type="button" data-zoom="default" aria-pressed="true">室外</button>
+            <button type="button" data-zoom="indoor" aria-pressed="false">室内</button>
+            <button type="button" class="sp-fit" aria-pressed="false">放大查看</button>
+          </div>
+        </aside>
         <div class="settings-grid">
           <section class="settings-card">
             <h3>定位与显示</h3>
@@ -689,8 +734,9 @@
         <div class="settings-grid">
           <section class="settings-card">
             <h3>估值与保护</h3>
-            <label class="row"><input type="checkbox" id="set-stash-sell-hints" /> 仓库识别提示可卖物品</label>
-            <small>按本模式未完成任务和藏身处后续升级判断。自用、制作和交换请自行留足。</small>
+            <label class="row"><input type="checkbox" id="set-stash-sell-hints" /> 仓库识别提示可卖物品和保留原因</label>
+            <label class="row"><input type="checkbox" id="set-stash-sell-first" /> 核对时将可卖物品单独置顶</label>
+            <div class="hint">下次识别时按当前模式全部未完成任务和藏身处后续升级判断，不受 F3 显示条数限制。自用、制作和交换请自行留足。</div>
             <label class="row">单价依据 <select id="set-backpack-strategy">
               <option value="latest">最新报价</option><option value="average">市场均价</option>
               <option value="lower">最新与均价取低</option><option value="low24">24 小时低价</option>
@@ -744,6 +790,10 @@
           <section class="settings-card">
             <h3>悬浮窗显示</h3>
             <label class="row">估值 HUD 缩放 <input type="range" id="set-backpack-scale" min="0.75" max="1.5" step="0.05" /></label>
+            <figure class="sp-inline" id="hud-preview">
+              <div class="sp-hud" aria-hidden="true"><table></table></div>
+              <figcaption></figcaption>
+            </figure>
             <label class="row">上次排序 <select id="set-backpack-sort">
               <option value="">原始顺序</option><option value="advice-asc">可舍弃优先</option><option value="advice-desc">自留优先</option>
               <option value="perSlot-asc">单格价从低到高</option><option value="perSlot-desc">单格价从高到低</option>

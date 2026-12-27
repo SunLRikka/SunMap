@@ -14,6 +14,7 @@ import { appendBossDetails, bossWikiMediaUrl, findBossDetails, loadBossDetails }
 'use strict';
 
 import { MapView, MARKER_GROUPS, makeProjection, isNewLocation, rightPinSignature, bossGroupKey } from './common/map-view.js';
+import { bindSettingsPreview } from './common/settings-preview.js';
 import { participationState, optionalObjective, requiredMaps, questNumbers, roomQuestNumbers, roomQuestNumberQuery, compactObjectiveModel, questLocationGroups, questPanelWidth, filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, formatBringKeys, peerQuestIndex, checkedCountByMap as questCountsByMap } from './common/quest-filter.js';
 import { peersSignature, peerInitial, sortPeers, roomHint as roomHintFor, pruneRoomToOnline } from './common/room.js';
 import { saveHotkey, LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf, paintBackpackSettings, paintExtractPreferences, showSettingsPage } from './common/settings-live.js';
@@ -201,6 +202,7 @@ function initGameInputSettings() {
     const config = await api.setConfig({ playerAvatar });
     state.cfg.playerAvatar = config.playerAvatar;
     view.setPlayerMarkerPreferences(state.cfg);
+    $('#settings-dialog').refreshPreview?.();
     avatarStatus.textContent = config.playerAvatar ? '已保存头像' : '已恢复默认头像';
   }
   $('#set-player-avatar').onchange = async event => {
@@ -335,6 +337,7 @@ async function init() {
     $('#price-value').select();
   });
   const settingsDialog = $('#settings-dialog');
+  bindSettingsPreview(settingsDialog, () => state.cfg.playerAvatar);
   $('#settings-profile-link').addEventListener('click', () => showSettingsPage(settingsDialog, 'levels'));
   for (const button of settingsDialog.querySelectorAll('[data-settings-page]')) {
     button.addEventListener('click', () => showSettingsPage(settingsDialog, button.dataset.settingsPage));
@@ -1405,6 +1408,8 @@ function openSettings() {
   }
   paintBackpackSettings(document, c);
   $('#set-stash-sell-hints').checked = c.stashSellHints !== false;
+  $('#set-stash-sell-first').checked = c.stashSellFirst !== false;
+  $('#set-stash-sell-first').disabled = !$('#set-stash-sell-hints').checked;
   $('#set-backpack-strategy').value = c.backpackStrategy || 'latest';
   $('#set-prefer-manual').checked = !!c.backpackPreferManual;
   $('#price-mode').value = normMode(state.gameMode);
@@ -2218,6 +2223,7 @@ async function resetDisplayControls(fields) {
     else el.value = value ?? '';
   }
   syncRangeVals();
+  $('#settings-dialog').refreshPreview?.();
 }
 
 // 第一项是当前方案。原有背包估价与 F3 始终从 backpackPrices 取值。
@@ -2236,6 +2242,9 @@ async function applyPricePlans(plans) {
 }
 
 function bindLiveSettings() {
+  $('#set-stash-sell-hints').addEventListener('change', e => {
+    $('#set-stash-sell-first').disabled = !e.target.checked;
+  });
   jsonTransfer($('#price-transfer'), 'prices', pricePlans, applyPricePlans);
   jsonTransfer($('#ignored-transfer'), 'ignored', () => state.cfg.backpackIgnored || [], async backpackIgnored => {
     await api.setConfig({ backpackIgnored });
@@ -2741,6 +2750,7 @@ async function applyMainState(s) {
     if (s.config.miniSize != null && $('#settings-dialog').open && document.activeElement !== $('#set-mini-size')) {
       $('#set-mini-size').value = s.config.miniSize;
       updateRangeVal($('#set-mini-size'));
+      $('#settings-dialog').refreshPreview?.();
     }
     for (const key of ['libraryTheme', 'libraryFontSize']) {
       if (Object.hasOwn(s.config, key)) state.cfg[key] = s.config[key];
@@ -2753,7 +2763,7 @@ async function applyMainState(s) {
     const backpackSettings = new Set(LIVE_FIELDS.map(field => field.path.split('.')[0])
       .filter(key => key.startsWith('backpack') || ['excludedEquipment', 'protectFirNeeds', 'protectNonFirNeeds'].includes(key)));
     for (const key of ['backpackPrices','activePriceName','activePriceId','otherPricePlans','backpackRecentOnly',
-      'stashSellHints','f3Display','questFaction','questEdition','raidMinutes','raidWarningMode','keepRaidTrail','healthPosition','resetAutoShot']) {
+      'stashSellHints','stashSellFirst','f3Display','questFaction','questEdition','raidMinutes','raidWarningMode','keepRaidTrail','healthPosition','resetAutoShot']) {
       backpackSettings.add(key);
     }
     if (s.config.backpackIgnored && JSON.stringify(s.config.backpackIgnored) !== JSON.stringify(state.cfg.backpackIgnored)) {
@@ -3919,7 +3929,7 @@ function showQuestCard(item, zone) {
     const names = obj.itemIds.slice(0, 6).map((i) => questItemLink(i));
     rows.push(`<div class="row desc">${obj.anyItem ? '任意：' + escapeHtml(obj.anyItem.label) + ' ×' + obj.anyItem.count : '可交/可拾取（共 ' + obj.itemIds.length + ' 种）'}: ${names.join('、')}${obj.itemIds.length > 6 ? ' 等' : ''}</div>`);
   }
-  const guide = guideOf(task.id);
+  const guide = guideOf(task.id) || (task.hints?.length ? { hints: task.hints } : null);
   const wiki = { type: 'task', id: task.id, en: task.wiki };
   const zhUrl = wikiLinks(wiki)[0].url;
   card.dataset.taskId = task.id;
@@ -3938,7 +3948,7 @@ function showQuestCard(item, zone) {
       <span data-task-wiki></span>
       <button id="qc-check">${quest.checked.has(task.id) ? '取消接取' : '标为已接'}</button>
     </div>
-    <div class="row muted qg-src">任务来自 tarkov.dev · 攻略与截图来自 <a href="${zhUrl}" id="qc-src">逃离塔科夫中文Wiki</a>${guide && guide.updatedAt ? `（更新于 ${escapeHtml(guide.updatedAt)}）` : ''}${guide ? '' : '（本任务暂无 Wiki 页）'}</div></div>`;
+    <div class="row muted qg-src">任务资料 · <a href="${zhUrl}" id="qc-src">逃离塔科夫中文Wiki</a>${guide?.updatedAt ? `（更新于 ${escapeHtml(guide.updatedAt)}）` : ''}${guide ? '' : '（暂无离线攻略）'}</div></div>`;
   card.classList.remove('hidden');
 
   if (trader?.slug) card.querySelector('.quest-identity').prepend(traderPortrait(trader));

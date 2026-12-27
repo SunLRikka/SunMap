@@ -9099,7 +9099,7 @@
     {
      "id": "6afff81825e7cd0e1237ebd3-1",
      "type": "plantItem",
-     "text": "把杀手的刀埋藏在储备站峭壁斜坡撤离点旁的红色箱子上",
+     "text": "把杀手的刀藏在储备站「峭壁斜坡」撤离点旁的红色沙箱上",
      "count": 1,
      "optional": false,
      "maps": [
@@ -9144,7 +9144,7 @@
     {
      "id": "6afff81825e7cd0e1237ebd3-2",
      "type": "plantItem",
-     "text": "把杀手的刀埋藏在海岸线攀岩者之路撤离点河对面的树上",
+     "text": "把杀手的刀藏在海岸线「攀岩者之路」撤离点附近的云杉树上",
      "count": 1,
      "optional": false,
      "maps": [
@@ -9665,7 +9665,7 @@
     {
      "id": "6afff81825e7cd0e1237ed7f-0",
      "type": "mark",
-     "text": "在海关使用 MS2000 指示器标记 拖车停车场 撤离点",
+     "text": "在海关用 MS2000 指示器标记「拖车停车场」撤离点",
      "count": 1,
      "optional": false,
      "maps": [
@@ -9710,7 +9710,7 @@
     {
      "id": "6afff81825e7cd0e1237ed7f-1",
      "type": "mark",
-     "text": "在海岸线使用 MS2000 指示器标记 通往海关的路 撤离点",
+     "text": "在海岸线用 MS2000 指示器标记「通往海关的路」撤离点",
      "count": 1,
      "optional": false,
      "maps": [
@@ -9726,10 +9726,10 @@
       {
        "map": "5704e554d2720bac5b8b456e",
        "x": -849.85,
-       "y": -2.7,
+       "y": -42.07,
        "z": 3.16,
-       "top": -0.7,
-       "bottom": -4.7,
+       "top": -40.07,
+       "bottom": -44.07,
        "outline": [
         [
          -861.85,
@@ -9755,7 +9755,7 @@
     {
      "id": "6afff81825e7cd0e1237ed7f-2",
      "type": "findQuestItem",
-     "text": "找到并获取由GPS标记的Ragman箱子",
+     "text": "找到并取得 GPS 标记的 Ragman 货箱",
      "count": 1,
      "optional": false,
      "maps": [
@@ -9782,7 +9782,7 @@
     {
      "id": "6afff81825e7cd0e1237ed7f-3",
      "type": "giveQuestItem",
-     "text": "上交箱子",
+     "text": "将货箱交给 Ragman",
      "count": 1,
      "optional": false,
      "maps": [],
@@ -9796,7 +9796,7 @@
     {
      "id": "6afff81825e7cd0e1237ed7f-4",
      "type": "shoot",
-     "text": "在海岸线村庄或疗养院击杀 Scav 10名",
+     "text": "在海岸线的别墅区和疗养院合计击杀 10 名 Scav",
      "count": 10,
      "optional": false,
      "maps": [
@@ -9835,7 +9835,11 @@
       "count": 1
      }
     ]
-   }
+   },
+   "hints": [
+    "接任务时发放 3 个 MS2000 指示器。海关和海岸线各用 1 个，共需 2 个。",
+    "带上别墅后门钥匙，在海岸线上锁的别墅一楼沙发旁找货箱。"
+   ]
   }
  ],
  "patches": {

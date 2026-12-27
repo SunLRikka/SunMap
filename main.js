@@ -1801,10 +1801,12 @@ async function previewStashShot(e, request, batch) {
     ensureNeedsIndex();
     const taskTable = reqDump?.modes?.[recipeMode(mode)];
     if (!taskTable || !ensureEconIndex() || !econByText) throw new Error('物品资料正在加载，请稍后重试');
+    // 只扫描任务和设施清单会在判断「无需求」之前就漏掉普通物品。
+    // 仍由识别器排除货币、特殊任务道具和无法确认的同名物品。
+    const sellHints = settings.stashSellHints !== false;
     const table = { ...taskTable };
-    for (const itemId of (hideoutNeedIndex || new Map()).keys()) {
-      if (!Object.hasOwn(table, itemId)) table[itemId] = [];
-    }
+    const extraIds = sellHints ? econById.keys() : (hideoutNeedIndex || new Map()).keys();
+    for (const itemId of extraIds) table[itemId] ??= [];
     const results = [];
     for (const [i, file] of files.entries()) {
       report({ done: i, total: files.length, phase: 'image' });
@@ -1850,7 +1852,7 @@ async function previewStashShot(e, request, batch) {
     const needs = stashNeedLookup({ dump: reqDump, tasks: ensureQuestTasks(mode), mode, inventory: inventorySnapshot,
       done: inventoryDoneIds(mode), completed: inventoryCompletedObjectives(mode), submitted: inventorySubmittedCounts(mode),
       prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0, faction: settings.questFaction, edition: settings.questEdition,
-      hideoutIndex: hideoutNeedIndex, levels: effectiveHideoutLevels(mode), enabled: settings.stashSellHints !== false });
+      hideoutIndex: hideoutNeedIndex, levels: effectiveHideoutLevels(mode), enabled: sellHints });
     const { matched, unresolved } = mergeStashResults(results);
     const rows = matched.map(row => {
       const item = econById?.get(row.itemId);
@@ -1867,7 +1869,10 @@ async function previewStashShot(e, request, batch) {
       .map(({ id, name, short, nameEn, icon }) => ({ itemId: id, name, short, nameEn, expected: inventory[id], ...needs(id),
         iconUrl: icon ? 'app://data/item-icons/' + icon : '' }));
     stashPreview = { mode, sender: e.sender, inventory, ids: new Set(catalog.map(item => item.itemId)) };
-    return { mode, rows, catalog, unresolved, images: files.length, balances, previousBalances: settings.stashBalancesByMode?.[mode] || null };
+    const saleStatus = !sellHints ? 'off' : needs.ready ? 'ready' : 'unavailable';
+    appLog(`[stash] ${mode} 识别 ${rows.length} 种，建议 ${saleStatus}，可卖 ${rows.filter(r => r.canSell && !r.quantityUncertain).length} 种`);
+    return { mode, rows, catalog, unresolved, images: files.length, balances, saleStatus,
+      sellFirst: settings.stashSellFirst !== false, previousBalances: settings.stashBalancesByMode?.[mode] || null };
   } finally {
     ocrScanEntries.delete('stash');
     if (capture) await disposeScanCapture(capture);
@@ -3209,6 +3214,7 @@ function settingsDefaults() {
     ocrEnabled: true,
     ...DEFAULT_BACKPACK_SETTINGS,
     stashSellHints: true,
+    stashSellFirst: true,
     backpackIgnored: [], backpackFilters: {}, backpackRecentOnly: false,
     backpackHudBounds: null,
     // 软件缩放倍率（用户 2026-11-26）：1 = 100%。只缩放主窗口，小地图不受影响

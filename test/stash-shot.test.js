@@ -125,6 +125,32 @@ function fixture(t) {
 
 const compact = rows => JSON.parse(JSON.stringify(rows.map(({ itemId, count, expected, previousHeld }) => [itemId, count, expected, previousHeld])));
 
+test('仓库截图保留需求表外的普通物品，第四个未完成任务仍会阻止可卖建议', async t => {
+  const { context, preview } = fixture(t);
+  context.reqDump = { modes: { pve: { c: [] } } };
+  context.hideoutNeedIndex = new Map([['c', [{ module:'bench', level:2, count:1 }]]]);
+  context.inventoryDoneIds = () => new Set();
+  context.ensureQuestTasks = () => Array.from({ length:4 }, (_, i) => ({
+    id: 'q' + i, name: '任务' + i, objectives: [{ id:'target' + i, type:'giveItem', itemIds:[i === 3 ? 'b' : 'c'], count:1 }],
+  }));
+  const data = await preview();
+  assert.equal(data.saleStatus, 'ready');
+  assert.equal(data.sellFirst, true);
+  assert.equal(data.rows.find(r => r.itemId === 'a').canSell, true);
+  assert.equal(data.rows.find(r => r.itemId === 'b').keepReason, '任务');
+  assert.equal(data.catalog.find(r => r.itemId === 'c').keepReason, '任务和藏身处');
+  context.inventoryDoneIds = () => new Set(['q3']);
+  context.settings.stashSellFirst = false;
+  const after = await preview();
+  assert.equal(after.sellFirst, false);
+  assert.equal(after.rows.find(r => r.itemId === 'b').canSell, true);
+  context.settings.stashSellHints = false;
+  const off = await preview();
+  assert.equal(off.saleStatus, 'off');
+  assert.equal(off.rows.length, 0);
+  assert.ok(off.catalog.every(r => !r.keepReason && !r.canSell));
+});
+
 test('实际 IPC 处理函数和临时库存：预览只读、核对绝对持有量、通知、不会重复提交或跨模式写入', async t => {
   const f = fixture(t);
   const preview = await f.preview();

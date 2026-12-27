@@ -1,4 +1,4 @@
-const changeLabels = { new: '＋ 首次录入', up: '↑ 提升', down: '↓ 下降', mixed: '↕ 多项变化',
+const changeLabels = { sell: '₽ 可卖建议', new: '＋ 首次录入', up: '↑ 提升', down: '↓ 下降', mixed: '↕ 多项变化',
   done: '✓ 已完成', failed: '↓ 失败', skip: '？待核对', same: '＝ 无变化' };
 export function changeSymbol(kind) { return changeLabels[kind][0]; }
 export function changeKind(old, value) {

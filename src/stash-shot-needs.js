@@ -31,16 +31,23 @@ function stashNeedLookup({ dump, tasks, mode, inventory, done, completed, submit
     }
   }
   const cache = new Map();
-  return itemId => {
+  function lookup(itemId) {
     if (!cache.has(itemId)) {
       const base = rows[itemId] || [];
       const upgrades = hideoutIndex ? filterHideoutNeeds(hideoutNeedsFor(hideoutIndex, itemId), levels) : [];
       const info = { requiresFirOnly: requiresFirOnly(base, upgrades) };
-      if (ready && !implicit.has(itemId) && !base.length && !upgrades.length && !taskDemands(tasks, itemId, base, options).length) info.canSell = true;
+      if (ready) {
+        // 不走 F3 的任务条数 / 规划范围。未接取的后续任务也可能需要这件物品。
+        const task = implicit.has(itemId) || base.length || taskDemands(tasks, itemId, base, options).length;
+        if (!task && !upgrades.length) info.canSell = true;
+        else info.keepReason = task ? (upgrades.length ? '任务和藏身处' : '任务') : '藏身处';
+      }
       cache.set(itemId, info);
     }
     return cache.get(itemId);
-  };
+  }
+  lookup.ready = !!ready;
+  return lookup;
 }
 
 module.exports = { requiresFirOnly, stashNeedLookup };
