@@ -60,6 +60,7 @@ export const LIVE_FIELDS = [
   { sel: '#set-nearby-reminders', path: 'nearbyReminders', kind: 'bool' },
   { sel: '#set-auto-show-map', path: 'autoShowMap', kind: 'bool' },
   { sel: '#set-auto-delete', path: 'autoDeleteScreenshots', kind: 'bool' },
+  { sel: '#set-operations', path: 'showOperations', kind: 'bool' },
   { sel: '#set-shot-reset', path: 'resetAutoShot', kind: 'bool' },
   { sel: '#set-health-position', path: 'healthPosition', kind: 'str' },
   { sel: '#set-keep-trail', path: 'keepRaidTrail', kind: 'bool' },
@@ -250,6 +251,25 @@ export function paintBackpackSettings(doc, config) {
   }
 }
 
+import { paintKeyboard } from './hotkey-board.js';
+
+export async function saveHotkey(doc, api, save) {
+  const error = doc.querySelector('#hotkey-conflict');
+  if (error) error.textContent = '';
+  try {
+    await save();
+    return true;
+  } catch (e) {
+    if (error) error.textContent = e.message.split('Error: ').at(-1);
+    const config = await api.getConfig();
+    for (const [selector, key] of HOTKEY_CONTROLS) {
+      const input = doc.querySelector(selector);
+      if (input) input.value = config[key] || '';
+    }
+    return false;
+  }
+}
+
 const HOTKEY_CONTROLS = [
   ['#set-ocr-hotkey', 'ocrHotkey', 'OCR 查价'],
   ['#set-mini-hotkey', 'miniHotkey', '小地图开关'],
@@ -292,7 +312,7 @@ export function bindHotkeyEnableControls(doc, api) {
     controls.push({ key, input });
     input.addEventListener('input', async () => {
       try {
-        await api.setConfig({ hotkeyEnabled: { [key]: input.checked } });
+        if (!await saveHotkey(doc, api, () => api.setConfig({ hotkeyEnabled: { [key]: input.checked } }))) paint(await api.getConfig());
       } catch {
         try { paint(await api.getConfig()); } catch {}
       }
@@ -304,6 +324,11 @@ export function bindHotkeyEnableControls(doc, api) {
       const defaultEnabled = key === 'miniSizeUpHotkey' || key === 'miniSizeDownHotkey' ? config?.miniSizeHotkeys === true : key !== 'bigMapHotkey';
       input.checked = typeof enabled === 'boolean' ? enabled : defaultEnabled;
     }
+    const bindings = HOTKEY_CONTROLS.filter(([, key]) => controls.some(c => c.key === key && c.input.checked))
+      .map(([, key, name]) => [config[key], name]);
+    const shot = config.gameScreenshotKey;
+    if (shot) bindings.push([shot.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'num'), '游戏截图']);
+    paintKeyboard(doc.querySelector('#hotkey-board'), bindings);
     if (miniSize) {
       const zoomKeys = controls.filter(({ key }) => key === 'miniSizeUpHotkey' || key === 'miniSizeDownHotkey');
       miniSize.checked = zoomKeys.length === 2 && zoomKeys.every(({ input }) => input.checked);
@@ -312,6 +337,10 @@ export function bindHotkeyEnableControls(doc, api) {
   }
   let sawConfig = false;
   api.onState?.(state => {
+    if (state?.hotkeyErrors) {
+      const error = doc.querySelector('#hotkey-errors');
+      if (error) error.textContent = state.hotkeyErrors.join(' ');
+    }
     if (!state?.config) return;
     sawConfig = true;
     paint(state.config);

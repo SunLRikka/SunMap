@@ -55,4 +55,26 @@ function migrateMapHotkeys(settings) {
   settings.mapHotkeysMigrated = true;
 }
 
-module.exports = { MAP_HOTKEY_DEFAULTS, migrateMapHotkeys, mergeHotkeyEnabled, isHotkeyEnabled, hotkeyEnabledPatch };
+// 先检查整份候选配置，失败时旧绑定和磁盘设置均不动。
+function validateHotkeyPatch(settings, patch, slots) {
+  if (!patch || !('hotkeyEnabled' in patch || 'miniSizeHotkeys' in patch || 'gameScreenshotKey' in patch ||
+      HOTKEY_SETTING_NAMES.some(name => Object.hasOwn(patch, name)))) return;
+  const { shortcutIdentity, keyFromCode } = require('./game-hotkey-gate');
+  const enabled = hotkeyEnabledPatch(patch, settings);
+  const next = { ...settings, ...patch, hotkeyEnabled: mergeHotkeyEnabled(settings.hotkeyEnabled, enabled) };
+  const occupied = new Map();
+  const shot = keyFromCode(next.gameScreenshotKey);
+  if (shot) occupied.set(shot, { label: '游戏截图', changed: 'gameScreenshotKey' in patch });
+  for (const name of HOTKEY_SETTING_NAMES) {
+    const key = shortcutIdentity(next[name]);
+    const label = slots[name].label;
+    const changed = Object.hasOwn(patch, name) || enabled?.[name] === true;
+    if (!key && changed) throw new Error(label + '的按键无效，请点击捕获后按下组合键');
+    if (!key || !isHotkeyEnabled(next, name)) continue;
+    const other = occupied.get(key);
+    if (other && (changed || other.changed)) throw new Error('快捷键冲突：' + key + ' 同时用于「' + other.label + '」和「' + label + '」，请换键或先停用其中一项。');
+    occupied.set(key, { label, changed });
+  }
+}
+
+module.exports = { validateHotkeyPatch, MAP_HOTKEY_DEFAULTS, migrateMapHotkeys, mergeHotkeyEnabled, isHotkeyEnabled, hotkeyEnabledPatch };

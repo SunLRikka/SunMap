@@ -10,7 +10,7 @@ const wikiNames = {
   rogue: '游荡者',
   raider: '掠夺者',
   af: '俄军',
-  'ded-moroz': '圣诞老人',
+  'ded-moroz': '圣诞老人', 'santa-claus': '圣诞老人',
   'black-div': '黑色军团[游荡]',
 };
 

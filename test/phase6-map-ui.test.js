@@ -27,7 +27,7 @@ function captureHarness() {
     },
   };
   const context = vm.createContext({
-    ...require('../renderer/common/recognition-shell.js'), questShot, $, prestigeEpochs: {}, localStorage: { setItem: (key, value) => storage.set(key, value) },
+    ...require('../renderer/common/recognition-shell.js'), state: { cfg: {} }, questShot, $, prestigeEpochs: {}, localStorage: { setItem: (key, value) => storage.set(key, value) },
     api: {
       async questShotStart(mode) { calls.push('quest:start:' + mode); return { active: true, mode, files: [] }; },
       async questShotStop() { calls.push('quest:stop'); },
@@ -815,7 +815,9 @@ test('大地图用本局可撤点更新雷达路线，未知时回退阵营，�
   ] } };
   const payloads = [];
   let onCancel;
-  const context = vm.createContext({ $, state, quest: { dump: { tasks: [] } }, questLine: { done: new Set() },
+  const context = vm.createContext({ $, state, quest: { dump: { tasks: [] }, pickRoute: members => members }, questLine: { done: new Set() },
+    ...await import('../renderer/common/quest-members.js'), ...await import('../renderer/common/phase6-map-ui.js'),
+    ...await import('../renderer/common/room.js'),
     currentMapId: () => state.detail.id, questSuppressedObjectives: () => new Set(),
     api: { setLocalRoute: route => { payloads.push(route); return Promise.resolve(true); } },
     view: { player: { x: 0, z: 0 }, setRoute(_plan, options) { onCancel = options.onCancel; return true; },

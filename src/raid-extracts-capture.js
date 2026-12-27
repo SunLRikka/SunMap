@@ -25,12 +25,12 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFac
   // 1.4 立交桥实测，OO 后 0.6 秒可能只出现倒计时。等列表展开再取帧，
   // 保留原来的实时采集截止时间，游戏 PNG 仍按玩家设置的时限接收。
   const liveDelayMs = 1100, liveWindowMs = 1500;
-  let active;
+  let active, lastOpening;
   const readsInFlight = new Map();
 
   function current(job) {
     const context = getContext();
-    return active === job && context?.mapId === job.mapId && context?.startedAt === job.startedAt
+    return active === job && (!job.opening || context?.auto) && context?.mapId === job.mapId && context?.startedAt === job.startedAt
       && context?.session === job.session && context?.directory === job.directory && context?.fallback === job.fallback;
   }
 
@@ -42,26 +42,35 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFac
     }
   }
 
-  function begin(clockOnly) {
+  function begin(clockOnly, opening = false) {
     if (active) cancel(active.timer);
     const context = getContext();
     if (!context) return;
-    const job = { ...context, at: now(), clockOnly, fileAttempts: 0 };
+    const job = { ...context, at: now(), clockOnly, opening, fileAttempts: 0 };
     active = job;
     if (!clockOnly) job.timer = schedule(() => {
       job.liveDue = true;
       if (!job.filePending && !job.filePublished) void run(job, 'live');
     }, liveDelayMs);
   }
+  // 进场列表短暂出现，沿用 OO 的前台校验和裁剪。日志回放、重复事件不能抢占手动识别。
+  function opening(at) {
+    const context = getContext();
+    if (!context?.auto || context.fallback || !Number.isFinite(at) || Math.abs(now() - at) > 3000) return;
+    const id = JSON.stringify([context.session, context.mapId, context.startedAt]);
+    if (lastOpening === id || (active && current(active))) return;
+    lastOpening = id;
+    begin(false, true);
+  }
   const hotkey = createDoublePress({ now, enabled: () => !!getContext(),
     firstPress: () => { if (calibrate) begin(true); }, trigger: () => begin(false) });
 
-  function queueScreenshot(info) {
+  function queueScreenshot(info, automatic = false) {
     const job = active;
-    if (!job || !current(job) || job.filePublished || job.filePending || job.fileAttempts >= (job.clockOnly ? 1 : 2)
+    if (!job || (automatic && !job.opening) || !current(job) || job.filePublished || job.filePending || job.fileAttempts >= (job.clockOnly ? 1 : 2)
         || !job.directory || typeof info?.path !== 'string'
         || typeof info.dir !== 'string' || path.resolve(info.dir) !== path.resolve(job.directory)
-        || !/\.png$/i.test(info.path) || info.at < job.at || now() - job.at > (job.shotWindowSec ?? 5) * 1000) return false;
+        || !/\.png$/i.test(info.path) || info.at < job.at || now() - job.at > (job.opening ? 10000 : (job.shotWindowSec ?? 5) * 1000)) return false;
     const file = info.path;
     const input = Promise.resolve().then(() => read(file)).catch(() => null);
     job.filePending = true;
@@ -155,7 +164,7 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFac
       const at = live ? capturedAt : job.shotAt;
       if (seconds != null) calibrate?.(at, seconds, job);
       if (entries.length && !job.clockOnly) {
-        if (!live) job.filePublished = true;
+        if (!live || job.opening) job.filePublished = true;
         publish({ mapId: job.mapId, entries, ...(transitIds?.length ? { transitIds } : {}) }, { at, seconds, fallback: job.fallback });
         // 无日志时实时帧会创建 OCR 战局，同一次 OO 的文件仍须能覆盖该帧。
         if (live && job.fallback && active === job) {
@@ -188,8 +197,8 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFac
     }
   }
 
-  const consume = info => queueScreenshot(info) ? active.done : undefined;
-  return { hotkey, invalidate, queueScreenshot, waitForRead, consume };
+  const consume = (info, automatic) => queueScreenshot(info, automatic) ? active.done : undefined;
+  return { hotkey, opening, invalidate, queueScreenshot, waitForRead, consume };
 }
 
 module.exports = { createRaidExtractCapture };

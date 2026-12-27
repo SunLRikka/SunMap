@@ -156,7 +156,7 @@ test('已注册地图的 Wiki Boss 多边形保持独立、地名与楼层，缺
     }
     assert.equal(sourceIds.size, ranges[id].length);
   }
-  assert.equal(polygons, 57);
+  assert.equal(polygons, 59);
   const streets = resolveBossSpawns(maps.getByKey('streets-of-tarkov'));
   assert.equal(streets.filter(row => row.boss.normalizedName === 'kollontay').length, 2);
   assert.strictEqual(streets.find(row => row.boss.normalizedName === 'kaban').guide.landmark, '4S店');

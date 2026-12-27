@@ -8,6 +8,7 @@ const { evaluate, waitFor, waitForTarget, sleep } = require('./lib/cdp');
 const { nextFreePort } = require('./verify-all');
 const report = createReport('设置重启回读');
 const fields = [
+  ['operations', 'showOperations', false, true],
   ['mini-spawn-radius', 'miniSpawnRadius', 50, 87],
   ['key-highlight', 'keyHighlightSec', 12, 23],
   ['raid-shot-window', 'raidShotWindowSec', 5, 8],
@@ -29,6 +30,22 @@ async function run(profile, restart) {
     if (await exec('window.api.getConfig().then(c => c.logsPath)') !== profile.logs) throw Error('配置目录不符');
     await exec("document.querySelector('#btn-settings').click()");
     if (!await waitFor(() => exec("document.querySelector('#settings-dialog').open"))) throw Error('设置未打开');
+    await exec("document.querySelector('[data-settings-page=hotkeys]').click()");
+    const hotkey = async (code, key) => exec(`(() => {
+      document.querySelector('#set-ocr-capture').click();
+      document.querySelector('#set-ocr-hotkey').dispatchEvent(new KeyboardEvent('keydown', {
+        code: ${JSON.stringify(code)}, key: ${JSON.stringify(key)}, bubbles: true, cancelable: true
+      }));
+    })()`);
+    if (!restart) {
+      await hotkey('F6', 'F6');
+      report.check('冲突提示具体用途并保留 F3', await waitFor(() => exec(`document.querySelector('#hotkey-conflict').textContent.includes('小地图') &&
+        document.querySelector('#set-ocr-hotkey').value === 'F3'`)));
+      await hotkey('NumpadMultiply', '*');
+    }
+    report.check('小键盘乘号与用途' + (restart ? '重启回读' : '改绑'), await waitFor(() => exec(`
+      document.querySelector('#hotkey-board [data-key="nummult"]')?.title.includes('查价') &&
+      document.querySelector('#set-ocr-hotkey').value === 'nummult'`)));
     const result = await exec(`(() => {
       const $ = sel => document.querySelector(sel);
       const values = {};
@@ -45,6 +62,9 @@ async function run(profile, restart) {
         else { el.value = changed; el.dispatchEvent(new Event('change', { bubbles: true })); }
       }
       const fir = [...$('#f3-fields').children].find(el => el.textContent.includes('低难度任意带√')).querySelector('input');
+      const peers = [...$('#f3-fields').children].find(el => el.textContent.includes('队友已接')).querySelector('input');
+      values.peers = peers.checked;
+      if (!${restart}) peers.click();
       values.easyFir = fir.checked;
       if (!${restart}) fir.click();
       $('#settings-close').click();
@@ -56,6 +76,7 @@ async function run(profile, restart) {
     for (const [, key, initial, changed] of fields) {
       report.check(label + ' ' + key, result[key] === (restart ? changed : initial), result[key]);
     }
+    report.check(label + ' F3 队友需求', result.peers === restart);
     report.check(label + ' F3 与任务搜索', result.easyFir === !restart && result.searchAll === restart);
     await exec("window.api.openLibrary({tab: 'craft'})");
     const lib = await waitForTarget(port, t => t.url.endsWith('/library.html'));

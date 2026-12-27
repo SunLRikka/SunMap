@@ -1,7 +1,7 @@
 {
   "name": "sunmap",
   "productName": "林瞳阳地图",
-  "version": "3.7.2",
+  "version": "3.7.3",
   "description": "林瞳阳地图 - SunMap，《逃离塔科夫》地图、任务规划、离线识别与小队协作工具",
   "main": "main.js",
   "private": true,
@@ -38,7 +38,8 @@
     "fetch:quest-conflicts": "node tools/fetch-quest-conflicts.js",
     "fetch:quests-overlay": "node tools/fetch-quests-overlay.js",
     "fetch:icons": "node tools/fetch-icons.js",
-    "fetch:season": "node tools/fetch-season.js",
+    "fetch:season": "node tools/fetch-current-season.js",
+    "fetch:english-maps": "node tools/fetch-english-maps.js",
     "fetch:season:images": "node tools/fetch-season-images.js",
     "check:upstream": "node tools/check-upstream.js",
     "changelog": "node tools/make-changelog.js",

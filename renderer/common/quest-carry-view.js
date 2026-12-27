@@ -28,6 +28,12 @@ export function carrySatisfied(carriedBy, key, memberId, required = 1) {
   return carriedCount(carriedBy.get(memberId), key, required) >= required;
 }
 
+export function keyNeededBy(members, ids) {
+  const id = [...ids].sort().join('|');
+  return members.filter(member => member.bring.keys.some(item => [...item.ids].sort().join('|') === id))
+    .map(member => member.name);
+}
+
 export function carryDetailGroups(bring, carriedBy, hideMet = false) {
   function status(key, memberId, count) {
     const owners = bring.members.filter(m => (key.startsWith('k:') || m.id === memberId)
@@ -37,8 +43,7 @@ export function carryDetailGroups(bring, carriedBy, hideMet = false) {
   }
   const keys = bring.keys.map(key => {
     const id = [...key.ids].sort().join('|');
-    const neededBy = bring.members.filter(member => member.bring.keys.some(item => [...item.ids].sort().join('|') === id))
-      .map(member => member.name);
+    const neededBy = keyNeededBy(bring.members, key.ids);
     return { ...status('k:' + id, 'self', 1), name: key.names.join(' 或 '), tasks: key.tasks,
       taskIds: key.taskIds, itemIds: key.ids, names: key.names, neededBy };
   });

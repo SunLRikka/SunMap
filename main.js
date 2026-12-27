@@ -95,7 +95,7 @@ const { normalizeLocalRoute, normalizeTeamColor, normalizePeerColors } = require
 const { createRaidExtractCapture } = require('./src/raid-extracts-capture');
 const { createBackpackHud, backpackHudBounds, savedBackpackHudBounds, backpackGridLayout, backpackDismissKey,
   BACKPACK_HUD_MIN_WIDTH, BACKPACK_HUD_MIN_HEIGHT } = require('./src/backpack-hud');
-const { MAP_HOTKEY_DEFAULTS, migrateMapHotkeys, mergeHotkeyEnabled, isHotkeyEnabled, hotkeyEnabledPatch } = require('./src/hotkey-enabled');
+const { validateHotkeyPatch, MAP_HOTKEY_DEFAULTS, migrateMapHotkeys, mergeHotkeyEnabled, isHotkeyEnabled, hotkeyEnabledPatch } = require('./src/hotkey-enabled');
 const { createRaidScreenshotJob } = require('./src/raid-screenshot-job');
 const { windowSnapshot, dispatchShot, healthAnchor } = require('./src/shot-pipeline');
 const { analyzeBackpackImage, bestBackpackPrice } = require('./src/backpack-value');
@@ -147,7 +147,7 @@ const { normalizeAccelerator, acceleratorAdvice, OCR_HOTKEY_DEFAULT, MINI_HOTKEY
 const { keyFromCode, shortcutIdentity, eventShortcut, hookKeyMap, useSystemHotkey, createSystemHotkeyGate } = require('./src/game-hotkey-gate');
 const { taskNeedsFor, buildHideoutIndex, hideoutNeedsFor, summarizeNeeds, filterHideoutNeeds, filterTaskNeeds } = require('./src/ocr-needs');
 const { blockedOnFlea, fleaQuote } = require('./renderer/common/flea-market');
-const { taskDemands, fleaAccess } = require('./src/item-demand');
+const { peerTaskDemands, taskDemands, fleaAccess } = require('./src/item-demand');
 const { hideoutName } = require('./src/hideout-names');
 const { createHideoutLevelStore } = require('./src/hideout-level-store');
 const { TRADER_IDS, normalizePlayerStatus, mergePlayerStatusReview } = require('./renderer/common/player-state');
@@ -2459,7 +2459,7 @@ async function recognizeTraderImage(f, onRow, onOperation) {
   const bands = detectRows(pixels, W, H, traderListBox(W, H));
   const badge = await runOcrFile(f.path, traderStatusBox(W, H));
   const badgeStatus = statusFromBadge(badge);
-  const operation = await recognizeOperation({
+  const operation = settings.showOperations === true && await recognizeOperation({
     pixels, width: W, height: H, badge, selected: bands.find(b => b.cls === CLASS.selected),
     takenAt: f.takenAt, read: box => runOcrFile(f.path, box),
   });
@@ -3011,6 +3011,7 @@ function clearGameHotkey(name) {
   foregroundHotkeyGate?.release(name);
   clearLetterHotkey(name);
   const slot = HOTKEY_SLOTS[name];
+  if (slot.unavailable) reportHotkeyStatus(name, null);
   slot.now = null;
   slot.action = null;
   slot.system = false;
@@ -3237,7 +3238,8 @@ function settingsDefaults() {
     communityNames: true,
     nameSchemes: { active: 'default', schemes: [] },
     showHostCallouts: true,
-    f3Display: { primary: 'avg24', easyFir: true }, questEdition: '', questFaction: '',
+    showOperations: false,
+    f3Display: { primary: 'avg24', easyFir: true, peers: false }, questEdition: '', questFaction: '',
     profitableConversionHints: true,
     gameModeDefaultRev: 0,      // 老存档一次性迁移标记（见 loadSettings），别删
     markerScale: 0.5,           // 标记大小乘数
@@ -4549,6 +4551,7 @@ function applyRaidLogEvent(ev) {
       && Math.abs(Date.now() - ev.ts) < 60_000) {
     screenshotConfirmedRaid = raidSeenAt;
     screenshotTrigger.sync();
+    raidExtractCapture.opening(ev.ts);
   }
   feedRaidAlerts(ev);
   feedAutoShow(ev);
@@ -6241,6 +6244,15 @@ function mouseLockedNow() { return readWindowState('mouse'); }
 // 系统热键覆盖桌面，兼容游戏 Raw Input；SunMap 获得焦点时释放给 DOM 输入控件。
 let foregroundHotkeyGate = null;
 let systemHotkeyTimer = null;
+function reportHotkeyStatus(name, accel) {
+  const slot = HOTKEY_SLOTS[name];
+  if (slot.unavailable === accel || (!slot.unavailable && !accel)) return;
+  slot.unavailable = accel;
+  const errors = Object.values(HOTKEY_SLOTS).filter(s => s.unavailable)
+    .map(s => s.label + '（' + s.unavailable + '）注册失败，可能已被系统或其他程序占用。');
+  broadcast({ hotkeyErrors: errors });
+}
+
 function getForegroundHotkeyGate() {
   if (!foregroundHotkeyGate) foregroundHotkeyGate = createSystemHotkeyGate({
     appFocused: sunmapFocused,
@@ -6248,7 +6260,11 @@ function getForegroundHotkeyGate() {
       .map(([name, slot]) => ({ name, accel: slot.now, action: () => invokeSlotHotkey(slot) })),
     register: (accel, action) => globalShortcut.register(accel, action),
     unregister: accel => { try { globalShortcut.unregister(accel); } catch {} },
-    report: (name, accel) => appLog(`[hotkey] ${name}=${accel} 注册失败`),
+    report: (name, accel) => {
+      appLog('[hotkey] ' + name + '=' + accel + ' 注册失败');
+      reportHotkeyStatus(name, accel);
+    },
+    recovered: name => reportHotkeyStatus(name, null),
   });
   return foregroundHotkeyGate;
 }
@@ -7045,6 +7061,7 @@ const raidExtractCapture = createRaidExtractCapture({
     if (!inRaid && raidSeen) return null;
     const mapId = inRaid ? state.raidMapId : state.mapId;
     return mapId ? { mapId, startedAt: raidSeenAt, session: raidSession,
+      auto: !!(inRaid && settings.experimentalScreenshot && settings.experimentalScreenshotConsent && raidSession),
       directory: settings.screenshotsPath, shotWindowSec: settings.raidShotWindowSec, fallback: !inRaid } : null;
   },
   getExtracts: mapId => mapsData.getById(mapId)?.extracts,
@@ -7158,6 +7175,14 @@ function showOcrPriceWin(payload) {
   const bagPrice = item && display.primary === 'bag' ? bestBackpackPrice(item, payload.mode, {
     strategy: settings.backpackStrategy, preferManual: settings.backpackPreferManual, manual: settings.backpackPrices,
   }).unitPrice : null;
+  // F3 缓存命中也读取当前队友快照，个人仓库的总数不计入队友需求。
+  if (payload.itemId && payload.needs) {
+    const needs = { ...payload.needs };
+    if (display.inventory === false) { delete needs.inventory; delete needs.inventoryUnavailable; }
+    const peerRows = display.peers === true ? peerTaskDemands(ensureQuestTasks(payload.mode), payload.itemId, room?.snapshot(), display) : [];
+    needs.rows = [...peerRows, ...needs.rows.filter(r => !r.peer && (display.personal !== false || r.kind !== 'task'))];
+    payload = { ...payload, needs };
+  }
   payload = { ...payload, display, bagPrice };
   ocrPricePayload = payload;
   if (ocrPriceWin && !ocrPriceWin.isDestroyed()) {
@@ -7354,11 +7379,11 @@ function ocrPriceHtml() {
       // 商人收购/买入排在后面。
       if(m.avg24!=null && opt.avg24!==false){
         var ch='';
-        if(m.flea!=null && m.avg24>0){var d=m.flea-m.avg24;var pct=Math.round(d/m.avg24*1000)/10;ch='<span class="ch" style="color:'+(d>=0?'#f87171':'#4ade80')+'">'+(d>=0?'↑':'↓')+Math.abs(pct)+'%</span>';}
+        if(opt.change!==false && m.flea!=null && m.avg24>0){var d=m.flea-m.avg24;var pct=Math.round(d/m.avg24*1000)/10;ch='<span class="ch" style="color:'+(d>=0?'#f87171':'#4ade80')+'">'+(d>=0?'↑':'↓')+Math.abs(pct)+'%</span>';}
         rows.push('<div class="row avg24"><span class="k">24h均价</span><span class="v">₽ '+fmt(m.avg24)+ch+'</span></div>');
       }
       if(primary==='avg24' && m.avg24!=null && opt.avg24!==false) rows.unshift(rows.pop().replace('row avg24','row avg24 primary'));
-      if(matched && opt.flea!==false && (m.offers!=null || m.referenceBuy!=null)){
+      if(matched && opt.reference!==false && opt.flea!==false && (m.offers!=null || m.referenceBuy!=null)){
         var offerText = m.offers==null ? '' : ' · 报价 '+fmt(m.offers);
         var source = m.wikiHistory ? '中文 Wiki 近期行情' : m.avg24 > 0 ? '24h 均价' : '最新报价';
         var ref = m.referenceBuy==null ? '—' : '₽ '+fmt(m.referenceBuy)+' / '+fmt(m.referenceSell);
@@ -7398,8 +7423,8 @@ function ocrPriceHtml() {
           var r = nr[i];
           if(opt[r.category||r.kind]===false) continue;
           var link = r.questId || r.moduleId;
-          var tag = r.anyItem ? '任意：' + esc(r.anyItem.label) : ({pool:'候选',key:'钥匙'})[r.category] || (r.kind === 'task' ? '任务' : '藏身处');
-          var count = r.category !== 'key' && Number.isSafeInteger(r.count) && r.count > 0 ? ' ×' + r.count : '';
+          var tag = r.peer ? '队友' : r.anyItem ? '任意：' + esc(r.anyItem.label) : ({pool:'候选',key:'钥匙'})[r.category] || (r.kind === 'task' ? '任务' : '藏身处');
+          var count = r.category !== 'key' && Number.isSafeInteger(r.count) && r.count > 0 ? (r.peer ? ' · 目标 ×' : ' ×') + r.count : '';
           var gap = r.minRemainingPrereqs > 0 ? '<span class="need-pill" title="还需完成 ' +
             r.minRemainingPrereqs + ' 个前置任务">差' + r.minRemainingPrereqs + '前置</span>' : '';
           var fir = r.fir ? '<span class="need-pill fir" title="必须带√，例如从战局带出或制作">带√</span>' : '';
@@ -8349,6 +8374,7 @@ function setupIpc() {
     try { appLog(String(msg).slice(0, 400)); } catch {}
   });
   ipcMain.handle('config:set', (_e, patch) => {
+    validateHotkeyPatch(settings, patch, HOTKEY_SLOTS);
     if (Object.hasOwn(patch || {}, 'gameScreenshotKey') && patch.gameScreenshotKey != null && !screenshotKey(patch.gameScreenshotKey)) {
       throw new Error('请输入有效键名，例如 PrintScreen、F8、KeyP、Digit1。');
     }
@@ -8737,6 +8763,8 @@ function setupIpc() {
   // 雷达大小快捷键（用户 2026-11-23）：改键后立刻重注册
   ipcMain.handle('mini:set-size-hotkeys', (_e, patch) => {
     const p = patch || {};
+    validateHotkeyPatch(settings, { ...(p.up != null && { miniSizeUpHotkey: p.up }),
+      ...(p.down != null && { miniSizeDownHotkey: p.down }) }, HOTKEY_SLOTS);
     if (p.up != null) settings.miniSizeUpHotkey = normalizeAccelerator(p.up) || 'numadd';
     if (p.down != null) settings.miniSizeDownHotkey = normalizeAccelerator(p.down) || 'numsub';
     saveSettings();
@@ -8745,6 +8773,7 @@ function setupIpc() {
     return { up: settings.miniSizeUpHotkey, down: settings.miniSizeDownHotkey };
   });
   ipcMain.handle('bigmap:set-hotkey', (_e, input) => {
+    validateHotkeyPatch(settings, { bigMapHotkey: input }, HOTKEY_SLOTS);
     const info = applyHotkey('bigMapHotkey', input, MAP_HOTKEY_DEFAULTS.bigMapHotkey, (o) => { toggleBigMap(true, o); });
     try { broadcast({ bigMapHotkey: info }); } catch {}
     return info;
@@ -9232,7 +9261,7 @@ function handleWatchedScreenshot(info, position) {
     popup: !!capture, fileCreatedAt: info.fileCreatedAt };
   if (!automatic && settings.resetAutoShot !== false) screenshotTrigger.resetTimer();
   // OO 已限定会话、文件夹和时间窗。等前台/鼠标探针返回可能错过截图，或把 HUD 分到背包。
-  const hud = !capture && !automatic ? raidExtractCapture.consume(info) : null;
+  const hud = !capture && (!automatic || settings.experimentalScreenshot) ? raidExtractCapture.consume(info, automatic) : null;
   const probe = windowSnapshot(readWindowState);
   const copy = capture && !automatic && capture.originalDir && info.dir === path.resolve(capture.originalDir)
     ? questShotTakeFile(info.file) : false;
@@ -9462,6 +9491,7 @@ function pushQuests() {
   if (settings.privateQuests) return room.sendQuests([], null);
   const progress = questSlice(settings, currentGameMode());
   const selected = new Set(customQuestProgress.sharedChecked(progress.checked));
+  for (const id of progress.done || []) selected.delete(id);
   const skipped = new Set(questPlan?.hidden);
   const finished = new Set(progress.completedObjectives);
   const tasks = selected.size ? ensureQuestTasks().filter(task => {

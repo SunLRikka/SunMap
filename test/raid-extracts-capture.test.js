@@ -59,6 +59,7 @@ async function fixture(t, options = {}) {
     await fs.rmdir(root);
   });
   return { commands, published, logged, tempRoot, directory, controller,
+    setAuto: value => { context.auto = value; },
     setShotWindow: seconds => { context.shotWindowSec = seconds; },
     advance: ms => { clock += ms; }, rescan: () => watcher.rescan(false), live: () => timer?.(),
     empty: () => { empty = true; }, changeRaid: () => { context = { ...context, session: 'two' }; },
@@ -329,4 +330,38 @@ test('OO 实时帧建立无日志战局后，同次游戏截图覆盖出口且�
   assert.deepEqual(result.entries.map(e => e.id), ['old']);
   await f.controller.consume({ dir: f.directory, path: path.join(f.directory, 'hud.png'), at: 1300 });
   assert.deepEqual(result.entries.map(e => e.id), ['new']);
+});
+
+test('新局只触发一次，关闭自动截图、旧日志和切换会话不采集', async t => {
+  const f = await fixture(t);
+  f.controller.opening(1000);
+  assert.equal(f.live(), undefined);
+  f.setAuto(true);
+  f.controller.opening(-3000);
+  f.controller.opening(1000);
+  f.live();
+  await until(() => f.published.length);
+  assert.deepEqual(f.published, [gate]);
+  f.controller.opening(1000);
+  f.live();
+  f.changeRaid();
+  f.controller.opening(1000);
+  f.setAuto(false);
+  f.live();
+  await delay(25);
+  assert.equal(f.commands.length, 1);
+});
+
+test('进场自动截图可补录撤离列表，手动 OO 优先且不接收迟到的自动图', async t => {
+  const f = await fixture(t, { read: async () => shotPng });
+  const info = { dir:f.directory, path:path.join(f.directory,'auto.png'), at:7000 };
+  f.setAuto(true);
+  f.controller.opening(1000);
+  f.advance(6000);
+  await f.controller.consume(info, true);
+  assert.deepEqual(f.published, [gate]);
+  f.press();
+  assert.equal(f.controller.consume({ ...info, at:8000 }, true), undefined);
+  await f.controller.consume({ ...info, at:8000 });
+  assert.deepEqual(f.published, [gate, gate]);
 });

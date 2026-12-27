@@ -293,7 +293,7 @@ export const LEGEND_TEXT_GROUPS = new Set([
   'g-threat',     // Boss 名字（出生点按缩放判定，通常不写）
   'g-access',     // 钥匙锁 / 开关（放大到参考缩放的 0.6 倍后写名字）
   'g-hazard',     // 危险 / 固定武器（同上）
-  'g-wiki-doll', 'g-wiki-key',
+  'g-wiki-doll', 'g-wiki-key', 'g-season',
   'g-loot',       // 物资箱（放大后写名字；散落物资不写）
   'g-quest',      // 任务标记：图标正下方的任务名（用户 2026-11-26，跟着这个 Aa 开关走）
 ]);
@@ -2828,7 +2828,7 @@ export class MapView {
   }
 
   /**
-   * 赛季文件刷点数据（data/season-documents.json）
+   * 赛季文件刷点数据（data/season-2.json）
    * @param {object} data 全量数据 { season, types, maps }
    * @param {string} mapId 当前地图 id（tarkov map id）
    */
@@ -4346,6 +4346,7 @@ export class MapView {
       push(`season:${type}`, s.x, s.z, s.y, `赛季文件: ${zh}（${num(s.x)}, ${num(s.y)}, ${num(s.z)}）`, {
         shortLabel: short,
         seasonType: t || { type, name: zh, shortName: short, icon: `season_${type}.webp`, color: '#f59e0b' },
+        seasonNote: s.note,
         seasonImage: s.image || null,
         seasonImageLocal: s.imageLocal || null,
         uuid: s.uuid,
@@ -4571,6 +4572,16 @@ export class MapView {
     const loose = entry('loose');
     if (loose) loot.push(loose);
     if (loot.length) groups.push({ id: 'g-loot', label: '物资箱 · 散落物资', items: loot });
+
+    if (this.seasonNo === 2 && this.seasonDocs?.length) {
+      const items = Object.values(this.seasonTypes).flatMap(t => {
+        const id = 'season:' + t.type;
+        if (!counts[id]) return [];
+        const icons = this.#legendIcons(id);
+        return [{ id, label: t.name.replace('（第二赛季）', ''), color: t.color, count: counts[id], icon: icons[0], icons }];
+      });
+      groups.push({ id: 'g-season', label: '第二赛季文件', items });
+    }
 
     groups.push({ id: 'g-wiki-doll', label: MARKER_GROUPS.wikiDoll.label, items: [entry('wikiDoll')].filter(Boolean) });
     groups.push({ id: 'g-wiki-key', label: MARKER_GROUPS.wikiKey.label, items: [entry('wikiKey')].filter(Boolean) });

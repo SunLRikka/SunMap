@@ -20,12 +20,12 @@ function roomsFor(key) {
 
 test('13 张地图的 Wiki 刷点有实际来源详情，链接仅使用 HTTPS', () => {
   assert.equal(Object.keys(overlay.maps).length, 13);
-  assert.equal(all.length, 505);
-  assert.equal(new Set(all.map(p => p.id)).size, 505);
-  assert.equal(all.filter(p => p.wikiDetails.description).length, 485);
-  assert.equal(all.filter(p => p.wikiDetails.imageUrl).length, 502);
-  assert.equal(all.filter(p => p.wikiDetails.wikiZh).length, 505);
-  assert.equal(all.filter(p => p.wikiDetails.wikiEn).length, 130);
+  assert.equal(all.length, 526);
+  assert.equal(new Set(all.map(p => p.id)).size, all.length);
+  assert.equal(all.filter(p => p.wikiDetails.description).length, 506);
+  assert.equal(all.filter(p => p.wikiDetails.imageUrl).length, 523);
+  assert.equal(all.filter(p => p.wikiDetails.wikiZh).length, 526);
+  assert.equal(all.filter(p => p.wikiDetails.wikiEn).length, 131);
   for (const marker of all) {
     assert.ok(marker.wikiSourceFloor && Number.isFinite(marker.wikiSourcePosition.x));
     for (const key of ['imageUrl', 'wikiZh', 'wikiEn']) {
@@ -115,7 +115,7 @@ test('立交桥和储备站刷点代表高度落入匹配楼层范围', () => {
 test('海关和海岸线房号按实际地图和楼层加载，一样的房号保留不同房间', () => {
   const maps = structuredClone(dump.maps);
   const first = mapsData.applyOverlay(maps, data, 'custom_markers.json');
-  assert.equal(first.applied, 505);
+  assert.equal(first.applied, all.length);
   assert.equal(first.roomLabelsApplied, 235);
   assert.equal(first.roomLabelsSkipped, 0);
   const second = mapsData.applyOverlay(maps, data, 'custom_markers.json');

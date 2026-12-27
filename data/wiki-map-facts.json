@@ -1,0 +1,80 @@
+{
+  "65cc8f81a9aac3e77d0cfd3e": {
+    "source": "https://escapefromtarkov.fandom.com/wiki/Terminal",
+    "revision": 372218,
+    "players": "1-5",
+    "duration": "50 分钟"
+  },
+  "69af492a4819ea4ba10a69c5": {
+    "source": "https://escapefromtarkov.fandom.com/wiki/Icebreaker",
+    "revision": 371089,
+    "players": "1-3（仅本队）",
+    "duration": "50 分钟"
+  },
+  "5714dc692459777137212e12": {
+    "source": "https://escapefromtarkov.fandom.com/wiki/Streets_of_Tarkov",
+    "revision": 372127,
+    "players": "12-16",
+    "duration": "40 分钟"
+  },
+  "653e6760052c01c1c805532f": {
+    "source": "https://escapefromtarkov.fandom.com/wiki/Ground_Zero",
+    "revision": 372215,
+    "players": "21 级以下 9-10 / 21 级起 9-12",
+    "duration": "30 分钟"
+  },
+  "56f40101d2720b2a4d8b45d6": {
+    "source": "https://escapefromtarkov.fandom.com/wiki/Customs",
+    "revision": 372113,
+    "players": "10-12",
+    "duration": "35 分钟"
+  },
+  "55f2d3fd4bdc2d5f408b4567": {
+    "source": "https://escapefromtarkov.fandom.com/wiki/Factory",
+    "revision": 372079,
+    "players": "白天 7-8 / 夜间 5-6",
+    "duration": "白天 20 分钟 / 夜间 25 分钟"
+  },
+  "5714dbc024597771384a510d": {
+    "source": "https://escapefromtarkov.fandom.com/wiki/Interchange",
+    "revision": 372108,
+    "players": "11-15",
+    "duration": "40 分钟"
+  },
+  "5b0fc42d86f7744a585f9105": {
+    "source": "https://escapefromtarkov.fandom.com/wiki/The_Lab",
+    "revision": 372088,
+    "players": "8-10",
+    "duration": "30 分钟"
+  },
+  "5704e4dad2720bb55b8b4567": {
+    "source": "https://escapefromtarkov.fandom.com/wiki/Lighthouse",
+    "revision": 372232,
+    "players": "10-12",
+    "duration": "40 分钟"
+  },
+  "5704e5fad2720bc05b8b4567": {
+    "source": "https://escapefromtarkov.fandom.com/wiki/Reserve",
+    "revision": 372226,
+    "players": "9-11",
+    "duration": "40 分钟"
+  },
+  "5704e554d2720bac5b8b456e": {
+    "source": "https://escapefromtarkov.fandom.com/wiki/Shoreline",
+    "revision": 372124,
+    "players": "10-14",
+    "duration": "45 分钟"
+  },
+  "5704e3c2d2720bac5b8b4567": {
+    "source": "https://escapefromtarkov.fandom.com/wiki/Woods",
+    "revision": 372196,
+    "players": "10-14",
+    "duration": "35 分钟"
+  },
+  "6733700029c367a3d40b02af": {
+    "source": "https://escapefromtarkov.fandom.com/wiki/The_Labyrinth",
+    "revision": 372228,
+    "players": "1-5",
+    "duration": "30 分钟"
+  }
+}

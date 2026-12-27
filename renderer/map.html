@@ -164,6 +164,7 @@
         <span id="route-status" role="status"></span>
         <button type="button" id="route-fold" aria-expanded="true">折叠</button>
         <span id="route-available" hidden></span>
+        <button type="button" id="route-members" aria-label="顺路路线跟踪成员" hidden>我</button>
         <select id="route-faction" aria-label="撤离点阵营"><option value="pmc">PMC</option><option value="scav">Scav</option></select>
         <select id="route-end" aria-label="撤离点终点" title="也可点击地图上的撤离点指定终点"><option value="auto">自动选择撤离点</option><option value="none">仅规划任务</option></select>
         <label title="只规划到自动或手动选择的撤离点"><input type="checkbox" id="route-exit-only"> 不跟踪任务（仅撤离）</label>
@@ -222,6 +223,7 @@
           <button class="chip" id="qc-optional" title="地图显示可选目标，不计入路线与要带清单">可选点位</button>
           <button class="chip" id="qc-checked" title="只看我已接的任务">我已接</button>
           <button class="chip" id="qc-peer" title="与「我已接」同时开启时，只看共同接取的任务">队友已接</button>
+          <button class="chip" type="button" id="quest-peers" aria-label="筛选队友任务" hidden>全部队友</button>
           <span class="chip-pair">
             <button class="chip" id="qc-done" title="只看已完成的任务，可多选状态">已完成</button>
             <button class="chip" id="qc-ignored" title="查看或恢复放弃的任务，含旧版未区分的标记">不想做</button>
@@ -240,7 +242,7 @@
           </select>
         </div>
       </div>
-      <details id="quest-operations" class="quest-operations"></details>
+      <details id="quest-operations" class="quest-operations" hidden></details>
       <div id="quest-list" class="quest-list"></div>
       <div class="mascot-space" aria-hidden="true"><img src="./mascots/nap.png" alt="" draggable="false"><img src="./mascots/peek.png" alt="" draggable="false"></div>
       <!-- 本图要带：把当前地图上已勾选任务要带的钥匙/物品汇总在面板最底端（常驻，不随列表滚动） -->
@@ -248,8 +250,7 @@
         <div class="qcarry-head" id="qcarry-head" title="点一下收起/展开">
           <span class="qcarry-title"><img class="guide-avatar" src="./guides/pack.png" alt="" draggable="false">本图要带</span>
           <span id="qcarry-count" class="qcarry-count"></span>
-          <select id="qcarry-member" aria-label="本图要带视角" hidden></select>
-          <label id="qcarry-private" hidden><input type="checkbox">仅该成员</label>
+          <button id="qcarry-member" type="button" aria-label="本图要带视角" hidden>全队</button>
           <button id="qcarry-reset" type="button" hidden>重置我已带</button>
           <button id="qcarry-details-open" type="button" aria-haspopup="dialog">放大详情</button>
           <button id="qcarry-only" type="button" aria-controls="quest-list" aria-expanded="true">仅看本图要带</button>
@@ -382,6 +383,7 @@
         <p class="settings-live">更改即时生效并自动保存。输入文字后按回车或移开焦点。</p>
         <nav class="settings-nav" aria-label="设置分区">
           <button type="button" data-settings-page="general" aria-pressed="true">常用</button>
+          <button type="button" data-settings-page="hotkeys" aria-pressed="false">快捷键</button>
           <button type="button" data-settings-page="levels" aria-pressed="false">角色与档案</button>
           <button type="button" data-settings-page="appearance" aria-pressed="false">外观与资料库</button>
           <button type="button" data-settings-page="map" aria-pressed="false">地图显示</button>
@@ -450,6 +452,7 @@
             <details class="settings-fold">
               <summary>高级 · 实验性自动截图</summary>
               <label class="row"><input id="set-experimental-shot" type="checkbox" /> 启用自动截图</label>
+              <div class="hint">同时开启识物后，进局时会尝试识别右上角短暂显示的撤离列表。漏识别可双击 O 补录。</div>
               <div class="hint">仅在日志确认已进场、游戏在前台且未按住鼠标左右键时触发。</div>
               <label class="row">最短间隔（秒） <input id="set-experimental-shot-min" type="number" min="3" max="119" step="1" /></label>
               <label class="row">最长间隔（秒） <input id="set-experimental-shot-max" type="number" min="4" max="120" step="1" /></label>
@@ -472,7 +475,24 @@
             </div>
             <div class="hint" id="set-log-state" role="status" aria-live="polite">等待任务日志…</div>
           </section>
-          <section class="settings-card" data-sec="hotkeys" data-collapsed>
+          <section class="settings-card">
+            <h3>提示与行为</h3>
+            <label class="row"><input type="checkbox" id="set-operations"> 显示并识别日常、周常任务（实验性）</label>
+            <label class="row"><input type="checkbox" id="set-sound" /> 匹配与进图提示音</label>
+            <label class="row"><input type="checkbox" id="set-raid-stall-alerts" /> 日志检测匹配/加载卡死提示</label>
+            <p class="hint">截图定位、队友位置、换图都不会响。</p>
+            <label class="row">进图前 <input type="number" id="set-alert-lead" min="1" max="10" step="1" style="width:70px" /> 秒提醒</label>
+            <label class="row"><input type="checkbox" id="set-goon-alert" /> PVE 三狗提醒（按最新上报）</label>
+            <label class="row"><input type="checkbox" id="set-minimize-to-tray" /> 关闭窗口时最小化到系统托盘</label>
+          </section>
+        </div>
+      </div>
+
+      <div class="settings-panel" data-settings-panel="hotkeys" hidden>
+        <div id="hotkey-board"></div>
+        <div id="hotkey-conflict" class="hint bad" role="alert"></div>
+        <div id="hotkey-errors" class="hint bad" role="status"></div>
+          <section class="settings-card" data-sec="hotkeys">
             <h3>快捷键设置</h3>
             <p class="hint">查跳蚤价 / 24h 均价 / 收购价 / 商人售价</p>
             <label class="row">识物查价
@@ -500,16 +520,6 @@
             </label>
             <div class="hint">点击「捕获」后按下新快捷键，按 Esc 取消。</div>
           </section>
-          <section class="settings-card">
-            <h3>提示与行为</h3>
-            <label class="row"><input type="checkbox" id="set-sound" /> 匹配与进图提示音</label>
-            <label class="row"><input type="checkbox" id="set-raid-stall-alerts" /> 日志检测匹配/加载卡死提示</label>
-            <p class="hint">截图定位、队友位置、换图都不会响。</p>
-            <label class="row">进图前 <input type="number" id="set-alert-lead" min="1" max="10" step="1" style="width:70px" /> 秒提醒</label>
-            <label class="row"><input type="checkbox" id="set-goon-alert" /> PVE 三狗提醒（按最新上报）</label>
-            <label class="row"><input type="checkbox" id="set-minimize-to-tray" /> 关闭窗口时最小化到系统托盘</label>
-          </section>
-        </div>
       </div>
 
       <div class="settings-panel" data-settings-panel="levels" hidden>

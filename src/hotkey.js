@@ -68,7 +68,9 @@ const NAMED_KEYS = {
   right: 'Right',
   printscreen: 'PrintScreen',
   capslock: 'Capslock',
-  numadd: 'numadd', numsub: 'numsub',
+  numadd: 'numadd', numsub: 'numsub', nummult: 'nummult', numdiv: 'numdiv', numdec: 'numdec', numenter: 'numenter',
+  numpadadd: 'numadd', numpadsubtract: 'numsub', numpadmultiply: 'nummult', numpaddivide: 'numdiv',
+  numpaddecimal: 'numdec', numpadenter: 'numenter',
   numlock: 'Numlock',
   scrolllock: 'Scrolllock',
 };
@@ -104,7 +106,7 @@ function normalizeAccelerator(input) {
     if (NAMED_KEYS[low]) key = NAMED_KEYS[low];
     else if (/^[a-z]$/i.test(part)) key = part.toUpperCase();
     else if (FKEY_RE.test(part.toUpperCase())) key = part.toUpperCase();
-    else if (/^num([0-9])$/i.test(part)) key = 'num' + part.slice(3);
+    else if (/^num(?:pad)?([0-9])$/i.test(part)) key = 'num' + part.slice(-1);
     else if (/^[0-9]$/.test(part)) key = part;
     else if (part.length === 1) key = part; // 单字符标点（, . / ; 之类）
     else return '';

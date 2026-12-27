@@ -309,7 +309,7 @@ function convert(detail, config, sourceRooms = [], { dollsOnly = false } = {}) {
     const { x, z, region } = projectWikiPoint(detail, transform, marker.floor_key, Number(marker.x), Number(marker.y));
     if (!containsPoint(detail, x, z)) throw new Error('Marker out of bounds: ' + marker.id);
     let itemIds = marker.item_ids_json ? JSON.parse(marker.item_ids_json) : [marker.key_item_id || marker.item_id];
-    if (detail.id === icebreaker && !itemIds.some(Boolean)) {
+    if ((detail.id === icebreaker || category.startsWith('钥匙刷新点 - ')) && !itemIds.some(Boolean)) {
       // The source omits IDs for these categories. Resolve the corresponding
       // exact names from the existing economy snapshot, including its prefix.
       const itemName = category.split(' - ')[1];

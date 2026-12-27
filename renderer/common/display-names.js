@@ -88,10 +88,11 @@
     kaban: 'Kaban', kollontay: 'Kollontay', zryachiy: 'Zryachiy',
     'cultist-priest': '邪教徒祭司', 'shadow-of-tagilla': 'Shadow of Tagilla',
     'the-wedge': 'The Wedge', rogue: '游荡者', raider: '掠夺者', 'black-div': '黑色军团',
-    af: '俄军', 'terminal-boss': '随机 Boss',
+    'santa-claus': 'Santa Claus', af: '俄军', 'terminal-boss': '随机 Boss',
   };
   // These Chinese titles appear as page titles in data/wiki-boss-details.json.
   const chineseBosses = {
+    'santa-claus': '圣诞老人',
     'cultist-priest': '邪教徒祭司', rogue: '游荡者', raider: '掠夺者', 'black-div': '黑色军团', af: '俄军',
   };
   const englishBosses = {
@@ -100,7 +101,7 @@
   };
   const wikiBossKeys = {
     ...Object.fromEntries(Object.keys(bosses).map(key => [key, key])),
-    wedge: 'the-wedge', '邪教徒': 'cultist-priest', '游荡者': 'rogue', '掠夺者': 'raider',
+    '圣诞老人': 'santa-claus', 'ded-moroz': 'santa-claus', wedge: 'the-wedge', '邪教徒': 'cultist-priest', '游荡者': 'rogue', '掠夺者': 'raider',
     '黑色军团': 'black-div', '俄军': 'af', '俄军哨塔守卫': 'af',
   };
   function wikiBossKey(value) {

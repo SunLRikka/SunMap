@@ -559,9 +559,10 @@ export function filterTasks(tasks, tradersById, opts = {}) {
     const isDone = Boolean(doneIds && doneIds.has(task.id));
     const isIgnored = Boolean(ignoredIds && ignoredIds.has(task.id));
     const isFailed = failedIds?.has(task.id);
-    if (statusOnly) {
+    // 队友发来的是他仍在进行的任务，本人的归档与前置进度不能将它排除。
+    if (!peerCheckedOnly && statusOnly) {
       if (!(isDone && showDone || isIgnored && showIgnored || isFailed && showFailed)) continue;
-    } else if (isDone || isIgnored || isFailed) continue;
+    } else if (!peerCheckedOnly && (isDone || isIgnored || isFailed)) continue;
     if (checkedOnly && !(checked && checked.has(task.id))) continue;
     if (peerCheckedOnly && !(peerChecked && peerChecked.has(task.id))) continue;
     const trader = tradersById.get(task.trader);
@@ -571,8 +572,8 @@ export function filterTasks(tasks, tradersById, opts = {}) {
     if (opts.squadOnly && !task.squadShared) continue;
     if (!prestigeSearch && mapOnly && mapId && !requiredMaps(task).includes(mapId)
       && !task.objectives?.some(o => !optionalObjective(o) && isAnyMapObjective(o))) continue;
-    const blocked = mapOnly && mapId && !statusOnly && blockedObjectives;
-    if (taskBlockedOnMap(task, mapId, blocked, completedObjectives)) continue;
+    const blocked = peerCheckedOnly ? opts.peerHidden?.get(task.id) : mapOnly && mapId && !statusOnly && blockedObjectives;
+    if (!peerCheckedOnly && taskBlockedOnMap(task, mapId, blocked, completedObjectives)) continue;
     if (!prestigeSearch && locationOnly && !taskHasLocation(task, mapOnly ? mapId : null,
       { showKill, hiddenObjectives: blocked })) continue;
     out.push(task);

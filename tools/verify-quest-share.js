@@ -321,7 +321,7 @@ function makePeer(url) {
         const r = rowOf(id);
         if (!r) return null;
         return {
-          mine: !!r.querySelector('.qbadge.mine'),
+          mine: !!r.querySelector('.qbadge.mine:not([hidden])'),
           peers: [...r.querySelectorAll('.qbadge.peer')].map((e) => e.textContent.trim() + '|' + e.title),
           rowChecked: r.classList.contains('checked'),
         };
@@ -453,6 +453,70 @@ function makePeer(url) {
       String(bring && bring.block).slice(0, 100));
     check('「进图要带」是黄色高亮（rgba(250,204,21)）',
       !!bring && /250,\s*204,\s*21/.test(String(bring.yellow)), String(bring && bring.yellow));
+    const squad = await ev(`(() => {
+      const $ = sel => document.querySelector(sel);
+      const open = sel => {
+        $(sel).click();
+        const menu = $(sel + '-menu');
+        if (!menu.matches(':popover-open')) throw Error('成员列表未显示 ' + sel);
+        return menu;
+      };
+      const select = (menu, name) => [...menu.children].find(l => l.textContent === name).querySelector('input').click();
+      const menu = open('#quest-peers');
+      select(menu, ${JSON.stringify(PEER_NICK)});
+      menu.hidePopover();
+      const chosen = $('#qc-peer').classList.contains('active') && $('#qc-done').disabled;
+      $('#qc-peer').click();
+      window.__view.setPlayer({x:0,y:0,z:0});
+      $('#btn-route').click();
+      const route = open('#route-members');
+      select(route, ${JSON.stringify(PEER_NICK)});
+      select(route, '我');
+      route.hidePopover();
+      const status = $('#route-status').textContent;
+      const safe = $('#route-complete').hidden;
+      $('#route-clear').click();
+      const season = window.__view.getLegend().find(g => g.id === 'g-season');
+      return { chosen, status, safe, season:season?.items.reduce((n,v)=>n+v.count,0) };
+    })()`);
+    check('指定队友视角不受本人归档状态影响', squad?.chosen, JSON.stringify(squad));
+    check('指定队友的顺路路线标注姓名并禁止代完成', squad?.safe && squad.status.includes(PEER_NICK), squad?.status);
+    check('第二赛季点位进入海关图例', squad?.season > 0, squad?.season);
+    const carry = await ev(`(async () => {
+      const $ = sel => document.querySelector(sel);
+      const q = window.__quest;
+      const task = q.dump.tasks.find(t => t.name === '背景调查');
+      if (!task) return null;
+      const search = $('#quest-q');
+      search.value = task.name;
+      search.dispatchEvent(new Event('input', { bubbles:true }));
+      await new Promise(r => setTimeout(r,450));
+      const find = () => $('#quest-list .quest-row[data-task-id="' + task.id + '"]');
+      const check = find()?.querySelector('input[type=checkbox]');
+      if (!check) return null;
+      if (!check.checked) check.click();
+      const dropdown = $('#qcarry-member');
+      dropdown.click();
+      const menu = $('#qcarry-member-menu');
+      const pick = name => [...menu.children].find(l => l.textContent === name).querySelector('input').click();
+      pick('我');
+      pick(${JSON.stringify(PEER_NICK)});
+      const both = dropdown.textContent.includes('2 人');
+      pick(${JSON.stringify(PEER_NICK)});
+      menu.hidePopover();
+      const keys = () => [...document.querySelectorAll('#qcarry-body .qcarry-chip')].filter(c => c.title.includes(task.name)).length;
+      const before = keys();
+      const include = find().querySelector('.quest-task-skip');
+      if (include.checked) include.click();
+      const after = keys();
+      include.click();
+      return {both, before, after, restored: keys()};
+    })()`);
+    check('本图要带切换多人和本人，本局退出后去除钥匙并可恢复',
+      carry?.both && carry.before > 0 && !carry.after && carry.restored === carry.before, JSON.stringify(carry));
+    peer.send({ t: 'quests', ids: [] });
+    await sleep(600);
+    check('关闭任务共享后从选择器移除', await ev("document.querySelector('#quest-peers').hidden"));
   } finally {
     if (peer) peer.close();
     kill();

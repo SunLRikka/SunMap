@@ -154,7 +154,7 @@ let lastPositionAt = null;
 let seasonData = null;
 const seasonReady = (async () => {
   try {
-    seasonData = await (await fetch('app://data/season-documents.json')).json();
+    seasonData = await (await fetch('app://data/season-2.json')).json();
   } catch {
     seasonData = null;
   }

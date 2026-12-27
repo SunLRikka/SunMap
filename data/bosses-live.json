@@ -1,6 +1,6 @@
 {
-  "fetchedAt": "2026-12-01T07:58:51.255Z",
-  "version": "4.13.7",
+  "fetchedAt": "2026-12-27T09:30:32.365Z",
+  "version": "4.13.20",
   "gameMode": "pve",
   "source": "https://member.kaedeori.com /v2/tarkov/iMGetMapDetail",
   "maps": {
@@ -20,6 +20,18 @@
               "chance": 1
             }
           ],
+          "escorts": [],
+          "spawnTime": -1,
+          "spawnTimeRandom": false
+        },
+        {
+          "boss": {
+            "id": "gifter",
+            "name": "Santa Claus",
+            "normalizedName": "santa-claus"
+          },
+          "spawnChance": 1,
+          "spawnLocations": [],
           "escorts": [],
           "spawnTime": -1,
           "spawnTimeRandom": false
@@ -4353,6 +4365,20 @@
         {
           "zoneName": "daily-boss:BotZoneFloor1",
           "position": {
+            "x": -184.597,
+            "y": 0.05000019,
+            "z": -416.456
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneFloor1",
+          "position": {
             "x": -202.231,
             "y": 0.05000019,
             "z": -393.883972
@@ -4367,9 +4393,9 @@
         {
           "zoneName": "daily-boss:BotZoneFloor1",
           "position": {
-            "x": -158.61,
-            "y": 1.45000076,
-            "z": -253.28
+            "x": -279.68,
+            "y": 0.0974384844,
+            "z": -352.99
           },
           "categories": [
             "boss"
@@ -4381,9 +4407,163 @@
         {
           "zoneName": "daily-boss:BotZoneFloor1",
           "position": {
-            "x": -182.72,
-            "y": 1.48642242,
-            "z": -253.56
+            "x": -279.611,
+            "y": 0.05000019,
+            "z": -365.445984
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneFloor1",
+          "position": {
+            "x": -213.124,
+            "y": 0.05000019,
+            "z": -378.754974
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneFloor1",
+          "position": {
+            "x": -257.955017,
+            "y": 0.05000019,
+            "z": -385.453
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneFloor1",
+          "position": {
+            "x": -275.248,
+            "y": 0.05000019,
+            "z": -381.095978
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneFloor1",
+          "position": {
+            "x": -179.44,
+            "y": 0.05000019,
+            "z": -407.409973
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneFloor1",
+          "position": {
+            "x": -260.287,
+            "y": 0.05000019,
+            "z": -390.578
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneFloor1",
+          "position": {
+            "x": -205.29,
+            "y": 0.05000019,
+            "z": -390.55
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneFloor1",
+          "position": {
+            "x": -116.011,
+            "y": 0.05000019,
+            "z": -336.378
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneFloor1",
+          "position": {
+            "x": -231.636,
+            "y": 0.100000381,
+            "z": -286.69397
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneFloor1",
+          "position": {
+            "x": -116.089,
+            "y": 0.0602139123,
+            "z": -339.412
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneFloor1",
+          "position": {
+            "x": -224.879,
+            "y": 0.100000381,
+            "z": -279.867
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneFloor1",
+          "position": {
+            "x": -279.23,
+            "y": 0.07234617,
+            "z": -349.22998
           },
           "categories": [
             "boss"
@@ -4423,23 +4603,9 @@
         {
           "zoneName": "daily-boss:BotZoneFloor1",
           "position": {
-            "x": -184.597,
-            "y": 0.05000019,
-            "z": -416.456
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneFloor1",
-          "position": {
-            "x": -152.83,
+            "x": -206.267,
             "y": 1.45000076,
-            "z": -252.349991
+            "z": -290.977
           },
           "categories": [
             "boss"
@@ -4463,25 +4629,11 @@
           ]
         },
         {
-          "zoneName": "daily-boss:BotZoneFloor1",
+          "zoneName": "daily-boss:BotZoneFloor2",
           "position": {
-            "x": -172.95,
-            "y": 0.07562107,
-            "z": -253.329987
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneFloor1",
-          "position": {
-            "x": -205.29,
-            "y": 0.05000019,
-            "z": -390.55
+            "x": -208.019,
+            "y": 4.14999962,
+            "z": -297.85498
           },
           "categories": [
             "boss"
@@ -4493,9 +4645,9 @@
         {
           "zoneName": "daily-boss:BotZoneFloor2",
           "position": {
-            "x": -116.089,
-            "y": 0.0602139123,
-            "z": -339.412
+            "x": -134.535,
+            "y": 4.14999962,
+            "z": -345.935
           },
           "categories": [
             "boss"
@@ -4521,9 +4673,9 @@
         {
           "zoneName": "daily-boss:BotZoneFloor2",
           "position": {
-            "x": -240.575,
-            "y": 0.07044677,
-            "z": -418.961
+            "x": -207.064,
+            "y": 4.14999962,
+            "z": -295.159
           },
           "categories": [
             "boss"
@@ -4535,9 +4687,9 @@
         {
           "zoneName": "daily-boss:BotZoneFloor2",
           "position": {
-            "x": -218.171,
-            "y": 0.05000019,
-            "z": -419.988
+            "x": -255.632,
+            "y": 4.17142868,
+            "z": -376.374
           },
           "categories": [
             "boss"
@@ -4549,9 +4701,9 @@
         {
           "zoneName": "daily-boss:BotZoneFloor2",
           "position": {
-            "x": -170.1,
-            "y": 0.05000019,
-            "z": -370.669983
+            "x": -197.461,
+            "y": 4.173475,
+            "z": -295.521973
           },
           "categories": [
             "boss"
@@ -4563,9 +4715,9 @@
         {
           "zoneName": "daily-boss:BotZoneFloor2",
           "position": {
-            "x": -240.879,
-            "y": 0.08323602,
-            "z": -423.219
+            "x": -248.84,
+            "y": 4.14999962,
+            "z": -362.24
           },
           "categories": [
             "boss"
@@ -4577,9 +4729,9 @@
         {
           "zoneName": "daily-boss:BotZoneFloor2",
           "position": {
-            "x": -239.7,
-            "y": 0.0548354462,
-            "z": -423.27
+            "x": -253.55899,
+            "y": 4.14999962,
+            "z": -376.292
           },
           "categories": [
             "boss"
@@ -4591,51 +4743,9 @@
         {
           "zoneName": "daily-boss:BotZoneFloor2",
           "position": {
-            "x": -161.77,
-            "y": 0.118997589,
-            "z": -365.289978
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneFloor2",
-          "position": {
-            "x": -116.011,
-            "y": 0.05000019,
-            "z": -336.378
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneFloor2",
-          "position": {
-            "x": -244.796,
-            "y": -4.035016,
-            "z": -414.788
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneFloor2",
-          "position": {
-            "x": -174.89,
-            "y": 0.05000019,
-            "z": -368.539978
+            "x": -127.768,
+            "y": 4.14999962,
+            "z": -382.271973
           },
           "categories": [
             "boss"
@@ -4647,51 +4757,9 @@
         {
           "zoneName": "daily-boss:BotZoneBasement",
           "position": {
-            "x": -262.57,
-            "y": 0.05000019,
-            "z": -330.62
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneBasement",
-          "position": {
-            "x": -257.955017,
-            "y": 0.05000019,
-            "z": -385.453
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneBasement",
-          "position": {
-            "x": -262.57,
-            "y": 0.05000019,
-            "z": -356.569977
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneBasement",
-          "position": {
-            "x": -259.55,
-            "y": 0.05000019,
-            "z": -336.33
+            "x": -141.906,
+            "y": -4.05,
+            "z": -416.668976
           },
           "categories": [
             "boss"
@@ -4717,48 +4785,6 @@
         {
           "zoneName": "daily-boss:BotZoneBasement",
           "position": {
-            "x": -279.68,
-            "y": 0.0974384844,
-            "z": -352.99
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneBasement",
-          "position": {
-            "x": -259.84,
-            "y": 0.195030689,
-            "z": -350.629974
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneBasement",
-          "position": {
-            "x": -279.611,
-            "y": 0.05000019,
-            "z": -365.445984
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneBasement",
-          "position": {
             "x": -219.548,
             "y": -4.00873756,
             "z": -387.947
@@ -4773,9 +4799,9 @@
         {
           "zoneName": "daily-boss:BotZoneBasement",
           "position": {
-            "x": -265.669983,
-            "y": 0.05000019,
-            "z": -340.56
+            "x": -244.796,
+            "y": -4.035016,
+            "z": -414.788
           },
           "categories": [
             "boss"
@@ -4787,9 +4813,9 @@
         {
           "zoneName": "daily-boss:BotZoneBasement",
           "position": {
-            "x": -279.23,
-            "y": 0.07234617,
-            "z": -349.22998
+            "x": -128.38,
+            "y": -4.03079033,
+            "z": -417.949982
           },
           "categories": [
             "boss"
@@ -4799,11 +4825,11 @@
           ]
         },
         {
-          "zoneName": "daily-boss:BotZoneBasement",
+          "zoneName": "daily-boss:BotZoneGate2",
           "position": {
-            "x": -255.632,
-            "y": 4.17142868,
-            "z": -376.374
+            "x": -244.101,
+            "y": 2.64999962,
+            "z": -452.923981
           },
           "categories": [
             "boss"
@@ -4813,11 +4839,11 @@
           ]
         },
         {
-          "zoneName": "daily-boss:BotZoneBasement",
+          "zoneName": "daily-boss:BotZoneGate2",
           "position": {
-            "x": -127.768,
-            "y": 4.14999962,
-            "z": -382.271973
+            "x": -244.976,
+            "y": 2.64999962,
+            "z": -448.615
           },
           "categories": [
             "boss"
@@ -4827,11 +4853,11 @@
           ]
         },
         {
-          "zoneName": "daily-boss:BotZoneBasement",
+          "zoneName": "daily-boss:BotZoneGate2",
           "position": {
-            "x": -275.248,
-            "y": 0.05000019,
-            "z": -381.095978
+            "x": -218.066,
+            "y": 2.64999962,
+            "z": -448.59198
           },
           "categories": [
             "boss"
@@ -4841,11 +4867,11 @@
           ]
         },
         {
-          "zoneName": "daily-boss:BotZoneBasement",
+          "zoneName": "daily-boss:BotZoneGate2",
           "position": {
-            "x": -266.02,
-            "y": 0.071238,
-            "z": -346.12
+            "x": -245.28,
+            "y": 2.64999962,
+            "z": -452.873
           },
           "categories": [
             "boss"
@@ -4855,11 +4881,11 @@
           ]
         },
         {
-          "zoneName": "daily-boss:BotZoneBasement",
+          "zoneName": "daily-boss:BotZoneGate2",
           "position": {
-            "x": -253.55899,
-            "y": 4.14999962,
-            "z": -376.292
+            "x": -215.217,
+            "y": 2.64999962,
+            "z": -448.71
           },
           "categories": [
             "boss"
@@ -4869,11 +4895,11 @@
           ]
         },
         {
-          "zoneName": "daily-boss:BotZoneBasement",
+          "zoneName": "daily-boss:BotZoneGate1",
           "position": {
-            "x": -260.287,
-            "y": 0.05000019,
-            "z": -390.578
+            "x": -184.359,
+            "y": 2.70000076,
+            "z": -222.758987
           },
           "categories": [
             "boss"
@@ -4883,11 +4909,39 @@
           ]
         },
         {
-          "zoneName": "daily-boss:BotZoneBasement",
+          "zoneName": "daily-boss:BotZoneGate1",
           "position": {
-            "x": -141.906,
-            "y": -4.05,
-            "z": -416.668976
+            "x": -157.568,
+            "y": 2.70000076,
+            "z": -222.756989
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneGate1",
+          "position": {
+            "x": -183.645,
+            "y": 2.70000076,
+            "z": -227.118988
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneGate1",
+          "position": {
+            "x": -157.212,
+            "y": 2.70000076,
+            "z": -227.040985
           },
           "categories": [
             "boss"
@@ -5871,9 +5925,9 @@
         },
         {
           "boss": {
-            "id": "bossBully",
-            "name": "Reshala",
-            "normalizedName": "reshala"
+            "id": "bossSanitar",
+            "name": "Sanitar",
+            "normalizedName": "sanitar"
           },
           "spawnChance": 0.2,
           "spawnLocations": [
@@ -5886,9 +5940,9 @@
           "escorts": [
             {
               "boss": {
-                "id": "followerBully",
-                "name": "Reshala Guard",
-                "normalizedName": "reshala-guard"
+                "id": "followerSanitar",
+                "name": "Sanitar Guard",
+                "normalizedName": "sanitar-guard"
               },
               "amount": [
                 {
@@ -5979,9 +6033,9 @@
         },
         {
           "boss": {
-            "id": "bossSanitar",
-            "name": "Sanitar",
-            "normalizedName": "sanitar"
+            "id": "bossBully",
+            "name": "Reshala",
+            "normalizedName": "reshala"
           },
           "spawnChance": 0.2,
           "spawnLocations": [
@@ -5994,13 +6048,13 @@
           "escorts": [
             {
               "boss": {
-                "id": "followerSanitar",
-                "name": "Sanitar Guard",
-                "normalizedName": "sanitar-guard"
+                "id": "followerBully",
+                "name": "Reshala Guard",
+                "normalizedName": "reshala-guard"
               },
               "amount": [
                 {
-                  "count": 3,
+                  "count": 4,
                   "chance": 1
                 }
               ]
@@ -7612,6 +7666,48 @@
           ]
         },
         {
+          "zoneName": "daily-boss:Zone1BDGateAmbush13",
+          "position": {
+            "x": 38.1929932,
+            "y": -60.4313431,
+            "z": -144.871948
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:Zone1BDGateAmbush13",
+          "position": {
+            "x": 41.5,
+            "y": -60.4113426,
+            "z": -154.112976
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:Zone1BDGateAmbush13",
+          "position": {
+            "x": 40.01001,
+            "y": -60.4473419,
+            "z": -156.48999
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
           "zoneName": "daily-boss:Zone1VSRFSnipeRoofPort2",
           "position": {
             "x": 9.070068,
@@ -7656,20 +7752,6 @@
         {
           "zoneName": "daily-boss:Zone1VSRF1Spawn3",
           "position": {
-            "x": 197.76001,
-            "y": -60.051342,
-            "z": -365.839966
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:Zone1VSRF1Spawn3",
-          "position": {
             "x": 135.530029,
             "y": -60.02134,
             "z": -387.869965
@@ -7687,6 +7769,34 @@
             "x": 136.63,
             "y": -60.45134,
             "z": -402.659973
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:Zone1VSRFStoreAmbush10",
+          "position": {
+            "x": 186.764038,
+            "y": -60.2443428,
+            "z": -240.268982
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:Zone1VSRFStoreAmbush10",
+          "position": {
+            "x": 196.693,
+            "y": -60.2163429,
+            "z": -241.826965
           },
           "categories": [
             "boss"
@@ -7726,34 +7836,6 @@
         {
           "zoneName": "daily-boss:Zone1BD1HangarAmbush11",
           "position": {
-            "x": 290.680054,
-            "y": -60.28134,
-            "z": -298.149963
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:Zone1BD1HangarAmbush11",
-          "position": {
-            "x": 292.25,
-            "y": -60.28134,
-            "z": -308.539978
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:Zone1BD1HangarAmbush11",
-          "position": {
             "x": 275.63,
             "y": -60.28134,
             "z": -170.159973
@@ -7782,20 +7864,6 @@
         {
           "zoneName": "daily-boss:Zone1BD1HangarAmbush11",
           "position": {
-            "x": 274.13,
-            "y": -60.2933426,
-            "z": -218.766968
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:Zone1BD1HangarAmbush11",
-          "position": {
             "x": 269.26,
             "y": -60.20134,
             "z": -171.179962
@@ -7810,37 +7878,9 @@
         {
           "zoneName": "daily-boss:Zone1BD1HangarAmbush11",
           "position": {
-            "x": 273.957031,
-            "y": -60.3259048,
-            "z": -266.977966
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:Zone1BD1HangarAmbush11",
-          "position": {
             "x": 283.710083,
             "y": -60.20134,
             "z": -171.779968
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:Zone1BD1HangarAmbush11",
-          "position": {
-            "x": 279.2301,
-            "y": -60.28134,
-            "z": -304.179962
           },
           "categories": [
             "boss"
@@ -7908,20 +7948,6 @@
         {
           "zoneName": "daily-boss:Zone2BDWarehouse18",
           "position": {
-            "x": 210.25,
-            "y": -60.46134,
-            "z": 40.0900269
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:Zone2BDWarehouse18",
-          "position": {
             "x": 176.650024,
             "y": -60.40134,
             "z": -34.69995
@@ -7934,7 +7960,21 @@
           ]
         },
         {
-          "zoneName": "daily-boss:Zone2BDWarehouse18",
+          "zoneName": "daily-boss:Zone2BDWarehouse19",
+          "position": {
+            "x": 210.25,
+            "y": -60.46134,
+            "z": 40.0900269
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:Zone2BDWarehouse19",
           "position": {
             "x": 197.77002,
             "y": -60.46134,
@@ -7948,39 +7988,11 @@
           ]
         },
         {
-          "zoneName": "daily-boss:Zone2BDWarehouse18",
+          "zoneName": "daily-boss:Zone2BDWarehouse19",
           "position": {
             "x": 211,
             "y": -60.46134,
             "z": 29.2300415
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:Zone2VSRFColumns22",
-          "position": {
-            "x": 175.52002,
-            "y": -61.53134,
-            "z": 237.56
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:Zone2VSRFColumns22",
-          "position": {
-            "x": 132.38208,
-            "y": -60.320343,
-            "z": 235.450012
           },
           "categories": [
             "boss"
@@ -8020,20 +8032,6 @@
         {
           "zoneName": "daily-boss:Zone2VSRFColumns22",
           "position": {
-            "x": 129.741089,
-            "y": -60.320343,
-            "z": 231.988037
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:Zone2VSRFColumns22",
-          "position": {
             "x": 129.7301,
             "y": -60.37134,
             "z": 241.100037
@@ -8046,11 +8044,11 @@
           ]
         },
         {
-          "zoneName": "daily-boss:Zone2VSRFColumns22",
+          "zoneName": "daily-boss:Zone2BDColumns23",
           "position": {
-            "x": 173.280029,
-            "y": -61.53134,
-            "z": 198.57
+            "x": 86.39905,
+            "y": -60.263,
+            "z": 105.468994
           },
           "categories": [
             "boss"
@@ -8060,7 +8058,7 @@
           ]
         },
         {
-          "zoneName": "daily-boss:Zone2VSRFColumns22",
+          "zoneName": "daily-boss:Zone2BDColumns23",
           "position": {
             "x": 87.58899,
             "y": -60.263,
@@ -8074,21 +8072,7 @@
           ]
         },
         {
-          "zoneName": "daily-boss:Zone2VSRFColumns22",
-          "position": {
-            "x": 139.666016,
-            "y": -60.320343,
-            "z": 228.555054
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:Zone2VSRFColumns22",
+          "zoneName": "daily-boss:Zone2BDColumns23",
           "position": {
             "x": 82.35901,
             "y": -60.303,
@@ -8102,11 +8086,39 @@
           ]
         },
         {
-          "zoneName": "daily-boss:Zone2BDPort28",
+          "zoneName": "daily-boss:Zone2VSRFContainers24",
           "position": {
-            "x": -73.276,
-            "y": -60.24734,
-            "z": 190.63
+            "x": -161.97998,
+            "y": -60.19134,
+            "z": 44.9100342
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:Zone2VSRFContainers24",
+          "position": {
+            "x": -155.199951,
+            "y": -60.40134,
+            "z": 38.9000244
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:Zone2VSRFContainers24",
+          "position": {
+            "x": -136.079956,
+            "y": -60.40134,
+            "z": 34.4100342
           },
           "categories": [
             "boss"
@@ -8135,34 +8147,6 @@
             "x": -12.72998,
             "y": -59.373,
             "z": 235.841
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:Zone2BDPort28",
-          "position": {
-            "x": -77.77991,
-            "y": -60.4113426,
-            "z": 197.920044
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:Zone2BDPort28",
-          "position": {
-            "x": -60.98999,
-            "y": -60.39234,
-            "z": 181.900024
           },
           "categories": [
             "boss"
@@ -8244,51 +8228,9 @@
         {
           "zoneName": "daily-boss:Zone2BDPort31",
           "position": {
-            "x": -122.530029,
-            "y": -60.44134,
-            "z": 198.48999
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:Zone2BDPort31",
-          "position": {
             "x": -176.671021,
             "y": -60.3830032,
             "z": 299.219
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:Zone2BDPort31",
-          "position": {
-            "x": -134.630127,
-            "y": -60.29134,
-            "z": 199.420044
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:Zone2BDPort31",
-          "position": {
-            "x": -124.840088,
-            "y": -60.4113426,
-            "z": 206.569946
           },
           "categories": [
             "boss"
@@ -8356,34 +8298,6 @@
         {
           "zoneName": "daily-boss:Zone2VSRFExit33",
           "position": {
-            "x": -295.579956,
-            "y": -61.35134,
-            "z": 58.77002
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:Zone2VSRFExit33",
-          "position": {
-            "x": -299.12,
-            "y": -61.35134,
-            "z": 71.11005
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:Zone2VSRFExit33",
-          "position": {
             "x": -283.4099,
             "y": -61.36434,
             "z": 60.1500244
@@ -8398,9 +8312,9 @@
         {
           "zoneName": "daily-boss:Zone2VSRFExit33",
           "position": {
-            "x": -279.928955,
-            "y": -61.39534,
-            "z": 60.5320435
+            "x": -282.194946,
+            "y": -61.36034,
+            "z": 76.5150146
           },
           "categories": [
             "boss"
@@ -8410,11 +8324,67 @@
           ]
         },
         {
-          "zoneName": "daily-boss:Zone2VSRFExit33",
+          "zoneName": "daily-boss:Zone1BD1HangarBD11",
           "position": {
-            "x": -282.194946,
-            "y": -61.36034,
-            "z": 76.5150146
+            "x": 274.13,
+            "y": -60.2933426,
+            "z": -218.766968
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:Zone1BD1HangarBD11",
+          "position": {
+            "x": 273.957031,
+            "y": -60.3259048,
+            "z": -266.977966
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:Zone2ScavPort29",
+          "position": {
+            "x": -73.276,
+            "y": -60.24734,
+            "z": 190.63
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:Zone2ScavPort29",
+          "position": {
+            "x": -77.77991,
+            "y": -60.4113426,
+            "z": 197.920044
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:Zone2ScavPort29",
+          "position": {
+            "x": -60.98999,
+            "y": -60.39234,
+            "z": 181.900024
           },
           "categories": [
             "boss"
@@ -10452,6 +10422,90 @@
           ]
         },
         {
+          "zoneName": "daily-boss:BotZoneMash_t1",
+          "position": {
+            "x": 0.433,
+            "y": 15.6712513,
+            "z": 26.77
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneMash_t1",
+          "position": {
+            "x": -1.628,
+            "y": 15.6712513,
+            "z": 26.435
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneFront",
+          "position": {
+            "x": -0.598,
+            "y": 15.6712513,
+            "z": 38.703
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneFront",
+          "position": {
+            "x": 2.767,
+            "y": 15.6712513,
+            "z": 37.432
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneKitchen",
+          "position": {
+            "x": -3.987,
+            "y": 15.6712513,
+            "z": 47.583
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneKitchen",
+          "position": {
+            "x": 3.13,
+            "y": 15.7749195,
+            "z": 43.55
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
           "zoneName": "daily-boss:BotZoneEngineHide",
           "position": {
             "x": 2.168,
@@ -10541,20 +10595,6 @@
             "x": 9.405,
             "y": 18.4212513,
             "z": -19.359
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneEngineHide",
-          "position": {
-            "x": -6.99,
-            "y": 10.27125,
-            "z": -16.65
           },
           "categories": [
             "boss"
@@ -10664,34 +10704,6 @@
         {
           "zoneName": "daily-boss:BotZoneStern",
           "position": {
-            "x": 6.092072,
-            "y": 15.9712505,
-            "z": -72.37866
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneStern",
-          "position": {
-            "x": 0.68,
-            "y": 16.0901375,
-            "z": -78.33
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneStern",
-          "position": {
             "x": -1.53,
             "y": 15.9788942,
             "z": -69.02
@@ -10734,20 +10746,6 @@
         {
           "zoneName": "daily-boss:BotZoneInside_t4",
           "position": {
-            "x": 6.27,
-            "y": 34.57125,
-            "z": 29.836
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneInside_t4",
-          "position": {
             "x": -1.75636148,
             "y": 34.67604,
             "z": 37.1968
@@ -10765,20 +10763,6 @@
             "x": -6.14736176,
             "y": 34.57721,
             "z": 36.2198029
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneInside_t4",
-          "position": {
-            "x": 3.44462061,
-            "y": 34.57125,
-            "z": 36.76255
           },
           "categories": [
             "boss"
@@ -10830,11 +10814,53 @@
           ]
         },
         {
-          "zoneName": "daily-boss:BotZoneRoomsFour",
+          "zoneName": "daily-boss:BotZoneRoomsThird",
           "position": {
             "x": 3.21,
             "y": 23.77125,
             "z": 26.93
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneRoomsThirdKitchen",
+          "position": {
+            "x": 3.857,
+            "y": 23.77125,
+            "z": 48.769
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneRoomsThirdKitchen",
+          "position": {
+            "x": 6.43,
+            "y": 23.77125,
+            "z": 45.21
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneRoomsThirdKitchen",
+          "position": {
+            "x": -1.48,
+            "y": 23.77125,
+            "z": 48.26
           },
           "categories": [
             "boss"
@@ -10872,76 +10898,6 @@
           ]
         },
         {
-          "zoneName": "daily-boss:BotZoneKorrDown1",
-          "position": {
-            "x": 2.767,
-            "y": 15.6712513,
-            "z": 37.432
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneKorrDown1",
-          "position": {
-            "x": -3.987,
-            "y": 15.6712513,
-            "z": 47.583
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneKorrDown1",
-          "position": {
-            "x": 8.523,
-            "y": 18.4212513,
-            "z": 31.459
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneKorrDown1",
-          "position": {
-            "x": 6.768,
-            "y": 18.4212513,
-            "z": 32.749
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneKorrDown1",
-          "position": {
-            "x": 3.13,
-            "y": 15.7749195,
-            "z": 43.55
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
           "zoneName": "daily-boss:BotZoneRoom_Eng",
           "position": {
             "x": 0.912,
@@ -10970,11 +10926,11 @@
           ]
         },
         {
-          "zoneName": "daily-boss:BotZoneRoom_Eng",
+          "zoneName": "daily-boss:BotZoneRoom_Eng2",
           "position": {
-            "x": 0.433,
-            "y": 15.6712513,
-            "z": 26.77
+            "x": 8.523,
+            "y": 18.4212513,
+            "z": 31.459
           },
           "categories": [
             "boss"
@@ -10984,11 +10940,11 @@
           ]
         },
         {
-          "zoneName": "daily-boss:BotZoneRoom_Eng",
+          "zoneName": "daily-boss:BotZoneRoom_Eng2",
           "position": {
-            "x": -1.628,
-            "y": 15.6712513,
-            "z": 26.435
+            "x": 6.768,
+            "y": 18.4212513,
+            "z": 32.749
           },
           "categories": [
             "boss"
@@ -11003,20 +10959,6 @@
             "x": -2.525,
             "y": 18.3712482,
             "z": 39.045
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneFront2",
-          "position": {
-            "x": -0.598,
-            "y": 15.6712513,
-            "z": 38.703
           },
           "categories": [
             "boss"
@@ -11115,6 +11057,68 @@
               ]
             }
           ],
+          "spawnTime": -1,
+          "spawnTimeRandom": false
+        },
+        {
+          "boss": {
+            "id": "bossKolontay",
+            "name": "Kollontay",
+            "normalizedName": "kollontay"
+          },
+          "spawnChance": 0.75,
+          "spawnLocations": [
+            {
+              "spawnKey": "daily-boss:ZoneClimova",
+              "name": "Klimov Shopping Mall",
+              "chance": 0.5
+            },
+            {
+              "spawnKey": "daily-boss:ZoneMvd",
+              "name": "Ministry of the Interior Academy",
+              "chance": 0.5
+            }
+          ],
+          "escorts": [
+            {
+              "boss": {
+                "id": "followerKolontayAssault",
+                "name": "保镖 (Assault)",
+                "normalizedName": "kollontay-guard-assault"
+              },
+              "amount": [
+                {
+                  "count": 2,
+                  "chance": 1
+                }
+              ]
+            },
+            {
+              "boss": {
+                "id": "followerKolontaySecurity",
+                "name": "保镖 (Security)",
+                "normalizedName": "kollontay-guard-security"
+              },
+              "amount": [
+                {
+                  "count": 2,
+                  "chance": 1
+                }
+              ]
+            }
+          ],
+          "spawnTime": -1,
+          "spawnTimeRandom": false
+        },
+        {
+          "boss": {
+            "id": "gifter",
+            "name": "Santa Claus",
+            "normalizedName": "santa-claus"
+          },
+          "spawnChance": 1,
+          "spawnLocations": [],
+          "escorts": [],
           "spawnTime": -1,
           "spawnTimeRandom": false
         }
@@ -17216,9 +17220,9 @@
         {
           "zoneName": "daily-boss:ZoneCarShowroom",
           "position": {
-            "x": 85.81,
-            "y": 5.38299561,
-            "z": 348.52
+            "x": 100.996,
+            "y": 2.67999649,
+            "z": 271.171021
           },
           "categories": [
             "boss"
@@ -17230,9 +17234,9 @@
         {
           "zoneName": "daily-boss:ZoneCarShowroom",
           "position": {
-            "x": 78.042,
-            "y": 2.80299687,
-            "z": 286.172
+            "x": 58.914,
+            "y": 2.6289978,
+            "z": 324.237
           },
           "categories": [
             "boss"
@@ -17258,6 +17262,34 @@
         {
           "zoneName": "daily-boss:ZoneCarShowroom",
           "position": {
+            "x": 82.266,
+            "y": 2.78199768,
+            "z": 266.358
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneCarShowroom",
+          "position": {
+            "x": 101.469,
+            "y": 2.68346357,
+            "z": 290.25
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneCarShowroom",
+          "position": {
             "x": 101.45,
             "y": 5.03851843,
             "z": 312.85
@@ -17272,9 +17304,37 @@
         {
           "zoneName": "daily-boss:ZoneCarShowroom",
           "position": {
-            "x": 100.996,
+            "x": 95.922,
             "y": 2.67999649,
-            "z": 271.171021
+            "z": 306.475
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneCarShowroom",
+          "position": {
+            "x": 85.81,
+            "y": 5.38299561,
+            "z": 348.52
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneCarShowroom",
+          "position": {
+            "x": 71.815,
+            "y": 2.67999649,
+            "z": 266.432
           },
           "categories": [
             "boss"
@@ -17314,9 +17374,9 @@
         {
           "zoneName": "daily-boss:ZoneCarShowroom",
           "position": {
-            "x": 101.469,
-            "y": 2.68346357,
-            "z": 290.25
+            "x": 78.042,
+            "y": 2.80299687,
+            "z": 286.172
           },
           "categories": [
             "boss"
@@ -17326,11 +17386,11 @@
           ]
         },
         {
-          "zoneName": "daily-boss:ZoneCarShowroom",
+          "zoneName": "daily-boss:ZoneClimova",
           "position": {
-            "x": 71.815,
-            "y": 2.67999649,
-            "z": 266.432
+            "x": -153.62,
+            "y": 0.6758954,
+            "z": -64.64
           },
           "categories": [
             "boss"
@@ -17340,11 +17400,11 @@
           ]
         },
         {
-          "zoneName": "daily-boss:ZoneCarShowroom",
+          "zoneName": "daily-boss:ZoneClimova",
           "position": {
-            "x": 82.266,
-            "y": 2.78199768,
-            "z": 266.358
+            "x": -123.55,
+            "y": 5.12799454,
+            "z": -31.5099983
           },
           "categories": [
             "boss"
@@ -17354,11 +17414,81 @@
           ]
         },
         {
-          "zoneName": "daily-boss:ZoneCarShowroom",
+          "zoneName": "daily-boss:ZoneClimova",
           "position": {
-            "x": 95.922,
-            "y": 2.67999649,
-            "z": 306.475
+            "x": -155.72,
+            "y": 0.664130151,
+            "z": -58.1299973
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneClimova",
+          "position": {
+            "x": -147.264,
+            "y": 0.6399956,
+            "z": -66.349
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneClimova",
+          "position": {
+            "x": -136.07,
+            "y": 0.6399956,
+            "z": -71.29
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneMvd",
+          "position": {
+            "x": -258.28,
+            "y": 2.31656575,
+            "z": 140.75
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneMvd",
+          "position": {
+            "x": -254.2,
+            "y": 2.98599625,
+            "z": 149.62999
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneMvd",
+          "position": {
+            "x": -253.98999,
+            "y": 2.98599625,
+            "z": 125.359993
           },
           "categories": [
             "boss"
@@ -20391,6 +20521,18 @@
               ]
             }
           ],
+          "spawnTime": -1,
+          "spawnTimeRandom": false
+        },
+        {
+          "boss": {
+            "id": "gifter",
+            "name": "Santa Claus",
+            "normalizedName": "santa-claus"
+          },
+          "spawnChance": 1,
+          "spawnLocations": [],
+          "escorts": [],
           "spawnTime": -1,
           "spawnTimeRandom": false
         }
@@ -24432,10 +24574,290 @@
           ]
         },
         {
+          "zoneName": "daily-boss:ZoneDormitory",
+          "position": {
+            "x": 122.026291,
+            "y": 0.252795249,
+            "z": 129.290787
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneDormitory",
+          "position": {
+            "x": 171.889282,
+            "y": 2.86000061,
+            "z": 172.208786
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneDormitory",
+          "position": {
+            "x": 178.5893,
+            "y": -0.127416059,
+            "z": 181.282791
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneDormitory",
+          "position": {
+            "x": 174.652283,
+            "y": -0.1282994,
+            "z": 152.706787
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneDormitory",
+          "position": {
+            "x": 172.605286,
+            "y": 2.865028,
+            "z": 157.337784
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneDormitory",
+          "position": {
+            "x": 181.1043,
+            "y": -0.120335311,
+            "z": 178.053787
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneDormitory",
+          "position": {
+            "x": 190.702286,
+            "y": -0.13999939,
+            "z": 175.85379
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneDormitory",
+          "position": {
+            "x": 185.443283,
+            "y": 2.86000061,
+            "z": 182.801788
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneGasStation",
+          "position": {
+            "x": 418.83,
+            "y": 1.20143032,
+            "z": 56.67
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneGasStation",
+          "position": {
+            "x": 467.41,
+            "y": 1.55125046,
+            "z": 60.0600052
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneGasStation",
+          "position": {
+            "x": 422.29,
+            "y": 4.241685,
+            "z": 97.16
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneGasStation",
+          "position": {
+            "x": 430.815033,
+            "y": 1.89497948,
+            "z": 54.8594666
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneGasStation",
+          "position": {
+            "x": 447.43,
+            "y": 7.427169,
+            "z": 111.09
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneGasStation",
+          "position": {
+            "x": 454.8,
+            "y": 2.081356,
+            "z": 61.09
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneGasStation",
+          "position": {
+            "x": 411.6,
+            "y": 0.994364262,
+            "z": 0.100000381
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneGasStation",
+          "position": {
+            "x": 420.47,
+            "y": 1.11658382,
+            "z": 22.5500011
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneGasStation",
+          "position": {
+            "x": 423.79,
+            "y": 1.09038544,
+            "z": 42.34
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneScavBase",
+          "position": {
+            "x": 276.5163,
+            "y": 1.51000214,
+            "z": -57.0632172
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneScavBase",
+          "position": {
+            "x": 195.336288,
+            "y": 1.76000214,
+            "z": -126.129227
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneScavBase",
+          "position": {
+            "x": 270.1363,
+            "y": 1.51000214,
+            "z": -67.08922
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
           "zoneName": "daily-boss:ZoneScavBase",
           "position": {
             "x": 125.176292,
-            "y": 1.32224035,
+            "y": 1.26000214,
             "z": -146.1392
           },
           "categories": [
@@ -24448,8 +24870,106 @@
         {
           "zoneName": "daily-boss:ZoneScavBase",
           "position": {
+            "x": 286.3263,
+            "y": 1.53596127,
+            "z": -52.3192139
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneScavBase",
+          "position": {
+            "x": 283.4763,
+            "y": 1.5244379,
+            "z": -70.01221
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneScavBase",
+          "position": {
+            "x": 256.7743,
+            "y": 5.903526,
+            "z": -74.41321
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneScavBase",
+          "position": {
+            "x": 41.7462921,
+            "y": 1.26139247,
+            "z": -143.6092
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneScavBase",
+          "position": {
+            "x": 269.2033,
+            "y": 1.53926456,
+            "z": -55.63521
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneScavBase",
+          "position": {
+            "x": 195.096283,
+            "y": 1.31375563,
+            "z": -170.1392
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneScavBase",
+          "position": {
+            "x": 267.5843,
+            "y": 1.51000214,
+            "z": -75.20322
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneScavBase",
+          "position": {
             "x": 103.16629,
-            "y": 1.21224034,
+            "y": 1.15999985,
             "z": -114.619217
           },
           "categories": [
@@ -24463,7 +24983,7 @@
           "zoneName": "daily-boss:ZoneScavBase",
           "position": {
             "x": 105.846291,
-            "y": 1.21224034,
+            "y": 1.15999985,
             "z": -114.139206
           },
           "categories": [
@@ -24477,7 +24997,7 @@
           "zoneName": "daily-boss:ZoneScavBase",
           "position": {
             "x": 77.77829,
-            "y": 1.43224025,
+            "y": 1.40999985,
             "z": -108.103226
           },
           "categories": [
@@ -24490,9 +25010,9 @@
         {
           "zoneName": "daily-boss:ZoneScavBase",
           "position": {
-            "x": 41.7462921,
-            "y": 1.23424029,
-            "z": -143.6092
+            "x": 208.2033,
+            "y": 1.76000214,
+            "z": -116.860214
           },
           "categories": [
             "boss"
@@ -24519,6 +25039,18 @@
               "chance": 1
             }
           ],
+          "escorts": [],
+          "spawnTime": -1,
+          "spawnTimeRandom": false
+        },
+        {
+          "boss": {
+            "id": "gifter",
+            "name": "Santa Claus",
+            "normalizedName": "santa-claus"
+          },
+          "spawnChance": 1,
+          "spawnLocations": [],
           "escorts": [],
           "spawnTime": -1,
           "spawnTimeRandom": false
@@ -26316,6 +26848,18 @@
               "chance": 1
             }
           ],
+          "escorts": [],
+          "spawnTime": -1,
+          "spawnTimeRandom": false
+        },
+        {
+          "boss": {
+            "id": "gifter",
+            "name": "Santa Claus",
+            "normalizedName": "santa-claus"
+          },
+          "spawnChance": 1,
+          "spawnLocations": [],
           "escorts": [],
           "spawnTime": -1,
           "spawnTimeRandom": false
@@ -29624,9 +30168,9 @@
         {
           "zoneName": "daily-boss:ZoneCenterBot",
           "position": {
-            "x": 164.577,
-            "y": 21.4000015,
-            "z": -69.529
+            "x": 56.58,
+            "y": 27.1249962,
+            "z": -11.05
           },
           "categories": [
             "boss"
@@ -29638,9 +30182,23 @@
         {
           "zoneName": "daily-boss:ZoneCenterBot",
           "position": {
-            "x": 273.330017,
-            "y": 21.460001,
-            "z": -46
+            "x": -27.0800018,
+            "y": 27.1249962,
+            "z": -2.06999969
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneCenterBot",
+          "position": {
+            "x": 20.18,
+            "y": 36.6099968,
+            "z": -80.62
           },
           "categories": [
             "boss"
@@ -29652,9 +30210,51 @@
         {
           "zoneName": "daily-boss:ZoneOLI",
           "position": {
-            "x": -26.4800034,
-            "y": 21.5170021,
-            "z": 81.67999
+            "x": -76.798996,
+            "y": 27.0899963,
+            "z": 83.478
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneOLI",
+          "position": {
+            "x": -84.05,
+            "y": 27.0899963,
+            "z": 77.84
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneOLI",
+          "position": {
+            "x": -87.519,
+            "y": 27.0930271,
+            "z": 140.036987
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneOLI",
+          "position": {
+            "x": -93.382,
+            "y": 27.0899963,
+            "z": 139.597992
           },
           "categories": [
             "boss"
@@ -29666,121 +30266,9 @@
         {
           "zoneName": "daily-boss:ZoneIDEA",
           "position": {
-            "x": -155.04,
-            "y": 21.38,
-            "z": -176.31
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneIDEA",
-          "position": {
-            "x": -142.99,
-            "y": 21.38,
-            "z": -176.81
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneIDEA",
-          "position": {
-            "x": -173.22,
-            "y": 21.38,
-            "z": -165.63
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneIDEA",
-          "position": {
-            "x": -183.057,
-            "y": 21.373,
-            "z": -130.534
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneIDEA",
-          "position": {
-            "x": -173.06,
-            "y": 21.539,
-            "z": -120.93
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneIDEA",
-          "position": {
-            "x": -138.05,
-            "y": 21.37,
-            "z": -124.74
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneIDEA",
-          "position": {
-            "x": -163.94,
-            "y": 21.54,
-            "z": -121.81
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneIDEA",
-          "position": {
-            "x": -180.98,
-            "y": 21.373,
-            "z": -144.7
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneIDEA",
-          "position": {
-            "x": -153.12,
-            "y": 21.36,
-            "z": -125.94
+            "x": -70.473,
+            "y": 27.0899963,
+            "z": -261.667
           },
           "categories": [
             "boss"
@@ -29793,8 +30281,22 @@
           "zoneName": "daily-boss:ZoneIDEA",
           "position": {
             "x": -35.6460037,
-            "y": 27.3000011,
+            "y": 27.26777,
             "z": -194.558
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneIDEA",
+          "position": {
+            "x": -65.831,
+            "y": 27.265,
+            "z": -275.619
           },
           "categories": [
             "boss"
@@ -29806,9 +30308,37 @@
         {
           "zoneName": "daily-boss:ZoneGoshan",
           "position": {
-            "x": -27.0800018,
-            "y": 27.119,
-            "z": -2.06999969
+            "x": -161.57,
+            "y": 27.1343441,
+            "z": -84.58
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneGoshan",
+          "position": {
+            "x": -158.840012,
+            "y": 27.0899963,
+            "z": -73.64
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneGoshan",
+          "position": {
+            "x": -157.41,
+            "y": 27.0899963,
+            "z": -72.74
           },
           "categories": [
             "boss"
@@ -29820,9 +30350,9 @@
         {
           "zoneName": "daily-boss:ZoneTagilla",
           "position": {
-            "x": -65.831,
-            "y": 27.27,
-            "z": -275.619
+            "x": -163.94,
+            "y": 21.5163174,
+            "z": -121.81
           },
           "categories": [
             "boss"
@@ -29834,9 +30364,9 @@
         {
           "zoneName": "daily-boss:ZoneTagilla",
           "position": {
-            "x": 59.119,
-            "y": 36.63006,
-            "z": -87.426
+            "x": -180.98,
+            "y": 21.3499985,
+            "z": -144.7
           },
           "categories": [
             "boss"
@@ -29848,9 +30378,9 @@
         {
           "zoneName": "daily-boss:ZoneTagilla",
           "position": {
-            "x": 56.58,
-            "y": 27.06,
-            "z": -11.05
+            "x": -153.12,
+            "y": 21.3499985,
+            "z": -125.94
           },
           "categories": [
             "boss"
@@ -29862,9 +30392,9 @@
         {
           "zoneName": "daily-boss:ZoneTagilla",
           "position": {
-            "x": 60.467,
-            "y": 36.735,
-            "z": -29.253
+            "x": -142.99,
+            "y": 21.4526081,
+            "z": -176.81
           },
           "categories": [
             "boss"
@@ -29876,9 +30406,9 @@
         {
           "zoneName": "daily-boss:ZoneTagilla",
           "position": {
-            "x": 20.18,
-            "y": 36.6251869,
-            "z": -80.62
+            "x": -173.06,
+            "y": 21.5307732,
+            "z": -120.93
           },
           "categories": [
             "boss"
@@ -29890,9 +30420,9 @@
         {
           "zoneName": "daily-boss:ZoneTagilla",
           "position": {
-            "x": 59.221,
-            "y": 36.735,
-            "z": -28.921
+            "x": -173.22,
+            "y": 21.3499985,
+            "z": -165.63
           },
           "categories": [
             "boss"
@@ -29904,9 +30434,37 @@
         {
           "zoneName": "daily-boss:ZoneTagilla",
           "position": {
-            "x": -70.473,
-            "y": 27.12,
-            "z": -261.667
+            "x": -138.05,
+            "y": 21.3499985,
+            "z": -124.74
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneTagilla",
+          "position": {
+            "x": -183.057,
+            "y": 21.3499985,
+            "z": -130.534
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneTagilla",
+          "position": {
+            "x": -155.04,
+            "y": 21.3622265,
+            "z": -176.31
           },
           "categories": [
             "boss"
@@ -32502,6 +33060,20 @@
         {
           "zoneName": "daily-boss:BotZoneFloor1",
           "position": {
+            "x": -184.597,
+            "y": 0.05000019,
+            "z": -416.456
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneFloor1",
+          "position": {
             "x": -202.231,
             "y": 0.05000019,
             "z": -393.883972
@@ -32516,9 +33088,9 @@
         {
           "zoneName": "daily-boss:BotZoneFloor1",
           "position": {
-            "x": -158.61,
-            "y": 1.45000076,
-            "z": -253.28
+            "x": -279.68,
+            "y": 0.0974384844,
+            "z": -352.99
           },
           "categories": [
             "boss"
@@ -32530,9 +33102,163 @@
         {
           "zoneName": "daily-boss:BotZoneFloor1",
           "position": {
-            "x": -182.72,
-            "y": 1.48642242,
-            "z": -253.56
+            "x": -279.611,
+            "y": 0.05000019,
+            "z": -365.445984
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneFloor1",
+          "position": {
+            "x": -213.124,
+            "y": 0.05000019,
+            "z": -378.754974
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneFloor1",
+          "position": {
+            "x": -257.955017,
+            "y": 0.05000019,
+            "z": -385.453
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneFloor1",
+          "position": {
+            "x": -275.248,
+            "y": 0.05000019,
+            "z": -381.095978
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneFloor1",
+          "position": {
+            "x": -179.44,
+            "y": 0.05000019,
+            "z": -407.409973
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneFloor1",
+          "position": {
+            "x": -260.287,
+            "y": 0.05000019,
+            "z": -390.578
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneFloor1",
+          "position": {
+            "x": -205.29,
+            "y": 0.05000019,
+            "z": -390.55
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneFloor1",
+          "position": {
+            "x": -116.011,
+            "y": 0.05000019,
+            "z": -336.378
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneFloor1",
+          "position": {
+            "x": -231.636,
+            "y": 0.100000381,
+            "z": -286.69397
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneFloor1",
+          "position": {
+            "x": -116.089,
+            "y": 0.0602139123,
+            "z": -339.412
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneFloor1",
+          "position": {
+            "x": -224.879,
+            "y": 0.100000381,
+            "z": -279.867
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneFloor1",
+          "position": {
+            "x": -279.23,
+            "y": 0.07234617,
+            "z": -349.22998
           },
           "categories": [
             "boss"
@@ -32572,23 +33298,9 @@
         {
           "zoneName": "daily-boss:BotZoneFloor1",
           "position": {
-            "x": -184.597,
-            "y": 0.05000019,
-            "z": -416.456
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneFloor1",
-          "position": {
-            "x": -152.83,
+            "x": -206.267,
             "y": 1.45000076,
-            "z": -252.349991
+            "z": -290.977
           },
           "categories": [
             "boss"
@@ -32612,25 +33324,11 @@
           ]
         },
         {
-          "zoneName": "daily-boss:BotZoneFloor1",
+          "zoneName": "daily-boss:BotZoneFloor2",
           "position": {
-            "x": -172.95,
-            "y": 0.07562107,
-            "z": -253.329987
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneFloor1",
-          "position": {
-            "x": -205.29,
-            "y": 0.05000019,
-            "z": -390.55
+            "x": -208.019,
+            "y": 4.14999962,
+            "z": -297.85498
           },
           "categories": [
             "boss"
@@ -32642,9 +33340,9 @@
         {
           "zoneName": "daily-boss:BotZoneFloor2",
           "position": {
-            "x": -116.089,
-            "y": 0.0602139123,
-            "z": -339.412
+            "x": -134.535,
+            "y": 4.14999962,
+            "z": -345.935
           },
           "categories": [
             "boss"
@@ -32670,9 +33368,9 @@
         {
           "zoneName": "daily-boss:BotZoneFloor2",
           "position": {
-            "x": -240.575,
-            "y": 0.07044677,
-            "z": -418.961
+            "x": -207.064,
+            "y": 4.14999962,
+            "z": -295.159
           },
           "categories": [
             "boss"
@@ -32684,9 +33382,9 @@
         {
           "zoneName": "daily-boss:BotZoneFloor2",
           "position": {
-            "x": -218.171,
-            "y": 0.05000019,
-            "z": -419.988
+            "x": -255.632,
+            "y": 4.17142868,
+            "z": -376.374
           },
           "categories": [
             "boss"
@@ -32698,9 +33396,9 @@
         {
           "zoneName": "daily-boss:BotZoneFloor2",
           "position": {
-            "x": -170.1,
-            "y": 0.05000019,
-            "z": -370.669983
+            "x": -197.461,
+            "y": 4.173475,
+            "z": -295.521973
           },
           "categories": [
             "boss"
@@ -32712,9 +33410,9 @@
         {
           "zoneName": "daily-boss:BotZoneFloor2",
           "position": {
-            "x": -240.879,
-            "y": 0.08323602,
-            "z": -423.219
+            "x": -248.84,
+            "y": 4.14999962,
+            "z": -362.24
           },
           "categories": [
             "boss"
@@ -32726,9 +33424,9 @@
         {
           "zoneName": "daily-boss:BotZoneFloor2",
           "position": {
-            "x": -239.7,
-            "y": 0.0548354462,
-            "z": -423.27
+            "x": -253.55899,
+            "y": 4.14999962,
+            "z": -376.292
           },
           "categories": [
             "boss"
@@ -32740,51 +33438,9 @@
         {
           "zoneName": "daily-boss:BotZoneFloor2",
           "position": {
-            "x": -161.77,
-            "y": 0.118997589,
-            "z": -365.289978
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneFloor2",
-          "position": {
-            "x": -116.011,
-            "y": 0.05000019,
-            "z": -336.378
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneFloor2",
-          "position": {
-            "x": -244.796,
-            "y": -4.035016,
-            "z": -414.788
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneFloor2",
-          "position": {
-            "x": -174.89,
-            "y": 0.05000019,
-            "z": -368.539978
+            "x": -127.768,
+            "y": 4.14999962,
+            "z": -382.271973
           },
           "categories": [
             "boss"
@@ -32796,51 +33452,9 @@
         {
           "zoneName": "daily-boss:BotZoneBasement",
           "position": {
-            "x": -262.57,
-            "y": 0.05000019,
-            "z": -330.62
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneBasement",
-          "position": {
-            "x": -257.955017,
-            "y": 0.05000019,
-            "z": -385.453
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneBasement",
-          "position": {
-            "x": -262.57,
-            "y": 0.05000019,
-            "z": -356.569977
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneBasement",
-          "position": {
-            "x": -259.55,
-            "y": 0.05000019,
-            "z": -336.33
+            "x": -141.906,
+            "y": -4.05,
+            "z": -416.668976
           },
           "categories": [
             "boss"
@@ -32866,48 +33480,6 @@
         {
           "zoneName": "daily-boss:BotZoneBasement",
           "position": {
-            "x": -279.68,
-            "y": 0.0974384844,
-            "z": -352.99
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneBasement",
-          "position": {
-            "x": -259.84,
-            "y": 0.195030689,
-            "z": -350.629974
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneBasement",
-          "position": {
-            "x": -279.611,
-            "y": 0.05000019,
-            "z": -365.445984
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:BotZoneBasement",
-          "position": {
             "x": -219.548,
             "y": -4.00873756,
             "z": -387.947
@@ -32922,9 +33494,9 @@
         {
           "zoneName": "daily-boss:BotZoneBasement",
           "position": {
-            "x": -265.669983,
-            "y": 0.05000019,
-            "z": -340.56
+            "x": -244.796,
+            "y": -4.035016,
+            "z": -414.788
           },
           "categories": [
             "boss"
@@ -32936,9 +33508,9 @@
         {
           "zoneName": "daily-boss:BotZoneBasement",
           "position": {
-            "x": -279.23,
-            "y": 0.07234617,
-            "z": -349.22998
+            "x": -128.38,
+            "y": -4.03079033,
+            "z": -417.949982
           },
           "categories": [
             "boss"
@@ -32948,11 +33520,11 @@
           ]
         },
         {
-          "zoneName": "daily-boss:BotZoneBasement",
+          "zoneName": "daily-boss:BotZoneGate2",
           "position": {
-            "x": -255.632,
-            "y": 4.17142868,
-            "z": -376.374
+            "x": -244.101,
+            "y": 2.64999962,
+            "z": -452.923981
           },
           "categories": [
             "boss"
@@ -32962,11 +33534,11 @@
           ]
         },
         {
-          "zoneName": "daily-boss:BotZoneBasement",
+          "zoneName": "daily-boss:BotZoneGate2",
           "position": {
-            "x": -127.768,
-            "y": 4.14999962,
-            "z": -382.271973
+            "x": -244.976,
+            "y": 2.64999962,
+            "z": -448.615
           },
           "categories": [
             "boss"
@@ -32976,11 +33548,11 @@
           ]
         },
         {
-          "zoneName": "daily-boss:BotZoneBasement",
+          "zoneName": "daily-boss:BotZoneGate2",
           "position": {
-            "x": -275.248,
-            "y": 0.05000019,
-            "z": -381.095978
+            "x": -218.066,
+            "y": 2.64999962,
+            "z": -448.59198
           },
           "categories": [
             "boss"
@@ -32990,11 +33562,11 @@
           ]
         },
         {
-          "zoneName": "daily-boss:BotZoneBasement",
+          "zoneName": "daily-boss:BotZoneGate2",
           "position": {
-            "x": -266.02,
-            "y": 0.071238,
-            "z": -346.12
+            "x": -245.28,
+            "y": 2.64999962,
+            "z": -452.873
           },
           "categories": [
             "boss"
@@ -33004,11 +33576,11 @@
           ]
         },
         {
-          "zoneName": "daily-boss:BotZoneBasement",
+          "zoneName": "daily-boss:BotZoneGate2",
           "position": {
-            "x": -253.55899,
-            "y": 4.14999962,
-            "z": -376.292
+            "x": -215.217,
+            "y": 2.64999962,
+            "z": -448.71
           },
           "categories": [
             "boss"
@@ -33018,11 +33590,11 @@
           ]
         },
         {
-          "zoneName": "daily-boss:BotZoneBasement",
+          "zoneName": "daily-boss:BotZoneGate1",
           "position": {
-            "x": -260.287,
-            "y": 0.05000019,
-            "z": -390.578
+            "x": -184.359,
+            "y": 2.70000076,
+            "z": -222.758987
           },
           "categories": [
             "boss"
@@ -33032,11 +33604,39 @@
           ]
         },
         {
-          "zoneName": "daily-boss:BotZoneBasement",
+          "zoneName": "daily-boss:BotZoneGate1",
           "position": {
-            "x": -141.906,
-            "y": -4.05,
-            "z": -416.668976
+            "x": -157.568,
+            "y": 2.70000076,
+            "z": -222.756989
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneGate1",
+          "position": {
+            "x": -183.645,
+            "y": 2.70000076,
+            "z": -227.118988
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:BotZoneGate1",
+          "position": {
+            "x": -157.212,
+            "y": 2.70000076,
+            "z": -227.040985
           },
           "categories": [
             "boss"
@@ -33281,6 +33881,18 @@
               ]
             }
           ],
+          "spawnTime": -1,
+          "spawnTimeRandom": false
+        },
+        {
+          "boss": {
+            "id": "gifter",
+            "name": "Santa Claus",
+            "normalizedName": "santa-claus"
+          },
+          "spawnChance": 1,
+          "spawnLocations": [],
+          "escorts": [],
           "spawnTime": -1,
           "spawnTimeRandom": false
         }
@@ -36293,37 +36905,23 @@
         {
           "zoneName": "daily-boss:Zone_Island",
           "position": {
-            "x": 365.69,
-            "y": 15.5099945,
-            "z": 545.678
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:Zone_Island",
-          "position": {
-            "x": 392.156,
-            "y": 15.1608658,
-            "z": 567.006
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:Zone_Island",
-          "position": {
             "x": 356.39,
             "y": 15.5144577,
             "z": 553.695
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:Zone_Island",
+          "position": {
+            "x": 365.69,
+            "y": 15.5099945,
+            "z": 545.678
           },
           "categories": [
             "boss"
@@ -36347,11 +36945,25 @@
           ]
         },
         {
+          "zoneName": "daily-boss:Zone_Island",
+          "position": {
+            "x": 392.156,
+            "y": 15.1608658,
+            "z": 567.006
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
           "zoneName": "daily-boss:Zone_Chalet",
           "position": {
-            "x": -62.0599976,
-            "y": 19.84999,
-            "z": -134.26001
+            "x": -124.53,
+            "y": 18.2050018,
+            "z": -135.450012
           },
           "categories": [
             "boss"
@@ -36377,9 +36989,9 @@
         {
           "zoneName": "daily-boss:Zone_Chalet",
           "position": {
-            "x": -81,
-            "y": 16.4458771,
-            "z": 19.2799988
+            "x": -62.0599976,
+            "y": 19.84999,
+            "z": -134.26001
           },
           "categories": [
             "boss"
@@ -36391,9 +37003,9 @@
         {
           "zoneName": "daily-boss:Zone_Chalet",
           "position": {
-            "x": -124.53,
-            "y": 18.2050018,
-            "z": -135.450012
+            "x": -81,
+            "y": 16.4516563,
+            "z": 19.2799988
           },
           "categories": [
             "boss"
@@ -36620,6 +37232,18 @@
           "spawnTrigger": "autoId_00000_D2_LEVER",
           "switch": "f80645e94a217039eba5d122e6465985b501430f",
           "switch_id": "autoId_00000_D2_LEVER"
+        },
+        {
+          "boss": {
+            "id": "gifter",
+            "name": "Santa Claus",
+            "normalizedName": "santa-claus"
+          },
+          "spawnChance": 1,
+          "spawnLocations": [],
+          "escorts": [],
+          "spawnTime": -1,
+          "spawnTimeRandom": false
         }
       ],
       "spawns": [
@@ -39043,177 +39667,9 @@
         {
           "zoneName": "daily-boss:ZoneRailStrorage",
           "position": {
-            "x": -143.15,
-            "y": -6.866005,
-            "z": -131.07
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneRailStrorage",
-          "position": {
-            "x": 243.125,
-            "y": -7.088669,
-            "z": -88.11
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneRailStrorage",
-          "position": {
-            "x": 230.42,
-            "y": -6.84999847,
-            "z": -117.53
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneRailStrorage",
-          "position": {
-            "x": -11.76,
-            "y": 19.022995,
-            "z": 170.053
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneRailStrorage",
-          "position": {
-            "x": 217.322,
-            "y": -6.91000366,
-            "z": -172.024
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneRailStrorage",
-          "position": {
-            "x": -11.234,
-            "y": 19.022995,
-            "z": 168.129
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneRailStrorage",
-          "position": {
-            "x": 240.93,
-            "y": -7.053322,
-            "z": -94.94
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneRailStrorage",
-          "position": {
-            "x": 216.719,
-            "y": -6.86700439,
-            "z": -176.889
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneRailStrorage",
-          "position": {
-            "x": 189.99,
-            "y": -6.68300629,
-            "z": -97.79
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneRailStrorage",
-          "position": {
-            "x": 219.21,
-            "y": -6.91000366,
-            "z": -173.99
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneRailStrorage",
-          "position": {
-            "x": -75.67,
-            "y": 21.2340012,
-            "z": 186.87
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneRailStrorage",
-          "position": {
-            "x": 225.13,
-            "y": -6.84999847,
-            "z": -122.95
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneRailStrorage",
-          "position": {
-            "x": 218.029,
-            "y": -6.91000366,
-            "z": -175.682
+            "x": 23.48,
+            "y": -5.09999847,
+            "z": -128.25
           },
           "categories": [
             "boss"
@@ -39226,7 +39682,7 @@
           "zoneName": "daily-boss:ZonePTOR2",
           "position": {
             "x": 74.39,
-            "y": -6.746002,
+            "y": -6.79999542,
             "z": -41.15
           },
           "categories": [
@@ -39239,9 +39695,9 @@
         {
           "zoneName": "daily-boss:ZoneBarrack",
           "position": {
-            "x": 226.305008,
-            "y": -6.829998,
-            "z": 31.4150085
+            "x": -153.22,
+            "y": -7.04999542,
+            "z": 52.2
           },
           "categories": [
             "boss"
@@ -39253,9 +39709,9 @@
         {
           "zoneName": "daily-boss:ZoneBarrack",
           "position": {
-            "x": 23.48,
-            "y": -5.10800171,
-            "z": -128.25
+            "x": -118.6,
+            "y": -6.83711243,
+            "z": -3.04
           },
           "categories": [
             "boss"
@@ -39268,7 +39724,7 @@
           "zoneName": "daily-boss:ZoneSubStorage",
           "position": {
             "x": 58.35,
-            "y": -12.2260056,
+            "y": -12.2499924,
             "z": -155.19
           },
           "categories": [
@@ -39282,7 +39738,7 @@
           "zoneName": "daily-boss:ZoneSubCommand",
           "position": {
             "x": -104.219,
-            "y": -14.4960022,
+            "y": -14.4999924,
             "z": 33.834
           },
           "categories": [
@@ -39296,7 +39752,7 @@
           "zoneName": "daily-boss:ZoneSubCommand",
           "position": {
             "x": -86.14,
-            "y": -14.3970032,
+            "y": -14.3740692,
             "z": 21.38
           },
           "categories": [
@@ -39310,7 +39766,7 @@
           "zoneName": "daily-boss:ZoneSubCommand",
           "position": {
             "x": -90.439,
-            "y": -14.5108719,
+            "y": -14.4736557,
             "z": 14.514
           },
           "categories": [
@@ -39324,7 +39780,7 @@
           "zoneName": "daily-boss:ZoneSubCommand",
           "position": {
             "x": -82.439,
-            "y": -14.2580032,
+            "y": -14.4000015,
             "z": 28.901
           },
           "categories": [
@@ -39338,7 +39794,7 @@
           "zoneName": "daily-boss:ZoneSubCommand",
           "position": {
             "x": -117.59,
-            "y": -14.5930023,
+            "y": -14.5999985,
             "z": 58.736
           },
           "categories": [
@@ -39352,7 +39808,7 @@
           "zoneName": "daily-boss:ZoneSubCommand",
           "position": {
             "x": -105.636,
-            "y": -14.4990005,
+            "y": -14.4999924,
             "z": 21.839
           },
           "categories": [
@@ -39366,7 +39822,7 @@
           "zoneName": "daily-boss:ZoneSubCommand",
           "position": {
             "x": -99.945,
-            "y": -14.5070038,
+            "y": -14.4999924,
             "z": 17.43
           },
           "categories": [
@@ -39380,7 +39836,7 @@
           "zoneName": "daily-boss:ZoneSubCommand",
           "position": {
             "x": -85.138,
-            "y": -14.5049973,
+            "y": -14.4999924,
             "z": 36.945
           },
           "categories": [
@@ -39394,7 +39850,7 @@
           "zoneName": "daily-boss:ZoneSubCommand",
           "position": {
             "x": -89.81,
-            "y": -14.4660034,
+            "y": -14.48555,
             "z": 17.202
           },
           "categories": [
@@ -39408,7 +39864,7 @@
           "zoneName": "daily-boss:ZoneSubCommand",
           "position": {
             "x": -94.91,
-            "y": -14.75,
+            "y": -15.2151794,
             "z": 3.42
           },
           "categories": [
@@ -39422,36 +39878,8 @@
           "zoneName": "daily-boss:ZoneSubCommand",
           "position": {
             "x": -136.37,
-            "y": -14.6259995,
+            "y": -14.6500015,
             "z": 41.582
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneSubCommand",
-          "position": {
-            "x": -153.22,
-            "y": -6.93600464,
-            "z": 52.2
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneSubCommand",
-          "position": {
-            "x": -118.6,
-            "y": -6.93600464,
-            "z": -3.04
           },
           "categories": [
             "boss"
@@ -39644,6 +40072,18 @@
               "chance": 1
             }
           ],
+          "escorts": [],
+          "spawnTime": -1,
+          "spawnTimeRandom": false
+        },
+        {
+          "boss": {
+            "id": "gifter",
+            "name": "Santa Claus",
+            "normalizedName": "santa-claus"
+          },
+          "spawnChance": 1,
+          "spawnLocations": [],
           "escorts": [],
           "spawnTime": -1,
           "spawnTimeRandom": false
@@ -43740,11 +44180,67 @@
           ]
         },
         {
-          "zoneName": "daily-boss:ZoneGreenHouses",
+          "zoneName": "daily-boss:ZonePort",
           "position": {
-            "x": 128.37,
-            "y": -48.475,
-            "z": 76.78
+            "x": -323.5232,
+            "y": -62.0306168,
+            "z": 498.4858
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZonePort",
+          "position": {
+            "x": -296.3232,
+            "y": -62.055,
+            "z": 490.1558
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZonePort",
+          "position": {
+            "x": -358.3532,
+            "y": -62.0498123,
+            "z": 555.8658
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZonePort",
+          "position": {
+            "x": -356.953217,
+            "y": -61.9312248,
+            "z": 528.2658
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZonePort",
+          "position": {
+            "x": -309.5032,
+            "y": -62.055,
+            "z": 505.5958
           },
           "categories": [
             "boss"
@@ -43757,7 +44253,7 @@
           "zoneName": "daily-boss:ZoneGreenHouses",
           "position": {
             "x": 160.559982,
-            "y": -48.305706,
+            "y": -48.31837,
             "z": 62.09999
           },
           "categories": [
@@ -43770,9 +44266,9 @@
         {
           "zoneName": "daily-boss:ZoneGreenHouses",
           "position": {
-            "x": -632.42,
-            "y": -26.8799973,
-            "z": -240.12
+            "x": 128.37,
+            "y": -48.4617729,
+            "z": 76.78
           },
           "categories": [
             "boss"
@@ -43785,7 +44281,7 @@
           "zoneName": "daily-boss:ZoneGreenHouses",
           "position": {
             "x": 122.47,
-            "y": -48.4566422,
+            "y": -48.44421,
             "z": 92.81999
           },
           "categories": [
@@ -43810,122 +44306,10 @@
           ]
         },
         {
-          "zoneName": "daily-boss:ZoneGreenHouses",
-          "position": {
-            "x": -655.188,
-            "y": -26.8672485,
-            "z": -164.215
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneMeteoStation",
-          "position": {
-            "x": 459.31,
-            "y": -54.1459045,
-            "z": 55.7920074
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneMeteoStation",
-          "position": {
-            "x": 373.22,
-            "y": -54.0477371,
-            "z": 75.93002
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneMeteoStation",
-          "position": {
-            "x": 458.95,
-            "y": -54.5545158,
-            "z": 159.47
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneMeteoStation",
-          "position": {
-            "x": 459.89,
-            "y": -54.5574265,
-            "z": 92.4900055
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneMeteoStation",
-          "position": {
-            "x": 446.610016,
-            "y": -48.4514236,
-            "z": 235.079987
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneMeteoStation",
-          "position": {
-            "x": -581.519958,
-            "y": -43.5486832,
-            "z": 109.78
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneMeteoStation",
-          "position": {
-            "x": 328.21,
-            "y": -56.3850021,
-            "z": 110.880005
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
           "zoneName": "daily-boss:ZoneMeteoStation",
           "position": {
             "x": -574.95,
-            "y": -44.0206642,
+            "y": -44.0148354,
             "z": 129.459991
           },
           "categories": [
@@ -43938,9 +44322,9 @@
         {
           "zoneName": "daily-boss:ZoneMeteoStation",
           "position": {
-            "x": 459.38,
-            "y": -54.6285248,
-            "z": 181.860016
+            "x": -443.47998,
+            "y": -25.2950649,
+            "z": 248.040009
           },
           "categories": [
             "boss"
@@ -43952,9 +44336,149 @@
         {
           "zoneName": "daily-boss:ZoneMeteoStation",
           "position": {
-            "x": 462.4,
-            "y": -54.46189,
-            "z": 119.560013
+            "x": -527.13,
+            "y": -27.0664253,
+            "z": 287.35
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneMeteoStation",
+          "position": {
+            "x": -464.853973,
+            "y": -25.340004,
+            "z": 272.68
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneMeteoStation",
+          "position": {
+            "x": -581.519958,
+            "y": -43.5726547,
+            "z": 109.78
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneMeteoStation",
+          "position": {
+            "x": -451.626526,
+            "y": -25.68213,
+            "z": 286.029572
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneMeteoStation",
+          "position": {
+            "x": -490.86,
+            "y": -24.19052,
+            "z": 203.33
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneMeteoStation",
+          "position": {
+            "x": -443.9,
+            "y": -25.94923,
+            "z": 259.87
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneMeteoStation",
+          "position": {
+            "x": -520.37,
+            "y": -25.893816,
+            "z": 284.63
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneSanatorium1",
+          "position": {
+            "x": -135.68,
+            "y": -5.13054562,
+            "z": -171.279984
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneSanatorium1",
+          "position": {
+            "x": -231.303,
+            "y": -4.165,
+            "z": -136.390991
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneSanatorium1",
+          "position": {
+            "x": -237.43399,
+            "y": -0.769996643,
+            "z": -135.287
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneSanatorium1",
+          "position": {
+            "x": -146.11,
+            "y": -3.70999813,
+            "z": -82.6199951
           },
           "categories": [
             "boss"
@@ -43980,9 +44504,9 @@
         {
           "zoneName": "daily-boss:ZoneSanatorium1",
           "position": {
-            "x": -146.11,
-            "y": -3.70999813,
-            "z": -82.6199951
+            "x": -227.107,
+            "y": -5.03603649,
+            "z": -54.086
           },
           "categories": [
             "boss"
@@ -43992,11 +44516,11 @@
           ]
         },
         {
-          "zoneName": "daily-boss:ZoneSanatorium2",
+          "zoneName": "daily-boss:ZoneSanatorium1",
           "position": {
-            "x": -326.03,
-            "y": -5.14499569,
-            "z": -105.619995
+            "x": -168.695984,
+            "y": -3.70999813,
+            "z": -83.987
           },
           "categories": [
             "boss"
@@ -44011,20 +44535,6 @@
             "x": -291.389984,
             "y": -5.907771,
             "z": -54.5399933
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneSanatorium2",
-          "position": {
-            "x": -168.695984,
-            "y": -3.70999813,
-            "z": -83.987
           },
           "categories": [
             "boss"
@@ -44064,9 +44574,9 @@
         {
           "zoneName": "daily-boss:ZoneSanatorium2",
           "position": {
-            "x": -231.303,
-            "y": -4.165,
-            "z": -136.390991
+            "x": -325.729,
+            "y": -3.68473339,
+            "z": -82.48799
           },
           "categories": [
             "boss"
@@ -44078,9 +44588,9 @@
         {
           "zoneName": "daily-boss:ZoneSanatorium2",
           "position": {
-            "x": -325.729,
-            "y": -3.68473339,
-            "z": -82.48799
+            "x": -326.03,
+            "y": -5.14499569,
+            "z": -105.619995
           },
           "categories": [
             "boss"
@@ -44104,11 +44614,11 @@
           ]
         },
         {
-          "zoneName": "daily-boss:ZoneSanatorium2",
+          "zoneName": "daily-boss:ZoneForestSpawn",
           "position": {
-            "x": -135.68,
-            "y": -5.13054562,
-            "z": -171.279984
+            "x": 162.59,
+            "y": -34.72,
+            "z": -296.289978
           },
           "categories": [
             "boss"
@@ -44118,11 +44628,81 @@
           ]
         },
         {
-          "zoneName": "daily-boss:ZoneSanatorium2",
+          "zoneName": "daily-boss:ZoneForestSpawn",
           "position": {
-            "x": -227.107,
-            "y": -5.03603649,
-            "z": -54.086
+            "x": 143.34,
+            "y": -33.5435829,
+            "z": -288.24
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneForestSpawn",
+          "position": {
+            "x": 148.199982,
+            "y": -37.4015236,
+            "z": -256.7
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneForestSpawn",
+          "position": {
+            "x": 181.433884,
+            "y": -36.9815331,
+            "z": -268.557648
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneGateTowerRight",
+          "position": {
+            "x": -992.03,
+            "y": -59.39135,
+            "z": 378.13
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneGateTowerRight",
+          "position": {
+            "x": -988.300049,
+            "y": -60.34754,
+            "z": 374.97998
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneGateTowerRight",
+          "position": {
+            "x": -984.410034,
+            "y": -60.25637,
+            "z": 376.13
           },
           "categories": [
             "boss"
@@ -44135,7 +44715,7 @@
           "zoneName": "daily-boss:ZoneGateTowerLeft",
           "position": {
             "x": -960.73,
-            "y": -60.11157,
+            "y": -60.121,
             "z": 389.47998
           },
           "categories": [
@@ -44149,7 +44729,7 @@
           "zoneName": "daily-boss:ZoneGateTowerLeft",
           "position": {
             "x": -947.28,
-            "y": -58.9738,
+            "y": -58.97848,
             "z": 392.63
           },
           "categories": [
@@ -44162,51 +44742,9 @@
         {
           "zoneName": "daily-boss:ZoneGateTowerLeft",
           "position": {
-            "x": -988.300049,
-            "y": -60.3179359,
-            "z": 374.97998
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneGateTowerLeft",
-          "position": {
-            "x": -984.410034,
-            "y": -60.231575,
-            "z": 376.13
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneGateTowerLeft",
-          "position": {
             "x": -944.3009,
-            "y": -58.8701553,
+            "y": -58.8730469,
             "z": 398.997742
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneGateTowerLeft",
-          "position": {
-            "x": -992.03,
-            "y": -59.39135,
-            "z": 378.13
           },
           "categories": [
             "boss"
@@ -44350,6 +44888,18 @@
               ]
             }
           ],
+          "spawnTime": -1,
+          "spawnTimeRandom": false
+        },
+        {
+          "boss": {
+            "id": "gifter",
+            "name": "Santa Claus",
+            "normalizedName": "santa-claus"
+          },
+          "spawnChance": 1,
+          "spawnLocations": [],
+          "escorts": [],
           "spawnTime": -1,
           "spawnTimeRandom": false
         }
@@ -49170,9 +49720,9 @@
         {
           "zoneName": "daily-boss:ZoneWoodCutter",
           "position": {
-            "x": 299.449982,
-            "y": 12.6381445,
-            "z": -565.998047
+            "x": 102.62,
+            "y": 7.19539833,
+            "z": -152.19
           },
           "categories": [
             "boss"
@@ -49184,9 +49734,37 @@
         {
           "zoneName": "daily-boss:ZoneWoodCutter",
           "position": {
-            "x": -272.866028,
-            "y": 23.7383957,
-            "z": -497.731
+            "x": 63.2168045,
+            "y": -7.58614826,
+            "z": 35.2158127
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneWoodCutter",
+          "position": {
+            "x": 125.9,
+            "y": 0.2413038,
+            "z": 4.92
+          },
+          "categories": [
+            "boss"
+          ],
+          "sides": [
+            "scav"
+          ]
+        },
+        {
+          "zoneName": "daily-boss:ZoneWoodCutter",
+          "position": {
+            "x": 87.7668,
+            "y": -15.81066,
+            "z": 114.385811
           },
           "categories": [
             "boss"
@@ -49212,62 +49790,6 @@
         {
           "zoneName": "daily-boss:ZoneWoodCutter",
           "position": {
-            "x": 125.9,
-            "y": 0.236721754,
-            "z": 4.92
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneWoodCutter",
-          "position": {
-            "x": 311.259979,
-            "y": 16.82491,
-            "z": -538.23
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneWoodCutter",
-          "position": {
-            "x": 311.72998,
-            "y": 22.925,
-            "z": -490.08
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneWoodCutter",
-          "position": {
-            "x": 102.62,
-            "y": 7.19539833,
-            "z": -152.19
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneWoodCutter",
-          "position": {
             "x": 135.05,
             "y": 8.43226051,
             "z": -174.15
@@ -49280,53 +49802,11 @@
           ]
         },
         {
-          "zoneName": "daily-boss:ZoneWoodCutter",
+          "zoneName": "daily-boss:ZoneScavBase2",
           "position": {
-            "x": -301.8,
-            "y": 14.9444237,
-            "z": -393.71
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneWoodCutter",
-          "position": {
-            "x": -267.229,
-            "y": 24.633646,
-            "z": -489.117035
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneWoodCutter",
-          "position": {
-            "x": 297.18,
-            "y": 22.9638271,
-            "z": -434.389984
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneWoodCutter",
-          "position": {
-            "x": -298.830017,
-            "y": 16.0310574,
-            "z": -388.750031
+            "x": 157.48999,
+            "y": 24.41977,
+            "z": -690.61
           },
           "categories": [
             "boss"
@@ -49378,11 +49858,11 @@
           ]
         },
         {
-          "zoneName": "daily-boss:ZoneScavBase2",
+          "zoneName": "daily-boss:ZoneMiniHouse",
           "position": {
-            "x": 157.48999,
-            "y": 24.41977,
-            "z": -690.61
+            "x": 307.94,
+            "y": -0.642738,
+            "z": -159.809982
           },
           "categories": [
             "boss"
@@ -49406,39 +49886,11 @@
           ]
         },
         {
-          "zoneName": "daily-boss:ZoneBrokenVill",
+          "zoneName": "daily-boss:ZoneMiniHouse",
           "position": {
-            "x": 9.660004,
-            "y": 15.6699982,
-            "z": -780.569946
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneBrokenVill",
-          "position": {
-            "x": -678.980042,
-            "y": 8.260167,
-            "z": 106.479996
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneBrokenVill",
-          "position": {
-            "x": -697.684,
-            "y": 8.260168,
-            "z": 103.44899
+            "x": 375.81,
+            "y": -1.06909728,
+            "z": -115.25
           },
           "categories": [
             "boss"
@@ -49478,79 +49930,9 @@
         {
           "zoneName": "daily-boss:ZoneBrokenVill",
           "position": {
-            "x": -684.59,
-            "y": 9.521334,
-            "z": 131.599991
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneBrokenVill",
-          "position": {
-            "x": -678.857,
-            "y": 8.280241,
-            "z": 109.952995
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneBrokenVill",
-          "position": {
-            "x": -708.8,
-            "y": 8.169643,
-            "z": 121.669991
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneBrokenVill",
-          "position": {
-            "x": -662.58,
-            "y": 8.124188,
-            "z": 157.709991
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneBrokenVill",
-          "position": {
             "x": -84.17999,
             "y": 8.79605,
             "z": -607.78
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneBrokenVill",
-          "position": {
-            "x": -711.19,
-            "y": 8.284225,
-            "z": 132.54
           },
           "categories": [
             "boss"
@@ -49576,79 +49958,9 @@
         {
           "zoneName": "daily-boss:ZoneBrokenVill",
           "position": {
-            "x": -704.720032,
-            "y": 8.172225,
-            "z": 102.039993
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneBrokenVill",
-          "position": {
-            "x": -707.769958,
-            "y": 8.150501,
-            "z": 118.459991
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneBrokenVill",
-          "position": {
-            "x": -171.68,
-            "y": 14.7745075,
-            "z": -617.699951
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneBrokenVill",
-          "position": {
-            "x": -658.139954,
-            "y": 10.91139,
-            "z": 114.229996
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneBrokenVill",
-          "position": {
-            "x": -663.529968,
-            "y": 8.017315,
-            "z": 169.03
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneBrokenVill",
-          "position": {
-            "x": -701.05,
-            "y": 8.14782,
-            "z": 141.769989
+            "x": -6.42999268,
+            "y": 10.9698286,
+            "z": -786.35
           },
           "categories": [
             "boss"
@@ -49674,9 +49986,9 @@
         {
           "zoneName": "daily-boss:ZoneBrokenVill",
           "position": {
-            "x": -702.720032,
-            "y": 8.16934,
-            "z": 100.769989
+            "x": 9.660004,
+            "y": 15.6699982,
+            "z": -780.569946
           },
           "categories": [
             "boss"
@@ -49688,9 +50000,9 @@
         {
           "zoneName": "daily-boss:ZoneBrokenVill",
           "position": {
-            "x": -685.444031,
-            "y": 8.260168,
-            "z": 102.088
+            "x": -171.68,
+            "y": 14.7745075,
+            "z": -617.699951
           },
           "categories": [
             "boss"
@@ -49705,62 +50017,6 @@
             "x": -174.460022,
             "y": 9.405302,
             "z": -713.929932
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneBrokenVill",
-          "position": {
-            "x": -6.42999268,
-            "y": 10.9698286,
-            "z": -786.35
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneBrokenVill",
-          "position": {
-            "x": -673.850037,
-            "y": 8.150501,
-            "z": 104.31
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneBrokenVill",
-          "position": {
-            "x": -648.863,
-            "y": 8.315001,
-            "z": 119.973991
-          },
-          "categories": [
-            "boss"
-          ],
-          "sides": [
-            "scav"
-          ]
-        },
-        {
-          "zoneName": "daily-boss:ZoneBrokenVill",
-          "position": {
-            "x": -710.120056,
-            "y": 8.111299,
-            "z": 129.2
           },
           "categories": [
             "boss"

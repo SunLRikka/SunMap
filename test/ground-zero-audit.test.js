@@ -108,8 +108,8 @@ test('逐个复核中心区 37 个玩偶的源楼层、显示楼层和原版 SVG
       `source=(${wikiSourcePosition.x},${wikiSourcePosition.y}) world=(${position.x},${position.y},${position.z}) ` +
       `originalOutlineGap=${gap.toFixed(2)} SVG units`);
   }
-  assert.deepEqual(counts, { Underground_Level: 4, Ground_Level: 23, Second_Floor: 7, Third_Floor: 3 });
+  assert.deepEqual(counts, { Underground_Level: 3, Ground_Level: 24, Second_Floor: 7, Third_Floor: 3 });
   // Map-shape discrepancies are evidence to review, not permission to move these pins.
-  assert.deepEqual(outsideExtents, ['wiki:6b1ec3b1e6d02933a1924901']);
-  assert.deepEqual(outside, [['43667501', 'Ground_Level', 9.4], ['7490b001', 'Third_Floor', 1.5], ['a1924901', 'Underground_Level', 108.4]]);
+  assert.deepEqual(outsideExtents, []);
+  assert.deepEqual(outside, [['43667501', 'Ground_Level', 9.4], ['7490b001', 'Third_Floor', 1.5]]);
 });

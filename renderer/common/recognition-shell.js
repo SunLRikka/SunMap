@@ -3,7 +3,8 @@ export const RECOGNITION_TABS = Object.freeze({
     guide: ['混合收集任务、剧情、商人、仓库和藏身处。按游戏截图键或导入截图。', '按界面文字分组，无法判断的截图会跳过。请逐组核对，仓库确认后全量覆盖。'] },
   task: { label: '任务', panel: 'qs-capture-panel', queue: 'task', undo: true, apply: '确认同步',
     guide: ['打开角色 → 任务，露出完整任务名。按游戏截图键或导入截图。', '长列表可分次截图。角色页只识别进行中的任务，核对后同步任务线。'],
-    traderGuide: ['打开商人 → 任务，截全左侧列表。日常、周常请接取后逐个选中，保留倒计时和目标。', '棕色为进行中，蓝色为已完成，纯黑为失败。暗红带锁跳过，白色按右上角文字判断。'] },
+    operationGuide: '打开商人 → 任务。日常、周常请接取后逐个选中，保留倒计时和目标。',
+    traderGuide: ['打开商人 → 任务，截全左侧列表。', '棕色为进行中，蓝色为已完成，纯黑为失败。暗红带锁跳过，白色按右上角文字判断。'] },
   story: { label: '剧情进度', panel: 'qs-capture-panel', queue: 'task', undo: true, apply: '确认补记',
     guide: ['打开角色 → 任务 → 剧情，让章节与目标同屏。按游戏截图键或导入截图。', '可连续截取不同章节。仅截未完成目标时可反推前置步骤，核对后补记。'] },
   hideout: { label: '藏身处等级', panel: 'qs-capture-panel', queue: 'hideout', undo: true, apply: '确认同步',
@@ -76,7 +77,7 @@ export function mountRecognitionShell(dialog, jobs, wireStatus, onReview, dispat
     const lines = mode === 'trader' && meta.traderGuide || meta.guide;
     if (previousGuide !== lines) {
       previousGuide = lines;
-      guide.textContent = lines.join('\n');
+      guide.textContent = (lines === meta.traderGuide && options.showOperations ? [meta.operationGuide, lines[1]] : lines).join('\n');
       for (const panel of dialog.querySelectorAll('[role=tabpanel]')) panel.hidden = panel.id !== meta.panel;
       dialog.querySelector('#' + meta.panel).setAttribute('aria-labelledby', 'qs-tab-' + tab);
     }

@@ -63,6 +63,12 @@ const BOSS_FIXES_FILE = 'boss-fixes.json';
 // 楼层高度纠正层（上游个别 2nd Floor 的高度区间写到了地面层）
 const FLOOR_FIXES_FILE = 'floor-fixes.json';
 
+const wikiMapFacts = require('../data/wiki-map-facts.json');
+function wikiMapHint(id) {
+  const info = wikiMapFacts[id];
+  return info ? '英文 Wiki · 人数 ' + info.players + ' · 时长 ' + info.duration : '';
+}
+
 let DATA = null; // { maps, byId, byKey, tileDirs: Map<detailId, {...}>, manual: {applied, maps} }
 
 /**
@@ -496,6 +502,7 @@ function listMaps() {
         key: d.key,
         name: d.name,
         raidDuration: d.raidDuration,
+        wikiHint: wikiMapHint(d.id),
         hasSvg: Boolean(d.svgPath && d.svgLayer),
         // 瓦片底图：远端 tilePath -> 本地 data/tiles 目录（渲染层直接拿去拼 app:// 地址）
         tiles,

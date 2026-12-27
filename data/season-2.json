@@ -1,0 +1,701 @@
+{
+  "season": 2,
+  "source": "https://member.kaedeori.com/api/tarkov/season-document/location/list",
+  "fetchedAt": "2026-12-27T09:19:43.625Z",
+  "types": {
+    "6aede7f80d6d8715ffecbd7d": {
+      "itemId": "6aede7f80d6d8715ffecbd7d",
+      "type": "employee",
+      "name": "用户文档（第二赛季）",
+      "shortName": "用户",
+      "icon": "season_employee.webp",
+      "color": "#38bdf8"
+    },
+    "6aede7f3179ad57c2e08dc67": {
+      "itemId": "6aede7f3179ad57c2e08dc67",
+      "type": "finances",
+      "name": "财务文件（第二赛季）",
+      "shortName": "财务",
+      "icon": "season_finances.webp",
+      "color": "#eab308"
+    },
+    "6aede7f95a386fe500765966": {
+      "itemId": "6aede7f95a386fe500765966",
+      "type": "medical",
+      "name": "医疗文件（第二赛季）",
+      "shortName": "医疗",
+      "icon": "season_medical.webp",
+      "color": "#22c55e"
+    },
+    "6aede7f52510c33996f99bd6": {
+      "itemId": "6aede7f52510c33996f99bd6",
+      "type": "project",
+      "name": "项目文件（第二赛季）",
+      "shortName": "项目",
+      "icon": "season_project.webp",
+      "color": "#fb7185"
+    },
+    "6aede7f6c40bc141ae6e05f8": {
+      "itemId": "6aede7f6c40bc141ae6e05f8",
+      "type": "blueprints",
+      "name": "蓝图与技术文件（第二赛季）",
+      "shortName": "蓝图",
+      "icon": "season_blueprints.webp",
+      "color": "#06b6d4"
+    },
+    "6aede7f459cabf487f9259ad": {
+      "itemId": "6aede7f459cabf487f9259ad",
+      "type": "pmc",
+      "name": "PMC 人员档案（第二赛季）",
+      "shortName": "PMC",
+      "icon": "season_pmc.webp",
+      "color": "#f97316"
+    },
+    "6aede7f7493dd60fdd6aec84": {
+      "itemId": "6aede7f7493dd60fdd6aec84",
+      "type": "test",
+      "name": "测试文件（第二赛季）",
+      "shortName": "测试",
+      "icon": "season_test.webp",
+      "color": "#f472b6"
+    },
+    "6aede7fa93dc8cb89cdfb5df": {
+      "itemId": "6aede7fa93dc8cb89cdfb5df",
+      "type": "technical",
+      "name": "技术文档（第二赛季）",
+      "shortName": "技术",
+      "icon": "season_technical.webp",
+      "color": "#a78bfa"
+    }
+  },
+  "maps": {
+    "5714dc692459777137212e12": {
+      "key": "streets-of-tarkov",
+      "name": "塔科夫街区",
+      "points": [
+        {
+          "uuid": "80c999834b74455fb1d9f7e4297347bd",
+          "itemId": "6aede7f80d6d8715ffecbd7d",
+          "type": "employee",
+          "x": 243.38,
+          "y": -0.63,
+          "z": -86.84,
+          "note": "untar aid萤幕下木箱上"
+        },
+        {
+          "uuid": "b7ab451d93a345cab8b8936ce77dc337",
+          "itemId": "6aede7f80d6d8715ffecbd7d",
+          "type": "employee",
+          "x": -210.43,
+          "y": 4.67,
+          "z": 306.84,
+          "note": "红浪漫最里面进去右转，右手边第一个沙发上"
+        },
+        {
+          "uuid": "a4534cc664e545558c194e42d90f694d",
+          "itemId": "6aede7f3179ad57c2e08dc67",
+          "type": "finances",
+          "x": -211.13,
+          "y": 4.54,
+          "z": 296.28,
+          "note": "塔克夫街区需要休息室钥匙，一进去里面就可以看见沙发上会刷"
+        }
+      ]
+    },
+    "653e6760052c01c1c805532f": {
+      "key": "ground-zero",
+      "name": "中心区",
+      "points": [
+        {
+          "uuid": "7af8c7fb84294a2cb710881e3b3533ec",
+          "itemId": "6aede7f80d6d8715ffecbd7d",
+          "type": "employee",
+          "x": 171.68,
+          "y": 18.38,
+          "z": -1.29,
+          "note": "中心区，柜台"
+        },
+        {
+          "uuid": "c1f662eb80514c9197f66ebe25faf26f",
+          "itemId": "6aede7f80d6d8715ffecbd7d",
+          "type": "employee",
+          "x": 15.22,
+          "y": 25.61,
+          "z": 70.04,
+          "note": "咖啡馆柜台上"
+        },
+        {
+          "uuid": "115caa0c6d694acea950ba3b35e52e9b",
+          "itemId": "6aede7f80d6d8715ffecbd7d",
+          "type": "employee",
+          "x": -15.75,
+          "y": 31.13,
+          "z": 40.69,
+          "note": "科学家办公室开门走到头桌子上"
+        },
+        {
+          "uuid": "ef145c21bb374109a13c1902add6b2f4",
+          "itemId": "6aede7f80d6d8715ffecbd7d",
+          "type": "employee",
+          "x": 106.21,
+          "y": 25.94,
+          "z": 140.31,
+          "note": "酒店进门右边橙色沙发上"
+        },
+        {
+          "uuid": "89eb590d7af441f0a01dd325740ee25c",
+          "itemId": "6aede7f95a386fe500765966",
+          "type": "medical",
+          "x": 60.82,
+          "y": 31.68,
+          "z": 147.61,
+          "note": "机枪楼办公室座椅旁地面"
+        },
+        {
+          "uuid": "69ab36b78ed94b0a81f15bb3cf17180c",
+          "itemId": "6aede7f95a386fe500765966",
+          "type": "medical",
+          "x": 44.85,
+          "y": 32.27,
+          "z": 140.13,
+          "note": "Tarbank大楼二楼，门口正对面的房间椅子上"
+        },
+        {
+          "uuid": "28f9e2d3954c4c8f822a24cee051fa6e",
+          "itemId": "6aede7f80d6d8715ffecbd7d",
+          "type": "employee",
+          "x": 40.54,
+          "y": 32.26,
+          "z": 143.05,
+          "note": "Tarbank大楼二楼，门口正对面的房间右边的椅子上"
+        }
+      ]
+    },
+    "56f40101d2720b2a4d8b45d6": {
+      "key": "customs",
+      "name": "海关",
+      "points": [
+        {
+          "uuid": "126dc3b858bc44ebb490f91871147ff3",
+          "itemId": "6aede7f3179ad57c2e08dc67",
+          "type": "finances",
+          "x": 89.51,
+          "y": 8.57,
+          "z": -54.03,
+          "note": "公司主管办公室，保险箱上"
+        },
+        {
+          "uuid": "d61afbce80b8461c8793ffac4a91b7f0",
+          "itemId": "6aede7f3179ad57c2e08dc67",
+          "type": "finances",
+          "x": 68.43,
+          "y": 9.1,
+          "z": -64.15,
+          "note": ""
+        },
+        {
+          "uuid": "e82c20d72382442d9c8e4d10f75203be",
+          "itemId": "6aede7f52510c33996f99bd6",
+          "type": "project",
+          "x": 225.37,
+          "y": 3.25,
+          "z": 139.04,
+          "note": "海关二层宿舍207"
+        }
+      ]
+    },
+    "55f2d3fd4bdc2d5f408b4567": {
+      "key": "factory",
+      "name": "工厂",
+      "points": [
+        {
+          "uuid": "8fbfbbfce28d43e2974b261e87f6ce28",
+          "itemId": "6aede7f6c40bc141ae6e05f8",
+          "type": "blueprints",
+          "x": 31.7,
+          "y": 1.45,
+          "z": 17.62,
+          "note": "一楼厨房走廊"
+        },
+        {
+          "uuid": "80f6866724d44ac89b0b0d53fec2d419",
+          "itemId": "6aede7f52510c33996f99bd6",
+          "type": "project",
+          "x": 26.24,
+          "y": 9.35,
+          "z": 35.01,
+          "note": "工厂西侧三楼走廊文件柜"
+        },
+        {
+          "uuid": "b110ce1a0ddc4674b2aba7818480d21a",
+          "itemId": "6aede7f52510c33996f99bd6",
+          "type": "project",
+          "x": 12.26,
+          "y": 9.32,
+          "z": 38.13,
+          "note": "工厂三楼主办公室东南角"
+        },
+        {
+          "uuid": "e3fb03c9c2c145d2be50f6c1e4a22c54",
+          "itemId": "6aede7f52510c33996f99bd6",
+          "type": "project",
+          "x": 29.6,
+          "y": 1.52,
+          "z": -34.26,
+          "note": "工厂医疗楼一楼主门最里面的蓝色柜子"
+        },
+        {
+          "uuid": "221e86337ba847208c91723a565abd94",
+          "itemId": "6aede7f6c40bc141ae6e05f8",
+          "type": "blueprints",
+          "x": 20.82,
+          "y": 9.46,
+          "z": 39.94,
+          "note": "办公楼三楼保险箱旁边抽屉里"
+        },
+        {
+          "uuid": "11ae365bb8d44164a3d49b84a24c5323",
+          "itemId": "6aede7f52510c33996f99bd6",
+          "type": "project",
+          "x": 27.41,
+          "y": 2.38,
+          "z": 41.77,
+          "note": "工厂转移森林踹门房间桌子上"
+        },
+        {
+          "uuid": "726ff266f1bd484a801bf94def958c6e",
+          "itemId": "6aede7f6c40bc141ae6e05f8",
+          "type": "blueprints",
+          "x": 13.01,
+          "y": 2.32,
+          "z": 39.09,
+          "note": "工厂办公楼一楼保险旁边抽屉里"
+        },
+        {
+          "uuid": "2a701e3f2a0a4a7ebbf8aeff521fba5f",
+          "itemId": "6aede7f52510c33996f99bd6",
+          "type": "project",
+          "x": 18.61,
+          "y": 5.98,
+          "z": 47,
+          "note": ""
+        },
+        {
+          "uuid": "13a2708346fa43189edbf04001b1e621",
+          "itemId": "6aede7f52510c33996f99bd6",
+          "type": "project",
+          "x": 12.79,
+          "y": 8.88,
+          "z": 41.01,
+          "note": "三楼主办公室，靠南侧零乱的书堆和抽屉边的地上"
+        },
+        {
+          "uuid": "7f13d97daadf41dc81624aefa733404e",
+          "itemId": "6aede7f6c40bc141ae6e05f8",
+          "type": "blueprints",
+          "x": 36.05,
+          "y": 1.39,
+          "z": -34.87,
+          "note": "医疗楼，北侧进门后左转最里面房间门口柜子边"
+        },
+        {
+          "uuid": "1998e8de60b6454aaeaa1faf5692b2ed",
+          "itemId": "6aede7f6c40bc141ae6e05f8",
+          "type": "blueprints",
+          "x": 68.62,
+          "y": 1.53,
+          "z": -21.67,
+          "note": "1号门，地图北侧长廊有头盔的木箱子上"
+        },
+        {
+          "uuid": "fa75b3bab2c241bfba8f8b45f236403c",
+          "itemId": "6aede7f6c40bc141ae6e05f8",
+          "type": "blueprints",
+          "x": 46.77,
+          "y": 1.65,
+          "z": -45.91,
+          "note": ""
+        },
+        {
+          "uuid": "3c7ed8f37fcd473cb497f75319d25159",
+          "itemId": "6aede7f6c40bc141ae6e05f8",
+          "type": "blueprints",
+          "x": 33.59,
+          "y": 1.42,
+          "z": -35.11,
+          "note": ""
+        },
+        {
+          "uuid": "3243d9e7bf2b413786003314c879cd6b",
+          "itemId": "6aede7f6c40bc141ae6e05f8",
+          "type": "blueprints",
+          "x": -15.92,
+          "y": 1.55,
+          "z": -25.99,
+          "note": ""
+        }
+      ]
+    },
+    "5714dbc024597771384a510d": {
+      "key": "interchange",
+      "name": "立交桥",
+      "points": [
+        {
+          "uuid": "09dbbe50b0df4b7580a76b05790810cd",
+          "itemId": "6aede7f3179ad57c2e08dc67",
+          "type": "finances",
+          "x": -359.2,
+          "y": 24.38,
+          "z": -43.22,
+          "note": ""
+        },
+        {
+          "uuid": "9c89be059c6241929c8641b01dd1bb0c",
+          "itemId": "6aede7f459cabf487f9259ad",
+          "type": "pmc",
+          "x": 59.65,
+          "y": -4.97,
+          "z": 102.5,
+          "note": "SCAV检查站围墙撤离点旁边的小楼的桌子里。"
+        },
+        {
+          "uuid": "c41f293e41134329a46f9aa42da5095a",
+          "itemId": "6aede7f459cabf487f9259ad",
+          "type": "pmc",
+          "x": -9.21,
+          "y": 23.85,
+          "z": 196.32,
+          "note": "雷达站2办公室。"
+        },
+        {
+          "uuid": "bed463f0bc0b4ccba4dcd65d9333e7d1",
+          "itemId": "6aede7f52510c33996f99bd6",
+          "type": "project",
+          "x": -3.7,
+          "y": 23.73,
+          "z": 175.46,
+          "note": "雷达站2楼办公室。"
+        }
+      ]
+    },
+    "5b0fc42d86f7744a585f9105": {
+      "key": "the-lab",
+      "name": "实验室",
+      "points": [
+        {
+          "uuid": "0b56271ad9d141bc90738aba1f038b00",
+          "itemId": "6aede7f80d6d8715ffecbd7d",
+          "type": "employee",
+          "x": -215.61,
+          "y": 5.51,
+          "z": -381.98,
+          "note": ""
+        },
+        {
+          "uuid": "280183da9a18407baf5117e21c2e43e4",
+          "itemId": "6aede7f80d6d8715ffecbd7d",
+          "type": "employee",
+          "x": -132.59,
+          "y": 5.47,
+          "z": -377.52,
+          "note": "绿卡最里面的电脑旁"
+        },
+        {
+          "uuid": "2238bfdd66a8473f90dbdc514004e5a8",
+          "itemId": "6aede7f95a386fe500765966",
+          "type": "medical",
+          "x": -251.58,
+          "y": 5.57,
+          "z": -368.38,
+          "note": "新黑卡外办公桌旁的书架上"
+        },
+        {
+          "uuid": "8e26212c8a584d2da9844c1ea5dd1435",
+          "itemId": "6aede7f95a386fe500765966",
+          "type": "medical",
+          "x": -267.74,
+          "y": 5.59,
+          "z": -326.28,
+          "note": "红卡外走廊最里面的桌子上，电脑旁"
+        },
+        {
+          "uuid": "e5e2a3fc07ab44ea903e81af408e28ad",
+          "itemId": "6aede7f80d6d8715ffecbd7d",
+          "type": "employee",
+          "x": -87.05,
+          "y": 1.49,
+          "z": -431.38,
+          "note": "生活区最内房间，中间桌子"
+        },
+        {
+          "uuid": "6a3c7386a8f5443e94d070c6b13a3d42",
+          "itemId": "6aede7f95a386fe500765966",
+          "type": "medical",
+          "x": -187.21,
+          "y": 4.99,
+          "z": -408.18,
+          "note": "玻璃办茶几"
+        },
+        {
+          "uuid": "167ff11bc68e4498bee3e5dcb7b542d5",
+          "itemId": "6aede7f95a386fe500765966",
+          "type": "medical",
+          "x": -265.27,
+          "y": 5.54,
+          "z": -370.72,
+          "note": "黑卡房外会议桌"
+        },
+        {
+          "uuid": "2b71b6de02a44685a3e0b26d955a54c1",
+          "itemId": "6aede7f80d6d8715ffecbd7d",
+          "type": "employee",
+          "x": -119.27,
+          "y": 1.48,
+          "z": -444.45,
+          "note": ""
+        },
+        {
+          "uuid": "7aef7525b2354e49923c9028929ddb2f",
+          "itemId": "6aede7f95a386fe500765966",
+          "type": "medical",
+          "x": -133.51,
+          "y": 1.45,
+          "z": -411.19,
+          "note": "蓝卡房外医生桌子"
+        },
+        {
+          "uuid": "dab7867d18034e5a88cd4b1f79ca1411",
+          "itemId": "6aede7f80d6d8715ffecbd7d",
+          "type": "employee",
+          "x": -137.32,
+          "y": 0.75,
+          "z": -401.64,
+          "note": "蓝卡房，里卧床边"
+        },
+        {
+          "uuid": "bd9867c16e374b71b52854803499f333",
+          "itemId": "6aede7f80d6d8715ffecbd7d",
+          "type": "employee",
+          "x": -232.89,
+          "y": 5.62,
+          "z": -311.67,
+          "note": "餐厅靠窗桌子上"
+        },
+        {
+          "uuid": "61b7190e2159411c8c826b22c92107b8",
+          "itemId": "6aede7f80d6d8715ffecbd7d",
+          "type": "employee",
+          "x": -256.82,
+          "y": 1.46,
+          "z": -322.61,
+          "note": "宿舍1楼"
+        },
+        {
+          "uuid": "42f1f801220149dc963aef534dc0ade8",
+          "itemId": "6aede7f80d6d8715ffecbd7d",
+          "type": "employee",
+          "x": -134.18,
+          "y": 1.47,
+          "z": -397.28,
+          "note": "蓝卡里面房间架子上"
+        },
+        {
+          "uuid": "6aa0ae2065cf400e8af13e6bf7827f2b",
+          "itemId": "6aede7f95a386fe500765966",
+          "type": "medical",
+          "x": -124.54,
+          "y": 5.63,
+          "z": -393.22,
+          "note": "蓝旋二楼上来，右手边第二个门，进门左手边台子上"
+        },
+        {
+          "uuid": "7904e1c2599d401daa8ef713b6e5f109",
+          "itemId": "6aede7f80d6d8715ffecbd7d",
+          "type": "employee",
+          "x": -229.38,
+          "y": 5.48,
+          "z": -344.98,
+          "note": "猫雕办桌子上"
+        },
+        {
+          "uuid": "17f02f0c69b54749bea6d36228022835",
+          "itemId": "6aede7f80d6d8715ffecbd7d",
+          "type": "employee",
+          "x": -230.27,
+          "y": 5.49,
+          "z": -340.63,
+          "note": "猫雕办电脑旁边"
+        },
+        {
+          "uuid": "00b008c2f210454a9dbcd8c338f45f99",
+          "itemId": "6aede7f95a386fe500765966",
+          "type": "medical",
+          "x": -172.1,
+          "y": 5.67,
+          "z": -284.57,
+          "note": "控制室书架"
+        }
+      ]
+    },
+    "5704e4dad2720bb55b8b4567": {
+      "key": "lighthouse",
+      "name": "灯塔",
+      "points": [
+        {
+          "uuid": "bbfeebab43984d4f96ab939aa1b808ca",
+          "itemId": "6aede7f459cabf487f9259ad",
+          "type": "pmc",
+          "x": 93.38,
+          "y": 6.13,
+          "z": -772.02,
+          "note": ""
+        }
+      ]
+    },
+    "5704e5fad2720bc05b8b4567": {
+      "key": "reserve",
+      "name": "储备站",
+      "points": [
+        {
+          "uuid": "c05671057e624ccd8511cf2997d9a5b5",
+          "itemId": "6aede7f459cabf487f9259ad",
+          "type": "pmc",
+          "x": 80.55,
+          "y": 0.22,
+          "z": -13.97,
+          "note": ""
+        }
+      ]
+    },
+    "5704e554d2720bac5b8b456e": {
+      "key": "shoreline",
+      "name": "海岸线",
+      "points": [
+        {
+          "uuid": "df59ed9ef01b4dc68e5876ee2b37928c",
+          "itemId": "6aede7f7493dd60fdd6aec84",
+          "type": "test",
+          "x": -318.06,
+          "y": -3.64,
+          "z": -154.4,
+          "note": "UN箱子中间"
+        }
+      ]
+    },
+    "5704e3c2d2720bac5b8b4567": {
+      "key": "woods",
+      "name": "森林",
+      "points": [
+        {
+          "uuid": "ff31e01be9cd4fd69de3a658ba67d390",
+          "itemId": "6aede7f7493dd60fdd6aec84",
+          "type": "test",
+          "x": 241.1,
+          "y": -0.7,
+          "z": -80.63,
+          "note": "usec检查站小厕所"
+        },
+        {
+          "uuid": "6b6b3dacc9bb477f9c086c5708b539ed",
+          "itemId": "6aede7f7493dd60fdd6aec84",
+          "type": "test",
+          "x": -198.09,
+          "y": 0.67,
+          "z": 174.62,
+          "note": "un营地机头一侧木箱子上"
+        },
+        {
+          "uuid": "f84fa46022604dd492d2e5ad6f1dbda1",
+          "itemId": "6aede7fa93dc8cb89cdfb5df",
+          "type": "technical",
+          "x": -434.04,
+          "y": 16.56,
+          "z": -436.43,
+          "note": "UN营地帐篷里面"
+        },
+        {
+          "uuid": "155a9f23f4f54083af6702368221f5d0",
+          "itemId": "6aede7f7493dd60fdd6aec84",
+          "type": "test",
+          "x": 279.54,
+          "y": 24.29,
+          "z": -434.07,
+          "note": ""
+        },
+        {
+          "uuid": "5073de82257c4d6d9718ecab0b355d42",
+          "itemId": "6aede7f7493dd60fdd6aec84",
+          "type": "test",
+          "x": 58.27,
+          "y": -1.23,
+          "z": -50.31,
+          "note": ""
+        },
+        {
+          "uuid": "c61d8ef51dbd485b968f2116b65dd267",
+          "itemId": "6aede7fa93dc8cb89cdfb5df",
+          "type": "technical",
+          "x": -1.69,
+          "y": -0.14,
+          "z": -80.73,
+          "note": "森林锯木厂最外侧小屋"
+        },
+        {
+          "uuid": "e6edf1fa1b004a3c90d2f762fd925380",
+          "itemId": "6aede7f6c40bc141ae6e05f8",
+          "type": "blueprints",
+          "x": 33.41,
+          "y": 1.39,
+          "z": -35.15,
+          "note": "进门后第一层木柜子，右边上面"
+        },
+        {
+          "uuid": "74e0c6e8fe3f4bb1ba861d599d655066",
+          "itemId": "6aede7f52510c33996f99bd6",
+          "type": "project",
+          "x": 54.86,
+          "y": 1.46,
+          "z": 24.25,
+          "note": ""
+        },
+        {
+          "uuid": "aa21ce3064f84ff493c0f47b75674037",
+          "itemId": "6aede7f7493dd60fdd6aec84",
+          "type": "test",
+          "x": 282.74,
+          "y": 24.35,
+          "z": -516.42,
+          "note": ""
+        },
+        {
+          "uuid": "dfb899c97d1d4b4e94dc8308b75965f7",
+          "itemId": "6aede7f7493dd60fdd6aec84",
+          "type": "test",
+          "x": 239.13,
+          "y": -0.32,
+          "z": -71.4,
+          "note": "森林un检查点 柜子上面"
+        },
+        {
+          "uuid": "08ef5821dfad4610acaa8bafd0395cbc",
+          "itemId": "6aede7fa93dc8cb89cdfb5df",
+          "type": "technical",
+          "x": -209.76,
+          "y": -0.39,
+          "z": 218.56,
+          "note": ""
+        },
+        {
+          "uuid": "195cd4271f9345c380687c680e5feb79",
+          "itemId": "6aede7f7493dd60fdd6aec84",
+          "type": "test",
+          "x": -26.91,
+          "y": -2.13,
+          "z": 46.56,
+          "note": "伐木场小屋柜子上"
+        }
+      ]
+    }
+  },
+  "total": 63
+}

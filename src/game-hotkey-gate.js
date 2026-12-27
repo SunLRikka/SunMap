@@ -2,8 +2,12 @@
 
 const { normalizeAccelerator } = require('./hotkey');
 const aliases = {
-  NumpadAdd: 'numadd', NumpadSubtract: 'numsub',
-  Space: 'Space', Tab: 'Tab', Enter: 'Return', NumpadEnter: 'Return', Escape: 'Escape',
+  NumpadAdd: 'numadd', NumpadSubtract: 'numsub', NumpadMultiply: 'nummult', NumpadDivide: 'numdiv', NumpadDecimal: 'numdec',
+  // Num Lock 关闭时 uiohook 使用另一组扫描码，仍按物理键匹配。
+  NumpadInsert: 'num0', NumpadEnd: 'num1', NumpadArrowDown: 'num2', NumpadPageDown: 'num3',
+  NumpadArrowLeft: 'num4', NumpadArrowRight: 'num6', NumpadHome: 'num7', NumpadArrowUp: 'num8',
+  NumpadPageUp: 'num9', NumpadDelete: 'numdec',
+  Space: 'Space', Tab: 'Tab', Enter: 'Return', NumpadEnter: 'numenter', Escape: 'Escape',
   Backspace: 'Backspace', Delete: 'Delete', Insert: 'Insert', Home: 'Home', End: 'End',
   PageUp: 'PageUp', PageDown: 'PageDown', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right',
   PrintScreen: 'PrintScreen', CapsLock: 'Capslock', NumLock: 'Numlock', ScrollLock: 'Scrolllock',
@@ -48,6 +52,7 @@ function hookKeyMap(keys) {
 
 function useSystemHotkey(_name, accel) {
   const identity = shortcutIdentity(accel);
+  if (identity.split('+').at(-1).startsWith('num')) return false;
   return identity.includes('+') || /^F(?:[1-9]|1\d|2[0-4])$/.test(identity);
 }
 
@@ -59,7 +64,7 @@ function systemVariants(accel) {
 }
 
 /** 系统热键覆盖桌面；本应用有焦点时交还给 DOM，以便输入框和录入器收到原始按键。 */
-function createSystemHotkeyGate({ appFocused, list, register, unregister, report = () => {} }) {
+function createSystemHotkeyGate({ appFocused, list, register, unregister, report = () => {}, recovered = () => {} }) {
   const live = new Map();
   const retryAt = new Map();
   let stopped = false;
@@ -102,6 +107,7 @@ function createSystemHotkeyGate({ appFocused, list, register, unregister, report
       }
       if (item.registered.length) {
         live.set(name, item);
+        recovered(name, binding.accel);
         retryAt.delete(name);
       } else {
         retryAt.set(name, Date.now() + 5000);

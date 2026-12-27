@@ -61,7 +61,7 @@ function taskDemands(tasks, itemId, summaryRows, options) {
   const { byItem, byId, byName } = demandIndex(tasks);
   const rows = new Map(), groups = new Map();
   function put(task, type, count, fir, group) {
-    if (!task || done.has(task.id) || !taskAllowed(task, options)) return;
+    if (!task || done.has(task.id) || (options.accepted ? !options.accepted.has(task.id) : !taskAllowed(task, options))) return;
     const old = rows.get(task.id);
     if (old && rank[old.category] > rank[type]) return;
     rows.set(task.id, { name: task.name, questId: task.id, count, fir, category: type, ...(group ? { anyItem: group } : {}),
@@ -114,4 +114,19 @@ function fleaAccess(item, pmcLevel, hasNeeds, mode) {
   return { buy, list, blocked, shared: !!buy && !item.minFleaSell, locked, protect: !!hasNeeds && locked };
 }
 
-module.exports = { taskDemands, fleaAccess, anyItemGroup };
+// 共享快照仅含当前已接任务和不可用目标，不能套用查询者的阵营、版本、库存和上交数量。
+function peerTaskDemands(tasks, itemId, room, display) {
+  if (!display?.peers || room?.status !== 'online') return [];
+  const rows = [];
+  for (const peer of room.peers || []) {
+    const ids = room.quests?.[peer.id];
+    if (!Array.isArray(ids) || !ids.length) continue;
+    const matches = taskDemands(tasks, itemId, [], { accepted: new Set(ids), done: new Set(),
+      completed: new Set(peer.plan?.hidden), submitted: {}, showEasyFir: display.easyFir });
+    for (const row of matches) rows.push({ ...row, kind: 'task', peer: true,
+      text: (peer.nick || '队友') + ' · ' + row.name });
+  }
+  return rows;
+}
+
+module.exports = { peerTaskDemands, taskDemands, fleaAccess, anyItemGroup };
