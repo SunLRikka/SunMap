@@ -344,11 +344,7 @@ function centerOnMap(scaleOverride) {
 
 let fallbackConfig;
 
-const guidePanel = document.getElementById('mini-guide');
-const guideImage = document.getElementById('mini-guide-image');
 const guideMarker = document.getElementById('mini-guide-marker');
-const guideControls = document.getElementById('mini-guide-controls');
-const guideEmpty = document.getElementById('mini-guide-empty');
 let activeGuide;
 function drawGuideMarker() {
   guideMarker.hidden = !activeGuide || activeGuide.mapId !== view.detail?.id || !view.proj;
@@ -361,43 +357,11 @@ function drawGuideMarker() {
   guideMarker.style.left = edge.x + 'px';
   guideMarker.style.top = edge.y + 'px';
 }
-guideControls.addEventListener('click', e => {
-  const button = e.target.closest('button');
-  if (button && !button.disabled && activeGuide) api.miniGuideCommand(button.dataset.command, activeGuide.spawnKey, activeGuide.epoch);
-});
 function renderRadarGuide(state) {
   const guide = state.miniGuide;
-  const config = state.config || {};
-  guidePanel.hidden = !guide || !state.position || guide.mapId !== state.mapId || guide.epoch !== state.questEpoch ||
-    state.raidRole === 'scav' || !config.miniSpawnGuide;
-  activeGuide = guidePanel.hidden ? null : guide;
+  activeGuide = guide && state.position && guide.mapId === state.mapId && guide.epoch === state.questEpoch &&
+    state.raidRole !== 'scav' && state.config?.miniSpawnGuide ? guide : null;
   guideMarker.hidden = true;
-  if (!activeGuide) return;
-  guidePanel.dataset.position = config.miniGuidePosition || 'top';
-  guidePanel.style.setProperty('--guide-width', (config.miniGuideSize || 78) + '%');
-  if (guideImage.getAttribute('src') !== guide.src) {
-    guideImage.hidden = guideEmpty.hidden = true;
-    if (!guide.src) {
-      guideImage.removeAttribute('src');
-    } else {
-      guideImage.onload = guideImage.onerror = () => {
-        if (guideImage.getAttribute('src') !== guide.src || !guideImage.complete) return;
-        guideImage.hidden = !guideImage.naturalWidth;
-        guideEmpty.hidden = !guideImage.hidden;
-      };
-      guideImage.src = guide.src;
-    }
-  }
-  if (!guide.src) { guideImage.hidden = true; guideEmpty.hidden = false; }
-  const label = document.getElementById('mini-guide-label');
-  label.title = label.textContent = guide.label;
-  document.getElementById('mini-guide-info').textContent = guide.meters + 'm ' + guide.index + '/' + guide.count;
-  for (const button of guideControls.children) {
-    button.hidden = config[button.dataset.setting] === false;
-    button.disabled = button.dataset.command === 'guide-point' ? !guide.multiple :
-      button.dataset.command !== 'guide-inspect' && guide.count < 2;
-  }
-  guideControls.hidden = !guideControls.querySelector('button:not([hidden])');
 }
 
 async function applyState(s, superseded) {
@@ -754,7 +718,7 @@ function endMapPan(e) {
 document.body.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
   // 右下角"锁 / 解锁"小条照旧可点；点击穿透状态下不接管鼠标
-  if (e.target instanceof Element && e.target.closest('#mini-lockbar, #mini-guide-controls')) return;
+  if (e.target instanceof Element && e.target.closest('#mini-lockbar')) return;
   if (clickThrough) return;
   e.preventDefault();
   api.miniPing();

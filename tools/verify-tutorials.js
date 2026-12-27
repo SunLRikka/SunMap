@@ -64,6 +64,8 @@ async function run() {
       await screenshot(ws, path.join(dir, name + '.png'), 6500);
     };
     await size(1920,1080);
+    // 调试目标会先于 HTML 就绪，等文档解析完成再安装选择器，避免首次轮询读到空节点。
+    await ready('document.readyState !== "loading" && !!document.getElementById("game-input-setup")');
     await ev('window.el = s => document.querySelector(s); window.all = s => [...document.querySelectorAll(s)]');
     await ready('el("#game-input-setup").open && el("#setup-readable").classList.contains("ready") && window.__quest?.dump');
     await snap('setup','#game-input-setup');
@@ -82,6 +84,42 @@ async function run() {
     await snap('located','#st-shot');
     await click('#tutorial-entry');
     await snap('lessons','#tutorial-dialog');
+    assert.ok(await ev('el("#tutorial-dialog").offsetWidth >= 1200 && el("#tutorial-dialog").offsetHeight >= 800'));
+    const stableSteps = async (width, height, scale) => {
+      await size(width, height, scale);
+      await click('#lesson-tasks');
+      const result = await ev(`(async () => {
+        const bounds = () => {
+          const button = el('#tutorial-detail .learn-buttons button:last-child');
+          const r = button.getBoundingClientRect();
+          return [r.x, r.y, r.width, r.height, document.elementFromPoint(r.x+r.width/2, r.y+r.height/2) === button];
+        };
+        const samples = [];
+        let steps = 0;
+        while (steps < 12) {
+          samples.push(bounds());
+          await el('.learn-shot').decode();
+          const page = el('.learn-page');
+          page.scrollTop = page.scrollHeight;
+          samples.push(bounds());
+          const next = el('#tutorial-detail .learn-buttons button:last-child');
+          if (next.textContent !== '下一步') break;
+          next.click();
+          steps++;
+        }
+        for (let i = 0; i < steps; ++i) el('#tutorial-detail .learn-buttons button:nth-child(3)').click();
+        return { samples, steps };
+      })()`);
+      assert.ok(result.steps >= 3 && result.steps < 12);
+      for (const sample of result.samples) {
+        assert.equal(sample[4], true, '下一步按钮可点击 ' + width);
+        assert.deepEqual(sample, result.samples[0], '下一步按钮固定 ' + width);
+      }
+      await click('#tutorial-detail .learn-buttons button:first-child');
+    };
+    await stableSteps(550,500,1.25);
+    await stableSteps(820,650,1.25);
+    await stableSteps(1920,1080,1);
     for (const id of ['setup','tasks','scan','carry','story','price']) {
       await click('#lesson-' + id);
       await ready('el(".learn-shot").naturalWidth > 0');
@@ -89,12 +127,26 @@ async function run() {
       if (id === 'tasks') await snap('lesson','#tutorial-dialog');
       await click('#tutorial-detail .learn-buttons button:first-child');
     }
+    const tourBounds = async () => {
+      const stats = await ev(`(() => {
+        const next = el('.learn-tip .learn-primary'), copy = el('.learn-copy'), ring = el('.learn-ring');
+        const r = next.getBoundingClientRect(), text = copy.getBoundingClientRect(), focus = ring.getBoundingClientRect();
+        const overlaps = a => a.left < focus.right && a.right > focus.left && a.top < focus.bottom && a.bottom > focus.top;
+        return { rect:[r.x,r.y,r.width,r.height], clickable:document.elementFromPoint(r.x + r.width/2,r.y + r.height/2) === next,
+          blocked:!ring.hidden && (overlaps(text) || overlaps(el('.learn-tip').getBoundingClientRect())),
+          visible:copy.contains(document.elementFromPoint(text.x + text.width/2,text.y + text.height/2)) };
+      })()`);
+      assert.ok(stats.clickable && !stats.blocked && stats.visible, JSON.stringify(stats));
+      return stats.rect;
+    };
     await click('#lesson-tasks');
     await click('#tutorial-detail .learn-primary');
     await ready('!!el(".learn-tip") && !el(".learn-ring").hidden');
+    const taskButtons = await tourBounds();
     await snap('guide','#quest-q');
     await ev("el('#quest-q').value='油料快车'; for (const type of ['input','change']) el('#quest-q').dispatchEvent(new Event(type,{bubbles:true}))");
     await ready('el(".learn-tip")?.dataset.step === "1"');
+    assert.deepEqual(await tourBounds(), taskButtons);
     await click('.learn-tip button:first-child');
     assert.equal(await ev('el(".learn-tip").dataset.step'), '0');
     await click('.learn-tip .learn-primary');
@@ -143,6 +195,16 @@ async function run() {
     await ready('!el("#quest-shot-dialog").open');
     await click('#btn-settings');
     await click('[data-settings-page="general"]');
+    // 两次手动检查之间目录和键位均未变化，第二次仍应覆盖之前的提示。
+    for (let i = 0; i < 2; ++i) {
+      assert.ok(await ev(`(() => {
+        el('#set-game-input-status').textContent = '';
+        const button = el('#set-check-game-input');
+        button.click();
+        return button.disabled && el('#set-game-input-status').textContent.includes('正在');
+      })()`));
+      await ready('!el("#set-check-game-input").disabled && /检查完成.*日志目录 ✓ 可读取.*截图目录 ✓ 可读取.*截图键 PrintScreen/.test(el("#set-game-input-status").textContent)');
+    }
     await snap('price','#set-features');
     await click('[data-settings-page="room"]');
     await snap('room','[data-settings-panel="room"]');
@@ -160,12 +222,14 @@ async function run() {
       await click('#lesson-' + id);
       await click('#tutorial-detail .learn-primary');
       await ready('el(".learn-tip")?.dataset.lesson === "' + id + '" && !el(".learn-ring").hidden');
+      const buttons = await tourBounds();
       if (id === 'carry') await ev('el("#map-select").dispatchEvent(new Event("change",{bubbles:true}))');
       else if (id === 'setup') {
         assert.ok(await ev('el("#setup-coordinate").classList.contains("ready")'));
         await click('.learn-tip .learn-primary');
       } else await click(selector);
       await ready('el(".learn-tip")?.dataset.step === "1"');
+      assert.deepEqual(await tourBounds(), buttons);
       await ev('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}))');
       assert.ok(await ev('!el(".learn-ring") && !el(".learn-tip")'));
     };

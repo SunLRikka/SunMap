@@ -14,6 +14,27 @@ function keyLabel(code) {
   return (code || '').replace(/^(?:Key|Digit)/, '').replace(/^Numpad/, '小键盘 ');
 }
 
+function healthText(next) {
+  return [
+    `日志目录 ${statusText[next.logs.status]}`,
+    `截图目录 ${statusText[next.shots.status]}`,
+    next.key ? `截图键 ${keyLabel(next.key)}` : '截图键待确认（默认 PrintScreen）',
+  ].join(' · ');
+}
+
+export function describeInputCheck(next, draft, watching) {
+  for (const name of ['logs', 'shots']) {
+    const issue = draft[name] && directoryError(name, draft[name]);
+    if (issue) return issue;
+    if (!next || draft[name] !== next[name].path) return '目录已变更，请核对当前路径后重新检查。';
+  }
+  if (draft.key && draft.key !== next.key) return '截图键尚未保存，请点击「确认截图键」后重新检查。';
+  const checks = [healthText(next)];
+  if (next.shots.status === 'ok') checks.push(watching ? '截图监听中' : '等待截图监听');
+  checks.push(next.key ? '请核对游戏内截图键是否相同' : '请捕获并确认游戏内截图键');
+  return checks.join(' · ');
+}
+
 function showKey(input, code) {
   input.dataset.code = code || '';
   input.value = keyLabel(code);
@@ -130,11 +151,7 @@ export function initGameInputUI({ api, openSettings, openDir, getConfig, openRoo
       showKey(setupKey, saved);
     }
     healthSignature = signature;
-    $('set-game-input-status').textContent = [
-      `日志目录 ${statusText[next.logs.status]}`,
-      `截图目录 ${statusText[next.shots.status]}`,
-      next.key ? `截图键 ${keyLabel(next.key)}` : '截图键待确认（默认 PrintScreen）',
-    ].join(' · ');
+    $('set-game-input-status').textContent = healthText(next);
 
     const invalid = [];
     if (next.logs.status !== 'ok') invalid.push(`日志目录${next.logs.status === 'unreadable' ? '无法读取' : '未找到'}`);
@@ -237,7 +254,27 @@ export function initGameInputUI({ api, openSettings, openDir, getConfig, openRoo
     dismissed = noticeSignature;
     banner.classList.add('hidden');
   };
-  $('set-check-game-input').onclick = () => check().catch(problem => { $('set-game-input-status').textContent = problem.message; });
+  const checkButton = $('set-check-game-input');
+  checkButton.onclick = async () => {
+    const status = $('set-game-input-status');
+    const title = checkButton.textContent;
+    checkButton.disabled = true;
+    checkButton.textContent = '检查中…';
+    status.textContent = '正在读取日志目录、截图目录和已保存的截图键…';
+    try {
+      const next = await api.checkGameInput();
+      update(next);
+      // 后台巡检会跳过相同快照，手动检查仍需明确回执，并避免把旧目录的结果报给尚未保存的新路径。
+      const result = describeInputCheck(next, { logs: $('set-logs').value.trim(),
+        shots: $('set-shots').value.trim(), key: key.dataset.code }, watching);
+      status.textContent = '检查完成 ' + new Date().toLocaleTimeString('zh-CN', { hour12: false }) + ' · ' + result;
+    } catch (problem) {
+      status.textContent = '检查失败，请重试。' + (problem.message || '');
+    } finally {
+      checkButton.textContent = title;
+      checkButton.disabled = false;
+    }
+  };
   $('set-open-game-setup').onclick = async () => {
     const status = $('set-game-input-status');
     try {
@@ -288,6 +325,7 @@ export function initGameInputUI({ api, openSettings, openDir, getConfig, openRoo
       });
       $('set-logs').value = health?.logs.path ?? config.logsPath ?? '';
       $('set-shots').value = health?.shots.path ?? config.screenshotsPath ?? '';
+      if (health) $('set-game-input-status').textContent = healthText(health);
       void check().catch(() => {});
     },
   };

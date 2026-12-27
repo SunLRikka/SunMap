@@ -38,6 +38,25 @@ async function run() {
       window.el = selector => document.querySelector(selector); window.all = selector => [...document.querySelectorAll(selector)];
       api.selectMap({id: spots[0].map})`);
     await ready('__view.detail?.id === spots[0].map', '街区未就绪');
+    // 真实任务卡的跨图链接、库存覆盖与窄栏 CSS 需要一起验，避免快照中有图但点不开。
+    await ev('window.openTaskCard = id => __view.onQuestClick({ id }, null)');
+    await ev("openTaskCard('6afff81825e7cd0e1237ebb5')");
+    await ready('el("#info-card h4")?.textContent.includes("撤退失败") && all("#info-card img[data-shot]").length === 3', '缺少储备站三处攻略');
+    assert.equal(await ev('all("#info-card a[data-map]").filter(a => a.hasAttribute("href")).length'), 3);
+    await ev("openTaskCard('6b23950e626dbe7e720e00a7')");
+    assert.ok(await ev('el("#info-card .qg-src").textContent.includes("暂用") && all("[data-task-wiki] button").every(b=>b.textContent.includes("分类"))'));
+    await ev("openTaskCard('5c51aac186f77432ea65c552')");
+    await ready('el("#info-card").textContent.includes("女武神海报") && el("#info-card").textContent.includes("Vvedenskaya poster")', '收藏家缺失海报');
+    await ev("openTaskCard('6a88255e8636c03a2d09ba37')");
+    await ready('all("#info-card [data-key-info]").length === 6', '六把符号钥匙未分行');
+    assert.ok(await ev(`(() => {
+      const keys = all('#info-card [data-key-info]');
+      return new Set(keys.map(k => k.offsetTop)).size === 6 && keys.every(k => k.scrollWidth <= k.clientWidth + 1)
+        && keys.filter(k => k.textContent.includes('3 选 1')).length === 3
+        && keys.filter(k => k.textContent.includes('2 选 1')).length === 2;
+    })()`));
+    await ev('el("#info-close").click()');
+    console.log('PASS 新任务三处图文、圣诞晚餐暂用资料与六把符号钥匙分组');
     await ready('all(".quest-mark-layer .quest-spot").length === 8', '地图应绘制八个点');
     await ev('all(".quest-mark-layer .quest-spot")[1].dispatchEvent(new MouseEvent("click",{bubbles:true}))');
     await ready('all(".quest-point-strip button").length === 8', '导航栏应有八个点');
@@ -95,48 +114,59 @@ async function run() {
     const spot = await ev('(({x,y,z}) => ({x,y,z}))(spots[0])');
     writeShot(profile.shots, spot);
     await ready('api.getState().then(s => !!s.miniGuide?.src)', '近点没有对应攻略图');
-    const showing = 'document.querySelector("#mini-guide").hidden === false && document.querySelector("#mini-guide-image").naturalWidth > 0';
-    assert.ok(await waitFor(() => radar(showing)), '攻略图片加载失败');
+    const guidePage = await waitForTarget(port, t => t.url === 'app://renderer/radar-guide.html');
+    assert.ok(guidePage, '攻略图子窗未创建');
+    const photo = expr => evaluate(guidePage.webSocketDebuggerUrl, expr);
+    const showing = '!document.hidden && !document.querySelector("#mini-guide").hidden && document.querySelector("#mini-guide-image").naturalWidth > 0';
+    if (!await waitFor(() => photo(showing))) {
+      console.error('实图窗口状态', await photo(`({ hidden:document.hidden, ready:document.readyState,
+        bounds:[innerWidth,innerHeight], panel:document.querySelector('#mini-guide')?.hidden,
+        src:document.querySelector('img')?.src, label:document.querySelector('#mini-guide-label')?.textContent,
+        loaded:document.querySelector('img')?.naturalWidth, preload:typeof window.api?.onMiniGuideCard })`));
+      console.error(profile.read('electron.log').split('\n').filter(l => /error|guide/i.test(l)).slice(-5).join('\n'));
+      assert.fail('攻略图片加载失败');
+    }
     assert.ok(await radar('!document.querySelector("#mini-guide-marker").hidden'), '未绘制刷点位置');
-    for (const [miniSize, miniGuideSize, miniGuidePosition] of [[180,40,'left'], [180,88,'bottom'], [320,54,'top'], [320,78,'top']]) {
+    for (const [miniSize, miniGuideSize, miniGuidePosition] of [[180,40,'left'], [180,88,'bottom'], [320,54,'top'], [320,78,'top'], [320,180,'center'], [320,250,'right']]) {
       await ev('api.setConfig(' + JSON.stringify({miniSize,miniGuideSize,miniGuidePosition}) + ')');
-      assert.ok(await waitFor(() => radar(`(() => {
+      assert.ok(await waitFor(() => radar('Math.abs(innerWidth-' + miniSize + ')<=1')), '攻略图不能改变雷达本体宽度');
+      assert.ok(await waitFor(() => photo(`(() => {
         const panel = document.querySelector('#mini-guide');
         const rect = panel.getBoundingClientRect();
-        return Math.abs(innerWidth - ${miniSize}) <= 1 && Math.abs(rect.width / innerWidth - ${miniGuideSize}/100) < .01 &&
-          (${miniGuideSize} !== 78 || (rect.bottom <= innerHeight / 2 - 8 && panel.querySelector('img').clientWidth > 235)) &&
+        return Math.abs(rect.width - ${miniSize} * ${miniGuideSize}/100) <= 2 &&
           panel.dataset.position === '${miniGuidePosition}' && rect.top >= 0 && rect.bottom <= innerHeight &&
           rect.left >= 0 && rect.right <= innerWidth && panel.scrollWidth <= panel.clientWidth &&
+          panel.scrollHeight <= panel.clientHeight + 1 &&
           [...panel.querySelectorAll('button')].every(b => b.scrollWidth <= b.clientWidth && b.scrollHeight <= b.clientHeight);
       })()`)), '雷达边界尺寸裁剪了刷点提示 ' + [miniSize,miniGuideSize,miniGuidePosition].join('/'));
     }
     await ev("api.setConfig({miniGuidePosition:'right',miniGuideSize:65,miniGuidePrev:false,miniSpawnRadius:150})");
-    assert.ok(await waitFor(() => radar(`(() => {
+    assert.ok(await waitFor(() => photo(`(() => {
       const card = document.querySelector('#mini-guide'), rect = card.getBoundingClientRect();
-      return card.dataset.position === 'right' && Math.abs(rect.width / innerWidth - .65) < .01 &&
+      return card.dataset.position === 'right' && Math.abs(rect.width / 320 - .65) < .01 &&
         card.querySelector('[data-command=guide-prev]').hidden &&
         !card.querySelector('[data-command=guide-point]').disabled && card.scrollWidth <= card.clientWidth;
     })()`)), '攻略图位置、宽度、按钮未联动');
     await ev("api.setConfig({miniGuidePrev:true})");
-    assert.ok(await waitFor(() => radar("!!document.querySelector('[data-command=guide-prev]:enabled:not([hidden])')")),
+    assert.ok(await waitFor(() => photo("!!document.querySelector('[data-command=guide-prev]:enabled:not([hidden])')")),
       '上一图按钮没有恢复');
     const current = () => ev('api.getState().then(s => s.miniGuide?.spawnKey)');
     const first = await current();
     const index = () => ev('api.getState().then(s => s.miniGuide?.index)');
     const initial = await index();
-    await radar("document.querySelector('[data-command=guide-next]').click()");
+    await photo("document.querySelector('[data-command=guide-next]').click()");
     assert.ok(await waitFor(async () => (await index()) !== initial), '下一图未切换');
-    await radar("document.querySelector('[data-command=guide-prev]').click()");
+    await photo("document.querySelector('[data-command=guide-prev]').click()");
     assert.ok(await waitFor(async () => (await index()) === initial), '上一图未恢复');
-    await radar("document.querySelector('[data-command=guide-point]').click()");
+    await photo("document.querySelector('[data-command=guide-point]').click()");
     assert.ok(await waitFor(async () => { const key = await current(); return key && key !== first; }), '换点失败');
     const second = await current();
-    await radar("document.querySelector('[data-command=guide-inspect]').click()");
+    await photo("document.querySelector('[data-command=guide-inspect]').click()");
     assert.ok(await waitFor(async () => (await current()) !== second), '本局已搜未更新');
     assert.ok(await ev("task.objectives.every(o => !__quest.completedObjectives.has(o.id))"), '已搜不应完成任务');
     await ev("el('#raid-role').value = 'scav'; el('#raid-role').dispatchEvent(new Event('change'))");
     await ready("api.getState().then(s => s.raidRole === 'scav' && !s.miniGuide)", '手动 Scav 未生效');
-    assert.ok(await waitFor(() => radar('document.querySelector("#mini-guide").hidden')), 'Scav 仍显示 PMC 攻略图');
+    assert.ok(await waitFor(() => photo('document.hidden')), 'Scav 仍显示 PMC 攻略图');
     await ev("el('#raid-role').value = ''; el('#raid-role').dispatchEvent(new Event('change'))");
     await ready("api.getState().then(s => s.raidRole === 'pmc' && !s.raidRoleOverride)", '恢复自动身份失败');
     console.log('PASS 雷达刷点位置与图片、调整位置和宽度、隐藏按钮、换点、已搜和本局身份');

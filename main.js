@@ -3168,8 +3168,9 @@ function settingsDefaults() {
     followPlayer: true,
     alwaysShowImport: false,
     miniSpawnGuide: true,
-    miniGuidePosition: 'top',
-    miniGuideSize: 78,
+    miniGuidePosition: 'center',
+    miniGuideSize: 180,
+    miniGuideX: 0, miniGuideY: 0, miniGuideLayoutMigrated: true,
     miniGuideSizeMigrated: true,
     miniGuidePrev: true,
     miniGuideNext: true,
@@ -3221,6 +3222,7 @@ function settingsDefaults() {
     uiScale: 1,
     // 开始匹配自动打开地图、一局结束自动最小化（默认关：会动窗口，交给用户自己决定）
     nearbyReminders: true,
+    nearbyGuideSize: 560, nearbyGuidePosition: 'bottom-right', nearbyGuideX: 0, nearbyGuideY: 0,
     carryReminder: true,
     privateQuests: false,
     autoShowMap: true,
@@ -3401,8 +3403,12 @@ function loadSettings() {
   let merged = defaults;
   try {
     const raw = stripRetiredSettings(readJsonObject(SETTINGS_FILE));
-    // 旧版默认 54% 在 320px 雷达上只有 173px。保留用户另选的宽度，包括升级后手动调回 54%。
-    if (!raw.miniGuideSizeMigrated && raw.miniGuideSize === 54) raw.miniGuideSize = defaults.miniGuideSize;
+    // 仅升级旧出厂组合，保留用户选的宽度、位置及今后主动调回的小图。
+    if (!raw.miniGuideLayoutMigrated && (!raw.miniGuidePosition || raw.miniGuidePosition === 'top') &&
+        (raw.miniGuideSize == null || raw.miniGuideSize === 78 || (!raw.miniGuideSizeMigrated && raw.miniGuideSize === 54))) {
+      raw.miniGuideSize = defaults.miniGuideSize;
+      raw.miniGuidePosition = defaults.miniGuidePosition;
+    }
     // 仅迁移旧版默认键，升级后仍允许用户重新指定主键盘。
     if (!raw.miniSizeKeysMigrated) {
       if (raw.miniSizeUpHotkey === '=') raw.miniSizeUpHotkey = defaults.miniSizeUpHotkey;
@@ -3890,6 +3896,7 @@ function broadcast(patch) {
   const roomSnap = room ? room.snapshot() : null;
   for (const win of BrowserWindow.getAllWindows()) {
     if (win.isDestroyed()) continue;
+    win.guideCard?.update();
     const wc = win.webContents;
     const withConfig = configDirty || !configSentTo.has(wc);
     // 每个窗口一份 payload：带不带 config 可能不同（新窗口要补一次），
@@ -4925,6 +4932,7 @@ function setMiniAvoidance(mode) {
     miniWin.setOpacity(Math.max(.2, Math.min(1, Number(settings.miniOpacity) || .8)));
     applyMiniClickThrough();
   }
+  miniWin.guideCard?.update();
 }
 
 function exemptMiniAvoidance() {
@@ -5058,6 +5066,7 @@ function startMiniUnlockWatch() {
         // （Electron 的 setIgnoreMouseEvents 是全有或全无，无法做到"滚轮缩放可用
         //   但点击仍穿透"，所以这里以"点击穿透"为准，滚轮缩放交给未锁定时用。）
         miniWin.setIgnoreMouseEvents(!onBar, { forward: true });
+        miniWin.guideCard?.update();
         miniIgnoreMouse = !onBar;
         try { miniWin.webContents.send('mini:lock-hot', { near, onBar }); } catch {}
         miniLog(`lock bar near=${near} onBar=${onBar} -> mouse ${onBar ? 'interactive' : 'click-through'}`);
@@ -5078,6 +5087,7 @@ function applyMiniClickThrough() {
     miniWin.setIgnoreMouseEvents(locked, { forward: true });
     miniIgnoreMouse = locked;
     if (locked) startMiniUnlockWatch(); else stopMiniUnlockWatch();
+    miniWin.guideCard?.update();
     miniLog(`click-through ${locked ? 'on' : 'off'}`);
   } catch (e) { miniLog('click-through failed: ' + e.message); }
 }
@@ -6544,6 +6554,10 @@ function createMiniWindow(reason = 'startup') {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
   });
   miniWin.setIgnoreMouseEvents(false);
+  miniWin.guideCard = require('./src/radar-guide-window').attachRadarGuide(miniWin, {
+    BrowserWindow, screen, preload: path.join(__dirname, 'preload.js'), log: miniLog,
+    read: () => ({ state, settings, avoiding, onBar: miniUnlockOnBar }),
+  });
   miniIgnoreMouse = false;
   try { miniWin.setFocusable(false); } catch {}
   // 不透明窗口 + 圆形雷达：把窗口裁成圆形（含两个按钮区），圆外不再露方块背景。
@@ -8417,6 +8431,9 @@ function setupIpc() {
     return res;
   });
   ipcMain.on(BACKPACK_DISMISS_CHANNEL, backpackHud.dismissFrom);
+  ipcMain.handle('backpack-value:preview', (_event, options) => ensureEconIndex() && econById
+    ? require('./src/backpack-preview').backpackPreview(econById, currentGameMode(), settings.backpackPrices, options)
+    : null);
   ipcMain.on('backpack-value:ignore', (event, id) => {
     if (!backpackHud.manualPriceTarget(event, id)) return;
     settings.backpackIgnored = [...new Set([...(settings.backpackIgnored || []), id])];
@@ -8988,6 +9005,7 @@ function setupIpc() {
     if (!Number.isFinite(o)) return;
     // 永不全透明：setOpacity(0) 会让窗口"看着消失"但仍吃掉鼠标点击
     miniWin.setOpacity(Math.max(0.2, Math.min(1, o)));
+    miniWin.guideCard?.update();
   });
   // 拖动小地图（移动窗口本身，不是平移地图）
   // Ctrl + 拖动：平移圆盘里的地图（不动窗口）；返回按下时的光标位置作为换算基准
@@ -9346,7 +9364,7 @@ function setupIpc() {
     showRouteNotice(message, Number.isSafeInteger(undo) ? undo : null);
   });
   ipcMain.on('mini:guide-command', (event, command, spawnKey, epoch) => {
-    if (event.sender !== miniWin?.webContents || event.senderFrame !== event.sender.mainFrame ||
+    if (!miniWin?.guideCard?.owns(event.sender) || event.senderFrame !== event.sender.mainFrame ||
         !state.miniGuide || spawnKey !== state.miniGuide.spawnKey || epoch !== state.questEpoch ||
         !Object.values(guideHotkeys).some(binding => binding.command === command)) return;
     if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('route:command', command, spawnKey);

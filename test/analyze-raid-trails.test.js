@@ -1,9 +1,26 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { splitRaids, samples, summarize } = require('../tools/analyze-raid-trails');
+const { splitRaids, samples, summarize, fieldCandidates } = require('../tools/analyze-raid-trails');
 
 const shot = (seconds, x, stamina) => ({ type: 'shot', ts: seconds * 1000, x, z: 0, stamina });
+
+test('容器复核排除背后、跨层和远点，同局重连只算一局，不输出玩家坐标与身份', () => {
+  const camera = { x: .03, y: 1, z: 0, quaternion: [0, 0, 0, 1], file: 'private.png' };
+  const candidates = [[0, 0, 1], [0, 3, 1], [0, 1, -1], [0, 0, 3], [1, 0, 0]];
+  const lookup = key => key === 'factory' && { id: 'regular', lootContainers: candidates.map(([x, y, z]) =>
+    ({ lootContainer: { name: '包', normalizedName: 'bag' }, position: { x, y, z } })) };
+  const season = { season: 2, types: { doc: { name: '文件' } }, maps: { regular: {
+    points: [{ type: 'test', itemId: 'doc', x: 0, y: 1, z: -.9 }],
+  } } };
+  const raid = { map: 'factory', identity: 'private-raid', points: [camera, { ...camera, quaternion: null }] };
+  const result = fieldCandidates([raid, { ...raid }, { ...raid, identity: 'another' },
+    { ...raid, map: 'halloween-factory' }], lookup, season);
+  assert.deepEqual(result.map(c => [c.group, c.frames, c.raids]), [['loot:bag', 3, 2], ['season:test', 3, 2]]);
+  assert.deepEqual(result[0].position, { x: 0, y: 0, z: 1 });
+  assert.doesNotMatch(JSON.stringify(result), /private|0\.03/);
+  assert.equal(fieldCandidates([raid], lookup, { ...season, season: 1 }).length, 1);
+});
 
 test('开局前、退局后和跨会话孤点不算，重连同局不把两段连起来', () => {
   const load = { type: 'scene-preset', raidCode: 'factory_event' };

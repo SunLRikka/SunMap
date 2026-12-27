@@ -77,6 +77,13 @@ function buildQuestIndex(tasks) {
     list.push({ task: t, folded });
     const arr = byName.get(folded);
     if (arr) arr.push(t); else byName.set(folded, [t]);
+    // 新任务在中文客户端里仍显示英文。暂译只改展示，保留英文原文的精确与整行命中。
+    const original = t.wikiBrief?.original && foldText(t.wikiBrief.original);
+    if (original && original !== folded) {
+      list.push({ task: t, folded: original });
+      if (!byName.has(original)) byName.set(original, []);
+      byName.get(original).push(t);
+    }
     const { stem, num } = splitTrailingNum(folded);
     if (num != null) {
       if (!byStem.has(stem)) byStem.set(stem, []);

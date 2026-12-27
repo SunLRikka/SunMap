@@ -1,6 +1,17 @@
 #tutorial-entry { color: var(--accent); }
 #tutorial-entry[hidden], #tutorial-skip[hidden], #tutorial-list[hidden], .learn-ring[hidden] { display:none; }
-#tutorial-dialog, #game-input-setup { width:min(800px,94vw); padding:20px 24px; }
+#game-input-setup { width:min(800px,94vw); padding:20px 24px; }
+/* 图片加载、说明换行和首步没有「上一步」都不应改变下一步按钮的位置。 */
+#tutorial-dialog {
+  --dialog-limit:92vh;
+  width:min(1320px,94vw); height:min(910px,92vh);
+  padding:20px 24px; overflow:hidden;
+}
+#tutorial-dialog[open], #tutorial-detail:not(:empty) { display:flex; flex-direction:column; }
+#tutorial-dialog > .learn-head, #tutorial-dialog .learn-buttons { flex:none; }
+#tutorial-detail:empty { display:none; }
+#tutorial-detail, #tutorial-list, .learn-page { flex:1; min-height:0; }
+#tutorial-list, .learn-page { overflow:auto; scrollbar-gutter:stable; }
 .learn-head, .learn-buttons, .setup-key-row, .setup-paths > div > div, #setup-checks {
   display:flex; gap:10px; align-items:center;
 }
@@ -8,7 +19,7 @@
 .learn-head img { width:60px; height:60px; object-fit:contain; }
 .learn-head button { margin-left:auto; }
 .learn-head h2 { font-size:21px; margin:2px 0 0; }
-.learn-head small, .learn-tip > small:first-child, #tutorial-detail > small { color:#64d9ef; font-size:12px; font-weight:600; }
+.learn-head small, .learn-copy > small:first-child, .learn-page > small { color:#64d9ef; font-size:12px; font-weight:600; }
 .learn-buttons { flex-wrap:wrap; margin-top:14px; justify-content:flex-end; }
 .learn-buttons > :first-child { margin-right:auto; }
 .learn-buttons button, .learn-head button { min-height:32px; }
@@ -33,28 +44,50 @@ button.learn-primary:hover { background:#9ceef7; color:#0a1726; }
 #setup-checks { flex-wrap:wrap; color:var(--muted); font-size:12px; }
 #setup-checks span { background:#111923; padding:5px 10px; border-radius:5px; }
 #setup-error:empty { display:none; }
-#tutorial-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(315px,100%),1fr)); gap:10px; }
-#tutorial-list .learn-card { display:flex; align-items:center; gap:12px; padding:14px 12px; text-align:left; border-radius:10px; white-space:normal; }
-.learn-card img { width:54px; height:54px; object-fit:contain; }
-.learn-card strong { display:block; font-size:15px; margin-bottom:5px; }
-.learn-card small { color:var(--muted); font-size:12px; line-height:1.45; }
+#tutorial-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-rows:minmax(min-content,1fr); gap:14px; }
+#tutorial-list .learn-card { display:flex; align-items:center; gap:16px; padding:16px; text-align:left; border-radius:10px; white-space:normal; }
+.learn-card img { width:clamp(56px,6vw,92px); aspect-ratio:1; object-fit:contain; }
+.learn-card strong { display:block; font-size:18px; margin-bottom:6px; }
+.learn-card small { color:var(--muted); font-size:14px; line-height:1.5; }
 .learn-card > small { color:#78dceb; margin-left:auto; white-space:nowrap; }
-#tutorial-detail h3 { margin:6px 0 10px; font-size:18px; }
-.learn-shot { width:100%; max-height:40vh; display:block; object-fit:contain; background:#0d121b; border-radius:8px; }
+#tutorial-detail h3 { margin:6px 0 10px; font-size:20px; }
+.learn-shot { width:100%; height:min(560px,55vh); display:block; object-fit:contain; background:#0d121b; border-radius:8px; }
 #tutorial-detail p, .learn-tip p { line-height:1.65; margin:10px 0; white-space:normal; font-size:14px; }
+#tutorial-detail p { font-size:16px; }
+#tutorial-detail .learn-buttons { display:grid; grid-template-columns:1fr auto auto 104px; }
+#tutorial-detail .learn-buttons button { min-height:38px; font-size:15px; }
+#tutorial-detail .learn-buttons button:disabled { visibility:hidden; }
+#tutorial-detail .learn-buttons button:first-child { justify-self:start; }
+@media(max-width:850px) {
+  #tutorial-list { grid-template-columns:1fr; gap:10px; }
+  #tutorial-list .learn-card { padding:12px; gap:12px; }
+}
 .learn-tip, .learn-ring { position:fixed; z-index:2147483600; box-sizing:border-box; border-radius:9px; -webkit-app-region:no-drag; }
 .learn-ring { pointer-events:none; border:2px solid #ffd469; box-shadow:0 0 0 9999px #03091585,0 0 12px #ffc45066; }
-.learn-tip { width:min(342px,calc(100vw - 20px)); max-height:calc(100vh - 20px); overflow:auto; color:var(--text);
-  background:#151f2d; border:1px solid #466883; padding:15px; box-shadow:0 8px 25px #0007; text-align:left; z-index:2147483601; }
+.learn-tip, .learn-copy { position:fixed; width:min(342px,calc(100vw - 20px)); color:var(--text);
+  background:#151f2d; border:1px solid #466883; border-radius:9px; padding:15px; box-shadow:0 8px 25px #0007; text-align:left; z-index:2147483601; }
+.learn-tip { padding:9px; overflow:visible; }
+.learn-copy { overflow:auto; }
 .learn-tip h3 { margin:6px 0; }
 .learn-tip small { display:block; color:#fbd078; font-size:12px; line-height:1.45; white-space:normal; }
-.learn-tip .learn-buttons { gap:6px; }
+.learn-tip .learn-buttons { gap:6px; margin:0; flex-wrap:nowrap; }
+.learn-tip .learn-buttons button:last-child { width:84px; }
+body:has(.learn-tip) dialog[open]:not(#questline-dialog) {
+  bottom:72px;
+  max-height:min(var(--dialog-limit,88vh),calc(100dvh - var(--dialog-top) - 72px));
+}
+@media(max-width:720px) {
+  body:has(.learn-tip) .quest-panel { bottom:72px; }
+}
 @media(max-width:620px) {
   #tutorial-dialog, #game-input-setup { padding:14px; }
+  #tutorial-detail .learn-buttons { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+  #tutorial-detail .learn-buttons button:first-child { justify-self:stretch; margin:0; }
   .learn-head img { width:40px; height:40px; }
   .input-step { padding:10px; }
   .setup-paths { gap:6px; }
 }
 
 .learn-ring:popover-open, .learn-tip:popover-open { margin:0; inset:auto; }
+.learn-tip:popover-open { inset:auto 10px 10px auto; }
 .learn-ring:popover-open { background:transparent; padding:0; }

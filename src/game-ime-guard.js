@@ -7,10 +7,11 @@ const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
 
 const RELEASE = Object.freeze({
-  version: '1.0.0', size: 11776,
+  version: '1.0.0', size: 11776, assetId: 952813901,
   sha256: 'ffff10eb4c3214181e9fa62b137e5b15640b8640b33982ac1cc89cab571f2650',
 });
-const REPO = 'https://github.com/SunLRikka/TarkovImeGuard';
+const PROJECT = 'SunLRikka/TarkovImeGuard';
+const REPO = 'https://github.com/' + PROJECT;
 
 function createGameImeGuard({ directory, platform = process.platform, launch = spawn, request = fetch,
   release = RELEASE, log = () => {} }) {
@@ -30,12 +31,31 @@ function createGameImeGuard({ directory, platform = process.platform, launch = s
     return { supported: platform === 'win32', installed: await installed(), running: !!child, failed, version: release.version };
   }
 
+  async function fetchRelease() {
+    // 发布页直链会跳转到临时地址，有玩家收到了 HTTP 400。只回退到同一附件的官方 API，
+    // 两条路径均禁用缓存，下游共用随版本固定的长度和摘要校验。
+    const urls = [REPO + '/releases/download/v' + release.version + '/TarkovImeGuard.exe'];
+    if (release.assetId) urls.push('https://api.github.com/repos/' + PROJECT + '/releases/assets/' + release.assetId);
+    const errors = [];
+    for (const url of urls) {
+      try {
+        const response = await request(url, { signal: AbortSignal.timeout(15000), cache: 'no-store',
+          headers: { Accept: 'application/octet-stream' } });
+        if (response.ok) return response;
+        errors.push('HTTP ' + response.status);
+        await response.body?.cancel?.();
+        if (response.status === 429) break;
+      } catch (error) {
+        errors.push(error.name === 'TimeoutError' ? '超时' : '网络异常');
+      }
+    }
+    throw new Error('下载失败 ' + errors.join('、') + '，请检查 GitHub 连接后重试。');
+  }
+
   async function download() {
     if (platform !== 'win32') throw new Error('仅支持 Windows');
     if (await installed()) return status();
-    const response = await request(REPO + '/releases/download/v' + release.version + '/TarkovImeGuard.exe',
-      { signal: AbortSignal.timeout(30000) });
-    if (!response.ok) throw new Error('下载失败 HTTP ' + response.status);
+    const response = await fetchRelease();
     const chunks = [];
     let size = 0;
     for await (const chunk of response.body) {

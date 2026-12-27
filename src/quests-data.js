@@ -174,8 +174,43 @@ function applyQuestsOverlay(dump, dataDir) {
 }
 
 function applyQuestWikiMetadata(dump, dataDir) {
+  const briefs = fs.existsSync(path.join(dataDir, 'task-briefs.json')) ? require('../data/task-briefs.json') : {};
   const sharedKills = new Set(["5d26fd8886f77469f0445745","5d27276886f7740701348578"]);
   for (const task of dump.tasks || []) {
+    if (briefs.collector && task.id === briefs.collector.id) {
+      const objectives = task.objectives ||= [];
+      const known = new Set(objectives.filter(o => o.type === 'giveItem').flatMap(o => o.itemIds || []));
+      dump.items ||= {};
+      for (const { item, name, count, foundInRaid } of briefs.collector.items) {
+        dump.items[item] ||= name;
+        if (known.has(item)) continue;
+        // 中文 Wiki 已有 49 件，旧任务库只有 44 件。上游补齐任意一件后使用它的实际目标 ID。
+        objectives.push({ id: task.id + '-' + item, type: 'giveItem', text: '上交战局中找到的物品：' + name,
+          count, itemTotal: count, foundInRaid, optional: false, maps: [], item: null,
+          itemIds: [item], requiredKeys: [], zones: [], spots: [] });
+      }
+      task.collectorPosters = briefs.collector.items.map(i => i.name);
+    }
+    const brief = briefs.tasks?.[task.id];
+    if (brief) {
+      // 保留英文名供游戏日志、截图识别和搜索使用。上游已有中文译名时不覆盖。
+      if (task.name === brief.original) {
+        task.nameEn ||= task.name;
+        task.name = brief.title;
+      }
+      task.wikiBrief = brief;
+    }
+    const options = briefs.keyOptions?.[task.id];
+    if (brief || options) for (const objective of task.objectives || []) {
+      const keys = objective.maps?.length === 1 && options?.[objective.maps[0]];
+      if (keys?.length && !objective.requiredKeys?.length) objective.requiredKeys = [keys];
+      const photo = brief?.points?.[objective.id];
+      if (!photo) continue;
+      const points = [...objective.zones || [], ...objective.spots || []].filter(p => p.map === photo.map);
+      if (points.length === 1 && !points[0].imageUrls?.length) {
+        points[0].imageUrl ||= 'app://data/task-shots/' + photo.shot + '.webp';
+      }
+    }
     Object.assign(task, restrictions[task.id]);
     for (const objective of task.objectives || []) {
       // 同一辆救护车的判定区在快照中重复了两次。只合并同目标的完整重复记录，

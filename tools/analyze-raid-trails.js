@@ -1,12 +1,14 @@
 'use strict';
 
 // 离线复盘，不触碰游戏设置、日志或原图。只输出汇总，不输出账号、战局标识和文件名。
-// node tools/analyze-raid-trails.js "<游戏 Logs 目录>" "<Screenshots 目录>" [--hud]
+// node tools/analyze-raid-trails.js "<游戏 Logs 目录>" "<Screenshots 目录>" [--hud] [--field]
 // --hud 需 Python 和 Pillow。原图不支持、HUD 隐藏或截图损坏时，只统计坐标。
+// --field 按距离、朝向和高度筛选值得核图的容器与文件。只输出已收录点位和计数。
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { parseLogLine, parseScreenshotFilename } = require('../src/parsers');
+const { quaternionToEuler } = require('../src/projection');
 const { SESSION_DIR_RE, RAIDCODE_TO_MAPID, RAIDCODE_TO_MAPKEY } = require('../src/constants');
 const { travelSeconds } = require('../renderer/common/travel-time');
 
@@ -137,6 +139,43 @@ function summarize(raids) {
   };
 }
 
+// 站在箱前不代表打开过。仅列出待查看的候选，不能据此推断刷新率或掉落物。
+function fieldCandidates(raids, lookup, season) {
+  const byMap = new Map();
+  for (const raid of raids) {
+    if (!byMap.has(raid.map)) {
+      const map = lookup(raid.map);
+      const list = (map?.lootContainers || []).map(c => ({
+        group: 'loot:' + c.lootContainer?.normalizedName, name: c.lootContainer?.name, position: c.position,
+      }));
+      if (map && season?.season === 2) {
+        for (const p of season.maps[map.id]?.points || []) {
+          const { x, y, z } = p;
+          list.push({ group: 'season:' + p.type, name: season.types[p.itemId]?.name, position: { x, y, z } });
+        }
+      }
+      byMap.set(raid.map, list.filter(c => c.position && [c.position.x, c.position.y, c.position.z].every(Number.isFinite)));
+    }
+    for (const p of raid.points) {
+      if (p.quaternion?.length !== 4 || !p.quaternion.every(Number.isFinite) || !Number.isFinite(p.y)) continue;
+      const yaw = quaternionToEuler(p.quaternion)[0] * Math.PI / 180;
+      for (const c of byMap.get(raid.map)) {
+        const dx = c.position.x - p.x, dz = c.position.z - p.z;
+        if (Math.abs(c.position.y - p.y) > 1.8 || Math.abs(dx) > 2.2 || Math.abs(dz) > 2.2) continue;
+        const meters = Math.hypot(dx, dz);
+        // 近到脚边时朝向误差很大。社区赛季文件坐标还可能记录的是拾取站位（森林机头实测差约 0.9 米）。
+        const near = c.group.startsWith('season:') ? 1 : .6;
+        if (!(meters <= 2.2) || (meters > near && Math.cos(Math.atan2(dx, dz) - yaw) < Math.SQRT1_2)) continue;
+        (c.visits ||= new Set()).add(raid.identity || raid);
+        c.frames = (c.frames || 0) + 1;
+      }
+    }
+  }
+  return [...byMap].flatMap(([map, list]) => list.filter(c => c.visits)
+    .map(({ visits, ...c }) => ({ map, ...c, raids: visits.size })))
+    .sort((a, b) => b.raids - a.raids || b.frames - a.frames);
+}
+
 function readBatch(logs, dir, hud = false) {
   const shots = [];
   for (const file of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -181,8 +220,15 @@ function readBatch(logs, dir, hud = false) {
 }
 
 if (require.main === module) {
-  const [logs, dir, flag] = process.argv.slice(2);
-  if (!logs || !dir) throw new Error('node tools/analyze-raid-trails.js <Logs> <Screenshots> [--hud]');
-  console.log(JSON.stringify(summarize(readBatch(logs, dir, flag === '--hud')), null, 2));
+  const [logs, dir, ...flags] = process.argv.slice(2);
+  if (!logs || !dir) throw new Error('node tools/analyze-raid-trails.js <Logs> <Screenshots> [--hud] [--field]');
+  const raids = readBatch(logs, dir, flags.includes('--hud'));
+  const result = summarize(raids);
+  if (flags.includes('--field')) {
+    const maps = require('../src/maps-data');
+    maps.load(path.join(__dirname, '../data/maps-dump.json'));
+    result.fieldCandidates = fieldCandidates(raids, key => maps.getById(key) || maps.getByKey(key), require('../data/season-2.json'));
+  }
+  console.log(JSON.stringify(result, null, 2));
 }
-module.exports = { splitRaids, samples, journeys, summarize, readBatch };
+module.exports = { splitRaids, samples, journeys, summarize, readBatch, fieldCandidates };

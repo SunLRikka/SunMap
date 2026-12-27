@@ -19,8 +19,9 @@ async function run() {
     app = result.app;
     const ws = result.target.webSocketDebuggerUrl;
     const ev = expr => evaluate(ws, expr);
-    const ready = async expr => assert.ok(await waitFor(() => ev(expr), 12000), expr);
+    const ready = async expr => assert.ok(await waitFor(async () => (await ev(expr)) === true, 12000), expr);
     await ready('!!window.__settings');
+    assert.equal(await ev('api.getConfig().then(c=>c.logsPath)'), profile.logs);
     await ev("window.el = selector => document.querySelector(selector); window.setSample = (id,v) => {" +
       " const input = el('#set-'+id); input.value = v; input.dispatchEvent(new Event('input',{bubbles:true})); }; " +
       "window.page = name => el('[data-settings-page='+name+']').click(); el('#btn-settings').click()");
@@ -28,10 +29,22 @@ async function run() {
     assert.equal(await ev("setSample('health-position','bottom');el('.sp-screen').dataset.position"),'bottom');
     await ev("page('value');setSample('backpack-scale',1.5)");
     assert.equal(await ev("el('.sp-hud table').style.zoom"),'1.5');
+    await ready("el('.sp-hud tr[data-advice=review] img')?.naturalWidth > 0");
+    await ev("for(const key of ['keep','low','value','food']) el('#set-backpack-filter-'+key).click()");
+    await ready("document.querySelectorAll('.sp-hud tr[data-advice]').length===1 && !!el('.sp-hud tr[data-advice=review]')");
+    await ev("el('#set-backpack-filter-food').click()");
+    await ready("el('.sp-hud tr[data-advice=food]')?.textContent.includes('瓶装水')");
     await ev("el('#set-stash-sell-first').click(); el('#set-stash-sell-hints').click()");
     await ready("api.getConfig().then(c=>!c.stashSellFirst && !c.stashSellHints && el('#set-stash-sell-first').disabled)");
     await ev("page('map');setSample('marker-max',90);setSample('marker-scale',2)");
     assert.equal(await ev("el('.sp-exit img').style.width"),'52px');
+    await ev("setSample('nearby-guide-size',700);setSample('nearby-guide-position','center')");
+    await ready("el('.sp-nearby-stage img')?.naturalWidth>0 && Math.abs(el('.sp-nearby-stage .nearby-spawn-card').offsetWidth-700)<2");
+    await ev("setSample('nearby-guide-x',30);setSample('nearby-guide-y',-10)");
+    await ready("(()=>{const p=el('.sp-nearby-stage'),c=p.querySelector('.nearby-spawn-card');return Math.abs(c.offsetLeft+(c.offsetWidth-p.offsetWidth)/2-30)<2 && Math.abs(c.offsetTop+(c.offsetHeight-p.offsetHeight)/2+10)<2})()");
+    await ev("setSample('mini-size',320);setSample('mini-guide-size',225);setSample('mini-guide-x',80);setSample('mini-guide-y',-17)");
+    await ready("(()=>{const a=el('.sp-radar'),b=el('#mini-guide');return b.offsetWidth===720&&b.offsetLeft===-120&&Math.abs(b.offsetTop+(b.offsetHeight-a.offsetHeight)/2+17)<1})()");
+    await ev("setSample('mini-guide-x',0);setSample('mini-guide-y',0)");
     await ev("setSample('mini-size',400);setSample('mini-guide-size',85)");
     await ready("el('#mini-guide-image').naturalWidth > 0 && el('.sp-radar').getBoundingClientRect().width > 0");
     for (const pos of ['top','bottom','left','right','center']) {

@@ -4,7 +4,6 @@
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' app:; script-src 'self' app:; style-src 'self' 'unsafe-inline'; img-src 'self' app: data:; connect-src 'self' app:" />
   <title>小地图</title>
-  <link rel="stylesheet" href="common/radar-guide.css" />
   <style>
     html, body {
       width: 100%; height: 100%; margin: 0;
@@ -35,8 +34,6 @@
     .route-planner-step circle { fill: #08131d; stroke: #5ee4ff; stroke-width: 1.4; }
     .route-planner-step text { fill: #e8ffff; font-size: 10px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
     .route-planner-layer .route-other-floor { opacity: .56; }
-    body:has(#mini-guide[data-position=top]:not([hidden])) #raid-clock { top:auto!important; bottom:3%; font-size:11px; }
-    body:has(#mini-guide[data-position=bottom]:not([hidden])) #mini-nav-caption { bottom:auto; top:19%; }
     #mini-guide-marker { position:absolute; width:15px; height:15px; box-sizing:border-box; border-radius:50%;
       border:2px solid #ffd887; box-shadow:0 0 0 1px #271401, inset 0 0 0 1px #271401; pointer-events:none; z-index:7; }
     #mini-guide-marker.edge::after { content:''; position:absolute; left:13px; top:1px; border:5px solid transparent; border-left-color:#ffd887; }
@@ -139,17 +136,6 @@
     </div>
     <div id="mini-nav-caption" hidden><div id="mini-nav-info"></div><div id="mini-nav-stats"></div></div>
   </div>
-  <section id="mini-guide" aria-label="附近刷点" hidden>
-    <header><span id="mini-guide-label"></span><span id="mini-guide-info"></span></header>
-    <img id="mini-guide-image" alt="刷点攻略图" draggable="false" hidden>
-    <span id="mini-guide-empty" hidden>暂无对应图片</span>
-    <div id="mini-guide-controls">
-      <button data-command="guide-prev" data-setting="miniGuidePrev" title="上一图（−）" aria-label="上一图">−</button>
-      <button data-command="guide-next" data-setting="miniGuideNext" title="下一图（=）" aria-label="下一图">=</button>
-      <button data-command="guide-point" data-setting="miniGuidePoint" title="下一刷点（Shift + =）">换点</button>
-      <button data-command="guide-inspect" data-setting="miniGuideInspect" title="标记本局已搜（反引号）">已搜</button>
-    </div>
-  </section>
   <!-- 「人居中」独立定位在右上角，不能放在 #mini-lockbar 里（那是右下角小条，
        放进去就会跟着跑到右下角、而且 bar-live 之前收不到点击） -->
   <button id="mini-center" tabindex="-1" class="on">人居中</button>

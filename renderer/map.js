@@ -9,6 +9,7 @@ import { ITEM_SEARCH_KEYS, queryTokens, matchFields } from './common/item-search
 import { bindUpdateMirrors } from './common/update-mirrors-ui.js';
 import { zoneLabel } from './common/zone-names.js';
 import { appendWikiButtons, wikiLinks } from './common/wiki-links.js';
+import { taskBriefGuide, demandRowsHtml } from './common/quest-briefs.js';
 import { bindNameSchemes } from './common/name-schemes-ui.js';
 import { appendBossDetails, bossWikiMediaUrl, findBossDetails, loadBossDetails } from './common/boss-wiki-details.js';
 'use strict';
@@ -31,7 +32,7 @@ import { markerPin } from './common/label-grid.js';
 import { dollCategoryForObjective, dollTask, missingDolls } from './common/doll-categories.js';
 import { applyTaskWikiData, loadTaskWikiData, taskWikiItemIcon } from './common/task-wiki-data.js';
 import { bossCostume } from './common/boss-costume.js';
-import { createNearbySpawnCard, nearbyTaskSpawns, guideSpawnImages, createRadarGuide } from './common/nearby-spawn.js';
+import { bindNearbyLayout, createNearbySpawnCard, nearbyTaskSpawns, guideSpawnImages, createRadarGuide } from './common/nearby-spawn.js';
 import { routeFloorKey } from './common/radar-navigation.js';
 import { speedSampler, travelText, hideScreenshotImport } from './common/navigation-metrics.js';
 const sampleSpeed = speedSampler();
@@ -593,6 +594,8 @@ async function init() {
       renderTaskRoute();
     },
   });
+  nearbySpawnCard.setLayout = bindNearbyLayout($('#nearby-spawn-card'));
+  nearbySpawnCard.setLayout(state.cfg);
   $('#route-faction').value = state.cfg.routeFaction === 'scav' ? 'scav' : 'pmc';
   $('#route-faction').addEventListener('change', event => {
     state.cfg.routeFaction = event.target.value;
@@ -1357,7 +1360,8 @@ async function refreshImeGuard(install = false) {
     hint.textContent = !info.supported ? '仅支持 Windows。' : 'TarkovImeGuard v' + info.version + ' · ' +
       (!info.installed ? '可选下载，校验通过后可手动开启。' : info.failed ? '启动失败，请检查系统拦截记录后重试。' : '文件已校验，勾选后随地图运行。');
   } catch (error) {
-    hint.textContent = '助手不可用，' + (error.message || '请重试');
+    const message = error.message?.replace(/^Error invoking remote method 'ime-guard:(?:install|status)': (?:Error: )?/, '');
+    hint.textContent = '助手不可用，' + (message || '请重试');
     button.hidden = button.disabled = false;
     button.textContent = '重试下载';
   } finally { if (install) imeDownloading = false; }
@@ -1375,8 +1379,10 @@ function openSettings() {
   $('#set-shots').value = c.screenshotsPath || '';
   $('#set-always-show-import').checked = c.alwaysShowImport === true;
   $('#set-mini-spawn-guide').checked = c.miniSpawnGuide === true;
-  $('#set-mini-guide-position').value = c.miniGuidePosition || 'top';
-  $('#set-mini-guide-size').value = c.miniGuideSize ?? 78;
+  $('#set-mini-guide-position').value = c.miniGuidePosition || 'center';
+  $('#set-mini-guide-size').value = c.miniGuideSize ?? 180;
+  $('#set-mini-guide-x').value = c.miniGuideX ?? 0;
+  $('#set-mini-guide-y').value = c.miniGuideY ?? 0;
   $('#set-mini-guide-prev').checked = c.miniGuidePrev !== false;
   $('#set-mini-guide-next').checked = c.miniGuideNext !== false;
   $('#set-mini-guide-point').checked = c.miniGuidePoint !== false;
@@ -1439,6 +1445,10 @@ function openSettings() {
   if ($('#set-minimize-to-tray')) $('#set-minimize-to-tray').checked = c.minimizeToTray === true;
   $('#set-alert-lead').value = c.alertLeadSec ?? 3;
   $('#set-nearby-reminders').checked = c.nearbyReminders !== false;
+  $('#set-nearby-guide-position').value = c.nearbyGuidePosition || 'bottom-right';
+  $('#set-nearby-guide-size').value = c.nearbyGuideSize ?? 560;
+  $('#set-nearby-guide-x').value = c.nearbyGuideX ?? 0;
+  $('#set-nearby-guide-y').value = c.nearbyGuideY ?? 0;
   syncCarryPreferences();
   $('#set-auto-show-map').checked = !!c.autoShowMap;
   $('#set-remember-recognition-tab').checked = c.rememberRecognitionTab === true;
@@ -1835,6 +1845,7 @@ function applyPatchToViews(patch) {
   if ('carryReminder' in patch || 'privateQuests' in patch) syncCarryPreferences();
   if ('privateQuests' in patch || 'room' in patch) renderQuestCarry();
   if ('nearbyReminders' in patch) { clearTimeout(nearbyTimer); nearbyTimer = null; renderTaskRoute(); }
+  if (Object.keys(patch).some(k => k.startsWith('nearbyGuide'))) nearbySpawnCard?.setLayout({ ...state.cfg, ...patch });
   if ('showTrader' in patch || Object.keys(patch).some(key => key.startsWith('mascot'))) syncMascots();
   if ('bossAreas' in patch || 'sniperScavNormal' in patch || 'markerPins' in patch || 'mascotBoss' in patch || ('mascotBossUnlocked' in patch || 'mascotPaused' in patch)) {
     view.setMapPreferences(activeMapPreferences());
@@ -2790,6 +2801,7 @@ async function applyMainState(s) {
     for (const key of ['sniperScavNormal', 'markerPins', 'mascotBoss', 'mascotBossUnlocked', 'mascotPaused', 'mascotCompanions',
       'mascotHealth', 'mascotTreasure', 'mascotHealthCooldownMinutes', 'mascotHealthStatuses',
       'showTrader', 'bossAreas', 'miniSpawnGuide', 'miniSpawnRadius', 'keyHighlightSec', 'raidShotWindowSec',
+      'nearbyGuideSize', 'nearbyGuidePosition', 'nearbyGuideX', 'nearbyGuideY',
       'nearbyReminders', 'carryReminder', 'privateQuests', 'showPveCoopExtracts', 'extractPreferences']) {
       if (Object.hasOwn(s.config || {}, key) && JSON.stringify(state.cfg[key]) !== JSON.stringify(s.config[key])) displayPatch[key] = s.config[key];
     }
@@ -3945,7 +3957,9 @@ function showQuestCard(item, zone) {
   }
   if (obj && obj.item) rows.push(`<div class="row">任务物品: ${questItemLink(obj.item)}</div>`);
   const keys = [];
-  for (const grp of (obj && obj.requiredKeys) || []) for (const k of grp || []) keys.push(questItemLink(k));
+  for (const grp of obj?.requiredKeys || []) if (grp?.length) {
+    keys.push((grp.length > 1 ? '任选一把 · ' : '') + grp.map(k => questItemLink(k)).join(' / '));
+  }
   if (keys.length) rows.push(`<div class="row">需要钥匙: ${keys.join('、')}</div>`);
   // 谁勾选了：自己 + 队友（房间共享了勾选才有队友；同一个任务两人都勾了就都列出来）
   const owners = questOwnersOf(task.id);
@@ -3957,7 +3971,7 @@ function showQuestCard(item, zone) {
     rows.push(`<div class="row desc">${obj.anyItem ? '任意：' + escapeHtml(obj.anyItem.label) + ' ×' + obj.anyItem.count : '可交/可拾取（共 ' + obj.itemIds.length + ' 种）'}: ${names.join('、')}${obj.itemIds.length > 6 ? ' 等' : ''}</div>`);
   }
   const guide = guideOf(task.id) || (task.hints?.length ? { hints: task.hints } : null);
-  const wiki = { type: 'task', id: task.id, en: task.wiki };
+  const wiki = { type: 'task', id: guide?.provisional ? null : task.id, en: task.wiki };
   const zhUrl = wikiLinks(wiki)[0].url;
   card.dataset.taskId = task.id;
   card.questZone = zone;
@@ -3970,12 +3984,13 @@ function showQuestCard(item, zone) {
     ${questBringHtml(questCarryForTask(task, mapId))}
     ${rows.join('\n')}
     ${obj ? '<section id="qc-focus" class="quest-point-focus"></section>' : ''}
-    ${questGuideHtml(guide)}
+    ${questGuideHtml(guide, task)}
     <div class="info-actions">
       <span data-task-wiki></span>
       <button id="qc-check">${quest.checked.has(task.id) ? '取消接取' : '标为已接'}</button>
     </div>
-    <div class="row muted qg-src">任务资料 · <a href="${zhUrl}" id="qc-src">逃离塔科夫中文Wiki</a>${guide?.updatedAt ? `（更新于 ${escapeHtml(guide.updatedAt)}）` : ''}${guide ? '' : '（暂无离线攻略）'}</div></div>`;
+    <div class="row muted qg-src">${guide?.provisional ? '暂用资料 · 来自游戏内任务截图，待 Wiki 收录' :
+      `任务资料 · <a href="${zhUrl}" id="qc-src">逃离塔科夫中文Wiki</a>${guide?.updatedAt ? `（更新于 ${escapeHtml(guide.updatedAt)}）` : ''}${guide?.community ? ' · 含作者动态补充（暂用）' : ''}${guide ? '' : '（暂无离线攻略）'}`}</div></div>`;
   card.classList.remove('hidden');
 
   if (trader?.slug) card.querySelector('.quest-identity').prepend(traderPortrait(trader));
@@ -5190,6 +5205,7 @@ function ensureQuestData() {
     quest.conflicts = conflicts;
     quest.dump = normalizeQuestMaps(applyTaskWikiData(dump, wiki), state.maps);
     quest.allTasks = quest.dump.tasks || [];
+    quest.briefGuides = new Map(quest.allTasks.filter(t => t.wikiBrief).map(t => [t.id, taskBriefGuide(t)]));
     orderGuideSpots(quest.allTasks, quest.guides);
     quest.tradersById = new Map((dump.traders || []).map(t => [t.id, t]));
     selectQuestCatalog(normMode(quest.progressMode || state.gameMode));
@@ -8579,7 +8595,7 @@ function ensureGuideData() {
 }
 
 function guideOf(taskId) {
-  return (quest.guides && quest.guides[taskId]) || null;
+  return quest.guides?.[taskId] || quest.briefGuides?.get(taskId) || null;
 }
 
 const fmtRub = (n) => (n == null ? '—' : Math.round(n).toLocaleString('zh-CN') + ' ₽');
@@ -8587,9 +8603,12 @@ const fmtRub = (n) => (n == null ? '—' : Math.round(n).toLocaleString('zh-CN')
 const GUIDE_SECTIONS = ['物品收集', '物品需求', '钥匙需求', '任务完成对话', '任务失败对话'];
 
 /** 任务攻略块（内容来自 eftarkov 中文 Wiki 离线快照，构建期已白名单清洗） */
-function questGuideHtml(guide) {
+function questGuideHtml(guide, task) {
   if (!guide) return '';
   const parts = [];
+  if (guide.original && task?.name !== guide.original) parts.push('<div class="row muted">暂译 · ' + escapeHtml(guide.original) + '</div>');
+  if (task?.collectorPosters) parts.push('<div class="qg-hint">新增五款海报，各留一张战局中找到的版本。'
+    + escapeHtml(task.collectorPosters.join('、')) + '。</div>');
   if (guide.description) {
     parts.push(`<div class="qg-block"><div class="qg-title">任务描述</div><div class="row desc">${escapeHtml(guide.description)}</div></div>`);
   }
@@ -8606,7 +8625,8 @@ function questGuideHtml(guide) {
     if (dialogue) {
       parts.push(`<details class="qg-block quest-dialogue"><summary class="qg-title">${escapeHtml(s.title)}</summary><div class="qg-rich">${s.html}</div></details>`);
     } else {
-      parts.push(`<div class="qg-block"><div class="qg-title">${escapeHtml(s.title)}</div><div class="qg-rich"${demandSection ? ' data-quest-demands' : ''}>${s.html}</div></div>`);
+      const rows = demandRowsHtml(s, task, mapNameOf);
+      parts.push(`<div class="qg-block"><div class="qg-title">${escapeHtml(s.title)}</div><div class="qg-rich"${demandSection ? ' data-quest-demands' : ''}>${rows || s.html}</div></div>`);
     }
   }
   const rewards = questRewardsHtml(guide.rewardsHtml, quest.dump?.wikiRewardNames);
@@ -8640,7 +8660,7 @@ function wireGuideContent(card, task, mapId, guide, focus = null) {
     img.addEventListener('error', () => { img.style.display = 'none'; });
   }
   for (const img of card.querySelectorAll('.qg-rich img')) {
-    if (img.classList.contains('qg-reward-icon')) img.addEventListener('error', () => { img.hidden = true; });
+    if (img.classList.contains('qg-reward-icon') || img.classList.contains('qg-demand-icon')) img.addEventListener('error', () => { img.hidden = true; });
     else wireLightboxImage(img, openReferenceImage, img.alt || '任务攻略配图');
   }
   mountGuidePoints(card, model, indexed, focus,
@@ -8695,7 +8715,8 @@ function wireGuideContent(card, task, mapId, guide, focus = null) {
     a.addEventListener('click', (e) => {
       e.preventDefault();
       const id = a.getAttribute('data-item') || a.getAttribute('data-quest-item');
-      openQuestCatalogItem(id);
+      if (a.hasAttribute('data-key-info')) api.openLibrary({ tab: 'keys', id });
+      else openQuestCatalogItem(id);
     });
   }
   for (const a of card.querySelectorAll('.qg-rich a[data-task]')) {
@@ -9894,7 +9915,7 @@ function questRow(task, mapId, opts = {}) {
   const name = document.createElement('div');
   name.className = 'quest-row-name';
   name.textContent = task.prestigeStage ? `${task.name}（${task.prestigeStage}转）` : task.name;
-  name.title = `${name.textContent}\n${wikiLinks({ type: 'task', id: task.id })[0].url}${task.wiki ? `\n${task.wiki}` : ''}`;
+  name.title = `${name.textContent}\n${wikiLinks({ type: 'task', id: guideOf(task.id)?.provisional ? null : task.id })[0].url}${task.wiki ? `\n${task.wiki}` : ''}`;
   if (task.squadShared) {
     const badge = document.createElement('strong');
     badge.className = 'quest-squad-badge';

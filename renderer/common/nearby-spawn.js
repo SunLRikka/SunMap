@@ -17,6 +17,27 @@ export function nearbyTaskSpawns({ position, detail, points = [], radius = 90, l
   }).sort((a, b) => Number(b.sameFloor) - Number(a.sameFloor) || a.meters - b.meters).slice(0, limit);
 }
 
+// 卡片的实际高度取决于标题换行、图片比例和按钮。等异步排版完成再夹回地图内，避免拖动偏移后找不到操作区。
+export function bindNearbyLayout(root) {
+  const resize = new ResizeObserver(entries => {
+    for (const entry of entries) {
+      const { inlineSize, blockSize } = entry.borderBoxSize[0];
+      if (entry.target === root) {
+        root.style.setProperty('--guide-w', inlineSize + 'px');
+        root.style.setProperty('--guide-h', blockSize + 'px');
+      } else root.style.setProperty('--map-height', blockSize + 'px');
+    }
+  });
+  resize.observe(root);
+  resize.observe(root.parentElement);
+  return config => {
+    root.dataset.position = config.nearbyGuidePosition || 'bottom-right';
+    root.style.setProperty('--guide-size', (config.nearbyGuideSize ?? 560) + 'px');
+    root.style.setProperty('--guide-x', (config.nearbyGuideX || 0) + 'px');
+    root.style.setProperty('--guide-y', (config.nearbyGuideY || 0) + 'px');
+  };
+}
+
 /** Keep the selected image and focused controls stable across player updates. */
 export function createNearbySpawnCard(root, { openImage, onInspect, onSkip, onSkipTask, onSnooze, onDisable } = {}) {
   const doc = root.ownerDocument;

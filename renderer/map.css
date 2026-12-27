@@ -339,6 +339,13 @@ body.quest-open .info-card { left: calc(var(--quest-width, 310px) + 22px); }
 }
 .qg-rich a { color: #7dd3fc; cursor: pointer; text-decoration: none; }
 .qg-rich a:hover { text-decoration: underline; }
+.qg-rich .qg-demand { display: flex; align-items: center; gap: 9px; padding: 6px 8px; margin: 3px 0;
+  border-radius: 5px; background: #ffffff07; line-height: 1.4; }
+.qg-rich .qg-demand:hover, .qg-rich .qg-demand:focus-visible { background: #7dd3fc18; text-decoration: none; }
+.qg-rich .qg-demand-icon { width: 30px; height: 30px; object-fit: contain; cursor: pointer; margin: 0; border: 0; }
+.qg-demand-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.qg-demand-text small { display: block; color: var(--muted); font-size: 11px; }
+.qg-demand b { color: #fbbf24; font-variant-numeric: tabular-nums; }
 .qg-rich ul, .qg-rich ol { margin: 4px 0 4px 16px; }
 .qg-rich li { margin: 2px 0; }
 .qg-rich table { width: 100%; border-collapse: collapse; margin: 4px 0; }
@@ -384,17 +391,28 @@ body.bigmap #route-summary { margin-top: 68px; }
 #route-summary.folded > :not(#route-fold, #route-status) { display: none; }
 #route-summary.folded #route-status { flex-basis: auto; }
 #route-progress > [hidden] { display: none; }
-#nearby-spawn-card {
-  position: absolute; bottom: 52px; right: calc(var(--route-legend-gutter, 0px) + 12px); z-index: 30;
-  width: min(248px, calc(100% - 24px)); padding: 8px; border: 1px solid var(--line);
+.nearby-spawn-card {
+  --guide-left: calc(100% - var(--guide-w) - var(--route-legend-gutter, 0px) - 12px);
+  --guide-top: calc(100% - var(--guide-h) - 52px);
+  position: absolute; z-index: 30; box-sizing: border-box;
+  left: clamp(8px, calc(var(--guide-left) + var(--guide-x)), calc(100% - var(--guide-w) - 8px));
+  top: clamp(8px, calc(var(--guide-top) + var(--guide-y)), calc(100% - var(--guide-h) - 8px));
+  width: min(var(--guide-size, 560px), calc(100% - 16px)); max-height: calc(100% - 16px); overflow: auto;
+  padding: 8px; border: 1px solid var(--line);
   border-radius: 6px; background: var(--panel); font-size: 12px;
   box-shadow: 0 4px 14px rgba(0,0,0,.38);
 }
+.nearby-spawn-card[data-position$="-left"] { --guide-left: calc(var(--route-quest-gutter, 0px) + 12px); }
+.nearby-spawn-card[data-position^="top-"] { --guide-top: 12px; }
+.nearby-spawn-card[data-position="center"] {
+  --guide-left: calc(50% - var(--guide-w) / 2); --guide-top: calc(50% - var(--guide-h) / 2);
+}
+.nearby-spawn-card:not(:has(img)) { width: min(320px, calc(100% - 16px)); }
 .nearby-spawn-heading { color: var(--accent); }
 .nearby-spawn-label { margin-top: 4px; overflow-wrap: anywhere; }
 .nearby-spawn-meta { color: var(--muted); margin: 3px 0; }
 .nearby-spawn-media { margin-block: 4px; color: var(--muted); }
-.nearby-spawn-image { display: block; width: 100%; max-height: min(140px, 20vh); object-fit: contain; }
+.nearby-spawn-image { display: block; width: 100%; max-height: max(100px, calc(var(--map-height) - 160px)); object-fit: contain; }
 .nearby-spawn-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 
 #route-end { min-width: 0; width: min(16rem, 47%); text-overflow: ellipsis; }

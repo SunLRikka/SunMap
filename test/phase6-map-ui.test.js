@@ -259,6 +259,7 @@ async function objectiveHarness(guide = null) {
   const { compactObjectiveModel } = await import('../renderer/common/quest-filter.js');
   const { objectiveCount, saveObjectiveCount } = await import('../renderer/common/quest-progress.js');
   const { questRewardsHtml } = await import('../renderer/common/quest-rewards.js');
+  const { demandRowsHtml } = await import('../renderer/common/quest-briefs.js');
   const { createQuestRequirementPanel } = await import('../renderer/common/quest-requirements.js');
   const { questObjectiveModel, objectiveMapGroups, resolveQuestPoint, groupGuideImages, createQuestMapResolver, guideNavigationTarget, wireLightboxImage } = await import('../renderer/common/phase6-map-ui.js');
   const doc = objectiveDom();
@@ -287,7 +288,7 @@ async function objectiveHarness(guide = null) {
     openReferenceImage() {}, currentMapId: () => state.map, focusWorld: (x, z) => calls.push(['focus', x, z]),
     typeLabel: t => t, mapNameOf: id => id, questItemName: id => id, questOwnersOf: () => new Set(),
     questCarryForTask: () => ({ empty: true }), questInventory: { create: () => { const panel = doc.createElement('div'); panel.className = 'test-inventory-panel'; return panel; } },
-    guideOf: () => guide, questRewardsHtml, zhWikiUrl: () => 'https://example.test/', escapeHtml: String,
+    guideOf: () => guide, questRewardsHtml, demandRowsHtml, zhWikiUrl: () => 'https://example.test/', escapeHtml: String,
     wireBringRows() {}, questBringHtml: () => '', questValueHtml: () => '', wireGuideContent(card, task, mapId, guide, focus) { card.guideFocus = focus; },
     syncQuestLayer() {}, renderTaskRoute() {}, renderQuestCarry() {}, saveQuestCfg() { calls.push(['save']); return Promise.resolve(); }, refreshQuests() { calls.push(['refresh']); },
   });

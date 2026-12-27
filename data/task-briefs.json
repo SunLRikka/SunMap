@@ -1,0 +1,215 @@
+{
+  "source": "https://www.eftarkov.com/task/",
+  "tasks": {
+    "6b15df609298d1d930024d69": {
+      "title": "引路之手 - 披上兽皮",
+      "original": "The Guiding Hand - In Beast's Skin",
+      "updatedAt": "2026-12-27 11:54",
+      "tip": "完成「盲者」「黑暗主宰」「印记」三项试炼，再回来交差。",
+      "points": {},
+      "sections": [],
+      "rewardsHtml": null,
+      "source": "https://www.bilibili.com/opus/1286285994462543874"
+    },
+    "6afff81825e7cd0e1237ebd3": {
+      "title": "引路之手 - 印记",
+      "original": "The Guiding Hand - The Mark",
+      "updatedAt": "2026-12-27 11:54",
+      "tip": "接取后到耶格处查看兑换配方，备齐三把杀手的刀。三个地图的冰镐撤离点各埋一把。",
+      "points": {
+        "6afff81825e7cd0e1237ebd3-0": {
+          "map": "5704e4dad2720bb55b8b4567",
+          "shot": "202612271143312100",
+          "caption": "灯塔蓝顶山，在山间小路撤离点下方，找箱子旁的沙袋。"
+        },
+        "6afff81825e7cd0e1237ebd3-1": {
+          "map": "5704e5fad2720bc05b8b4567",
+          "shot": "202612271145195591",
+          "caption": "储备站雷达球附近，找峭壁斜坡撤离点对面的红色箱子。"
+        },
+        "6afff81825e7cd0e1237ebd3-2": {
+          "map": "5704e554d2720bac5b8b456e",
+          "shot": "202612271146094485",
+          "caption": "海岸线后山，从攀岩者之路看向河对面，找彩蛋点旁的云杉。"
+        }
+      },
+      "sections": [
+        {
+          "title": "物品需求",
+          "html": "<a data-item=\"6afee583485e0a6ca804e6bc\" href=\"#\"></a><a data-item=\"6afee583485e0a6ca804e6bc\" href=\"#\">杀手的刀 X 3</a><span>任务需要用到此物品</span><span>接取后查看耶格兑换</span>"
+        }
+      ],
+      "rewardsHtml": "奖励 <i></i> 经验值 +28,000 EXP <i></i> 游戏币 +275,000 ₽ <i></i> 物品 <a data-item=\"64c151f83319a1cf380c4df7\" href=\"#\">托卡列夫 SVT-40 7.62x54R 步枪</a><span> ×2</span><a data-item=\"6422e1ea3c0f06190302161a\" href=\"#\">AVT-40 7.62x54R 10发弹匣</a><span> ×4</span><a data-item=\"65702577cfc010a0f5006a2c\" href=\"#\">7.62x54mm R LPS 弹药包（20发装）</a><span> ×4</span>",
+      "source": "https://www.bilibili.com/opus/1286285444667932672"
+    },
+    "6afff81825e7cd0e1237ebe4": {
+      "title": "引路之手 - 黑暗主宰",
+      "original": "The Guiding Hand - Master of The Dark",
+      "updatedAt": "2026-12-27 11:54",
+      "tip": "按游戏内时间在夜间 22:00 至次日 06:00 作战。森林、立交桥、灯塔和海关分别击杀 3 个目标，每张图单独计数。",
+      "points": {},
+      "sections": [],
+      "rewardsHtml": "奖励 <i></i> 经验值 +28,000 EXP <i></i> 游戏币 +275,000 ₽ <i></i> 物品 <a data-item=\"629766c15c9e3c392f7c2db0\" href=\"#\">SV-98 7.62x54R 栓动式狙击步枪 OV</a><span> ×2</span><a data-item=\"559ba5b34bdc2d1f1a8b4582\" href=\"#\">7.62x54R 10发SV-98聚合物弹匣</a><span> ×4</span><a data-item=\"65702577cfc010a0f5006a2c\" href=\"#\">7.62x54mm R LPS 弹药包（20发装）</a><span> ×4</span>",
+      "source": "https://www.bilibili.com/opus/1286212623533080585"
+    },
+    "6afff81825e7cd0e1237ebe3": {
+      "title": "引路之手 - 盲者",
+      "original": "The Guiding Hand - Blind Ones",
+      "updatedAt": "2026-12-27 11:54",
+      "tip": "在森林、灯塔或储备站击杀 2 名 PMC，期间不能死亡。",
+      "points": {},
+      "sections": [],
+      "rewardsHtml": "奖励 <i></i> 经验值 +28,000 EXP <i></i> 游戏币 +275,000 ₽ <i></i> 物品 <a data-item=\"5910968f86f77425cf569c32\" href=\"#\">武器维修套件</a><span> ×1</span><a data-item=\"591094e086f7747caa7bb2ef\" href=\"#\">防弹衣维修套件</a><span> ×1</span>",
+      "source": "https://www.bilibili.com/opus/1286212327177191426"
+    },
+    "6afff81825e7cd0e1237ebbb": {
+      "title": "引路之手 - 追踪足迹",
+      "original": "The Guiding Hand - Trails",
+      "updatedAt": "2026-12-27 11:54",
+      "tip": "在三处转移点各找一具插着刀的尸体。检查刀下方，阅读纸条后确认任务进度。",
+      "points": {
+        "6afff81825e7cd0e1237ebbb-0": {
+          "map": "5704e4dad2720bb55b8b4567",
+          "shot": "202612271113446594",
+          "caption": "灯塔通往海岸线的转移点。"
+        },
+        "6afff81825e7cd0e1237ebbb-1": {
+          "map": "5704e3c2d2720bac5b8b4567",
+          "shot": "202612271115244790",
+          "caption": "森林通往灯塔的转移点。"
+        },
+        "6afff81825e7cd0e1237ebbb-2": {
+          "map": "56f40101d2720b2a4d8b45d6",
+          "shot": "202612271115312837",
+          "caption": "海关通往储备站的转移点。"
+        }
+      },
+      "sections": [
+        {
+          "title": "物品收集",
+          "html": "<a data-item=\"6b0843309a948e17c30168dc\" href=\"#\"></a><a data-item=\"6b0843309a948e17c30168dc\" href=\"#\">有关印记的纸条 X 3</a><span>任务物品</span><span><i></i> 战局中</span>"
+        }
+      ],
+      "rewardsHtml": "奖励 <i></i> 经验值 +28,000 EXP <i></i> 游戏币 +275,000 ₽ <i></i> 物品 <a data-item=\"5c0fa877d174af02a012e1cf\" href=\"#\">Aquamari带滤嘴水瓶</a><span> ×3</span><a data-item=\"5d1b385e86f774252167b98a\" href=\"#\">滤水器</a><span> ×2</span>",
+      "source": "https://www.bilibili.com/opus/1286211158950281218"
+    },
+    "6afff81825e7cd0e1237ebb5": {
+      "title": "引路之手 - 撤退失败",
+      "original": "The Guiding Hand - Failed Retreat",
+      "updatedAt": "2026-12-27 11:53",
+      "tip": "在储备站调查通往森林的转移点，以及火车站附近的两间营房。两间都要走到屋子中央，逐项确认进度。",
+      "points": {
+        "6afff81825e7cd0e1237ebb5-0": {
+          "map": "5704e5fad2720bc05b8b4567",
+          "shot": "202612271057306027",
+          "caption": "靠近通往森林的转移点即可调查。"
+        },
+        "6afff81825e7cd0e1237ebb5-1": {
+          "map": "5704e5fad2720bc05b8b4567",
+          "shot": "202612271100014098",
+          "caption": "走到第一营房中央。"
+        },
+        "6afff81825e7cd0e1237ebb5-2": {
+          "map": "5704e5fad2720bc05b8b4567",
+          "shot": "202612271100413038",
+          "caption": "走到第二营房中央。"
+        }
+      },
+      "sections": [],
+      "rewardsHtml": "奖励 <i></i> 经验值 +28,000 EXP <i></i> 游戏币 +275,000 ₽ <i></i> 物品 <a data-item=\"5d02778e86f774203e7dedbe\" href=\"#\">CMS手术包</a><span> ×2</span>",
+      "source": "https://www.bilibili.com/opus/1286210931303383044"
+    },
+    "6afff81825e7cd0e1237ed7f": {
+      "title": "没人能全身而退",
+      "original": "No One Walks Away from This Business",
+      "updatedAt": "2026-12-27 10:47",
+      "tip": "两处标记都在撤离点右侧墙面。若本局可从此撤离，放好指示器就先退出撤离范围，等标记倒计时结束。",
+      "points": {
+        "6afff81825e7cd0e1237ed7f-0": {
+          "map": "56f40101d2720b2a4d8b45d6",
+          "shot": "202612271040417696",
+          "caption": "拖车停车场右侧墙面。"
+        },
+        "6afff81825e7cd0e1237ed7f-1": {
+          "map": "5704e554d2720bac5b8b456e",
+          "shot": "202612271042415827",
+          "caption": "通往海关的路右侧墙面。"
+        },
+        "6afff81825e7cd0e1237ed7f-2": {
+          "map": "5704e554d2720bac5b8b456e",
+          "shot": "202612271044198901",
+          "caption": "到别墅一楼沙发旁找货箱。"
+        }
+      },
+      "sections": [
+        {
+          "title": "钥匙需求",
+          "html": "<a data-item=\"5a0eb6ac86f7743124037a28\" href=\"#\"></a><a data-item=\"5a0eb6ac86f7743124037a28\" href=\"#\">别墅后门钥匙</a><span>任务需要用到此钥匙</span>"
+        },
+        {
+          "title": "物品需求",
+          "html": "<a data-item=\"5991b51486f77447b112d44f\" href=\"#\"></a><a data-item=\"5991b51486f77447b112d44f\" href=\"#\">MS2000指示器 X 2</a><span>任务需要用到此物品</span><span>Ragman LL1</span><span>Therapist LL1</span><span>Prapor LL1</span>"
+        },
+        {
+          "title": "物品收集",
+          "html": "<a data-item=\"6b1476bd0403e5faa9011923\" href=\"#\"></a><a data-item=\"6b1476bd0403e5faa9011923\" href=\"#\">Ragman 的货箱 X 1</a><span>任务物品</span><span><i></i> 战局中</span>"
+        }
+      ],
+      "rewardsHtml": "奖励 <i></i> 商人好感 Ragman +0.25 <i></i> 经验值 +10,000 EXP <i></i> 游戏币 +150,000 ₽"
+    }
+  },
+  "keyOptions": {
+    "6a88255e8636c03a2d09ba37": {
+      "5704e5fad2720bc05b8b4567": [
+        "5d80c60f86f77440373c4ece",
+        "5d80c62a86f7744036212b3f",
+        "5ede7a8229445733cb4c18e2"
+      ],
+      "5714dc692459777137212e12": [
+        "63a3a93f8a56922e82001f5d",
+        "64ccc25f95763a1ae376e447"
+      ],
+      "56f40101d2720b2a4d8b45d6": [
+        "5780cf7f2459777de4559322"
+      ]
+    }
+  },
+  "collector": {
+    "id": "5c51aac186f77432ea65c552",
+    "name": "收藏家",
+    "updatedAt": "2026-12-27 01:09",
+    "source": "https://www.bilibili.com/opus/1286388493870694403",
+    "items": [
+      {
+        "item": "67f924a9154a04c33b0a3c57",
+        "name": "Killa小迷妹海报",
+        "count": 1,
+        "foundInRaid": true
+      },
+      {
+        "item": "67f924adb45d94a2600a8cc8",
+        "name": "手榴弹女孩海报",
+        "count": 1,
+        "foundInRaid": true
+      },
+      {
+        "item": "67f924b1b07831a6ef0ce317",
+        "name": "不同寻常的皮具吊带海报",
+        "count": 1,
+        "foundInRaid": true
+      },
+      {
+        "item": "6ad9cdece1f879d17605ca4c",
+        "name": "女武神海报",
+        "count": 1,
+        "foundInRaid": true
+      },
+      {
+        "item": "6b224d374527311f79d8a0b5",
+        "name": "Vvedenskaya poster",
+        "count": 1,
+        "foundInRaid": true
+      }
+    ]
+  }
+}

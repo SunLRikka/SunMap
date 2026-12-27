@@ -1,9 +1,11 @@
 import { fieldOf, readLiveValue } from './settings-live.js';
 import { mapLabelFontSize, markerFontSize, selfMarkerSize } from './map-view.js';
+import { bindNearbyLayout, createNearbySpawnCard } from './nearby-spawn.js';
 
 // 预览只读控件。数字框尚未失焦时也要响应，不能为了看一眼就创建真实浮窗。
 export function previewScene(id) {
   if (/^set-(mini($|-)|player-avatar)/.test(id)) return 'radar';
+  if (id.startsWith('set-nearby-')) return 'map';
   if (/^set-(auto-zoom|map-opacity|quest-opacity|player-marker-size|marker-.+|label-scale|offfloor)$/.test(id)) return 'map';
   return null;
 }
@@ -25,12 +27,24 @@ export function radarSample(read, zoom, fitted, width, height) {
     zoom: read('mini-' + zoom + '-zoom'), position: read('mini-guide-position') };
 }
 
-const hudColumns = [
-  ['icon', '', '◈', '▣'], ['', '物品', '显卡', '螺母'], ['slots', '占格', '2', '1'],
-  ['cell', '单格价', '90k', '8k'], ['advice', '建议', '自留', '可舍弃'],
-  ['unit', '单价', '180k', '8k'], ['total', '总价', '180k', '8k'],
-  ['source', '来源', '跳蚤', '商人'], ['needs', '需求', '任务', '—'],
-];
+const hudColumns = [['icon', ''], ['', '物品'], ['slots', '占格'], ['unit', '单价'], ['total', '总价'],
+  ['cell', '单格价'], ['advice', '建议'], ['source', '来源'], ['needs', '需求']];
+const advice = { keep: '建议保留', food: '吃喝', low: '低单格价', review: '待确认', value: '—' };
+const prices = { flea: '跳蚤', trader: '商人', manual: '手动' };
+const price = n => Number.isFinite(n) ? '₽' + Math.round(n).toLocaleString('zh-CN') : '—';
+
+export function orderPreviewRows(rows, sort) {
+  if (!sort) return rows;
+  const [key, direction] = sort.split('-');
+  const sign = direction === 'asc' ? 1 : -1;
+  const amount = row => key === 'advice'
+    ? ({ low: 0, value: 1, food: 2, keep: 2 })[row.advice] : row[key];
+  return [...rows].sort((a, b) => {
+    const x = amount(a), y = amount(b);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return Number.isFinite(y) - Number.isFinite(x);
+    return (x - y) * sign;
+  });
+}
 
 export function bindSettingsPreview(dialog, getAvatar) {
   const $ = sel => dialog.querySelector(sel);
@@ -43,22 +57,50 @@ export function bindSettingsPreview(dialog, getAvatar) {
   let page, scene = 'map', zoom = 'default', fitted = false;
   const pressed = (el, active) => el.setAttribute('aria-pressed', String(active));
 
-  const rows = [1, 2, 3].map(i => {
-    const row = $('#hud-preview table').insertRow();
-    return hudColumns.map(col => {
-      const cell = row.insertCell();
-      cell.textContent = col[i];
-      return cell;
-    });
-  });
-  function paintHud() {
+  const stage = $('.sp-nearby-stage'), card = stage.querySelector('.nearby-spawn-card');
+  const setCard = bindNearbyLayout(card);
+  const sample = createNearbySpawnCard(card, { onSnooze() {}, onDisable() {}, onInspect() {} });
+  sample.update([{ label: '化学品 - 4 · 在海关找到装有化学品的载具', spawnKey: 'chemical-4',
+    imageUrl: $('#mini-guide-image').getAttribute('src'), meters: 12, sameFloor: true }]);
+  let showNearby = false, hudRevision = 0;
+  window.api.onPricesUpdated(() => { if (dialog.open && page === 'value') paintHud(); });
+  async function paintHud() {
+    const revision = ++hudRevision;
     const scale = read('backpack-scale');
-    $('.sp-hud table').style.zoom = scale;
-    hudColumns.forEach(([key], i) => {
-      const hidden = key && !read('backpack-' + key);
-      for (const row of rows) row[i].hidden = !!hidden;
-    });
-    $('#hud-preview figcaption').textContent = '估值示例 · ' + Math.round(100 * scale) + '%';
+    const table = $('.sp-hud table'), caption = $('#hud-preview figcaption');
+    table.style.zoom = scale;
+    const filters = Object.fromEntries(Object.keys(advice).map(k => [k, read('backpack-filter-' + k)]));
+    const result = await window.api.backpackPreview({ filters, strategy: read('backpack-strategy'),
+      threshold: read('backpack-threshold'), preferManual: read('prefer-manual'),
+      protectFir: read('backpack-protect-fir') }).catch(() => false);
+    if (hudRevision !== revision) return;
+    table.replaceChildren();
+    if (!result) {
+      caption.textContent = result === null ? '正在加载本地报价…' : '本地报价暂时不可用';
+      return;
+    }
+    const columns = hudColumns.filter(([key]) => !key || read('backpack-' + key));
+    const heading = table.insertRow();
+    for (const [, text] of columns) heading.insertCell().textContent = text;
+    for (const e of orderPreviewRows(result.rows, read('backpack-sort'))) {
+      const row = table.insertRow();
+      row.dataset.advice = e.advice;
+      const values = { '': e.name, slots: e.width + '×' + e.height,
+        unit: price(e.unitPrice), total: price(e.totalPrice), cell: price(e.perSlot),
+        advice: e.advice === 'food' && e.perSlot < result.threshold ? '留着吃喝' : advice[e.advice],
+        source: prices[e.priceSource] || '—', needs: e.requirements?.[0]?.text || '—' };
+      for (const [key] of columns) {
+        const cell = row.insertCell();
+        if (key === 'icon' && e.iconUrl) {
+          const img = document.createElement('img');
+          img.src = e.iconUrl; img.alt = '';
+          cell.append(img);
+        } else cell.textContent = values[key] || '';
+      }
+    }
+    const summary = result.rows.length ? '显示 ' + result.rows.length + ' 项' : '当前筛选无匹配物品';
+    caption.textContent = '「短缺」示例 · ' + summary + ' · 总估值 ' +
+      price(result.inventoryValue ?? result.totals.knownValue) + ' · ' + Math.round(100 * scale) + '%';
   }
 
   function paintHealth() {
@@ -92,12 +134,31 @@ export function bindSettingsPreview(dialog, getAvatar) {
     const capped = m.icon < 26 * read('marker-scale') ? '（已达上限）' : '';
     info.textContent = '标记 ' + read('marker-scale') + '× · ' + Math.round(m.icon) + ' px' + capped +
       ' · 范围 ' + m.min + '–' + m.max + ' px · 个人标 ' + Math.round(m.player) + ' px';
+    stage.hidden = !showNearby || !read('nearby-reminders');
+    if (!showNearby) return;
+    const w = document.getElementById('map-root').clientWidth || 1280;
+    const h = document.getElementById('map-root').clientHeight || 720;
+    stage.style.width = w + 'px'; stage.style.height = h + 'px';
+    stage.style.transform = 'translate(-50%,-50%) scale(' + Math.min(canvas.clientWidth / w, canvas.clientHeight / h) + ')';
+    setCard({ nearbyGuideSize: read('nearby-guide-size'), nearbyGuidePosition: read('nearby-guide-position'),
+      nearbyGuideX: read('nearby-guide-x'), nearbyGuideY: read('nearby-guide-y') });
+    info.textContent = stage.hidden ? '主地图刷点提醒已关闭' : '化学品 - 4 · 卡宽 ' + read('nearby-guide-size') +
+      ' px · ' + $('#set-nearby-guide-position').selectedOptions[0].text + ' · 窗口内自动适配';
   }
 
   function paintRadar() {
     const r = radarSample(read, zoom, fitted, canvas.clientWidth, canvas.clientHeight);
     radar.style.width = r.size + 'px';
-    radar.style.transform = 'scale(' + r.scale + ')';
+    const size = r.size;
+    const area = { x: (size - window.screen.availWidth) / 2, y: (size - window.screen.availHeight) / 2,
+      width: window.screen.availWidth, height: window.screen.availHeight };
+    const rect = globalThis.radarGuideRect({ x: 0, y: 0, width: size, height: size }, area,
+      { miniGuideSize: r.percent, miniGuidePosition: r.position, miniGuideX: read('mini-guide-x'), miniGuideY: read('mini-guide-y') });
+    const left = Math.min(0, rect.x), top = Math.min(0, rect.y);
+    const w = Math.max(size, rect.x + rect.width) - left, h = Math.max(size, rect.y + rect.height) - top;
+    const scale = Math.min(r.scale, canvas.clientWidth / w, canvas.clientHeight / h);
+    const shift = ' translate(' + ((size - w) / 2 - left) + 'px,' + ((size - h) / 2 - top) + 'px)';
+    radar.style.transform = read('mini-spawn-guide') ? 'scale(' + scale + ')' + shift : 'scale(' + r.scale + ')';
     radar.style.setProperty('--radar-unit', r.size / 100 + 'px');
     radar.style.opacity = read('mini-opacity');
     $('.sp-disc').style.borderRadius = read('mini-shape') === 'circle' ? '50%' : '8px';
@@ -111,10 +172,10 @@ export function bindSettingsPreview(dialog, getAvatar) {
     }
     guide.hidden = !read('mini-spawn-guide');
     guide.dataset.position = r.position;
-    guide.style.setProperty('--guide-width', r.percent + '%');
+    Object.assign(guide.style, { left: rect.x + 'px', top: rect.y + 'px', width: rect.width + 'px', height: rect.height + 'px' });
     for (const btn of guide.querySelectorAll('[data-command]')) btn.hidden = !read('mini-' + btn.dataset.command);
     $('#mini-guide-controls').hidden = !guide.querySelector('button:not([hidden])');
-    const picture = guide.hidden ? '攻略图已关闭' : '图宽 ' + r.percent + '%（' + r.photo + ' px）· ' +
+    const picture = guide.hidden ? '攻略图已关闭' : '图宽 ' + r.percent + '%（' + rect.width + ' px）· ' +
       $('#set-mini-guide-position').selectedOptions[0].text + ' · ' + read('mini-spawn-radius') + ' m 内';
     info.textContent = r.size + ' × ' + r.size + ' px · ' + r.zoom + '× · ' + picture;
     for (const btn of panel.querySelectorAll('[data-zoom]')) pressed(btn, btn.dataset.zoom === zoom);
@@ -136,7 +197,7 @@ export function bindSettingsPreview(dialog, getAvatar) {
   }
 
   panel.addEventListener('click', ({ target }) => {
-    if (target.dataset.scene) scene = target.dataset.scene;
+    if (target.dataset.scene) { scene = target.dataset.scene; showNearby = false; }
     else if (target.dataset.zoom) zoom = target.dataset.zoom;
     else if (target.matches('.sp-fit')) fitted = !fitted;
     else if (target.matches('.sp-toggle')) {
@@ -152,10 +213,11 @@ export function bindSettingsPreview(dialog, getAvatar) {
       const next = previewScene(target.id);
       if (!next) return;
       scene = next;
+      showNearby = target.id.startsWith('set-nearby-');
       if (target.id === 'set-mini-indoor-zoom') zoom = 'indoor';
       if (target.id === 'set-mini-default-zoom') zoom = 'default';
       if (target.id === 'set-mini-size') fitted = false;
-    } else if (!/^set-(backpack-|health-position)/.test(target.id)) return;
+    } else if (!/^set-(backpack-|prefer-manual|health-position)/.test(target.id)) return;
     paint();
   }
   for (const event of ['focusin', 'input', 'change']) dialog.addEventListener(event, follow);
@@ -164,7 +226,7 @@ export function bindSettingsPreview(dialog, getAvatar) {
   const resize = new ResizeObserver(() => {
     if (!dialog.open) return;
     dialog.style.setProperty('--preview-top', header.offsetHeight + 10 + 'px');
-    if (page === 'map' && scene === 'radar' && !canvas.hidden) paintRadar();
+    if (page === 'map' && !canvas.hidden) paint();
   });
   resize.observe(header);
   resize.observe(canvas);

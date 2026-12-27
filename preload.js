@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('api', {
   localHotkey: (key) => ipcRenderer.send('hotkey:local', key),
   getState: () => ipcRenderer.invoke('state:get'),
   miniGuideCommand: (command, spawnKey, epoch) => ipcRenderer.send('mini:guide-command', command, spawnKey, epoch),
+  onMiniGuideCard: fn => ipcRenderer.on('mini:guide-card', (_event, value) => fn(value)),
   setMiniGuide: guide => ipcRenderer.send('mini:guide', guide),
   setLocalRoute: (route, epoch) => ipcRenderer.invoke('route:local', route, epoch),
   saveRouteMemory: data => ipcRenderer.invoke('route:memory', data),
@@ -142,6 +143,7 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('backpack-value:result', h);
   },
   dismissBackpackValue: () => ipcRenderer.send('backpack-value:dismiss'),
+  backpackPreview: options => ipcRenderer.invoke('backpack-value:preview', options),
   ignoreBackpackItem: id => ipcRenderer.send('backpack-value:ignore', id),
   sortBackpack: sort => ipcRenderer.send('backpack-value:sort', sort),
   filterBackpack: (key, checked) => ipcRenderer.send('backpack-value:filter', key, checked),

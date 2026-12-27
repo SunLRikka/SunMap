@@ -143,6 +143,15 @@ const clickByText = (text) => `(function(){
       return i && i.len > minLen ? i : null;
     }, w === '仪式圈' ? 8000 : 5000);
     const info = await evaluate(ws, readTab).catch(() => null);
+    if (w === 'BOSS') {
+      await evaluate(ws, setQuery('Povodyr'));
+      const hasRow = await waitFor(() => evaluate(ws, '!!document.querySelector("[data-act=povodyr-report]")'), 6000);
+      if (hasRow) await evaluate(ws, 'document.querySelector("[data-act=povodyr-report]").click()');
+      rep.check('Povodyr 的本体、护卫和幻影资料', !!hasRow && await evaluate(ws,
+        '[990,665,700,"幻影","暂用资料"].every(v=>document.querySelector("#detail")?.innerText.includes(v))'));
+      await evaluate(ws, setQuery(''));
+      await sleep(400);
+    }
     if (w === '仪式圈') {
       const ritual = await evaluate(ws, `(() => {
         const selector = 'input[aria-label="调整献祭阈值"]';

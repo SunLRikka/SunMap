@@ -1,6 +1,7 @@
 import { wikiButtonsHtml } from './common/wiki-links.js';
 import { bindReferenceViewer } from './common/phase6-map-ui.js';
 import { bossCostume } from './common/boss-costume.js';
+import { withBossSupplement, povodyrReportHtml } from './common/boss-supplement.js';
 'use strict';
 
 import { isEditableKeyEvent, wireLocalHotkeys } from './common/keyboard-input.js';
@@ -1856,8 +1857,10 @@ function renderBoss() {
   const list = (dump.modes && (dump.modes[recipeMode(state.mode)] || dump.modes.regular)) || [];
   const q = queryTokens(state.q);
   const rows = [];
-  for (const b of list) {
-    if (q && !(matchText(globalThis.AquaDisplayNames.bossName(b.normalizedName, b.name, state.communityNames), q) || matchText(b.name, q) || matchText(b.normalizedName, q) || (b.mapNames || []).some(function (n) { return matchText(n, q); }))) continue;
+  for (const b of withBossSupplement(list)) {
+    if (q.length && !(matchText(globalThis.AquaDisplayNames.bossName(b.normalizedName, b.name, state.communityNames), q) ||
+      matchText(b.name, q) || matchText(b.normalizedName, q) || matchText(b.report?.search, q) ||
+      (b.mapNames || []).some(function (n) { return matchText(n, q); }))) continue;
     rows.push({
       key: b.id, b: b, name: globalThis.AquaDisplayNames.bossName(b.normalizedName, b.name || b.id, state.communityNames),
       max: b.maxSpawnChance, maps: b.maps || [], portrait: b.id + '.webp',
@@ -1865,6 +1868,7 @@ function renderBoss() {
   }
   const columns = [
     { key: 'portrait', label: '头像', sortable: false, width: '46px', cell: function (r) {
+      if (r.b.report) return '<span class="tag">暂用</span>';
       if (state.costumes) return `<img class="thumb" loading="lazy" title="中键放大" alt="林瞳阳 · ${escapeHtml(r.b.name)}" src="app://data/icons/${bossCostume(r.b.normalizedName)}" />`;
       return '<img class="thumb" loading="lazy" alt="" src="app://data/boss-portraits/' + escapeHtml(r.portrait) + '" />';
     } },
@@ -1872,9 +1876,12 @@ function renderBoss() {
       return '<span class="cell-name">' + escapeHtml(r.name) + '</span><span class="cell-sub">' + escapeHtml(r.b.normalizedName || '') + '</span>';
     } },
     { key: 'max', label: '最高刷新率', sortDir: 'desc', align: 'num', value: function (r) { return r.max; }, cell: function (r) {
+      if (r.b.report) return '<span class="muted">未收录</span>';
       return '<span class="boss-chance">' + pctInt(r.max) + '</span>';
     } },
     { key: 'maps', label: '各图刷新率', sortable: false, cell: function (r) {
+      if (r.b.report) return '<span class="cell-name">生命值 · ' + escapeHtml(r.b.report.summary) +
+        '</span><button type="button" class="requirement-link" data-act="povodyr-report">查看部位、装备与交战提示 ›</button>';
       if (!r.maps.length) return '<span class="muted">无地图数据</span>';
       let html = '';
       for (const m of r.maps) {
@@ -2650,6 +2657,10 @@ function wireChrome() {
         setTimeout(() => { el.textContent = '复制'; }, 1400);
       };
       navigator.clipboard.writeText(el.dataset.name).then(() => feedback('已复制'), () => feedback('失败'));
+      return;
+    }
+    if (act === 'povodyr-report') {
+      showDetail(povodyrReportHtml(escapeHtml));
       return;
     }
     if (act === 'map-detail') {

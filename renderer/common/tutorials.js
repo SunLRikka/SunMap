@@ -124,6 +124,7 @@ export function mountTutorials(config, openSetup) {
     get('tutorial-detail').replaceChildren();
     list.hidden = false;
     render();
+    list.scrollTop = 0;
     if (!dialog.open) dialog.showModal();
   }
   function remember(course, n) {
@@ -143,16 +144,19 @@ export function mountTutorials(config, openSetup) {
     picture.alt = title + ' · ' + current.title + '操作示例';
     const actions = make('div', '', 'learn-buttons');
     actions.append(button('全部课程', catalog), button('带我操作', () => tour(course, n), 'learn-primary'));
-    if (n) actions.append(button('上一步', () => lesson(course, n - 1)));
+    const previous = button('上一步', () => lesson(course, n - 1));
+    previous.disabled = !n;
+    actions.append(previous);
     actions.append(button(n + 1 === steps.length ? '学完本节' : '下一步', () => {
       if (n + 1 < steps.length) return lesson(course, n + 1);
       complete(id);
       if (dialog.open) catalog();
     }));
-    get('tutorial-detail').replaceChildren(make('small', title + '　' + (n + 1) + ' / ' + steps.length),
-      make('h3', current.title), picture, make('p', current.text), actions);
+    const page = make('div', '', 'learn-page');
+    page.append(make('small', title + '　' + (n + 1) + ' / ' + steps.length),
+      make('h3', current.title), picture, make('p', current.text));
+    get('tutorial-detail').replaceChildren(page, actions);
     if (!dialog.open) dialog.showModal();
-    dialog.scrollTop = 0;
   }
 
   // 使用当前模态框的顶层。跨窗口切换只观察控件，绝不代点或关闭识别批次。
@@ -179,8 +183,10 @@ export function mountTutorials(config, openSetup) {
     if (n) buttons.append(button('上一步', () => tour(course, n - 1)));
     buttons.append(button('暂停', pause), button('图解', () => lesson(course, n)),
       button(n + 1 === steps.length ? '学完本节' : '下一步', advance, 'learn-primary'));
-    tip.append(make('small', title + '　' + (n + 1) + '/' + steps.length), make('h3', current.title),
-      make('p', current.text), reason, buttons);
+    const copy = make('div', '', 'learn-copy');
+    copy.append(make('small', title + '　' + (n + 1) + '/' + steps.length), make('h3', current.title),
+      make('p', current.text), reason);
+    tip.append(copy, buttons);
     const visible = el => el && el.getClientRects().length && el.checkVisibility({ checkVisibilityCSS: true });
     function place() {
       if (ended) return;
@@ -212,20 +218,27 @@ export function mountTutorials(config, openSetup) {
       else if (synced) hint = '已接取，无需补勾。点下一步查看目标。';
       else if (current.ready && document.querySelector(current.ready)) hint = '这一步已就绪，可直接点下一步。';
       if (reason.textContent !== hint) reason.textContent = hint;
-      const width = tip.offsetWidth, height = tip.offsetHeight;
+      // 跟做时只让说明随目标走。下方按钮始终停靠在同一位置，说明和弹窗都要给它留位。
+      const bottom = innerHeight - 72, width = copy.offsetWidth;
       const clamp = (v, max) => Math.max(10, Math.min(v, max - 10));
-      let x = innerWidth - width - 18, y = innerHeight - height - 18;
+      let x = innerWidth - width - 10, y = bottom, available = bottom - 20;
       if (!open) {
         Object.assign(ring.style, { left: rect.left - 4 + 'px', top: rect.top - 4 + 'px',
           width: rect.width + 8 + 'px', height: rect.height + 8 + 'px' });
-        x = rect.left;
-        y = rect.bottom + 14;
+        x = rect.left; y = rect.bottom + 14;
         if (rect.right + width + 24 < innerWidth) { x = rect.right + 14; y = rect.top; }
         else if (rect.left > width + 24) { x = rect.left - width - 14; y = rect.top; }
-        else if (y + height > innerHeight - 10 && rect.top > innerHeight - rect.bottom) y = rect.top - height - 14;
+        else {
+          const below = bottom - y - 10, above = rect.top - 24;
+          if (above > below) {
+            available = above;
+            y = rect.top - Math.min(above, copy.scrollHeight + 2) - 14;
+          } else available = below;
+        }
       }
-      tip.style.left = clamp(x, innerWidth - width) + 'px';
-      tip.style.top = clamp(y, innerHeight - height) + 'px';
+      copy.style.maxHeight = Math.max(64, available) + 'px';
+      copy.style.left = clamp(x, innerWidth - width) + 'px';
+      copy.style.top = clamp(y, bottom - copy.offsetHeight) + 'px';
     }
     function onAction(e) {
       if (e.type === 'keydown') {

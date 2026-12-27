@@ -97,6 +97,12 @@ export const FLOOR_ALWAYS_GROUPS = new Set([
   'extract_pmc', 'extract_scav', 'extract_shared', 'transit', 'btrStop',
 ]);
 
+const FIELD_GROUPS = {
+  passage: 'fieldPassage', holiday: 'fieldHoliday', search: 'fieldSearch',
+  lookout: 'fieldLookout', caution: 'fieldCaution',
+};
+const fieldKeys = Object.values(FIELD_GROUPS);
+
 /** 图例分组定义（含动态物资组 loot:<name> 与赛季文件组 season:<type>） */
 export const MARKER_GROUPS = {
   extract_pmc: { label: 'PMC撤离点', color: '#4ade80' },
@@ -116,6 +122,9 @@ export const MARKER_GROUPS = {
   weapon: { label: '固定武器', color: '#94a3b8' },
   fieldPassage: { label: '实测通道', color: '#67e8f9' },
   fieldHoliday: { label: '圣诞树', color: '#fda4af' },
+  fieldSearch: { label: '搜刮提示', color: '#a3e635' },
+  fieldLookout: { label: '观察位与地标', color: '#93c5fd' },
+  fieldCaution: { label: '受阻记录', color: '#fb923c' },
   loose: { label: '散落物资', color: '#facc15' },
   wikiDoll: { label: '玩偶刷点', color: '#f0abfc' },
   sniperScav: { label: '狙击手 Scav', color: '#fda4af' },
@@ -247,7 +256,7 @@ export function legendGroupIdOf(groupKey) {
   if (isBossGroup(k) || k === 'spawn' || k.startsWith('spawn_')) return 'g-threat';
   if (k === 'lock' || k === 'switch') return 'g-access';
   if (k === 'hazard' || k === 'weapon') return 'g-hazard';
-  if (k === 'fieldPassage' || k === 'fieldHoliday') return 'g-field';
+  if (fieldKeys.includes(k)) return 'g-field';
   if (k.startsWith('season:')) return 'g-season';
   if (k.startsWith('loot:') || k === 'loose') return 'g-loot';
   if (k === 'sniperScav' || k === 'cultist') return 'g-threat';
@@ -364,7 +373,7 @@ export function trimMiniMarkers(picks, cap) {
 function miniLabelWorthy(group) {
   const g = String(group || '');
   return g.startsWith('season:') || g.startsWith('extract') || isBossGroup(g) || g === 'btrStop' || g === 'transit'
-    || g === 'fieldHoliday' || g === 'fieldPassage';
+    || fieldKeys.includes(g);
 }
 
 /**
@@ -4245,8 +4254,11 @@ export class MapView {
     // 实走的通道不参与撤离点推荐。短名画在图上，完整走法供悬停和信息卡使用。
     for (const { kind, name, position, guide, trail } of detail.fieldNotes || []) {
       const { x, y, z } = position;
-      push(kind === 'holiday' ? 'fieldHoliday' : 'fieldPassage', x, z, y, name, { fieldGuide: guide, fieldTrail: trail });
+      if (FIELD_GROUPS[kind]) push(FIELD_GROUPS[kind], x, z, y, name, { fieldGuide: guide, fieldTrail: trail });
     }
+    // 同一营地经常几步就有另一个箱子。只给原标记补充实测说明，类型或三维位置变化时不套用旧记录。
+    const fieldHint = (group, point) => detail.fieldHints?.find(h => h.group === group &&
+      Math.abs(h.position.x - point.x) < .1 && Math.abs(h.position.y - point.y) < .1 && Math.abs(h.position.z - point.z) < .1);
     const bossSpawns = detail.bosses?.length || detail.wikiBossRanges?.length ? resolveBossSpawns(detail) : [];
     const bossGuides = new Set(bossSpawns.map(spawn => spawn.guide).filter(Boolean));
     for (const g of detail.wikiGuides || []) {
@@ -4344,7 +4356,12 @@ export class MapView {
       const name = lc.lootContainer?.name || '物资';
       // 物资箱（保险箱/银行保险箱…）带上楼层：楼多的图里"这个保险箱在几楼"是刚需
       const pos = lc.position || {};
-      push('loot:' + (lc.lootContainer?.normalizedName || name), pos.x, pos.z, pos.y, `物资箱: ${name}`, { color: '#facc15', shortLabel: name, floorText: this.#floorText({ x: pos.x, z: pos.z, y: pos.y }) });
+      const group = 'loot:' + (lc.lootContainer?.normalizedName || name);
+      const hint = fieldHint(group, pos);
+      push(group, pos.x, pos.z, pos.y, `物资箱: ${name}`, {
+        color: '#facc15', shortLabel: hint?.name || name, floorText: this.#floorText(pos),
+        fieldGuide: hint && `${name} · ${hint.guide}`,
+      });
     }
     for (const lc of detail.lootLoose || []) {
       const q = p(lc.position);
@@ -4368,10 +4385,11 @@ export class MapView {
       const type = t?.type || s.type || s.itemId;
       const zh = t?.name || type;
       const short = t?.shortName || type;
+      const hint = fieldHint(`season:${type}`, s);
       push(`season:${type}`, s.x, s.z, s.y, `赛季文件: ${zh}（${num(s.x)}, ${num(s.y)}, ${num(s.z)}）`, {
-        shortLabel: short,
+        shortLabel: hint?.name || short,
         seasonType: t || { type, name: zh, shortName: short, icon: `season_${type}.webp`, color: '#f59e0b' },
-        seasonNote: s.note,
+        seasonNote: hint?.guide || s.note,
         seasonImage: s.image || null,
         seasonImageLocal: s.imageLocal || null,
         uuid: s.uuid,
@@ -4588,7 +4606,7 @@ export class MapView {
 
     groups.push({
       id: 'g-field', label: '实地记录',
-      items: ['fieldPassage', 'fieldHoliday'].map(entry).filter(Boolean),
+      items: fieldKeys.map(entry).filter(Boolean),
     });
 
     // 6) 物资箱 · 散落物资

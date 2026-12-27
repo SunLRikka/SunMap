@@ -2,6 +2,7 @@
 
 // 活动结束后仍能按稳定 ID 查看历史进度。上游补齐后，优先保留上游条目。
 const { dinner, balls } = require('../data/holiday-2026.json');
+const { collector } = require('../data/task-briefs.json');
 
 function addHolidayTask(dump) {
   const tasks = dump.tasks ||= [];
@@ -17,6 +18,12 @@ function addHolidayTask(dump) {
   });
   tasks.push({
     id: dinner.id, name: dinner.name, trader: dinner.trader, modes: ['pve'],
+    nameEn: 'Christmas Dinner',
+    wikiBrief: {
+      provisional: true,
+      tip: '按游戏内任务截图整理。六种物品都要保留「战局中找到」标记。优先核对背包和仓库中带勾的物品，再按缺口收集。奖励和前置条件待核实。',
+      checklist: dinner.recipe,
+    },
     requires: [], maps: [], kappa: false, lightkeeper: false, objectives,
   });
   return 1;
@@ -28,6 +35,15 @@ function addHolidayNeeds(dump) {
     const rows = byItem[item] ||= [];
     if (!rows.some(row => row.questId === dinner.id || row.name === dinner.name)) {
       rows.push({ questId: dinner.id, name: dinner.name, traderName: 'Prapor', count, foundInRaid: true });
+    }
+  }
+  // 估值和库存共用，按实际包含收藏家任务的模式补齐。
+  for (const items of Object.values(dump?.modes || {})) {
+    const matches = row => row.questId === collector.id || row.name === collector.name;
+    if (!Object.values(items).some(rows => Array.isArray(rows) && rows.some(matches))) continue;
+    for (const { item, count, foundInRaid } of collector.items) {
+      const rows = items[item] ||= [];
+      if (!rows.some(matches)) rows.push({ questId: collector.id, name: collector.name, traderName: 'Fence', count, foundInRaid });
     }
   }
   return dump;

@@ -74,7 +74,7 @@ function sample(field, initial, dir) {
     logsPath: path.join(dir, 'logs'), screenshotsPath: path.join(dir, 'screens'),
     updateProxyMode: 'manual', updateProxyAddress: 'http://localhost:1234', gameMode: 'pvps',
     facilityOrder: 'built', healthPosition: 'top', raidWarningMode: 'fixed', offFloorStyle: 'hide',
-    miniGuidePosition: 'left', miniShape: 'square', miniDisplayId: '42', miniAvoidStyle: 'fade', miniAvoidKey: 'P',
+    miniGuidePosition: 'left', nearbyGuidePosition: 'center', miniShape: 'square', miniDisplayId: '42', miniAvoidStyle: 'fade', miniAvoidKey: 'P',
     miniPlayerStyle: 'avatar', backpackStrategy: 'average', backpackSort: 'advice-asc', 'room.pass': ' keep spaces ',
     'room.url': 'localhost', 'room.roomId': 'room-test', 'room.nick': '测试',
     ocrHotkey: 'F4', routeExitOnlyHotkey: 'Alt+I', miniHotkey: 'F2', routeToggleHotkey: 'Alt+Y', routeCompleteHotkey: 'Alt+U',
@@ -262,7 +262,7 @@ test('独立控件与主图快捷开关经增量合并和退出写回，保留�
 
 test('地图交互阈值的出厂值、异常旧档、边界和独立补丁往返一致', async t => {
   const dir = freshDir(t);
-  const fields = ['miniGuideSize', 'miniSpawnRadius', 'keyHighlightSec', 'raidShotWindowSec']
+  const fields = ['miniGuideSize', 'miniGuideX', 'miniGuideY', 'nearbyGuideSize', 'nearbyGuideX', 'nearbyGuideY', 'miniSpawnRadius', 'keyHighlightSec', 'raidShotWindowSec']
     .map(key => LIVE_FIELDS.find(f => f.path === key));
   const initial = boot(dir).settings;
   const raw = {};
@@ -290,9 +290,14 @@ test('雷达参考图旧默认宽度只升级一次，自选宽度保留，前�
   const file = path.join(dir, 'settings.json');
   fs.writeFileSync(file, JSON.stringify({ miniGuideSize: 65 }));
   assert.equal(boot(dir).settings.miniGuideSize, 65);
+  fs.writeFileSync(file, JSON.stringify({ miniGuideSize: 78, miniGuidePosition: 'left' }));
+  assert.equal(boot(dir).settings.miniGuideSize, 78);
+  fs.writeFileSync(file, JSON.stringify({ miniGuideSize: 78, miniGuidePosition: 'top', miniGuideSizeMigrated: true }));
+  assert.equal(boot(dir).settings.miniGuideSize, 180);
   fs.writeFileSync(file, JSON.stringify({ miniGuideSize: 54 }));
   const app = boot(dir);
-  assert.equal(app.settings.miniGuideSize, 78);
+  assert.equal(app.settings.miniGuideSize, 180);
+  assert.equal(app.settings.miniGuidePosition, 'center');
   assert.equal(app.settings.gameOnlyHotkeys, true);
   assert.equal(app.settings.gameImeGuard, false);
   assert.equal(app.settings.rememberRecognitionTab, false);

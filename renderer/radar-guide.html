@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' app:; script-src 'self' app:; style-src 'self' 'unsafe-inline'; img-src 'self' app: data:; connect-src 'self' app:" />
+  <title>附近刷点</title>
+  <link rel="stylesheet" href="common/radar-guide.css" />
+  <style>
+    body { margin:0; user-select:none; cursor:move; }
+    #mini-guide { inset:0; width:100%; overflow:hidden; }
+    #mini-guide-image { height:100%; min-height:0; }
+  </style>
+</head>
+<body>
+  <section id="mini-guide" aria-label="附近刷点" hidden>
+    <header><span id="mini-guide-label"></span><span id="mini-guide-info"></span></header>
+    <img id="mini-guide-image" alt="刷点攻略图" draggable="false" hidden>
+    <span id="mini-guide-empty" hidden>暂无对应图片</span>
+    <div id="mini-guide-controls">
+      <button data-command="guide-prev" data-setting="miniGuidePrev" title="上一图（−）" aria-label="上一图">−</button>
+      <button data-command="guide-next" data-setting="miniGuideNext" title="下一图（=）" aria-label="下一图">=</button>
+      <button data-command="guide-point" data-setting="miniGuidePoint" title="下一刷点（Shift + =）">换点</button>
+      <button data-command="guide-inspect" data-setting="miniGuideInspect" title="标记本局已搜（反引号）">已搜</button>
+    </div>
+  </section>
+  <script type="module" src="radar-guide.js"></script>
+</body>
+</html>

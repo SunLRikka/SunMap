@@ -8,6 +8,22 @@ const vm = require('node:vm');
 const { directoryHealth, createInputActivity, normalizeGameInputSettings } = require('../src/game-input-health');
 const { createScreenshotTrigger, screenshotInterval, virtualKey } = require('../src/game-screenshot-trigger');
 
+test('手动检查同时回报目录、监听与截图键，路径或键位已变化时不沿用旧结果', async () => {
+  const { describeInputCheck } = await import('../renderer/common/game-input-ui.js');
+  const form = { logs: 'D:/Tarkov/Logs', shots: 'E:/Screenshots', key: 'KeyM' };
+  const health = { logs: { path: form.logs, status: 'ok' }, shots: { path: form.shots, status: 'ok' }, key: form.key };
+  assert.match(describeInputCheck(health, form, true), /日志目录 ✓ 可读取.*截图目录 ✓ 可读取.*截图键 M.*截图监听中.*游戏内/);
+  assert.match(describeInputCheck(health, form, false), /等待截图监听/);
+  assert.match(describeInputCheck(health, { ...form, logs: 'D:/Tarkov' }, true), /请选择 Logs/);
+  assert.match(describeInputCheck(health, { ...form, shots: 'F:/Screenshots' }, true), /目录已变更/);
+  assert.match(describeInputCheck(null, form, true), /重新检查/);
+  assert.match(describeInputCheck(health, { ...form, key: 'KeyP' }, true), /尚未保存/);
+  health.shots.status = 'missing';
+  assert.match(describeInputCheck(health, form, true), /截图目录 目录不存在/);
+  assert.doesNotMatch(describeInputCheck(health, form, true), /截图监听中/);
+  assert.match(describeInputCheck({ ...health, key: null }, { ...form, key: '' }, true), /捕获并确认/);
+});
+
 test('health distinguishes an unconfigured path, missing directory and denied access', async () => {
   const deny = code => async () => { throw Object.assign(new Error(code), { code }); };
   assert.deepEqual(await directoryHealth(''), { path: '', status: 'unset' });

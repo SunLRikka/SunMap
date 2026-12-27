@@ -1,0 +1,33 @@
+name: 双语任务资料核对
+on:
+  schedule:
+    - cron: '23 6 * * 2,5'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: task-wiki-check
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.repository == 'SunLRikka/SunMap'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/*task*.js
+            /data/holiday-2026.json
+            /data/task-briefs.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node tools/check-task-wikis.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: task-wiki-check
+          path: output/wiki-check/tasks.json
+          retention-days: 14

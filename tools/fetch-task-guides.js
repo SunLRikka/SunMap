@@ -231,8 +231,20 @@ function parseTask(html, id) {
   const illus = (html.match(ILLUS_RE) || [])[1] || null;
   for (const m of html.matchAll(/\/uploads\/infoImg\/([A-Za-z0-9_.-]+)/g)) shots.add(m[1].replace(/\.[a-z]+$/i, ''));
 
+  // 新版任务页每个目标单独一张卡。只取第一个 rich-guide-content 会丢掉后续营房和跨图目标。
+  const cards = [];
+  for (const match of html.matchAll(/<article\b[^>]*\bclass="task-og-card"[^>]*>([\s\S]*?)<\/article>/g)) {
+    const card = match[1];
+    const title = plain(divByClass(card, 'task-og-name') || '');
+    const map = card.match(/\/assets\/maps\/([a-f0-9]{24})\//)?.[1];
+    const description = plain(divByClass(card, 'task-og-desc') || '');
+    const images = sanitize(divByClass(card, 'task-og-images') || '', shots);
+    if (!images && !description) continue;
+    const link = map ? '<a data-map="' + map + '" href="#">查看地图</a> ' : '';
+    cards.push('<p>' + link + esc(title) + '</p>' + (description ? '<p>' + esc(description) + '</p>' : '') + images);
+  }
   const guideBlock = divByClass(html, 'rich-guide-content');
-  const guideHtml = guideBlock ? sanitize(guideBlock, shots) : null;
+  const guideHtml = cards.length ? cards.join('') : guideBlock ? sanitize(guideBlock, shots) : null;
 
   return {
     id,
@@ -251,8 +263,10 @@ function parseTask(html, id) {
   };
 }
 
+module.exports = { parseTask };
+
 // ---------- 主流程 ----------
-(async () => {
+if (require.main === module) (async () => {
   const dump = JSON.parse(fs.readFileSync(QUEST_DUMP, 'utf8'));
   const ourIds = (dump.tasks || []).map((t) => t.id);
 

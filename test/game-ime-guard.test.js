@@ -11,15 +11,20 @@ const { createGameImeGuard, REPO } = require('../src/game-ime-guard');
 async function setup(t, platform = 'win32') {
   const directory = await fs.mkdtemp(path.join(__dirname, 'ime-test-'));
   const data = Buffer.from('test payload');
-  const release = { version:'test', size:data.length, sha256:createHash('sha256').update(data).digest('hex') };
+  const release = { version:'test', assetId:123, size:data.length, sha256:createHash('sha256').update(data).digest('hex') };
   const state = { downloads:0, children:[], bytes:data, status:200,
     file:path.join(directory,'optional','TarkovImeGuard-test.exe') };
   const guard = createGameImeGuard({directory,platform,release,
-    async request(url, {signal}) {
-      assert.equal(url, REPO + '/releases/download/vtest/TarkovImeGuard.exe');
+    async request(url, {signal, headers, cache}) {
+      const direct = url === REPO + '/releases/download/vtest/TarkovImeGuard.exe';
+      if (!direct) assert.equal(url, 'https://api.github.com/repos/SunLRikka/TarkovImeGuard/releases/assets/123');
+      assert.equal(headers.Accept, 'application/octet-stream');
+      assert.equal(cache, 'no-store');
       assert.ok(signal);
       state.downloads++;
-      return {ok:state.status === 200, status:state.status, body:[state.bytes]};
+      const status = direct ? state.status : state.fallback ?? state.status;
+      if (status instanceof Error) throw status;
+      return {ok:status === 200, status, body:[state.bytes]};
     },
     launch(file, args, opts) {
       assert.equal(file, state.file);
@@ -34,6 +39,26 @@ async function setup(t, platform = 'win32') {
   t.after(async () => { guard.stop(); await fs.rm(directory,{recursive:true,force:true}); });
   return {guard,state};
 }
+
+test('下载直链失效时回退同一官方附件，回退仍校验摘要，限流时停止请求', async t => {
+  const { guard, state } = await setup(t);
+  state.status = 429;
+  state.fallback = 200;
+  await assert.rejects(guard.install(), /429/);
+  assert.equal(state.downloads, 1);
+  const valid = state.bytes;
+  state.bytes = Buffer.alloc(valid.length);
+  state.status = new Error('network');
+  await assert.rejects(guard.install(), /校验/);
+  await assert.rejects(fs.access(state.file));
+  assert.equal(state.downloads, 3);
+  state.status = 400;
+  state.bytes = valid;
+  const info = await guard.install();
+  assert.ok(info.installed && !info.running);
+  assert.equal(state.downloads, 5);
+  assert.equal(state.children.length, 0);
+});
 
 test('未下载、关闭、非 Windows 均不联网或启动，安装单飞且独立于启用', async t => {
   const {guard,state} = await setup(t);

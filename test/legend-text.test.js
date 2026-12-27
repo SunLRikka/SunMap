@@ -78,7 +78,7 @@ test('legendGroupIdOf：每个图例大类都能被它自己的标记分组命�
       boss: 'g-threat', spawn: 'g-threat', sniperScav: 'g-threat', cultist: 'g-threat',
       lock: 'g-access', switch: 'g-access',
       hazard: 'g-hazard', weapon: 'g-hazard',
-      fieldPassage: 'g-field', fieldHoliday: 'g-field',
+      fieldPassage: 'g-field', fieldHoliday: 'g-field', fieldLookout: 'g-field', fieldSearch: 'g-field', fieldCaution: 'g-field',
       'loot:safe': 'g-loot', loose: 'g-loot', wikiDoll: 'g-wiki-doll', wikiKey: 'g-wiki-key',
       'season:pmc': 'g-season', label: 'g-label',
     };
