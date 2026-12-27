@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync(require.resolve('../renderer/map.js'),'utf8');
 const field = Object.values(require('../data/field-notes.json').maps).flatMap(m => m.fieldNotes);
-const holiday = field.find(m => m.kind === 'holiday');
+const holiday = field.find(m => m.id === 'interchange-2026-tree');
 const tree = { group:'fieldHoliday', label:holiday.name, ...holiday.position };
 const passage = { group:'fieldPassage', label:'实测通道', x:30, z:50 };
 

@@ -77,6 +77,20 @@ test('实地记录按地图独立合并，图例能分别隐藏节日点位和�
   assert.match(tree.fieldGuide, /装饰球/);
   assert.ok(Math.hypot(tree.x - 237, tree.z + 69) < 2);
   assert.equal(tree.y, 22.6);
+  view.detail = { fieldNotes: maps.getByKey('woods').fieldNotes };
+  view.markerCache = null;
+  const woods = view.getLegend().find(g => g.id === 'g-field');
+  assert.deepEqual(woods.items.map(i=>[i.label,i.count]),[['实测通道',1],['圣诞树',1]]);
+  const [lake] = view.markersOfGroup('fieldHoliday');
+  const [pier] = view.markersOfGroup('fieldPassage');
+  assert.ok(Math.hypot(lake.x + 22,lake.z - 163) < 1);
+  assert.match(lake.fieldGuide,/红色集装箱.*浮桥/);
+  assert.equal(pier.label,'湖边浮桥入口');
+  assert.deepEqual(pier.fieldTrail[0],[pier.x,pier.z]);
+  for (const mark of [lake,pier]) {
+    const [x,z] = mark.fieldTrail.at(-1);
+    assert.ok(Math.hypot(x-lake.x,z-lake.z) < 2);
+  }
   view.detail = {};
   view.markerCache = null;
   assert.ok(!view.getLegend().some(g => g.id === 'g-field'));
