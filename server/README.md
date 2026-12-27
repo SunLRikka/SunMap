@@ -1,10 +1,12 @@
-# 林瞳阳地图 (SunMap) 房间服务端 2.5.2
+# 林瞳阳地图 (SunMap) 房间服务端 2.5.3
 
 服务名和 `/healthz` 返回的 `name` 为 `sunmap-server`。迁移时请同步修改镜像地址和依赖服务名的监控规则，保留原有数据卷、房间配置及端口。协议与标注格式不变。
 
 协议 v2。服务端通过 WebSocket 同步位置、手绘标注、报点、撤离状态和任务计划。无需账号或数据库。客户端截图、物品识图过程和原始游戏日志留在本机。
 
 新版客户端通过 `welcome.caps` 协商 `quest-plan`。启用任务共享后，`quests` 整份覆盖已选任务 ID 和可选的 `plan`，包含地图、暂不显示的目标 ID、已带钥匙组和物品 ID。服务端给在线成员发送 `peer-quests`，迟到成员从 `welcome.peers` 获得快照。清空、退出和断线都会撤掉旧计划。手绘标注可选持久化，任务计划始终只保存在内存。
+
+2.5.3 新增 `quest-assist` 能力。打开任务共享后，即使自己没有共享的任务，也可以给队友代带物品。此时服务端只转发代带记录，隐藏目标和个人已带清单留在本机。连接不支持该能力的旧服时，客户端会在自己没有共享任务时标出「我代带（仅本机）」。
 
 升级前保存现有部署参数、房间标注卷和反向代理配置。使用仓库中的 Compose 配置时，在仓库根运行 `docker compose -f server/docker-compose.yml up -d --pull always room`。检查 `/healthz` 的版本并让客户端重新入房。Docker 版本标签对应服务端版本，Windows 单文件服务端附在客户端 Release 中。
 
@@ -23,7 +25,7 @@ docker compose down           # 停
 
 ```bash
 docker run -d --name tarkov-room -p 8787:8787 --restart unless-stopped \
-  ghcr.io/sunlrikka/sunmap-server:2.5.2
+  ghcr.io/sunlrikka/sunmap-server:2.5.3
 ```
 
 **方式 C：Windows 单文件 exe（不想装 Node / Docker 就用这个）**
@@ -42,7 +44,7 @@ node tools/verify-server-exe.js   # 端到端验收：真起 exe + 两个真客�
 双击启动后，窗口里会**直接打印该填什么**：
 
 ```
-  林瞳阳地图 · 房间服务端 v2.5.2（协议 v2）
+  林瞳阳地图 · 房间服务端 v2.5.3（协议 v2）
   正在监听：0.0.0.0:8787
   客户端「设置 → 房间（联机）」里填：
       服务器地址 = 192.168.31.101   （以太网）  端口 = 8787
@@ -52,11 +54,11 @@ node tools/verify-server-exe.js   # 端到端验收：真起 exe + 两个真客�
 命令行开关（等价的环境变量写在括号里，优先级：**命令行 > 环境变量 > 默认值**）：
 
 ```powershell
-.\sunmap-server-2.5.2-win-x64.exe                      # 默认 0.0.0.0:8787，纯内存
-.\sunmap-server-2.5.2-win-x64.exe --port 9000          # 换端口
-.\sunmap-server-2.5.2-win-x64.exe --persist --data-dir D:\room-annos   # 标注落盘，重启不丢
-.\sunmap-server-2.5.2-win-x64.exe --max-room-peers 8 --log-level debug
-.\sunmap-server-2.5.2-win-x64.exe --help               # 全部开关
+.\sunmap-server-2.5.3-win-x64.exe                      # 默认 0.0.0.0:8787，纯内存
+.\sunmap-server-2.5.3-win-x64.exe --port 9000          # 换端口
+.\sunmap-server-2.5.3-win-x64.exe --persist --data-dir D:\room-annos   # 标注落盘，重启不丢
+.\sunmap-server-2.5.3-win-x64.exe --max-room-peers 8 --log-level debug
+.\sunmap-server-2.5.3-win-x64.exe --help               # 全部开关
 ```
 
 | 开关 | 环境变量 | 默认 | 说明 |
@@ -92,7 +94,7 @@ PORT=8787 node server.js                 # 也支持命令行： node server.js 
 
 ```bash
 curl http://127.0.0.1:8787/healthz
-# {"ok":true,"name":"sunmap-server","ver":"2.5.2","proto":2,"uptime":3,"rooms":0,"peers":0,...}
+# {"ok":true,"name":"sunmap-server","ver":"2.5.3","proto":2,"uptime":3,"rooms":0,"peers":0,...}
 ```
 
 浏览器打开 `http://<服务器IP>:8787/` 能看到一行纯文本状态（房间数、在线人数、内存占用，**不含任何房间标识**）。
@@ -189,7 +191,7 @@ room.example.com {
 | ↑ | `map{map}` — 我在哪张图（换图/进图各一次） |
 | ↑ | `pos{map,x,y,z,hdg,ts,trail?}` — 定位（按了截图键才有新位置） |
 | ↑ | `anno{op:"add"\|"del",map,id,kind,color,width,pts}` — `kind` 取 `pen/path/line/arrow/ellipse/rect` |
-| ↑ | `quests{ids:[...],plan?}` — 我勾选的任务 id（**整份覆盖**，最多 200 个；空数组 = 全取消。服务端不认识任务内容，只校验+转发） |
+| ↑ | `quests{ids:[...],plan?}` — 我勾选的任务 id（**整份覆盖**，最多 200 个；空数组清空本人的任务，仍可附带代带记录。服务端不认识任务内容，只校验+转发） |
 | ↑ | `newraid` — 我开新一局了（上一局的定位作废；不带字段） |
 | ↑ | `ping` |
 | ↑ | `raid-context{extracts?,memberColor?}` — 仅在 `caps` 含 `raid-context` 时发。`extracts` 为当前地图可用点 ID（最多 64 个），空数组表示已识别且无可用点。`null` 清除对应字段。 |
@@ -201,7 +203,7 @@ room.example.com {
 | ↓ | `peer-pos{id,map,x,y,z,hdg,ts,trail?}` |
 | ↓ | `peer-reset{id}` — 他开新一局了：把他之前的点抹掉（`newraid` 的转达） |
 | ↓ | `peer-raid-context{id,extracts?,memberColor?}` — 成员上下文增量。进房时 `peers[]` 可带这两个字段。换图及新局会清除撤离列表，成员颜色保留。 |
-| ↓ | `peer-quests{id,ids,plan?}` — 他改了勾选（整份；空数组 = 他全取消了） |
+| ↓ | `peer-quests{id,ids,plan?}` — 他改了勾选（整份；空数组表示本人没有共享任务，仍可有代带记录） |
 | ↓ | `anno{op,map,id,...,owner}` — 含回显给发送者 |
 | ↓ | `pong{now}` / `err{code,msg}` |
 
