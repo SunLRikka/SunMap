@@ -166,8 +166,6 @@ button.toggle.warn { border-color: var(--yellow); color: var(--yellow); }
 .mapstage-overlay { position: absolute; inset: 0; pointer-events: none; }
 .mapstage-overlay svg { width: 100%; height: 100%; overflow: visible; /* 拖动时视口外的标记也要露出来 */ }
 .map-marker { pointer-events: auto; cursor: pointer; }
-.map-marker .field-trail { display: none; fill: none; stroke-width: 3; stroke-dasharray: 7 4; stroke-linejoin: round; filter: drop-shadow(0 1px 1px #0b0e13); }
-.map-marker:hover .field-trail { display: inline; }
 .library-key-ring { fill: none; stroke: #fef08a; stroke-width: 3; filter: drop-shadow(0 0 4px #ff9800); pointer-events: none; }
 /* 队友标记：可点（点了跳到他那儿）；轨迹不吃事件，免得挡住地图拖动 */
 .peer-mark { pointer-events: auto; cursor: pointer; }
@@ -386,6 +384,9 @@ body.bigmap #route-summary { margin-top: 68px; }
 #route-progress { display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 auto; }
 #route-summary { gap: 4px 6px; padding-block: 4px; font-size: 11px; }
 #route-summary :is(button, select) { font-size: inherit; padding: 2px 6px; }
+#route-leader { max-width: 11em; }
+#route-leader[hidden], #route-summary.following > :not(#route-status, #route-clear, #route-fold) { display: none; }
+#route-summary.following #route-status { color: #9ce7ce; }
 #route-summary[hidden] { display: none; }
 #route-summary.folded { width: auto; max-width: min(420px, 90%); }
 #route-summary.folded > :not(#route-fold, #route-status) { display: none; }
@@ -2442,11 +2443,24 @@ body.bigmap #st-role { display:none; }
 .quest-raid-actions button { flex:1; font-size:12px; white-space:nowrap; }
 #quest-restore, #quest-skip-all, #qcarry-reset { color:#93c5fd; background:#152332; border:1px solid var(--line); padding:3px 6px; cursor:pointer; }
 #qc-optional { --chip-tone:#d5b5ff; }
-#qc-peer { --chip-tone:#ffcb83; }
+#qc-restore { --chip-tone:#76ded7; }
+#qc-restore[hidden] { display:none; }
+.quest-peer-filter { --chip-tone:#ffcb83; display:inline-flex; flex:none; }
+.quest-peer-filter:has(#quest-peers:not([hidden])) #qc-peer { border-radius:12px 0 0 12px; border-right:0; }
+#quest-peers {
+  padding: 2px 6px; min-width: 30px; font-size:11px; font-variant-numeric: tabular-nums;
+  background:var(--panel2); color:var(--chip-tone); border:1px dashed var(--line);
+  border-left-style:solid; border-radius:0 12px 12px 0;
+}
+#qc-peer.active + #quest-peers {
+  border:1px solid var(--chip-tone); border-left-color:color-mix(in srgb, var(--chip-tone) 35%, transparent);
+  background:color-mix(in srgb, var(--chip-tone) 16%, var(--panel));
+}
+#quest-peers:is(:hover,:focus-visible), #qc-peer.active + #quest-peers:hover { color:var(--text); border-color:var(--chip-tone); }
 #qc-optional::before { content:'◇ '; }
 #qc-peer::before { content:'● '; }
-#qc-optional, #qc-peer { color:var(--chip-tone); border-style:dashed; border-radius:12px; }
-#qc-optional.active, #qc-peer.active { border:1px solid var(--chip-tone); background:color-mix(in srgb, var(--chip-tone) 16%, var(--panel)); }
+#qc-restore, #qc-optional, #qc-peer { color:var(--chip-tone); border-style:dashed; border-radius:12px; }
+#qc-restore.active, #qc-optional.active, #qc-peer.active { border:1px solid var(--chip-tone); background:color-mix(in srgb, var(--chip-tone) 16%, var(--panel)); }
 
 #set-update-address { min-width: 220px; flex:1; }
 #upd-progress { width: 100%; accent-color: var(--accent); }
@@ -2454,6 +2468,12 @@ body.bigmap #st-role { display:none; }
 /* 状态筛选保留同组，窄面板允许自然换行。 */
 .quest-chips .chip { padding: 3px 7px; border-radius: 6px; white-space: nowrap; }
 .quest-chips .chip-pair { flex-wrap: wrap; }
+#quest-panel .quest-chips .chip:disabled {
+  color:var(--muted); border-color:var(--line); background:var(--panel);
+  border-style:dashed; box-shadow:none; opacity:.72; cursor:not-allowed;
+}
+.qcarry-self { color:var(--text); padding:2px 0 5px; font-size:12px; overflow-wrap:anywhere; }
+.qcarry-self b { color:var(--accent); }
 #qc-done.active { color: #86efac; border-color: #4ade80; background: #14532d66; }
 #qc-failed.active, .quest-fail-btn.on { color: #fda4af; border-color: #fb7185; background: #88133755; }
 .quest-row.checked { box-shadow: inset 2px 0 rgba(34,211,238,.65); }
@@ -2550,6 +2570,8 @@ body.quest-open .info-card:has(.boss-wiki-details) { width: min(440px, 100% - va
 #carry-check::backdrop { background: #05080c80; }
 #carry-check summary { cursor: pointer; color: #9adcef; padding: 8px 0; }
 #carry-check label { display: flex; gap: 8px; padding: 5px; }
+#carry-check .carry-find-key { margin-left: 24px; color: #9adcef; font-size: 12px; }
+#carry-proposals { max-height: 48vh; overflow: auto; overflow-wrap: anywhere; }
 #carry-check footer { margin-top: 16px; display: flex; justify-content: flex-end; gap: 10px; }
 .quest-member-menu {
   position: fixed; margin: 0; padding: 5px; width: 208px; max-height: 42vh; overflow: auto;

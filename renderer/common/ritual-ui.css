@@ -29,6 +29,10 @@
 .ritual-table tr :is(th,td):nth-child(n+2) { white-space: normal; }
 .ritual-outcomes caption { text-align: left; font-weight: 600; padding: .6rem; }
 .ritual-outcomes tr :is(th,td):nth-child(n+2) { text-align: left; }
+.ritual-rules { margin-top: 10px; padding: 10px; border: 1px solid var(--line); line-height: 1.55; }
+.ritual-rules summary { cursor: pointer; font-weight: 600; }
+.ritual-rules .ritual-rewards { color: var(--accent); }
+.ritual-rules > div { display: grid; grid-template-columns: 9em 1fr; gap: 12px; border-top: 1px solid var(--line); margin-top: 7px; padding-top: 7px; }
 .ritual-saved { margin-top: 16px; }
 .ritual-saved form, .ritual-preset-row { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
 .ritual-preset-row span { color: var(--muted); }

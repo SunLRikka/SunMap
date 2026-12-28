@@ -6,7 +6,7 @@ export function roomQuestRenderSignature(room, peers) {
   ]).sort(([a], [b]) => a.localeCompare(b));
   const shared = Object.entries(room?.quests || {}).map(([id, tasks]) => [id, sorted(tasks)])
     .sort(([a], [b]) => a.localeCompare(b));
-  return JSON.stringify([room?.status === 'online' && room.caps?.includes('quests'),
+  return JSON.stringify([room?.status, room?.self?.id, sorted(room?.caps),
     sorted(room?.selfQuests), shared, plans]);
 }
 

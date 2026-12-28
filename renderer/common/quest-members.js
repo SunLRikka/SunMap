@@ -14,9 +14,9 @@ export function routeOwners(members, taskId, objectiveId) {
     && !o.hiddenObjectives?.has(objectiveId));
 }
 
-// null 跟随全队，手选时只保留仍在共享的 ID。弹层使用顶层，避免被任务栏滚动容器裁掉。
-export function memberPicker(button, label, all, onChange, mine = false) {
-  let ids = mine ? new Set(['self']) : null;
+// 三处入口共享同一组稳定 ID。null 包括以后加入的队友，暂时离线时保留手选 ID。
+export function memberPicker(button, label, all, onChange, mine = false, tracking = { ids: mine ? new Set(['self']) : null }) {
+  const showCount = button.dataset?.showCount === 'true';
   let signature;
   const menu = document.createElement('div');
   menu.className = 'quest-member-menu';
@@ -37,11 +37,8 @@ export function memberPicker(button, label, all, onChange, mine = false) {
     menu.style.bottom = above ? innerHeight - rect.top + 4 + 'px' : 'auto';
   });
   function update(members) {
-    const next = JSON.stringify(members.map(m => [m.id, m.name]));
-    if (ids && !mine) {
-      ids = new Set(selectedMembers(members, ids).map(m => m.id));
-      if (!ids.size) ids = null;
-    }
+    const ids = tracking.ids;
+    const next = JSON.stringify([ids && [...ids], members.map(m => [m.id, m.name])]);
     const chosen = selectedMembers(members, ids);
     button.hidden = !members.some(m => m.id !== 'self');
     if (signature !== next) {
@@ -64,22 +61,30 @@ export function memberPicker(button, label, all, onChange, mine = false) {
         line.append(input, name);
         menu.append(line);
       }
-      row(all, !ids, () => { ids = null; });
-      for (const m of members) row(m.name, !!ids?.has(m.id), checked => {
-        const active = new Set(ids);
+      row(all, !ids, checked => {
+        // 只操作「队友已接」时，不改变本人是否参与规划。
+        if (!checked) tracking.ids = new Set(['self']);
+        else tracking.ids = showCount && ids && !ids.has('self') ? new Set(members.map(m => m.id)) : null;
+      });
+      for (const m of members) row(m.name, chosen.includes(m), checked => {
+        const active = new Set(ids || members.map(p => p.id));
+        if (showCount && !ids) active.add('self');
         if (checked) active.add(m.id);
         else active.delete(m.id);
-        ids = active.size ? active : null;
+        tracking.ids = active.size ? active : new Set(['self']);
       });
-      button.textContent = (mine ? '跟踪 · ' : '') + (!ids && members.length > 1 ? all : chosen.length === 1 ? chosen[0].name : '已选 ' + chosen.length + ' 人') + ' ▾';
+      if (showCount) {
+        button.textContent = chosen.length + ' ▾';
+        button.setAttribute('aria-label', '已选 ' + chosen.length + ' 名队友，查看或修改');
+      } else button.textContent = (mine ? '跟踪 · ' : '') + (!ids && members.length > 1 ? all : chosen.length === 1 ? chosen[0].name : '已选 ' + chosen.length + ' 人') + ' ▾';
       button.title = label + ' · ' + chosen.map(m => m.name).join('、');
     }
     return chosen;
   }
   // 路线早于房间重连恢复。尚未上线的成员不参与计算，等其再次共享后再按原 ID 选中。
-  update.selection = () => ids && [...ids];
+  update.selection = () => tracking.ids && [...tracking.ids];
   update.restore = saved => {
-    ids = saved === null ? null : new Set(saved || ['self']);
+    tracking.ids = saved === null ? null : new Set(saved || ['self']);
     signature = null;
   };
   return update;

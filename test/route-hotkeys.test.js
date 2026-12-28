@@ -195,10 +195,13 @@ test('F8 取同层最近的队友点，仅在本机跳过并可撤销，F9 来�
 test('攻略图显隐与 A/B 独立切换，恢复原预设，不夺取用户已有改键', () => {
   const { GUIDE_HOTKEY_DEFAULTS, validateHotkeyPatch } = require('../src/hotkey-enabled');
   const source = read('main.js');
-  const settings = {...MAP_HOTKEY_DEFAULTS,...GUIDE_HOTKEY_DEFAULTS};
+  const settings = {...MAP_HOTKEY_DEFAULTS,...GUIDE_HOTKEY_DEFAULTS,miniVisible:true};
+  const events = [];
+  const miniWin = { isVisible:()=>true, getOpacity:()=>.8, webContents:{ invalidate:()=>events.push('paint') } };
   const actions = {}, state = {};
   vm.runInNewContext(source.slice(source.indexOf('function applyGuideHotkeys'), source.indexOf('function applyRouteHotkeys')) +
     'applyGuideHotkeys()', { settings, GUIDE_HOTKEY_DEFAULTS, state, syncSystemHotkeysForForeground() {},
+    miniWin, miniHidden:false, miniAlive:()=>true, miniLog() {}, exemptMiniAvoidance:()=>events.push('exempt'), miniReassert:()=>events.push('top'),
     broadcast(patch) { Object.assign(state,patch); }, applyHotkey(k, input, _, action) { actions[input] = action; } });
   for (const flag of [true,false]) {
     actions['Shift+F5']();
@@ -206,6 +209,11 @@ test('攻略图显隐与 A/B 独立切换，恢复原预设，不夺取用户已
     actions['Shift+F6']();
     assert.equal(state.guidePresetB, flag);
   }
+  assert.deepEqual(events,['exempt','top','paint','exempt','top','paint']);
+  assert.equal(settings.miniVisible,true);
+  settings.miniVisible = false;
+  actions['Shift+F5']();
+  assert.equal(events.length,6);
   assert.throws(()=>validateHotkeyPatch(settings,{guidePresetHotkey:'Shift+F5'},{}), /冲突/);
   settings.ocrHotkey = 'Shift+F6';
   migrateMapHotkeys(settings);

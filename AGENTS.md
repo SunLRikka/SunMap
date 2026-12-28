@@ -238,6 +238,10 @@ Electron 桌面程序（对外名 `林瞳阳地图` / 包名 `sunmap`），《�
 
 ## 长期业务与界面规范
 
+### 中文 Wiki 取数
+
+优先查本地快照和缓存。日常刷新价格、补物品图标及验收不得访问中文 Wiki。维护脚本仅在需要时查缺，统一走 `tools/lib/wiki-fetch.js`（Python 用 `tools/wiki_cache.py`）。跨脚本共享缓存，半小时最多两次、间隔至少 30 秒。收到限流提示（含 HTTP 200 的 overload limit）立即停，至少等待 6 小时并遵守更长的 Retry-After。不要通过并发、重试、换入口或清空记录继续访问。
+
 ### Wiki 跳转
 
 本项目的「中文 Wiki」固定指 https://www.eftarkov.com/，中文 Wiki 数据快照、地图标注和详情均从该站导出。

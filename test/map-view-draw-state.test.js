@@ -54,78 +54,31 @@ async function fixture(t) {
   return { view, changes, modes, down, move, up, click, key, tool };
 }
 
-test('实地记录按地图独立合并，图例能分别隐藏节日点位和实测通道', async t => {
+test('公开图层只收录圣诞树，图例使用树形图标，旧记录不会显示', async t => {
   const maps = require('../src/maps-data');
   const root = require('node:path').join(__dirname, '../data');
   const { view } = await fixture(t);
   maps.load(require('node:path').join(root, 'maps-dump.json'));
-  const detail = maps.getByKey('interchange');
-  assert.equal(detail.fieldNotes.length, 4);
-  assert.equal(maps.applyOverlay([{ detail }], root, 'field-notes.json').applied, 0);
-  assert.equal(maps.getByKey('customs').fieldNotes.filter(n => n.kind === 'passage').length, 2);
-  for (const key of ['shoreline', 'streets-of-tarkov']) {
-    assert.equal(maps.getByKey(key).fieldNotes[0].kind, 'passage');
+  const entries = Object.values(require('../data/field-notes.json').maps);
+  assert.equal(entries.length, 2);
+  for (const entry of entries) {
+    assert.deepEqual(Object.keys(entry), ['fieldNotes']);
+    assert.ok(entry.fieldNotes.every(n => n.kind === 'holiday' && !n.trail));
   }
-  assert.equal(maps.getByKey('factory').fieldNotes, undefined);
-  view.detail = { fieldNotes: detail.fieldNotes };
-  const group = view.getLegend().find(g => g.id === 'g-field');
-  assert.ok(group.text);
-  assert.deepEqual(group.items.map(i => [i.id, i.count]), [['fieldPassage', 2], ['fieldHoliday', 1], ['fieldLookout', 1]]);
-  assert.equal(group.items.find(i => i.id === 'fieldHoliday').label, '圣诞树');
-  const tree = view.markerCache.find(m => m.group === 'fieldHoliday');
-  assert.equal(tree.label, '圣诞树');
-  assert.match(tree.fieldGuide, /装饰球/);
-  assert.ok(Math.hypot(tree.x - 237, tree.z + 69) < 2);
-  assert.equal(tree.y, 22.6);
-  view.detail = { fieldNotes: maps.getByKey('woods').fieldNotes };
-  view.markerCache = null;
-  const woods = view.getLegend().find(g => g.id === 'g-field');
-  assert.deepEqual(woods.items.map(i=>[i.label,i.count]),[
-    ['实测通道',11],['圣诞树',1],['搜刮提示',5],['观察位与地标',3],['受阻记录',1],
-  ]);
-  assert.equal(view.markersOfGroup('fieldSearch').filter(m => m.label.includes('沙拉')).length, 2);
-  assert.ok(view.markersOfGroup('fieldCaution').every(m => !m.fieldTrail));
-  const [lake] = view.markersOfGroup('fieldHoliday');
-  const [pier] = view.markersOfGroup('fieldPassage');
-  assert.ok(Math.hypot(lake.x + 22,lake.z - 163) < 1);
-  assert.match(lake.fieldGuide,/红色集装箱.*浮桥/);
-  assert.equal(pier.label,'湖边浮桥入口');
-  assert.deepEqual(pier.fieldTrail[0],[pier.x,pier.z]);
-  for (const mark of [lake,pier]) {
-    const [x,z] = mark.fieldTrail.at(-1);
-    assert.ok(Math.hypot(x-lake.x,z-lake.z) < 2);
+  for (const key of ['interchange','woods']) {
+    const {fieldNotes} = maps.getByKey(key);
+    assert.equal(fieldNotes.length, 1);
+    assert.doesNotMatch(fieldNotes[0].guide, /实测|提示|下水|落水/);
+    view.detail = { fieldNotes: [...fieldNotes, {...fieldNotes[0],kind:'passage'}] };
+    view.markerCache = null;
+    const group = view.getLegend().find(g => g.id === 'g-field');
+    assert.deepEqual(group.items.map(i => [i.id,i.count,i.icon]), [['fieldHoliday',1,'christmas-tree.svg']]);
+    const [tree] = view.markersOfGroup('fieldHoliday');
+    assert.match(tree.fieldGuide, key === 'woods' ? /浮桥.*红色集装箱/ : /蓝色围墙/);
+    assert.ok(require('node:fs').existsSync(require('node:path').join(root,'icons',group.items[0].icon)));
   }
-  view.detail = {};
-  view.markerCache = null;
-  assert.ok(!view.getLegend().some(g => g.id === 'g-field'));
-});
-
-test('森林容器和赛季文件的实测说明只挂在原点位，改层或换类型不套用', async t => {
-  const maps = require('../src/maps-data');
-  const { view } = await fixture(t);
-  maps.load(require('node:path').join(__dirname, '../data/maps-dump.json'));
-  const { fieldHints, lootContainers, id } = maps.getByKey('woods');
-  const season = require('../data/season-2.json');
-  view.seasonDocs = season.maps[id].points;
-  view.seasonTypes = season.types;
-  view.seasonNo = 2;
-  view.detail = { fieldHints, lootContainers };
-  view.getLegend();
-  const loot = view.markerCache.filter(m => m.group.startsWith('loot:'));
-  assert.equal(loot.length, lootContainers.length);
-  assert.equal(loot.filter(m => m.fieldGuide).length, 15);
-  assert.ok(loot.some(m => m.group === 'loot:medbag' && m.fieldGuide?.includes('折叠椅')));
-  const docs = view.markerCache.filter(m => m.group.startsWith('season:'));
-  assert.equal(docs.length, season.maps[id].points.length);
-  assert.equal(docs.filter(m => m.seasonNote?.includes('测试 S2')).length, 1);
-  const { position } = fieldHints.find(h => h.group === 'loot:medbag');
-  view.detail = { fieldHints, lootContainers: [
-    { position: { ...position, y: position.y + 3 }, lootContainer: { normalizedName: 'medbag' } },
-    { position, lootContainer: { normalizedName: 'duffle-bag' } },
-  ] };
-  view.markerCache = null;
-  view.getLegend();
-  assert.ok(!view.markerCache.some(m => m.fieldGuide));
+  assert.equal(maps.getByKey('customs').fieldNotes, undefined);
+  assert.equal(maps.getByKey('woods').fieldHints, undefined);
 });
 
 test('right click commits confirmed path vertices and exits drawing', async t => {

@@ -32,9 +32,16 @@ test('同步按模式及物品隔离，失败保留有效曲线，报价数回�
     assert.equal(options.headers.Cookie, 'tarkov_mode=pve');
     return { ok: true, text: async () => html };
   };
-  assert.equal(await syncWikiFlea(items, [], { mode: 'pve', fetchPage, now: 1 }), 1);
+  assert.equal(await syncWikiFlea(items, [], { mode: 'pve', ids: new Set([id]), fetchPage, now: 1 }), 1);
   assert.equal(items[0].p.regular.wikiFlea, undefined);
   assert.equal(items[0].p.pve.wikiFlea.offers, 1203);
+  let calls = 0;
+  const limited = async () => { calls++; return {ok:true, text: async () => 'overload limit'}; };
+  const others = [items[0], { ...create()[0], id: 'b'.repeat(24) }];
+  await syncWikiFlea(others, [], {mode:'pve', fetchPage:limited});
+  assert.equal(calls, 0);
+  await syncWikiFlea(others, [], {mode:'pve', ids:new Set(others.map(i=>i.id)), fetchPage:limited});
+  assert.equal(calls, 1);
   const next = create();
   await syncWikiFlea(next, items, { mode: 'pve', fetchPage: async () => { throw Error('offline'); }, now: 2 });
   assert.deepEqual(fleaQuote(next[0].p.pve), { offers: 2, referenceBuy: 105, referenceSell: 115 });

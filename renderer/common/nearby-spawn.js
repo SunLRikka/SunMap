@@ -1,3 +1,4 @@
+import { pointInPolygon } from './map-view.js';
 import { isRoutePoint } from './route-planner-contract.js';
 import { routeFloorKey } from './radar-navigation.js';
 import { safeWikiImage, wireLightboxImage } from './phase6-map-ui.js';
@@ -135,7 +136,7 @@ export function guideSpawnImage(...args) {
   return guideSpawnImages(...args)[0] || null;
 }
 
-export function guideSpawnImages(html, mapId, text, ordinal, count, markerId) {
+export function guideSpawnImages(html, mapId, text, ordinal, count, markerId, task) {
   if (!html || (!markerId && !text)) return [];
   const compact = value => value.replace(/<[^>]+>|&nbsp;|[\s\p{P}]/gu, '');
   const hits = [];
@@ -148,6 +149,19 @@ export function guideSpawnImages(html, mapId, text, ordinal, count, markerId) {
     if (shots.length) hits.push(shots);
   }
   const ids = markerId ? hits.flat() : hits.length === count ? hits[ordinal - 1] : null;
+  // 「介绍」的照片标在寻找营地段，实际取信点位于营地内部。只认同任务同图唯一的
+  // 拾取点与唯一包围它的到访区，已完成到访或只跟队友时也保留这段关联。
+  if (!ids?.length && !hits.length && !markerId && count === 1 && task) {
+    const objectives = task.objectives || [];
+    const pickups = objectives.flatMap(o => (o.spots || []).filter(p => p.map === mapId).map(p => ({ o, p })));
+    const { o, p } = pickups[0] || {};
+    if (pickups.length === 1 && o.type === 'findQuestItem' && o.text === text) {
+      const visits = objectives.filter(v => v.type === 'visit' && v.zones?.some(z => z.map === mapId &&
+        z.outline?.length >= 3 && !(p.y < z.bottom || p.y > z.top) &&
+        pointInPolygon(z.outline.map(([x,y]) => ({ x,y })), p.x, p.z)));
+      if (visits.length === 1) return guideSpawnImages(html, mapId, visits[0].text, 1, 1);
+    }
+  }
   return [...new Set(ids || [])].map(id => `app://data/task-shots/${id}.webp`);
 }
 

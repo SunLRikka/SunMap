@@ -15,21 +15,24 @@ async function setup(t, platform = 'win32') {
   const state = { downloads:0, children:[], bytes:data, status:200,
     file:path.join(directory,'optional','TarkovImeGuard-test.exe') };
   const guard = createGameImeGuard({directory,platform,release,
-    async request(url, {signal, headers, cache}) {
-      const parsed = new URL(url);
-      assert.ok(parsed.searchParams.get('download'));
-      parsed.search = '';
-      url = parsed.href;
-      const direct = url === REPO + '/releases/download/vtest/TarkovImeGuard.exe';
-      if (!direct) assert.equal(url, 'https://api.github.com/repos/SunLRikka/TarkovImeGuard/releases/assets/123');
-      assert.equal(headers.Accept, 'application/octet-stream');
-      assert.equal(cache, 'no-store');
-      assert.ok(signal);
-      state.downloads++;
-      const status = direct ? state.status : state.fallback ?? state.status;
-      if (status instanceof Error) throw status;
-      return {ok:status === 200, status, body:[state.bytes]};
-    },
+    downloadOptions: async () => ({
+      acceleration: !!state.mirror, mirrors: [{ url: 'https://mirror.example/', enabled: true }],
+      async netFetch(url, {signal, headers, cache, redirect, credentials}) {
+        assert.equal(redirect, 'manual');
+        assert.equal(credentials, 'omit');
+        assert.equal(cache, 'no-store');
+        assert.ok(signal);
+        const official = REPO + '/releases/download/vtest/TarkovImeGuard.exe';
+        const api = 'https://api.github.com/repos/SunLRikka/TarkovImeGuard/releases/assets/123';
+        const mirror = 'https://mirror.example/' + official;
+        assert.ok([official, api, mirror].includes(url));
+        if (url === api) assert.equal(headers.Accept, 'application/octet-stream');
+        state.downloads++;
+        const status = url === official ? state.status : url === mirror ? state.mirror : state.fallback ?? state.status;
+        if (status instanceof Error) throw status;
+        return new Response(state.bytes, {status});
+      },
+    }),
     launch(file, args, opts) {
       assert.equal(file, state.file);
       assert.deepEqual(args, ['--stdio']);
@@ -61,6 +64,15 @@ test('下载直链失效时回退同一官方附件，回退仍校验摘要，�
   const info = await guard.install();
   assert.ok(info.installed && !info.running);
   assert.equal(state.downloads, 5);
+  assert.equal(state.children.length, 0);
+});
+
+test('直链和附件 API 都返回 400 时沿用更新器已启用的镜像，下载后仍需通过固定校验', async t => {
+  const { guard, state } = await setup(t);
+  state.status = 400;
+  state.mirror = 200;
+  assert.equal((await guard.install()).installed, true);
+  assert.equal(state.downloads, 3);
   assert.equal(state.children.length, 0);
 });
 

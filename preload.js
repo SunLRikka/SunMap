@@ -135,7 +135,8 @@ contextBridge.exposeInMainWorld('api', {
   openLibrary: (opts) => ipcRenderer.invoke('library:open', opts),
   openLibraryMapDetail: target => ipcRenderer.invoke('library:open-map-detail', target),
   onLibraryMapDetail: cb => ipcRenderer.on('library:map-detail', (_event, target) => cb(target)),
-  libraryCollectionState: () => ipcRenderer.invoke('library:collection-state'),
+  libraryCollectionState: withLayout => ipcRenderer.invoke('library:collection-state', withLayout === true),
+  libraryLinkStash: request => ipcRenderer.invoke('library:stash-link', request),
   getProgressContext: (mode) => ipcRenderer.invoke('player-progress:get', mode),
   recognizeTraderStatus: token => ipcRenderer.invoke('player-progress:scan', token),
   applyTraderStatusScan: (mode, rows) => ipcRenderer.invoke('player-progress:apply-scan', mode, rows),
@@ -260,6 +261,7 @@ contextBridge.exposeInMainWorld('api', {
   roomReconnect: () => ipcRenderer.invoke('room:reconnect'),
   roomLeave: () => ipcRenderer.invoke('room:leave'),
   roomAnno: (msg) => ipcRenderer.invoke('room:anno', msg),
+  roomRoute: (op, target) => ipcRenderer.invoke('room:route', op, target),
   roomSendCallout: (scope, request) => ipcRenderer.invoke('room:callout', scope, request),
   // 本机房间服务端（设置页「启动服务端」）：打包后没有 node/npm，由主进程内嵌跑
   serverStatus: () => ipcRenderer.invoke('server:status'),

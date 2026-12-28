@@ -14,11 +14,12 @@
  * 本软件是"全量内置"的离线版：这些图片进仓库/进 exe，不做运行时下载。
  *
  * 用法:
- *   node tools/fetch-task-shots.js --python=<python.exe> [--width=1600] [--quality=82] [--jobs=8]
+ *   node tools/fetch-task-shots.js --python=<python.exe> [--width=1600] [--quality=82]
  *   node tools/fetch-task-shots.js --manifest-only         # 只重扫已有文件写 manifest
  *   node tools/fetch-task-shots.js --limit=20              # 冒烟
  */
 const fs = require('fs');
+const { wikiFetch } = require('./lib/wiki-fetch');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
@@ -39,31 +40,18 @@ const arg = (name, dflt) => {
 };
 const WIDTH = Number(arg('width', 1600));
 const QUALITY = Number(arg('quality', 82));
-const JOBS = Number(arg('jobs', 8));
 const LIMIT = Number(arg('limit', 0)) || 0;
 const PYTHON = arg('python', process.env.TARKOV_PYTHON || 'python');
 const MANIFEST_ONLY = process.argv.includes('--manifest-only');
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const extOf = (url) => (url.match(/\.([a-z0-9]+)(?:\?|$)/i) || [, 'webp'])[1].toLowerCase();
 
-async function download(url, dst, tries = 4) {
-  if (fs.existsSync(dst) && fs.statSync(dst).size > 0) return 'skip';
-  let lastErr;
-  for (let i = 0; i < tries; i++) {
-    try {
-      const r = await fetch(url, { headers: { 'user-agent': UA } });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      const buf = Buffer.from(await r.arrayBuffer());
-      if (!buf.length) throw new Error('empty');
-      fs.writeFileSync(dst, buf);
-      return 'ok';
-    } catch (e) {
-      lastErr = e;
-      await sleep(500 * (i + 1));
-    }
-  }
-  throw new Error(`${url}: ${lastErr && lastErr.message}`);
+async function download(url, dst) {
+  const r = await wikiFetch(url, { headers: { 'user-agent': UA }, timeoutMs: 20000 });
+  if (!r.ok || !r.headers.get('content-type')?.startsWith('image/')) throw new Error('未收到图片 HTTP ' + r.status);
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (!buf.length) throw new Error('empty');
+  fs.writeFileSync(dst, buf);
 }
 
 function writeManifest(extra) {
@@ -95,36 +83,30 @@ function writeManifest(extra) {
   console.log(`[shots] 待处理 ${list.length} 张（宽 ${WIDTH} q${QUALITY}）`);
 
   // ---- 1) 下载 ----
-  let done = 0, ok = 0, skip = 0;
+  let ok = 0;
   const failures = [];
-  let cursor = 0;
-  async function worker() {
-    while (cursor < list.length) {
-      const a = list[cursor++];
-      const url = `https://www.eftarkov.com${a.url}`;
-      const ext = extOf(a.url);
-      const raw = path.join(RAW, `${a.name}.${ext}`);
-      try {
-        const r = await download(url, raw);
-        if (r === 'ok') ok++; else skip++;
-      } catch (e) {
-        failures.push({ name: a.name, url, error: String(e.message).slice(0, 160) });
-      }
-      done++;
-      if (done % 25 === 0) process.stdout.write(`\r[dl] ${done}/${list.length} 新下 ${ok} 跳过 ${skip} 失败 ${failures.length}   `);
-      await sleep(20);
+  for (const a of list) {
+    const raw = path.join(RAW, a.name + '.' + extOf(a.url));
+    if (fs.existsSync(path.join(OUTDIR, a.name + '.webp')) || (fs.existsSync(raw) && fs.statSync(raw).size)) continue;
+    if (ok >= 2) break;
+    const url = 'https://www.eftarkov.com' + a.url;
+    try {
+      await download(url, raw);
+      ok++;
+    } catch (e) {
+      failures.push({name:a.name, url, error:String(e.message).slice(0,160)});
+      break;
     }
   }
-  await Promise.all(Array.from({ length: JOBS }, worker));
-  process.stdout.write(`\r[dl] ${done}/${list.length} 新下 ${ok} 跳过 ${skip} 失败 ${failures.length}      \n`);
+  console.log('[dl] 本轮新增 ' + ok + ' 张，优先复用已缓存的图片。');
 
-  // ---- 2) 重编码 ----
   const jobs = [];
   for (const a of list) {
     const ext = extOf(a.url);
     const raw = path.join(RAW, `${a.name}.${ext}`);
     if (!fs.existsSync(raw)) continue;
     const dst = path.join(OUTDIR, `${a.name}.webp`);
+    if (fs.existsSync(dst) && fs.statSync(dst).size > 0) continue;
     if (a.kind === 'task') {
       // 任务配图很小，直接复制（保留可能的透明通道）
       fs.copyFileSync(raw, dst);
@@ -145,7 +127,7 @@ function writeManifest(extra) {
   const encErr = enc.filter((x) => x.error);
 
   // ---- 3) manifest ----
-  const sizes = {};
+  const sizes = fs.existsSync(MANIFEST) ? JSON.parse(fs.readFileSync(MANIFEST, 'utf8')).sizes || {} : {};
   for (const x of enc) if (!x.error) sizes[x.name] = { w: x.w, h: x.h, bytes: x.bytes };
   const m = writeManifest({ sizes, failures });
   console.log(`[out] ${m.count} 张，${(m.bytes / 1024 / 1024).toFixed(1)} MB（重编码失败 ${encErr.length}，下载失败 ${failures.length}）`);

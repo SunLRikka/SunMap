@@ -2,6 +2,30 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const nearby = import('../renderer/common/nearby-spawn.js');
+
+test('森林介绍：队友只剩取信目标时也有营地三图，拒绝跨图、跨楼和多刷点借图', async () => {
+  const { guideSpawnImages, createRadarGuide } = await nearby;
+  const task = structuredClone(require('../data/quests-dump.json').tasks.find(t => t.name === '介绍'));
+  const html = require('../data/task-guides.json').guides[task.id].guideHtml;
+  const obj = task.objectives.find(o => o.type === 'findQuestItem');
+  const point = obj.spots[0];
+  const images = () => guideSpawnImages(html, point.map, obj.text, 1, 1, null, task);
+  const photos = images();
+  assert.equal(photos.length, 3);
+  for (const url of photos) assert.ok(require('node:fs').existsSync(require('node:path').resolve(__dirname, '..', url.slice(6))));
+  const guide = createRadarGuide();
+  guide.update({ position: point, detail, points: [{...point, mapId: point.map, images: photos, spawnKey:'peer', peerOnly:true}] });
+  assert.equal(guide.preview(3).count,3);
+  assert.equal(guide.preview(3).src,photos[0]);
+  obj.spots.push({...point});
+  assert.deepEqual(images(), []);
+  obj.spots.pop();
+  point.y += 10;
+  assert.deepEqual(images(), []);
+  point.y -= 10;
+  point.map = 'other';
+  assert.deepEqual(images(), []);
+});
 const p = (spawnKey, x, y) => ({ spawnKey, x, y, z: 0, label: spawnKey });
 const detail = { svgLayer: 'Ground', layers: [{ name: 'Second Level', svgLayer: 'Upper', extents: [{ height: [4, 8] }] }] };
 

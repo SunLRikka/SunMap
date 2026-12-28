@@ -38,9 +38,33 @@ function host(settings) {
     saveSettings() {}, appLog() {}, pushQuests() {}, broadcast(patch) { Object.assign(state, patch); } };
   vm.runInNewContext(cut(main, 'function forgetRaidPlan(', 'let ocrOnlyRaid') +
     cut(main, "ipcMain.handle('route:memory'", "ipcMain.handle('route:local'") +
-    cut(main, 'function resetQuestPlan()', '/** 房间配置'), ctx);
+    cut(main, 'const plansByMap =', '/** 房间配置'), ctx);
   return ctx;
 }
+
+test('跨图跳转和回跳隔离本局已带、代带与跳过，清空后不复活也不跨局', () => {
+  const app = host({});
+  const jump = to => { app.switchQuestPlan(to); app.state.mapId = to; };
+  const plan = { map, hidden:['plant'], carried:['k:key','i:hose','assist:peer'] };
+  app.questPlan = plan;
+  app.state.routeResume = route;
+  jump('factory');
+  assert.equal(app.state.questCarried.length, 0);
+  app.questPlan = { map:'factory', hidden:[], carried:['i:camera'] };
+  jump(map);
+  assert.deepEqual(app.state.questCarried,plan.carried);
+  assert.deepEqual(app.state.questSkipped,plan.hidden);
+  assert.deepEqual(app.state.routeResume,route);
+  app.questPlan = null;
+  jump('factory');
+  assert.deepEqual(app.state.questCarried,['i:camera']);
+  jump(map);
+  assert.equal(app.state.questCarried.length,0);
+  app.resetQuestPlan();
+  jump('factory');
+  assert.equal(app.state.questCarried.length,0);
+  assert.match(main,/if \(mapChanged\) \{ switchQuestPlan\(patch.mapId\)/);
+});
 
 test('不共享任何任务时也能跨重启恢复，过期广播、无完整编号和同图另一局不能误用', () => {
   const identity = { sid: 'server-1' };

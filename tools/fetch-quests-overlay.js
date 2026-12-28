@@ -49,7 +49,7 @@ const DRY = process.argv.includes('--dry-run');
 const LIMIT = Number(arg('limit', 0)) || 0;
 const ONLY = arg('only', null); // 任务名包含就只抓它（冒烟）
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const { wikiFetch } = require('./lib/wiki-fetch');
 
 function decode(s) {
   return String(s)
@@ -64,26 +64,11 @@ function decode(s) {
 const strip = (s) => decode(String(s).replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
 
 // 列表、详情、地图串行读取，共用间隔。站点限流或繁忙时结束这批，保留原快照。
-function createWikiReader(request = fetch, wait = sleep) {
-  let first = true;
+function createWikiReader(request = wikiFetch) {
   return async url => {
-    for (let attempt = 0; ; attempt++) {
-      if (!first) await wait(3000 * 2 ** attempt);
-      first = false;
-      let response;
-      try {
-        response = await request(url, { headers: { 'user-agent': UA, accept: 'text/html' }, signal: AbortSignal.timeout(30000) });
-        if (response.ok) return await response.text();
-      } catch (error) {
-        if (attempt >= 2) throw new Error(`${url} 失败：${error.message}`);
-        continue;
-      }
-      await response.body?.cancel();
-      if (response.status === 429 || response.status === 503 || response.headers?.has('retry-after')) {
-        throw new Error(`Wiki 暂停抓取，HTTP ${response.status}，请稍后再试`);
-      }
-      if (response.status < 500 || attempt >= 2) throw new Error(`${url} 失败：HTTP ${response.status}`);
-    }
+    const response = await request(url, { headers: { 'user-agent': UA, accept: 'text/html' }, timeoutMs: 30000 });
+    if (!response.ok) throw new Error('Wiki 暂停抓取，HTTP ' + response.status);
+    return response.text();
   };
 }
 const getText = createWikiReader();

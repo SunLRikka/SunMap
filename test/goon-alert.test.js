@@ -106,11 +106,46 @@ test('抓取：两页合并，一页挂了不影响另一页；全挂才抛', as
     status: url.includes('pve_local') ? 500 : 200,
     text: async () => okBody,
   });
-  const reports = await fetchGoonReports({ fetchImpl: fake });
+  const reports = await fetchGoonReports({ fetchImpl: fake, wait: async () => {} });
   assert.strictEqual(reports.length, 1, '能用的那一页要保住');
   await assert.rejects(() => fetchGoonReports({
     fetchImpl: () => Promise.resolve({ ok: false, status: 503, text: async () => '' }),
   }), /HTTP/);
+});
+
+test('中文站限流或用 200 返回 overload limit 时不再请求第二页', async () => {
+  for (const status of [200,403,429,579]) {
+    let count = 0;
+    await assert.rejects(fetchGoonReports({ fetchImpl: async () => {
+      count++;
+      return new Response('overload limit', {status});
+    }}), e => e.cooldownMs >= 6 * 3600000);
+    assert.equal(count,1);
+  }
+});
+
+test('三狗刷新合并并发请求，记录限流截止时间，重启和手动查询都不绕过', async () => {
+  const vm = require('node:vm');
+  const main = read('main.js');
+  const logic = main.slice(main.indexOf('let goonCache ='), main.indexOf('function maybeGoonAlert('));
+  let calls = 0, saves = 0;
+  const settings = {};
+  function start() {
+    const ctx = vm.createContext({ settings, VERIFY_QUIET: false, appLog() {}, saveSettings() { saves++; },
+      async fetchGoonReports() { calls++; throw Object.assign(Error('限流'), { cooldownMs: 6 * 3600000 }); } });
+    vm.runInContext(logic, ctx);
+    return ctx.refreshGoon;
+  }
+  const refresh = start();
+  const [a, b] = await Promise.all([refresh(), refresh(true)]);
+  assert.equal(a.error, '限流');
+  assert.equal(a, b);
+  assert.equal(saves, 1);
+  assert.ok(settings.goonCooldownUntil > Date.now());
+  assert.match((await start()(true)).error, /限流/);
+  assert.equal(calls, 1);
+  const reports = parseReports(PAGE([ROW('海关', '本地', 'x', '50 分钟前')]), { label: '本地' });
+  assert.equal(pickGoonAlert(reports, 'customs', {ageMs: 15 * 60000}).hit, false);
 });
 
 test('主进程：只在 PVE 提醒，一局一次，局末复位', () => {
@@ -150,7 +185,7 @@ test('手动拉取的 IPC 走强制刷新，并带上当前地图做命中判断
   const at = main.indexOf("ipcMain.handle('goon:reports'");
   assert.ok(at > 0, '没有 goon:reports');
   const block = main.slice(at, at + 500);
-  assert.match(block, /refreshGoon\(force !== false\)/, '没强制刷新（会拿到 5 分钟前的缓存）');
+  assert.match(block, /force === false \? goonCache : await refreshGoon\(true\)/, '没强制刷新（会拿到 5 分钟前的缓存）');
   assert.match(block, /pickGoonAlert\(c\.reports, mapKey\)/, '没按当前地图算命中');
   const preload = read('preload.js');
   assert.match(preload, /goonReports: \(force = true\) => ipcRenderer\.invoke\('goon:reports', force\)/, 'preload 没暴露');
@@ -159,7 +194,7 @@ test('手动拉取的 IPC 走强制刷新，并带上当前地图做命中判断
 test('三狗提醒是一次性事件：广播后立刻从持久 state 摘掉（否则新开大地图会重弹）', () => {
   const main = read('main.js');
   const at = main.indexOf('function maybeGoonAlert(');
-  const block = main.slice(at, at + 1600);
+  const block = main.slice(at, main.indexOf('function feedAutoShow(', at));
   assert.match(block, /broadcast\(\{ goonAlert:/, '没广播提醒');
   assert.match(block, /delete state\.goonAlert;/, '广播后没从 state 摘掉 —— 新窗口会收到旧 at 重弹一次');
   // 摘掉必须紧跟在广播后面（same then 分支），别放到别的时机

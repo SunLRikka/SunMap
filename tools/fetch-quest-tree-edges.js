@@ -14,6 +14,7 @@
  * 输出：data/quest-requires.json  { "任务id": ["前置id", ...] }（只收录本地缺的）
  */
 import fs from 'node:fs';
+import { wikiFetch } from './lib/wiki-fetch.js';
 import path from 'node:path';
 import { buildQuestLines } from '../renderer/common/quest-lines.js';
 
@@ -21,7 +22,7 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const DATA = path.join(ROOT, 'data');
 const OUT = path.join(DATA, 'quest-requires.json');
 
-const res = await fetch('https://www.eftarkov.com/task-tree', {
+const res = await wikiFetch('https://www.eftarkov.com/task-tree', {
   headers: { 'user-agent': 'Mozilla/5.0 (SunMap data sync)' },
 });
 if (!res.ok) throw new Error(`HTTP ${res.status}`);

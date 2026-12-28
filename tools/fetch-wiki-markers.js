@@ -4,6 +4,7 @@
 // Optional room source: python tools/fetch-wiki-room-labels.py <cache-dir> (stdout JSON).
 // Only calibrated maps with an explicit floor mapping are accepted.
 const fs = require('node:fs');
+const { wikiFetch } = require('./lib/wiki-fetch');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const root = path.join(__dirname, '..');
@@ -355,7 +356,7 @@ async function main() {
   const ids = process.argv.includes('--missing') ? addedMaps : dollsOnly || process.argv.includes('--all') ? Object.keys(floorMappings) : [groundZero];
   for (const id of ids) {
     try {
-      const config = cacheArg ? JSON.parse(fs.readFileSync(path.join(cacheArg.slice(8), 'map-' + id + '.json'), 'utf8')) : parseMapConfig(htmlArg ? fs.readFileSync(htmlArg.slice(7), 'utf8') : await fetch(source + id, { signal: AbortSignal.timeout(30000) }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }));
+      const config = cacheArg ? JSON.parse(fs.readFileSync(path.join(cacheArg.slice(8), 'map-' + id + '.json'), 'utf8')) : parseMapConfig(htmlArg ? fs.readFileSync(htmlArg.slice(7), 'utf8') : await wikiFetch(source + id, { timeoutMs: 30000 }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }));
       const detail = maps.find(m => m.detail.id === id)?.detail;
       const { lootLoose, roomLabels, validation, candidateCount, rejected, maxError, method } = convert(detail, config, rooms[id] || [], { dollsOnly });
       const previous = old.maps[id] || {};
@@ -380,7 +381,7 @@ async function main() {
         old.maps[id].roomLabels = roomLabels;
         old.maps[id]._roomLabelsSource = 'eftarkov.com/assets/maps/<mapId>/<floor>.svg — visible floor room text';
       }
-    } catch (error) { console.error(id + ': ' + error.message); process.exitCode = 1; }
+    } catch (error) { if (error.wikiPaused) throw error; console.error(id + ': ' + error.message); process.exitCode = 1; }
   }
   if (!process.argv.includes('--write') || process.exitCode) return;
   old.source = source;

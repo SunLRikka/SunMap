@@ -5,7 +5,7 @@
 const { getRaidExtractBox } = require('./ocr-frame');
 
 const TITLE = /^(?:(?:找到|寻找|查看|前往|定位)?撤离点(?:列表)?|(?:find\s+the\s+|find\s+|available\s+)?(?:extraction|exfil)\s+(?:points?|zones?))\s*[:：]?$/i;
-const SLOT = /^(?:exfil|exit|撤离点?)\s*#?\s*(?:[0-9OD]\d|\d(?=\D|$))\s*[:：.\-]?\s*/i;
+const SLOT = /^(?:exfil|exit|撤离点?|退出)\s*#?\s*(?:[0-9OD]\d|\d(?=\D|$))\s*[:：.\-]?\s*/i;
 const TRANSIT = /^(?:(?:转移点?|转场点?)\s*#?\s*[DO]?\d+|transit\b)/i;
 const TIMER = /\s*(?:[\d?]{1,2}:)?[\d?]{1,2}:[\d?]{2}$/;
 const HUD_BY_EXTRACT = require('../data/raid-extract-hud.json');
@@ -25,6 +25,7 @@ const equivalents = [
   ['围栏破洞', '围栏缺口'], ['下水道检修孔', '下水道井盖'], ['地堡密闭门', '地堡密封门'],
   ['码头的船', '码头小船'], ['警方封锁线', '警察封锁线'], ['办公室窗户', '办公室窗口'],
   ['Klimov大街', '克里莫夫大街', '克里莫夫街'], ['Mira大道', '米拉大道'],
+  ['污水河', 'Sewer River'], // 街区 Scav 列表会混用英文。不要映射到另一处「下水道」（Sewer）。
 ];
 
 // Generate aliases only from destinations present on this map. Keep numeric bunker codes exact.
@@ -170,7 +171,8 @@ function colorStatus(box, pixels, width, allowDimText = false) {
       else if (allowDimText) {
         const lo = Math.min(r, g, b), hi = Math.max(r, g, b);
         if (hi < 80) dark++;
-        else if (lo >= 145 && hi - lo <= 24) gray++;
+        // 立交桥淡入时铁路整行最高只有 129，街区拆行的出口名也比编号暗。
+        else if (lo >= 105 && hi - lo <= 24) gray++;
       }
     }
   }
@@ -246,7 +248,7 @@ async function recognizeRaidExtracts({ width, height, origin, pixels, extracts, 
     statusColumns.sort((a, b) => a.left - b.left);
     const explicit = match.status || statusColumns[0]?.status;
     const exactSlot = slot && line.confidence >= 0.90 && matchName(text, names)?.extract === match.extract;
-    const allowDimText = heading && exactSlot;
+    const allowDimText = heading && exactSlot && (!prefix || prefix.confidence >= 0.90);
     const color = !explicit && hasPixels
       ? colorStatus(line, pixels, width, allowDimText) || (prefix && colorStatus(prefix, pixels, width))
       : null;

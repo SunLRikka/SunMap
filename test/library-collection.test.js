@@ -125,7 +125,8 @@ test('资料库入口消费同一主进程快照，并接线实时刷新、库�
   assert.match(src, /api\.libraryCollectionState\(\)/);
   assert.match(src, /aggregateCollection\(\{ \.\.\.state\.collection,/);
   assert.match(src, /api\.onState\(collectionStateChanged\)/);
-  assert.match(src, /api\.onQuestInventoryChanged\(invalidateCollection\)/);
+  assert.match(src, /inventoryRefresh = debounce\(invalidateCollection, 80\)/);
+  assert.match(src, /api\.onQuestInventoryChanged\(inventoryRefresh\)/);
   assert.match(src, /api\.onLibraryCollectionChanged\(invalidateCollection\)/);
   assert.match(src, /api\.libraryCollectionAdjust\(\{ mode, itemId:/);
   assert.match(src, /collectionTools\('stash'/);

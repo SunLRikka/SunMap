@@ -358,7 +358,7 @@ function drawGuideMarker() {
   guideMarker.style.top = edge.y + 'px';
 }
 function renderRadarGuide(state) {
-  const guide = state.miniGuide;
+  const guide = state.guideHidden ? null : state.miniGuide;
   activeGuide = guide && state.position && guide.mapId === state.mapId && guide.epoch === state.questEpoch &&
     state.raidRole !== 'scav' && state.config?.miniSpawnGuide ? guide : null;
   guideMarker.hidden = true;
@@ -420,7 +420,7 @@ async function applyState(s, superseded) {
       mode: s.gameMode || 'regular',
       profile: { gameEdition: s.config.gameEdition, pveFaction: s.config.pveFaction, pvpFaction: s.config.pvpFaction },
       names: globalThis.AquaDisplayNames.activeNameSignature(s.config.nameSchemes),
-      checked: checkedOf(q, s.gameMode),
+      checked: checkedOf(q, s.gameMode).filter(id => progress.checked.has(id) && !progress.done.has(id)),
       showKill: !!q.showKill, showOptional: !!q.showOptional,
       completedObjectives: new Set(progress.completedObjectives),
       hiddenObjectives: suppressedObjectives({ ...progress, hiddenObjectives: s.questSkipped || [] }),

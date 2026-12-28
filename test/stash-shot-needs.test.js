@@ -30,6 +30,10 @@ test('可卖仅限没有剩余需求的物品，忽略库存是否足量，兼�
     assert.ok(!setup({tasks})(id).canSell);
     assert.ok(setup({tasks, completed:new Set(['a','b'])})(id).canSell);
   }
+  const items = new Map([['case',{types:['container']}],['drink',{propsType:'ItemPropertiesFoodDrink'}]]);
+  assert.match(setup({items})('case').keepReason,/容器/);
+  assert.equal(setup({items, keepFood:true})('drink').keepReason,'自留吃喝');
+  assert.ok(setup({items, keepFood:true, foodExceptions:['drink']})('drink').canSell);
   const lookup = setup();
   for (const id of ['door1','door2','hose','wire','juice']) assert.ok(!lookup(id).canSell, id);
   assert.ok(lookup('spare').canSell);

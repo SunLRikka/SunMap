@@ -80,9 +80,10 @@ function startKeyWorker(onSent) {
   return {
     get closed() { return closed; },
     press(vk, expiresAt) {
-      if (!ready || closed) return;
+      if (!ready || closed) return false;
       ready = false;
       child.stdin.write(`${vk} ${expiresAt}\n`);
+      return true;
     },
     stop() { closed = true; child.kill(); },
   };
@@ -96,12 +97,14 @@ function createScreenshotTrigger({ getContext, makeWorker = startKeyWorker, rand
   let timer;
   let signature;
   let sent;
+  let opening;
   function stop() {
     if (timer != null) cancel(timer);
     timer = null;
     worker?.stop();
     worker = null;
     signature = null;
+    opening = null;
   }
   function sync() {
     const context = getContext();
@@ -114,14 +117,21 @@ function createScreenshotTrigger({ getContext, makeWorker = startKeyWorker, rand
     if (!worker || worker.closed) {
       worker = makeWorker(at => { sent = { at, directory: context.directory }; });
     }
+    const priority = opening;
+    const delay = priority ? Math.max(0, priority.at - now()) : Math.round((min + random() * (max - min)) * 1000);
     timer = schedule(() => {
       timer = null;
       const time = now();
-      if (JSON.stringify(getContext()) === next && (!sent || time - sent.at >= SCREENSHOT_WRITE_MS)) {
-        worker?.press(vk, time + 350);
+      opening = null;
+      if (JSON.stringify(getContext()) === next && (!sent || time - sent.at >= SCREENSHOT_WRITE_MS)
+          && (!priority || (time <= priority.until && priority.pending()))) {
+        // 只在助手尚未就绪时短暂等待。一旦交给前台检查，即使游戏失焦，也不再补按。
+        if (worker?.press(vk, time + 350) === false && priority && time + 150 <= priority.until) {
+          opening = { ...priority, at: time + 150 };
+        }
       }
       sync();
-    }, Math.round((min + random() * (max - min)) * 1000));
+    }, delay);
     timer?.unref?.();
   }
   function takeAutomaticShot({ dir, fileCreatedAt }) {
@@ -132,12 +142,22 @@ function createScreenshotTrigger({ getContext, makeWorker = startKeyWorker, rand
     sent = null;
     return true;
   }
+  function prioritizeOpening(start, pending) {
+    sync();
+    if (!signature || !Number.isFinite(start) || Math.abs(start - now()) > 3000 || !pending()) return;
+    // 普通间隔可能超过列表的显示时间，首张提前，之后从本次重新计时。
+    if (timer != null) cancel(timer);
+    timer = null;
+    opening = { at: start + 2200, until: start + 4500, pending };
+    sync();
+  }
   function resetTimer() {
+    opening = null;
     if (timer != null) cancel(timer);
     timer = null;
     sync();
   }
-  return { sync, stop, takeAutomaticShot, resetTimer };
+  return { sync, stop, takeAutomaticShot, resetTimer, prioritizeOpening };
 }
 
 // 匹配和退局事件可能被同局重连逻辑暂存。按键模拟不能等待下一条战局标识。

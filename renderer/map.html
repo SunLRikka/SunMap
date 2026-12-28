@@ -69,8 +69,10 @@
       <button id="btn-measure" class="toggle" title="尺子 · 左键取两点，右键落定，Esc 清除">尺子</button>
       <button id="btn-draw" class="toggle" type="button" aria-expanded="false" aria-controls="anno-bar">画板</button>
       <button id="btn-route" class="toggle" aria-pressed="false" title="按直线距离排序本图任务点">规划顺路路线</button>
+      <select id="route-leader" aria-label="顺路路线队长与跟随设置" hidden></select>
       <button id="btn-import" title="从本地截图文件导入位置">导入截图</button>
       <button id="btn-map-callout" type="button" aria-pressed="false" title="在地图上点击位置添加本地报点">＋报点</button>
+      <button id="btn-stash" title="查看已录入的库存、推荐卖出和容器位置">仓库</button>
       <button id="btn-library" title="离线资料：物品与价格、弹药、藏身处、BOSS">资料库</button>
       <button id="btn-settings" title="高级设置">设置</button>
       <button id="btn-bigmap" title="大地图：几乎全屏显示（Esc 关闭）">大地图</button>
@@ -224,10 +226,13 @@
           <button class="chip active" id="qc-loc" title="只显示能在地图上画出来的任务">有地点</button>
           <button class="chip" id="qc-kill" title="击杀类目标给的是刷怪区，默认不画（很大很糊）">击杀区</button>
           <button class="chip" id="qc-squad">小队共享</button>
+          <button type="button" class="chip active" id="qc-restore" title="本次跳转临时调整了筛选，点击恢复跳转前的条件" hidden>↶ 恢复筛选</button>
           <button class="chip" id="qc-optional" title="列表和地图同时包括可选点位，不计入路线与要带清单">可选点位</button>
           <button class="chip" id="qc-checked" title="只看我已接的任务">我已接</button>
-          <button class="chip" id="qc-peer" title="与「我已接」同时开启时，只看共同接取的任务">队友已接</button>
-          <button class="chip" type="button" id="quest-peers" aria-label="筛选队友任务" hidden>全部队友</button>
+          <span class="quest-peer-filter" role="group" aria-label="队友已接任务">
+            <button class="chip" id="qc-peer" title="与「我已接」同时开启时，只看共同接取的任务">队友已接</button>
+            <button type="button" id="quest-peers" data-show-count="true" aria-label="查看已选队友" hidden></button>
+          </span>
           <span class="chip-pair">
             <button class="chip" id="qc-done" title="只看已完成的任务，可多选状态">已完成</button>
             <button class="chip" id="qc-ignored" title="查看或恢复放弃的任务，含旧版未区分的标记">不想做</button>
@@ -836,6 +841,7 @@
               <label class="row">主价 <select id="f3-primary"><option value="avg24">24h 均价</option><option value="flea">最新跳蚤价</option><option value="bag">跟随背包估值</option></select></label>
               <label class="row">需求排序 <select id="f3-order"><option value="default">默认</option><option value="fir">带√优先</option><option value="count">数量多优先</option><option value="hideout">藏身处优先</option><option value="task">任务优先</option></select></label>
               <div id="f3-fields"></div>
+              <div class="hint">队友在房间设置中开启共享后，F3 可查看同模式下的设施材料。已录入库存的物品显示缺口，未录入的显示升级所需数量。</div>
               <label class="row">需求版本 <select id="demand-edition"><option value="">全部</option><option value="eod">黑边</option><option value="standard">非黑边</option></select></label>
               <label class="row">需求阵营 <select id="demand-side"><option value="">全部</option><option>BEAR</option><option>USEC</option></select></label>
             </details>
@@ -909,6 +915,9 @@
             <label class="row"><input type="checkbox" id="set-room-pos" /> 共享我的位置与轨迹（手动截图时更新）</label>
             <label class="row"><input type="checkbox" id="set-room-anno" /> 共享我画的标注</label>
             <label class="row"><input type="checkbox" id="set-room-quests" /> 共享我勾选的任务</label>
+            <div class="hint">同时共享位置和任务时，首个开启顺路路线的人担任队长。队长可移交，队员可暂停跟随。</div>
+            <label class="row"><input type="checkbox" id="set-room-hideout" /> 共享我的藏身处材料需求给队友（F3）</label>
+            <div class="hint">仅共享当前模式下还需要的物品、数量和对应设施，不发送仓库清单或截图。</div>
             <label class="row"><input type="checkbox" id="set-host-callouts" /> 显示房主共享报点</label>
             <div class="hint">当你是房主时，最近保存的 48 个报点会同步到房间。</div>
             <div class="room-colors">
@@ -1289,7 +1298,7 @@
   <script type="module" src="map.js"></script>
   <dialog id="carry-check" aria-labelledby="carry-check-title">
     <h3 id="carry-check-title">进图前核对</h3>
-    <p>根据「本局要带」的勾选状态列出缺少的物品。缺少物品时，本局可能无法完成对应的放置、标记或开锁目标。</p>
+    <p>勾选表示本局继续跟踪，取消勾选只跳过相应目标。代带需单独勾选，确认后生效。</p>
     <div id="carry-proposals"></div>
     <footer><button type="button" id="carry-ignore">保持原样</button><button type="button" id="carry-apply">确认本局安排</button></footer>
   </dialog>

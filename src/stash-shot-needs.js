@@ -9,11 +9,12 @@ function requiresFirOnly(taskNeeds, hideoutNeeds) {
 
 // 整批只读一次进度。库存已经够用不代表需求消失，开门钥匙和可替代物也得保留。
 function stashNeedLookup({ dump, tasks, mode, inventory, done, completed, submitted, prestigeLevel,
+    items, taskRows, keepFood, foodExceptions,
     hideoutIndex, levels, enabled, faction, edition }) {
   const { allTaskNeedRowsFor } = require('./quest-inventory');
   const { taskDemands } = require('./item-demand');
   const { filterHideoutNeeds, hideoutNeedsFor } = require('./ocr-needs');
-  const rows = allTaskNeedRowsFor({ dump, tasks, mode, inventory, doneIds: done,
+  const rows = taskRows || allTaskNeedRowsFor({ dump, tasks, mode, inventory, doneIds: done,
     completedObjectives: completed, submittedCounts: submitted, prestigeLevel });
   const options = { mode, done, completed, submitted, prestigeLevel, faction, edition, showEasyFir: true };
   const ready = enabled && tasks?.length > 0 && hideoutIndex?.size > 0 && levels && Object.keys(rows).length > 0;
@@ -39,8 +40,11 @@ function stashNeedLookup({ dump, tasks, mode, inventory, done, completed, submit
       if (ready) {
         // 不走 F3 的任务条数 / 规划范围。未接取的后续任务也可能需要这件物品。
         const task = implicit.has(itemId) || base.length || taskDemands(tasks, itemId, base, options).length;
-        if (!task && !upgrades.length) info.canSell = true;
-        else info.keepReason = task ? (upgrades.length ? '任务和藏身处' : '任务') : '藏身处';
+        const item = items?.get(itemId);
+        if (task || upgrades.length) info.keepReason = task ? (upgrades.length ? '任务和藏身处' : '任务') : '藏身处';
+        else if (isStashContainer(item)) info.keepReason = '容器，请先核对内容';
+        else if (keepFood && item?.propsType === 'ItemPropertiesFoodDrink' && !foodExceptions?.includes(itemId)) info.keepReason = '自留吃喝';
+        else info.canSell = true;
       }
       cache.set(itemId, info);
     }
@@ -50,4 +54,8 @@ function stashNeedLookup({ dump, tasks, mode, inventory, done, completed, submit
   return lookup;
 }
 
-module.exports = { requiresFirOnly, stashNeedLookup };
+function isStashContainer(item) {
+  return item?.propsType === 'ItemPropertiesContainer' || !!item?.types?.some(t => ['container','backpack','rig'].includes(t));
+}
+
+module.exports = { requiresFirOnly, stashNeedLookup, isStashContainer };

@@ -102,9 +102,9 @@ function configuredMirrors(value, legacy) {
   return defaultMirrors();
 }
 
-function updateSources(official, opts, assetId) {
+function updateSources(official, opts, assetId, assetBase = API_ASSETS) {
   const sources = [{ url: official }];
-  if (Number.isSafeInteger(assetId) && assetId > 0) sources.push({ url: API_ASSETS + assetId });
+  if (Number.isSafeInteger(assetId) && assetId > 0) sources.push({ url: assetBase + assetId });
   if (opts.acceleration === false) return sources;
   return [...sources, ...configuredMirrors(opts.mirrors, opts.customMirror)
     .filter(row => row.enabled).map(({ url }) => ({ url: url + official, mirrorOrigin: new URL(url).origin }))];
@@ -416,7 +416,7 @@ async function request(target, { netFetch, netRequest, signal, timeoutMs = 15000
   let url = validateUpdateUrl(target, undefined, mirrorOrigin);
   const headers = {
     'User-Agent': USER_AGENT,
-    Accept: url.href.startsWith(API_ASSETS)
+    Accept: /^https:\/\/api\.github\.com\/repos\/[\w.-]+\/[\w.-]+\/releases\/assets\/\d+$/.test(url.href)
       ? 'application/octet-stream'
       : 'application/vnd.github+json, application/octet-stream',
     ...(range ? { Range: range } : {}),
@@ -429,7 +429,7 @@ async function request(target, { netFetch, netRequest, signal, timeoutMs = 15000
       catch (error) {
         // Electron 33 可能把手动重定向报告为 ERR_FAILED。已知网络错误和超时无需重复发起原请求。
         if (!netRequest || signal?.aborted ||
-            !/^(?:opaque-response|(?:net::)?ERR_FAILED)$/.test(error?.message)) throw error;
+            !/^(?:opaque-response|Redirect was cancelled|(?:net::)?ERR_FAILED)$/.test(error?.message)) throw error;
         response = await requestElectronRedirect(netRequest, url, headers, timeoutMs, signal);
       }
     }
@@ -563,7 +563,7 @@ async function downloadAsset(url, dest, opts = {}) {
     const res = await request(url, { ...opts, timeoutMs: opts.timeoutMs || 30000 });
     if (res.statusCode !== 200) {
       res.body.destroy();
-      return { ok: false, error: 'http-' + res.statusCode };
+      return { ok: false, error: 'http-' + res.statusCode, ...(res.headers['retry-after'] && { retryAfter: true }) };
     }
     const total = res.headers['content-encoding'] && res.headers['content-encoding'] !== 'identity'
       ? 0 : Number(res.headers['content-length']) || 0;
@@ -925,5 +925,5 @@ module.exports = {
   proxyConfig, createUpdateTransport, downloadRelease, mirrorPrefix, normalizeMirrors, configuredMirrors, defaultMirrors,
   OWNER, REPO, API_LATEST, RELEASES_PAGE,
   parseVersion, compareVersions, pickWindowsAsset, findSha256,
-  normalizeRelease, checkLatest, checkHistory, downloadAsset, verifyFile,
+  normalizeRelease, checkLatest, checkHistory, updateSources, downloadAsset, verifyFile,
 };

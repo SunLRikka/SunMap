@@ -95,6 +95,7 @@
       "server/server.js",
       "server/package.json",
       "tools/fetch-economy.js",
+      "tools/lib/wiki-fetch.js",
       "tools/fetch-item-icons.js",
       "tools/fetch-market.js",
       "tools/fetch-quests.js",

@@ -103,6 +103,28 @@ function scrollShift(a, b, thumbScale = null) {
 /** Ordered per-image recognizeStashImage results -> compatible preview rows.
  * Old callers/results lacking occurrence/scroll evidence retain max-per-image.
  */
+// 沿用计数时的滚动对齐和重叠判定，坐标原点为这一段截图中最上方的完整格。
+function gridViews(part) {
+  const views = [];
+  const slot = (item, x, y, cell) => ({ id: item.itemId, x, y,
+    w: item.box.cols || Math.round(item.box.w / cell), h: item.box.rows || Math.round(item.box.h / cell),
+    count: item.count, fir: !!item.foundInRaid, uncertain: !!item.quantityUncertain });
+  if (part.kind === 'stash' && part.grids.length) {
+    const { region, frame } = part.grids[0];
+    const top = Math.min(...part.grids.map(g => g.top));
+    const rows = Math.max(...part.grids.map(g => Math.round((g.top - top) / region.cell) + g.region.rows));
+    const slots = [...part.slots.values()].map(s => slot(s.item, s.x, Math.round((s.y - top) / region.cell), region.cell));
+    views.push({ kind: 'stash', frame, last: part.grids.at(-1).frame, cols: region.cols, rows, slots });
+  }
+  for (const { region: r, frame, items } of part.grids) {
+    if (r.kind !== 'container') continue;
+    const slots = items.filter(({ box: b }) => b.x >= r.x && b.y >= r.y && b.x < r.x + r.w && b.y < r.y + r.h)
+      .map(item => slot(item, Math.round((item.box.x - r.x) / r.cell), Math.round((item.box.y - r.y) / r.cell), r.cell));
+    views.push({ kind: r.kind, frame, cols: r.cols, rows: r.rows, slots });
+  }
+  return views;
+}
+
 function mergeStashResults(results) {
   const matched = new Map(), unresolved = [], components = [];
   let component = null, previous = null, offset = 0, thumbScale = null;
@@ -134,7 +156,7 @@ function mergeStashResults(results) {
     const visualShift = scrollShift(previous, result.scroll);
     const shift = visualShift ?? (thumbScale ? scrollShift(previous, result.scroll, thumbScale) : null);
     if (shift === null || !component) {
-      component = { rows: new Map(), slots: new Map(), partialReviews: [], fullBoxes: [], kind: result.regions?.[0]?.kind };
+      component = { grids: [], rows: new Map(), slots: new Map(), partialReviews: [], fullBoxes: [], kind: result.regions?.[0]?.kind };
       components.push(component);
       offset = 0;
       thumbScale = null;
@@ -145,6 +167,9 @@ function mergeStashResults(results) {
         const learned = learnThumbScale(previous, result.scroll, visualShift);
         if (learned !== null) thumbScale = learned;
       }
+    }
+    for (const region of result.regions || []) {
+      component.grids.push({ region, frame: frame + 1, top: offset + (result.scroll?.phase || 0), items: result.occurrences || [] });
     }
     for (const note of result.unresolved || []) {
       if (result.scroll && note.reason === '占格不符' && note.box && note.partialIds?.length === 1) {
@@ -193,7 +218,7 @@ function mergeStashResults(results) {
     }
   }
   for (const rows of [stash, containers]) for (const row of rows.values()) add(matched, row);
-  return { matched: [...matched.values()], unresolved };
+  return { matched: [...matched.values()], unresolved, views: components.flatMap(gridViews) };
 }
 
 module.exports = { stashScrollEvidence, scrollShift, mergeStashResults };

@@ -33,7 +33,9 @@ export function carryHelpContext(room, mapId, mine, allowed, nameOf) {
   if (!allowed || !room?.self?.id || room.status !== 'online' || !room.caps?.includes('quest-plan')) return null;
   const people = [{ id: room.self.id, name: '我', records: mine }];
   for (const peer of room.peers || []) {
-    if (peer.id === room.self.id || (peer.pos?.map || peer.map || mapId) !== mapId) continue;
+    // 备战时地图仍可能是上一局的定位。可替正在共享任务的队友备货，
+    // 但只有明确绑定在当前图的携带记录才能抵扣缺口。
+    if (peer.id === room.self.id) continue;
     people.push({ id: peer.id, name: nameOf(peer.id), records: new Set(peer.plan?.map === mapId ? peer.plan.carried : []) });
   }
   return { people, self: room.self.id, localOnly: !room.caps.includes('quest-assist') && !room.selfQuests?.length };
@@ -72,9 +74,50 @@ export function carryShortage(item, key, mine, context) {
   return { left, taskIds, objectiveIds: left ? objectiveIds : [] };
 }
 
+// 队友的自带数量只分配一次。各任务的他人代带已由 carryHelp 按目标抵扣。
+export function carryAssistChoices(members, context) {
+  const rows = [];
+  if (!context) return rows;
+  for (const member of members) {
+    if (member.id === 'self') continue;
+    const records = context.people.find(p => p.id === member.peerId)?.records;
+    if (!records) continue;
+    for (const item of member.bring.items) {
+      const help = carryHelp(item, member.id, context);
+      let packed = carriedCount(records, 'i:' + item.id, item.count);
+      for (const edit of help.edits) {
+        const covered = Math.min(packed, edit.left);
+        packed -= covered;
+        const count = edit.mine || edit.left - covered;
+        if (count) rows.push({ ...edit, count, member: member.name, item: item.name, localOnly: help.localOnly });
+      }
+    }
+  }
+  return rows;
+}
+
 export function carrySatisfied(carriedBy, key, memberId, required = 1) {
   if (key.startsWith('k:')) return [...carriedBy.values()].some(records => records.has(key));
   return carriedCount(carriedBy.get(memberId), key, required) >= required;
+}
+
+// 旧版全队只渲染非空消耗品，只有钥匙或本人全跳过时看起来像丢了本人的清单。
+export function personalCarryStatus(member, carriedBy, context, suppressed = {}) {
+  if (!member) return '';
+  const { keys, items, unknown } = member.bring;
+  const pending = keys.filter(key => !carrySatisfied(carriedBy, 'k:' + [...key.ids].sort().join('|'), 'self')).length +
+    items.filter(item => carryShortage(item, 'i:' + item.id, carriedBy.get('self'), context).left > 0).length;
+  const labels = [];
+  if (keys.length) labels.push('钥匙 ' + keys.length + ' 组');
+  if (items.length) labels.push('消耗品 ' + items.length + ' 项');
+  if (labels.length) labels.push(pending ? '待带 ' + pending : '已全部满足');
+  if (unknown) labels.push(unknown + ' 项名称未收录');
+  if (suppressed.skipped) labels.push('有携带目标本局不参与');
+  if (labels.length) return labels.join(' · ');
+  if (!member.options.checked.size) return '尚未勾选已接任务';
+  if (suppressed.completed) return '本图携带目标已完成';
+  if (suppressed.blocked) return '本图携带目标的前置尚未完成';
+  return '已接任务在本图暂无已知携带需求';
 }
 
 export function keyNeededBy(members, ids) {

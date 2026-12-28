@@ -187,3 +187,33 @@ test('已定位的有效截图目录才隐藏导入按钮，尊重常显和目�
   assert.equal(hideScreenshotImport(config, { ...shots, path: 'new' }), false);
   assert.equal(hideScreenshotImport({ ...config, alwaysShowImport: true }, shots), false);
 });
+
+test('只提前首张，等待助手就绪后恢复普通间隔，手动 OO、迟到和切局时撤销', () => {
+  let now = 1000, ready = false, pending = true, timer;
+  let ctx = { raid:1, session:'a', key:'KeyM', min:6,max:10 };
+  const attempts = [];
+  const trigger = createScreenshotTrigger({
+    getContext:()=>ctx, now:()=>now, random:()=>0.5,
+    makeWorker:()=>({ press(vk){if(!ready)return false; attempts.push(vk);return true;}, stop(){} }),
+    schedule:(fn,ms)=>(timer={fn,ms}), cancel:()=>{timer=null;},
+  });
+  trigger.prioritizeOpening(1000,()=>pending);
+  assert.equal(timer.ms,2200);
+  now+=timer.ms;timer.fn();
+  assert.equal(timer.ms,150);
+  ready=true;
+  now+=timer.ms;timer.fn();
+  assert.deepEqual(attempts,[77]);
+  assert.equal(timer.ms,8000);
+  trigger.prioritizeOpening(now,()=>pending);
+  pending=false;
+  now+=timer.ms;timer.fn();
+  assert.equal(timer.ms,8000);
+  trigger.prioritizeOpening(now-4000,()=>true);
+  assert.equal(timer.ms,8000);
+  trigger.prioritizeOpening(now,()=>true);
+  ctx=null;now+=timer.ms;
+  const fire=timer.fn;timer=null;fire();
+  assert.equal(timer,null);
+  assert.deepEqual(attempts,[77]);
+});

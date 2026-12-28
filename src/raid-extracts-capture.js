@@ -58,19 +58,28 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFac
     const context = getContext();
     if (!context?.auto || context.fallback || !Number.isFinite(at) || Math.abs(now() - at) > 3000) return;
     const id = JSON.stringify([context.session, context.mapId, context.startedAt]);
-    if (lastOpening === id || (active && current(active))) return;
-    lastOpening = id;
+    // 街区断线重进可以沿用战局 ID，只有新的 GameStarted 才能重开采集窗口。
+    // 已超时的 OO 任务仍在 active 中，不能让它挡掉重连后的首图。
+    if (lastOpening?.id === id && at <= lastOpening.at + 10000) return;
+    if (active && current(active) && now() - active.at <= fileWindow(active)) return;
+    lastOpening = { id, at };
     begin(false, true);
+    const job = active;
+    job.openedAt = at;
+    log('进场 · map=' + job.mapId + ' · 日志延迟 ' + (job.at - at) + 'ms');
+    return () => current(job) && !job.fileAttempts;
   }
   const hotkey = createDoublePress({ now, enabled: () => !!getContext(),
     firstPress: () => { if (calibrate) begin(true); }, trigger: () => begin(false) });
 
+  const fileWindow = job => job.opening ? 10000 : (job.shotWindowSec ?? 5) * 1000;
   function queueScreenshot(info, automatic = false) {
     const job = active;
     if (!job || (automatic && !job.opening) || !current(job) || job.filePublished || job.filePending || job.fileAttempts >= (job.clockOnly ? 1 : 2)
         || !job.directory || typeof info?.path !== 'string'
         || typeof info.dir !== 'string' || path.resolve(info.dir) !== path.resolve(job.directory)
-        || !/\.png$/i.test(info.path) || info.at < job.at || now() - job.at > (job.opening ? 10000 : (job.shotWindowSec ?? 5) * 1000)) return false;
+        || !/\.png$/i.test(info.path) || info.at < job.at || now() - job.at > fileWindow(job)
+        || (job.opening && info.fileCreatedAt && info.fileCreatedAt < job.openedAt)) return false;
     const file = info.path;
     const input = Promise.resolve().then(() => read(file)).catch(() => null);
     job.filePending = true;
@@ -164,8 +173,18 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFac
       const at = live ? capturedAt : job.shotAt;
       if (seconds != null) calibrate?.(at, seconds, job);
       if (entries.length && !job.clockOnly) {
-        if (!live || job.opening) job.filePublished = true;
-        publish({ mapId: job.mapId, entries, ...(transitIds?.length ? { transitIds } : {}) }, { at, seconds, fallback: job.fallback });
+        // 仅限开局，实时帧可能只看到了最先淡入的合作点。保留已确认的行，
+        // 让 PNG 补齐缺行和转移点，同一出口采用较晚截图的状态。绝不沿用上次 OO 的结果。
+        if (!live) job.filePublished = true;
+        const rows = new Map((job.liveEntries || []).map(row => [row.id, row]));
+        for (const row of entries) rows.set(row.id, row);
+        const ids = [...new Set([...(job.liveTransits || []), ...(transitIds || [])])];
+        if (live && job.opening) {
+          job.liveEntries = entries;
+          job.liveTransits = transitIds;
+        }
+        publish({ mapId: job.mapId, entries: [...rows.values()], ...(ids.length ? { transitIds: ids } : {}) },
+          { at, seconds, fallback: job.fallback });
         // 无日志时实时帧会创建 OCR 战局，同一次 OO 的文件仍须能覆盖该帧。
         if (live && job.fallback && active === job) {
           const after = getContext();
@@ -181,7 +200,7 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFac
       // 只记已命中的地图名称和状态，避免把性能浮层等无关的 OCR 文本写进日志。
       const exits = entries.map(({ id, status }) => (extracts.find(e => e?.id === id)?.name || id) + '=' + status);
       log([entries.length + ' 个点', source, 'map=' + job.mapId,
-        image.width + '×' + image.height, duration + 'ms', 'OCR ' + lines + ' 行', ...exits].join(' · ') + sampleCount);
+        ...(job.opening ? ['进场'] : []), image.width + '×' + image.height, duration + 'ms', 'OCR ' + lines + ' 行', ...exits].join(' · ') + sampleCount);
     } catch {
       if (attempted && current(job)) {
         log(`识别失败 · ${source} · map=${job.mapId}${screenshot ? ` · 截图 ${JSON.stringify(path.basename(screenshot))}` : ''}`);

@@ -215,6 +215,13 @@ function check(name, ok, detail) {
       !!radarItems && radarItems.items === mainSide.items,
       `主窗口 items=${mainSide.items} / 雷达 items=${radarItems ? radarItems.items : '?'}`);
 
+    // 同一局计划只广播 questSkipped，不会连同设置重发。
+    await mapEval("document.querySelector('#quest-skip-all').click()");
+    const hidden = await wait(async () => (await radarQuestDom())?.items === 0, 6000);
+    await mapEval("document.querySelector('#quest-restore').click()");
+    const restored = await wait(async () => (await radarQuestDom())?.items === mainSide.items, 6000);
+    check('同局全不参与后雷达清空本人任务，恢复时同步重现', !!hidden && !!restored);
+
     // 2) 真的画出来了：把雷达视野移到该任务上（没有定位时雷达默认看地图中心，任务可能在圆盘外）
     const radarDom = await miniEval(`(async () => {
       const v = window.__view;
@@ -266,6 +273,32 @@ function check(name, ok, detail) {
     check('雷达标名：30 个撤离点同时在场也标出最近的 6 个（不再一个都不标）',
       !!pure && pure.labeled === 6 && pure.nearest === true, JSON.stringify(pure));
     check('雷达降噪：密集区里地名不再被"整类丢掉"', !!pure && pure.keepsLabel === true, JSON.stringify(pure));
+
+    // 两个渲染进程都要能解码树形 SVG，不能仅检查图例文字或文件存在。
+    await mapEval("window.api.selectMap({key:'woods'})");
+    try {
+      for (const [name, evaluate] of [['主图',mapEval],['雷达',miniEval]]) {
+        const ready = await wait(() => evaluate("!!__view.detail?.fieldNotes?.some(n=>n.kind==='holiday')"));
+        const icon = ready && await evaluate(`(async () => {
+          const v = window.__view;
+          const tree = v.markersOfGroup('fieldHoliday')[0];
+          const p = v.proj.project(tree.x,tree.z);
+          v.setViewport({cx:p.x,cy:p.y,scale:1.5,rot:0});
+          await new Promise(resolve=>setTimeout(resolve,250));
+          const uri = v.getLegend().flatMap(g=>g.items).find(i=>i.id==='fieldHoliday')?.icon;
+          const rendered = [...document.querySelectorAll('.map-marker image')].find(el=>el.getAttribute('href')?.endsWith('/'+uri));
+          if (!rendered) return [uri,false];
+          const image = new Image();
+          image.src = rendered.getAttribute('href');
+          await image.decode();
+          return [uri,image.naturalWidth>0];
+        })()`);
+        check(name+'显示树形圣诞树图标', icon?.[0]==='christmas-tree.svg' && icon[1], JSON.stringify(icon));
+      }
+    } finally {
+      await mapEval("window.api.selectMap({key:'customs'})");
+      await wait(()=>mapEval("window.__view.detail?.id === " + JSON.stringify(mapId)));
+    }
 
     // 5) 截图留证
     try {

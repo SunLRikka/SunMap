@@ -8,6 +8,7 @@
  * 产物：data/storylines-branches.json（独立文件，不覆盖上游抓的 storylines.json）
  */
 const fs = require('fs');
+const { wikiFetch } = require('./lib/wiki-fetch');
 const path = require('path');
 const { parseSteps, makeImageResolver } = require('./fetch-storylines.js');
 
@@ -18,21 +19,11 @@ const BASE = 'https://www.eftarkov.com';
 const UA = 'SunMap (+https://github.com/SunLRikka/SunMap)';
 const REFRESH = process.argv.includes('--refresh');
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function fetchText(url, tries = 3) {
-  let last;
-  for (let i = 0; i < tries; i++) {
-    try {
-      const r = await fetch(url, { headers: { 'user-agent': UA, accept: 'text/html' } });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return await r.text();
-    } catch (e) {
-      last = e;
-      await sleep(600 * (i + 1));
-    }
-  }
-  throw new Error(`抓取失败 ${url}: ${last && last.message}`);
+async function fetchText(url) {
+  const r = await wikiFetch(url, { headers: { 'user-agent': UA, accept: 'text/html' } });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.text();
 }
 
 function cartesian(keys) {
@@ -107,7 +98,6 @@ async function main() {
       const sig = JSON.stringify(when);
       if (variants.some((v) => JSON.stringify(v.when) === sig)) continue;
       variants.push({ when, steps });
-      await sleep(80);
     }
     // 只有真的出现分支才写，避免把没有选择的剧情也塞一份 variants。
     if (variants.length > 1) {

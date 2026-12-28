@@ -97,11 +97,7 @@ export const FLOOR_ALWAYS_GROUPS = new Set([
   'extract_pmc', 'extract_scav', 'extract_shared', 'transit', 'btrStop',
 ]);
 
-const FIELD_GROUPS = {
-  passage: 'fieldPassage', holiday: 'fieldHoliday', search: 'fieldSearch',
-  lookout: 'fieldLookout', caution: 'fieldCaution',
-};
-const fieldKeys = Object.values(FIELD_GROUPS);
+const fieldKeys = ['fieldHoliday'];
 
 /** 图例分组定义（含动态物资组 loot:<name> 与赛季文件组 season:<type>） */
 export const MARKER_GROUPS = {
@@ -120,11 +116,7 @@ export const MARKER_GROUPS = {
   switch: { label: '开关', color: '#fb923c' },
   hazard: { label: '危险', color: '#f472b6' },
   weapon: { label: '固定武器', color: '#94a3b8' },
-  fieldPassage: { label: '实测通道', color: '#67e8f9' },
   fieldHoliday: { label: '圣诞树', color: '#fda4af' },
-  fieldSearch: { label: '搜刮提示', color: '#a3e635' },
-  fieldLookout: { label: '观察位与地标', color: '#93c5fd' },
-  fieldCaution: { label: '受阻记录', color: '#fb923c' },
   loose: { label: '散落物资', color: '#facc15' },
   wikiDoll: { label: '玩偶刷点', color: '#f0abfc' },
   sniperScav: { label: '狙击手 Scav', color: '#fda4af' },
@@ -246,7 +238,7 @@ export function bossLegendColors(ids) {
  */
 export function legendGroupIdOf(groupKey) {
   const k = String(groupKey || '');
-  if (k === 'quest:zone' || k === 'quest:spot' || k.startsWith('quest:peer:')) return 'g-quest';
+  if (k === 'quest:mine' || k === 'quest:zone' || k === 'quest:spot' || k.startsWith('quest:peer:')) return 'g-quest';
   if (k === 'player' || k === 'trail') return 'g-player';
   if (k === 'anno') return 'g-anno';
   if (k.startsWith('peer:pos:')) return 'g-room-pos';
@@ -2269,15 +2261,15 @@ export class MapView {
     this.#renderOverlay();
   }
 
-  /**
-   * 队友勾选的任务是否可见：自己勾的永远画；只被队友勾的看他那个开关。
-   * 合并显示的前提就在这里 —— 同一个任务只画一次，只要还有一方可见就画。
-   */
+  // 成员开关和区域/刷新点开关相互独立。旧数据没有归属信息时按本人处理。
+  #myQuestVisible(item) {
+    return (item.mine ?? !item.peers?.length) && !this.#off('quest:mine');
+  }
+
   #questVisible(item) {
     if (!item) return false;
     const peers = Array.isArray(item.peers) ? item.peers : [];
-    if (!peers.length) return true;      // 只可能是"我勾的"（老调用方/自己勾的）
-    if (item.mine) return true;
+    if (this.#myQuestVisible(item)) return true;
     return peers.some((id) => !this.#off(`quest:peer:${id}`));
   }
 
@@ -2446,7 +2438,15 @@ export class MapView {
       // 同一张图多个已勾选任务时，syncQuestLayer 会给 item.color；单个任务保持橙色。
       const color = item.color || QUEST_COLOR;
       // 鼠标悬停能看到"是谁勾选的"（自己 + 队友，合并显示时都列出来）
-      const ownerTip = item.ownersText ? `（${item.ownersText} 勾选）` : '';
+      const showMine = this.#myQuestVisible(item);
+      const visiblePeers = (item.peers || []).filter(id => !this.#off('quest:peer:' + id));
+      const who = visiblePeers.map(id => {
+        const peer = this.peers.find(p => p.id === id);
+        return peer ? peerLegendLabel(peer, this.peers) : '队友';
+      });
+      if (showMine) who.unshift('你');
+      const ownerTip = item.ownersText ? `（${who.join(' + ')} 参与）` : '';
+      const taskLabel = !showMine && item.label ? '队友 ' + item.label : item.label;
       for (const z of showZones ? item.zones || [] : []) {
         const offFloor = offLayer(z);
         const pc = this.proj.project(z.x, z.z);
@@ -2510,7 +2510,7 @@ export class MapView {
         });
         markFrag.appendChild(box);
         // 任务名称：先收集，循环完按距离去重再画（同一任务多个刷点挤在一起时只标最下面那个）
-        if (showNames && item.label) namePts.push({ x: sc.x, y: sc.y, label: item.label, offFloor, pin: zonePin, optional: z.optional });
+        if (showNames && item.label) namePts.push({ x: sc.x, y: sc.y, label: taskLabel, offFloor, pin: zonePin, optional: z.optional });
       }
       for (const sp of showSpots ? item.spots || [] : []) {
         const pr = this.proj.project(sp.x, sp.z);
@@ -2542,7 +2542,7 @@ export class MapView {
           if (this.onQuestClick) this.onQuestClick(item, sp);
         });
         markFrag.appendChild(c);
-        if (showNames && item.label) namePts.push({ x: s.x, y: s.y, label: item.label, offFloor, pin: spotPin, optional: sp.optional });
+        if (showNames && item.label) namePts.push({ x: s.x, y: s.y, label: taskLabel, offFloor, pin: spotPin, optional: sp.optional });
       }
     }
     // ---- 任务名称（用户 2026-11-26）----
@@ -2708,6 +2708,7 @@ export class MapView {
 
   /** 标记 -> 图标文件名（无则 null） */
   #iconFor(m) {
+    if (m.group === 'fieldHoliday') return 'christmas-tree.svg';
     if (!this.iconSet) return null;
     const has = (k) => this.iconSet.has(k);
     if (m.group === 'extract_pmc' && has('extract_pmc')) return 'extract_pmc.png';
@@ -2773,6 +2774,7 @@ export class MapView {
 
   /** 图例项用哪张 SVG/PNG（与地图上的标记同一套图标；没有素材的返回 null，由调用方退化成圆点） */
   #legendIcon(key) {
+    if (key === 'fieldHoliday') return 'christmas-tree.svg';
     if (!this.iconSet) return null;
     const has = (k) => this.iconSet.has(k);
     switch (key) {
@@ -3161,19 +3163,6 @@ export class MapView {
         poly.setAttribute('transform', `translate(${-s.x} ${-s.y})`);
         el.appendChild(poly);
       }
-      // 轨迹只随所属标记悬停预览，避免覆盖玩家的右键标点或参与顺路路线计算。
-      if (!this.mini && m.fieldTrail?.length) {
-        const preview = document.createElementNS(ns(), 'polyline');
-        preview.setAttribute('class', 'field-trail');
-        preview.setAttribute('pointer-events', 'none');
-        preview.setAttribute('stroke', m.color);
-        preview.setAttribute('points', m.fieldTrail.map(([x, z]) => {
-          const p = this.proj.project(x, z);
-          const at = this.#worldToScreen(p.x, p.y);
-          return `${at.x - s.x},${at.y - s.y}`;
-        }).join(' '));
-        el.appendChild(preview);
-      }
       // 所有标记一律只画图标本体——不加任何底盘/圆形背景（主窗口与雷达一致）
       const forcedExtractLabel = m.extractIds && forceRaidExtract(m, this.raidContext?.raidRole,
         raidExtractStatus(raidStatuses, m.extractIds));
@@ -3186,7 +3175,7 @@ export class MapView {
       const isExtract = m.group.startsWith('extract_') || m.group === 'transit';
       const secondary = m.group === 'wikiDoll' || m.group === 'loose' || m.group.startsWith('loot:');
       if (overview && secondary && !pin) label = null;
-      if (grid && label && (icon || m.fieldGuide) && !forcedExtractLabel) {
+      if (grid && label && icon && !forcedExtractLabel) {
         const width = textWidth(label, fs) + (isExtract ? 8 : 14);
         const height = fs + (isExtract ? 4 : 6);
         const fits = grid.reserve(s.x, s.y + iconSize / 2 + 1 + height / 2, width, height, m.group === 'transit', pin);
@@ -3265,7 +3254,6 @@ export class MapView {
         dot.setAttribute('stroke', '#0b0e13');
         dot.setAttribute('stroke-width', this.mini ? '2' : '1.2');
         el.appendChild(dot);
-        if (label && m.fieldGuide) el.appendChild(labelPill(label, iconSize, fs));
       }
       // 不在当前楼层：整块淡下去 + 一圈虚线（"这儿有个箱子，但不在你这一层"）。
       // 地名不加圈：它是文字，套个虚线圈看着像被框住的重点。
@@ -4258,14 +4246,12 @@ export class MapView {
       const label = e.name ? globalThis.AquaDisplayNames.locationName(detail.id, e.name, this.communityNames, transit) : transit;
       if (q) push('transit', q.x, q.z, q.y, label, { dashed: true, shortLabel: label, wikiDetails: e.wikiDetails });
     }
-    // 实走的通道不参与撤离点推荐。短名画在图上，完整走法供悬停和信息卡使用。
-    for (const { kind, name, position, guide, trail } of detail.fieldNotes || []) {
+    // 旧快照可能带有个人踏勘记录。公开图层只取确认的节日树，不透传路线或个人提示。
+    for (const { kind, name, position, guide } of detail.fieldNotes || []) {
+      if (kind !== 'holiday') continue;
       const { x, y, z } = position;
-      if (FIELD_GROUPS[kind]) push(FIELD_GROUPS[kind], x, z, y, name, { fieldGuide: guide, fieldTrail: trail });
+      push('fieldHoliday', x, z, y, name, { fieldGuide: guide });
     }
-    // 同一营地经常几步就有另一个箱子。只给原标记补充实测说明，类型或三维位置变化时不套用旧记录。
-    const fieldHint = (group, point) => detail.fieldHints?.find(h => h.group === group &&
-      Math.abs(h.position.x - point.x) < .1 && Math.abs(h.position.y - point.y) < .1 && Math.abs(h.position.z - point.z) < .1);
     const bossSpawns = detail.bosses?.length || detail.wikiBossRanges?.length ? resolveBossSpawns(detail) : [];
     const bossGuides = new Set(bossSpawns.map(spawn => spawn.guide).filter(Boolean));
     for (const g of detail.wikiGuides || []) {
@@ -4364,10 +4350,8 @@ export class MapView {
       // 物资箱（保险箱/银行保险箱…）带上楼层：楼多的图里"这个保险箱在几楼"是刚需
       const pos = lc.position || {};
       const group = 'loot:' + (lc.lootContainer?.normalizedName || name);
-      const hint = fieldHint(group, pos);
       push(group, pos.x, pos.z, pos.y, `物资箱: ${name}`, {
-        color: '#facc15', shortLabel: hint?.name || name, floorText: this.#floorText(pos),
-        fieldGuide: hint && `${name} · ${hint.guide}`,
+        color: '#facc15', shortLabel: name, floorText: this.#floorText(pos),
       });
     }
     for (const lc of detail.lootLoose || []) {
@@ -4392,11 +4376,10 @@ export class MapView {
       const type = t?.type || s.type || s.itemId;
       const zh = t?.name || type;
       const short = t?.shortName || type;
-      const hint = fieldHint(`season:${type}`, s);
       push(`season:${type}`, s.x, s.z, s.y, `赛季文件: ${zh}（${num(s.x)}, ${num(s.y)}, ${num(s.z)}）`, {
-        shortLabel: hint?.name || short,
+        shortLabel: short,
         seasonType: t || { type, name: zh, shortName: short, icon: `season_${type}.webp`, color: '#f59e0b' },
-        seasonNote: hint?.guide || s.note,
+        seasonNote: s.note,
         seasonImage: s.image || null,
         seasonImageLocal: s.imageLocal || null,
         uuid: s.uuid,
@@ -4493,13 +4476,16 @@ export class MapView {
     const questItems = [
       { id: 'quest:zone', label: '任务区域', count: questZones, swatch: 'zone', color: '#f59e0b' },
       { id: 'quest:spot', label: '任务物品刷新点', count: questSpots, swatch: 'spot', color: '#f59e0b' },
+      { id: 'quest:mine', label: '我参与的任务', swatch: 'zone', color: this.memberColor || SELF_MEMBER_COLOR,
+        count: new Set(drawn.filter(it => this.#myQuestVisible(it)).map(it => it.id)).size },
     ];
     // 队友勾选的任务：每人一项「XX勾选的任务」（同一个任务两人都勾了只画一次，计数按任务数）。
     // 计数只算**真的会画出来**的那些（关掉他那项以后，只被他勾的任务不画了，计数就要跟着掉）
     for (const [pid] of this.questPeers || []) {
       const peer = (this.peers || []).find((p) => p && p.id === pid) || null;
       const name = peer ? peerLegendLabel(peer, this.peers) : pid;
-      const count = drawn.reduce((n, it) => n + ((it.peers || []).includes(pid) ? 1 : 0), 0);
+      const count = this.#off('quest:peer:' + pid) ? 0 :
+        new Set(drawn.filter(it => it.peers?.includes(pid)).map(it => it.id)).size;
       questItems.push({
         id: `quest:peer:${pid}`,
         label: `${name}勾选的任务`,
@@ -4507,11 +4493,6 @@ export class MapView {
         swatch: 'zone',
         color: effectiveMemberColor(peer || { id: pid }),
       });
-    }
-    // 每个已勾选任务的任务名称也列在图例里（用户要求"放在任务标记一栏下头"）：
-    // 作为组的 names 附加字段，**不进 items** —— items 那批带开关/计数/「→」按钮，
-    // 任务名只是说明文字，不引入一套"按任务隐藏"的新机制，也不干扰组头的全选统计。
-    for (const it of drawn) {
     }
     groups.push({ id: 'g-quest', label: '任务标记', items: questItems });
 
@@ -4612,7 +4593,7 @@ export class MapView {
     });
 
     groups.push({
-      id: 'g-field', label: '实地记录',
+      id: 'g-field', label: '节日活动',
       items: fieldKeys.map(entry).filter(Boolean),
     });
 

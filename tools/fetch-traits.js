@@ -11,6 +11,7 @@
  * 用法: node tools/fetch-traits.js
  */
 const fs = require('fs');
+const { wikiFetch } = require('./lib/wiki-fetch');
 const path = require('path');
 
 const REPO = path.join(__dirname, '..');
@@ -21,7 +22,7 @@ const unescapeAttr = (s) => String(s)
   .replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
 (async () => {
-  const r = await fetch(PAGE, { headers: { 'user-agent': 'SunMap' } });
+  const r = await wikiFetch(PAGE, { headers: { 'user-agent': 'SunMap' } });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const html = await r.text();
   const traits = [];

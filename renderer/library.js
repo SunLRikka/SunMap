@@ -35,6 +35,7 @@ const { blockedOnFlea, fleaQuote } = globalThis.AquaFleaMarket;
 import { cashOfferSnapshotFor, cashOffersFor, offerMissingUnlocks, selectCashOffer, traderIdFor, unlockContext } from './common/offer-unlocks.js';
 import { RUB_ID, hideoutStock, materialFleaReason, aggregateCollection, collectionProgress, unfinishedLevels, remainingHideoutCost } from './common/library-collection.js';
 
+import { createStashView } from './common/library-stash.js';
 import { createRitualUI } from './common/ritual-ui.js';
 import { mountHideoutGrid } from './common/hideout-grid.js';
 import { bindAppearance } from './common/library-appearance.js';
@@ -179,6 +180,7 @@ const TABS = [
   { id: 'ammo', label: '弹药', dumps: ['economy'], ph: '搜索弹药' },
   { id: 'gear', label: '防具', dumps: ['economy'], ph: '搜索防具' },
   { id: 'keys', label: '钥匙', dumps: ['economy'], ph: '搜索钥匙' },
+  { id: 'stash', label: '仓库', dumps: ['economy'], ph: '搜索仓库物品或容器编号' },
   { id: 'collect', label: '收集', dumps: ['economy', 'market'], ph: '搜索物品' },
   { id: 'hideout', label: '藏身处', dumps: ['economy', 'market'], ph: '搜索模块' },
   { id: 'craft', label: '制作', dumps: ['economy', 'market'], ph: '搜索配方' },
@@ -335,7 +337,7 @@ const OFFER_TABS = ['craft', 'barter', 'resale'];
 let taskNamesById = null;
 let mountedPlayerEditor = null;
 
-function collectionTab() { return state.tab === 'collect' || state.tab === 'hideout'; }
+function collectionTab() { return state.tab === 'stash' || state.tab === 'collect' || state.tab === 'hideout'; }
 function collectionOverrides() {
   const mode = state.collection.mode;
   if (!state.collect[mode]) state.collect[mode] = {};
@@ -364,6 +366,11 @@ function collectionStateChanged(st) {
   }
   if (ritualUI.observe(st?.config) && state.tab === 'ritual') render();
   let changed = false;
+  if (st?.config) {
+    const c = st.config;
+    const prefs = JSON.stringify([c.stashSellHints, c.stashSellFirst, c.backpackKeepFood, c.backpackFoodExceptions, c.questFaction, c.questEdition]);
+    if (state.stashPrefs !== prefs) { state.stashPrefs = prefs; if (state.tab === 'stash') changed = true; }
+  }
   if (st?.gameMode && st.gameMode !== state.gameMode) {
     state.gameMode = st.gameMode;
     changed = true;
@@ -480,6 +487,7 @@ let econIndex = null;
  * 打开着的详情面板不重画（里面是旧价，重新点一下行就刷新）。
  */
 function invalidatePriceDumps() {
+  if (state.tab === 'stash') state.collectionDirty = true;
   state.data.economy = null;
   state.data.market = null;
   state.loadErr.economy = null;
@@ -787,6 +795,10 @@ function renderTab(tab) {
     case 'barter': renderBarter(); break;
     case 'resale': renderResale(); break;
     case 'player-status': renderPlayerStatus(); break;
+    case 'stash':
+      hideDetail();
+      renderStash(state.collection, state.q, collectionTools('stash', ''));
+      break;
     case 'collect': renderCollect(); break;
     case 'ritual': renderRitual(); break;
     case 'traits': renderTraits(); break;
@@ -1965,6 +1977,8 @@ function inventoryControls(e, basis) {
     '<span>' + countText(n) + '</span><button type="button"' + attrs + ' data-delta="1"' + disabledPlus + ' title="' + basisLabel + ' 增加 1">+</button></span>';
 }
 
+const renderStash = createStashView({ host: $('#list-host'), escapeHtml, itemById, itemIconHtml, wireImages, rub, modeLabel,
+  link: request => collectionAction(() => api.libraryLinkStash(request)) });
 let stashAssetsOpen = false;
 function stashAssetsHtml() {
   const rows = state.collection.stashRows || [];
@@ -2451,6 +2465,7 @@ function switchTab(id) {
   if (state.tab !== id) {
     pendingGoto = null;
     state.tab = id;
+    if (id === 'stash') state.q = $('#q').value = '';
     if (collectionTab()) state.collectionDirty = true;
     state.pages[id] = state.pages[id] || 1;
     // 切页签时详情面板收起：不同页签的选中项不是一回事
@@ -2503,6 +2518,10 @@ function applyGoto(o) {
       const qel = $('#q');
       if (qel) qel.value = '';
     }
+  }
+  if (o.tab === 'stash') {
+    state.collectionDirty = true;
+    if (!o.q) state.q = $('#q').value = '';
   }
   if (o.tab === 'hideout' && typeof o.hideoutModule === 'string') {
     state.filters.hideoutStatus = '';
@@ -2728,7 +2747,9 @@ function wireChrome() {
   });
 
   api.onState(collectionStateChanged);
-  api.onQuestInventoryChanged(invalidateCollection);
+  // 一次仓库确认会逐项通知，合并突发消息，避免为每件物品重算一遍全仓需求。
+  const inventoryRefresh = debounce(invalidateCollection, 80);
+  api.onQuestInventoryChanged(inventoryRefresh);
   api.onLibraryCollectionChanged(invalidateCollection);
   // 跳蚤价格后台刷新（每 3 分钟）：原地重读 economy/market，保留页签/搜索/分页
   api.onPricesUpdated(function () { invalidatePriceDumps(); });
@@ -2776,7 +2797,7 @@ async function render() {
   }
   try {
     if (collectionTab() && state.collectionDirty) {
-      const snapshot = await api.libraryCollectionState();
+      const snapshot = tab.id === 'stash' ? await api.libraryCollectionState(true) : await api.libraryCollectionState();
       if (seq !== renderSeq) return;
       if (!snapshot || !['regular', 'pve', 'pvps'].includes(snapshot.mode) || !snapshot.inventory || !snapshot.hideoutLevels || !snapshot.taskNeeds) {
         throw new Error('Invalid collection snapshot');

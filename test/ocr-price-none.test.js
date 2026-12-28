@@ -269,3 +269,19 @@ test('F3 记忆需求排序时保留筛选和原始跳转，不重写缓存行',
   assert.doesNotMatch(popup.rows(), /候选/);
   assert.equal(needs.rows[0].questId,'p');
 });
+
+test('F3 单独显示队友藏身处，区分已核对缺口和未知库存，并转义昵称', () => {
+  const popup = loadPopup();
+  const payload = {name:'零件',match:{flea:10},needs:{rows:[
+    {kind:'hideout',text:'本人仓库',moduleId:'stash'},
+    ...[true,false].map(known=>({kind:'hideout',category:'peerHideout',peer:true,known,count:2,text:'<乙> · 安保 Lv2',moduleId:'security'})),
+  ]}};
+  popup.emit({...payload,display:{hideout:false,peerHideout:true,peers:false}});
+  assert.match(popup.rows(),/队友设施/);
+  assert.match(popup.rows(),/缺 ×2/);
+  assert.match(popup.rows(),/需 ×2/);
+  assert.doesNotMatch(popup.rows(),/本人仓库|<乙>/);
+  popup.emit({...payload,display:{peerHideout:false}});
+  assert.match(popup.rows(),/本人仓库/);
+  assert.doesNotMatch(popup.rows(),/队友设施/);
+});

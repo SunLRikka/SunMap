@@ -367,3 +367,46 @@ test('进场自动截图可补录撤离列表，手动 OO 优先且不接收迟�
   await f.controller.consume({ ...info, at:8000 });
   assert.deepEqual(f.published, [gate, gate]);
 });
+
+test('开局实时帧只读到一行后仍可用自动截图补全，不丢转移点或回退状态', async t => {
+  const f = await fixture(t, {
+    getExtracts: () => [{id:'gate',name:'3号门'},{id:'exit',name:'郊区'}],
+    getTransits: () => [{id:'factory',description:'前往工厂'}],
+    read: async()=>shotPng,
+    async request(wire) {
+      const cmd = JSON.parse(wire);
+      await fs.writeFile(cmd.captureFile,'crop');
+      const transit = row('转移点01前往工厂',10);
+      transit.box.forEach(p=>{p[1]+=60;});
+      return JSON.stringify({lines:cmd.file ? [row('撤离点02 郊区 已开放',30)] :
+        [row('撤离点01 3号门 已开放',10),transit]});
+    },
+  });
+  f.setAuto(true);
+  const pending = f.controller.opening(1000);
+  assert.equal(pending(),true);
+  f.live();
+  await until(()=>f.published.length===1);
+  f.advance(2200);
+  await f.controller.consume({dir:f.directory,path:path.join(f.directory,'auto.png'),at:3200},true);
+  assert.equal(pending(),false);
+  assert.deepEqual(f.published[1],{mapId:'customs',entries:[...gate.entries,{id:'exit',status:'available'}],transitIds:['factory']});
+  assert.equal(f.controller.opening(1000),undefined);
+});
+
+test('同一战局重连再进场可接新图，过期 OO 不阻塞，拒绝旧图和重复进场日志', async t => {
+  const f = await fixture(t,{read:async()=>shotPng});
+  f.setAuto(true);
+  const pending = f.controller.opening(1000);
+  f.press();
+  assert.equal(pending(),false);
+  f.advance(11000);
+  assert.equal(f.controller.opening(1000),undefined);
+  const reentry = f.controller.opening(12100);
+  assert.equal(reentry(),true);
+  const info = {dir:f.directory,path:path.join(f.directory,'auto.png'),at:12200,fileCreatedAt:11000};
+  assert.equal(f.controller.consume(info,true),undefined);
+  await f.controller.consume({...info,fileCreatedAt:12200},true);
+  assert.deepEqual(f.published,[gate]);
+  assert.equal(f.controller.opening(12100),undefined);
+});

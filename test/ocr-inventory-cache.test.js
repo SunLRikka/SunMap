@@ -343,7 +343,7 @@ test('F3 查询并发、旧请求退出、浮窗关闭、异常都按实际占�
   Object.assign(ctx, { process: { platform:'win32' }, reallyQuit:false, enteredMap:true,
     inRaidNow: () => true, screenshotConfirmedRaid:1, raidSeenAt:1, raidSession:'fixture', questShot:null, path,
     createScreenshotTrigger: options => options });
-  Object.assign(ctx.settings, { experimentalScreenshot:true, screenshotsPath:'shots', logsPath:'logs' });
+  Object.assign(ctx.settings, { experimentalScreenshot:true, experimentalScreenshotConsent:true, screenshotsPath:'shots', logsPath:'logs' });
   Object.assign(ctx.state, { raidMapId:'map', logWatcherStatus:{state:'watching'},
     gameInputHealth:{shots:{path:'shots',status:'ok'},logs:{path:'logs',status:'ok'}} });
   const trigger = vm.runInContext('(' + segment('createScreenshotTrigger({\n  getContext() {', '\n});\n\nfunction observeGameInput') + '\n}))',ctx);

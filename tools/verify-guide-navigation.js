@@ -127,6 +127,13 @@ async function run() {
       assert.fail('攻略图片加载失败');
     }
     assert.ok(await radar('!document.querySelector("#mini-guide-marker").hidden'), '未绘制刷点位置');
+    // 静默实例不可聚焦，不向操作系统派发热键。用同一个子窗实际隐藏、恢复，热键本身在 route-hotkeys 验证。
+    await ev('api.getState().then(s => { window.previousGuide = s.miniGuide; api.setMiniGuide(null); })');
+    await ready('api.getState().then(s => !s.miniGuide)', '未收起攻略图');
+    await ready('api.miniStatus().then(s => s.enabled && s.alive && s.visible && !s.crashed)', '隐藏攻略图后雷达消失');
+    await ev('api.setMiniGuide(previousGuide)');
+    assert.ok(await waitFor(() => photo(showing)), '二次切换未恢复图片');
+    await ready('api.miniStatus().then(s => s.enabled && s.alive && s.visible && !s.crashed)', '恢复攻略图后雷达消失');
     for (const [miniSize, miniGuideSize, miniGuidePosition] of [[180,40,'left'], [180,88,'bottom'], [320,54,'top'], [320,78,'top'], [320,180,'center'], [320,250,'right']]) {
       await ev('api.setConfig(' + JSON.stringify({miniSize,miniGuideSize,miniGuidePosition}) + ')');
       assert.ok(await waitFor(() => radar('Math.abs(innerWidth-' + miniSize + ')<=1')), '攻略图不能改变雷达本体宽度');

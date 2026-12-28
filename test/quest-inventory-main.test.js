@@ -35,7 +35,7 @@ function startup(root, override, makeStore = createQuestInventoryStore) {
     USER_DATA_FALLBACK: roaming, USER_DATA_KEEP: ['settings.json', 'annotations.json', 'state.json', contract.QUEST_INVENTORY_FILENAME],
     process: { env: override ? { TAKOV_USER_DATA: override } : {} },
     exeSideUserDataDir: () => target, usableUserDataDir() { return true; },
-    app: { setPath(_key, dir) { ctx.selected = dir; } }, createHideoutLevelStore: require('../src/hideout-level-store').createHideoutLevelStore, createQuestInventoryStore: makeStore });
+    app: { setPath(_key, dir) { ctx.selected = dir; } }, createHideoutLevelStore: require('../src/hideout-level-store').createHideoutLevelStore, createStashLayouts: require('../src/stash-layout').createStashLayouts, createQuestInventoryStore: makeStore });
   vm.runInContext(segment('function migrateUserData(', '// ---------------------------------------------------------------------------\n'), ctx);
   return ctx.selected;
 }

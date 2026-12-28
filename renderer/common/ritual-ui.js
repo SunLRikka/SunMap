@@ -1,6 +1,7 @@
+import './ritual-exclusions.js';
 import './ritual-plan.js';
 import { jsonTransfer } from './json-transfer.mjs';
-const { MAX_ITEMS, normalizeThreshold, normalizeRitualPresets, planRitual, priceRitualPreset } = globalThis.AquaRitualPlan;
+const { ordinary, sixHourRewards, MAX_ITEMS, normalizeThreshold, normalizeRitualPresets, planRitual, priceRitualPreset } = globalThis.AquaRitualPlan;
 
 export function createRitualUI(api, host, render) {
   const money = value => Number.isFinite(value) ? `${Math.round(value).toLocaleString('zh-CN')} ₽` : '—';
@@ -103,7 +104,7 @@ export function createRitualUI(api, host, render) {
     const cost = plan?.costSum == null ? '跳蚤成本不可用' : `跳蚤成本 ${money(plan.costSum)}`;
     UI.append(make('p', `${modeLabel} · ${affordability} · ${plan ? `${base} · ${cost} · ${plan.qty} 件 / ${MAX_ITEMS} 件` : '当前条件下没有达标方案'}`, 'ritual-summary'));
     UI.lastElementChild.title = '跳蚤成本优先使用 24 小时均价，缺失时使用当前最低价';
-    if (hasIncompatible) UI.append(make('p', '此方案含不可献祭的物品，可返回自动方案重新计算。', 'ritual-notice'));
+    if (hasIncompatible) UI.append(make('p', '此方案含普通献祭排除项，可返回自动方案重新计算。', 'ritual-notice'));
     const status = make('p', notice, 'ritual-notice');
     status.setAttribute('role', 'status');
     UI.append(status);
@@ -135,6 +136,7 @@ export function createRitualUI(api, host, render) {
           actions.append(button('详情', () => openItem(row.id)));
           if (!active) actions.append(button('临时排除', () => { excluded.add(row.id); render(); }));
           card.append(actions);
+          if (row.noSixHourReward) card.append(make('small', '可献祭，不出现在 6 小时奖励中', 'ritual-base'));
           slots.append(card);
         }
       }
@@ -155,6 +157,18 @@ export function createRitualUI(api, host, render) {
       row.insertCell().textContent = result;
     }
     UI.append(outcomes);
+    const rules = make('details', '', 'ritual-rules');
+    const count = Object.values(ordinary).flat().length;
+    rules.append(make('summary', '普通献祭排除项（' + count + ' 项）与 6 小时奖励限制'));
+    rules.append(make('p', '以下物品可以献祭，但只可能在 14 小时奖励中出现。', 'ritual-summary'));
+    rules.append(make('p', sixHourRewards.map(([label]) => label).join('、'), 'ritual-rewards'));
+    rules.append(make('p', '普通方案参考 Cultist Circle Calculator 社区清单，并额外排除任务物品、钥匙和门禁卡等。Labrys 研发记录可用于特殊配方，出售前请核对。', 'ritual-summary'));
+    for (const [group, rows] of Object.entries(ordinary)) {
+      const row = make('div');
+      row.append(make('strong', group), make('span', rows.map(([label]) => label).join('、')));
+      rules.append(row);
+    }
+    UI.append(rules);
     const saved = make('section', '', 'ritual-saved');
     const form = make('form');
     const name = make('input');
@@ -183,7 +197,7 @@ export function createRitualUI(api, host, render) {
       const remove = button('删除', () => { void save(presets.filter(other => other.id !== preset.id), `已删除「${preset.name}」`); });
       remove.disabled = saving;
       remove.setAttribute('aria-label', `删除方案 ${preset.name}`);
-      const presetCost = priced.items.some(item => item.incompatible) ? '含不可献祭物品'
+      const presetCost = priced.items.some(item => item.incompatible) ? '含普通献祭排除项'
         : priced.costSum == null ? '当前不可购买' : money(priced.costSum);
       row.append(load, make('span', `阈值 ${money(preset.threshold)} · ${priced.qty} 件 · ${presetCost}`), remove);
       saved.append(row);

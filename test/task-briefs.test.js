@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { applyQuestsOverlay } = require('../src/quests-data');
 const { dinner } = require('../data/holiday-2026.json');
-const { targets, extract, check } = require('../tools/check-task-wikis');
+const { targets, extract, check, batch } = require('../tools/check-task-wikis');
 const { parseTask } = require('../tools/fetch-task-guides');
 const briefs = require('../data/task-briefs.json');
 const guides = require('../data/task-guides.json').guides;
@@ -106,11 +106,15 @@ test('中文新式多卡保留目标顺序、全部图片与说明，拒绝目�
 });
 
 test('双语巡检串行限速，403、429 或服务器错误后停掉对应站点，不写入正式快照', async () => {
-  for (const status of [403, 429, 503]) {
+  const rows = await check(targets(), async () => new Response('overload limit'), async () => {});
+  assert.equal(rows.length, 2);
+  const dates = ['2026-12-29','2027-01-01','2027-01-05','2027-01-08'];
+  assert.equal(new Set(dates.flatMap(d => batch(targets(), new Date(d))).map(t=>t.id)).size, targets().length);
+  for (const status of [403, 429, 503, 579]) {
     const delays = [];
     const result = await check(targets().slice(0,3), async url => ({ status: url.includes('fandom') ? status : 404 }), async ms => delays.push(ms));
     assert.equal(result.filter(r => r.lang === 'en').length, 1);
-    assert.equal(result.filter(r => r.lang === 'zh').length, 3);
-    assert.deepEqual(delays, [8000, 8000, 8000]);
+    assert.equal(result.filter(r => r.lang === 'zh').length, 2);
+    assert.deepEqual(delays, [30000, 30000]);
   }
 });

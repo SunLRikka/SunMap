@@ -284,3 +284,28 @@ test('海关 PMC 与 Scav 共用储备站铁路，旧名兼容且不会误判 Sc
     for (const name of [railway.name, '通往军事基地的铁路']) assert.equal(matchName(name, index).extract.id, railway.id);
   }
 });
+
+test('街区 Scav 退出编号，灰字中英混排和分列倒计时，普通点能直接用于规划', async () => {
+  const md = require('../src/maps-data');
+  const { preferredExits, raidExtractAllowed } = require('../renderer/common/extract-eligibility');
+  md.load(require.resolve('../data/maps-dump.json'));
+  const { extracts, transits } = md.getByKey('streets-of-tarkov');
+  const width = 615, height = 720;
+  const pixels = Buffer.alloc(width * height * 4, 27);
+  const lines = [line('找到撤离点',162,12),line('0:26:53',514,16,84)];
+  ['Cardinal公寓停车场','Klimov商场撤离点','Sewer River','Pinewood地下室（合作撤离点）'].forEach((name,i) => {
+    const y = 62 + i * 47;
+    lines.push(line('退出0' + (i+1), 128, y, 72), line(name,214,y,160));
+    paint(pixels,width,214,y,[135,129,119]);
+  });
+  lines.push(line('??:??:??',509,156,84),line('转移点01前往中心区',128,249,187),line('转移点02前往立交桥',128,296,187));
+  let transfers;
+  const data = await recognizeRaidExtracts({width,height,origin:{x:0,y:0},pixels,extracts,transits,
+    faction:'scav',ocrBox:()=>({lines}),onTransits:ids=>{transfers=ids;}});
+  const points = data.map(e => ({...extracts.find(x=>x.id===e.id),...e}));
+  assert.deepEqual(points.map(p=>p.status),['available','available','conditional','conditional']);
+  assert.equal(points[2].name, '污水河');
+  assert.equal(transfers.length,2);
+  const choices = preferredExits(points.filter(e=>raidExtractAllowed(e,{raidRole:'scav',mode:'pve'})));
+  assert.deepEqual(choices.map(e=>e.name),['Cardinal公寓停车场','Klimov 商场撤离点']);
+});

@@ -37,6 +37,7 @@ test('转生快捷重置按选项清除当前档案，保留 Stash、另一档�
     notifyInventoryChanged() {}, resetQuestPlan() {}, scanQuestLogHistory() {}, rebuildQuestLogProgress() {},
     randomUUID: () => 'collection-reset', saveSettings() {}, broadcast() {}, notifyLibraryCollectionChanged() {},
     mainWin: { webContents: sender }, bigmapWin: null, questInventoryStore: inventory, hideoutLevelStore: hideout,
+    stashLayouts: { set(mode, layout) { assert.equal(mode, 'pve'); assert.equal(layout, null); } },
     stashPreview: { mode: 'pve' }, stashResetEpochs: {}, ocrPricePayload: null,
     ipcMain: { handle: (channel, handler) => { handlers[channel] = handler; } } });
   const start = main.indexOf("  ipcMain.handle('prestige:manage'");

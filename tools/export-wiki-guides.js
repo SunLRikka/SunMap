@@ -4,6 +4,7 @@
 // Offline by default. Reuses map-<id>.html from build-task-spawn-images or
 // map-<id>.json from fetch-wiki-markers. Only --fetch contacts the Wiki.
 const fs = require('node:fs');
+const { wikiFetch } = require('./lib/wiki-fetch');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const assert = require('node:assert/strict');
@@ -307,7 +308,7 @@ function exportBossRanges(detail, config) {
 async function readSource(cache, id, refresh) {
   const html = path.join(cache, `map-${id}.html`);
   if (refresh) {
-    const response = await fetch(`${origin}/map/${id}`, { redirect: 'error', signal: AbortSignal.timeout(30000) });
+    const response = await wikiFetch(`${origin}/map/${id}`, { timeoutMs: 30000 });
     if (!response.ok) throw new Error(`${id} HTTP ${response.status}`);
     const text = await response.text();
     const config = parseMapConfig(text);

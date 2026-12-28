@@ -1,10 +1,9 @@
 """Refresh compact unlock metadata from the Chinese Wiki task cards."""
-from concurrent.futures import ThreadPoolExecutor
 from html import unescape
 import json
 from pathlib import Path
 import re
-from urllib.request import Request, urlopen
+from wiki_cache import wiki_read
 import argparse
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -89,16 +88,13 @@ def main():
     def fetch(task_id):
         if args.cache:
             return (args.cache / (task_id + '.html')).read_text(encoding='utf8')
-        request = Request(SOURCE + task_id, headers={'User-Agent': 'SunMap offline data refresh'})
-        with urlopen(request, timeout=25) as response:
-            return response.read().decode('utf8')
+        return wiki_read(SOURCE + task_id).decode('utf8')
 
     def parse(task_id):
         return task_id, parse_page(fetch(task_id), trader_ids)
 
     ids = sorted(task_id for task_id in task_ids if IDENTIFIER.fullmatch(task_id))
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        requirements = {task_id: info for task_id, info in pool.map(parse, ids) if info}
+    requirements = {task_id: info for task_id, info in map(parse, ids) if info}
     economy = {item['id']: item['name'] for item in read('economy-dump.json')['items']}
     quest_names = dump['items']
     aliases = {

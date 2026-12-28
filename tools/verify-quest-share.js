@@ -116,7 +116,7 @@ function makeProfile(port) {
       pass: ROOM_PASS,
       nick: '我',
       peerId: MY_PID,
-      sharePos: false,
+      sharePos: true,
       shareAnno: false,
       shareQuests: true,
     },
@@ -143,7 +143,8 @@ function makePeer(url) {
       ws.addEventListener('error', (e) => rej(new Error(`假队友连不上: ${e.message || 'error'}`)), { once: true });
     }),
     send: (o) => ws.send(JSON.stringify(o)),
-    hello: () => ws.send(JSON.stringify({ t: 'hello', v: P.PROTO, room: P.roomKey(ROOM_ID, ROOM_PASS), nick: PEER_NICK, pid: PEER_PID })),
+    hello: () => ws.send(JSON.stringify({ t: 'hello', v: P.PROTO, room: P.roomKey(ROOM_ID, ROOM_PASS), nick: PEER_NICK, pid: PEER_PID, routeCap: true, hideoutCap: true })),
+    routeFrames: () => inbox.filter(msg => msg.t === 'room-route'),
     questFrames: () => inbox.filter(msg => msg.t === 'peer-quests'),
     next(t, timeout = 8000) {
       const i = inbox.findIndex((m) => m.t === t);
@@ -425,16 +426,32 @@ function makePeer(url) {
       await new Promise((r) => setTimeout(r, 600));
       const items = window.__view.getLegend().flatMap((g) => g.items).filter((it) => it.id.startsWith('quest:peer:'));
       const toggleOff = window.__view.markerToggles['quest:peer:${PEER_PID}'] === false;
-      input.click();
+      const own = window.__view.getLegend().flatMap(g=>g.items).find(it=>it.id==='quest:mine');
+      const toggle = id => document.querySelector('#legend-body input[data-group="' + id + '"]').click();
+      toggle('quest:mine');
+      const none = window.__view.getLegend().flatMap(g=>g.items).filter(it=>it.id==='quest:zone'||it.id==='quest:spot').every(it=>!it.count);
+      toggle('quest:mine');
+      toggle(input.dataset.group);
       await new Promise((r) => setTimeout(r, 500));
       const back = window.__view.getLegend().flatMap((g) => g.items).filter((it) => it.id.startsWith('quest:peer:'));
-      return { found: true, toggleOff, countAfterOff: items.length ? items[0].count : -1, countBack: back.length ? back[0].count : -1 };
+      return { found: true, toggleOff, own:own?.count, none, countAfterOff: items.length ? items[0].count : -1, countBack: back.length ? back[0].count : -1 };
     })()`);
-    check('关掉那一项 -> 只隐藏"只被他勾"的任务（计数从 2 掉到 1，我勾的那个照旧画）',
-      afterToggle.found === true && afterToggle.toggleOff === true && afterToggle.countAfterOff === 1,
+    check('关闭队友时保留我参与的共同任务，两个开关都关则隐藏全部任务点',
+      afterToggle.found === true && afterToggle.toggleOff === true && afterToggle.countAfterOff === 0 && afterToggle.own === 1 && afterToggle.none,
       JSON.stringify(afterToggle));
     check('再打开那一项 -> 计数回到 2（开关是活的，不是一次性）',
       afterToggle.countBack === 2, JSON.stringify(afterToggle));
+
+    const skipped = await ev(`(() => {
+      const items = () => window.__view.questItems;
+      const hadMine = items().some(i => i.mine);
+      document.querySelector('#quest-skip-all').click();
+      const peersOnly = items().length > 0 && items().every(i => !i.mine && i.peers.length);
+      document.querySelector('#quest-restore').click();
+      return { hadMine, peersOnly, restored: items().some(i => i.mine) };
+    })()`);
+    check('本局全不参与只移除本人点位，队友目标保留，恢复后本人重新出现',
+      skipped.hadMine && skipped.peersOnly && skipped.restored, JSON.stringify(skipped));
 
     // ---------------------------------------------------------------- 「进图要带」
     // 挑一个"要钥匙 + 在本图有地点"的任务（否则会被"本图/有地点"筛选挡在列表外，找不到行）
@@ -489,10 +506,19 @@ function makePeer(url) {
       };
       const select = (menu, name) => [...menu.children].find(l => l.textContent === name).querySelector('input').click();
       const menu = open('#quest-peers');
+      const picker = $('#quest-peers'), peer = $('#qc-peer');
+      const joined = picker.parentElement === peer.parentElement && picker.parentElement.classList.contains('quest-peer-filter')
+        && Math.abs(peer.getBoundingClientRect().right - picker.getBoundingClientRect().left) < 1
+        && picker.textContent.trim() === '1 ▾' && menu.querySelectorAll('input:checked').length === 2;
       select(menu, ${JSON.stringify(PEER_NICK)});
       menu.hidePopover();
-      const chosen = $('#qc-peer').classList.contains('active') && $('#qc-done').disabled;
+      const statuses = ['#qc-done','#qc-failed','#qc-ignored'].map(id => $(id));
+      const muted = statuses.every(b => b.disabled && b.title.includes('队友已接') &&
+        getComputedStyle(b).cursor === 'not-allowed' && getComputedStyle(b).borderStyle === 'dashed');
+      const chosen = joined && $('#qc-peer').classList.contains('active') && muted
+        && picker.textContent.trim() === '0 ▾' && $('#qcarry-member').textContent.includes('我');
       $('#qc-peer').click();
+      const enabled = statuses.every(b => !b.disabled && getComputedStyle(b).cursor !== 'not-allowed');
       window.__view.setPlayer({x:0,y:0,z:0});
       $('#btn-route').click();
       const route = open('#route-members');
@@ -500,12 +526,13 @@ function makePeer(url) {
       select(route, '我');
       route.hidePopover();
       const status = $('#route-status').textContent;
-      const safe = $('#route-complete').hidden;
+      const safe = $('#route-complete').hidden && picker.textContent.trim() === '1 ▾'
+        && $('#qcarry-member').textContent.includes(${JSON.stringify(PEER_NICK)});
       $('#route-clear').click();
       const season = window.__view.getLegend().find(g => g.id === 'g-season');
-      return { chosen, status, safe, season:season?.items.reduce((n,v)=>n+v.count,0) };
+      return { chosen, enabled, status, safe, season:season?.items.reduce((n,v)=>n+v.count,0) };
     })()`);
-    check('指定队友视角不受本人归档状态影响', squad?.chosen, JSON.stringify(squad));
+    check('队友已接下个人状态按钮变灰、禁用并可恢复', squad?.chosen && squad?.enabled, JSON.stringify(squad));
     check('指定队友的顺路路线标注姓名并禁止代完成', squad?.safe && squad.status.includes(PEER_NICK), squad?.status);
     check('第二赛季点位进入海关图例', squad?.season > 0, squad?.season);
     const carry = await ev(`(async () => {
@@ -526,7 +553,6 @@ function makePeer(url) {
       const menu = $('#qcarry-member-menu');
       const pick = name => [...menu.children].find(l => l.textContent === name).querySelector('input').click();
       pick('我');
-      pick(${JSON.stringify(PEER_NICK)});
       const both = dropdown.textContent.includes('2 人');
       pick(${JSON.stringify(PEER_NICK)});
       menu.hidePopover();
@@ -565,9 +591,45 @@ function makePeer(url) {
     const frames = peer.questFrames().slice(startFrame);
     const includesHelp = frame => frame?.plan?.carried?.includes(assisted?.record);
     check('队友端按顺序收到代带记录和撤销快照', frames.some(includesHelp) && !includesHelp(frames.at(-1)));
+    const leader = await ev("document.querySelector('#route-leader').selectedOptions[0]?.textContent");
+    check('首次开启顺路后清除路线仍是队长', leader?.includes('队长 · 我') && peer.routeFrames().at(-1)?.leaderId === MY_PID, leader);
+    const launch = await ev("window.__view.setPlayer({x:0,y:0,z:0}); document.querySelector('#btn-route').click(); document.querySelector('#route-status').textContent");
+    await sleep(500);
+    const sharedRoute = peer.routeFrames().at(-1)?.squadRoute;
+    check('队员收到队长路线和有序点位', sharedRoute?.points?.length > 1, JSON.stringify({launch, count:sharedRoute?.points?.length, frames:peer.routeFrames().map(r=>r.squadRoute?.points.length)}));
+    await ev("document.querySelector('#route-clear').click(); true");
+    await sleep(300);
+    await ev(`(() => {
+      const el = document.querySelector('#route-leader');
+      el.value = 'transfer:${PEER_PID}';
+      el.dispatchEvent(new Event('change'));
+    })()`);
+    await sleep(400);
+    const mapId = await ev("window.__view.detail.id");
+    peer.send({ t: 'map', map: mapId });
+    peer.send({ t: 'route', op: 'set', route: {mapId, points:[{x:0,z:0},{x:15,z:25,label:'队长目标'}]} });
+    await sleep(600);
+    const synced = await ev(`(async () => {
+      const state = await window.api.getState();
+      const summary = document.querySelector('#route-summary');
+      return [summary.classList.contains('following') && !summary.hidden,
+        document.querySelector('#route-status').textContent, state.localRoute?.points[1].label];
+    })()`);
+    check('移交后按队长点序显示，雷达状态使用同一路线', synced?.[0] && synced[1].includes('队长目标') && synced[2] === '队长目标', JSON.stringify(synced));
+    await ev("document.querySelector('#route-clear').click(); true");
+    await sleep(350);
+    check('停止跟随只清本地显示', await ev("!document.querySelector('#route-summary').classList.contains('following')") &&
+      peer.routeFrames().at(-1)?.squadRoute?.points[1].label === '队长目标');
     peer.send({ t: 'quests', ids: [] });
     await sleep(600);
     check('关闭任务共享后从选择器移除', await ev("document.querySelector('#quest-peers').hidden"));
+    await ev("window.api.setConfig({room:{shareHideout:true}})");
+    const materials = await peer.next('peer-hideout');
+    check('主动开启后收到升级需求，不含本机库存表', materials.id === MY_PID &&
+      materials.needs?.rows.length > 0 && !!P.sanitizeHideoutNeeds(materials.needs) &&
+      Object.keys(materials.needs).sort().join() === 'mode,rows', materials.needs?.rows.length);
+    await ev("window.api.setConfig({room:{shareHideout:false}})");
+    check('关闭分享立即撤回', (await peer.next('peer-hideout')).needs === null);
   } finally {
     if (peer) peer.close();
     kill();

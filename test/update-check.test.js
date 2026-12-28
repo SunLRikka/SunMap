@@ -253,7 +253,7 @@ test('Electron 33 redirect fallback uses ClientRequest and revalidates the targe
   const calls = [];
   const netFetch = async url => {
     calls.push(url);
-    if (url === src) throw new Error('net::ERR_FAILED');
+    if (url === src) throw new Error(calls.length === 1 ? 'Redirect was cancelled' : 'net::ERR_FAILED');
     return Response.json({ tag_name: 'v2.6.9' });
   };
   const fallback = location => opts => {

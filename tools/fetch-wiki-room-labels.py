@@ -9,7 +9,7 @@ import json
 import math
 import re
 import sys
-import urllib.request
+from wiki_cache import wiki_read
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -124,8 +124,7 @@ def main():
             file = cache / f'{map_id}-{floor}.svg'
             if not file.exists():
                 url = f'https://www.eftarkov.com/assets/maps/{map_id}/{floor}.svg'
-                with urllib.request.urlopen(url, timeout=30) as response:
-                    file.write_bytes(response.read())
+                file.write_bytes(wiki_read(url))
             labels = extract(file.read_bytes(), map_id, floor)
             if not labels:
                 raise ValueError(f'No visible room numbers: {file}')

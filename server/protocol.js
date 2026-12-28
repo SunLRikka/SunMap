@@ -21,7 +21,7 @@ const PROTO = 2; // 协议大版本：不一致直接拒（客户端会提示"�
  * 新客户端连老服务端 = 该功能静默关闭，老客户端连新服务端 = 忽略不认识的字段。
  * quests = 允许客户端共享"我勾选的任务"（整份任务 id 列表，服务端只做校验与转发）。
  */
-const CAPS = ['quests', 'raid-context', 'callouts', 'quest-plan', 'quest-assist'];
+const CAPS = ['quests', 'raid-context', 'callouts', 'quest-plan', 'quest-assist', 'route-leader', 'hideout-needs'];
 const CALLOUT_MAX = 48;
 const CALLOUT_NAME_MAX = 32;
 const CALLOUT_COORD_MAX = 100000;
@@ -75,6 +75,39 @@ function normNick(v) {
   const cps = Array.from(s);
   if (cps.length > LIMITS.NICK_MAX) s = cps.slice(0, LIMITS.NICK_MAX).join('');
   return s || '玩家';
+}
+
+// 单独发送，每个成员一帧，不把整队升级需求堆入 welcome 或位置广播。
+function sanitizeHideoutNeeds(data) {
+  if (!['regular','pve','pvps'].includes(data?.mode) || !Array.isArray(data.rows) || !data.rows.length ||
+      data.rows.length > 512) return null;
+  const rows = [];
+  for (const row of data.rows) {
+    if (!Array.isArray(row) || row.length !== 6) return null;
+    const [id, module, level, count, fir, known] = row;
+    if (typeof id !== 'string' || !/^[a-f0-9]{24}$/.test(id) || typeof module !== 'string' ||
+        !/^[a-z0-9-]{1,48}$/.test(module) || !Number.isInteger(level) || level < 1 || level > 100 ||
+        !Number.isInteger(count) || count < 1 || count > 100000000 || typeof fir !== 'boolean' || typeof known !== 'boolean') return null;
+    rows.push([id, module, level, count, fir, known]);
+  }
+  return {mode:data.mode,rows};
+}
+
+function normalizeLocalRoute(route, mapId) {
+  if (!route || !normMap(mapId) || route.mapId !== mapId || !Array.isArray(route.points)
+      || route.points.length < 2 || route.points.length > 128) return null;
+  const points = [];
+  const worldCoordinate = value => Number.isFinite(value) && Math.abs(value) <= 100_000;
+  for (const point of route.points) {
+    if (!point || !worldCoordinate(point.x) || !worldCoordinate(point.z)) return null;
+    points.push({ x: point.x, z: point.z,
+      ...(worldCoordinate(point.y) ? { y: point.y } : {}),
+      ...((typeof point.floor === 'string' && point.floor.length <= 24) || Number.isInteger(point.floor) ? { floor: point.floor } : {}),
+      ...(typeof point.label === 'string' ? { label: point.label.slice(0, 120) } : {}),
+    });
+  }
+  return { mapId, points, ...(route.fixedExit === true ? { fixedExit: true } : {}),
+    ...(route.faction === 'scav' ? { faction: 'scav' } : {}) };
 }
 
 function normMap(v) {
@@ -314,6 +347,8 @@ module.exports = {
   normRoomKey,
   normNick,
   normMap,
+  normalizeLocalRoute,
+  sanitizeHideoutNeeds,
   parseFrame,
   sanitizePos,
   sanitizeRaidContext,

@@ -15,22 +15,7 @@ function normalizePeerColors(value) {
   }));
 }
 
-function normalizeLocalRoute(route, mapId) {
-  if (!route || !mapId || route.mapId !== mapId || !Array.isArray(route.points)
-      || route.points.length < 2 || route.points.length > 128) return null;
-  const points = [];
-  const worldCoordinate = value => Number.isFinite(value) && Math.abs(value) <= 100_000;
-  for (const point of route.points) {
-    if (!point || !worldCoordinate(point.x) || !worldCoordinate(point.z)) return null;
-    points.push({ x: point.x, z: point.z,
-      ...(worldCoordinate(point.y) ? { y: point.y } : {}),
-      ...((typeof point.floor === 'string' && point.floor.length <= 24) || Number.isInteger(point.floor) ? { floor: point.floor } : {}),
-      ...(typeof point.label === 'string' ? { label: point.label.slice(0, 120) } : {}),
-    });
-  }
-  return { mapId, points, ...(route.fixedExit === true ? { fixedExit: true } : {}),
-    ...(route.faction === 'scav' ? { faction: 'scav' } : {}) };
-}
+const { normalizeLocalRoute } = require('../server/protocol');
 
 function createDoublePress({ now = Date.now, windowMs = 500, enabled, trigger, firstPress }) {
   let held = false;

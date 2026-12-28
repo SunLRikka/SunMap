@@ -94,7 +94,7 @@ test('纯 ROI / 占格：只读容器标签，识别重复格与旋转物品，�
 
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sunmap-stash-test-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => { context.stashLayouts.flush(); fs.rmSync(dir, { recursive: true, force: true }); });
   const store = createQuestInventoryStore(dir), changed = [], calls = [];
   const frame = { url: 'app://renderer/map.html' }, sender = { mainFrame: frame };
   const event = { sender, senderFrame: frame }, image = gridImage();
@@ -107,6 +107,8 @@ function fixture(t) {
     reqDump: { modes: { pve: table, regular: table } }, econByText: byText, econById: new Map([[a.id, a], [b.id, b], [c.id, c]]), hideoutNeedIndex: new Map(),
     fs: { ...fs, promises: { ...fs.promises, stat: async file => stat(file) } }, path, DATA_DIR: path.join(repo, 'data'), readScanImage: () => ({ isEmpty: () => false, getSize: () => ({ width: image.width, height: image.height }), toBitmap: () => image.pixels }),
     runOcrFile: async (file, box) => { calls.push({ file, box }); return mockOCR(image, box, file === 'other.png' ? { '0,0': '气体分析仪', '2,0': '电源线×4' } : sampleLabels); }, recognizeStashImage, mergeStashResults,
+    stashLayouts: require('../src/stash-layout').createStashLayouts(dir, assert.fail),
+    snapshotLayout: require('../src/stash-layout').snapshotLayout, notifyLibraryCollectionChanged() {},
     questInventoryStore: store, notifyInventoryChanged: change => changed.push(change),
     inventoryDoneIds: () => [], inventoryCompletedObjectives: () => new Set(), ensureQuestTasks: () => [], effectiveHideoutLevels: () => ({}),
     taskNeedSummaryFor, stashNeedLookup, filterHideoutNeeds, hideoutNeedsFor, loadStashItemIcon,
@@ -162,6 +164,10 @@ test('实际 IPC 处理函数和临时库存：预览只读、核对绝对持有
   f.context.mode = 'pve';
   f.confirm([{ itemId: 'a', total: 4, fir: 1 }, { itemId: 'b', total: 3, fir: 0 }]);
   assert.deepEqual(f.store.read().byMode.pve, { a: { total: 4, fir: 1 }, b: { total: 3, fir: 0 } });
+  const grid = f.context.stashLayouts.get('pve', f.store.read().byMode.pve).views[0];
+  assert.deepEqual([grid.kind,grid.cols,grid.rows], ['container',4,2]);
+  assert.deepEqual(grid.slots.map(s => [s.id,s.x,s.y,s.w,s.h,s.count]), [['a',0,0,1,1,1],['a',1,0,1,1,1],['b',2,0,1,2,3]]);
+  assert.equal(f.context.stashLayouts.get('regular', {}), null);
   assert.deepEqual(f.store.read().byMode.regular, { b: { total: 10, fir: 0 } });
   assert.deepEqual(f.changed, [{ mode: 'pve', itemId: 'a', total: 4, fir: 1, held: 4 }, { mode: 'pve', itemId: 'b', total: 3, fir: 0, held: 3 }]);
   assert.throws(() => f.confirm([{ itemId: 'a', total: 4, fir: 1 }]), /预览已失效/);

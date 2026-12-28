@@ -64,6 +64,75 @@ test('ritual excludes keys and access cards from suggestions and reprices old pr
   assert.equal(priced.items[0].incompatible, true);
 });
 
+test('仪式圈按物品类拦截空标签任务物品，三种模式与已存方案共用规则', () => {
+  const economy = require('../data/economy-dump.json');
+  const types = new Set(['Quest Item', 'Mechanical Key', 'Keycard', 'Flyer', '钱']);
+  const classes = new Set(economy.categories.filter(c => types.has(c.name)).map(c => c.id));
+  const blocked = economy.items.filter(i => classes.has(i.cat));
+  const vaccine = blocked.find(i => i.id === '6acc4c757587fb38c508c5fa');
+  assert.ok(vaccine);
+  assert.ok(blocked.some(i => i.id === '6acc4e8fada0d6309902b04d'));
+  for (const mode of ['regular', 'pve', 'pvps']) {
+    const candidates = blocked.map(i => ({ ...i, types: [], propsType: null, minFlea: 20,
+      p: { [mode]: { base: 250000, avg: 45108, offers: 27 } } }));
+    const ordinary = { ...candidates[0], id: 'med', cat: 'ordinary', cats: vaccine.cats,
+      p: { [mode]: { base: 100000, avg: 50000, offers: 8 } } };
+    const items = [...candidates, ordinary];
+    const result = plan(items, { mode, pmcLevel: 20, threshold: 400000 });
+    assert.deepEqual(result.items.map(i => [i.id, i.count]), [['med', 4]]);
+    const price = priceRitualPreset({threshold: 400000, items:[{itemId:vaccine.id,count:2}]},
+      new Map(items.map(i => [i.id,i])), mode, 20);
+    assert.equal(price.items[0].incompatible, true);
+    assert.equal(price.baseSum, 0);
+    assert.equal(price.costSum, null);
+  }
+});
+
+test('社区清单按模板展开，普通方案和旧方案都排除，不能按简称或整个背包类别误杀', () => {
+  const { ordinary, exclusionReason } = require('../renderer/common/ritual-plan');
+  const economy = require('../data/economy-dump.json').items;
+  const rows = Object.values(ordinary).flat();
+  const ids = rows.flatMap(rule => rule.slice(2));
+  assert.equal(rows.length, 66);
+  assert.equal(new Set(ids).size, 119);
+  const index = new Map(economy.map(row => [row.id, row]));
+  for (const id of ids) assert.ok(exclusionReason(index.get(id)), id);
+  const blocked = ids.map(id => item(id, 400000, 45000));
+  for (const nameEn of ['Small Christmas gift', 'Christmas gift', '26x75mm flare cartridge (Green)']) {
+    blocked.push({ ...item(nameEn, 400000, 45000), nameEn });
+  }
+  assert.equal(plan(blocked, { pmcLevel: 70 }), null);
+  const note = economy.find(i => i.nameEn === 'Labrys research notes');
+  const preset = {threshold: 400000, items: [{itemId: note.id, count: 1}]};
+  const result = priceRitualPreset(preset, index, 'pve', 70);
+  assert.equal(result.baseSum, 0);
+  assert.equal(result.costSum, null);
+  assert.match(result.items[0].reason, /特殊配方/);
+  for (const name of ['AKS-74U Legal Arsenal Pilgrim railed dust cover', 'Mystery Ranch Terraframe backpack (Olive Drab)',
+    'RSP-30 reactive signal cartridge (Green)', 'ZiD SP-81 26x75 signal pistol', 'Christmas tree ornament (Red)']) {
+    assert.equal(exclusionReason(economy.find(i => i.nameEn === name)), null, name);
+  }
+});
+
+test('直流变压器、GPS 信号放大单元、LEDX 只排除 6 小时奖励，仍计入普通献祭', () => {
+  const { sixHourRewards, exclusionReason } = require('../renderer/common/ritual-plan');
+  const economy = require('../data/economy-dump.json').items;
+  assert.equal(sixHourRewards.length, 3);
+  for (const [, , id] of sixHourRewards) {
+    const real = economy.find(i => i.id === id);
+    assert.equal(exclusionReason(real), null);
+    // 部分物品禁售。模拟有报价的情况，单独核对献祭资格。
+    const candidate = item(id, 400000, 50000);
+    const planRow = plan([candidate], { threshold: 400000 });
+    assert.equal(planRow.items[0].noSixHourReward, true);
+    assert.equal(planRow.baseSum, 400000);
+    const preset = {threshold: 400000, items: [{itemId: id, count: 1}]};
+    const saved = priceRitualPreset(preset, new Map([[id, real]]), 'pve', 70);
+    assert.ok(saved.baseSum > 0);
+    assert.ok(!saved.items[0].incompatible);
+  }
+});
+
 test('ritual solver agrees with exhaustive search over small catalogs', () => {
   let seed = 847991;
   function next(max) { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed % max; }

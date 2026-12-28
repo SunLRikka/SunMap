@@ -20,6 +20,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /tools/*task*.js
+            /tools/lib/wiki-fetch.js
             /data/holiday-2026.json
             /data/task-briefs.json
       - uses: actions/setup-node@v4

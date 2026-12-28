@@ -27,6 +27,7 @@
  *   node tools/fetch-storylines.js [--refresh] [--cache=build/upstream] [--no-images]
  */
 const fs = require('fs');
+const { wikiFetch } = require('./lib/wiki-fetch');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
@@ -47,14 +48,11 @@ const RAW = path.resolve(REPO, 'build', 'upstream', 'story-images', 'raw');
 const REFRESH = process.argv.includes('--refresh');
 const NO_IMAGES = process.argv.includes('--no-images');
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function retry(label, fn, tries = 3) {
-  let lastErr;
-  for (let i = 0; i < tries; i++) {
-    try { return await fn(); } catch (e) { lastErr = e; await sleep(700 * (i + 1)); }
-  }
-  throw new Error(`${label} 失败：${lastErr && lastErr.message}`);
+async function readWiki(url) {
+  const r = await wikiFetch(url, { headers: { 'user-agent': UA } });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r;
 }
 
 function decode(s) {
@@ -73,11 +71,7 @@ async function getText(url, cacheFile) {
   if (!REFRESH && cacheFile && fs.existsSync(cacheFile) && fs.statSync(cacheFile).size > 1024) {
     return fs.readFileSync(cacheFile, 'utf8');
   }
-  const text = await retry(url, async () => {
-    const r = await fetch(url, { headers: { 'user-agent': UA, accept: 'text/html' } });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    return r.text();
-  });
+  const text = await (await readWiki(url)).text();
   if (cacheFile) {
     fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
     fs.writeFileSync(cacheFile, text);
@@ -329,15 +323,12 @@ async function icon(id) {
   const file = path.join(ICONS, `${id}.webp`);
   if (fs.existsSync(file) && fs.statSync(file).size > 0) return 'skip';
   try {
-    const buf = await retry(`图标 ${id}`, async () => {
-      const r = await fetch(`${BASE}/uploads/storyline/${id}.webp`, { headers: { 'user-agent': UA } });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return Buffer.from(await r.arrayBuffer());
-    }, 2);
+    const buf = Buffer.from(await (await readWiki(`${BASE}/uploads/storyline/${id}.webp`)).arrayBuffer());
     fs.mkdirSync(ICONS, { recursive: true });
     fs.writeFileSync(file, buf);
     return 'ok';
   } catch (e) {
+    if (e.wikiPaused) throw e;
     console.warn(`  [warn] 图标 ${id} 缺失：${e.message}`);
     return 'fail';
   }
@@ -355,19 +346,15 @@ async function fetchShots(seen) {
     const raw = path.join(RAW, it.local);
     if (!fs.existsSync(raw) || fs.statSync(raw).size === 0) {
       try {
-        const buf = await retry(`截图 ${it.local}`, async () => {
-          const r = await fetch(BASE + it.remote, { headers: { 'user-agent': UA } });
-          if (!r.ok) throw new Error('HTTP ' + r.status);
-          return Buffer.from(await r.arrayBuffer());
-        }, 2);
+        const buf = Buffer.from(await (await readWiki(BASE + it.remote)).arrayBuffer());
         fs.writeFileSync(raw, buf);
         ok++;
       } catch (e) {
+        if (e.wikiPaused) throw e;
         console.warn(`  [warn] 截图 ${it.local} 下载失败：${e.message}`);
         fail++;
         continue;
       }
-      await sleep(60); // 别把人家站点打疼
     }
     // infoImg 是 2560×1440 的大截图（~600KB），缩到 900 宽只剩 ~45KB；
     // base 是物品小图标，原样留着
@@ -422,7 +409,6 @@ async function main() {
       total: it.total,
       steps,
     });
-    await sleep(120); // 别把人家站点打疼
   }
 
   let shotInfo = { total: 0, downloaded: 0, skip: 0, fail: 0 };

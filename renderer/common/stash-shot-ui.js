@@ -244,7 +244,7 @@
         description.append(make('small', 'stash-review', '待核对 · 堆叠数量不确定'));
       } else if (!row.quantityUncertain && (row.canSell || row.keepReason)) {
         hint = row.canSell ? make('small', 'stash-sale', '可卖 · 任务和藏身处暂无需求')
-          : make('small', 'stash-keep', '保留 · ' + row.keepReason + '需要');
+          : make('small', 'stash-keep', '保留 · ' + row.keepReason);
         hint.title = '按当前模式全部未完成任务和藏身处后续升级判断。自用、制作和交换请自行留足。';
         description.append(hint);
       }

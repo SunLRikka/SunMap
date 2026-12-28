@@ -2,8 +2,7 @@
 import argparse
 import json
 import re
-import time
-from urllib.request import Request, urlopen
+from wiki_cache import wiki_read
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path
@@ -167,21 +166,10 @@ def main():
     args = parser.parse_args()
     args.cache.mkdir(parents=True, exist_ok=True)
 
-    next_request = 0
-
     def read(relative):
-        nonlocal next_request
         cache = args.cache / (relative.strip("/").replace("/", "-") + ".html")
         if args.fetch:
-            # Stop the whole update on rate limits or server errors. No concurrent retries.
-            time.sleep(max(0, next_request - time.monotonic()))
-            request = Request(SITE + relative, headers={"User-Agent": "SunMap wiki check (+https://github.com/SunLRikka/SunMap)"})
-            with urlopen(request, timeout=30) as response:
-                if response.headers.get("Retry-After"):
-                    raise RuntimeError("Wiki requested a pause, stopping refresh")
-                html = response.read()
-            next_request = time.monotonic() + 4
-            cache.write_bytes(html)
+            cache.write_bytes(wiki_read(SITE + relative))
         return cache.read_text(encoding="utf-8")
 
     output = ROOT / "data" / "wiki-boss-details.json"

@@ -20,15 +20,13 @@ const overlay = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'quests-overl
 const dump = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'quests-dump.json'), 'utf8'));
 const mapsDump = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'maps-dump.json'), 'utf8'));
 
-test('任务快照跨页面间隔至少三秒，暂时失败退避，限流或繁忙立即停止', async () => {
+test('任务快照读取不重试错误页，交由共用读取器控制请求间隔', async () => {
   const { createWikiReader } = require('../tools/fetch-quests-overlay');
-  for (const status of [429, 503]) {
-    const waits = [], codes = [200, 502, 200, status];
-    const read = createWikiReader(async () => new Response('page', { status: codes.shift() }), ms => waits.push(ms));
-    assert.equal(await read('list'), 'page');
-    assert.equal(await read('detail'), 'page');
+  for (const status of [429, 502, 503, 579]) {
+    let calls = 0;
+    const read = createWikiReader(async () => { calls++; return new Response('error', { status }); });
     await assert.rejects(read('map'), /暂停抓取/);
-    assert.deepEqual(waits, [3000, 6000, 3000]);
+    assert.equal(calls, 1);
   }
 });
 

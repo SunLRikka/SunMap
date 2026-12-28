@@ -69,7 +69,7 @@ test('legendGroupIdOf：每个图例大类都能被它自己的标记分组命�
   return (async () => {
     const { legendGroupIdOf, LEGEND_TEXT_GROUPS } = await load();
     const cases = {
-      'quest:zone': 'g-quest', 'quest:spot': 'g-quest', 'quest:peer:p1': 'g-quest',
+      'quest:mine': 'g-quest', 'quest:zone': 'g-quest', 'quest:spot': 'g-quest', 'quest:peer:p1': 'g-quest',
       player: 'g-player', trail: 'g-player',
       anno: 'g-anno',
       'peer:pos:p1': 'g-room-pos', 'peer:trail:p1': 'g-room-trail', 'peer:anno:p1': 'g-room-anno',
@@ -78,7 +78,7 @@ test('legendGroupIdOf：每个图例大类都能被它自己的标记分组命�
       boss: 'g-threat', spawn: 'g-threat', sniperScav: 'g-threat', cultist: 'g-threat',
       lock: 'g-access', switch: 'g-access',
       hazard: 'g-hazard', weapon: 'g-hazard',
-      fieldPassage: 'g-field', fieldHoliday: 'g-field', fieldLookout: 'g-field', fieldSearch: 'g-field', fieldCaution: 'g-field',
+      fieldHoliday: 'g-field',
       'loot:safe': 'g-loot', loose: 'g-loot', wikiDoll: 'g-wiki-doll', wikiKey: 'g-wiki-key',
       'season:pmc': 'g-season', label: 'g-label',
     };

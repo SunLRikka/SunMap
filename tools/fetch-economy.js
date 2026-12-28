@@ -254,12 +254,16 @@ function priceOf(it) {
   }
 
   // --wiki-mode=pve --wiki-ids=id1,id2 可定向刷新。离线构建不发额外请求。
-  const ids = arg('wiki-ids', '');
+  const ids = process.argv.includes('--background') || process.argv.includes('--from-cache') ? '' : arg('wiki-ids', '');
   let previous = [];
   try { previous = JSON.parse(fs.readFileSync(OUT, 'utf8')).items || []; } catch {}
   const updated = await syncWikiFlea(items, previous, {
-    mode: REFRESH || ids ? arg('wiki-mode', 'regular') : null,
+    mode: ids ? arg('wiki-mode', 'regular') : null,
     ids: ids ? new Set(ids.split(',')) : null,
+    // 只有源码维护命令能显式指定，打包版不依赖维护脚本。
+    fetchPage: ids ? (url, opts) => require('./lib/wiki-fetch').wikiFetch(url, {
+      headers: opts.headers, variant: arg('wiki-mode', 'regular'),
+    }) : undefined,
   });
   console.log('[wiki] 中文 Wiki 跳蚤行情更新 ' + updated + ' 件');
   const payload = {

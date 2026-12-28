@@ -37,15 +37,21 @@ function extract(lang, html, task) {
   return result.objectives?.length ? result : null;
 }
 
-async function check(tasks, request = fetch, wait = sleep) {
+const { wikiFetch } = require('./lib/wiki-fetch');
+function requestPage(url, options) {
+  return new URL(url).hostname === 'www.eftarkov.com' ? wikiFetch(url, options) : fetch(url, options);
+}
+
+async function check(tasks, request = requestPage, wait = sleep) {
   const stopped = new Set();
   const results = [];
-  for (const task of tasks) {
+  // 定时巡检轮换抽样，避免反复请求列表头。每站每轮最多两页。
+  for (const task of tasks.slice(0, 2)) {
     const urls = { zh: 'https://www.eftarkov.com/task/' + task.id,
       en: 'https://escapefromtarkov.fandom.com/wiki/' + encodeURIComponent(task.name.replaceAll(' ', '_')) };
     for (const [lang, url] of Object.entries(urls)) {
       if (stopped.has(lang)) continue;
-      if (results.length) await wait(8000);
+      if (results.length) await wait(30000);
       const row = { id: task.id, lang, url };
       results.push(row);
       try {
@@ -53,7 +59,13 @@ async function check(tasks, request = fetch, wait = sleep) {
           headers: { 'User-Agent': 'SunMap wiki check (+https://github.com/SunLRikka/SunMap)' } });
         row.status = res.status;
         if (res.status === 200) {
-          row.content = extract(lang, await res.text(), task);
+          const html = await res.text();
+          if (/overload\s+limit/i.test(html)) {
+            stopped.add(lang);
+            row.note = '站点限流，已停止';
+            continue;
+          }
+          row.content = extract(lang, html, task);
           if (!row.content) row.note = '未找到可核实的目标';
         } else {
           await res.body?.cancel();
@@ -68,11 +80,17 @@ async function check(tasks, request = fetch, wait = sleep) {
   return results;
 }
 
-if (require.main === module) check(targets()).then(results => {
+function batch(tasks, now = new Date()) {
+  // 周二、周五各一批，按 UTC 周次连续轮换。
+  const week = Math.floor((now.getTime() - Date.UTC(2026, 0, 5)) / (7 * 86400000));
+  const start = (week * 4 + ([5,6,0].includes(now.getUTCDay()) ? 2 : 0)) % tasks.length;
+  return tasks.slice(start).concat(tasks.slice(0, start)).slice(0, 2);
+}
+if (require.main === module) check(batch(targets())).then(results => {
   const out = path.resolve(__dirname, '../output/wiki-check');
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, 'tasks.json'), JSON.stringify(results, null, 2));
   for (const r of results) console.log(r.lang, r.id, r.status || r.note, r.content?.name || '无新资料', r.content?.changed ? '待核对' : '');
 }).catch(e => { console.error(e); process.exitCode = 1; });
 
-module.exports = { targets, extract, check };
+module.exports = { targets, extract, check, batch };

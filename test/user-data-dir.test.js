@@ -42,7 +42,7 @@ test('目录不可写时退回 APPDATA（exe 放在 Program Files 或只读盘�
 test('迁目录精确保留配置、标注、状态和库存，已有数据绝不覆盖', (t) => {
   const vm = require('node:vm');
   const { QUEST_INVENTORY_FILENAME } = require('../src/quest-inventory-contract');
-  const expected = ['settings.json', 'annotations.json', 'state.json', 'quest-inventory.json', 'hideout-levels.json', 'hideout-levels-pre-migration.settings.json'];
+  const expected = ['settings.json', 'annotations.json', 'state.json', 'quest-inventory.json', 'stash-layout.json', 'hideout-levels.json', 'hideout-levels-pre-migration.settings.json'];
   const declaration = main.match(/^const USER_DATA_KEEP = .*;$/m);
   assert.ok(declaration, '迁移白名单必须明确');
   const context = vm.createContext({ fs, path, QUEST_INVENTORY_FILENAME, appLog() {} });

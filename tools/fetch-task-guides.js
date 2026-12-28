@@ -17,11 +17,12 @@
  *   build/guide-assets.json   待下载图片清单（URL -> 本地文件名）
  *
  * 用法:
- *   node tools/fetch-task-guides.js               # 全量
- *   node tools/fetch-task-guides.js --limit=5     # 只抓前 5 个（冒烟）
+ *   node tools/fetch-task-guides.js               # 只补快照缺失的任务，每轮最多两页
+ *   node tools/fetch-task-guides.js --limit=1     # 只补一个任务
  *   node tools/fetch-task-guides.js --only=<id>   # 只抓一个任务
  */
 const fs = require('fs');
+const { wikiFetch } = require('./lib/wiki-fetch');
 const path = require('path');
 
 const REPO = path.join(__dirname, '..');
@@ -130,37 +131,14 @@ function sanitize(html, shots) {
 }
 
 // ---------- 抓取 ----------
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function fetchText(url, tries = 3) {
-  let lastErr;
-  for (let i = 0; i < tries; i++) {
-    try {
-      const r = await fetch(url, { headers: { 'user-agent': UA, 'accept-language': 'zh-CN,zh;q=0.9' } });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return await r.text();
-    } catch (e) {
-      lastErr = e;
-      await sleep(600 * (i + 1));
-    }
-  }
-  throw new Error(`${url}: ${lastErr && lastErr.message}`);
-}
-
-/** 任务列表分页 -> 全站任务 id（wiki 每页 20 条，直到某页没有新 id） */
-async function wikiTaskIds() {
-  const ids = new Set();
-  for (let page = 1; page <= 60; page++) {
-    const html = await fetchText(`${BASE}/task?page=${page}`);
-    const found = [...html.matchAll(/href="\/task\/([0-9a-f]{24})"/g)].map((m) => m[1]);
-    const fresh = found.filter((id) => !ids.has(id));
-    for (const id of found) ids.add(id);
-    process.stdout.write(`\r[list] page ${page}: +${fresh.length} (total ${ids.size})   `);
-    if (!fresh.length && page > 1) break;
-    if (!found.length) break;
-  }
-  process.stdout.write('\n');
-  return [...ids];
+async function fetchText(url) {
+  const r = await wikiFetch(url, { timeoutMs: 20000,
+    headers: { 'user-agent': UA, 'accept-language': 'zh-CN,zh;q=0.9' } });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const html = await r.text();
+  if (/overload\s+limit/i.test(html) || !html.includes('task-detail-main')) throw new Error('限流或未返回任务详情');
+  return html;
 }
 
 /** 解析一个任务页 */
@@ -270,48 +248,27 @@ if (require.main === module) (async () => {
   const dump = JSON.parse(fs.readFileSync(QUEST_DUMP, 'utf8'));
   const ourIds = (dump.tasks || []).map((t) => t.id);
 
-  let ids;
-  if (ONLY) ids = [ONLY];
-  else {
-    const wikiIds = await wikiTaskIds();
-    ids = [...new Set([...ourIds, ...wikiIds])];
-    const onlyWiki = wikiIds.filter((id) => !ourIds.includes(id));
-    console.log(`[ids] 本地 ${ourIds.length} + wiki 独有 ${onlyWiki.length} = ${ids.length}`);
-    if (onlyWiki.length) console.log('[ids] wiki 独有（本软件任务表里还没有）: ' + onlyWiki.join(', '));
-  }
-  if (LIMIT) ids = ids.slice(0, LIMIT);
-  console.log(`[task] 开始抓取 ${ids.length} 个任务页…`);
+  const old = fs.existsSync(OUT) ? JSON.parse(fs.readFileSync(OUT, 'utf8')) : {};
+  const guides = old.guides || {};
+  const ids = (ONLY ? [ONLY] : ourIds.filter(id => !guides[id]))
+    .filter(id => /^[a-f0-9]{24}$/.test(id)).slice(0, LIMIT === 1 ? 1 : 2);
+  if (!ids.length) return;
+  const images = fs.existsSync(ASSETS) ? JSON.parse(fs.readFileSync(ASSETS, 'utf8')).images : [];
+  const assetUrls = new Map(images.map(({url,name}) => [url,name]));
+  const failures = (old.failures || []).filter(row => !ids.includes(row.id));
 
-  const guides = {};
-  const assetUrls = new Map(); // url -> filename
-  const failures = [];
-  let done = 0;
-
-  const CONC = 4;
-  let cursor = 0;
-  async function worker() {
-    while (cursor < ids.length) {
-      const id = ids[cursor++];
-      try {
-        const html = await fetchText(`${BASE}/task/${id}`);
-        const g = parseTask(html, id);
-        guides[id] = g;
-        if (g.illustration) assetUrls.set(`/uploads/task/${g.illustration}`, g.illustration);
-        for (const s of g.shots) {
-          const m = html.match(new RegExp('/uploads/infoImg/(' + s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\.[a-z]+)'));
-          assetUrls.set(`/uploads/infoImg/${m ? m[1] : s + '.webp'}`, (m ? m[1] : s + '.webp').replace(/\.[a-z]+$/i, ''));
-        }
-      } catch (e) {
-        failures.push({ id, error: String(e.message).slice(0, 120) });
-      }
-      done++;
-      if (done % 10 === 0) process.stdout.write(`\r[task] ${done}/${ids.length}  失败 ${failures.length}  `);
-      await sleep(60);
+  for (const id of ids) {
+    const html = await fetchText(`${BASE}/task/${id}`);
+    const g = parseTask(html, id);
+    if (!g.name || !g.sections.some(s => s.title === '任务目标')) throw new Error('任务资料不完整，保留快照');
+    guides[id] = g;
+    if (g.illustration) assetUrls.set(`/uploads/task/${g.illustration}`, g.illustration);
+    for (const shot of g.shots) {
+      const url = [...html.matchAll(/\/uploads\/infoImg\/([\w.-]+)\.[a-z]+/gi)].find(m => m[1] === shot);
+      assetUrls.set(url?.[0] || '/uploads/infoImg/' + shot + '.webp', shot);
     }
   }
-  await Promise.all(Array.from({ length: CONC }, worker));
-  process.stdout.write(`\r[task] ${done}/${ids.length} 完成，失败 ${failures.length}      \n`);
-
+  fs.mkdirSync(path.dirname(ASSETS), { recursive: true });
   const payload = {
     fetchedAt: new Date().toISOString(),
     source: 'https://www.eftarkov.com/task/<id>',

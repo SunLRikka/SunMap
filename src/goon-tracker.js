@@ -128,7 +128,8 @@ function pickGoonAlert(reports, mapKey, opts = {}) {
   // **只认「本图 + 一小时内」的报告**（用户 2026-11-26）：
   // 原来的口径是「本地只看最近 3 条、线上看 120 分钟」—— 两套尺子，
   // 本地那 3 条里可能有几小时前的旧报告。现在统一成 ALERT_WINDOW_MIN。
-  const inWindow = (r) => r.mapKey === mapKey && r.minutes != null && r.minutes <= ALERT_WINDOW_MIN;
+  const age = Math.max(0, opts.ageMs || 0) / 60000;
+  const inWindow = (r) => r.mapKey === mapKey && r.minutes != null && r.minutes + age <= ALERT_WINDOW_MIN;
   const localHits = local.filter(inWindow);
   const onlineHits = online.filter(inWindow);
   const localCount = localHits.length;
@@ -158,7 +159,7 @@ function pickGoonAlert(reports, mapKey, opts = {}) {
 }
 
 /**
- * 拉两个 PVE 上报页并合并。任何一页失败就用另一页；两页都失败就抛。
+ * 拉两个 PVE 上报页并合并。普通错误保留另一页，限流时立即停下。
  * @param {{fetchImpl?:Function, timeoutMs?:number}} [opts] 测试时可注入假 fetch
  */
 async function fetchGoonReports(opts = {}) {
@@ -166,28 +167,33 @@ async function fetchGoonReports(opts = {}) {
   const timeoutMs = Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : 8000;
   if (typeof doFetch !== 'function') throw new Error('当前环境没有 fetch');
 
-  const tasks = GOON_SCOPES.map(async (s) => {
+  const reports = [], errors = [];
+  for (const s of GOON_SCOPES) {
+    if (s !== GOON_SCOPES[0]) await (opts.wait || (ms => new Promise(resolve => setTimeout(resolve, ms))))(3000);
     const ctl = typeof AbortController === 'function' ? new AbortController() : null;
     const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch {} }, timeoutMs) : null;
     try {
       const res = await doFetch(s.url, {
+        redirect: 'manual',
         headers: { 'User-Agent': 'Mozilla/5.0 (SunMap goon-alert)' },
         signal: ctl ? ctl.signal : undefined,
       });
-      if (!res || !res.ok) throw new Error(`HTTP ${res ? res.status : '?'}`);
-      const html = await res.text();
-      return parseReports(html, s);
+      if (!res?.ok) await res?.body?.cancel();
+      const html = res?.ok ? await res.text() : '';
+      if ([403, 429, 503, 579].includes(res?.status) || /overload\s+limit/i.test(html) || res?.headers?.get('retry-after')) {
+        const retry = res?.headers?.get('retry-after');
+        const seconds = Number(retry) || (Date.parse(retry) - Date.now()) / 1000 || 0;
+        throw Object.assign(new Error('中文 Wiki 限流，已暂停查询（HTTP ' + res?.status + '）'),
+          { cooldownMs: Math.max(6 * 3600, seconds) * 1000 });
+      }
+      if (!res?.ok) throw new Error(`HTTP ${res?.status || '?'}`);
+      reports.push(...parseReports(html, s));
+    } catch (error) {
+      if (error.cooldownMs) throw error;
+      errors.push(error.message);
     } finally {
       if (timer) clearTimeout(timer);
     }
-  });
-
-  const settled = await Promise.allSettled(tasks);
-  const reports = [];
-  const errors = [];
-  for (const r of settled) {
-    if (r.status === 'fulfilled') reports.push(...r.value);
-    else errors.push((r.reason && r.reason.message) || String(r.reason));
   }
   if (!reports.length) throw new Error(errors.join(' / ') || '没抓到任何上报');
   return reports;

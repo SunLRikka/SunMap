@@ -134,16 +134,9 @@ async function syncItemIcons(items, { dir = OUTDIR, bundled = [], background = f
   async function worker() {
     while (cursor < queue.length) {
       const { id, file, grid, failures } = queue[cursor++];
-      const variant = grid ? '8x' : '512';
-      const urls = [
-        ASSETS + '/' + id + (grid ? '-grid-image.webp' : '-icon.webp'),
-        'https://www.eftarkov.com/uploads/' + variant + '/' + id + '-' + variant + '.webp',
-      ];
-      let result;
-      for (const url of urls) {
-        result = await download(url, file, signal);
-        if (result.status === 'ok') break;
-      }
+      // 刷价会并发补缺图。资源 CDN 缺图时保留缺失清单，不能把整队请求转给中文 Wiki。
+      const url = ASSETS + '/' + id + (grid ? '-grid-image.webp' : '-icon.webp');
+      const result = await download(url, file, signal);
       if (result.status === 'ok') bytes += result.bytes;
       else failures.push(id);
     }

@@ -211,6 +211,7 @@ function createRoomServer(opts = {}) {
     room = {
       key,
       peers: new Map(),
+      leaderId: null, squadRoute: null,
       callouts: new Map(), // 仅属于当前房主连接，永不落盘
       annos: new Map(), // mapId -> Map(annoId -> stroke{...,owner})
       annoCount: 0,
@@ -250,6 +251,7 @@ function createRoomServer(opts = {}) {
 
   function peerPublic(peer) {
     const out = { id: peer.id, nick: peer.nick, map: peer.map || null };
+    if (peer.routeCap) out.routeCap = true;
     if (peer.pos) out.pos = peer.pos;
     if (peer.extracts != null) out.extracts = peer.extracts;
     if (peer.memberColor != null) out.memberColor = peer.memberColor;
@@ -272,9 +274,44 @@ function createRoomServer(opts = {}) {
     return { hostId: room.peers.keys().next().value || null, callouts: [...room.callouts.values()] };
   }
 
+  // 房主管理报点，队长管理顺路。只在首次主动开启时竞争，不按进房或重连顺序选队长。
+  function publishRoute(room) {
+    broadcast(room, { t: 'room-route', leaderId: room.leaderId, squadRoute: room.squadRoute });
+  }
+
+  function withdrawRoute(peer) {
+    const room = peer.room;
+    if (room.leaderId !== peer.id || !room.squadRoute) return;
+    room.squadRoute = null;
+    publishRoute(room);
+  }
+
+  function onRoute(peer, msg) {
+    const room = peer.room;
+    if (!peer.routeCap) return;
+    if (msg.op === 'claim') {
+      if (room.leaderId) return;
+      room.leaderId = peer.id;
+    } else if (msg.op === 'transfer') {
+      const current = room.peers.get(room.leaderId);
+      // 队长暂离保留席位。仅在其离线或降级时允许房主手动交接。
+      if (!room.leaderId || (current?.routeCap ? current : room.peers.values().next().value) !== peer ||
+          msg.target === room.leaderId || !room.peers.get(msg.target)?.routeCap) return;
+      room.leaderId = msg.target;
+      room.squadRoute = null;
+    } else if (msg.op === 'set' && room.leaderId === peer.id) {
+      if (msg.route === null) return withdrawRoute(peer);
+      const route = P.normalizeLocalRoute(msg.route, peer.map);
+      if (!route || JSON.stringify(route) === JSON.stringify(room.squadRoute)) return;
+      room.squadRoute = route;
+    } else return;
+    publishRoute(room);
+  }
+
   function removePeer(room, peer) {
     const wasHost = room.peers.values().next().value === peer;
     room.peers.delete(peer.id);
+    withdrawRoute(peer);
     if (wasHost) {
       room.callouts.clear();
       broadcast(room, { t: 'room-callouts', ...calloutState(room) });
@@ -342,6 +379,8 @@ function createRoomServer(opts = {}) {
     const initialQuests = P.sanitizeQuests({ ids: m.quests }) || [];
     const peer = {
       id: pid,
+      routeCap: m.routeCap === true,
+      hideoutCap: m.hideoutCap === true, hideout: null,
       nick,
       ws,
       room,
@@ -368,8 +407,12 @@ function createRoomServer(opts = {}) {
       peers: [...room.peers.values()].filter((p) => p.id !== pid).map(peerPublic),
       annos: annosFor(room),
       quests: questsFor(room),
+      leaderId: room.leaderId, squadRoute: room.squadRoute,
       ...calloutState(room),
     });
+    if (peer.hideoutCap) for (const other of room.peers.values()) {
+      if (other.hideout) send(peer.ws, { t: 'peer-hideout', id: other.id, needs: other.hideout });
+    }
     // A replacement connection sends peer-join without peer-left. Make its
     // snapshot authoritative even when the new connection disabled sharing.
     broadcast(room, { t: 'peer-join', peer: { ...peerPublic(peer), quests: initialQuests, plan: peer.plan } }, pid);
@@ -379,6 +422,7 @@ function createRoomServer(opts = {}) {
   function onMap(peer, m) {
     const map = P.normMap(m.map);
     if (!map || map === peer.map) return;
+    withdrawRoute(peer);
     peer.map = map;
     // 换图 = 上一张图上的定位作废。客户端进新局时本来就把自己的位置/轨迹清掉了，
     // 这里不跟着清的话，队友图上会一直停着一个"旧图上的假点"，图例还会说他在那张图上。
@@ -394,6 +438,7 @@ function createRoomServer(opts = {}) {
    * 少了这条，没在局内（或没识别到新局）的队友屏幕上会一直停着他的旧点。
    */
   function onNewRaid(peer) {
+    withdrawRoute(peer);
     if (!peer.pos && peer.extracts == null) return;
     peer.pos = null;
     delete peer.extracts;
@@ -414,7 +459,7 @@ function createRoomServer(opts = {}) {
     if (!pos) return;
     peer.dropped = 0;
     peer.lastPosAt = now;
-    if (peer.map !== pos.map) delete peer.extracts;
+    if (peer.map !== pos.map) { withdrawRoute(peer); delete peer.extracts; }
     peer.map = pos.map;
     peer.pos = pos;
     peer.lastSeen = now;
@@ -490,6 +535,17 @@ function createRoomServer(opts = {}) {
     broadcast(peer.room, { t: 'peer-quests', id: peer.id, ids, ...(peer.plan ? { plan: peer.plan } : {}) }, peer.id);
   }
 
+  function onHideout(peer, msg) {
+    if (!peer.hideoutCap) return;
+    const needs = P.sanitizeHideoutNeeds(msg.needs);
+    if (msg.needs !== null && !needs) return;
+    if (JSON.stringify(needs) === JSON.stringify(peer.hideout)) return;
+    peer.hideout = needs;
+    for (const other of peer.room.peers.values()) {
+      if (other !== peer && other.hideoutCap) send(other.ws, { t: 'peer-hideout', id: peer.id, needs });
+    }
+  }
+
   function onMessage(ws, raw) {
     const parsed = P.parseFrame(raw, P.LIMITS.FRAME_MAX);
     if (!parsed.ok) {
@@ -519,6 +575,10 @@ function createRoomServer(opts = {}) {
         return onNewRaid(peer);
       case 'anno':
         return onAnno(peer, m);
+      case 'hideout-needs':
+        return onHideout(peer, m);
+      case 'route':
+        return onRoute(peer, m);
       case 'quests':
         return onQuests(peer, m);
       case 'callout':
@@ -535,12 +595,13 @@ function createRoomServer(opts = {}) {
     ws.peer = null;
     if (!peer || !peer.room) return;
     const room = peer.room;
-    peer.room = null;
     if (room.peers.get(peer.id) === peer) {
       removePeer(room, peer);
+      if (!room.peers.size) room.leaderId = null;
       broadcast(room, { t: 'peer-left', id: peer.id });
       log('info', `leave ${short(room.key)} id=${peer.id} 人数=${room.peers.size}`);
     }
+    peer.room = null;
     if (!room.peers.size) scheduleGc(room);
   }
 

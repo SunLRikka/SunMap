@@ -65,7 +65,7 @@ const clickByText = (text) => `(function(){
 
   const texts = await evaluate(ws, TEXTS).catch(() => []);
   const joined = (texts || []).join('|');
-  const wants = ['物品', '弹药', '防具', '钥匙', '藏身处', '制作', '交换', '倒卖', '角色状态', 'BOSS', 'BTR', '收集', '仪式圈', '特质', '来源'];
+  const wants = ['物品', '弹药', '防具', '钥匙', '藏身处', '制作', '交换', '倒卖', '角色状态', 'BOSS', 'BTR', '仓库', '收集', '仪式圈', '特质', '来源'];
   const missing = wants.filter((w) => !joined.includes(w));
   rep.check(`${wants.length} 个页签都在`, missing.length === 0, missing.length ? '缺少: ' + missing.join(',') : wants.join('/'));
 
@@ -130,7 +130,7 @@ const clickByText = (text) => `(function(){
     const ok = await evaluate(ws, clickByText(w)).catch(() => false);
     // 「来源」页是版权说明 + 外链；「仪式圈」正常渲染也就是一句话汇总 + 一张小表。
     // 文案精简后这两个页签天然比别的短，单独放宽；其余页签仍要求真实数据量（不靠废话凑字数）。
-    const minLen = w === '来源' ? 150 : (w === '仪式圈' ? 120 : 400);
+    const minLen = w === '仓库' ? 100 : w === '来源' ? 150 : (w === '仪式圈' ? 120 : 400);
     const readTab = `(function(){
       const t = document.body.innerText || '';
       return { len: t.length, rows: document.querySelectorAll('table tbody tr').length };
@@ -160,6 +160,14 @@ const clickByText = (text) => `(function(){
       await sleep(400);
     }
     if (w === '仪式圈') {
+      rep.check('仪式圈分开说明普通献祭、特殊配方和 6 小时奖励限制', await evaluate(ws, `(() => {
+        const rules = document.querySelector('.ritual-rules');
+        if (!rules) return false;
+        rules.querySelector('summary').click();
+        const rewards = rules.querySelector('.ritual-rewards').textContent;
+        return rules.open && rules.textContent.includes('66 项') && rules.textContent.includes('Labrys') &&
+          ['直流变压器', 'GPS', 'LEDX'].every(label => rewards.includes(label));
+      })()`));
       const ritual = await evaluate(ws, `(() => {
         const selector = 'input[aria-label="调整献祭阈值"]';
         const slider = document.querySelector(selector);

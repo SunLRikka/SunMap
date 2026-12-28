@@ -5,6 +5,7 @@ const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
+const { updateSources, downloadAsset } = require('./update-check');
 
 const RELEASE = Object.freeze({
   version: '1.0.0', size: 11776, assetId: 952813901,
@@ -13,7 +14,7 @@ const RELEASE = Object.freeze({
 const PROJECT = 'SunLRikka/TarkovImeGuard';
 const REPO = 'https://github.com/' + PROJECT;
 
-function createGameImeGuard({ directory, platform = process.platform, launch = spawn, request = fetch,
+function createGameImeGuard({ directory, platform = process.platform, launch = spawn, downloadOptions = async () => ({ acceleration: false }),
   release = RELEASE, log = () => {} }) {
   const folder = path.join(directory, 'optional');
   const file = path.join(folder, 'TarkovImeGuard-' + release.version + '.exe');
@@ -31,27 +32,27 @@ function createGameImeGuard({ directory, platform = process.platform, launch = s
     return { supported: platform === 'win32', installed: await installed(), running: !!child, failed, version: release.version };
   }
 
-  async function fetchRelease() {
-    // 发布页直链会跳转到临时地址，有玩家收到了 HTTP 400。只回退到同一附件的官方 API，
-    // 两条路径均禁用缓存，下游共用随版本固定的长度和摘要校验。
-    const urls = [REPO + '/releases/download/v' + release.version + '/TarkovImeGuard.exe'];
-    if (release.assetId) urls.push('https://api.github.com/repos/' + PROJECT + '/releases/assets/' + release.assetId);
-    const errors = [];
-    for (const url of urls) {
-      try {
-        // 部分网络缓存会复用过期的 GitHub 签名重定向，即使客户端指定了 no-store。
-        const response = await request(url + '?download=' + randomUUID(), { signal: AbortSignal.timeout(15000), cache: 'no-store',
-          headers: { Accept: 'application/octet-stream' } });
-        if (response.ok) return response;
-        log('输入法助手 ' + new URL(url).host + ' HTTP ' + response.status);
-        errors.push('HTTP ' + response.status);
-        await response.body?.cancel?.();
-        if (response.status === 429 || response.headers?.get('Retry-After')) break;
-      } catch (error) {
-        errors.push(error.name === 'TimeoutError' ? '超时' : '网络异常');
+  async function fetchRelease(target) {
+    // 使用更新器的隔离会话、代理、手动重定向及用户启用的镜像。助手有自己固定的发布仓库和摘要。
+    const opts = await downloadOptions();
+    const official = REPO + '/releases/download/v' + release.version + '/TarkovImeGuard.exe';
+    const assetBase = 'https://api.github.com/repos/' + PROJECT + '/releases/assets/';
+    const errors = new Set();
+    for (const source of updateSources(official, opts, release.assetId, assetBase)) {
+      const result = await downloadAsset(source.url, target, {
+        ...opts, mirrorOrigin: source.mirrorOrigin, timeoutMs: 15000,
+        expectedSize: release.size, expectedSha256: release.sha256,
+      });
+      if (result.ok) return;
+      const reason = result.error.replace(/^http-/, 'HTTP ');
+      log('输入法助手 ' + new URL(source.url).host + ' ' + reason);
+      if (result.error === 'sha256-mismatch' || result.error === 'size-mismatch') {
+        throw new Error('助手文件大小或摘要校验失败，未安装');
       }
+      errors.add(reason);
+      if (result.error === 'http-429' || result.retryAfter || result.error === 'cancelled') break;
     }
-    throw new Error('下载失败 ' + [...new Set(errors)].join('、') + '。也可从发布页下载 TarkovImeGuard.exe，点击「从本地导入」。');
+    throw new Error('下载失败 ' + [...errors].join('、') + '。也可从发布页下载 TarkovImeGuard.exe，点击「从本地导入」。');
   }
 
   async function download(localFile) {
@@ -61,20 +62,12 @@ function createGameImeGuard({ directory, platform = process.platform, launch = s
       const info = await fs.lstat(localFile);
       if (!info.isFile() || info.size !== release.size) throw new Error('文件大小不符，请选择 v' + release.version + ' 的 TarkovImeGuard.exe');
     }
-    const response = localFile ? { body: require('node:fs').createReadStream(localFile) } : await fetchRelease();
-    const chunks = [];
-    let size = 0;
-    for await (const chunk of response.body) {
-      size += chunk.length;
-      if (size > release.size) throw new Error('助手文件大小异常');
-      chunks.push(chunk);
-    }
-    const data = Buffer.concat(chunks);
-    if (!valid(data)) throw new Error('助手校验失败，未安装');
     await fs.mkdir(folder, { recursive: true });
-    const temp = file + '.' + randomUUID() + '.part';
+    const temp = file + '.' + randomUUID() + '.tmp';
     try {
-      await fs.writeFile(temp, data, { flag: 'wx' });
+      if (localFile) await fs.copyFile(localFile, temp, fs.constants.COPYFILE_EXCL);
+      else await fetchRelease(temp);
+      if (!valid(await fs.readFile(temp))) throw new Error('助手校验失败，未安装');
       await fs.rename(temp, file);
     } finally {
       await fs.rm(temp, { force: true });

@@ -148,6 +148,7 @@ const { normalizeAccelerator, acceleratorAdvice, OCR_HOTKEY_DEFAULT, MINI_HOTKEY
 const { keyFromCode, shortcutIdentity, eventShortcut, hookKeyMap, useSystemHotkey, createSystemHotkeyGate } = require('./src/game-hotkey-gate');
 const { taskNeedsFor, buildHideoutIndex, hideoutNeedsFor, summarizeNeeds, filterHideoutNeeds, filterTaskNeeds } = require('./src/ocr-needs');
 const { blockedOnFlea, fleaQuote } = require('./renderer/common/flea-market');
+const { hideoutShortages, trackedPeers, peerHideoutDemands } = require('./src/squad-hideout');
 const { peerTaskDemands, taskDemands, fleaAccess } = require('./src/item-demand');
 const { hideoutName } = require('./src/hideout-names');
 const { createHideoutLevelStore } = require('./src/hideout-level-store');
@@ -166,7 +167,8 @@ const { replacementRows } = require('./src/stash-review');
 const { isCurrency, isQuestItem, needsStackQuantity, recognizeStashImage, mergeStashResults } = require('./src/stash-shot');
 const { loadStashItemIcon } = require('./src/stash-shot-icons');
 const { createBackpackPurchaseLookup, cashOffers, purchaseConditions } = require('./src/backpack-purchase');
-const { stashNeedLookup } = require('./src/stash-shot-needs');
+const { stashNeedLookup, isStashContainer } = require('./src/stash-shot-needs');
+const { createStashLayouts, snapshotLayout } = require('./src/stash-layout');
 const { QUEST_INVENTORY_FILENAME, IPC_QUEST_INVENTORY_QUEST, IPC_QUEST_INVENTORY_ADJUST,
   IPC_QUEST_INVENTORY_CHANGED, MODES: INVENTORY_MODES } = require('./src/quest-inventory-contract');
 const { buildUsageIndex, usageFor, groupByMap, mapNamesByKey, KEY_ACQUIRE_NOTES, KEY_ACQUIRE_SPOTS } = require('./src/key-usage');
@@ -191,7 +193,7 @@ try { uiohook = require('uiohook-napi'); } catch (e) { miniLog && miniLog('uioho
 const USER_DATA_FALLBACK = path.join(app.getPath('appData'), 'SunMap');
 const USER_DATA_DIR_NAME = 'SunMap_data';
 /** 不可再生的配置、标注、状态和库存侧文件（Cache 之类可重建） */
-const USER_DATA_KEEP = ['settings.json', 'annotations.json', 'state.json', QUEST_INVENTORY_FILENAME, 'hideout-levels.json', 'hideout-levels-pre-migration.settings.json'];
+const USER_DATA_KEEP = ['settings.json', 'annotations.json', 'state.json', QUEST_INVENTORY_FILENAME, 'stash-layout.json', 'hideout-levels.json', 'hideout-levels-pre-migration.settings.json'];
 
 /**
  * exe 旁边那个数据目录的绝对路径。
@@ -255,6 +257,7 @@ const legacyUserDataDirs = process.env.TAKOV_USER_DATA ? [] : [legacyUserDataDir
   .filter(dir => path.resolve(dir).toLowerCase() !== path.resolve(USER_DATA_DIR).toLowerCase());
 const hideoutLevelStore = createHideoutLevelStore(USER_DATA_DIR);
 const questInventoryStore = createQuestInventoryStore(USER_DATA_DIR);
+const stashLayouts = createStashLayouts(USER_DATA_DIR, message => appLog(message));
 questInventoryStore.prepare({ legacyUserDataDirs });
 // 不移动旧目录，不合并已有设置。指定隔离目录时，来源列表始终为空。
 for (const dir of legacyUserDataDirs) migrateUserData(dir, USER_DATA_DIR);
@@ -1762,6 +1765,13 @@ function adjustQuestInventory(e, request) {
 
 // 仓库识别只读取会话内已收集的截图或用户手动选择的图片。
 let stashPreview = null;
+function stashRecommendations(mode, inventory, taskRows) {
+  return stashNeedLookup({ dump: reqDump, tasks: ensureQuestTasks(mode), mode, inventory, taskRows,
+    done: inventoryDoneIds(mode), completed: inventoryCompletedObjectives(mode), submitted: inventorySubmittedCounts(mode),
+    prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0, faction: settings.questFaction, edition: settings.questEdition,
+    hideoutIndex: hideoutNeedIndex, levels: effectiveHideoutLevels(mode), enabled: settings.stashSellHints !== false,
+    items: econById, keepFood: settings.backpackKeepFood !== false, foodExceptions: settings.backpackFoodExceptions });
+}
 const stashResetEpochs = {};
 let stashShotOwner = null;
 let stashOwnerDestroyed = null;
@@ -1850,11 +1860,8 @@ async function previewStashShot(e, request, batch) {
     const inventorySnapshot = questInventoryStore.read();
     const balances = results.map(result => result.balances).filter(Boolean).at(-1) || null;
     const inventory = inventorySnapshot.byMode[mode];
-    const needs = stashNeedLookup({ dump: reqDump, tasks: ensureQuestTasks(mode), mode, inventory: inventorySnapshot,
-      done: inventoryDoneIds(mode), completed: inventoryCompletedObjectives(mode), submitted: inventorySubmittedCounts(mode),
-      prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0, faction: settings.questFaction, edition: settings.questEdition,
-      hideoutIndex: hideoutNeedIndex, levels: effectiveHideoutLevels(mode), enabled: sellHints });
-    const { matched, unresolved } = mergeStashResults(results);
+    const needs = stashRecommendations(mode, inventorySnapshot);
+    const { matched, unresolved, views } = mergeStashResults(results);
     const rows = matched.map(row => {
       const item = econById?.get(row.itemId);
       const icon = item?.icon || `${row.itemId}-icon.webp`;
@@ -1869,7 +1876,7 @@ async function previewStashShot(e, request, batch) {
     const catalog = [...econById.values()].filter(item => !isCurrency(item) && !isQuestItem(item) && item.name)
       .map(({ id, name, short, nameEn, icon }) => ({ itemId: id, name, short, nameEn, expected: inventory[id], ...needs(id),
         iconUrl: icon ? 'app://data/item-icons/' + icon : '' }));
-    stashPreview = { mode, sender: e.sender, inventory, ids: new Set(catalog.map(item => item.itemId)) };
+    stashPreview = { mode, sender: e.sender, inventory, views, ids: new Set(catalog.map(item => item.itemId)) };
     const saleStatus = !sellHints ? 'off' : needs.ready ? 'ready' : 'unavailable';
     appLog(`[stash] ${mode} 识别 ${rows.length} 种，建议 ${saleStatus}，可卖 ${rows.filter(r => r.canSell && !r.quantityUncertain).length} 种`);
     return { mode, rows, catalog, unresolved, images: files.length, balances, saleStatus,
@@ -1884,7 +1891,9 @@ function confirmStashShot(e, request) {
   if (!stashPreview || stashPreview.mode !== mode || stashPreview.sender !== e.sender || !Array.isArray(request.rows)) throw new Error('识别预览已失效');
   const rows = replacementRows(stashPreview.inventory, questInventoryStore.read().byMode[mode], stashPreview.ids, request.rows);
   const changes = rows.length ? questInventoryStore.setCounts({ mode, rows }) : [];
+  stashLayouts.set(mode, snapshotLayout(stashPreview.views, rows));
   stashPreview = null;
+  if (!changes.length) notifyLibraryCollectionChanged(mode);
   for (const change of changes) notifyInventoryChanged(change);
   return changes;
 }
@@ -1918,6 +1927,7 @@ function notifyInventoryChanged(changed) {
     }
   }
   refreshOcrInventory(changed);
+  if (settings?.room?.shareHideout) scheduleHideoutShare();
 }
 
 function adjustOcrInventory(e, request) {
@@ -2776,7 +2786,6 @@ async function runFetchScript(script, extraArgs = [], timeoutMs = 180000) {
         input = Buffer.from(JSON.stringify(portraits));
       }
     }
-    if (script === 'fetch-economy.js') extraArgs = [...extraArgs, '--wiki-mode=' + state.gameMode];
     const cands = resolveNodeBin();
     let lastReason = '';
     for (let i = 0; i < cands.length; i++) {
@@ -3031,7 +3040,16 @@ function clearGameHotkey(name) {
 function applyGuideHotkeys() {
   for (const [key, flag] of [['guideToggleHotkey', 'guideHidden'], ['guidePresetHotkey', 'guidePresetB']]) {
     const info = applyHotkey(key, settings[key], GUIDE_HOTKEY_DEFAULTS[key], () => {
+      // 攻略图是置顶子窗。来回切换时，先解除短时避让，再重绘原雷达，不能把手动关闭的雷达叫出来。
+      const restoreRadar = flag === 'guideHidden' && settings.miniVisible && settings.miniRadar !== false && miniAlive() && !miniHidden;
+      if (restoreRadar) exemptMiniAvoidance();
       broadcast({ [flag]: !state[flag] });
+      if (restoreRadar) {
+        if (!miniWin.isVisible()) miniWin.showInactive();
+        if (state.guideHidden || !state.miniGuide) miniReassert();
+        miniWin.webContents.invalidate();
+        miniLog('guide toggle: hidden=' + state.guideHidden + ' visible=' + miniWin.isVisible() + ' opacity=' + miniWin.getOpacity());
+      }
       syncSystemHotkeysForForeground();
     });
     broadcast({ [key]: info });
@@ -3274,7 +3292,7 @@ function settingsDefaults() {
     nameSchemes: { active: 'default', schemes: [] },
     showHostCallouts: true,
     showOperations: false,
-    f3Display: { primary: 'avg24', easyFir: true, peers: false }, questEdition: '', questFaction: '',
+    f3Display: { primary: 'avg24', easyFir: true, peers: false, peerHideout: false }, questEdition: '', questFaction: '',
     profitableConversionHints: true,
     gameModeDefaultRev: 0,      // 老存档一次性迁移标记（见 loadSettings），别删
     markerScale: 0.5,           // 标记大小乘数
@@ -3321,7 +3339,7 @@ function settingsDefaults() {
       'loot:safe': true, 'loot:shturmans-stash': false,
       loose: false, extract_pmc: true,
       lock: true, btrStop: true,
-      'quest:zone': true, 'quest:spot': true,
+      'quest:zone': true, 'quest:spot': true, 'quest:mine': true,
       player: true, trail: true, anno: true,
       'season:finances': false, 'season:project': false,
       'loot:cash-register': false, 'loot:plastic-suitcase': false,
@@ -3408,6 +3426,7 @@ function settingsDefaults() {
       peerId: '',               // 身份标识（自动生成，用来固定颜色与图例开关）
       sharePos: true,           // 共享我的定位
       shareAnno: true,          // 共享我的标注
+      shareHideout: false,
       shareQuests: true,        // 共享我勾选的任务（服务端支持能力协商时才发）
     },
   };
@@ -3892,7 +3911,7 @@ function envFields() {
 
 function broadcast(patch) {
   const mapChanged = Object.hasOwn(patch, 'mapId') && patch.mapId !== state.mapId;
-  if (mapChanged) { resetQuestPlan(); patch = { ...patch, localRoute: null }; }
+  if (mapChanged) { switchQuestPlan(patch.mapId); patch = { ...patch, localRoute: null }; }
   // 转生重置和新日志快照一起送达，但后续状态广播不能重复清空进度。
   const { questReset, ...nextState } = patch;
   Object.assign(state, nextState);
@@ -3909,7 +3928,9 @@ function broadcast(patch) {
   if (room && Object.prototype.hasOwnProperty.call(patch, 'mapId')) room.setMap(state.mapId);
   if (room && (mapChanged || Object.hasOwn(patch, 'raidExtracts'))) pushRaidContext();
   if (room && mapChanged) pushQuests();
+  room?.syncRoute?.(state.localRoute, settings?.privateQuests);
   const roomSnap = room ? room.snapshot() : null;
+  const leaderRoute = room?.followedRoute?.(state.mapId);
   for (const win of BrowserWindow.getAllWindows()) {
     if (win.isDestroyed()) continue;
     win.guideCard?.update();
@@ -3936,6 +3957,7 @@ function broadcast(patch) {
     const payload = withConfig
       ? { ...state, config: settings, room: roomSnap, displays, ...envFields() }
       : { ...state, room: roomSnap, displays, ...envFields() };
+    if (leaderRoute) payload.localRoute = payload.leaderRoute = leaderRoute;
     if (withConfig) configSentTo.add(wc);
     wc.send('state', questReset ? { ...payload, questReset } : payload);
   }
@@ -4398,19 +4420,28 @@ let goonAlertedRaid = false;
 // 上一次提醒过的图（用户 2026-11-22：连续开好几把同一张图，不要反复弹）。
 // 换一张图才清掉 —— 他换图了说明这是新的判断对象。
 let goonLastMapKey = null;
-const GOON_TTL = 5 * 60 * 1000;   // 上报 5 分钟内不重复抓
-
-/** 拉一次（带 5 分钟缓存）。失败保留旧数据，返回里带 error 供排查 */
+// 普通切图只读缓存。进局提醒和手动查询共用一个请求，连点也不能绕过站点的冷却时间。
+let pendingGoon;
 async function refreshGoon(force = false) {
-  if (!force && Date.now() - goonCache.at < GOON_TTL && goonCache.reports.length) return goonCache;
-  try {
-    const reports = await fetchGoonReports();
-    goonCache = { at: Date.now(), reports, error: null };
-    appLog(`[goon] 上报已更新：${reports.length} 条（本地+线上）`);
-  } catch (e) {
-    goonCache = { ...goonCache, at: Date.now(), error: (e && e.message) || String(e) };
-    appLog(`[goon] 拉取失败：${goonCache.error}`);
+  if (VERIFY_QUIET) return goonCache;
+  if (Date.now() < settings?.goonCooldownUntil) {
+    return { ...goonCache, error: '中文 Wiki 限流，已暂停查询' };
   }
+  if (Date.now() - goonCache.at < (force ? 60_000 : 30 * 60_000)) return goonCache;
+  if (!pendingGoon) {
+    pendingGoon = fetchGoonReports().then(reports => {
+      goonCache = { at: Date.now(), reports, error: null };
+      appLog('[goon] 上报已更新：' + reports.length + ' 条（本地+线上）');
+    }).catch(e => {
+      if (e.cooldownMs) {
+        settings.goonCooldownUntil = Date.now() + e.cooldownMs;
+        saveSettings();
+      }
+      goonCache = { ...goonCache, at: Date.now(), error: e.message || String(e) };
+      appLog('[goon] 拉取失败：' + goonCache.error);
+    }).finally(() => { pendingGoon = null; });
+  }
+  await pendingGoon;
   return goonCache;
 }
 
@@ -4440,7 +4471,8 @@ function maybeGoonAlert(mapKey, mapName, evTs) {
   }
   goonBusy = true;
   refreshGoon().then((c) => {
-    const a = pickGoonAlert(c.reports, mapKey);
+    if (c.error || !c.at || state.mapKey !== mapKey || state.gameMode !== 'pve') return;
+    const a = pickGoonAlert(c.reports, mapKey, { ageMs: Date.now() - c.at });
     if (!a.hit) {
       appLog(`[goon] ${mapName}：最近 ${a.recent.length} 次上报里没有这张图，不提醒`);
       return;
@@ -4555,6 +4587,7 @@ function resumeRaidPlan(identity, ts) {
   if (saved) {
     questPlan = saved.plan;
     state.routeResume = saved.route || null;
+    if (saved.route) state.trackedMembers = saved.route.members;
     state.questEpoch++;
     state.questSkipped = questPlan?.hidden || [];
     state.questCarried = questPlan?.carried || [];
@@ -4611,7 +4644,7 @@ setInterval(() => {
     return;
   }
   if (raidClock.check(now, settings.raidWarningMode, {
-    ...state, showPveCoopExtracts: settings.showPveCoopExtracts, extractPreferences: settings.extractPreferences,
+    ...state, localRoute: room?.followedRoute(state.mapId) || state.localRoute, showPveCoopExtracts: settings.showPveCoopExtracts, extractPreferences: settings.extractPreferences,
   }, mapsData.getById(state.raidMapId), settings.routeFaction)) {
     broadcast({ raidWarning: now });
     shell.beep();
@@ -4652,8 +4685,9 @@ function applyRaidLogEvent(ev) {
   if (ev.type === 'game-started' && enteredMap && Number.isFinite(ev.ts)
       && Math.abs(Date.now() - ev.ts) < 60_000) {
     screenshotConfirmedRaid = raidSeenAt;
-    screenshotTrigger.sync();
-    raidExtractCapture.opening(ev.ts);
+    const pending = raidExtractCapture.opening(ev.ts);
+    if (pending) screenshotTrigger.prioritizeOpening(ev.ts, pending);
+    else screenshotTrigger.sync();
   }
   feedRaidAlerts(ev);
   feedAutoShow(ev);
@@ -4661,6 +4695,8 @@ function applyRaidLogEvent(ev) {
     stopClock();
     backpackHud.close();
     raidPreflight.reset();
+    // newRaid 清理队友定位时可能同步触发广播，先撤掉队长上一局的路线。
+    state.localRoute = null;
     room?.newRaid(ev.ts || Date.now());
     broadcast(endRaidPatch(state, settings.keepRaidTrail, Date.now()));
   }
@@ -4737,7 +4773,14 @@ function applyRaidLogEvent(ev) {
       broadcast({ raidRole: ev.raidRole, ...(ev.raidRole === 'scav' && { preflight: null, localRoute: null }) });
     }
   }
-  if (ev.type === 'raid-role') return;
+  // 角色行可能晚于场景。PMC 一旦确认就把待核对的清单发送出去，不能等下一条进场日志。
+  if (ev.type === 'raid-role') {
+    if (state.raidRole === 'pmc' && raidPreflightReady) {
+      const preflight = raidPreflight.feed(ev, state.raidMapId);
+      if (preflight && preflight !== state.preflight) broadcast({ preflight });
+    }
+    return;
+  }
 
   // 进图行 = 新一局（或过图）：上一局的玩家位置与轨迹都不再适用，
   // 否则新局一开始就会在图上留一条上一局的假路线，并且玩家箭头停在旧位置。
@@ -4748,7 +4791,7 @@ function applyRaidLogEvent(ev) {
     if (had) appLog(`new raid (${ev.bundle || ev.raidCode || ev.type}): 清空轨迹 ${state.trail.length} 点 + 玩家位置`);
     broadcast({
       trail: [], position: null, quaternion: null, headingDeg: null,
-      positionAt: null, lastFile: null, floor: 'auto',
+      positionAt: null, lastFile: null, floor: 'auto', localRoute: null,
     });
     // 队友上一局留下的位置同样作废（同一张图开新局时最明显）：
     // 本机先清掉"进新局之前收到的"那些点，再告诉服务端清掉我那份并广播给其他人。
@@ -6734,7 +6777,7 @@ function allEffectiveLevels() {
   return Object.fromEntries(Object.entries(modes).map(([mode, levels]) => [mode, effectiveLevels(levels, settings)]));
 }
 
-function libraryCollectionState(event) {
+function libraryCollectionState(event, withLayout = false) {
   verifyLibrarySender(event);
   const mode = currentGameMode();
   const inventory = questInventoryStore.read();
@@ -6745,14 +6788,19 @@ function libraryCollectionState(event) {
   planTaskNeeds(taskNeeds, ensureQuestTasks(), { done: inventoryDoneIds(mode),
     checked: settings.quests?.byMode?.[mode]?.checked, faction: profileKey(settings, mode).faction }, settings);
   ensureEconIndex();
+  const needs = withLayout === true ? stashRecommendations(mode, inventory, taskNeeds) : null;
   const stashRows = Object.entries(inventory.byMode[mode]).flatMap(([id, { total, fir }]) => {
     const item = econById?.get(id);
     if (isCurrency(item || { id })) return [];
     const unitPrice = stashUnitValue(item, mode);
     return [{ id, name: item?.name || id, total, fir, unitPrice,
+      ...(needs && item ? { ...needs(id), container: isStashContainer(item) } : {}),
       subtotal: stashSubtotal(unitPrice, total), stackCount: needsStackQuantity(item || {}) ? total : null }];
   });
-  return { mode, inventory, taskNeeds, stashRows, pmcLevel: settings.playerStatusByMode?.[mode]?.pmcLevel ?? null,
+  return { mode, inventory, taskNeeds, stashRows,
+    ...(needs ? { layout: stashLayouts.get(mode, inventory.byMode[mode]), sellFirst: settings.stashSellFirst !== false,
+      saleStatus: settings.stashSellHints === false ? 'off' : needs.ready ? 'ready' : 'unavailable' } : {}),
+    pmcLevel: settings.playerStatusByMode?.[mode]?.pmcLevel ?? null,
     stashBalances: settings.stashBalancesByMode?.[mode] || null,
     hideoutLevels: allEffectiveLevels(), stashLocked: stashLocked(settings),
     collectionResetByMode: settings.collectionResetByMode,
@@ -6775,6 +6823,7 @@ function libraryCollectionAdjust(event, request) {
 }
 
 function notifyLibraryCollectionChanged(...args) {
+  if (settings?.room?.shareHideout) scheduleHideoutShare();
   if (libraryWin && !libraryWin.isDestroyed()) libraryWin.webContents.send('library:collection-changed', ...args);
 }
 
@@ -7217,7 +7266,8 @@ const raidExtractCapture = createRaidExtractCapture({
     if (!inRaid && raidSeen) return null;
     const mapId = inRaid ? state.raidMapId : state.mapId;
     return mapId ? { mapId, startedAt: raidSeenAt, session: raidSession,
-      auto: !!(inRaid && settings.experimentalScreenshot && settings.experimentalScreenshotConsent && raidSession && !priceBlocksScreenshots()),
+      auto: !!(inRaid && screenshotConfirmedRaid === raidSeenAt && settings.experimentalScreenshot &&
+        settings.experimentalScreenshotConsent && raidSession && !priceBlocksScreenshots()),
       directory: settings.screenshotsPath, shotWindowSec: settings.raidShotWindowSec, fallback: !inRaid } : null;
   },
   getExtracts: mapId => mapsData.getById(mapId)?.extracts,
@@ -7335,7 +7385,9 @@ function showOcrPriceWin(payload) {
   if (payload.itemId && payload.needs) {
     const needs = { ...payload.needs };
     if (display.inventory === false) { delete needs.inventory; delete needs.inventoryUnavailable; }
-    const peerRows = display.peers === true ? peerTaskDemands(ensureQuestTasks(payload.mode), payload.itemId, room?.snapshot(), display) : [];
+    const selected = display.peers || display.peerHideout ? trackedPeers(room?.snapshot(), state.trackedMembers) : null;
+    const peerRows = display.peers === true ? peerTaskDemands(ensureQuestTasks(payload.mode), payload.itemId, selected, display) : [];
+    if (display.peerHideout === true) peerRows.push(...peerHideoutDemands(payload.itemId, payload.mode, selected, room?.peerHideouts, display));
     needs.rows = [...peerRows, ...needs.rows.filter(r => !r.peer && (display.personal !== false || r.kind !== 'task'))];
     payload = { ...payload, needs };
   }
@@ -7593,8 +7645,8 @@ function ocrPriceHtml() {
             r = { ...r, category: 'key', fir: false, anyItem: null };
           }
           var link = r.questId || r.moduleId;
-          var tag = r.peer ? '队友' : r.anyItem ? '任意：' + esc(r.anyItem.label) : ({pool:'候选',key:'钥匙'})[r.category] || (r.kind === 'task' ? '任务' : '藏身处');
-          var count = r.category !== 'key' && Number.isSafeInteger(r.count) && r.count > 0 ? (r.peer ? ' · 目标 ×' : ' ×') + r.count : '';
+          var tag = r.category === 'peerHideout' ? '队友设施' : r.peer ? '队友' : r.anyItem ? '任意：' + esc(r.anyItem.label) : ({pool:'候选',key:'钥匙'})[r.category] || (r.kind === 'task' ? '任务' : '藏身处');
+          var count = r.category !== 'key' && Number.isSafeInteger(r.count) && r.count > 0 ? (r.category === 'peerHideout' ? (r.known ? ' · 缺 ×' : ' · 需 ×') : r.peer ? ' · 目标 ×' : ' ×') + r.count : '';
           var gap = r.minRemainingPrereqs > 0 ? '<span class="need-pill" title="还需完成 ' +
             r.minRemainingPrereqs + ' 个前置任务">差' + r.minRemainingPrereqs + '前置</span>' : '';
           var fir = r.fir ? '<span class="need-pill fir" title="必须带√，例如从战局带出或制作">带√</span>' : '';
@@ -8415,6 +8467,15 @@ function setupIpc() {
     return playerProgressContext(mode);
   });
   ipcMain.handle('library:collection-state', libraryCollectionState);
+  ipcMain.handle('library:stash-link', (event, request) => {
+    verifyLibrarySender(event);
+    const mode = currentGameMode();
+    if (request?.mode !== mode) throw new Error('游戏模式已切换');
+    ensureEconIndex();
+    const stock = questInventoryStore.read().byMode[mode];
+    stashLayouts.link(mode, request, id => stock[id]?.total > 0 && isStashContainer(econById?.get(id)));
+    notifyLibraryCollectionChanged(mode);
+  });
   ipcMain.handle('library:collection-adjust', libraryCollectionAdjust);
   ipcMain.handle('library:stash-stack', (event, { mode, itemId, total, expected } = {}) => {
     verifyLibrarySender(event);
@@ -8503,7 +8564,11 @@ function setupIpc() {
   // 初次加载也要带上房间快照（broadcast 里就带着它）。
   // 少这一口的话，窗口刚打开/刷新时如果已经在房间里，顶栏胶囊和设置页的提示行
   // 要等到"下一个状态事件"才会出现 —— 队友不动、你也不按截图键，那就一直空着。
-  ipcMain.handle('state:get', () => ({ ...state, config: settings, room: room ? room.snapshot() : null, ...envFields() }));
+  ipcMain.handle('state:get', () => {
+    const leaderRoute = room?.followedRoute(state.mapId);
+    return { ...state, config: settings, room: room ? room.snapshot() : null, ...envFields(),
+      ...(leaderRoute && { localRoute: leaderRoute, leaderRoute }) };
+  });
   ipcMain.handle('config:get', () => settings);
   function requireImeSettings(event) {
     if (event.sender !== mainWin?.webContents || event.senderFrame !== event.sender.mainFrame ||
@@ -8922,6 +8987,11 @@ function setupIpc() {
     return st;
   });
   // 我画的标注 -> 房间（渲染层只在"增/删"时发一条，不做全量同步）
+  ipcMain.handle('room:route', (event, op, target) => {
+    if (event.sender !== mainWin?.webContents && event.sender !== bigmapWin?.webContents) return false;
+    if (op === 'claim' && settings.privateQuests) return false;
+    return room?.routeControl(op, target) ?? false;
+  });
   ipcMain.handle('room:callout', (e, scope, request) => {
     if (e.sender !== mainWin?.webContents || e.senderFrame !== e.sender.mainFrame ||
         e.senderFrame?.url !== 'app://renderer/map.html') return false;
@@ -8971,7 +9041,8 @@ function setupIpc() {
       else send();
       appLog(`[goto] ${detail.name} (${Math.round(x)}, ${Math.round(z)})`);
     }
-    return state;
+    const leaderRoute = room?.followedRoute(state.mapId);
+    return { ...state, room: room?.snapshot() || null, ...(leaderRoute && { localRoute: leaderRoute, leaderRoute }) };
   });
   ipcMain.handle('floor:set', (_e, floor) => { broadcast({ floor }); return state; });
   // 右键标点：主窗口是发起方，写进 state 再广播 —— 雷达窗口会拿到同一个点，
@@ -9014,9 +9085,9 @@ function setupIpc() {
     return info;
   });
   ipcMain.handle('mini:resize-by', (_e, deltaY) => resizeMiniBy(deltaY));
-  // 主界面「三狗报告」按钮：强制拉一次（不走 5 分钟缓存），把原始上报交给渲染层
+  // 切换地图只读缓存，手动查询也遵守站点冷却时间。
   ipcMain.handle('goon:reports', async (_e, force = true) => {
-    const c = await refreshGoon(force !== false);
+    const c = force === false ? goonCache : await refreshGoon(true);
     // 用当前显示的地图算一遍命中（弹窗里要标黄"你这张图"那几行）。
     // 手动查看不弹提醒、不写 goonAlertedRaid —— 用户只是点了下按钮，不代表在匹配。
     const cur = state.mapId ? mapsData.getById(state.mapId) : null;
@@ -9178,6 +9249,7 @@ function setupIpc() {
       try {
         if (newPrestige || clearCollected || resources.inventory === true) {
           questInventoryStore.reset(mode);
+          stashLayouts.set(mode, null);
           if (stashPreview?.mode === mode) stashPreview = null;
           stashResetEpochs[mode] = (stashResetEpochs[mode] || 0) + 1;
           if (!clearCollected) settings.stashBalancesByMode = { ...settings.stashBalancesByMode, [mode]: null };
@@ -9418,6 +9490,9 @@ function setupIpc() {
         typeof data.enabled !== 'boolean' || typeof data.exitOnly !== 'boolean') return false;
     const route = sanitizeRouteResume(data, state.mapId);
     if (!route) return false;
+    const changedMembers = JSON.stringify(state.trackedMembers) !== JSON.stringify(route.members);
+    state.trackedMembers = route.members;
+    if (changedMembers && (settings.f3Display?.peers || settings.f3Display?.peerHideout)) refreshOcrConversion();
     settings.routeTracking = { enabled: data.enabled, exitOnly: data.exitOnly, tasksOnly: !data.exitOnly && route.end === 'none' };
     if (state.mapId === state.raidMapId) {
       state.routeResume = route;
@@ -9457,17 +9532,25 @@ let shotWatcher = null;
 
 // 第一次手动截图前，游戏可能还没建目录。先建目录再开始监听，避免错过第一张。
 const gameInputActivity = createInputActivity();
+// 助手与更新器同用一套下载实现，分开会话，避免刷新系统代理时断开进行中的更新。
+const imeTransport = updateCheck.createUpdateTransport(
+  () => session.fromPartition('sunmap-ime-download', { cache: false }),
+  options => net.request(options),
+);
 const gameImeGuard = createGameImeGuard({
   directory: USER_DATA_DIR, log: appLog,
-  // 使用与浏览器一致的系统证书和代理，下载公开发布包不带登录信息。
-  request: (url, options) => net.fetch(url, { ...options, credentials: 'omit' }),
+  downloadOptions: async () => ({
+    ...await imeTransport(settings.updateProxyMode, settings.updateProxyAddress),
+    acceleration: settings.updateAcceleration !== false,
+    customMirror: settings.updateCustomMirror, mirrors: settings.updateMirrors,
+  }),
 });
 let gameInputHealthTimer = null;
 let pendingInputHealth = null;
 let inputActivityNotice = null;
 const screenshotTrigger = createScreenshotTrigger({
   getContext() {
-    if (process.platform !== 'win32' || reallyQuit || !settings?.experimentalScreenshot
+    if (process.platform !== 'win32' || reallyQuit || !settings?.experimentalScreenshot || !settings.experimentalScreenshotConsent
         || !enteredMap || !inRaidNow() || screenshotConfirmedRaid !== raidSeenAt
         || !state.raidMapId || !raidSession || questShot || priceBlocksScreenshots()
         || state.logWatcherStatus?.state !== 'watching') return null;
@@ -9668,8 +9751,27 @@ function inRaidNow() {
 // ---------------------------------------------------------------------------
 let room = null;
 let questPlan = null;
+// 查看其他地图不是换局。每张图的已带数量、代带和参与状态独立保留，不跨图抵扣。
+const plansByMap = new Map();
+function switchQuestPlan(target) {
+  if (state.mapId) {
+    if (questPlan || state.routeResume) plansByMap.set(state.mapId, { plan: questPlan, route: state.routeResume });
+    else plansByMap.delete(state.mapId);
+  }
+  const saved = plansByMap.get(target);
+  plansByMap.delete(target);
+  state.questEpoch++;
+  state.localRoute = state.miniGuide = null;
+  state.routeResume = saved?.route || null;
+  questPlan = saved?.plan || null;
+  state.questSkipped = questPlan?.hidden || [];
+  state.questCarried = questPlan?.carried || [];
+}
+
 function resetQuestPlan() {
-  // 主动换图、换房间或重置档案时作废本局备份。日志暂时退回菜单时已分离战局编号，
+  plansByMap.clear();
+  delete state.trackedMembers;
+  // 换房间或重置档案时作废本局备份。日志暂时退回菜单时已分离战局编号，
   // 保留备份供同一服务器战局重连，其他战局的编号无法命中。
   forgetRaidPlan();
   state.questEpoch++;
@@ -9687,6 +9789,7 @@ function syncRoom() {
   if (!room) {
     room = new RoomClient({
       onState: () => broadcast({ roomAt: Date.now() }),
+      onHideout: () => { if (settings?.f3Display?.peerHideout) refreshOcrConversion(); },
       onLog: (msg) => appLog(`[room] ${msg}`),
       onOnline: () => {
         // 刚进房（含重连）：把"我在哪张图"和最近一次定位补一遍，队友不用等下一次换图/截图。
@@ -9756,6 +9859,26 @@ function pushPosition() {
   });
 }
 
+// 连续核对几百件物品时只在最后一次修改后汇总。旧服和默认关闭时不读库存。
+let hideoutShareTimer;
+function scheduleHideoutShare() {
+  clearTimeout(hideoutShareTimer);
+  const enabled = () => settings?.room?.shareHideout && room?.state.status === 'online' && room.state.caps.includes('hideout-needs');
+  if (!enabled()) return;
+  hideoutShareTimer = setTimeout(() => {
+    if (!enabled()) return;
+    try {
+      const mode = currentGameMode();
+      ensureNeedsIndex();
+      room.sendHideout(hideoutShortages(mode, hideoutNeedIndex, effectiveHideoutLevels(mode), questInventoryStore.read().byMode[mode]));
+    } catch (error) {
+      room.sendHideout(null);
+      appLog('[room] 藏身处需求暂不可用：' + error.message);
+    }
+  }, 250);
+  hideoutShareTimer.unref();
+}
+
 /**
  * 把"我勾选的任务"推给房间（整份覆盖）。
  * 勾选状态存在 settings.quests.byMode[模式].checked 里，渲染层每次改动都会 config:set 回来，
@@ -9765,6 +9888,7 @@ function pushPosition() {
 let blockedQuestObjectives;
 function pushQuests() {
   if (!room || !settings) return;
+  if (settings.room?.shareHideout) scheduleHideoutShare();
   // 发送空快照同时覆盖在线队友与重连缓存，接收队友的任务仍由房间共享控制。
   if (settings.privateQuests) return room.sendQuests([], null);
   const progress = questSlice(settings, currentGameMode());
@@ -10753,6 +10877,7 @@ app.on('window-all-closed', () => {
 
 // 窗口 close 仍可能在 before-quit 后记下最后的位置。
 app.on('will-quit', flushSettingsSync);
+app.on('will-quit', stashLayouts.flush);
 app.on('before-quit', () => {
   reallyQuit = true;
   destroyAppTray();

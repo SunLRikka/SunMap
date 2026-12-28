@@ -209,6 +209,7 @@ const EMPTY_STATE = () => ({
                       //   画不画由渲染层按"owner 在不在场"过滤，见 renderer/common/room.js）
   quests: {},         // peerId -> [任务 id]（只含别人的勾选；服务端支持才非空）
   hostId: null,
+  leaderId: null, squadRoute: null, followLeader: true,
   callouts: [],       // 仅当前连接的房主报点
   calloutScope: null, // 每次取得房主身份换令牌，拒绝旧对话框发来的分享
   caps: [],           // 服务端声明的能力（含 'quests' 才会共享勾选的任务）
@@ -227,6 +228,9 @@ class RoomClient {
    */
   constructor(opts = {}) {
     this.onState = opts.onState || (() => {});
+    this.onHideout = opts.onHideout || (() => {});
+    this.peerHideouts = new Map();
+    this.sentHideout = null;
     this.onLog = opts.onLog || (() => {});
     this.now = opts.now || (() => Date.now());
     this.WebSocketImpl = opts.WebSocketImpl || require('ws');
@@ -262,7 +266,10 @@ class RoomClient {
       this.send({ t: 'quests', ids: [] });
       this.lastQuestsSent = null;
     }
+    if (prev?.shareHideout && !next.shareHideout) this.sendHideout(null);
     this.cfg = next;
+    if (prev && !sameTarget(prev, next)) this.state.followLeader = true;
+    if ((!next.sharePos || !next.shareQuests) && this.state.leaderId) this.syncRoute(null);
     if (prev?.shareQuests && !next.shareQuests && this.state.status === 'online') this.emit();
     this.state.enabled = next.enabled;
     if (!next.enabled) {
@@ -296,6 +303,9 @@ class RoomClient {
       this.ws = null;
       detachSocket(old);
     }
+    this.resetHideouts();
+    this.routeReady = false;
+    this.lastRouteSent = null;
     const { wsUrl } = this.cfg.server;
     this.setState({ status: this.state.attempts ? 'reconnecting' : 'connecting', error: null, server: { ...this.cfg.server }, hostId: null, callouts: [], calloutScope: null });
     this.onLog(`连接房间 ${wsUrl}`);
@@ -336,6 +346,7 @@ class RoomClient {
 
   disconnect(reason = '主动断开') {
     this.stopTimers();
+    this.resetHideouts();
     this.closedByUs = true;
     if (this.ws) {
       const old = this.ws;
@@ -354,6 +365,7 @@ class RoomClient {
     if (!map || map === this.myMap) return;
     const changedMaps = this.myMap != null;
     this.myMap = map;
+    this.lastRouteSent = null;
     this.cancelPendingPosition();
     if (this.state.status === 'online') this.send({ t: 'map', map });
     if (changedMaps) this.setRaidContext({ extracts: null });
@@ -382,6 +394,7 @@ class RoomClient {
       clearedContext = true;
       return patchRaidContext(peer, { extracts: null });
     });
+    this.lastRouteSent = null;
     if (this.state.status === 'online') this.send({ t: 'newraid' });
     this.setRaidContext({ extracts: null });
     if (dropped || clearedContext) this.emit();
@@ -536,6 +549,62 @@ class RoomClient {
     this.state.callouts = [...byId.values()];
   }
 
+  resetHideouts() {
+    this.sentHideout = null;
+    if (!this.peerHideouts.size) return;
+    this.peerHideouts.clear();
+    this.onHideout();
+  }
+
+  sendHideout(data) {
+    if (this.state.status !== 'online' || !this.state.caps.includes('hideout-needs')) return false;
+    const needs = this.cfg.shareHideout ? P.sanitizeHideoutNeeds(data) : null;
+    const key = needs && JSON.stringify(needs);
+    if (key === this.sentHideout || !this.send({ t:'hideout-needs', needs })) return false;
+    this.sentHideout = key;
+    return true;
+  }
+
+  readRoute(msg) {
+    const id = typeof msg.leaderId === 'string' && /^[A-Za-z0-9_-]{4,40}$/.test(msg.leaderId) ? msg.leaderId : null;
+    if (id !== this.state.leaderId) this.lastRouteSent = null;
+    this.state.leaderId = id;
+    this.state.squadRoute = id && P.normalizeLocalRoute(msg.squadRoute, msg.squadRoute?.mapId);
+  }
+
+  routeControl(op, target) {
+    const { status, caps, leaderId, self } = this.state;
+    if (status !== 'online' || !caps.includes('route-leader')) return false;
+    if (op === 'follow' && typeof target === 'boolean') {
+      this.setState({ followLeader: target });
+      return true;
+    }
+    if (op === 'claim' && !leaderId && this.cfg.sharePos && this.cfg.shareQuests)
+      return this.send({ t: 'route', op });
+    if (op === 'transfer' && leaderId && target !== leaderId &&
+        (target === self?.id || this.state.peers.some(p => p.id === target && p.routeCap)))
+      return this.send({ t: 'route', op, target });
+    return false;
+  }
+
+  // 只上传本机产生的路线。跟随路线不写入本机路线或恢复存档，移交队长时不会回传旧线。
+  syncRoute(local, privateQuests = false) {
+    const { status, caps, leaderId, self } = this.state;
+    if (!this.routeReady || status !== 'online' || !caps.includes('route-leader') || !leaderId || leaderId !== self?.id) return false;
+    let route = this.cfg.sharePos && this.cfg.shareQuests && !privateQuests ? P.normalizeLocalRoute(local, this.myMap) : null;
+    if (route && Buffer.byteLength(JSON.stringify(route)) > P.LIMITS.FRAME_MAX - 256) route = null;
+    const key = route && JSON.stringify(route);
+    if (key === this.lastRouteSent || !this.send({ t: 'route', op: 'set', route })) return false;
+    this.lastRouteSent = key;
+    return true;
+  }
+
+  followedRoute(mapId) {
+    const { status, leaderId, self, followLeader, squadRoute, caps } = this.state;
+    return status === 'online' && caps.includes('route-leader') && leaderId && self?.id !== leaderId &&
+      followLeader && squadRoute?.mapId === mapId ? squadRoute : null;
+  }
+
   snapshot() {
     return {
       ...this.state,
@@ -595,6 +664,7 @@ class RoomClient {
       room: this.cfg.roomKey,
       nick: this.cfg.nick,
       pid: this.cfg.peerId,
+      routeCap: true, hideoutCap: true,
       ver: this.cfg.ver,
       ...(quests.length ? { quests } : {}),
       ...(this.cfg.shareQuests && this.myPlan ? { plan: this.myPlan } : {}),
@@ -611,6 +681,7 @@ class RoomClient {
     this.setState({ status: 'online', error: null, onlineSince: this.now() });
     this.startPing();
     if (this.myMap) this.send({ t: 'map', map: this.myMap });
+    this.routeReady = true;
     this.flushRaidContext();
     // 刚进房：把"我勾选的任务"整份发一遍（caps 里没有 quests 的服务端会自动跳过）
     this.lastQuestsSent = null;
@@ -657,8 +728,24 @@ class RoomClient {
         this.state.quests = welcomePeerQuests(this.state.peers, m.quests, this.state.self?.id);
         this.state.calloutScope = null;
         this.readCallouts(this.state.caps.includes('callouts') ? m : {});
+        this.readRoute(this.state.caps.includes('route-leader') ? m : {});
         this.onHello();
         this.onLog(`已在房间里：${(m.peers || []).length} 个队友，${countAnnos(m.annos)} 笔标注${this.state.caps.includes('quests') ? '，服务端支持共享勾选任务' : ''}`);
+        this.emit();
+        return;
+      }
+      case 'peer-hideout': {
+        if (this.state.status !== 'online' || !this.state.caps.includes('hideout-needs') ||
+            !this.state.peers.some(p => p.id === m.id)) return;
+        const needs = P.sanitizeHideoutNeeds(m.needs);
+        if (needs) this.peerHideouts.set(m.id, needs);
+        else this.peerHideouts.delete(m.id);
+        this.onHideout();
+        return;
+      }
+      case 'room-route': {
+        if (this.state.status !== 'online' || !this.state.caps.includes('route-leader')) return;
+        this.readRoute(m);
         this.emit();
         return;
       }
@@ -671,6 +758,7 @@ class RoomClient {
       case 'peer-join': {
         const p = m.peer || {};
         if (!p.id || p.id === (this.state.self && this.state.self.id)) return;
+        if (this.peerHideouts.delete(p.id)) this.onHideout();
         const known = this.state.peers.find(peer => peer.id === p.id);
         const joined = normalizePeer(p, this.now());
         if (!Object.hasOwn(p, 'plan') && known?.plan) joined.plan = known.plan;
@@ -684,6 +772,7 @@ class RoomClient {
         return;
       }
       case 'peer-left': {
+        if (this.peerHideouts.delete(m.id)) this.onHideout();
         const before = this.state.peers.length;
         this.state.peers = this.state.peers.filter((x) => x.id !== m.id);
         // 勾选任务直接清掉：他下次进房会把自己的勾选整份重发（onHello -> flushQuests），
@@ -777,6 +866,7 @@ class RoomClient {
   }
 
   onClose(code, reason) {
+    this.resetHideouts();
     this.stopTimers();
     if (this.closedByUs) return;
     const why = `连接断开（code=${code}${reason ? ` ${reason}` : ''}）`;
@@ -787,7 +877,7 @@ class RoomClient {
     }
     this.state.attempts += 1;
     const delay = backoffDelay(this.state.attempts - 1);
-    this.setState({ status: 'reconnecting', error: null, peers: [], annos: {}, quests: {}, caps: [], hostId: null, callouts: [], calloutScope: null });
+    this.setState({ status: 'reconnecting', error: null, peers: [], annos: {}, quests: {}, caps: [], leaderId: null, squadRoute: null, hostId: null, callouts: [], calloutScope: null });
     this.onLog(`${why}，${Math.round(delay / 1000)}s 后重连（第 ${this.state.attempts} 次）`);
     this.timers.reconnect = setTimeout(() => {
       this.timers.reconnect = null;
@@ -836,6 +926,7 @@ function normalizeConfig(raw) {
     sharePos: cfg.sharePos !== false,
     shareAnno: cfg.shareAnno !== false,
     shareQuests: cfg.shareQuests !== false,
+    shareHideout: cfg.shareHideout === true,
     ver: cfg.ver || null,
   };
 }
@@ -860,6 +951,7 @@ function sameTarget(a, b) {
 
 function normalizePeer(p, at) {
   const peer = { id: p.id, nick: p.nick, map: p.map || null, pos: p.pos || null, at, quests: sanitizeQuestIds(p.quests) || [] };
+  if (p.routeCap === true) peer.routeCap = true;
   const plan = P.sanitizeQuestPlan(p.plan);
   if (plan) peer.plan = plan;
   const patch = P.sanitizeRaidContext(p);

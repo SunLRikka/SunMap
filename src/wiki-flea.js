@@ -40,7 +40,7 @@ function parseWikiFlea(html, mode) {
   return Object.keys(result).length ? result : null;
 }
 
-async function syncWikiFlea(items, previous, { mode, ids, fetchPage = fetch, now = Date.now() } = {}) {
+async function syncWikiFlea(items, previous, { mode, ids, fetchPage = fetch, now = Date.now(), wait = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
   const old = new Map(previous.map(item => [item.id, item.p]));
   for (const item of items) {
     for (const key of Object.keys(MODES)) {
@@ -51,21 +51,21 @@ async function syncWikiFlea(items, previous, { mode, ids, fetchPage = fetch, now
       if (curve.history) item.p[key].wikiFlea = curve;
     }
   }
-  if (!Object.hasOwn(MODES, mode)) return 0;
-  const candidates = items.filter(it => /^[a-f0-9]{24}$/.test(it.id) && it.p[mode] &&
-    (ids ? ids.has(it.id) : price(it.p[mode].avg) || price(it.p[mode].last)));
-  // 桌面定时刷新限量轮换，避免每十分钟逐页请求数千次。维护脚本可显式指定物品。
-  const offset = Math.floor(now / 600_000) * 8 % (candidates.length || 1);
-  const batch = ids ? candidates : candidates.slice(offset).concat(candidates.slice(0, offset)).slice(0, 8);
+  if (!Object.hasOwn(MODES, mode) || !ids?.size) return 0;
+  // 常规行情完全使用 tarkov.dev。只有明确点名的维护请求才访问中文站。
+  const batch = items.filter(it => ids.has(it.id) && /^[a-f0-9]{24}$/.test(it.id) && it.p[mode]).slice(0, 2);
   let updated = 0;
   for (const item of batch) {
+    if (item !== batch[0]) await wait(30000);
     try {
       const response = await fetchPage('https://www.eftarkov.com/item/' + item.id, {
-        headers: { Cookie: 'tarkov_mode=' + MODES[mode] }, signal: AbortSignal.timeout(4000),
+        redirect: 'manual', headers: { Cookie: 'tarkov_mode=' + MODES[mode] }, signal: AbortSignal.timeout(4000),
       });
-      if (!response.ok) break;
-      const quote = parseWikiFlea(await response.text(), mode);
-      if (!quote) continue;
+      if (!response.ok || response.headers?.has('retry-after')) { await response.body?.cancel(); break; }
+      const html = await response.text();
+      if (/overload\s+limit/i.test(html)) break;
+      const quote = parseWikiFlea(html, mode);
+      if (!quote) break;
       const cached = item.p[mode].wikiFlea;
       item.p[mode].wikiFlea = quote.history ? { ...quote, at: now } : { ...cached, ...quote };
       updated++;

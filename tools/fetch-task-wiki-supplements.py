@@ -2,21 +2,18 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
 from html import unescape
 from io import BytesIO
 import json
 from pathlib import Path
 import re
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from wiki_cache import wiki_read
 
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / 'data'
 BASE = 'https://www.eftarkov.com'
-UA = 'SunMap (+https://github.com/SunLRikka/SunMap; open-source offline companion)'
 ID = re.compile(r'[0-9a-f]{24}')
 SHOT = re.compile(r'[A-Za-z0-9_-]+')
 ASSET = re.compile(r'/uploads/(?:base|512|task|infoImg)/[A-Za-z0-9_.-]+')
@@ -27,18 +24,7 @@ def read_json(filename):
 
 
 def request(route):
-    for attempt in range(2):
-        try:
-            with urlopen(Request(BASE + route, headers={'User-Agent': UA}), timeout=20) as response:
-                if not response.url.startswith(BASE + '/'):
-                    raise ValueError('unexpected redirect')
-                return response.read(12 * 1024 * 1024)
-        except HTTPError as error:
-            if error.code < 500 or attempt:
-                raise
-        except (URLError, TimeoutError):
-            if attempt:
-                raise
+    return wiki_read(BASE + route)
 
 
 def text(fragment):
@@ -132,35 +118,34 @@ def main():
     args = parser.parse_args()
     output = DATA / 'task-items.json'
     preserved = read_json(output.name)['items'] if output.exists() else {}
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        if args.only != 'shots':
-            item_ids = sorted(set(task_items()))
+    if args.only != 'shots':
+        item_ids = sorted(set(task_items()))
 
-            def get(item_id):
-                try:
-                    return item_record(item_id, args.write)
-                except (OSError, ValueError) as error:
-                    return None, [f'unavailable: {error}']
+        def get(item_id):
+            try:
+                return item_record(item_id, args.write)
+            except (OSError, ValueError) as error:
+                return None, [f'unavailable: {error}']
 
-            counts = Counter()
-            failures = {}
-            items = dict(preserved)
-            for item_id, (record, issues) in zip(item_ids, pool.map(get, item_ids)):
-                if record:
-                    existing = items.get(item_id, {})
-                    items[item_id] = {**existing, **record}
-                    counts['resolved'] += 1
-                if issues:
-                    failures[item_id] = issues
-                    counts.update(issues)
-            print(json.dumps({'itemCandidates': len(item_ids), 'items': dict(counts), 'gaps': failures}, ensure_ascii=False))
-            if args.write:
-                payload = {'source': BASE + '/item/<id>', 'items': dict(sorted(items.items()))}
-                output.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-        if args.only != 'items':
-            shots = sorted(set(absent_shots()))
-            failed = [shot for shot, ok in zip(shots, pool.map(lambda shot: download_shot(shot, args.write), shots)) if not ok]
-            print(json.dumps({'shotCandidates': len(shots), 'resolved': len(shots) - len(failed), 'unavailable': failed}))
+        counts = Counter()
+        failures = {}
+        items = dict(preserved)
+        for item_id, (record, issues) in zip(item_ids, map(get, item_ids)):
+            if record:
+                existing = items.get(item_id, {})
+                items[item_id] = {**existing, **record}
+                counts['resolved'] += 1
+            if issues:
+                failures[item_id] = issues
+                counts.update(issues)
+        print(json.dumps({'itemCandidates': len(item_ids), 'items': dict(counts), 'gaps': failures}, ensure_ascii=False))
+        if args.write:
+            payload = {'source': BASE + '/item/<id>', 'items': dict(sorted(items.items()))}
+            output.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    if args.only != 'items':
+        shots = sorted(set(absent_shots()))
+        failed = [shot for shot, ok in zip(shots, map(lambda shot: download_shot(shot, args.write), shots)) if not ok]
+        print(json.dumps({'shotCandidates': len(shots), 'resolved': len(shots) - len(failed), 'unavailable': failed}))
 
 
 if __name__ == '__main__':

@@ -1,11 +1,41 @@
 'use strict';
 (function (publish) {
-  const api = publish();
+  const api = publish(typeof module !== 'undefined' && module.exports
+    ? require('./ritual-exclusions') : globalThis.AquaRitualExclusions);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else globalThis.AquaRitualPlan = api;
-})(function () {
+})(function ({ ordinary, sixHourRewards }) {
+  const rules = Object.values(ordinary).flat();
+  const excludedById = new Map(rules.flatMap(rule => rule.slice(2).map(id => [id, rule])));
+  const excludedByName = new Map(rules.map(rule => [rule[1].toLowerCase(), rule]));
+  const gifts = new Set(rules.filter(rule => rule.length === 2).map(rule => rule[0]));
+  const noSixHourReward = new Set(sixHourRewards.flatMap(rule => rule.slice(2)));
+
+  // FAQ 为普通献祭提供额外排除项。6 小时奖励限制只影响产出。
+  function exclusionReason(item) {
+    const name = (item.nameEn || item.name || '').trim().toLowerCase();
+    const rule = excludedById.get(item.id) || excludedByName.get(name);
+    if (rule?.[1] === 'Labrys research notes') return '仅用于特殊配方，不计普通献祭';
+    if (rule || gifts.has(item.name) || /^26x75mm flare cartridge \([^)]+\)$/.test(name) ||
+        item.canSacrifice === false || INCOMPATIBLE_CLASSES.has(item.cat) ||
+        item.propsType === 'ItemPropertiesKey' || item.types?.some(type => INCOMPATIBLE_TYPES.has(type))) {
+      return '不适用于普通献祭';
+    }
+    return null;
+  }
+
   const MAX_ITEMS = 5;
   const INCOMPATIBLE_TYPES = new Set(['keys', 'poster', 'quest', 'currency']);
+  // 2026-12-28：原型疫苗能在跳蚤市场买到，types 为空，图鉴归在医疗用品。
+  // cat 才是游戏物品类。不能用任务需求表、中文名或整个医疗分类判断能否献祭。
+  const INCOMPATIBLE_CLASSES = new Set([
+    '6a96adbd3d3dd4f0d102a724', // Quest Item
+    '543be5e94bdc2df1348b4568', // Key
+    '5c164d2286f774194c5e69fa', // Keycard
+    '5c99f98d86f7745c314214b3', // Mechanical Key
+    '6759673c76e93d8eb20b2080', // Flyer
+    '543be5dd4bdc2deb348b4569', // Money
+  ]);
   const normalizeThreshold = value => {
     const number = value == null || value === '' ? NaN : Number(value);
     return Number.isFinite(number) ? Math.max(0, Math.min(2000000, Math.round(number))) : 400000;
@@ -45,9 +75,9 @@
     const minFlea = item.minFlea;
     const row = { id: item.id, name: item.name || item.nameEn || item.id, icon: item.icon, base, cost,
       offers: record?.offers ?? null };
-    if (item.canSacrifice === false || item.propsType === 'ItemPropertiesKey' || item.types?.some(type => INCOMPATIBLE_TYPES.has(type))) {
-      return { ...row, base: 0, incompatible: true, reason: '不可用于仪式圈' };
-    }
+    const reason = exclusionReason(item);
+    if (reason) return { ...row, base: 0, incompatible: true, reason };
+    if (noSixHourReward.has(item.id)) row.noSixHourReward = true;
     if (mode !== 'pvps' && (!Number.isInteger(minFlea) || minFlea < 0)) return { ...row, reason: '跳蚤解锁等级未知' };
     if (mode !== 'pvps' && minFlea > 0 && !(pmcLevel >= minFlea)) return { ...row, reason: `跳蚤需要 PMC Lv ${minFlea}` };
     if (item.types?.includes('noFlea') || item.fleaAllowed === false || !validPrice(base) || !validPrice(cost)
@@ -120,5 +150,5 @@
     return summarize([...plan.values()].sort((a, b) => b.cost * b.count - a.cost * a.count), threshold);
   }
 
-  return { MAX_ITEMS, normalizeLimit, normalizeThreshold, normalizeRitualPresets, planRitual, priceRitualPreset };
+  return { ordinary, sixHourRewards, exclusionReason, MAX_ITEMS, normalizeLimit, normalizeThreshold, normalizeRitualPresets, planRitual, priceRitualPreset };
 });

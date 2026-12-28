@@ -131,6 +131,10 @@ async function run(profile, restart) {
       }
       const fir = [...$('#f3-fields').children].find(el => el.textContent.includes('低难度任意带√')).querySelector('input');
       const peers = [...$('#f3-fields').children].find(el => el.textContent.includes('队友已接')).querySelector('input');
+      const hideout = [...$('#f3-fields').children].find(el => el.textContent.includes('队友藏身处')).querySelector('input');
+      values.hideout = hideout.checked;
+      values.shareHideout = $('#set-room-hideout').checked;
+      if (!${restart}) { hideout.click(); $('#set-room-hideout').click(); }
       const order = $('#f3-order');
       values.order = order.value;
       if (!${restart}) { order.value = 'fir'; order.dispatchEvent(new Event('change')); }
@@ -149,6 +153,7 @@ async function run(profile, restart) {
     }
     report.check(label + ' F3 需求排序', result.order === (restart ? 'fir' : 'default'));
     report.check(label + ' F3 队友需求', result.peers === restart);
+    report.check(label + ' F3 队友藏身处显示与共享', result.hideout === restart && result.shareHideout === restart);
     report.check(label + ' F3 与任务搜索', result.easyFir === !restart && result.searchAll === restart);
     if (!restart) {
       const checked = await exec('(' + exerciseMixedReview.toString() + ')()');

@@ -28,6 +28,7 @@
  */
 
 const fs = require('fs');
+const { wikiFetch } = require('./lib/wiki-fetch');
 const path = require('path');
 
 const REPO = path.join(__dirname, '..');
@@ -47,22 +48,12 @@ const ALL = process.argv.includes('--all');
 const ONLY_IDS = (arg('ids', '') || '').split(',').map((s) => s.trim()).filter(Boolean);
 
 const FLOOR_RE = /^(地下\d+层|\d+层)$/;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const readJson = (p) => JSON.parse(fs.readFileSync(p, 'utf-8'));
 
-async function fetchText(url, tries = 3) {
-  let last;
-  for (let i = 0; i < tries; i++) {
-    try {
-      const r = await fetch(url, { headers: { 'user-agent': UA, accept: 'text/html' } });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return await r.text();
-    } catch (e) {
-      last = e;
-      await sleep(700 * (i + 1));
-    }
-  }
-  throw new Error(`${url} 失败：${last && last.message}`);
+async function fetchText(url) {
+  const r = await wikiFetch(url, { headers: { 'user-agent': UA, accept: 'text/html' } });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.text();
 }
 
 /** floor_key（-1/1/2/3）-> 「地下1层 / 1层」 */function floorLabel(key) {
@@ -177,9 +168,9 @@ function groupByMap(items) {
         if (!m) throw new Error('页面里没有 map-config');
         cfg = JSON.parse(m[1]);
         fs.writeFileSync(file, JSON.stringify(cfg));
-        await sleep(300);
       }
     } catch (e) {
+      if (e.wikiPaused) throw e;
       console.log(`[keys] 跳过 ${t.name}：${e.message}`);
       continue;
     }
@@ -231,7 +222,6 @@ function groupByMap(items) {
     else {
       html = await fetchText(`${BASE}/item/${id}?tab=key`);
       fs.writeFileSync(file, html);
-      await sleep(350);
     }
     const cards = parseItemCards(html);
     itemCache.set(id, cards);
@@ -275,7 +265,7 @@ function groupByMap(items) {
     // 2) 物品页卡片
     if (!entry) {
       let cards = [];
-      try { cards = await itemCards(id); } catch (e) { problems.push(`${name} 物品页失败：${e.message}`); }
+      try { cards = await itemCards(id); } catch (e) { if (e.wikiPaused) throw e; problems.push(`${name} 物品页失败：${e.message}`); }
       if (cards.length) {
         const locs = [];
         const sps = [];
@@ -313,7 +303,7 @@ function groupByMap(items) {
           };
           approxOnly.push(name);
         }
-      } catch (e) { problems.push(`${name} 列表页失败：${e.message}`); }
+      } catch (e) { if (e.wikiPaused) throw e; problems.push(`${name} 列表页失败：${e.message}`); }
     }
 
     if (!entry) { unresolved.push(`${name}(${id})`); continue; }

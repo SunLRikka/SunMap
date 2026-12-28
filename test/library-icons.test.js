@@ -36,12 +36,13 @@ test('损坏、下载失败和补拉成功均按实际文件标记，打包版�
   const options = { dir, bundled: [doll.grid] };
   const first = await syncItemIcons([doll], options);
   assert.deepEqual(first.missingItems, [{ id: doll.id, name: doll.name, icon: true, grid: false }]);
-  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(new URL(fetch.mock.calls[0].arguments[0]).hostname, 'assets.tarkov.dev');
   available = true;
   const second = await syncItemIcons([doll], options);
   assert.deepEqual(second.missingItems, []);
   await syncItemIcons([doll], options);
-  assert.equal(fetch.mock.callCount(), 3);
+  assert.equal(fetch.mock.callCount(), 2);
   assert.ok(validWebp(fs.readFileSync(path.join(dir, doll.icon))));
   assert.equal(refreshOverlayPath(dir, 'item-icons/' + doll.icon), path.join(dir, 'item-icons', doll.icon));
   assert.equal(refreshOverlayPath(dir, 'item-icons/../outside-icon.webp'), null);

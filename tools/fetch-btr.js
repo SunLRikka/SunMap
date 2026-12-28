@@ -13,6 +13,7 @@
  * 用法: node tools/fetch-btr.js
  */
 const fs = require('fs');
+const { wikiFetch } = require('./lib/wiki-fetch');
 const path = require('path');
 
 const REPO = path.join(__dirname, '..');
@@ -20,7 +21,7 @@ const OUT = path.join(REPO, 'data', 'btr-dump.json');
 const PAGE = 'https://www.eftarkov.com/btr';
 
 (async () => {
-  const r = await fetch(PAGE, { headers: { 'user-agent': 'SunMap' } });
+  const r = await wikiFetch(PAGE, { headers: { 'user-agent': 'SunMap' } });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const html = await r.text();
   const m = html.match(/(\{"version":\d+,"maps":[\s\S]*?\})\s*<\/script>/);

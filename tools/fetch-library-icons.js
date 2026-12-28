@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs/promises');
+const { wikiFetch } = require('./lib/wiki-fetch');
 const path = require('node:path');
 const { traits } = require('../data/traits-dump.json');
 const { hideout } = require('../data/market-dump.json');
@@ -22,8 +23,8 @@ async function main() {
       try {
         await fs.access(file);
       } catch {
-        const response = await fetch(upstream + '/uploads/' + source + '/' + id + '.webp',
-          { signal: AbortSignal.timeout(15000) });
+        const response = await wikiFetch(upstream + '/uploads/' + source + '/' + id + '.webp',
+          { timeoutMs: 15000 });
         if (!response.ok) { missing.push(source + '/' + id + ': HTTP ' + response.status); continue; }
         const image = Buffer.from(await response.arrayBuffer());
         if (image.toString('ascii', 0, 4) !== 'RIFF' || image.toString('ascii', 8, 12) !== 'WEBP') {

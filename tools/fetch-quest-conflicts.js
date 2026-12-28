@@ -5,12 +5,13 @@
  * 另两个失败这种任务"。这类关系本地 quests-dump 里没有，只有 eftarkov 的任务详情页
  * 有「冲突任务」一栏。做图时如果不知道互斥，会把三条分支画成"都能做"，误导玩家。
  *
- * 用法：node tools/fetch-quest-conflicts.js [--limit=N] [--concurrency=4]
+ * 用法：node tools/fetch-quest-conflicts.js [--limit=N]
  * 输出：{ "任务id": ["冲突任务id", ...], ... }（只收录有冲突的）
  *
- * 注意：对端是第三方站点，默认并发 4、每请求间隔 120ms，别打太猛。
+ * 与任务资料共用缓存和低频读取。达到限额时保留快照。
  */
 import fs from 'node:fs';
+import { wikiFetch } from './lib/wiki-fetch.js';
 import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -22,7 +23,6 @@ const argOf = (name, dflt) => {
   return hit ? Number(hit.split('=')[1]) : dflt;
 };
 const LIMIT = argOf('limit', Infinity);
-const CONC = Math.max(1, argOf('concurrency', 4));
 
 const dump = JSON.parse(fs.readFileSync(path.join(DATA, 'quests-dump.json'), 'utf-8'));
 const overlayFile = path.join(DATA, 'quests-overlay.json');
@@ -51,7 +51,6 @@ function parseConflicts(html) {
   return out;
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const result = {};
 let done = 0;
 let withConflict = 0;
@@ -61,7 +60,7 @@ async function worker(queue) {
   while (queue.length) {
     const id = queue.shift();
     try {
-      const res = await fetch(`https://www.eftarkov.com/task/${id}`, {
+      const res = await wikiFetch(`https://www.eftarkov.com/task/${id}`, {
         headers: { 'user-agent': 'Mozilla/5.0 (SunMap data sync)' },
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -71,17 +70,17 @@ async function worker(queue) {
         withConflict += 1;
       }
     } catch (e) {
+      if (e.wikiPaused) throw e;
       failures.add(id);
       process.stderr.write(`  ${id} 失败: ${e.message}\n`);
     }
     done += 1;
     if (done % 25 === 0) process.stdout.write(`  ${done}/${ids.length}…\n`);
-    await sleep(120);
   }
 }
 
 const queue = [...ids];
-await Promise.all(Array.from({ length: CONC }, () => worker(queue)));
+await worker(queue);
 
 // 去重 + 自反（A 说 B 冲突，B 不一定列了 A；互相补齐，渲染层就不用两边都查）
 for (const [a, list] of Object.entries(result)) {

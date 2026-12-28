@@ -215,7 +215,7 @@ test('连接流程：hello 带协议版本与房间哈希；welcome 后进入 on
   assert.strictEqual(ws.url, 'ws://127.0.0.1:8799/ws');
   assert.strictEqual(c.snapshot().status, 'connecting');
   ws.doOpen();
-  assert.deepStrictEqual(ws.last, { t: 'hello', v: RC.PROTO, room: roomKey('测试房间', 'pw'), nick: '小明', pid: c.cfg.peerId, ver: null });
+  assert.deepStrictEqual(ws.last, { t: 'hello', v: RC.PROTO, room: roomKey('测试房间', 'pw'), nick: '小明', pid: c.cfg.peerId, routeCap: true, hideoutCap: true, ver: null });
   ws.doMsg({ t: 'welcome', proto: RC.PROTO, ver: '2.0.0', self: { id: c.cfg.peerId, nick: '小明' }, peers: [{ id: 'p2', nick: '小红', map: 'woods' }], annos: {} });
   const s = c.snapshot();
   assert.strictEqual(s.status, 'online');

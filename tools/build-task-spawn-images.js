@@ -4,6 +4,7 @@
 // Task guide links supply marker IDs. The independently calibrated map supplies
 // their coordinates, so guide order and task-spot order never enter the match.
 const fs = require('node:fs');
+const { wikiFetch } = require('./lib/wiki-fetch');
 const path = require('node:path');
 const { parseMapConfig, calibrate, floorMappings } = require('./fetch-wiki-markers');
 const { projectWikiPoint } = require('./calibrate-wiki-markers');
@@ -62,9 +63,9 @@ async function mapData(detail, cache) {
   if (file && fs.existsSync(file)) {
     html = fs.readFileSync(file, 'utf8');
   } else {
-    const response = await fetch(`${base}/map/${detail.id}`, {
+    const response = await wikiFetch(`${base}/map/${detail.id}`, {
       headers: { 'user-agent': 'SunMap (+https://github.com/SunLRikka/SunMap; open-source offline companion)' },
-      signal: AbortSignal.timeout(20000),
+      timeoutMs: 20000,
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     html = await response.text();
@@ -125,6 +126,7 @@ async function main() {
         }
       }
     } catch (error) {
+      if (error.wikiPaused) throw error;
       gapMaps.push({ mapId, reason: error.message });
     }
   }
