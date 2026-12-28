@@ -102,7 +102,7 @@ test('资料库热路径都走 matchFields（物品/钥匙/弹药/装备/转卖/
 
 test('地图搜索只重画列表：refreshQuests 有 listOnly 短路，两处搜索都传了它', () => {
   const js = read('renderer/map.js');
-  assert.match(js, /function refreshQuests\(\{ listOnly = false \} = \{\}\)/, 'refreshQuests 没有 listOnly 参数');
+  assert.match(js, /function refreshQuests\(\{ listOnly = false(?:, [^}]+)? \} = \{\}\)/, 'refreshQuests 没有 listOnly 参数');
   const fnStart = js.indexOf('function refreshQuests(');
   const body = js.slice(fnStart, js.indexOf('if (autoOpen', fnStart));
   // listOnly 分支里不能出现重算几何/重画地图的调用

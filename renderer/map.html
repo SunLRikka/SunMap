@@ -207,8 +207,6 @@
       <div class="quest-head">
         <span class="quest-title">任务</span>
         <div class="quest-head-actions">
-          <button id="quest-skip-all" type="button" title="跳过我已接的全部未完成目标，切图或新局恢复。不会更改任务进度。">本局全不参与</button>
-          <button id="quest-restore" type="button" hidden>本局全部参与</button>
           <button id="questline-open" title="按系列和前置关系查看任务，可逐项或整条标记完成">任务线</button>
           <button id="story-open" title="查看章节和已同步的关联步骤，手动或用截图补记进度">剧情</button>
           <button id="quest-carry-only-open" type="button" title="折叠上方任务列表">仅看要带</button>
@@ -246,6 +244,10 @@
             <option value="35">≤ Lv35</option>
             <option value="50">≤ Lv50</option>
           </select>
+        </div>
+        <div class="quest-raid-actions">
+          <button id="quest-skip-all" type="button" hidden title="跳过我已接的全部未完成目标，切图或新局恢复。不会更改任务进度。">本局全不参与</button>
+          <button id="quest-restore" type="button" hidden>本局全部参与</button>
         </div>
       </div>
       <details id="quest-operations" class="quest-operations" hidden></details>

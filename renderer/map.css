@@ -2437,6 +2437,9 @@ body.bigmap #st-role { display:none; }
 #st-log { max-width: 7em; white-space: nowrap; }
 #ime-source, #ime-source:visited { color: var(--accent); text-underline-offset: 3px; }
 #ime-source:hover { color: var(--text); }
+.quest-raid-actions { display:flex; gap:5px; flex-wrap:wrap; }
+.quest-raid-actions:has(button:not([hidden])) { margin-top:6px; }
+.quest-raid-actions button { flex:1; font-size:12px; white-space:nowrap; }
 #quest-restore, #quest-skip-all, #qcarry-reset { color:#93c5fd; background:#152332; border:1px solid var(--line); padding:3px 6px; cursor:pointer; }
 #qc-optional { --chip-tone:#d5b5ff; }
 #qc-peer { --chip-tone:#ffcb83; }
@@ -2467,7 +2470,7 @@ body.bigmap #st-role { display:none; }
 .quest-obj-count { font-variant-numeric: tabular-nums; color: var(--text); }
 .qi-partial-value, .quest-obj-count input { width: 5.5em; font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; padding: 3px 4px; }
 .qi-partial-value:focus, .quest-obj-count input:focus { outline: 1px solid var(--accent); }
-.quest-carry-only > :is(#quest-restore, #quest-skip-all, .quest-head, .quest-tools, .quest-operations, .quest-foot),
+.quest-carry-only > :is(.quest-head, .quest-tools, .quest-operations, .quest-foot),
 .quest-carry-only .quest-content > :is(.quest-list, .mascot-space) { display: none; }
 .quest-carry-only .quest-content { grid-template-rows: 0 0 minmax(0, 1fr); }
 #qcarry-head { flex-wrap: wrap; }
