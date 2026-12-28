@@ -28,7 +28,7 @@ test('每个有坐标的刷点和锁点都能独立定位，坐标缺失不生�
   ctx.api = { gotoMap: sel => goto(null, sel) };
   ctx.itemById = () => ({ name: '钥匙' });
   Object.assign(ctx, { ipcMain: { handle: (_, fn) => { goto = fn; } }, mapsData: { getById: id => ({ id }) },
-    broadcast() {}, focusMainWindow() {}, appLog() {}, state: {}, mainWin: { isDestroyed: () => false,
+    broadcast(patch) { Object.assign(ctx.state, patch); }, focusMainWindow() {}, appLog() {}, state: {}, room: null, mainWin: { isDestroyed: () => false,
       webContents: { isLoading: () => false, send: (_, data) => { payload = data; } } } });
   const start = main.indexOf("ipcMain.handle('map:goto'");
   vm.runInContext(main.slice(start, main.indexOf('\n  });', start) + 6), ctx);
@@ -36,6 +36,14 @@ test('每个有坐标的刷点和锁点都能独立定位，坐标缺失不生�
   button.click();
   assert.deepEqual(JSON.parse(JSON.stringify(payload)), { mapId: 'a', x: 0, z: -1,
     key: { group: 'wikiKey', keyId: 'key', name: '钥匙' } });
+  assert.equal(goto(null, { id: 'a' }).room, null);
+  const route = { mapId: 'b', points: [{ x: 1, z: 2 }] };
+  ctx.room = { snapshot: () => ({ connected: true }), followedRoute: id => id === route.mapId ? route : null };
+  const followed = goto(null, { id: 'b' });
+  assert.equal(followed.room.connected, true);
+  assert.equal(followed.leaderRoute, route);
+  assert.equal(followed.localRoute, route);
+  assert.equal(goto(null, { id: 'a' }).leaderRoute, undefined);
   assert.match(map, /pendingFocus = \{[^}]*key: f.key/);
   assert.match(map, /view.revealLibraryKey\(target, state\.cfg\.keyHighlightSec\);\s*focusWorld\(target.x, target.z\)/);
 });
