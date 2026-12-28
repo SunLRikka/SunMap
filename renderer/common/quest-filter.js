@@ -304,7 +304,15 @@ export function mapBringList(tasks, mapId, opts = {}) {
       const applies = opts.allMaps === true || (hasMapInfo ? onMap(o) : (taskOnMap && bringOnly));
       if (!applies) return;
 
-      for (const grp of o.requiredKeys || []) {
+      // 自动识别出的锁门也沿用本图清单的 k: 勾选记录。另一张图的门不能混进来。
+      const keyGroups = [...(o.requiredKeys || [])];
+      if (!keyGroups.length) {
+        for (const p of [...(o.spots || []), ...(o.zones || [])]) {
+          const door = p.entrancePoint;
+          if ((opts.allMaps || p.map === mapId) && door?.source === 'auto-lock' && door.keyId) keyGroups.push([door.keyId]);
+        }
+      }
+      for (const grp of keyGroups) {
         const ids = (grp || []).filter(Boolean);
         if (!ids.length) continue;
         const names = ids.map(nameOf).filter(Boolean);

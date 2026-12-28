@@ -69,6 +69,12 @@ export function dollMatches(marker, selection) {
   return selection == null || Boolean(marker.dollCategories?.some(category => selection.has(category)));
 }
 
+export function dollChoices(markers) {
+  return DOLL_CATEGORIES.map(category => ({
+    category, points: markers.filter(m => m.dollCategories?.includes(category)),
+  })).filter(row => row.points.length);
+}
+
 // 四个声望阶段同名。正在追踪和已接取的任务优先，不跨模式复用进度。
 export function dollTask(tasks, requested, checked, done) {
   const candidates = (tasks || []).filter(t => t.name === '新起点' && t.objectives?.some(dollCategoryForObjective));

@@ -11,7 +11,7 @@
  *   1. **地图页 map-config**（首选）：`/map/<mapId>` 里内嵌 `<script id="map-config">`，
  *      含该图**全部标记**，每条带 `key_item_id` + `floor_key` + 标题。
  *      一张图一次请求，能覆盖这张图上所有钥匙（比逐个物品页省 200+ 次请求）。
- *      标题含「刷点」的是钥匙自己的刷新点，其余是开锁地点。
+ *      只认具体刷新点标题，不将混合栏目当作刷新点。
  *   2. **物品页卡片**：`/item/<id>?tab=key` 的 `.key-map-location-card`
  *      （保险箱/容器那类锁在图上没有标记，只有物品页有）。
  *   3. **上游锁点**：maps-dump 的 `locks`，只有地图、没有楼层/处数。
@@ -81,9 +81,7 @@ function sortFloors(floors) {
  * 上游两种写法都有：`RB-OB钥匙刷点#1`、`RB-OB钥匙刷新点#1`（实测储备站用后者）。
  * 只匹配「刷点」会把「刷新点」漏掉、当成开锁地点，处数直接翻几倍。
  */
-function isSpawnTitle(title) {
-  return /刷(?:新)?点/.test(String(title || ''));
-}
+const { isSpawnTitle } = require('../src/key-spawns');
 
 /** 物品页卡片：<a href="/map/<id>?marker=.." class="key-map-location-card">… */
 function parseItemCards(html) {

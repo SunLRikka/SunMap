@@ -73,6 +73,7 @@ export const LIVE_FIELDS = [
   { sel: '#set-minimize-to-tray', path: 'minimizeToTray', kind: 'bool' },
   { sel: '#set-alert-lead', path: 'alertLeadSec', kind: 'int', min: 1, max: 10, fallback: 3 },
   { sel: '#set-nearby-reminders', path: 'nearbyReminders', kind: 'bool' },
+  { sel: '#set-nearby-guide-opacity', path: 'nearbyGuideOpacity', kind: 'int', min: 30, max: 100, fallback: 100 },
   { sel: '#set-nearby-guide-size', path: 'nearbyGuideSize', kind: 'int', min: 200, max: 65535, fallback: 560 },
   { sel: '#set-nearby-guide-position', path: 'nearbyGuidePosition', kind: 'str' },
   { sel: '#set-nearby-guide-x', path: 'nearbyGuideX', kind: 'int', min: -65535, max: 65535, fallback: 0 },

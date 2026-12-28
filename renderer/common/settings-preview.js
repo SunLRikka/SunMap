@@ -150,7 +150,7 @@ export function bindSettingsPreview(dialog, getAvatar) {
     const h = document.getElementById('map-root').clientHeight || 720;
     stage.style.width = w + 'px'; stage.style.height = h + 'px';
     stage.style.transform = 'translate(-50%,-50%) scale(' + Math.min(canvas.clientWidth / w, canvas.clientHeight / h) + ')';
-    setCard({ nearbyGuideSize: read('nearby-guide-size'), nearbyGuidePosition: read('nearby-guide-position'),
+    setCard({ nearbyGuideOpacity: read('nearby-guide-opacity'), nearbyGuideSize: read('nearby-guide-size'), nearbyGuidePosition: read('nearby-guide-position'),
       nearbyGuideX: read('nearby-guide-x'), nearbyGuideY: read('nearby-guide-y') });
     info.textContent = stage.hidden ? '主地图刷点提醒已关闭' : '化学品 - 4 · 卡宽 ' + read('nearby-guide-size') +
       ' px · ' + $('#set-nearby-guide-position').selectedOptions[0].text + ' · 窗口内自动适配';

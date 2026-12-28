@@ -172,7 +172,7 @@ const { createStashLayouts, snapshotLayout } = require('./src/stash-layout');
 const { QUEST_INVENTORY_FILENAME, IPC_QUEST_INVENTORY_QUEST, IPC_QUEST_INVENTORY_ADJUST,
   IPC_QUEST_INVENTORY_CHANGED, MODES: INVENTORY_MODES } = require('./src/quest-inventory-contract');
 const { buildUsageIndex, usageFor, groupByMap, mapNamesByKey, KEY_ACQUIRE_NOTES, KEY_ACQUIRE_SPOTS } = require('./src/key-usage');
-const { buildKeySpawnResult, spawnsFor, groupSpawnsByMap } = require('./src/key-spawns');
+const { buildKeySpawnResult, spawnsFor, groupSpawnsByMap, wikiSpawnPoints } = require('./src/key-spawns');
 // Chromium 子进程日志落点（解决根目录里一直冒 4~6 位数字文件名的问题，见模块头注释）
 const { isolateChildCwd } = require('./src/child-log-dir');
 
@@ -2119,6 +2119,9 @@ function keyInfo(id, modeArg) {
     // 用 economy 这份名字而不是地图数据里 l.key.name：资料库的列表就是按 economy 的名字筛的，
     // 两边名字只要差一个引号/空格，搜索框就会筛出 0 行。
     name: (item && item.name) || null,
+    uses: item?.uses ?? null,
+    fleaAccess: fleaAccess(item, null, false, mode),
+    wikiEn: item?.wiki,
     usage,
     groups: groupByMap(usage),
     // eftarkov 的开锁地点 / 刷点（地图 / 楼层 / 这张图几处）：上游 locks 没有楼层，
@@ -2132,7 +2135,7 @@ function keyInfo(id, modeArg) {
     // 13 张图 325 个点全部落在 bounds 内，误差 0。有了坐标就能直接在地图上画点，
     // 而不是只写"这张图有 N 处"）。没有换算点位的钥匙退回原来的按图归并。
     spawns: (() => {
-      const pts = (ensureKeyLocations().get(id) || {}).points || [];
+      const pts = wikiSpawnPoints(ensureKeyLocations().get(id));
       if (!pts.length) return groupSpawnsByMap(spawnList);
       const byMap = new Map();
       for (const p of pts) {
@@ -3257,6 +3260,7 @@ function settingsDefaults() {
     uiScale: 1,
     // 开始匹配自动打开地图、一局结束自动最小化（默认关：会动窗口，交给用户自己决定）
     nearbyReminders: true,
+    nearbyGuideOpacity: 100,
     nearbyGuideSize: 560, nearbyGuidePosition: 'bottom-right', nearbyGuideX: 0, nearbyGuideY: 0,
     carryReminder: true,
     privateQuests: false,

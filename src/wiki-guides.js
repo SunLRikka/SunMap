@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { validPoint } = require('./wiki-guide-schema');
+const { combinedTitle, isSpawnTitle } = require('./key-spawns');
 
 const normalize = s => String(s || '').normalize('NFKC').toLowerCase().replace(/[\s·-]/g, '');
 // 部分别名只在这一张图上等价。仍须距离交叉验证，不能只凭最近的点绑定。
@@ -21,6 +22,12 @@ function withWikiSource(guide, mapId) {
 function attachMapGuides(detail, guides) {
   if (!detail || !Array.isArray(guides)) return;
   const loose = new Map((detail.lootLoose || []).map(m => [m.id, m]));
+  const locks = new Map();
+  for (const lock of detail.locks || []) {
+    if (!lock.key?.id || !lock.position) continue;
+    if (!locks.has(lock.key.id)) locks.set(lock.key.id, []);
+    locks.get(lock.key.id).push(lock);
+  }
   const exits = [...(detail.extracts || []), ...(detail.transits || [])].filter(e => e.position);
   const exitAlias = name => detail.key === 'customs' && name === '通往储备站的铁路'
     ? '通往军事基地的铁路' : exitName(name);
@@ -28,6 +35,22 @@ function attachMapGuides(detail, guides) {
   for (const guide of guides) {
     if (!validPoint(guide)) continue;
     const g = withWikiSource(guide, detail.id);
+    // 中文 Wiki 把门和钥匙刷新点放在同一页。门图按钥匙 ID 和近邻配对，保留游戏门坐标。
+    const mixed = combinedTitle(g.name);
+    if ((g.kind === 'other' || mixed) && !isSpawnTitle(g.name)) {
+      const candidates = (g.items || []).flatMap(item => locks.get(item.id) || [])
+        .filter(l => distance(l.position, g.position) <= 5 && Math.abs(l.position.y - g.position.y) <= 2.6)
+        .sort((a, b) => distance(a.position, g.position) - distance(b.position, g.position));
+      const lock = candidates[0];
+      if (lock && (!lock.wikiDetails || distance(lock.position, g.position) < distance(lock.position, lock.wikiDetails.position))) {
+        lock.wikiDetails = { ...g, kind: 'lock' };
+      }
+      if (mixed || lock) {
+        const old = loose.get('wiki:' + g.id);
+        if (old) old.wikiKind = 'lock';
+        continue;
+      }
+    }
     if (g.kind === 'extract') {
       const candidates = exits.filter(e => distance(e.position, g.position) < 70 &&
         exitAlias(e.name || e.description) === exitAlias(g.name));

@@ -4529,6 +4529,7 @@ export class MapView {
           shortLabel: nameIsId ? '钥匙' : keyNameRaw,
           keyId: l.key?.id || null,
           keyShort: l.key?.shortName || null,
+          wikiDetails: l.wikiDetails,
           lockType: l.lockType || 'door',
           needsPower: l.needsPower === true,
         });
@@ -4566,6 +4567,7 @@ export class MapView {
       const q = p(lc.position);
       if (!q) continue;
       const wiki = lc.source === 'eftarkov.com' && String(lc.id).startsWith('wiki:');
+      if (lc.wikiKind === 'lock') continue;
       const group = !wiki ? 'loose' : lc.wikiKind === 'doll' || lc.name === '玩偶刷新点' || /玩偶/.test(lc.wikiSourceCategory) ? 'wikiDoll'
         : lc.wikiKind === 'key' || /钥匙刷新点|钥匙刷点$/.test(lc.wikiSourceCategory) ? 'wikiKey' : 'wikiOther';
       push(group, q.x, q.z, q.y, lc.name || `散落物资${lc.highValue ? ' ★高价值' : ''}`, { color: group === 'loose' ? (lc.highValue ? '#fde047' : '#facc15') : MARKER_GROUPS[group].color, highValue: !!lc.highValue, wikiFloorLayer: lc.wikiFloorLayer, wikiHeightEstimated: wiki && lc.wikiHeightEstimated !== false, wikiDetails: lc.wikiDetails, shortLabel: lc.name,

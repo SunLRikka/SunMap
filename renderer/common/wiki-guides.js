@@ -33,7 +33,27 @@ export function keyMatches(marker, selected) {
   return !selected?.size || marker.keyItems?.some(item => selected.has(item.id));
 }
 
-export function buildKeyMenu(markers, selection, onChange) {
+export function spawnJump(name, markers, onJump) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'legend-goto';
+  button.textContent = '→';
+  button.title = '轮流定位 ' + name;
+  button.setAttribute('aria-label', button.title);
+  let cursor = 0;
+  button.addEventListener('click', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!markers.length) return;
+    const marker = markers[cursor];
+    button.title = name + ' · ' + (cursor + 1) + '/' + markers.length;
+    cursor = (cursor + 1) % markers.length;
+    onJump(marker);
+  });
+  return button;
+}
+
+export function buildKeyMenu(markers, selection, onChange, onJump) {
   const choices = keyChoices(markers);
   const menu = document.createElement('details');
   menu.className = 'key-menu';
@@ -59,6 +79,7 @@ export function buildKeyMenu(markers, selection, onChange) {
     const box = document.createElement('input');
     box.type = 'checkbox'; box.value = item.id;
     row.append(box, `${item.name} · ${item.count}`);
+    if (onJump) row.append(spawnJump(item.name, markers.filter(m => m.keyItems?.some(k => k.id === item.id)), onJump));
     box.addEventListener('change', () => {
       if (box.checked) selected.add(item.id); else selected.delete(item.id);
       sync(); onChange(selected.size === choices.length ? null : new Set(selected));

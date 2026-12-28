@@ -8,7 +8,7 @@ const locationKey = ({ x, z, y, floor }) => JSON.stringify([
 
 function uniquePoints(points, seen = new Set()) {
   return points.filter(point => {
-    if (!isRoutePoint(point)) return false;
+    if (!isRoutePoint(point) || point.entrancePoint?.locked) return false;
     const key = typeof point.spawnKey === 'string' && point.spawnKey ? `spawn:${point.spawnKey}` : locationKey(point);
     if (seen.has(key)) return false;
     seen.add(key);

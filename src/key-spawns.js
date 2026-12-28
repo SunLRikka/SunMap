@@ -71,6 +71,8 @@ function buildKeySpawnResult(maps, keyIds) {
     const mapId = detail.id || m.id;
     const mapName = detail.name || m.name || '';
     for (const point of detail.lootLoose || []) {
+      if (point?.wikiKind && point.wikiKind !== 'key') continue;
+      if (combinedTitle(point?.wikiDetails?.name || point?.name)) continue;
       const pos = (point && point.position) || null;
       if (!pos) continue;
       const x = Number(pos.x);
@@ -151,7 +153,22 @@ function groupSpawnsByMap(list) {
   return out;
 }
 
+// 「开锁地点及刷点」是整节标题，不能证明其中每一张卡都是掉落点。
+function combinedTitle(title) {
+  return /(?:开锁|解锁|使用)(?:地点|位置|点)?\s*(?:及|和|与|[、/＆&+])\s*(?:钥匙)?刷(?:新)?点/.test(title || '');
+}
+
+function isSpawnTitle(title) {
+  return /刷(?:新)?点/.test(title || '') && !combinedTitle(title);
+}
+
+function wikiSpawnPoints(entry) {
+  return (entry?.points || []).filter(p => p?.mapId && isSpawnTitle(p.title)
+    && Number.isFinite(p.x) && Number.isFinite(p.z));
+}
+
 module.exports = {
+  combinedTitle, isSpawnTitle, wikiSpawnPoints,
   buildKeySpawnIndex, buildKeySpawnResult, spawnsFor, groupSpawnsByMap,
   DEDUP_M, MAX_KEYS_PER_POINT,
 };

@@ -844,6 +844,7 @@ test('大地图用本局可撤点更新雷达路线，未知时回退阵营，�
   const payloads = [];
   let onCancel;
   const context = vm.createContext({ $, state, quest: { dump: { tasks: [] }, pickRoute: members => members }, questLine: { done: new Set() },
+    ...await import('../renderer/common/door-anchors.js'), ...await import('../renderer/common/route-entrance.js'),
     ...await import('../renderer/common/quest-members.js'), ...await import('../renderer/common/phase6-map-ui.js'),
     ...await import('../renderer/common/room.js'),
     currentMapId: () => state.detail.id, questSuppressedObjectives: () => new Set(),

@@ -27,15 +27,16 @@ import { chanceSpotsText } from './common/key-chance.js';
 import { floorLabel, currentFloor } from './common/floor-names.js';
 import { planRoute, extractForFaction, quickObjective } from './common/route-planner.js';
 import { isRoutePoint } from './common/route-planner-contract.js';
-import { bindEntrancePicker } from './common/route-entrance.js';
+import { bindEntrancePicker, withEntrance } from './common/route-entrance.js';
+import { attachEntrances, carriedKeys, entranceState } from './common/door-anchors.js';
 import { routeMode } from './common/route-direction.js';
 import { bindLegendNavigation, fixedLegendGroup, markerKey, markerName } from './common/legend-navigation.js';
 import { DOLL_CATEGORIES, taskSpawnKey } from './common/fieldfix-contract.js';
 import { orderGuideSpots, indexGuidePoints, mountGuidePoints, compactPointButtons } from './common/quest-guide-points.js';
-import { buildKeyMenu, nearestTaskGuide } from './common/wiki-guides.js';
+import { buildKeyMenu, nearestTaskGuide, spawnJump } from './common/wiki-guides.js';
 import { tasksForMode, mapBringList } from './common/quest-filter.js';
 import { markerPin } from './common/label-grid.js';
-import { dollCategoryForObjective, dollTask, missingDolls } from './common/doll-categories.js';
+import { dollCategoryForObjective, dollTask, missingDolls, dollChoices } from './common/doll-categories.js';
 import { applyTaskWikiData, loadTaskWikiData, taskWikiItemIcon } from './common/task-wiki-data.js';
 import { bossCostume } from './common/boss-costume.js';
 import { skipRaidObjectives, matchesTaskMap } from './common/quest-filter.js';
@@ -856,6 +857,13 @@ function trackDolls(task) {
   refreshDollTracking(true);
 }
 
+function jumpToSpawn(marker) {
+  const floor = view.markerFloorSelection(marker);
+  if (floor) { pickFloor(floor); syncFloorPicker(); }
+  focusWorld(marker.x, marker.z);
+  openMarkerCard(marker);
+}
+
 function dollPicker() {
   const picker = document.createElement('div');
   picker.className = 'legend-doll-category';
@@ -867,6 +875,7 @@ function dollPicker() {
     input.addEventListener('change', () => change(input.checked));
     label.append(input, name);
     picker.append(label);
+    return label;
   };
   choice('只看「新起点」还缺的', dollAuto, on => on ? trackDolls() : selectDolls(null));
   if (dollStatus) {
@@ -874,12 +883,19 @@ function dollPicker() {
     status.textContent = dollStatus;
     picker.append(status);
   }
-  for (const category of DOLL_CATEGORIES) {
-    choice(category, view.dollCategories?.has(category) ?? true, on => {
+  for (const { category, points } of dollChoices(view.markersOfGroup('wikiDoll', true))) {
+    const checked = view.dollCategories?.has(category) ?? true;
+    const row = choice(category, checked, on => {
       const selected = new Set(view.dollCategories || DOLL_CATEGORIES);
       if (on) selected.add(category); else selected.delete(category);
       selectDolls(selected.size === DOLL_CATEGORIES.length ? null : selected);
     });
+    const count = document.createElement('span');
+    count.className = 'legend-count';
+    count.textContent = points.length;
+    const jump = spawnJump(category, points, jumpToSpawn);
+    jump.disabled = dollAuto && !checked;
+    row.append(count, jump);
   }
   return picker;
 }
@@ -1152,7 +1168,7 @@ function renderLegend() {
           syncHead();
         }
         view.setKeyFilter(ids);
-      });
+      }, jumpToSpawn);
       menu.open = Boolean(view.keyFilter?.size) || keyMenuOpen;
       itemsWrap.append(menu);
     }
@@ -1550,6 +1566,7 @@ function openSettings() {
   if ($('#set-minimize-to-tray')) $('#set-minimize-to-tray').checked = c.minimizeToTray === true;
   $('#set-alert-lead').value = c.alertLeadSec ?? 3;
   $('#set-nearby-reminders').checked = c.nearbyReminders !== false;
+  $('#set-nearby-guide-opacity').value = c.nearbyGuideOpacity ?? 100;
   $('#set-nearby-guide-position').value = c.nearbyGuidePosition || 'bottom-right';
   $('#set-nearby-guide-size').value = c.nearbyGuideSize ?? 560;
   $('#set-nearby-guide-x').value = c.nearbyGuideX ?? 0;
@@ -2385,7 +2402,7 @@ const mirrorSettings = bindUpdateMirrors(document, api);
 
 async function resetDisplayControls(fields) {
   const defaults = await api.getConfigDefaults();
-  const patch = {};
+  let patch = {};
   for (const prefix of ['miniGuide', 'nearbyGuide']) {
     if (fields.some(f => f.path === prefix + 'Size')) {
       for (const part of ['PositionB', 'SizeB', 'XB', 'YB']) patch[prefix + part] = defaults[prefix + part];
@@ -2395,7 +2412,8 @@ async function resetDisplayControls(fields) {
   for (const field of fields) {
     const value = field.path.split('.').reduce((obj, key) => obj?.[key], defaults);
     if (value === undefined) continue;
-    setPath(patch, field.path, value);
+    // setPath 返回新对象，忽略返回值会让双击数值和整组恢复都只写入空配置。
+    patch = setPath(patch, field.path, value);
     clearTimeout(liveTimers.get(field.sel));
     liveTimers.delete(field.sel);
   }
@@ -2975,7 +2993,7 @@ async function applyMainState(s) {
       'mascotHealth', 'mascotTreasure', 'mascotHealthCooldownMinutes', 'mascotHealthStatuses',
       'showTrader', 'bossAreas', 'miniSpawnGuide', 'miniSpawnRadius', 'keyHighlightSec', 'raidShotWindowSec',
       'nearbyGuideSizeB', 'nearbyGuidePositionB', 'nearbyGuideXB', 'nearbyGuideYB',
-      'nearbyGuideSize', 'nearbyGuidePosition', 'nearbyGuideX', 'nearbyGuideY',
+      'nearbyGuideSize', 'nearbyGuidePosition', 'nearbyGuideX', 'nearbyGuideY', 'nearbyGuideOpacity',
       'nearbyReminders', 'carryReminder', 'privateQuests', 'showPveCoopExtracts', 'extractPreferences']) {
       if (Object.hasOwn(s.config || {}, key) && JSON.stringify(state.cfg[key]) !== JSON.stringify(s.config[key])) displayPatch[key] = s.config[key];
     }
@@ -3700,7 +3718,7 @@ function showInfoCard(m, preInfo) {
       });
     });
   }
-  appendWikiDetails(card, m.wikiDetails, (url) => api.openExternal(url), openReferenceImage, openQuestCatalogItem);
+  if (!m.keyId) appendWikiDetails(card, m.wikiDetails, (url) => api.openExternal(url), openReferenceImage, openQuestCatalogItem);
   card.classList.remove('hidden');
   card.querySelector('#info-close').addEventListener('click', () => {
     selectAtlasMarker(view,null);
@@ -3742,6 +3760,23 @@ async function fillKeyAcq(card, m, preInfo) {
   // 用户已经点了别的标记：结果丢掉，否则会出现"名字是 A、获取方式是 B"的错位
   if (!box.isConnected || card.dataset.keyToken !== token) return;
   box.innerHTML = keyAcqHtml(info, m);
+  const details = document.createElement('section');
+  const line = document.createElement('div');
+  line.className = 'row';
+  const floors = info?.locations?.find(g => g.mapId === currentMapId())?.floors;
+  const floor = floors?.length === 1 ? floors[0] : m.floorText || currentFloor(state.detail, m);
+  const flea = info?.fleaAccess;
+  const title = m.wikiDetails?.name || info?.name || m.shortLabel || '未收录';
+  const door = title.replace(/(?:钥匙卡?|门禁卡)(?=\s*(?:#\d+)?$)/, '').trim() || title;
+  line.textContent = [
+    (m.lockType === 'trunk' ? '开锁地点' : '房门') + ' · ' + door,
+    floor, info?.uses != null && ('使用次数 ' + (info.uses > 0 ? info.uses : '不限')),
+    flea?.blocked ? '不可上架跳蚤市场' : flea?.buy && ('跳蚤解锁等级 ' + flea.buy),
+  ].filter(Boolean).join(' · ');
+  details.append(line);
+  appendWikiButtons(details, { type: 'key', id: m.keyId, zh: m.wikiDetails?.wikiZh, en: info?.wikiEn }, url => api.openExternal(url));
+  if (m.wikiDetails) appendWikiDetails(details, { ...m.wikiDetails, wikiZh: null, wikiEn: null }, null, openReferenceImage);
+  box.prepend(details);
   // 标题兜底：锁标记的 label 来自 maps-dump 的 `key.name`，而上游**有时直接给 id**
   // （实测灯塔 328.6, 6.0, 487.2 那扇门，key.name 就是 `6a8d581fe74010bf70069d83`）。
   // keyInfo 拿到 economy 的真名后，把标题里的纯 id 换掉 —— 否则卡片顶上就是一串十六进制。
@@ -4064,7 +4099,7 @@ function questItemName(id) {
   if (!id) return '';
   const n = quest.dump && quest.dump.items && quest.dump.items[id];
   // 约 13% 的物品是任务专用、连公开物品表里都没有名字，这时给个短 id 便于自己查
-  return n || `未收录物品(${String(id).slice(0, 6)}…)`;
+  return n || state.detail?.locks?.find(l => l.key?.id === id)?.key.name || `未收录物品(${String(id).slice(0, 6)}…)`;
 }
 
 function openQuestCatalogItem(id) {
@@ -5409,11 +5444,14 @@ function ensureQuestData() {
   quest.loading = (async () => {
     const res = await fetch('app://data/quests-dump.json');
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const [dump, wiki, conflicts] = await Promise.all([res.json(), loadTaskWikiData(),
+    const [dump, wiki, conflicts, maps, doors] = await Promise.all([res.json(), loadTaskWikiData(),
       fetch('app://data/quest-conflicts.json').then(reply => reply.ok ? reply.json() : null).catch(() => null),
+      loadMapsDump().catch(() => null),
+      fetch('app://data/door-anchors.json').then(reply => reply.ok ? reply.json() : null).catch(() => null),
     ]);
     quest.conflicts = conflicts;
     quest.dump = normalizeQuestMaps(applyTaskWikiData(dump, wiki), state.maps);
+    if (maps?.maps) attachEntrances(quest.dump.tasks, maps.maps, doors);
     quest.allTasks = quest.dump.tasks || [];
     quest.briefGuides = new Map(quest.allTasks.filter(t => t.wikiBrief).map(t => [t.id, taskBriefGuide(t)]));
     orderGuideSpots(quest.allTasks, quest.guides);
@@ -9324,6 +9362,7 @@ function questMembers() {
 }
 
 function remainingRouteTaskPoints(mapId, selfOnly = false) {
+  let keys;
   const members = selfOnly ? questMembers().filter(m => m.id === 'self') : quest.pickRoute(questMembers());
   const self = members.find(m => m.id === 'self');
   const points = new Map();
@@ -9341,9 +9380,13 @@ function remainingRouteTaskPoints(mapId, selfOnly = false) {
       const label = (owners.some(m => m.peerId) ? owners.map(m => m.name).join('、') + ' · ' : '') + (objective?.text || task.name);
       const images = point.imageUrls?.length ? point.imageUrls : point.imageUrl ? [point.imageUrl] : isSpawn || state.cfg.miniSpawnGuide
         ? spawnGuide(task, objective, mapId, ordinal ?? 1, count, point.markerId) : [];
-      points.set(spawnKey, { ...routePoint(point, ordinal == null || count === 1 ? label : `${label} · 点位${ordinal}`),
+      const stop = { ...routePoint(point, ordinal == null || count === 1 ? label : `${label} · 点位${ordinal}`),
         spawnKey, taskId: task.id, objectiveId: objective?.id, mapId, isSpawn, peerOnly: !owners.includes(self),
-        images, imageUrl: images[0] || null });
+        images, imageUrl: images[0] || null };
+      if (stop.entrancePoint?.source === 'auto-lock') {
+        stop.entrancePoint = entranceState(stop.entrancePoint, keys ||= carriedKeys(quest.carried));
+      }
+      points.set(spawnKey, stop.entrancePoint?.locked ? withEntrance(stop) : stop);
     };
     (task.objectives || []).forEach((objective, index) => {
       if (!objective || optionalObjective(objective)) return;
@@ -11440,6 +11483,7 @@ function personalCarryNote(member, mapId, carriedBy, context) {
   return note;
 }
 
+let routeCarrySignature = '';
 function renderQuestCarry() {
   const box = $('#quest-carry');
   const body = $('#qcarry-body');
@@ -11458,6 +11502,11 @@ function renderQuestCarry() {
     return;
   }
 
+  const signature = [...carriedKeys(quest.carried)].sort().join('|');
+  if (signature !== routeCarrySignature) {
+    routeCarrySignature = signature;
+    if (routeActive) renderTaskRoute();
+  }
   $('#qcarry-details-open').disabled = false;
   const mapId = currentMapId();
   $('#quest-restore').hidden = !quest.hiddenObjectives.size;

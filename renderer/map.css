@@ -423,6 +423,8 @@ body.bigmap #route-summary { margin-top: 68px; }
 .nearby-spawn-label { margin-top: 4px; overflow-wrap: anywhere; }
 .nearby-spawn-meta { color: var(--muted); margin: 3px 0; }
 .nearby-spawn-media { margin-block: 4px; color: var(--muted); }
+.nearby-spawn-image { opacity: var(--guide-opacity, 1); }
+#set-nearby-guide-opacity + .range-val::after { content: '%'; }
 .nearby-spawn-image { display: block; width: 100%; max-height: max(100px, calc(var(--map-height) - 160px)); object-fit: contain; }
 .nearby-spawn-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 
@@ -2415,6 +2417,7 @@ svg.clean-flight > :not(.marker-layer,.quest-mark-layer) { display:none; }
   line-height: 1.5; cursor: pointer; white-space: normal; overflow-wrap: anywhere; }
 .key-menu label:hover, .key-menu label:has(:checked) { background: #1b3242; color: #c1f2fa; }
 .key-menu label input { margin-top: 3px; accent-color: var(--accent); }
+.key-menu .legend-goto, .legend-doll-category .legend-goto { margin-left: auto; min-width: 22px; padding: 3px; color: var(--accent); }
 
 /* 单个任务的本图目标、完整目标和跨图导航。 */
 .quest-objectives { margin: 7px 0; }
@@ -2486,7 +2489,7 @@ svg.clean-flight > :not(.marker-layer,.quest-mark-layer) { display:none; }
 .qcarry-label { max-width: 11em; overflow-wrap: anywhere; }
 
 .legend-doll-category {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 5px;
   padding: 6px 4px; font-size: 12px;
 }
 .legend-doll-category label { display: flex; gap: 4px; align-items: center; cursor: pointer; }

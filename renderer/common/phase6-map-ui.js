@@ -43,7 +43,7 @@ export function appendWikiDetails(card, details, openExternal, openImage, openIt
   for (const imageUrl of urls) {
     const image = doc.createElement('img');
     image.className = 'wiki-details-image';
-    image.alt = '刷点参考图片';
+    image.alt = details.kind === 'lock' ? '开门实景图' : '刷点参考图片';
     image.referrerPolicy = 'no-referrer';
     image.addEventListener('error', () => image.remove(), { once: true });
     image.src = imageUrl;

@@ -28,10 +28,12 @@ def world(transforms):
     return dict(zip("xyz", (round(x, 5) for x in v)))
 
 
-def scan_scene(data, scripts, level, name):
+def scan_scene(data, scripts, level, name, doors=None):
     env = UnityPy.load(data)
     assets = next(iter(env.files.values()))
     files = [e.path.lower() for e in assets.externals]
+    if doors is not None and "globalgamemanagers.assets" not in files:
+        return
     script_file = files.index("globalgamemanagers.assets") + 1
     objs = assets.objects
     transform = {}
@@ -77,6 +79,12 @@ def scan_scene(data, scripts, level, name):
         if n < 0 or offset + 4 + 12*n > len(raw):
             raise ValueError(f"level{level}: unknown list layout")
         return [struct.unpack_from("<iq", raw, offset+4+12*j) for j in range(n)]
+
+    if doors is not None:
+        for mid, (cls, gid) in mono.items():
+            if enabled(mid):
+                doors(cls, mid, objs[mid].get_raw_data(), anchor(gid), chain(gid))
+        return
 
     zones = {}
     for mid, (cls, gid) in mono.items():
@@ -147,6 +155,10 @@ def main():
     settings = UnityPy.load(read("globalgamemanagers"))
     names = next(x.read_typetree()["scenes"] for x in settings.objects if x.type.name == "BuildSettings")
     assets = UnityPy.load(read("globalgamemanagers.assets"))
+    if "--doors" in sys.argv:
+        from spt_doors import export_doors
+        export_doors(root, names, assets, scan_scene, read)
+        return
     scripts = {x.path_id: x.read().m_ClassName for x in assets.objects if x.type.name == "MonoScript"}
     out = []
     for i, name in enumerate(names):

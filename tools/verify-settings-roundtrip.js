@@ -25,6 +25,7 @@ const fields = [
   ['mini-guide-y', 'miniGuideY', 0, 80],
   ['nearby-guide-position', 'nearbyGuidePosition', 'bottom-right', 'center'],
   ['nearby-guide-size', 'nearbyGuideSize', 560, 830],
+  ['nearby-guide-opacity', 'nearbyGuideOpacity', 100, 65],
   ['nearby-guide-x', 'nearbyGuideX', 0, 63],
   ['nearby-guide-y', 'nearbyGuideY', 0, -26],
   ['mini-guide-prev', 'miniGuidePrev', true, false],
@@ -193,7 +194,11 @@ async function run(profile, restart) {
         values[key] = el.type === 'checkbox' ? el.checked : el.tagName === 'SELECT' ? el.value : el.valueAsNumber;
         if (${restart}) continue;
         if (el.type === 'checkbox') el.click();
-        else { el.value = changed; el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'input' : 'change', { bubbles: true })); }
+        else {
+          el.value = changed;
+          if (el.type === 'range') el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'input' : 'change', { bubbles: true }));
+        }
       }
       const fir = [...$('#f3-fields').children].find(el => el.textContent.includes('低难度任意带√')).querySelector('input');
       const peers = [...$('#f3-fields').children].find(el => el.textContent.includes('队友已接')).querySelector('input');

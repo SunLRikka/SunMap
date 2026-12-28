@@ -44,8 +44,12 @@ function buildEconIndex(dump) {
   // 只补 items 里没有的那些：items 那份带 w/h/bg/price 等字段，比 keys 全
   let keysAdded = 0;
   for (const k of keys) {
-    if (!k || !k.id || byId.has(k.id)) continue;
-    const stub = { id: k.id, name: k.name, short: k.short, weight: k.weight, types: ['keys'] };
+    if (!k || !k.id) continue;
+    if (byId.has(k.id)) {
+      if (Number.isFinite(k.uses)) byId.set(k.id, { ...byId.get(k.id), uses: k.uses });
+      continue;
+    }
+    const stub = { id: k.id, name: k.name, short: k.short, weight: k.weight, uses: k.uses, types: ['keys'] };
     byId.set(k.id, stub);
     all.push(stub);
     keysAdded += 1;

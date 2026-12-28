@@ -33,6 +33,8 @@ export function bindNearbyLayout(root) {
   resize.observe(root.parentElement);
   return config => {
     root.dataset.position = config.nearbyGuidePosition || 'bottom-right';
+    const opacity = Number(config.nearbyGuideOpacity ?? 100);
+    root.style.setProperty('--guide-opacity', String(Number.isFinite(opacity) ? Math.min(100, Math.max(30, opacity)) / 100 : 1));
     root.style.setProperty('--guide-size', (config.nearbyGuideSize ?? 560) + 'px');
     root.style.setProperty('--guide-x', (config.nearbyGuideX || 0) + 'px');
     root.style.setProperty('--guide-y', (config.nearbyGuideY || 0) + 'px');
