@@ -1,0 +1,119 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {flightVisible, flightLabelsAll, saveFlightLabels} = require('../renderer/common/atlas-flight-labels.js');
+const {aligned, offsetKey, selectAtlasMarker} = require('../renderer/common/atlas-offset.js');
+const {bossGroundZone, drawZone} = require('../renderer/common/atlas-zones.js');
+const {createGround, cell} = require('../renderer/common/atlas-ground.js');
+const {terrainRoute} = require('../renderer/common/atlas-route.js');
+const {coords, viaEntrances, routingPoint, setEntrance, withEntrance, bindEntrancePicker} = require('../renderer/common/route-entrance.js');
+const {directionCue, routeMode} = require('../renderer/common/route-direction.js');
+
+function storage() {
+  const map = new Map();
+  return {localStorage:{getItem:k=>map.get(k) ?? null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)}};
+}
+// 以下均为独立测试网格，不依赖游戏点位。
+const eye = {x:0,y:2,z:0};
+const selected = {group:'wikiKey',sourceId:'fixture',x:100,y:2,z:0};
+
+test('纯净飞行保留选中点，按三维距离和同类过滤图标，忽略重绘后的对象变化',()=>{
+  for(const group of ['extract_pmc','label','wikiTask','boss:test','lock','quest:spot']) {
+    assert.equal(flightVisible({group},eye,eye,null),false,group);
+  }
+  assert.ok(flightVisible({...selected},selected,eye,selected));
+  const near={...selected,x:12,sourceId:'other'};
+  assert.ok(flightVisible(near,near,eye,selected));
+  assert.equal(flightVisible(near,{...near,y:3},eye,selected),false);
+  assert.equal(flightVisible(near,{...near,x:12.05},eye,selected),false);
+  assert.equal(flightVisible({group:'wikiDoll'},eye,eye,selected),false);
+  assert.ok(flightVisible({group:'loose'},eye,eye,null));
+  assert.equal(flightVisible(near,{x:0,z:0},eye,null),false);
+});
+
+test('自由飞行显示偏好默认纯净，双向持久化并容忍存储不可用',()=>{
+  const store=storage();
+  assert.equal(flightLabelsAll(store),false);
+  for(const all of [true,false]) {
+    assert.ok(saveFlightLabels(all,store));
+    assert.equal(flightLabelsAll(store),all);
+  }
+  assert.equal(saveFlightLabels(true,{}),false);
+  assert.equal(flightLabelsAll({}),false);
+});
+
+test('微调预览不落盘，换卡撤销，旧坐标和其它地图不动',()=>{
+  const m=Object.freeze({...selected}),key=offsetKey('fake',m);
+  const view={detail:{id:'fake'},scene:{},invalidate(){}};
+  selectAtlasMarker(view,m);
+  view.atlasPreview={key,delta:{x:.05,y:-.1,z:.01}};
+  assert.equal(aligned('fake',m,view.atlasPreview).x,100.05);
+  assert.equal(aligned('fake',m,view.atlasPreview).y,1.9);
+  assert.equal(aligned('other',m,view.atlasPreview),m);
+  selectAtlasMarker(view,null);
+  assert.equal(aligned('fake',m,view.atlasPreview),m);
+});
+
+test('BOSS 遮罩使用世界坐标、弱填充和虚线，后续任务边界恢复实线',()=>{
+  const area=[{x:1,z:2},{x:3,z:4},{x:5,z:2}];
+  const zone=bossGroundZone(area,'#ff865d'), grid={x:0,z:0,step:.5};
+  const lines=[], fills=[], dashes=[], strokes=[];
+  const ctx={
+    beginPath(){},lineTo(x,y){lines.push([x,y]);},closePath(){},setLineDash(d){dashes.push(d);},
+    fill(){fills.push(this.globalAlpha);},stroke(){strokes.push(this.globalAlpha);},
+  };
+  drawZone(ctx,grid,zone);
+  drawZone(ctx,grid,{outline:zone.outline,color:'#aaaaaa',opacity:.2});
+  assert.deepEqual(lines.slice(0,3),[[2.5,4.5],[6.5,8.5],[10.5,4.5]]);
+  assert.ok(fills[0]>0 && fills[0]<.1 && strokes[0]>fills[0]);
+  assert.equal(fills[1],.2);
+  assert.deepEqual(dashes,[[10,8],[]]);
+});
+
+test('室内目标进出都走指定门口，分段避墙，不改站点和里程索引',()=>{
+  const g=createGround({min:[0,0,0],max:[12,0,12]});
+  g.floor.fill(0);
+  for(let z=0;z<=12;z+=g.step) if(z!==9) g.walls[cell(g,6,z)]=1;
+  const door={x:6,z:9,y:0};
+  const start={x:1,z:2}, room=Object.freeze({x:9,z:2,entrancePoint:door});
+  const points=[start,room,{x:1,z:3}].map(routingPoint);
+  const {legs}=terrainRoute(g,[],points);
+  assert.equal(legs.length,2);
+  for(const [i,path] of legs.entries()) {
+    assert.ok(path.some(p=>p.x===door.x && p.z===door.z));
+    assert.ok(path.every(p=>!g.walls[cell(g,p.x,p.z)]));
+    assert.deepEqual(path[0],points[i]);
+    assert.deepEqual(path.at(-1),points[i+1]);
+  }
+  assert.deepEqual(viaEntrances(start,room),[start,door,room]);
+  assert.deepEqual(terrainRoute(null,[],points).uncertain[0],[start,door,room]);
+  assert.equal(terrainRoute(null,[],points).legs[0],null);
+  assert.equal(coords({x:0,y:Infinity,z:1}),null);
+  assert.deepEqual(routingPoint({...start,entrancePoint:{x:null,z:0}}),start);
+});
+
+test('自选入口按任务刷点隔离，不覆盖内置锚点，取消或切换目标不写入',()=>{
+  const store=storage(), a={...selected,spawnKey:'a',entrancePoint:eye},b={...a,spawnKey:'b'};
+  const door={x:10,z:2};
+  assert.ok(setEntrance(a,door,store));
+  assert.deepEqual(withEntrance(a,store).entrancePoint,door);
+  assert.equal(withEntrance(b,store),b);
+  assert.ok(setEntrance(a,null,store));
+  assert.equal(withEntrance(a,store).entrancePoint,eye);
+  const button={},clear={};
+  let target=a, cancelled=false,callback;
+  const view={beginRouteStartPick(onPick,onCancel,entrance){assert.ok(entrance);callback=onCancel;return true;},
+    cancelRouteStartPick(){cancelled=true;callback();}};
+  const render=bindEntrancePicker(view,button,clear,()=>target,()=>assert.fail('不应写入'),()=>{});
+  button.onclick();
+  target=b;
+  render();
+  assert.ok(cancelled);
+  assert.equal(clear.hidden,true);
+});
+
+test('仅方向采用屏幕朝向、直线米数，未知模式安全回到避障折线',()=>{
+  assert.equal(routeMode('direction'),'direction');
+  assert.equal(routeMode('other'),'terrain');
+  assert.deepEqual(directionCue({x:20,y:10},{x:20,y:50},eye,{x:3,z:4}),{x:20,y:30,angle:90,meters:5});
+});

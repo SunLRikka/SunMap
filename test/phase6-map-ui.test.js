@@ -301,6 +301,7 @@ async function objectiveHarness(guide = null) {
   const guideStart = source.indexOf('const GUIDE_SECTIONS =');
   const guideEnd = source.indexOf('function wireGuideContent(', guideStart);
   vm.runInContext(source.slice(guideStart, guideEnd), ctx);
+  ctx.selectAtlasMarker = require('../renderer/common/atlas-offset.js').selectAtlasMarker;
   const cardStart = source.indexOf('function showQuestCard(');
   const nextStart = source.indexOf('\nfunction ', cardStart + 1);
   vm.runInContext(source.slice(source.indexOf('function openQuestCatalogItem('), nextStart), ctx);

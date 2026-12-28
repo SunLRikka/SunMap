@@ -11,9 +11,9 @@ const path = require('node:path');
 
 test('任务区域中心方块 / 刷新点圈按图例倍率放大', () => {
   const js = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'common', 'map-view.js'), 'utf-8');
-  const at = js.indexOf('#renderQuests()');
+  const at = js.indexOf('  #renderQuests(');
   assert.ok(at > 0, '找不到 #renderQuests');
-  const body = js.slice(at, at + 8000);
+  const body = js.slice(at, js.indexOf('\n  }', at));
   assert.match(body, /const zoneScale = this\.markerGroupScale\('quest:zone'\)/, '任务区域没吃 1x~4x');
   assert.match(body, /const spotScale = this\.markerGroupScale\('quest:spot'\)/, '刷新点没吃 1x~4x');
   assert.match(body, /const questBox = \(this\.mini \? QUEST_BOX \* 0\.6 : QUEST_BOX\) \* zoneScale/, '中心圆角方块没按倍率放大');

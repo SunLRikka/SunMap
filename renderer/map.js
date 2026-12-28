@@ -27,6 +27,8 @@ import { chanceSpotsText } from './common/key-chance.js';
 import { floorLabel, currentFloor } from './common/floor-names.js';
 import { planRoute, extractForFaction, quickObjective } from './common/route-planner.js';
 import { isRoutePoint } from './common/route-planner-contract.js';
+import { bindEntrancePicker } from './common/route-entrance.js';
+import { routeMode } from './common/route-direction.js';
 import { bindLegendNavigation, fixedLegendGroup, markerKey, markerName } from './common/legend-navigation.js';
 import { DOLL_CATEGORIES, taskSpawnKey } from './common/fieldfix-contract.js';
 import { orderGuideSpots, indexGuidePoints, mountGuidePoints, compactPointButtons } from './common/quest-guide-points.js';
@@ -133,7 +135,7 @@ const state = {
 // 每张地图各自记住缩放倍率：切回哪张图就用那张图上次的倍率（见 common/map-scale-store.js）。
 // 只给主窗口 —— 雷达的缩放由半径决定，切图后由 minimap.js#centerOnMap 重设。
 import { updateProgress } from './common/update-progress.js';
-import { mountAlignment } from './common/atlas-offset.js';
+import { mountAlignment, selectAtlasMarker } from './common/atlas-offset.js';
 import { atlasId } from './common/atlas-math.js';
 import { atlasMode } from './common/atlas-mode.js';
 import { ringDistances, batchScales } from './common/map-tools.js';
@@ -589,6 +591,15 @@ async function init() {
     showInfoCard(m);
   };
   $('#btn-route').addEventListener('click', toggleTaskRoute);
+  const modeSelect=$('#route-mode');
+  modeSelect.replaceChildren(...Array.from($('#set-route-mode').options,o=>o.cloneNode(true)));
+  modeSelect.value=routeMode(state.cfg.routeDisplayMode);
+  modeSelect.onchange=()=>{
+    $('#set-route-mode').value=modeSelect.value;
+    applyControlNow('#set-route-mode');
+  };
+  view.renderEntrancePicker=bindEntrancePicker(view,$('#route-entrance'),$('#route-entrance-clear'),
+    ()=>nextRouteStop,()=>renderTaskRoute(),storyToast);
   $('#route-leader').onchange = e => {
     const [op, id] = e.target.value.split(':');
     e.target.selectedIndex = 0;
@@ -1524,6 +1535,7 @@ function openSettings() {
   $('#set-default-3d').checked = c.default3D === true;
   $('#set-atlas-satellite').checked = c.atlasSatellite !== false;
   $('#set-atlas-containers').checked = c.atlasContainers === true;
+  $('#set-route-mode').value = c.routeDisplayMode === 'direction' ? 'direction' : 'terrain';
   $('#set-range-rings').checked = c.rangeRings === true;
   $('#set-range-step').value = c.rangeStep ?? 50;
   $('#set-range-max').value = c.rangeMax ?? 800;
@@ -1947,6 +1959,11 @@ function syncMapTools() {
 function applyPatchToViews(patch) {
   if (!patch) return;
   atlas.settings(patch);
+  if ('routeDisplayMode' in patch) {
+    $('#route-mode').value=routeMode(patch.routeDisplayMode);
+    if (nextRouteStop) view.cancelRouteStartPick('mode-change');
+    if (routeActive || state.leaderRoute) renderTaskRoute();
+  }
   if (['rulerMode','rangeRings','rangeStep','rangeMax'].some(k => k in patch)) syncMapTools();
   if ('showOperations' in patch) $('#quest-operations').hidden = patch.showOperations !== true;
   if ('extractPreferences' in patch) paintExtractPreferences(document, state.cfg);
@@ -2953,7 +2970,7 @@ async function applyMainState(s) {
     }
     if ($('#settings-dialog').open) paintGuideKeys(s.config);
     const displayPatch = {};
-    for (const key of ['default3D','atlasSatellite','atlasContainers','rulerMode','rangeRings','rangeStep','rangeMax',
+    for (const key of ['default3D','atlasSatellite','atlasContainers','routeDisplayMode','rulerMode','rangeRings','rangeStep','rangeMax',
       'sniperScavNormal', 'markerPins', 'mascotBoss', 'mascotBossUnlocked', 'mascotPaused', 'mascotCompanions',
       'mascotHealth', 'mascotTreasure', 'mascotHealthCooldownMinutes', 'mascotHealthStatuses',
       'showTrader', 'bossAreas', 'miniSpawnGuide', 'miniSpawnRadius', 'keyHighlightSec', 'raidShotWindowSec',
@@ -3543,6 +3560,7 @@ function pickFloor(value) {
 // 标记信息卡片
 // ---------------------------------------------------------------------------
 function showInfoCard(m, preInfo) {
+  selectAtlasMarker(view,m);
   const laboratory = state.detail?.key === 'the-lab';
   if (laboratory && m.group.startsWith('extract_')) {
     const floor = view.markerFloorSelection(m);
@@ -3685,6 +3703,7 @@ function showInfoCard(m, preInfo) {
   appendWikiDetails(card, m.wikiDetails, (url) => api.openExternal(url), openReferenceImage, openQuestCatalogItem);
   card.classList.remove('hidden');
   card.querySelector('#info-close').addEventListener('click', () => {
+    selectAtlasMarker(view,null);
     card.classList.add('hidden');
     view.clearKeyLink();
     view.clearSwitchLink();
@@ -4114,6 +4133,7 @@ function showQuestCard(item, zone) {
   const kind = item.spots?.includes(zone) ? '刷新点' : item.zones?.includes(zone) ? '区域' : null;
   const hit = zone && resolveQuestPoint(questObjectiveModel(task, mapId), mapId, zone, kind);
   if (hit) zone = hit.point;
+  selectAtlasMarker(view,zone && {...zone,group:'quest:focus'});
   const obj = hit?.entry.objective || null;
 
   const rows = [];
@@ -4196,6 +4216,7 @@ function showQuestCard(item, zone) {
   if (focus) objectives.before(questRequirementsFor(task));
   else (card.querySelector('.qg-wrap') || inventoryPanel).before(questRequirementsFor(task));
   card.querySelector('#info-close').addEventListener('click', () => {
+    selectAtlasMarker(view,null);
     card.classList.add('hidden');
     view.clearSwitchLink();   // 卡关了，撤离点→闸那条黄虚线也一起收掉
   });
@@ -9400,7 +9421,7 @@ function showLeaderRoute(route) {
   const status = $('#route-status');
   status.title = status.textContent = '跟随 ' + peerNameOf(state.room.leaderId) + ' · 下一站 ' +
     (target.label || '路线点') + distance + ' · 剩余 ' + (route.points.length - 1) + ' 站';
-  view.setRoute(route, { onCancel: reason => {
+  view.setRoute(route, { mode:state.cfg?.routeDisplayMode, onCancel: reason => {
     if (reason === 'escape') api.roomRoute('follow', false);
   } });
 }
@@ -9457,7 +9478,8 @@ function routePoint(point, label) {
     : Number.isFinite(point.top) && Number.isFinite(point.bottom) ? (point.top + point.bottom) / 2 : undefined;
   // Use the layer key for routing; translated floor labels are only for display.
   const floor = routeFloorKey(state.detail, { ...point, y });
-  return { x: point.x, z: point.z, y, floor, label };
+  return { x: point.x, z: point.z, y, floor, label,
+    ...(isRoutePoint(point.entrancePoint) && {entrancePoint:point.entrancePoint}) };
 }
 
 function startTaskRoute() {
@@ -9584,6 +9606,7 @@ function drawRoutePlan(plan, mapId) {
   automatic.textContent = !directMarker && routeEnd === undefined && plan.end?.label ? '自动选择 · ' + plan.end.label : '自动选择撤离点';
   const next = plan.points[1];
   nextRouteStop = next?.spawnKey ? next : null;
+  view.renderEntrancePicker?.();
   $('#route-progress').hidden = !nextRouteStop;
   const finish = $('#route-complete');
   if (finish) finish.hidden = !nextRouteStop?.objectiveId || nextRouteStop.peerOnly;
@@ -9606,7 +9629,8 @@ function drawRoutePlan(plan, mapId) {
       total + ' 米 · ' + travelText(view.speed, distances[0]);
     status.title = status.textContent + '。按地图平面估算。大门、楼层和临时障碍以现场为准。';
   };
-  if (view.setRoute(plan, { onCancel: clearTaskRoute, onTerrain })) {
+  if (state.cfg?.routeDisplayMode==='direction') status.title=status.textContent+'。直线距离仅供参考，不检查地形或入口。';
+  if (view.setRoute(plan, { onCancel: clearTaskRoute, onTerrain, mode:state.cfg?.routeDisplayMode })) {
     const points = plan.points.map(({ x, z, y, floor, label }) => ({ x, z, y, floor, label }));
     const options = {};
     if (!directMarker && routeEnd?.exitKey) options.fixedExit = true;
@@ -10914,6 +10938,7 @@ function questRequirementsFor(task) {
       saveQuestCfg();
     },
     onTask: id => {
+      selectAtlasMarker(view,null);
       $('#info-card').classList.add('hidden');
       focusQuest(id, { fromLine: true });
     },
@@ -10930,6 +10955,7 @@ function questRequirementsFor(task) {
           quest.ui[key] = false;
           $(sel).classList.remove('active');
         }
+        selectAtlasMarker(view,null);
         $('#info-card').classList.add('hidden');
       }
       quest.ui.trader = id;

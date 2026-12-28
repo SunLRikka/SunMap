@@ -166,6 +166,7 @@
       </dialog>
       <div id="atlas-controls" hidden>
         <button type="button" data-fly>自由飞行</button>
+        <button type="button" data-flight-labels hidden>显示全部标注</button>
         <span data-hint title="左键拖动平移 · 右键拖动旋转和俯仰 · 滚轮缩放 · R 复位">3D · 右拖旋转</span>
         <label>剖切 <input type="range" step="0.5" aria-label="剖切高度"><span data-ceiling>完整</span></label>
         <button type="button" data-reset title="复位视角 (R)">复位</button>
@@ -185,6 +186,7 @@
         <span id="route-terrain" hidden></span>
         <span id="route-status" role="status"></span>
         <button type="button" id="route-fold" aria-expanded="true">折叠</button>
+        <select id="route-mode" aria-label="顺路路线显示模式"></select>
         <span id="route-available" hidden></span>
         <button type="button" id="route-members" aria-label="顺路路线跟踪成员" hidden>我</button>
         <select id="route-faction" aria-label="撤离点阵营"><option value="pmc">PMC</option><option value="scav">Scav</option></select>
@@ -193,6 +195,8 @@
         <button type="button" id="route-clear">清除路线 ×</button>
         <div id="route-markers" hidden></div>
         <div id="route-progress" hidden>
+          <button type="button" id="route-entrance" title="仅用于本机的下一站避障折线">设置入口</button>
+          <button type="button" id="route-entrance-clear" hidden>清除入口</button>
           <button type="button" id="route-complete" hidden>完成此目标</button>
           <button type="button" id="route-inspect">已排查</button>
           <button type="button" id="route-skip">跳过当前点</button>
@@ -700,6 +704,16 @@
               <p class="hint">各图用量包含共用材质。清理只移除模型、材质和派生地形，不影响截图或微调。当前视图保留到退出。</p>
               <div id="atlas-cache"></div>
               <button type="button" id="atlas-clear">清空全部 3D 缓存</button>
+            </details>
+            <details class="atlas-options">
+              <summary>规划顺路路线</summary>
+              <label class="row">显示模式
+                <select id="set-route-mode">
+                  <option value="terrain">避障折线</option>
+                  <option value="direction">仅提供方向</option>
+                </select>
+              </label>
+              <p class="hint">避障折线结合本机地形缓存，下一站为任务点时可在路线栏设置入口。仅提供方向时显示直线距离和箭头。</p>
             </details>
             <details class="atlas-options">
               <summary>测距环 · 以玩家为中心</summary>

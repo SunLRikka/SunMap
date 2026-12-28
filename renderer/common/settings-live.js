@@ -49,6 +49,7 @@ export const LIVE_FIELDS = [
   { sel: '#set-default-3d', path: 'default3D', kind: 'bool' },
   { sel: '#set-atlas-satellite', path: 'atlasSatellite', kind: 'bool' },
   { sel: '#set-atlas-containers', path: 'atlasContainers', kind: 'bool' },
+  { sel: '#set-route-mode', path: 'routeDisplayMode', kind: 'str' },
   { sel: '#set-range-rings', path: 'rangeRings', kind: 'bool' },
   { sel: '#set-range-step', path: 'rangeStep', kind: 'int', min: 10, max: 1000, fallback: 50 },
   { sel: '#set-range-max', path: 'rangeMax', kind: 'int', min: 10, max: 3000, fallback: 800 },

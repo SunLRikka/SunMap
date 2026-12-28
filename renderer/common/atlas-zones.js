@@ -1,4 +1,20 @@
-// 在地形片元上着色，深度测试和剖切与原模型一致。仅在任务/楼层变化时更新遮罩。
+// 同一张地形遮罩先画低透明度 BOSS 范围，再画任务，防止两层互相清空。
+export function bossGroundZone(area, color) {
+  return {outline:area.map(p=>[p.x,p.z]),color,opacity:.055,border:.62,dashed:true};
+}
+
+export function drawZone(ctx,{x,z,step},{outline,color,opacity,border,dashed}) {
+  ctx.beginPath();
+  for(const [a,b] of outline) ctx.lineTo((a-x)/step+.5,(b-z)/step+.5);
+  ctx.closePath();
+  ctx.fillStyle=ctx.strokeStyle=color;
+  ctx.globalAlpha=opacity;
+  ctx.fill();
+  ctx.setLineDash(dashed ? [Math.max(2,5/step),Math.max(2,4/step)] : []);
+  ctx.globalAlpha=border ?? Math.min(.95,opacity*3);
+  ctx.stroke();
+}
+
 export function zoneMask(gl,uniform) {
   let mask, heights, signature='[]';
   function bind(unit,tex,filter) {
@@ -17,16 +33,7 @@ export function zoneMask(gl,uniform) {
     if(!zones.length) return true;
     const {x,z,w,h,step}=grid;
     const canvas=new OffscreenCanvas(w,h), ctx=canvas.getContext('2d');
-    for(const {outline,color,opacity} of zones) {
-      ctx.beginPath();
-      for(const [a,b] of outline) ctx.lineTo((a-x)/step+.5,(b-z)/step+.5);
-      ctx.closePath();
-      ctx.fillStyle=ctx.strokeStyle=color;
-      ctx.globalAlpha=opacity;
-      ctx.fill();
-      ctx.globalAlpha=Math.min(.95,opacity*3);
-      ctx.stroke();
-    }
+    for(const zone of zones) drawZone(ctx,grid,zone);
     if(!heights) {
       heights=gl.createTexture();
       mask=gl.createTexture();

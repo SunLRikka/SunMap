@@ -1,11 +1,14 @@
 import { cameraFrame, clamp } from './atlas-math.js';
 import { flightFrame, flightKeys, depthSpan, overlayTransform } from './atlas-camera.js';
 import { groundHeight } from './atlas-ground.js';
+import { flightLabelsAll, saveFlightLabels } from './atlas-flight-labels.js';
 
 export function mountScene(view, prepared, controls, fail) {
   const {canvas,model,bounds,ground}=prepared;
   const controller=new AbortController(), {signal}=controller;
   const height=controls.querySelector('input'), flight=controls.querySelector('[data-fly]');
+  const labels=controls.querySelector('[data-flight-labels]');
+  let allLabels=flightLabelsAll();
   const status=controls.querySelector('output'), hint=controls.querySelector('[data-hint]');
   const camera={yaw:0,pitch:.55,elevation:0,speed:6};
   const ys=(view.detail.lootContainers || []).map(c=>c.position?.y).filter(Number.isFinite).sort((a,b)=>a-b);
@@ -24,12 +27,22 @@ export function mountScene(view, prepared, controls, fail) {
   const stop=flightKeys(camera,()=>frame,change,signal);
   const paint=()=>{ if(!dead && frame) model.draw(frame,ceiling); };
   function describe() {
+    labels.hidden=!camera.eye;
+    labels.textContent=allLabels?'纯净飞行':'显示全部标注';
+    labels.title=allLabels?'切换到纯净飞行':'纯净飞行中，仅显示选中点和 12 米内的同类刷点';
     flight.textContent=camera.eye?'轨道俯视':'自由飞行';
     flight.setAttribute('aria-pressed',String(!!camera.eye));
     hint.textContent=camera.eye?'飞行 · WASD 移动 · Q/E 升降 · 拖动转向 · 滚轮调速':'3D · 右拖旋转';
     status.textContent=camera.eye?camera.speed.toFixed(1)+' m/s':
       'Tarkov Loot Map · '+model.parts.size+' 区块 · 本地 '+canvas.dataset.cached;
   }
+  labels.onclick=()=>{
+    allLabels=!allLabels;
+    const saved=saveFlightLabels(allLabels);
+    describe();
+    if(!saved) status.textContent+=' · 偏好仅本次生效';
+    view.invalidate();
+  };
   function exitFlight() {
     stop();
     camera.eye=null;
@@ -72,6 +85,7 @@ export function mountScene(view, prepared, controls, fail) {
     zones(list) { if(model.zones(ground,list)) { key=null; view.invalidate(); } },
     get frame(){ return frame; },
     get flying(){ return !!camera.eye; },
+    get cleanFlight(){ return !!camera.eye && !allLabels; },
     skipOverlay() {
       const now=performance.now();
       const style=view.overlaySvg.style;
@@ -137,7 +151,9 @@ export function mountScene(view, prepared, controls, fail) {
       controller.abort();
       view.overlaySvg.style.transform=view.overlaySvg.style.transformOrigin='';
       if (view.view.scale>60) view.view.scale=Math.min(60,startScale);
-      controls.querySelector('[data-reset]').onclick=flight.onclick=height.oninput=null;
+      controls.querySelector('[data-reset]').onclick=flight.onclick=labels.onclick=height.oninput=null;
+      view.overlaySvg.classList.remove('clean-flight');
+      view.atlasPreview=null;
       prepared.dispose();
       canvas.remove();
       controls.hidden=true;

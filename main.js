@@ -3191,7 +3191,7 @@ function settingsDefaults() {
     miniSizeDownHotkey: 'numsub',
     // 底图模式（用户 2026-11-24）：'svg' 抽象图（默认）| 'tiles' 卫星图
     mapRenderMode: 'svg',
-    default3D: false, atlasSatellite: true, atlasContainers: false,
+    default3D: false, atlasSatellite: true, atlasContainers: false, routeDisplayMode: 'terrain',
     rangeRings: false, rangeStep: 50, rangeMax: 800, rulerMode: 'player',
     // 雷达大小键迁到小键盘，沿用用户已有的启用状态。
     miniSizeKeysMigrated: true,

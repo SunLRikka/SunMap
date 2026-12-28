@@ -170,6 +170,82 @@ test('圣诞树使用独立树形图标，隐藏图例及换图后移除，不�
   assert.equal(tree(), null);
 });
 
+test('门口选取不被定位更新打断，Esc 仅取消选取，原有路线保留',async t=>{
+  const {view,flush,down,up,key,routeLayer}=await fixture(t);
+  const points=[{x:0,z:0},{x:3,z:4}];
+  view.setRoute({points});
+  const saved=[];
+  view.beginRouteStartPick(p=>saved.push(p),null,true);
+  assert.equal(view.cancelRouteStartPick('position'),false);
+  key('Escape');
+  flush();
+  assert.ok(routeLayer());
+  assert.equal(saved.length,0);
+  view.beginRouteStartPick(p=>saved.push(p),null,true);
+  down(5,6);up(5,6);flush();
+  assert.equal(saved.length,1);
+  assert.ok(routeLayer());
+});
+
+test('方向模式中止旧寻路，不创建新 Worker，恢复避障后经入口且不增加编号',async t=>{
+  const {view,flush,routeLayer}=await fixture(t);
+  const previous=global.Worker, jobs=[];
+  global.Worker=class {
+    postMessage(message){jobs.push({worker:this,message});}
+    terminate(){this.closed=true;}
+  };
+  t.after(()=>{ if(previous) global.Worker=previous; else delete global.Worker; });
+  const points=[{x:0,z:0},{x:3,z:4,entrancePoint:{x:1,z:4}}];
+  view.setRoute({points});
+  flush();
+  assert.deepEqual(jobs[0].message.points[1].entrancePoint,points[1].entrancePoint);
+  assert.equal(routeLayer().querySelector('.route-planner-leg').tag,'polyline');
+  view.setRoute({points},{mode:'direction'});
+  await view.refreshRouteTerrain();
+  flush();
+  assert.equal(jobs.length,1);
+  assert.ok(jobs[0].worker.closed);
+  const line=routeLayer().querySelector('.route-planner-leg');
+  assert.equal(line.tag,'line');
+  assert.equal(line.getAttribute('data-direction'),'1');
+  assert.equal(line.getAttribute('data-uncertain'),null);
+  const cue=routeLayer().querySelector('.route-direction');
+  assert.ok(cue.querySelector('path'));
+  assert.equal(cue.querySelector('text').textContent,'5 米');
+  view.setRoute({points},{mode:'terrain'});
+  flush();
+  assert.equal(jobs.length,2);
+  assert.equal(routeLayer().querySelector('.route-direction'),null);
+  assert.equal(routeLayer().querySelectorAll('.route-planner-step').length,2);
+  view.clearRoute();
+});
+
+test('BOSS 范围仅在 2D 使用 SVG，3D 与任务共用遮罩，关闭任务和切纯净飞行可独立刷新',async t=>{
+  const {view,flush}=await fixture(t,[]);
+  const group='cultist';
+  view.setMarkerToggles({cultist:true,'quest:zone':true});
+  view.bossAreas={[group]:true};
+  view.markerCache=[{group,x:1,y:0,z:1,label:'test',color:'#aabbcc'}];
+  view.invalidate();flush();
+  assert.ok(view.overlaySvg.querySelector('.boss-area'));
+  let mask;
+  view.scene={update(){},skipOverlay(){return false;},zones(list){mask=list;},camera:{eye:{x:0,y:0,z:0}}};
+  view.invalidate();flush();
+  assert.equal(view.overlaySvg.querySelector('.boss-area'),null);
+  assert.deepEqual(mask.map(a=>a.dashed),[true]);
+  view.setQuests([{id:'fixture',label:'T',color:'#aabbcc',zones:[{x:2,z:2,outline:[[0,0],[1,1],[2,0]]}]}]);
+  flush();
+  assert.equal(mask.length,2);
+  view.setQuests([]);flush();
+  assert.equal(mask.length,1);
+  view.scene.cleanFlight=true;
+  view.invalidate();flush();
+  assert.deepEqual(mask,[]);
+  view.scene.cleanFlight=false;
+  view.invalidate();flush();
+  assert.equal(mask.length,1);
+});
+
 test('route draws above dense markers, remains visible across floors, and reprojects on both maps', async t => {
   const { view, load, flush, routeLayer, steps } = await fixture(t);
   const points = [

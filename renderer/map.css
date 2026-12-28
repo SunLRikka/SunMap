@@ -237,6 +237,9 @@ body.quest-open .info-card { left: calc(var(--quest-width, 310px) + 22px); }
 .route-planner-layer { pointer-events: none; }
 .route-planner-leg { stroke: #60e8ed; stroke-width: 3.25; stroke-dasharray: 8 5; stroke-linecap: round; }
 .route-planner-leg[data-uncertain] { stroke:#a0afb5; stroke-dasharray:3 10; }
+.route-planner-leg[data-direction], .route-planner-leg-underlay[data-direction] { stroke-dasharray:7 7; }
+.route-direction { fill:#9dfaff; stroke:#0b1f29; stroke-width:2; paint-order:stroke fill; }
+.route-direction text { font-size:12px; font-weight:700; text-anchor:middle; stroke-width:3; }
 .route-planner-leg-underlay { stroke: #0b1f29; stroke-width: 5.5; stroke-linecap: round; }
 .route-planner-layer .route-other-floor { opacity: 0.6; }
 .route-planner-step circle { fill: #0b1f29; stroke: #60e8ed; stroke-width: 1.6; }
@@ -391,7 +394,8 @@ body.bigmap #route-summary { margin-top: 68px; }
 #route-summary { gap: 4px 6px; padding-block: 4px; font-size: 11px; }
 #route-summary :is(button, select) { font-size: inherit; padding: 2px 6px; }
 #route-leader { max-width: 11em; }
-#route-leader[hidden], #route-summary.following > :not(#route-status, #route-clear, #route-fold) { display: none; }
+#route-leader[hidden], #route-summary.following > :not(#route-status, #route-clear, #route-fold, #route-mode) { display: none; }
+#route-summary:has(#route-mode option[value="direction"]:checked) :is(#route-entrance, #route-entrance-clear) { display:none; }
 #route-summary.following #route-status { color: #9ce7ce; }
 #route-summary[hidden] { display: none; }
 #route-summary.folded { width: auto; max-width: min(420px, 90%); }
@@ -2175,8 +2179,11 @@ body.bigmap #bigmap-floors button.active {
 #atlas-start, #rm-3d[data-ready] { color:#7de3d8; border-color:#46a998; }
 #atlas-cache > div { display:flex; align-items:center; gap:6px; border-bottom:1px solid #fff1; padding:5px 0; }
 #atlas-cache span { flex:1; font-size:12px; font-variant-numeric:tabular-nums; }
-.atlas-adjust label { display:flex; align-items:center; justify-content:space-between; margin:4px; }
-.atlas-adjust input { width:96px; }
+.atlas-adjust .atlas-axis { display:grid; grid-template-columns:1fr 30px 86px 30px; align-items:center; gap:4px; margin:5px 0; }
+.atlas-adjust input { min-width:0; width:100%; box-sizing:border-box; font-variant-numeric:tabular-nums; }
+.atlas-adjust > button { margin:2px; }
+svg.clean-flight > :not(.marker-layer,.quest-mark-layer) { display:none; }
+#atlas-controls [data-flight-labels][hidden] { display:none; }
 #atlas-clear { margin-top:10px; }
 #route-terrain { color:#f3c780; font-size:11px; }
 .atlas-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }

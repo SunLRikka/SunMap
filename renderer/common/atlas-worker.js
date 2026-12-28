@@ -3,7 +3,7 @@ import { atlasContainers, textureCatalog } from './atlas-math.js';
 import { packIndices } from './atlas-gl.js';
 import { inspectCache, request, recordReady, isModelFile } from './atlas-cache.js';
 import { createGround, encodeGround, decodeGround, rasterize } from './atlas-ground.js';
-import { routeGrid, terrainLeg } from './atlas-route.js';
+import { terrainRoute } from './atlas-route.js';
 import { previewIndices } from './atlas-lod.js';
 let ground, styles, owner, localOnly;
 const required = new Set();
@@ -141,8 +141,7 @@ async function run({ id, map, action, path, sector, hash, clear, offline, points
   if (action === 'route') {
     const db = await database;
     const grid = db && await decodeGround(await request(db.transaction('files').objectStore('files').get(key)));
-    const g=routeGrid(grid,hazards,points);
-    return { data:{ terrain:!!grid, legs:points.slice(1).map((p,i)=>terrainLeg(g,points[i],p)) } };
+    return { data:terrainRoute(grid,hazards,points) };
   }
   if (action === 'finish') {
     await cached(key, () => encodeGround(ground), false, true);

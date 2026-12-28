@@ -85,7 +85,7 @@ test('任务地点、刷新点、名称和定位高亮走高层，且只清理�
   assert.match(js, /markFrag\.appendChild\(box\)/, '任务地点小框没有进 quest-mark-layer');
   assert.match(js, /markFrag\.appendChild\(c\)/, '刷新点圈没有进 quest-mark-layer');
   assert.match(js, /this\.questMarkLayer\.appendChild\(markFrag\)/, 'markFrag 没有挂到 quest-mark-layer');
-  const start = js.indexOf('#renderQuests() {');
+  const start = js.indexOf('  #renderQuests(');
   const body = js.slice(start, js.indexOf('\n  }', start));
   const cleanup = body.match(/this\.questMarkLayer\.querySelectorAll\('([^']+)'\)\.forEach\(\(o\) => o\.remove\(\)\)/);
   assert.ok(cleanup, '任务重绘必须按节点类型选择性清理高层');
@@ -99,7 +99,7 @@ test('任务地点、刷新点、名称和定位高亮走高层，且只清理�
   const redrawFocus = body.indexOf('this.#renderQuestFocus()');
   assert.ok(redrawFocus > cleanup.index && redrawFocus < body.indexOf('if (!this.proj || !items.length) return'),
     '清理旧高亮后应重画当前焦点，即使没有勾选任务');
-  const focusStart = js.indexOf('#renderQuestFocus() {');
+  const focusStart = js.indexOf('  #renderQuestFocus(');
   const focusBody = js.slice(focusStart, js.indexOf('\n  }', focusStart));
   assert.match(focusBody, /ring\.setAttribute\('class', 'quest-focus'\)/);
   assert.match(focusBody, /ring\.setAttribute\('pointer-events', 'none'\)/, '高亮不能拦截已有标记的点击');

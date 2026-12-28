@@ -72,6 +72,7 @@ function paint(cfg) {
 function sample(field, initial, dir) {
   const strings = {
     logsPath: path.join(dir, 'logs'), screenshotsPath: path.join(dir, 'screens'),
+    routeDisplayMode: 'direction',
     updateProxyMode: 'manual', updateProxyAddress: 'http://localhost:1234', gameMode: 'pvps',
     facilityOrder: 'built', healthPosition: 'top', raidWarningMode: 'fixed', offFloorStyle: 'hide',
     miniGuidePosition: 'left', nearbyGuidePosition: 'center', miniShape: 'square', miniDisplayId: '42', miniAvoidStyle: 'fade', miniAvoidKey: 'P',
@@ -182,6 +183,7 @@ test('所有注册设置逐项写非默认值，异步落盘后重启回显，�
   let app = boot(dir);
   const expected = new Map();
   assert.equal(app.settings.showPveCoopExtracts, false);
+  assert.equal(app.settings.routeDisplayMode, 'terrain');
   assert.deepEqual({ ...app.settings.extractPreferences }, { greenFlare: false, redRebel: false, noBackpack: false, factoryKey: false });
   for (const field of LIVE_FIELDS) {
     const initial = get(app.settings, field.path);
@@ -200,11 +202,13 @@ test('所有注册设置逐项写非默认值，异步落盘后重启回显，�
     assert.notEqual(control[field.kind === 'bool' ? 'checked' : 'value'], undefined, field.sel);
     assert.equal(readLiveValue(field, control), value, field.sel);
   }
-  app.apply({ raidStallAlerts: true, facilityOrder: 'game' });
+  assert.equal(controls('#set-route-mode').value,'direction');
+  app.apply({ raidStallAlerts: true, facilityOrder: 'game', routeDisplayMode:'terrain' });
   app.flushSettingsSync();
   const restored = paint(boot(dir).settings);
   assert.equal(restored('#set-raid-stall-alerts').checked, true);
   assert.equal(restored('#set-facility-order').value, 'game');
+  assert.equal(restored('#set-route-mode').value,'terrain');
 });
 
 test('任务面板和快捷筛选经过任务配置序列化，窄窗口尊重手选开合', async t => {

@@ -1,4 +1,27 @@
 import { cell, createGround, groundHeight } from './atlas-ground.js';
+import { coords, viaEntrances } from './route-entrance.js';
+
+// 进屋和离屋都经过入口。低模封住窄门时保留已求得的绕行段，整段标灰且不冒充已确认里程。
+export function terrainRoute(grid,hazards,points) {
+  const stops=points.flatMap(p=>[p,coords(p.entrancePoint)].filter(Boolean));
+  const g=routeGrid(grid,hazards,stops);
+  const uncertain={};
+  const legs=points.slice(1).map((to,i)=>{
+    const chain=viaEntrances(points[i],to);
+    if(chain.length<=2) return terrainLeg(g,points[i],to);
+    let complete=true;
+    const path=[chain[0]];
+    for(let j=1;j<chain.length;j++) {
+      const segment=terrainLeg(g,chain[j-1],chain[j]);
+      if(segment) path.push(...segment.slice(1));
+      else { complete=false; path.push(chain[j]); }
+    }
+    if(complete) return path;
+    uncertain[i]=path;
+    return null;
+  });
+  return {terrain:!!grid,legs,uncertain};
+}
 
 // 栅格只用来连接已知目标，任务编号和原始坐标始终由调用方保管。
 export function routeGrid(grid, hazards, points) {

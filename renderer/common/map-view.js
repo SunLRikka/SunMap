@@ -24,6 +24,10 @@ import { peerInitial, peerLabel, relTime, staleLevel, peerLegendLabel } from './
 import { effectiveMemberColor, extractHighlight, extractMarkerIds, memberColorValue, raidExtractStatuses, SELF_MEMBER_COLOR, TEAM_EXTRACT_COLOR } from './phase6-map-ui.js';
 import { floorLabelAtPoint, floorAtPoint, markerOnFloor } from './floor-names.js';
 import { aligned } from './atlas-offset.js';
+import { flightVisible, sameMarker } from './atlas-flight-labels.js';
+import { bossGroundZone } from './atlas-zones.js';
+import { appendDirection, routeMode } from './route-direction.js';
+import { routingPoint, viaEntrances, withEntrance } from './route-entrance.js';
 import { atlasId } from './atlas-math.js';
 import { atlasClient } from './atlas-client.js';
 import { drape, groundHeight } from './atlas-ground.js';
@@ -1167,6 +1171,11 @@ export class MapView {
         const drawing = Boolean(this.drawMode);
         const routeActive = !drawing && (this.#routeStartPick || this.#route);
         const handled = drawing || routeActive || this.questFocus;
+        if (this.#routeStartPick?.entrance) {
+          this.cancelRouteStartPick('escape');
+          e.preventDefault();
+          return;
+        }
         if (drawing) this.cancelDraw();
         else {
           this.clearQuestFocus();
@@ -1270,10 +1279,10 @@ export class MapView {
   }
 
   /** 选取路线起点。2D 保留楼层，3D 同时记录拾取到的表面高度。 */
-  beginRouteStartPick(onPick, onCancel) {
+  beginRouteStartPick(onPick, onCancel, entrance = false) {
     if (this.mini || this.drawMode || !this.proj || typeof onPick !== 'function') return false;
     this.cancelRouteStartPick('replaced');
-    this.#routeStartPick = { onPick, onCancel };
+    this.#routeStartPick = { onPick, onCancel, entrance };
     this.el.classList.add('route-start-pick');
     return true;
   }
@@ -1281,6 +1290,7 @@ export class MapView {
   cancelRouteStartPick(reason = 'cancel') {
     const pick = this.#routeStartPick;
     if (!pick) return false;
+    if (reason==='position' && pick.entrance) return false;
     this.#routeStartPick = null;
     this.el.classList.remove('route-start-pick');
     pick.onCancel?.(reason);
@@ -1288,11 +1298,13 @@ export class MapView {
   }
 
   /** The plan belongs to this view and never enters the shared annotation state. */
-  setRoute(plan, { onCancel, onTerrain } = {}) {
+  setRoute(plan, { onCancel, onTerrain, mode } = {}) {
     if (!this.proj || !Array.isArray(plan?.points) || !plan.points.length
       || !plan.points.every(isRoutePoint)) return false;
     this.#route?.client?.close();
-    this.#route = { points: plan.points, onCancel, onTerrain };
+    const display=routeMode(mode);
+    const points=display==='direction' ? plan.points : plan.points.map(p=>withEntrance(p));
+    this.#route = { points, onCancel, onTerrain, mode:display };
     this.refreshRouteTerrain();
     this.#renderOverlay();
     return true;
@@ -1300,18 +1312,23 @@ export class MapView {
 
   async refreshRouteTerrain() {
     const route=this.#route;
-    if (typeof Worker==='undefined') return;
-    const status=document.querySelector('#route-terrain');
+    const status=document.querySelector?.('#route-terrain');
     if (!route || route.points.length<2) { if(status) status.hidden=true; return; }
     const hint=text=>{ if(status){ status.hidden=false; status.textContent=text; } };
     route.client?.close();
+    if (route.mode==='direction') {
+      hint('仅提供方向');
+      return;
+    }
+    if (typeof Worker==='undefined') return;
     const client=route.client=atlasClient(atlasId(this.detail));
     hint('正在核对地形');
     try {
-      const points=route.points.map(({x,y,z})=>({x,y,z}));
+      const points=route.points.map(routingPoint);
       const {data}=await client.read('route',{points,hazards:this.detail.hazards});
       if (route!==this.#route || route.client!==client) return;
       route.legs=data.legs;
+      route.uncertain=data.uncertain;
       const mode=data.terrain?'地形绕行参考':'仅避已知危险区';
       hint(route.legs.every(p=>!p) ? '未确认通路 · 灰线仅示方向' :
         mode+(route.legs.includes(null)?' · 灰线仅示方向':''));
@@ -1443,6 +1460,7 @@ export class MapView {
     if (prevId && detail && prevId !== detail.id) {
       this.rightPin = null;
       this.rightPinKey = null; // 强制下一帧重建节点，别拿旧图的指纹当"没变"
+      this.atlasSelection = this.atlasPreview = null;
       this.measurePoints = [];
       this.setMeasureMode(false);
       this.revealSwitch(null);
@@ -2480,13 +2498,14 @@ export class MapView {
     return this.#off(`peer:${kind}:${id}`) || this.#off(`peer:${id}`);
   }
 
-  #renderQuestFocus() {
-    if (!this.questFocus || !this.proj) return;
-    const p = this.proj.project(this.questFocus.x, this.questFocus.z);
-    const screen = this.#worldToScreen(p.x, p.y, this.questFocus.y);
+  #renderQuestFocus(point = this.questFocus) {
+    if (!point || !this.proj) return;
+    const p = this.proj.project(point.x, point.z);
+    const screen = this.#worldToScreen(p.x, p.y, point.y);
+    if (screen.behind) return;
     const ring = document.createElementNS(ns(), 'circle');
     ring.setAttribute('class', 'quest-focus');
-    const layer = this.questFloorSelection(this.questFocus);
+    const layer = this.questFloorSelection(point);
     if (layer && layer !== this.#resolveFloorLayer()) ring.setAttribute('opacity', '0.35');
     ring.setAttribute('cx', String(screen.x));
     ring.setAttribute('cy', String(screen.y));
@@ -2498,7 +2517,7 @@ export class MapView {
     this.questMarkLayer.appendChild(ring);
   }
 
-  #renderQuests() {
+  #renderQuests(areas, clean, selected) {
     if (!this.overlaySvg) return;
     if (!this.questLayer || !this.questLayer.isConnected) {
       this.questLayer = document.createElementNS(ns(), 'g');
@@ -2514,9 +2533,11 @@ export class MapView {
     // 这个层是"任务点"和"任务标记"共用的（都要求压在物资点之上），
     // 这里只清自己画的那两种，别把标记渲染刚放进去的 .map-marker 一起清了。
     this.questMarkLayer.querySelectorAll('.quest-dot, .quest-spot, .quest-name, .quest-focus').forEach((o) => o.remove());
-    const areas=[];
-    if (this.raidContext?.raidRole === 'scav' || !this.questItems?.length) this.scene?.zones(areas);
     if (this.raidContext?.raidRole === 'scav') return;
+    if (clean) {
+      if (!selected || selected.group==='quest:focus') this.#renderQuestFocus(selected || this.questFocus);
+      return;
+    }
     this.#renderQuestFocus();
     const items = this.questItems || [];
     if (!this.proj || !items.length) return;
@@ -2706,7 +2727,6 @@ export class MapView {
         }
       }
     }
-    this.scene?.zones(areas);
     this.questLayer.appendChild(frag);
     this.questMarkLayer.appendChild(markFrag);
   }
@@ -3168,7 +3188,16 @@ export class MapView {
     }
     // 标记（图标 + 中文名标签，复刻原站样式）
     const grid = this.labelGrid;
-    const visible = this.#visibleMarkers();
+    const clean = !!this.scene?.cleanFlight;
+    if (this.scene) this.overlaySvg.classList.toggle('clean-flight', clean);
+    const selected = this.atlasSelection?.detail===this.detail ? this.atlasSelection?.marker : null;
+    const focus = selected || this.libraryKey || (this.questFocus && {...this.questFocus,group:'quest:focus'});
+    const areas = [];
+    let visible = this.#visibleMarkers();
+    if (clean) {
+      visible = visible.filter(m=>flightVisible(m,aligned(this.detail.id,m,this.atlasPreview),this.scene.camera.eye,focus));
+      if (focus && focus.group!=='quest:focus' && !visible.some(m=>sameMarker(m,focus))) visible.push(focus);
+    }
     const markers = grid ? orderVisibleMarkers(visible, this.markerPins, this.mini) : visible;
     // 分两个层收：普通标记进 markerLayer，任务点进 questMarkLayer（层序见 #overlayLayerSpecs）。
     // 任务点必须压在物资点之上，否则箱子图标一密就把任务地点盖掉了。
@@ -3199,14 +3228,18 @@ export class MapView {
     for (const m of markers) {
       if (!m.bossInfo && m.group !== 'cultist') continue;
       if (this.bossAreas?.[m.group] !== true || m.wikiDetails?.description?.includes('全图刷新')) continue;
-      const zone = document.createElementNS(ns(), 'polygon');
       const area = m.areaPoints ||= bossArea(m, this.detail);
+      const color = m.group === 'cultist' ? '#bd90ff' : '#ff865d';
+      if (this.scene) {
+        if (!clean) areas.push(bossGroundZone(area,color));
+        continue;
+      }
+      const zone = document.createElementNS(ns(), 'polygon');
       zone.setAttribute('points', area.map(({ x, z }) => {
         const pos = this.proj.project(x, z);
         const screen = this.#worldToScreen(pos.x, pos.y, m.y);
         return `${screen.x},${screen.y}`;
       }).join(' '));
-      const color = m.group === 'cultist' ? '#bd90ff' : '#ff865d';
       zone.setAttribute('fill', color);
       zone.setAttribute('fill-opacity', '.14');
       zone.setAttribute('stroke', color);
@@ -3215,7 +3248,7 @@ export class MapView {
       zone.classList.add('boss-area');
       frag.appendChild(zone);
     }
-    if (!this.#off('patrol')) {
+    if (!clean && !this.#off('patrol')) {
       drawPatrolSegments(frag, markers, p => {
         const pos = this.proj.project(p.x, p.z);
         return this.#worldToScreen(pos.x, pos.y, p.y);
@@ -3223,16 +3256,16 @@ export class MapView {
     }
     let questsRendered = false;
     for (const m of markers) {
-      const focusedKey = m === this.libraryKey;
+      const focusedKey = m === this.libraryKey || (clean && sameMarker(m,focus));
       const pin = focusedKey ? 1 : grid ? markerPin(this.markerPins, m.group) : 0;
       if (!questsRendered && pin !== 2) {
-        this.#renderQuests();
+        this.#renderQuests(areas,clean,focus);
         questsRendered = true;
       }
       // "地名"没有图标、标记本身就是那行字：关掉它的文字就没什么可画的了（图例里对它只给
       // "整类隐藏"的提示，不给 Aa 开关；这里兜住手改配置 / 雷达直接画文字两条路）。
       if (isLabelGroup(m.group) && this.#textOff(m.group)) continue;
-      const pos = this.scene ? aligned(this.detail.id,m) : m;
+      const pos = this.scene ? aligned(this.detail.id,m,this.atlasPreview) : m;
       const px = this.proj.project(pos.x, pos.z);
       const s = this.#worldToScreen(px.x, px.y, pos.y);
       if (s.behind) continue;
@@ -3457,7 +3490,8 @@ export class MapView {
       this.markerEls.push(el);
       m._el = el;
     }
-    if (!questsRendered) this.#renderQuests();
+    if (!questsRendered) this.#renderQuests(areas,clean,focus);
+    this.scene?.zones(areas);
     const old = this.overlaySvg.querySelectorAll('.map-marker, .boss-area, .tactical-segment');
     old.forEach((o) => o.remove());
     this.markerLayer.appendChild(frag);
@@ -3852,7 +3886,7 @@ export class MapView {
     parts.door.setAttribute('cx', String(s0.x));
     parts.door.setAttribute('cy', String(s0.y));
     for (const it of parts.items) {
-      const point = this.scene ? aligned(this.detail.id,it.to) : it.to;
+      const point = this.scene ? aligned(this.detail.id,it.to,this.atlasPreview) : it.to;
       const p = this.proj.project(point.x,point.z);
       const s = this.#worldToScreen(p.x,p.y,point.y);
       it.line.style.display = s.behind || s0.behind ? 'none' : '';
@@ -3968,17 +4002,27 @@ export class MapView {
     for (let i = 1; i < visible.length; i++) {
       const a = visible[i - 1], b = visible[i];
       if (!a || !b) continue;
-      const path = this.#route.legs?.[i-1];
+      const direct = this.#route.mode==='direction';
+      const from=this.#route.points[i-1], to=this.#route.points[i];
+      let path = this.#route.legs?.[i-1];
+      const uncertain=!direct && !path;
+      if (uncertain) {
+        const chain=this.#route.uncertain?.[i-1] || viaEntrances(from,to);
+        if (chain.length>2) path=chain;
+      }
       const line = document.createElementNS(NS, path ? 'polyline' : 'line');
       if (path) {
         const pts=path.map(p=>{
           const pr=this.proj.project(p.x,p.z);
-          return this.#worldToScreen(pr.x,pr.y,p.y);
+          const y=Number.isFinite(p.y) ? p.y : groundHeight(this.scene?.ground,p.x,p.z);
+          return this.#worldToScreen(pr.x,pr.y,y);
         });
         if (pts.some(p=>p.behind)) continue;
         line.setAttribute('fill','none');
         line.setAttribute('points',pts.map(p=>p.x+','+p.y).join(' '));
-      } else line.setAttribute('data-uncertain','1');
+      }
+      if (uncertain) line.setAttribute('data-uncertain','1');
+      if (direct) line.setAttribute('data-direction','1');
       if (a.x === b.x && a.y === b.y) continue;
       line.setAttribute('class', `route-planner-leg${a.otherFloor || b.otherFloor ? ' route-other-floor' : ''}`);
       line.setAttribute('x1', String(a.x));
@@ -3989,6 +4033,7 @@ export class MapView {
       underlay.setAttribute('class', `route-planner-leg-underlay${a.otherFloor || b.otherFloor ? ' route-other-floor' : ''}`);
       fragment.appendChild(underlay);
       fragment.appendChild(line);
+      if (direct) appendDirection(fragment,a,b,from,to);
     }
     visible.forEach((screen, i) => {
       if (!screen) return;
