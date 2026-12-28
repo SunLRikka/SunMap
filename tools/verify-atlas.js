@@ -61,6 +61,11 @@ async function run() {
       if (i) assert.ok(await ev("+v.scene.canvas.dataset.cached>0"));
       assert.ok(await ev('v.scene.canvas.dataset.loaded===v.scene.canvas.dataset.total'));
       console.log('模型全图',ms,'ms',await ev("JSON.stringify(v.scene.canvas.dataset)"));
+      const viewport=await ev('v.getViewport()');
+      await ev("(()=>{const t=v.detail.eventPoints.find(p=>p.kind==='mainTree').position; const p=v.proj.project(t.x,t.z); v.setViewport({...v.getViewport(),cx:p.x,cy:p.y})})()");
+      await ready("[...document.querySelectorAll('.map-marker[data-group=fieldHoliday]')].some(el=>el.aquaMarker?.tactical?.kind==='mainTree')");
+      await ev("v.setViewport("+JSON.stringify(viewport)+")");
+      console.log('PASS 森林 3D 主树按模型坐标显示');
       const drag = await ev(`(async()=>{
         const old=v.view.cx, step=()=>new Promise(r=>requestAnimationFrame(r)), times=[];
         tap(0,'mousedown');let last=performance.now();

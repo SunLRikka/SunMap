@@ -8,6 +8,7 @@ import { directoryError } from './common/tutorials.js';
 import { initGameInputUI } from './common/game-input-ui.js';
 import { ITEM_SEARCH_KEYS, queryTokens, matchFields } from './common/item-search.js';
 import { bindUpdateMirrors } from './common/update-mirrors-ui.js';
+import { tacticalCard } from './common/tactical-overlay.js';
 import { zoneLabel } from './common/zone-names.js';
 import { appendWikiButtons, wikiLinks } from './common/wiki-links.js';
 import { taskBriefGuide, demandRowsHtml } from './common/quest-briefs.js';
@@ -3602,18 +3603,18 @@ function showInfoCard(m, preInfo) {
   card.innerHTML = `
     <button class="close" id="info-close">×</button>
     <h4>${keyIcon ? `<img class="info-key-icon" src="app://data/icons/${escapeHtml(keyIcon)}" alt="">` : ''}${escapeHtml(m.shortLabel || m.label)}</h4>
-    ${m.keyId ? '' : `<div class="row">类型: ${groupLabel(m.group)}</div>`}
+    ${m.tactical ? tacticalCard(m, escapeHtml) : m.keyId ? '' : `<div class="row">类型: ${groupLabel(m.group)}</div>`}
     ${m.seasonHint ? `<div class="row"><b>赛季规则</b>　${escapeHtml(m.seasonHint)}</div>` : ''}
     ${(m.condition || m.isRandomExtract) ? `<div class="row"><b>撤离条件</b>：
       ${m.isRandomExtract ? '<span class="tag-random" title="不保证每局都能用">随机</span>' : ''}
       ${escapeHtml(m.condition || '不保证每局可用（随机撤离点）')}</div>` : ''}
     ${m.floorText ? `<div class="row">楼层: ${escapeHtml(m.floorText)}${m.offFloor ? '<span class="muted"> · 不在当前楼层</span>' : ''}</div>` : ''}
-    <div class="row">坐标: ${m.x.toFixed(1)}, ${m.y ? m.y.toFixed(1) : '-'}, ${m.z.toFixed(1)}</div>
+    ${m.tactical ? '' : `<div class="row">坐标: ${m.x.toFixed(1)}, ${m.y ? m.y.toFixed(1) : '-'}, ${m.z.toFixed(1)}</div>`}
     ${dist != null ? `<div class="row">距你: ${dist.toFixed(0)} 米</div>` : ''}
     ${extra}
     ${m.keyId ? '<div id="key-acq" class="key-acq"><div class="row muted">正在查这把钥匙的获取方式…</div></div>' : ''}
     ${m.fieldGuide ? `<div class="row"><b>${m.group === 'atlasContainer' ? '数据来源' : '寻找装饰球'}</b>　${escapeHtml(m.fieldGuide)}</div>`
-      : m.keyId ? '' : `<div class="row">${escapeHtml(m.label)}</div>`}`;
+      : m.tactical || m.keyId ? '' : `<div class="row">${escapeHtml(m.label)}</div>`}`;
   if (isRoutePoint(m) && fixedLegendGroup(m.group)) {
     const directions = document.createElement('div');
     directions.className = 'marker-directions';

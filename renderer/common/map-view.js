@@ -1,3 +1,4 @@
+import { addTacticalMarkers, drawPatrolSegments, tacticalGroups } from './tactical-overlay.js';
 import { keyMatches } from './wiki-guides.js';
 import { bossCostume, bossKey } from './boss-costume.js';
 import { LabelGrid, mapPriority, markerPin, orderVisibleMarkers } from './label-grid.js';
@@ -118,7 +119,8 @@ export const MARKER_GROUPS = {
   hazard: { label: '危险', color: '#f472b6' },
   weapon: { label: '固定武器', color: '#94a3b8' },
   atlasContainer: { label: 'Tarkov Loot Map · 容器', color: '#6dd6b8' },
-  fieldHoliday: { label: '圣诞树', color: '#fda4af' },
+  ...tacticalGroups,
+  fieldHoliday: { label: '节日 · 圣诞树', color: '#fda4af' },
   loose: { label: '散落物资', color: '#facc15' },
   wikiDoll: { label: '玩偶刷点', color: '#f0abfc' },
   sniperScav: { label: '狙击手 Scav', color: '#fda4af' },
@@ -253,7 +255,7 @@ export function legendGroupIdOf(groupKey) {
   if (fieldKeys.includes(k)) return 'g-field';
   if (k.startsWith('season:')) return 'g-season';
   if (k.startsWith('loot:') || k === 'loose' || k === 'atlasContainer') return 'g-loot';
-  if (k === 'sniperScav' || k === 'cultist') return 'g-threat';
+  if (k === 'sniperScav' || k === 'cultist' || Object.hasOwn(tacticalGroups, k)) return 'g-threat';
   if (k === 'wikiTask' || k === 'wikiOther') return 'g-wiki-guides';
   if (k === 'wikiDoll') return 'g-wiki-doll';
   if (k === 'wikiKey') return 'g-wiki-key';
@@ -2391,6 +2393,7 @@ export class MapView {
 
   /** 某个图例开关是否被关掉（缺省 = 显示；"地图上出现什么，图例里就必须有什么"这条约束靠它统一） */
   #off(key) {
+    if (key === 'patrol') return this.markerToggles?.patrol !== true;
     if (key === 'extract_scav' && this.markerToggles?.extract_scav == null) return this.raidContext?.raidRole !== 'scav';
     if (key === 'wikiTask' || key === 'wikiOther' || (key.startsWith('season:') && this.seasonNo !== 2)) return true;
     // 室内地名是后加的分组，老存档里没有这个键：**跟着「地名」走**。
@@ -2712,7 +2715,7 @@ export class MapView {
       for (const key of Object.keys(MARKER_GROUPS)) {
         // labelUpper 不进默认值：老存档没有这个键时要跟着「地名」走（见 #off 的兜底），
         // 先填个 true 就再也分不出"没设置过"和"用户打开的"了。
-        if (key !== 'labelUpper' && key !== 'extract_scav') defaults[key] = !['wikiOther', 'wikiTask'].includes(key);
+        if (key !== 'labelUpper' && key !== 'extract_scav') defaults[key] = !['wikiOther', 'wikiTask', 'patrol'].includes(key);
       }
       // 老配置里出生点还是一个整体开关（spawn）：拆成 PMC/Scav/共用之后，
       // 三个新键跟着它走 —— 否则"关着出生点"的用户升级后突然满屏都是点。
@@ -2789,6 +2792,7 @@ export class MapView {
   /** 标记 -> 图标文件名（无则 null） */
   #iconFor(m) {
     if (m.group === 'fieldHoliday') return 'christmas-tree.svg';
+    if (m.group === 'bossStay') return 'tactical-star.svg';
     if (m.group === 'atlasContainer') return this.#lootIcon('crate');
     if (!this.iconSet) return null;
     const has = (k) => this.iconSet.has(k);
@@ -2856,6 +2860,7 @@ export class MapView {
   /** 图例项用哪张 SVG/PNG（与地图上的标记同一套图标；没有素材的返回 null，由调用方退化成圆点） */
   #legendIcon(key) {
     if (key === 'fieldHoliday') return 'christmas-tree.svg';
+    if (key === 'bossStay') return 'tactical-star.svg';
     if (!this.iconSet) return null;
     const has = (k) => this.iconSet.has(k);
     switch (key) {
@@ -3191,6 +3196,12 @@ export class MapView {
       zone.classList.add('boss-area');
       frag.appendChild(zone);
     }
+    if (!this.#off('patrol')) {
+      drawPatrolSegments(frag, markers, p => {
+        const pos = this.proj.project(p.x, p.z);
+        return this.#worldToScreen(pos.x, pos.y, p.y);
+      });
+    }
     let questsRendered = false;
     for (const m of markers) {
       const focusedKey = m === this.libraryKey;
@@ -3222,11 +3233,12 @@ export class MapView {
       const gScale = this.markerGroupScale(m.group);
       const baseline = Math.max(this.markerMinSize, Math.min(this.markerMaxSize, baseSize * uiScale));
       const iconSize = this.mini ? radarIconSize(m.group, uiScale * gScale)
-        : baseline * dampedMarkerZoom(this.view.scale / (ref * DEFAULT_ZOOM_FACTOR), MAP_MARKER_ZOOM.icon) * gScale;
+        : baseline * dampedMarkerZoom(this.view.scale / (ref * DEFAULT_ZOOM_FACTOR), MAP_MARKER_ZOOM.icon) * gScale *
+          (m.tactical?.kind === 'tree' ? .72 : 1);
       if (grid && !focusedKey && !isLabelGroup(m.group)) {
         // Keep every exit and any specifically selected key. Thin secondary icons only
         // in overview, so adjacent points can be inspected individually at close zoom.
-        const required = mapPriority(m) <= 1 || this.view.scale >= ref * 2.5 ||
+        const required = !!m.tactical || mapPriority(m) <= 1 || this.view.scale >= ref * 2.5 ||
           (m.group === 'wikiKey' && this.keyFilter?.size) || (m.group === 'wikiDoll' && this.dollCategories?.size);
         const side = icon ? iconSize + 2 : 12;
         if (!grid.reserve(s.x, s.y, side, side, required, pin) && !m.group.startsWith('extract_')) continue;
@@ -3283,7 +3295,7 @@ export class MapView {
       // 同一图例下的转移目的地也要跟随倍率，避免缩小时被普通物资的 9px 门槛吞掉。
       const isExtract = m.group.startsWith('extract_') || m.group === 'transit';
       const secondary = m.group === 'wikiDoll' || m.group === 'loose' || m.group.startsWith('loot:');
-      if (overview && secondary && !pin) label = null;
+      if (overview && (secondary || m.tactical?.kind === 'tree') && !pin) label = null;
       if (grid && label && icon && !forcedExtractLabel) {
         const width = textWidth(label, fs) + (isExtract ? 8 : 14);
         const height = fs + (isExtract ? 4 : 6);
@@ -3356,7 +3368,8 @@ export class MapView {
         text.textContent = m.label;
         el.appendChild(text);
       } else {
-        const rad = this.mini ? 5 : Math.min(6, Math.max(2.5, 6 / this.view.scale));
+        const rad = m.tactical ? (m.group === 'guardPost' ? 5 : 4) * gScale
+          : this.mini ? 5 : Math.min(6, Math.max(2.5, 6 / this.view.scale));
         const dot = document.createElementNS(ns(), 'circle');
         dot.setAttribute('r', String(rad));
         dot.setAttribute('fill', m.color);
@@ -3422,7 +3435,7 @@ export class MapView {
       m._el = el;
     }
     if (!questsRendered) this.#renderQuests();
-    const old = this.overlaySvg.querySelectorAll('.map-marker, .boss-area');
+    const old = this.overlaySvg.querySelectorAll('.map-marker, .boss-area, .tactical-segment');
     old.forEach((o) => o.remove());
     this.markerLayer.appendChild(frag);
     this.questMarkLayer.appendChild(questFrag);
@@ -4358,8 +4371,9 @@ export class MapView {
     for (const { x, y, z, name } of this.atlasContainers || []) {
       push('atlasContainer', x, z, y, name, { fieldGuide: 'Tarkov Loot Map · SPT 容器点位，实际战局可能不同。' });
     }
-    // 旧快照可能带有个人踏勘记录。公开图层只取确认的节日树，不透传路线或个人提示。
-    for (const { kind, name, position, guide, radius } of detail.fieldNotes || []) {
+    addTacticalMarkers(detail, push, this.communityNames !== false);
+    // 新版有活动树模型坐标时不再叠加旧的搜索圈；兼容未携带独立点位文件的旧数据。
+    for (const { kind, name, position, guide, radius } of detail.eventPoints?.length ? [] : detail.fieldNotes || []) {
       if (kind !== 'holiday') continue;
       const { x, y, z } = position;
       push('fieldHoliday', x, z, y, name, { fieldGuide: guide, searchRadius: radius });
@@ -4691,7 +4705,8 @@ export class MapView {
     for (const it of bossItems) it.color = bossColors.get(it.id) || it.color;
     groups.push({
       id: 'g-threat', label: 'Boss · 出生点',
-      items: [...bossItems, ...['sniperScav', 'cultist', 'boss', 'spawn_pmc', 'spawn_scav', 'spawn_all'].map(entry).filter(Boolean)],
+      items: [...bossItems, ...Object.keys(tacticalGroups).map(entry).filter(Boolean),
+        ...['sniperScav', 'cultist', 'boss', 'spawn_pmc', 'spawn_scav', 'spawn_all'].map(entry).filter(Boolean)],
     });
     // 3) 钥匙锁 · 开关（开门/机关）
     groups.push({

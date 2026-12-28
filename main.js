@@ -4019,6 +4019,7 @@ function mergedDump() {
     mapsData.applyWoodsUnderground(raw.maps, DATA_DIR);
     mapsData.applyOverlay(raw.maps, DATA_DIR, 'custom_markers.json');
     mapsData.applyOverlay(raw.maps, DATA_DIR, 'field-notes.json');
+    mapsData.applyTacticalPoints(raw.maps, DATA_DIR);
     mapsData.applyExtractFixes(raw.maps, DATA_DIR);
     mapsData.applyExtractConditions(raw.maps, DATA_DIR);
     mapsData.applyBossOverlay(raw.maps, DATA_DIR, refreshFile('bosses-live.json'));

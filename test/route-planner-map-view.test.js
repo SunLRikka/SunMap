@@ -656,3 +656,38 @@ test('点击任务点切到目标层并居中，异层任务框和刷点随手�
   assert.equal(opacity('.quest-dot'), '0.35');
   assert.notEqual(opacity('.quest-spot'), '0.35');
 });
+
+test('SPT 实际点位在同一覆盖层独立过滤，默认无巡逻线、关闭后不残留', async t => {
+  const { view, flush } = await fixture(t, []);
+  const reserve = require('../data/maps-dump.json').maps.find(m=>m.detail.key==='reserve').detail;
+  const points = require('../data/boss-tactical-points.json').maps[reserve.id];
+  const trees = require('../data/event-points.json').maps[reserve.id];
+  const detail = { ...map(reserve.id), name:reserve.name, layers:[], extracts:[], ...points, ...trees,
+    fieldNotes:require('../data/field-notes.json').maps[reserve.id]?.fieldNotes };
+  await view.setMap(detail,null);
+  view.setMarkerToggles({});
+  flush();
+  const group = key=>view.overlaySvg.querySelectorAll('.map-marker').filter(n=>n.aquaMarker.group===key);
+  const lines = ()=>view.overlaySvg.querySelectorAll('.tactical-segment');
+  const legend = view.getLegend().find(g=>g.id==='g-threat');
+  assert.deepEqual(legend.items.map(i=>i.label),['BOSS 驻留点','护卫常见站位','巡逻路径与推荐架枪线']);
+  assert.equal(group('bossStay').length,points.bossStays.length);
+  assert.equal(group('bossStay')[0].querySelector('image').getAttribute('href'),'app://data/icons/tactical-star.svg');
+  assert.ok(group('guardPost')[0].querySelector('circle'));
+  assert.equal(group('fieldHoliday').length,trees.eventPoints.length);
+  assert.equal(view.groupVisible('patrol'),false);
+  assert.equal(lines().length,0);
+  view.setMarkerToggles({bossStay:false,fieldHoliday:false,patrol:true});
+  flush();
+  assert.equal(group('bossStay').length+group('fieldHoliday').length,0);
+  assert.equal(group('guardPost').length,points.guardPosts.length);
+  assert.equal(group('patrol').length,points.patrolRoutes.flatMap(r=>r.points).length);
+  assert.equal(lines().length,points.patrolRoutes.reduce((n,r)=>n+r.points.length-1,0));
+  for (const seg of lines()) {
+    assert.ok(seg.getAttribute('stroke-dasharray'));
+    assert.doesNotMatch(seg.getAttribute('transform'),/NaN|Infinity/);
+  }
+  view.setMarkerToggles({guardPost:false,patrol:false});
+  flush();
+  assert.equal(lines().length+group('guardPost').length+group('patrol').length,0);
+});

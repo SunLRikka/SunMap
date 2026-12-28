@@ -1,0 +1,949 @@
+{
+  "schema": 1,
+  "version": "5.0.1-RELEASE",
+  "build": "1.3.5.1.48982",
+  "maps": {
+    "56f40101d2720b2a4d8b45d6": {
+      "eventPoints": [
+        {
+          "id": "spt:8:13926",
+          "name": "活动主树",
+          "position": {
+            "x": 11.97996,
+            "y": -0.93283,
+            "z": 102.46543
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level8#13926 · NewYear_Event/INTERACTIVE_Light/EM_NY_Stuff/Christmas_Pine_02",
+          "kind": "mainTree"
+        },
+        {
+          "id": "spt:8:13924",
+          "name": "圣诞树",
+          "position": {
+            "x": -293.56762,
+            "y": 0.87019,
+            "z": -173.30554
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level8#13924 · NewYear_Event/XMASS_STUFF/XMASS_TREE_1 (6)/Christmas_Pine_02 (1)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:8:13925",
+          "name": "圣诞树",
+          "position": {
+            "x": 567.0266,
+            "y": 1.36019,
+            "z": -73.24753
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level8#13925 · NewYear_Event/XMASS_STUFF/XMASS_TREE_1 (10)/Christmas_Pine_02 (1)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:8:13927",
+          "name": "圣诞树",
+          "position": {
+            "x": 286.5256,
+            "y": 1.439,
+            "z": -36.47241
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level8#13927 · NewYear_Event/XMASS_STUFF/XMASS_TREE_1 (9)/Christmas_Pine_02 (1)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:8:13928",
+          "name": "圣诞树",
+          "position": {
+            "x": 412.89454,
+            "y": 1.13337,
+            "z": 29.37589
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level8#13928 · NewYear_Event/XMASS_STUFF/XMASS_TREE_1/Christmas_Pine_02 (1)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:8:13929",
+          "name": "圣诞树",
+          "position": {
+            "x": -256.46015,
+            "y": 3.014,
+            "z": -235.32204
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level8#13929 · NewYear_Event/XMASS_STUFF/XMASS_TREE_1 (5)/Christmas_Pine_02 (1)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:8:13930",
+          "name": "圣诞树",
+          "position": {
+            "x": 82.93119,
+            "y": 1.434,
+            "z": -150.42975
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level8#13930 · NewYear_Event/XMASS_STUFF/XMASS_TREE_1 (7)/Christmas_Pine_02 (1)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:8:13931",
+          "name": "圣诞树",
+          "position": {
+            "x": 315.83694,
+            "y": 1.404,
+            "z": -181.7397
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level8#13931 · NewYear_Event/XMASS_STUFF/XMASS_TREE_1 (8)/Christmas_Pine_02 (1)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:8:13932",
+          "name": "圣诞树",
+          "position": {
+            "x": 501.70526,
+            "y": 15.1,
+            "z": 90.7911
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level8#13932 · NewYear_Event/XMASS_STUFF/XMASS_TREE_1 (1)/Christmas_Pine_02 (1)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:8:13933",
+          "name": "圣诞树",
+          "position": {
+            "x": -209.91654,
+            "y": 0.989,
+            "z": -107.81682
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level8#13933 · NewYear_Event/XMASS_STUFF/XMASS_TREE_1 (4)/Christmas_Pine_02 (1)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:8:13934",
+          "name": "圣诞树",
+          "position": {
+            "x": 228.96796,
+            "y": -0.108,
+            "z": 142.09825
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level8#13934 · NewYear_Event/XMASS_STUFF/XMASS_TREE_1 (3)/Christmas_Pine_02 (1)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:8:13935",
+          "name": "圣诞树",
+          "position": {
+            "x": 179.22108,
+            "y": -0.176,
+            "z": 157.3665
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level8#13935 · NewYear_Event/XMASS_STUFF/XMASS_TREE_1 (2)/Christmas_Pine_02 (1)",
+          "kind": "tree"
+        }
+      ]
+    },
+    "5704e554d2720bac5b8b456e": {
+      "eventPoints": [
+        {
+          "id": "spt:31:7938",
+          "name": "活动主树",
+          "position": {
+            "x": -175.04999,
+            "y": -4.97985,
+            "z": -66.99001
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level31#7938 · NewYear_Event/INTERACTIVE_Light /EM_NY_Stuff/Christmas_Pine_02",
+          "kind": "mainTree"
+        },
+        {
+          "id": "spt:31:7939",
+          "name": "圣诞树",
+          "position": {
+            "x": 279.02398,
+            "y": -52.2042,
+            "z": 161.782
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level31#7939 · NewYear_Event/XMASS_STUFF/PLANTS/XMASS_TREE_2 (2)/Christmas_Pine_02 (2)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:31:7940",
+          "name": "圣诞树",
+          "position": {
+            "x": -626.43904,
+            "y": -26.9198,
+            "z": -247.11548
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level31#7940 · NewYear_Event/XMASS_STUFF/PLANTS/XMASS_TREE_1/Christmas_Pine_02 (3)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:31:7941",
+          "name": "圣诞树",
+          "position": {
+            "x": 406.49205,
+            "y": -53.2882,
+            "z": -46.82865
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level31#7941 · NewYear_Event/XMASS_STUFF/PLANTS/XMASS_TREE_2 (5)/Christmas_Pine_02 (2)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:31:7942",
+          "name": "圣诞树",
+          "position": {
+            "x": 431.89828,
+            "y": -53.7478,
+            "z": 104.62063
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level31#7942 · NewYear_Event/XMASS_STUFF/PLANTS/XMASS_TREE_2 (4)/Christmas_Pine_02 (2)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:31:7943",
+          "name": "圣诞树",
+          "position": {
+            "x": -249.96419,
+            "y": -4.2098,
+            "z": -131.91998
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level31#7943 · NewYear_Event/XMASS_STUFF/PLANTS/XMASS_TREE_1/Christmas_Pine_02 (1)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:31:7944",
+          "name": "圣诞树",
+          "position": {
+            "x": 248.38148,
+            "y": -63.99206,
+            "z": 438.41162
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level31#7944 · NewYear_Event/XMASS_STUFF/PLANTS/XMASS_TREE_1/Christmas_Pine_02 (6)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:31:7945",
+          "name": "圣诞树",
+          "position": {
+            "x": -507.45247,
+            "y": -22.1988,
+            "z": 237.08946
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level31#7945 · NewYear_Event/XMASS_STUFF/PLANTS/XMASS_TREE_2 (7)/Christmas_Pine_02 (2)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:31:7946",
+          "name": "圣诞树",
+          "position": {
+            "x": 91.28282,
+            "y": -48.0638,
+            "z": 108.89803
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level31#7946 · NewYear_Event/XMASS_STUFF/PLANTS/XMASS_TREE_2/Christmas_Pine_02 (2)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:31:7947",
+          "name": "圣诞树",
+          "position": {
+            "x": 292.41579,
+            "y": -56.1728,
+            "z": 116.47784
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level31#7947 · NewYear_Event/XMASS_STUFF/PLANTS/XMASS_TREE_2 (1)/Christmas_Pine_02 (2)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:31:7948",
+          "name": "圣诞树",
+          "position": {
+            "x": 411.41961,
+            "y": -54.0198,
+            "z": 158.88533
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level31#7948 · NewYear_Event/XMASS_STUFF/PLANTS/XMASS_TREE_2 (3)/Christmas_Pine_02 (2)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:31:7949",
+          "name": "圣诞树",
+          "position": {
+            "x": -605.40218,
+            "y": -29.90381,
+            "z": -176.31137
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level31#7949 · NewYear_Event/XMASS_STUFF/PLANTS/XMASS_TREE_1/Christmas_Pine_02 (5)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:31:7950",
+          "name": "圣诞树",
+          "position": {
+            "x": -237.4668,
+            "y": -40.5968,
+            "z": 192.11603
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level31#7950 · NewYear_Event/XMASS_STUFF/PLANTS/XMASS_TREE_2 (6)/Christmas_Pine_02 (2)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:31:7951",
+          "name": "圣诞树",
+          "position": {
+            "x": -122.07165,
+            "y": -21.5932,
+            "z": -21.61614
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level31#7951 · NewYear_Event/XMASS_STUFF/PLANTS/XMASS_TREE_2 (8)/Christmas_Pine_02 (2)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:31:7952",
+          "name": "圣诞树",
+          "position": {
+            "x": -317.22054,
+            "y": -61.67368,
+            "z": 485.18817
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level31#7952 · NewYear_Event/XMASS_STUFF/PLANTS/XMASS_TREE_1/Christmas_Pine_02 (4)",
+          "kind": "tree"
+        }
+      ]
+    },
+    "5704e3c2d2720bac5b8b4567": {
+      "eventPoints": [
+        {
+          "id": "spt:166:8192",
+          "name": "活动主树",
+          "position": {
+            "x": 27.14897,
+            "y": -3.38257,
+            "z": 5.7276
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level166#8192 · NewYear_Event/INTERACTIVE_Light /EM_NY_Stuff/Christmas_Pine_02",
+          "kind": "mainTree"
+        },
+        {
+          "id": "spt:166:8186",
+          "name": "圣诞树",
+          "position": {
+            "x": -657.00018,
+            "y": 7.68603,
+            "z": 177.05481
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level166#8186 · NewYear_Event/XMASS_FAIR/XMASS_TREE_01/Christmas_Pine_02",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:166:8187",
+          "name": "圣诞树",
+          "position": {
+            "x": -459.99551,
+            "y": 15.49303,
+            "z": -366.49012
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level166#8187 · NewYear_Event/XMASS_FAIR/XMASS_TREE_01/Christmas_Pine_02",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:166:8188",
+          "name": "圣诞树",
+          "position": {
+            "x": -512.40635,
+            "y": 15.9283,
+            "z": -178.9476
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level166#8188 · NewYear_Event/XMASS_FAIR/XMASS_TREE_01/Christmas_Pine_02",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:166:8189",
+          "name": "圣诞树",
+          "position": {
+            "x": -513.28308,
+            "y": 15.4715,
+            "z": -386.00003
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level166#8189 · NewYear_Event/XMASS_FAIR/XMASS_TREE_01/Christmas_Pine_02",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:166:8190",
+          "name": "圣诞树",
+          "position": {
+            "x": -386.73682,
+            "y": 3.22941,
+            "z": 22.98704
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level166#8190 · NewYear_Event/XMASS_FAIR/XMASS_TREE_01 (2)/Christmas_Pine_02",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:166:8191",
+          "name": "圣诞树",
+          "position": {
+            "x": 409.15277,
+            "y": -13.61269,
+            "z": 241.90326
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level166#8191 · NewYear_Event/XMASS_FAIR/XMASS_TREE_01/Christmas_Pine_02",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:166:8193",
+          "name": "圣诞树",
+          "position": {
+            "x": 446.64663,
+            "y": -14.27056,
+            "z": 66.5504
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level166#8193 · NewYear_Event/XMASS_FAIR/XMASS_TREE_01 (1)/Christmas_Pine_02",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:166:8194",
+          "name": "圣诞树",
+          "position": {
+            "x": -450.74297,
+            "y": 15.35268,
+            "z": -400.07725
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level166#8194 · NewYear_Event/XMASS_FAIR/XMASS_TREE_01/Christmas_Pine_02",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:166:8195",
+          "name": "圣诞树",
+          "position": {
+            "x": -615.66733,
+            "y": 8.2564,
+            "z": 127.4294
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level166#8195 · NewYear_Event/XMASS_FAIR/XMASS_TREE_01/Christmas_Pine_02",
+          "kind": "tree"
+        }
+      ]
+    },
+    "5714dbc024597771384a510d": {
+      "eventPoints": [
+        {
+          "id": "spt:52:10417",
+          "name": "活动主树",
+          "position": {
+            "x": 179.13998,
+            "y": 21.48015,
+            "z": -32.30998
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level52#10417 · NewYear_Event/INTERACTIVE_Light /Christmas_Pine_02 (1) Group/Christmas_Pine_02 (1)",
+          "kind": "mainTree"
+        },
+        {
+          "id": "spt:52:10412",
+          "name": "圣诞树",
+          "position": {
+            "x": -168.42999,
+            "y": 27.057,
+            "z": -57.322
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level52#10412 · NewYear_Event/XMASS_TREES/XMASS_TREE_1 (4)/Christmas_Pine_02 (1)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:52:10413",
+          "name": "圣诞树",
+          "position": {
+            "x": -25.94,
+            "y": 36.536,
+            "z": 11.3
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level52#10413 · NewYear_Event/XMASS_TREES/XMASS_TREE_1 (2)/Christmas_Pine_02 (1)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:52:10414",
+          "name": "圣诞树",
+          "position": {
+            "x": 40.98879,
+            "y": 28.05419,
+            "z": -289.63852
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level52#10414 · NewYear_Event/XMASS_TREES/XMASS_TREE_1/Christmas_Pine_02 (1)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:52:10415",
+          "name": "圣诞树",
+          "position": {
+            "x": -26.032,
+            "y": 36.536,
+            "z": -120.104
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level52#10415 · NewYear_Event/XMASS_TREES/XMASS_TREE_1 (6)/Christmas_Pine_02 (1)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:52:10416",
+          "name": "圣诞树",
+          "position": {
+            "x": -210.438,
+            "y": 21.375,
+            "z": -362.177
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level52#10416 · NewYear_Event/XMASS_TREES/XMASS_TREE_1 (5)/Christmas_Pine_02 (1)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:52:10418",
+          "name": "圣诞树",
+          "position": {
+            "x": 51.56303,
+            "y": 27.045,
+            "z": 79.86064
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level52#10418 · NewYear_Event/XMASS_TREES/XMASS_TREE_1 (3)/Christmas_Pine_02 (1)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:52:10419",
+          "name": "圣诞树",
+          "position": {
+            "x": 1.10869,
+            "y": 27.243,
+            "z": -53.68924
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level52#10419 · NewYear_Event/XMASS_TREES/XMASS_TREE_1 (1)/Christmas_Pine_02 (1)",
+          "kind": "tree"
+        }
+      ]
+    },
+    "5b0fc42d86f7744a585f9105": {
+      "eventPoints": []
+    },
+    "5704e5fad2720bc05b8b4567": {
+      "eventPoints": [
+        {
+          "id": "spt:116:9144",
+          "name": "活动主树",
+          "position": {
+            "x": -108.0424,
+            "y": -6.81956,
+            "z": -0.63535
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level116#9144 · NewYear_Event/INTERACTIVE_Light /Em_NY_Stuff/Christmas_Pine_02",
+          "kind": "mainTree"
+        },
+        {
+          "id": "spt:116:9136",
+          "name": "圣诞树",
+          "position": {
+            "x": -15.87489,
+            "y": 19.00419,
+            "z": 176.00962
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level116#9136 · NewYear_Event/XMASS_TREE_2/XMASS_TREE_2 (8)/Christmas_Pine_02 (2)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:116:9137",
+          "name": "圣诞树",
+          "position": {
+            "x": 115.18034,
+            "y": -12.33737,
+            "z": -100.04144
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level116#9137 · NewYear_Event/XMASS_TREE_2/XMASS_TREE_2 (13)/Christmas_Pine_02 (2)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:116:9138",
+          "name": "圣诞树",
+          "position": {
+            "x": -164.72149,
+            "y": -6.27077,
+            "z": 56.48269
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level116#9138 · NewYear_Event/XMASS_TREE_2/XMASS_TREE_2 (1)/Christmas_Pine_02 (2)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:116:9139",
+          "name": "圣诞树",
+          "position": {
+            "x": 168.39278,
+            "y": -6.78337,
+            "z": -205.09256
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level116#9139 · NewYear_Event/XMASS_BIG_TREE/Christmas_Pine_02 (3)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:116:9140",
+          "name": "圣诞树",
+          "position": {
+            "x": -42.98548,
+            "y": 18.62834,
+            "z": 173.48269
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level116#9140 · NewYear_Event/XMASS_TREE_2/XMASS_TREE_2 (7)/Christmas_Pine_02 (2)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:116:9141",
+          "name": "圣诞树",
+          "position": {
+            "x": 184.66335,
+            "y": -6.78998,
+            "z": -221.11744
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level116#9141 · NewYear_Event/XMASS_TREE_2/XMASS_TREE_2 (12)/Christmas_Pine_02 (2)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:116:9142",
+          "name": "圣诞树",
+          "position": {
+            "x": -68.57849,
+            "y": -6.92801,
+            "z": -33.12531
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level116#9142 · NewYear_Event/XMASS_TREE_2/XMASS_TREE_2 (4)/Christmas_Pine_02 (2)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:116:9143",
+          "name": "圣诞树",
+          "position": {
+            "x": -101.98248,
+            "y": -6.24647,
+            "z": 92.29969
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level116#9143 · NewYear_Event/XMASS_TREE_2/XMASS_TREE_2 (2)/Christmas_Pine_02 (2)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:116:9145",
+          "name": "圣诞树",
+          "position": {
+            "x": 85.31816,
+            "y": -6.78265,
+            "z": -41.57034
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level116#9145 · NewYear_Event/XMASS_TREE_2/XMASS_TREE_2 (9)/Christmas_Pine_02 (2)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:116:9146",
+          "name": "圣诞树",
+          "position": {
+            "x": -49.8733,
+            "y": -6.46211,
+            "z": 18.1963
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level116#9146 · NewYear_Event/XMASS_TREE_2/XMASS_TREE_2 (3)/Christmas_Pine_02 (2)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:116:9147",
+          "name": "圣诞树",
+          "position": {
+            "x": -103.94949,
+            "y": -18.35443,
+            "z": 157.2617
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level116#9147 · NewYear_Event/XMASS_TREE_2/XMASS_TREE_2 (5)/Christmas_Pine_02 (2)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:116:9148",
+          "name": "圣诞树",
+          "position": {
+            "x": -109.95111,
+            "y": -5.43415,
+            "z": -21.96885
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level116#9148 · NewYear_Event/XMASS_TREE_2/XMASS_TREE_2/Christmas_Pine_02 (2)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:116:9149",
+          "name": "圣诞树",
+          "position": {
+            "x": 169.81538,
+            "y": -5.15626,
+            "z": -164.96088
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level116#9149 · NewYear_Event/XMASS_TREE_2/XMASS_TREE_2 (11)/Christmas_Pine_02 (2)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:116:9150",
+          "name": "圣诞树",
+          "position": {
+            "x": 14.66937,
+            "y": -3.92228,
+            "z": -3.66688
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level116#9150 · NewYear_Event/XMASS_TREE_2/XMASS_TREE_2 (10)/Christmas_Pine_02 (2)",
+          "kind": "tree"
+        }
+      ]
+    },
+    "5704e4dad2720bb55b8b4567": {
+      "eventPoints": [
+        {
+          "id": "spt:189:10172",
+          "name": "活动主树",
+          "position": {
+            "x": -44.83,
+            "y": 5.602,
+            "z": -276.76001
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level189#10172 · NewYear_Event/INTERACTIVE_Light/FAIR_LIGHTS/Christmas_Pine_02 (1)",
+          "kind": "mainTree"
+        },
+        {
+          "id": "spt:189:10165",
+          "name": "圣诞树",
+          "position": {
+            "x": -70.089,
+            "y": 9.012,
+            "z": -278.34201
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level189#10165 · NewYear_Event/XMASS_STUFF/PLANTS/XMASS_TREE_1 (4)/Christmas_Pine_02 (1)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:189:10166",
+          "name": "圣诞树",
+          "position": {
+            "x": 86.17,
+            "y": 0.98,
+            "z": 457.75201
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level189#10166 · NewYear_Event/XMASS_STUFF/PLANTS/XMASS_TREE_1/Christmas_Pine_02 (1)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:189:10167",
+          "name": "圣诞树",
+          "position": {
+            "x": 52.75,
+            "y": 11.956,
+            "z": -831.06598
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level189#10167 · NewYear_Event/XMASS_STUFF/PLANTS/XMASS_TREE_1 (6)/Christmas_Pine_02 (1)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:189:10168",
+          "name": "圣诞树",
+          "position": {
+            "x": -114.446,
+            "y": 39.844,
+            "z": 97.797
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level189#10168 · NewYear_Event/XMASS_STUFF/PLANTS/XMASS_TREE_1 (2)/Christmas_Pine_02 (1)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:189:10169",
+          "name": "圣诞树",
+          "position": {
+            "x": -78.609,
+            "y": 18.253,
+            "z": -86.248
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level189#10169 · NewYear_Event/XMASS_STUFF/PLANTS/XMASS_TREE_1 (3)/Christmas_Pine_02 (1)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:189:10170",
+          "name": "圣诞树",
+          "position": {
+            "x": 148.162,
+            "y": 3.189,
+            "z": -134.651
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level189#10170 · NewYear_Event/XMASS_STUFF/PLANTS/XMASS_TREE_1 (1)/Christmas_Pine_02 (1)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:189:10171",
+          "name": "圣诞树",
+          "position": {
+            "x": -258.36899,
+            "y": 14.132,
+            "z": -209.259
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level189#10171 · NewYear_Event/XMASS_STUFF/PLANTS/XMASS_TREE_1 (5)/Christmas_Pine_02 (1)",
+          "kind": "tree"
+        },
+        {
+          "id": "spt:189:10173",
+          "name": "圣诞树",
+          "position": {
+            "x": -190.411,
+            "y": 4.877,
+            "z": -670.25403
+          },
+          "source": "extracted",
+          "confidence": "high",
+          "evidence": "level189#10173 · NewYear_Event/XMASS_STUFF/PLANTS/XMASS_TREE_1 (7)/Christmas_Pine_02 (1)",
+          "kind": "tree"
+        }
+      ]
+    },
+    "5714dc692459777137212e12": {
+      "eventPoints": []
+    },
+    "653e6760052c01c1c805532f": {
+      "eventPoints": []
+    },
+    "55f2d3fd4bdc2d5f408b4567": {
+      "eventPoints": []
+    },
+    "6733700029c367a3d40b02af": {
+      "eventPoints": []
+    },
+    "65cc8f81a9aac3e77d0cfd3e": {
+      "eventPoints": []
+    },
+    "69af492a4819ea4ba10a69c5": {
+      "eventPoints": []
+    }
+  }
+}

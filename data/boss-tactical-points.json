@@ -1,0 +1,543 @@
+{
+  "schema": 1,
+  "version": "5.0.1-RELEASE",
+  "build": "1.3.5.1.48982",
+  "maps": {
+    "56f40101d2720b2a4d8b45d6": {
+      "bossStays": [],
+      "guardPosts": [],
+      "patrolRoutes": [],
+      "sightLines": []
+    },
+    "5704e554d2720bac5b8b456e": {
+      "bossStays": [],
+      "guardPosts": [],
+      "patrolRoutes": [],
+      "sightLines": []
+    },
+    "5704e3c2d2720bac5b8b4567": {
+      "bossStays": [],
+      "guardPosts": [],
+      "patrolRoutes": [],
+      "sightLines": []
+    },
+    "5714dbc024597771384a510d": {
+      "bossStays": [],
+      "guardPosts": [],
+      "patrolRoutes": [
+        {
+          "bossId": "bossKilla",
+          "role": "boss",
+          "confidence": "high",
+          "zone": "ZoneCenterBot",
+          "component": "PatrolWayWithName",
+          "tag": "BossWay1",
+          "id": "way:66:1007",
+          "name": "BOSS巡逻",
+          "source": "extracted",
+          "evidence": "level66#1007 · ZoneCenterBot/Boss_Killa_way",
+          "points": [
+            {
+              "id": "spt:66:2789",
+              "name": "BOSS巡逻节点 1",
+              "position": {
+                "x": 68.67005,
+                "y": 27.08648,
+                "z": -76.22005
+              },
+              "source": "extracted",
+              "confidence": "high",
+              "evidence": "level66#2789 · ZoneCenterBot/Boss_Killa_way/P.ZoneCenterBot Boss_Killa_way 0"
+            },
+            {
+              "id": "spt:66:3859",
+              "name": "BOSS巡逻节点 2",
+              "position": {
+                "x": 62.08062,
+                "y": 27.08648,
+                "z": -36.55602
+              },
+              "source": "extracted",
+              "confidence": "high",
+              "evidence": "level66#3859 · ZoneCenterBot/Boss_Killa_way/P.ZoneCenterBot Boss_Killa_way 1"
+            },
+            {
+              "id": "spt:66:805",
+              "name": "BOSS巡逻节点 3",
+              "position": {
+                "x": 29.24474,
+                "y": 27.08648,
+                "z": -3.39803
+              },
+              "source": "extracted",
+              "confidence": "high",
+              "evidence": "level66#805 · ZoneCenterBot/Boss_Killa_way/P.ZoneCenterBot Boss_Killa_way 2"
+            },
+            {
+              "id": "spt:66:3345",
+              "name": "BOSS巡逻节点 4",
+              "position": {
+                "x": 40.58998,
+                "y": 27.08648,
+                "z": -75.22
+              },
+              "source": "extracted",
+              "confidence": "high",
+              "evidence": "level66#3345 · ZoneCenterBot/Boss_Killa_way/P.ZoneCenterBot Boss_Killa_way 3"
+            },
+            {
+              "id": "spt:66:3209",
+              "name": "BOSS巡逻节点 5",
+              "position": {
+                "x": 9.57612,
+                "y": 27.08648,
+                "z": -71.75893
+              },
+              "source": "extracted",
+              "confidence": "high",
+              "evidence": "level66#3209 · ZoneCenterBot/Boss_Killa_way/P.ZoneCenterBot Boss_Killa_way 4"
+            },
+            {
+              "id": "spt:66:1662",
+              "name": "BOSS巡逻节点 6",
+              "position": {
+                "x": -32.58894,
+                "y": 27.09019,
+                "z": -2.92255
+              },
+              "source": "extracted",
+              "confidence": "high",
+              "evidence": "level66#1662 · ZoneCenterBot/Boss_Killa_way/P.ZoneCenterBot Boss_Killa_way 5"
+            },
+            {
+              "id": "spt:66:3379",
+              "name": "BOSS巡逻节点 7",
+              "position": {
+                "x": 11.0258,
+                "y": 27.08648,
+                "z": -8.76922
+              },
+              "source": "extracted",
+              "confidence": "high",
+              "evidence": "level66#3379 · ZoneCenterBot/Boss_Killa_way/P.ZoneCenterBot Boss_Killa_way 6"
+            },
+            {
+              "id": "spt:66:1151",
+              "name": "BOSS巡逻节点 8",
+              "position": {
+                "x": 12.55005,
+                "y": 27.08648,
+                "z": -31.65152
+              },
+              "source": "extracted",
+              "confidence": "high",
+              "evidence": "level66#1151 · ZoneCenterBot/Boss_Killa_way/P.ZoneCenterBot Boss_Killa_way 7"
+            }
+          ]
+        }
+      ],
+      "sightLines": []
+    },
+    "5b0fc42d86f7744a585f9105": {
+      "bossStays": [],
+      "guardPosts": [],
+      "patrolRoutes": [],
+      "sightLines": []
+    },
+    "5704e5fad2720bc05b8b4567": {
+      "bossStays": [
+        {
+          "bossId": "bossGluhar",
+          "role": "boss",
+          "confidence": "high",
+          "zone": "ZonePTOR2",
+          "component": "PatrolWayWithName",
+          "tag": "BossGluhar",
+          "id": "spt:136:4592",
+          "name": "BOSS驻留候选",
+          "position": {
+            "x": 84.50027,
+            "y": -6.83463,
+            "z": -40.50371
+          },
+          "source": "extracted",
+          "evidence": "level136#4592 · ZonePTOR2/PatrolBoss/P.ZonePTOR2 PatrolBoss 0"
+        },
+        {
+          "bossId": "bossGluhar",
+          "role": "boss",
+          "confidence": "high",
+          "zone": "ZoneSubStorage",
+          "component": "PatrolWayWithName",
+          "tag": "BossGluhar",
+          "id": "spt:136:4957",
+          "name": "BOSS驻留候选",
+          "position": {
+            "x": 40.34306,
+            "y": -12.25001,
+            "z": -112.30565
+          },
+          "source": "extracted",
+          "evidence": "level136#4957 · ZoneSubStorage/PatrolBoss/P.ZoneSubStorage PatrolBoss 0"
+        },
+        {
+          "bossId": "bossGluhar",
+          "role": "boss",
+          "confidence": "high",
+          "zone": "ZoneRailStrorage",
+          "component": "PatrolWayWithName",
+          "tag": "BossGluhar",
+          "id": "spt:136:5407",
+          "name": "BOSS驻留候选",
+          "position": {
+            "x": 51.20399,
+            "y": -5.09824,
+            "z": -110.02599
+          },
+          "source": "extracted",
+          "evidence": "level136#5407 · ZoneRailStrorage/PatrolBoss/P.ZoneRailStrorage PatrolBoss 0"
+        }
+      ],
+      "guardPosts": [
+        {
+          "bossId": "bossGluhar",
+          "role": "followerGluharScout",
+          "confidence": "medium",
+          "zone": "ZonePTOR2",
+          "component": "PatrolWayWithName",
+          "tag": "Scout",
+          "id": "spt:136:3322",
+          "name": "侦察护卫驻留候选",
+          "position": {
+            "x": 91.10678,
+            "y": -6.83468,
+            "z": -47.90112
+          },
+          "source": "extracted",
+          "evidence": "level136#3322 · ZonePTOR2/PatrolScout_1.1/P.ZonePTOR2 PatrolScout_1.1 0"
+        },
+        {
+          "bossId": "bossGluhar",
+          "role": "followerGluharScout",
+          "confidence": "medium",
+          "zone": "ZoneRailStrorage",
+          "component": "PatrolWayWithName",
+          "tag": "Scout",
+          "id": "spt:136:1668",
+          "name": "侦察护卫驻留候选",
+          "position": {
+            "x": -12.46001,
+            "y": -5.09824,
+            "z": -98.128
+          },
+          "source": "extracted",
+          "evidence": "level136#1668 · ZoneRailStrorage/PatrolScout_1.2/P.ZoneRailStrorage PatrolScout_1.2 0"
+        },
+        {
+          "bossId": "bossGluhar",
+          "role": "followerGluharScout",
+          "confidence": "medium",
+          "zone": "ZoneRailStrorage",
+          "component": "PatrolWayWithName",
+          "tag": "Scout",
+          "id": "spt:136:4203",
+          "name": "侦察护卫驻留候选",
+          "position": {
+            "x": 71.05807,
+            "y": -5.09824,
+            "z": -123.13605
+          },
+          "source": "extracted",
+          "evidence": "level136#4203 · ZoneRailStrorage/PatrolScout_1.1/P.ZoneRailStrorage PatrolScout_1.1 0"
+        },
+        {
+          "bossId": "bossGluhar",
+          "role": "followerGluharScout",
+          "confidence": "medium",
+          "zone": "ZoneSubStorage",
+          "component": "PatrolWayWithName",
+          "tag": "Scout",
+          "id": "spt:136:2416",
+          "name": "侦察护卫驻留候选",
+          "position": {
+            "x": 26.90525,
+            "y": -12.25,
+            "z": -181.48346
+          },
+          "source": "extracted",
+          "evidence": "level136#2416 · ZoneSubStorage/PatrolScout_1.1/P.ZoneSubStorage PatrolScout_1.1 0"
+        },
+        {
+          "bossId": "bossGluhar",
+          "role": "followerGluharScout",
+          "confidence": "medium",
+          "zone": "ZoneSubStorage",
+          "component": "PatrolWayWithName",
+          "tag": "Scout",
+          "id": "spt:136:4176",
+          "name": "侦察护卫驻留候选",
+          "position": {
+            "x": 62.28195,
+            "y": -12.25001,
+            "z": -190.80194
+          },
+          "source": "extracted",
+          "evidence": "level136#4176 · ZoneSubStorage/PatrolScout_1.2/P.ZoneSubStorage PatrolScout_1.2 0"
+        },
+        {
+          "bossId": "bossGluhar",
+          "role": "followerGluharScout",
+          "confidence": "medium",
+          "zone": "ZonePTOR2",
+          "component": "PatrolWayWithName",
+          "tag": "Scout",
+          "id": "spt:136:5013",
+          "name": "侦察护卫驻留候选",
+          "position": {
+            "x": 53.0388,
+            "y": -6.94907,
+            "z": -34.87851
+          },
+          "source": "extracted",
+          "evidence": "level136#5013 · ZonePTOR2/PatrolScout_1.2/P.ZonePTOR2 PatrolScout_1.2 0"
+        }
+      ],
+      "patrolRoutes": [
+        {
+          "bossId": "bossGluhar",
+          "role": "followerGluharScout",
+          "confidence": "medium",
+          "zone": "ZoneBarrack",
+          "component": "PatrolWayWithName",
+          "tag": "Scout",
+          "id": "way:136:1020",
+          "name": "侦察护卫巡逻",
+          "source": "extracted",
+          "evidence": "level136#1020 · ZoneBarrack/PatrolScout_1.2",
+          "points": [
+            {
+              "id": "spt:136:2748",
+              "name": "侦察护卫巡逻节点 1",
+              "position": {
+                "x": -139.90002,
+                "y": -6.94646,
+                "z": 87.79999
+              },
+              "source": "extracted",
+              "confidence": "medium",
+              "evidence": "level136#2748 · ZoneBarrack/PatrolScout_1.2/P.ZoneBarrack PatrolScout_1.2 0"
+            },
+            {
+              "id": "spt:136:2876",
+              "name": "侦察护卫巡逻节点 2",
+              "position": {
+                "x": -96.40119,
+                "y": -6.93301,
+                "z": 21.25616
+              },
+              "source": "extracted",
+              "confidence": "medium",
+              "evidence": "level136#2876 · ZoneBarrack/PatrolScout_1.2/P.ZoneBarrack PatrolScout_1.2 1"
+            }
+          ]
+        },
+        {
+          "bossId": "bossGluhar",
+          "role": "boss",
+          "confidence": "high",
+          "zone": "ZoneBarrack",
+          "component": "PatrolWayWithName",
+          "tag": "BossGluhar",
+          "id": "way:136:2938",
+          "name": "BOSS巡逻",
+          "source": "extracted",
+          "evidence": "level136#2938 · ZoneBarrack/PatrolBoss",
+          "points": [
+            {
+              "id": "spt:136:4582",
+              "name": "BOSS巡逻节点 1",
+              "position": {
+                "x": -167.3047,
+                "y": -3.39849,
+                "z": 55.09489
+              },
+              "source": "extracted",
+              "confidence": "high",
+              "evidence": "level136#4582 · ZoneBarrack/PatrolBoss/P.ZoneBarrack PatrolBoss 0"
+            },
+            {
+              "id": "spt:136:1607",
+              "name": "BOSS巡逻节点 2",
+              "position": {
+                "x": -162.91701,
+                "y": -0.1838,
+                "z": -3.12999
+              },
+              "source": "extracted",
+              "confidence": "high",
+              "evidence": "level136#1607 · ZoneBarrack/PatrolBoss/P.ZoneBarrack PatrolBoss 1"
+            }
+          ]
+        },
+        {
+          "bossId": "bossGluhar",
+          "role": "followerGluharScout",
+          "confidence": "medium",
+          "zone": "ZoneBarrack",
+          "component": "PatrolWayWithName",
+          "tag": "Scout",
+          "id": "way:136:3949",
+          "name": "侦察护卫巡逻",
+          "source": "extracted",
+          "evidence": "level136#3949 · ZoneBarrack/PatrolScout_1.1",
+          "points": [
+            {
+              "id": "spt:136:4092",
+              "name": "侦察护卫巡逻节点 1",
+              "position": {
+                "x": -142.29012,
+                "y": -6.93301,
+                "z": 39.43063
+              },
+              "source": "extracted",
+              "confidence": "medium",
+              "evidence": "level136#4092 · ZoneBarrack/PatrolScout_1.1/P.ZoneBarrack PatrolScout_1.1 0"
+            },
+            {
+              "id": "spt:136:3576",
+              "name": "侦察护卫巡逻节点 2",
+              "position": {
+                "x": -181.25037,
+                "y": -6.86483,
+                "z": 14.94057
+              },
+              "source": "extracted",
+              "confidence": "medium",
+              "evidence": "level136#3576 · ZoneBarrack/PatrolScout_1.1/P.ZoneBarrack PatrolScout_1.1 1"
+            }
+          ]
+        }
+      ],
+      "sightLines": []
+    },
+    "5704e4dad2720bb55b8b4567": {
+      "bossStays": [],
+      "guardPosts": [],
+      "patrolRoutes": [],
+      "sightLines": []
+    },
+    "5714dc692459777137212e12": {
+      "bossStays": [],
+      "guardPosts": [],
+      "patrolRoutes": [
+        {
+          "bossId": "bossKolontay",
+          "role": "boss",
+          "confidence": "medium",
+          "zone": "ZoneClimova",
+          "component": "PatrolWay",
+          "tag": "",
+          "id": "way:212:5357",
+          "name": "BOSS巡逻",
+          "source": "extracted",
+          "evidence": "level212#5357 · ZoneClimova/Patrol_Boss",
+          "points": [
+            {
+              "id": "spt:212:7647",
+              "name": "BOSS巡逻节点 1",
+              "position": {
+                "x": -127.72897,
+                "y": 5.10299,
+                "z": -31.96019
+              },
+              "source": "extracted",
+              "confidence": "medium",
+              "evidence": "level212#7647 · ZoneClimova/Patrol_Boss/P.ZoneClimova Patrol_Boss 0"
+            },
+            {
+              "id": "spt:212:8038",
+              "name": "BOSS巡逻节点 2",
+              "position": {
+                "x": -158.76968,
+                "y": 5.10299,
+                "z": -16.40007
+              },
+              "source": "extracted",
+              "confidence": "medium",
+              "evidence": "level212#8038 · ZoneClimova/Patrol_Boss/P.ZoneClimova Patrol_Boss 1"
+            }
+          ]
+        },
+        {
+          "bossId": "bossKolontay",
+          "role": "boss",
+          "confidence": "medium",
+          "zone": "ZoneMvd",
+          "component": "PatrolWay",
+          "tag": "",
+          "id": "way:212:7414",
+          "name": "BOSS巡逻",
+          "source": "extracted",
+          "evidence": "level212#7414 · ZoneMvd/Patrol_Boss",
+          "points": [
+            {
+              "id": "spt:212:395",
+              "name": "BOSS巡逻节点 1",
+              "position": {
+                "x": -254.599,
+                "y": 2.94072,
+                "z": 122.577
+              },
+              "source": "extracted",
+              "confidence": "medium",
+              "evidence": "level212#395 · ZoneMvd/Patrol_Boss/P.ZoneMvd Patrol_Boss 0"
+            },
+            {
+              "id": "spt:212:3416",
+              "name": "BOSS巡逻节点 2",
+              "position": {
+                "x": -260.50998,
+                "y": 2.94072,
+                "z": 158.60999
+              },
+              "source": "extracted",
+              "confidence": "medium",
+              "evidence": "level212#3416 · ZoneMvd/Patrol_Boss/P.ZoneMvd Patrol_Boss 1"
+            }
+          ]
+        }
+      ],
+      "sightLines": []
+    },
+    "653e6760052c01c1c805532f": {
+      "bossStays": [],
+      "guardPosts": [],
+      "patrolRoutes": [],
+      "sightLines": []
+    },
+    "55f2d3fd4bdc2d5f408b4567": {
+      "bossStays": [],
+      "guardPosts": [],
+      "patrolRoutes": [],
+      "sightLines": []
+    },
+    "6733700029c367a3d40b02af": {
+      "bossStays": [],
+      "guardPosts": [],
+      "patrolRoutes": [],
+      "sightLines": []
+    },
+    "65cc8f81a9aac3e77d0cfd3e": {
+      "bossStays": [],
+      "guardPosts": [],
+      "patrolRoutes": [],
+      "sightLines": []
+    },
+    "69af492a4819ea4ba10a69c5": {
+      "bossStays": [],
+      "guardPosts": [],
+      "patrolRoutes": [],
+      "sightLines": []
+    }
+  }
+}

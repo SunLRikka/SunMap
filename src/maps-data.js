@@ -16,6 +16,7 @@ const fs = require('fs');
 const path = require('path');
 const { localTileDirs } = require('./tiles');
 const { applyExtractConditions } = require('./extract-conditions');
+const { applyTacticalPoints } = require('./tactical-points');
 const { RAIDCODE_TO_MAPKEY, RAIDCODE_TO_MAPID, EVENT_RAIDCODE_RE } = require('./constants');
 
 const OVERLAY_FILE = 'manual-extracts.json';
@@ -338,6 +339,7 @@ function load(dumpPath, opts = {}) {
   applyWoodsUnderground(maps, dataRoot);
   applyOverlay(maps, dataRoot, 'custom_markers.json');
   applyOverlay(maps, dataRoot, 'field-notes.json');
+  applyTacticalPoints(maps, dataRoot);
   // 上游 dump 的硬伤修正（transform 写错这种，没有独立修正文件）
   applyMapFixes(maps);
   if (fs.existsSync(path.join(dataRoot, 'maps', 'laboratory-abstract.svg'))) {
@@ -678,4 +680,4 @@ function bossStats() {
   return DATA ? DATA.bosses : null;
 }
 
-module.exports = { load, applyWoodsUnderground, get, getById, getByKey, getVariantByKey, getByRaidCode, findByName, listMaps, applyOverlay, applyExtractFixes, applyFloorFixes, applyExtractConditions, applyBossOverlay, applyBossFixes, applyBossPoints, manualStats, extractFixStats, floorFixStats, conditionsStats, bossStats, bossFixStats, isVariantMap, OVERLAY_FILE, EXTRACT_FIXES_FILE, FLOOR_FIXES_FILE, BOSS_LIVE_FILE, BOSS_FIXES_FILE };
+module.exports = { load, applyTacticalPoints, applyWoodsUnderground, get, getById, getByKey, getVariantByKey, getByRaidCode, findByName, listMaps, applyOverlay, applyExtractFixes, applyFloorFixes, applyExtractConditions, applyBossOverlay, applyBossFixes, applyBossPoints, manualStats, extractFixStats, floorFixStats, conditionsStats, bossStats, bossFixStats, isVariantMap, OVERLAY_FILE, EXTRACT_FIXES_FILE, FLOOR_FIXES_FILE, BOSS_LIVE_FILE, BOSS_FIXES_FILE };
