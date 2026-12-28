@@ -1,4 +1,6 @@
 // 不展开实例，直接使用上游每实例 3×4 矩阵。相机和 SVG 叠层共用 atlas-math 的正交投影。
+import { zoneMask } from './atlas-zones.js';
+import { visibleScale } from './atlas-lod.js';
 const vertex = `#version 300 es
 layout(location=0) in vec3 position;
 layout(location=1) in vec2 uv;
@@ -8,6 +10,7 @@ layout(location=4) in vec4 row2;
 uniform vec3 center;
 uniform vec2 right, down, extent, pitch;
 uniform float ppm;
+uniform vec3 lens;
 out vec3 world;
 out vec2 texUV;
 void main(){
@@ -17,18 +20,25 @@ void main(){
   float horizontal = dot(d.xz,down);
   float y = horizontal*pitch.x - d.y*ppm*pitch.y;
   float depth = -(horizontal/ppm*pitch.y + d.y*pitch.x);
-  gl_Position = vec4(vec2(dot(d.xz,right),-y)*2./extent,depth/6000.,1.);
+  vec2 ndc = vec2(dot(d.xz,right),-y)*2./extent;
+  if(lens.x>0.) {
+    float n=lens.y, f=lens.z;
+    gl_Position=vec4(ndc*lens.x,((f+n)*depth-2.*f*n)/(f-n),depth);
+  } else gl_Position=vec4(ndc,depth/lens.z,1.);
   texUV = uv;
 }`;
 const fragment = `#version 300 es
 precision highp float;
 in vec3 world;
 in vec2 texUV;
-uniform vec3 tint;
+uniform vec3 tint, lens;
 uniform vec4 uvTransform;
 uniform float ceiling, alphaCut;
 uniform bool picking, textured;
-uniform sampler2D surface;
+uniform sampler2D surface, zones;
+uniform highp sampler2D heights;
+uniform bool hasZones;
+uniform vec4 area;
 out vec4 outColor;
 void main(){
   // 游戏 x/z 投影翻转了屏幕纵轴。朝上的平地法线必须指向 +Y。
@@ -37,6 +47,11 @@ void main(){
   vec4 texel = textured ? texture(surface,texUV*uvTransform.xy+uvTransform.zw) : vec4(tint,1.);
   if (texel.a < alphaCut) discard;
   if (picking) {
+    if (lens.x>0.) {
+      float d = floor(4096./gl_FragCoord.w);
+      outColor = vec4(floor(d/65536.),mod(floor(d/256.),256.),mod(d,256.),255.)/255.;
+      return;
+    }
     float h = floor((world.y+1024.)*32.);
     outColor = vec4(floor(h/256.)/255.,mod(h,256.)/255.,0.,1.);
     return;
@@ -45,7 +60,15 @@ void main(){
   float sun = dot(n,normalize(vec3(.48,.82,-.38)));
   float light = .54 + .43 * (alphaCut > 0. ? abs(sun) : max(0.,sun)) + .12*abs(n.y);
   vec3 rgb = textured ? texel.rgb * tint : tint;
-  outColor = vec4(clamp(rgb * light,0.,1.),1.);
+  rgb=clamp(rgb*light,0.,1.);
+  if (hasZones && abs(n.y)>.25) {
+    vec2 uv=(world.xz-area.xy)/area.zw;
+    if (all(greaterThanEqual(uv,vec2(0.))) && all(lessThan(uv,vec2(1.)))) {
+      vec4 mark=texture(zones,uv);
+      if (mark.a>0. && abs(world.y-texture(heights,uv).r)<1.25) rgb=mix(rgb,mark.rgb,mark.a);
+    }
+  }
+  outColor = vec4(rgb,1.);
 }`;
 export function checkedMesh(m, bytes) {
   const valid = (start, size, unit) => Number.isSafeInteger(start) && start >= 0 && start % unit === 0 &&
@@ -118,7 +141,8 @@ export function createModel(canvas) {
     throw error;
   }
   gl.useProgram(program);
-  const uniform = Object.fromEntries('center right down extent pitch ppm ceiling tint alphaCut textured uvTransform picking'.split(' ').map(n=>[n,gl.getUniformLocation(program,n)]));
+  const uniform = Object.fromEntries('center right down extent pitch ppm lens ceiling tint alphaCut textured uvTransform picking zones heights hasZones area'.split(' ').map(n=>[n,gl.getUniformLocation(program,n)]));
+  const mask=zoneMask(gl,uniform);
   gl.enable(gl.DEPTH_TEST);
   gl.disable(gl.CULL_FACE);
   gl.disable(gl.DITHER);
@@ -135,7 +159,7 @@ export function createModel(canvas) {
   async function upload(key, payload, materials, idle) {
     const { meshes, buffer } = payload;
     const bytes = payload.indexBytes;
-    const entry = { vertices: gl.createBuffer(), indices: gl.createBuffer(), groups: [], ready: false };
+    const entry = { box:[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity], vertices: gl.createBuffer(), indices: gl.createBuffer(), groups: [], ready: false };
     parts.set(key,entry);
     let since = performance.now();
     async function send(target, handle, src) {
@@ -170,10 +194,16 @@ export function createModel(canvas) {
       };
       attr(0,3,0,m.positionOffset); attr(1,2,0,m.uvOffset);
       for (let j=0;j<3;j++) attr(2+j,4,48,m.matrixOffset+16*j);
-      entry.groups.push({ vao, mat, box:m.box, ...surfaceStyle(mat), count:m.indices, offset:m.start, type:m.width===2?gl.UNSIGNED_SHORT:gl.UNSIGNED_INT, instances:m.instances });
+      for (let j=0;j<3;j++) {
+        entry.box[j]=Math.min(entry.box[j],m.box[j]);
+        entry.box[j+3]=Math.max(entry.box[j+3],m.box[j+3]);
+      }
+      entry.groups.push({ vao, mat, box:m.box, span:m.span, previewCount:m.previewCount, previewStart:m.previewStart, ...surfaceStyle(mat), count:m.indices, offset:m.start, type:m.width===2?gl.UNSIGNED_SHORT:gl.UNSIGNED_INT, instances:m.instances });
     }
     if (dead) return;
     if (gl.getError() !== gl.NO_ERROR) throw Error("模型上传失败，请检查可用显存");
+    // 先用实体写入深度，减少树冠裁透明片元的重复着色；同材质连续绘制。
+    entry.groups.sort((a,b) => Number(!!a.alpha)-Number(!!b.alpha) || (a.mat?.file || '').localeCompare(b.mat?.file || ''));
     entry.ready = true;
     gl.bindVertexArray(null);
   }
@@ -204,27 +234,31 @@ export function createModel(canvas) {
     gl.uniform2f(uniform.extent,width,height);
     gl.uniform2f(uniform.pitch,cp,sp);
     gl.uniform1f(uniform.ppm,ppm);
+    gl.uniform3f(uniform.lens,f.focal || 0,f.near || 0,f.far);
     gl.uniform1f(uniform.ceiling,ceiling);
     gl.uniform1i(uniform.picking,!!pick);
+    let previous;
     for (const part of parts.values()) {
-      if (!part.ready) continue;
+      if (!part.ready || !visibleScale(f,part.box,ceiling)) continue;
       for (const g of part.groups) {
-        const b = g.box;
-        if (b[1]>ceiling) continue;
-        const x = (b[0]+b[3])/2-at.x, y = (b[1]+b[4])/2-elevation, z = (b[2]+b[5])/2-at.z;
-        const rx = (b[3]-b[0])/2, ry = (b[4]-b[1])/2, rz = (b[5]-b[2])/2;
-        if (Math.abs(right[0]*x+right[1]*z) > width/2+Math.abs(right[0])*rx+Math.abs(right[1])*rz ||
-          Math.abs((down[0]*x+down[1]*z)*cp-y*ppm*sp) > height/2+(Math.abs(down[0])*rx+Math.abs(down[1])*rz)*cp+ry*ppm*sp) continue;
-        const tex = textures.get(g.mat?.file);
-        gl.uniform1i(uniform.textured,!!tex);
-        gl.uniform1f(uniform.alphaCut, g.alpha);
-        gl.uniform3fv(uniform.tint, tex ? g.color : g.tint);
-        if (tex) {
-          gl.bindTexture(gl.TEXTURE_2D,tex);
-          gl.uniform4fv(uniform.uvTransform,g.mat.uv || [1,1,0,0]);
+        const scale = visibleScale(f,g.box,ceiling);
+        if (!scale) continue;
+        const moving = f.moving && !pick;
+        const preview = moving && scale < 4 && g.previewCount != null;
+        if ((preview && !g.previewCount) || (moving && g.mat?.shader !== 'terrain' && g.span*scale < (g.alpha ? 6 : 3))) continue;
+        if (!previous || g.mat !== previous.mat) {
+          const tex = textures.get(g.mat?.file);
+          gl.uniform1i(uniform.textured,!!tex);
+          gl.uniform1f(uniform.alphaCut, g.alpha);
+          gl.uniform3fv(uniform.tint, tex ? g.color : g.tint);
+          if (tex) {
+            gl.bindTexture(gl.TEXTURE_2D,tex);
+            gl.uniform4fv(uniform.uvTransform,g.mat.uv || [1,1,0,0]);
+          }
+          previous = g;
         }
         gl.bindVertexArray(g.vao);
-        gl.drawElementsInstanced(gl.TRIANGLES,g.count,g.type,g.offset,g.instances);
+        gl.drawElementsInstanced(gl.TRIANGLES,preview ? g.previewCount : g.count,g.type,preview ? g.previewStart : g.offset,g.instances);
       }
     }
     gl.bindVertexArray(null);
@@ -233,10 +267,12 @@ export function createModel(canvas) {
       gl.readPixels(pick.x,pick.y,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
       gl.disable(gl.SCISSOR_TEST);
       const value = pixel[0]*256+pixel[1];
+      if (f.focal) return (value*256+pixel[2])/4096 || null;
       return value ? value/32 - 1024 : elevation;
     }
   }
-  return { parts, drop, upload, texture, draw, destroy() {
+  return { parts, drop, upload, texture, draw, zones:mask.update, destroy() {
+    mask.close();
     dead = true;
     for (const key of parts.keys()) drop(key);
     for (const t of textures.values()) gl.deleteTexture(t);

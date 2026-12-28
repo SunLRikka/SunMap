@@ -1,17 +1,27 @@
+import { atlasManager } from './atlas-manager.js';
+import { mountScene } from './atlas-scene.js';
 import { atlasId } from './atlas-math.js';
 
 // 3D 模式独立于已有的 2D 偏好。手动点过一次 3D 不会改变下次启动的默认值。
-export function atlasMode(view, cfg, changed, refreshLegend, refreshFloors) {
+export function atlasMode(view, cfg, changed, refreshLegend, refreshFloors, maps) {
   const controls = document.querySelector('#atlas-controls');
   const notice = document.querySelector('#atlas-notice');
   let mode, current, sequence = 0, pointsClient, noticeTimer;
-  function warn(text) {
+  function warn(text,action) {
+    notice.onclick=action || null;
+    notice.tabIndex=action ? 0 : -1;
+    notice.setAttribute?.('role',action ? 'button' : 'status');
+    notice.onkeydown=event=>{
+      if (action && (event.key==='Enter' || event.key===' ')) { event.preventDefault(); action(); }
+    };
     notice.hidden = false;
     notice.textContent = text;
     clearTimeout(noticeTimer);
     noticeTimer = setTimeout(() => { notice.hidden = true; }, 9000);
   }
+  const manager = maps && atlasManager(view,maps,warn,prepared=>show('3d',false,prepared));
   function leave() {
+    manager?.cancelSwitch();
     sequence++;
     if (view.satellite) {
       view.satellite.close();
@@ -32,7 +42,8 @@ export function atlasMode(view, cfg, changed, refreshLegend, refreshFloors) {
     view.svg.style.visibility = next === '3d' || (next === 'tiles' && (remote || !view.tiles)) ? 'hidden' : '';
     changed();
   }
-  async function show(next, online = true) {
+  async function show(next, online = true, prepared = null) {
+    if (next === '3d' && !prepared) return manager.request();
     leave();
     const id = atlasId(view.detail);
     const token = sequence;
@@ -53,9 +64,7 @@ export function atlasMode(view, cfg, changed, refreshLegend, refreshFloors) {
     };
     try {
       if (next === '3d') {
-        const { mountScene } = await import('./atlas-scene.js');
-        if (sequence !== token) return;
-        view.scene = mountScene(view,id,controls,failed);
+        view.scene = mountScene(view,prepared,controls,failed);
         view.invalidate();
       } else if (remote) {
         const { mountSatellite } = await import('./atlas-satellite.js');
@@ -63,7 +72,7 @@ export function atlasMode(view, cfg, changed, refreshLegend, refreshFloors) {
         view.satellite = mountSatellite(view,id,failed,refreshFloors);
         view.invalidate();
       }
-    } catch (err) { failed(err); }
+    } catch (err) { prepared?.dispose(); failed(err); }
   }
   function clearPoints() {
     pointsClient?.close(); pointsClient = null;
@@ -111,7 +120,11 @@ export function atlasMode(view, cfg, changed, refreshLegend, refreshFloors) {
       const target = can3D && (isNew ? cfg().default3D : mode === '3d') ? '3d'
         : view.tiles || (view.renderMode === 'tiles' && can3D && cfg().atlasSatellite !== false) ? 'tiles' : 'svg';
       // 只有本地瓦片的地图也可以离线打开，明确选择卫星图后才联网。
-      void show(target, view.renderMode === 'tiles');
+      if (target === '3d' && !view.scene) {
+        void show(view.tiles || view.renderMode === 'tiles' && cfg().atlasSatellite !== false ? 'tiles' : 'svg',view.renderMode === 'tiles');
+        void manager.request(true);
+      } else if (target !== '3d') void show(target, view.renderMode === 'tiles');
+      manager?.paint();
       if (isNew) void points();
     },
     settings(patch) {

@@ -1,5 +1,6 @@
 import { mixedReview } from './common/mixed-review.js';
 import { teamLayers, teamSection } from './common/team-layers.js';
+import { carryTile, closeCarryPopup } from './common/carry-grid.js';
 import { compactCarryGroup, carryPreview, carryHelpContext, carryHelp, carryAssistChoices, carryShortage, personalCarryStatus, keyNeededBy, carriedCount, setCarriedCount, carrySatisfied, setCarryOnly, carryDetailGroups, renderCarryDetails, keyFleaHint, carryTaskLabel, carryFleaLabel } from './common/quest-carry-view.js';
 import { updateRaidClock } from './common/raid-clock.js';
 import { jsonTransfer } from './common/json-transfer.mjs';
@@ -109,7 +110,6 @@ const state = {
   applyState: null,
   cfg: null,
   miniEnabled: null,   // 小地图雷达的**真实**开关（主进程 miniStatus.enabled）；cfg 那份可能是旧的
-  season: null,        // 赛季文件刷点数据（data/season-2.json）
   room: null,          // 房间联机状态（主进程广播过来的快照）
   ocrHotkey: null,      // OCR 查价快捷键的注册状态 {accel, ok, error, active}（主进程广播）
   miniHotkey: null,     // 小地图开关快捷键的注册状态（同上）
@@ -133,6 +133,7 @@ const state = {
 // 每张地图各自记住缩放倍率：切回哪张图就用那张图上次的倍率（见 common/map-scale-store.js）。
 // 只给主窗口 —— 雷达的缩放由半径决定，切图后由 minimap.js#centerOnMap 重设。
 import { updateProgress } from './common/update-progress.js';
+import { mountAlignment } from './common/atlas-offset.js';
 import { atlasId } from './common/atlas-math.js';
 import { atlasMode } from './common/atlas-mode.js';
 import { ringDistances, batchScales } from './common/map-tools.js';
@@ -150,7 +151,7 @@ view.onRightPinChange = (pin) => {
   if (applyingRemotePin) return;
   try { api.setRightPin(pin); } catch {}
 };
-const atlas = atlasMode(view, () => state.cfg || {}, syncRenderModeSwitch, renderLegend, renderFloorPicker);
+const atlas = atlasMode(view, () => state.cfg || {}, syncRenderModeSwitch, renderLegend, renderFloorPicker, () => state.maps);
 window.__view = view; // 可视化自检用
 
 // 卡顿探针（渲染层）：一次长任务会把这一侧的事件循环占住，鼠标键盘同样会"失灵一下"。
@@ -255,14 +256,6 @@ async function init() {
   view.setCommunityNames(state.cfg.communityNames !== false);
   calloutUI.sync();
   state.applyState = await api.getState();
-  // 赛季文件刷点（版本活动：在地图上找赛季文件）——静态快照，离线可用
-  try {
-    state.season = await (await fetch('app://data/season-2.json')).json();
-  } catch (e) {
-    console.warn('赛季文件数据缺失', e);
-    state.season = null;
-  }
-
   // 地图下拉（用 id 作 value）：SVG 底图与已下瓦片底图的图都能选
   const sel = $('#map-select');
   renderMapSelect();
@@ -747,8 +740,7 @@ async function init() {
 function setAllToggles(on) {
   const toggles = {};
   for (const key of Object.keys(MARKER_GROUPS)) toggles[key] = on;
-  // 也要覆盖"别的图上出现过、当前图例里没有"的组（例如 reserve 的银行保险箱、
-  // 其它赛季文件类型）：否则全关之后切到那张图，这些组仍然是开着的。
+  // 也要覆盖"别的图上出现过、当前图例里没有"的组（例如 reserve 的银行保险箱）：否则全关之后切到那张图，这些组仍然是开着的。
   for (const key of Object.keys(view.markerToggles || {})) toggles[key] = on;
   for (const gid of view.allGroupIds()) toggles[gid] = on;
   api.setConfig({ markerToggles: toggles });
@@ -3412,8 +3404,6 @@ async function loadMapDetail(entry, mapKey, switching = 0) {
     if (!previous) view.clearStoryPin();
     // 换图后上一次手动选的层未必存在（海关的 3 层到灯塔就没有）—— 没有就回"自动"
     if (view.floor !== 'auto' && !(view.floors || []).some((l) => l.key === view.floor)) view.setFloor('auto');
-    // 赛季文件刷点按当前地图 id 注入（无刷点的地图自动为空）
-    view.setSeasonDocuments(state.season, detail.id);
     // 手动标注也按地图分开注入（换图不会串味）
     const annos = anno.store[detail.id] || [];
     view.setAnnotations(annos);
@@ -3584,21 +3574,6 @@ function showInfoCard(m, preInfo) {
   }
   const pos = view.player;
   const dist = pos ? Math.hypot(m.x - pos.x, m.z - pos.z) : null;
-  let extra = '';
-  if (m.seasonType) {
-    const shot = m.seasonImageLocal
-      ? `<div class="ref-shot-wrap">
-           <img class="ref-shot" id="ref-shot" src="app://data/${m.seasonImageLocal}" alt="位置参考截图">
-           <div class="ref-shot-hint">位置参考截图 · 点击可放大查看（滚轮缩放/拖动平移）</div>
-         </div>`
-      : '';
-    extra = `
-      <div class="row"><b>赛季文件</b> · ${escapeHtml(m.seasonType.name)}</div>
-      ${m.seasonNote ? `<div class="row">${escapeHtml(m.seasonNote)}</div>` : ''}
-      <div class="row">位置编号: ${escapeHtml(String(m.uuid || '').slice(0, 8) || '-')}</div>
-      ${m.seasonType.description ? `<div class="row desc">${escapeHtml(m.seasonType.description).replace(/\n/g, '<br>')}</div>` : ''}
-      ${shot}`;
-  }
   const keyIcon = view.keyMarkerIcon?.(m.group);
   card.innerHTML = `
     <button class="close" id="info-close">×</button>
@@ -3611,10 +3586,11 @@ function showInfoCard(m, preInfo) {
     ${m.floorText ? `<div class="row">楼层: ${escapeHtml(m.floorText)}${m.offFloor ? '<span class="muted"> · 不在当前楼层</span>' : ''}</div>` : ''}
     ${m.tactical ? '' : `<div class="row">坐标: ${m.x.toFixed(1)}, ${m.y ? m.y.toFixed(1) : '-'}, ${m.z.toFixed(1)}</div>`}
     ${dist != null ? `<div class="row">距你: ${dist.toFixed(0)} 米</div>` : ''}
-    ${extra}
+    ${m.fieldSource ? `<div class="row muted">${escapeHtml(m.fieldSource)}</div>` : ''}
     ${m.keyId ? '<div id="key-acq" class="key-acq"><div class="row muted">正在查这把钥匙的获取方式…</div></div>' : ''}
     ${m.fieldGuide ? `<div class="row"><b>${m.group === 'atlasContainer' ? '数据来源' : '寻找装饰球'}</b>　${escapeHtml(m.fieldGuide)}</div>`
       : m.tactical || m.keyId ? '' : `<div class="row">${escapeHtml(m.label)}</div>`}`;
+  mountAlignment(card,view,m);
   if (isRoutePoint(m) && fixedLegendGroup(m.group)) {
     const directions = document.createElement('div');
     directions.className = 'marker-directions';
@@ -3717,10 +3693,6 @@ function showInfoCard(m, preInfo) {
   // 钥匙锁：异步补「怎么获得 / 本图哪儿能捡到」（用户要求点钥匙图标就能看到获取位置）
   // preInfo：「切到下一处用途」时卡片是重画的，keyInfo 结果直接带过来，免得闪一下"正在查…"
   if (m.keyId) fillKeyAcq(card, m, preInfo);
-  const shotEl = card.querySelector('#ref-shot');
-  if (shotEl) {
-    wireLightboxImage(shotEl, openReferenceImage, `${m.seasonType?.name || '赛季文件'} · ${m.x.toFixed(1)}, ${(m.y || 0).toFixed(1)}, ${m.z.toFixed(1)}`);
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -3898,8 +3870,9 @@ function keyLinkFor(info, m) {
   const to = g.points
     .filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.z))
     .slice(0, 8)
-    .map((p) => ({ x: p.x, z: p.z }));
-  return to.length ? { from: { x: m.x, z: m.z }, to } : null;
+    .map(p => view.markerCache?.find(marker => (marker.group === 'wikiKey' || marker.group === 'loose') &&
+      marker.x === p.x && marker.z === p.z && (p.y == null || marker.y === p.y)) || { x:p.x, y:p.y, z:p.z });
+  return to.length ? { from: { x:m.x, y:m.y, z:m.z }, to } : null;
 }
 
 /**
@@ -4021,7 +3994,7 @@ function fmtNum(n) {
 }
 
 // ---------------------------------------------------------------------------
-// 任务标记详情卡（类似赛季文件那张卡：点地图上的任务区域/刷新点就能看）
+// 任务标记详情卡（点地图上的任务区域/刷新点就能看）
 // ---------------------------------------------------------------------------
 /** 地图 id -> 中文名（任务行角标/切换提示里显示地图名用） */
 function mapNameOf(mapId) {
@@ -4265,7 +4238,6 @@ function groupLabel(group) {
     btrStop: 'BTR站点', label: '地名', labelUpper: '室内地名', roomLabel: '房间号', wikiKey: '钥匙刷点', wikiDoll: '玩偶刷点',
   };
   if (group && group.startsWith('loot:')) return '物资箱';
-  if (group && group.startsWith('season:')) return '赛季文件刷点';
   return map[group] || MARKER_GROUPS[group]?.label || group;
 }
 
@@ -9622,8 +9594,19 @@ function drawRoutePlan(plan, mapId) {
     : directMarker ? '已到达 · ' + directMarker.label
     : $('#route-exit-only').checked ? '仅撤离 · 暂无可规划的撤离点'
     : state.raidRole === 'scav' ? '当前为 Scav 局 · 暂无可规划的撤离点' : '本图暂无可规划的任务点或撤离终点';
-  status.title = `${status.textContent}。① 为起点，按全程直线距离排序，未考虑水域、围墙和通行条件。撤离条件以游戏内列表为准。`;
-  if (view.setRoute(plan, { onCancel: clearTaskRoute })) {
+  status.title = `${status.textContent}。① 为起点，按直线距离排序，已缓存的地形可用于绕行。灰线仅表示方向，门锁、楼层、水域和临时障碍请现场核对。撤离条件以游戏内列表为准。`;
+  const onTerrain = paths => {
+    if (!next || !paths[0]) return;
+    const distances = paths.map(path => path?.slice(1).reduce((sum, p, i) =>
+      sum + Math.hypot(p.x - path[i].x, p.z - path[i].z), 0));
+    const total = paths.every(Boolean)
+      ? '剩余约 ' + Math.round(distances.reduce((sum, d) => sum + d, 0))
+      : '剩余直线 ' + Math.round(plan.totalDistance);
+    status.textContent = '下一站 ' + next.label + ' · 约 ' + Math.round(distances[0]) + ' 米 · ' +
+      total + ' 米 · ' + travelText(view.speed, distances[0]);
+    status.title = status.textContent + '。按地图平面估算。大门、楼层和临时障碍以现场为准。';
+  };
+  if (view.setRoute(plan, { onCancel: clearTaskRoute, onTerrain })) {
     const points = plan.points.map(({ x, z, y, floor, label }) => ({ x, z, y, floor, label }));
     const options = {};
     if (!directMarker && routeEnd?.exitKey) options.fixedExit = true;
@@ -11061,10 +11044,11 @@ function questBringHtml(bring) {
 
 // 同一次展开可能同时生成侧栏、攻略和底栏。按物品 ID 合并查询，避免每行一次 IPC。
 const pendingCarryHints = new Map();
-function carryHint(parent, id) {
+function carryHint(parent, id, notify) {
   const el = document.createElement('small');
   el.className = 'carry-flea';
   parent.append(el);
+  if (typeof notify === 'function') { el.hidden = true; el.notify = notify; }
   pendingCarryHints.set(el, id);
   if (pendingCarryHints.size > 1) return;
   queueMicrotask(async () => {
@@ -11077,7 +11061,9 @@ function carryHint(parent, id) {
       if (!el.isConnected) continue;
       el.textContent = carryFleaLabel(access[id]);
       el.title = keyFleaHint(access[id], level);
-      el.classList.toggle('locked', Boolean(access[id]?.protect || access[id]?.blocked));
+      const locked = Boolean(access[id]?.protect || access[id]?.blocked);
+      el.classList.toggle('locked', locked);
+      el.notify?.(locked ? el.title : el.textContent, locked);
     }
   });
 }
@@ -11133,50 +11119,6 @@ function jumpCarryTask(id) {
   $('#qcarry-details').close();
   if (quest.ui.carryOnly) $('#qcarry-only').click();
   focusQuest(id, { fromLine: true });
-}
-
-function wireCarryChip(chip, ids, itemIds, taskCounts) {
-  chip.tabIndex = 0;
-  chip.setAttribute('role', 'button');
-  const choose = () => {
-    if (ids.length === 1) { jumpCarryTask(ids[0]); return; }
-    if (!ids.length) return;
-    const old = chip.querySelector('.qcarry-menu');
-    if (old) { old.remove(); return; }
-    const menu = document.createElement('span');
-    menu.className = 'qcarry-menu';
-    for (const id of ids) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = carryTaskLabel(quest.tasksById.get(id)?.name || id, id, taskCounts);
-      button.addEventListener('click', e => { e.stopPropagation(); jumpCarryTask(id); });
-      menu.appendChild(button);
-    }
-    chip.appendChild(menu);
-  };
-  const openItem = id => api.openLibrary?.({ tab: 'items', id });
-  chip.addEventListener('click', choose);
-  chip.addEventListener('keydown', e => { if (e.target === chip && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); choose(); } });
-  itemIds.forEach((id, index) => {
-    const line = document.createElement('span');
-    line.className = 'carry-entry';
-    const label = document.createElement('span');
-    label.className = 'carry-entry-name';
-    if (!index && chip.hasChildNodes()) label.append(...chip.childNodes);
-    else label.textContent = (index ? '或 ' : '') + questItemName(id);
-    label.title = label.textContent;
-    line.append(label);
-    line.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); openItem(id); });
-    const library = document.createElement('button');
-    library.type = 'button';
-    library.className = 'qcarry-library';
-    library.textContent = '↗';
-    library.title = `物品资料库：${questItemName(id)}`;
-    library.addEventListener('click', e => { e.stopPropagation(); openItem(id); });
-    line.append(library);
-    carryTools(line, id, questItemName(id));
-    chip.append(line);
-  });
 }
 
 function publishQuestPlan() {
@@ -11367,7 +11309,7 @@ function updateCarried(key, count) {
   renderQuestCarry();
 }
 
-function carryControl(chip, key, mapId, carriedBy, memberId = 'self', required = 1, help = null) {
+function carryControl(data, key, mapId, carriedBy, memberId = 'self', required = 1, help = null) {
   const row = document.createElement('div');
   row.className = 'carry-choice';
   const label = document.createElement('label');
@@ -11378,13 +11320,12 @@ function carryControl(chip, key, mapId, carriedBy, memberId = 'self', required =
   check.checked = quantity >= required;
   check.indeterminate = quantity > 0 && quantity < required;
   check.disabled = !own;
-  check.setAttribute('aria-label', `${own ? '我' : peerNameOf(memberId.slice(5))}已带 ${chip.textContent}`);
+  check.setAttribute('aria-label', `${own ? '我' : peerNameOf(memberId.slice(5))}已带 ${data.names.join(' 或 ')}`);
   check.addEventListener('change', () => updateCarried(key, check.checked ? required : 0));
-  label.append(check);
+  label.append(check, own ? '我已带齐' : '队友已带齐');
   row.prepend(label);
   const fulfilled = quantity + (help?.assigned || 0) >= required;
   row.dataset.carried = String(fulfilled || carrySatisfied(carriedBy, key, memberId, required));
-  row.append(chip);
   if (help?.edits.length) {
     const assign = document.createElement('button');
     assign.type = 'button';
@@ -11447,7 +11388,10 @@ function carryControl(chip, key, mapId, carriedBy, memberId = 'self', required =
     who.textContent = `${names.join('、')} 已带`;
     row.append(who);
   }
-  return row;
+  return carryTile(row, { ...data, required }, {
+    hint: carryHint, item: id => api.openLibrary({ tab: 'items', id }), task: jumpCarryTask,
+    taskName: id => carryTaskLabel(quest.tasksById.get(id)?.name || id, id, data.taskCounts),
+  });
 }
 
 function personalCarryNote(member, mapId, carriedBy, context) {
@@ -11475,6 +11419,7 @@ function renderQuestCarry() {
   const body = $('#qcarry-body');
   const count = $('#qcarry-count');
   if (!box || !body || !count) return;
+  closeCarryPopup();
   if (state.raidRole === 'scav') {
     $('#quest-skip-all').hidden = $('#quest-restore').hidden = true;
     $('#qcarry-member').hidden = true;
@@ -11555,19 +11500,9 @@ function renderQuestCarry() {
     // 同一格里的多个钥匙是"或"关系（这把或那把都能开），保留原来的写法
     let sharedKey = false;
     const chips = bring.keys.map((k) => {
-      const chip = document.createElement('span');
-      chip.className = 'qcarry-chip';
-      wireCarryChip(chip, k.taskIds, k.ids);
       const who = keyNeededBy(lists, k.ids);
       if (who.length > 1) sharedKey = true;
-      if (team && who.length) {
-        const needed = document.createElement('span');
-        needed.className = 'qcarry-who';
-        needed.title = needed.textContent = who.join('、');
-        chip.append(needed);
-      }
-      if (k.tasks.length) chip.title = who.join('、') + ' · 用于：' + k.tasks.join('、');
-      return carryControl(chip, 'k:' + [...k.ids].sort().join('|'), mapId, carriedBy);
+      return carryControl({ ...k, names: k.ids.map(questItemName), who }, 'k:' + [...k.ids].sort().join('|'), mapId, carriedBy);
     });
     appendGroup(sharedKey || team ? '共享钥匙' : '钥匙', chips, 'keys');
   }
@@ -11575,29 +11510,7 @@ function renderQuestCarry() {
   for (const member of [...lists].sort((a,b) => Number(b.id === 'self') - Number(a.id === 'self'))) {
     if (!member.bring.items.length) continue;
     const chips = member.bring.items.map((it) => {
-      const chip = document.createElement('span');
-      chip.className = 'qcarry-chip';
-      const name = document.createElement('span');
-      name.textContent = it.name;
-      chip.appendChild(name);
-      // 数量一律写出来（×1 也写）：用户要的就是"到底带几个"，
-      // 只在 >1 时显示会让人以为单个物品没算数量
-      const n = document.createElement('b');
-      n.textContent = ` ×${it.count}`;
-      chip.appendChild(n);
-      if (it.alt > 1) {
-        // itemIds 有多个 = 任意一种都行，只拿第一个当代表，这里标出还有几种可选
-        const alt = document.createElement('span');
-        alt.className = 'qcarry-alt';
-        alt.textContent = `（${it.alt} 种可选）`;
-        chip.appendChild(alt);
-      }
-      const tip = [];
-      if (it.tasks.length) tip.push(`用于：${it.tasks.join('、')}`);
-      if (it.alt > 1) tip.push(`${it.alt} 种同类物品任意一种都行`);
-      if (tip.length) chip.title = tip.join('\n');
-      wireCarryChip(chip, it.taskIds, [it.id], it.taskCounts);
-      return carryControl(chip, 'i:' + it.id, mapId, carriedBy, member.id, it.count, carryHelp(it, member.id, helpContext));
+      return carryControl({ ...it, ids: [it.id], names: [it.name] }, 'i:' + it.id, mapId, carriedBy, member.id, it.count, carryHelp(it, member.id, helpContext));
     });
     appendGroup(member.id === 'self' ? '我的消耗品' : member.name + '的消耗品', chips, member.id, team ? member.color : null);
   }

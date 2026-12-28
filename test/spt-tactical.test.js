@@ -26,6 +26,31 @@ test('SPT 导出点有来源与三轴，主树唯一，候选与巡逻节点分�
   assert.equal(all('sightLines').length,0);
 });
 
+test('踏勘与社区搜索区优先于整张 SPT 导出，未踏勘图明确标候选', async () => {
+  const {addTacticalMarkers,tacticalCard}=await import('../renderer/common/tactical-overlay.js');
+  const notes=require('../data/field-notes.json').maps;
+  const maps=Object.keys(events.maps).map(id=>({detail:{id,...structuredClone(notes[id])}}));
+  const before=structuredClone(notes);
+  applyTacticalPoints(maps,path.join(__dirname,'../data'));
+  const candidates=[];
+  for (const {detail} of maps) {
+    if (notes[detail.id]) {
+      assert.deepEqual(detail.fieldNotes,before[detail.id].fieldNotes);
+      assert.ok(!detail.eventPoints?.length);
+    }
+    const mixed={...detail,...events.maps[detail.id]};
+    addTacticalMarkers(mixed,(group,x,z,y,label,extra)=>{
+      if(group!=='fieldHoliday') return;
+      assert.ok(!notes[detail.id]);
+      assert.match(label,/SPT 待核对/);
+      assert.match(tacticalCard({group,x,y,z,...extra},s=>s),/场景候选 · 待核对/);
+      candidates.push(detail.id);
+    });
+  }
+  assert.equal(new Set(candidates).size,1);
+  assert.deepEqual(notes,before);
+});
+
 test('跳过损坏的整条路径，禁止补零、重复节点、缺少来源或假装已实测', () => {
   for (const edit of [p=>delete p.position.y,p=>p.position.x=NaN,p=>p.source='inferred',p=>delete p.confidence]) {
     const copy = structuredClone(tactical);

@@ -674,7 +674,8 @@ test('SPT 实际点位在同一覆盖层独立过滤，默认无巡逻线、关�
   assert.equal(group('bossStay').length,points.bossStays.length);
   assert.equal(group('bossStay')[0].querySelector('image').getAttribute('href'),'app://data/icons/tactical-star.svg');
   assert.ok(group('guardPost')[0].querySelector('circle'));
-  assert.equal(group('fieldHoliday').length,trees.eventPoints.length);
+  const measured = detail.fieldNotes.filter(p => p.kind === 'holiday');
+  assert.deepEqual(group('fieldHoliday').map(n => n.aquaMarker.searchRadius), measured.map(p => p.radius));
   assert.equal(view.groupVisible('patrol'),false);
   assert.equal(lines().length,0);
   view.setMarkerToggles({bossStay:false,fieldHoliday:false,patrol:true});

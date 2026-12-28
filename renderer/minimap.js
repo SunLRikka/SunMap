@@ -153,15 +153,6 @@ const panOffset = { x: 0, y: 0 };
 // 最近一次「新定位」事件的 positionAt：主进程每处理一张新截图都会刷新它（坐标没变也会换）
 let lastPositionAt = null;
 
-// 赛季文件刷点（版本活动找东西）：离线快照，主窗口与小地图都标出来
-let seasonData = null;
-const seasonReady = (async () => {
-  try {
-    seasonData = await (await fetch('app://data/season-2.json')).json();
-  } catch {
-    seasonData = null;
-  }
-})();
 
 // maps-dump.json 只加载一次：雷达每次换图都会 getDetail，反复 fetch+parse 6MB
 // 会白白吃掉几十 MB 临时内存（游戏本身吃内存，这里不能跟着浪费）
@@ -477,9 +468,6 @@ async function applyState(s, superseded) {
     void mapNamesDictionary().then(names => {
       if (detail === loaded) view.setMapNames(names);
     }).catch(console.warn);
-    void seasonReady.then(() => {
-      if (detail === loaded && seasonData) view.setSeasonDocuments(seasonData, loaded.id);
-    });
     if (superseded()) return;
   }
   if (isRoutePoint(s.position)) {

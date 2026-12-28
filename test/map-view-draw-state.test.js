@@ -66,14 +66,17 @@ test('公开图层只收录圣诞树，图例使用树形图标，旧记录不�
     assert.ok(entry.fieldNotes.every(n => n.kind === 'holiday' && !n.trail));
   }
   for (const key of ['interchange','woods']) {
-    const {fieldNotes} = maps.getByKey(key);
+    const {id,fieldNotes} = maps.getByKey(key);
     assert.equal(fieldNotes.length, 1);
     assert.doesNotMatch(fieldNotes[0].guide, /实测|提示|下水|落水/);
-    view.detail = { fieldNotes: [...fieldNotes, {...fieldNotes[0],kind:'passage'}] };
+    view.detail = { ...require('../data/event-points.json').maps[id], fieldNotes: [...fieldNotes, {...fieldNotes[0],kind:'passage'}] };
     view.markerCache = null;
     const group = view.getLegend().find(g => g.id === 'g-field');
     assert.deepEqual(group.items.map(i => [i.id,i.count,i.icon]), [['fieldHoliday',1,'christmas-tree.svg']]);
     const [tree] = view.markersOfGroup('fieldHoliday');
+    const {x,y,z}=tree;
+    assert.deepEqual({x,y,z},require('../data/field-notes.json').maps[id].fieldNotes[0].position);
+    assert.equal(tree.fieldSource,'用户实测');
     assert.match(tree.fieldGuide, key === 'woods' ? /浮桥.*红色集装箱/ : /蓝色围墙/);
     assert.ok(require('node:fs').existsSync(require('node:path').join(root,'icons',group.items[0].icon)));
   }

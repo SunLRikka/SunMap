@@ -159,12 +159,16 @@
   </div>
   <div id="workarea" class="workarea">
     <main id="map-root">
+      <dialog id="atlas-confirm" aria-labelledby="atlas-heading">
+        <h3 id="atlas-heading">后台加载 3D 地图</h3><p id="atlas-estimate"></p>
+        <button type="button" id="atlas-cancel">取消</button>
+        <button type="button" id="atlas-start">后台加载并留在当前 2D 图</button>
+      </dialog>
       <div id="atlas-controls" hidden>
-        <span title="左键拖动平移 · 右键拖动旋转和俯仰 · 滚轮缩放 · R 复位">3D · 右拖旋转</span>
+        <button type="button" data-fly>自由飞行</button>
+        <span data-hint title="左键拖动平移 · 右键拖动旋转和俯仰 · 滚轮缩放 · R 复位">3D · 右拖旋转</span>
         <label>剖切 <input type="range" step="0.5" aria-label="剖切高度"><span data-ceiling>完整</span></label>
         <button type="button" data-reset title="复位视角 (R)">复位</button>
-        <progress aria-label="3D 地形加载进度" hidden></progress>
-        <button type="button" data-retry hidden>重试缺失资源</button>
         <output></output>
       </div>
       <output id="atlas-notice" hidden></output>
@@ -178,6 +182,7 @@
         <button type="button" id="quest-focus-clear" class="quest-focus-clear" hidden title="按 Esc 清除任务定位">清除定位 ×</button>
       </div>
       <div class="route-summary" id="route-summary" hidden>
+        <span id="route-terrain" hidden></span>
         <span id="route-status" role="status"></span>
         <button type="button" id="route-fold" aria-expanded="true">折叠</button>
         <span id="route-available" hidden></span>
@@ -684,11 +689,17 @@
             <label class="row row-check"><input type="checkbox" id="set-sniper-normal" /> 狙击手 Scav 始终按当前楼层样式显示</label>
             <details class="atlas-options">
               <summary>3D 地图与高清卫星图</summary>
-              <label class="row"><input type="checkbox" id="set-default-3d" /> 打开地图时默认进入 3D</label>
+              <label class="row"><input type="checkbox" id="set-default-3d" /> 有完整缓存时默认进入 3D</label>
               <div class="hint">3D 整图加载后显示，资源缓存在本机。切图或回到 2D 时释放模型。</div>
               <label class="row"><input type="checkbox" id="set-atlas-satellite" /> 卫星图优先使用高清图源</label>
               <label class="row"><input type="checkbox" id="set-atlas-containers" /> 补充 Tarkov Loot Map 容器点位</label>
               <p class="hint">图源为 Tarkov Loot Map。首次使用联网，缓存到本机，最多 1.5 GiB。整图可能下载数百 MB，请预留足够内存和显存。</p>
+            </details>
+            <details class="atlas-options">
+              <summary>3D 地图缓存管理</summary>
+              <p class="hint">各图用量包含共用材质。清理只移除模型、材质和派生地形，不影响截图或微调。当前视图保留到退出。</p>
+              <div id="atlas-cache"></div>
+              <button type="button" id="atlas-clear">清空全部 3D 缓存</button>
             </details>
             <details class="atlas-options">
               <summary>测距环 · 以玩家为中心</summary>

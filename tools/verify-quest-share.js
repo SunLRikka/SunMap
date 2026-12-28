@@ -556,7 +556,7 @@ function makePeer(url) {
       const both = dropdown.textContent.includes('2 人');
       pick(${JSON.stringify(PEER_NICK)});
       menu.hidePopover();
-      const keys = () => [...document.querySelectorAll('#qcarry-body .qcarry-chip')].filter(c => c.title.includes(task.name)).length;
+      const keys = () => [...document.querySelectorAll('#qcarry-body .qcarry-chip')].filter(c => c.dataset.tasks?.includes(task.name)).length;
       const before = keys();
       const include = find().querySelector('.quest-task-skip');
       if (include.checked) include.click();
@@ -575,14 +575,19 @@ function makePeer(url) {
       const menu = document.querySelector('#qcarry-member-menu');
       menu.querySelector('input').click();
       menu.hidePopover();
-      const hose = () => [...document.querySelectorAll('#qcarry-body .carry-choice')].find(el => el.textContent.includes('波纹软管') && el.querySelector('.carry-assist'));
-      const send = hose()?.querySelector('.carry-assist');
+      const hose = () => [...document.querySelectorAll('#qcarry-body .carry-choice')].find(el => el.querySelector('img')?.alt.includes('波纹软管'));
+      const assist = () => {
+        hose()?.querySelector('.carry-more').click();
+        return document.querySelector('.carry-pop.interactive .carry-assist');
+      };
+      const send = assist();
       if (!send) return null;
       send.click();
       await new Promise(resolve=>setTimeout(resolve,400));
-      const yes = hose()?.dataset.carried === 'true' && hose().textContent.includes('我 代带');
+      const undo=assist();
+      const yes = hose()?.dataset.carried === 'true' && undo?.parentElement.textContent.includes('我 代带');
       const record = (await api.getState()).questCarried.find(s=>s.startsWith('i:help|'));
-      hose()?.querySelector('.carry-assist').click();
+      undo?.click();
       return {yes, cleared:hose()?.dataset.carried === 'false', record};
     })()`);
     check('为队友代带化学实验波纹软管并撤销', assisted?.yes && assisted.cleared &&

@@ -47,7 +47,11 @@ function applyTacticalPoints(maps, dataRoot) {
       const raw = JSON.parse(fs.readFileSync(path.join(dataRoot, file), 'utf8'));
       const layer = validateLayer(raw, file);
       for (const { detail } of maps) {
-        if (detail && Object.hasOwn(layer.maps, detail.id)) Object.assign(detail, layer.maps[detail.id]);
+        if (!detail || !Object.hasOwn(layer.maps, detail.id)) continue;
+        // 实测、Wiki 和社区确认记录在独立 overlay 内，自动导出只填空白图。
+        if (file === 'event-points.json' && (detail.fieldNotes?.some(p => p.kind === 'holiday') ||
+            detail.eventPoints?.some(p => p.source !== 'extracted'))) continue;
+        Object.assign(detail, layer.maps[detail.id]);
       }
     } catch (e) {
       if (e.code !== 'ENOENT') console.warn('[maps-data] 忽略 ' + file, e.message);

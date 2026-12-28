@@ -23,6 +23,10 @@ import { calloutFloor, mapLandmarkKey } from './map-callouts.js';
 import { peerInitial, peerLabel, relTime, staleLevel, peerLegendLabel } from './room.js';
 import { effectiveMemberColor, extractHighlight, extractMarkerIds, memberColorValue, raidExtractStatuses, SELF_MEMBER_COLOR, TEAM_EXTRACT_COLOR } from './phase6-map-ui.js';
 import { floorLabelAtPoint, floorAtPoint, markerOnFloor } from './floor-names.js';
+import { aligned } from './atlas-offset.js';
+import { atlasId } from './atlas-math.js';
+import { atlasClient } from './atlas-client.js';
+import { drape, groundHeight } from './atlas-ground.js';
 import { mergeExtractFactions, isCooperativeExtract, raidExtractAllowed, forceRaidExtract, seasonCheck, seasonExitHint, seasonVehicle } from './extract-merge.js';
 import { drawRings } from './map-tools.js';
 import { clippedMiddle, distances } from './measure.js';
@@ -101,7 +105,7 @@ export const FLOOR_ALWAYS_GROUPS = new Set([
 
 const fieldKeys = ['fieldHoliday'];
 
-/** 图例分组定义（含动态物资组 loot:<name> 与赛季文件组 season:<type>） */
+/** 图例分组定义（含动态物资组 loot:<name>） */
 export const MARKER_GROUPS = {
   extract_pmc: { label: 'PMC撤离点', color: '#4ade80' },
   extract_scav: { label: 'Scav撤离点', color: '#f59e0b' },
@@ -236,7 +240,7 @@ export function bossLegendColors(ids) {
  * 标记分组 -> 图例"大类" id（组头的文字开关按它判定）。
  *
  * 地图上的文字开关是**按大类**给的（图例组头那个 "Aa"），而标记身上带的是
- * 细分组（extract_pmc / loot:safe / season:xxx / peer:pos:<id> …），所以必须有一张
+ * 细分组（extract_pmc / loot:safe / peer:pos:<id> …），所以必须有一张
  * 稳定的映射表：漏一个分组的后果就是"这一类怎么点都关不掉文字"。
  * 单测 test/legend-text.test.js 拿 getLegend 的组 id 与这张表对账。
  */
@@ -253,7 +257,6 @@ export function legendGroupIdOf(groupKey) {
   if (k === 'lock' || k === 'switch') return 'g-access';
   if (k === 'hazard' || k === 'weapon') return 'g-hazard';
   if (fieldKeys.includes(k)) return 'g-field';
-  if (k.startsWith('season:')) return 'g-season';
   if (k.startsWith('loot:') || k === 'loose' || k === 'atlasContainer') return 'g-loot';
   if (k === 'sniperScav' || k === 'cultist' || Object.hasOwn(tacticalGroups, k)) return 'g-threat';
   if (k === 'wikiTask' || k === 'wikiOther') return 'g-wiki-guides';
@@ -281,7 +284,7 @@ export function isLabelGroup(groupKey) {
  * 老配置里没有 labelToggles 这个字段，行为必须和以前一模一样。
  *
  * @param {object|null} labelToggles 图例大类 id -> boolean（false = 不写文字）
- * @param {string} groupKey 标记分组（extract_pmc / loot:safe / season:xxx / peer:pos:<id> …）
+ * @param {string} groupKey 标记分组（extract_pmc / loot:safe / peer:pos:<id> …）
  */
 export function labelToggleOff(labelToggles, groupKey) {
   if (!labelToggles || typeof labelToggles !== 'object') return false;
@@ -302,7 +305,7 @@ export const LEGEND_TEXT_GROUPS = new Set([
   'g-access',     // 钥匙锁 / 开关（放大到参考缩放的 0.6 倍后写名字）
   'g-hazard',     // 危险 / 固定武器（同上）
   'g-field',
-  'g-wiki-doll', 'g-wiki-key', 'g-season',
+  'g-wiki-doll', 'g-wiki-key',
   'g-loot',       // 物资箱（放大后写名字；散落物资不写）
   'g-quest',      // 任务标记：图标正下方的任务名（用户 2026-11-26，跟着这个 Aa 开关走）
 ]);
@@ -322,21 +325,20 @@ const NS = 'http://www.w3.org/2000/svg';
 const SATELLITE_ZOOM = 3;
 const DEFAULT_TILE_SIZE = 256;
 
-/** 小地图同时渲染的标记上限（超出时优先保留撤离点/Boss/赛季文件等关键标记） */
+/** 小地图同时渲染的标记上限（超出时优先保留撤离点/Boss等关键标记） */
 const MINI_MARKER_CAP = 260;
 /** 小地图"舒适区"：超过这个数量就按重要度丢弃次要标记（否则小圆盘里全是重叠的图标） */
 const MINI_SOFT_CAP = 90;
-/** 小地图上最多给几个标记写名字（赛季文件/撤离点/Boss/BTR/转移点） */
+/** 小地图上最多给几个标记写名字（撤离点/Boss/BTR/转移点） */
 const MINI_LABEL_MAX = 6;
 
 /**
  * 小地图标记优先级（数字越小越重要）。
  * 上限裁剪与"该给谁写名字"都按它排序，保证任何情况下先丢的都是散落物资/物资箱/地名这类背景点。
- * @param {string} group 标记分组（见 MARKER_GROUPS / loot:* / season:*）
+ * @param {string} group 标记分组（见 MARKER_GROUPS / loot:*）
  */
 export function miniMarkerRank(group) {
   const g = String(group || '');
-  if (g.startsWith('season:')) return 0;
   if (g.startsWith('extract')) return 1;
   if (isBossGroup(g)) return 2;
   if (g === 'btrStop') return 3;
@@ -368,17 +370,17 @@ export function trimMiniMarkers(picks, cap) {
 /** 小地图上"值得写名字"的标记类型（与 #visibleMarkers 里那批关键标记一致） */
 function miniLabelWorthy(group) {
   const g = String(group || '');
-  return g.startsWith('season:') || g.startsWith('extract') || isBossGroup(g) || g === 'btrStop' || g === 'transit'
+  return g.startsWith('extract') || isBossGroup(g) || g === 'btrStop' || g === 'transit'
     || fieldKeys.includes(g);
 }
 
 /**
- * 小地图上该给哪些标记写名字：只标关键目标（赛季文件/撤离点/Boss/BTR/转移点），最多 max 个，
+ * 小地图上该给哪些标记写名字：只标关键目标（撤离点/Boss/BTR/转移点），最多 max 个，
  * 否则圆盘会糊成一团。
  *
  * 超过上限时取"最重要的 + 最近的"前 max 个，**绝不返回空集合**：
  * 旧实现在超过 6 个时直接返回 null（一个名字都不写），所以把雷达半径调大、或者走进
- * 撤离点/赛季文件密集的区域，就会出现"一定位、字全没了"的现象（而且来回跳）。
+ * 撤离点密集的区域，就会出现"一定位、字全没了"的现象（而且来回跳）。
  */
 export function pickMiniLabeled(markers, max = MINI_LABEL_MAX) {
   const list = Array.isArray(markers) ? markers : [];
@@ -845,9 +847,6 @@ export class MapView {
     this.markerCache = null;     // 当前地图标记列表 [{group,x,z,y,label,color,size}]
     this.storyPins = [];         // 剧情图钉（可以一次好几个：同一件物品的多个刷新点）
     this.storyPinNodes = [];     // 与 storyPins 一一对应的 DOM 节点
-    this.seasonDocs = null;      // 当前地图的赛季文件刷点 [{uuid,itemId,x,y,z}]
-    this.seasonTypes = null;     // 赛季文件类型元数据 { itemId: {type,name,shortName,icon,color} }
-    this.seasonNo = null;        // 赛季编号（图例标题）
     this.markerScale = 1;        // 标记大小乘数（设置项）
     this.markerMinSize = 9;      // 图标最小像素（设置项）
     this.markerMaxSize = 22;     // 图标最大像素（设置项）
@@ -1002,6 +1001,13 @@ export class MapView {
         const dx = e.clientX - sx, dy = e.clientY - sy;
         moved += Math.abs(dx) + Math.abs(dy);
         if (Math.abs(dx) + Math.abs(dy) > 2) this.follow = false;
+        // 3D 必须重投影视口外新露出的几何，挪动画布会在边缘留下空带。
+        if (this.scene) {
+          if (this.scene.flying) this.scene.rotate(dx,dy);
+          else this.scene.pan(dx,dy);
+          sx=e.clientX; sy=e.clientY;
+          return;
+        }
         // **拖动期间只做 GPU 平移**（用户 2026-11-23 反馈"一拖地图整个电脑卡死"）：
         // 原来每一帧都改 viewBox + 重建整个覆盖层（几百个 <g><image><text>），
         // 大图上单帧就要 500~2300ms（见对方 app.log 的 [lag] 记录）。
@@ -1033,9 +1039,8 @@ export class MapView {
         cancelAnimationFrame(this._panPreviewFrame);
         this._panPreviewFrame = 0;
         this.#clearPanPreview();
-        if (pdx || pdy) {
-          const delta = this.scene?.frame?.delta(pdx,pdy);
-          const next = delta ? { cx: scx-delta.x, cy: scy-delta.y } : panCenterAfterDrag(scx, scy, this.view.scale, this.view.rot, pdx, pdy);
+        if (!this.scene && (pdx || pdy)) {
+          const next = panCenterAfterDrag(scx, scy, this.view.scale, this.view.rot, pdx, pdy);
           this.view.cx = next.cx;
           this.view.cy = next.cy;
           this.follow = false;
@@ -1133,6 +1138,7 @@ export class MapView {
     }
     this.el.addEventListener('wheel', (e) => {
       e.preventDefault();
+      if (this.scene?.wheel(e.deltaY)) return;
       const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
       const rect = this.el.getBoundingClientRect();
       this.#zoomAt(e.clientX - rect.left, e.clientY - rect.top, factor);
@@ -1191,7 +1197,6 @@ export class MapView {
     //   - overlaySvg 的 CSS translate：标记层同步平移，位置不会错
     // 配合 .mapstage-overlay svg { overflow: visible } 让视口外的标记也露出来。
     const r = this.el.getBoundingClientRect();
-    this.scene?.pan(dx,dy);
     this.satellite?.pan(dx,dy);
     if (!this.scene) {
       const next = panCenterAfterDrag(scx, scy, this.view.scale, this.view.rot, dx, dy);
@@ -1211,7 +1216,7 @@ export class MapView {
   #clearPanPreview() {
     if (!this._panPreviewing) return;
     this._panPreviewing = false;
-    this.scene?.pan(0,0); this.satellite?.pan(0,0);
+    this.satellite?.pan(0,0);
     if (this.overlaySvg) this.overlaySvg.style.transform = '';
   }
 
@@ -1283,18 +1288,46 @@ export class MapView {
   }
 
   /** The plan belongs to this view and never enters the shared annotation state. */
-  setRoute(plan, { onCancel } = {}) {
+  setRoute(plan, { onCancel, onTerrain } = {}) {
     if (!this.proj || !Array.isArray(plan?.points) || !plan.points.length
       || !plan.points.every(isRoutePoint)) return false;
-    this.#route = { points: plan.points, onCancel };
+    this.#route?.client?.close();
+    this.#route = { points: plan.points, onCancel, onTerrain };
+    this.refreshRouteTerrain();
     this.#renderOverlay();
     return true;
+  }
+
+  async refreshRouteTerrain() {
+    const route=this.#route;
+    if (typeof Worker==='undefined') return;
+    const status=document.querySelector('#route-terrain');
+    if (!route || route.points.length<2) { if(status) status.hidden=true; return; }
+    const hint=text=>{ if(status){ status.hidden=false; status.textContent=text; } };
+    route.client?.close();
+    const client=route.client=atlasClient(atlasId(this.detail));
+    hint('正在核对地形');
+    try {
+      const points=route.points.map(({x,y,z})=>({x,y,z}));
+      const {data}=await client.read('route',{points,hazards:this.detail.hazards});
+      if (route!==this.#route || route.client!==client) return;
+      route.legs=data.legs;
+      const mode=data.terrain?'地形绕行参考':'仅避已知危险区';
+      hint(route.legs.every(p=>!p) ? '未确认通路 · 灰线仅示方向' :
+        mode+(route.legs.includes(null)?' · 灰线仅示方向':''));
+      route.onTerrain?.(route.legs);
+      this.#renderOverlay();
+    } catch {
+      if (route===this.#route && route.client===client) hint('地形不可用 · 仅示方向');
+    } finally { client.close(); }
   }
 
   clearRoute(reason = 'clear') {
     const route = this.#route;
     if (!route) return false;
+    route.client?.close();
     this.#route = null;
+    this.refreshRouteTerrain();
     this.#routeLayer?.remove();
     this.#routeLayer = null;
     route.onCancel?.(reason);
@@ -1317,13 +1350,15 @@ export class MapView {
   }
 
   #zoomAt(mx, my, factor) {
+    if (this.scene?.flying) return;
+    this.scene?.change();
     const p = this.#screenToWorld(mx, my);
     if (!p) return;
     // 下限**不能**是全局的 0.01：那是"地图缩成一个点"，换图之后等于打不开（用户 2026-11-30
     // 报「切到工厂就这样」，日志里这张图记着 0.01，而整图适配是 6.35）。
     // 改成"整图适配的一半"——比看全图再小一档就没意义了。
     const minScale = Math.max(0.02, (this.refScale || 0) * 0.5);
-    this.view.scale = Math.max(minScale, Math.min(60, this.view.scale * factor));
+    this.view.scale = Math.max(minScale, Math.min(this.scene ? 1200 : 60, this.view.scale * factor));
     // 缩放时保持光标下的地图点不动
     this.#retarget(mx, my, p.px, p.py);
     // 滚轮/双击缩放走的是 #retarget（只重画、不发 onViewChange），
@@ -1333,7 +1368,7 @@ export class MapView {
     // 这里是**唯一**的写入点：只有用户手势（滚轮/双击/雷达转发的滚轮）才记。
     // 以前 setViewport/#emitView 也记，于是"定位自动缩放""雷达按半径重设视野"这类
     // 程序自己的缩放会把用户调好的倍率覆盖掉 —— 表现就是"重启后记录又没了"。
-    this.#rememberScale();
+    if (!this.scene) this.#rememberScale();
     this.userZoomed = true;
     this.#diag(`zoom -> ${this.view.scale.toFixed(4)}`);
     if (this.onUserZoom) this.onUserZoom();
@@ -1341,6 +1376,7 @@ export class MapView {
 
   /** 公开：以圆心为中心的滚轮缩放（供小地图锁定态由主进程全局滚轮钩子转发调用） */
   wheelZoom(deltaY) {
+    if (this.scene?.wheel(deltaY)) return;
     const factor = deltaY < 0 ? 1.15 : 1 / 1.15;
     const r = this.el.getBoundingClientRect();
     this.#zoomAt(r.width / 2, r.height / 2, factor);
@@ -2395,7 +2431,7 @@ export class MapView {
   #off(key) {
     if (key === 'patrol') return this.markerToggles?.patrol !== true;
     if (key === 'extract_scav' && this.markerToggles?.extract_scav == null) return this.raidContext?.raidRole !== 'scav';
-    if (key === 'wikiTask' || key === 'wikiOther' || (key.startsWith('season:') && this.seasonNo !== 2)) return true;
+    if (key === 'wikiTask' || key === 'wikiOther' || key.startsWith('season:')) return true;
     // 室内地名是后加的分组，老存档里没有这个键：**跟着「地名」走**。
     // 否则 label:false 的老用户（默认就是关的）升级后会突然冒出一屏店名 —— 升级前后必须一模一样。
     if (key === 'labelUpper' && this.markerToggles && !('labelUpper' in this.markerToggles)) {
@@ -2478,6 +2514,8 @@ export class MapView {
     // 这个层是"任务点"和"任务标记"共用的（都要求压在物资点之上），
     // 这里只清自己画的那两种，别把标记渲染刚放进去的 .map-marker 一起清了。
     this.questMarkLayer.querySelectorAll('.quest-dot, .quest-spot, .quest-name, .quest-focus').forEach((o) => o.remove());
+    const areas=[];
+    if (this.raidContext?.raidRole === 'scav' || !this.questItems?.length) this.scene?.zones(areas);
     if (this.raidContext?.raidRole === 'scav') return;
     this.#renderQuestFocus();
     const items = this.questItems || [];
@@ -2531,7 +2569,9 @@ export class MapView {
         const pc = this.proj.project(z.x, z.z);
         // 地点标记（小框）在圆盘内才画；区域另按"整块包围盒是否压到圆盘"判定
         let boxNear = cullR <= 0 || Math.hypot(pc.x - this.view.cx, pc.y - this.view.cy) <= cullR + questBox;
-        if (z.outline && z.outline.length >= 3) {
+        if (this.scene && z.outline?.length>=3) {
+          areas.push({outline:z.outline,color,opacity:offFloor ? op*.4 : op});
+        } else if (z.outline && z.outline.length >= 3) {
           const pts = [];
           let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
           // 区域多边形本身保持真实地理范围；1x~4x 只放大正中心那个圆角方块。
@@ -2560,7 +2600,7 @@ export class MapView {
           }
         }
         if (!boxNear) continue;
-        const sc = this.#worldToScreen(pc.x, pc.y, z.y);
+        const sc = this.#worldToScreen(pc.x, pc.y, groundHeight(this.scene?.ground,z.x,z.z,z.y));
         if (this.labelGrid && !this.labelGrid.quest(sc.x, sc.y, questBox, zonePin)) continue;
         // 地点标记 = 橘色半透明小框（可点，用来弹详情卡）
         const box = document.createElementNS(ns(), 'rect');
@@ -2596,7 +2636,7 @@ export class MapView {
       for (const sp of showSpots ? item.spots || [] : []) {
         const pr = this.proj.project(sp.x, sp.z);
         if (cullR > 0 && Math.hypot(pr.x - this.view.cx, pr.y - this.view.cy) > cullR + questBox) continue;
-        const s = this.#worldToScreen(pr.x, pr.y, sp.y);
+        const s = this.#worldToScreen(pr.x, pr.y, groundHeight(this.scene?.ground,sp.x,sp.z,sp.y));
         if (this.labelGrid && !this.labelGrid.quest(s.x, s.y, spotR * 2, spotPin)) continue;
         // 刷新点 = 橘色虚线圈（和图例 swatch 同款，里面不再点实心小点）
         const c = document.createElementNS(ns(), 'circle');
@@ -2666,6 +2706,7 @@ export class MapView {
         }
       }
     }
+    this.scene?.zones(areas);
     this.questLayer.appendChild(frag);
     this.questMarkLayer.appendChild(markFrag);
   }
@@ -2740,7 +2781,7 @@ export class MapView {
     this.#renderOverlay();
   }
 
-  /** 当前图例全部组 id（含动态物资组与赛季文件组），供"全部/无"使用 */
+  /** 当前图例全部组 id（含动态物资组），供"全部/无"使用 */
   allGroupIds() {
     return this.getLegend().flatMap((group) => (group.items || []).map((it) => it.id));
   }
@@ -2811,11 +2852,6 @@ export class MapView {
     if (m.group === 'hazard') return has('hazard') ? 'hazard.png' : null;
     if (m.group === 'weapon') return has('stationarygun') ? 'stationarygun.png' : null;
     if (m.group === 'btrStop') return has('btr_stop') ? 'btr_stop.png' : has('switch') ? 'switch.png' : null;
-    // 赛季文件：用物品自身图标（data/icons/season_<type>.webp，由 tools/fetch-season.js 下载）
-    if (m.group.startsWith('season:')) {
-      const type = m.seasonType?.type || m.group.slice(7);
-      return `season_${type}.webp`;
-    }
     if (m.group === 'spawn_pmc') {
       return has('spawn_pmc') ? 'spawn_pmc.png' : (has('spawn_bot_pmc') ? 'spawn_bot_pmc.png' : null);
     }
@@ -2885,7 +2921,6 @@ export class MapView {
       default:
         // 单个 BOSS 的分组没有静态表项，统一用通用 BOSS 图标兜底
         if (String(key).startsWith('boss:')) return has('spawn_boss') ? 'spawn_boss.png' : null;
-        if (key.startsWith('season:')) return `season_${key.slice(7)}.webp`;
         if (key === 'atlasContainer') return this.#lootIcon('crate');
         if (key.startsWith('loot:')) return this.#lootIcon(key.slice(5));
         return null; // 地名等没有图标的组
@@ -2918,15 +2953,14 @@ export class MapView {
     if (m.group === 'loose' || isLabelGroup(m.group) || m.group.startsWith('spawn')) return false;
     const always = ['extract_pmc', 'extract_scav', 'extract_shared', 'transit'];
     if (always.includes(m.group) || isBossGroup(m.group)) return true;
-    // 赛季文件刷点与 BTR 站点始终显示中文名（版本活动找东西靠它）
-    if (m.group.startsWith('season:') || m.group === 'btrStop') return true;
+    if (m.group === 'btrStop') return true;
     // 物资/锁/开关/危险/武器等：放大到参考缩放的 0.6 倍后显示标签，避免密集区域重叠
     const ref = this.refScale || this.view.scale;
     return this.view.scale >= ref * 0.6;
   }
 
   /**
-   * 小地图里给哪些标记显示名称：只标注关键目标（撤离点/Boss/赛季文件/BTR/转移点），
+   * 小地图里给哪些标记显示名称：只标注关键目标（撤离点/Boss/BTR/转移点），
    * 且数量少时才标，否则圆盘会糊成一团。
    * 超过上限时按"重要度 + 离圆心距离"取最近的若干个——不再"全都不标"（见 pickMiniLabeled）。
    */
@@ -2935,22 +2969,6 @@ export class MapView {
     if (!this.labelToggles) return set;
     // 图例大类里关掉文字的：雷达上这一类的药丸也不写（雷达只给关键目标写名字）
     return new Set([...set].filter((m) => !this.#textOff(m && m.group)));
-  }
-
-  /**
-   * 赛季文件刷点数据（data/season-2.json）
-   * @param {object} data 全量数据 { season, types, maps }
-   * @param {string} mapId 当前地图 id（tarkov map id）
-   */
-  setSeasonDocuments(data, mapId) {
-    this.seasonTypes = data?.types || null;
-    this.seasonNo = data?.season || null;
-    const entry = data?.maps ? data.maps[mapId] : null;
-    // 第一赛季底图资料保留在离线包中，不能当成第二赛季文件刷点。
-    this.seasonDocs = this.seasonNo === 2 && entry?.points?.length ? entry.points : null;
-    this.markerCache = null;
-    this.markerCounts = null;
-    this.#renderOverlay();
   }
 
   setViewMode({ follow, rotate }) {
@@ -3075,6 +3093,7 @@ export class MapView {
     // 而它在一个 2000 次的循环里被调用 —— 等于每帧 2000 次强制布局读取。
     this._rect = this.el.getBoundingClientRect();
     this.scene?.update(this._rect, this.#resolveFloorLayer());
+    if (this.scene?.skipOverlay()) { this._rect=null; return; }
     this.satellite?.update(this._rect, this.#resolveFloorLayer());
     const t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
     try {
@@ -3213,8 +3232,10 @@ export class MapView {
       // "地名"没有图标、标记本身就是那行字：关掉它的文字就没什么可画的了（图例里对它只给
       // "整类隐藏"的提示，不给 Aa 开关；这里兜住手改配置 / 雷达直接画文字两条路）。
       if (isLabelGroup(m.group) && this.#textOff(m.group)) continue;
-      const px = this.proj.project(m.x, m.z);
-      const s = this.#worldToScreen(px.x, px.y, m.y);
+      const pos = this.scene ? aligned(this.detail.id,m) : m;
+      const px = this.proj.project(pos.x, pos.z);
+      const s = this.#worldToScreen(px.x, px.y, pos.y);
+      if (s.behind) continue;
       // **视口裁剪**（用户点名要优化的第 9 条）：屏幕外 100px 以外的**物资点**不建节点。
       // 街区这类大图有 2000+ 个标记，其中绝大多数是 `loot:*`（箱子/抽屉/刷新点），
       // 整图视图下真正能看到的通常只有一两百个；原来每帧都把它们全建成
@@ -3255,8 +3276,9 @@ export class MapView {
         const searchArea = document.createElementNS(ns(), 'path');
         const pts = Array.from({length:48}, (_,i) => {
           const a = i*Math.PI/24;
-          const p = this.proj.project(m.x+m.searchRadius*Math.cos(a),m.z+m.searchRadius*Math.sin(a));
-          const q = this.#worldToScreen(p.x,p.y,m.y);
+          const x=m.x+m.searchRadius*Math.cos(a), z=m.z+m.searchRadius*Math.sin(a);
+          const p = this.proj.project(x,z);
+          const q = this.#worldToScreen(p.x,p.y,groundHeight(this.scene?.ground,x,z,m.y));
           return (q.x-s.x) + ',' + (q.y-s.y);
         });
         searchArea.setAttribute('d','M'+pts.join('L')+'Z');
@@ -3267,9 +3289,10 @@ export class MapView {
         el.appendChild(searchArea);
       }
       if (m.outline && m.group.startsWith('extract')) {
-        const pts = m.outline.map((q) => {
-          const pr = this.proj.project(q.x, q.z);
-          const so = this.#worldToScreen(pr.x, pr.y, m.y);
+        const outline = drape(this.scene?.ground,m.outline.map(q=>[q.x,q.z]),m.y);
+        const pts = outline.map(([x,z,y]) => {
+          const pr = this.proj.project(x,z);
+          const so = this.#worldToScreen(pr.x, pr.y, y ?? m.y);
           return `${so.x},${so.y}`;
         }).join(' ');
         const poly = document.createElementNS(ns(), 'polygon');
@@ -3829,8 +3852,10 @@ export class MapView {
     parts.door.setAttribute('cx', String(s0.x));
     parts.door.setAttribute('cy', String(s0.y));
     for (const it of parts.items) {
-      const p = this.proj.project(it.to.x, it.to.z);
-      const s = this.#worldToScreen(p.x, p.y, it.to.y);
+      const point = this.scene ? aligned(this.detail.id,it.to) : it.to;
+      const p = this.proj.project(point.x,point.z);
+      const s = this.#worldToScreen(p.x,p.y,point.y);
+      it.line.style.display = s.behind || s0.behind ? 'none' : '';
       it.line.setAttribute('x1', String(s0.x));
       it.line.setAttribute('y1', String(s0.y));
       it.line.setAttribute('x2', String(s.x));
@@ -3936,14 +3961,24 @@ export class MapView {
       const floor = key === '__base__' ? this.baseLayer ?? null : key;
       const projected = this.proj.project(point.x, point.z);
       const screen = this.#worldToScreen(projected.x, projected.y, point.y);
-      return Number.isFinite(screen.x) && Number.isFinite(screen.y)
+      return !screen.behind && Number.isFinite(screen.x) && Number.isFinite(screen.y)
         ? { ...screen, otherFloor: key != null && floor !== activeFloor } : null;
     });
     const fragment = document.createDocumentFragment();
     for (let i = 1; i < visible.length; i++) {
       const a = visible[i - 1], b = visible[i];
       if (!a || !b) continue;
-      const line = document.createElementNS(NS, 'line');
+      const path = this.#route.legs?.[i-1];
+      const line = document.createElementNS(NS, path ? 'polyline' : 'line');
+      if (path) {
+        const pts=path.map(p=>{
+          const pr=this.proj.project(p.x,p.z);
+          return this.#worldToScreen(pr.x,pr.y,p.y);
+        });
+        if (pts.some(p=>p.behind)) continue;
+        line.setAttribute('fill','none');
+        line.setAttribute('points',pts.map(p=>p.x+','+p.y).join(' '));
+      } else line.setAttribute('data-uncertain','1');
       if (a.x === b.x && a.y === b.y) continue;
       line.setAttribute('class', `route-planner-leg${a.otherFloor || b.otherFloor ? ' route-other-floor' : ''}`);
       line.setAttribute('x1', String(a.x));
@@ -4154,7 +4189,9 @@ export class MapView {
     if (target?.key && target.mapId === this.detail?.id && Number.isFinite(target.x) && Number.isFinite(target.z)) {
       const { group, keyId, name } = target.key;
       const label = (group === 'lock' ? '钥匙锁' : '钥匙刷点') + (name ? ' · ' + name : '');
-      const marker = group === 'lock' ? this.lockMarkerAt(keyId, target.x, target.z) : null;
+      const marker = group === 'lock' ? this.lockMarkerAt(keyId, target.x, target.z) :
+        this.markerCache?.find(m=>m.group===group && m.x===target.x && m.z===target.z &&
+          (!m.keyItems?.length || m.keyItems.some(item=>item.id===keyId)));
       this.libraryKey = { ...marker, group, keyId, x: target.x, z: target.z, offFloor: false,
         color: MARKER_GROUPS[group].color, label, shortLabel: label };
       this.libraryKeyTimer = setTimeout(() => this.revealLibraryKey(null), seconds * 1000);
@@ -4372,11 +4409,11 @@ export class MapView {
       push('atlasContainer', x, z, y, name, { fieldGuide: 'Tarkov Loot Map · SPT 容器点位，实际战局可能不同。' });
     }
     addTacticalMarkers(detail, push, this.communityNames !== false);
-    // 新版有活动树模型坐标时不再叠加旧的搜索圈；兼容未携带独立点位文件的旧数据。
-    for (const { kind, name, position, guide, radius } of detail.eventPoints?.length ? [] : detail.fieldNotes || []) {
+    // 已核对的踏勘点保留原始搜索半径与指引，绝不由场景模型替换。
+    for (const { kind, name, position, guide, radius, source } of detail.fieldNotes || []) {
       if (kind !== 'holiday') continue;
       const { x, y, z } = position;
-      push('fieldHoliday', x, z, y, name, { fieldGuide: guide, searchRadius: radius });
+      push('fieldHoliday', x, z, y, name, { fieldGuide: guide, searchRadius: radius, fieldSource: source || (radius ? '社区攻略 · 搜索区待实测' : '用户实测') });
     }
     const bossSpawns = detail.bosses?.length || detail.wikiBossRanges?.length ? resolveBossSpawns(detail) : [];
     const bossGuides = new Set(bossSpawns.map(spawn => spawn.guide).filter(Boolean));
@@ -4487,7 +4524,7 @@ export class MapView {
       const group = !wiki ? 'loose' : lc.wikiKind === 'doll' || lc.name === '玩偶刷新点' || /玩偶/.test(lc.wikiSourceCategory) ? 'wikiDoll'
         : lc.wikiKind === 'key' || /钥匙刷新点|钥匙刷点$/.test(lc.wikiSourceCategory) ? 'wikiKey' : 'wikiOther';
       push(group, q.x, q.z, q.y, lc.name || `散落物资${lc.highValue ? ' ★高价值' : ''}`, { color: group === 'loose' ? (lc.highValue ? '#fde047' : '#facc15') : MARKER_GROUPS[group].color, highValue: !!lc.highValue, wikiFloorLayer: lc.wikiFloorLayer, wikiHeightEstimated: wiki && lc.wikiHeightEstimated !== false, wikiDetails: lc.wikiDetails, shortLabel: lc.name,
-        keyItems: group === 'wikiKey' ? lc.items : undefined,
+        sourceId: lc.id, keyItems: group === 'wikiKey' ? lc.items : undefined,
         dollCategories: group === 'wikiDoll' ? dollCategoriesForPoint(lc) : undefined });
     }
     for (const w of detail.stationaryWeapons || []) push('weapon', w.position.x, w.position.z, w.position.y, `固定武器: ${w.stationaryWeapon?.name}`, { shortLabel: w.stationaryWeapon?.name });
@@ -4495,22 +4532,6 @@ export class MapView {
     for (const b of detail.btrStops || []) {
       const q = p(b.position) || p(b);
       if (q) push('btrStop', q.x, q.z, q.y, `BTR站点: ${b.name || b.id}`, { shortLabel: b.name || 'BTR站点', btrId: b.id });
-    }
-    // 赛季文件刷点（版本活动：在地图上找赛季文件）
-    for (const s of this.seasonDocs || []) {
-      const t = (this.seasonTypes && this.seasonTypes[s.itemId]) || null;
-      const type = t?.type || s.type || s.itemId;
-      const zh = t?.name || type;
-      const short = t?.shortName || type;
-      push(`season:${type}`, s.x, s.z, s.y, `赛季文件: ${zh}（${num(s.x)}, ${num(s.y)}, ${num(s.z)}）`, {
-        shortLabel: short,
-        seasonType: t || { type, name: zh, shortName: short, icon: `season_${type}.webp`, color: '#f59e0b' },
-        seasonNote: s.note,
-        seasonImage: s.image || null,
-        seasonImageLocal: s.imageLocal || null,
-        uuid: s.uuid,
-        color: t?.color || '#f59e0b',
-      });
     }
     const callouts = (this.callouts || []).filter(entry => entry.map === detail.id);
     const overrides = new Map(callouts.filter(entry => entry.target).map(entry => [entry.target, entry]));
@@ -4735,16 +4756,6 @@ export class MapView {
     const loose = entry('loose');
     if (loose) loot.push(loose);
     if (loot.length) groups.push({ id: 'g-loot', label: '物资箱 · 散落物资', items: loot });
-
-    if (this.seasonNo === 2 && this.seasonDocs?.length) {
-      const items = Object.values(this.seasonTypes).flatMap(t => {
-        const id = 'season:' + t.type;
-        if (!counts[id]) return [];
-        const icons = this.#legendIcons(id);
-        return [{ id, label: t.name.replace('（第二赛季）', ''), color: t.color, count: counts[id], icon: icons[0], icons }];
-      });
-      groups.push({ id: 'g-season', label: '第二赛季文件', items });
-    }
 
     groups.push({ id: 'g-wiki-doll', label: MARKER_GROUPS.wikiDoll.label, items: [entry('wikiDoll')].filter(Boolean) });
     groups.push({ id: 'g-wiki-key', label: MARKER_GROUPS.wikiKey.label, items: [entry('wikiKey')].filter(Boolean) });

@@ -1,14 +1,16 @@
 // 地图数据只在用户选用对应图源后读取。网络、JSON、Base64 和校验都在独立线程。
 import { atlasContainers, textureCatalog } from './atlas-math.js';
 import { packIndices } from './atlas-gl.js';
+import { inspectCache, request, recordReady, isModelFile } from './atlas-cache.js';
+import { createGround, encodeGround, decodeGround, rasterize } from './atlas-ground.js';
+import { routeGrid, terrainLeg } from './atlas-route.js';
+import { previewIndices } from './atlas-lod.js';
+let ground, styles, owner, localOnly;
+const required = new Set();
 const LIMIT = 1536 * 1024 * 1024;
 const DAY = 86400000;
 const digest = async data => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)),
   b => b.toString(16).padStart(2, '0')).join('');
-const request = req => new Promise((resolve, reject) => {
-  req.onsuccess = () => resolve(req.result);
-  req.onerror = () => reject(req.error);
-});
 const database = (async () => {
   const open = indexedDB.open('sunmap-atlas', 1);
   open.onupgradeneeded = () => {
@@ -19,7 +21,9 @@ const database = (async () => {
 })().catch(() => null);
 
 // 每次写小贴图都遍历所有文件会让热缓存退化为平方级开销。用事务中的总量记录控制淘汰。
-async function cached(key, load, permanent = false) {
+async function cached(key, load, permanent = false, replace = false) {
+  const model = isModelFile(key);
+  if (model) required.add(key);
   const db = await database;
   let hit;
   if (db) {
@@ -29,12 +33,13 @@ async function cached(key, load, permanent = false) {
       if (meta && blob && meta.size === blob.size) hit = { meta, blob };
     } catch { /* 磁盘不可用时仍能在线读图 */ }
   }
-  if (hit && (permanent || Date.now() - hit.meta.at < DAY)) {
-    if (Date.now() - hit.meta.used > 3600000) {
+  if (hit && !replace && (localOnly || permanent || Date.now() - hit.meta.at < DAY)) {
+    if (Date.now() - hit.meta.used > 3600000 && !model) {
       try { db.transaction('stats', 'readwrite').objectStore('stats').put({ ...hit.meta, used: Date.now() }); } catch {}
     }
     return { blob: hit.blob, local: true };
   }
+  if (model && localOnly && !replace) throw Error('缓存不完整，请重新预加载');
   let blob;
   try { blob = await load(); }
   catch (err) { if (hit) return { blob: hit.blob, local: true }; throw err; }
@@ -57,7 +62,8 @@ async function cached(key, load, permanent = false) {
       }
       stats.put({ key: '__total', bytes: total });
       files.put(blob, key);
-      stats.put({ key, size: blob.size, at: Date.now(), used: Date.now() });
+      stats.put({ key, size: blob.size, at: Date.now(), used: Date.now(),
+        ...(model ? { maps:[...new Set([...(prior?.maps || []),owner])] } : {}) });
       await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = reject; });
     } catch { /* 配额不足时保留这次读取 */ }
   }
@@ -129,17 +135,33 @@ async function geometry(id, map, part) {
 
 let manifest;
 const base = map => 'data/geometry-quality/' + map + '/low/';
-async function run({ id, map, action, path, sector, hash }) {
+async function run({ id, map, action, path, sector, hash, clear, offline, points, hazards }) {
+  if (action === 'cache') return { data:await inspectCache(await database, clear) };
+  const key = 'ground/' + map;
+  if (action === 'route') {
+    const db = await database;
+    const grid = db && await decodeGround(await request(db.transaction('files').objectStore('files').get(key)));
+    const g=routeGrid(grid,hazards,points);
+    return { data:{ terrain:!!grid, legs:points.slice(1).map((p,i)=>terrainLeg(g,points[i],p)) } };
+  }
+  if (action === 'finish') {
+    await cached(key, () => encodeGround(ground), false, true);
+    const persisted = await recordReady(await database, map, [...required]);
+    return { data: ground, persisted };
+  }
   if (action === 'manifest') {
+    owner = map; localOnly = offline;
     const geometryPath = base(map) + 'manifest.json';
     const qualityPath = 'data/model-quality/' + map + '/manifest.json';
     const [result, quality] = await Promise.all([json(geometryPath),json(qualityPath)]);
     manifest = result.data;
     try {
       if (!manifest.bounds || !manifest.materials || (!manifest.meshes && !manifest.sectors?.length)) throw Error('模型格式已变化');
+      ground = createGround(manifest.bounds);
+      styles = textureCatalog(map,manifest,quality.data);
       return { ...result, data: { bounds: manifest.bounds, sectors: manifest.sectors?.map(({id,bounds,stats,sha256}) =>
         ({id,bounds,stats,sha256})), stats: manifest.stats,
-        materials: textureCatalog(map,manifest,quality.data) } };
+        materials: styles } };
     } catch (error) {
       // 图源换版时两份清单的缓存可能相差一天，自动重试要能取得同版数据。
       await discard(geometryPath,qualityPath);
@@ -157,14 +179,20 @@ async function run({ id, map, action, path, sector, hash }) {
         throw Error('模型范围越界');
       }
       const a = new Float32Array(result.buffer,boundsOffset,instances*6);
+      let span = 0;
       const box = [Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
       for (let i=0;i<a.length;i+=6) for (let j=0;j<3;j++) {
+        span = Math.max(span,a[i+j+3]-a[i+j]);
         box[j] = Math.min(box[j],a[i+j]);
         box[j+3] = Math.max(box[j+3],a[i+j+3]);
       }
-      return {positionOffset,uvOffset,indexOffset,indexComponentType,indices,instances,matrixOffset,vertices,box};
+      return {positionOffset,uvOffset,indexOffset,indexComponentType,indices,instances,matrixOffset,vertices,box,boundsOffset,span};
     });
-    return { ...result, meshes, indexBytes: packIndices(meshes, result.buffer), materials: part.meshes.map(m => m.material) };
+    const materials = part.meshes.map(m => m.material);
+    const mats = materials.map(i => styles[i]);
+    const full = packIndices(meshes, result.buffer);
+    rasterize(ground,result.buffer,meshes,mats);
+    return { ...result, meshes, indexBytes:previewIndices(meshes,result.buffer,full,mats), materials };
   }
   if (action === 'containers') {
     const { data, local } = await json('data/' + map + '-atlas.json');

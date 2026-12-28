@@ -74,7 +74,7 @@ test('Scav 跳过进图核对和本图要带，状态提示不触发 PMC 清单�
   };
   const s = { preflight: { id: 1, until: Date.now() + 10000 } };
   const state = { raidRole: 'scav', cfg: {} };
-  const context = vm.createContext({ $, state, s, lastMainState: s, BIGMAP: false });
+  const context = vm.createContext({ $, state, s, lastMainState: s, BIGMAP: false, closeCarryPopup() {} });
   vm.runInContext(functions.join('\n') + '\nsyncPreflight(s); renderQuestCarry();', context);
   assert.equal(closed, true);
   assert.equal($('#qcarry-body').textContent, '当前为 Scav 局');

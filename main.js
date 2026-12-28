@@ -3331,7 +3331,6 @@ function settingsDefaults() {
       label: false,
       'loot:medbag-smu06': false, 'loot:medcase': false, 'loot:wooden-ammo-box': false,
       switch: false, hazard: false, weapon: false,
-      'season:technical': false, 'season:test': false,
       'loot:pc-block': false, 'loot:drawer': false, 'loot:technical-supply-crate': false,
       'loot:pmc-body': false, 'loot:dead-scav': false, 'loot:duffle-bag': false,
       'loot:weapon-box': false, 'loot:wooden-crate': false, 'loot:toolbox': false,
@@ -3343,16 +3342,14 @@ function settingsDefaults() {
       lock: true, btrStop: true,
       'quest:zone': true, 'quest:spot': true, 'quest:mine': true,
       player: true, trail: true, anno: true,
-      'season:finances': false, 'season:project': false,
       'loot:cash-register': false, 'loot:plastic-suitcase': false,
-      'season:blueprints': false, 'loot:scav-body': false,
-      'loot:lab-technician-body': false, 'season:medical': false,
-      'season:employee': false, 'season:pmc': false,
+      'loot:scav-body': false,
+      'loot:lab-technician-body': false,
       'loot:medbag': false, 'loot:bank-cash-register': false,
     },
     // 图例大类的"文字"开关：默认只给撤离点写字（地图上的字越少越好认）
     labelToggles: {
-      'g-loot': false, 'g-season': false, 'g-hazard': false,
+      'g-loot': false, 'g-hazard': false,
       'g-access': false, 'g-threat': false, 'g-extract': true,
     },
     // 任务侧边栏：勾选的任务 id + 面板状态（由渲染层管理，这里只给默认值）
@@ -10196,7 +10193,7 @@ async function runVisualTest() {
 
   setTimeout(async () => {
     try {
-      // 截图4: 灯塔（1.1.5.0 新增 BTR 站点 8 个 + 赛季文件刷点 32 个）
+      // 截图4: 灯塔（BTR 站点和图例开关）
       const lh = mapsData.getByKey('lighthouse');
       if (lh) broadcast({ mapId: lh.id, mapKey: lh.key, floor: 'auto', lastMapSource: 'logs' });
       // 等待切图与标记渲染完成（rAF 节流，需等实际绘制帧）
@@ -10207,8 +10204,8 @@ async function runVisualTest() {
         cache: (window.__view.markerCache || []).length,
       })`);
       console.log('[visual] lighthouse ready', JSON.stringify(ready));
-      const season = await mainWin.webContents.executeJavaScript(`(() => {
-        // getLegend() 会在缓存为空时重建，避免刚好撞上 setSeasonDocuments 清缓存导致统计为 0
+      const lighthouse = await mainWin.webContents.executeJavaScript(`(() => {
+        // 先重建当前图例，避免空缓存导致统计为 0
         const legend = window.__view.getLegend();
         const groups = {};
         for (const m of (window.__view.markerCache || [])) groups[m.group] = (groups[m.group] || 0) + 1;
@@ -10221,45 +10218,20 @@ async function runVisualTest() {
             indeterminate: h.querySelector('input').indeterminate,
           })),
           legendIcons: document.querySelectorAll('.legend-icon').length,
-          seasonRows: Array.from(document.querySelectorAll('.legend-item'))
-            .filter((r) => r.querySelector('input').dataset.group.startsWith('season:'))
-            .map((r) => r.innerText.replace(/\\s+/g, ' ')),
-          legendSeasonCount: ((legend.find((g) => g.id === 'g-season') || {}).items || [])
-            .reduce((a, c) => a + c.count, 0),
-          seasonCount: (groups['season:pmc'] || 0) + (groups['season:technical'] || 0),
+          seasonHidden: !legend.some(g=>g.id==='g-season') && !Object.keys(groups).some(k=>k.startsWith('season:')),
           btrStops: groups.btrStop,
         };
       })()`);
-      console.log('[visual] LIGHTHOUSE:', JSON.stringify(season));
+      console.log('[visual] LIGHTHOUSE:', JSON.stringify(lighthouse));
       const img = await mainWin.webContents.capturePage();
       fs.writeFileSync(path.join(outDir, 'lighthouse.png'), img.toPNG());
       console.log('[visual] lighthouse.png saved');
-      // 关掉全部"赛季文件"图钉 -> 标记数应正好减少 seasonCount（验证图钉开关生效）
       // 注意：setMap 内部有 await（读图标清单），此刻 DOM 可能正好是空的，先强制重绘一次再数
       const settleMarkers = async () => {
         await mainWin.webContents.executeJavaScript(`(() => { const v = window.__view; v.setViewport(v.getViewport()); return true; })()`);
         await new Promise((r) => setTimeout(r, 250));
         return mainWin.webContents.executeJavaScript(`document.querySelectorAll('.map-marker').length`);
       };
-      const before = await settleMarkers();
-      await mainWin.webContents.executeJavaScript(`(() => {
-        const rows = Array.from(document.querySelectorAll('.legend-item'))
-          .filter((r) => r.querySelector('input').dataset.group.startsWith('season:'));
-        for (const r of rows) { const i = r.querySelector('input'); if (i.checked) i.click(); }
-        return true;
-      })()`);
-      await new Promise((r) => setTimeout(r, 400));
-      const after = await mainWin.webContents.executeJavaScript(`document.querySelectorAll('.map-marker').length`);
-      console.log('[visual] season 图钉开关: ' + before + ' -> ' + after + ' (应减少 ' + season.seasonCount + ')');      const img2 = await mainWin.webContents.capturePage();
-      fs.writeFileSync(path.join(outDir, 'season-off.png'), img2.toPNG());
-      // 恢复图钉
-      await mainWin.webContents.executeJavaScript(`(() => {
-        const rows = Array.from(document.querySelectorAll('.legend-item'))
-          .filter((r) => r.querySelector('input').dataset.group.startsWith('season:'));
-        for (const r of rows) { const i = r.querySelector('input'); if (!i.checked) i.click(); }
-        return true;
-      })()`);
-      await new Promise((r) => setTimeout(r, 300));
       // 大类批量开关：点"物资箱 · 散落物资"组头 -> 该组全部关闭，标记数应正好减少该组数量
       const markersBeforeGroup = await settleMarkers();
       const groupBefore = await mainWin.webContents.executeJavaScript(`(() => {
@@ -10327,69 +10299,6 @@ async function runVisualTest() {
         return true;
       })()`);
       await new Promise((r) => setTimeout(r, 300));
-      // 截图5: 放大到某个赛季文件刷点 + 真实点击标记查看信息卡片
-      const zoomed = await mainWin.webContents.executeJavaScript(`(() => {
-        const v = window.__view;
-        const m = (v.markerCache || []).find((x) => String(x.group).startsWith('season:'));
-        if (!m) return null;
-        const p = v.proj.project(m.x, m.z);
-        v.follow = false;
-        v.view.cx = p.x; v.view.cy = p.y; v.view.scale = 7;
-        v.setViewport(v.getViewport());
-        return { group: m.group, label: m.label };
-      })()`);
-      console.log('[visual] season zoom ->', JSON.stringify(zoomed));
-      await new Promise((r) => setTimeout(r, 400));
-      const img3 = await mainWin.webContents.capturePage();
-      fs.writeFileSync(path.join(outDir, 'season-detail.png'), img3.toPNG());
-      const clicked = await mainWin.webContents.executeJavaScript(`(() => {
-        const el = Array.from(document.querySelectorAll('.map-marker'))
-          .find((e) => (e.querySelector('title')?.textContent || '').startsWith('赛季文件'));
-        if (!el) return false;
-        el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-        return true;
-      })()`);
-      await new Promise((r) => setTimeout(r, 300));
-      const cardText = await mainWin.webContents.executeJavaScript(
-        `document.getElementById('info-card').innerText.replace(/\\s+/g, ' ').slice(0, 200)`
-      );
-      console.log('[visual] season card clicked=' + clicked + ' card=' + JSON.stringify(cardText));
-      const img4 = await mainWin.webContents.capturePage();
-      fs.writeFileSync(path.join(outDir, 'season-card.png'), img4.toPNG());
-      // 参考截图缩略图是否真的加载（打包后 app:// + webp 关键路径）
-      const thumb = await mainWin.webContents.executeJavaScript(`(() => {
-        const i = document.getElementById('ref-shot');
-        return i ? { src: i.getAttribute('src'), ok: i.complete && i.naturalWidth > 0, w: i.naturalWidth, h: i.naturalHeight } : null;
-      })()`);
-      console.log('[visual] ref-shot thumb =', JSON.stringify(thumb));
-      // 点击缩略图 -> 打开大图查看器（真实鼠标事件）
-      const viewerOpen = await mainWin.webContents.executeJavaScript(`(() => {
-        const i = document.getElementById('ref-shot');
-        if (!i) return false;
-        i.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-        const v = document.getElementById('shot-viewer');
-        return !v.classList.contains('hidden');
-      })()`);
-      await new Promise((r) => setTimeout(r, 700));
-      const viewerState = await mainWin.webContents.executeJavaScript(`(() => {
-        const i = document.getElementById('shot-viewer-img');
-        return { open: !document.getElementById('shot-viewer').classList.contains('hidden'), ok: i.complete && i.naturalWidth > 0, w: i.naturalWidth, h: i.naturalHeight, caption: document.getElementById('shot-viewer-caption').textContent };
-      })()`);
-      console.log('[visual] shot viewer open=' + viewerOpen + ' state=' + JSON.stringify(viewerState));
-      const img5 = await mainWin.webContents.capturePage();
-      fs.writeFileSync(path.join(outDir, 'season-shot.png'), img5.toPNG());
-      // 滚轮放大 + Esc 关闭
-      const zoomedShot = await mainWin.webContents.executeJavaScript(`(() => {
-        const v = document.getElementById('shot-viewer');
-        v.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true }));
-        v.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true }));
-        return document.getElementById('shot-viewer-img').style.transform;
-      })()`);
-      await mainWin.webContents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); true`);
-      await new Promise((r) => setTimeout(r, 200));
-      const closed = await mainWin.webContents.executeJavaScript(`document.getElementById('shot-viewer').classList.contains('hidden')`);
-      console.log('[visual] shot viewer transform=' + JSON.stringify(zoomedShot) + ' closedByEsc=' + closed);
-      console.log('[visual] season-detail.png / season-card.png / season-shot.png saved');
     } catch (e) { console.error('[visual] lighthouse capture failed', e); }
   }, 10000);
 

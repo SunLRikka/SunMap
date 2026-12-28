@@ -102,9 +102,20 @@ async function run() {
     await ready("!!el('#info-card .tactical-xyz') && el('#info-card').textContent.includes('节点顺序')");
     await ev("el('#info-close').click()");
     await ev("el('#rm-3d').click()");
-    await ready("!!v.scene && !el('[data-retry]').hidden");
-    assert.ok(await ev("v.scene.canvas.dataset.loaded==='2' && !v.scene.canvas.dataset.ready && el('#atlas-controls output').textContent.includes('缺失 1')"));
-    await ev("repairAtlas().then(()=>el('[data-retry]').click())");
+    await ready("el('#atlas-confirm').open");
+    await ev("el('#atlas-cancel').click()");
+    assert.ok(await ev("!v.scene && v.el.dataset.base!=='3d'"));
+    await ev("el('#rm-3d').click()");
+    await ready("el('#atlas-confirm').open");
+    await ev("el('#atlas-start').click()");
+    await ready("!el('#atlas-notice').hidden && el('#atlas-notice').textContent.includes('失败')");
+    assert.ok(await ev("!v.scene && !el('.atlas-model')"));
+    await ev("repairAtlas().then(()=>el('#rm-3d').click())");
+    await ready("el('#atlas-confirm').open");
+    await ev("el('#atlas-start').click()");
+    await ready("!!el('#rm-3d').dataset.ready");
+    assert.ok(await ev("!v.scene && el('#atlas-notice').textContent.includes('已就绪')"));
+    await ev("el('#rm-3d').click()");
     await ready("v.scene?.canvas.dataset.ready==='1'");
     assert.ok(await ev("v.scene.canvas.dataset.loaded==='3' && v.scene.canvas.dataset.cached==='3' && v.scene.canvas.getContext('webgl2').getError()===0"));
     await ready("document.querySelectorAll('.tactical-segment').length===2 && [...document.querySelectorAll('.tactical-segment')].every(p=>!p.getAttribute('transform').includes('NaN'))");
@@ -114,11 +125,32 @@ async function run() {
     await ready("!v.scene && !el('.atlas-canvas') && oldGl.isContextLost()");
     await ev("el('#rm-3d').click()");
     await ready("v.scene?.canvas.dataset.ready==='1' && v.scene.canvas.dataset.cached==='3'");
+    await ev("el('[data-fly]').click()");
+    await ready("v.scene.flying && v.scene.frame.focal>0");
+    await ev("el('[data-fly]').click()");
+    await ready("!v.scene.flying && !v.scene.frame.focal");
     await ev("window.oldGl=v.scene.canvas.getContext('webgl2');api.gotoMap({id:"+JSON.stringify(id('shoreline'))+"})");
     await ready("v.detail?.key==='shoreline' && !v.scene && oldGl.isContextLost()");
     console.log('PASS WebGL 整图门槛、重试、IndexedDB 复用、退回 2D 和切图释放');
+    await ev("el('#atlas-cache').closest('details').open=true");
+    await ready("el('[data-atlas=streets]')?.textContent.includes('已缓存')");
+    try {
+      await ev("window.originalConfirm=window.confirm;window.confirm=()=>true;el('[data-atlas=streets] button:last-child').click()");
+      await ready("el('[data-atlas=streets]')?.textContent.includes('未缓存') && !el('#atlas-clear').disabled");
+      await ev("repairAtlas().then(()=>el('#atlas-clear').click())");
+      await ready("!el('#atlas-clear').disabled");
+      assert.ok(await ev(`(async()=>{
+        const db=await new Promise(resolve=>{const req=indexedDB.open('sunmap-atlas');req.onsuccess=()=>resolve(req.result)});
+        const keys=await new Promise(resolve=>{const req=db.transaction('files').objectStore('files').getAllKeys();req.onsuccess=()=>resolve(req.result)});
+        db.close();
+        return keys.some(k=>k.startsWith('images/')) && !keys.some(k=>k.startsWith('mesh/') || k.startsWith('ground/') || k.startsWith('data/geometry-quality/'));
+      })()`));
+    } finally {
+      await ev("window.confirm=window.originalConfirm;delete window.originalConfirm;el('#atlas-cache').closest('details').open=false");
+    }
+    console.log('PASS 单图与全部清理保留卫星图');
     await ready("!!el('.map-marker[data-group=fieldHoliday]')");
-    assert.ok(await ev("v.markersOfGroup('fieldHoliday').length===v.detail.eventPoints.length && !v.markersOfGroup('fieldHoliday').some(m=>m.searchRadius)"));
+    assert.ok(await ev("v.markersOfGroup('fieldHoliday').length===v.detail.fieldNotes.filter(p=>p.kind==='holiday').length && v.markersOfGroup('fieldHoliday').every(m=>m.fieldSource)"));
     await ev("el('input[data-group=fieldHoliday]').click()");
     await ready("!el('.map-marker[data-group=fieldHoliday]')");
     await ev("el('input[data-group=fieldHoliday]').click()");
@@ -126,7 +158,17 @@ async function run() {
     await ready("document.querySelectorAll('#qcarry-body .carry-choice').length>4");
     const carry=await ev("(()=>{const b=el('#qcarry-body');const rows=[...b.querySelectorAll('.carry-choice')];const before=b.clientHeight; const max=Math.max(...rows.map(n=>n.offsetHeight));el('#qcarry-expand').click();return {before,max,full:b.clientHeight,expanded:b.classList.contains('expanded'),rows:rows.length}})()");
     console.log('本图要带',carry);
-    assert.ok(carry.before>0 && carry.before<=142 && carry.expanded && carry.max<=30);
+    assert.ok(carry.before>0 && carry.before<=142 && carry.expanded && carry.max>=50 && carry.max<90);
+    const grid=await ev(`(()=>{
+      const row=el('#qcarry-body .carry-choice'), before=row.offsetHeight;
+      row.dispatchEvent(new PointerEvent('pointerenter'));
+      const tip=el('.carry-pop[role=tooltip]'), stable=!!tip && before===row.offsetHeight;
+      row.dispatchEvent(new MouseEvent('contextmenu',{cancelable:true}));
+      const menu=!!el('.carry-pop.interactive .carry-actions input');
+      window.document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
+      return stable && menu && !!row.querySelector('img[src$="-grid.webp"]');
+    })()`);
+    assert.ok(grid);
     const team=await ev("(()=>{v.setPeers([{id:'a',nick:'A'},{id:'b',nick:'B'}]);v.setQuests([{id:'task',peers:['a','b'],spots:[]}]);el('#legend-scale-reset').click();const group=el('.team-layers');const sections=group.querySelectorAll('.legend-section').length;const folded=!group.open;group.querySelector('summary').click();el('#legend-scale-reset').click();return {sections,folded,open:el('.team-layers').open}})()");
     assert.deepEqual(team,{sections:4,folded:true,open:true});
     console.log('PASS 队友图层默认收拢，重绘保留展开状态');

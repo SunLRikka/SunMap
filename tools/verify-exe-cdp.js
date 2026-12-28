@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * 打包版深度验收：用 CDP（--remote-debugging-port）连到打包后的渲染进程，
- * 真实读取地图/标记/图例状态，验证赛季文件刷点与 BTR 站点在 exe 里可用。
+ * 真实读取地图/标记/图例状态，验证赛季点位已隐藏且 BTR 站点可用。
  *
  * 用法:
  *   dist\win-unpacked\SunMap.exe --remote-debugging-port=9222
@@ -99,8 +99,8 @@ function cdp(wsUrl, calls) {
       legendGroups: v.getLegend().map((g) => g.label + '[' + g.items.length + ']:' + g.items.map((c) => c.label + ' x' + c.count).join(' | ')),
       legendIconCount: document.querySelectorAll('.legend-icon').length,
       legendGroupBoxes: document.querySelectorAll('.legend-group-box').length,
-      seasonIconSrc: (() => { const i = document.querySelector('img.legend-icon'); return i ? i.getAttribute('src') : null; })(),
-      seasonIconOk: (() => {
+      legendIconSrc: (() => { const i = document.querySelector('img.legend-icon'); return i ? i.getAttribute('src') : null; })(),
+      legendIconOk: (() => {
         const i = document.querySelector('img.legend-icon');
         return i ? (i.complete && i.naturalWidth > 0) : null;
       })(),
@@ -117,45 +117,9 @@ function cdp(wsUrl, calls) {
   console.log(`[cdp] 版本: exe=${JSON.stringify(appVer)} / package.json=${pkgVer}  ${verOk ? 'OK' : 'MISMATCH'}`);
   if (!verOk) process.exitCode = 1;
 
-  // 2) 校验赛季图标真的解码成功（打包版 app:// + webp MIME）
-  const iconCheck = await evalJs(`(async () => {
-    const sd = await (await fetch('app://data/season-documents.json')).json();
-    const out = [];
-    for (const t of Object.values(sd.types)) {
-      const ok = await new Promise((res) => {
-        const img = new Image();
-        img.onload = () => res(img.naturalWidth + 'x' + img.naturalHeight);
-        img.onerror = () => res('FAIL');
-        img.src = 'app://data/icons/' + t.icon;
-      });
-      out.push(t.type + ':' + ok);
-    }
-    return out;
-  })()`);
-  console.log('[cdp] season icons:', JSON.stringify(iconCheck));
-  // 3) 赛季文件参考截图：点标记 -> 卡片缩略图 -> 大图查看器（打包版 app:// + webp 关键路径）
-  const shot = await evalJs(`(async () => {
-    const v = window.__view;
-    const m = (v.markerCache || []).find((x) => String(x.group).startsWith('season:'));
-    if (!m) return { error: 'no season marker' };
-    v.onMarkerClick && v.onMarkerClick(m);
-    const thumb = document.getElementById('ref-shot');
-    if (!thumb) return { error: 'no #ref-shot in card' };
-    await thumb.decode().catch(() => {});
-    const thumbOk = thumb.complete && thumb.naturalWidth > 0;
-    thumb.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-    const big = document.getElementById('shot-viewer-img');
-    await big.decode().catch(() => {});
-    const viewerOpen = !document.getElementById('shot-viewer').classList.contains('hidden');
-    const bigOk = big.complete && big.naturalWidth > 0;
-    return {
-      caption: document.getElementById('shot-viewer-caption').textContent,
-      thumbSrc: thumb.getAttribute('src'),
-      thumbOk, thumbSize: thumb.naturalWidth + 'x' + thumb.naturalHeight,
-      viewerOpen, bigOk, bigSize: big.naturalWidth + 'x' + big.naturalHeight,
-    };
-  })()`);
-  console.log('[cdp] season reference screenshot:', JSON.stringify(shot));
+  const hidden = await evalJs(`!window.__view.getLegend().some(g=>g.id==='g-season') &&
+    !window.__view.markerCache.some(m=>m.group.startsWith('season:'))`);
+  if (!(Array.isArray(hidden) ? hidden[0] : hidden)) process.exitCode = 1;
 
   // 4) 小地图雷达（打包版）：状态自愈 + 视口裁剪 + 不透明底盘
   const miniTarget = (await targets()).find((t) => t.url.endsWith('/minimap.html'));

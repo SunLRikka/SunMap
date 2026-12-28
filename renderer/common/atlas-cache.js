@@ -1,0 +1,97 @@
+// 三维文件沿用旧版内容寻址。卫星图、容器和用户标注都不属于这份索引。
+export function mapOfFile(key) {
+  return /^data\/(?:geometry|model)-quality\/([^/]+)\//.exec(key)?.[1] || /^ground\/([^/]+)$/.exec(key)?.[1];
+}
+export function isModelFile(key) {
+  return !!mapOfFile(key) || /^(?:mesh|texture)\//.test(key);
+}
+
+export function cacheSummary(records) {
+  const maps = {}, keys = new Set(records.map(r => r.key));
+  for (const r of records) {
+    if (!isModelFile(r.key)) continue;
+    for (const map of r.maps || [mapOfFile(r.key)]) {
+      if (!map) continue;
+      const info = maps[map] ||= { bytes: 0, ready: false };
+      info.bytes += r.size;
+      if (r.required?.length && r.required.every(k => keys.has(k))) info.ready = true;
+    }
+  }
+  return maps;
+}
+
+export function removing(records, id) {
+  const remove = [], keep = [];
+  for (const r of records) {
+    if (!isModelFile(r.key)) continue;
+    const owners = r.maps || [mapOfFile(r.key)];
+    if (id && !owners.includes(id)) continue;
+    if (id && owners.length > 1) keep.push({ ...r, maps:owners.filter(k => k !== id) });
+    else remove.push(r.key);
+  }
+  return { remove, keep };
+}
+
+export const completed = tx => new Promise((resolve, reject) => {
+  tx.oncomplete = resolve;
+  tx.onabort = () => reject(tx.error || Error('缓存事务未完成'));
+});
+export const request = req => new Promise((resolve, reject) => {
+  req.onsuccess = () => resolve(req.result);
+  req.onerror = () => reject(req.error);
+});
+
+// 旧版没有按图登记的共享文件。从本机清单回填引用，不为统计磁盘用量发起网络请求。
+export async function inspectCache(db, clear) {
+  if (!db) throw Error('本地缓存不可用');
+  const records = await request(db.transaction('stats').objectStore('stats').getAll());
+  const old = new Map(records.filter(r => !r.maps && /^(mesh|texture)\//.test(r.key)).map(r => [r.key,r]));
+  if (old.size) {
+    const claim = (key, map) => {
+      const r = old.get(key);
+      if (r && !r.maps?.includes(map)) (r.maps ||= []).push(map);
+    };
+    for (const {key} of records) {
+      const map = mapOfFile(key);
+      if (!map || !key.endsWith('/manifest.json')) continue;
+      try {
+        const blob = await request(db.transaction('files').objectStore('files').get(key));
+        const data = JSON.parse(await blob.text());
+        for (const s of data.sectors || [data]) claim('mesh/' + s.sha256,map);
+        for (const t of Object.values(data.variants?.medium?.textures || {})) claim('texture/' + t.sha256,map);
+      } catch { /* 残留的无主文件仍可由全部清理回收 */ }
+    }
+    const stats = db.transaction('stats','readwrite').objectStore('stats');
+    for (const [key,r] of old) {
+      if (!r.maps) continue;
+      const current = await request(stats.get(key));
+      if (current) stats.put({ ...current, maps:[...new Set([...(current.maps || []),...r.maps])] });
+    }
+    await completed(stats.transaction);
+  }
+  if (!clear) return cacheSummary(records);
+  const tx = db.transaction(['files','stats'],'readwrite'), stats = tx.objectStore('stats');
+  const entries = await request(stats.getAll());
+  const { remove, keep } = removing(entries,clear === '*' ? null : clear);
+  for (const key of remove) { stats.delete(key); tx.objectStore('files').delete(key); }
+  for (const r of keep) stats.put(r);
+  stats.delete('__total');
+  await completed(tx);
+  return { removed:remove.length };
+}
+
+export async function recordReady(db, map, files) {
+  if (!db) return false;
+  const tx = db.transaction('stats','readwrite'), stats = tx.objectStore('stats');
+  const entries = new Map((await request(stats.getAll())).map(r => [r.key,r]));
+  if (!files.every(k => entries.has(k))) return false;
+  for (const key of files) {
+    const r = entries.get(key);
+    r.maps = [...new Set([...(r.maps || []),map])];
+    r.used = Date.now();
+    if (key === 'ground/' + map) r.required = files;
+    stats.put(r);
+  }
+  await completed(tx);
+  return true;
+}

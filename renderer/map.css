@@ -236,6 +236,7 @@ body.quest-open .info-card { left: calc(var(--quest-width, 310px) + 22px); }
 /* 路线层使用屏幕像素，缩放时虚线与站点编号仍可辨认。 */
 .route-planner-layer { pointer-events: none; }
 .route-planner-leg { stroke: #60e8ed; stroke-width: 3.25; stroke-dasharray: 8 5; stroke-linecap: round; }
+.route-planner-leg[data-uncertain] { stroke:#a0afb5; stroke-dasharray:3 10; }
 .route-planner-leg-underlay { stroke: #0b1f29; stroke-width: 5.5; stroke-linecap: round; }
 .route-planner-layer .route-other-floor { opacity: 0.6; }
 .route-planner-step circle { fill: #0b1f29; stroke: #60e8ed; stroke-width: 1.6; }
@@ -1490,23 +1491,20 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 #qcarry-head { gap: 3px 6px; padding: 4px 7px; }
 #qcarry-head button { font-size: 11px; padding: 2px 4px; }
 #qcarry-body .qcarry-label { max-width: 100%; padding-block: 2px; cursor: pointer; font-size: 11px; }
-#qcarry-body .qcarry-chips { gap: 1px; }
-#qcarry-body .carry-choice { flex-wrap: nowrap; padding: 1px 3px; gap: 4px; border: 0; background: transparent; white-space: nowrap; }
-#qcarry-body .qcarry-chip { border: 0; padding: 1px 3px; flex: 1 1 0; font-size: 11px; }
-#qcarry-body .carry-entry { padding: 0; min-height: 20px; gap: 3px; flex-basis: 0; }
-#qcarry-body .carry-entry-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-#qcarry-body .carry-entry-name:has(b) { display: flex; gap: 3px; }
-#qcarry-body .carry-entry-name > span, #qcarry-body .qcarry-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#qcarry-body .qcarry-who { max-width: 38%; font-size: 10px; color: var(--muted); }
-#qcarry-body .qcarry-chip:is(:hover,:focus-within) .carry-entry-name > span { white-space: normal; }
-#qcarry-body .carry-entry-name b { margin-left: auto; }
-#qcarry-body .carry-choice > span:not(.qcarry-chip) { max-width: 30%; overflow: hidden; text-overflow: ellipsis; }
-#qcarry-body:not(.expanded) .qcarry-chip:not(:focus-within,:hover) :is(.carry-copy,.carry-flea) { display: none; }
-#qcarry-body:not(.expanded) .qcarry-chip:not(:focus-within,:hover) { flex-wrap: nowrap; }
-#qcarry-body .carry-choice:focus-within, #qcarry-body .carry-choice:hover { flex-wrap: wrap; }
-#qcarry-body .qcarry-chip:is(:hover,:focus-within,:has(.qcarry-menu)) .carry-entry { flex-basis: 100%; }
-#qcarry-body .qcarry-chip:is(:hover,:focus-within,:has(.qcarry-menu)) { flex-wrap: wrap; }
-#qcarry-body .qcarry-chip:is(:hover,:focus-within) .carry-entry-name { white-space: normal; }
+#qcarry-body .qcarry-chips { display:grid; grid-template-columns:repeat(auto-fill,minmax(54px,1fr)); gap:3px; }
+#qcarry-body .carry-choice { position:relative; display:block; aspect-ratio:1; padding:0; border:1px solid #69777a80; border-radius:3px; background:linear-gradient(145deg,#344246,#182328); }
+#qcarry-body .carry-choice:is(:hover,:focus-within) { border-color:#dbc080; }
+#qcarry-body .qcarry-chip { display:grid; width:100%; height:100%; padding:3px; border:0; background:none; cursor:copy; }
+#qcarry-body .qcarry-chip img { position:absolute; inset:4%; width:92%; height:92%; object-fit:contain; font-size:11px; }
+#qcarry-body .qcarry-chip b { position:absolute; bottom:1px; right:2px; padding:0 2px; font:700 13px/16px system-ui; color:#fff3ca; background:#081013c9; border-radius:2px; }
+#qcarry-body .qcarry-chip.locked::before { content:''; position:absolute; z-index:1; top:4px; left:4px; width:7px; height:7px; border-radius:50%; background:#ff6965; box-shadow:0 0 0 1px #200; }
+#qcarry-body [data-carried=true] .qcarry-chip::after { content:'✓'; position:absolute; bottom:2px; left:2px; padding:0 2px; color:#91ffd6; background:#092d25; font-weight:bold; }
+#qcarry-body .carry-more { position:absolute; right:1px; top:1px; border:none; padding:0 3px; height:17px; background:#091418bc; color:#fff; cursor:pointer; }
+.carry-pop { position:fixed; z-index:2000; width:min(264px,80vw); max-height:70vh; overflow:auto; padding:10px 12px; background:#101c23fa; color:#eef2eb; border:1px solid #617477; box-shadow:0 6px 18px #0006; border-radius:5px; white-space:pre-line; font:12px/1.7 system-ui; pointer-events:none; overflow-wrap:anywhere; }
+.carry-pop.interactive { pointer-events:auto; }
+.carry-actions { display:none; }
+.interactive .carry-actions { display:grid; gap:4px; margin-top:6px; }
+.carry-actions button { text-align:left; }
 .qcarry-label { flex: 0 0 auto; font-size: 10px; color: var(--muted); }
 .qcarry-chips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .qcarry-chip {
@@ -2170,17 +2168,21 @@ body.bigmap #bigmap-floors button.active {
 #atlas-controls input { width: 124px; }
 #atlas-controls output { color: #8ad4e3; font-variant-numeric: tabular-nums; }
 #atlas-notice { bottom: 78px; }
+#atlas-notice[role=button] { cursor:pointer; color:#8de5cb; }
+#atlas-confirm { max-width:min(390px,85vw); border:1px solid #617477; border-radius:10px; background:#12222c; color:var(--text); padding:18px; }
+#atlas-confirm h3 { margin:0; }
+#atlas-confirm p { line-height:1.7; }
+#atlas-start, #rm-3d[data-ready] { color:#7de3d8; border-color:#46a998; }
+#atlas-cache > div { display:flex; align-items:center; gap:6px; border-bottom:1px solid #fff1; padding:5px 0; }
+#atlas-cache span { flex:1; font-size:12px; font-variant-numeric:tabular-nums; }
+.atlas-adjust label { display:flex; align-items:center; justify-content:space-between; margin:4px; }
+.atlas-adjust input { width:96px; }
+#atlas-clear { margin-top:10px; }
+#route-terrain { color:#f3c780; font-size:11px; }
 .atlas-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .atlas-model { opacity: 0; transition: opacity .36s ease-out; }
 #map-root .mapstage[data-base="3d"]:not(:has(.atlas-model[data-ready])) .mapstage-overlay { visibility: hidden; }
 .atlas-model[data-ready] { opacity: 1; }
-#atlas-controls.loading {
-  top: 50%; bottom: auto; transform: translate(-50%,-50%); width: min(340px,85%); padding: 18px;
-  flex-direction: column; border-radius: 12px; box-shadow: 0 12px 38px #0006;
-}
-#atlas-controls.loading > :is(span,label,[data-reset]) { display: none; }
-#atlas-controls.loading output { order: -1; font-size: 14px; }
-#atlas-controls progress { width: 100%; height: 8px; accent-color: #5ed2ba; }
 @media (prefers-reduced-motion: reduce) { .atlas-model { transition: none; } }
 .atlas-options { margin: 6px 0; padding: 6px 8px; background: #ffffff05; border-radius: 6px; }
 .atlas-options summary { cursor: pointer; color: var(--accent); }

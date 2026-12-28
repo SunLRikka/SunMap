@@ -51,21 +51,30 @@ async function run() {
     console.log('PASS 2D、测距环、尺子、地名、批量倍率及快速切换');
     if (!live) return;
     await ev("v.setViewport({...v.getViewport(),...(()=>{const p=v.proj.project(-45,-45);return {cx:p.x,cy:p.y,scale:45}})()})");
+    const show3D = async () => {
+      await ev("el('#rm-3d').click()");
+      await ready("el('#atlas-confirm').open || v.scene?.canvas.dataset.ready || el('#rm-3d').dataset.ready",120000);
+      if(await ev("el('#atlas-confirm').open")) {
+        await ev("el('#atlas-start').click()");
+        await ready("!!el('#rm-3d').dataset.ready",600000);
+        assert.ok(await ev("!v.scene && v.el.dataset.base!=='3d'"));
+        await ev("el('#rm-3d').click()");
+      }
+      await ready("!!v.scene?.canvas.dataset.ready");
+    };
     const satelliteOnly = process.argv.includes('--satellite-only');
     for (let i=0;!satelliteOnly && i<2;i++) {
       const start=Date.now();
-      await ev("el('#rm-3d').click()");
-      await ready("v.scene?.canvas.dataset.ready || !el('#atlas-notice').hidden || !el('[data-retry]').hidden && !el('#atlas-controls').hidden",600000);
-      assert.ok(await ev("!!v.scene && !!v.scene.canvas.dataset.ready"));
+      await show3D();
       const ms=Date.now()-start;
       if (i) assert.ok(await ev("+v.scene.canvas.dataset.cached>0"));
       assert.ok(await ev('v.scene.canvas.dataset.loaded===v.scene.canvas.dataset.total'));
       console.log('模型全图',ms,'ms',await ev("JSON.stringify(v.scene.canvas.dataset)"));
       const viewport=await ev('v.getViewport()');
-      await ev("(()=>{const t=v.detail.eventPoints.find(p=>p.kind==='mainTree').position; const p=v.proj.project(t.x,t.z); v.setViewport({...v.getViewport(),cx:p.x,cy:p.y})})()");
-      await ready("[...document.querySelectorAll('.map-marker[data-group=fieldHoliday]')].some(el=>el.aquaMarker?.tactical?.kind==='mainTree')");
+      await ev("(()=>{const t=v.detail.fieldNotes.find(p=>p.kind==='holiday').position; const p=v.proj.project(t.x,t.z); v.setViewport({...v.getViewport(),cx:p.x,cy:p.y})})()");
+      await ready("[...document.querySelectorAll('.map-marker[data-group=fieldHoliday]')].some(el=>el.aquaMarker?.fieldSource==='用户实测')");
       await ev("v.setViewport("+JSON.stringify(viewport)+")");
-      console.log('PASS 森林 3D 主树按模型坐标显示');
+      console.log('PASS 森林 3D 主树按用户实测坐标显示');
       const drag = await ev(`(async()=>{
         const old=v.view.cx, step=()=>new Promise(r=>requestAnimationFrame(r)), times=[];
         tap(0,'mousedown');let last=performance.now();
@@ -124,7 +133,8 @@ async function run() {
     await sleep(350);
     const begin = Date.now();
     await ev('api.gotoMap({id:'+JSON.stringify(factory)+'})');
-    await ready("v.detail.key==='factory' && (v.scene?.canvas.dataset.ready || !el('#atlas-notice').hidden)",120000);
+    await ready("v.detail.key==='factory'");
+    if (!await ev('!!v.scene')) await show3D();
     assert.ok(await ev("!!v.scene?.canvas.dataset.ready"));
     console.log('工厂整图加载', Date.now()-begin,'ms');
     const interaction = await ev(`(async()=>{
@@ -135,7 +145,7 @@ async function run() {
       v.setMarkerToggles({extract_pmc:true,'quest:spot':true});
       v.setQuests([{id:'test-point',label:'测试目标',mine:true,spots:[to]}]);
       v.setRoute({points:[at,to]});
-      v.scene.rotate(22,8); await step(); await step();
+      v.scene.rotate(22,8); await new Promise(r=>setTimeout(r,250)); await step();
       const marker=v.markerEls.find(n=>n.aquaMarker?.group==='extract_pmc');
       if(!marker) throw Error('缺少撤离标记');
       const m=marker.aquaMarker, p=v.proj.project(m.x,m.z);
@@ -146,7 +156,7 @@ async function run() {
       const card=!el('#info-card').classList.contains('hidden');
       el('#info-close')?.click();
       const spot=el('.quest-mark-layer .quest-spot'), leg=el('.route-planner-leg');
-      const aligned=!!spot && !!leg && Math.hypot(spot.cx.baseVal.value-leg.x2.baseVal.value,spot.cy.baseVal.value-leg.y2.baseVal.value)<.01;
+      const aligned=!!spot && !!leg && Math.hypot(spot.cx.baseVal.value-Number(leg.getAttribute('x2')),spot.cy.baseVal.value-Number(leg.getAttribute('y2')))<.01;
       v.setMeasureMode(true);
       hit(); tap(0,'mousedown',60,12); tap(0,'mouseup',60,12);
       const measured=v.measurePoints.length===2 && v.measurePoints.every(p=>Number.isFinite(p.y));

@@ -18,10 +18,10 @@ const ROOT = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf-8');
 const mk = (group, d) => ({ group, _miniD: d });
 
-test('雷达标记优先级：赛季文件 > 撤离点 > Boss > BTR > 转移点 > 钥匙/开关 > 地名 > 散落物资/物资箱', () => {
+test('雷达标记优先级：撤离点 > Boss > BTR > 转移点 > 钥匙/开关 > 地名 > 散落物资/物资箱', () => {
   return (async () => {
     const { miniMarkerRank } = await import('../renderer/common/map-view.js');
-    const order = ['season:document', 'extract_pmc', 'boss', 'btrStop', 'transit', 'lock', 'label', 'loose', 'loot:crate'];
+    const order = ['extract_pmc', 'boss', 'btrStop', 'transit', 'lock', 'label', 'loose', 'loot:crate'];
     const ranks = order.map(miniMarkerRank);
     for (let i = 1; i < ranks.length; i++) {
       assert.ok(ranks[i - 1] < ranks[i], `${order[i - 1]} 应该比 ${order[i]} 重要`);
@@ -76,7 +76,7 @@ test('雷达标名：超过上限取"最重要的 + 最近的"，绝不返回空
     ];
     const set = pickMiniLabeled(list, 3);
     assert.strictEqual(set.size, 3);
-    assert.ok(set.has(list[5]), '赛季文件优先');
+    assert.ok(!set.has(list[5]) && set.has(list[2]), '旧赛季记录不再参与标名，优先 Boss');
     assert.ok(set.has(list[1]), '同类里取最近的撤离点');
     assert.ok(!set.has(list[6]) && !set.has(list[7]), '地名/物资箱不走"标名"这条路');
     // 没超上限：该标的都标

@@ -15,17 +15,19 @@ export function addTacticalMarkers(detail, push, communityNames) {
       boss?.normalizedName, boss?.name || entry.bossId, communityNames) : '';
     const region = [detail.name, zoneLabel(entry.zone), owner].filter(Boolean).join(' · ');
     const note = group === 'fieldHoliday'
-      ? (p.kind === 'mainTree' ? '活动主树，已核对场景模型与 AI 兴趣点。' : '节日装饰树。') + '活动开启时可见，彩球掉落不固定。'
+      ? (p.kind === 'mainTree' ? '活动主树候选。' : '节日装饰树候选。') + '活动开启时可见，彩球掉落不固定。'
       : group === 'patrol'
         ? (entry.kind === 'sightLine' ? '推荐架枪方向。' : '箭头表示场景节点顺序，实际寻路可能绕行。')
         : (group === 'guardPost' ? '侦察护卫' : 'BOSS') + '单点巡逻配置。未惊动时的实际停留情况尚未核实。';
-    const label = owner ? owner+' · '+p.name : p.name;
+    const label = owner ? owner+' · '+p.name : group === 'fieldHoliday' ? p.name+'（SPT 待核对）' : p.name;
     push(group, x, z, y, label, {
       tactical: { id:p.id, region, note, confidence:p.confidence, kind:p.kind, source:p.source },
       patrolRoute: group === 'patrol' ? entry : null, routeIndex,
     });
   }
-  for (const p of detail.eventPoints || []) add('fieldHoliday', p);
+  if (!detail.fieldNotes?.some(p => p.kind === 'holiday')) {
+    for (const p of detail.eventPoints || []) add('fieldHoliday', p);
+  }
   for (const p of detail.bossStays || []) add('bossStay', p);
   for (const p of detail.guardPosts || []) add('guardPost', p);
   for (const route of [...(detail.patrolRoutes || []), ...(detail.sightLines || []).map(line=>({...line,kind:'sightLine'}))]) {
@@ -65,5 +67,5 @@ export function tacticalCard(m, escapeHtml) {
   return `<div class="row tactical-region">${escapeHtml(region)}</div>
     <div class="row tactical-xyz">${xyz}</div>
     <div class="row">${escapeHtml(note)}</div>
-    <div class="row muted">SPT 场景提取 · ${confidence==='high'?'高':'中'}置信度</div>`;
+    <div class="row muted">${m.group === 'fieldHoliday' ? 'SPT 场景候选 · 待核对' : 'SPT 场景提取 · ' + (confidence==='high'?'高':'中') + '置信度'}</div>`;
 }

@@ -25,7 +25,7 @@ const load = () => import('../renderer/common/map-view.js');
 const ALL_GROUPS = [
   'g-quest', 'g-player', 'g-anno',
   'g-room-pos', 'g-room-trail', 'g-room-anno',
-  'g-extract', 'g-threat', 'g-access', 'g-hazard', 'g-field', 'g-loot', 'g-season', 'g-wiki-doll', 'g-wiki-key', 'g-label', 'g-room-label',
+  'g-extract', 'g-threat', 'g-access', 'g-hazard', 'g-field', 'g-loot', 'g-wiki-doll', 'g-wiki-key', 'g-label', 'g-room-label',
 ];
 /** 地图上只有图形、不写字的大类（组头不给 Aa 开关，图例里给一句说明） */
 // g-quest 已于 2026-11-26 移出：任务标记现在会写任务名称，组头 Aa 可用了
@@ -68,6 +68,7 @@ test('labelToggleOff：按大类关掉文字，只影响这一大类', () => {
 test('legendGroupIdOf：每个图例大类都能被它自己的标记分组命中', () => {
   return (async () => {
     const { legendGroupIdOf, LEGEND_TEXT_GROUPS } = await load();
+    assert.equal(legendGroupIdOf('season:pmc'), null);
     const cases = {
       'quest:mine': 'g-quest', 'quest:zone': 'g-quest', 'quest:spot': 'g-quest', 'quest:peer:p1': 'g-quest',
       player: 'g-player', trail: 'g-player',
@@ -80,7 +81,7 @@ test('legendGroupIdOf：每个图例大类都能被它自己的标记分组命�
       hazard: 'g-hazard', weapon: 'g-hazard',
       fieldHoliday: 'g-field',
       'loot:safe': 'g-loot', loose: 'g-loot', wikiDoll: 'g-wiki-doll', wikiKey: 'g-wiki-key',
-      'season:pmc': 'g-season', label: 'g-label',
+      label: 'g-label',
     };
     for (const [key, gid] of Object.entries(cases)) {
       assert.strictEqual(legendGroupIdOf(key), gid, key);
