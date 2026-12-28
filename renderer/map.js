@@ -5630,9 +5630,9 @@ function qsOptions() {
     showOperations: state.cfg.showOperations === true,
     collected: stash ? stashState.files : files.length,
     count: questShot.storyPreview?.selected.size,
-    reviewHint: tab === 'auto' && questShot.stage === 'review' ? questShot.mixed?.reason() : '',
-    canApply: tab === 'auto' ? questShot.mixed?.canApply() === true : stash ? stashState.canApply : tab === 'traders' ? questShot.traderResults :
+    canApply: stash ? stashState.canApply : tab === 'traders' ? questShot.traderResults :
       tab === 'task' && questShot.stage === 'review' ? canApplyTasks(questShot.review?.result) : true,
+    ...(tab === 'auto' && questShot.stage === 'review' ? questShot.mixed?.options() : {}),
     ready: questShot.jobs?.get(qsJobEntry(tab))?.phase === 'ready',
   };
 }
@@ -6164,6 +6164,7 @@ async function qsConfirm() {
 }
 
 async function qsMixed(apply) {
+  if (apply && questShot.mixed.revealIssue()) return;
   const mode = questShot.storyMode;
   const verify = () => {
     if (normMode(state.gameMode) !== mode || questShot.prestigeEpoch !== (prestigeEpochs[mode] || 0)) {
@@ -6191,13 +6192,15 @@ async function qsMixed(apply) {
     qsSetStatus('正在分类并识别 ' + questShot.files.length + ' 张截图…');
     const output = await api.questShotOcr({ entry: 'auto' });
     if (!output.results) throw new Error(output.error || '未收到分类结果');
+    const shots = questShot.files;
     questShot.capturing = false;
     questShot.captureGeneration++;
     questShot.files = [];
     $('#qs-grid').replaceChildren();
     verify();
-    qsSetStatus('请勾选要同步的分类。' + (output.skipped.length ? '已跳过 ' + output.skipped.join('、') : ''));
-    const mixed = questShot.mixed = mixedReview($('#qs-status'), qsUpdateActions);
+    qsSetStatus('请勾选要同步的分类。点击缩略图可查看大图和完整文件名。');
+    const mixed = questShot.mixed = mixedReview($('#qs-status'), qsUpdateActions, shots);
+    for (const { names, reason } of output.skippedGroups) mixed.skipped(names, reason);
     for (const { type, names, result } of output.results) {
       const title = { trader: '商人任务', character: '角色任务' }[type] || RECOGNITION_TABS[type].label;
       const panel = type === 'stash' ? $('#stash-shot-panel') : type === 'traders' ? $('#trader-shot-panel') : null;
@@ -6206,6 +6209,7 @@ async function qsMixed(apply) {
       try {
         if (type === 'stash') {
           questShot.stash.openMixed(result);
+          group.issue = () => questShot.stash.reviewIssue();
           group.valid = () => questShot.stashState.canApply;
           group.apply = async () => !!(await questShot.stash.apply(true));
         } else if (type === 'traders') {
@@ -6216,7 +6220,10 @@ async function qsMixed(apply) {
           }, () => { qsTabStatus(); qsUpdateActions(); });
         } else if (type === 'story') {
           await qsRenderStoryPreview({ mode, result }, body);
-          group.valid = () => questShot.storyPreview.selected.size > 0;
+          group.issue = () => questShot.storyPreview.selected.size ? null : {
+            target: body.querySelector('input[type=checkbox]'),
+            message: '请勾选要补记的步骤，或取消同步此分类',
+          };
           group.apply = async () => {
             const { plan, selected } = questShot.storyPreview;
             await applyStoryShot(plan, selected, story, () => saveStoryCfg(true));
@@ -6224,6 +6231,11 @@ async function qsMixed(apply) {
           };
         } else if (type === 'hideout') {
           await qsRenderHideoutPreview(result, body);
+          body.addEventListener('click', qsUpdateActions);
+          group.issue = () => [...questShot.hideoutPreview.values()].some(level => level != null) ? null : {
+            target: body.querySelector('.qs-hideout-grid button'),
+            message: '请为至少一个设施选择等级，或取消同步此分类',
+          };
           group.apply = async () => {
             const levels = Object.fromEntries([...questShot.hideoutPreview].filter(([, level]) => level != null));
             if (!Object.keys(levels).length) return false;
@@ -6246,6 +6258,7 @@ async function qsMixed(apply) {
     }
     questShot.stage = 'review';
   } catch (error) {
+    if (error.located) return;
     qsTabStatus(error.message);
     if (apply) $('#qs-tab-status').scrollIntoView({ block: 'nearest' });
     if (!apply && questShot.stage === 'recognizing') {
@@ -6304,6 +6317,7 @@ async function qsDispatch(action) {
     }
     return qsConfirm();
   }
+  if (action === 'locate' && tab === 'auto' && stage === 'review') return questShot.mixed.revealIssue();
   if (action === 'apply' && stage === 'review') {
     if (tab === 'auto') return qsMixed(true);
     if (tab === 'stash') return stash.apply();

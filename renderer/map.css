@@ -2284,9 +2284,28 @@ body.bigmap #bigmap-floors button.active {
 .stash-item-matches { min-width: 9em; max-width: min(320px, 100%); }
 #stash-shot-panel > .warn { padding: 8px; color: #fbbf24; background: #fbbf2412; }
 #quest-shot-dialog .mixed-group { border-top: 1px solid var(--line); margin-top: 12px; padding: 10px 0; }
-.qs-actions > [role=status] { margin-right: auto; align-self: center; color: #fbbf24; }
-.mixed-group > label { display:block; position:sticky; top:0; z-index:1; padding:6px 0; background:var(--panel); font-weight: 600; color: var(--accent); font-size: 14px; }
-.mixed-group > small { display: block; overflow-wrap: anywhere; }
+.qs-actions > [role=status] { margin-right: auto; align-self: center; color: #fbbf24; flex: 1 1 250px; min-width: 0; }
+.qs-actions .qs-locate, .mixed-alert {
+  color: #ffcf75; background: #372d20; border: 1px solid #95692e; border-radius: 6px;
+  padding: 6px 10px; font-size: 13px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere;
+}
+.qs-actions .qs-locate { width: 100%; text-align: left; white-space: normal; cursor: pointer; }
+.qs-actions .qs-locate:hover { border-color: #ffcf75; }
+.mixed-header { position: sticky; top: 0; z-index: 1; padding-block: 6px; background: var(--panel); }
+.mixed-header label { font-weight: 600; color: var(--accent); font-size: 14px; cursor: pointer; }
+.mixed-alert { margin-top: 5px; }
+#quest-shot-dialog .mixed-invalid { outline: 3px solid #ffbf53; outline-offset: 2px; scroll-margin-block: 85px; }
+.mixed-skipped { color: #ffcf75; margin: 10px 0; overflow-wrap: anywhere; }
+.mixed-shots { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; margin: 6px 0 10px; }
+.mixed-shots:not(.expanded) > :nth-child(n+6) { display: none; }
+.mixed-shots .mixed-shot { display: grid; grid-template-columns: minmax(0,1fr); gap: 4px; padding: 4px; min-width: 0; color: var(--muted); font-size: 11px; }
+.mixed-shot img { width: 100%; aspect-ratio: 16/9; object-fit: contain; border-radius: 3px; background: #0d1219; }
+.mixed-shot span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mixed-shot:hover, .mixed-shot[aria-expanded=true] { border-color: var(--accent); color: var(--text); }
+.mixed-more { font-size: 12px; margin-bottom: 8px; color: var(--accent); }
+.mixed-preview { width: 100%; white-space: normal; overflow-wrap: anywhere; font-size: 12px; margin-bottom: 8px; scroll-margin-block: 90px; }
+.mixed-preview img { display: block; width: min(480px,100%); max-height: 45vh; object-fit: contain; margin: 2px auto 6px; }
+@media (max-width: 620px) { .mixed-shots { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 #quest-shot-dialog .qs-actions { position: sticky; bottom: 0; background: var(--panel); padding-block: 8px; z-index: 2; }
 .quest-search label { white-space: nowrap; font-size: 12px; cursor: pointer; }
 .trader-shot-panel .player-status-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }

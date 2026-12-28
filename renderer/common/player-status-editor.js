@@ -208,8 +208,11 @@ export function mountMixedTraderReview(group, panel, screenshots, options, updat
       update();
     },
   });
-  editor.review(screenshots);
-  group.valid = () => !!panel.querySelector('[name="apply"]:checked');
+  editor.review(screenshots.map((shot, i) => ({ ...shot, name: group.labels[i] || '第 ' + (i + 1) + ' 张' })));
+  const form = panel.querySelector('form');
+  form.addEventListener('input', event => { if (event.target.name !== 'apply') update(); });
+  form.addEventListener('change', event => { if (event.target.name !== 'apply') update(); });
+  group.issue = () => editor.readReview().issue;
   group.apply = async () => !!(await editor.applyReview());
 }
 
@@ -308,20 +311,50 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
       event.preventDefault();
       if (onApplied) void recognize.applyReview();
     });
+    recognize.readReview = () => {
+      const picked = [...review.querySelectorAll('[data-proposal]')].filter(row => row.querySelector('[name="apply"]').checked);
+      const first = review.querySelector('[name="apply"]');
+      if (!picked.length) return { issue: { target: first, message: first
+        ? '请勾选 PMC 等级或至少一位商人，或取消同步此分类'
+        : '没有识别到等级或商人，请取消同步此分类' } };
+      const rows = [];
+      for (const row of picked) {
+        const pmc = row.querySelector('[name=pmc]');
+        const standing = row.querySelector('[name=standing]');
+        const number = pmc || standing;
+        if (!number.validity.valid) return { issue: { target: number,
+          message: pmc ? 'PMC 等级应为 1 到 100 的整数' : '商人声望应在 -100 到 100 之间' } };
+        const trader = row.querySelector('[name=trader]');
+        if (trader && !trader.value) return { issue: { target: trader, message: '请为勾选的结果指定商人' } };
+        const level = row.querySelector('[name=level]');
+        if (!number.value && !level?.value) return { issue: { target: number,
+          message: pmc ? '请填写 PMC 等级或取消勾选' : '请选择信任度或填写声望，也可以取消勾选' } };
+        rows.push(pmc ? { pmcLevel: valueOf(pmc) } : {
+          traderId: trader.value, level: valueOf(level), standing: valueOf(standing),
+        });
+      }
+      // 复用保存时的冲突判定。仅在有冲突时回查第一个引起冲突的条目。
+      const current = currentStatus?.();
+      try { mergePlayerStatusReview(current, rows); }
+      catch (error) {
+        const index = rows.findIndex((_, i) => {
+          try { mergePlayerStatusReview(current, rows.slice(0, i + 1)); return false; }
+          catch { return true; }
+        });
+        return { issue: { target: picked[index].querySelector('[name=apply]'), message: error.message } };
+      }
+      return { rows };
+    };
     recognize.applyReview = async () => {
       if (busy) return;
-      const picked = [...review.querySelectorAll('[data-proposal]')].filter(row => row.querySelector('[name="apply"]').checked);
-      if (!picked.length) { message.textContent = '请勾选要采用的识别结果。'; return; }
-      for (const row of picked) {
-        if ([...row.querySelectorAll('input[type=number]')].some(input => !input.reportValidity())) return;
+      const { rows, issue } = recognize.readReview();
+      if (issue) {
+        message.textContent = issue.message;
+        issue.target?.focus();
+        return;
       }
       setBusy(true);
       try {
-        const rows = picked.map(row => row.dataset.proposal === 'pmc' ? { pmcLevel: valueOf(row.querySelector('[name="pmc"]')) } : {
-          traderId: row.querySelector('[name="trader"]').value,
-          level: valueOf(row.querySelector('[name="level"]')),
-          standing: valueOf(row.querySelector('[name="standing"]')),
-        });
         await api.applyTraderStatusScan(mode, rows);
         review.replaceChildren();
         message.textContent = '已保存 ' + (labels[mode] || mode) + ' 角色状态。';

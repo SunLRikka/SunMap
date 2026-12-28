@@ -29,7 +29,7 @@ export function leaveGuard(state, intent, { busy, switching, files = 0 } = {}) {
   return 'allow';
 }
 
-export function footerActions(tab, state, { busy, files, canApply = true, count, ready } = {}) {
+export function footerActions(tab, state, { busy, files, canApply = true, canLocate = false, count, ready } = {}) {
   const meta = RECOGNITION_TABS[tab];
   const button = (id, label, disabled = false) => ({ id, label, disabled: !!busy || disabled });
   const close = button('close', '关闭');
@@ -43,7 +43,7 @@ export function footerActions(tab, state, { busy, files, canApply = true, count,
         : [close, button('review', '核对结果')];
     case 'review':
       if (tab === 'story' && !count) return [close];
-      return [button('close', '取消'), button('apply', meta.apply + (tab === 'story' ? ' ' + count + ' 步' : ''), !canApply)];
+      return [button('close', '取消'), button('apply', meta.apply + (tab === 'story' ? ' ' + count + ' 步' : ''), !canApply && !(tab === 'auto' && canLocate))];
     case 'applied': return meta.undo ? [button('undo', '撤销'), button('close', '完成')] : [close];
     default: throw new Error('未知截图识别状态');
   }
@@ -87,7 +87,8 @@ export function mountRecognitionShell(dialog, jobs, wireStatus, onReview, dispat
     }
     const actions = footerActions(tab, state, options);
     const hint = state === 'review' && !options.busy && options.reviewHint;
-    const key = JSON.stringify([actions, hint]);
+    const locate = tab === 'auto' && options.canLocate && hint;
+    const key = JSON.stringify([actions, hint, locate]);
     if (key === previous) return;
     previous = key;
     footer.replaceChildren(...actions.map(({ id, label, disabled }) => {
@@ -102,7 +103,14 @@ export function mountRecognitionShell(dialog, jobs, wireStatus, onReview, dispat
     if (hint) {
       const message = doc.createElement('span');
       message.setAttribute('role', 'status');
-      message.textContent = hint;
+      if (locate) {
+        const link = doc.createElement('button');
+        link.type = 'button';
+        link.className = 'qs-locate';
+        link.textContent = hint + '　定位 ↑';
+        link.addEventListener('click', () => dispatch('locate'));
+        message.append(link);
+      } else message.textContent = hint;
       footer.prepend(message);
     }
   };

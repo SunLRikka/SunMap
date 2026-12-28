@@ -83,6 +83,9 @@ for (const [tab, meta] of Object.entries(RECOGNITION_TABS)) {
     }
     assert.ok(footerActions(tab, 'collecting', { files: 0 }).at(-1).disabled);
     assert.ok(footerActions(tab, 'review', { count: 1, canApply: false }).at(-1).disabled);
+    const locate = { count: 1, canApply: false, canLocate: true };
+    assert.equal(footerActions(tab, 'review', locate).at(-1).disabled, tab !== 'auto');
+    assert.ok(footerActions(tab, 'review', { ...locate, busy: true }).at(-1).disabled);
   });
 }
 

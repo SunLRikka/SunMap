@@ -49,18 +49,27 @@ async function exerciseMixedReview() {
   const traderId = Object.values(window.AquaPlayerState.TRADER_IDS)[0];
   let saves = 0, applying;
   const render = mountRecognitionShell(dialog, null, () => document.createElement('div'), null, action => {
-    if (action === 'apply') applying = review.apply(() => {});
+    if (action === 'locate' || action === 'apply' && !review.canApply()) review.revealIssue();
+    else if (action === 'apply') applying = review.apply(() => {});
   });
-  const update = () => render('auto', 'auto', 'review', { canApply: review.canApply(), reviewHint: review.reason() });
-  const review = mixedReview(container, update);
+  const update = () => render('auto', 'auto', 'review', review.options());
+  const thumb = document.createElement('canvas').toDataURL();
+  const sources = Array.from({ length: 27 }, (_, i) => ({ thumb,
+    name: '2026-12-28[18-05]_2.9123,5.23,18.9_' + '长坐标'.repeat(20) + '(' + i + ').png' }));
+  const review = mixedReview(container, update, sources);
   const confirm = () => dialog.querySelector('[data-action=apply]');
   // 真实点击只有在已连接的表单上才会触发 change。隔离 ID，避免触发主窗口业务监听。
   const host = document.createElement('div');
-  host.attachShadow({ mode: 'open' }).append(dialog);
+  const shadow = host.attachShadow({ mode: 'open' });
+  const style = document.createElement('style');
+  style.textContent = [...document.styleSheets].flatMap(sheet => [...sheet.cssRules].map(r => r.cssText)).join('\n');
+  shadow.append(style, dialog);
   document.body.append(host);
   try {
     update();
-    const group = review.add('商人总览', ['商人总览.png'], panel);
+    dialog.style.maxHeight = '420px';
+    dialog.showModal();
+    const group = review.add('商人总览', [sources[0].name], panel);
     const shots = [{ pmcLevel: 19, traders: [{ traderId, level: 2, standing: 0.37 }] }];
     mountMixedTraderReview(group, panel, shots, {
       mode: 'pve', traderName: id => id, api: { async applyTraderStatusScan(mode, rows) {
@@ -68,21 +77,78 @@ async function exerciseMixedReview() {
         await window.api.applyTraderStatusScan(mode, rows);
       } },
     }, update);
-    const initial = confirm().disabled && !!dialog.querySelector('.qs-actions [role=status]');
+    const names = sources.map(s => s.name);
+    const stash = review.add('仓库物品', names.slice(1, 12));
+    const task = review.add('角色任务', names.slice(12));
+    stash.body.style.minHeight = task.body.style.minHeight = '650px';
+    stash.apply = task.apply = () => { throw new Error('未选分类不能保存'); };
+    update();
+    const initial = !confirm().disabled && !!dialog.querySelector('.qs-actions [role=status]');
+    const tiles = [...container.querySelectorAll('.mixed-shot')];
+    const more = container.querySelector('.mixed-more');
+    const collapsed = !tiles[6].offsetWidth && tiles[5].offsetWidth > 0;
+    more.click();
+    tiles[6].click();
+    const preview = container.querySelector('.mixed-preview:not([hidden])');
+    const previews = collapsed && tiles.length === 27 && tiles[6].offsetWidth > 0 &&
+      tiles[6].textContent.includes('#7 · 12-28 18:05') && preview?.textContent.includes(names[6]) &&
+      preview.querySelector('img')?.src === thumb && dialog.scrollWidth <= dialog.clientWidth + 1;
+    preview?.click();
+    more.click();
+    group.check.click();
+    stash.check.click();
+    task.check.click();
+    dialog.scrollTop = dialog.scrollHeight;
+    const bottom = dialog.scrollTop;
+    const first = panel.querySelector('[name=apply]');
+    confirm().click();
+    const visible = el => el.getBoundingClientRect().top >= dialog.getBoundingClientRect().top &&
+      el.getBoundingClientRect().bottom <= dialog.querySelector('.qs-actions').getBoundingClientRect().top;
+    const located = bottom > 600 && dialog.scrollTop < bottom && visible(first) &&
+      shadow.activeElement === first && first.classList.contains('mixed-invalid') &&
+      !group.alert.hidden && group.alert.textContent.includes('PMC') && !saves && !applying;
+    dialog.scrollTop = dialog.scrollHeight;
+    dialog.querySelector('.qs-locate')?.click();
+    const viaHint = dialog.scrollTop < bottom && visible(first) && shadow.activeElement === first;
+    group.check.click();
+    const fold = document.createElement('details');
+    const inner = document.createElement('div');
+    inner.style.cssText = 'height:120px; overflow:auto';
+    const target = document.createElement('input');
+    target.style.marginTop = '400px';
+    inner.append(target);
+    fold.append(inner);
+    stash.body.append(fold);
+    stash.issue = () => ({ target, message: '请核对带√数量' });
+    update();
+    confirm().click();
+    const nested = fold.open && inner.scrollTop > 0 && shadow.activeElement === target &&
+      visible(target) && !stash.alert.hidden && !saves && !applying;
+    stash.check.click();
+    task.check.click();
     panel.querySelector('[name=apply]').click();
-    const linked = group.check.checked && !confirm().disabled;
+    const linked = group.check.checked && !confirm().disabled && group.alert.hidden && !first.classList.contains('mixed-invalid');
+    const pmc = panel.querySelector('[name=pmc]');
+    pmc.value = 101;
+    pmc.dispatchEvent(new Event('input', { bubbles: true }));
+    confirm().click();
+    const invalid = shadow.activeElement === pmc && !saves && !applying && !group.alert.hidden;
+    pmc.value = 19;
+    pmc.dispatchEvent(new Event('input', { bubbles: true }));
     panel.querySelector('[data-select=none]').click();
-    const none = !group.check.checked && confirm().disabled;
+    const none = !group.check.checked && !review.canApply() && !confirm().disabled;
     panel.querySelector('[data-select=all]').click();
     confirm().click();
     const failed = await applying.catch(e => e.message);
-    const retry = failed === '模拟保存失败' && !confirm().disabled && !container.inert;
+    const retry = failed === '模拟保存失败' && !confirm().disabled && !container.inert &&
+      group.alert.textContent.includes(failed) && shadow.activeElement === group.check;
     confirm().click();
     await applying;
-    const applied = group.done && group.check.disabled && confirm().disabled && saves === 2;
+    const applied = group.done && group.check.disabled && !review.canApply() && saves === 2;
     review.release();
     const released = panel.hidden && !container.contains(panel);
-    return { ok: initial && linked && none && retry && applied && released, initial, linked, none, retry, applied, released };
+    const checks = { initial, previews, located, viaHint, nested, linked, invalid, none, retry, applied, released };
+    return { ok: Object.values(checks).every(Boolean), ...checks };
   } finally { review.release(); host.remove(); }
 }
 

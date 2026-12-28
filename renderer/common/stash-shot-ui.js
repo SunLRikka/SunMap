@@ -96,16 +96,24 @@
     let canApply = false;
     let files = [], cards = [], result = null, active = false, capturing = false, busy = false, unsubscribe = null;
     const report = message => { status.textContent = message || ''; onStatus(message || ''); };
+    const validCount = input => input.value !== '' && Number.isSafeInteger(Number(input.value)) && Number(input.value) >= 0;
+    function reviewIssue(selected = cards.filter(card => card.checked.checked)) {
+      for (const { input, firInput, source } of selected) {
+        if (!validCount(input)) return { target: input, message: source.name + '的总数应为非负整数' };
+        if (!validCount(firInput)) return { target: firInput, message: source.name + '的带√数量应为非负整数' };
+        if (Number(firInput.value) > Number(input.value)) return { target: firInput, message: source.name + '的带√数量不能超过总数' };
+      }
+      if (!selected.length && !result?.catalog?.some(item => item.expected)) {
+        return { target: cards[0]?.checked || search, message: '请勾选或添加物品，或取消同步此分类' };
+      }
+    }
     function updateButtons() {
       roi.disabled = busy || !!result;
       countMode.disabled = busy;
       all.disabled = none.disabled = search.disabled = matches.disabled = busy;
       insert.disabled = busy || !matches.children.length;
       const selected = cards.filter(card => card.checked.checked);
-      const validCount = input => input.value !== '' && Number.isSafeInteger(Number(input.value)) && Number(input.value) >= 0;
-      const valid = selected.every(card => validCount(card.input) && validCount(card.firInput)
-        && Number(card.firInput.value) <= Number(card.input.value));
-      canApply = !busy && active && (selected.length > 0 || result?.catalog?.some(item => item.expected)) && valid && !!result && result.mode === getMode();
+      canApply = !busy && active && !!result && result.mode === getMode() && !reviewIssue(selected);
       onState({ capturing, busy, canApply, files: files.length, selected: selectedFiles.size });
       const sell = cards.filter(card => card.source.canSell && !card.source.quantityUncertain && validCount(card.input)
         && validCount(card.firInput) && Number(card.firInput.value) <= Number(card.input.value) && Number(card.input.value) > 0).length;
@@ -340,6 +348,7 @@
       try {
         changes = await api.questInventoryStashConfirm({ mode, rows: selected });
       } catch (error) {
+        if (mixed) throw error;
         report(error?.message || error || '同步失败，请重试。');
         return;
       } finally { busy = false; updateButtons(); }
@@ -378,7 +387,7 @@
       } finally { busy = false; updateButtons(); }
     }
     updateButtons();
-    return { activate, deactivate, refreshCapture, openReview, openMixed(data) { active = true; showPreview(data); }, apply, scan: () => preview([...selectedFiles]) };
+    return { activate, deactivate, refreshCapture, openReview, reviewIssue, openMixed(data) { active = true; showPreview(data); }, apply, scan: () => preview([...selectedFiles]) };
   }
   root.AquaStashShotUI = { wire };
   if (typeof module !== 'undefined' && module.exports) module.exports = { wire };

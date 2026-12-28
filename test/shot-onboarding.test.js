@@ -16,6 +16,7 @@ test('自动分类按类型保序分流，单张失败或类型不明不写入�
     ['character', ['5'], 1], ['trader', ['6'], 1],
   ]);
   assert.deepEqual(batch.skipped, ['4', '7（失败）']);
+  assert.deepEqual(batch.skippedGroups, [{ names: ['4'], reason: '未识别出截图类型' }, { names: ['7'], reason: '失败' }]);
 });
 
 test('目录校验接受斜杠与大小写差异，拒绝父级、相似名与会话子目录', () => {
@@ -87,10 +88,17 @@ test('主进程混合采集仅使用已收集的文件，复用原识别器并�
     ['hideout', 'hideout'], ['task', 'character'], ['task', 'trader'], ['released', 7]]);
 });
 
-test('混合核对只保存勾选组，部分失败后不重复应用已成功的组', () => {
+test('自动分类截图按时间缩写坐标名，导入的自定义名称保留', () => {
+  const { shortShotName } = require('../renderer/common/mixed-review.js');
+  assert.equal(shortShotName('2026-12-28[18-05]_2.91,-12.4,38.1 (9).png'), '12-28 18:05');
+  assert.equal(shortShotName('仓库第一层.png'), '仓库第一层.png');
+});
+
+test('混合核对整批预检，部分失败后不重复应用已成功的组', async () => {
   const { mixedReview } = require('../renderer/common/mixed-review.js');
   const doc = { createElement() {
-    return { ownerDocument: doc, addEventListener() {}, append(...nodes) {
+    return { ownerDocument: doc, addEventListener() {}, setAttribute() {}, focus() {}, scrollIntoView() {},
+      classList: { add() {}, remove() {} }, append(...nodes) {
       for (const n of nodes) if (typeof n === 'object') n.parentElement = this;
     } };
   } };
@@ -105,12 +113,18 @@ test('混合核对只保存勾选组，部分失败后不重复应用已成功�
   first.check.checked = retry.check.checked = true;
   retry.valid = () => false;
   assert.match(review.reason(), /仓库/);
+  assert.equal(review.options().canLocate, true);
+  await assert.rejects(review.apply(() => {}), /仓库/);
+  assert.equal(calls, 0);
+  assert.equal(review.revealIssue(), true);
+  assert.equal(retry.alert.hidden, false);
   retry.valid = () => true;
   assert.equal(review.canApply(), true);
-  return assert.rejects(review.apply(() => {}), /仓库/).then(async () => {
-    retry.apply = () => true;
-    await review.apply(() => {});
-    assert.equal(calls, 1);
-    assert.equal(review.canApply(), false);
-  });
+  assert.equal(review.options().canLocate, false);
+  assert.equal(retry.alert.hidden, true);
+  await assert.rejects(review.apply(() => {}), /仓库/);
+  retry.apply = () => true;
+  await review.apply(() => {});
+  assert.equal(calls, 1);
+  assert.equal(review.canApply(), false);
 });

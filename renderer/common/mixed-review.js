@@ -1,8 +1,101 @@
+// 坐标、旋转等只在展开时显示。编号按收集顺序固定，方便跨分类对照。
+export function shortShotName(name) {
+  const date = /^\d{4}-(\d{2}-\d{2})\[(\d{2})-(\d{2})\]/.exec(name);
+  return date ? date[1] + ' ' + date[2] + ':' + date[3] : name;
+}
+
+function sourceList(parent, names, files) {
+  const doc = parent.ownerDocument;
+  const grid = doc.createElement('div');
+  grid.className = 'mixed-shots';
+  const preview = doc.createElement('button');
+  preview.className = 'mixed-preview';
+  preview.type = 'button';
+  preview.hidden = true;
+  let active;
+  function close() {
+    active?.setAttribute('aria-expanded', 'false');
+    active = null;
+    preview.hidden = true;
+    preview.replaceChildren();
+  }
+  preview.addEventListener('click', () => { active?.focus({ preventScroll: true }); close(); });
+  const labels = names.map((name, i) => {
+    const file = files.get(name);
+    const label = '#' + (file?.index ?? i + 1) + ' · ' + shortShotName(name);
+    const tile = doc.createElement('button');
+    tile.type = 'button';
+    tile.className = 'mixed-shot';
+    tile.title = name;
+    tile.setAttribute('aria-expanded', 'false');
+    const image = doc.createElement('img');
+    image.alt = '';
+    image.loading = 'lazy';
+    const hasImage = /^data:image\/(?:jpeg|png|webp);base64,/.test(file?.thumb);
+    if (hasImage) image.src = file.thumb;
+    const caption = doc.createElement('span');
+    caption.textContent = label;
+    tile.append(hasImage ? image : '暂无预览', caption);
+    tile.addEventListener('click', () => {
+      const collapse = active === tile;
+      close();
+      if (collapse) return;
+      active = tile;
+      tile.setAttribute('aria-expanded', 'true');
+      if (hasImage) preview.append(image.cloneNode());
+      preview.append(name, doc.createElement('br'), '点击收起');
+      preview.hidden = false;
+      preview.scrollIntoView({ block: 'nearest' });
+    });
+    grid.append(tile);
+    return label;
+  });
+  parent.append(grid);
+  if (names.length > 5) {
+    const more = doc.createElement('button');
+    more.type = 'button';
+    more.className = 'mixed-more';
+    const expand = open => {
+      grid.classList.toggle('expanded', open);
+      more.setAttribute('aria-expanded', String(open));
+      more.textContent = open ? '收起截图' : '展开其余 ' + (names.length - 5) + ' 张';
+    };
+    expand(false);
+    more.addEventListener('click', () => { close(); expand(!grid.classList.contains('expanded')); });
+    parent.append(more);
+  }
+  parent.append(preview);
+  return labels;
+}
+
 // 在同一个核对页中复用原有业务面板。保留原节点和事件，关闭时归位。
-export function mixedReview(container, update) {
+export function mixedReview(container, update, shots = []) {
   const doc = container.ownerDocument;
+  const files = new Map(shots.map(({ name, thumb }, i) => [name, { thumb, index: i + 1 }]));
   const groups = [], restore = [];
   const selected = () => groups.filter(group => group.check.checked && !group.done);
+  let highlighted;
+  function clear() {
+    if (!highlighted) return;
+    highlighted.group.alert.hidden = true;
+    highlighted.target.classList.remove('mixed-invalid');
+    highlighted = null;
+  }
+  function reveal(problem) {
+    if (!problem?.target) return false;
+    clear();
+    highlighted = problem;
+    const { group, target, message } = problem;
+    group.alert.hidden = false;
+    group.alert.textContent = '待核对 · ' + message;
+    target.classList.add('mixed-invalid');
+    for (let el = target.parentElement; el && el !== container; el = el.parentElement) {
+      if (el.tagName === 'DETAILS') el.open = true;
+    }
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+    return true;
+  }
   function add(title, names, panel) {
     const section = doc.createElement('section');
     section.className = 'mixed-group';
@@ -10,10 +103,17 @@ export function mixedReview(container, update) {
     const check = doc.createElement('input');
     check.type = 'checkbox';
     label.append(check, ' 同步' + title + ' · ' + names.length + ' 张');
-    const source = doc.createElement('small');
-    source.textContent = names.join('、');
+    const alert = doc.createElement('div');
+    alert.className = 'mixed-alert';
+    alert.setAttribute('role', 'alert');
+    alert.hidden = true;
+    const header = doc.createElement('div');
+    header.className = 'mixed-header';
+    header.append(label, alert);
+    section.append(header);
+    const labels = sourceList(section, names, files);
     const body = doc.createElement('div');
-    section.append(label, source, body);
+    section.append(body);
     container.append(section);
     if (panel) {
       const placeholder = doc.createComment(panel.id);
@@ -23,37 +123,71 @@ export function mixedReview(container, update) {
       restore.push(() => { panel.hidden = true; placeholder.replaceWith(panel); });
     }
     check.addEventListener('change', update);
-    const group = { check, body, title, valid: () => true };
+    const group = { check, body, title, alert, labels, valid: () => true };
     groups.push(group);
     return group;
   }
-  function reason() {
+  function issue() {
     const pending = selected();
-    if (!pending.length) return '请勾选要同步的分类或商人条目';
-    const invalid = pending.find(group => !group.apply || !group.valid());
-    return invalid ? '请检查' + invalid.title + '的勾选和输入' : '';
+    if (!pending.length) {
+      const group = groups.find(g => !g.done && !g.check.disabled);
+      return { group, target: group?.check, message: group ? '请勾选要同步的分类或商人条目' : '没有可同步的条目' };
+    }
+    for (const group of pending) {
+      const problem = group.issue?.();
+      if (problem || !group.apply || !group.valid()) {
+        return { group, target: problem?.target || group.check,
+          message: group.title + ' · ' + (problem?.message || '请检查勾选和输入') };
+      }
+    }
+  }
+  function options() {
+    const problem = issue();
+    // 重新渲染底栏只清理已修正的提示。只有明确点击才移动焦点。
+    if (highlighted && !highlighted.failed &&
+        (highlighted.target !== problem?.target || highlighted.message !== problem?.message)) clear();
+    if (highlighted?.failed && !highlighted.group.check.checked) clear();
+    return { canApply: !problem, canLocate: !!problem?.target, reviewHint: problem?.message || '' };
   }
   return {
-    add, reason,
-    canApply: () => !reason(),
+    add, options, reason: () => issue()?.message || '', canApply: () => !issue(),
+    revealIssue: () => reveal(issue()),
+    skipped(names, reason) {
+      const section = doc.createElement('section');
+      section.className = 'mixed-skipped';
+      section.append('已跳过 ' + names.length + ' 张 · ' + reason);
+      sourceList(section, names, files);
+      container.append(section);
+    },
     async apply(verify) {
-      // 各类保存接口独立，失败后只重试尚未成功的组。
+      // 任何分类落盘前检查整批。保存接口独立，失败后只重试尚未成功的组。
       if (container.inert) throw new Error('正在同步所选分类');
-      const pending = selected();
-      const problem = reason();
-      if (problem) throw new Error(problem);
+      const problem = issue();
+      if (problem) throw new Error(problem.message);
+      clear();
       container.inert = true;
+      let saving;
       try {
-        for (const group of pending) {
+        for (const group of selected()) {
           verify();
+          saving = group;
           if (await group.apply() === false) throw new Error('请检查' + group.title + '的勾选和输入');
+          saving = null;
           group.done = true;
           group.check.disabled = true;
           group.body.hidden = true;
           group.check.parentElement.append(' · 已同步');
         }
+      } catch (error) {
+        if (saving) {
+          container.inert = false;
+          const message = error.message || String(error);
+          reveal({ group: saving, target: saving.check, message: saving.title + ' · ' + message, failed: true });
+          throw Object.assign(new Error(message), { located: true });
+        }
+        throw error;
       } finally { container.inert = false; update(); }
     },
-    release() { restore.splice(0).forEach(fn => fn()); },
+    release() { clear(); files.clear(); restore.splice(0).forEach(fn => fn()); },
   };
 }

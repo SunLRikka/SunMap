@@ -23,24 +23,27 @@ function classifyShot(text, grid = false) {
 }
 
 async function routeShots(files, identify, recognize) {
-  const groups = new Map(), results = [], skipped = [];
+  const groups = new Map(), results = [], skipped = [], skippedGroups = [], unknown = [];
   for (const file of files) {
     let type;
     try { type = await identify(file); } catch { /* 单张坏图不影响同批其他截图。 */ }
-    if (!type) { skipped.push(file.name); continue; }
+    if (!type) { unknown.push(file.name); skipped.push(file.name); continue; }
     if (!groups.has(type)) groups.set(type, []);
     groups.get(type).push(file);
   }
+  if (unknown.length) skippedGroups.push({ names: unknown, reason: '未识别出截图类型' });
   for (const [type, batch] of groups) {
     try {
       const result = await recognize(type, batch);
       if (!result || result.ok === false) throw new Error(result?.error || '无结果');
       results.push({ type, names: batch.map(file => file.name), result });
     } catch (error) {
-      skipped.push(batch.map(file => file.name).join('、') + '（' + error.message + '）');
+      const names = batch.map(file => file.name);
+      skippedGroups.push({ names, reason: error.message });
+      skipped.push(names.join('、') + '（' + error.message + '）');
     }
   }
-  return { results, skipped };
+  return { results, skipped, skippedGroups };
 }
 
 module.exports = { classifyShot, routeShots };

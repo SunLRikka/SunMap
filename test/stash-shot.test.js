@@ -629,7 +629,12 @@ test('独立 UI 智能、带√及全部同步口径，保留库存下降和堆�
   const [, total, fir] = rows.querySelectorAll('.stash-shot-card')[1].querySelectorAll('input');
   fir.value = '5'; fir.dispatch('input');
   assert.equal(!canApply, true);
+  assert.equal(state.reviewIssue().target, fir);
+  assert.match(state.reviewIssue().message, /不能超过总数/);
+  total.value = ''; total.dispatch('input');
+  assert.equal(state.reviewIssue().target, total);
   total.value = '6'; total.dispatch('input');
+  assert.equal(state.reviewIssue(), undefined);
   select.value = 'all'; select.dispatch('change');
   assert.deepEqual(values(), [[5, 2, true], [6, 5, true], [7, 4, false], [2, 0, true]]);
   await state.apply();
