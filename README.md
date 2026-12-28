@@ -74,6 +74,14 @@ Get-FileHash .\SunMap-*-win-x64.zip -Algorithm SHA256
 
 ## 地图上先看哪几个标记
 
+顶栏可切换「卫星图」「抽象图」「3D」，按钮随地图支持情况显示。默认沿用本地底图。选用高清卫星图、3D 或补充容器点位时会向 Tarkov Loot Map 读取相应资源，首次使用需要联网。离线时优先复用缓存，缺少可用资源时保留本地底图。
+
+- **3D 操作**　左键或中键拖动平移，右键拖动旋转和俯仰，滚轮缩放，双击放大。拖动底部「剖切」隐藏高处的屋顶或楼板，按 R 复位角度和剖切高度。点击标记仍能查看详情。任务和路线沿用现有世界坐标，缺少高度的点按参考平面显示。
+- **性能和缓存**　「设置 → 定位与显示 → 3D 地图与高清卫星图」中，默认进入 3D、切回 2D 保留模型、整图加载均关闭。默认优先载入视野附近的轻量模型，拖动时暂停上传。新区域会先显示概览再补齐模型，部分表面使用简化材质。切离 3D 释放模型和显存，磁盘缓存仍保留，资源总量按 1.5 GiB 淘汰。保留模型只对当前地图生效。整图可能需要下载数百 MB，同时占用更多内存和显存。
+- **卫星图和容器**　高清卫星图按当前视野加载细节，无法匹配的楼层使用本地底图。「补充 Tarkov Loot Map 容器点位」默认关闭，开启后在物资图例里单列，和本地点位去重。容器为参考位置，实际刷新随战局变化。
+- **测距**　点「尺子」后默认从最近一次定位测到点击处。需要任意起点时选「两点」，没有定位也可手选两点。在「设置 → 定位与显示 → 测距环」中可开启以自己为圆心的水平距离圈，默认间隔 50 米、最远 800 米，可分别调整。
+- **标注和图例**　点「自定义地名」再左键选位置或地名，右键或 Esc 取消。平时长按右键半秒追加临时图钉，短按撤销最后一枚。鼠标移到图例顶部或分组标题可批量调整倍率，之后仍可逐项微调。玩家和队友定位大小独立调整，顶部「重置」恢复所有图例倍率。
+
 右侧图例里先展开「任务标记」「玩家 · 轨迹」「撤离 · 转移 · 交通」。地图太挤时，取消勾选暂时用不到的图层。
 
 | 右侧图例 | 地图上对应的区域和图标 |
@@ -310,7 +318,11 @@ v3.6.3 后由 SunLRikka 持有版权的新增内容和修改部分适用 MITNC-1
 
 地图和资料快照来自 [tarkov.dev](https://tarkov.dev) 与[逃离塔科夫中文 Wiki](https://www.eftarkov.com)。点位、名称与价格可能随游戏更新变化。游戏素材归 Battlestate Games 所有，攻略与截图归相应权利人所有。本工具与 Battlestate Games 无隶属关系。
 
-维护者可用 `node tools/check-task-wikis.js` 核对新任务。项目仓库每周二、周五各检查一次中英文 Wiki，逐页间隔至少 8 秒，遇到拒绝、限流或服务故障就暂停该站本轮检查。候选资料在 Actions 的 `task-wiki-check` 中保留 14 天，核对后随版本更新。客户端不会在游玩时抓取网页。
+海关、海岸线、储备站的圣诞树搜索区参考 [Destructoid 赛季攻略](https://www.destructoid.com/all-christmas-tree-locations-in-escape-from-tarkov-season-2/) 和地图地标估算。虚线圈方便搜索，实际位置仍待局内确认。
+
+3D 模型、材质、高清卫星图与补充容器数据按需读取自 [Tarkov Loot Map](https://tarkovlootmap.com/)。SunMap 自行实现渲染和缓存，安装包不包含这些远程资源。详见 [Redpred/tarkov-loot-map](https://github.com/Redpred/tarkov-loot-map) 的 [NOTICE](https://github.com/Redpred/tarkov-loot-map/blob/main/NOTICE)。上游 MIT 许可仅适用于其原创代码与文档。游戏模型、纹理和图像归 Battlestate Games 及相应权利人所有。容器参考数据涉及 Archangel / [SP-Tushonka](https://github.com/SP-Tushonka/server-csharp) 的 SPT 数据，沿用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 条款。
+
+维护者可用 `node tools/check-task-wikis.js` 核对新任务。中文 Wiki 优先复用本地快照和共享缓存，半小时最多请求两次，间隔至少 30 秒。遇限流或过载至少暂停 6 小时，并遵守更长的 Retry-After。候选资料在 Actions 的 `task-wiki-check` 中保留 14 天，核对后随版本更新。客户端不会在游玩时抓取网页。
 
 ## 致谢 / Credits
 

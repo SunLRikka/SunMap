@@ -154,9 +154,6 @@ button.toggle.warn { border-color: var(--yellow); color: var(--yellow); }
 .workarea { flex: 1; position: relative; display: flex; min-height: 0; }
 #map-root { flex: 1; position: relative; overflow: hidden; min-width: 0; }
 .mapstage.callout-picking, .mapstage.callout-picking .map-marker { cursor: crosshair; }
-#callout-menu { position: fixed; inset: auto; margin: 0; padding: 4px; border-radius: 6px; border: 1px solid #425068; background: #161f30; max-height: var(--dialog-height); overflow: auto; -webkit-app-region: no-drag; }
-#callout-menu button { display: block; width: 100%; text-align: left; }
-#callout-menu button[hidden] { display: none; }
 #callout-dialog { width: min(460px, 94vw); }
 #callout-dialog .dialog-actions { flex-wrap: wrap; }
 .mapstage { position: absolute; inset: 0; cursor: grab; }
@@ -2128,6 +2125,28 @@ body.bigmap #bigmap-floors button.active {
 /* 回到流内、放在地图下拉框右边：切换时只有「楼层」会动，地图框不动，也不压别的按钮 */
 .render-mode { display: inline-flex; gap: 0; white-space: nowrap; margin-right: 8px; }
 .render-mode.hidden { visibility: hidden; }
+#ruler-mode { max-width: 62px; padding: 3px; }
+#atlas-controls, #atlas-notice {
+  position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%); z-index: 9;
+  padding: 6px 10px; background: rgba(15,23,32,.95); border: 1px solid var(--line);
+  border-radius: 8px; font-size: 12px; color: var(--text); max-width: 95%; width: max-content;
+}
+#atlas-controls:not([hidden]), #atlas-controls label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#atlas-controls input { width: 124px; }
+#atlas-controls output { color: #8ad4e3; font-variant-numeric: tabular-nums; }
+#atlas-notice { bottom: 78px; }
+.atlas-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.atlas-ground { opacity: .7; background: #151e24; }
+.atlas-options { margin: 6px 0; padding: 6px 8px; background: #ffffff05; border-radius: 6px; }
+.atlas-options summary { cursor: pointer; color: var(--accent); }
+#range-rings circle { fill: none; stroke: #a4e4f7; opacity: .46; stroke-width: 1; }
+#range-rings circle.major { stroke-width: 1.5; opacity: .75; }
+#range-rings text { font: 600 11px sans-serif; fill: #c7f4ff; stroke: #0a141d; stroke-width: 3px; paint-order: stroke; text-anchor: middle; }
+.legend-group > .legend-zoom { flex: none; padding: 0 3px; }
+@media (hover:hover) {
+  .legend-group:not(:hover,:focus-within) > .legend-zoom,
+  .legend-head:not(:hover,:focus-within) #legend-scale-all { opacity: 0; }
+}
 .render-mode button {
   padding: 3px 9px; font-size: 12px; cursor: pointer;
   background: rgba(30, 41, 59, 0.9); color: #94a3b8;

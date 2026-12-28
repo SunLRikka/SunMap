@@ -193,12 +193,11 @@ async function main() {
 
   await mouse(ws, 'mousePressed', p2.x, p2.y, 'right', 2);
   await mouse(ws, 'mouseReleased', p2.x, p2.y, 'right', 0);
-  await ev("document.querySelector('#callout-menu-pin').click()");
   st2 = await waitFor(async () => {
     const s = await ev(PIN_STATE);
     return s?.count === 1 && s.world?.x === first.world.x && s.world.z === first.world.z ? s : null;
   }, 3000, 100);
-  check('右键菜单仅撤销最后一点，首点仍在', !!st2);
+  check('右键短按仅撤销最后一点，首点仍在', !!st2);
   if (!st2) throw new Error('撤销路径点失败');
 
   // 给这颗节点打个探针标记：拖动之后如果标记还在，说明节点没被重建
@@ -340,12 +339,11 @@ async function main() {
       el.dispatchEvent(new MouseEvent('mouseup', o));
       return true;
     })()`);
-    await ev("document.querySelector('#callout-menu-pin').click()");
     const shortGone = await waitFor(async () => {
       const s = await ev(PIN_STATE);
       return s && s.count === 0 && s.lines === 0 ? s : null;
     }, 4000, 200);
-    check('右键菜单 -> 取消标的点，连线也一起清掉', !!shortGone,
+    check('右键短按 -> 取消标的点，连线也一起清掉', !!shortGone,
       shortGone ? 'count=0, lines=0' : '等到超时');
   }
 

@@ -58,11 +58,11 @@ test('A3 设置页显示「需要手动设置」', () => {
 test('B1 右键长按 0.5 秒追加点；短按撤销最后一个；拖动不算；菜单仍屏蔽', () => {
   assert.match(mapView, /contextmenu', \(e\) => e\.preventDefault\(\)\)/, '右键菜单没屏蔽');
   assert.match(mapView, /const RIGHT_HOLD_MS = 500;/, '长按时长常量不是 500ms');
-  assert.match(mapView, /setTimeout\(\(\) => \{[\s\S]{0,260}?this\.addRightPin\(\{ x: wp\.x, z: wp\.z \}\);[\s\S]{0,80}?\}, RIGHT_HOLD_MS\)/,
+  assert.match(mapView, /setTimeout\(\(\) => \{[\s\S]{0,260}?this\.#clientToWorld\(startX, startY\);[\s\S]{0,50}this\.addRightPin\(wp\);[\s\S]{0,80}?\}, RIGHT_HOLD_MS\)/,
     '不是按住 RIGHT_HOLD_MS 才追加点');
-  assert.match(mapView, /else if \(!this\.onCalloutContext\) this\.popRightPin\(\)/, '没有菜单的地图应保留短按撤销');
-  assert.match(fs.readFileSync(path.join(ROOT, 'renderer/common/map-callout-ui.js'), 'utf8'),
-    /contextPin\.addEventListener\('click',[^\n]*view\.popRightPin\(\)/, '主地图的右键菜单须提供撤销');
+  assert.ok(mapView.includes('if (!this.drawMode) this.popRightPin()'), '短按右键直接撤销');
+  assert.doesNotMatch(mapView, /onCalloutContext/);
+  assert.ok(mapView.includes('this.onCalloutPoint(this.#calloutPoint(point, marker), marker)'));
   assert.match(mapView, /Math\.hypot\(e\.clientX - rightHold\.startX/, '拖动没有取消长按计时');
 });
 

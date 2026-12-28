@@ -3191,6 +3191,8 @@ function settingsDefaults() {
     miniSizeDownHotkey: 'numsub',
     // 底图模式（用户 2026-11-24）：'svg' 抽象图（默认）| 'tiles' 卫星图
     mapRenderMode: 'svg',
+    default3D: false, keep3D: false, whole3D: false, atlasSatellite: true, atlasContainers: false,
+    rangeRings: false, rangeStep: 50, rangeMax: 800, rulerMode: 'player',
     // 雷达大小键迁到小键盘，沿用用户已有的启用状态。
     miniSizeKeysMigrated: true,
     miniSizeHotkeys: false,
@@ -4063,6 +4065,7 @@ function assetCacheControl(rel) {
 function registerAppProtocol() {
   protocol.handle('app', async (request) => {
     const url = new URL(request.url);
+    if (url.hostname === 'atlas') return require('./src/atlas-source').fetchAtlas(request, net);
     // app://renderer/map.html -> host='renderer', path='/map.html'
     // 我们把 host+pathname 拼成仓库相对路径: renderer/map.html
     const rel = decodeURIComponent(url.hostname + url.pathname).replace(/^\/+/, '');
@@ -9052,7 +9055,7 @@ function setupIpc() {
     const raw = pin && Array.isArray(pin.path) ? pin.path : (pin ? [pin] : []);
     const path = raw
       .filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.z))
-      .map((p) => ({ x: p.x, z: p.z }))
+      .map((p) => ({ x: p.x, z: p.z, ...(Number.isFinite(p.y) ? { y: p.y } : {}) }))
       .slice(-200);
     state.rightPin = path.length
       ? { x: path[path.length - 1].x, z: path[path.length - 1].z, path }

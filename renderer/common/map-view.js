@@ -23,6 +23,7 @@ import { peerInitial, peerLabel, relTime, staleLevel, peerLegendLabel } from './
 import { effectiveMemberColor, extractHighlight, extractMarkerIds, memberColorValue, raidExtractStatuses, SELF_MEMBER_COLOR, TEAM_EXTRACT_COLOR } from './phase6-map-ui.js';
 import { floorLabelAtPoint, floorAtPoint, markerOnFloor } from './floor-names.js';
 import { mergeExtractFactions, isCooperativeExtract, raidExtractAllowed, forceRaidExtract, seasonCheck, seasonExitHint, seasonVehicle } from './extract-merge.js';
+import { drawRings } from './map-tools.js';
 import { clippedMiddle, distances } from './measure.js';
 import { conditionalExit, preferredExits } from './extract-merge.js';
 import { raidExtractStatus } from './phase6-map-ui.js';
@@ -116,6 +117,7 @@ export const MARKER_GROUPS = {
   switch: { label: '开关', color: '#fb923c' },
   hazard: { label: '危险', color: '#f472b6' },
   weapon: { label: '固定武器', color: '#94a3b8' },
+  atlasContainer: { label: 'Tarkov Loot Map · 容器', color: '#6dd6b8' },
   fieldHoliday: { label: '圣诞树', color: '#fda4af' },
   loose: { label: '散落物资', color: '#facc15' },
   wikiDoll: { label: '玩偶刷点', color: '#f0abfc' },
@@ -250,7 +252,7 @@ export function legendGroupIdOf(groupKey) {
   if (k === 'hazard' || k === 'weapon') return 'g-hazard';
   if (fieldKeys.includes(k)) return 'g-field';
   if (k.startsWith('season:')) return 'g-season';
-  if (k.startsWith('loot:') || k === 'loose') return 'g-loot';
+  if (k.startsWith('loot:') || k === 'loose' || k === 'atlasContainer') return 'g-loot';
   if (k === 'sniperScav' || k === 'cultist') return 'g-threat';
   if (k === 'wikiTask' || k === 'wikiOther') return 'g-wiki-guides';
   if (k === 'wikiDoll') return 'g-wiki-doll';
@@ -719,14 +721,14 @@ export function pickFloorLayer({ floor, baseLayer, layers, player }) {
 }
 
 // On maps with regional floor coverage, do not place an upstairs pin over unrelated ground.
-export function mapCalloutPoint(detail, baseLayer, floor, layers, { x, z }) {
+export function mapCalloutPoint(detail, baseLayer, floor, layers, { x, z, y: hit }) {
   const bounds = detail.bounds;
   if (Array.isArray(bounds) && bounds.length === 2 && !inFloorExtent({ bounds: [bounds] }, x, z)) return null;
   const extents = layers.find(layer => (layer.svgLayer || layer.name) === floor)?.extents || [];
   const extent = extents.find(ext => inFloorExtent(ext, x, z));
   if (floor && floor !== baseLayer && extents.length && !extent) return null;
   const [lo, hi] = extent?.height || [];
-  const y = Number.isFinite(lo) && Number.isFinite(hi) ? (lo + hi) / 2 : 0;
+  const y = Number.isFinite(hit) ? hit : Number.isFinite(lo) && Number.isFinite(hi) ? (lo + hi) / 2 : 0;
   return { map: detail.id, x, y, z, ...(floor ? { floor } : {}) };
 }
 
@@ -840,6 +842,7 @@ export class MapView {
     this.labelScale = 1;         // 地名文字大小乘数（设置项）
     this.markerLabelScale = 1;   // 图标名字大小乘数（设置项；「SCAV营地（合作撤离点）」这种）
     this.measureMode = false;    // 尺子测距
+    this.rulerMode = 'player';
     this.measurePoints = [];     // [{x,z}]
     this.measureCursor = null;
     // 右键标点：现在是**连续路径**，但保留 {x,z,path} 形状兼容旧状态。
@@ -968,6 +971,7 @@ export class MapView {
         if (this.drawMode && !middle) { this.#drawStart(e); return; } // 标注模式：不拖地图，改画画
         dragging = true; moved = 0;
         this.pressX = e.clientX; this.pressY = e.clientY;
+        this.pickingCallout = !!this.onCalloutPoint;
         sx = e.clientX; sy = e.clientY; scx = this.view.cx; scy = this.view.cy;
         this.el.classList.add('dragging');
       });
@@ -1009,7 +1013,8 @@ export class MapView {
         this._panPreviewFrame = 0;
         this.#clearPanPreview();
         if (pdx || pdy) {
-          const next = panCenterAfterDrag(scx, scy, this.view.scale, this.view.rot, pdx, pdy);
+          const delta = this.scene?.frame?.delta(pdx,pdy);
+          const next = delta ? { cx: scx-delta.x, cy: scy-delta.y } : panCenterAfterDrag(scx, scy, this.view.scale, this.view.rot, pdx, pdy);
           this.view.cx = next.cx;
           this.view.cy = next.cy;
           this.follow = false;
@@ -1022,11 +1027,12 @@ export class MapView {
         const peerEl = e.target instanceof Element ? e.target.closest('.peer-mark') : null;
         if (moved < 5 && e.button === 0 && this.el.contains(e.target) && this.onCalloutPoint) {
           const point = this.#clientToWorld(e.clientX, e.clientY);
-          if (point) this.onCalloutPoint(this.#calloutPoint(point));
+          const marker = onMarker?.aquaMarker;
+          if (point) this.onCalloutPoint(this.#calloutPoint(point, marker), marker);
           return;
         }
-        if (moved < 5 && e.button === 0 && this.measureMode && !this.#routeStartPick && !onMarker && this.el.contains(e.target)) {
-          this.#mapClick(e.clientX, e.clientY);
+        if (moved < 5 && e.button === 0 && this.measureMode && !this.#routeStartPick && this.el.contains(e.target)) {
+          this.#mapClick(e.clientX, e.clientY, onMarker?.aquaMarker || e.target.closest?.('.quest-dot, .quest-spot')?.aquaMarker);
           return;
         }
         if (moved < 5 && peerEl) { this.#peerClick(peerEl.getAttribute('data-peer')); return; }
@@ -1035,15 +1041,16 @@ export class MapView {
           this.#mapClick(e.clientX, e.clientY);
         }
       });
-      // 长按保留临时图钉。短按打开报点菜单，或在雷达等未注册菜单的视图中撤销临时图钉。
+      // 右键长按追加临时图钉，短按撤销，3D 右拖旋转时取消计时。
       // contextmenu 只在松开后触发、拿不到"按了多久"，所以计时走 mousedown/mouseup，
       // contextmenu 本身照样 preventDefault（否则会弹系统菜单）。
-      let rightHold = null;   // { startX, startY, wp, timer }
+      let rightHold = null, orbit = null;
       const cancelRightHold = () => {
         if (!rightHold) return;
         clearTimeout(rightHold.timer);
         rightHold = null;
       };
+      window.addEventListener('blur', () => { cancelRightHold(); orbit = null; });
       this.el.addEventListener('contextmenu', (e) => e.preventDefault());
       this.el.addEventListener('mousedown', (e) => {
         if (e.button !== 2) return;
@@ -1064,36 +1071,41 @@ export class MapView {
           return;
         }
         if (!this.proj) return;
-        const rect = this.el.getBoundingClientRect();
-        const p = this.#screenToWorld(e.clientX - rect.left, e.clientY - rect.top, rect);
-        const wp = p ? this.proj.unproject(p.px, p.py) : null;
-        if (!wp) return;
+        // 先区分右拖与长按。旋转起手和撤销都不需要同步等 GPU 回读。
+        const startX = e.clientX, startY = e.clientY, detail = this.detail;
+        if (this.scene) orbit = { x: startX, y: startY, moved: false };
         rightHold = {
-          startX: e.clientX, startY: e.clientY, wp,
-          marker: e.target instanceof Element ? e.target.closest('.map-marker')?.aquaMarker : null,
+          startX, startY,
           timer: setTimeout(() => {
-            rightHold = null;                       // 到点了：这一次是"长按"
-            if (!this.drawMode) this.addRightPin({ x: wp.x, z: wp.z });
+            rightHold = orbit = null;
+            if (this.drawMode || detail !== this.detail) return;
+            const wp = this.#clientToWorld(startX, startY);
+            if (wp) this.addRightPin(wp);
           }, RIGHT_HOLD_MS),
         };
       });
       window.addEventListener('mousemove', (e) => {
         // 按住时拖地图 = 不是要标点：取消计时，但别把已标的点也清掉
+        if (orbit && this.scene && (e.buttons & 2)) {
+          const dx = e.clientX - orbit.x, dy = e.clientY - orbit.y;
+          if (orbit.moved || Math.hypot(dx,dy) > 6) {
+            orbit = { x:e.clientX, y:e.clientY, moved:true };
+            cancelRightHold();
+            this.scene.rotate(dx,dy);
+          }
+        }
         if (rightHold && Math.hypot(e.clientX - rightHold.startX, e.clientY - rightHold.startY) > 6) cancelRightHold();
       });
       window.addEventListener('mouseup', (e) => {
-        if (e.button !== 2 || !rightHold) return;
-        const { wp, marker } = rightHold;
+        if (e.button !== 2) return;
+        orbit = null;
+        if (!rightHold) return;
         cancelRightHold();
-        if (this.drawMode) return;
-        if (this.onCalloutContext && this.el.contains(e.target)) {
-          const point = this.#calloutPoint(wp, marker);
-          this.onCalloutContext({ point, marker, x: e.clientX, y: e.clientY, hasPin: !!this.rightPin?.path?.length });
-        } else if (!this.onCalloutContext) this.popRightPin();
+        if (!this.drawMode) this.popRightPin();
       });
       // 绘制期间双击仍按取点处理。
       this.el.addEventListener('dblclick', (e) => {
-        if (this.drawMode || this.measureMode || this.onCalloutPoint) return;
+        if (this.drawMode || this.measureMode || this.onCalloutPoint || this.#routeStartPick) return;
         const rect = this.el.getBoundingClientRect();
         this.#zoomAt(e.clientX - rect.left, e.clientY - rect.top, 1.6);
       });
@@ -1158,9 +1170,13 @@ export class MapView {
     //   - overlaySvg 的 CSS translate：标记层同步平移，位置不会错
     // 配合 .mapstage-overlay svg { overflow: visible } 让视口外的标记也露出来。
     const r = this.el.getBoundingClientRect();
-    const next = panCenterAfterDrag(scx, scy, this.view.scale, this.view.rot, dx, dy);
-    const t = `translate(${(r.width || 100) / 2} ${(r.height || 100) / 2}) rotate(${(this.view.rot * 180) / Math.PI}) scale(${this.view.scale}) translate(${-next.cx} ${-next.cy})`;
-    this.worldG.setAttribute('transform', t);
+    this.scene?.pan(dx,dy);
+    this.satellite?.pan(dx,dy);
+    if (!this.scene) {
+      const next = panCenterAfterDrag(scx, scy, this.view.scale, this.view.rot, dx, dy);
+      const t = `translate(${(r.width || 100) / 2} ${(r.height || 100) / 2}) rotate(${(this.view.rot * 180) / Math.PI}) scale(${this.view.scale}) translate(${-next.cx} ${-next.cy})`;
+      this.worldG.setAttribute('transform', t);
+    }
     if (this.overlaySvg) this.overlaySvg.style.transform = `translate(${dx}px, ${dy}px)`;
     this._panPreviewing = true;
   }
@@ -1168,6 +1184,7 @@ export class MapView {
   #clearPanPreview() {
     if (!this._panPreviewing) return;
     this._panPreviewing = false;
+    this.scene?.pan(0,0); this.satellite?.pan(0,0);
     if (this.overlaySvg) this.overlaySvg.style.transform = '';
   }
 
@@ -1190,8 +1207,12 @@ export class MapView {
     });
   }
 
-  /** 地图空白处单击：路线起点、尺子取点等 */
-  #mapClick(clientX, clientY) {
+  // 地名编辑框由 mouseup 打开，随后的 click 不能再弹出标记详情。
+  #pickingTool(e) {
+    return this.drawMode || this.onCalloutPoint || (e.detail && (this.pickingCallout || (this.measureMode && !this.#routeStartPick)));
+  }
+
+  #mapClick(clientX, clientY, marker) {
     if (this.#routeStartPick) {
       const point = this.#clientToWorld(clientX, clientY);
       if (point) {
@@ -1205,22 +1226,18 @@ export class MapView {
       }
       return;
     }
-    const rect = this.el.getBoundingClientRect();
-    const p = this.#screenToWorld(clientX - rect.left, clientY - rect.top, rect);
-    if (!p) return;
-    if (this.measureMode) {
-      const wp = this.proj ? this.proj.unproject(p.px, p.py) : null;
-      if (wp) {
-        this.measureCursor = null;
-        if (this.measurePoints.length === 2) this.measurePoints = [];
-        this.measurePoints.push({ x: wp.x, z: wp.z });
-        this.#renderOverlay();
-        this.#emitView();
-      }
-    }
+    if (!this.measureMode) return;
+    const wp = marker || this.#clientToWorld(clientX, clientY);
+    if (!wp) return;
+    this.measureCursor = null;
+    if (this.rulerMode === 'player' && this.player) this.measurePoints = [{ ...this.player }];
+    else if (this.measurePoints.length === 2) this.measurePoints = [];
+    this.measurePoints.push({ x: wp.x, z: wp.z, ...(Number.isFinite(wp.y) ? { y: wp.y } : {}) });
+    this.#renderOverlay();
+    this.#emitView();
   }
 
-  /** Start a one-shot blank-map pick. Mouse coordinates do not determine height. */
+  /** 选取路线起点。2D 保留楼层，3D 同时记录拾取到的表面高度。 */
   beginRouteStartPick(onPick, onCancel) {
     if (this.mini || this.drawMode || !this.proj || typeof onPick !== 'function') return false;
     this.cancelRouteStartPick('replaced');
@@ -1264,7 +1281,7 @@ export class MapView {
       this.setDrawMode(null);
       this.cancelRouteStartPick('measure');
       this.onCalloutCancel?.();
-      this.measurePoints = [];
+      this.measurePoints = this.rulerMode === 'player' && this.player ? [{ ...this.player }] : [];
     } else if (this.measurePoints.length < 2) this.measurePoints = [];
     this.measureCursor = null;
     this.el.classList.toggle('measuring', this.measureMode);
@@ -1273,6 +1290,7 @@ export class MapView {
   }
 
   #zoomAt(mx, my, factor) {
+    this.scene?.zoom();
     const p = this.#screenToWorld(mx, my);
     if (!p) return;
     // 下限**不能**是全局的 0.01：那是"地图缩成一个点"，换图之后等于打不开（用户 2026-11-30
@@ -1303,7 +1321,11 @@ export class MapView {
     this.#requestRender();
   }
 
-  #screenToWorld(sx, sy, r = this.el.getBoundingClientRect()) {
+  #screenToWorld(sx, sy, r = this.el.getBoundingClientRect(), pick = false) {
+    if (this.scene?.frame) {
+      if (pick) this.scene.update(r, this.#resolveFloorLayer());
+      return this.scene.pixel(sx, sy, pick);
+    }
     const dx = sx - r.width / 2, dy = sy - r.height / 2;
     const cos = Math.cos(-this.view.rot), sin = Math.sin(-this.view.rot);
     const ux = (dx * cos - dy * sin) / this.view.scale;
@@ -1311,7 +1333,8 @@ export class MapView {
     return { px: this.view.cx + ux, py: this.view.cy + uy };
   }
 
-  #worldToScreen(px, py) {
+  #worldToScreen(px, py, y) {
+    if (this.scene?.frame) return this.scene.frame.screen(px,py,y);
     // 批量重绘期间复用 #paintOverlay 读好的那一份（见那里的说明）
     const r = this._rect || this.el.getBoundingClientRect();
     const dx = px - this.view.cx, dy = py - this.view.cy;
@@ -1323,7 +1346,9 @@ export class MapView {
   }
 
   #retarget(sx, sy, px, py) {
-    const anchored = this.#screenToWorld(sx, sy);
+    const anchored = this.scene?.frame
+      ? this.scene.anchor(sx, sy)
+      : this.#screenToWorld(sx, sy);
     this.view.cx += px - anchored.px;
     this.view.cy += py - anchored.py;
     this.#requestRender();
@@ -1444,6 +1469,15 @@ export class MapView {
    *  - 瓦片底图：各瓦片层，同样按 orderFloors 排（地下/地堡顶到最上面，越往上越靠下；
    *    破冰船那种 16 层英文甲板名认不出序数，退回按高度从低到高）
    */
+  setAtlasFloors(supports) {
+    const local = this.#buildFloors();
+    const extra = supports ? this.layers.filter(l =>
+      supports(l.svgLayer) && !local.some(f => f.key === l.svgLayer)) : [];
+    this.floors = orderFloors([...local, ...extra.map(l => ({
+      key: l.svgLayer, name: l.name, title: l.name, extents: l.extents,
+    }))]);
+  }
+
   #buildFloors() {
     if (!this.tiles) return svgFloors(this.baseLayer, this.layers, this.svgGroups);
     return orderFloors([
@@ -1678,6 +1712,10 @@ export class MapView {
   setPlayer(pos, quat, headingDeg) {
     const previousFloor = this.#resolveFloorLayer();
     this.player = pos ? { x: pos.x, y: pos.y, z: pos.z } : null;
+    if (this.measureMode && this.rulerMode === 'player') {
+      if (this.player) this.measurePoints[0] = { ...this.player };
+      else this.measurePoints = [];
+    }
     if (this.detail && previousFloor !== this.#resolveFloorLayer()) this.#applyFloor();
     this.heading = !pos ? null : quat ? headingAngle(this.detail, quat, this.proj)
       : Number.isFinite(headingDeg)
@@ -1695,6 +1733,7 @@ export class MapView {
    * 上一局的轨迹投到新图上会是一条横穿地图的假路线，必须在进图那一刻就抹掉。
    */
   clearPlayer() {
+    if (this.rulerMode === 'player') { this.measurePoints = []; this.measureCursor = null; }
     const previousFloor = this.#resolveFloorLayer();
     this.player = null;
     if (this.detail && previousFloor !== this.#resolveFloorLayer()) this.#applyFloor();
@@ -1856,10 +1895,11 @@ export class MapView {
   #clientToWorld(clientX, clientY) {
     if (!this.proj) return null;
     const rect = this.el.getBoundingClientRect();
-    const p = this.#screenToWorld(clientX - rect.left, clientY - rect.top, rect);
+    const p = this.#screenToWorld(clientX - rect.left, clientY - rect.top, rect, !this.drawMode);
     if (!p) return null;
     const w = this.proj.unproject(p.px, p.py);
-    return w && Number.isFinite(w.x) && Number.isFinite(w.z) ? { x: w.x, z: w.z } : null;
+    return w && Number.isFinite(w.x) && Number.isFinite(w.z)
+      ? { x: w.x, z: w.z, ...(Number.isFinite(p.height) && !this.drawMode ? { y: p.height } : {}) } : null;
   }
 
   #drawStart(e) {
@@ -1990,6 +2030,11 @@ export class MapView {
    *   - 超过 2 分钟算旧（淡一点）、超过 10 分钟算很旧（更淡），标签里写清"多久以前"；
    *   - 还没定位过的人不画点，只在他的图例行里写"在别的图/还没定位"。
    */
+  #displayHeading(degrees) {
+    if (!this.scene?.frame) return degrees;
+    const a = degrees * Math.PI / 180 + this.scene.camera.yaw + this.view.rot;
+    return Math.atan2(Math.sin(a) * this.scene.frame.cp, Math.cos(a)) * 180 / Math.PI;
+  }
   #renderPeers() {
     if (!this.overlaySvg) return;
     // 覆盖层被重建过（换图）时把两个层补回来
@@ -2019,7 +2064,7 @@ export class MapView {
       if (!showPos && !showTrail) continue;
       const color = effectiveMemberColor(peer);
       const pr = this.proj.project(peer.pos.x, peer.pos.z);
-      let s = this.#worldToScreen(pr.x, pr.y);
+      let s = this.#worldToScreen(pr.x, pr.y, peer.pos.y);
       const level = staleLevel(peer.at || peer.pos.ts, now);
       const dim = level === 'old' ? 0.4 : level === 'stale' ? 0.72 : 1;
 
@@ -2045,7 +2090,7 @@ export class MapView {
       if (showTrail && trail.length >= 2) {
         const pts = trail.map((t) => {
           const q = this.proj.project(t.x, t.z);
-          const s2 = this.#worldToScreen(q.x, q.y);
+          const s2 = this.#worldToScreen(q.x, q.y, t.y);
           return `${s2.x.toFixed(1)},${s2.y.toFixed(1)}`;
         }).join(' ');
         const line = document.createElementNS(ns(), 'polyline');
@@ -2076,7 +2121,7 @@ export class MapView {
 
       const hdg = Number(peer.pos.hdg);
       if (Number.isFinite(hdg)) {
-        const ang = headingScreenAngle(this.detail, hdg, this.proj);
+        const ang = this.#displayHeading(headingScreenAngle(this.detail, hdg, this.proj));
         const tip = r * 1.8;
         const arrow = document.createElementNS(ns(), 'path');
         arrow.setAttribute('d', `M${tip} 0 L${r * 0.15} ${-r * 0.6} L${r * 0.15} ${r * 0.6} Z`);
@@ -2368,7 +2413,7 @@ export class MapView {
   #renderQuestFocus() {
     if (!this.questFocus || !this.proj) return;
     const p = this.proj.project(this.questFocus.x, this.questFocus.z);
-    const screen = this.#worldToScreen(p.x, p.y);
+    const screen = this.#worldToScreen(p.x, p.y, this.questFocus.y);
     const ring = document.createElementNS(ns(), 'circle');
     ring.setAttribute('class', 'quest-focus');
     const layer = this.questFloorSelection(this.questFocus);
@@ -2462,7 +2507,7 @@ export class MapView {
             if (pr.x > maxX) maxX = pr.x;
             if (pr.y < minY) minY = pr.y;
             if (pr.y > maxY) maxY = pr.y;
-            const s = this.#worldToScreen(pr.x, pr.y);
+            const s = this.#worldToScreen(pr.x, pr.y, z.y);
             pts.push(`${s.x.toFixed(1)},${s.y.toFixed(1)}`);
           }
           if (this.#boxNearCenter(minX, minY, maxX, maxY, cullR)) {
@@ -2481,7 +2526,7 @@ export class MapView {
           }
         }
         if (!boxNear) continue;
-        const sc = this.#worldToScreen(pc.x, pc.y);
+        const sc = this.#worldToScreen(pc.x, pc.y, z.y);
         if (this.labelGrid && !this.labelGrid.quest(sc.x, sc.y, questBox, zonePin)) continue;
         // 地点标记 = 橘色半透明小框（可点，用来弹详情卡）
         const box = document.createElementNS(ns(), 'rect');
@@ -2504,8 +2549,10 @@ export class MapView {
         }
         box.style.cursor = 'pointer';
         this.#tip(box, `${item.label || '任务'}${ownerTip} · 点击看详情`);
+        box.aquaMarker = z;
         box.addEventListener('click', (e) => {
           e.stopPropagation();
+          if (this.#pickingTool(e)) return;
           if (this.onQuestClick) this.onQuestClick(item, z);
         });
         markFrag.appendChild(box);
@@ -2515,7 +2562,7 @@ export class MapView {
       for (const sp of showSpots ? item.spots || [] : []) {
         const pr = this.proj.project(sp.x, sp.z);
         if (cullR > 0 && Math.hypot(pr.x - this.view.cx, pr.y - this.view.cy) > cullR + questBox) continue;
-        const s = this.#worldToScreen(pr.x, pr.y);
+        const s = this.#worldToScreen(pr.x, pr.y, sp.y);
         if (this.labelGrid && !this.labelGrid.quest(s.x, s.y, spotR * 2, spotPin)) continue;
         // 刷新点 = 橘色虚线圈（和图例 swatch 同款，里面不再点实心小点）
         const c = document.createElementNS(ns(), 'circle');
@@ -2537,8 +2584,10 @@ export class MapView {
         }
         c.style.cursor = 'pointer';
         this.#tip(c, `${item.label || '任务'}${ownerTip} · 任务物品可能刷在这里（点击看详情）`);
+        c.aquaMarker = sp;
         c.addEventListener('click', (e) => {
           e.stopPropagation();
+          if (this.#pickingTool(e)) return;
           if (this.onQuestClick) this.onQuestClick(item, sp);
         });
         markFrag.appendChild(c);
@@ -2709,6 +2758,7 @@ export class MapView {
   /** 标记 -> 图标文件名（无则 null） */
   #iconFor(m) {
     if (m.group === 'fieldHoliday') return 'christmas-tree.svg';
+    if (m.group === 'atlasContainer') return this.#lootIcon('crate');
     if (!this.iconSet) return null;
     const has = (k) => this.iconSet.has(k);
     if (m.group === 'extract_pmc' && has('extract_pmc')) return 'extract_pmc.png';
@@ -2800,6 +2850,7 @@ export class MapView {
         // 单个 BOSS 的分组没有静态表项，统一用通用 BOSS 图标兜底
         if (String(key).startsWith('boss:')) return has('spawn_boss') ? 'spawn_boss.png' : null;
         if (key.startsWith('season:')) return `season_${key.slice(7)}.webp`;
+        if (key === 'atlasContainer') return this.#lootIcon('crate');
         if (key.startsWith('loot:')) return this.#lootIcon(key.slice(5));
         return null; // 地名等没有图标的组
     }
@@ -2987,6 +3038,8 @@ export class MapView {
     // 视口尺寸只读一次：原来 #worldToScreen 每次都 getBoundingClientRect()，
     // 而它在一个 2000 次的循环里被调用 —— 等于每帧 2000 次强制布局读取。
     this._rect = this.el.getBoundingClientRect();
+    this.scene?.update(this._rect, this.#resolveFloorLayer());
+    this.satellite?.update(this._rect, this.#resolveFloorLayer());
     const t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
     try {
       this.#paintOverlayInner();
@@ -3006,6 +3059,13 @@ export class MapView {
 
   #paintOverlayInner() {
     this.labelGrid = new LabelGrid();
+    if (!this.mini && (this.ranges || this._hadRings)) {
+      this._hadRings = !!this.ranges;
+      drawRings(this.overlaySvg,this.player,this.ranges,(x,z) => {
+        const p = this.proj.project(x,z);
+        return this.#worldToScreen(p.x,p.y,this.player.y);
+      });
+    }
     this.#renderAnnos();
     this.#renderPeers();
     this.#renderRoute();
@@ -3013,13 +3073,13 @@ export class MapView {
     if (this.playerEl) {
       if (this.player && this.proj && (this.mini || !this.#off('player'))) {
         const p = this.proj.project(this.player.x, this.player.z);
-        const s = this.#worldToScreen(p.x, p.y);
+        const s = this.#worldToScreen(p.x, p.y, this.player.y);
         const size = selfMarkerSize(this.mini, this.view.scale / this.refScale,
           this.playerMarkerScale ?? this.markerGroupScale('player'));
         const color = this.memberColor || SELF_MEMBER_COLOR;
         const avatarSize = this.mini ? Math.min(size * 2, 24) : size * 2;
         const avatar = this.mini ? this.miniPlayerStyle === 'avatar' : this.playerAvatar && this.playerAvatar !== './guide.png';
-        const rot = this.heading ? this.heading.screenAngleDeg : 0;
+        const rot = this.#displayHeading(this.heading ? this.heading.screenAngleDeg : 0);
         this.playerEl.innerHTML = `
           <g transform="translate(${s.x} ${s.y})">
             <circle r="${size * 0.7}" fill="${this.memberColor || SELF_MEMBER_COLOR}" fill-opacity="0.25" class="player-pulse"></circle>
@@ -3040,7 +3100,7 @@ export class MapView {
       if (this.proj && this.trail.length && !this.#off('trail') && (this.mini || !this.player || !this.#off('player'))) {
         const pts = this.trail.map((t) => {
           const q = this.proj.project(t.x, t.z);
-          const s2 = this.#worldToScreen(q.x, q.y);
+          const s2 = this.#worldToScreen(q.x, q.y, t.y);
           return `${s2.x},${s2.y}`;
         });
         this.trailEl.setAttribute('stroke', this.memberColor || SELF_MEMBER_COLOR);
@@ -3088,7 +3148,7 @@ export class MapView {
       const area = m.areaPoints ||= bossArea(m, this.detail);
       zone.setAttribute('points', area.map(({ x, z }) => {
         const pos = this.proj.project(x, z);
-        const screen = this.#worldToScreen(pos.x, pos.y);
+        const screen = this.#worldToScreen(pos.x, pos.y, m.y);
         return `${screen.x},${screen.y}`;
       }).join(' '));
       const color = m.group === 'cultist' ? '#bd90ff' : '#ff865d';
@@ -3112,7 +3172,7 @@ export class MapView {
       // "整类隐藏"的提示，不给 Aa 开关；这里兜住手改配置 / 雷达直接画文字两条路）。
       if (isLabelGroup(m.group) && this.#textOff(m.group)) continue;
       const px = this.proj.project(m.x, m.z);
-      const s = this.#worldToScreen(px.x, px.y);
+      const s = this.#worldToScreen(px.x, px.y, m.y);
       // **视口裁剪**（用户点名要优化的第 9 条）：屏幕外 100px 以外的**物资点**不建节点。
       // 街区这类大图有 2000+ 个标记，其中绝大多数是 `loot:*`（箱子/抽屉/刷新点），
       // 整图视图下真正能看到的通常只有一两百个；原来每帧都把它们全建成
@@ -3121,7 +3181,7 @@ export class MapView {
       // 只裁 loot：撤离点（带 outline，轮廓可能中心在屏幕外但边还在屏内）、地名、
       // 任务点、锁、Boss、开关这些数量少（几十个），而且外部逻辑会按 `m._el` 找它们
       // （验收脚本点钥匙图标就是走这条）—— 裁掉会让它们"看不见也点不着"。
-      if (!m.outline && String(m.group || '').startsWith('loot:')) {
+      if (!m.outline && !m.searchRadius && (this.scene || String(m.group || '').startsWith('loot:'))) {
         const rw = this._rect ? this._rect.width : 0;
         const rh = this._rect ? this._rect.height : 0;
         if (rw && rh && (s.x < -100 || s.y < -100 || s.x > rw + 100 || s.y > rh + 100)) continue;
@@ -3148,10 +3208,25 @@ export class MapView {
       if (highlight?.status) el.setAttribute('data-raid-extract', highlight.status);
       if (highlight?.owners?.length) el.setAttribute('data-extract-highlight', highlight.team ? 'team' : 'members');
       // 撤离点区域轮廓
+      if (m.group === 'fieldHoliday' && m.searchRadius > 0) {
+        const searchArea = document.createElementNS(ns(), 'path');
+        const pts = Array.from({length:48}, (_,i) => {
+          const a = i*Math.PI/24;
+          const p = this.proj.project(m.x+m.searchRadius*Math.cos(a),m.z+m.searchRadius*Math.sin(a));
+          const q = this.#worldToScreen(p.x,p.y,m.y);
+          return (q.x-s.x) + ',' + (q.y-s.y);
+        });
+        searchArea.setAttribute('d','M'+pts.join('L')+'Z');
+        searchArea.setAttribute('fill','none');
+        searchArea.setAttribute('stroke',m.color);
+        searchArea.setAttribute('stroke-dasharray','5 4');
+        searchArea.setAttribute('pointer-events','none');
+        el.appendChild(searchArea);
+      }
       if (m.outline && m.group.startsWith('extract')) {
         const pts = m.outline.map((q) => {
           const pr = this.proj.project(q.x, q.z);
-          const so = this.#worldToScreen(pr.x, pr.y);
+          const so = this.#worldToScreen(pr.x, pr.y, m.y);
           return `${so.x},${so.y}`;
         }).join(' ');
         const poly = document.createElementNS(ns(), 'polygon');
@@ -3301,10 +3376,10 @@ export class MapView {
         ring.setAttribute('r', String(iconSize / 2 + 8));
         el.appendChild(ring);
       }
-      if (m.callout || m.landmarkKey) el.aquaMarker = m;
+      el.aquaMarker = m;
       el.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (!this.drawMode) this.onMarkerClick?.(m);
+        if (!this.#pickingTool(e)) this.onMarkerClick?.(m);
       });
       // 任务点（quest:zone / quest:spot / 队友勾的任务 quest:peer:*）走高优先级层
       const isQuestMark = String(m.group || '').startsWith('quest:');
@@ -3381,7 +3456,7 @@ export class MapView {
     // 每帧从头播，圆圈看起来就在乱跳（交接文档 J 段的根因 1）
     for (const { pin: p, node } of this.storyPinNodes || []) {
       const px = this.proj.project(p.x, p.z);
-      const s = this.#worldToScreen(px.x, px.y);
+      const s = this.#worldToScreen(px.x, px.y, p.y);
       node.setAttribute('transform', `translate(${s.x} ${s.y})`);
     }
   }
@@ -3389,7 +3464,7 @@ export class MapView {
   #buildStoryPin(pin) {
     const g = document.createElementNS(ns(), 'g');
     const px = this.proj.project(pin.x, pin.z);
-    const s = this.#worldToScreen(px.x, px.y);
+    const s = this.#worldToScreen(px.x, px.y, pin.y);
     g.setAttribute('transform', `translate(${s.x} ${s.y})`);
     g.setAttribute('class', 'story-pin');
     const halo = document.createElementNS(ns(), 'circle');
@@ -3424,7 +3499,7 @@ export class MapView {
     const raw = pin && Array.isArray(pin.path) ? pin.path : (pin ? [pin] : []);
     return raw
       .filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.z))
-      .map((p) => ({ x: Number(p.x), z: Number(p.z) }))
+      .map((p) => ({ x: Number(p.x), z: Number(p.z), ...(Number.isFinite(p.y) ? {y:p.y} : {}) }))
       .slice(-RIGHT_PIN_MAX);
   }
 
@@ -3449,11 +3524,11 @@ export class MapView {
     const z = Number(pin && pin.z);
     if (!Number.isFinite(x) || !Number.isFinite(z)) return this.rightPin;
     const path = this.rightPin && Array.isArray(this.rightPin.path)
-      ? this.rightPin.path.map((p) => ({ x: p.x, z: p.z }))
+      ? this.rightPin.path.map((p) => ({ ...p }))
       : [];
     const last = path[path.length - 1];
     if (last && Math.hypot(last.x - x, last.z - z) < 1) return this.rightPin;
-    path.push({ x, z });
+    path.push({ x, z, ...(Number.isFinite(pin.y) ? { y:pin.y } : {}) });
     return this.setRightPin({ path });
   }
 
@@ -3552,7 +3627,7 @@ export class MapView {
     if (this.rightPinPathLine) {
       const pts = path.map((p) => {
         const q = this.proj.project(p.x, p.z);
-        const s = this.#worldToScreen(q.x, q.y);
+        const s = this.#worldToScreen(q.x, q.y, p.y);
         return `${s.x},${s.y}`;
       });
       if (pts.length >= 2) {
@@ -3567,7 +3642,7 @@ export class MapView {
       const a = pp ? this.#worldToScreen(pp.x, pp.y) : null;
       const nearest = this.#nearestRightPin(path);
       const q = nearest && this.proj ? this.proj.project(nearest.x, nearest.z) : null;
-      const b = q ? this.#worldToScreen(q.x, q.y) : null;
+      const b = q ? this.#worldToScreen(q.x, q.y, nearest.y) : null;
       if (a && b) {
         this.rightPinLine.setAttribute('x1', String(a.x));
         this.rightPinLine.setAttribute('y1', String(a.y));
@@ -3584,7 +3659,7 @@ export class MapView {
       const p = path[i];
       if (!p) continue;
       const px = this.proj.project(p.x, p.z);
-      const s = this.#worldToScreen(px.x, px.y);
+      const s = this.#worldToScreen(px.x, px.y, p.y);
       this.rightPinNodes[i].setAttribute('transform', `translate(${s.x} ${s.y})`);
     }
   }
@@ -3703,12 +3778,12 @@ export class MapView {
     const parts = this.keyLinkParts;
     if (!parts) return;
     const p0 = this.proj.project(parts.from.x, parts.from.z);
-    const s0 = this.#worldToScreen(p0.x, p0.y);
+    const s0 = this.#worldToScreen(p0.x, p0.y, parts.from.y);
     parts.door.setAttribute('cx', String(s0.x));
     parts.door.setAttribute('cy', String(s0.y));
     for (const it of parts.items) {
       const p = this.proj.project(it.to.x, it.to.z);
-      const s = this.#worldToScreen(p.x, p.y);
+      const s = this.#worldToScreen(p.x, p.y, it.to.y);
       it.line.setAttribute('x1', String(s0.x));
       it.line.setAttribute('y1', String(s0.y));
       it.line.setAttribute('x2', String(s.x));
@@ -3786,10 +3861,10 @@ export class MapView {
     const parts = this.switchLinkParts;
     if (!parts) return;
     const p0 = this.proj.project(parts.from.x, parts.from.z);
-    const s0 = this.#worldToScreen(p0.x, p0.y);
+    const s0 = this.#worldToScreen(p0.x, p0.y, parts.from.y);
     for (const it of parts.items) {
       const p1 = this.proj.project(it.to.x, it.to.z);
-      const s1 = this.#worldToScreen(p1.x, p1.y);
+      const s1 = this.#worldToScreen(p1.x, p1.y, it.to.y);
       it.line.setAttribute('x1', String(s0.x));
       it.line.setAttribute('y1', String(s0.y));
       it.line.setAttribute('x2', String(s1.x));
@@ -3813,7 +3888,7 @@ export class MapView {
       const key = routeFloorKey(this.detail, point);
       const floor = key === '__base__' ? this.baseLayer ?? null : key;
       const projected = this.proj.project(point.x, point.z);
-      const screen = this.#worldToScreen(projected.x, projected.y);
+      const screen = this.#worldToScreen(projected.x, projected.y, point.y);
       return Number.isFinite(screen.x) && Number.isFinite(screen.y)
         ? { ...screen, otherFloor: key != null && floor !== activeFloor } : null;
     });
@@ -3866,7 +3941,7 @@ export class MapView {
     const points = this.measureCursor ? [...this.measurePoints, this.measureCursor] : this.measurePoints;
     const pts = points.map((p) => {
       const px = this.proj.project(p.x, p.z);
-      return this.#worldToScreen(px.x, px.y);
+      return this.#worldToScreen(px.x, px.y, p.y);
     });
     const { total } = distances(points);
     if (pts.length >= 2) {
@@ -4246,11 +4321,14 @@ export class MapView {
       const label = e.name ? globalThis.AquaDisplayNames.locationName(detail.id, e.name, this.communityNames, transit) : transit;
       if (q) push('transit', q.x, q.z, q.y, label, { dashed: true, shortLabel: label, wikiDetails: e.wikiDetails });
     }
+    for (const { x, y, z, name } of this.atlasContainers || []) {
+      push('atlasContainer', x, z, y, name, { fieldGuide: 'Tarkov Loot Map · SPT 容器点位，实际战局可能不同。' });
+    }
     // 旧快照可能带有个人踏勘记录。公开图层只取确认的节日树，不透传路线或个人提示。
-    for (const { kind, name, position, guide } of detail.fieldNotes || []) {
+    for (const { kind, name, position, guide, radius } of detail.fieldNotes || []) {
       if (kind !== 'holiday') continue;
       const { x, y, z } = position;
-      push('fieldHoliday', x, z, y, name, { fieldGuide: guide });
+      push('fieldHoliday', x, z, y, name, { fieldGuide: guide, searchRadius: radius });
     }
     const bossSpawns = detail.bosses?.length || detail.wikiBossRanges?.length ? resolveBossSpawns(detail) : [];
     const bossGuides = new Set(bossSpawns.map(spawn => spawn.guide).filter(Boolean));
@@ -4598,7 +4676,7 @@ export class MapView {
     });
 
     // 6) 物资箱 · 散落物资
-    const loot = [];
+    const loot = [entry('atlasContainer')].filter(Boolean);
     for (const key of Object.keys(counts)) {
       if (!key.startsWith('loot:')) continue;
       const name = key.slice(5);

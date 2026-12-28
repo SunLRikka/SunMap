@@ -60,7 +60,7 @@ test('公开图层只收录圣诞树，图例使用树形图标，旧记录不�
   const { view } = await fixture(t);
   maps.load(require('node:path').join(root, 'maps-dump.json'));
   const entries = Object.values(require('../data/field-notes.json').maps);
-  assert.equal(entries.length, 2);
+  assert.equal(entries.length, 5);
   for (const entry of entries) {
     assert.deepEqual(Object.keys(entry), ['fieldNotes']);
     assert.ok(entry.fieldNotes.every(n => n.kind === 'holiday' && !n.trail));
@@ -77,7 +77,13 @@ test('公开图层只收录圣诞树，图例使用树形图标，旧记录不�
     assert.match(tree.fieldGuide, key === 'woods' ? /浮桥.*红色集装箱/ : /蓝色围墙/);
     assert.ok(require('node:fs').existsSync(require('node:path').join(root,'icons',group.items[0].icon)));
   }
-  assert.equal(maps.getByKey('customs').fieldNotes, undefined);
+  for (const key of ['customs', 'shoreline', 'reserve']) {
+    const [area] = maps.getByKey(key).fieldNotes;
+    assert.match(area.name, /搜索区/);
+    assert.match(area.guide, /待实测/);
+    assert.ok(area.radius >= 20 && area.radius <= 50);
+    assert.ok([area.position.x, area.position.y, area.position.z].every(Number.isFinite));
+  }
   assert.equal(maps.getByKey('woods').fieldHints, undefined);
 });
 

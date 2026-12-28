@@ -51,8 +51,9 @@
       </div>
       <span id="floor-hint" class="floor-hint hidden"></span>
       <span id="render-mode-switch" class="render-mode hidden">
-        <button type="button" id="rm-sat" title="卫星图：原站的瓦片底图">卫星图</button>
+        <button type="button" id="rm-sat" title="卫星图 · 优先加载高清图源，离线可用本地底图">卫星图</button>
         <button type="button" id="rm-svg" title="抽象图：矢量地图（默认）">抽象图</button>
+        <button type="button" id="rm-3d" title="按需读取 Tarkov Loot Map 立体模型">3D</button>
       </span>
       <label>地图
         <select id="map-select"></select>
@@ -66,12 +67,13 @@
       <button id="btn-mini" class="toggle" title="显示/隐藏圆形小地图">小地图雷达</button>
       <button id="btn-legend" class="toggle active" title="标记点图例，可配置图钉显示">图例</button>
       <button id="btn-quests" class="toggle active" title="查看日志同步的任务、搜索目标或手动补记">任务栏</button>
-      <button id="btn-measure" class="toggle" title="尺子 · 左键取两点，右键落定，Esc 清除">尺子</button>
+      <button id="btn-measure" class="toggle" title="尺子 · 从玩家测距，未定位时手选两点。右键落定，Esc 清除">尺子</button>
+      <select id="ruler-mode" aria-label="测距起点" title="尺子起点"><option value="player">从我</option><option value="manual">两点</option></select>
       <button id="btn-draw" class="toggle" type="button" aria-expanded="false" aria-controls="anno-bar">画板</button>
       <button id="btn-route" class="toggle" aria-pressed="false" title="按直线距离排序本图任务点">规划顺路路线</button>
       <select id="route-leader" aria-label="顺路路线队长与跟随设置" hidden></select>
       <button id="btn-import" title="从本地截图文件导入位置">导入截图</button>
-      <button id="btn-map-callout" type="button" aria-pressed="false" title="在地图上点击位置添加本地报点">＋报点</button>
+      <button id="btn-map-callout" type="button" aria-pressed="false" title="点此后左键选位置或已有地名，右键取消">自定义地名</button>
       <button id="btn-stash" title="查看已录入的库存、推荐卖出和容器位置">仓库</button>
       <button id="btn-library" title="离线资料：物品与价格、弹药、藏身处、BOSS">资料库</button>
       <button id="btn-settings" title="高级设置">设置</button>
@@ -157,6 +159,14 @@
   </div>
   <div id="workarea" class="workarea">
     <main id="map-root">
+      <div id="atlas-controls" hidden>
+        <span title="左键拖动平移 · 右键拖动旋转和俯仰 · 滚轮缩放 · R 复位">3D · 右拖旋转</span>
+        <label>剖切 <input type="range" step="0.5" aria-label="剖切高度"><span data-ceiling>完整</span></label>
+        <button type="button" data-reset title="复位视角 (R)">复位</button>
+        <button type="button" data-retry title="重试未加载区块">重试</button>
+        <output></output>
+      </div>
+      <output id="atlas-notice" hidden></output>
       <div id="empty-hint">
         <p>等待游戏日志...</p>
         <p class="sub">启动游戏后会自动识别你所在的图；局内按 <b>游戏截图键</b> 即可在图上定位</p>
@@ -288,6 +298,8 @@
       <div class="legend-head">
         <span title="左侧勾选切换显示，Aa 切换文字。图钉依次切换强显、优先、普通。">标记点图例</span>
         <div class="legend-actions">
+          <button id="legend-scale-all" class="legend-zoom" title="统一调整本图图例大小，玩家与队友位置独立设置">1x</button>
+          <button id="legend-scale-reset" title="重置全部图例倍率">重置</button>
           <button id="legend-all" title="所有大类全部显示">全开</button>
           <button id="legend-none" title="所有大类全部隐藏">全关</button>
         </div>
@@ -327,10 +339,7 @@
     <span id="st-exfil">最近撤离: -</span>
   </aside>
 
-  <div id="callout-menu" popover aria-label="地图报点">
-    <button type="button" id="callout-menu-add">添加自定义地名</button>
-    <button type="button" id="callout-menu-pin" hidden>撤销上一临时标点</button>
-  </div>
+
   <dialog id="callout-dialog">
     <form class="settings-form" id="callout-form">
       <h2>地图报点</h2>
@@ -670,6 +679,21 @@
             </details>
             <label class="row row-check"><input type="checkbox" id="set-pve-coop-extracts" /> PvE 模式下显示合作撤离点</label>
             <label class="row row-check"><input type="checkbox" id="set-sniper-normal" /> 狙击手 Scav 始终按当前楼层样式显示</label>
+            <details class="atlas-options">
+              <summary>3D 地图与高清卫星图</summary>
+              <label class="row"><input type="checkbox" id="set-default-3d" /> 打开地图时默认进入 3D</label>
+              <label class="row"><input type="checkbox" id="set-keep-3d" /> 切回 2D 时保留本图模型</label>
+              <label class="row"><input type="checkbox" id="set-whole-3d" /> 进入 3D 后加载整张地图（高内存和显存占用）</label>
+              <label class="row"><input type="checkbox" id="set-atlas-satellite" /> 卫星图优先使用高清图源</label>
+              <label class="row"><input type="checkbox" id="set-atlas-containers" /> 补充 Tarkov Loot Map 容器点位</label>
+              <p class="hint">图源为 Tarkov Loot Map。首次使用联网，按需缓存到本机，最多 1.5 GiB。默认只载入附近区块，切离 3D 后释放。整图可能下载数百 MB，换地图仍释放。</p>
+            </details>
+            <details class="atlas-options">
+              <summary>测距环 · 以玩家为中心</summary>
+              <label class="row"><input type="checkbox" id="set-range-rings" /> 定位后显示测距环</label>
+              <label class="row">间隔（米）<input type="number" id="set-range-step" min="10" max="1000" /></label>
+              <label class="row">最远（米）<input type="number" id="set-range-max" min="10" max="3000" /></label>
+            </details>
             <label class="row"><input type="checkbox" id="set-auto-floor" /> 按玩家高度切换楼层</label>
             <label class="row">地图透明度 <input type="range" id="set-map-opacity" min="0.2" max="1" step="0.05" /></label>
             <label class="row">任务区域透明度 <input type="range" id="set-quest-opacity" min="0.05" max="0.6" step="0.01" /></label>

@@ -130,6 +130,9 @@ const state = {
 
 // 每张地图各自记住缩放倍率：切回哪张图就用那张图上次的倍率（见 common/map-scale-store.js）。
 // 只给主窗口 —— 雷达的缩放由半径决定，切图后由 minimap.js#centerOnMap 重设。
+import { atlasId } from './common/atlas-math.js';
+import { atlasMode } from './common/atlas-mode.js';
+import { ringDistances, batchScales } from './common/map-tools.js';
 const view = new MapView($('#map-root'), { scaleStore: createScaleStore(window.localStorage) });
 const calloutUI = bindMapCallouts({
   view,
@@ -144,6 +147,7 @@ view.onRightPinChange = (pin) => {
   if (applyingRemotePin) return;
   try { api.setRightPin(pin); } catch {}
 };
+const atlas = atlasMode(view, () => state.cfg || {}, syncRenderModeSwitch, renderLegend, renderFloorPicker);
 window.__view = view; // 可视化自检用
 
 // 卡顿探针（渲染层）：一次长任务会把这一侧的事件循环占住，鼠标键盘同样会"失灵一下"。
@@ -561,6 +565,14 @@ async function init() {
   }
 
   // 操作指引放在按钮上，地图只显示一处测距读数。
+  $('#ruler-mode').addEventListener('change', e => {
+    const rulerMode = e.target.value;
+    state.cfg.rulerMode = rulerMode;
+    syncMapTools();
+    if (view.measureMode) view.setMeasureMode(true);
+    api.setConfig({ rulerMode }).catch(() => {});
+  });
+  syncMapTools();
   view.onMeasureModeChange = on => $('#btn-measure').classList.toggle('active', on);
   onToggle('#btn-measure', () => view.setMeasureMode(!view.measureMode));
   // 标记点击 -> 信息卡片
@@ -908,6 +920,26 @@ function renderLegend() {
       ? { ...g, items: (g.items || []).filter((it) => it.id !== 'labelUpper') }
       : g))
     .filter((g) => (g.items || []).length > 0);
+  const setScales = scales => {
+    state.cfg.markerGroupScales = scales;
+    view.setMarkerGroupScales(scales);
+    api.setConfig({ markerGroupScales: scales }).catch(() => {});
+    renderLegend();
+  };
+  const batchButton = (btn, items) => {
+    const keys = items.filter(it => it.id !== 'player' && !it.id.startsWith('peer:pos:'));
+    btn.hidden = !keys.length;
+    const factors = new Set(keys.map(it => view.markerGroupScale(it.id)));
+    const factor = factors.size === 1 ? [...factors][0] : null;
+    btn.textContent = factor == null ? '混合' : factor + 'x';
+    btn.classList.toggle('on', factor !== 1);
+    const next = factor == null ? 2 : SCALE_STEPS[(SCALE_STEPS.indexOf(factor)+1)%SCALE_STEPS.length];
+    btn.title = '批量调整图标至 ' + next + 'x，玩家和队友位置独立设置';
+    btn.onclick = () => setScales(batchScales(state.cfg.markerGroupScales,keys,next));
+  };
+  const all = legend.flatMap(g => g.items);
+  batchButton($('#legend-scale-all'),all);
+  $('#legend-scale-reset').onclick = () => setScales({});
   refreshLegendNavigation?.(legend);
   body.innerHTML = '';
   // 一次性插入：原来每个 section 都 appendChild 到 body，二三十个组就是二三十次
@@ -934,6 +966,11 @@ function renderLegend() {
         <span class="legend-text-glyph">Aa</span>
       </label>`;
     head.querySelector('.legend-group-name').textContent = group.label;
+    const batch = document.createElement('button');
+    batch.type = 'button';
+    batch.className = 'legend-zoom';
+    batchButton(batch,group.items);
+    head.appendChild(batch);
     const box = head.querySelector('.legend-group-box');
     const caret = head.querySelector('.legend-caret');
     const countEl = head.querySelector('.legend-count');
@@ -1079,6 +1116,8 @@ function renderLegend() {
         api.setConfig({ markerGroupScales: scales }).catch(() => {});
         zoomBtn.textContent = next + 'x';
         zoomBtn.classList.toggle('on', next !== 1);
+        batchButton(batch,group.items);
+        batchButton($('#legend-scale-all'),all);
       });
       row.appendChild(zoomBtn);
       row.querySelector('input').addEventListener('change', (e) => {
@@ -1481,6 +1520,14 @@ function openSettings() {
   paintExtractPreferences(document, c);
   $('#set-pve-coop-extracts').checked = c.showPveCoopExtracts === true;
   $('#set-sniper-normal').checked = c.sniperScavNormal === true;
+  $('#set-default-3d').checked = c.default3D === true;
+  $('#set-keep-3d').checked = c.keep3D === true;
+  $('#set-whole-3d').checked = c.whole3D === true;
+  $('#set-atlas-satellite').checked = c.atlasSatellite !== false;
+  $('#set-atlas-containers').checked = c.atlasContainers === true;
+  $('#set-range-rings').checked = c.rangeRings === true;
+  $('#set-range-step').value = c.rangeStep ?? 50;
+  $('#set-range-max').value = c.rangeMax ?? 800;
   $('#set-auto-floor').checked = c.autoFloor !== false;
   $('#set-task-colors').checked = quest.ui.taskColors === true;
   $('#set-game-mode').value = ['auto', 'regular', 'pve', 'pvps'].includes(c.gameMode) ? c.gameMode : 'auto';
@@ -1890,9 +1937,19 @@ function syncCarryPreferences() {
   }
 }
 
+function syncMapTools() {
+  const c = state.cfg || {};
+  view.rulerMode = c.rulerMode === 'manual' ? 'manual' : 'player';
+  $('#ruler-mode').value = view.rulerMode;
+  view.ranges = c.rangeRings === true ? ringDistances(c.rangeStep,c.rangeMax) : null;
+  view.invalidate();
+}
+
 function applyPatchToViews(patch) {
-  if ('showOperations' in patch) $('#quest-operations').hidden = patch.showOperations !== true;
   if (!patch) return;
+  atlas.settings(patch);
+  if (['rulerMode','rangeRings','rangeStep','rangeMax'].some(k => k in patch)) syncMapTools();
+  if ('showOperations' in patch) $('#quest-operations').hidden = patch.showOperations !== true;
   if ('extractPreferences' in patch) paintExtractPreferences(document, state.cfg);
   if ('showPveCoopExtracts' in patch) $('#set-pve-coop-extracts').checked = patch.showPveCoopExtracts === true;
   if (patch.carryReminder === false) $('#carry-check').close();
@@ -2905,7 +2962,8 @@ async function applyMainState(s) {
     }
     if ($('#settings-dialog').open) paintGuideKeys(s.config);
     const displayPatch = {};
-    for (const key of ['sniperScavNormal', 'markerPins', 'mascotBoss', 'mascotBossUnlocked', 'mascotPaused', 'mascotCompanions',
+    for (const key of ['default3D','whole3D','keep3D','atlasSatellite','atlasContainers','rulerMode','rangeRings','rangeStep','rangeMax',
+      'sniperScavNormal', 'markerPins', 'mascotBoss', 'mascotBossUnlocked', 'mascotPaused', 'mascotCompanions',
       'mascotHealth', 'mascotTreasure', 'mascotHealthCooldownMinutes', 'mascotHealthStatuses',
       'showTrader', 'bossAreas', 'miniSpawnGuide', 'miniSpawnRadius', 'keyHighlightSec', 'raidShotWindowSec',
       'nearbyGuideSizeB', 'nearbyGuidePositionB', 'nearbyGuideXB', 'nearbyGuideYB',
@@ -3310,7 +3368,8 @@ function loadMapsDump() {
   return mapsDumpPromise;
 }
 
-async function loadMapDetail(entry, mapKey) {
+let baseSwitch = 0;
+async function loadMapDetail(entry, mapKey, switching = 0) {
   try {
     const json = await loadMapsDump();
     const detail = json.maps.map((m) => m.detail).find((d) => d.id === entry?.id)
@@ -3325,7 +3384,12 @@ async function loadMapDetail(entry, mapKey) {
     const meta = entry || state.maps.find((m) => m.key === detail.key) || null;
     // 快速 A → B → A 时，B 的 SVG 可能最后才回来，不能再覆盖当前地图和路线。
     if (lastMainState?.mapId && lastMainState.mapId !== detail.id) return null;
+    if (switching && switching !== baseSwitch) return null;
+    const previous = switching && view.detail?.id === detail.id ? view.getViewport() : null;
+    atlas.before(detail);
     await view.setMap(detail, svgText, { tileDirs: meta?.tiles || null });
+    if (switching && switching !== baseSwitch) return null;
+    if (previous) view.setViewport(previous);
     calloutUI.sync();
     if (!BIGMAP) void refreshGoonStatus(detail.key);
     // 地图真画出来了：撤掉"正在加载…"兜底（用户 2026-11-25 的黑屏保护）
@@ -3338,13 +3402,14 @@ async function loadMapDetail(entry, mapKey) {
       svg: !!svgText,
       tiles: !!(meta && meta.tiles && Object.keys(meta.tiles).length),
     };
+    atlas.loaded(detail);
     syncRenderModeSwitch();
     // 楼层选择器 + 「卫星图只有一层」提示，在这里统一刷（用户 2026-11-25）：
     // 以前只有"切地图"那条路径刷，切换卫星图/抽象图走的是同一个 loadMapDetail 却没有
     // 回调刷新，所以提示永远不出现。
     renderFloorPicker();
     // 换图就把上一张图的剧情图钉清掉：它存的是世界坐标，留在新图上会指到莫名其妙的地方
-    view.clearStoryPin();
+    if (!previous) view.clearStoryPin();
     // 换图后上一次手动选的层未必存在（海关的 3 层到灯塔就没有）—— 没有就回"自动"
     if (view.floor !== 'auto' && !(view.floors || []).some((l) => l.key === view.floor)) view.setFloor('auto');
     // 赛季文件刷点按当前地图 id 注入（无刷点的地图自动为空）
@@ -3548,7 +3613,7 @@ function showInfoCard(m, preInfo) {
     ${dist != null ? `<div class="row">距你: ${dist.toFixed(0)} 米</div>` : ''}
     ${extra}
     ${m.keyId ? '<div id="key-acq" class="key-acq"><div class="row muted">正在查这把钥匙的获取方式…</div></div>' : ''}
-    ${m.fieldGuide ? `<div class="row"><b>寻找装饰球</b>　${escapeHtml(m.fieldGuide)}</div>`
+    ${m.fieldGuide ? `<div class="row"><b>${m.group === 'atlasContainer' ? '数据来源' : '寻找装饰球'}</b>　${escapeHtml(m.fieldGuide)}</div>`
       : m.keyId ? '' : `<div class="row">${escapeHtml(m.label)}</div>`}`;
   if (isRoutePoint(m) && fixedLegendGroup(m.group)) {
     const directions = document.createElement('div');
@@ -4332,23 +4397,27 @@ if (BIGMAP) {
 }
 
 /**
- * 卫星图/抽象图切换（用户 2026-11-24）。
- * 只有「有 SVG 且有本地瓦片」的图才显示 —— 实验室/迷宫这种只有一套底图的自动不显示。
+ * 本地底图与可用的在线图源共同决定选项。活动图不套用同名地图的模型。
  */
 function syncRenderModeSwitch() {
   const box = $('#render-mode-switch');
   if (!box) return;
-  const detail = state.detail || {};
+  const detail = view.detail || state.detail || {};
   const entry = (state.maps || []).find((m) => (m.id && m.id === detail.id) || (m.key && m.key === detail.key)) || null;
   const avail = state.renderAvail || null;
   const hasSvg = avail ? avail.svg
     : (entry && entry.hasSvg !== undefined ? !!entry.hasSvg : !!detail.svgPath);
   const hasTiles = avail ? avail.tiles
     : !!(entry && entry.tiles && Object.keys(entry.tiles).length);
-  const show = hasSvg && hasTiles;
+  const supported = !!atlasId(detail);
+  const show = supported || (hasSvg && hasTiles);
+  $('#rm-3d').hidden = !supported;
+  $('#rm-sat').disabled = !hasTiles && !(supported && state.cfg?.atlasSatellite !== false);
+  $('#rm-svg').disabled = !hasSvg;
   box.classList.toggle('hidden', !show);
   if (!show) return;
-  const mode = (state.cfg && state.cfg.mapRenderMode === 'tiles') ? 'tiles' : 'svg';
+  const mode = atlas.mode || (state.cfg?.mapRenderMode === 'tiles' ? 'tiles' : 'svg');
+  $('#rm-3d').classList.toggle('on', mode === '3d');
   $('#rm-sat')?.classList.toggle('on', mode === 'tiles');
   const abstract = $('#rm-svg');
   abstract?.classList.toggle('on', mode === 'svg');
@@ -4359,9 +4428,15 @@ function syncRenderModeSwitch() {
 
 /** 切底图：写配置 + 立刻重设一次（不用等下一次广播） */
 function setRenderMode(mode) {
+  if (mode === '3d' && atlas.mode === mode) return;
+  const request = ++baseSwitch;
+  if (mode === '3d') { void atlas.show(mode); return; }
+  const sameBase = view.renderMode === mode || (!view.tiles && mode === 'svg') || (view.tiles && mode === 'tiles');
   try { api.setConfig({ mapRenderMode: mode }); } catch {}
   if (state.cfg) state.cfg.mapRenderMode = mode;
   view.renderMode = mode;
+  if (sameBase) { void atlas.show(mode); return; }
+  atlas.prepare2D(mode);
   // 必须走 loadMapDetail：它会重新取 SVG 文本 + 主进程扫盘的 tileDirs。
   // 之前直接 view.setMap(detail, null, {}) —— svg 传 null、tileDirs 传空对象，
   // 两条底图路径都拿不到东西，地图直接空白（用户 2026-11-24 报的问题）。
@@ -4369,9 +4444,10 @@ function setRenderMode(mode) {
   // 先回到"自动"，免得停在一个两边都不存在的层上，地图看起来是空的（用户 2026-11-24）。
   try { view.setFloor('auto'); api.setFloor('auto'); } catch {}
   const key = (state.detail && (state.detail.key || state.detail.id)) || null;
-  if (key) { loadMapDetail(null, key).catch(() => {}); }
+  if (key) { loadMapDetail(state.maps.find(m => m.id === view.detail?.id), key, request).catch(() => {}); }
   syncRenderModeSwitch();
 }
+$('#rm-3d')?.addEventListener('click', () => setRenderMode('3d'));
 $('#rm-sat')?.addEventListener('click', () => setRenderMode('tiles'));
 $('#rm-svg')?.addEventListener('click', () => setRenderMode('svg'));
 

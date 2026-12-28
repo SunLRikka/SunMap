@@ -10,10 +10,9 @@ export function bindMapCallouts({ view, getRoom, showHostCallouts, send }) {
   const remove = get('callout-delete');
   const share = get('callout-share');
   const unshare = get('callout-unshare');
-  const menu = get('callout-menu');
   const pickHint = document.createElement('span');
   pickHint.className = 'callout-pick-hint';
-  pickHint.textContent = '左键报点 · 右键 / Esc 取消';
+  pickHint.textContent = '左键选择位置或地名 · 右键 / Esc 取消';
   pickHint.hidden = true;
   view.el.append(pickHint);
   view.el.addEventListener('mousemove', event => {
@@ -24,9 +23,6 @@ export function bindMapCallouts({ view, getRoom, showHostCallouts, send }) {
     pickHint.style.top = Math.max(0, Math.min(event.clientY - rect.top + 14, rect.height - pickHint.offsetHeight)) + 'px';
   });
   view.el.addEventListener('mouseleave', () => { pickHint.hidden = true; });
-  const contextAdd = get('callout-menu-add');
-  const contextPin = get('callout-menu-pin');
-  let context = null;
   let local = readLocalCallouts(localStorage);
   let editing = null;
   let loadedMap = null;
@@ -37,7 +33,7 @@ export function bindMapCallouts({ view, getRoom, showHostCallouts, send }) {
     view.el.classList.remove('callout-picking');
     button.setAttribute('aria-pressed', 'false');
     pickHint.hidden = true;
-    pickHint.textContent = '左键报点 · 右键 / Esc 取消';
+    pickHint.textContent = '左键选择位置或地名 · 右键 / Esc 取消';
   }
 
   view.onCalloutCancel = stopPicking;
@@ -64,7 +60,6 @@ export function bindMapCallouts({ view, getRoom, showHostCallouts, send }) {
   function sync(room = getRoom()) {
     const map = view.detail?.id;
     if (map !== loadedMap) {
-      menu.hidePopover();
       stopPicking();
       if (dialog.open) dialog.close();
       loadedMap = map;
@@ -140,15 +135,18 @@ export function bindMapCallouts({ view, getRoom, showHostCallouts, send }) {
   button.addEventListener('click', () => {
     if (view.onCalloutPoint) return stopPicking();
     if (!view.detail) return;
-    context = null;
-    menu.hidePopover();
     view.setDrawMode(null);
     view.setMeasureMode(false);
     view.cancelRouteStartPick('callout');
-    view.onCalloutPoint = point => {
+    view.onCalloutPoint = (point, marker) => {
       if (!point) {
         pickHint.textContent = '请点当前楼层内 · 右键 / Esc 取消';
         return;
+      }
+      if (marker?.callout && (!marker.landmarkKey || marker.callout.origin === 'local' || roomCalloutScope(getRoom()))) return edit(marker.callout);
+      if (marker?.landmarkKey) {
+        const target = marker.landmarkKey;
+        return edit({ ...point, target, id: point.map.slice(0, 22) + '-' + target, name: marker.defaultName, origin: 'new' });
       }
       edit({ ...point, id: crypto.randomUUID(), origin: 'new' });
     };
@@ -156,35 +154,6 @@ export function bindMapCallouts({ view, getRoom, showHostCallouts, send }) {
     button.blur();
     view.el.classList.add('callout-picking');
   });
-  view.onCalloutContext = value => {
-    const { point, marker, x, y, hasPin } = value;
-    if (!point && !hasPin) return;
-    stopPicking();
-    context = value;
-    contextAdd.hidden = !point;
-    contextAdd.textContent = marker?.landmarkKey ? '自定义别名' : marker?.callout ? '编辑报点' : '添加自定义地名';
-    contextPin.hidden = !hasPin;
-    menu.style.left = `${x}px`;
-    menu.style.top = `${y}px`;
-    menu.showPopover();
-    const bounds = menu.getBoundingClientRect();
-    menu.style.left = `${Math.max(0, Math.min(x, innerWidth - bounds.width))}px`;
-    menu.style.top = `max(var(--dialog-top), ${Math.min(y, innerHeight - bounds.height)}px)`;
-    (point ? contextAdd : contextPin).focus();
-  };
-  contextAdd.addEventListener('click', () => {
-    const { point, marker } = context || {};
-    menu.hidePopover();
-    if (!point) return;
-    if (marker?.callout && (!marker.landmarkKey || marker.callout.origin === 'local' || roomCalloutScope(getRoom()))) return edit(marker.callout);
-    if (marker?.landmarkKey) {
-      const target = marker.landmarkKey;
-      return edit({ ...point, target, id: `${point.map.slice(0, 22)}-${target}`,
-        name: marker.defaultName, origin: 'new' });
-    }
-    edit({ ...point, id: crypto.randomUUID(), origin: 'new' });
-  });
-  contextPin.addEventListener('click', () => { menu.hidePopover(); view.popRightPin(); });
   window.addEventListener('keydown', e => {
     if (e.key === 'Escape' && view.onCalloutPoint) stopPicking();
   });

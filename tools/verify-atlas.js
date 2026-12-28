@@ -1,0 +1,185 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { launchReady } = require('./lib/spawn-electron');
+const { evaluate, waitFor, sleep } = require('./lib/cdp');
+const { makeProfile } = require('./lib/suite');
+const { nextFreePort } = require('./verify-all');
+
+async function run() {
+  const profile = makeProfile('atlas-', { gameInputSetupDone:true, gameImeGuard:false,
+    miniVisible:false, autoShowMap:false, autoUpdateCheck:false, goonAlert:false, minimizeToTray:false });
+  const live = process.argv.includes('--live-atlas');
+  let app, ev;
+  try {
+    const port = Number(process.argv.find(a=>a.startsWith('--port='))?.split('=')[1]) || 9488;
+    const result = await launchReady({ port:await nextFreePort(port),userData:profile.userData,
+      logFile:profile.path('electron.log'), match:t=>t.url==='app://renderer/map.html' });
+    app = result.app;
+    ev = expr => evaluate(result.target.webSocketDebuggerUrl,expr);
+    const ready = async (expr,ms=12000) => assert.ok(await waitFor(async()=>!!await ev(expr),ms,100),expr);
+    await ready('!!window.__settings');
+    assert.equal(await ev('api.getConfig().then(c=>c.logsPath)'),profile.logs);
+    const woods = require('../data/maps-dump.json').maps.find(m=>m.detail.key==='woods').detail.id;
+    await ev('api.gotoMap({id:'+JSON.stringify(woods)+'})');
+    await ready('window.__view?.detail?.key==="woods"');
+    await ev("window.el=s=>document.querySelector(s);window.v=__view;window.tap=(button,type,x=0,y=0,buttons=0)=>{const r=v.el.getBoundingClientRect();v.el.dispatchEvent(new MouseEvent(type,{button,buttons,clientX:r.left+r.width/2+x,clientY:r.top+r.height/2+y,bubbles:true}))};window.hit=()=>{tap(0,'mousedown',20);tap(0,'mouseup',20)}");
+    assert.equal(await ev("!!el('.atlas-canvas') || !!el('#range-rings')"),false);
+    await ev("v.setPlayer({x:-45,y:0,z:-45});el('#btn-measure').click();hit()");
+    assert.equal(await ev("v.measurePoints.length === 2 && v.measurePoints[0].x === -45"),true);
+    await ev("el('#ruler-mode').value='manual';el('#ruler-mode').dispatchEvent(new Event('change'));hit()");
+    assert.equal(await ev("v.measurePoints.length"),1);
+    await ev("hit();v.setMeasureMode(false);tap(2,'mousedown');tap(2,'mouseup');el('#btn-map-callout').click();hit()");
+    assert.equal(await ev("el('#callout-dialog').open"),true);
+    await ev("el('#callout-dialog').close();el('#legend-scale-all').click()");
+    assert.equal(await ev("v.markerGroupScale('fieldHoliday')"),2);
+    await ev("el('#legend-scale-reset').click();api.setConfig({rangeRings:true})");
+    assert.equal(await ev("v.markerGroupScale('fieldHoliday')"),1);
+    await ready("v.ranges?.length===16");
+    await ev("v.setPlayer({x:-45,y:0,z:-45})");
+    await ready("el('#range-rings')?.querySelectorAll('circle').length===16");
+    await ev("el('#rm-3d').click();el('#rm-svg').click()");
+    await sleep(250);
+    assert.equal(await ev("!!v.scene || !!el('.atlas-canvas')"),false);
+    console.log('PASS 2D、测距环、尺子、地名、批量倍率及快速切换');
+    if (!live) return;
+    await ev("v.setViewport({...v.getViewport(),...(()=>{const p=v.proj.project(-45,-45);return {cx:p.x,cy:p.y,scale:45}})()})");
+    const satelliteOnly = process.argv.includes('--satellite-only');
+    for (let i=0;!satelliteOnly && i<2;i++) {
+      const start=Date.now();
+      await ev("el('#rm-3d').click()");
+      await ready("v.scene?.canvas.dataset.ready || !el('#atlas-notice').hidden",80000);
+      assert.ok(await ev("!!v.scene && !!v.scene.canvas.dataset.ready"));
+      const ms=Date.now()-start;
+      if (i) assert.ok(await ev("+v.scene.canvas.dataset.cached>0"));
+      console.log('模型首区块',ms,'ms',await ev("JSON.stringify(v.scene.canvas.dataset)"));
+      const drag = await ev(`(async()=>{
+        const old=v.view.cx, step=()=>new Promise(r=>requestAnimationFrame(r)), times=[];
+        tap(0,'mousedown');let last=performance.now();
+        for(let i=1;i<=35;i++){tap(0,'mousemove',i*2,i,1);await step();const now=performance.now();times.push(now-last);last=now}
+        tap(0,'mouseup',70,35);
+        const yaw=v.scene.camera.yaw;
+        tap(2,'mousedown');tap(2,'mousemove',30,20,2);tap(2,'mouseup',30,20);
+        await step();await step();
+        const gl=v.scene.canvas.getContext('webgl2');
+        return {moved:v.view.cx!==old,rotated:v.scene.camera.yaw!==yaw,frames:times.length,p95:times.sort((a,b)=>a-b)[Math.floor(times.length*.95)],error:gl.getError()};
+      })()`);
+      console.log('拖动',drag);
+      assert.ok(drag.moved && drag.rotated && !drag.error);
+      if (i && process.argv.includes('--cross')) {
+        const crossing = await ev(`(async()=>{
+          const scene=v.scene, frame=scene.frame, times=[], messages=[];
+          const status=el('#atlas-controls output');
+          const watch=new MutationObserver(()=>messages.push(status.textContent));
+          watch.observe(status,{childList:true});
+          const dx=-frame.right[0]*160,dy=-frame.down[0]*frame.cp*160;
+          const step=()=>new Promise(r=>requestAnimationFrame(r));
+          const percentile=()=>times.slice().sort((a,b)=>a-b)[Math.floor(times.length*.95)];
+          let last=performance.now();
+          tap(0,'mousedown');
+          for(let j=1;j<=40;j++){
+            tap(0,'mousemove',dx*j/40,dy*j/40,1); await step();
+            const now=performance.now();times.push(now-last);last=now;
+          }
+          const p95=percentile();times.length=0;
+          tap(0,'mouseup',dx,dy);
+          for(let j=0;j<120;j++){
+            await step();const now=performance.now();times.push(now-last);last=now;
+          }
+          watch.disconnect();
+          return {meters:Math.round(scene.frame.at.x-frame.at.x),p95,after:percentile(),worst:Math.max(...times),
+            reading:messages.some(m=>m.includes('读取区块')),status:status.textContent};
+        })()`);
+        console.log('森林跨区移动',crossing);
+        assert.ok(crossing.meters>=159 && crossing.reading);
+      }
+      await ev("window.oldGl=v.scene.canvas.getContext('webgl2');el('#rm-svg').click()");
+      await ready("!v.scene && !el('.atlas-canvas') && oldGl.isContextLost()");
+    }
+    await ev("window.beforeSat=v.getViewport();el('#rm-sat').click()");
+    await ready("!!v.satellite && !!el('.atlas-canvas')?.dataset.ready",35000);
+    assert.ok(await ev("JSON.stringify(v.getViewport())===JSON.stringify(beforeSat)"));
+    await ready("+el('.atlas-canvas')?.dataset.density>=4",35000);
+    console.log('PASS 卫星图保留视野，已加载细节瓦片，密度', await ev("+el('.atlas-canvas').dataset.density"));
+    if (satelliteOnly) return;
+    await ev("el('#rm-svg').click();api.setConfig({atlasContainers:true})");
+    await ready("!!v.atlasContainers?.length",35000);
+    console.log('PASS 模型、缓存、平移、旋转、释放、高清卫星图、补充容器',await ev('v.atlasContainers.length'));
+    if (!process.argv.includes('--dense')) return;
+    const factory = require('../data/maps-dump.json').maps.find(m=>m.detail.key==='factory' && !m.id.startsWith('halloween')).detail.id;
+    await ev("api.setConfig({atlasContainers:false,default3D:true,keep3D:true,whole3D:true})");
+    await sleep(350);
+    const begin = Date.now();
+    await ev('api.gotoMap({id:'+JSON.stringify(factory)+'})');
+    await ready("v.detail.key==='factory' && (v.scene?.canvas.dataset.ready || !el('#atlas-notice').hidden)",120000);
+    assert.ok(await ev("!!v.scene?.canvas.dataset.ready"));
+    console.log('工厂整图加载', Date.now()-begin,'ms');
+    const interaction = await ev(`(async()=>{
+      const step=()=>new Promise(r=>requestAnimationFrame(r));
+      const at=v.detail.extracts[0].position, to={...at,x:at.x+18,y:at.y+5,z:at.z+4};
+      const c=v.proj.project(at.x,at.z);
+      v.setViewport({...v.getViewport(),cx:c.x,cy:c.y,scale:5});
+      v.setMarkerToggles({extract_pmc:true,'quest:spot':true});
+      v.setQuests([{id:'test-point',label:'测试目标',mine:true,spots:[to]}]);
+      v.setRoute({points:[at,to]});
+      v.scene.rotate(22,8); await step(); await step();
+      const marker=v.markerEls.find(n=>n.aquaMarker?.group==='extract_pmc');
+      if(!marker) throw Error('缺少撤离标记');
+      const m=marker.aquaMarker, p=v.proj.project(m.x,m.z);
+      const expected=v.scene.frame.screen(p.x,p.y,m.y);
+      const pos=marker.transform.baseVal.getItem(0).matrix;
+      const drift=Math.hypot(pos.e-expected.x,pos.f-expected.y);
+      marker.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}));
+      const card=!el('#info-card').classList.contains('hidden');
+      el('#info-close')?.click();
+      const spot=el('.quest-mark-layer .quest-spot'), leg=el('.route-planner-leg');
+      const aligned=!!spot && !!leg && Math.hypot(spot.cx.baseVal.value-leg.x2.baseVal.value,spot.cy.baseVal.value-leg.y2.baseVal.value)<.01;
+      v.setMeasureMode(true);
+      hit(); tap(0,'mousedown',60,12); tap(0,'mouseup',60,12);
+      const measured=v.measurePoints.length===2 && v.measurePoints.every(p=>Number.isFinite(p.y));
+      v.setMeasureMode(false);
+      tap(2,'mousedown',21,5,2);await new Promise(r=>setTimeout(r,560));tap(2,'mouseup',21,5);
+      const pin=Number.isFinite(v.rightPin?.path?.[0]?.y);
+      tap(2,'mousedown');tap(2,'mouseup');
+      el('#btn-map-callout').click(); hit();
+      const editing=el('#callout-dialog').open;
+      el('#callout-dialog').close();
+      v.clearRoute(); v.setQuests([]);
+      return {drift,card,aligned,measured,pin,editing};
+    })()`);
+    console.log('3D 撤离点、详情、任务路线、测距、标点、地名',interaction);
+    assert.ok(interaction.drift<.01 && interaction.card && interaction.aligned && interaction.measured && interaction.pin && interaction.editing);
+    const result3d = await ev(`(async()=>{
+      const scene=v.scene, gl=scene.canvas.getContext('webgl2');
+      const go=()=>new Promise(r=>requestAnimationFrame(r));
+      const times=[];
+      let last=performance.now();
+      for(let i=0;i<25;i++){scene.rotate(2,0);await go();times.push(performance.now()-last);last=performance.now()}
+      await go();
+      const f=scene.frame;
+      const picked=scene.pixel(f.width/2,f.height/2,true);
+      el('[data-reset]').click();
+      const info={p95:times.sort((a,b)=>a-b)[23],height:picked.height,error:gl.getError()};
+      el('#rm-svg').click();
+      info.parked=!v.scene && scene.canvas.hidden && !gl.isContextLost();
+      el('#rm-3d').click(); await go();
+      info.resumed=v.scene===scene;
+      return info;
+    })()`);
+    console.log('工厂旋转与复用',result3d);
+    assert.ok(result3d.parked && result3d.resumed && !result3d.error && Number.isFinite(result3d.height));
+    await ev("api.setConfig({keep3D:false,default3D:false,whole3D:false})");
+    await sleep(350);
+    await ev("el('#rm-svg').click()");
+    await ready("!el('.atlas-canvas')");
+    console.log('PASS 工厂全图、旋转、拾取、驻留、关闭释放');
+  } catch (err) {
+    if (ev) console.error(await ev("JSON.stringify([document.querySelector('#atlas-notice')?.textContent,document.querySelector('#atlas-controls output')?.textContent,window.__view?.detail?.key, window.__view?.ranges?.length,!!window.__view?.player])").catch(()=>null));
+    console.error(profile.read('electron.log').split('\n').filter(l=>/error|failed|webgl|worker/i.test(l)).slice(-6));
+    throw err;
+  } finally {
+    if (app?.alive) { app.kill(); await sleep(1000); }
+    profile.cleanup();
+  }
+}
+run().catch(err=>{ console.error(err); process.exitCode=1; });
