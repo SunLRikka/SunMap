@@ -39,23 +39,29 @@ function createGameImeGuard({ directory, platform = process.platform, launch = s
     const errors = [];
     for (const url of urls) {
       try {
-        const response = await request(url, { signal: AbortSignal.timeout(15000), cache: 'no-store',
+        // 部分网络缓存会复用过期的 GitHub 签名重定向，即使客户端指定了 no-store。
+        const response = await request(url + '?download=' + randomUUID(), { signal: AbortSignal.timeout(15000), cache: 'no-store',
           headers: { Accept: 'application/octet-stream' } });
         if (response.ok) return response;
+        log('输入法助手 ' + new URL(url).host + ' HTTP ' + response.status);
         errors.push('HTTP ' + response.status);
         await response.body?.cancel?.();
-        if (response.status === 429) break;
+        if (response.status === 429 || response.headers?.get('Retry-After')) break;
       } catch (error) {
         errors.push(error.name === 'TimeoutError' ? '超时' : '网络异常');
       }
     }
-    throw new Error('下载失败 ' + errors.join('、') + '，请检查 GitHub 连接后重试。');
+    throw new Error('下载失败 ' + [...new Set(errors)].join('、') + '。也可从发布页下载 TarkovImeGuard.exe，点击「从本地导入」。');
   }
 
-  async function download() {
+  async function download(localFile) {
     if (platform !== 'win32') throw new Error('仅支持 Windows');
     if (await installed()) return status();
-    const response = await fetchRelease();
+    if (localFile) {
+      const info = await fs.lstat(localFile);
+      if (!info.isFile() || info.size !== release.size) throw new Error('文件大小不符，请选择 v' + release.version + ' 的 TarkovImeGuard.exe');
+    }
+    const response = localFile ? { body: require('node:fs').createReadStream(localFile) } : await fetchRelease();
     const chunks = [];
     let size = 0;
     for await (const chunk of response.body) {
@@ -113,7 +119,7 @@ function createGameImeGuard({ directory, platform = process.platform, launch = s
       });
     } catch { onFailure(); }
   }
-  return { sync, stop, status, install: () => pending ||= download().finally(() => { pending = null; }) };
+  return { sync, stop, status, install: localFile => pending ||= download(localFile).finally(() => { pending = null; }) };
 }
 
 module.exports = { createGameImeGuard, RELEASE, REPO };

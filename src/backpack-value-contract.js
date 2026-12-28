@@ -12,6 +12,15 @@ const DEFAULT_BACKPACK_SETTINGS = Object.freeze({
   backpackGridEnabled: false,
   backpackHudEnabled: true,
   backpackIgnoreInsured: false,
+  backpackKeepFood: true,
+  backpackProtectTaskItems: true,
+  backpackProtectMoney: true,
+  backpackProtectFlea: true,
+  backpackProtectKeys: true,
+  backpackProtectTasks: true,
+  backpackProtectHideout: true,
+  backpackWarnLow: true,
+  backpackFoodExceptions: Object.freeze([]),
   excludedEquipment: Object.freeze({ dogtag: true }),
   protectFirNeeds: true,
   protectNonFirNeeds: true,
@@ -43,6 +52,9 @@ function normalizeBackpackSettings(patch = {}, current = DEFAULT_BACKPACK_SETTIN
     const value = patch?.[key];
     if (typeof fallback === 'boolean') {
       result[key] = typeof value === 'boolean' ? value : (typeof previous === 'boolean' ? previous : fallback);
+    } else if (key === 'backpackFoodExceptions') {
+      const ids = Array.isArray(value) ? value : Array.isArray(previous) ? previous : fallback;
+      result[key] = [...new Set(ids.filter(id => typeof id === 'string' && /^[a-f0-9]{24}$/.test(id)))];
     } else if (key === 'excludedEquipment') {
       result[key] = {};
       for (const slot of BACKPACK_EQUIPMENT_SLOTS) {

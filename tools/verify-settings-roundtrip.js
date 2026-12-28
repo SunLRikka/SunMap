@@ -15,7 +15,7 @@ const fields = [
   ['mini-spawn-guide', 'miniSpawnGuide', true, false],
   ['backpack-sort', 'backpackSort', '', 'advice-asc'],
   ['backpack-filter-low', 'backpackFilters.low', true, false],
-  ['backpack-filter-food', 'backpackFilters.food', true, false],
+  ['backpack-keep-food', 'backpackKeepFood', true, false],
   ['backpack-filter-review', 'backpackFilters.review', true, false],
   ['backpack-cell', 'backpackHudShowPerSlot', true, false],
   ['stash-sell-hints', 'stashSellHints', true, false],

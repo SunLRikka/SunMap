@@ -54,7 +54,7 @@ function addHolidayTree(market) {
   if (Array.isArray(modules) && !modules.some(mod => mod.normalizedName === 'christmas-tree')) {
     modules.push({
       id: 'christmas-tree', normalizedName: 'christmas-tree', name: '圣诞树',
-      iconItem: balls[0].item, levels: [{ level: 1, requirements: balls.map(({ item, count }) => ({ item, count })) }],
+      levels: [{ level: 1, requirements: balls.map(({ item, count }) => ({ item, count })) }],
     });
   }
   return market;

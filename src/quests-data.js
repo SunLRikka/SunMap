@@ -213,6 +213,15 @@ function applyQuestWikiMetadata(dump, dataDir) {
     }
     Object.assign(task, restrictions[task.id]);
     for (const objective of task.objectives || []) {
+      // 森林 ZB-014 的可选判定区上游重复叠加了中心坐标。只修正这份异常轮廓，保留实际地堡中心。
+      if (objective.id === '5a3fbe3a86f77414422e0d9b') {
+        for (const zone of objective.zones || []) {
+          if (zone.x !== 443.01 || zone.z !== 67.67 || zone.outline?.[0]?.[0] !== 879.09) continue;
+          zone.outline = zone.outline.map(([x, z]) => [+(x - zone.x).toFixed(2), +(z - zone.z).toFixed(2)]);
+          zone.top = +(zone.top - zone.y).toFixed(2);
+          zone.bottom = +(zone.bottom - zone.y).toFixed(2);
+        }
+      }
       // 同一辆救护车的判定区在快照中重复了两次。只合并同目标的完整重复记录，
       // 保留不同楼层、轮廓、攻略图以及其他目标在同一个位置的独立操作。
       for (const field of ['zones', 'spots']) {

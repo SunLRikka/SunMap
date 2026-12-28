@@ -44,6 +44,8 @@ test('圣诞树只补一次，红银紫三球各一，季节设施缺席不推�
   addHolidayTree(addHolidayTree(market));
   const modules = market.hideout.modules;
   assert.equal(modules.length, 1);
+  assert.equal(modules[0].iconItem, undefined);
+  assert.ok(require('node:fs').existsSync('data/hideout-icons/' + modules[0].id + '.webp'));
   assert.deepEqual(modules[0].levels[0].requirements.map(r => r.count), [1, 1, 1]);
   const index = buildHideoutIndex(modules);
   for (const ball of balls) assert.ok(index.has(ball.item));

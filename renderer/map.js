@@ -18,6 +18,7 @@ import { MapView, MARKER_GROUPS, makeProjection, isNewLocation, rightPinSignatur
 import { bindSettingsPreview } from './common/settings-preview.js';
 import { participationState, optionalObjective, requiredMaps, questNumbers, roomQuestNumbers, roomQuestNumberQuery, compactObjectiveModel, questLocationGroups, questPanelWidth, filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, formatBringKeys, peerQuestIndex, checkedCountByMap as questCountsByMap } from './common/quest-filter.js';
 import { peersSignature, peerInitial, sortPeers, roomHint as roomHintFor, pruneRoomToOnline } from './common/room.js';
+import { editMapGuide } from './common/guide-editor.js';
 import { saveHotkey, LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf, paintBackpackSettings, paintExtractPreferences, showSettingsPage } from './common/settings-live.js';
 import { chanceSpotsText } from './common/key-chance.js';
 import { floorLabel, currentFloor } from './common/floor-names.js';
@@ -32,6 +33,7 @@ import { markerPin } from './common/label-grid.js';
 import { dollCategoryForObjective, dollTask, missingDolls } from './common/doll-categories.js';
 import { applyTaskWikiData, loadTaskWikiData, taskWikiItemIcon } from './common/task-wiki-data.js';
 import { bossCostume } from './common/boss-costume.js';
+import { skipRaidObjectives, matchesTaskMap } from './common/quest-filter.js';
 import { bindNearbyLayout, createNearbySpawnCard, nearbyTaskSpawns, guideSpawnImages, createRadarGuide } from './common/nearby-spawn.js';
 import { routeFloorKey } from './common/radar-navigation.js';
 import { speedSampler, travelText, hideScreenshotImport } from './common/navigation-metrics.js';
@@ -405,6 +407,29 @@ async function init() {
   wireAccelCapture('#set-route-toggle-capture', '#set-route-toggle');
   wireAccelCapture('#set-route-complete-capture', '#set-route-complete');
   wireAccelCapture('#set-route-exit-only-capture', '#set-route-exit-only');
+  settingsDialog.addEventListener('close', () => api.finishGuidePreview(null));
+  for (const name of ['radar', 'map']) {
+    const button = $('#edit-' + name + '-guide');
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        const cfg = await api.getConfig();
+        const patch = name === 'radar' ? await api.previewRadar() : await editMapGuide(cfg, settingsDialog);
+        if (!patch || !settingsDialog.open) return;
+        await api.setConfig(patch);
+        Object.assign(state.cfg, patch);
+        applyPatchToViews(patch);
+        for (const { path, sel } of LIVE_FIELDS) if (Object.hasOwn(patch, path)) $(sel).value = patch[path];
+        syncRangeVals();
+        settingsDialog.refreshPreview?.();
+        paintGuideKeys(await api.getConfig());
+      } catch (error) {
+        $('#settings-reset-status').textContent = '预览未保存 · ' + error.message;
+      } finally { button.disabled = false; }
+    };
+  }
+  wireAccelCapture('#set-guide-toggle-capture', '#set-guide-toggle');
+  wireAccelCapture('#set-guide-preset-capture', '#set-guide-preset');
   api.onRouteCommand(routeCommand);
   // 大地图快捷键（用户 2026-11-23）：同一套捕获，但下发走 bigmap:set-hotkey（要顺带重注册）
   wireAccelCapture('#set-bigmap-hotkey-capture', '#set-bigmap-hotkey', (accel) => api.bigmapSetHotkey(accel));
@@ -526,6 +551,7 @@ async function init() {
   });
   // 关于页里的外部链接（项目地址与反馈 / tarkov.dev / 中文 Wiki）：一律交给系统浏览器，渲染层不做任何跳转
   $('#set-ime-install').addEventListener('click', () => refreshImeGuard(true));
+  $('#set-ime-local').addEventListener('click', () => refreshImeGuard('local'));
   for (const a of document.querySelectorAll('#about-dialog a[href^="http"], #ime-source')) {
     a.addEventListener('click', (e) => {
       e.preventDefault();
@@ -595,7 +621,7 @@ async function init() {
     },
   });
   nearbySpawnCard.setLayout = bindNearbyLayout($('#nearby-spawn-card'));
-  nearbySpawnCard.setLayout(state.cfg);
+  nearbySpawnCard.setLayout(globalThis.guidePreset(state.cfg, state.guidePresetB));
   $('#route-faction').value = state.cfg.routeFaction === 'scav' ? 'scav' : 'pmc';
   $('#route-faction').addEventListener('change', event => {
     state.cfg.routeFaction = event.target.value;
@@ -1263,6 +1289,13 @@ function syncModeButtons() {
  * 关掉后这一组设置全部变灰 —— 真正拦行为的是主进程（createMiniWindow / toggleMiniVisible），
  * 这里只是别让人对着点不动的选项发呆。
  */
+function paintGuideKeys(cfg) {
+  const key = name => cfg.hotkeyEnabled?.[name] === false ? '未启用' : cfg[name];
+  for (const el of document.querySelectorAll('.guide-keys')) {
+    el.textContent = '显隐 ' + key('guideToggleHotkey') + ' · 切换 A/B ' + key('guidePresetHotkey') + ' · 在「快捷键」中修改';
+  }
+}
+
 function applyMiniSettingsDisabled() {
   const radar = $('#set-mini-radar');
   const body = $('#mini-settings-body');
@@ -1347,11 +1380,13 @@ let imeDownloading = false;
 async function refreshImeGuard(install = false) {
   if (imeDownloading) return;
   const button = $('#set-ime-install'), toggle = $('#set-game-ime-guard'), hint = $('#ime-status');
+  const local = $('#set-ime-local');
+  local.disabled = true;
   button.disabled = toggle.disabled = true;
   imeDownloading = install;
-  if (install) hint.textContent = '正在从 GitHub 下载并校验助手…';
+  if (install) hint.textContent = install === 'local' ? '选择文件后将校验版本和完整性…' : '正在从 GitHub 下载并校验助手…';
   try {
-    const info = await (install ? api.installImeGuard() : api.imeGuardStatus());
+    const info = await (install ? api.installImeGuard(install === 'local') : api.imeGuardStatus());
     if (!install && imeDownloading) return;
     button.hidden = info.installed || !info.supported;
     button.disabled = button.hidden;
@@ -1364,7 +1399,11 @@ async function refreshImeGuard(install = false) {
     hint.textContent = '助手不可用，' + (message || '请重试');
     button.hidden = button.disabled = false;
     button.textContent = '重试下载';
-  } finally { if (install) imeDownloading = false; }
+  } finally {
+    if (install) imeDownloading = false;
+    local.disabled = button.disabled;
+    local.hidden = button.hidden;
+  }
 }
 
 function openSettings() {
@@ -1420,6 +1459,7 @@ function openSettings() {
     $(selector).onchange = e => api.setConfig({ [key]: e.target.value });
   }
   paintBackpackSettings(document, c);
+  paintFoodOptions(c);
   $('#set-stash-sell-hints').checked = c.stashSellHints !== false;
   $('#set-stash-sell-first').checked = c.stashSellFirst !== false;
   $('#set-stash-sell-first').disabled = !$('#set-stash-sell-hints').checked;
@@ -1507,6 +1547,9 @@ function openSettings() {
   $('#set-route-toggle').value = c.routeToggleHotkey || 'F7';
   $('#set-route-complete').value = c.routeCompleteHotkey || 'F8';
   $('#set-route-exit-only').value = c.routeExitOnlyHotkey || 'F9';
+  $('#set-guide-toggle').value = c.guideToggleHotkey || 'Shift+F5';
+  $('#set-guide-preset').value = c.guidePresetHotkey || 'Shift+F6';
+  paintGuideKeys(c);
   $('#set-game-only-hotkeys').checked = c.gameOnlyHotkeys !== false;
   if ($('#set-bigmap-hotkey')) $('#set-bigmap-hotkey').value = c.bigMapHotkey || 'F10';
   // 大地图常驻（用户 2026-12-01，默认关）
@@ -1594,6 +1637,8 @@ function renderOcrHotkey() {
 function renderMiniHotkey() {
   renderHotkeyHint('#set-route-toggle-hint', '#set-route-toggle', state.routeToggleHotkey, '开关顺路路线');
   renderHotkeyHint('#set-route-complete-hint', '#set-route-complete', state.routeCompleteHotkey, '同层最近优先。未开顺路时需先定位，只处理本人已接目标。顺路中的队友独有点仅在本机跳过');
+  renderHotkeyHint('#set-guide-toggle-hint', '#set-guide-toggle', state.guideToggleHotkey, '隐藏或恢复附近刷点攻略图');
+  renderHotkeyHint('#set-guide-preset-hint', '#set-guide-preset', state.guidePresetHotkey, '切换两套大小和位置，在地图显示页拖动设置');
   renderHotkeyHint('#set-route-exit-only-hint', '#set-route-exit-only', state.routeExitOnlyHotkey, '规划中切换仅撤离，再按恢复任务路线');
   renderHotkeyHint('#set-mini-hotkey-hint', '#set-mini-hotkey', state.miniHotkey, '按一下开/关小地图雷达');
 }
@@ -1845,7 +1890,7 @@ function applyPatchToViews(patch) {
   if ('carryReminder' in patch || 'privateQuests' in patch) syncCarryPreferences();
   if ('privateQuests' in patch || 'room' in patch) renderQuestCarry();
   if ('nearbyReminders' in patch) { clearTimeout(nearbyTimer); nearbyTimer = null; renderTaskRoute(); }
-  if (Object.keys(patch).some(k => k.startsWith('nearbyGuide'))) nearbySpawnCard?.setLayout({ ...state.cfg, ...patch });
+  if (Object.keys(patch).some(k => k.startsWith('nearbyGuide'))) nearbySpawnCard?.setLayout(globalThis.guidePreset({ ...state.cfg, ...patch }, state.guidePresetB));
   if ('showTrader' in patch || Object.keys(patch).some(key => key.startsWith('mascot'))) syncMascots();
   if ('bossAreas' in patch || 'sniperScavNormal' in patch || 'markerPins' in patch || 'mascotBoss' in patch || ('mascotBossUnlocked' in patch || 'mascotPaused' in patch)) {
     view.setMapPreferences(activeMapPreferences());
@@ -1964,6 +2009,7 @@ function applyControlNow(sel) {
     state.cfg = mergeSettings(state.cfg, setPath({}, field.path, value));
     return value;
   }
+  if (field.path === 'backpackKeepFood') $('#food-options').hidden = !value;
   const patch = patchFor(field, el);
   if (field.path !== 'gameOnlyHotkeys' && /Hotkey[s]?$/.test(field.path)) {
     saveHotkey(document, api, () => api.setConfig(patch)).then(ok => {
@@ -2130,6 +2176,41 @@ function selectPriceItem(item) {
   $('#price-value').focus();
 }
 
+function paintFoodOptions(config) {
+  const panel = $('#food-options');
+  panel.hidden = config.backpackKeepFood === false;
+  $('#food-count').textContent = (config.backpackFoodExceptions || []).length;
+  if (panel.open) renderFoodChoices();
+}
+
+async function renderFoodChoices() {
+  const root = $('#food-items');
+  const { items } = await loadPriceCatalog().catch(() => ({}));
+  if (!items) { root.textContent = '本地物品目录暂不可用'; return; }
+  const query = $('#set-food-query').value.trim().toLowerCase();
+  const selected = new Set(state.cfg.backpackFoodExceptions);
+  const choices = items.filter(item => item.propsType === 'ItemPropertiesFoodDrink'
+    && [item.name, item.short, item.nameEn].join(' ').toLowerCase().includes(query));
+  root.replaceChildren(...choices.map(item => {
+    const label = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.value = item.id;
+    box.checked = selected.has(item.id);
+    label.append(box, priceItemLabel(item));
+    return label;
+  }));
+  if (!choices.length) root.textContent = '未找到匹配的吃喝';
+}
+
+async function saveFoodChoices(ids) {
+  const patch = { backpackFoodExceptions: [...ids] };
+  Object.assign(state.cfg, patch);
+  $('#food-count').textContent = ids.size;
+  await api.setConfig(patch);
+  $('#settings-dialog').refreshPreview?.();
+}
+
 async function renderIgnoredItems() {
   const root = $('#ignored-items');
   if (!root) return;
@@ -2223,6 +2304,12 @@ const mirrorSettings = bindUpdateMirrors(document, api);
 async function resetDisplayControls(fields) {
   const defaults = await api.getConfigDefaults();
   const patch = {};
+  for (const prefix of ['miniGuide', 'nearbyGuide']) {
+    if (fields.some(f => f.path === prefix + 'Size')) {
+      for (const part of ['PositionB', 'SizeB', 'XB', 'YB']) patch[prefix + part] = defaults[prefix + part];
+    }
+  }
+  if (fields.some(f => f.path === 'backpackKeepFood')) patch.backpackFoodExceptions = [];
   for (const field of fields) {
     const value = field.path.split('.').reduce((obj, key) => obj?.[key], defaults);
     if (value === undefined) continue;
@@ -2240,6 +2327,7 @@ async function resetDisplayControls(fields) {
     if (el.type === 'checkbox') el.checked = Boolean(value);
     else el.value = value ?? '';
   }
+  if (patch.backpackFoodExceptions) paintFoodOptions(state.cfg);
   syncRangeVals();
   $('#settings-dialog').refreshPreview?.();
 }
@@ -2319,6 +2407,15 @@ function bindLiveSettings() {
       saveManualPrices(() => ({ pve: {}, regular: {}, pvps: {} }));
     }
   };
+  $('#food-options').ontoggle = () => { if ($('#food-options').open) renderFoodChoices(); };
+  $('#set-food-query').oninput = renderFoodChoices;
+  $('#food-items').onchange = ({ target }) => {
+    const ids = new Set(state.cfg.backpackFoodExceptions);
+    if (target.checked) ids.add(target.value);
+    else ids.delete(target.value);
+    saveFoodChoices(ids);
+  };
+  $('#food-clear').onclick = () => { saveFoodChoices(new Set()); renderFoodChoices(); };
   const reset = fields => resetDisplayControls(fields).catch(error => alert('恢复默认失败：' + error.message));
   for (const card of document.querySelectorAll('#settings-dialog .settings-card')) {
     const fields = LIVE_FIELDS.filter(field => $(field.sel)?.closest('.settings-card') === card);
@@ -2742,7 +2839,7 @@ async function applyMainState(s) {
       state.cfg.showOperations = s.config.showOperations;
       $('#quest-operations').hidden = s.config.showOperations !== true;
     }
-    for (const key of ['gameOnlyHotkeys', 'gameImeGuard', 'rememberRecognitionTab', 'routeExitOnlyHotkey']) {
+    for (const key of ['gameOnlyHotkeys', 'gameImeGuard', 'rememberRecognitionTab', 'routeExitOnlyHotkey', 'guideToggleHotkey', 'guidePresetHotkey']) {
       if (Object.hasOwn(s.config, key)) state.cfg[key] = s.config[key];
     }
     state.cfg.positionedShotDir = s.config.positionedShotDir;
@@ -2780,7 +2877,7 @@ async function applyMainState(s) {
     }
     const backpackSettings = new Set(LIVE_FIELDS.map(field => field.path.split('.')[0])
       .filter(key => key.startsWith('backpack') || ['excludedEquipment', 'protectFirNeeds', 'protectNonFirNeeds'].includes(key)));
-    for (const key of ['backpackPrices','activePriceName','activePriceId','otherPricePlans','backpackRecentOnly',
+    for (const key of ['backpackFoodExceptions','backpackPrices','activePriceName','activePriceId','otherPricePlans','backpackRecentOnly',
       'stashSellHints','stashSellFirst','f3Display','questFaction','questEdition','raidMinutes','raidWarningMode','keepRaidTrail','healthPosition','resetAutoShot']) {
       backpackSettings.add(key);
     }
@@ -2797,10 +2894,12 @@ async function applyMainState(s) {
       state.cfg.playerStatusByMode = s.config.playerStatusByMode;
       if (before !== state.cfg.playerStatusByMode?.[mode]?.pmcLevel && quest.dump) renderQuestCarry();
     }
+    if ($('#settings-dialog').open) paintGuideKeys(s.config);
     const displayPatch = {};
     for (const key of ['sniperScavNormal', 'markerPins', 'mascotBoss', 'mascotBossUnlocked', 'mascotPaused', 'mascotCompanions',
       'mascotHealth', 'mascotTreasure', 'mascotHealthCooldownMinutes', 'mascotHealthStatuses',
       'showTrader', 'bossAreas', 'miniSpawnGuide', 'miniSpawnRadius', 'keyHighlightSec', 'raidShotWindowSec',
+      'nearbyGuideSizeB', 'nearbyGuidePositionB', 'nearbyGuideXB', 'nearbyGuideYB',
       'nearbyGuideSize', 'nearbyGuidePosition', 'nearbyGuideX', 'nearbyGuideY',
       'nearbyReminders', 'carryReminder', 'privateQuests', 'showPveCoopExtracts', 'extractPreferences']) {
       if (Object.hasOwn(s.config || {}, key) && JSON.stringify(state.cfg[key]) !== JSON.stringify(s.config[key])) displayPatch[key] = s.config[key];
@@ -2958,6 +3057,8 @@ async function applyMainState(s) {
   if (s.miniHotkey !== undefined) state.miniHotkey = s.miniHotkey;
   if (s.routeToggleHotkey) state.routeToggleHotkey = s.routeToggleHotkey;
   if (s.routeCompleteHotkey) state.routeCompleteHotkey = s.routeCompleteHotkey;
+  if (s.guideToggleHotkey) state.guideToggleHotkey = s.guideToggleHotkey;
+  if (s.guidePresetHotkey) state.guidePresetHotkey = s.guidePresetHotkey;
   if (s.routeExitOnlyHotkey) state.routeExitOnlyHotkey = s.routeExitOnlyHotkey;
   renderMiniHotkey();
   // 刚连上（含重连、渲染层重载后重新挂上）：把当前这张图上我画过的标注补发一遍。
@@ -3048,6 +3149,12 @@ async function applyMainState(s) {
     $('#st-exfil').textContent = '最近撤离: -';
     sampleSpeed(s);
     lastPosAt = null; // 下一张截图是新一轮的「第一次定位」
+  }
+  if (state.guidePresetB !== !!s.guidePresetB || state.guideHidden !== !!s.guideHidden) {
+    state.guidePresetB = !!s.guidePresetB;
+    state.guideHidden = !!s.guideHidden;
+    nearbySpawnCard?.setLayout(globalThis.guidePreset(state.cfg, state.guidePresetB));
+    $('#nearby-spawn-card').classList.toggle('guide-suppressed', state.guideHidden);
   }
   restoreTaskRoute(s);
   // 位置可单独到达。OO、阵营与地图加载也要刷新，不能依赖下一次玩家移动或路线重绘。
@@ -4988,6 +5095,11 @@ function initQuests() {
       }
     };
   }
+  $('#quest-skip-all').addEventListener('click', () => {
+    skipRaidObjectives(quest.checked, quest.tasksById, quest.completedObjectives, quest.hiddenObjectives);
+    clearQuestLocation();
+    publishQuestPlan(); refreshQuests(); refreshQuestCardForMap(true);
+  });
   $('#quest-restore').addEventListener('click', () => {
     quest.hiddenObjectives.clear(); publishQuestPlan(); refreshQuests(); refreshQuestCardForMap(true);
   });
@@ -5076,7 +5188,7 @@ function initQuests() {
         $('#qc-checked').classList.remove('active');
       }
       btn.classList.toggle('active', quest.ui[key]);
-      refreshQuests();
+      refreshQuests({ optionalChanged: key === 'showOptional' });
       saveQuestCfg();
     });
   };
@@ -5089,17 +5201,7 @@ function initQuests() {
   chip('#qc-failed', 'showFailed');
   chip('#qc-kill', 'showKill');
   chip('#qc-squad', 'squadOnly');
-  const optional = $('#qc-optional');
-  optional.classList.toggle('active', Boolean(quest.ui.showOptional));
-  optional.addEventListener('click', () => {
-    quest.ui.showOptional = !quest.ui.showOptional;
-    optional.classList.toggle('active', quest.ui.showOptional);
-    const drawn = quest.lastDrawn = syncQuestLayer();
-    const stat = $('#quest-stat');
-    stat.textContent = stat.textContent.replace(/已标 \d+/, '已标 ' + drawn);
-    renderLegend();
-    saveQuestCfg();
-  });
+  chip('#qc-optional', 'showOptional');
   chip('#qc-group', 'groupByTrader');
 
   $('#quest-trader').addEventListener('change', (e) => {
@@ -5143,7 +5245,7 @@ function initQuests() {
  */
 function checkedCountByMap() {
   if (!quest.dump) return new Map();
-  return questCountsByMap(quest.dump.tasks, quest.checked, { showKill: Boolean(quest.ui.showKill), hiddenObjectives: questSuppressedObjectives() });
+  return questCountsByMap(quest.dump.tasks, quest.checked, { showOptional: quest.ui.showOptional, showKill: Boolean(quest.ui.showKill), hiddenObjectives: questSuppressedObjectives() });
 }
 
 /** 地图下拉：地图名后面跟"这张图上有几个已勾选任务" */
@@ -9537,7 +9639,7 @@ function reviewLegacyObjectives() {
 
 let lastQuestListRender = null;
 
-function refreshQuests({ listOnly = false } = {}) {
+function refreshQuests({ listOnly = false, optionalChanged = false } = {}) {
   refreshQuestRequirementPanels('#info-card .quest-requirements');
   const panel = $('#quest-panel');
   const list = $('#quest-list');
@@ -9567,7 +9669,7 @@ function refreshQuests({ listOnly = false } = {}) {
     nextMapId, quest.progressMode, state.questEpoch, state.roomQuestsSig, state.roomMembersSig,
     quest.requirementTier, state.cfg.communityNames, state.cfg.nameSchemes, state.cfg.showTrader,
   ], [query, trader, mapOnly, locationOnly, checkedOnly, peerCheckedOnly, levelMax,
-    showKill, quest.ui.squadOnly, showDone, showFailed, showIgnored, groupByTrader, taskColors],
+    showKill, quest.ui.showOptional, quest.ui.squadOnly, showDone, showFailed, showIgnored, groupByTrader, taskColors],
   quest.checked, questLine.done, questLine.failed, questLine.ignored, quest.completedObjectives,
   quest.hiddenObjectives, quest.carried, quest.expanded, quest.collapsedTraders, quest.openedMapGroups);
   if (lastQuestListRender?.signature === signature && lastQuestListRender.dump === quest.dump
@@ -9597,6 +9699,7 @@ function refreshQuests({ listOnly = false } = {}) {
     peerChecked: peerIdx.ids,
     peerHidden: quest.ui.peerCheckedOnly ? new Map([...peerIdx.ids].map(id => [id, peerHiddenFor(id)])) : null,
     showKill: Boolean(quest.ui.showKill),
+    showOptional: !!quest.ui.showOptional,
     squadOnly: !!quest.ui.squadOnly,
     levelMax: Number(quest.ui.levelMax) || 0,
     // 已完成的任务默认从列表里隐掉（勾选没动，地图上照旧画）
@@ -9619,7 +9722,7 @@ function refreshQuests({ listOnly = false } = {}) {
     filtered = filtered.filter(task => {
       if (!task.objectives?.some(o => quest.completedObjectives.has(o.id))) return true;
       const model = compactObjectiveModel(questObjectiveModel(task, mapId), mapId);
-      const local = model.current.filter(entry => !optionalObjective(entry.objective) && !entry.shared && entry.maps.includes(mapId));
+      const local = model.current.filter(entry => (filterOpts.showOptional || !optionalObjective(entry.objective)) && !entry.shared && entry.maps.includes(mapId));
       return !local.length || local.some(entry => !quest.completedObjectives.has(entry.objective.id));
     });
   }
@@ -9653,6 +9756,13 @@ function refreshQuests({ listOnly = false } = {}) {
     renderMapSelect(); // 下拉里每张地图后面的"已勾选任务数"也要跟着变
   }
 
+  // 可选点位会改变分组和行数。沿用其他任务的原节点，避免折叠进度、输入焦点和已加载图片一起丢失。
+  const previous = optionalChanged ? new Map([...list.querySelectorAll('.quest-row')].map(row => [row.dataset.taskId, row])) : null;
+  const renderRow = (task, options) => {
+    const row = previous?.get(task.id);
+    if (row && !task.objectives?.some(optionalObjective)) return row;
+    return questRow(task, mapId, options, row);
+  };
   list.innerHTML = '';
   if (!tasks.length) {
     list.innerHTML = '<div class="quest-empty">任务数据没有加载出来，请重新打开程序试试。</div>';
@@ -9675,16 +9785,16 @@ function refreshQuests({ listOnly = false } = {}) {
     }
     list.innerHTML = `<div class="quest-empty">${hint}</div>`;
   } else {
-    const { current, general, others } = groupTasksByMap(filtered, mapId, { showKill: quest.ui.showKill });
+    const { current, general, others } = groupTasksByMap(filtered, mapId, { showKill, showOptional: filterOpts.showOptional });
     if (mapId && current.length) {
-      list.appendChild(questMapSection(mapId, current, mapId, true));
+      list.appendChild(questMapSection(mapId, current, mapId, true, renderRow));
     }
     // 当前图之外的分组默认收起，可直接切图。搜索时展开，便于找到匹配项。
     const sorted = [...others].sort(([a], [b]) => mapNameOf(a).localeCompare(mapNameOf(b), 'zh'));
     for (const [id, tasks] of sorted) {
-      list.appendChild(questMapSection(id, tasks, mapId, Boolean(quest.ui.query) || quest.openedMapGroups.has(id)));
+      list.appendChild(questMapSection(id, tasks, mapId, Boolean(quest.ui.query) || quest.openedMapGroups.has(id), renderRow));
     }
-    if (general.length) list.appendChild(questMapSection(null, general, mapId, true));
+    if (general.length) list.appendChild(questMapSection(null, general, mapId, true, renderRow));
   }
   syncQuestColorStrips();
   // 在恢复滚动位置之前展开，否则浏览器会按折叠后的高度截断 scrollTop。
@@ -9699,8 +9809,8 @@ function refreshQuests({ listOnly = false } = {}) {
   const mapName = state.detail ? mapNameOf(state.detail.id) : null;
   const checkedOnMap = [...quest.checked].filter((id) => {
     const task = quest.tasksById.get(id);
-    return task && mapId && requiredMaps(task).includes(mapId) &&
-      !taskBlockedOnMap(task, mapId, filterOpts.blockedObjectives, quest.completedObjectives);
+    return task && mapId && matchesTaskMap(task, mapId, filterOpts.showOptional) &&
+      !taskBlockedOnMap(task, mapId, filterOpts.blockedObjectives, quest.completedObjectives, filterOpts.showOptional);
   }).length;
   $('#quest-stat').textContent = mapName
     ? `匹配 ${filtered.length} · 我已接 ${visibleCheckedCount()}（本图 ${checkedOnMap}）${peerIdx.ids.size ? ` · 队友已接 ${peerIdx.ids.size}` : ''} · 已标 ${drawn}`
@@ -9713,7 +9823,7 @@ function refreshQuests({ listOnly = false } = {}) {
 }
 
 /** 当前地图任务展开；其它地图收起，组头提供切图入口。 */
-function questMapSection(id, tasks, mapId, expanded) {
+function questMapSection(id, tasks, mapId, expanded, renderRow) {
   const section = document.createElement('details');
   section.className = 'quest-map-group';
   section.open = expanded || id === mapId;
@@ -9747,10 +9857,10 @@ function questMapSection(id, tasks, mapId, expanded) {
     const flat = [...tasks].sort((a, b) => (a.level || 0) - (b.level || 0) || String(a.name).localeCompare(String(b.name), 'zh'));
     const rows = document.createElement('div');
     rows.className = 'quest-rows quest-rows-flat';
-    for (const t of flat) rows.appendChild(questRow(t, mapId, { showTrader: true }));
+    for (const t of flat) rows.appendChild(renderRow(t, { showTrader: true }));
     section.append(rows);
   } else {
-    for (const group of groupTasks(tasks, quest.tradersById, state.cfg?.communityNames !== false)) section.appendChild(questTraderSection(group, mapId));
+    for (const group of groupTasks(tasks, quest.tradersById, state.cfg?.communityNames !== false)) section.appendChild(questTraderSection(group, renderRow));
   }
   return section;
 }
@@ -9761,7 +9871,7 @@ function questMapSection(id, tasks, mapId, expanded) {
  * 同一个商人的任务直接平铺，按等级从小到大排（同等级按名字），
  * 想看进度就靠行上的「Lv」角标和「链N」角标，不再多一层折叠。
  */
-function questTraderSection(group, mapId) {
+function questTraderSection(group, renderRow) {
   const sec = document.createElement('section');
   sec.className = 'quest-trader-group';
   const collapsed = quest.collapsedTraders.has(group.trader.id);
@@ -9805,7 +9915,7 @@ function questTraderSection(group, mapId) {
   const rows = document.createElement('div');
   rows.className = 'quest-rows';
   // 整组全画：不再按总行数截断（见 refreshQuests 里的说明）
-  for (const task of group.tasks) rows.appendChild(questRow(task, mapId));
+  for (const task of group.tasks) rows.appendChild(renderRow(task));
   sec.appendChild(rows);
   return sec;
 }
@@ -9859,8 +9969,8 @@ function participationControl(task) {
   return label;
 }
 
-function questRow(task, mapId, opts = {}) {
-  const row = document.createElement('div');
+function questRow(task, mapId, opts = {}, row = document.createElement('div')) {
+  row.replaceChildren();
   const checked = quest.checked.has(task.id);
   row.className = 'quest-row' + (checked ? ' checked' : '');
   row.dataset.taskId = task.id;
@@ -9931,7 +10041,7 @@ function questRow(task, mapId, opts = {}) {
     if (quest.visiblePeerQuests?.[peer.id]?.includes(task.id)) masks.push(new Set(peer.plan?.hidden));
   }
   const hiddenObjectives = masks.length ? new Set([...masks[0]].filter(id => masks.every(mask => mask.has(id)))) : questSuppressedObjectives();
-  const rowOptions = { showKill: quest.ui.showKill, hiddenObjectives };
+  const rowOptions = { showKill: quest.ui.showKill, showOptional: quest.ui.showOptional, hiddenObjectives };
   sub.textContent = taskSummary(task, mapId, quest.dump.maps, rowOptions);
   const badges = document.createElement('div');
   badges.className = 'quest-row-badges';
@@ -9939,7 +10049,7 @@ function questRow(task, mapId, opts = {}) {
   const loc = taskLocation(task, mapId, rowOptions);
   let locBadge = '';
   if (!loc.zones.length && !loc.spots.length) {
-    const names = otherMapsWithLocation(task, mapId, { showKill: quest.ui.showKill })
+    const names = otherMapsWithLocation(task, mapId, rowOptions)
       .slice(0, 2)
       .map((m) => mapNameOf(m.mapId))
       .join('/');
@@ -11067,6 +11177,7 @@ function renderQuestCarry() {
   const count = $('#qcarry-count');
   if (!box || !body || !count) return;
   if (state.raidRole === 'scav') {
+    $('#quest-skip-all').hidden = $('#quest-restore').hidden = true;
     $('#qcarry-member').hidden = true;
     $('#qcarry-details').close();
     $('#qcarry-details-open').disabled = true;
@@ -11079,6 +11190,8 @@ function renderQuestCarry() {
   $('#qcarry-details-open').disabled = false;
   const mapId = currentMapId();
   $('#quest-restore').hidden = !quest.hiddenObjectives.size;
+  $('#quest-skip-all').hidden = ![...quest.checked].some(id => quest.tasksById.get(id)?.objectives?.some(
+    o => o.id && !quest.completedObjectives.has(o.id) && !quest.hiddenObjectives.has(o.id)));
   $('#qcarry-reset').hidden = !quest.carried.size;
   const members = questMembers();
   const team = members.length > 1;

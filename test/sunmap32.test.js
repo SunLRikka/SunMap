@@ -119,6 +119,7 @@ test('Boss 资料库和地图覆盖全部造型，特殊任务点不会误用其
   const { bossCostume } = await import('../renderer/common/boss-costume.js');
   const names = new Set(Object.values(require('../data/bosses-dump.json').modes).flat().map(b => b.normalizedName));
   for (const map of require('../data/maps-dump.json').maps) for (const b of map.detail.bosses || []) names.add(b.boss.normalizedName);
+  names.add('povodyr');
   const hashes = new Set();
   for (const name of names) {
     const filename = bossCostume(name);

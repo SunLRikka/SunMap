@@ -4,6 +4,7 @@ const HOTKEY_SETTING_NAMES = Object.freeze([
   'ocrHotkey', 'miniHotkey', 'bigMapHotkey',
   'routeToggleHotkey', 'routeCompleteHotkey', 'routeExitOnlyHotkey',
   'miniSizeUpHotkey', 'miniSizeDownHotkey',
+  'guideToggleHotkey', 'guidePresetHotkey',
 ]);
 
 function mergeHotkeyEnabled(previous, patch) {
@@ -45,7 +46,16 @@ const MAP_HOTKEY_DEFAULTS = Object.freeze({
   bigMapHotkey: 'F10',
 });
 
+const GUIDE_HOTKEY_DEFAULTS = Object.freeze({ guideToggleHotkey: 'Shift+F5', guidePresetHotkey: 'Shift+F6' });
+
 function migrateMapHotkeys(settings) {
+  for (const [key, accel] of Object.entries(GUIDE_HOTKEY_DEFAULTS)) {
+    if (settings[key] !== accel || typeof settings.hotkeyEnabled?.[key] === 'boolean') continue;
+    const { shortcutIdentity } = require('./game-hotkey-gate');
+    if (HOTKEY_SETTING_NAMES.some(k => k !== key && isHotkeyEnabled(settings, k) && shortcutIdentity(settings[k]) === shortcutIdentity(accel))) {
+      settings.hotkeyEnabled = { ...settings.hotkeyEnabled, [key]: false };
+    }
+  }
   if (!settings.routeExitOnlyMigrated) {
     // 大地图原来默认关闭。已经用上 F9 的玩家保留原绑定，不让新快捷键抢占。
     if (settings.bigMapHotkey === 'F9' && !isHotkeyEnabled(settings, 'bigMapHotkey')) {
@@ -100,4 +110,4 @@ function validateHotkeyPatch(settings, patch, slots) {
   }
 }
 
-module.exports = { validateHotkeyPatch, MAP_HOTKEY_DEFAULTS, migrateMapHotkeys, mergeHotkeyEnabled, isHotkeyEnabled, hotkeyEnabledPatch };
+module.exports = { GUIDE_HOTKEY_DEFAULTS, validateHotkeyPatch, MAP_HOTKEY_DEFAULTS, migrateMapHotkeys, mergeHotkeyEnabled, isHotkeyEnabled, hotkeyEnabledPatch };

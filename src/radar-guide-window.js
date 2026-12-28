@@ -1,6 +1,6 @@
 'use strict';
 
-const { radarGuideRect } = require('../renderer/common/guide-layout');
+const { radarGuideRect, guidePreset } = require('../renderer/common/guide-layout');
 
 // 雷达本身会被 Windows 裁成圆形，放大它还会改变位置记忆、鼠标命中和缩放中心。
 // 图片用独立的无焦点子窗，只有附近确实有图时才创建，跟随原窗的移动、避让和穿透状态。
@@ -8,16 +8,18 @@ function attachRadarGuide(owner, { BrowserWindow, screen, preload, read, log }) 
   let child, ready = false, lastBounds, lastPayload, lastOpacity, lastIgnore;
   function update() {
     if (owner.isDestroyed()) return;
-    const { state, settings: cfg, avoiding, onBar } = read();
+    const { state, settings, avoiding, onBar } = read();
+    const cfg = guidePreset(settings, state.guidePresetB);
     const g = state.miniGuide;
-    if (!g || !cfg?.miniSpawnGuide || !state.position || state.raidRole === 'scav' ||
+    if (!g || state.guideHidden || !cfg?.miniSpawnGuide || !state.position || state.raidRole === 'scav' ||
         g.mapId !== state.mapId || g.epoch !== state.questEpoch || !owner.isVisible() ||
         avoiding === 'hide' || (cfg.miniClickThrough && onBar)) {
       if (child?.isVisible()) child.hide();
       return;
     }
     const b = owner.getBounds();
-    const bounds = radarGuideRect(b, screen.getDisplayMatching(b).workArea, cfg, !!g.src);
+    const display = screen.getDisplayMatching(b);
+    const bounds = radarGuideRect(b, display.bounds || display.workArea, cfg, !!g.src);
     if (!child) {
       const win = new BrowserWindow({ ...bounds, parent: owner, frame: false, show: false,
         focusable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false,

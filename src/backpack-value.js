@@ -41,11 +41,11 @@ function bestBackpackPrice(item, mode, pricing = {}) {
   };
 }
 
-function protectionFor(context, getNeeds, protect, { protectFirNeeds, protectNonFirNeeds }) {
+function protectionFor(context, getNeeds, protect, { protectFirNeeds, protectNonFirNeeds, policy }) {
   const reasons = new Set();
   const { itemId, item, mode, fir } = context;
-  if (isTaskItem(item)) reasons.add('任务物品');
-  if (isMoney(item)) reasons.add('货币');
+  if (policy.backpackProtectTaskItems !== false && isTaskItem(item)) reasons.add('任务物品');
+  if (policy.backpackProtectMoney !== false && isMoney(item)) reasons.add('货币');
   let verified = false;
   const requirements = [];
   let firPending = false;
@@ -54,19 +54,20 @@ function protectionFor(context, getNeeds, protect, { protectFirNeeds, protectNon
       const needs = getNeeds(itemId, mode);
       if (!Array.isArray(needs?.rows)) throw new Error('Invalid needs');
       verified = !needs.inventoryUnavailable;
-      if (needs.flea?.protect) reasons.add('未解锁跳蚤购买，建议自留');
+      if (policy.backpackProtectFlea !== false && needs.flea?.protect) reasons.add('未解锁跳蚤购买，建议自留');
       const noGap = verified && needs.inventory?.remaining === 0 && !(needs.inventory?.firRemaining > 0);
       const { remaining, firRemaining } = needs.inventory || {};
       const knowGapKinds = verified && Number.isSafeInteger(remaining) && Number.isSafeInteger(firRemaining);
       for (const row of needs.rows) {
         // 交付和开门可能共用一把钥匙。交付数量凑齐时，开门用途依然存在。
         const door = row.kind === 'task' && (row.category === 'key' || row.opensDoor);
-        if (door && protectNonFirNeeds) {
+        if (door && policy.backpackProtectKeys !== false) {
           reasons.add('任务开门钥匙');
           requirements.push({ kind: 'task', text: row.text + ' · 开门', count: 1, fir: false });
         }
         if (noGap || row.category === 'pool' || row.category === 'key') continue;
         if (row?.kind !== 'task' && row?.kind !== 'hideout') { verified = false; continue; }
+        if (row.kind === 'task' ? policy.backpackProtectTasks === false : policy.backpackProtectHideout === false) continue;
         if (knowGapKinds && (row.fir ? firRemaining === 0 : remaining === firRemaining)) continue;
         if (row.fir ? !protectFirNeeds || fir === 'absent' : !protectNonFirNeeds) continue;
         reasons.add(row.kind === 'task' ? '任务缺口' : '藏身处缺口');
@@ -80,8 +81,8 @@ function protectionFor(context, getNeeds, protect, { protectFirNeeds, protectNon
         (protectFirNeeds && fir !== 'absent' && (!knowGapKinds || firRemaining > 0))
         || (protectNonFirNeeds && (!knowGapKinds || remaining > firRemaining))
       );
-      if (mayProtectOmitted && needs.more?.tasks > 0) reasons.add('任务缺口');
-      if (mayProtectOmitted && needs.more?.hideout > 0) reasons.add('藏身处缺口');
+      if (mayProtectOmitted && policy.backpackProtectTasks !== false && needs.more?.tasks > 0) reasons.add('任务缺口');
+      if (mayProtectOmitted && policy.backpackProtectHideout !== false && needs.more?.hideout > 0) reasons.add('藏身处缺口');
     } catch { reasons.add('需求未确认'); }
   }
   if (typeof protect === 'function') {
@@ -102,7 +103,8 @@ function protectionFor(context, getNeeds, protect, { protectFirNeeds, protectNon
 
 /** Price and advice for occurrences whose OCR identity and layout have already been checked. */
 function valueBackpackRows({ pricing, occurrences = [], mode = 'regular', threshold = DEFAULT_BACKPACK_VALUE_THRESHOLD,
-  getNeeds, protect, protectFirNeeds = true, protectNonFirNeeds = true, backpackIgnoreInsured = false } = {}) {
+  getNeeds, protect, policy = {}, protectFirNeeds = policy.protectFirNeeds !== false,
+  protectNonFirNeeds = policy.protectNonFirNeeds !== false, backpackIgnoreInsured = policy.backpackIgnoreInsured === true } = {}) {
   const cutoff = Number.isFinite(threshold) && threshold >= 0 ? threshold : DEFAULT_BACKPACK_VALUE_THRESHOLD;
   const totals = { knownValue: 0, pricedRows: 0, unresolvedRows: 0, keepRows: 0, lowRows: 0 };
   const rows = occurrences.map(occurrence => {
@@ -130,18 +132,18 @@ function valueBackpackRows({ pricing, occurrences = [], mode = 'regular', thresh
     const slots = goodCount(width) && goodCount(height) ? width * height : 0;
     const perSlot = totalPrice !== null && slots > 0 ? totalPrice / slots : null;
     const { reasons, requirements, firPending } = protectionFor({ itemId, item, mode, fir, source, count: quantity },
-      getNeeds, protect, { protectFirNeeds, protectNonFirNeeds });
+      getNeeds, protect, { protectFirNeeds, protectNonFirNeeds, policy });
     const protectedItem = reasons.some(entry => entry !== '需求未确认');
     if (reason) reasons.push(reason);
     if (quantity === null && !reason) reasons.push('数量未确认');
     if (price.unitPrice === null) reasons.push('当前模式无报价');
     else if (!price.priceComplete) reasons.push('跳蚤报价未确认');
     const review = reason || perSlot === null || !price.priceComplete || reasons.includes('需求未确认');
-    // provisions 也包含针剂、绷带等药品。食物和饮品单列，任务缺口和待核对仍优先。
-    const food = item.propsType === 'ItemPropertiesFoodDrink';
-    const low = !protectedItem && !review && !food && perSlot < cutoff;
+    // provisions 还包含针剂与绷带。保留原始估值，忽略策略与手动忽略在 HUD 和格子共用的入口执行。
+    if (item.propsType === 'ItemPropertiesFoodDrink') base.food = true;
+    const low = policy.backpackWarnLow !== false && !protectedItem && !review && perSlot < cutoff;
     if (low && occurrence.insured) base.insuredLow = true;
-    const advice = protectedItem ? 'keep' : review ? 'review' : food ? 'food'
+    const advice = protectedItem ? 'keep' : review ? 'review'
       : low && !(backpackIgnoreInsured && occurrence.insured) ? 'low' : 'value';
     if (totalPrice !== null) { totals.knownValue += totalPrice; totals.pricedRows++; }
     if (review && protectedItem) base.needsReview = true;
@@ -223,8 +225,8 @@ async function parseLabel(byText, text, slot, image, cell, equipmentTypes, loadI
  * The absence of a matching FIR badge is unknown. Both callbacks are synchronous.
  */
 async function analyzeBackpackImage({ width, height, pixels, detection, economyItems, byText,
-  mode = 'regular', pricing, threshold, ocrBox, getNeeds, protect, protectFirNeeds, protectNonFirNeeds,
-  includeEquipment = true, excludedEquipment, backpackIgnoreInsured, onProvisional, loadItemIcon, signal }) {
+  mode = 'regular', pricing, threshold, policy, ocrBox, getNeeds, protect, protectFirNeeds, protectNonFirNeeds,
+  includeEquipment = true, excludedEquipment, backpackIgnoreInsured, onValuation, onProvisional, loadItemIcon, signal }) {
   const image = { width, height, pixels };
   const { status, regions } = detection ?? detectBackpackRegions(image, { includeEquipment, excludedEquipment });
   const occurrences = [];
@@ -300,7 +302,7 @@ async function analyzeBackpackImage({ width, height, pixels, detection, economyI
   }
   signal?.throwIfAborted();
   const payloadFor = () => ({ status, mode, regions, imageSize: { width, height },
-    ...valueBackpackRows({ pricing, occurrences, mode, threshold, protect, protectFirNeeds, protectNonFirNeeds, backpackIgnoreInsured,
+    ...valueBackpackRows({ pricing, occurrences, mode, threshold, policy, protect, protectFirNeeds, protectNonFirNeeds, backpackIgnoreInsured,
       getNeeds: typeof getNeeds === 'function' ? cachedNeeds : undefined }) });
   const needsById = new Map();
   function cachedNeeds(itemId, mode) {
@@ -318,7 +320,10 @@ async function analyzeBackpackImage({ width, height, pixels, detection, economyI
       && box.x >= 0 && box.y >= 0 && box.x + box.w <= width && box.y + box.h <= height;
     row.fir = detectFoundInRaid(image, box, cell) ? 'confirmed' : visibleBadgeArea ? 'absent' : 'unknown';
   }
-  return { ...payloadFor(), phase: 'final' };
+  const result = { ...payloadFor(), phase: 'final' };
+  // 仅保留格子识别结果和需求快照用于现场重算，不保留原始截图及 OCR 闭包。
+  onValuation?.({ occurrences, needsById, pricing, mode, policy });
+  return result;
 }
 
 module.exports = { detectBackpackRegions, analyzeBackpackImage, recognizeBackpackImage: analyzeBackpackImage,

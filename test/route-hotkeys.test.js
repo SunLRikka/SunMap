@@ -191,3 +191,23 @@ test('F8 取同层最近的队友点，仅在本机跳过并可撤销，F9 来�
     assert.equal(toggle.checked,expected);
   }
 });
+
+test('攻略图显隐与 A/B 独立切换，恢复原预设，不夺取用户已有改键', () => {
+  const { GUIDE_HOTKEY_DEFAULTS, validateHotkeyPatch } = require('../src/hotkey-enabled');
+  const source = read('main.js');
+  const settings = {...MAP_HOTKEY_DEFAULTS,...GUIDE_HOTKEY_DEFAULTS};
+  const actions = {}, state = {};
+  vm.runInNewContext(source.slice(source.indexOf('function applyGuideHotkeys'), source.indexOf('function applyRouteHotkeys')) +
+    'applyGuideHotkeys()', { settings, GUIDE_HOTKEY_DEFAULTS, state, syncSystemHotkeysForForeground() {},
+    broadcast(patch) { Object.assign(state,patch); }, applyHotkey(k, input, _, action) { actions[input] = action; } });
+  for (const flag of [true,false]) {
+    actions['Shift+F5']();
+    assert.equal(state.guideHidden, flag);
+    actions['Shift+F6']();
+    assert.equal(state.guidePresetB, flag);
+  }
+  assert.throws(()=>validateHotkeyPatch(settings,{guidePresetHotkey:'Shift+F5'},{}), /冲突/);
+  settings.ocrHotkey = 'Shift+F6';
+  migrateMapHotkeys(settings);
+  assert.equal(isHotkeyEnabled(settings,'guidePresetHotkey'),false);
+});

@@ -96,7 +96,7 @@ const { normalizeLocalRoute, normalizeTeamColor, normalizePeerColors } = require
 const { createRaidExtractCapture } = require('./src/raid-extracts-capture');
 const { createBackpackHud, backpackHudBounds, savedBackpackHudBounds, backpackGridLayout, backpackDismissKey,
   BACKPACK_HUD_MIN_WIDTH, BACKPACK_HUD_MIN_HEIGHT } = require('./src/backpack-hud');
-const { validateHotkeyPatch, MAP_HOTKEY_DEFAULTS, migrateMapHotkeys, mergeHotkeyEnabled, isHotkeyEnabled, hotkeyEnabledPatch } = require('./src/hotkey-enabled');
+const { validateHotkeyPatch, GUIDE_HOTKEY_DEFAULTS, MAP_HOTKEY_DEFAULTS, migrateMapHotkeys, mergeHotkeyEnabled, isHotkeyEnabled, hotkeyEnabledPatch } = require('./src/hotkey-enabled');
 const { createRaidScreenshotJob } = require('./src/raid-screenshot-job');
 const { windowSnapshot, dispatchShot, healthAnchor } = require('./src/shot-pipeline');
 const { analyzeBackpackImage, bestBackpackPrice } = require('./src/backpack-value');
@@ -1548,7 +1548,8 @@ function hideoutFacilityList() {
   return (hideoutModules || []).map((m) => {
     const key = String((m && m.normalizedName) || '');
     const max = ((m && m.levels) || []).reduce((acc, lv) => Math.max(acc, Number(lv && lv.level) || 0), 0);
-    const icon = m.iconItem ? 'app://data/item-icons/' + m.iconItem + '-icon.webp'
+    const icon = key === 'christmas-tree' ? 'app://data/hideout-icons/christmas-tree.webp'
+      : m.iconItem ? 'app://data/item-icons/' + m.iconItem + '-icon.webp'
       : /^[a-f0-9]{24}$/.test(m.id) ? 'app://data/hideout-icons/' + m.id + '.webp' : '';
     return { key, name: hideoutName(key), maxLevel: max, icon };
   }).filter((m) => m.key && m.maxLevel > 0);
@@ -2995,6 +2996,8 @@ async function detectGameDirs() {
 // 裸键走非拦截监听，功能键和组合键走桌面级系统热键。
 // SunMap 内统一由渲染层派发，输入控件可正常收到键盘事件。
 const HOTKEY_SLOTS = {
+  guideToggleHotkey: { label: '攻略图显隐', extra: [] },
+  guidePresetHotkey: { label: '攻略图 A/B', extra: [] },
   routeToggleHotkey: { label: '顺路路线', extra: [] },
   routeCompleteHotkey: { label: '处理最近目标', extra: [] },
   routeExitOnlyHotkey: { label: '仅撤离', extra: [] },
@@ -3023,6 +3026,16 @@ function clearGameHotkey(name) {
   slot.system = false;
   slot.localLastAt = 0;
   slot.extra = [];
+}
+
+function applyGuideHotkeys() {
+  for (const [key, flag] of [['guideToggleHotkey', 'guideHidden'], ['guidePresetHotkey', 'guidePresetB']]) {
+    const info = applyHotkey(key, settings[key], GUIDE_HOTKEY_DEFAULTS[key], () => {
+      broadcast({ [flag]: !state[flag] });
+      syncSystemHotkeysForForeground();
+    });
+    broadcast({ [key]: info });
+  }
 }
 
 function applyRouteHotkeys() {
@@ -3144,7 +3157,7 @@ function settingsDefaults() {
     miniClickThrough: true,
     // 小地图雷达开关的全局快捷键（默认 F6）
     miniHotkey: MINI_HOTKEY_DEFAULT,
-    ...MAP_HOTKEY_DEFAULTS,
+    ...MAP_HOTKEY_DEFAULTS, ...GUIDE_HOTKEY_DEFAULTS,
     hotkeyEnabled: {},
     gameOnlyHotkeys: true,
     // 2026-12-01 移除 bigmapOnlyWhenLocked（用户：「这个设置去掉，不生效」）：
@@ -3168,6 +3181,8 @@ function settingsDefaults() {
     followPlayer: true,
     alwaysShowImport: false,
     miniSpawnGuide: true,
+    miniGuideSizeB: 10000, miniGuidePositionB: 'center', miniGuideXB: 0, miniGuideYB: 0,
+    nearbyGuideSizeB: 1440, nearbyGuidePositionB: 'center', nearbyGuideXB: 0, nearbyGuideYB: 0,
     miniGuidePosition: 'center',
     miniGuideSize: 180,
     miniGuideX: 0, miniGuideY: 0, miniGuideLayoutMigrated: true,
@@ -3446,6 +3461,7 @@ function loadSettings() {
     ['routeToggleHotkey', defaults.routeToggleHotkey],
     ['routeCompleteHotkey', defaults.routeCompleteHotkey],
     ['routeExitOnlyHotkey', defaults.routeExitOnlyHotkey],
+    ...Object.entries(GUIDE_HOTKEY_DEFAULTS),
     ['bigMapHotkey', defaults.bigMapHotkey],
     ['miniSizeUpHotkey', defaults.miniSizeUpHotkey],
     ['miniSizeDownHotkey', defaults.miniSizeDownHotkey],
@@ -5140,7 +5156,7 @@ function guideKeyTaken(key) {
 
 let lastGuidePress;
 function dispatchGuideKey(key, source = 'hook') {
-  if (!state.miniGuide || !miniVisibleForHotkeys() || !mainWin || mainWin.isDestroyed()) return false;
+  if (state.guideHidden || !state.miniGuide || !miniVisibleForHotkeys() || !mainWin || mainWin.isDestroyed()) return false;
   const command = guideHotkeys[key]?.command;
   if (!command) return false;
   // 旧档可能已将相同按键用于截图或其他动作，优先保留已有绑定。
@@ -5160,11 +5176,11 @@ async function handleLetterHotkey(e) {
   if ((!letterHotkeys.size && !state.miniGuide) || sunmapFocused()) return;
   let key = eventShortcut(getHookKeys().get(e.keycode), e);
   if (!key) return;
-  if (state.miniGuide?.count > 1 && (key === 'numsub' || key === 'numadd') && !guideKeyTaken(key)) {
+  if (!state.guideHidden && state.miniGuide?.count > 1 && (key === 'numsub' || key === 'numadd') && !guideKeyTaken(key)) {
     if (key === 'numsub') key = '-';
     if (key === 'numadd') key = '=';
   }
-  const guide = state.miniGuide && guideHotkeys[key]?.command ? state.miniGuide : null;
+  const guide = !state.guideHidden && state.miniGuide && guideHotkeys[key]?.command ? state.miniGuide : null;
   const entry = [...letterHotkeys.values()].find(binding => binding.key === key);
   if (!guide && (!entry || entry.busy || Date.now() - entry.lastAt < 400)) return;
   if (!guide) entry.busy = true;
@@ -6380,7 +6396,7 @@ function systemHotkeyBindings() {
   const bindings = Object.entries(HOTKEY_SLOTS).filter(([, slot]) => slot.system && slot.action && slot.now)
     .map(([name, slot]) => ({ name, accel: slot.now, action: () => invokeSlotHotkey(slot) }));
   // 只有游戏前台且确有多张图时才让系统接管标点键，桌面模式继续用非拦截监听。
-  if (settings.gameOnlyHotkeys !== false && state.miniGuide?.count > 1 && miniVisibleForHotkeys()) {
+  if (!state.guideHidden && settings.gameOnlyHotkeys !== false && state.miniGuide?.count > 1 && miniVisibleForHotkeys()) {
     for (const accel of ['-', '=']) {
       if (!guideKeyTaken(accel)) bindings.push({ name: guideHotkeys[accel].command, accel,
         action: () => dispatchGuideKey(accel, 'system') });
@@ -6513,18 +6529,7 @@ function createMiniWindow(reason = 'startup') {
   // 走到这里说明调用方的意图是"让小地图出现在屏幕上"：先把"用户主动隐藏"的意图清掉，
   // 否则下面 revealMini() 会因为 miniHidden=true 而拒绝显示（顶栏开关点了没反应）。
   miniHidden = false;
-  const saved = settings.miniPos && Number.isFinite(settings.miniPos.x) && Number.isFinite(settings.miniPos.y)
-    ? settings.miniPos : null;
-  // 指定了显示器（多显示器用户）就固定放那个屏：优先用它自己的工作区算默认位置
-  let targetDisplay = null;
-  try {
-    if (settings.miniDisplayId != null) {
-      targetDisplay = screen.getAllDisplays().find((d) => String(d.id) === String(settings.miniDisplayId)) || null;
-    }
-  } catch {}
-  const pos = targetDisplay
-    ? defaultPos(size, targetDisplay.workArea)
-    : (saved ? clampToWorkArea(saved.x, saved.y, size, miniWorkArea(saved)) : defaultPos(size, miniWorkArea(null)));
+  const { pos } = require('./src/guide-preview').radarTarget(settings, screen);
   // 透明窗口在**软件渲染**下合成不可靠：轻则层级被吞，重则表面变空白 ——
   // 表现为"小地图突然消失、又自己出现"（用户 A消失 2026-11-27，日志里看门狗三条
   // 路径一条都没触发，说明窗口一直 isVisible，只是画不出来）。
@@ -7153,9 +7158,11 @@ async function runBackpackAnalysis(bytes, context, signal) {
       return { ...decorated, gridLayout, display: backpackDisplaySettings(),
         rows: decorated.rows.map(row => ({ ...row, purchaseQuotes: purchase(econById.get(row.itemId)) })) };
     };
+    let valuation;
     const payload = await analyzeBackpackImage({ width, height, pixels, detection, signal, byText: econByText,
+      onValuation: input => { valuation = input; },
       mode: context.mode, threshold: context.threshold, getNeeds: backpackNeeds, loadItemIcon: loadStashItemIcon,
-      protectFirNeeds: context.protectFirNeeds, protectNonFirNeeds: context.protectNonFirNeeds,
+      policy: normalizeBackpackSettings(settings),
       pricing: { strategy: settings.backpackStrategy, preferManual: settings.backpackPreferManual,
         manual: settings.backpackPrices },
       backpackIgnoreInsured: settings.backpackIgnoreInsured,
@@ -7170,7 +7177,7 @@ async function runBackpackAnalysis(bytes, context, signal) {
     if (!canValue(settings)) return { reason: '背包估值已关闭', nonBackpack: true };
     if (!signal?.aborted && canAnalyzeBackpack(context)) broadcast({ recentBackpack: { mode: context.mode,
       ids: [...new Set(payload.rows.map(row => row.itemId).filter(Boolean))] } });
-    return { payload: decorate(payload), context };
+    return { payload: decorate(payload), context, valuation };
   } finally {
     await io.rmdir(scratch).catch(() => {});
   }
@@ -8432,7 +8439,8 @@ function setupIpc() {
   });
   ipcMain.on(BACKPACK_DISMISS_CHANNEL, backpackHud.dismissFrom);
   ipcMain.handle('backpack-value:preview', (_event, options) => ensureEconIndex() && econById
-    ? require('./src/backpack-preview').backpackPreview(econById, currentGameMode(), settings.backpackPrices, options)
+    ? require('./src/backpack-preview').backpackPreview(econById, currentGameMode(), settings.backpackPrices,
+      { ...options, policy: normalizeBackpackSettings(options?.policy, settings) })
     : null);
   ipcMain.on('backpack-value:ignore', (event, id) => {
     if (!backpackHud.manualPriceTarget(event, id)) return;
@@ -8448,7 +8456,7 @@ function setupIpc() {
     broadcast({});
   });
   ipcMain.on('backpack-value:filter', (event, key, checked) => {
-    if (!backpackHud.sentByHud(event) || !['keep','food','low','review','value'].includes(key) || typeof checked !== 'boolean') return;
+    if (!backpackHud.sentByHud(event) || !['keep','low','review','value'].includes(key) || typeof checked !== 'boolean') return;
     settings.backpackFilters = { ...settings.backpackFilters, [key]: checked };
     saveSettings();
     backpackHud.refresh(backpackDisplaySettings());
@@ -8502,16 +8510,23 @@ function setupIpc() {
         event.senderFrame?.url !== 'app://renderer/map.html') throw new Error('请从主窗口设置管理输入法助手');
   }
   ipcMain.handle('ime-guard:status', () => gameImeGuard.status());
-  ipcMain.handle('ime-guard:install', async event => {
+  ipcMain.handle('ime-guard:install', async (event, local) => {
     requireImeSettings(event);
     if (VERIFY_QUIET) throw new Error('验收模式禁止安装助手');
+    let file;
+    if (local === true) {
+      const picked = await dialog.showOpenDialog(mainWin, { title: '选择 TarkovImeGuard.exe', properties: ['openFile'],
+        filters: [{ name: 'TarkovImeGuard', extensions: ['exe'] }] });
+      if (picked.canceled || !picked.filePaths.length) return gameImeGuard.status();
+      file = picked.filePaths[0];
+    }
     if (settings.gameImeGuard && !(await gameImeGuard.status()).installed) {
       gameImeGuard.stop();
       settings.gameImeGuard = false;
       saveSettings();
       broadcast({ config: settings });
     }
-    return gameImeGuard.install();
+    return gameImeGuard.install(file);
   });
   ipcMain.handle('input-health:check', () => checkGameInputHealth());
   ipcMain.handle('input-health:scan', () => detectGameDirs());
@@ -8570,6 +8585,15 @@ function setupIpc() {
   // 让渲染层把关键节点打到 app.log（主窗口日志，出问题直接看这一个文件）。
   ipcMain.on('app:log', (_e, msg) => {
     try { appLog(String(msg).slice(0, 400)); } catch {}
+  });
+  require('./src/guide-preview').registerGuidePreview({ ipcMain, BrowserWindow, screen,
+    preload: path.join(__dirname, 'preload.js'), owner: () => mainWin,
+    radar: () => miniAlive() ? miniWin : null, read: () => settings,
+    restore: () => {
+      if (!miniAlive()) return;
+      miniWin.setOpacity(VERIFY_QUIET || avoiding === 'hide' ? 0 : avoiding ? .25 : Math.max(.2, Math.min(1, Number(settings.miniOpacity) || .8)));
+      miniWin.guideCard?.update();
+    },
   });
   ipcMain.handle('config:set', (_e, patch) => {
     if (Object.hasOwn(patch || {}, 'gameImeGuard')) requireImeSettings(_e);
@@ -8790,11 +8814,19 @@ function setupIpc() {
       applyMiniVisible();
     }
     // 雷达窗口大小：设置页滑块一拖就落到窗口上（圆盘变大/变小立刻可见）
+    const previewPos = patch?.miniPos && Number.isFinite(patch.miniPos.x) && Number.isFinite(patch.miniPos.y)
+      ? require('./src/guide-preview').radarTarget(settings, screen).pos : null;
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'miniSize')) applyMiniSize();
+    if (previewPos) {
+      settings.miniPos = previewPos;
+      placeMini(previewPos.x, previewPos.y);
+      scheduleSettingsSave();
+    }
     // OCR 查价快捷键：改了立刻重新注册（注册结果会广播回设置页的提示行）
     if (patch && (Object.prototype.hasOwnProperty.call(patch, 'ocrHotkey') || Object.hasOwn(patch.hotkeyEnabled || {}, 'ocrHotkey'))) applyOcrHotkey(settings.ocrHotkey);
     // 小地图开关快捷键：同上
     if (patch && (Object.prototype.hasOwnProperty.call(patch, 'miniHotkey') || Object.hasOwn(patch.hotkeyEnabled || {}, 'miniHotkey'))) applyMiniHotkey(settings.miniHotkey);
+    if (Object.keys(GUIDE_HOTKEY_DEFAULTS).some(k => Object.hasOwn(patch || {}, k) || Object.hasOwn(patch?.hotkeyEnabled || {}, k))) applyGuideHotkeys();
     if (['routeToggleHotkey', 'routeCompleteHotkey', 'routeExitOnlyHotkey'].some(k => Object.hasOwn(patch || {}, k) || Object.hasOwn(patch?.hotkeyEnabled || {}, k))) applyRouteHotkeys();
     if (Object.hasOwn(patch || {}, 'gameOnlyHotkeys')) syncSystemHotkeysForForeground();
     if (Object.hasOwn(patch || {}, 'bigMapHotkey') || Object.hasOwn(patch?.hotkeyEnabled || {}, 'bigMapHotkey')) {
@@ -9489,8 +9521,7 @@ function backpackContext(directory) {
   return { isInRaid: inRaidNow(), mode: currentGameMode(), map: state.mapId, session: raidSession,
     startedAt: raidSeenAt, directory, threshold: settings.backpackValueThreshold,
     hudRevision: backpackHud.revision(), gridRevision: backpackHud.gridRevision(),
-    excludedEquipment: settings.excludedEquipment, protectFirNeeds: settings.protectFirNeeds,
-    protectNonFirNeeds: settings.protectNonFirNeeds, shotRevision: backpackShotRevision };
+    excludedEquipment: settings.excludedEquipment, shotRevision: backpackShotRevision };
 }
 
 function handleWatchedScreenshot(info, position) {
@@ -10636,6 +10667,7 @@ app.whenReady().then(async () => {
   // 小地图雷达开关（默认 F6）：按一下等同顶栏「小地图雷达」按钮
   applyMiniHotkey(settings.miniHotkey);
   applyRouteHotkeys();
+  applyGuideHotkeys();
   applyHotkey('bigMapHotkey', settings.bigMapHotkey, MAP_HOTKEY_DEFAULTS.bigMapHotkey, (o) => { toggleBigMap(true, o); });
   // 系统热键在桌面和 SunMap 的 DOM 派发间切换。
   syncSystemHotkeysForForeground();

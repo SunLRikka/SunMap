@@ -58,7 +58,7 @@ function paint(cfg) {
     offFloorOf: c => c.offFloorStyle, paintBackpackSettings, paintExtractPreferences,
     s: { config: cfg, displays: [{ id: 42 }] },
   });
-  for (const name of ['renderIgnoredItems', 'renderManualPrices', 'renderGameModeNow', 'syncModeButtons',
+  for (const name of ['paintFoodOptions', 'paintGuideKeys', 'renderIgnoredItems', 'renderManualPrices', 'renderGameModeNow', 'syncModeButtons',
     'refreshImeGuard', 'syncCarryPreferences', 'applyMiniSettingsDisabled', 'renderOcrHotkey', 'renderMiniHotkey',
     'syncAppearance', 'renderPlayerSettings', 'renderHideoutLevels', 'renderRoomStatus', 'renderRoomColors',
     'refreshServerStatus', 'syncRangeVals', 'showSettingsPage']) ctx[name] = () => {};
@@ -77,7 +77,7 @@ function sample(field, initial, dir) {
     miniGuidePosition: 'left', nearbyGuidePosition: 'center', miniShape: 'square', miniDisplayId: '42', miniAvoidStyle: 'fade', miniAvoidKey: 'P',
     miniPlayerStyle: 'avatar', backpackStrategy: 'average', backpackSort: 'advice-asc', 'room.pass': ' keep spaces ',
     'room.url': 'localhost', 'room.roomId': 'room-test', 'room.nick': '测试',
-    ocrHotkey: 'F4', routeExitOnlyHotkey: 'Alt+I', miniHotkey: 'F2', routeToggleHotkey: 'Alt+Y', routeCompleteHotkey: 'Alt+U',
+    guideToggleHotkey: 'Shift+F1', guidePresetHotkey: 'Shift+F2', ocrHotkey: 'F4', routeExitOnlyHotkey: 'Alt+I', miniHotkey: 'F2', routeToggleHotkey: 'Alt+Y', routeCompleteHotkey: 'Alt+U',
     bigMapHotkey: 'M', miniSizeUpHotkey: 'F11', miniSizeDownHotkey: 'F12',
   };
   if (field.kind === 'bool') return !(initial ?? field.fallback);
@@ -238,6 +238,8 @@ test('独立控件与主图快捷开关经增量合并和退出写回，保留�
     gameEdition: '蓝边', pveFaction: 'BEAR', pvpFaction: 'BEAR', nearQuestLimit: 0, trackNonFir: false,
     libraryFontSize: 20, libraryTheme: 'wiki', questEdition: 'eod', questFaction: 'BEAR',
     raidMinutes: { woods: 34 }, f3Display: { primary: 'bag', easyFir: false, fir: false, plain: false, key: false },
+    miniGuideSizeB: 855, miniGuideXB: -2334, nearbyGuidePositionB: 'top-left', nearbyGuideSizeB: 3200,
+    backpackFoodExceptions: ['5448fee04bdc2dbc018b4567'], backpackKeepFood: false, backpackProtectTasks: false,
     backpackRecentOnly: true, backpackIgnored: ['item'], backpackFilters: { insured: false },
     activePriceId: 'b', activePriceName: '备用', backpackPrices: { pve: { item: 10 } },
     otherPricePlans: [{ id: 'a', name: '常用', prices: {} }],

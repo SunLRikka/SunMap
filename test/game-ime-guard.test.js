@@ -16,6 +16,10 @@ async function setup(t, platform = 'win32') {
     file:path.join(directory,'optional','TarkovImeGuard-test.exe') };
   const guard = createGameImeGuard({directory,platform,release,
     async request(url, {signal, headers, cache}) {
+      const parsed = new URL(url);
+      assert.ok(parsed.searchParams.get('download'));
+      parsed.search = '';
+      url = parsed.href;
       const direct = url === REPO + '/releases/download/vtest/TarkovImeGuard.exe';
       if (!direct) assert.equal(url, 'https://api.github.com/repos/SunLRikka/TarkovImeGuard/releases/assets/123');
       assert.equal(headers.Accept, 'application/octet-stream');
@@ -115,4 +119,17 @@ test('取消待启动、握手、主动停止和意外退出均不留下助手',
   state.children[1].emit('exit',1);
   const info=await guard.status();
   assert.ok(!info.running && info.failed);
+});
+
+test('离线导入拒绝篡改，成功后不改原件、不联网、不执行', async t => {
+  const {guard, state} = await setup(t);
+  const file = path.join(path.dirname(path.dirname(state.file)), 'manual.exe');
+  await fs.writeFile(file, Buffer.alloc(state.bytes.length));
+  await assert.rejects(guard.install(file), /校验/);
+  assert.equal((await guard.status()).installed, false);
+  await fs.writeFile(file, state.bytes);
+  assert.ok((await guard.install(file)).installed);
+  assert.deepEqual(await fs.readFile(file), state.bytes);
+  assert.equal(state.downloads, 0);
+  assert.equal(state.children.length, 0);
 });

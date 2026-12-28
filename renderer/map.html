@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="common/radar-guide.css" />
   <link rel="stylesheet" href="common/settings-preview.css" />
   <script src="common/guide-layout.js"></script>
+  <link rel="stylesheet" href="common/guide-editor.css" />
   <link rel="stylesheet" href="common/stash-shot-ui.css" />
   <link rel="stylesheet" href="common/shot-recognition-panel.css" />
   <link rel="stylesheet" href="common/library-appearance.css" />
@@ -203,10 +204,11 @@
     <button id="quest-edge" class="panel-edge" type="button" aria-controls="quest-panel" title="任务栏（Alt+1）">‹</button>
     <aside id="quest-panel" class="quest-panel">
       <div id="quest-grip" role="separator" aria-orientation="vertical" aria-label="调整任务栏宽度" tabindex="0"></div>
-      <button id="quest-restore" type="button" hidden>本局全部参与</button>
       <div class="quest-head">
         <span class="quest-title">任务</span>
         <div class="quest-head-actions">
+          <button id="quest-skip-all" type="button" title="跳过我已接的全部未完成目标，切图或新局恢复。不会更改任务进度。">本局全不参与</button>
+          <button id="quest-restore" type="button" hidden>本局全部参与</button>
           <button id="questline-open" title="按系列和前置关系查看任务，可逐项或整条标记完成">任务线</button>
           <button id="story-open" title="查看章节和已同步的关联步骤，手动或用截图补记进度">剧情</button>
           <button id="quest-carry-only-open" type="button" title="折叠上方任务列表">仅看要带</button>
@@ -224,7 +226,7 @@
           <button class="chip active" id="qc-loc" title="只显示能在地图上画出来的任务">有地点</button>
           <button class="chip" id="qc-kill" title="击杀类目标给的是刷怪区，默认不画（很大很糊）">击杀区</button>
           <button class="chip" id="qc-squad">小队共享</button>
-          <button class="chip" id="qc-optional" title="地图显示可选目标，不计入路线与要带清单">可选点位</button>
+          <button class="chip" id="qc-optional" title="列表和地图同时包括可选点位，不计入路线与要带清单">可选点位</button>
           <button class="chip" id="qc-checked" title="只看我已接的任务">我已接</button>
           <button class="chip" id="qc-peer" title="与「我已接」同时开启时，只看共同接取的任务">队友已接</button>
           <button class="chip" type="button" id="quest-peers" aria-label="筛选队友任务" hidden>全部队友</button>
@@ -505,7 +507,8 @@
             <h3>提示与行为</h3>
             <label class="row"><input type="checkbox" id="set-game-ime-guard" disabled /> 临时修复游戏中误触中文输入法（Windows）</label>
             <div class="row"><button type="button" id="set-ime-install" disabled>下载助手</button>
-              <a id="ime-source" href="https://github.com/SunLRikka/TarkovImeGuard">查看源码与发布包</a></div>
+              <button type="button" id="set-ime-local" disabled>从本地导入</button>
+              <a id="ime-source" href="https://github.com/SunLRikka/TarkovImeGuard/releases/tag/v1.0.0">源码与发布包 ↗</a></div>
             <div class="hint" id="ime-status" role="status">助手为可选下载，校验通过后可手动开启。</div>
             <div class="hint">仅在塔科夫位于前台且鼠标指针隐藏时，尝试关闭游戏窗口的中文输入法。需要在此状态下打中文时请取消勾选。</div>
             <label class="row"><input type="checkbox" id="set-operations"> 显示并识别日常、周常任务（实验性）</label>
@@ -546,6 +549,10 @@
             <div class="hint" id="set-route-complete-hint"></div>
             <label class="row">路线仅撤离 <input id="set-route-exit-only" type="text" placeholder="F9"><button type="button" id="set-route-exit-only-capture">捕获</button></label>
             <div class="hint" id="set-route-exit-only-hint"></div>
+            <label class="row">攻略图显隐 <input id="set-guide-toggle" type="text" placeholder="Shift+F5"><button type="button" id="set-guide-toggle-capture">捕获</button></label>
+            <div class="hint" id="set-guide-toggle-hint"></div>
+            <label class="row">攻略图 A / B <input id="set-guide-preset" type="text" placeholder="Shift+F6"><button type="button" id="set-guide-preset-capture">捕获</button></label>
+            <div class="hint" id="set-guide-preset-hint"></div>
             <label class="row"><input type="checkbox" id="set-mini-size-keys" /> 启用小键盘 + / - 调节雷达大小</label>
             <label class="row">雷达变大 <input id="set-mini-size-up" type="text" placeholder="小键盘 +" />
               <button type="button" id="set-mini-size-up-capture">捕获</button>
@@ -596,7 +603,7 @@
       <div class="settings-panel" data-settings-panel="map" hidden>
         <aside id="display-preview" aria-label="地图与雷达实时预览">
           <div class="sp-tools">
-            <strong>实时预览</strong>
+            <strong>缩略预览</strong>
             <button type="button" data-scene="map" aria-pressed="true">大地图</button>
             <button type="button" data-scene="radar" aria-pressed="false">雷达</button>
             <button type="button" class="sp-toggle" aria-expanded="true" aria-controls="sp-canvas">收起</button>
@@ -715,13 +722,15 @@
               <label class="row"><input type="checkbox" id="set-mini-nearest-extract"> 未规划路线时，小雷达按撤离偏好指向最近的合适出口</label>
               <label class="row"><input type="checkbox" id="set-mini-spawn-guide" /> 附近刷点提醒 · 雷达显示攻略图</label>
               <label class="row">攻略图触发距离（米） <input id="set-mini-spawn-radius" type="number" min="15" max="150" step="1" /></label>
-              <label class="row">图片位置 <select id="set-mini-guide-position">
+              <button type="button" class="edit-guide" id="edit-radar-guide">在雷达屏幕上拖动预览 · A / B</button>
+              <div class="hint guide-keys"></div>
+              <label class="row">A · 图片位置 <select id="set-mini-guide-position">
                 <option value="top">上方</option><option value="bottom">下方</option>
                 <option value="left">左侧</option><option value="right">右侧</option><option value="center">居中</option>
               </select></label>
-              <label class="row">图宽（雷达的 40%～400%） <input id="set-mini-guide-size" type="number" min="40" max="400" step="1" /></label>
-              <label class="row">横向偏移（像素）<input id="set-mini-guide-x" type="number" min="-4096" max="4096" step="1"></label>
-              <label class="row">纵向偏移（像素）<input id="set-mini-guide-y" type="number" min="-4096" max="4096" step="1"></label>
+              <label class="row">图宽（雷达的 %，最大屏宽） <input id="set-mini-guide-size" type="number" min="40" max="65535" step="1" /></label>
+              <label class="row">横向偏移（像素）<input id="set-mini-guide-x" type="number" min="-65535" max="65535" step="1"></label>
+              <label class="row">纵向偏移（像素）<input id="set-mini-guide-y" type="number" min="-65535" max="65535" step="1"></label>
               <div class="hint">正数向右、向下，负数向左、向上。默认居中覆盖雷达，超出屏幕时自动收回。</div>
               <div class="row" style="flex-wrap:wrap">显示按钮
                 <label><input type="checkbox" id="set-mini-guide-prev" /> 上一图</label>
@@ -743,13 +752,15 @@
             <h3>大地图顺路提示</h3>
             <div>
               <label class="row"><input type="checkbox" id="set-nearby-reminders" /> 主地图显示附近刷点提醒</label>
-              <label class="row">主图位置 <select id="set-nearby-guide-position">
+              <button type="button" class="edit-guide" id="edit-map-guide">在当前地图上拖动预览 · A / B</button>
+              <div class="hint guide-keys"></div>
+              <label class="row">A · 主图位置 <select id="set-nearby-guide-position">
                 <option value="top-left">左上</option><option value="top-right">右上</option>
                 <option value="bottom-left">左下</option><option value="bottom-right">右下</option><option value="center">居中</option>
               </select></label>
-              <label class="row">主图卡宽（200～1920 像素）<input id="set-nearby-guide-size" type="number" min="200" max="1920" step="1"></label>
-              <label class="row">横向偏移（像素）<input id="set-nearby-guide-x" type="number" min="-4096" max="4096" step="1"></label>
-              <label class="row">纵向偏移（像素）<input id="set-nearby-guide-y" type="number" min="-4096" max="4096" step="1"></label>
+              <label class="row">主图卡宽（像素，最大地图宽）<input id="set-nearby-guide-size" type="number" min="200" max="65535" step="1"></label>
+              <label class="row">横向偏移（像素）<input id="set-nearby-guide-x" type="number" min="-65535" max="65535" step="1"></label>
+              <label class="row">纵向偏移（像素）<input id="set-nearby-guide-y" type="number" min="-65535" max="65535" step="1"></label>
               <label class="row"><input type="checkbox" id="set-auto-show-map" /> 匹配时打开，战局结束时关闭</label>
             </div>
           </section>
@@ -802,6 +813,20 @@
             <label class="row"><input type="checkbox" id="set-backpack-grid" /> 在背包格子上显示低价与保护标记</label>
             <label class="row"><input type="checkbox" id="set-backpack-hud" /> 显示右下角估值 HUD</label>
             <label class="row"><input type="checkbox" id="set-backpack-ignore-insured" /> 忽略已投保物品（带保险橙框/盾牌）</label>
+            <label class="row"><input type="checkbox" id="set-backpack-keep-food" /> 留着吃喝 · 忽略食物和饮料</label>
+            <details id="food-options">
+              <summary>吃喝例外 · <span id="food-count">0</span> 项按普通物品估值</summary>
+              <div class="hint">默认全部忽略，不计入总价。勾选要估值的物品，仍应用其他保护策略。</div>
+              <div class="row"><input id="set-food-query" type="search" placeholder="搜索食物或饮料" /><button id="food-clear" type="button">清空例外</button></div>
+              <div id="food-items"></div>
+            </details>
+            <label class="row"><input type="checkbox" id="set-backpack-task-item" /> 保护任务专用物品</label>
+            <label class="row"><input type="checkbox" id="set-backpack-money" /> 保护货币</label>
+            <label class="row"><input type="checkbox" id="set-backpack-flea" /> 保护尚未解锁跳蚤购买的物品</label>
+            <label class="row"><input type="checkbox" id="set-backpack-key" /> 保留任务开门钥匙</label>
+            <label class="row"><input type="checkbox" id="set-backpack-task" /> 保留任务缺口物品</label>
+            <label class="row"><input type="checkbox" id="set-backpack-hideout" /> 保留藏身处缺口物品</label>
+            <label class="row"><input type="checkbox" id="set-backpack-warn-low" /> 提示低于单格阈值的物品</label>
             <label class="row"><input type="checkbox" id="set-backpack-protect-fir" /> 保护尚有任务或藏身处缺口的带√物品</label>
             <label class="row"><input type="checkbox" id="set-backpack-protect-non-fir" /> 同时保护接受不带√物品的缺口</label>
             <label class="row"><input type="checkbox" id="set-profitable-conversion-hints" /> 显示有利可图的转换提示</label>
@@ -827,7 +852,7 @@
               <option value="unitPrice-asc">单价从低到高</option><option value="unitPrice-desc">单价从高到低</option>
             </select></label>
             <div class="hint">点击估值表头可改排序，自动记住排序和筛选。“可舍弃优先”先列未受保护的低价物品。</div>
-            <div class="row">显示类别 <label><input type="checkbox" id="set-backpack-filter-keep" /> 自留</label> <label title="食物和饮料单独显示，低价也不会提示丢弃"><input type="checkbox" id="set-backpack-filter-food" /> 吃喝</label> <label><input type="checkbox" id="set-backpack-filter-low" /> 低价</label> <label><input type="checkbox" id="set-backpack-filter-value" /> 常规</label> <label><input type="checkbox" id="set-backpack-filter-review" /> 待确认</label></div>
+            <div class="row">显示类别 <label><input type="checkbox" id="set-backpack-filter-keep" /> 自留</label> <label><input type="checkbox" id="set-backpack-filter-low" /> 低价</label> <label><input type="checkbox" id="set-backpack-filter-value" /> 常规</label> <label><input type="checkbox" id="set-backpack-filter-review" /> 待确认</label></div>
             <div class="hint">HUD 显示列</div>
             <label class="row"><input type="checkbox" id="set-backpack-slots" /> 占格</label>
             <label class="row"><input type="checkbox" id="set-backpack-cell" /> 单格价</label>

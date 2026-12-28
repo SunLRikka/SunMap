@@ -2,9 +2,17 @@
 
 const assert = require('node:assert/strict');
 const { launchReady } = require('./lib/spawn-electron');
-const { cdp, evaluate, waitFor, sleep } = require('./lib/cdp');
+const { cdp, evaluate, waitFor, waitForTarget, sleep } = require('./lib/cdp');
 const { makeProfile } = require('./lib/suite');
 const { nextFreePort } = require('./verify-all');
+
+// 只向隔离页面派发事件，不移动系统鼠标，不向游戏发键。
+async function drag(ws, selector, dx, dy) {
+  const [x,y] = await evaluate(ws, "(()=>{const r=document.querySelector(" + JSON.stringify(selector) + ").getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()");
+  const mouse = (type, x, y, buttons) => ['Input.dispatchMouseEvent',{type,x,y,buttons,button:'left',clickCount:1}];
+  await cdp(ws, [mouse('mousePressed', x,y,1),mouse('mouseMoved',x+dx,y+dy,1),mouse('mouseReleased',x+dx,y+dy,0)]);
+  await sleep(100);
+}
 
 async function run() {
   const profile = makeProfile('settings-preview-', {
@@ -14,7 +22,8 @@ async function run() {
   let app;
   try {
     const port = Number(process.argv.find(arg => arg.startsWith('--port='))?.split('=')[1]) || 9489;
-    const result = await launchReady({ port: await nextFreePort(port), userData: profile.userData,
+    const livePort = await nextFreePort(port);
+    const result = await launchReady({ port: livePort, userData: profile.userData,
       logFile: profile.path('electron.log'), match: t => t.url === 'app://renderer/map.html' });
     app = result.app;
     const ws = result.target.webSocketDebuggerUrl;
@@ -26,14 +35,23 @@ async function run() {
       " const input = el('#set-'+id); input.value = v; input.dispatchEvent(new Event('input',{bubbles:true})); }; " +
       "window.page = name => el('[data-settings-page='+name+']').click(); el('#btn-settings').click()");
     await ready("el('#settings-dialog').open");
+    assert.equal(await ev("getComputedStyle(el('#ime-source')).color === 'rgb(34, 211, 238)' && el('#ime-source').href.endsWith('/releases/tag/v1.0.0') && !!el('#set-ime-local')"),true);
+    assert.equal(await ev("el('#set-guide-toggle').value==='Shift+F5' && el('#set-guide-preset').value==='Shift+F6'"), true);
     assert.equal(await ev("setSample('health-position','bottom');el('.sp-screen').dataset.position"),'bottom');
     await ev("page('value');setSample('backpack-scale',1.5)");
     assert.equal(await ev("el('.sp-hud table').style.zoom"),'1.5');
     await ready("el('.sp-hud tr[data-advice=review] img')?.naturalWidth > 0");
-    await ev("for(const key of ['keep','low','value','food']) el('#set-backpack-filter-'+key).click()");
+    assert.equal(await ev("el('#set-backpack-keep-food').checked && !el('.sp-hud table').textContent.includes('瓶装水')"),true);
+    await ev("el('#food-options').open=true");
+    await ready("!!el('#food-items input[value=\"5448fee04bdc2dbc018b4567\"]')");
+    await ev("el('#food-items input[value=\"5448fee04bdc2dbc018b4567\"]').click()");
+    await ready("el('.sp-hud table').textContent.includes('瓶装水')");
+    await ev("el('#food-clear').click()");
+    await ready("!el('.sp-hud table').textContent.includes('瓶装水')");
+    await ev("el('#set-backpack-keep-food').click()");
+    await ready("el('.sp-hud table').textContent.includes('瓶装水')");
+    await ev("for(const key of ['keep','low','value']) el('#set-backpack-filter-'+key).click()");
     await ready("document.querySelectorAll('.sp-hud tr[data-advice]').length===1 && !!el('.sp-hud tr[data-advice=review]')");
-    await ev("el('#set-backpack-filter-food').click()");
-    await ready("el('.sp-hud tr[data-advice=food]')?.textContent.includes('瓶装水')");
     await ev("el('#set-stash-sell-first').click(); el('#set-stash-sell-hints').click()");
     await ready("api.getConfig().then(c=>!c.stashSellFirst && !c.stashSellHints && el('#set-stash-sell-first').disabled)");
     await ev("page('map');setSample('marker-max',90);setSample('marker-scale',2)");
@@ -69,10 +87,50 @@ async function run() {
       console.log(width,height,metrics);
       assert.ok(metrics.fits && metrics.shown && metrics.space>140);
     }
-    await cdp(ws,[['Emulation.clearDeviceMetricsOverride',{}]]);
+    await cdp(ws,[['Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false}]]);
+    await sleep(250);
+    await ev('api.setConfig({nearbyGuidePosition:"center",nearbyGuideSize:540,miniGuideSize:80,miniGuidePosition:"center",miniGuideX:0,miniGuideY:0})');
+    await ev("el('#edit-map-guide').click()");
+    await ready("el('#map-editor .nearby-spawn-image')?.naturalWidth > 0");
+    await sleep(250);
+    const mapLeft = await ev("el('#map-editor .nearby-spawn-card').offsetLeft");
+    await drag(ws,'#map-editor .nearby-spawn-image',-50,0);
+    assert.ok(Math.abs(await ev("el('#map-editor .nearby-spawn-card').offsetLeft") - mapLeft + 50) < 2, '拖动主图卡');
+    await ev("el('#map-editor [data-act=b]').click();el('#map-editor [data-act=fit]').click();el('#map-editor [data-act=save]').click()");
+    await ready("api.getConfig().then(c=>!el('#map-editor') && c.nearbyGuideSizeB===el('#map-root').clientWidth)");
+    await ev("el('#edit-radar-guide').click()");
+    const preview = await waitForTarget(livePort, t => t.url === 'app://renderer/guide-preview.html', 12000);
+    assert.ok(preview, '隔离雷达现场预览窗口');
+    const radar = expr => evaluate(preview.webSocketDebuggerUrl, expr);
+    assert.ok(await waitFor(() => radar("!!document.querySelector('.guide-bar') && document.querySelector('#mini-guide-image').naturalWidth>0"), 6000));
+    const w = preview.webSocketDebuggerUrl;
+    const before = await radar("document.querySelector('#mini-guide').getBoundingClientRect().toJSON()");
+    await drag(w,'#mini-guide',-48,50);
+    const after = await radar("document.querySelector('#mini-guide').getBoundingClientRect().toJSON()");
+    assert.ok(Math.abs(after.x-before.x+48)<2 && Math.abs(after.y-before.y-50)<2, '实屏移动攻略图');
+    await drag(w,'#mini-guide .guide-grip',-40,-18);
+    assert.ok(Math.abs(await radar("document.querySelector('#mini-guide').offsetWidth")-before.width+40)<=3,'实屏拖角改变图宽');
+    await radar("document.querySelector('[data-act=layer]').click()");
+    const oldX = await radar("document.querySelector('#radar-disc').offsetLeft");
+    await drag(w,'#radar-disc',-54,30);
+    assert.equal(await radar("document.querySelector('#radar-disc').offsetLeft"),oldX-54);
+    await radar("document.querySelector('[data-act=layer]').click()");
+    const dims = await radar("(()=>{ const get=s=>document.querySelector(s);get('[data-act=b]').click(); get('[data-act=fit]').click();return [get('#mini-guide').offsetWidth,innerWidth,get('#radar-disc').offsetWidth] })()");
+    assert.equal(dims[0],dims[1]);
+    assert.equal(dims[2],await ev('api.getConfig().then(c=>c.miniSize)'));
+    await radar("setTimeout(()=>document.querySelector('[data-act=save]').click(),30)");
+    await ready("api.getConfig().then(c=>c.miniGuideSizeB===Math.ceil(" + dims[1] + "*100/c.miniSize))");
+    const saved = await ev("api.getConfig().then(c=>[c.miniPos.x,c.miniGuideSize,c.miniGuideSizeB])");
+    await ev("el('#edit-radar-guide').click()");
+    const next = await waitForTarget(livePort, t=>t.url==='app://renderer/guide-preview.html' && t.id!==preview.id);
+    assert.ok(await waitFor(()=>evaluate(next.webSocketDebuggerUrl, "!!document.querySelector('.guide-bar')")));
+    await evaluate(next.webSocketDebuggerUrl,"document.querySelector('[data-act=fit]').click(); setTimeout(()=>document.querySelector('[data-act=cancel]').click(),25)");
+    await ready("!el('#edit-radar-guide').disabled");
+    assert.deepEqual(await ev("api.getConfig().then(c=>[c.miniPos.x,c.miniGuideSize,c.miniGuideSizeB])"),saved);
     await ev("el('#settings-dialog').close();el('#btn-settings').click();page('value')");
     assert.equal(await ev("el('#set-stash-sell-first').checked"), false);
     assert.equal(await ev('api.getConfig().then(c=>c.miniVisible)'),false);
+    await cdp(ws,[['Emulation.clearDeviceMetricsOverride',{}]]);
     const groups = await ev("(async()=>{const {groupScanRows}=await import('./common/scan-changes.js');" +
       "const panel=document.createElement('div');panel.innerHTML='<div id=\"stash-shot-rows\"></div><div id=\"stash-shot-status\"></div><details id=\"stash-shot-unresolved\"><summary></summary><pre></pre></details>';" +
       "const ui=AquaStashShotUI.wire({panel,groupScanRows,getMode:()=> 'pve'});" +
@@ -80,7 +138,7 @@ async function run() {
       "{name:'天线',count:2,keepReason:'任务'},{name:'材料',count:1,previousTotal:1,canSell:true},{name:'弹药',count:1,canSell:true,quantityUncertain:true}]});" +
       "const first=panel.querySelector('[data-scan-group]');return [first.dataset.scanGroup,first.open,panel.querySelectorAll('.stash-sale').length,panel.querySelectorAll('.stash-keep').length,panel.querySelectorAll('.stash-review').length]})()");
     assert.deepEqual(groups,['sell',true,1,1,1]);
-    console.log('PASS 地图、雷达五种位置、健康提示、估值、仓库分组与设置回读');
+    console.log('PASS 现场拖动与缩放、预设保存和取消、雷达五种位置、健康提示、估值与吃喝例外、仓库分组及设置回读');
   } finally {
     if (app?.alive) { app.kill(); await sleep(1000); }
     profile.cleanup();

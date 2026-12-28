@@ -47,3 +47,39 @@ test('全图通用计数单独显示，占有者的上交随工厂目标显示',
   assert.deepEqual(owner.current.map(entry => entry.objective.type), ['findQuestItem', 'giveQuestItem']);
   assert.equal(owner.collapsed.length, 0);
 });
+
+test('本图与有地点能找出只有可选点位的任务，森林 ZB-014 轮廓包含地下中心', async () => {
+  const {filterTasks, requiredMaps, taskLocation} = await filters;
+  const q = task('蛋卷冰淇淋');
+  const o = q.objectives.find(o => o.id === '5a3fbe3a86f77414422e0d9b');
+  const [zone] = o.zones;
+  const mapId = zone.map;
+  const options = { mapId, mapOnly: true, locationOnly: true, checkedOnly:true, checked:new Set([q.id]) };
+  assert.ok(!requiredMaps(q).includes(mapId));
+  assert.deepEqual(filterTasks([q], new Map(), options), []);
+  assert.deepEqual(filterTasks([q], new Map(), { ...options, showOptional:true }), [q]);
+  assert.equal(taskLocation(q, mapId, {showOptional:true}).zones.length, 1);
+  const { groupTasksByMap } = await import('../renderer/common/phase6-map-ui.js');
+  assert.deepEqual(groupTasksByMap([q], mapId, {showOptional:true}).current, [q]);
+  const {checkedCountByMap} = await filters;
+  assert.equal(checkedCountByMap([q],[q.id],{showOptional:true}).get(mapId),1);
+  assert.equal(checkedCountByMap([q],[q.id]).has(mapId),false);
+  // Wiki 给出的中心略低于地板，验证实际撤离点的高度及地堡所在范围。
+  assert.ok(zone.bottom < -13.46 && -13.46 < zone.top && Math.abs(zone.bottom - zone.y) < .1);
+  assert.ok(zone.outline.every(([x,z]) => Math.hypot(x-zone.x, z-zone.z) < 20));
+  const copy = structuredClone(dump);
+  require('../src/quests-data').applyQuestsOverlay(copy, 'data');
+  assert.deepEqual(copy.tasks.find(t => t.id === q.id).objectives.find(t => t.id === o.id).zones, o.zones);
+});
+
+test('本局全不参与仅修改自己未完成目标，不清除已有跳过、已接与进度', async () => {
+  const {skipRaidObjectives} = await filters;
+  const checked = new Set(['a','b']);
+  const tasks = new Map(['a','b','peer'].map(id => [id,{objectives:[{id}, {id:id+'-2'}]}]));
+  const done = new Set(['a']);
+  const hidden = new Set(['previous']);
+  for (let i = 0; i < 2; i++) skipRaidObjectives(checked, tasks, done, hidden);
+  assert.deepEqual([...hidden], ['previous','a-2','b','b-2']);
+  assert.deepEqual([...done], ['a']);
+  assert.deepEqual([...checked], ['a','b']);
+});

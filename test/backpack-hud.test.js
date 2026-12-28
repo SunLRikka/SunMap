@@ -226,3 +226,20 @@ test('前台切换后清除已显示的格子，迟到的前台检查不能关�
   assert.deepEqual(newGrid.sent, ['final']);
   hud.close();
 });
+
+test('切换保护策略后已有估值行直接重算，刷新保留附加报价且不传输原始物品', () => {
+  const { hud, windows } = fixture();
+  const item = { id: 'x', nameEn:'Euros', p:{pve:{ last:50 }} };
+  const valuation = { occurrences:[{ item, box:{cols:1,rows:1}, count:1 }], mode:'pve', policy:{backpackProtectMoney:true},
+    needsById:new Map([['x', {rows:[]}]]) };
+  hud.show({ payload:{ rows:[{itemId:'x', advice:'keep', purchaseQuotes:[20]}], display:valuation.policy },
+    context:{ revision:hud.revision() }, valuation });
+  windows[0].webContents.emit('did-finish-load');
+  hud.refresh({backpackProtectMoney:false});
+  const sent = windows[0].sent.at(-1)[1];
+  assert.equal(sent.rows[0].advice,'low');
+  assert.deepEqual(sent.rows[0].purchaseQuotes,[20]);
+  assert.ok(!('valuation' in sent));
+  hud.refresh({backpackProtectMoney:true});
+  assert.equal(windows[0].sent.at(-1)[1].rows[0].advice,'keep');
+});

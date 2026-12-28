@@ -2,8 +2,8 @@
 import argparse
 import json
 import re
-import subprocess
-from concurrent.futures import ThreadPoolExecutor
+import time
+from urllib.request import Request, urlopen
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path
@@ -135,6 +135,30 @@ def export(page):
     return {"name": name, "avatar": avatar, "health": health, "sections": sections}
 
 
+def collect(read, previous):
+    index = read("/boss")
+    paths = dict.fromkeys(re.findall(r'href="(/boss/[a-f0-9]{24})"', index))
+    assert paths, "Boss index did not include any Wiki entries"
+    # A missing directory link isn't a deletion. Old map pins still use the roaming Black Division.
+    entries = dict(previous)
+    related = {}
+    for path in paths:
+        page = export(Page(read(path)).root)
+        entries[path.rsplit("/", 1)[-1]] = page
+        # The library compares these three units side by side. Only follow one level of links.
+        if page["name"] == "Povodyr":
+            for section in page["sections"]:
+                for unit in section.get("relations", []):
+                    url = unit.get("path", "")
+                    if re.fullmatch(r"/boss/[a-f0-9]{24}", url) and url not in paths:
+                        related[url] = unit["name"]
+    for path, name in related.items():
+        page = export(Page(read(path)).root)
+        assert page["name"] == name, f"Unexpected Boss page for {name}"
+        entries[path.rsplit("/", 1)[-1]] = page
+    return entries
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache", type=Path, default=ROOT / "build" / "wiki-boss-details")
@@ -143,22 +167,27 @@ def main():
     args = parser.parse_args()
     args.cache.mkdir(parents=True, exist_ok=True)
 
+    next_request = 0
+
     def read(relative):
+        nonlocal next_request
         cache = args.cache / (relative.strip("/").replace("/", "-") + ".html")
         if args.fetch:
-            html = subprocess.check_output(["curl", "--fail", "--silent", "--show-error",
-                                            "--retry", "2", "--max-time", "30", SITE + relative])
+            # Stop the whole update on rate limits or server errors. No concurrent retries.
+            time.sleep(max(0, next_request - time.monotonic()))
+            request = Request(SITE + relative, headers={"User-Agent": "SunMap wiki check (+https://github.com/SunLRikka/SunMap)"})
+            with urlopen(request, timeout=30) as response:
+                if response.headers.get("Retry-After"):
+                    raise RuntimeError("Wiki requested a pause, stopping refresh")
+                html = response.read()
+            next_request = time.monotonic() + 4
             cache.write_bytes(html)
         return cache.read_text(encoding="utf-8")
 
-    index = read("/boss")
-    paths = list(dict.fromkeys(re.findall(r'href="(/boss/[a-f0-9]{24})"', index)))
-    assert paths, "Boss index did not include any Wiki entries"
-    with ThreadPoolExecutor(max_workers=5) as pool:
-        pages = list(pool.map(read, paths))
-    entries = {path.rsplit("/", 1)[-1]: export(Page(html).root) for path, html in zip(paths, pages)}
-    data = json.dumps({"source": SITE + "/boss", "entries": entries}, ensure_ascii=False, indent=2) + "\n"
     output = ROOT / "data" / "wiki-boss-details.json"
+    previous = json.loads(output.read_text(encoding="utf-8"))["entries"] if output.exists() else {}
+    entries = collect(read, previous)
+    data = json.dumps({"source": SITE + "/boss", "entries": entries}, ensure_ascii=False, indent=2) + "\n"
     if args.check:
         assert output.read_text(encoding="utf-8") == data, "Boss detail snapshot differs from source cache"
     else:

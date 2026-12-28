@@ -85,7 +85,7 @@
   const bosses = {
     reshala: 'Reshala', knight: 'Knight', partisan: 'Partisan', shturman: 'Shturman',
     sanitar: 'Sanitar', glukhar: 'Glukhar', killa: 'Killa', tagilla: 'Tagilla',
-    kaban: 'Kaban', kollontay: 'Kollontay', zryachiy: 'Zryachiy',
+    kaban: 'Kaban', kollontay: 'Kollontay', zryachiy: 'Zryachiy', povodyr: 'Povodyr',
     'cultist-priest': '邪教徒祭司', 'shadow-of-tagilla': 'Shadow of Tagilla',
     'the-wedge': 'The Wedge', rogue: '游荡者', raider: '掠夺者', 'black-div': '黑色军团',
     'santa-claus': 'Santa Claus', af: '俄军', 'terminal-boss': '随机 Boss',
@@ -101,6 +101,7 @@
   };
   const wikiBossKeys = {
     ...Object.fromEntries(Object.keys(bosses).map(key => [key, key])),
+    bosspovodyr: 'povodyr', 'boss-povodyr': 'povodyr',
     '圣诞老人': 'santa-claus', 'ded-moroz': 'santa-claus', wedge: 'the-wedge', '邪教徒': 'cultist-priest', '游荡者': 'rogue', '掠夺者': 'raider',
     '黑色军团': 'black-div', '俄军': 'af', '俄军哨塔守卫': 'af',
   };

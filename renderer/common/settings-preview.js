@@ -29,7 +29,7 @@ export function radarSample(read, zoom, fitted, width, height) {
 
 const hudColumns = [['icon', ''], ['', '物品'], ['slots', '占格'], ['unit', '单价'], ['total', '总价'],
   ['cell', '单格价'], ['advice', '建议'], ['source', '来源'], ['needs', '需求']];
-const advice = { keep: '建议保留', food: '吃喝', low: '低单格价', review: '待确认', value: '—' };
+const advice = { keep: '建议保留', low: '低单格价', review: '待确认', value: '—' };
 const prices = { flea: '跳蚤', trader: '商人', manual: '手动' };
 const price = n => Number.isFinite(n) ? '₽' + Math.round(n).toLocaleString('zh-CN') : '—';
 
@@ -38,7 +38,7 @@ export function orderPreviewRows(rows, sort) {
   const [key, direction] = sort.split('-');
   const sign = direction === 'asc' ? 1 : -1;
   const amount = row => key === 'advice'
-    ? ({ low: 0, value: 1, food: 2, keep: 2 })[row.advice] : row[key];
+    ? ({ low: 0, value: 1, keep: 2 })[row.advice] : row[key];
   return [...rows].sort((a, b) => {
     const x = amount(a), y = amount(b);
     if (!Number.isFinite(x) || !Number.isFinite(y)) return Number.isFinite(y) - Number.isFinite(x);
@@ -70,7 +70,9 @@ export function bindSettingsPreview(dialog, getAvatar) {
     const table = $('.sp-hud table'), caption = $('#hud-preview figcaption');
     table.style.zoom = scale;
     const filters = Object.fromEntries(Object.keys(advice).map(k => [k, read('backpack-filter-' + k)]));
-    const result = await window.api.backpackPreview({ filters, strategy: read('backpack-strategy'),
+    const policy = Object.fromEntries([...dialog.querySelectorAll('input[id^="set-backpack-"][type=checkbox]')]
+      .map(input => [fieldOf('#' + input.id)?.path, input.checked]).filter(([key]) => key && !key.includes('.')));
+    const result = await window.api.backpackPreview({ policy, filters, strategy: read('backpack-strategy'),
       threshold: read('backpack-threshold'), preferManual: read('prefer-manual'),
       protectFir: read('backpack-protect-fir') }).catch(() => false);
     if (hudRevision !== revision) return;
@@ -87,7 +89,7 @@ export function bindSettingsPreview(dialog, getAvatar) {
       row.dataset.advice = e.advice;
       const values = { '': e.name, slots: e.width + '×' + e.height,
         unit: price(e.unitPrice), total: price(e.totalPrice), cell: price(e.perSlot),
-        advice: e.advice === 'food' && e.perSlot < result.threshold ? '留着吃喝' : advice[e.advice],
+        advice: advice[e.advice],
         source: prices[e.priceSource] || '—', needs: e.requirements?.[0]?.text || '—' };
       for (const [key] of columns) {
         const cell = row.insertCell();

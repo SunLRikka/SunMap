@@ -143,12 +143,19 @@ const clickByText = (text) => `(function(){
       return i && i.len > minLen ? i : null;
     }, w === '仪式圈' ? 8000 : 5000);
     const info = await evaluate(ws, readTab).catch(() => null);
+    if (w === '藏身处') {
+      rep.check('圣诞树使用设施图标', !!await waitFor(() => evaluate(ws,
+        'document.querySelector(".library-facilities [data-hideout=christmas-tree] img")?.naturalWidth === 44'), 5000));
+    }
     if (w === 'BOSS') {
       await evaluate(ws, setQuery('Povodyr'));
       const hasRow = await waitFor(() => evaluate(ws, '!!document.querySelector("[data-act=povodyr-report]")'), 6000);
+      rep.check('Povodyr 的资料库头像可加载', !!hasRow && !!await waitFor(() => evaluate(ws,
+        'document.querySelector("img[src*=bossPovodyr],img[src*=cos_povodyr]")?.naturalWidth > 0'), 5000));
       if (hasRow) await evaluate(ws, 'document.querySelector("[data-act=povodyr-report]").click()');
       rep.check('Povodyr 的本体、护卫和幻影资料', !!hasRow && await evaluate(ws,
-        '[990,665,700,"幻影","暂用资料"].every(v=>document.querySelector("#detail")?.innerText.includes(v))'));
+        '[990,665,700,"幻影","AP-20","中文 Wiki","英文 Wiki"].every(v=>document.querySelector("#detail")?.innerText.includes(v))' +
+        ' && !!document.querySelector("#detail [data-url*=eftarkov]") && !!document.querySelector("#detail [data-url*=fandom]")'));
       await evaluate(ws, setQuery(''));
       await sleep(400);
     }

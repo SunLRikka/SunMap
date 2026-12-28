@@ -176,12 +176,12 @@ test('HUD 缩放随窗口尺寸更新，新增装备槽来源显示中文名', (
   assert.ok(ids.panel.style.zoom > 1.25 * Math.sqrt(1.25));
 });
 
-test('背包显示整包总价、当前筛选行数和吃喝建议，空筛选提示切换类别', () => {
+test('背包显示整包总价、当前筛选行数和吃喝例外物品的低价建议，空筛选提示切换类别', () => {
   const { ids, render } = setup();
   const payload = { status:'inventory', threshold:40000, inventoryValue:81300, inventoryRows:3, totals:{ knownValue:1300 } };
-  render({ ...payload, rows:[{ itemId:'food', name:'水', width:1, height:2, advice:'food', totalPrice:1300, perSlot:650 }] });
+  render({ ...payload, rows:[{ itemId:'food', name:'水', width:1, height:2, advice:'low', totalPrice:1300, perSlot:650 }] });
   assert.match(ids.summary.textContent, /总估值 .*81,300.*显示 1\/3/);
-  assert.equal(ids.rows.children[0].children.at(-1).children[0].textContent, '留着吃喝');
+  assert.equal(ids.rows.children[0].children.at(-1).children[0].textContent, '低单格价');
   render({ ...payload, rows:[] });
   assert.match(ids.empty.textContent, /当前筛选/);
   assert.match(ids.summary.textContent, /81,300.*显示 0\/3/);
@@ -196,13 +196,13 @@ test('格子直标按物品边缘绘制内框，保留保护优先级且不写�
     { itemId: 'insured', bounds, advice: 'low', insured: true },
     { itemId: 'low', bounds, advice: 'low' },
     { itemId: 'keep', bounds, advice: 'keep', conversionHint: { extraPerSlot: 20 } },
-    { itemId: 'food', bounds, advice: 'food', conversionHint: { extraPerSlot: 20 } },
+    { itemId: 'food', bounds, advice: 'low', food: true },
     { itemId: 'high', bounds, advice: 'value' },
     { itemId: 'conversion', bounds, advice: 'low', conversionHint: { extraPerSlot: 20 } },
     { itemId: 'review', bounds, advice: 'review' },
     { itemId: 'offscreen', bounds: { ...bounds, x: 750 }, advice: 'value' },
   ] });
-  assert.deepEqual(ids.marks.children.map(mark => mark.dataset.advice), ['low', 'keep', 'food', 'value', 'conversion']);
+  assert.deepEqual(ids.marks.children.map(mark => mark.dataset.advice), ['low', 'keep', 'low', 'value', 'conversion']);
   for (const mark of ids.marks.children) {
     assert.equal(mark.textContent, '');
     assert.deepEqual(mark.style, { left: '244px', top: '136px', width: '80px', height: '40px',

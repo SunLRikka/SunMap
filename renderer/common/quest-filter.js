@@ -87,6 +87,14 @@ export function participationState(task, completed, hidden) {
 
 export const optionalObjective = o => o?.optional === true || /[（(]可选项[）)]/.test(o?.text);
 
+export function skipRaidObjectives(checked, tasksById, completed, hidden) {
+  for (const id of checked) {
+    const task = tasksById.get(id);
+    if (!task) continue;
+    for (const oid of participationState(task, completed, hidden).ids) hidden.add(oid);
+  }
+}
+
 export function requiredMaps(task) {
   const optional = new Set(), required = new Set();
   for (const o of task.objectives || []) {
@@ -432,7 +440,7 @@ export function locationsByMap(task, opts = {}) {
     byMap.get(mapId)[kind] += 1;
   };
   for (const o of task.objectives || []) {
-    if (optionalObjective(o) || opts.hiddenObjectives?.has(o.id)) continue;
+    if ((optionalObjective(o) && !opts.showOptional) || opts.hiddenObjectives?.has(o.id)) continue;
     if (typeGroup(o.type) === 'kill' && !showKill) continue;
     for (const z of o.zones || []) bump(z.map, 'zones');
     for (const s of o.spots || []) bump(s.map, 'spots');
@@ -550,12 +558,11 @@ export function filterTasks(tasks, tradersById, opts = {}) {
     // 转生任务有目标但未必有地图坐标，主动搜索时允许找到它。
     const prestigeSearch = Boolean(task.prestigeStage && String(query).trim());
     if (opts.squadOnly && !task.squadShared) continue;
-    if (!prestigeSearch && mapOnly && mapId && !requiredMaps(task).includes(mapId)
-      && !task.objectives?.some(o => !optionalObjective(o) && isAnyMapObjective(o))) continue;
+    if (!prestigeSearch && mapOnly && mapId && !matchesTaskMap(task, mapId, opts.showOptional)) continue;
     const blocked = peerCheckedOnly ? opts.peerHidden?.get(task.id) : mapOnly && mapId && !statusOnly && blockedObjectives;
-    if (!peerCheckedOnly && taskBlockedOnMap(task, mapId, blocked, completedObjectives)) continue;
+    if (!peerCheckedOnly && taskBlockedOnMap(task, mapId, blocked, completedObjectives, opts.showOptional)) continue;
     if (!prestigeSearch && locationOnly && !taskHasLocation(task, mapOnly ? mapId : null,
-      { showKill, hiddenObjectives: blocked })) continue;
+      { showKill, showOptional: opts.showOptional, hiddenObjectives: blocked })) continue;
     out.push(task);
   }
   // 单看放弃或失败时按标记的先后排序。Set 和存盘数组都保留插入顺序。
@@ -574,8 +581,13 @@ function objectiveOnMap(objective, mapId) {
     objective.spots?.some(point => point.map === mapId);
 }
 
-export function taskBlockedOnMap(task, mapId, blocked, completed) {
-  const objectives = (task.objectives || []).filter(o => !optionalObjective(o));
+export function matchesTaskMap(task, mapId, showOptional = false) {
+  return requiredMaps(task).includes(mapId) || !!task.objectives?.some(o =>
+    optionalObjective(o) ? showOptional && objectiveOnMap(o, mapId) : isAnyMapObjective(o));
+}
+
+export function taskBlockedOnMap(task, mapId, blocked, completed, showOptional = false) {
+  const objectives = (task.objectives || []).filter(o => showOptional || !optionalObjective(o));
   return !!blocked && objectives.some(o => blocked.has(o.id) && objectiveOnMap(o, mapId)) &&
     !objectives.some(o => !blocked.has(o.id) && !completed?.has(o.id) &&
       (objectiveOnMap(o, mapId) || isAnyMapObjective(o)));
@@ -663,6 +675,7 @@ export function taskSummary(task, mapId, mapsIndex = null, opts = {}) {
   if (loc.zones.length) parts.push(`${loc.zones.length} 个地点`);
   if (loc.spots.length) parts.push(`${loc.spots.length} 个刷新点`);
   if (!loc.zones.length && !loc.spots.length) parts.push(`${loc.totalObjectives} 个目标（无地点）`);
+  if (opts.showOptional && [...loc.zones, ...loc.spots].some(p => p.optional)) parts.push('◇ 可选点位');
   if (task.objectives?.some(isAnyMapObjective)) {
     parts.push('任意地图');
   } else if (mapsIndex && mapId && task.maps) {

@@ -73,7 +73,6 @@ small { display: block; }
 summary.recommendation { cursor: pointer; }
 .advice ul { margin: 3px 0; padding-left: 16px; }
 tr[data-advice="keep"] .recommendation { color: #e5c474; background: #3b3120; }
-tr[data-advice="food"] .recommendation { color: #93d9b1; background: #1b3528; }
 tr[data-advice="low"] { background: #281918; }
 tr[data-advice="low"] .item { box-shadow: inset 2px 0 #b8423b; }
 tr[data-advice="low"] .numeric { color: #ed9d96; }

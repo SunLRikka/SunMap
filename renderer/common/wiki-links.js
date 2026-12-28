@@ -9,7 +9,7 @@ const bossPages = {
   'big-pipe': 'Big_Pipe', birdeye: 'Birdeye', 'the-goons': 'The_Goons',
   glukhar: 'Glukhar', partisan: 'Partisan', rogue: 'Rogues', raider: 'Scav_Raiders',
   killa: 'Killa', tagilla: 'Tagilla', shturman: 'Shturman', sanitar: 'Sanitar',
-  kaban: 'Kaban', kollontay: 'Kollontay', zryachiy: 'Zryachiy',
+  kaban: 'Kaban', kollontay: 'Kollontay', zryachiy: 'Zryachiy', povodyr: 'Povodyr',
 };
 
 function detailUrl(raw, hosts, pattern) {

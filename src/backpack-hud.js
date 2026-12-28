@@ -49,7 +49,9 @@ function visibleInventory(payload, display) {
   if (!Array.isArray(payload.rows)) return payload;
   const ignored = new Set(Array.isArray(display?.backpackIgnored) ? display.backpackIgnored : []);
   // 忽略物品会扣除估价。类别勾选只改变列表和格子，否则只勾「待确认」时已识别物品会被算成 0。
-  const inventory = payload.rows.filter(row => !ignored.has(row.itemId)).map(row => row.insuredLow
+  const exceptions = new Set(display?.backpackFoodExceptions || []);
+  const inventory = payload.rows.filter(row => !ignored.has(row.itemId)
+    && (!row.food || display?.backpackKeepFood === false || exceptions.has(row.itemId))).map(row => row.insuredLow
     ? { ...row, advice: display?.backpackIgnoreInsured ? 'value' : 'low' } : row);
   const rows = inventory.filter(row => display?.backpackFilters?.[row.advice] !== false);
   if (rows.length === payload.rows.length && !payload.rows.some(r => r.insuredLow)) return payload;
@@ -226,6 +228,17 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
 
   function refresh(display = {}) {
     if (!current) return;
+    const { valuation } = current;
+    if (valuation && Object.keys(display).some(key =>
+      /^(?:backpackProtect|protectFir|protectNonFir|backpackWarnLow|backpackValueThreshold)/.test(key)
+      && display[key] !== valuation.policy?.[key])) {
+      const { valueBackpackRows } = require('./backpack-value');
+      const next = valueBackpackRows({ ...valuation, policy: display, threshold: display.backpackValueThreshold,
+        getNeeds: id => valuation.needsById.get(id) });
+      next.rows = next.rows.map((row, i) => ({ ...row, purchaseQuotes: current.payload.rows[i].purchaseQuotes,
+        conversionHint: current.payload.rows[i].conversionHint }));
+      current = { ...current, valuation: { ...valuation, policy: display }, payload: { ...current.payload, ...next } };
+    }
     current = { ...current, payload: { ...current.payload, ...(current.payload.display ? { display } : {}) } };
     // 滚动前已拍摄的图可能在文件监听节流或 OCR 队列里，不能恢复旧格子。
     const { gridRevision: capturedRevision = 0, fileCreatedAt = Infinity } = current.context;

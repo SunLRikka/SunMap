@@ -1,0 +1,33 @@
+.guide-suppressed, body:has(#map-editor[open]) #nearby-spawn-card { visibility:hidden; }
+#settings-dialog.guide-editing { visibility:hidden; }
+#settings-dialog.guide-editing::backdrop, #map-editor::backdrop { background:transparent; backdrop-filter:none; }
+body.guide-workspace, dialog#map-editor {
+  position:fixed; box-sizing:border-box; inset:0; margin:0; padding:0; border:0; width:100vw; height:100vh;
+  max-width:none; max-height:none; background:rgb(5 14 21 / 20%); overflow:hidden;
+  color:#e3f6ff; font:14px system-ui,sans-serif; user-select:none;
+}
+.guide-workspace [data-drag] { cursor:move; outline:2px solid #34e2f2; touch-action:none; }
+.guide-workspace [data-drag] > :not(.guide-grip) { pointer-events:none; }
+.guide-workspace #radar-disc { inset:auto; box-sizing:border-box; z-index:2; }
+.guide-workspace #mini-guide-image { min-height:0; height:100%; }
+.guide-workspace #mini-guide { overflow:hidden; }
+.guide-workspace #radar-stage.radar-front #radar-disc { z-index:10; }
+.guide-workspace #radar-stage.radar-front #mini-guide { opacity:.35!important; pointer-events:none; }
+.guide-workspace .guide-grip {
+  position:absolute; bottom:0; right:0; z-index:40; width:26px; height:26px;
+  color:#051522; background:#36ebfb; cursor:nwse-resize; font:bold 21px/26px system-ui;
+  text-align:center; border-radius:8px 0 0 0;
+}
+.guide-workspace #radar-disc .guide-grip { bottom:12%; right:12%; border-radius:5px; }
+.guide-bar {
+  position:fixed; z-index:99; display:flex; align-items:center; justify-content:center; gap:7px;
+  flex-wrap:wrap; top:12px; left:50%; transform:translateX(-50%); width:max-content; max-width:95vw;
+  border:1px solid #48606f; background:#101a25f5; border-radius:10px; padding:9px 12px;
+  box-shadow:0 4px 18px #0007; font:13px system-ui,sans-serif;
+}
+.guide-bar output { font-variant-numeric:tabular-nums; min-width:115px; text-align:center; color:#98d8e5; }
+.guide-bar button, .edit-guide { padding:6px 11px; border:1px solid #415565; border-radius:6px; background:#1d2d3d; color:#d5efff; cursor:pointer; }
+.guide-bar button[aria-pressed=true], .guide-bar button:hover, button.edit-guide { color:#81f6ff; background:#133746; border-color:#26adbf; }
+.guide-bar [data-act=save] { color:#081c24; background:#4de0ea; font-weight:600; }
+.guide-bar [data-act=save]:hover { color:white; }
+button.edit-guide { margin:6px 0; }

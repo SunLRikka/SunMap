@@ -14,11 +14,16 @@ test('列表和格子共用筛选，忽略同 ID 的全部格子并重新计价�
   assert.equal(visibleInventory(payload, {}).rows.length,4);
 });
 
-test('吃喝筛选只控制显示，单独查看待确认仍显示整包估价', () => {
-  const payload = { rows: [{ itemId:'milk', advice:'food', totalPrice:8000 }, { advice:'review', totalPrice:null }] };
-  assert.equal(visibleInventory(payload, { backpackFilters:{low:false} }).rows.length, 2);
-  const filtered = visibleInventory(payload, { backpackFilters:{food:false} });
+test('默认忽略所有吃喝，白名单与关闭策略恢复原价和低价判定，手动忽略仍生效', () => {
+  const payload = { rows: [{ itemId:'milk', food:true, advice:'low', totalPrice:8000 },
+    { itemId:'water', food:true, advice:'keep', totalPrice:14000 }, { advice:'review', totalPrice:null }] };
+  assert.deepEqual(visibleInventory(payload, {}).rows, [payload.rows[2]]);
+  assert.equal(visibleInventory(payload, {}).totals.knownValue, 0);
+  assert.equal(visibleInventory(payload, { backpackKeepFood:false }).rows.length, 3);
+  const allow = { backpackFoodExceptions:['milk'] };
+  assert.equal(visibleInventory(payload, allow).totals.lowRows, 1);
+  const filtered = visibleInventory(payload, { ...allow, backpackFilters:{low:false} });
   assert.equal(filtered.inventoryValue, 8000);
-  assert.deepEqual(filtered.rows, [payload.rows[1]]);
-  assert.equal(filtered.totals.knownValue, 0);
+  assert.deepEqual(filtered.rows, [payload.rows[2]]);
+  assert.equal(visibleInventory(payload, { ...allow, backpackIgnored:['milk'] }).rows.length, 1);
 });

@@ -62,13 +62,14 @@ test('背包预览复用当前模式估值、真实占格、任务保护和类�
   const manual = { pve: Object.fromEntries([...items.keys()].map(id => [id, 11000])) };
   manual.pve['5751a25924597722c463c472'] = 2000;
   manual.pve['57347ca924597744596b4e71'] = 50000;
-  const options = { threshold: 10000, preferManual: true };
+  const options = { threshold: 10000, preferManual: true, policy: { backpackKeepFood: false } };
+  assert.equal(backpackPreview(items, 'pve', manual).rows.length, 4);
   const all = backpackPreview(items, 'pve', manual, options);
-  assert.deepEqual(all.rows.map(row => row.advice), ['keep', 'food', 'low', 'value', 'review']);
+  assert.deepEqual(all.rows.map(row => row.advice), ['keep', 'low', 'low', 'value', 'review']);
   assert.equal(all.rows[1].perSlot, 5500);
   assert.equal(orderPreviewRows(all.rows, 'advice-asc')[0].advice, 'low');
   assert.equal(orderPreviewRows(all.rows, 'totalPrice-desc')[0].advice, 'value');
-  const filters = { low: false, keep: false, value: false, food: false };
+  const filters = { low: false, keep: false, value: false };
   const review = backpackPreview(items, 'pve', manual, { ...options, filters });
   assert.deepEqual(review.rows.map(row => row.advice), ['review']);
   assert.equal(review.inventoryValue, all.totals.knownValue);

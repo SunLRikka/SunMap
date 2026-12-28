@@ -2435,7 +2435,15 @@ body.bigmap #bigmap-floors button.active {
 body.bigmap #st-role { display:none; }
 #st-exfil { color: var(--text); font-weight: 600; }
 #st-log { max-width: 7em; white-space: nowrap; }
-#quest-restore, #qcarry-reset { color:#93c5fd; background:#152332; border:1px solid var(--line); padding:3px 6px; cursor:pointer; }
+#ime-source, #ime-source:visited { color: var(--accent); text-underline-offset: 3px; }
+#ime-source:hover { color: var(--text); }
+#quest-restore, #quest-skip-all, #qcarry-reset { color:#93c5fd; background:#152332; border:1px solid var(--line); padding:3px 6px; cursor:pointer; }
+#qc-optional { --chip-tone:#d5b5ff; }
+#qc-peer { --chip-tone:#ffcb83; }
+#qc-optional::before { content:'◇ '; }
+#qc-peer::before { content:'● '; }
+#qc-optional, #qc-peer { color:var(--chip-tone); border-style:dashed; border-radius:12px; }
+#qc-optional.active, #qc-peer.active { border:1px solid var(--chip-tone); background:color-mix(in srgb, var(--chip-tone) 16%, var(--panel)); }
 
 #set-update-address { min-width: 220px; flex:1; }
 #upd-progress { width: 100%; accent-color: var(--accent); }
@@ -2459,7 +2467,7 @@ body.bigmap #st-role { display:none; }
 .quest-obj-count { font-variant-numeric: tabular-nums; color: var(--text); }
 .qi-partial-value, .quest-obj-count input { width: 5.5em; font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; padding: 3px 4px; }
 .qi-partial-value:focus, .quest-obj-count input:focus { outline: 1px solid var(--accent); }
-.quest-carry-only > :is(#quest-restore, .quest-head, .quest-tools, .quest-operations, .quest-foot),
+.quest-carry-only > :is(#quest-restore, #quest-skip-all, .quest-head, .quest-tools, .quest-operations, .quest-foot),
 .quest-carry-only .quest-content > :is(.quest-list, .mascot-space) { display: none; }
 .quest-carry-only .quest-content { grid-template-rows: 0 0 minmax(0, 1fr); }
 #qcarry-head { flex-wrap: wrap; }
@@ -2589,3 +2597,18 @@ body.quest-open .info-card:has(.boss-wiki-details) { width: min(440px, 100% - va
   border-radius: 4px; color: var(--text); background: var(--bg);
 }
 #raid-minutes-reset { margin-top: 8px; }
+
+#food-options { margin: 5px 0 10px 19px; }
+#food-options summary { cursor: pointer; }
+#food-items { max-height: 220px; overflow: auto; }
+#food-items label { display:flex; align-items:center; gap:6px; padding:4px; cursor:pointer; }
+#food-items label:hover { background:#1c3343; }
+#set-food-query { min-width:0; flex:1; color:inherit; background:#111b26; border:1px solid #405167; border-radius:5px; padding:6px; }
+
+.settings-form input[type=number] {
+  color-scheme:dark; background:var(--panel2); color:var(--text); border:1px solid var(--line);
+  padding:4px 6px; border-radius:5px; max-width:100%;
+}
+.settings-form input[type=number]:focus { outline:1px solid var(--accent); }
+#ime-status, #ime-source { overflow-wrap:anywhere; }
+#ime-status { color:#b9cbdc; }

@@ -18,12 +18,13 @@ function backpackPreview(items, mode, manual, options = {}) {
     const item = items.get(id);
     return item ? [{ item, count, source: 'backpack', box: { cols: item.w, rows: item.h }, fir: 'confirmed' }] : [];
   });
-  const payload = valueBackpackRows({ occurrences, mode, threshold: options.threshold,
+  const policy = options.policy || {};
+  const payload = valueBackpackRows({ policy, occurrences, mode, threshold: options.threshold,
     pricing: { manual, strategy: options.strategy, preferManual: options.preferManual },
     protectFirNeeds: options.protectFir,
     getNeeds: id => ({ rows: id === SALEWA ? [{ kind: 'task', fir: true, count: 3, text: '短缺' }] : [] }),
   });
-  return { ...visibleInventory(payload, { backpackFilters: options.filters }), mode };
+  return { ...visibleInventory(payload, { ...policy, backpackFilters: options.filters }), mode };
 }
 
 module.exports = { backpackPreview };

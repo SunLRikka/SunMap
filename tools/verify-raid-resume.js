@@ -41,6 +41,10 @@ async function run() {
       await ready('rowsById.every(get => !!get()?.querySelector(".quest-task-skip"))', '参与选择未出现');
       if (!restart) {
         await ready('document.querySelectorAll("#qcarry-body .carry-entry").length >= 3', '本图清单缺失');
+        await ev("el('#quest-skip-all').click()");
+        await ready("__quest.checked.size===3 && __quest.hiddenObjectives.size>4 && !el('#quest-restore').hidden && el('#quest-skip-all').hidden && !el('#qcarry-body .carry-entry')", '本局全不参与未清空携带提示或错误改动已接任务');
+        await ev("el('#quest-restore').click()");
+        await ready("__quest.hiddenObjectives.size===0 && document.querySelectorAll('#qcarry-body .carry-entry').length>=3", '恢复本局参与失败');
         await ev("el('#qcarry-details-open').click()");
         await ready('document.querySelectorAll("#qcarry-details-body .carry-flea:not(:empty)").length >= 3','跳蚤信息未显示');
         assert.ok(await ev(`(() => {

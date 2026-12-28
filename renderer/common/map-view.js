@@ -2497,7 +2497,8 @@ export class MapView {
         if (offFloor) box.setAttribute('opacity', '0.35');
         box.setAttribute('class', 'quest-dot');
         if (z.optional) {
-          box.setAttribute('stroke', '#c9a3ff');
+          box.setAttribute('transform', 'rotate(45 ' + sc.x + ' ' + sc.y + ')');
+          box.setAttribute('stroke', '#d4afff');
           box.setAttribute('stroke-dasharray', '2 2');
           box.setAttribute('fill-opacity', '0.08');
         }
@@ -2509,7 +2510,7 @@ export class MapView {
         });
         markFrag.appendChild(box);
         // 任务名称：先收集，循环完按距离去重再画（同一任务多个刷点挤在一起时只标最下面那个）
-        if (showNames && item.label) namePts.push({ x: sc.x, y: sc.y, label: item.label, offFloor, pin: zonePin });
+        if (showNames && item.label) namePts.push({ x: sc.x, y: sc.y, label: item.label, offFloor, pin: zonePin, optional: z.optional });
       }
       for (const sp of showSpots ? item.spots || [] : []) {
         const pr = this.proj.project(sp.x, sp.z);
@@ -2541,7 +2542,7 @@ export class MapView {
           if (this.onQuestClick) this.onQuestClick(item, sp);
         });
         markFrag.appendChild(c);
-        if (showNames && item.label) namePts.push({ x: s.x, y: s.y, label: item.label, offFloor, pin: spotPin });
+        if (showNames && item.label) namePts.push({ x: s.x, y: s.y, label: item.label, offFloor, pin: spotPin, optional: sp.optional });
       }
     }
     // ---- 任务名称（用户 2026-11-26）----
@@ -2563,7 +2564,7 @@ export class MapView {
         t.setAttribute('class', 'quest-name');
         if (p.offFloor) t.setAttribute('opacity', '0.35');
         t.setAttribute('font-size', this.mini ? '9' : '11.5');
-        t.setAttribute('fill', '#fde68a');
+        t.setAttribute('fill', p.optional ? '#e0c5ff' : '#fde68a');
         // 描边 + paint-order：文字压在任务图标或深色地图上都看得清
         t.setAttribute('stroke', 'rgba(0,0,0,0.85)');
         t.setAttribute('stroke-width', this.mini ? '2' : '2.6');
@@ -2573,7 +2574,13 @@ export class MapView {
         // item.label 是「任务名 · 商人名」，这里只写任务名（商人名留在 tooltip 里）
         const label = String(p.label).split(' · ')[0];
         t.textContent = label.length > 14 ? label.slice(0, 13) + '…' : label;
-        if (!this.labelGrid || this.labelGrid.reserve(p.x, p.y + 12, textWidth(t.textContent, 12) + 10, 18, false, p.pin)) markFrag.appendChild(t);
+        if (p.optional) t.textContent = '◇ ' + t.textContent;
+        const labelW = textWidth(t.textContent, 12) + 10;
+        if (!this.labelGrid || this.labelGrid.reserve(p.x, p.y + 12, labelW, 18, false, p.pin)) markFrag.appendChild(t);
+        else if (p.optional && this.labelGrid.reserve(p.x, p.y - 17, labelW, 18, false, p.pin)) {
+          t.setAttribute('y', String(p.y - 13));
+          markFrag.appendChild(t);
+        }
       }
     }
     this.questLayer.appendChild(frag);

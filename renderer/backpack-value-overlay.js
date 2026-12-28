@@ -11,7 +11,7 @@
     special1: '特殊装备栏 格 1', special2: '特殊装备栏 格 2', special3: '特殊装备栏 格 3',
     earpiece: '耳机', headwear: '头部装备', faceCover: '面罩', armband: '袖标', armor: '护甲', eyewear: '眼镜', dogtag: '狗牌',
     primary: '主武器（吊索）', secondary: '主武器（背部）', holster: '枪套', scabbard: '刀鞘' };
-  const advice = { keep: '建议保留', food: '吃喝', low: '低单格价', review: '待确认', value: '—' };
+  const advice = { keep: '建议保留', low: '低单格价', review: '待确认', value: '—' };
   const priceSources = { flea: '跳蚤', trader: '商人', manual: '手动' };
   const priceHeadings = [
     ['unitPrice', byId('unit-heading'), byId('sort-unit')],
@@ -62,7 +62,7 @@
       // 待核对和无有效报价的项目保持在最后，不能因此被标成可丢。
       const rank = entry => {
         if (!entry.itemId || entry.needsReview || entry.advice === 'review') return 3;
-        if (entry.advice === 'keep' || entry.advice === 'food') return ascending ? 2 : 0;
+        if (entry.advice === 'keep') return ascending ? 2 : 0;
         if (entry.advice === 'low' && Number.isFinite(entry.perSlot)) return ascending ? 0 : 2;
         return 1;
       };
@@ -211,7 +211,7 @@
       const needLabel = task && hideout ? '任务/藏身处需求' : task ? '任务需求' : hideout ? '藏身处需求' : '';
       const recommendation = showNeeds && needLabel && row.dataset.advice === 'keep'
         ? `${needLabel}${entry.firPending ? '（确认√中…）' : ' · 建议保留'}`
-        : entry.advice === 'food' && entry.perSlot < payload.threshold ? '留着吃喝' : advice[row.dataset.advice];
+        : advice[row.dataset.advice];
       const decision = cell(row, '', 'advice');
       const needs = showNeeds && Array.isArray(entry.requirements) ? entry.requirements : [];
       if (needs.length) needIndicator(decision, recommendation, needs);

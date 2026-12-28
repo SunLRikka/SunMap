@@ -81,6 +81,17 @@ test('攻略图子窗按需创建，绑定移动、锁定、避让、换局和�
   owner.emit('move');
   assert.equal(child.bounds.x, x + 27);
   assert.equal(sends, 1);
+  state.guideHidden = true;
+  controller.update();
+  assert.equal(child.isVisible(), false);
+  state.guideHidden = false;
+  settings.miniGuideSizeB = 500;
+  state.guidePresetB = true;
+  controller.update();
+  assert.equal(child.bounds.width, 1600);
+  state.guidePresetB = false;
+  controller.update();
+  assert.equal(child.bounds.width, 640);
   settings.miniClickThrough = true;
   controller.update();
   assert.equal(child.ignore, true);
@@ -104,4 +115,26 @@ test('攻略图子窗按需创建，绑定移动、锁定、避让、换局和�
   assert.equal(creates, 1);
   owner.destroy();
   assert.equal(child.isDestroyed(), true);
+});
+
+test('大屏 A/B 分离、显隐不改设置，跨屏负坐标拖动和保存使用同一套布局', () => {
+  const { radarTarget, radarPatch } = require('../src/guide-preview');
+  const { guidePreset, guidePlacement } = require('../renderer/common/guide-layout');
+  const left = {id:1, bounds:{x:-3840,y:-500,width:3840,height:2160}, workArea:{x:-3840,y:-500,width:3840,height:2120}};
+  const right = {id:2, workArea:{x:0,y:0,width:1280,height:720}};
+  const screen = {getAllDisplays:()=>[left,right],getPrimaryDisplay:()=>right,getDisplayMatching:r=>r.x<0?left:right};
+  const cfg = {miniDisplayId:'1',miniPos:{x:200,y:300},miniSize:320,miniGuideSize:125,miniGuideSizeB:1500,nearbyGuideSizeB:2800};
+  const target = radarTarget(cfg, screen);
+  assert.ok(target.pos.x < 0);
+  const large = guidePreset(cfg,true);
+  assert.equal(large.nearbyGuideSize,2800);
+  assert.equal(radarGuideRect(radar,target.area,large).width,3840);
+  assert.equal(radarGuideRect(radar,target.area,guidePreset(cfg,false)).width,400);
+  const rect = {...radarGuideRect(radar,target.area,cfg), x:-2900, y:-200};
+  const patch = guidePlacement(rect, radar, 'miniGuide', false);
+  assert.deepEqual(radarGuideRect(radar, target.area, {...cfg,...patch}), rect);
+  assert.equal(radarPatch(null,target), null);
+  const saved = radarPatch({miniSize:380,miniPos:{x:-3200,y:88},gameImeGuard:true,...patch},target);
+  assert.equal(saved.gameImeGuard,undefined);
+  assert.deepEqual(radarTarget({...cfg,...saved},screen).pos, saved.miniPos);
 });

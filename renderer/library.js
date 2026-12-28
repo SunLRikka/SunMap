@@ -1,7 +1,8 @@
 import { wikiButtonsHtml } from './common/wiki-links.js';
 import { bindReferenceViewer } from './common/phase6-map-ui.js';
 import { bossCostume } from './common/boss-costume.js';
-import { withBossSupplement, povodyrReportHtml } from './common/boss-supplement.js';
+import { buildPovodyrReport, withBossSupplement, povodyrReportHtml } from './common/boss-supplement.js';
+import { loadBossDetails } from './common/boss-wiki-details.js';
 'use strict';
 
 import { isEditableKeyEvent, wireLocalHotkeys } from './common/keyboard-input.js';
@@ -1445,6 +1446,7 @@ function hideoutRemainingTotal() {
 }
 
 function facilityIconUrl(mod) {
+  if (mod.normalizedName === 'christmas-tree') return 'app://data/hideout-icons/christmas-tree.webp';
   return mod.iconItem ? 'app://data/item-icons/' + mod.iconItem + '-icon.webp' : 'app://data/hideout-icons/' + mod.id + '.webp';
 }
 function hideoutIcon(mod, cls) {
@@ -1857,7 +1859,7 @@ function renderBoss() {
   const list = (dump.modes && (dump.modes[recipeMode(state.mode)] || dump.modes.regular)) || [];
   const q = queryTokens(state.q);
   const rows = [];
-  for (const b of withBossSupplement(list)) {
+  for (const b of withBossSupplement(list, state.povodyr)) {
     if (q.length && !(matchText(globalThis.AquaDisplayNames.bossName(b.normalizedName, b.name, state.communityNames), q) ||
       matchText(b.name, q) || matchText(b.normalizedName, q) || matchText(b.report?.search, q) ||
       (b.mapNames || []).some(function (n) { return matchText(n, q); }))) continue;
@@ -1868,7 +1870,6 @@ function renderBoss() {
   }
   const columns = [
     { key: 'portrait', label: '头像', sortable: false, width: '46px', cell: function (r) {
-      if (r.b.report) return '<span class="tag">暂用</span>';
       if (state.costumes) return `<img class="thumb" loading="lazy" title="中键放大" alt="林瞳阳 · ${escapeHtml(r.b.name)}" src="app://data/icons/${bossCostume(r.b.normalizedName)}" />`;
       return '<img class="thumb" loading="lazy" alt="" src="app://data/boss-portraits/' + escapeHtml(r.portrait) + '" />';
     } },
@@ -1876,14 +1877,13 @@ function renderBoss() {
       return '<span class="cell-name">' + escapeHtml(r.name) + '</span><span class="cell-sub">' + escapeHtml(r.b.normalizedName || '') + '</span>';
     } },
     { key: 'max', label: '最高刷新率', sortDir: 'desc', align: 'num', value: function (r) { return r.max; }, cell: function (r) {
-      if (r.b.report) return '<span class="muted">未收录</span>';
+      if (r.max == null) return '<span class="muted">未收录</span>';
       return '<span class="boss-chance">' + pctInt(r.max) + '</span>';
     } },
     { key: 'maps', label: '各图刷新率', sortable: false, cell: function (r) {
-      if (r.b.report) return '<span class="cell-name">生命值 · ' + escapeHtml(r.b.report.summary) +
-        '</span><button type="button" class="requirement-link" data-act="povodyr-report">查看部位、装备与交战提示 ›</button>';
-      if (!r.maps.length) return '<span class="muted">无地图数据</span>';
-      let html = '';
+      let html = r.b.report ? '<span class="cell-name">' + escapeHtml(r.b.report.location) + ' · ' + escapeHtml(r.b.report.summary) +
+        '</span><button type="button" class="requirement-link" data-act="povodyr-report">查看部位、装备与交战提示 ›</button>' : '';
+      if (!r.maps.length) return html || '<span class="muted">无地图数据</span>';
       for (const m of r.maps) {
         html += '<button type="button" class="tag requirement-link" data-act="map-detail" data-kind="boss" data-map="' +
           escapeHtml(m.mapId) + '" data-id="' + escapeHtml(r.b.normalizedName || r.b.id) + '" title="在地图上查看 BOSS">' +
@@ -2660,7 +2660,7 @@ function wireChrome() {
       return;
     }
     if (act === 'povodyr-report') {
-      showDetail(povodyrReportHtml(escapeHtml));
+      showDetail(povodyrReportHtml(state.povodyr, escapeHtml));
       return;
     }
     if (act === 'map-detail') {
@@ -2759,6 +2759,10 @@ async function render() {
   for (const key of tab.dumps) {
     await ensureDump(key);
     if (seq !== renderSeq) return;   // 加载期间用户又切了页签 / 换了模式，这次渲染作废
+  }
+  if (tab.id === 'boss' && !state.povodyr) {
+    state.povodyr = buildPovodyrReport(await loadBossDetails());
+    if (seq !== renderSeq) return;
   }
   paintDataTime();
   // 加载期间 goto 可能把页签换掉了，重新取一次

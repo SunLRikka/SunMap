@@ -48,10 +48,11 @@ test('胸挂上下独立口袋有窄缝，上一格底边不能吞掉下一瓶�
   assert.deepEqual(rig.flatMap(r => detectStashSlots(image, r)).map(s => [s.x,s.y,s.cols,s.rows]), [[1242,152,1,2]]);
 });
 
-test('低价吃喝不标低价，药品仍按价分类，任务、自留与待核对优先', () => {
+test('吃喝保留原始估价和识别标志供忽略策略切换，药品不受影响，任务、自留与待核对优先', () => {
   const item = { ...plainItem, types:['provisions'], propsType:'ItemPropertiesFoodDrink' };
-  assert.equal(rowOf({}, { item }).advice, 'food');
-  assert.equal(rowOf({ threshold:0 }, { item }).advice, 'food');
+  assert.equal(rowOf({}, { item }).food, true);
+  assert.equal(rowOf({}, { item }).advice, 'low');
+  assert.equal(rowOf({ threshold:0 }, { item }).advice, 'value');
   assert.equal(rowOf({ protect:()=>true }, { item }).advice, 'keep');
   assert.equal(rowOf({ mode:'pvps' }, { item }).advice, 'review');
   assert.equal(rowOf({}, { item:{ ...item, propsType:'ItemPropertiesMedKit' } }).advice, 'low');
@@ -391,7 +392,8 @@ test('任务开门钥匙在其它需求已满足时仍自留，包括兼作交�
     const result = rowOf({ getNeeds }, { fir: 'absent' });
     assert.equal(result.advice, 'keep');
     assert.deepEqual(result.requirements, [{ kind: 'task', text: '开锁任务 · 开门', count: 1, fir: false }]);
-    assert.equal(rowOf({ getNeeds, protectNonFirNeeds: false }).advice, 'low');
+    assert.equal(rowOf({ getNeeds, protectNonFirNeeds: false }).advice, 'keep');
+    assert.equal(rowOf({ getNeeds, policy: { backpackProtectKeys: false } }).advice, 'low');
   }
 });
 
@@ -526,4 +528,23 @@ test('保险识别区分邻边、完整橙框和空心盾牌；开启后保留�
   assert.equal(kept.advice, 'value');
   assert.equal(kept.perSlot, 6000);
   assert.equal(rowOf({ backpackIgnoreInsured: true }).advice, 'low');
+});
+
+test('保护策略与低价提醒分别开关，关闭一个策略不影响其他保护与待核对', () => {
+  for (const [key, details, needs] of [
+    ['TaskItems', { questItem: true }], ['Money', { nameEn: 'Euros' }],
+    ['Flea', {}, { rows: [], flea: { protect: true } }],
+    ['Tasks', {}, { rows: [{ kind:'task' }] }], ['Hideout', {}, { rows: [{ kind:'hideout' }] }],
+  ]) {
+    const value = policy => rowOf({ policy, getNeeds: () => needs || emptyNeeds() }, { item: { ...plainItem, ...details } });
+    assert.equal(value({}).advice, 'keep', key);
+    assert.equal(value({ ['backpackProtect' + key]: false }).advice, 'low', key);
+  }
+  assert.equal(rowOf({ policy: { backpackWarnLow: false } }).advice, 'value');
+  assert.equal(rowOf({ policy: { backpackWarnLow: false }, getNeeds: () => null }).advice, 'review');
+  const { normalizeBackpackSettings } = require('../src/backpack-value-contract');
+  const id = '5448fee04bdc2dbc018b4567';
+  const cfg = normalizeBackpackSettings({ backpackFoodExceptions: [id, null, id, 'bad'] });
+  assert.deepEqual(normalizeBackpackSettings({ backpackKeepFood: false }, cfg).backpackFoodExceptions, [id]);
+  assert.deepEqual(normalizeBackpackSettings({ backpackFoodExceptions: [] }, cfg).backpackFoodExceptions, []);
 });

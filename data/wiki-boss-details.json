@@ -355,7 +355,7 @@
     },
     "657f8a8d7db258e5600fe33d": {
       "name": "Killa",
-      "avatar": "/uploads/boss/657f8a8d7db258e5600fe33d-9.webp",
+      "avatar": "/uploads/boss/657f8a8d7db258e5600fe33d-4.webp",
       "health": [
         [
           "总血量",
@@ -607,6 +607,16 @@
                   "image": "/uploads/base/5c0e9f2c86f77432297fe0a3-base-image.webp"
                 }
               ]
+            },
+            {
+              "title": "战利品",
+              "items": [
+                {
+                  "name": "Killa 玩偶",
+                  "path": "/item/66572c82ad599021091c6118",
+                  "image": "/uploads/base/66572c82ad599021091c6118-base-image.webp"
+                }
+              ]
             }
           ]
         },
@@ -622,7 +632,7 @@
     },
     "6570e59b0b57c03ec90b970e": {
       "name": "Sanitar",
-      "avatar": "/uploads/boss/6570e59b0b57c03ec90b970e-4.webp",
+      "avatar": "/uploads/boss/6570e59b0b57c03ec90b970e-3.webp",
       "health": [
         [
           "总血量",
@@ -791,6 +801,11 @@
                       "name": "12/70 Copper Sabot Premier 空尖独头弹",
                       "path": "/item/5d6e68b3a4b9361bca7e50b5",
                       "image": "/uploads/base/5d6e68b3a4b9361bca7e50b5-base-image.webp"
+                    },
+                    {
+                      "name": "12/70 AP-20 穿甲独头弹",
+                      "path": "/item/5d6e68a8a4b9360b6c0d54e2",
+                      "image": "/uploads/base/5d6e68a8a4b9360b6c0d54e2-base-image.webp"
                     }
                   ]
                 },
@@ -871,6 +886,21 @@
                   "image": "/uploads/base/5e997f0b86f7741ac73993e2-base-image.webp"
                 }
               ]
+            },
+            {
+              "title": "战利品",
+              "items": [
+                {
+                  "name": "Therapist 玩偶",
+                  "path": "/item/68f25ce9b2b53abd200b9551",
+                  "image": "/uploads/base/68f25ce9b2b53abd200b9551-base-image.webp"
+                },
+                {
+                  "name": "蓝色记号钥匙卡",
+                  "path": "/item/5efde6b4f5448336730dbd61",
+                  "image": "/uploads/base/5efde6b4f5448336730dbd61-base-image.webp"
+                }
+              ]
             }
           ]
         },
@@ -885,7 +915,7 @@
     },
     "6570e5674cc0d2ab1e05edbb": {
       "name": "Glukhar",
-      "avatar": "/uploads/boss/6570e5674cc0d2ab1e05edbb-8.webp",
+      "avatar": "/uploads/boss/6570e5674cc0d2ab1e05edbb-7.webp",
       "health": [
         [
           "总血量",
@@ -1298,7 +1328,7 @@
     },
     "6570e479a6560e4ee50c2b02": {
       "name": "Reshala",
-      "avatar": "/uploads/boss/6570e479a6560e4ee50c2b02-10.webp",
+      "avatar": "/uploads/boss/6570e479a6560e4ee50c2b02-6.webp",
       "health": [
         [
           "总血量",
@@ -1786,7 +1816,7 @@
     },
     "6570e5100b57c03ec90b970a": {
       "name": "Shturman",
-      "avatar": "/uploads/boss/6570e5100b57c03ec90b970a-7.webp",
+      "avatar": "/uploads/boss/6570e5100b57c03ec90b970a-6.webp",
       "health": [
         [
           "总血量",
@@ -2050,6 +2080,16 @@
                   "image": "/uploads/base/5c0e805e86f774683f3dd637-base-image.webp"
                 }
               ]
+            },
+            {
+              "title": "战利品",
+              "items": [
+                {
+                  "name": "无赖战士玩偶",
+                  "path": "/item/68f26124b84c6e1f8a09cfff",
+                  "image": "/uploads/base/68f26124b84c6e1f8a09cfff-base-image.webp"
+                }
+              ]
             }
           ]
         },
@@ -2064,7 +2104,7 @@
     },
     "6576500f526e320fbe03577f": {
       "name": "Kaban",
-      "avatar": "/uploads/boss/6576500f526e320fbe03577f-2.webp",
+      "avatar": "/uploads/boss/6576500f526e320fbe03577f-1.webp",
       "health": [
         [
           "总血量",
@@ -2212,7 +2252,7 @@
                   ]
                 },
                 {
-                  "name": "PKP 7.62x54R 步兵机枪",
+                  "name": "PKP 7.62x54R 步兵机枪 Pecheneg",
                   "path": "/item/64cf7b2d033b747d625b7666",
                   "image": "/uploads/base/64cf7b2d033b747d625b7666-base-image.webp",
                   "ammo": [
@@ -2352,6 +2392,16 @@
                   "name": "Atomic Defense CQCM 防弹面具（黑色）",
                   "path": "/item/657089638db3adca1009f4ca",
                   "image": "/uploads/base/657089638db3adca1009f4ca-base-image.webp"
+                }
+              ]
+            },
+            {
+              "title": "战利品",
+              "items": [
+                {
+                  "name": "BTR 模型",
+                  "path": "/item/68f2608301fb9de974058be6",
+                  "image": "/uploads/base/68f2608301fb9de974058be6-base-image.webp"
                 }
               ]
             }
@@ -2751,6 +2801,16 @@
                   "image": "/uploads/base/5c0d2727d174af02a012cf58-base-image.webp"
                 }
               ]
+            },
+            {
+              "title": "战利品",
+              "items": [
+                {
+                  "name": "Mutkevich 政客玩偶",
+                  "path": "/item/655c66e40b2de553b618d4b8",
+                  "image": "/uploads/base/655c66e40b2de553b618d4b8-base-image.webp"
+                }
+              ]
             }
           ]
         },
@@ -2765,7 +2825,7 @@
     },
     "65764fae2bc38ef78e07648d": {
       "name": "邪教徒祭司",
-      "avatar": "/uploads/boss/65764fae2bc38ef78e07648d-6.webp",
+      "avatar": "/uploads/boss/65764fae2bc38ef78e07648d-3.webp",
       "health": [
         [
           "总血量",
@@ -3126,7 +3186,7 @@
     },
     "65764e1e2bc38ef78e076489": {
       "name": "Knight",
-      "avatar": "/uploads/boss/65764e1e2bc38ef78e076489-1.webp",
+      "avatar": "/uploads/boss/65764e1e2bc38ef78e076489-4.webp",
       "health": [
         [
           "总血量",
@@ -3494,7 +3554,7 @@
     },
     "6575d9f816c2762fba00588d": {
       "name": "Birdeye",
-      "avatar": "/uploads/boss/6575d9f816c2762fba00588d-5.webp",
+      "avatar": "/uploads/boss/6575d9f816c2762fba00588d-2.webp",
       "health": [
         [
           "总血量",
@@ -3810,7 +3870,7 @@
     },
     "6575d9e7945bf78edd04c42f": {
       "name": "Big Pipe",
-      "avatar": "/uploads/boss/6575d9e7945bf78edd04c42f-2.webp",
+      "avatar": "/uploads/boss/6575d9e7945bf78edd04c42f-1.webp",
       "health": [
         [
           "总血量",
@@ -4266,7 +4326,7 @@
                   ]
                 },
                 {
-                  "name": "AK-12 5.45x39突击步枪",
+                  "name": "AK-12 5.45x39 突击步枪",
                   "path": "/item/64c1510bda0f6d156000cc17",
                   "image": "/uploads/base/64c1510bda0f6d156000cc17-base-image.webp",
                   "ammo": [
@@ -4316,6 +4376,41 @@
                   "name": "Crye Precision AVS 插板胸挂（Tagilla 版）",
                   "path": "/item/609e860ebd219504d8507525",
                   "image": "/uploads/base/609e860ebd219504d8507525-base-image.webp"
+                }
+              ]
+            },
+            {
+              "title": "战利品",
+              "items": [
+                {
+                  "name": "Labrys 研发记录",
+                  "path": "/item/679b992329acd1f2f60985a5",
+                  "image": "/uploads/base/679b992329acd1f2f60985a5-base-image.webp"
+                },
+                {
+                  "name": "异形玩偶",
+                  "path": "/item/679b9d55708cfcb2060b9ae3",
+                  "image": "/uploads/base/679b9d55708cfcb2060b9ae3-base-image.webp"
+                },
+                {
+                  "name": "三角头玩偶",
+                  "path": "/item/679b9d6390622daf9708da76",
+                  "image": "/uploads/base/679b9d6390622daf9708da76-base-image.webp"
+                },
+                {
+                  "name": "钉子头玩偶",
+                  "path": "/item/679b9cce4e4ed4b3b40ae5c5",
+                  "image": "/uploads/base/679b9cce4e4ed4b3b40ae5c5-base-image.webp"
+                },
+                {
+                  "name": "吸血鬼公爵玩偶",
+                  "path": "/item/679b9d4b3374fb14f40efe6d",
+                  "image": "/uploads/base/679b9d4b3374fb14f40efe6d-base-image.webp"
+                },
+                {
+                  "name": "Petya Crooker 玩偶",
+                  "path": "/item/679b9d43597ba2ed120c3d44",
+                  "image": "/uploads/base/679b9d43597ba2ed120c3d44-base-image.webp"
                 }
               ]
             }
@@ -4851,6 +4946,16 @@
                   "image": "/uploads/base/66a9f98f3bd5a41b162030f4-base-image.webp"
                 }
               ]
+            },
+            {
+              "title": "战利品",
+              "items": [
+                {
+                  "name": "Jaeger 玩偶",
+                  "path": "/item/68f25faa22c8979ee308f4da",
+                  "image": "/uploads/base/68f25faa22c8979ee308f4da-base-image.webp"
+                }
+              ]
             }
           ]
         },
@@ -4865,7 +4970,7 @@
     },
     "6575d9cf0546f8b1de093df2": {
       "name": "Zryachiy",
-      "avatar": "/uploads/boss/6575d9cf0546f8b1de093df2-3.webp",
+      "avatar": "/uploads/boss/6575d9cf0546f8b1de093df2-4.webp",
       "health": [
         [
           "总血量",
@@ -4902,16 +5007,6 @@
       ],
       "sections": [
         {
-          "title": "保镖",
-          "relations": [
-            {
-              "name": "Zryachiy护卫",
-              "path": "/boss/6575c342efc786cd9101a5e5",
-              "image": "/uploads/boss/6575c342efc786cd9101a5e5.webp"
-            }
-          ]
-        },
-        {
           "title": "刷新地点",
           "spawns": [
             {
@@ -4943,7 +5038,7 @@
               "title": "枪械",
               "items": [
                 {
-                  "name": "德拉贡诺夫 SVDS 7.62x54 半自动狙击步枪",
+                  "name": "德拉贡诺夫 SVDS 7.62x54R 半自动狙击步枪",
                   "path": "/item/5c98be1e86f7741cc96ffd79",
                   "image": "/uploads/base/5c98be1e86f7741cc96ffd79-base-image.webp",
                   "ammo": [
@@ -5178,7 +5273,7 @@
                   ]
                 },
                 {
-                  "name": "AK-12 5.45x39突击步枪",
+                  "name": "AK-12 5.45x39 突击步枪",
                   "path": "/item/64c1510bda0f6d156000cc17",
                   "image": "/uploads/base/64c1510bda0f6d156000cc17-base-image.webp",
                   "ammo": [
@@ -5303,7 +5398,7 @@
                   ]
                 },
                 {
-                  "name": "柯尔特 M16A1 5.56x45 突击步枪",
+                  "name": "柯尔特 M16A1 5.56x45 突击步枪 M16A1E1",
                   "path": "/item/68d6697620029562570c586c",
                   "image": "/uploads/base/68d6697620029562570c586c-base-image.webp",
                   "ammo": [
@@ -5335,7 +5430,7 @@
                   ]
                 },
                 {
-                  "name": "柯尔特 M4A1 5.56x45 卡宾枪",
+                  "name": "柯尔特 M4A1 5.56x45 卡宾枪 Carbine",
                   "path": "/item/5af08cf886f774223c269184",
                   "image": "/uploads/base/5af08cf886f774223c269184-base-image.webp",
                   "ammo": [
@@ -5389,7 +5484,7 @@
                   ]
                 },
                 {
-                  "name": "FN SCAR-L 5.56x45突击步枪",
+                  "name": "FN SCAR-L 5.56x45突击步枪 LB",
                   "path": "/item/6193e18de693542ea37d11b3",
                   "image": "/uploads/base/6193e18de693542ea37d11b3-base-image.webp",
                   "ammo": [
@@ -6153,7 +6248,7 @@
                   "image": "/uploads/base/628e4e576d783146b124c64d-base-image.webp"
                 },
                 {
-                  "name": "Safariland Liberator HP 2.0听力保护耳机（泥土色）",
+                  "name": "Safariland Liberator HP 2.0听力保护耳机 (FDE)",
                   "path": "/item/66b5f68de98be930d701c00e",
                   "image": "/uploads/base/66b5f68de98be930d701c00e-base-image.webp"
                 },
@@ -6463,7 +6558,7 @@
                   "image": "/uploads/base/60a3c68c37ea821725773ef5-base-image.webp"
                 },
                 {
-                  "name": "Stich Profi Stich Defense mod.2防弹插板胸挂（多用途迷彩）",
+                  "name": "Stich Profi Stich Defense mod.2 插板胸挂（复合迷彩）",
                   "path": "/item/66b6295178bbc0200425f995",
                   "image": "/uploads/base/66b6295178bbc0200425f995-base-image.webp"
                 },
@@ -6531,6 +6626,26 @@
                   "name": "SSO Attack 2 突击背包（卡其色）",
                   "path": "/item/5ab8ebf186f7742d8b372e80",
                   "image": "/uploads/base/5ab8ebf186f7742d8b372e80-base-image.webp"
+                }
+              ]
+            },
+            {
+              "title": "战利品",
+              "items": [
+                {
+                  "name": "Den 玩偶",
+                  "path": "/item/66572b8d80b1cd4b6a67847f",
+                  "image": "/uploads/base/66572b8d80b1cd4b6a67847f-base-image.webp"
+                },
+                {
+                  "name": "BEAR 干员玩偶",
+                  "path": "/item/655c652d60d0ac437100fed7",
+                  "image": "/uploads/base/655c652d60d0ac437100fed7-base-image.webp"
+                },
+                {
+                  "name": "USEC 干员玩偶",
+                  "path": "/item/655c663a6689c676ce57af85",
+                  "image": "/uploads/base/655c663a6689c676ce57af85-base-image.webp"
                 }
               ]
             }
@@ -7226,12 +7341,12 @@
                   "image": "/uploads/base/5e4bfc1586f774264f7582d3-base-image.webp"
                 },
                 {
-                  "name": "Ops-Core FAST MT 超级高切头盔（黑色）",
+                  "name": "Ops-Core FAST XP High Cut helmet (Black)",
                   "path": "/item/5a154d5cfcdbcb001a3b00da",
                   "image": "/uploads/base/5a154d5cfcdbcb001a3b00da-base-image.webp"
                 },
                 {
-                  "name": "Ops-Core FAST MT 超级高切 头盔（城市褐）",
+                  "name": "Ops-Core FAST XP High Cut helmet (Urban Tan)",
                   "path": "/item/5ac8d6885acfc400180ae7b0",
                   "image": "/uploads/base/5ac8d6885acfc400180ae7b0-base-image.webp"
                 },
@@ -7416,6 +7531,16 @@
                   "image": "/uploads/base/5f5e46b96bdad616ad46d613-base-image.webp"
                 }
               ]
+            },
+            {
+              "title": "战利品",
+              "items": [
+                {
+                  "name": "USEC 干员玩偶",
+                  "path": "/item/655c663a6689c676ce57af85",
+                  "image": "/uploads/base/655c663a6689c676ce57af85-base-image.webp"
+                }
+              ]
             }
           ]
         }
@@ -7423,7 +7548,7 @@
     },
     "6575d9a79e27f4a85e08112d": {
       "name": "圣诞老人",
-      "avatar": "/uploads/boss/6575d9a79e27f4a85e08112d-4.webp",
+      "avatar": "/uploads/boss/6575d9a79e27f4a85e08112d-3.webp",
       "health": [
         [
           "总血量",
@@ -7671,7 +7796,7 @@
     },
     "6575dd94945bf78edd04c43c": {
       "name": "俄军",
-      "avatar": "/uploads/boss/6575dd94945bf78edd04c43c-15.webp",
+      "avatar": "/uploads/boss/6575dd94945bf78edd04c43c-16.webp",
       "health": [
         [
           "总血量",
@@ -7744,7 +7869,7 @@
     },
     "6575dd800546f8b1de093df6": {
       "name": "The Wedge",
-      "avatar": "/uploads/boss/6575dd800546f8b1de093df6-3.webp",
+      "avatar": "/uploads/boss/6575dd800546f8b1de093df6-7.webp",
       "health": [
         [
           "总血量",
@@ -7973,7 +8098,7 @@
     },
     "6575dd769d3a0ddf660b904b": {
       "name": "黑色军团[码头]",
-      "avatar": "/uploads/boss/6575dd769d3a0ddf660b904b-43.webp",
+      "avatar": "/uploads/boss/6575dd769d3a0ddf660b904b-48.webp",
       "health": [
         [
           "总血量",
@@ -8568,7 +8693,7 @@
     },
     "6575dd6e9d3a0ddf660b9047": {
       "name": "黑色军团[破冰船]",
-      "avatar": "/uploads/boss/6575dd6e9d3a0ddf660b9047-9.webp",
+      "avatar": "/uploads/boss/6575dd6e9d3a0ddf660b9047-10.webp",
       "health": [
         [
           "总血量",
@@ -9684,6 +9809,455 @@
             "Watcher",
             "Wildfire",
             "Wraith"
+          ]
+        }
+      ]
+    },
+    "6b183fbac4d86a6a07040d4d": {
+      "name": "Povodyr",
+      "avatar": null,
+      "health": [
+        [
+          "总血量",
+          "990"
+        ],
+        [
+          "头部",
+          "120"
+        ],
+        [
+          "胸腔",
+          "225"
+        ],
+        [
+          "胃部",
+          "165"
+        ],
+        [
+          "左手",
+          "120"
+        ],
+        [
+          "右手",
+          "120"
+        ],
+        [
+          "左腿",
+          "120"
+        ],
+        [
+          "右腿",
+          "120"
+        ]
+      ],
+      "sections": [
+        {
+          "title": "保镖",
+          "relations": [
+            {
+              "name": "Povodyr护卫",
+              "path": "/boss/6b183fbac4d86a6a07040d58",
+              "image": "/uploads/boss/6b183fbac4d86a6a07040d58.webp"
+            },
+            {
+              "name": "Povodyr幻影",
+              "path": "/boss/6b183fbac4d86a6a07040d94",
+              "image": "/uploads/boss/6b183fbac4d86a6a07040d94.webp"
+            }
+          ]
+        },
+        {
+          "title": "BOSS语音",
+          "audio": [
+            "/uploads/voice/Povodyr.aac"
+          ]
+        },
+        {
+          "title": "武器装备",
+          "gear": [
+            {
+              "title": "枪械",
+              "items": [
+                {
+                  "name": "Benelli M3 Super 90 12铅径双模式霰弹枪",
+                  "path": "/item/62975de85c32d414f8797433",
+                  "image": "/uploads/base/62975de85c32d414f8797433-base-image.webp",
+                  "ammo": [
+                    {
+                      "name": "12/70 AP-20 穿甲独头弹",
+                      "path": "/item/5d6e68a8a4b9360b6c0d54e2",
+                      "image": "/uploads/base/5d6e68a8a4b9360b6c0d54e2-base-image.webp"
+                    }
+                  ]
+                },
+                {
+                  "name": "B&T MP9-N 9x19 冲锋枪",
+                  "path": "/item/5e03410186f77469041348ea",
+                  "image": "/uploads/base/5e03410186f77469041348ea-base-image.webp",
+                  "ammo": [
+                    {
+                      "name": "9x19毫米 7N31",
+                      "path": "/item/5efb0da7a29a85116f6ea05f",
+                      "image": "/uploads/base/5efb0da7a29a85116f6ea05f-base-image.webp"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "title": "特殊武器",
+              "items": [
+                {
+                  "name": "Killer's knife",
+                  "path": "/item/6afee583485e0a6ca804e6bc",
+                  "image": "/uploads/base/6afee583485e0a6ca804e6bc-base-image.webp"
+                },
+                {
+                  "name": "VOG-25 Khattabka 简易手榴弹",
+                  "path": "/item/5e340dcdcb6d5863cc5e5efb",
+                  "image": "/uploads/base/5e340dcdcb6d5863cc5e5efb-base-image.webp"
+                }
+              ]
+            },
+            {
+              "title": "装备",
+              "items": [
+                {
+                  "name": "Povodyr's half-mask",
+                  "path": "/item/6b184089e3e7fb373903c387",
+                  "image": "/uploads/base/6b184089e3e7fb373903c387-base-image.webp"
+                },
+                {
+                  "name": "WARTECH TV-110 plate carrier (Black)",
+                  "path": "/item/6b18401b404465091a087936",
+                  "image": "/uploads/base/6b18401b404465091a087936-base-image.webp"
+                }
+              ]
+            },
+            {
+              "title": "战利品",
+              "items": [
+                {
+                  "name": "Povodyr's map",
+                  "path": "/item/6b1054ec890e372afd0ae56f",
+                  "image": "/uploads/base/6b1054ec890e372afd0ae56f-base-image.webp"
+                },
+                {
+                  "name": "Tunnel map",
+                  "path": "/item/6b0845d2e75ad38c4d093c41",
+                  "image": "/uploads/base/6b0845d2e75ad38c4d093c41-base-image.webp"
+                },
+                {
+                  "name": "Povodyr's key",
+                  "path": "/item/6b0cdddbc894c2293f00fe40",
+                  "image": "/uploads/base/6b0cdddbc894c2293f00fe40-base-image.webp"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "官方宣传图",
+          "gallery": [
+            "/uploads/infoImg/202612270040478976.webp"
+          ]
+        }
+      ]
+    },
+    "6b183fbac4d86a6a07040d58": {
+      "name": "Povodyr护卫",
+      "avatar": null,
+      "health": [
+        [
+          "总血量",
+          "665"
+        ],
+        [
+          "头部",
+          "45"
+        ],
+        [
+          "胸腔",
+          "130"
+        ],
+        [
+          "胃部",
+          "110"
+        ],
+        [
+          "左手",
+          "90"
+        ],
+        [
+          "右手",
+          "90"
+        ],
+        [
+          "左腿",
+          "100"
+        ],
+        [
+          "右腿",
+          "100"
+        ]
+      ],
+      "sections": [
+        {
+          "title": "老大",
+          "relations": [
+            {
+              "name": "Povodyr",
+              "path": "/boss/6b183fbac4d86a6a07040d4d",
+              "image": "/uploads/boss/6b183fbac4d86a6a07040d4d.webp"
+            }
+          ]
+        },
+        {
+          "title": "武器装备",
+          "gear": [
+            {
+              "title": "枪械",
+              "items": [
+                {
+                  "name": "MPS Auto Assault-12 Gen 1 12铅径自动霰弹枪",
+                  "path": "/item/671a3d97939f4b37710e00f7",
+                  "image": "/uploads/base/671a3d97939f4b37710e00f7-base-image.webp",
+                  "ammo": [
+                    {
+                      "name": "12/70 箭形弹",
+                      "path": "/item/5d6e6911a4b9361bd5780d52",
+                      "image": "/uploads/base/5d6e6911a4b9361bd5780d52-base-image.webp"
+                    }
+                  ]
+                },
+                {
+                  "name": "IWI UZI 9x19冲锋枪",
+                  "path": "/item/66b090946f11600e4e48bad5",
+                  "image": "/uploads/base/66b090946f11600e4e48bad5-base-image.webp",
+                  "ammo": [
+                    {
+                      "name": "9x19毫米 AP 6.3",
+                      "path": "/item/5c925fa22e221601da359b7b",
+                      "image": "/uploads/base/5c925fa22e221601da359b7b-base-image.webp"
+                    }
+                  ]
+                },
+                {
+                  "name": "FN P90 5.7x28 冲锋枪",
+                  "path": "/item/5d23376786f77459bb77d838",
+                  "image": "/uploads/base/5d23376786f77459bb77d838-base-image.webp",
+                  "ammo": [
+                    {
+                      "name": "5.7x28毫米 SS190",
+                      "path": "/item/5cc80f38e4a949001152b560",
+                      "image": "/uploads/base/5cc80f38e4a949001152b560-base-image.webp"
+                    }
+                  ]
+                },
+                {
+                  "name": "HK MP7A1 4.6x30 冲锋枪",
+                  "path": "/item/5bd056fa86f7743aba7658cd",
+                  "image": "/uploads/base/5bd056fa86f7743aba7658cd-base-image.webp",
+                  "ammo": [
+                    {
+                      "name": "4.6x30毫米 FMJ SX",
+                      "path": "/item/5ba2678ad4351e44f824b344",
+                      "image": "/uploads/base/5ba2678ad4351e44f824b344-base-image.webp"
+                    }
+                  ]
+                },
+                {
+                  "name": "PP-19-01 勇士 9x19 冲锋枪",
+                  "path": "/item/59b81f7386f77421ac688a0a",
+                  "image": "/uploads/base/59b81f7386f77421ac688a0a-base-image.webp",
+                  "ammo": [
+                    {
+                      "name": "9x19毫米 AP 6.3",
+                      "path": "/item/5c925fa22e221601da359b7b",
+                      "image": "/uploads/base/5c925fa22e221601da359b7b-base-image.webp"
+                    }
+                  ]
+                },
+                {
+                  "name": "HK MP5 9x19 冲锋枪（海军三发点射）",
+                  "path": "/item/59411aa786f7747aeb37f9a5",
+                  "image": "/uploads/base/59411aa786f7747aeb37f9a5-base-image.webp",
+                  "ammo": [
+                    {
+                      "name": "9x19毫米 AP 6.3",
+                      "path": "/item/5c925fa22e221601da359b7b",
+                      "image": "/uploads/base/5c925fa22e221601da359b7b-base-image.webp"
+                    }
+                  ]
+                },
+                {
+                  "name": "AS VAL“巨浪” 9x39 特种突击步枪",
+                  "path": "/item/5841482e2459775a050cdda9",
+                  "image": "/uploads/base/5841482e2459775a050cdda9-base-image.webp",
+                  "ammo": [
+                    {
+                      "name": "9x39毫米 PAB-9",
+                      "path": "/item/61962d879bb3d20b0946d385",
+                      "image": "/uploads/base/61962d879bb3d20b0946d385-base-image.webp"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "title": "装备",
+              "items": [
+                {
+                  "name": "Haley Strategic D3CRX 胸挂（黑色）",
+                  "path": "/item/69d37050705756116e0a9037",
+                  "image": "/uploads/base/69d37050705756116e0a9037-base-image.webp"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "6b183fbac4d86a6a07040d94": {
+      "name": "Povodyr幻影",
+      "avatar": null,
+      "health": [
+        [
+          "总血量",
+          "700"
+        ],
+        [
+          "头部",
+          "100"
+        ],
+        [
+          "胸腔",
+          "100"
+        ],
+        [
+          "胃部",
+          "100"
+        ],
+        [
+          "左手",
+          "100"
+        ],
+        [
+          "右手",
+          "100"
+        ],
+        [
+          "左腿",
+          "100"
+        ],
+        [
+          "右腿",
+          "100"
+        ]
+      ],
+      "sections": [
+        {
+          "title": "老大",
+          "relations": [
+            {
+              "name": "Povodyr",
+              "path": "/boss/6b183fbac4d86a6a07040d4d",
+              "image": "/uploads/boss/6b183fbac4d86a6a07040d4d.webp"
+            }
+          ]
+        },
+        {
+          "title": "武器装备",
+          "gear": [
+            {
+              "title": "枪械",
+              "items": [
+                {
+                  "name": "MPS Auto Assault-12 Gen 1 12铅径自动霰弹枪",
+                  "path": "/item/671a3d97939f4b37710e00f7",
+                  "image": "/uploads/base/671a3d97939f4b37710e00f7-base-image.webp",
+                  "ammo": [
+                    {
+                      "name": "12/70 箭形弹",
+                      "path": "/item/5d6e6911a4b9361bd5780d52",
+                      "image": "/uploads/base/5d6e6911a4b9361bd5780d52-base-image.webp"
+                    }
+                  ]
+                },
+                {
+                  "name": "IWI UZI 9x19冲锋枪",
+                  "path": "/item/66b090946f11600e4e48bad5",
+                  "image": "/uploads/base/66b090946f11600e4e48bad5-base-image.webp",
+                  "ammo": [
+                    {
+                      "name": "9x19毫米 AP 6.3",
+                      "path": "/item/5c925fa22e221601da359b7b",
+                      "image": "/uploads/base/5c925fa22e221601da359b7b-base-image.webp"
+                    }
+                  ]
+                },
+                {
+                  "name": "FN P90 5.7x28 冲锋枪",
+                  "path": "/item/5d23376786f77459bb77d838",
+                  "image": "/uploads/base/5d23376786f77459bb77d838-base-image.webp",
+                  "ammo": [
+                    {
+                      "name": "5.7x28毫米 SS190",
+                      "path": "/item/5cc80f38e4a949001152b560",
+                      "image": "/uploads/base/5cc80f38e4a949001152b560-base-image.webp"
+                    }
+                  ]
+                },
+                {
+                  "name": "HK MP7A1 4.6x30 冲锋枪",
+                  "path": "/item/5bd056fa86f7743aba7658cd",
+                  "image": "/uploads/base/5bd056fa86f7743aba7658cd-base-image.webp",
+                  "ammo": [
+                    {
+                      "name": "4.6x30毫米 FMJ SX",
+                      "path": "/item/5ba2678ad4351e44f824b344",
+                      "image": "/uploads/base/5ba2678ad4351e44f824b344-base-image.webp"
+                    }
+                  ]
+                },
+                {
+                  "name": "PP-19-01 勇士 9x19 冲锋枪",
+                  "path": "/item/59b81f7386f77421ac688a0a",
+                  "image": "/uploads/base/59b81f7386f77421ac688a0a-base-image.webp",
+                  "ammo": [
+                    {
+                      "name": "9x19毫米 AP 6.3",
+                      "path": "/item/5c925fa22e221601da359b7b",
+                      "image": "/uploads/base/5c925fa22e221601da359b7b-base-image.webp"
+                    }
+                  ]
+                },
+                {
+                  "name": "HK MP5 9x19 冲锋枪（海军三发点射）",
+                  "path": "/item/59411aa786f7747aeb37f9a5",
+                  "image": "/uploads/base/59411aa786f7747aeb37f9a5-base-image.webp",
+                  "ammo": [
+                    {
+                      "name": "9x19毫米 AP 6.3",
+                      "path": "/item/5c925fa22e221601da359b7b",
+                      "image": "/uploads/base/5c925fa22e221601da359b7b-base-image.webp"
+                    }
+                  ]
+                },
+                {
+                  "name": "AS VAL“巨浪” 9x39 特种突击步枪",
+                  "path": "/item/5841482e2459775a050cdda9",
+                  "image": "/uploads/base/5841482e2459775a050cdda9-base-image.webp",
+                  "ammo": [
+                    {
+                      "name": "9x39毫米 PAB-9",
+                      "path": "/item/61962d879bb3d20b0946d385",
+                      "image": "/uploads/base/61962d879bb3d20b0946d385-base-image.webp"
+                    }
+                  ]
+                }
+              ]
+            }
           ]
         }
       ]

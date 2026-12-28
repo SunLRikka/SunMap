@@ -148,11 +148,11 @@ export function normalizeQuestMaps(dump, available) {
 }
 
 /** 当前图优先，多图任务仅在当前组出现一次；其它任务可从其关联地图导航。 */
-export function groupTasksByMap(tasks, currentMap, { showKill = false } = {}) {
+export function groupTasksByMap(tasks, currentMap, { showKill = false, showOptional = false } = {}) {
   const current = [], general = [], others = new Map();
   for (const task of tasks || []) {
     const maps = new Set(requiredMaps(task));
-    const locations = locationsByMap(task, { showKill });
+    const locations = locationsByMap(task, { showKill, showOptional });
     for (const location of locations) maps.add(location.mapId);
     if (currentMap && maps.has(currentMap)) {
       current.push(task);

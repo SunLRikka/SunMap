@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' app:; script-src 'self' app:; style-src 'self' 'unsafe-inline'; img-src 'self' app: data:; connect-src 'self' app:">
+<title>雷达屏幕预览</title>
+<link rel="stylesheet" href="common/radar-guide.css">
+<link rel="stylesheet" href="common/settings-preview.css">
+<link rel="stylesheet" href="common/guide-editor.css">
+<script src="common/guide-layout.js"></script>
+<script type="module" src="guide-preview.js"></script>
+</head>
+<body class="guide-workspace">
+  <div id="radar-stage"><div id="radar-disc" class="sp-disc"><div class="sp-tile"></div><i class="sp-player"></i><img class="sp-avatar" alt="" hidden></div>
+              <section id="mini-guide">
+                <header><span id="mini-guide-label">化学品 - 4 · 海关载具</span><span id="mini-guide-info">12m 1/2</span></header>
+                <img id="mini-guide-image" alt="海关装有化学品的载具"  src="app://data/task-shots/202609102350059214.webp">
+                <div id="mini-guide-controls">
+                  <button type="button" data-command="guide-prev">−</button>
+                  <button type="button" data-command="guide-next">=</button>
+                  <button type="button" data-command="guide-point">换点</button>
+                  <button type="button" data-command="guide-inspect">已搜</button>
+                </div>
+              </section></div>
+</body>
+</html>
