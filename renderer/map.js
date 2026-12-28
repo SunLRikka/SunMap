@@ -1,5 +1,6 @@
 import { mixedReview } from './common/mixed-review.js';
-import { carryHelpContext, carryHelp, carryAssistChoices, carryShortage, personalCarryStatus, keyNeededBy, carriedCount, setCarriedCount, carrySatisfied, setCarryOnly, carryDetailGroups, renderCarryDetails, keyFleaHint, carryTaskLabel, carryFleaLabel } from './common/quest-carry-view.js';
+import { teamLayers, teamSection } from './common/team-layers.js';
+import { compactCarryGroup, carryPreview, carryHelpContext, carryHelp, carryAssistChoices, carryShortage, personalCarryStatus, keyNeededBy, carriedCount, setCarriedCount, carrySatisfied, setCarryOnly, carryDetailGroups, renderCarryDetails, keyFleaHint, carryTaskLabel, carryFleaLabel } from './common/quest-carry-view.js';
 import { updateRaidClock } from './common/raid-clock.js';
 import { jsonTransfer } from './common/json-transfer.mjs';
 import { roomQuestRenderSignature, questListRenderSignature, rememberObjectiveGroups } from './common/quest-render-state.js';
@@ -130,6 +131,7 @@ const state = {
 
 // 每张地图各自记住缩放倍率：切回哪张图就用那张图上次的倍率（见 common/map-scale-store.js）。
 // 只给主窗口 —— 雷达的缩放由半径决定，切图后由 minimap.js#centerOnMap 重设。
+import { updateProgress } from './common/update-progress.js';
 import { atlasId } from './common/atlas-math.js';
 import { atlasMode } from './common/atlas-mode.js';
 import { ringDistances, batchScales } from './common/map-tools.js';
@@ -912,6 +914,7 @@ function pinControl(item) {
 
 function renderLegend() {
   const body = $('#legend-body');
+  const teamOpen = body.querySelector('.team-layers')?.open;
   const keyMenuOpen = body.querySelector('.key-menu')?.open === true;
   // 室内地名那一行只在立交桥露出来（用户只要那张图的开关）；其余图保持原样 —— 一行「地名」。
   // 数据侧照样按高度分了两组（工厂/实验室的楼上房间名也在 labelUpper 里），只是不给单独一行。
@@ -945,7 +948,9 @@ function renderLegend() {
   // 一次性插入：原来每个 section 都 appendChild 到 body，二三十个组就是二三十次
   // DOM 变更（每次都可能让浏览器重算布局）。攒进 fragment 最后插一次。
   const legendFrag = document.createDocumentFragment();
-  for (const group of legend) {
+  const { groups, count } = teamLayers(legend);
+  const team = count ? teamSection(count, teamOpen) : null;
+  for (const group of groups) {
     const sec = document.createElement('div');
     sec.className = 'legend-section';
 
@@ -1150,7 +1155,10 @@ function renderLegend() {
     if (group.id === 'g-wiki-doll') itemsWrap.append(dollPicker());
     sec.appendChild(itemsWrap);
 
-    legendFrag.appendChild(sec);
+    if (group.team) {
+      if (!team.parentNode) legendFrag.appendChild(team);
+      team.appendChild(sec);
+    } else legendFrag.appendChild(sec);
   }
   body.appendChild(legendFrag);
 }
@@ -1521,8 +1529,6 @@ function openSettings() {
   $('#set-pve-coop-extracts').checked = c.showPveCoopExtracts === true;
   $('#set-sniper-normal').checked = c.sniperScavNormal === true;
   $('#set-default-3d').checked = c.default3D === true;
-  $('#set-keep-3d').checked = c.keep3D === true;
-  $('#set-whole-3d').checked = c.whole3D === true;
   $('#set-atlas-satellite').checked = c.atlasSatellite !== false;
   $('#set-atlas-containers').checked = c.atlasContainers === true;
   $('#set-range-rings').checked = c.rangeRings === true;
@@ -2683,12 +2689,6 @@ const UPDATE_ERROR_TEXT = {
   'apply-failed': '自动替换失败，请点「打开发布页」手动下载',
 };
 
-function fmtMB(n) {
-  const v = Number(n) || 0;
-  if (!v) return '';
-  return v >= 1048576 ? `${(v / 1048576).toFixed(1)}MB` : `${Math.max(1, Math.round(v / 1024))}KB`;
-}
-
 function renderUpdateState(u) {
   if (!u) return;
   state.update = u;
@@ -2711,7 +2711,8 @@ function renderUpdateState(u) {
   if (u.rollback && u.latest) versions.value = u.latest;
   $('#upd-cancel').hidden = !u.downloading;
   const progress = $('#upd-progress');
-  progress.hidden = !u.downloading;
+  const transfer = updateProgress(u.progress);
+  progress.hidden = !u.downloading || !transfer.active;
   if (u.progress?.total) { progress.max = u.progress.total; progress.value = u.progress.got || 0; }
   else progress.removeAttribute('value');
   const btnCheck = $('#upd-check');
@@ -2731,8 +2732,7 @@ function renderUpdateState(u) {
     btnDl.disabled = !!(u.downloading || u.applying || u.checking);
     if (u.applying) btnDl.textContent = '正在重启…';
     else if (u.downloading) {
-      const p = u.progress && u.progress.total ? Math.floor((u.progress.got / u.progress.total) * 100) : null;
-      btnDl.textContent = p == null ? '下载中…' : `下载中 ${p}%`;
+      btnDl.textContent = transfer.button;
     } else if (u.ready) btnDl.textContent = u.rollback ? `重启并回退到 v${u.latest}` : '重启并安装';
     else if (u.rollback) btnDl.textContent = '下载所选旧版';
     else btnDl.textContent = u.error ? '重试下载' : '下载并安装';
@@ -2760,9 +2760,7 @@ function renderUpdateState(u) {
       text = '正在替换文件，程序会自动重启…';
       cls = 'hint ok';
     } else if (u.downloading) {
-      const p = u.progress || {};
-      text = p.layer === 'verify' ? '校验本地文件并重建更新包…'
-        : `${p.layer === 'delta' ? '增量' : '完整包'} ${fmtMB(p.got)}${p.total ? ' / ' + fmtMB(p.total) : ''} · ${fmtMB(p.speed || 0)}/s`;
+      text = transfer.text;
     } else if (u.ready) {
       text = `v${u.latest} 已下载并通过校验，确认后重启软件。`;
       cls = 'hint ok';
@@ -2962,7 +2960,7 @@ async function applyMainState(s) {
     }
     if ($('#settings-dialog').open) paintGuideKeys(s.config);
     const displayPatch = {};
-    for (const key of ['default3D','whole3D','keep3D','atlasSatellite','atlasContainers','rulerMode','rangeRings','rangeStep','rangeMax',
+    for (const key of ['default3D','atlasSatellite','atlasContainers','rulerMode','rangeRings','rangeStep','rangeMax',
       'sniperScavNormal', 'markerPins', 'mascotBoss', 'mascotBossUnlocked', 'mascotPaused', 'mascotCompanions',
       'mascotHealth', 'mascotTreasure', 'mascotHealthCooldownMinutes', 'mascotHealthStatuses',
       'showTrader', 'bossAreas', 'miniSpawnGuide', 'miniSpawnRadius', 'keyHighlightSec', 'raidShotWindowSec',
@@ -3153,6 +3151,7 @@ async function applyMainState(s) {
       // 后完成的那次 setMap 会把视口重置成"整图适配" —— 正好把「在地图上查看」刚聚焦好的
       // 视野抢走（表现就是"跨图跳转没反应，同图跳转正常"）。所以按 id 合并成一次加载。
       if (!mapLoadInFlight || mapLoadInFlight.id !== wantedId) {
+        atlas.before({ id: wantedId });
         const p = loadMapDetail(entry, s.mapKey);
         mapLoadInFlight = { id: wantedId, promise: p };
         p.then(() => { if (mapLoadInFlight && mapLoadInFlight.promise === p) mapLoadInFlight = null; },
@@ -11164,6 +11163,7 @@ function wireCarryChip(chip, ids, itemIds, taskCounts) {
     label.className = 'carry-entry-name';
     if (!index && chip.hasChildNodes()) label.append(...chip.childNodes);
     else label.textContent = (index ? '或 ' : '') + questItemName(id);
+    label.title = label.textContent;
     line.append(label);
     line.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); openItem(id); });
     const library = document.createElement('button');
@@ -11482,6 +11482,7 @@ function renderQuestCarry() {
     $('#qcarry-reset').hidden = true;
     count.textContent = '';
     body.textContent = '当前为 Scav 局';
+    $('#qcarry-expand').hidden = true;
     return;
   }
 
@@ -11521,6 +11522,7 @@ function renderQuestCarry() {
     empty.className = 'qcarry-note';
     empty.textContent = '当前地图没有已知要带物品。';
     body.replaceChildren(personal || empty);
+    $('#qcarry-expand').hidden = true;
     count.textContent = '';
     applyCarryCollapsed();
     return;
@@ -11537,28 +11539,15 @@ function renderQuestCarry() {
   packed.append(summary);
   let packedCount = 0;
   let remaining = 0;
-  const chipsRow = (label, chips, color) => {
-    const row = document.createElement('div');
-    row.className = 'qcarry-row';
-    const tag = document.createElement('span');
-    tag.className = 'qcarry-label';
-    tag.textContent = label;
-    if (color) tag.style.color = color;
-    const wrap = document.createElement('div');
-    wrap.className = 'qcarry-chips';
-    for (const c of chips) wrap.appendChild(c);
-    row.appendChild(tag);
-    row.appendChild(wrap);
-    return row;
-  };
+  const previous = new Map([...body.querySelectorAll('details.qcarry-row')].map(el => [el.dataset.group,el.open]));
 
-  const appendGroup = (label, chips, color) => {
+  const appendGroup = (label, chips, key, color) => {
     const pending = chips.filter(row => row.dataset.carried !== 'true');
     const carried = chips.filter(row => row.dataset.carried === 'true');
     remaining += pending.length;
     packedCount += carried.length;
-    if (pending.length) frag.appendChild(chipsRow(label, pending, color));
-    if (carried.length) packed.appendChild(chipsRow(label, carried, color));
+    if (pending.length) frag.appendChild(compactCarryGroup(label, pending, color, key, previous));
+    if (carried.length) packed.appendChild(compactCarryGroup(label, carried, color, 'packed:' + key, previous));
   };
 
   if (bring.keys.length) {
@@ -11570,19 +11559,26 @@ function renderQuestCarry() {
       wireCarryChip(chip, k.taskIds, k.ids);
       const who = keyNeededBy(lists, k.ids);
       if (who.length > 1) sharedKey = true;
-      if (team) chip.append(' · ' + who.join('、'));
+      if (team && who.length) {
+        const needed = document.createElement('span');
+        needed.className = 'qcarry-who';
+        needed.title = needed.textContent = who.join('、');
+        chip.append(needed);
+      }
       if (k.tasks.length) chip.title = who.join('、') + ' · 用于：' + k.tasks.join('、');
       return carryControl(chip, 'k:' + [...k.ids].sort().join('|'), mapId, carriedBy);
     });
-    appendGroup(sharedKey ? '共享钥匙' : '钥匙', chips);
+    appendGroup(sharedKey || team ? '共享钥匙' : '钥匙', chips, 'keys');
   }
 
-  for (const member of lists) {
+  for (const member of [...lists].sort((a,b) => Number(b.id === 'self') - Number(a.id === 'self'))) {
     if (!member.bring.items.length) continue;
     const chips = member.bring.items.map((it) => {
       const chip = document.createElement('span');
       chip.className = 'qcarry-chip';
-      chip.appendChild(document.createTextNode(it.name));
+      const name = document.createElement('span');
+      name.textContent = it.name;
+      chip.appendChild(name);
       // 数量一律写出来（×1 也写）：用户要的就是"到底带几个"，
       // 只在 >1 时显示会让人以为单个物品没算数量
       const n = document.createElement('b');
@@ -11602,7 +11598,7 @@ function renderQuestCarry() {
       wireCarryChip(chip, it.taskIds, [it.id], it.taskCounts);
       return carryControl(chip, 'i:' + it.id, mapId, carriedBy, member.id, it.count, carryHelp(it, member.id, helpContext));
     });
-    appendGroup(team ? `${member.name}的消耗品` : '消耗品', chips, team ? member.color : null);
+    appendGroup(member.id === 'self' ? '我的消耗品' : member.name + '的消耗品', chips, member.id, team ? member.color : null);
   }
 
   const itemCount = lists.reduce((sum, member) => sum + member.bring.items.length, 0);
@@ -11627,6 +11623,7 @@ function renderQuestCarry() {
     summary.textContent = `已满足 ${packedCount} · 可撤销`;
     body.appendChild(packed);
   }
+  carryPreview(body, $('#qcarry-expand'), quest.ui.carryOnly);
   count.textContent = remaining || packedCount ? `待带 ${remaining} · 已满足 ${packedCount}` : '';
   applyCarryCollapsed();
 }
@@ -11637,6 +11634,7 @@ function applyCarryCollapsed() {
   const caret = $('#qcarry-caret');
   if (!body) return;
   const collapsed = quest.ui.carryOpen === false;
+  $('#quest-carry').classList.toggle('folded', collapsed);
   body.classList.toggle('hidden', collapsed);
   if (caret) caret.textContent = collapsed ? '▶' : '▼';
 }

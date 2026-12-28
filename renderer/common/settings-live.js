@@ -47,8 +47,6 @@ export const LIVE_FIELDS = [
   { sel: '#set-sniper-normal', path: 'sniperScavNormal', kind: 'bool' },
   { sel: '#set-offfloor', path: 'offFloorStyle', kind: 'str' },
   { sel: '#set-default-3d', path: 'default3D', kind: 'bool' },
-  { sel: '#set-keep-3d', path: 'keep3D', kind: 'bool' },
-  { sel: '#set-whole-3d', path: 'whole3D', kind: 'bool' },
   { sel: '#set-atlas-satellite', path: 'atlasSatellite', kind: 'bool' },
   { sel: '#set-atlas-containers', path: 'atlasContainers', kind: 'bool' },
   { sel: '#set-range-rings', path: 'rangeRings', kind: 'bool' },

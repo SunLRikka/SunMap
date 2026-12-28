@@ -3191,7 +3191,7 @@ function settingsDefaults() {
     miniSizeDownHotkey: 'numsub',
     // 底图模式（用户 2026-11-24）：'svg' 抽象图（默认）| 'tiles' 卫星图
     mapRenderMode: 'svg',
-    default3D: false, keep3D: false, whole3D: false, atlasSatellite: true, atlasContainers: false,
+    default3D: false, atlasSatellite: true, atlasContainers: false,
     rangeRings: false, rangeStep: 50, rangeMax: 800, rulerMode: 'player',
     // 雷达大小键迁到小键盘，沿用用户已有的启用状态。
     miniSizeKeysMigrated: true,
@@ -8227,9 +8227,9 @@ async function downloadUpdate(version) {
   update.ready = null;
   update.controller = new AbortController();
   update.error = '';
-  update.progress = { got: 0, total: r.asset.size || 0 };
+  update.progress = { layer: 'probe' };
   pushUpdateState();
-  appLog(`[update] 开始下载 ${r.asset.name}（${Math.round((r.asset.size || 0) / 1048576)}MB）`);
+  appLog(`[update] 探测 v${r.latest} 增量更新`);
 
   try {
     fs.mkdirSync(UPDATE_DIR, { recursive: true });

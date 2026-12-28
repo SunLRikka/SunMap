@@ -51,9 +51,9 @@
       </div>
       <span id="floor-hint" class="floor-hint hidden"></span>
       <span id="render-mode-switch" class="render-mode hidden">
-        <button type="button" id="rm-sat" title="卫星图 · 优先加载高清图源，离线可用本地底图">卫星图</button>
+        <button type="button" id="rm-sat" title="卫星图 · 使用高清图源或本地卫星瓦片">卫星图</button>
         <button type="button" id="rm-svg" title="抽象图：矢量地图（默认）">抽象图</button>
-        <button type="button" id="rm-3d" title="按需读取 Tarkov Loot Map 立体模型">3D</button>
+        <button type="button" id="rm-3d" title="加载 Tarkov Loot Map 整张立体模型">3D</button>
       </span>
       <label>地图
         <select id="map-select"></select>
@@ -163,7 +163,8 @@
         <span title="左键拖动平移 · 右键拖动旋转和俯仰 · 滚轮缩放 · R 复位">3D · 右拖旋转</span>
         <label>剖切 <input type="range" step="0.5" aria-label="剖切高度"><span data-ceiling>完整</span></label>
         <button type="button" data-reset title="复位视角 (R)">复位</button>
-        <button type="button" data-retry title="重试未加载区块">重试</button>
+        <progress aria-label="3D 地形加载进度" hidden></progress>
+        <button type="button" data-retry hidden>重试缺失资源</button>
         <output></output>
       </div>
       <output id="atlas-notice" hidden></output>
@@ -281,6 +282,7 @@
           <span id="qcarry-caret" class="qcarry-caret">▾</span>
         </div>
         <div class="qcarry-switches">
+          <button id="qcarry-expand" type="button" aria-controls="qcarry-body" hidden>展开全部</button>
           <label><input type="checkbox" id="qcarry-hide-met"> 隐藏已满足</label>
           <label><input type="checkbox" data-carry-pref="carryReminder"> 不提示本图要带（免打扰）</label>
           <label><input type="checkbox" data-carry-pref="privateQuests"> 不同步自己的任务</label>
@@ -683,11 +685,10 @@
             <details class="atlas-options">
               <summary>3D 地图与高清卫星图</summary>
               <label class="row"><input type="checkbox" id="set-default-3d" /> 打开地图时默认进入 3D</label>
-              <label class="row"><input type="checkbox" id="set-keep-3d" /> 切回 2D 时保留本图模型</label>
-              <label class="row"><input type="checkbox" id="set-whole-3d" /> 进入 3D 后加载整张地图（高内存和显存占用）</label>
+              <div class="hint">3D 整图加载后显示，资源缓存在本机。切图或回到 2D 时释放模型。</div>
               <label class="row"><input type="checkbox" id="set-atlas-satellite" /> 卫星图优先使用高清图源</label>
               <label class="row"><input type="checkbox" id="set-atlas-containers" /> 补充 Tarkov Loot Map 容器点位</label>
-              <p class="hint">图源为 Tarkov Loot Map。首次使用联网，按需缓存到本机，最多 1.5 GiB。默认只载入附近区块，切离 3D 后释放。整图可能下载数百 MB，换地图仍释放。</p>
+              <p class="hint">图源为 Tarkov Loot Map。首次使用联网，缓存到本机，最多 1.5 GiB。整图可能下载数百 MB，请预留足够内存和显存。</p>
             </details>
             <details class="atlas-options">
               <summary>测距环 · 以玩家为中心</summary>

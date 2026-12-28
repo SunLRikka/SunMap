@@ -12,6 +12,7 @@ export function atlasClient(map) {
     else job.resolve(data);
   };
   function close(reason = '已关闭') {
+    if (closed) return;
     closed = true;
     worker.terminate();
     for (const job of pending.values()) job.reject(Error(reason));

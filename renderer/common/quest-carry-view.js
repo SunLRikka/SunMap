@@ -284,3 +284,37 @@ export function renderCarryDetails(container, groups, actions = {}) {
   }
   container.replaceChildren(fragment);
 }
+
+export function compactCarryGroup(label, rows, color, key, previous) {
+  const group = document.createElement('details');
+  group.className = 'qcarry-row';
+  group.dataset.group = key;
+  group.open = previous.get(key) ?? true;
+  const title = document.createElement('summary');
+  title.className = 'qcarry-label';
+  title.textContent = label + ' · ' + rows.length;
+  if (color) title.style.color = color;
+  const list = document.createElement('div');
+  list.className = 'qcarry-chips';
+  list.append(...rows);
+  group.append(title, list);
+  return group;
+}
+
+export function carryPreview(body, button, full = false) {
+  const groups = [...body.querySelectorAll('details.qcarry-row')];
+  const rows = body.querySelectorAll('.carry-choice').length;
+  button.hidden = full || rows <= 4;
+  const paint = expanded => {
+    body.classList.toggle('expanded', expanded);
+    button.textContent = expanded ? '精简' : '展开全部';
+    button.setAttribute('aria-expanded', String(expanded));
+  };
+  paint(full || (!button.hidden && body.classList.contains('expanded')));
+  button.onclick = event => {
+    event.stopPropagation();
+    const expand = !body.classList.contains('expanded');
+    if (expand) for (const group of groups) group.open = true;
+    paint(expand);
+  };
+}

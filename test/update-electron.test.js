@@ -155,6 +155,7 @@ test('点击确认后处理 IPC 返回的失败，状态行不再用“已校验
   const part = code.slice(code.indexOf('const UPDATE_ERROR_TEXT ='), code.indexOf('async function applyMainState('));
   const elements = {}, notices = [], state = { update: { ready: true, latest: '3.1.1' } };
   const render = vm.runInNewContext(part + '\n({renderUpdateState, onUpdateDownloadClick})', {
+    updateProgress: (await import('../renderer/common/update-progress.js')).updateProgress,
     state, $: selector => elements[selector] ??= { dataset: {}, replaceChildren() {}, removeAttribute() {} }, confirm: () => true,
     alert: msg => notices.push(msg), api: { applyUpdate: async () => ({ ok: false, error: 'extract-failed', state: { ...state.update, error: 'extract-failed' } }) },
   });
@@ -173,6 +174,7 @@ test('检查失败保留页面并可重试，取消回退不会安装', async ()
   let attempts = 0, prompt = '', applied = false;
   const elements = {}, state = {};
   const ui = vm.runInNewContext(part + '\n({queryVersions, onUpdateDownloadClick})', {
+    updateProgress: (await import('../renderer/common/update-progress.js')).updateProgress,
     state, $: selector => elements[selector] ??= { dataset: {}, replaceChildren() {}, removeAttribute() {} },
     confirm: msg => { prompt = msg; return false; },
     api: { checkUpdate: async () => {
@@ -189,4 +191,39 @@ test('检查失败保留页面并可重试，取消回退不会安装', async ()
   await ui.onUpdateDownloadClick();
   assert.match(prompt, /3\.2\.2.*3\.2\.0/);
   assert.equal(applied, false);
+});
+
+test('实际下载 IPC 先广播无总量的探测状态，按钮、状态和进度条一致',async()=>{
+  const main = source('main.js');
+  const fn = main.slice(main.indexOf('async function downloadUpdate(version)')).split('\n}\n')[0] + '\n}';
+  const trace = [], update = {release:{hasUpdate:true,latest:'4.0.0',asset:{size:90000000}}};
+  const run = vm.runInNewContext('('+fn+')',{
+    update, AbortController, appLog(){}, UPDATE_DIR:'updates',path, settings:{},app:{isPackaged:false},
+    fs:{mkdirSync(){},readdirSync(){return [];}},
+    updateState:()=>({...update}),pushUpdateState(){if(update.downloading) trace.push(update.progress);},
+    updateTransport:async()=>({}),updateCheck:{
+      async downloadRelease(release,dest,root,options) {
+        options.onProgress({layer:'delta',got:0,total:2048});
+        return {ok:false,error:'cancelled'};
+      },
+    },
+  });
+  await run();
+  assert.equal(trace.length,2);
+  assert.equal(trace[0].layer,'probe');
+  assert.equal(trace[0].total,undefined);
+  const code=source('renderer/map.js'),elements={};
+  const part=code.slice(code.indexOf('const UPDATE_ERROR_TEXT ='),code.indexOf('async function applyMainState('));
+  const render=vm.runInNewContext(part+'\nrenderUpdateState',{
+    updateProgress:(await import('../renderer/common/update-progress.js')).updateProgress,
+    state:{},$:selector=>elements[selector]??={dataset:{},replaceChildren(){},removeAttribute(){}},
+  });
+  render({downloading:true,progress:trace[0]});
+  assert.equal(elements['#upd-status'].textContent,'正在检查增量更新…');
+  assert.equal(elements['#upd-progress'].hidden,true);
+  assert.doesNotMatch(elements['#upd-download'].textContent,/下载/);
+  render({downloading:true,progress:trace[1]});
+  assert.equal(elements['#upd-progress'].hidden,false);
+  assert.equal(elements['#upd-progress'].max,2048);
+  assert.match(elements['#upd-status'].textContent,/正在下载增量包（0\.0 \/ 2\.0 KB）/);
 });

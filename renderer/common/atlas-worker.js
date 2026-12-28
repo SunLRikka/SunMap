@@ -1,5 +1,5 @@
 // 地图数据只在用户选用对应图源后读取。网络、JSON、Base64 和校验都在独立线程。
-import { atlasContainers } from './atlas-math.js';
+import { atlasContainers, textureCatalog } from './atlas-math.js';
 import { packIndices } from './atlas-gl.js';
 const LIMIT = 1536 * 1024 * 1024;
 const DAY = 86400000;
@@ -18,6 +18,7 @@ const database = (async () => {
   return request(open);
 })().catch(() => null);
 
+// 每次写小贴图都遍历所有文件会让热缓存退化为平方级开销。用事务中的总量记录控制淘汰。
 async function cached(key, load, permanent = false) {
   const db = await database;
   let hit;
@@ -41,14 +42,20 @@ async function cached(key, load, permanent = false) {
     try {
       const tx = db.transaction(['files', 'stats'], 'readwrite');
       const stats = tx.objectStore('stats'), files = tx.objectStore('files');
-      const old = (await request(stats.getAll())).filter(v => v.key !== key);
-      let total = old.reduce((n, v) => n + v.size, blob.size);
-      if (total > LIMIT) {
-        for (const rec of old.sort((a,b) => a.used - b.used)) {
-          files.delete(rec.key); stats.delete(rec.key);
-          if ((total -= rec.size) < LIMIT * 0.9) break;
+      const info = await request(stats.get('__total'));
+      const prior = await request(stats.get(key));
+      let total = (info?.bytes ?? LIMIT) + blob.size - (prior?.size || 0);
+      if (!info || total > LIMIT) {
+        const old = (await request(stats.getAll())).filter(v => v.key !== key && v.key !== '__total');
+        total = old.reduce((n, v) => n + v.size, blob.size);
+        if (total > LIMIT) {
+          for (const rec of old.sort((a,b) => a.used - b.used)) {
+            files.delete(rec.key); stats.delete(rec.key);
+            if ((total -= rec.size) < LIMIT * 0.9) break;
+          }
         }
       }
+      stats.put({ key: '__total', bytes: total });
       files.put(blob, key);
       stats.put({ key, size: blob.size, at: Date.now(), used: Date.now() });
       await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = reject; });
@@ -56,6 +63,21 @@ async function cached(key, load, permanent = false) {
   }
   return { blob, local: false };
 }
+async function discard(...keys) {
+  const db = await database;
+  if (!db) return;
+  try {
+    const tx = db.transaction(['files','stats'], 'readwrite');
+    for (const key of keys) {
+      tx.objectStore('files').delete(key);
+      tx.objectStore('stats').delete(key);
+    }
+    // 只在坏缓存失效后才需要重新核算总量。
+    tx.objectStore('stats').delete('__total');
+    await new Promise((resolve,reject) => { tx.oncomplete=resolve; tx.onabort=reject; });
+  } catch { /* 磁盘不可写时仍向调用者报告原始错误 */ }
+}
+
 let pauseUntil = 0;
 async function read(path, max = 32 * 1024 * 1024) {
   if (Date.now() < pauseUntil) throw Error('图源暂时限流');
@@ -99,9 +121,8 @@ async function geometry(id, map, part) {
   }, true);
   const buffer = await blob.arrayBuffer();
   if (local && await digest(buffer) !== sha) {
-    const db = await database;
-    db?.transaction('files', 'readwrite').objectStore('files').delete('mesh/' + sha);
-    throw Error('缓存损坏，重新打开后将下载');
+    await discard('mesh/' + sha);
+    throw Error('区块缓存损坏');
   }
   return { buffer, local };
 }
@@ -110,12 +131,20 @@ let manifest;
 const base = map => 'data/geometry-quality/' + map + '/low/';
 async function run({ id, map, action, path, sector, hash }) {
   if (action === 'manifest') {
-    const result = await json(base(map) + 'manifest.json');
+    const geometryPath = base(map) + 'manifest.json';
+    const qualityPath = 'data/model-quality/' + map + '/manifest.json';
+    const [result, quality] = await Promise.all([json(geometryPath),json(qualityPath)]);
     manifest = result.data;
-    if (!manifest.bounds || !manifest.materials || (!manifest.meshes && !manifest.sectors?.length)) throw Error('模型格式已变化');
-    return { ...result, data: { bounds: manifest.bounds, sectors: manifest.sectors?.map(({id,bounds,stats,sha256}) =>
-      ({id,bounds,stats,sha256})), stats: manifest.stats, materials: manifest.materials.map(m =>
-      ({ color: m.col, role: m.role, tex: m.tex, uv: m.uv, file: manifest.textures[m.tex]?.file, hash: manifest.textures[m.tex]?.sha256 })) } };
+    try {
+      if (!manifest.bounds || !manifest.materials || (!manifest.meshes && !manifest.sectors?.length)) throw Error('模型格式已变化');
+      return { ...result, data: { bounds: manifest.bounds, sectors: manifest.sectors?.map(({id,bounds,stats,sha256}) =>
+        ({id,bounds,stats,sha256})), stats: manifest.stats,
+        materials: textureCatalog(map,manifest,quality.data) } };
+    } catch (error) {
+      // 图源换版时两份清单的缓存可能相差一天，自动重试要能取得同版数据。
+      await discard(geometryPath,qualityPath);
+      throw error;
+    }
   }
   if (action === 'sector') {
     const part = sector.id ? (await json(base(map) + 'sectors/' + sector.id + '.json', sector.sha256)).data : manifest;
@@ -147,7 +176,12 @@ async function run({ id, map, action, path, sector, hash }) {
       if (hash && await digest(await b.arrayBuffer()) !== hash) throw Error('材质校验失败');
       return b;
     }, !!hash);
-    const bitmap = await createImageBitmap(blob, hash ? { imageOrientation:'flipY' } : {});
+    if (hash && local && await digest(await blob.arrayBuffer()) !== hash) {
+      await discard('texture/' + hash);
+      throw Error('贴图缓存损坏');
+    }
+    const options = hash ? { imageOrientation:'flipY', premultiplyAlpha:'none' } : {};
+    const bitmap = await createImageBitmap(blob, options);
     if (bitmap.width * bitmap.height > 32000000) { bitmap.close(); throw Error('图片尺寸过大'); }
     return { bitmap, local };
   }

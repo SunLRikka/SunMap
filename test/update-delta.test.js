@@ -11,7 +11,7 @@ const { checkHistory, downloadRelease, normalizeRelease, proxyConfig, downloadAs
 const { buildDelta } = require('../tools/make-release-delta');
 const { walk, writeZip } = require('../tools/make-release-zip');
 
-function fixture(t) {
+function fixture(t, { noDelta = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sunmap-delta-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const root = path.join(dir, 'installed'), next = path.join(dir, 'candidate');
@@ -33,7 +33,7 @@ function fixture(t) {
   const meta = { tag_name: 'v' + to, assets, body: `${digest(zip)}  ${assets[1].name}\n${digest(patch)}  ${assets[0].name}` };
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const payload = JSON.stringify({ schema: 1, version: to, assets: assets.map(({ name, size }, i) =>
-    ({ name, size, sha256: digest(i ? zip : patch) })) });
+    ({ name, size, sha256: digest(i ? zip : patch) })).filter(a => !noDelta || a.name.endsWith('.zip')) });
   const envelope = { payload, signature: sign(null, Buffer.from(payload), privateKey).toString('base64') };
   const transport = (fetch, opts = {}) => ({
     acceleration: false, verificationKey: publicKey, ...opts,
@@ -456,3 +456,40 @@ test('跨版本差量累计大于完整包时只下载完整包', async t => {
   assert.deepEqual(f.downloads, [f.release.asset.name]);
   await result.verifyReady(f.dest);
 });
+
+for (const scenario of ['命中增量包','无增量包回退完整包','增量探测失败回退完整包']) {
+  test('更新进度 · ' + scenario + '，探测时不预报完整包大小', async t => {
+    const { updateProgress } = await import('../renderer/common/update-progress.js');
+    const chain = scenario.startsWith('增量探测失败');
+    const f = chain ? chainFixture(t) : fixture(t, {noDelta:scenario.startsWith('无')});
+    const trace = [{ layer:'probe' }];
+    const opts = chain ? f.opts : f.transport(async url => new Response(url.endsWith('.delta') ? f.patch : f.zip));
+    const fetch = opts.netFetch;
+    let failed = 0;
+    opts.netFetch = async (url,options) => {
+      if (chain && url.endsWith('/v2.9.0/'+MANIFEST_NAME)) {
+        failed++;
+        assert.equal(trace.length,1);
+        throw Error('历史清单暂不可用');
+      }
+      return fetch(url,options);
+    };
+    opts.onProgress = state => trace.push(state);
+    const result = await downloadRelease(f.release, f.dest, f.root, opts);
+    assert.ok(result.ok,result.error);
+    if (chain) assert.ok(failed);
+    const first = updateProgress(trace[0]);
+    assert.equal(first.text,'正在检查增量更新…');
+    assert.equal(first.active,false);
+    assert.equal(updateProgress({total:f.zip.length}).text,first.text);
+    const active = trace.filter(p => updateProgress(p).active);
+    assert.ok(active.length);
+    const delta = scenario.startsWith('命中');
+    for (const p of active) {
+      assert.equal(p.layer,delta?'delta':'full');
+      assert.equal(p.total,delta?f.patch.length:f.zip.length);
+      assert.ok(updateProgress(p).text.startsWith('正在下载'+(delta?'增量包':'完整包')+'（'));
+    }
+    assert.doesNotMatch(trace.map(p=>updateProgress(p).text).join(' '),/完整包.*增量包/);
+  });
+}

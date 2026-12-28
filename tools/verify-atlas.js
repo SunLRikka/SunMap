@@ -55,11 +55,12 @@ async function run() {
     for (let i=0;!satelliteOnly && i<2;i++) {
       const start=Date.now();
       await ev("el('#rm-3d').click()");
-      await ready("v.scene?.canvas.dataset.ready || !el('#atlas-notice').hidden",80000);
+      await ready("v.scene?.canvas.dataset.ready || !el('#atlas-notice').hidden || !el('[data-retry]').hidden && !el('#atlas-controls').hidden",600000);
       assert.ok(await ev("!!v.scene && !!v.scene.canvas.dataset.ready"));
       const ms=Date.now()-start;
       if (i) assert.ok(await ev("+v.scene.canvas.dataset.cached>0"));
-      console.log('模型首区块',ms,'ms',await ev("JSON.stringify(v.scene.canvas.dataset)"));
+      assert.ok(await ev('v.scene.canvas.dataset.loaded===v.scene.canvas.dataset.total'));
+      console.log('模型全图',ms,'ms',await ev("JSON.stringify(v.scene.canvas.dataset)"));
       const drag = await ev(`(async()=>{
         const old=v.view.cx, step=()=>new Promise(r=>requestAnimationFrame(r)), times=[];
         tap(0,'mousedown');let last=performance.now();
@@ -98,7 +99,7 @@ async function run() {
             reading:messages.some(m=>m.includes('读取区块')),status:status.textContent};
         })()`);
         console.log('森林跨区移动',crossing);
-        assert.ok(crossing.meters>=159 && crossing.reading);
+        assert.ok(crossing.meters>=159 && !crossing.reading);
       }
       await ev("window.oldGl=v.scene.canvas.getContext('webgl2');el('#rm-svg').click()");
       await ready("!v.scene && !el('.atlas-canvas') && oldGl.isContextLost()");
@@ -114,7 +115,7 @@ async function run() {
     console.log('PASS 模型、缓存、平移、旋转、释放、高清卫星图、补充容器',await ev('v.atlasContainers.length'));
     if (!process.argv.includes('--dense')) return;
     const factory = require('../data/maps-dump.json').maps.find(m=>m.detail.key==='factory' && !m.id.startsWith('halloween')).detail.id;
-    await ev("api.setConfig({atlasContainers:false,default3D:true,keep3D:true,whole3D:true})");
+    await ev("api.setConfig({atlasContainers:false,default3D:true})");
     await sleep(350);
     const begin = Date.now();
     await ev('api.gotoMap({id:'+JSON.stringify(factory)+'})');
@@ -168,18 +169,17 @@ async function run() {
       el('[data-reset]').click();
       const info={p95:times.sort((a,b)=>a-b)[23],height:picked.height,error:gl.getError()};
       el('#rm-svg').click();
-      info.parked=!v.scene && scene.canvas.hidden && !gl.isContextLost();
-      el('#rm-3d').click(); await go();
-      info.resumed=v.scene===scene;
+      await go();
+      info.released=!v.scene && !scene.canvas.isConnected && gl.isContextLost();
       return info;
     })()`);
-    console.log('工厂旋转与复用',result3d);
-    assert.ok(result3d.parked && result3d.resumed && !result3d.error && Number.isFinite(result3d.height));
-    await ev("api.setConfig({keep3D:false,default3D:false,whole3D:false})");
+    console.log('工厂旋转与释放',result3d);
+    assert.ok(result3d.released && !result3d.error && Number.isFinite(result3d.height));
+    await ev("api.setConfig({default3D:false})");
     await sleep(350);
     await ev("el('#rm-svg').click()");
     await ready("!el('.atlas-canvas')");
-    console.log('PASS 工厂全图、旋转、拾取、驻留、关闭释放');
+    console.log('PASS 工厂全图、旋转、拾取、关闭释放');
   } catch (err) {
     if (ev) console.error(await ev("JSON.stringify([document.querySelector('#atlas-notice')?.textContent,document.querySelector('#atlas-controls output')?.textContent,window.__view?.detail?.key, window.__view?.ranges?.length,!!window.__view?.player])").catch(()=>null));
     console.error(profile.read('electron.log').split('\n').filter(l=>/error|failed|webgl|worker/i.test(l)).slice(-6));

@@ -20,7 +20,18 @@
       referenceSell: positive(wiki?.sell) ? wiki.sell : fallback,
     };
   }
-  const api = { blockedOnFlea, fleaQuote };
+  // tarkov.dev's listing fee model. Apply the known Intelligence Center discount;
+  // there is no Hideout Management skill value in player progress.
+  function fleaListingFee(base, quote, count = 1, intelligenceLevel = 0) {
+    if (![base, quote, count].every(positive)) return null;
+    const deviation = Math.log10(base / quote);
+    const itemPower = deviation > 0 ? deviation ** 1.08 : deviation;
+    const offerPower = deviation <= 0 ? (-deviation) ** 1.08 : -deviation;
+    const fee = Math.ceil((base * 0.03 * 4 ** itemPower + quote * 0.03 * 4 ** offerPower) * count);
+    return Number.isSafeInteger(fee) ? Math.ceil(fee * (intelligenceLevel >= 3 ? 0.7 : 1)) : null;
+  }
+
+  const api = { blockedOnFlea, fleaQuote, fleaListingFee };
   if (typeof module !== 'undefined') module.exports = api;
   else globalThis.AquaFleaMarket = api;
 })();

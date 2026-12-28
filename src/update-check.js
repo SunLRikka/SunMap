@@ -779,7 +779,7 @@ async function downloadSignedAsset(url, entry, target, layer, opts, assetId) {
     const result = await downloadAsset(source.url, target, {
       ...opts, mirrorOrigin: source.mirrorOrigin, kind, expectedSha256: entry.sha256, expectedSize: entry.size,
       timeoutMs: opts.idleTimeoutMs ?? 9000, minBytesPerSecond: opts.minBytesPerSecond ?? 50 * 1024,
-      onProgress: p => opts.onProgress?.({ ...p, total: p.total || entry.size, layer }),
+      onProgress: p => opts.onProgress?.({ ...p, total: entry.size, layer }),
     });
     if (result.ok || result.error === 'cancelled') return result;
     if (result.error === 'sha256-mismatch') return { ok: false, error: 'signature-file-mismatch' };

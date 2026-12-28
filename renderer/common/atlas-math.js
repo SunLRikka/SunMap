@@ -37,26 +37,25 @@ export function cameraFrame(view, proj, width, height, { yaw = 0, pitch = 0, ele
   };
 }
 
-// 以区块边界到视点的距离排序。先填补视野正中，驻留时再处理远处。
-export function sectorPlan(sectors, frame, whole, budget = 112 * 1024 * 1024) {
-  const { at, width, height, ppm, cp } = frame;
-  const reach = Math.hypot(width, height / cp) / (2 * ppm) + 48;
-  const ranked = sectors.map(sector => {
-    const { min, max } = sector.bounds;
-    const distance = Math.hypot(at.x - clamp(at.x, min[0], max[0]), at.z - clamp(at.z, min[2], max[2]));
-    // 跨区地形的包围盒可能同时覆盖多个格子，同距时优先当前格子。
-    const middle = Math.hypot(at.x - (min[0]+max[0])/2, at.z - (min[2]+max[2])/2);
-    return { sector, distance, middle };
-  }).sort((a, b) => a.distance - b.distance || a.middle - b.middle);
-  const result = [];
-  let bytes = 0;
-  for (const { sector, distance } of ranked) {
-    if (!whole && result.length && (distance > reach || bytes + sector.stats.bytes > budget)) break;
-    bytes += sector.stats.bytes;
-    result.push(sector);
+// 上游几何清单里的原始贴图路径并不对外提供。必须用同一版材质清单，并逐项核对来源。
+export function textureCatalog(map, geometry, catalog) {
+  const textures = catalog?.variants?.medium?.textures;
+  if (!textures || catalog.mapId !== map || !geometry.geometryQuality?.sourceManifestSha256 ||
+      catalog.sourceManifestSha256 !== geometry.geometryQuality.sourceManifestSha256) {
+    throw Error('贴图与地形版本不一致');
   }
-  return result;
+  return geometry.materials.map(m => {
+    const base = geometry.textures?.[m.tex];
+    const t = base && textures[m.tex];
+    if (base && m.role !== 'decal' && (!t || t.sourceSha256 !== base.sha256 ||
+        !/^[a-f0-9]{64}$/.test(t.sha256) || t.file !== 'medium/' + t.sha256 + '.webp')) {
+      throw Error('贴图清单不完整');
+    }
+    return { color:m.col, role:m.role, cut:m.cut, shader:m.sh, tex:m.tex, uv:m.uv,
+      file:t?.file, hash:t?.sha256 };
+  });
 }
+
 
 export function layerName(floors, name, map) {
   const names = floors?.length ? floors.map(f => f.id) : ['basement', 'first', 'second', 'third'];

@@ -1,6 +1,6 @@
 'use strict';
 
-const { blockedOnFlea, fleaQuote } = require('../renderer/common/flea-market');
+const { blockedOnFlea, fleaQuote, fleaListingFee } = require('../renderer/common/flea-market');
 const { fleaAccess } = require('./item-demand');
 const { isMode, recipeMode } = require('./game-mode');
 const { formatTraderLevel } = require('../renderer/common/trader-level');
@@ -10,17 +10,6 @@ const MIN_GAIN = 5000;
 const MIN_GAIN_RATIO = 0.20;
 const positiveInt = value => Number.isSafeInteger(value) && value > 0;
 const validId = value => typeof value === 'string' && value.length > 0;
-
-// tarkov.dev's listing fee model. Apply the known Intelligence Center discount;
-// there is no Hideout Management skill value in player progress.
-function fleaListingFee(base, quote, count = 1, intelligenceLevel = 0) {
-  if (![base, quote, count].every(positiveInt)) return null;
-  const deviation = Math.log10(base / quote);
-  const itemPower = deviation > 0 ? deviation ** 1.08 : deviation;
-  const offerPower = deviation <= 0 ? (-deviation) ** 1.08 : -deviation;
-  const fee = Math.ceil((base * 0.03 * 4 ** itemPower + quote * 0.03 * 4 ** offerPower) * count);
-  return Number.isSafeInteger(fee) ? Math.ceil(fee * (intelligenceLevel >= 3 ? 0.7 : 1)) : null;
-}
 
 // 低等级时也要计入材料解锁后可卖的价值，否则会把暂时只能卖商人的差额误报成利润。
 function netSale(item, mode, count, intelligenceLevel, pmcLevel, input) {

@@ -56,18 +56,20 @@ test('13 张图的 SVG、模型顶点与拾取坐标在旋转、俯仰和高度�
   }
 });
 
-test('加载按距离和预算选择区块，整图模式保留所有区块，切换视野优先当前位置', async () => {
-  const { sectorPlan } = await math;
-  const sectors=[0,100,500].map(x=>({id:x,stats:{bytes:50},bounds:{min:[x,0,0],max:[x+10,20,10]}}));
-  const frame={at:{x:5,z:0},width:160,height:120,ppm:1,cp:1};
-  const list=(all,budget)=>sectorPlan(sectors,frame,all,budget).map(s=>s.id);
-  assert.deepEqual(list(false,100),[0,100]);
-  assert.deepEqual(list(false,80),[0]);
-  assert.deepEqual(list(true,80),[0,100,500]);
-  const background={id:9,stats:{bytes:50},bounds:{min:[-300,0,-250],max:[600,1,400]}};
-  assert.equal(sectorPlan([background,...sectors],frame,false,50)[0].id,0);
-  frame.at.x=505;
-  assert.deepEqual(list(false,100),[500]);
+test('模型贴图按地图、版本、原图摘要、下载内容摘要关联，只开放对应资源', async () => {
+  const {textureCatalog} = await math;
+  const sha='a'.repeat(64);
+  const geometry={geometryQuality:{sourceManifestSha256:sha},materials:[{tex:'tree'}],textures:{tree:{sha256:sha}}};
+  const tree={file:'medium/'+sha+'.webp',sourceSha256:sha,sha256:sha};
+  const data={mapId:'woods',sourceManifestSha256:sha,variants:{medium:{textures:{tree}}}};
+  const [mat]=textureCatalog('woods',geometry,data);
+  assert.equal(mat.file,tree.file);
+  assert.ok(atlasUrl('/data/model-quality/woods/'+tree.file));
+  assert.ok(atlasUrl('/data/model-quality/woods/manifest.json'));
+  assert.equal(atlasUrl('/data/model-quality/woods/medium/test.webp'),null);
+  assert.throws(()=>textureCatalog('streets',geometry,data));
+  tree.sourceSha256='b'.repeat(64);
+  assert.throws(()=>textureCatalog('woods',geometry,data));
 });
 
 test('外部容器按来源和坐标筛选，排除缺失、重复和场景禁用记录',async()=>{

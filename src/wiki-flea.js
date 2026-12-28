@@ -30,11 +30,12 @@ function parseWikiFlea(html, mode) {
     // 按同一时刻配对，避免坏点造成整条曲线错位。单个瞬时极值不应左右参考价。
     const history = labels.map((label, i) => [label, low[i], high[i]])
       .filter(([label, l, h]) => typeof label === 'string' && label && price(l) && price(h) && h >= l)
-      .slice(-30);
+      .slice(-336);
     if (history.length >= 3) {
       result.history = history;
-      result.buy = median(history.map(([, l]) => l));
-      result.sell = median(history.map(([, l, h]) => (l + h) / 2));
+      const recent = history.slice(-30);
+      result.buy = median(recent.map(([, l]) => l));
+      result.sell = median(recent.map(([, l, h]) => (l + h) / 2));
     }
   }
   return Object.keys(result).length ? result : null;
@@ -44,7 +45,24 @@ async function syncWikiFlea(items, previous, { mode, ids, fetchPage = fetch, now
   const old = new Map(previous.map(item => [item.id, item.p]));
   for (const item of items) {
     for (const key of Object.keys(MODES)) {
-      const cached = old.get(item.id)?.[key]?.wikiFlea;
+      const previousPrice = old.get(item.id)?.[key];
+      const current = item.p[key];
+      // 常规刷新不请求 Wiki。仅保留真实的旧快照，近期每 3 小时一个点，前六天每天一个点。
+      if (current && previousPrice) {
+        const end = Date.parse(current.updated || current.scan);
+        const prior = Date.parse(previousPrice.updated || previousPrice.scan);
+        const samples = new Map();
+        const rows = Array.isArray(previousPrice.samples) ? previousPrice.samples : [];
+        for (const pair of [...rows, [prior, previousPrice.offers === 0 ? null : previousPrice.last]]) {
+          if (!Array.isArray(pair)) continue;
+          const [at, value] = pair, age = end - at;
+          if (!price(value) || !Number.isSafeInteger(at) || !(age > 0 && age <= 7 * 86400000)) continue;
+          const slot = age <= 86400000 ? 'recent-' + Math.floor(at / 10800000) : Math.floor(at / 86400000);
+          samples.set(slot, [at, value]);
+        }
+        if (samples.size) current.samples = [...samples.values()];
+      }
+      const cached = previousPrice?.wikiFlea;
       if (!cached || !item.p[key] || now - cached.at > 24 * 3600_000) continue;
       // 历史曲线可跨刷新复用，旧报价数不能盖过新快照。
       const { offers, ...curve } = cached;

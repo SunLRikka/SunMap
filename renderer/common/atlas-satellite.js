@@ -1,7 +1,11 @@
 import { atlasClient } from './atlas-client.js';
 import { cameraFrame, layerName } from './atlas-math.js';
 
-// 用上游 registration 的 Unity 边界配准正射图。只解码可见瓦片，底下保留本地地图作离线兜底。
+// 只在可靠的楼层映射上使用本地卫星瓦片，不能让透明区域露出下方的抽象建筑。
+const dark = '#141e25';
+function reportMissing(path, error) {
+  globalThis.api?.logToApp?.('[satellite] 缺失瓦片 ' + path + ' · ' + error.message);
+}
 export function mountSatellite(view, map, fail, refreshFloors) {
   const client = atlasClient(map);
   const root = 'images/' + (map === 'factory' ? 'factory-floors/' : 'map-floors/'+map+'/');
@@ -9,7 +13,7 @@ export function mountSatellite(view, map, fail, refreshFloors) {
   canvas.className = 'atlas-canvas';
   view.el.insertBefore(canvas,view.overlay);
   const ctx = canvas.getContext('2d');
-  const cache = new Map(), missing = new Set();
+  const cache = new Map(), missing = new Map(), unavailable = new Set();
   let reg, tiles, frame, floor, overview, waiting = false, dead = false, timer, serial = 0, last;
   function draw() {
     if (dead || !frame || !reg) return;
@@ -21,11 +25,25 @@ export function mountSatellite(view, map, fail, refreshFloors) {
     const ratio = canvas.width/width;
     ctx.setTransform(right[0]*ratio,down[0]*ratio,-right[1]*ratio,-down[1]*ratio,
       (width/2+x*right[0]+z*right[1])*ratio,(height/2+x*down[0]+z*down[1])*ratio);
-    ctx.drawImage(overview,0,0,reg.xmax-reg.xmin,reg.zmax-reg.zmin);
+    const w = reg.xmax-reg.xmin, h = reg.zmax-reg.zmin;
+    ctx.fillStyle = dark;
+    ctx.fillRect(0,0,w,h);
+    ctx.drawImage(overview,0,0,w,h);
     for (const item of [...cache.values()].sort((a,b)=>a.density-b.density)) {
       const { bitmap,x,y,w,h } = item, pad = tiles.gutter;
       ctx.drawImage(bitmap,pad,pad,bitmap.width-2*pad,bitmap.height-2*pad,x,y,w,h);
     }
+    for (const tile of missing.values()) ctx.fillRect(tile.x,tile.y,tile.w,tile.h);
+    // 只柔化影像本身的外沿，不让标记和路线随之变淡。
+    ctx.globalCompositeOperation = 'destination-out';
+    for (const [x,y] of [[w,0],[0,h]]) {
+      const fade = ctx.createLinearGradient(0,0,x,y);
+      fade.addColorStop(0,'black'); fade.addColorStop(.025,'transparent');
+      fade.addColorStop(.975,'transparent'); fade.addColorStop(1,'black');
+      ctx.fillStyle = fade;
+      ctx.fillRect(0,0,w,h);
+    }
+    ctx.globalCompositeOperation = 'source-over';
   }
   function visible() {
     const { width,height,ppm,at } = frame;
@@ -67,26 +85,44 @@ export function mountSatellite(view, map, fail, refreshFloors) {
           cache.set(item.path,{ ...item, bitmap });
           canvas.dataset.density = String(item.density);
           draw();
-        } catch { missing.add(item.path); break; }
+        } catch (error) {
+          if (dead || token !== serial) break;
+          missing.set(item.path,item);
+          reportMissing(item.path,error);
+          draw();
+        }
       }
-    } catch (err) { if (!dead && token === serial) fail(err); }
+    } catch (err) {
+      if (!dead && token === serial) {
+        reportMissing(root+floor+'.webp',err);
+        fail(err);
+      }
+    }
     finally { waiting = false; if (!dead && token !== serial) schedule(); }
   }
   function schedule() { clearTimeout(timer); timer = setTimeout(populate,180); }
   function clear() {
     overview?.close(); overview = null; delete canvas.dataset.ready; delete canvas.dataset.density;
     for (const item of cache.values()) item.bitmap.close();
-    cache.clear();
+    cache.clear(); missing.clear();
   }
   function update(rect,name) {
     if (dead || !reg || !rect.width || !rect.height) return;
     const next = layerName(reg.floors, name, map);
-    const key = [next,rect.width,rect.height,...Object.values(view.view)].join('|');
+    const key = [next,name,rect.width,rect.height,...Object.values(view.view)].join('|');
     if (key === last) return;
     if (next !== floor) clear();
     last = key; floor = next; serial++;
     canvas.hidden = !next;
-    if (!next) { clearTimeout(timer); return; }
+    view.svg.style.visibility = !next && view.tiles ? '' : 'hidden';
+    if (!next) {
+      clearTimeout(timer);
+      if (!view.tiles && !unavailable.has(name)) {
+        unavailable.add(name);
+        reportMissing(root + name, Error('没有对应卫星楼层'));
+      }
+      return;
+    }
     frame = cameraFrame(view.view,view.proj,rect.width,rect.height);
     const dpr = Math.min(2,devicePixelRatio,3000/rect.width);
     canvas.width = Math.round(rect.width*dpr); canvas.height = Math.round(rect.height*dpr);
@@ -98,8 +134,8 @@ export function mountSatellite(view, map, fail, refreshFloors) {
     view.setAtlasFloors(key => layerName(reg.floors, key, map));
     refreshFloors();
     view.invalidate();
-    client.read('json',{path:root+'tiles.json'}).then(({data})=>{ if (!dead) { tiles=data; schedule(); } }).catch(()=>{});
-  }).catch(err=>{ if (!dead) fail(err); });
+    client.read('json',{path:root+'tiles.json'}).then(({data})=>{ if (!dead) { tiles=data; schedule(); } }).catch(err=>{ if (!dead) reportMissing(root+'tiles.json',err); });
+  }).catch(err=>{ if (!dead) { reportMissing(root+'registration.json',err); fail(err); } });
   return { update, pan(dx,dy) { canvas.style.transform = dx || dy ? 'translate3d('+dx+'px,'+dy+'px,0)' : ''; },
     close() { dead = true; client.close(); clearTimeout(timer); clear(); canvas.remove(); } };
 }

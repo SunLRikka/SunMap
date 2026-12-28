@@ -91,10 +91,17 @@ test('表格：物品页和钥匙页都有「在卖」这一列，排在价格�
 test('详情：跳蚤那一块也写「在卖（挂单数）」，且买不到的显示破折号', () => {
   const src = read('renderer', 'library.js');
   const at = src.indexOf('function fleaBlockHtml');
-  const body = src.slice(at, at + 700);
-  assert.match(body, /\['在卖（挂单数）', cannotBuyOnFlea\(item\) \? '—' : num\(q\.offers\)\]/,
-    '详情里的挂单数没走 cannotBuyOnFlea，买不到的东西也会显示数字');
-  assert.doesNotMatch(body, /'报价数'/, '「报价数」这词太技术，已改成「在卖（挂单数）」');
+  const body = src.slice(at, src.indexOf('\n}',at)+2);
+  const render = require('node:vm').runInNewContext('(' + body + ')', {
+    state:{mode:'pve'}, chartWindow:24, cannotBuyOnFlea: item => item.blocked,
+    fleaQuote:require('../renderer/common/flea-market').fleaQuote,
+    chartHtml:()=>'', priceAnalysis:()=>null, changeHtml:()=>'', fmtTime:()=>'', escapeHtml:String, num:String, rub:String,
+  });
+  const p = {pve:{offers:128,last:50000}};
+  assert.match(render({p}),/在卖（挂单数）<\/span><strong>128</);
+  const blocked = render({p,blocked:true});
+  assert.match(blocked,/在卖（挂单数）<\/span><strong>—</);
+  assert.doesNotMatch(blocked,/报价数|128|50000/);
 });
 
 test('挂单数分模式：PVP 和 PVE 是两套市场，数字不一样', () => {

@@ -504,6 +504,16 @@ export function transitLabel(transit, mapNames = null) {
   return '转移点';
 }
 
+// 方位是出口相对地图中心的屏幕方向。只有转移数据或明确指向邻图的道路才标注。
+export function connectionLabel(label, marker, point, bounds, rotation = 0) {
+  const target = marker.transit?.match(/^(?:前往|通往|转移到|去往)\s*(.+)$/)?.[1] ||
+    marker.extractName?.match(/^(?:前往|通往)(海关|灯塔|森林|海岸线|储备站|立交桥|工厂|塔科夫街区)的路$/)?.[1];
+  if (!target) return label;
+  const angle = Math.atan2(point.y-bounds.minY-bounds.height/2,point.x-bounds.minX-bounds.width/2) + rotation;
+  const arrow = '→↘↓↙←↖↑↗'[(Math.round(angle*4/Math.PI)+8)&7];
+  return arrow + ' ' + (marker.transit === label ? '往' + target : label);
+}
+
 /**
  * 扫 SVG 底图里声明了 `data-layer` 的图层组，按**文档顺序**返回。
  *
@@ -920,6 +930,15 @@ export class MapView {
     this.el.className = 'mapstage';
     this.el.innerHTML = `
       <svg class="mapstage-svg" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="edge-x">
+            <stop stop-color="white" stop-opacity="0"/><stop offset=".025" stop-color="white"/>
+            <stop offset=".975" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/>
+          </linearGradient>
+          <linearGradient id="edge-y" href="#edge-x" x2="0" y2="1"/>
+          <mask id="edge-vertical" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="url(#edge-y)"/></mask>
+          <mask id="edge-fade" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="url(#edge-x)" mask="url(#edge-vertical)"/></mask>
+        </defs>
         <g class="world"></g>
       </svg>
       <div class="mapstage-overlay"></div>
@@ -1176,6 +1195,12 @@ export class MapView {
       const next = panCenterAfterDrag(scx, scy, this.view.scale, this.view.rot, dx, dy);
       const t = `translate(${(r.width || 100) / 2} ${(r.height || 100) / 2}) rotate(${(this.view.rot * 180) / Math.PI}) scale(${this.view.scale}) translate(${-next.cx} ${-next.cy})`;
       this.worldG.setAttribute('transform', t);
+    if (!this.mini) {
+      const grid = Math.max(28, Math.min(128, 64 * this.view.scale / this.refScale));
+      this.el.style.backgroundSize = grid + 'px ' + grid + 'px';
+      this.el.style.backgroundPosition = (r.width/2 - this.view.cx*this.view.scale) + 'px ' +
+        (r.height/2 - this.view.cy*this.view.scale) + 'px';
+    }
     }
     if (this.overlaySvg) this.overlaySvg.style.transform = `translate(${dx}px, ${dy}px)`;
     this._panPreviewing = true;
@@ -1290,7 +1315,6 @@ export class MapView {
   }
 
   #zoomAt(mx, my, factor) {
-    this.scene?.zoom();
     const p = this.#screenToWorld(mx, my);
     if (!p) return;
     // 下限**不能**是全局的 0.01：那是"地图缩成一个点"，换图之后等于打不开（用户 2026-11-30
@@ -1426,6 +1450,8 @@ export class MapView {
     this.markerCache = null;
     this.markerCounts = null;
     this.#resetOverlay();
+    // 高清卫星画布异步挂载前也要隔离 SVG（街区没有本地 tilePath）。
+    if (this.renderMode === 'tiles' && !this.tiles) this.svg.style.visibility = 'hidden';
     this.#buildBase(svgText);
     this.#buildOverlay();
     await this.loadIcons();
@@ -1583,7 +1609,7 @@ export class MapView {
 
   #applyFloor() {
     const target = this.#resolveFloorLayer();
-    const imageLayer = this.detail.layers?.find(layer => layer.svgLayer === target && layer.image);
+    const imageLayer = !this.tiles && this.detail.layers?.find(layer => layer.svgLayer === target && layer.image);
     const base = this.tiles ? this.rasterRoot : this.baseSvg;
     if (!base) return;
     base.style.display = imageLayer ? 'none' : '';
@@ -1675,6 +1701,11 @@ export class MapView {
         img.setAttribute('height', String(t.step));
         img.setAttribute('preserveAspectRatio', 'none');
         img.setAttribute('data-tile', `${x}/${y}`);
+        img.addEventListener('error', () => {
+          if (!img.isConnected) return;
+          img.setAttribute('visibility', 'hidden');
+          globalThis.api?.logToApp?.('[satellite] 缺失瓦片 ' + img.getAttribute('href'));
+        }, {once: true});
         g.appendChild(img);
       }
     }
@@ -3244,6 +3275,9 @@ export class MapView {
       let label = forcedExtractLabel ? m.shortLabel || m.label : this.mini
         ? (miniLabeled && miniLabeled.has(m) ? shortText(m.shortLabel || m.label, 8) : null)
         : (this.#labelVisible(m) ? (m.shortLabel || m.label) : null);
+      if (label && !this.scene && !this.mini && (m.group === 'transit' || m.extractIds)) {
+        label = connectionLabel(label, m, px, this.px, this.view.rot);
+      }
       const fs = markerFontSize(this, m.group, textScale, gScale);
       const overview = !this.mini && this.view.scale < ref * MAP_MARKER_ZOOM.overview;
       // 同一图例下的转移目的地也要跟随倍率，避免缩小时被普通物资的 9px 门槛吞掉。
@@ -4319,7 +4353,7 @@ export class MapView {
       // 文字写清目的地：description 有地名就用它，只写"前往"的用地名表补（"前往塔科夫街区"）
       const transit = transitLabel(e, this.mapNames);
       const label = e.name ? globalThis.AquaDisplayNames.locationName(detail.id, e.name, this.communityNames, transit) : transit;
-      if (q) push('transit', q.x, q.z, q.y, label, { dashed: true, shortLabel: label, wikiDetails: e.wikiDetails });
+      if (q) push('transit', q.x, q.z, q.y, label, { dashed: true, shortLabel: label, transit, wikiDetails: e.wikiDetails });
     }
     for (const { x, y, z, name } of this.atlasContainers || []) {
       push('atlasContainer', x, z, y, name, { fieldGuide: 'Tarkov Loot Map · SPT 容器点位，实际战局可能不同。' });

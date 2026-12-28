@@ -26,23 +26,26 @@ in vec3 world;
 in vec2 texUV;
 uniform vec3 tint;
 uniform vec4 uvTransform;
-uniform float ceiling;
+uniform float ceiling, alphaCut;
 uniform bool picking, textured;
 uniform sampler2D surface;
 out vec4 outColor;
 void main(){
-  vec3 n = normalize(cross(dFdx(world),dFdy(world)));
+  // 游戏 x/z 投影翻转了屏幕纵轴。朝上的平地法线必须指向 +Y。
+  vec3 n = normalize(cross(dFdy(world),dFdx(world)));
   if (world.y > ceiling) discard;
   vec4 texel = textured ? texture(surface,texUV*uvTransform.xy+uvTransform.zw) : vec4(tint,1.);
-  if (texel.a < .33) discard;
+  if (texel.a < alphaCut) discard;
   if (picking) {
     float h = floor((world.y+1024.)*32.);
     outColor = vec4(floor(h/256.)/255.,mod(h,256.)/255.,0.,1.);
     return;
   }
-  float light = .53 + .34*abs(dot(n,normalize(vec3(.45,.88,-.42)))) + .17*abs(n.y);
-  vec3 rgb = textured ? texel.rgb * 1.22 : tint;
-  outColor = vec4(clamp(rgb * light + .025,0.,1.),1.);
+  // 两面可见的树冠按朝光侧着色，地面保留背光坡面。正交相机不加远景灰雾。
+  float sun = dot(n,normalize(vec3(.48,.82,-.38)));
+  float light = .54 + .43 * (alphaCut > 0. ? abs(sun) : max(0.,sun)) + .12*abs(n.y);
+  vec3 rgb = textured ? texel.rgb * tint : tint;
+  outColor = vec4(clamp(rgb * light,0.,1.),1.);
 }`;
 export function checkedMesh(m, bytes) {
   const valid = (start, size, unit) => Number.isSafeInteger(start) && start >= 0 && start % unit === 0 &&
@@ -70,9 +73,18 @@ export function packIndices(meshes, buffer) {
   return bytes;
 }
 
+export function surfaceStyle(m) {
+  const leaves = /speedtree|foliage/i.test(m?.shader) || /leaves|bush|pine_atlas|grass_dry/i.test(m?.tex);
+  const clipped = leaves || m?.role === 'cutout';
+  const alpha = clipped ? Math.min(.85, Math.max(.12, m?.cut ?? .35)) : 0;
+  // SpeedTree 的树冠纹理依赖材质色，忽略绿色乘色会让林地偏红。
+  const color = [0,1,2].map(i => Math.min(1.1, Math.max(.4, m?.color?.[i] ?? 1)));
+  return { alpha, color, tint: swatch(m) };
+}
+
 function swatch(m) {
   const key = m?.tex || '';
-  if (/forest|ground|grass|tree|bush|leaves|moss|terrain/i.test(key)) return [.36,.46,.32];
+  if (/forest|ground|grass|tree|bush|leaves|moss|terrain|pine|spruce|birch/i.test(key)) return [.36,.46,.32];
   if (/sand|soil|wood|bark|brick|earth|dirt/i.test(key)) return [.63,.51,.37];
   if (/water|lake/i.test(key)) return [.26,.49,.59];
   if (/asphalt|road|rubber/i.test(key)) return [.36,.39,.42];
@@ -88,16 +100,27 @@ export function createModel(canvas) {
     const shader = gl.createShader(type);
     gl.shaderSource(shader, code);
     gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      const reason = gl.getShaderInfoLog(shader);
+      gl.deleteShader(shader);
+      throw Error(reason);
+    }
     gl.attachShader(program,shader);
     gl.deleteShader(shader);
   }
-  compile(gl.VERTEX_SHADER,vertex); compile(gl.FRAGMENT_SHADER,fragment);
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+  try {
+    compile(gl.VERTEX_SHADER,vertex); compile(gl.FRAGMENT_SHADER,fragment);
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+  } catch (error) {
+    gl.deleteProgram(program);
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    throw error;
+  }
   gl.useProgram(program);
-  const uniform = Object.fromEntries('center right down extent pitch ppm ceiling tint textured uvTransform picking'.split(' ').map(n=>[n,gl.getUniformLocation(program,n)]));
+  const uniform = Object.fromEntries('center right down extent pitch ppm ceiling tint alphaCut textured uvTransform picking'.split(' ').map(n=>[n,gl.getUniformLocation(program,n)]));
   gl.enable(gl.DEPTH_TEST);
+  gl.disable(gl.CULL_FACE);
   gl.disable(gl.DITHER);
   const parts = new Map(), textures = new Map();
   let dead = false;
@@ -147,8 +170,10 @@ export function createModel(canvas) {
       };
       attr(0,3,0,m.positionOffset); attr(1,2,0,m.uvOffset);
       for (let j=0;j<3;j++) attr(2+j,4,48,m.matrixOffset+16*j);
-      entry.groups.push({ vao, mat, box:m.box, tint: swatch(mat), count:m.indices, offset:m.start, type:m.width===2?gl.UNSIGNED_SHORT:gl.UNSIGNED_INT, instances:m.instances });
+      entry.groups.push({ vao, mat, box:m.box, ...surfaceStyle(mat), count:m.indices, offset:m.start, type:m.width===2?gl.UNSIGNED_SHORT:gl.UNSIGNED_INT, instances:m.instances });
     }
+    if (dead) return;
+    if (gl.getError() !== gl.NO_ERROR) throw Error("模型上传失败，请检查可用显存");
     entry.ready = true;
     gl.bindVertexArray(null);
   }
@@ -158,6 +183,10 @@ export function createModel(canvas) {
     gl.bindTexture(gl.TEXTURE_2D,tex);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,bitmap);
     gl.generateMipmap(gl.TEXTURE_2D);
+    if (gl.getError() !== gl.NO_ERROR) {
+      gl.deleteTexture(tex);
+      throw Error('贴图上传失败，请检查可用显存');
+    }
     textures.set(file,tex);
   }
   function draw(f, ceiling, pick = null) {
@@ -188,10 +217,12 @@ export function createModel(canvas) {
           Math.abs((down[0]*x+down[1]*z)*cp-y*ppm*sp) > height/2+(Math.abs(down[0])*rx+Math.abs(down[1])*rz)*cp+ry*ppm*sp) continue;
         const tex = textures.get(g.mat?.file);
         gl.uniform1i(uniform.textured,!!tex);
+        gl.uniform1f(uniform.alphaCut, g.alpha);
+        gl.uniform3fv(uniform.tint, tex ? g.color : g.tint);
         if (tex) {
           gl.bindTexture(gl.TEXTURE_2D,tex);
           gl.uniform4fv(uniform.uvTransform,g.mat.uv || [1,1,0,0]);
-        } else gl.uniform3fv(uniform.tint,g.tint);
+        }
         gl.bindVertexArray(g.vao);
         gl.drawElementsInstanced(gl.TRIANGLES,g.count,g.type,g.offset,g.instances);
       }
@@ -210,6 +241,11 @@ export function createModel(canvas) {
     for (const key of parts.keys()) drop(key);
     for (const t of textures.values()) gl.deleteTexture(t);
     textures.clear();
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ARRAY_BUFFER,null);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,null);
+    gl.bindTexture(gl.TEXTURE_2D,null);
+    gl.useProgram(null);
     gl.deleteProgram(program);
     gl.getExtension('WEBGL_lose_context')?.loseContext();
   } };

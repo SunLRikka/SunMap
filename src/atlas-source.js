@@ -6,7 +6,7 @@ const sector = 's_-?\\d{1,4}_-?\\d{1,4}';
 const allow = [
   new RegExp('^/data/geometry-quality/(' + maps + ')/low/(manifest|sectors/' + sector + ')\\.json$'),
   new RegExp('^/data/(' + maps + ')-atlas\\.json$'),
-  new RegExp('^/data/atlas/(?:(' + maps + ')/)?textures/[a-f0-9]{20,64}\\.webp$'),
+  new RegExp('^/data/model-quality/(' + maps + ')/(?:manifest\\.json|medium/[a-f0-9]{64}\\.webp)$'),
   new RegExp('^/images/(?:factory-floors|map-floors/(' + maps + '))/(?:registration\\.json|tiles\\.json|(?:tiles/[a-z0-9_-]+/\\d{1,3}/\\d{1,3}-\\d{1,3}|[a-z0-9_-]+)\\.webp)$'),
 ];
 const chunks = new RegExp('^/api/(' + maps + ')-geometry/low(?:/' + sector + ')?$');

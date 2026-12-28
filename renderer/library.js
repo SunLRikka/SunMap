@@ -31,7 +31,8 @@ import './common/display-names.js';
 import './common/trader-level.js';
 import { mountPlayerStatusEditor } from './common/player-status-editor.js';
 import './common/flea-market.js';
-const { blockedOnFlea, fleaQuote } = globalThis.AquaFleaMarket;
+import { priceAnalysis, chartHtml, comparisonRows } from './common/price-analysis.js';
+const { blockedOnFlea, fleaQuote, fleaListingFee } = globalThis.AquaFleaMarket;
 import { cashOfferSnapshotFor, cashOffersFor, offerMissingUnlocks, selectCashOffer, traderIdFor, unlockContext } from './common/offer-unlocks.js';
 import { RUB_ID, hideoutStock, materialFleaReason, aggregateCollection, collectionProgress, unfinishedLevels, remainingHideoutCost } from './common/library-collection.js';
 
@@ -69,7 +70,7 @@ function num(n) {
 }
 function rub(n) {
   const v = toNum(n);
-  return v == null ? '—' : num(v) + ' ₽';
+  return v == null ? '—' : num(v) + '\u00a0₽';
 }
 // 跳蚤市场的"在卖几件"（上游 lastOfferCount，抓取时那一瞬间的挂单数）。
 // 买不到的东西上游根本不给这个字段（任务锁定 / 只能以物易物）——
@@ -586,13 +587,19 @@ function statGrid(pairs) {
   return html + '</div>';
 }
 function sellTableHtml(item) {
-  const q = priceRec(item, state.mode);
-  const sells = (q && q.sell ? q.sell.slice() : []).filter(function (s) { return s && s.p != null; });
-  if (!sells.length) return '<div class="detail-note">没有商人收购数据。</div>';
-  sells.sort(function (a, b) { return b.p - a.p; });
-  let html = '<table class="mini-table"><thead><tr><th>商人</th><th class="num">收购价</th></tr></thead><tbody>';
-  for (const s of sells) html += '<tr><td>' + escapeHtml(traderName(s.t)) + '</td><td class="num">' + rub(s.p) + '</td></tr>';
-  return html + '</tbody></table>';
+  const q = item.p?.[state.mode] || {};
+  const levels = state.playerContexts.get(state.mode)?.hideoutLevels || {};
+  const intelligence = levels['intelligence-center'] ?? levels['5d484fdf654e7600691aadf8'] ?? 0;
+  const fee = cannotBuyOnFlea(item) || fleaQuote(q).offers === 0 ? null : fleaListingFee(q.base, q.last, 1, intelligence);
+  const rows = comparisonRows(q, fee);
+  if (!rows.length) return '<div class="detail-note">没有可比较的收购价。</div>';
+  return '<div class="sell-bars">' + rows.map(row =>
+    '<div class="sell-row' + (row.best ? ' best' : '') + '"><span>' +
+    (row.flea ? '跳蚤净卖价' : escapeHtml(traderName(row.trader))) +
+    '</span><span class="sell-track"><i style="width:' + row.percent + '%"></i></span><b>' +
+    rub(row.value) + '</b></div>').join('') +
+    (fee == null ? '' : '<div class="detail-note">按当前最低价估算，已扣手续费 ' + rub(fee) +
+      (intelligence >= 3 ? '（含情报中心折扣）' : '') + '</div>') + '</div>';
 }
 const LIBRARY_PLACEHOLDER = 'app://renderer/common/item-placeholder.svg';
 
@@ -610,24 +617,41 @@ function itemNameHtml(item, name, short) {
     '<span><span class="cell-name">' + escapeHtml(name) + '</span>' +
     (short ? '<span class="cell-sub">' + escapeHtml(short) + '</span>' : '') + '</span></span>';
 }
+let chartWindow = 24;
 function fleaBlockHtml(item) {
   const record = item.p?.[state.mode];
   const q = { ...record, ...fleaQuote(record) };
   const blocked = cannotBuyOnFlea(item);
-  let html = statGrid([
-    ['基准价', rub(q.base)],
-    ['当前最低价', rub(q.last)],
-    ['参考买价 / 卖价', blocked ? '—' : rub(q.referenceBuy) + ' / ' + rub(q.referenceSell)],
-    ['24h 均价', rub(q.avg)],
-    ['24h 最低 / 最高', rub(q.low24) + ' / ' + rub(q.high24)],
-    ['48h 变化', changeHtml(q)],
-    ['在卖（挂单数）', cannotBuyOnFlea(item) ? '—' : num(q.offers)],
-  ]);
+  const last = blocked || q.offers === 0 ? null : q.last;
   const source = q.wikiFlea?.history ? '中文 Wiki 近期行情' : q.avg > 0 ? '24h 均价' : '最新报价';
-  html += '<div class="detail-note">报价时间：' + escapeHtml(fmtTime(q.updated || q.scan)) +
-    (!blocked && q.referenceSell ? ' · 参考价依据：' + source : '') + '</div>';
+  const quote = blocked ? '不可交易' : q.offers === 0 ? '暂无挂单' : rub(last);
+  let html = '<section class="market-card"><div class="market-price"><span>当前最低价<b>' + quote +
+    '</b></span><span>48h 变化<b>' + (blocked ? '—' : changeHtml(q)) + '</b></span></div>';
+  if (!blocked) {
+    html += '<div class="market-windows">' + [24,168].map(h =>
+      '<button type="button" data-period="' + h + '" aria-pressed="' + (chartWindow === h) + '">' +
+      (h === 24 ? '24h' : '7d') + '</button>').join('') + '</div>';
+    for (const h of [24,168]) html += '<div data-chart="' + h + '"' + (chartWindow === h ? '' : ' hidden') + '>' +
+      chartHtml(priceAnalysis({...q, last}, h), rub) + '</div>';
+  }
+  html += '<div class="market-facts">' + [
+    ['基准价', rub(q.base)], ['在卖（挂单数）', blocked ? '—' : num(q.offers)],
+    ['参考买价', blocked ? '—' : rub(q.referenceBuy)], ['参考卖价', blocked ? '—' : rub(q.referenceSell)],
+    ['24h 均价', blocked ? '—' : rub(q.avg)], ['24h 最低 / 最高', blocked ? '—' : rub(q.low24) + ' / ' + rub(q.high24)],
+  ].map(([label,value]) => '<div><span>' + label + '</span><strong>' + value + '</strong></div>').join('') +
+    '</div><div class="detail-note">报价时间：' + escapeHtml(fmtTime(q.updated || q.scan)) +
+    (!blocked && q.referenceSell ? ' · 参考价依据：' + source : '') + '</div></section>';
   return html;
 }
+
+$('#detail').addEventListener('click', event => {
+  const button = event.target.closest('[data-period]');
+  if (!button) return;
+  chartWindow = +button.dataset.period;
+  const card = button.closest('.market-card');
+  for (const choice of card.querySelectorAll('[data-period]')) choice.setAttribute('aria-pressed', String(+choice.dataset.period === chartWindow));
+  for (const panel of card.querySelectorAll('[data-chart]')) panel.hidden = +panel.dataset.chart !== chartWindow;
+});
 
 /* ===========================================================================
  * 6. 通用表格：排序 + 分页 + 选行
@@ -925,13 +949,13 @@ function showItemDetail(id) {
     '<div><div class="detail-name">' + escapeHtml(it.name) + '</div>' +
     '<div class="detail-sub">' + escapeHtml(it.short || '') + (it.nameEn ? ' · ' + escapeHtml(it.nameEn) : '') + '</div>' +
     '</div>' + copyNameButton(it.name) + '</div>';
-  html += statGrid([
+  html += '<h4>跳蚤市场（' + escapeHtml(modeLabel()) + '）</h4>' + fleaBlockHtml(it);
+  html += '<h4>物品属性</h4>' + statGrid([
     ['尺寸', escapeHtml((it.w || 0) + '×' + (it.h || 0)) + '（' + cells + ' 格）'],
     ['重量', it.weight == null ? '—' : Number(it.weight).toFixed(2) + ' kg'],
     ['单格价值', rub(perSlot)],
     state.mode === 'pvps' ? ['跳蚤市场', '维和者全局任务后 · 欧元'] : ['跳蚤解锁等级', it.minFlea == null ? '—' : 'Lv ' + it.minFlea],
   ]);
-  html += '<h4>跳蚤市场（' + escapeHtml(modeLabel()) + '）</h4>' + fleaBlockHtml(it);
   html += '<h4>各商人收购价</h4>' + sellTableHtml(it);
   html += '<div class="detail-actions">' +
     wikiButtonsHtml({ type: 'item', id: it.id, en: it.wiki }, 'link-btn') +
@@ -2808,7 +2832,7 @@ async function render() {
       paintMode();
     }
     const offers = OFFER_TABS.includes(tab.id);
-    if (offers || tab.id === 'player-status') {
+    if (offers || ['items','ammo','gear','keys','player-status'].includes(tab.id)) {
       const mode = state.mode;
       // Preserve the manual draft when state or prices update in the background.
       if (!state.playerContexts.has(mode) && (offers || mountedPlayerEditor?.mode !== mode || mountedPlayerEditor.element.parentElement !== host)) {
