@@ -2139,9 +2139,9 @@ body.bigmap #bigmap-floors button.active {
 .atlas-ground { opacity: .7; background: #151e24; }
 .atlas-options { margin: 6px 0; padding: 6px 8px; background: #ffffff05; border-radius: 6px; }
 .atlas-options summary { cursor: pointer; color: var(--accent); }
-#range-rings circle { fill: none; stroke: #a4e4f7; opacity: .46; stroke-width: 1; }
-#range-rings circle.major { stroke-width: 1.5; opacity: .75; }
-#range-rings text { font: 600 11px sans-serif; fill: #c7f4ff; stroke: #0a141d; stroke-width: 3px; paint-order: stroke; text-anchor: middle; }
+.range-rings circle { fill: none; stroke: #a4e4f7; opacity: .46; stroke-width: 1; }
+.range-rings circle.major { stroke-width: 1.5; opacity: .75; }
+.range-rings text { font: 600 11px sans-serif; fill: #c7f4ff; stroke: #0a141d; stroke-width: 3px; paint-order: stroke; text-anchor: middle; }
 .legend-group > .legend-zoom { flex: none; padding: 0 3px; }
 @media (hover:hover) {
   .legend-group:not(:hover,:focus-within) > .legend-zoom,

@@ -7,9 +7,9 @@ export function ringDistances(step, max) {
   list.push(max);
   return list;
 }
-export function drawRings(svg, player, distances, screen) {
+export function drawRings(svg, player, distances, screen, id = 'range-rings') {
   const ns = 'http://www.w3.org/2000/svg';
-  svg.querySelector('#range-rings')?.remove();
+  svg.querySelector('#' + id)?.remove();
   if (!player || !distances?.length || ![player.x,player.z].every(Number.isFinite)) return;
   const origin = screen(player.x,player.z);
   const east = screen(player.x+1,player.z), north = screen(player.x,player.z+1);
@@ -17,7 +17,7 @@ export function drawRings(svg, player, distances, screen) {
   const scale = Math.hypot(a,c);
   if (!Number.isFinite(scale) || !scale) return;
   const group = document.createElementNS(ns,'g');
-  group.id = 'range-rings'; group.setAttribute('pointer-events','none');
+  group.id = id; group.setAttribute('class', 'range-rings'); group.setAttribute('pointer-events','none');
   const matrix = 'matrix('+[a,b,c,d,origin.x,origin.y].join(' ')+')';
   let previous = -100;
   for (const r of distances) {

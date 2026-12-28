@@ -14,6 +14,7 @@ test('地图显示页全部大小、倍率、透明度和位置控件均可自�
   for (const [, id] of ids) assert.equal(previewScene(id), id.startsWith('set-mini-') ? 'radar' : 'map', id);
   assert.equal(previewScene('set-mini-guide-inspect'), 'radar');
   assert.equal(previewScene('set-offfloor'), 'map');
+  for (const field of ['rings','step','max']) assert.equal(previewScene('set-range-' + field), 'map');
   assert.equal(previewScene('set-auto-floor'), null);
 });
 

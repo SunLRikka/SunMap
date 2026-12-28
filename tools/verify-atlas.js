@@ -33,7 +33,14 @@ async function run() {
     assert.equal(await ev("el('#callout-dialog').open"),true);
     await ev("el('#callout-dialog').close();el('#legend-scale-all').click()");
     assert.equal(await ev("v.markerGroupScale('fieldHoliday')"),2);
-    await ev("el('#legend-scale-reset').click();api.setConfig({rangeRings:true})");
+    await ev("el('#legend-scale-reset').click();el('#btn-settings').click()");
+    await ready("el('#settings-dialog').open");
+    await ev("el('[data-settings-page=map]').click();el('[data-scene=radar]').click();el('#set-range-rings').click()");
+    await ready("!el('.sp-map').hidden && el('#sp-range-rings')?.querySelectorAll('circle').length===16");
+    await ev("window.rangeValue=(id,n)=>{const input=el('#set-range-'+id);input.value=n;input.dispatchEvent(new Event('input',{bubbles:true}))};rangeValue('step',100);rangeValue('max',330)");
+    assert.equal(await ev("el('#sp-range-rings').querySelectorAll('circle').length"),4);
+    assert.equal(await ev("el('#sp-range-rings circle:last-of-type').getAttribute('r')"),'330');
+    await ev("rangeValue('step',50);rangeValue('max',800);el('#settings-dialog').close()");
     assert.equal(await ev("v.markerGroupScale('fieldHoliday')"),1);
     await ready("v.ranges?.length===16");
     await ev("v.setPlayer({x:-45,y:0,z:-45})");

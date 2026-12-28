@@ -1,3 +1,4 @@
+import { drawRings, ringDistances } from './map-tools.js';
 import { fieldOf, readLiveValue } from './settings-live.js';
 import { mapLabelFontSize, markerFontSize, selfMarkerSize } from './map-view.js';
 import { bindNearbyLayout, createNearbySpawnCard } from './nearby-spawn.js';
@@ -5,7 +6,7 @@ import { bindNearbyLayout, createNearbySpawnCard } from './nearby-spawn.js';
 // 预览只读控件。数字框尚未失焦时也要响应，不能为了看一眼就创建真实浮窗。
 export function previewScene(id) {
   if (/^set-(mini($|-)|player-avatar)/.test(id)) return 'radar';
-  if (id.startsWith('set-nearby-')) return 'map';
+  if (id.startsWith('set-nearby-') || /^set-range-(rings|step|max)$/.test(id)) return 'map';
   if (/^set-(auto-zoom|map-opacity|quest-opacity|player-marker-size|marker-.+|label-scale|offfloor)$/.test(id)) return 'map';
   return null;
 }
@@ -136,6 +137,13 @@ export function bindSettingsPreview(dialog, getAvatar) {
     const capped = m.icon < 26 * read('marker-scale') ? '（已达上限）' : '';
     info.textContent = '标记 ' + read('marker-scale') + '× · ' + Math.round(m.icon) + ' px' + capped +
       ' · 范围 ' + m.min + '–' + m.max + ' px · 个人标 ' + Math.round(m.player) + ' px';
+    const distances = read('range-rings') ? ringDistances(read('range-step'), read('range-max')) : [];
+    const cx = sample.clientWidth / 2, cy = sample.clientHeight / 2;
+    const far = distances.at(-1);
+    const scale = Math.max(1, Math.min(cx - 24, cy - 6)) / (far || 1);
+    drawRings($('.sp-rings'), { x: 0, z: 0 }, distances,
+      (x,z) => ({ x: cx + x * scale, y: cy + z * scale }), 'sp-range-rings');
+    if (far) info.textContent += ' · 测距环 ' + distances.length + ' 圈，最远 ' + far + ' 米';
     stage.hidden = !showNearby || !read('nearby-reminders');
     if (!showNearby) return;
     const w = document.getElementById('map-root').clientWidth || 1280;
