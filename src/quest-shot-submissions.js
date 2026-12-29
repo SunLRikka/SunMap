@@ -19,42 +19,104 @@ function objectiveLines(lines) {
     if (last && p.y - last.y <= Math.max(last.h,p.h)*.55) last.parts.push(p);
     else rows.push({ ...p, parts:[p] });
   }
-  return rows.map(r => r.parts.sort((a,b) => a.x-b.x).map(p => p.text).join(' ').normalize('NFKC').trim());
+  return rows.map(r => ({ y: Math.round(r.y),
+    text: r.parts.sort((a,b) => a.x-b.x).map(p => p.text).join(' ').normalize('NFKC').trim() }));
 }
 
-function parseSubmissions(task, lines, itemNames) {
-  const goals = (task.objectives || []).filter(o => o.type === 'giveItem' && o.id).map(o => {
+// 商人页完成行同时有蓝色底和亮青色对勾。只认同一行，不能把邻行或奖励图标当作完成。
+function checkedLine({ width, height, pixels } = {}, y) {
+  if (!pixels || pixels.length !== width * height * 4 || y < height * .28 || y >= height * .92) return false;
+  const left = (y * width + Math.round(width * .35)) * 4;
+  if (pixels[left + 2] > 30 || pixels[left] - pixels[left + 2] < 12 || pixels[left + 1] < 20) return false;
+  let hits = 0;
+  const radius = Math.ceil(height * .013);
+  for (let row = y - radius; row <= y + radius; row++) {
+    for (let x = Math.floor(width * .48); x < width * .95; x++) {
+      const i = (row * width + x) * 4;
+      if (pixels[i] > 205 && pixels[i + 1] > 165 && pixels[i] - pixels[i + 2] > 70) hits++;
+    }
+  }
+  return hits >= Math.max(3, 8 * (height / 1440) ** 2);
+}
+
+function parseSubmissions(task, lines, itemNames, image) {
+  // 局外的商人页无法证明跨截图的同局条件，禁止拼出一组已完成目标。
+  if (task.sameRaid) return [];
+  const goals = (task.objectives || []).filter(o => o.id && o.text).map(o => {
     const names = (o.itemIds || []).map(id => itemNames?.[id]).filter(Boolean);
     const label = String(o.text || '').replace(/^.*?(?:上交|提交|交付|移交)(?:在战局中找到的)?/, '');
-    const aliases = [...names,label].map(foldText).filter(n => n.length >= 2 && !/^(?:物品|任务物品|所需物品)$/.test(n));
-    return { objectiveId:o.id, name:names.length === 1 ? names[0] : o.text, total:o.count || 1, aliases };
+    const aliases = [...names,label,label.replace(/^一罐/, '罐装')].map(foldText).filter(n => n.length >= 2 && !/^(?:物品|任务物品|所需物品)$/.test(n));
+    return { o, text: foldText(o.text), name: o.type === 'giveItem' && names.length === 1 ? names[0] : o.text, total:o.count || 1, aliases };
   });
   const result = [];
-  for (const row of objectiveLines(lines)) {
+  const generic = goals.filter(g => g.o.type === 'giveItem' && g.text === '上交物品');
+  const pickups = goals.filter(g => g.o.type === 'findItem');
+  const seen = new Set();
+  let previous, checkedWithoutName = 0;
+  for (const { text: row, y } of objectiveLines(lines)) {
     if (/^(?:任务)?奖励|^完成任务后/.test(row)) break;
-    const norm = foldText(row);
-    if (!/上交|提交|交付|移交|handin|handover/i.test(norm) || /^(?:在战局|找到|寻找|收集)/.test(norm)) continue;
-    const hits = goals.filter(g => g.aliases.some(n => norm.includes(n)));
+    // Primorsky 末尾的 y 在蓝底完成行里容易被读成 v，仍须精确匹配街道、序号和药店。
+    const norm = foldText(row).replace(/primorskv(?=大街)/g, 'primorsky');
+    const handover = /上交|提交|交付|移交|handin|handover/i.test(norm) && !/^(?:在战局|找到|寻找|收集)/.test(norm);
+    let hits = goals.filter(g => g.o.type === 'giveItem' ? handover && g.aliases.some(n => norm.includes(n)) :
+      g.text.length >= 6 && norm.includes(g.text));
+    // 「盛装杀戮」的每组帽子共用一组可选物品 ID，只能与上一行有进度的同组物品配对。
+    if (!hits.length && /^上交物品(?:[\d/]+)?$/.test(norm)) {
+      hits = generic;
+      if (generic.length > 1 && norm === '上交物品') {
+        if (checkedLine(image, y)) checkedWithoutName++;
+        previous = null;
+        continue;
+      }
+      if (hits.length > 1) {
+        const ids = previous?.type === 'findItem' && previous.itemIds;
+        hits = ids?.length ? generic.filter(g => g.o.itemIds?.length === ids.length && ids.every(id => g.o.itemIds.includes(id))) : [];
+      }
+    }
+    previous = null;
     if (hits.length !== 1) continue;
-    const { objectiveId, name, total } = hits[0];
+    const { o, name, total } = hits[0];
+    seen.add(o.id);
     // 卢布等大额上交会带千位分隔，不能只读末三位。
     const amounts = row.replace(/(\d)[, ](?=\d{3}(?!\d))/g, '$1');
     const fractions = [...amounts.matchAll(/(?<![\d.,])(\d{1,9})\s*[/⁄／]\s*(\d{1,9})(?![\d.,])/g)];
     let count;
     if (fractions.length === 1 && Number(fractions[0][2]) === total) count = Number(fractions[0][1]);
-    else if (!fractions.length && /已完成|已全部上交|已交付完毕/.test(norm)) count = total;
-    if (count > 0 && count <= total) result.push({ objectiveId, name, count, total });
+    else if (!fractions.length && (/已完成|已全部上交|已交付完毕/.test(norm) || checkedLine(image, y))) count = total;
+    if (count > 0 && count <= total) {
+      result.push({ objectiveId:o.id, name, count, total });
+      previous = o;
+    }
+  }
+  // 「救助站点」先列全部钥匙，再列已上交的无名行。只在完整的一一对应关系下补记。
+  if (checkedWithoutName && pickups.length === generic.length &&
+      pickups.every(g => seen.has(g.o.id) && g.total === 1 && g.o.itemIds?.length === 1) &&
+      generic.every(g => g.total === 1 && g.o.itemIds?.length === 1)) {
+    const ids = new Set(pickups.map(g => g.o.itemIds[0]));
+    const acquired = new Set(pickups.filter(g => result.some(r => r.objectiveId === g.o.id)).map(g => g.o.itemIds[0]));
+    if (ids.size === generic.length && new Set(generic.map(g => g.o.itemIds[0])).size === ids.size &&
+        generic.every(g => ids.has(g.o.itemIds[0])) && acquired.size === checkedWithoutName) {
+      for (const g of generic) if (acquired.has(g.o.itemIds[0])) {
+        result.push({ objectiveId: g.o.id, name: g.name, count: 1, total: 1 });
+      }
+    }
   }
   return result;
 }
 
-async function traderSubmissions({ selected, index, width, height, read, itemNames }) {
+async function traderSubmissions({ selected, index, width, height, pixels, read, itemNames }) {
   const { matched } = matchQuestLines(selected, index);
-  if (matched.length !== 1 || matched[0].status !== 'active' || matched[0].score < .9) return [];
+  if (matched.length !== 1 || matched[0].status !== 'active') return [];
   const task = index.list.find(t => t.task.id === matched[0].id)?.task;
-  if (!task?.objectives?.some(o => o.type === 'giveItem')) return [];
-  const lines = await read([.30,.275,.69,.63].map((p,i) => Math.round(p * (i%2 ? height : width))));
-  return parseSubmissions(task, lines, itemNames).map(r => ({ ...r, questId:task.id }));
+  if (!task?.objectives?.length || task.sameRaid) return [];
+  // 图标挨着短标题时可能读成「业鹰眼」。右栏标题独立精确命中后才接受该页的目标。
+  if (matched[0].score < .9) {
+    const title = await read([.30,.214,.47,.069].map((p,i) => Math.round(p * (i%2 ? height : width))));
+    if (!title.some(l => l.confidence >= .9 && foldText(l.text) === foldText(task.name))) return [];
+  }
+  // 上半部分是描述和插画，长段正文比实际目标慢得多，也可能含有相同的数量。
+  const lines = await read([.30,.52,.69,.39].map((p,i) => Math.round(p * (i%2 ? height : width))));
+  return parseSubmissions(task, lines, itemNames, { width, height, pixels }).map(r => ({ ...r, questId:task.id }));
 }
 
 function mergeSubmissions(matched, candidates) {

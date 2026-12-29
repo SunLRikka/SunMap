@@ -97,6 +97,8 @@ function buildQuestIndex(tasks) {
 function matchLine(line, index) {
   const f = foldText(line);
   if (!f || f.length < 2) return null;
+  // 商人列表底部偶尔切到游戏模式角标，不能用它模糊命中「惊喜（PVE）」。
+  if (/^(?:pve|pvp|pvps)$/i.test(f)) return null;
   if (/^\d+$/.test(f)) return null; // 纯数字行（等级/数量）没意义
 
   /**

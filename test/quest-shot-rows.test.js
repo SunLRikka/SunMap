@@ -134,3 +134,15 @@ test('商人页列表扫描区要覆盖到最底下一行（但不碰底栏）',
   assert.ok(bottom >= 0.95, `扫描区底部只到 ${bottom.toFixed(3)}H，最后一行会被裁掉`);
   assert.ok(bottom <= 0.98, `扫描区底部到 ${bottom.toFixed(3)}H，会把下面的快捷栏切进来`);
 });
+test('商人任务仅复用本批完全相同的行，文字像素改变或更换批次后重读', async () => {
+  const { traderRowReader } = require('../src/quest-shot-rows');
+  const read = traderRowReader(), pixels = Buffer.alloc(8 * 6 * 4);
+  let calls = 0;
+  const box = { x: 1, y: 1, w: 5, h: 2 };
+  const run = (reader, y) => reader(pixels, 8, { ...box, y }, () => String(++calls));
+  assert.equal(await run(read, 1), '1');
+  assert.equal(await run(read, 3), '1');
+  pixels[(3 * 8 + 3) * 4] = 1;
+  assert.equal(await run(read, 3), '2');
+  assert.equal(await run(traderRowReader(), 3), '3');
+});

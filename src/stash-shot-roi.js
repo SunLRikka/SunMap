@@ -57,7 +57,12 @@ function detectStashRegions({ width, height, pixels, roiMode = 'auto' }) {
           const candidate = runs(yy, blue, top.x, top.x + top.w, top.w * .85)[0];
           if (candidate && (!line || candidate.w > line.w)) line = candidate;
         }
-        if (!line) continue;
+        // 空格没有蓝色顶边。四条金边之外再核对紧贴网格的灰框，去掉框线本身，避免偏一格像素。
+        if (!line) {
+          const border = runs(gridY - 1, frame, top.x, top.x + top.w, top.w * .9)[0];
+          if (!border || !frame(border.x, gridY) || !frame(border.x + border.w - 1, gridY)) continue;
+          line = { x: border.x + 1, y: gridY, w: border.w - 2 };
+        }
         const cols = Math.round(line.w / (84.16 * scale));
         const cell = line.w / cols;
         const rows = Math.round((gridBottom - line.y) / cell);

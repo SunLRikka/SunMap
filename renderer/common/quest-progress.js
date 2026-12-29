@@ -165,7 +165,9 @@ export function submissionUpdates(progress, tasks, matched, rows) {
   const active = new Set(matched.filter(r => r.status === 'active').map(r => r.id));
   return (rows || []).flatMap(row => {
     if (!active.has(row.questId) || progress.done.has(row.questId)) return [];
-    const objective = tasks.get(row.questId)?.objectives.find(o => o.id === row.objectiveId && o.type === 'giveItem');
+    const task = tasks.get(row.questId);
+    if (task?.sameRaid) return [];
+    const objective = task?.objectives.find(o => o.id === row.objectiveId);
     if (!objective || row.total !== (objective.count || 1) || !Number.isSafeInteger(row.count) || row.count > row.total) return [];
     const before = objectiveCount(progress,objective);
     return row.count > before ? [{ row, before, objective }] : [];

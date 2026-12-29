@@ -28,6 +28,12 @@ const index = buildQuestIndex(dump.tasks);
 
 const names = (r) => r.matched.map((m) => m.name).sort();
 
+test('单独切到 PvE 角标不能添加带模式后缀的任务', () => {
+  const idx = buildQuestIndex([{ id: 'surprise', name: '惊喜（PVE）' }]);
+  assert.deepStrictEqual(names(matchQuestLines(['PvE'], idx)), []);
+  assert.deepStrictEqual(names(matchQuestLines(['惊喜（PVE）'], idx)), ['惊喜（PVE）']);
+});
+
 test('拆结尾数字：横杠/空格不影响，OCR 少个横杠也能对上', () => {
   assert.deepStrictEqual(splitTrailingNum('惩罚者-3'), { stem: '惩罚者', num: '3' });
   assert.deepStrictEqual(splitTrailingNum('惩罚者3'), { stem: '惩罚者', num: '3' });

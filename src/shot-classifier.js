@@ -1,4 +1,7 @@
 'use strict';
+const { CLASS, detectRows, traderListBox, traderStatusBox, statusFromBadge } = require('./quest-shot-rows');
+const { storyCheckboxes } = require('./story-shot');
+const { detectStashRegions } = require('./stash-shot-roi');
 
 const traders = [/俄商|普拉波|帕拉波|prapor/i, /医生|治疗师|therapist/i, /黑商|销赃人|fence/i,
   /滑雪|skier/i, /维和|peacekeeper/i, /机械师|枪匠|mechanic/i, /服装商|拉格曼|ragman/i, /耶格|猎人|jaeger/i];
@@ -13,6 +16,8 @@ function classifyShot(text, grid = false) {
       /声望|忠诚|信誉|standing|loyalty|商人|traders|[+-]?\d[.,]\d\d/.test(s)) return 'traders';
   // 滚动到底栏右侧后，发电机、工作台等早期设施可能全部在屏外。
   if (/建造条件|升级条件/.test(s) && /圣诞树|太阳能|情报中心|武器架|图书馆|比特币矿/.test(s)) return 'hideout';
+  if (/藏身处/.test(s) && /锁定中/.test(s) &&
+      [/scav宝箱/, /比特币矿场/, /健身区/, /图书馆/, /太阳能/, /空气过滤单元/, /荣耀展柜/].filter(re => re.test(s)).length >= 2) return 'hideout';
   if (/已建成|未建造|已建造|待建造|已建区|builtareas/.test(s) ||
       [/发电机|generator/, /工作台|workbench/, /医疗站|medstation/, /通风|vents/, /卫生间|lavatory/].filter(re => re.test(s)).length >= 2) return 'hideout';
   if (/任务|quests|tasks/.test(s) && /接受任务|交付任务|完成任务|任务奖励|任务详情|acceptquest|finishquest/.test(s)) return 'trader';
@@ -20,6 +25,39 @@ function classifyShot(text, grid = false) {
       /任务|tasks|quests/.test(s) && /地点|进度|location|progress/.test(s)) return 'character';
   if (grid || /仓库|stash/.test(s) && /装备|战术胸挂|口袋|pockets|gear|背包/.test(s)) return 'stash';
   return null;
+}
+
+// 先查结构，再只读能确认类型的小区域。非标准布局仍用原来的整图文字判断。
+async function classifyImage({ width, height, pixels }, read) {
+  const full = async () => {
+    const text = await read();
+    if (text == null) throw new Error('OCR 引擎未就绪');
+    return classifyShot(text);
+  };
+  if (!(width >= 640 && height >= 480)) return full();
+  const bands = detectRows(pixels, width, height, traderListBox(width, height));
+  if (bands.some(b => b.cls === CLASS.selected) &&
+      bands.some(b => [CLASS.active, CLASS.done, CLASS.locked].includes(b.cls))) {
+    const badge = await read(traderStatusBox(width, height));
+    if (statusFromBadge(badge)) return 'trader';
+  }
+  if (storyCheckboxes(width, height, pixels).length) {
+    const title = await read({ x: 0, y: 0, w: Math.round(width * .42), h: Math.round(height * .46) });
+    if (classifyShot(title) === 'story') return 'story';
+  }
+  const grid = detectStashRegions({ width, height, pixels });
+  if (grid.some(r => r.kind === 'container')) return 'stash';
+  // 商人交易页也有右侧仓库，先读顶部的商人栏，不能拿交易页覆盖库存。
+  if (grid.length) {
+    const top = await read({ x: 0, y: 0, w: Math.round(width * .65), h: Math.round(height * .21) });
+    if (classifyShot(top) === 'traders') return 'traders';
+    if (/装备|战术胸挂|口袋|pockets|gear|背包/i.test(top || '')) return 'stash';
+  } else {
+    const bar = await read({ x: 0, y: Math.floor(height * .87), w: width, h: Math.ceil(height * .13) });
+    if (classifyShot(bar) === 'hideout') return 'hideout';
+  }
+  const type = await full();
+  return type && type !== 'stash' ? type : grid.length ? 'stash' : null;
 }
 
 async function routeShots(files, identify, recognize) {
@@ -46,4 +84,4 @@ async function routeShots(files, identify, recognize) {
   return { results, skipped, skippedGroups };
 }
 
-module.exports = { classifyShot, routeShots };
+module.exports = { classifyShot, classifyImage, routeShots };

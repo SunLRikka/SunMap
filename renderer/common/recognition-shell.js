@@ -4,7 +4,7 @@ export const RECOGNITION_TABS = Object.freeze({
   task: { label: '任务', panel: 'qs-capture-panel', queue: 'task', undo: true, apply: '确认同步',
     guide: ['打开角色 → 任务，露出完整任务名。按游戏截图键或导入截图。', '长列表可分次截图。角色页只识别进行中的任务，核对后同步任务线。'],
     operationGuide: '打开商人 → 任务。日常、周常请接取后逐个选中，保留倒计时和目标。',
-    traderGuide: ['打开商人 → 任务，选中要同步的任务，截全左侧列表和右侧上交数量。', '棕色进行中，蓝色完成，纯黑失败，暗红带锁跳过，白色看右上角。只补充更高的件数。'] },
+    traderGuide: ['打开商人 → 任务，选中要同步的任务，截全左侧列表和右侧目标进度。', '棕色进行中，蓝色完成，纯黑失败，暗红带锁跳过，白色看右上角。核对后只补记更高的进度。'] },
   story: { label: '剧情进度', panel: 'qs-capture-panel', queue: 'task', undo: true, apply: '确认补记',
     guide: ['打开角色 → 任务 → 剧情，让章节与目标同屏。按游戏截图键或导入截图。', '可连续截取不同章节。仅截未完成目标时可反推前置步骤，核对后补记。'] },
   hideout: { label: '藏身处等级', panel: 'qs-capture-panel', queue: 'hideout', undo: true, apply: '确认同步',

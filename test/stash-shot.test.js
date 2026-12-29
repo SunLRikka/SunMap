@@ -99,6 +99,20 @@ test('同名弹药包按可信的分母选唯一包装，一包不能误记成�
   }
 });
 
+test('容器第一排空格边线与物品边线交替时保留整行，仍须有外框', () => {
+  const im = gridImage();
+  const expected = detectStashRegions(im);
+  assert.equal(expected.length, 1);
+  for (let x = im.x + im.cell; x < im.x + im.cell * 3; x++) im.pixels.set([26,26,26,255], 4 * (im.y * im.width + x));
+  assert.deepEqual(detectStashRegions(im), []);
+  const end = im.x + expected[0].w;
+  for (let x = im.x - 1; x <= end; x++) im.pixels.set([96,93,88,255], 4 * ((im.y - 1) * im.width + x));
+  for (const x of [im.x - 1, end]) im.pixels.set([96,93,88,255], 4 * (im.y * im.width + x));
+  assert.deepEqual(detectStashRegions(im), expected);
+  im.pixels.fill(0, 0, (im.y - 1) * im.width * 4);
+  assert.deepEqual(detectStashRegions(im), []);
+});
+
 test('纯 ROI / 占格：只读容器标签，识别重复格与旋转物品，拒绝尺寸冲突和非仓库截图', async () => {
   const image = gridImage();
   const regions = detectStashRegions(image);

@@ -142,7 +142,7 @@ const { recognizeStoryImage } = require('./src/story-shot');
 const { buildQuestIndex, matchQuestLines, leftHalfBox, questListBox } = require('./src/quest-shot');
 const { traderSubmissions, mergeSubmissions } = require('./src/quest-shot-submissions');
 const { recognizeOperation } = require('./src/operation-shot');
-const { detectRows, traderListBox, traderStatusBox, statusFromBadge, statusOfClass, CLASS } = require('./src/quest-shot-rows');
+const { detectRows, traderListBox, traderStatusBox, statusFromBadge, statusOfClass, traderRowReader, CLASS } = require('./src/quest-shot-rows');
 const { migrateQuestFilters } = require('./src/quest-filters');
 const { clockText } = require('./src/time-text');
 const { normalizeAccelerator, acceleratorAdvice, OCR_HOTKEY_DEFAULT, MINI_HOTKEY_DEFAULT } = require('./src/hotkey');
@@ -163,8 +163,7 @@ const { buildConversionIndex, bestConversionHint, withBackpackConversionHints } 
 const { recognizeHideoutBar, hasCompleteBuiltArea, completeHideoutReview } = require('./src/hideout-shot');
 const { createQuestInventoryStore, questInventoryFor, taskNeedSummaryFor, allTaskNeedRowsFor } = require('./src/quest-inventory');
 const { parseStashBalances, validStashBalances, stashUnitValue, stashSubtotal } = require('./src/stash-assets');
-const { classifyShot, routeShots } = require('./src/shot-classifier');
-const { detectStashRegions } = require('./src/stash-shot-roi');
+const { classifyImage, routeShots } = require('./src/shot-classifier');
 const { replacementRows } = require('./src/stash-review');
 const { isCurrency, isQuestItem, needsStackQuantity, recognizeStashImage, mergeStashResults } = require('./src/stash-shot');
 const { loadStashItemIcon } = require('./src/stash-shot-icons');
@@ -1800,7 +1799,7 @@ async function previewStashShot(e, request, batch) {
     throw new Error('无效截图选择');
   }
   if (ocrScanEntries.has('stash')) throw new Error('仓库截图正在识别');
-  const report = scanProgressReporter(e.sender, 'stash', request.requestId);
+  const report = scanProgressReporter(e.sender, batch ? 'auto' : 'stash', request.requestId);
   let capture = null;
   const slot = batch ? 'auto' : 'stash';
   stashPreviews.delete(slot);
@@ -1839,7 +1838,7 @@ async function previewStashShot(e, request, batch) {
     if (!sellHints) for (const [id, item] of econById) if (isStashContainer(item)) table[id] ??= [];
     const results = [];
     for (const [i, file] of files.entries()) {
-      report({ done: i, total: files.length, phase: 'image' });
+      report({ done: i, total: files.length, phase: 'image', type: 'stash' });
       const img = await readScanImage(file);
       if (img.isEmpty()) throw new Error('无法读取截图，请确认文件格式');
       const { width, height } = img.getSize();
@@ -2508,9 +2507,9 @@ function ensureQuestCatalog() {
  * 暗红带锁（未解锁）的行**连 OCR 都不做**：用户 2026-11-13 "只认纯黑，没解锁的不理他"。
  * 别把它认出名字再塞进"状态未定"列表 —— 那也是"理他"了，还白烧一次识别。
  */
-async function recognizeTraderImage(f, onRow, onOperation) {
-  const img = readNativeImage(f.path);
-  if (img.isEmpty()) return [];
+async function recognizeTraderImage(f, onRow, onOperation, readRow) {
+  const img = await readScanImage(f.path);
+  if (img.isEmpty()) return { rows: [] };
   const size = img.getSize();
   const W = size.width, H = size.height;
   const pixels = img.toBitmap();
@@ -2524,7 +2523,7 @@ async function recognizeTraderImage(f, onRow, onOperation) {
   if (operation) {
     // 单独核对行动任务，避免把左栏同名任务或未选中的普通任务同步到任务线。
     onOperation(operation);
-    return [];
+    return { rows: [] };
   }
   const out = [];
   let skippedLocked = 0;
@@ -2532,12 +2531,12 @@ async function recognizeTraderImage(f, onRow, onOperation) {
     if (onRow) onRow(k + 1, bands.length);
     const band = bands[k];
     if (band.cls === CLASS.locked) { skippedLocked++; continue; }
-    const text = await runOcrFile(f.path, {
+    const text = await readRow(pixels, W, {
       x: Math.round(band.x + band.w * 0.03),
       y: band.y + 2,
       w: Math.max(8, Math.round(band.w * 0.9)),
       h: Math.max(8, band.h - 4),
-    });
+    }, box => runOcrFile(f.path, box));
     if (!text) continue;
     // 顶上"显示已完成 / 显示未解锁"那条过滤栏偶尔会被切进来，它不是任务
     for (const ln of text.split(/\r?\n/)) {
@@ -2547,7 +2546,7 @@ async function recognizeTraderImage(f, onRow, onOperation) {
     }
   }
   appLog(`[quest-shot] 商人页 ${f.name}：${W}x${H} 切出 ${bands.length} 行 / 跳过未解锁 ${skippedLocked} 行 / 徽标「${String(badge || '').replace(/\s+/g, '')}」→ ${badgeStatus || '认不出'}`);
-  return out;
+  return { rows: out, pixels };
 }
 
 /** 识别已提交的截图。先移交临时文件，避免切换入口时删除进行中的批次。 */
@@ -2555,7 +2554,7 @@ async function questShotRecognize(event, request) {
   verifyStashShotSender(event);
   if (!questShot || questShot.mode === 'stash') return { ok: false, error: '没有正在进行的截图会话' };
   if (!questShot.files.length) return { ok: false, error: '还没有截到图' };
-  if (questShot.mode === 'auto' && request?.entry === 'auto') return recognizeMixedShots(event, detachQuestShot());
+  if (questShot.mode === 'auto' && request?.entry === 'auto') return recognizeMixedShots(event, detachQuestShot(), request.requestId);
   const entry = questShot.mode === 'hideout' ? 'hideout' : 'task';
   if (request?.entry !== entry) return { ok: false, error: '截图入口已切换，请重新收集' };
   if (ocrScanEntries.has(entry)) return { ok: false, error: '此入口正在识别' };
@@ -2564,32 +2563,34 @@ async function questShotRecognize(event, request) {
   finally { await disposeScanCapture(capture); }
 }
 
-async function recognizeMixedShots(event, capture) {
+async function recognizeMixedShots(event, capture, requestId) {
   const { gameMode, files } = capture.shot;
+  const report = scanProgressReporter(event.sender, 'auto', requestId);
+  const start = Date.now();
+  let done = 0;
   try {
     return await routeShots(files, async file => {
-      const text = await runOcrFile(file.path);
-      if (text == null) throw new Error('OCR 引擎未就绪');
-      const type = classifyShot(text);
-      if (type && type !== 'stash') return type;
+      report({ phase: 'classify', done: done++, total: files.length });
       const img = await readScanImage(file.path);
       if (img.isEmpty()) return null;
-      const grid = detectStashRegions({ ...img.getSize(), pixels: img.toBitmap() });
-      // 自动模式会全量覆盖库存，必须实测到仓库网格。
-      return grid.length ? 'stash' : null;
+      return classifyImage({ ...img.getSize(), pixels: img.toBitmap() }, box => runOcrFile(file.path, box));
     }, async (type, batch) => {
       if (gameMode !== currentGameMode()) throw new Error('游戏模式已切换');
-      if (type === 'stash') return previewStashShot(event, { mode: gameMode }, batch);
+      if (type === 'stash') return previewStashShot(event, { mode: gameMode, requestId }, batch);
       if (type === 'traders') {
         const screenshots = [];
-        for (const file of batch) screenshots.push(...(await scanTraderStatus(event, null, file)).screenshots);
+        for (const [i, file] of batch.entries()) {
+          report({ phase: 'image', type, done: i, total: batch.length });
+          screenshots.push(...(await scanTraderStatus(event, null, file)).screenshots);
+        }
         return { screenshots };
       }
       const entry = type === 'hideout' ? 'hideout' : 'task';
       if (ocrScanEntries.has(entry)) throw new Error('此入口正在识别');
-      return recognizeShotGroup(event, { entry }, { shot: { gameMode, mode: type, files: batch } });
+      return recognizeShotGroup(event, { entry, requestId, mixed: true }, { shot: { gameMode, mode: type, files: batch } });
     });
   } finally {
+    appLog(`[quest-shot] 自动分类和识别 ${files.length} 张，用时 ${Date.now() - start}ms`);
     await disposeScanCapture(capture);
   }
 }
@@ -2597,12 +2598,14 @@ async function recognizeMixedShots(event, capture) {
 async function recognizeShotGroup(event, request, capture) {
   const { entry } = request;
   const { files, mode } = capture.shot;
-  const report = scanProgressReporter(event.sender, entry, request.requestId);
+  const send = scanProgressReporter(event.sender, request.mixed ? 'auto' : entry, request.requestId);
+  const report = progress => send({ ...progress, type: mode });
   const hideoutCards = [];
   const hideoutFrames = [];
   const storyShots = [];
   const operations = [], submissions = [];
   const taskIndex = mode === 'trader' ? buildQuestIndex(ensureQuestTasks(capture.shot.gameMode)) : null;
+  const readRow = mode === 'trader' && traderRowReader();
   let operationSkipped = 0, operationIncomplete = 0, submissionErrors = 0;
   const lines = [];
   let failed = 0;
@@ -2639,21 +2642,21 @@ async function recognizeShotGroup(event, request, capture) {
         hideoutCards.push(...cards);
       } else if (mode === 'trader') {
         let action = false;
-        const rows = await recognizeTraderImage(f, (row, rows) => {
+        const { rows, pixels } = await recognizeTraderImage(f, (row, rows) => {
           report({ done: i, total: files.length, row, rows, phase: 'row' });
         }, op => {
           action = true;
           if (op.skip) operationSkipped++;
           else if (op.incomplete || f.gameMode && f.gameMode !== capture.shot.gameMode) operationIncomplete++;
           else operations.push(op);
-        });
+        }, readRow);
         if (action) continue;
         if (!rows.length) { failed++; appLog(`[quest-shot] 第 ${i + 1} 张没切出任务行：${f.name}`); }
         for (const r of rows) lines.push(r);
         if (f.gameMode && f.gameMode !== capture.shot.gameMode) continue;
         try {
           submissions.push(...await traderSubmissions({
-            selected:rows.filter(r => r.selected), index:taskIndex, width:f.w, height:f.h, itemNames:questItemNames,
+            selected:rows.filter(r => r.selected), index:taskIndex, width:f.w, height:f.h, pixels, itemNames:questItemNames,
             read:async box => {
               const raw = await paddleRequest(JSON.stringify({file:f.path, box}), 60000);
               return JSON.parse(raw).lines || [];

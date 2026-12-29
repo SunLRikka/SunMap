@@ -1,8 +1,24 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { classifyShot, routeShots } = require('../src/shot-classifier');
+const { classifyShot, classifyImage, routeShots } = require('../src/shot-classifier');
+
+test('藏身处只露出锁定设施时仍能自动分类，单个导航词不算', () => {
+  assert.equal(classifyShot('进入 藏身处 Scav宝箱 健身区 图书馆 空气过滤单元 锁定中'), 'hideout');
+  assert.equal(classifyShot('藏身处 图书馆 锁定中'), null);
+});
 const { directoryError, tutorialProgress, lessons } = require('../renderer/common/tutorials.js');
+
+test('自动分类先读底栏，证据不足再读整图，没有网格不接受仓库', async () => {
+  const img = { width: 1280, height: 720, pixels: Buffer.alloc(1280 * 720 * 4) };
+  const calls = [];
+  const type = await classifyImage(img, box => { calls.push(box); return '藏身处 工作台 医疗站'; });
+  assert.equal(type, 'hideout');
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].h < img.height / 5);
+  assert.equal(await classifyImage(img, box => box ? '' : '任务列表'), 'character');
+  assert.equal(await classifyImage(img, () => '仓库 背包'), null);
+});
 
 test('自动分类按类型保序分流，单张失败或类型不明不写入其他组', async () => {
   const files = ['商人 俄商 治疗师 机械师 声望', '仓库 口袋', '章节 主要目标', '容器', '角色 交易 藏身处', '任务名称', '任务 任务奖励', '工作台 医疗站']
@@ -70,9 +86,10 @@ test('主进程混合采集仅使用已收集的文件，复用原识别器并�
   const end = source.indexOf('async function recognizeShotGroup(', start);
   const seen = [];
   const context = {
-    classifyShot, routeShots, currentGameMode: () => 'pve', ocrScanEntries: new Set(),
+    classifyImage: async (_img, read) => { const text = await read(); return classifyShot(text, text === '容器'); },
+    routeShots, currentGameMode: () => 'pve', ocrScanEntries: new Set(),
+    scanProgressReporter: () => () => {}, appLog() {},
     runOcrFile: async file => file, readScanImage: async () => ({ isEmpty: () => false, getSize: () => ({}), toBitmap: () => [] }),
-    detectStashRegions: () => [{}],
     previewStashShot: (_event, { mode }, batch) => seen.push(['stash', mode, batch.length]),
     scanTraderStatus: async (_event, token, file) => {
       seen.push(['traders', file.name]); return { screenshots: [file] };

@@ -5654,7 +5654,7 @@ function qsRenderResult(res, changes, el = $('#qs-status'), onChange = qsUpdateA
       const group = document.createElement('fieldset');
       group.className = 'qs-submissions';
       const title = document.createElement('legend');
-      title.textContent = '上交进度';
+      title.textContent = '目标进度';
       group.append(title);
       for (const { row, before } of updates) {
         const label = document.createElement('label');
@@ -5667,7 +5667,7 @@ function qsRenderResult(res, changes, el = $('#qs-status'), onChange = qsUpdateA
       }
       el.append(group);
     }
-    if (changes && updates.length) head.textContent += ' · 已更新上交进度 ' + updates.length + ' 项';
+    if (changes && updates.length) head.textContent += ' · 已更新目标进度 ' + updates.length + ' 项';
     if (res.submissionErrors) head.textContent += ' · ' + res.submissionErrors + ' 张目标读取失败';
   }
 
@@ -6363,7 +6363,8 @@ async function qsMixed(apply) {
     questShot.stage = 'recognizing';
     qsRenderMode();
     qsSetStatus('正在分类并识别 ' + questShot.files.length + ' 张截图…');
-    const output = await api.questShotOcr({ entry: 'auto' });
+    const requestId = questShot.autoRequest = crypto.randomUUID();
+    const output = await api.questShotOcr({ entry: 'auto', requestId });
     if (!output.results) throw new Error(output.error || '未收到分类结果');
     const shots = questShot.files;
     questShot.capturing = false;
@@ -6440,6 +6441,7 @@ async function qsMixed(apply) {
       qsSetStatus('');
     }
   } finally {
+    questShot.autoRequest = null;
     questShot.busy = false;
     qsRenderMode();
   }
@@ -6503,6 +6505,13 @@ function wireQuestShot() {
   $('#quest-operations').hidden = state.cfg.showOperations !== true;
   quest.operations = mountOperations($('#quest-operations'), hideoutMode, () => qsOpen('task', 'trader'));
   questShot.jobs = window.AquaScanJobs.createScanJobs({ subscribe: api.onOcrScanProgress });
+  api.onOcrScanProgress(data => {
+    if (data.entry !== 'auto' || !questShot.autoRequest || data.requestId !== questShot.autoRequest ||
+        questShot.stage !== 'recognizing' || questShot.tab !== 'auto' || data.phase === 'row') return;
+    const label = { trader: '商人任务', character: '角色任务' }[data.type] || RECOGNITION_TABS[data.type]?.label;
+    qsSetStatus((data.phase === 'classify' ? '正在分类' : '正在识别' + (label || '')) +
+      ' · 第 ' + (data.done + 1) + '/' + data.total + ' 张');
+  });
   questShot.renderShell = mountRecognitionShell($('#quest-shot-dialog'), questShot.jobs,
     window.AquaScanJobs.wireScanStatus, qsOpenReview, qsDispatch);
   questShot.jobs.onChange(entry => {
