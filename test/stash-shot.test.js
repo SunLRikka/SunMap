@@ -143,7 +143,7 @@ function fixture(t) {
   });
   vm.runInContext(main.slice(main.indexOf('function inventorySubmittedCounts('), main.indexOf('function readQuestInventory(')), context);
   vm.runInContext(main.slice(main.indexOf('function demandExcludedIds('), main.indexOf('function inventoryCompletedObjectives(')), context);
-  vm.runInContext(main.slice(main.indexOf('let stashPreview = null;'), main.indexOf('function reconcileQuestInventoryProgress(')), context);
+  vm.runInContext(main.slice(main.indexOf('const stashPreviews = new Map();'), main.indexOf('function reconcileQuestInventoryProgress(')), context);
   const preview = (request = {}) => context.previewStashShot(event, { mode: 'pve', ...request });
   const confirm = rows => context.confirmStashShot(event, { mode: 'pve', rows });
   const startSession = () => {
@@ -155,6 +155,18 @@ function fixture(t) {
 }
 
 const compact = rows => JSON.parse(JSON.stringify(rows.map(({ itemId, count, expected, previousHeld }) => [itemId, count, expected, previousHeld])));
+
+test('自动分类与后台仓库结果各自核对，旧结果不能覆盖已变化的库存', async t => {
+  const { context, event, preview, confirm } = fixture(t);
+  const rows = [{ itemId: 'a', total: 3, fir: 1 }];
+  const applyAuto = () => context.confirmStashShot(event, { mode: 'pve', rows, mixed: true });
+  await preview();
+  assert.throws(applyAuto, /预览已失效/);
+  await context.previewStashShot(event, { mode: 'pve' }, [{ path: 'other.png' }]);
+  applyAuto();
+  assert.throws(applyAuto, /预览已失效/);
+  assert.throws(() => confirm([]), /库存已变化|changed|冲突|过期/);
+});
 
 test('仓库截图保留需求表外的普通物品，第四个未完成任务仍会阻止可卖建议', async t => {
   const { context, preview } = fixture(t);

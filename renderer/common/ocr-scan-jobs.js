@@ -36,7 +36,7 @@
         } catch (error) { Object.assign(job, { phase: 'error', error: errorText(error) }); }
         notify(entry);
       }
-      void execute();
+      job.finished = execute();
       return true;
     }
     function clear(entry) {
@@ -46,6 +46,11 @@
     }
     return {
       start, clear, get: entry => entries.get(entry),
+      // 自动分类只等 OCR 释放。待核对的结果独立保留，不能要求先退出收图弹窗才能继续。
+      waitForRunning() {
+        const running = [...entries.values()].filter(job => job.phase === 'running');
+        return running.length ? Promise.all(running.map(job => job.finished)) : null;
+      },
       onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     };
   }

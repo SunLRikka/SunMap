@@ -6351,10 +6351,15 @@ async function qsMixed(apply) {
       $('#qs-tab-status').scrollIntoView({ block: 'nearest' });
       return;
     }
-    if (['task', 'hideout', 'stash'].some(qsEntryPending)) {
-      throw new Error('请先核对或丢弃后台识别结果，再进行自动分类。');
-    }
     if (!questShot.files.length) return;
+    const waiting = questShot.jobs.waitForRunning();
+    if (waiting) {
+      qsRenderMode();
+      qsTabStatus('正在等待后台识别完成，随后会自动开始本批识别。');
+      await waiting;
+      verify();
+      qsTabStatus();
+    }
     questShot.stage = 'recognizing';
     qsRenderMode();
     qsSetStatus('正在分类并识别 ' + questShot.files.length + ' 张截图…');

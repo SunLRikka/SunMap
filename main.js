@@ -1778,7 +1778,8 @@ function adjustQuestInventory(e, request) {
 }
 
 // 仓库识别只读取会话内已收集的截图或用户手动选择的图片。
-let stashPreview = null;
+// 仓库单项在后台待核对时，自动分类仍能预览仓库。分开保存库存基线和布局，确认时只消费对应批次。
+const stashPreviews = new Map();
 function stashRecommendations(mode, inventory, taskRows) {
   return stashNeedLookup({ dump: reqDump, tasks: ensureQuestTasks(mode), mode, inventory, taskRows,
     done: demandExcludedIds(mode), completed: inventoryCompletedObjectives(mode), submitted: inventorySubmittedCounts(mode),
@@ -1801,7 +1802,8 @@ async function previewStashShot(e, request, batch) {
   if (ocrScanEntries.has('stash')) throw new Error('仓库截图正在识别');
   const report = scanProgressReporter(e.sender, 'stash', request.requestId);
   let capture = null;
-  stashPreview = null;
+  const slot = batch ? 'auto' : 'stash';
+  stashPreviews.delete(slot);
   const resetEpoch = stashResetEpochs[mode] || 0;
   ocrScanEntries.add('stash');
   try {
@@ -1893,7 +1895,7 @@ async function previewStashShot(e, request, batch) {
     const catalog = [...econById.values()].filter(item => !isCurrency(item) && !isQuestItem(item) && item.name)
       .map(({ id, name, short, nameEn, icon }) => ({ itemId: id, name, short, nameEn, expected: inventory[id], ...needs(id),
         iconUrl: icon ? 'app://data/item-icons/' + icon : '' }));
-    stashPreview = { mode, sender: e.sender, inventory, views, ids: new Set(catalog.map(item => item.itemId)) };
+    stashPreviews.set(slot, { mode, sender: e.sender, inventory, views, ids: new Set(catalog.map(item => item.itemId)) });
     const saleStatus = !sellHints ? 'off' : needs.ready ? 'ready' : 'unavailable';
     appLog(`[stash] ${mode} 识别 ${rows.length} 种，建议 ${saleStatus}，可卖 ${rows.filter(r => r.canSell && !r.quantityUncertain).length} 种`);
     return { mode, rows, catalog, unresolved, images: files.length, balances, saleStatus,
@@ -1905,11 +1907,13 @@ async function previewStashShot(e, request, batch) {
 }
 function confirmStashShot(e, request) {
   const { mode } = inventoryRequest(e, { ...request, scope: 'stash' }, 'scope');
+  const slot = request.mixed === true ? 'auto' : 'stash';
+  const stashPreview = stashPreviews.get(slot);
   if (!stashPreview || stashPreview.mode !== mode || stashPreview.sender !== e.sender || !Array.isArray(request.rows)) throw new Error('识别预览已失效');
   const rows = replacementRows(stashPreview.inventory, questInventoryStore.read().byMode[mode], stashPreview.ids, request.rows);
   const changes = rows.length ? questInventoryStore.setCounts({ mode, rows }) : [];
   stashLayouts.set(mode, snapshotLayout(stashPreview.views, rows));
-  stashPreview = null;
+  stashPreviews.delete(slot);
   if (!changes.length) notifyLibraryCollectionChanged(mode);
   for (const change of changes) notifyInventoryChanged(change);
   return changes;
@@ -9403,7 +9407,7 @@ function setupIpc() {
         if (newPrestige || clearCollected || resources.inventory === true) {
           questInventoryStore.reset(mode);
           stashLayouts.set(mode, null);
-          if (stashPreview?.mode === mode) stashPreview = null;
+          for (const [slot, preview] of stashPreviews) if (preview.mode === mode) stashPreviews.delete(slot);
           stashResetEpochs[mode] = (stashResetEpochs[mode] || 0) + 1;
           if (!clearCollected) settings.stashBalancesByMode = { ...settings.stashBalancesByMode, [mode]: null };
           notifyInventoryChanged({ mode, reset: true });

@@ -346,7 +346,7 @@
         .map(card => ({ itemId: card.itemId, total: Number(card.input.value), fir: Number(card.firInput.value) }));
       let changes;
       try {
-        changes = await api.questInventoryStashConfirm({ mode, rows: selected });
+        changes = await api.questInventoryStashConfirm({ mode, rows: selected, ...(mixed && { mixed: true }) });
       } catch (error) {
         if (mixed) throw error;
         report(error?.message || error || '同步失败，请重试。');

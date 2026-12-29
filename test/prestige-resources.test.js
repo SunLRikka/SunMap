@@ -38,7 +38,7 @@ test('转生快捷重置按选项清除当前档案，保留 Stash、另一档�
     randomUUID: () => 'collection-reset', saveSettings() {}, broadcast() {}, notifyLibraryCollectionChanged() {},
     mainWin: { webContents: sender }, bigmapWin: null, questInventoryStore: inventory, hideoutLevelStore: hideout,
     stashLayouts: { set(mode, layout) { assert.equal(mode, 'pve'); assert.equal(layout, null); } },
-    stashPreview: { mode: 'pve' }, stashResetEpochs: {}, ocrPricePayload: null,
+    stashPreviews: new Map([['auto', { mode: 'pve' }], ['stash', { mode: 'pve' }]]), stashResetEpochs: {}, ocrPricePayload: null,
     ipcMain: { handle: (channel, handler) => { handlers[channel] = handler; } } });
   const start = main.indexOf("  ipcMain.handle('prestige:manage'");
   vm.runInContext(main.slice(start, main.indexOf("  // 只清除确认时的模式", start)), ctx);
@@ -63,7 +63,7 @@ test('转生快捷重置按选项清除当前档案，保留 Stash、另一档�
   assert.equal(settings.collectionResetByMode.regular, undefined);
   assert.equal(settings.prestigeByMode.pve, pve);
   assert.equal(settings.homeMap, 'test-map');
-  assert.equal(ctx.stashPreview, null);
+  assert.equal(ctx.stashPreviews.size, 0);
   inventory.applyDelta({ mode: 'pve', itemId: 'hose', delta: 8, basis: 'fir' });
   settings.stashBalancesByMode.pve = balances;
   assert.equal(invoke({ action: 'clear-collected', mode: 'regular' }).ok, false);

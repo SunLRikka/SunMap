@@ -237,7 +237,7 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('stash-shot:file', h);
   },
   setStashBalances: (mode, balances) => ipcRenderer.invoke('quest-inventory:stash-balances', { mode, balances }),
-  questInventoryStashConfirm: ({ mode, rows }) => ipcRenderer.invoke('quest-inventory:stash-confirm', { mode, rows }),
+  questInventoryStashConfirm: ({ mode, rows, mixed }) => ipcRenderer.invoke('quest-inventory:stash-confirm', { mode, rows, mixed }),
   questInventoryAdjust: ({ mode, itemId, delta, basis }) => ipcRenderer.invoke('quest-inventory:adjust', { mode, itemId, delta, ...(basis !== undefined ? { basis } : {}) }),
   onQuestInventoryChanged: (cb) => {
     const h = (_event, data) => cb(data);

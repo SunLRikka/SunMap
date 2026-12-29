@@ -5,6 +5,27 @@ const { createScanJobs, wireScanStatus } = require('../renderer/common/ocr-scan-
 
 const finish = () => new Promise(resolve => setImmediate(resolve));
 
+test('自动分类只等待运行中的作业，保留待核对结果，取消和失败也会解除等待', async () => {
+  const jobs = createScanJobs({ makeId: () => 'scan' });
+  jobs.start('stash', 'pve', async () => ({ rows: [1] }));
+  await finish();
+  const previous = jobs.get('stash');
+  assert.equal(jobs.waitForRunning(), null);
+  let end, fail, continued = false;
+  jobs.start('task', 'pve', () => new Promise(resolve => { end = resolve; }), 'story');
+  jobs.start('hideout', 'pve', () => new Promise((_, reject) => { fail = reject; }));
+  const waiting = jobs.waitForRunning().then(() => { continued = true; });
+  end(null);
+  await finish();
+  assert.equal(continued, false);
+  fail(new Error('测试失败'));
+  await waiting;
+  assert.equal(jobs.waitForRunning(), null);
+  assert.equal(jobs.get('stash'), previous);
+  assert.equal(previous.phase, 'ready');
+  assert.equal(jobs.get('hideout').phase, 'error');
+});
+
 test('a non-Error rejection releases its scan entry and does not interfere with another entry', async () => {
   let serial = 0;
   const jobs = createScanJobs({ makeId: () => String(++serial) });
