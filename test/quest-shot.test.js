@@ -122,7 +122,7 @@ test('左半侧区域：宽取一半、高不变', () => {
   assert.strictEqual(leftHalfBox(1, 1).w, 1);
 });
 
-test('五个截图分页均可无监听目录导入，停止与提交后仅清理副本', async t => {
+test('含自动分类的六个截图分页均可无监听目录导入，停止与提交后仅清理副本', async t => {
   const vm = require('node:vm');
   const os = require('node:os');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sunmap-shot-test-'));
@@ -139,7 +139,7 @@ test('五个截图分页均可无监听目录导入，停止与提交后仅清�
   const settings = { screenshotsPath: '', autoDeleteScreenshots: true };
   const scratch = path.join(root, 'captures');
   const context = vm.createContext({
-    fs, path, settings, setImmediate, QUEST_SHOT_TMP_ROOT: scratch, appLog() {}, stashOwnerDestroyed: null,
+    fs, path, settings, setImmediate, reallyQuit: false, QUEST_SHOT_TMP_ROOT: scratch, appLog() {}, stashOwnerDestroyed: null,
     stashShotOwner: sender, mainWin: { webContents: sender, isDestroyed: () => false },
     currentGameMode: () => 'pve',
     screenshotTrigger: { sync() {} }, checkGameInputHealth() {},
@@ -153,7 +153,7 @@ test('五个截图分页均可无监听目录导入，停止与提交后仅清�
   const main = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
   vm.runInContext(main.slice(main.indexOf('let questShot = null;'), main.indexOf('/** 懒加载任务表')), context);
   const event = { sender, senderFrame: sender.mainFrame };
-  for (const mode of ['character', 'story', 'hideout', 'stash', 'traders']) {
+  for (const mode of ['auto', 'character', 'story', 'hideout', 'stash', 'traders']) {
     assert.equal(context.questShotStart(mode).active, true);
     if (mode === 'stash') context.stashShotOwner = sender;
     assert.equal((await context.importQuestShots(event)).failed, 0);
@@ -162,7 +162,7 @@ test('五个截图分页均可无监听目录导入，停止与提交后仅清�
     assert.equal(new Set(files.map(file => file.name)).size, files.length);
     assert.ok(files.every(file => file.thumb.startsWith('data:image/jpeg')));
     if (mode === 'stash') await context.disposeScanCapture(context.detachQuestShot());
-    else context.questShotStop();
+    else await context.questShotStop();
     assert.equal(fs.readdirSync(scratch).length, 0);
   }
   settings.screenshotsPath = path.dirname(sources[0]);
@@ -174,7 +174,7 @@ test('五个截图分页均可无监听目录导入，停止与提交后仅清�
     await context.importQuestShots(event);
     assert.equal(context.questShotSnapshot().files.length, 3);
     if (dispose) await context.disposeScanCapture(context.detachQuestShot());
-    else context.questShotStop();
+    else await context.questShotStop();
     picks = sources;
     assert.deepEqual(sources.map(file => fs.readFileSync(file, 'utf8')), ['a', 'b']);
   }

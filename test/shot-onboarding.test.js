@@ -90,7 +90,8 @@ test('主进程混合采集仅使用已收集的文件，复用原识别器并�
   const seen = [];
   const context = {
     classifyImage: async (_img, read) => { const text = await read(); return classifyShot(text, text === '容器'); },
-    routeShots, currentGameMode: () => 'pve', ocrScanEntries: new Set(),
+    routeShots, createTextReader: require('../src/ocr-crop-cache').createTextReader,
+    currentGameMode: () => 'pve', ocrScanEntries: new Set(),
     scanProgressReporter: () => () => {}, appLog() {},
     runOcrFile: async file => file, readScanImage: async () => ({ isEmpty: () => false, getSize: () => ({}), toBitmap: () => [] }),
     previewStashShot: (_event, { mode }, batch) => seen.push(['stash', mode, batch.length]),
@@ -106,6 +107,13 @@ test('主进程混合采集仅使用已收集的文件，复用原识别器并�
   assert.deepEqual(result.skipped, []);
   assert.deepEqual(seen, [['traders', '商人总览'], ['stash', 'pve', 2], ['task', 'story'],
     ['hideout', 'hideout'], ['task', 'character'], ['task', 'trader'], ['released', 7]]);
+  seen.length = 0;
+  const first = { name: '已预读', path: '不可再读' }, retry = { name: '重试', path: '仓库 背包' };
+  const live = { finish: async () => new Map([[first, { type: 'traders', data: { screenshots: ['cached'] } }], [retry, undefined]]) };
+  const reused = await run({}, { shot: { gameMode: 'pve', files: [first, retry], live } });
+  assert.deepEqual(reused.skipped, []);
+  assert.equal(reused.results[0].result.screenshots[0], 'cached');
+  assert.deepEqual(seen, [['stash', 'pve', 1], ['released', 2]]);
 });
 
 test('自动分类截图按时间缩写坐标名，导入的自定义名称保留', () => {

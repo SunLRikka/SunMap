@@ -19,6 +19,7 @@ catch (Exception ex)
     return 1;
 }
 
+using var fileCache = new OcrFileCache();
 using (engine)
 {
     if (args.Length > 0)
@@ -113,7 +114,7 @@ string Handle(string command)
 
         using var image = screen
             ? ScreenCapture.Read(box![0], box[1], Math.Max(8, box[2]), Math.Max(8, box[3]))
-            : Cv2.ImDecode(File.ReadAllBytes(file!), ImreadModes.Color | ImreadModes.IgnoreOrientation);
+            : fileCache.Read(file!, box != null);
         if (image.Empty()) throw new InvalidDataException("image decode failed");
         int originX = screen ? box![0] : 0, originY = screen ? box![1] : 0;
         using var region = screen || box is null ? null : CropFile(image, box, out originX, out originY);

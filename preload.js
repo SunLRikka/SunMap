@@ -207,10 +207,11 @@ contextBridge.exposeInMainWorld('api', {
   // 截图添加任务：开一轮收集 → 玩家在游戏里按 Print Screen → 图片自动出现在弹窗里
   // → 点「确定」由主进程 OCR 每张图的左半侧并匹配任务名
   questShotStart: (mode) => ipcRenderer.invoke('quest-shot:start', mode),
+  questShotLive: (id, enabled) => ipcRenderer.invoke('quest-shot:live', id, enabled),
   importQuestShots: () => ipcRenderer.invoke('quest-shot:import'),
   questShotStop: () => ipcRenderer.invoke('quest-shot:stop'),
   questShotState: () => ipcRenderer.invoke('quest-shot:state'),
-  questShotRemove: (name) => ipcRenderer.invoke('quest-shot:remove', name),
+  questShotRemove: (name, token) => ipcRenderer.invoke('quest-shot:remove', name, token),
   questShotOcr: ({ entry, requestId }) => ipcRenderer.invoke('quest-shot:ocr', { entry, requestId }),
   resetHideoutLevels: (mode, keepStash) => ipcRenderer.invoke('hideout-levels:reset', { mode, keepStash }),
   getHideoutLevels: () => ipcRenderer.invoke('hideout-levels:get'),

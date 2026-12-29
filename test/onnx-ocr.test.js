@@ -50,6 +50,12 @@ test('ONNX helper 常驻文件模式保留旧 wire、中文路径和结构化框
   await wait(500);
   assert.equal(helper.exitCode, null);
   assert.deepEqual(JSON.parse(await request(JSON.stringify({ file, box: [2, 3, 11, 9] }))), { text: '', lines: [] });
+  // 同一路径、字节数和时间戳，但宽高互换，不能沿用旧位图。
+  const time = fs.statSync(file).mtime;
+  fs.writeFileSync(file, Buffer.concat([Buffer.from('P6\n16 20\n255\n'), Buffer.alloc(16 * 20 * 3)]));
+  fs.utimesSync(file, time, time);
+  assert.match(JSON.parse(await request(JSON.stringify({ file, box: [18, 0, 2, 2] }))).error, /outside image/);
+  assert.equal(await request('f "' + file + '" 2 3 11 9'), '');
   assert.match(JSON.parse(await request(JSON.stringify({ file, box: [0, 0] }))).error, /box must be/);
 
   const cropOutput = path.join(scratch, 'raid-crop.png');

@@ -29,14 +29,15 @@ export function leaveGuard(state, intent, { busy, switching, files = 0 } = {}) {
   return 'allow';
 }
 
-export function footerActions(tab, state, { busy, files, canApply = true, canLocate = false, count, ready } = {}) {
+export function footerActions(tab, state, { busy, files, canApply = true, canLocate = false, count, ready, live } = {}) {
   const meta = RECOGNITION_TABS[tab];
   const button = (id, label, disabled = false) => ({ id, label, disabled: !!busy || disabled });
   const close = button('close', '关闭');
   switch (state) {
     case 'idle': return [close, button('start', '开始收集')];
     case 'collecting': return [button('import', '导入截图'), close,
-      button('scan', tab === 'traders' && files > 1 ? '识别最后一张' : '开始识别', !files)];
+      button('scan', tab === 'auto' && live ? '结束收集并核对' :
+        tab === 'traders' && files > 1 ? '识别最后一张' : '开始识别', !files)];
     case 'recognizing':
       if (!ready) return [close];
       return tab === 'stash' ? [button('restart', '重新收集'), close, button('review', '核对结果')]
@@ -54,6 +55,7 @@ export function mountRecognitionShell(dialog, jobs, wireStatus, onReview, dispat
   const tabs = dialog.querySelector('.qs-tabs');
   const guide = dialog.querySelector('.qs-lead');
   const footer = dialog.querySelector('.qs-actions');
+  const live = dialog.querySelector('#qs-live-option');
   for (const [key, meta] of Object.entries(RECOGNITION_TABS)) {
     const tab = doc.createElement('button');
     tab.type = 'button';
@@ -77,6 +79,10 @@ export function mountRecognitionShell(dialog, jobs, wireStatus, onReview, dispat
       ...options, files: options.collected ?? options.files,
     }) !== 'allow');
     const meta = RECOGNITION_TABS[tab];
+    if (live) {
+      live.hidden = tab !== 'auto' || state !== 'collecting';
+      dialog.querySelector('#qs-live').disabled = !!options.busy;
+    }
     const lines = mode === 'trader' && meta.traderGuide || meta.guide;
     if (previousGuide !== lines || previousOperations !== options.showOperations) {
       previousOperations = options.showOperations;

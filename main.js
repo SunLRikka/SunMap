@@ -165,6 +165,7 @@ const { recognizeHideoutBar, hasCompleteBuiltArea, completeHideoutReview } = req
 const { createQuestInventoryStore, questInventoryFor, taskNeedSummaryFor, allTaskNeedRowsFor } = require('./src/quest-inventory');
 const { parseStashBalances, validStashBalances, stashUnitValue, stashSubtotal } = require('./src/stash-assets');
 const { classifyImage, routeShots } = require('./src/shot-classifier');
+const { createLiveShotQueue } = require('./src/live-shot-queue');
 const { replacementRows } = require('./src/stash-review');
 const { isCurrency, isQuestItem, needsStackQuantity, recognizeStashImage, mergeStashResults } = require('./src/stash-shot');
 const { loadStashItemIcon } = require('./src/stash-shot-icons');
@@ -1791,6 +1792,61 @@ function stashRecommendations(mode, inventory, taskRows) {
 const stashResetEpochs = {};
 let stashShotOwner = null;
 let stashOwnerDestroyed = null;
+function stashScanTable(mode) {
+  ensureNeedsIndex();
+  const taskTable = reqDump?.modes?.[recipeMode(mode)];
+  if (!taskTable || !ensureEconIndex() || !econByText) throw new Error('物品资料正在加载，请稍后重试');
+  // 只扫描任务和设施清单会在判断「无需求」之前就漏掉普通物品。
+  // 仍由识别器排除货币、特殊任务道具和无法确认的同名物品。
+  const sellHints = settings.stashSellHints !== false;
+  const table = { ...taskTable };
+  const extraIds = sellHints ? econById.keys() : (hideoutNeedIndex || new Map()).keys();
+  for (const itemId of extraIds) table[itemId] ??= [];
+  // 卖出建议关闭时，标签配对仍需要识别仓库里的容器。
+  if (!sellHints) for (const [id, item] of econById) if (isStashContainer(item)) table[id] ??= [];
+  return { table, sellHints };
+}
+
+async function scanStashFile(file, roiMode, table, readLabel, check, frame) {
+  const img = frame?.img ?? await readScanImage(file);
+  if (img.isEmpty()) throw new Error('无法读取截图，请确认文件格式');
+  const { width, height } = img.getSize();
+  // 旧版离线 OCR helper 使用 ASCII 文件路径。手选包含中文的路径时，
+  // 仅复制到既有的截图临时根目录，OCR 完成后清理副本。
+  let ocrFile = file, scratch = null;
+  let result;
+  try {
+    if (/[^\x00-\x7F]/.test(file)) {
+      await fs.promises.mkdir(QUEST_SHOT_TMP_ROOT, { recursive: true });
+      scratch = await fs.promises.mkdtemp(path.join(QUEST_SHOT_TMP_ROOT, 'stash-'));
+      ocrFile = path.join(scratch, 'capture' + path.extname(file).toLowerCase());
+      await fs.promises.copyFile(file, ocrFile);
+    }
+    const pixels = frame?.pixels ?? img.toBitmap();
+    result = await recognizeStashImage({ width, height, pixels, roiMode,
+      byText: econByText, taskItems: table, loadItemIcon: loadStashItemIcon, ocrBox: async (box, confidence) => {
+        check?.();
+        if (!confidence) return readLabel(pixels, width, box, crop => runOcrFile(ocrFile, crop));
+        const raw = await paddleRequest(JSON.stringify({ file: ocrFile, box: [box.x, box.y, box.w, box.h] }), 60000);
+        try { return JSON.parse(raw)?.lines || []; } catch { return []; }
+      } });
+    check?.();
+    if (roiMode !== 'container' && width >= height * 1.25) {
+      const crop = [Math.floor(width * .54), 0, Math.floor(width * .46), Math.floor(height * .22)];
+      try {
+        const raw = await paddleRequest(JSON.stringify({ file: ocrFile, box: crop }), 60000);
+        result.balances = parseStashBalances(JSON.parse(raw));
+      } catch { /* Cash is optional. Missing or unreadable headers leave the snapshot unchanged. */ }
+    }
+  } finally {
+    if (scratch) {
+      await fs.promises.unlink(ocrFile).catch(() => {});
+      await fs.promises.rmdir(scratch).catch(() => {});
+    }
+  }
+  return result;
+}
+
 async function previewStashShot(e, request, batch) {
   const { mode } = inventoryRequest(e, { ...request, scope: 'stash' }, 'scope');
   const roiMode = request.roiMode ?? 'auto';
@@ -1826,56 +1882,14 @@ async function previewStashShot(e, request, batch) {
         .map(entry => entry.file);
     }
     if (mode !== currentGameMode()) throw new Error('游戏模式已切换，请重新识别');
-    ensureNeedsIndex();
-    const taskTable = reqDump?.modes?.[recipeMode(mode)];
-    if (!taskTable || !ensureEconIndex() || !econByText) throw new Error('物品资料正在加载，请稍后重试');
-    // 只扫描任务和设施清单会在判断「无需求」之前就漏掉普通物品。
-    // 仍由识别器排除货币、特殊任务道具和无法确认的同名物品。
-    const sellHints = settings.stashSellHints !== false;
-    const table = { ...taskTable };
-    const extraIds = sellHints ? econById.keys() : (hideoutNeedIndex || new Map()).keys();
-    for (const itemId of extraIds) table[itemId] ??= [];
-    // 卖出建议关闭时，标签配对仍需要识别仓库里的容器。
-    if (!sellHints) for (const [id, item] of econById) if (isStashContainer(item)) table[id] ??= [];
+    const { table, sellHints } = stashScanTable(mode);
     const results = [];
     const readLabel = createTextReader(1024);
     for (const [i, file] of files.entries()) {
       report({ done: i, total: files.length, phase: 'image', type: 'stash' });
-      const img = await readScanImage(file);
-      if (img.isEmpty()) throw new Error('无法读取截图，请确认文件格式');
-      const { width, height } = img.getSize();
-      // 旧版离线 OCR helper 使用 ASCII 文件路径。手选包含中文的路径时，
-      // 仅复制到既有的截图临时根目录，OCR 完成后清理副本。
-      let ocrFile = file, scratch = null;
-      let result;
-      try {
-        if (/[^\x00-\x7F]/.test(file)) {
-          await fs.promises.mkdir(QUEST_SHOT_TMP_ROOT, { recursive: true });
-          scratch = await fs.promises.mkdtemp(path.join(QUEST_SHOT_TMP_ROOT, 'stash-'));
-          ocrFile = path.join(scratch, 'capture' + path.extname(file).toLowerCase());
-          await fs.promises.copyFile(file, ocrFile);
-        }
-        const pixels = img.toBitmap();
-        result = await recognizeStashImage({ width, height, pixels, roiMode,
-          byText: econByText, taskItems: table, loadItemIcon: loadStashItemIcon, ocrBox: async (box, confidence) => {
-            if (!confidence) return readLabel(pixels, width, box, crop => runOcrFile(ocrFile, crop));
-            const raw = await paddleRequest(JSON.stringify({ file: ocrFile, box: [box.x, box.y, box.w, box.h] }), 60000);
-            try { return JSON.parse(raw)?.lines || []; } catch { return []; }
-          } });
-        if (roiMode !== 'container' && width >= height * 1.25) {
-          const crop = [Math.floor(width * .54), 0, Math.floor(width * .46), Math.floor(height * .22)];
-          try {
-            const raw = await paddleRequest(JSON.stringify({ file: ocrFile, box: crop }), 60000);
-            result.balances = parseStashBalances(JSON.parse(raw));
-          } catch { /* Cash is optional. Missing or unreadable headers leave the snapshot unchanged. */ }
-        }
-      } finally {
-        if (scratch) {
-          await fs.promises.unlink(ocrFile).catch(() => {});
-          await fs.promises.rmdir(scratch).catch(() => {});
-        }
-      }
-      results.push(result);
+      const saved = batch?.[i]?.prepared;
+      results.push(saved?.type === 'stash' && saved.sellHints === sellHints ? saved.data :
+        await scanStashFile(file, roiMode, table, readLabel));
     }
     if (mode !== currentGameMode()) throw new Error('游戏模式已切换，请重新识别');
     const inventorySnapshot = questInventoryStore.read();
@@ -2308,7 +2322,9 @@ const ocrScanEntries = new Set();
 function scanProgressReporter(sender, entry, requestId) {
   if (typeof requestId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(requestId)) return () => {};
   return progress => {
-    if (!sender.isDestroyed()) sender.send('ocr-scan:progress', { ...progress, entry, requestId });
+    try {
+      if (!sender.isDestroyed()) sender.send('ocr-scan:progress', { ...progress, entry, requestId });
+    } catch { /* 关闭窗口时，进度通知不能打断正在释放的识别队列。 */ }
   };
 }
 
@@ -2342,6 +2358,8 @@ function questShotTempDir(id) {
 function questShotSnapshot() {
   return {
     active: !!questShot,
+    id: questShot?.id,
+    live: questShot?.live?.status(),
     limit: 0,                         // 0 = 不限张数
     mode: questShot ? questShot.mode : 'character',
     gameMode: questShot?.gameMode,
@@ -2357,12 +2375,14 @@ function verifyStashShotSender(e) {
   inventoryRequest(e, { mode: currentGameMode(), scope: 'stash' }, 'scope');
 }
 
-function removeCollectedShot(name, stash) {
+function removeCollectedShot(name, stash, token) {
   if (!questShot || (questShot.mode === 'stash') !== stash) return emptyShotSnapshot();
-  const i = questShot.files.findIndex((f) => f.name === name);
+  if (questShot.finishing) return questShotSnapshot();
+  const i = questShot.files.findIndex((f) => token ? f.token === token : f.name === name);
   if (i >= 0) {
-    try { fs.unlinkSync(questShot.files[i].path); } catch {}
-    questShot.files.splice(i, 1);
+    const [file] = questShot.files.splice(i, 1);
+    questShot.live?.remove(file);
+    void fs.promises.unlink(file.path).catch(() => {});
   }
   return questShotSnapshot();
 }
@@ -2374,7 +2394,13 @@ function questShotCleanup() {
   stashShotOwner = null;
   stashOwnerDestroyed = null;
   if (!questShot) return;
-  try { fs.rmSync(questShot.dir, { recursive: true, force: true }); } catch {}
+  const shot = questShot;
+  const draining = shot.live?.cancel();
+  if (reallyQuit) {
+    try { fs.rmSync(shot.dir, { recursive: true, force: true }); } catch {}
+    return;
+  }
+  return Promise.allSettled([draining, ...(shot.writes || [])]).then(() => disposeScanCapture({ shot }));
 }
 
 /** 开一轮：建临时目录，之后每来一张新截图就复制进去。
@@ -2395,9 +2421,9 @@ function questShotStart(mode) {
 
 /** 关一轮：删临时目录（识别结果已经拿走了，图不用留） */
 function questShotStop() {
-  questShotCleanup();
+  const draining = questShotCleanup();
   questShot = null;
-  return questShotSnapshot();
+  return draining ? draining.then(emptyShotSnapshot) : questShotSnapshot();
 }
 
 /**
@@ -2434,7 +2460,14 @@ async function importQuestShots(event) {
 
 async function questShotTakeFile(fileName, importedPath) {
   const capture = questShot;
-  if (!capture) return false;
+  if (!capture || capture.finishing) return false;
+  const write = copyQuestShot(capture, fileName, importedPath);
+  (capture.writes ??= new Set()).add(write);
+  try { return await write; }
+  finally { capture.writes.delete(write); }
+}
+
+async function copyQuestShot(capture, fileName, importedPath) {
   const src = importedPath || path.join(capture.originalDir, fileName);
   const idx = capture.nextIndex = (capture.nextIndex || 0) + 1;
   if (importedPath) fileName = `import-${idx}${path.extname(fileName).toLowerCase()}`;
@@ -2469,13 +2502,15 @@ async function questShotTakeFile(fileName, importedPath) {
     return false;
   }
   const entry = { name: fileName, thumb, w, h, at: Date.now(), token: `${capture.id}:${idx}` };
-  capture.files.push({ ...entry, takenAt, imported: !!importedPath, path: dst, gameMode: capture.gameMode });
+  const file = { ...entry, takenAt, imported: !!importedPath, path: dst, gameMode: capture.gameMode };
+  capture.files.push(file);
   appLog(`[quest-shot] 收到第 ${idx} 张：${fileName} (${w}x${h})`);
   if (capture.mode === 'stash') {
     try { if (stashShotOwner && !stashShotOwner.isDestroyed()) stashShotOwner.send('stash-shot:file', entry); } catch {}
   } else if (mainWin && !mainWin.isDestroyed()) {
     try { mainWin.webContents.send('quest-shot:file', entry); } catch {}
   }
+  capture.live?.add(file);
   return true;
 }
 
@@ -2510,14 +2545,14 @@ function ensureQuestCatalog() {
  * 暗红带锁（未解锁）的行**连 OCR 都不做**：用户 2026-11-13 "只认纯黑，没解锁的不理他"。
  * 别把它认出名字再塞进"状态未定"列表 —— 那也是"理他"了，还白烧一次识别。
  */
-async function recognizeTraderImage(f, onRow, onOperation, readRow) {
-  const img = await readScanImage(f.path);
+async function recognizeTraderImage(f, onRow, onOperation, readRow, frame) {
+  const img = frame?.img ?? await readScanImage(f.path);
   if (img.isEmpty()) return { rows: [] };
   const size = img.getSize();
   const W = size.width, H = size.height;
-  const pixels = img.toBitmap();
+  const pixels = frame?.pixels ?? img.toBitmap();
   const bands = detectRows(pixels, W, H, traderListBox(W, H));
-  const badge = await runOcrFile(f.path, traderStatusBox(W, H));
+  const badge = f.hints?.badge ?? await runOcrFile(f.path, traderStatusBox(W, H));
   const badgeStatus = statusFromBadge(badge);
   const operation = settings.showOperations === true && await recognizeOperation({
     pixels, width: W, height: H, badge, selected: bands.find(b => b.cls === CLASS.selected),
@@ -2553,11 +2588,110 @@ async function recognizeTraderImage(f, onRow, onOperation, readRow) {
 }
 
 /** 识别已提交的截图。先移交临时文件，避免切换入口时删除进行中的批次。 */
+// 只返回可跨截图合并的单张证据。不要持有位图，也不在收图时修改库存或创建核对会话。
+async function scanQuestFile(mode, f, taskIndex, readRow, onRow, check, frame) {
+  if (mode === 'trader') {
+    let operation;
+    const { rows, pixels } = await recognizeTraderImage(f, (row, rows) => {
+      check?.();
+      onRow?.(row, rows);
+    }, op => { operation = op; }, readRow, frame);
+    if (operation) return { operation };
+    const data = { rows };
+    try {
+      data.submissions = await traderSubmissions({
+        selected: rows.filter(r => r.selected), index: taskIndex, width: f.w, height: f.h, pixels, itemNames: questItemNames,
+        read: async box => {
+          check?.();
+          const raw = await paddleRequest(JSON.stringify({ file: f.path, box }), 60000);
+          return JSON.parse(raw).lines || [];
+        },
+      });
+    } catch { data.submissionError = true; }
+    return data;
+  }
+  if (mode === 'character') {
+    const box = (f.w && f.h) ? questListBox(f.w, f.h) : null;
+    return runOcrFile(f.path, box);
+  }
+  const img = frame?.img ?? await readScanImage(f.path);
+  if (img.isEmpty()) return null;
+  const { width, height } = img.getSize();
+  const pixels = frame?.pixels ?? img.toBitmap();
+  if (mode === 'story') return recognizeStoryImage({ width, height, pixels, intro: f.hints?.intro,
+    ocr: ({ x, y, w, h }) => {
+      check?.();
+      return paddleRequest(JSON.stringify({ file: f.path, box: [x, y, w, h] }), 60000);
+    } });
+  return recognizeHideoutBar(width, height, pixels, box => {
+    check?.();
+    return runOcrFile(f.path, box);
+  });
+}
+
+// 自动分类的预读只用会话副本。关闭、移除或换模式后至多等当前一次 OCR 请求返回。
+function liveShotAnalysis(event, shot) {
+  const report = scanProgressReporter(event.sender, 'auto', shot.id);
+  const readRow = createTextReader(), readLabel = createTextReader(1024);
+  let tasks, stash;
+  return createLiveShotQueue(async (file, valid) => {
+    const check = () => {
+      valid();
+      if (event.sender.isDestroyed() || shot.gameMode !== currentGameMode()) throw new Error('截图会话已失效');
+    };
+    check();
+    if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) await initPaddleOcr();
+    if (!paddleReady || !paddleProc) return;
+    const img = await readScanImage(file.path);
+    if (img.isEmpty()) return;
+    const frame = { img, ...img.getSize(), pixels: img.toBitmap() };
+    const type = await classifyImage(frame, box => {
+      check();
+      return readRow(frame.pixels, frame.width, box, crop => runOcrFile(file.path, crop));
+    }, file.hints = {});
+    check();
+    if (!type) return { type: null };
+    if (type === 'stash') {
+      if (!stash || stash.sellHints !== (settings.stashSellHints !== false)) stash = stashScanTable(shot.gameMode);
+      const data = await scanStashFile(file.path, 'auto', stash.table, readLabel, check, frame);
+      return { type, data, sellHints: stash.sellHints };
+    }
+    if (type === 'traders') return { type, data: await scanTraderStatus(event, null, file, check) };
+    if (type === 'trader') tasks ??= buildQuestIndex(ensureQuestTasks(shot.gameMode));
+    const operations = settings.showOperations === true;
+    const data = await scanQuestFile(type, file, tasks, readRow, null, check, frame);
+    return { type, data, operations };
+  }, status => report({ phase: 'live', ...status }));
+}
+
+async function setLiveShots(event, id, enabled) {
+  verifyStashShotSender(event);
+  const shot = questShot;
+  if (!shot || shot.mode !== 'auto' || shot.id !== id) throw new Error('截图会话已切换');
+  if (enabled === true && !shot.live) {
+    shot.live = liveShotAnalysis(event, shot);
+    for (const file of shot.files) shot.live.add(file);
+  } else if (!enabled && shot.live) {
+    const queue = shot.live;
+    shot.live = null;
+    await queue.cancel();
+  }
+  return shot.live?.status() || null;
+}
+
 async function questShotRecognize(event, request) {
   verifyStashShotSender(event);
   if (!questShot || questShot.mode === 'stash') return { ok: false, error: '没有正在进行的截图会话' };
   if (!questShot.files.length) return { ok: false, error: '还没有截到图' };
-  if (questShot.mode === 'auto' && request?.entry === 'auto') return recognizeMixedShots(event, detachQuestShot(), request.requestId);
+  if (questShot.mode === 'auto' && request?.entry === 'auto') {
+    const shot = questShot;
+    if (shot.finishing) return { ok: false, error: '正在结束收集' };
+    // 已经收到文件事件的最后一张可能还在复制或生成缩略图。冻结入口，再等本批写完。
+    shot.finishing = true;
+    if (shot.writes?.size) await Promise.allSettled(shot.writes);
+    if (shot !== questShot) return { ok: false, error: '截图会话已切换' };
+    return recognizeMixedShots(event, detachQuestShot(), request.requestId);
+  }
   const entry = questShot.mode === 'hideout' ? 'hideout' : 'task';
   if (request?.entry !== entry) return { ok: false, error: '截图入口已切换，请重新收集' };
   if (ocrScanEntries.has(entry)) return { ok: false, error: '此入口正在识别' };
@@ -2571,12 +2705,23 @@ async function recognizeMixedShots(event, capture, requestId) {
   const report = scanProgressReporter(event.sender, 'auto', requestId);
   const start = Date.now();
   let done = 0;
+  const readTitle = createTextReader();
   try {
+    const prepared = await capture.shot.live?.finish();
+    if (prepared) appLog('[quest-shot] 边收集边识别：复用 ' + files.filter(f => prepared.get(f)).length +
+      '/' + files.length + ' 张，结束收集后等待 ' + (Date.now() - start) + 'ms');
     return await routeShots(files, async file => {
       report({ phase: 'classify', done: done++, total: files.length });
+      const evidence = prepared?.get(file);
+      if (evidence) {
+        file.prepared = evidence;
+        return evidence.type;
+      }
       const img = await readScanImage(file.path);
       if (img.isEmpty()) return null;
-      return classifyImage({ ...img.getSize(), pixels: img.toBitmap() }, box => runOcrFile(file.path, box));
+      const frame = { ...img.getSize(), pixels: img.toBitmap() };
+      return classifyImage(frame, box => readTitle(frame.pixels, frame.width, box,
+        crop => runOcrFile(file.path, crop)), file.hints = {});
     }, async (type, batch) => {
       if (gameMode !== currentGameMode()) throw new Error('游戏模式已切换');
       if (type === 'stash') return previewStashShot(event, { mode: gameMode, requestId }, batch);
@@ -2584,7 +2729,8 @@ async function recognizeMixedShots(event, capture, requestId) {
         const screenshots = [];
         for (const [i, file] of batch.entries()) {
           report({ phase: 'image', type, done: i, total: batch.length });
-          screenshots.push(...(await scanTraderStatus(event, null, file)).screenshots);
+          const data = file.prepared?.data || await scanTraderStatus(event, null, file);
+          screenshots.push(...data.screenshots);
         }
         return { screenshots };
       }
@@ -2624,53 +2770,35 @@ async function recognizeShotGroup(event, request, capture) {
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
       report({ done: i, total: files.length, phase: 'image' });
+      const saved = f.prepared;
+      const reuse = saved?.type === mode && (mode !== 'trader' || saved.operations === (settings.showOperations === true));
+      const data = reuse ? saved.data : await scanQuestFile(mode, f, taskIndex, readRow, (row, rows) =>
+        report({ done: i, total: files.length, row, rows, phase: 'row' }));
+      if (!data) { failed++; continue; }
+      const differentMode = f.gameMode && f.gameMode !== capture.shot.gameMode;
       if (mode === 'story') {
-        const img = await readScanImage(f.path);
-        if (img.isEmpty()) { failed++; continue; }
-        const { width, height } = img.getSize();
-        const evidence = await recognizeStoryImage({ width, height, pixels: img.toBitmap(),
-          ocr: ({ x, y, w, h }) => paddleRequest(JSON.stringify({ file: f.path, box: [x, y, w, h] }), 60000) });
-        if (!evidence.main.length) failed++;
-        // 即使本批中途切过角色又切回来，也不能借另一角色的图推进进度。
-        if (f.gameMode !== capture.shot.gameMode) evidence.mode = f.gameMode;
-        storyShots.push(evidence);
+        if (!data.main.length) failed++;
+        if (differentMode) data.mode = f.gameMode;
+        storyShots.push(data);
       } else if (mode === 'hideout') {
-        const img = await readScanImage(f.path);
-        if (img.isEmpty()) { failed++; continue; }
-        const { width, height } = img.getSize();
-        const cards = await recognizeHideoutBar(width, height, img.toBitmap(), box => runOcrFile(f.path, box));
-        if (!cards.length) failed++;
-        if (f.gameMode && f.gameMode !== capture.shot.gameMode) continue;
-        hideoutFrames.push(cards.builtArea);
-        hideoutCards.push(...cards);
+        if (!data.length) failed++;
+        if (differentMode) continue;
+        hideoutFrames.push(data.builtArea);
+        hideoutCards.push(...data);
       } else if (mode === 'trader') {
-        let action = false;
-        const { rows, pixels } = await recognizeTraderImage(f, (row, rows) => {
-          report({ done: i, total: files.length, row, rows, phase: 'row' });
-        }, op => {
-          action = true;
-          if (op.skip) operationSkipped++;
-          else if (op.incomplete || f.gameMode && f.gameMode !== capture.shot.gameMode) operationIncomplete++;
-          else operations.push(op);
-        }, readRow);
-        if (action) continue;
-        if (!rows.length) { failed++; appLog(`[quest-shot] 第 ${i + 1} 张没切出任务行：${f.name}`); }
-        for (const r of rows) lines.push(r);
-        if (f.gameMode && f.gameMode !== capture.shot.gameMode) continue;
-        try {
-          submissions.push(...await traderSubmissions({
-            selected:rows.filter(r => r.selected), index:taskIndex, width:f.w, height:f.h, pixels, itemNames:questItemNames,
-            read:async box => {
-              const raw = await paddleRequest(JSON.stringify({file:f.path, box}), 60000);
-              return JSON.parse(raw).lines || [];
-            },
-          }));
-        } catch { submissionErrors++; }
+        if (data.operation) {
+          if (data.operation.skip) operationSkipped++;
+          else if (data.operation.incomplete || differentMode) operationIncomplete++;
+          else operations.push(data.operation);
+          continue;
+        }
+        if (!data.rows.length) failed++;
+        lines.push(...data.rows);
+        if (differentMode) continue;
+        if (data.submissionError) submissionErrors++;
+        else submissions.push(...data.submissions);
       } else {
-        const box = (f.w && f.h) ? questListBox(f.w, f.h) : null;
-        const text = await runOcrFile(f.path, box);
-        if (!text) { failed++; appLog(`[quest-shot] 第 ${i + 1} 张识别失败：${f.name}`); continue; }
-        for (const ln of text.split(/\r?\n/)) if (ln.trim()) lines.push(ln);
+        for (const ln of data.split(/\r?\n/)) if (ln.trim()) lines.push(ln);
       }
     }
   } finally {
@@ -6849,7 +6977,7 @@ function verifyTraderStatusSender(event) {
   return win;
 }
 
-async function scanTraderStatus(event, token, batchFile) {
+async function scanTraderStatus(event, token, batchFile, check) {
   const owner = verifyTraderStatusSender(event);
   if (traderStatusScanRunning) throw new Error('商人截图正在识别');
   traderStatusScanRunning = true;
@@ -6884,11 +7012,12 @@ async function scanTraderStatus(event, token, batchFile) {
       await io.writeFile(temporaryFile, image.toPNG(), { flag: 'wx' });
     }
     const input = temporaryFile ?? file;
+    check?.();
     const raw = await paddleRequest(JSON.stringify({ file: input }), 60000);
     let details;
     try { details = JSON.parse(raw); } catch { /* 旧引擎可回退为纯文字。 */ }
     const values = await recognizeTraderStatusCrops({ ...image.getSize(), fullText: details?.text ?? (details ? '' : raw),
-      pixels: image.toBitmap(), lines: details?.lines, readBox: box => runOcrFile(input, box) });
+      pixels: image.toBitmap(), lines: details?.lines, readBox: box => { check?.(); return runOcrFile(input, box); } });
     return { canceled: false, screenshots: [{ name: path.basename(file), ...values }] };
   } finally {
     if (temporaryFile) await fs.promises.unlink(temporaryFile).catch(() => {});
@@ -9334,7 +9463,7 @@ function setupIpc() {
   ipcMain.handle('quest-shot:import', importQuestShots);
   ipcMain.handle('quest-shot:stop', () => questShot?.mode === 'stash' ? emptyShotSnapshot() : questShotStop());
   ipcMain.handle('quest-shot:state', () => questShot?.mode === 'stash' ? emptyShotSnapshot() : questShotSnapshot());
-  ipcMain.handle('quest-shot:remove', (_e, name) => removeCollectedShot(name, false));
+  ipcMain.handle('quest-shot:remove', (_e, name, token) => removeCollectedShot(name, false, token));
   ipcMain.handle('stash-shot:start', e => {
     verifyStashShotSender(e);
     if (questShot?.mode === 'stash' && stashShotOwner === e.sender) return questShotSnapshot();
@@ -9359,6 +9488,7 @@ function setupIpc() {
     verifyStashShotSender(e);
     return stashShotOwner === e.sender ? removeCollectedShot(name, true) : emptyShotSnapshot();
   });
+  ipcMain.handle('quest-shot:live', setLiveShots);
   ipcMain.handle('quest-shot:ocr', questShotRecognize);
   ipcMain.handle('hideout-levels:get', allEffectiveLevels);
   ipcMain.handle('hideout-levels:update', (_e, { mode, levels }) => {

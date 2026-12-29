@@ -1,6 +1,6 @@
 'use strict';
 const { CLASS, detectRows, traderListBox, traderStatusBox, statusFromBadge } = require('./quest-shot-rows');
-const { storyCheckboxes } = require('./story-shot');
+const { storyCheckboxes, storyHeaderBox, storyHeadingBox } = require('./story-shot');
 const { detectStashRegions } = require('./stash-shot-roi');
 
 const traders = [/俄商|普拉波|帕拉波|prapor/i, /医生|治疗师|therapist/i, /黑商|销赃人|fence/i,
@@ -28,7 +28,7 @@ function classifyShot(text, grid = false) {
 }
 
 // 先查结构，再只读能确认类型的小区域。非标准布局仍用原来的整图文字判断。
-async function classifyImage({ width, height, pixels }, read) {
+async function classifyImage({ width, height, pixels }, read, hints = {}) {
   const full = async () => {
     const text = await read();
     if (text == null) throw new Error('OCR 引擎未就绪');
@@ -43,9 +43,23 @@ async function classifyImage({ width, height, pixels }, read) {
   if (bands.some(b => b.cls === CLASS.selected) &&
       bands.some(b => [CLASS.active, CLASS.done, CLASS.locked].includes(b.cls))) {
     const badge = await read(traderStatusBox(width, height));
-    if (statusFromBadge(badge)) return 'trader';
+    if (statusFromBadge(badge)) {
+      hints.badge = badge;
+      return 'trader';
+    }
   }
-  if (storyCheckboxes(width, height, pixels).length) {
+  const first = storyCheckboxes(width, height, pixels)[0];
+  if (first) {
+    // 直接读详情也要用的章节和首组标题，避免每张图都额外识别大段剧情正文。
+    const box = storyHeadingBox(height, first);
+    if (box) {
+      const header = await read(storyHeaderBox(width, height));
+      const heading = await read(box);
+      if (header && heading && classifyShot(header + '\n' + heading) === 'story') {
+        hints.intro = { header, heading };
+        return 'story';
+      }
+    }
     const title = await read({ x: 0, y: 0, w: Math.round(width * .42), h: Math.round(height * .46) });
     if (classifyShot(title) === 'story') return 'story';
   }

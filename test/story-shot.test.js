@@ -167,6 +167,14 @@ test('实拍塔科夫之旅按像素判定七个框，只补记第 1 至 4 步',
     assert.ok(textByY.has(box.y), '未收录的截图裁剪位置 ' + box.y);
     return JSON.stringify({ lines: textByY.get(box.y).map(text => ({ text })) });
   }});
+  const { classifyImage } = require('../src/shot-classifier');
+  const hints = {}, read = box => textByY.get(box.y).join('\n');
+  assert.equal(await classifyImage({ width, height, pixels }, read, hints), 'story');
+  assert.ok(hints.intro);
+  assert.deepEqual(await recognizeStoryImage({ width, height, pixels, intro: hints.intro, ocr: box => {
+    assert.ok(box.y !== 0 && box.y !== 300, '已经识别的章节和首组标题不能重复读');
+    return read(box);
+  } }), shot);
   assert.equal(shot.mode, 'pve');
   assert.deepEqual(shot.rows.map(r => r.status), ['unchecked', 'checked', 'checked', 'checked', 'checked', 'unchecked', 'checked']);
   assert.ok(shot.rows.every(r => !r.text.includes('回和')));

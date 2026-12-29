@@ -93,14 +93,24 @@ function storyCheckboxes(width, height, pixels) {
     b.reduce((sum, row) => sum + row.light, 0) - a.reduce((sum, row) => sum + row.light, 0))[0] || [];
 }
 
-async function recognizeStoryImage({ width, height, pixels, ocr }) {
+function storyHeaderBox(width, height) {
+  return { x: 0, y: 0, w: Math.round(width * .65), h: Math.round(340 * height / 1440) };
+}
+
+function storyHeadingBox(height, row, previous = Math.round(300 * height / 1440)) {
+  const scale = height / 1440;
+  if (row.y - previous <= Math.round(18 * scale)) return null;
+  return { x: Math.round(170 * scale), y: previous, w: Math.round(185 * scale), h: row.y - previous };
+}
+
+async function recognizeStoryImage({ width, height, pixels, ocr, intro }) {
   const boxes = storyCheckboxes(width, height, pixels);
   const parse = raw => {
     try { return JSON.parse(raw)?.lines?.map(line => line.text) || []; }
     catch { return String(raw || '').split(/\r?\n/); }
   };
   const scale = height / 1440;
-  const header = await ocr({ x: 0, y: 0, w: Math.round(width * .65), h: Math.round(340 * scale) });
+  const header = intro?.header ?? await ocr(storyHeaderBox(width, height));
   const result = storyShotEvidence(parse(header).join('\n'));
   const footer = await ocr({ x: 0, y: Math.floor(height * .925), w: Math.round(width * .35), h: Math.ceil(height * .075) });
   result.mode = storyShotEvidence(parse(footer).join('\n')).mode;
@@ -108,9 +118,10 @@ async function recognizeStoryImage({ width, height, pixels, ocr }) {
   let type = null;
   let previous = Math.round(300 * scale);
   for (const box of boxes) {
-    if (box.y - previous > Math.round(18 * scale)) {
-      const heading = parse(await ocr({ x: Math.round(170 * scale), y: previous,
-        w: Math.round(185 * scale), h: box.y - previous })).join('').replace(/\s/g, '');
+    const headingBox = storyHeadingBox(height, box, previous);
+    if (headingBox) {
+      const cached = box === boxes[0] ? intro?.heading : null;
+      const heading = parse(cached ?? await ocr(headingBox)).join('').replace(/\s/g, '');
       if (/可选目标|次要目标/.test(heading)) type = 'optional';
       else if (/主要目标|主线目标/.test(heading)) type = 'main';
       else if (box.y - previous > 64 * scale) type = null;
@@ -129,4 +140,4 @@ async function recognizeStoryImage({ width, height, pixels, ocr }) {
   return result;
 }
 
-module.exports = { storyShotEvidence, storyCheckboxes, recognizeStoryImage };
+module.exports = { storyShotEvidence, storyCheckboxes, storyHeaderBox, storyHeadingBox, recognizeStoryImage };

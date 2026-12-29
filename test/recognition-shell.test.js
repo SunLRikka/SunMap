@@ -37,7 +37,16 @@ test('注册表生成全部面板入口，仅挂载一次浮条，底栏无遗�
   });
   assert.equal(bars, 1);
   dialog.open = true;
+  render('auto', 'auto', 'collecting', { files: 2, live: true });
+  assert.equal(nodes.get('#qs-live-option').hidden, false);
+  assert.equal(nodes.get('.qs-actions').children.at(-1).textContent, '结束收集并核对');
+  assert.equal(footerActions('auto', 'collecting', { files: 0, live: true }).at(-1).disabled, true);
+  assert.equal(footerActions('auto', 'collecting', { files: 2, live: false }).at(-1).label, '开始识别');
+  render('auto', 'auto', 'recognizing', { files: 2, live: true, busy: true });
+  assert.equal(nodes.get('#qs-live-option').hidden, true);
+  assert.equal(nodes.get('#qs-live').disabled, true);
   render('stash', 'stash', 'collecting', { files: 0, collected: 2 });
+  assert.equal(nodes.get('#qs-live-option').hidden, true);
   assert.equal(deferred, true);
   render('stash', 'stash', 'collecting', { files: 0, collected: 0 });
   assert.equal(deferred, false);

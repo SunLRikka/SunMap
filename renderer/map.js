@@ -5519,6 +5519,9 @@ const questShot = {
   switching: false,
   capturing: false,
   captureGeneration: 0,
+  captureId: null,
+  live: null,
+  changingLive: false,
   stash: null,
   jobs: null,
   review: null,
@@ -5575,7 +5578,7 @@ function qsThumbBox(f, i) {
   del.addEventListener('click', async () => {
     if (questShot.busy || questShot.switching || !questShot.capturing || questShot.stage !== 'collecting') return;
     const generation = questShot.captureGeneration;
-    const st = await api.questShotRemove(f.name);
+    const st = await api.questShotRemove(f.name, f.token);
     if (questShot.switching || generation !== questShot.captureGeneration || !questShot.capturing) return;
     if (st && st.files) { questShot.files = st.files; qsRenderGrid(); qsCollectHint(); }
   });
@@ -5615,6 +5618,16 @@ function qsAppendThumb(f) {
 
 function qsCollectHint() {
   if (questShot.stage !== 'collecting') return;
+  if (questShot.tab === 'auto' && questShot.live) {
+    const total = questShot.files.length;
+    const { done, failed } = questShot.live;
+    const remaining = Math.max(0, total - done);
+    qsSetStatus(!total ? '等待截图，可连续截图或导入图片。' :
+      '已收 ' + total + ' 张 · 已分析 ' + Math.max(0, total - remaining - failed) + ' 张' +
+      (remaining ? ' · 剩余 ' + remaining + ' 张，可继续截图' : ' · 可继续截图或结束收集') +
+      (failed ? ' · ' + failed + ' 张将在核对前重试' : ''));
+    return;
+  }
   qsSetStatus(questShot.files.length ? `已收 ${questShot.files.length} 张（不限张数），点「开始识别」继续` : '');
 }
 
@@ -5750,6 +5763,8 @@ async function qsStartCapture() {
   questShot.storyMode = st.gameMode;
   questShot.prestigeEpoch = captureEpochs[st.gameMode] || 0;
   questShot.capturing = true;
+  questShot.captureId = st.id;
+  questShot.live = null;
   questShot.captureGeneration++;
   questShot.files = (st && st.files) || [];
   questShot.stage = 'collecting';
@@ -5757,13 +5772,35 @@ async function qsStartCapture() {
   questShot.hideoutPreview = null;
   questShot.changes = qsEmptyChanges();
   qsRenderGrid();
+  if (questShot.tab === 'auto' && st.id && $('#qs-live')?.checked) await qsSetLive(true);
   qsCollectHint();
+}
+
+async function qsSetLive(enabled) {
+  const id = questShot.captureId;
+  if (!id || questShot.tab !== 'auto' || questShot.stage !== 'collecting' || questShot.changingLive) return;
+  questShot.changingLive = true;
+  qsUpdateActions();
+  try {
+    const progress = await api.questShotLive(id, enabled);
+    if (questShot.captureId !== id) return;
+    questShot.live = progress;
+    try { localStorage.setItem('sunmap.questShot.live', enabled ? '1' : '0'); } catch {}
+  } catch (error) {
+    $('#qs-live').checked = !!questShot.live;
+    qsTabStatus('未能切换识别方式，' + error.message);
+  } finally {
+    questShot.changingLive = false;
+    qsCollectHint();
+    qsUpdateActions();
+  }
 }
 
 async function qsStopCapture() {
   if (!questShot.capturing) return;
   await api.questShotStop();
   questShot.capturing = false;
+  questShot.captureId = questShot.live = null;
   questShot.captureGeneration++;
 }
 
@@ -5784,7 +5821,8 @@ function qsOptions() {
   const { tab, stashState, busy, switching, files } = questShot;
   const stash = tab === 'stash';
   return {
-    busy: busy || switching || questShot.importing || (stash && stashState.busy),
+    busy: busy || switching || questShot.importing || questShot.changingLive || (stash && stashState.busy),
+    live: tab === 'auto' && !!questShot.live,
     files: stash ? stashState.selected : files.length,
     showOperations: state.cfg.showOperations === true,
     collected: stash ? stashState.files : files.length,
@@ -5804,7 +5842,7 @@ function qsGuard(intent) {
 
 function qsMayLeave(intent) {
   const guard = qsGuard(intent);
-  return guard === 'allow' || (guard === 'confirm' && confirm('当前截图尚未识别，离开会清空本批收集。继续吗？'));
+  return guard === 'allow' || (guard === 'confirm' && confirm('当前截图尚未核对，离开会清空本批收集。继续吗？'));
 }
 
 function qsUpdateActions() {
@@ -6366,12 +6404,13 @@ async function qsMixed(apply) {
     }
     questShot.stage = 'recognizing';
     qsRenderMode();
-    qsSetStatus('正在分类并识别 ' + questShot.files.length + ' 张截图…');
+    qsSetStatus(questShot.live ? '正在汇总已收截图，等待剩余识别完成…' : '正在分类并识别 ' + questShot.files.length + ' 张截图…');
     const requestId = questShot.autoRequest = crypto.randomUUID();
     const output = await api.questShotOcr({ entry: 'auto', requestId });
     if (!output.results) throw new Error(output.error || '未收到分类结果');
     const shots = questShot.files;
     questShot.capturing = false;
+    questShot.captureId = questShot.live = null;
     questShot.captureGeneration++;
     questShot.files = [];
     $('#qs-grid').replaceChildren();
@@ -6506,10 +6545,20 @@ async function qsDispatch(action) {
 }
 
 function wireQuestShot() {
+  const live = $('#qs-live');
+  try { live.checked = localStorage.getItem('sunmap.questShot.live') !== '0'; } catch {}
+  live.addEventListener('change', () => qsSetLive(live.checked));
   $('#quest-operations').hidden = state.cfg.showOperations !== true;
   quest.operations = mountOperations($('#quest-operations'), hideoutMode, () => qsOpen('task', 'trader'));
   questShot.jobs = window.AquaScanJobs.createScanJobs({ subscribe: api.onOcrScanProgress });
   api.onOcrScanProgress(data => {
+    if (data.phase === 'live' && data.entry === 'auto' && data.requestId === questShot.captureId &&
+        questShot.capturing && questShot.tab === 'auto') {
+      questShot.live = data;
+      if (questShot.stage === 'collecting') qsCollectHint();
+      else if (questShot.stage === 'recognizing') qsSetStatus('正在识别剩余截图 · 已分析 ' + data.done + '/' + data.total + ' 张');
+      return;
+    }
     if (data.entry !== 'auto' || !questShot.autoRequest || data.requestId !== questShot.autoRequest ||
         questShot.stage !== 'recognizing' || questShot.tab !== 'auto' || data.phase === 'row') return;
     const label = { trader: '商人任务', character: '角色任务' }[data.type] || RECOGNITION_TABS[data.type]?.label;
@@ -6573,7 +6622,10 @@ function wireQuestShot() {
   }
   // 新截图进弹窗（主进程在收到文件后推送；不是"收集阶段"就忽略）
   api.onQuestShotFile((f) => {
-    if (!questShot.capturing || questShot.switching || questShot.tab === 'stash' || questShot.stage !== 'collecting' || !f) return;
+    if (!questShot.capturing || questShot.switching || questShot.tab === 'stash' || !f) return;
+    const finishing = questShot.tab === 'auto' && questShot.stage === 'recognizing' &&
+      f.token?.startsWith(questShot.captureId + ':');
+    if (questShot.stage !== 'collecting' && !finishing) return;
     questShot.files.push(f);
     qsAppendThumb(f);
     qsCollectHint();
