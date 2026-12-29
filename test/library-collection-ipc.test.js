@@ -97,3 +97,27 @@ test('商人总览只接收地图主框架，按模式合并勾选项并保留�
   assert.deepEqual(f.messages, [['library:collection-changed', 'pve']]);
   assert.match(preload, /applyTraderStatusScan:.*player-progress:apply-scan/);
 });
+
+test('自定义保留仅允许仓库主框修改当前角色已有物品，保留其他模式', () => {
+  const f = fixture();
+  const frame = { url:'app://renderer/stash.html' };
+  const event = { sender:{ mainFrame:frame, send() {} }, senderFrame:frame };
+  f.ctx.stashSender = event.sender;
+  vm.runInContext('stashWin = {webContents:stashSender,isDestroyed:()=>false}',f.ctx);
+  f.settings.stashKeepByMode = { regular:['b'] };
+  const request = { mode:'pve', itemId:'a', keep:true };
+  for (const sender of [f.event, f.mapEvent, { ...event, senderFrame:{ ...frame } }]) {
+    assert.throws(() => f.ctx.keepStashItem(sender,request),/Invalid stash sender/);
+  }
+  for (const patch of [{mode:'regular'}, {itemId:'unknown'}, {keep:1}]) {
+    assert.throws(() => f.ctx.keepStashItem(event,{...request,...patch}),/库存已变化/);
+  }
+  assert.equal(f.saves.length,0);
+  f.ctx.keepStashItem(event,request);
+  assert.equal(f.saves.length,1);
+  assert.deepEqual([...f.settings.stashKeepByMode.pve],['a']);
+  f.ctx.keepStashItem(event,{...request, keep:false});
+  assert.deepEqual([...f.settings.stashKeepByMode.pve],[]);
+  assert.deepEqual(f.settings.stashKeepByMode.regular,['b']);
+  assert.equal(f.inventory.byMode.pve.a.total,3);
+});

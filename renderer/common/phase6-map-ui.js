@@ -170,7 +170,7 @@ export function groupTasksByMap(tasks, currentMap, { showKill = false, showOptio
 }
 
 /** 任务目标归属同时采信声明的地图及实际点位，保留纯文字目标供展开查看。 */
-export function questObjectiveModel(task, currentMap) {
+export function questObjectiveModel(task, currentMap, omitted) {
   const maps = new Map();
   const ensureMap = (id) => {
     if (!maps.has(id)) maps.set(id, { id, entries: [] });
@@ -178,7 +178,7 @@ export function questObjectiveModel(task, currentMap) {
   };
   for (const id of Array.isArray(task.maps) ? task.maps : []) if (id) ensureMap(id);
   const entries = (Array.isArray(task.objectives) ? task.objectives : []).flatMap((objective, index) => {
-    if (!objective) return [];
+    if (!objective || omitted?.has(objective.id)) return [];
     const mapIds = new Set(Array.isArray(objective.maps) ? objective.maps.filter(Boolean) : []);
     const points = [];
     for (const [kind, values] of [['区域', objective.zones], ['刷新点', objective.spots]]) {

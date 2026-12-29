@@ -88,7 +88,7 @@ test('主进程：收图、两种模式识别、不限张数、退出清理都�
   assert.match(main, /const pixels = img\.toBitmap\(\);\s+const bands = detectRows\(pixels, W, H, traderListBox\(W, H\)\)/, '商人页没有按像素切行');
   assert.match(main, /traderStatusBox\(W, H\)/, '商人页没读右上角状态徽标');
   assert.match(main, /runOcrFile\(f\.path, box\)/, '没有按文件识别');
-  assert.match(main, /buildQuestIndex\(ensureQuestTasks\(\)\)/, '没有用任务表建索引');
+  assert.match(main, /buildQuestIndex\(ensureQuestTasks\(capture\.shot\.gameMode\)\)/, '没有用任务表建索引');
   assert.match(main, /matchQuestLines\(lines, index\)/, '没有调用匹配');
   assert.match(main, /mode: questShot \? questShot\.mode : 'character'/, '状态里没带当前模式');
   assert.match(main, /questShotCleanup\(\); \/\/ 截图添加任务/, '退出时没清理临时目录');
@@ -147,7 +147,8 @@ test('界面：统一截图识别入口、五个一级 Tab、任务子模式与�
   assert.match(html, /data-qs-mode="trader"/, '缺少「商人 → 任务」模式按钮');
   assert.match(shell, /角色 → 任务/);
   assert.match(shell, /商人 → 任务/);
-  assert.match(shell, /纯黑为失败。暗红带锁跳过，白色按右上角文字判断/);
+  assert.match(shell, /截全左侧列表和右侧上交数量/);
+  assert.match(shell, /只补充更高的件数/);
   assert.ok(!/最多 12 张/.test(html), '还写着 12 张上限');
   assert.match(html, /id="qs-grid"/, '缺少放截图的空白区');
   const leadAt = html.indexOf('class="qs-lead"');

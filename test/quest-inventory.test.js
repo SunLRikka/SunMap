@@ -51,7 +51,7 @@ test('real Collector snapshot: 1/1, FIR retained in raw summary, no remaining ro
   assert.ok(key);
   assert.deepEqual(line, {
     itemId, name: quests.items[itemId], questCount: 1, totalRequired: 1, firRequired: 1, total: 1, fir: 1, held: 1, remaining: 0, firRemaining: 0,
-    objectiveId: collector.objectives[0].id, submitted: false, ready: true, firOnly: true,
+    objectiveId: collector.objectives[0].id, submitted: false, ready: true, firOnly: true, missingForQuest: 0,
   });
   assert.deepEqual(taskNeedSummaryFor({ ...opts, doneIds: [collector.id] }), {
     rows: [], totalRequired: 0, firRequired: 0, total: 1, fir: 1, held: 1, remaining: 0, firRemaining: 0,

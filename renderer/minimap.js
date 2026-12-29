@@ -9,6 +9,7 @@ import { MapView, metersToScreen, panCenterAfterDrag, filterAnnosForMini, isNewL
 import { questLocationGroups, questsFingerprint, tasksForMode } from './common/quest-filter.js';
 import { checkedOf, progressOf, suppressedObjectives } from './common/quest-progress.js';
 import { blockedQuestObjectives } from './common/quest-item-dependencies.mjs';
+import { peerObjectiveMask } from './common/quest-members.js';
 import { pruneRoomToOnline } from './common/room.js';
 import { createScaleStore } from './common/map-scale-store.js';
 import { isRoutePoint } from './common/route-planner-contract.js';
@@ -426,8 +427,8 @@ async function applyState(s, superseded) {
       showKill: !!q.showKill, showOptional: !!q.showOptional,
       completedObjectives: new Set(progress.completedObjectives),
       hiddenObjectives: suppressedObjectives({ ...progress, hiddenObjectives: s.questSkipped || [] }),
-      peerPlans: (room?.peers || []).filter(p => p.plan?.hidden?.length)
-        .map(p => [p.id, [...p.plan.hidden].sort()]).sort(([a], [b]) => a.localeCompare(b)),
+      peerPlans: (room?.peers || []).map(p => [p.id, [...peerObjectiveMask(p, s.routeResume?.peerSkipped)].sort()])
+        .filter(([, ids]) => ids.length).sort(([a], [b]) => a.localeCompare(b)),
       peerQuests: (room && room.quests) || {},
     };
     view.setQuestOpacity(q.opacity ?? 0.25);

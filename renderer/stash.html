@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' app:; style-src 'self' 'unsafe-inline'; img-src app: data:;">
+  <title>仓库 · 林瞳阳地图</title>
+  <link rel="stylesheet" href="common/library-stash.css">
+  <link rel="stylesheet" href="common/stash-art.css">
+</head>
+<body>
+  <header>
+    <h1>仓库</h1><b id="mode"></b>
+    <input id="q" type="search" autocomplete="off" aria-label="搜索仓库" placeholder="搜索物品、简称或容器标签  Ctrl+F">
+    <button id="shot">截图识别</button>
+    <button id="fullscreen" title="F11 切换全屏，Esc 退出">全屏 F11</button>
+  </header>
+  <main id="stash" aria-label="当前模式的仓库">正在读取库存…</main>
+  <div id="message" role="status" hidden></div>
+  <script type="module" src="stash.js"></script>
+</body>
+</html>

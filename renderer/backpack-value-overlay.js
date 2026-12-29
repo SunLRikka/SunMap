@@ -229,6 +229,8 @@
       }
       const details = reasons.filter(reason => reason !== '任务缺口' && reason !== '藏身处缺口'
         && (showNeeds || !reason.includes('战局中获取')));
+      const ownedKey = entry.requirements?.find(need => need.ownedKey)?.ownedKey;
+      if (ownedKey) details.push('任务开锁 · ' + ownedKey);
       if (details.length) {
         const detail = document.createElement('small');
         detail.textContent = details.join(' · ');

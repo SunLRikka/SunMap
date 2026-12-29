@@ -73,6 +73,12 @@ export function carryTile(row, data, actions) {
       controls.append(alternatives[i]);
     }
   }
+  const stock = data.stock || [];
+  const take = entry => { closeCarryPopup(); actions.stash(entry.id); };
+  for (const entry of stock) {
+    controls.append(button('去仓库拿 · ' + (ids.length > 1 ? entry.name + ' ' : '') + '×' + entry.total,
+      '在仓库定位 ' + entry.name, () => take(entry)));
+  }
   popup.append(info, controls);
   let pinned = false, access, anchor;
   const hint = () => carryGridTip(pinned ? { ...data, tasks: [] } : data, access) +
@@ -136,7 +142,14 @@ export function carryTile(row, data, actions) {
   caption.textContent = names[0];
   tile.append(icon, count, caption);
   row.append(tile);
-  const instructions = () => fleaCopyHint(terms[0]) +
+  if (stock.length) {
+    const first = stock[0];
+    const locate = button('仓 ×' + first.total, '去仓库拿 ' + first.name + ' ×' + first.total, () => take(first));
+    locate.className = 'carry-stash';
+    row.append(locate);
+  }
+  const instructions = () => (stock.length ? '仓库有 ' + stock.map(s => s.name + ' ×' + s.total).join('、') + ' · 点「仓」定位\n' : '') +
+    fleaCopyHint(terms[0]) +
     (actions.toggle ? '\n中键切换已带 · 右键详情' : '\n右键查看队友需求');
   let gesture = instructions();
   tile.setAttribute('aria-description', gesture);

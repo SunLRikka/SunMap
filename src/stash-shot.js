@@ -1,6 +1,7 @@
 'use strict';
 const { foldText } = require('./search-fold');
 const { stashScrollEvidence, mergeStashResults } = require('./stash-shot-scroll');
+const { readContainerTag } = require('./stash-shot-tags');
 const { matchStashItemIcon, isFlashDrivePair, resolveFlashDrivePair } = require('./stash-shot-icons');
 
 const CURRENCY = new Set(['Roubles', 'Dollars', 'Euros']);
@@ -175,7 +176,13 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
   const itemsFor = text => itemsForLabel(byText, text);
   const notes = (text, reason, slot, extra = {}) => unresolved.push({ text, reason, box: { x: slot.x, y: slot.y, w: slot.w, h: slot.h }, ...extra });
   for (const region of regions) {
-    for (const slot of detectStashSlots(image, region)) {
+    if (region.kind === 'container') {
+      const header = await readContainerTag(image, region, region.cell, itemsFor, ocrBox);
+      if (header) Object.assign(region, { tag: header.tag, containerId: header.containerId });
+    }
+    for (const slot of detectStashSlots(image, region, { taggedContainers: true })) {
+      const tagged = region.kind === 'stash' && await readContainerTag(image, slot, region.cell, itemsFor, ocrBox);
+      if (slot.needsContainerTag && !tagged) continue;
       // Item name is right-aligned in the top strip. No durability, capacity,
       // ammo counter, character equipment, title bar or other panels are read.
       const inset = Math.max(1, Math.round(region.cell * .025));
@@ -184,7 +191,7 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
         const result = await ocrBox(crop);
         return (Array.isArray(result) ? result.map(r => r.text) : String(result || '').split(/\r?\n/)).map(s => String(s || '').trim()).filter(Boolean).join(' ');
       };
-      let text = await readLabel(box);
+      let text = tagged ? tagged.name : await readLabel(box);
       // A 1-cell label can be clipped at a subpixel divider. Retry only when
       // the first crop is empty/unrecognized, expanding to the item divider
       // and increasing text height without borrowing pixels from adjacent slots.
@@ -266,14 +273,15 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
       const iconUrl = typeof item.icon === 'string' && /^[a-zA-Z0-9_-]+\.webp$/.test(item.icon)
         ? 'app://data/item-icons/' + item.icon : undefined;
       const entry = matched.get(item.id) || { itemId: item.id, name: item.name || item.id, count: 0, foundInRaidCount: 0, labels: [], iconUrl, ...(stack ? { stackCount: count, quantityUncertain } : {}) };
-      const foundInRaid = detectFoundInRaid(image, slot, region.cell);
+      const foundInRaid = !slot.needsContainerTag && detectFoundInRaid(image, slot, region.cell);
       if (quantityUncertain) entry.quantityUncertain = true;
       entry.count += count;
       if (stack) entry.stackCount = entry.count;
       if (foundInRaid) entry.foundInRaidCount += count;
       entry.labels.push(text);
       matched.set(item.id, entry);
-      occurrences.push({ itemId: item.id, name: entry.name, count, foundInRaid, labels: [text], iconUrl, ...(stack ? { stackCount: count, quantityUncertain } : {}), box: { ...slot } });
+      occurrences.push({ itemId: item.id, name: entry.name, count, foundInRaid, labels: [text], iconUrl, ...(stack ? { stackCount: count, quantityUncertain } : {}),
+        ...(tagged ? { tag: tagged.tag } : {}), box: { ...slot } });
     }
   }
   // The one-character medication label can be lost by PaddleOCR. A tile

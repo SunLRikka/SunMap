@@ -9,6 +9,11 @@ export function selectedMembers(members, ids) {
   return selected.length ? selected : members.filter(m => m.id === 'self');
 }
 
+// 同一子目标可由多人共享。本机跳过只影响队友在这台设备上的可见性，不改房间快照和本人进度。
+export function peerObjectiveMask(peer, skipped) {
+  return new Set([...(peer.plan?.hidden || []), ...(skipped || [])]);
+}
+
 export function routeOwners(members, taskId, objectiveId) {
   return members.filter(({ options: o }) => o.checked.has(taskId) && !o.doneIds?.has(taskId)
     && !o.hiddenObjectives?.has(objectiveId));

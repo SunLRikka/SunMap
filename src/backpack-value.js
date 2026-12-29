@@ -59,11 +59,15 @@ function protectionFor(context, getNeeds, protect, { protectFirNeeds, protectNon
       const { remaining, firRemaining } = needs.inventory || {};
       const knowGapKinds = verified && Number.isSafeInteger(remaining) && Number.isSafeInteger(firRemaining);
       for (const row of needs.rows) {
-        // 交付和开门可能共用一把钥匙。交付数量凑齐时，开门用途依然存在。
+        // 仓库已有可开同一扇门的钥匙时只提示位置用途。交付缺口仍按下方的正常库存规则处理。
         const door = row.kind === 'task' && (row.category === 'key' || row.opensDoor);
         if (door && policy.backpackProtectKeys !== false) {
-          reasons.add('任务开门钥匙');
-          requirements.push({ kind: 'task', text: row.text + ' · 开门', count: 1, fir: false });
+          if (row.doorStatus?.owned) {
+            requirements.push({ kind: 'task', text: row.text + ' · 开锁', ownedKey: row.doorStatus.label });
+          } else {
+            reasons.add('任务开门钥匙');
+            requirements.push({ kind: 'task', text: row.text + ' · 开门', count: 1, fir: false });
+          }
         }
         if (noGap || row.category === 'pool' || row.category === 'key') continue;
         if (row?.kind !== 'task' && row?.kind !== 'hideout') { verified = false; continue; }

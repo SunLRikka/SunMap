@@ -42,3 +42,22 @@ test('可卖仅限没有剩余需求的物品，忽略库存是否足量，兼�
   assert.ok(setup({levels:{bench:2}})('wire').canSell);
   for (const bad of [{enabled:false},{tasks:[]},{hideoutIndex:null},{levels:null}]) assert.ok(!setup(bad)('spare').canSell);
 });
+
+test('任务金勾只看已接和未交目标，与自定义保留和卖出开关独立',async()=>{
+  const {stashNeedLookup} = require('../src/stash-shot-needs');
+  const {slotBadge} = await import('../renderer/common/library-stash.js');
+  const setup = (more={})=>stashNeedLookup({tasks:[{id:'t',name:'上交',objectives:[
+    {id:'o',type:'giveItem',itemIds:['chip'],foundInRaid:true,count:5}
+  ]}],mode:'pve',enabled:true,checked:['t'],done:new Set(),completed:new Set(),submitted:{},taskRows:{a:[]},
+  hideoutIndex:new Map([['wire',[]]]),levels:{},...more});
+  const fir={fir:true};
+  assert.equal(slotBadge(setup()('chip'),fir),'task');
+  assert.equal(slotBadge(setup()('chip'),{}),'');
+  assert.equal(slotBadge(setup({checked:[]})('chip'),fir),'fir');
+  assert.equal(slotBadge(setup({tasks:null})('chip'),fir),'fir');
+  assert.equal(slotBadge(setup({completed:new Set(['o'])})('chip'),fir),'fir');
+  assert.equal(slotBadge(setup({enabled:false,customKeep:['chip']})('chip'),fir),'task');
+  const held=setup({customKeep:['spare']})('spare');
+  assert.ok(held.customKeep && !held.canSell);
+  assert.equal(setup()('spare').canSell,true);
+});

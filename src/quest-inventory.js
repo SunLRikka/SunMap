@@ -584,6 +584,7 @@ function questInventoryFor({ dump, tasks, mode, prestigeLevel, questId, doneIds,
         itemId, name, questCount, ...summary,
         key: JSON.stringify([questId, itemId, objectiveId, objectiveId === null ? firOnly : null]),
         objectiveId, submitted, ready: !submitted && available >= questCount - submittedCount, firOnly,
+        missingForQuest: Math.max(0, questCount - submittedCount - available),
         ...(objectiveId && questCount > 1 ? { submittedCount } : {}),
       });
     };

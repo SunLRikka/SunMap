@@ -1,0 +1,11 @@
+.stash-slot .stash-art {
+  position:absolute; inset:0; container-type:size; pointer-events:none;
+}
+.stash-slot .stash-art .thumb {
+  display:block; width:100%; height:100%; object-fit:contain;
+}
+/* 旋转前先交换可用宽高，长条物品才能占满竖排格，缩放时也跟随格子。 */
+.stash-slot .stash-art .thumb.rotated {
+  position:absolute; left:50%; top:50%; width:100cqh; height:100cqw;
+  transform:translate(-50%,-50%) rotate(90deg);
+}

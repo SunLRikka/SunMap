@@ -2,6 +2,7 @@
 
 const { currentPrestigeTask } = require('../renderer/common/prestige-tasks');
 const { blockedOnFlea } = require('../renderer/common/flea-market');
+const lockKeys = require('../data/task-lock-keys.json');
 const indices = new WeakMap();
 const nameKey = name => String(name).normalize('NFKC').replace(/\s*\(PV[EP]\)$/i, '').trim();
 const rank = { fir: 4, plain: 3, key: 2, pool: 1 };
@@ -30,7 +31,11 @@ function demandIndex(tasks) {
     if (!byName.has(name)) byName.set(name, []);
     byName.get(name).push(task);
     for (const o of task.objectives || []) {
-      for (const id of new Set((o.requiredKeys || []).flat())) add(id, { task, o, type: 'key' });
+      const keyGroups = o.requiredKeys?.length ? o.requiredKeys :
+        o.keyPickup ? [[o.keyPickup.keyId]] : (lockKeys[o.id] || []).map(id => [id]);
+      for (const keys of keyGroups) {
+        for (const id of new Set(keys)) add(id, { task, o, type: 'key', keys });
+      }
       if (!['giveItem','findItem','plantItem','mark','useItem','buildWeapon','sellItem'].includes(o.type)) continue;
       const ids = new Set(o.itemIds?.length ? o.itemIds : [o.item]);
       // itemTotal 是候选种数乘以所需件数，单种物品要两件也会大于一。
@@ -88,12 +93,13 @@ function taskDemands(tasks, itemId, summaryRows, options) {
   }
   for (const entries of groups.values()) {
     const task = entries[0].task;
-    const totals = {};
-    for (const { o, type, fir, group } of entries) {
+    const totals = {}, doors = [];
+    for (const { o, type, fir, group, keys } of entries) {
       if (options.showEasyFir === false && group?.lowDifficulty && fir) continue;
       if (completed.has(o.id)) continue;
+      if (type === 'key') doors.push(keys);
       // 找到与上交常指同一批物资，优先采用上交口径。
-      if (o.type === 'findItem' && entries.some(e => e.o.type === 'giveItem' && e.type !== 'key')) continue;
+      if (type !== 'key' && o.type === 'findItem' && entries.some(e => e.o.type === 'giveItem' && e.type !== 'key')) continue;
       const count = type === 'key' ? 1 : (o.count || 1) - (submitted[o.id] || 0);
       if (count <= 0) continue;
       totals[type] = type === 'key' ? 1 : (totals[type] || 0) + count;
@@ -103,9 +109,21 @@ function taskDemands(tasks, itemId, summaryRows, options) {
     // 例如「化学品 - 1」的 220 钥匙同时用于开门和上交。每任务只占一行，
     // 但上交优先级较高时仍需保留未完成的开门用途，供查价筛选回退。
     const row = rows.get(task.id);
-    if (row && totals.key && row.category !== 'key') row.opensDoor = true;
+    if (row && doors.length) {
+      if (row.category !== 'key') row.opensDoor = true;
+      if (options.stock !== undefined) row.doorStatus = doorStatus(itemId, doors, options.stock);
+    }
   }
   return [...rows.values()].sort((a,b) => rank[b.category] - rank[a.category]);
+}
+
+// 开门不消耗上交数量。同组任意一把可用，不同门的备选组必须分别满足。
+function doorStatus(itemId, groups, stock) {
+  if (!stock) return { label: '库存未知', owned: false };
+  const held = id => stock[id]?.total > 0;
+  if (held(itemId)) return { label: '仓库已有', owned: true };
+  if (groups.every(keys => keys.some(held))) return { label: '已有替代钥匙', owned: true };
+  return { label: '建议留一把', owned: false };
 }
 
 function fleaAccess(item, pmcLevel, hasNeeds, mode) {

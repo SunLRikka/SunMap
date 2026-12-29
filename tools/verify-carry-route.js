@@ -70,6 +70,7 @@ async function run() {
   const profile = makeProfile('carry-route-', {
     autoUpdateCheck: false, gameInputSetupDone: true, gameMode: 'pve', carryReminder: false, autoShowMap: false,
     experimentalScreenshot: false, goonAlert: false, minimizeToTray: false, miniVisible: true, miniRadar: true,
+    routeTracking: { enabled: true, exitOnly: false },
     prestigeByMode: { pve: { prestigeLevel: 2 } },
     quests: { checkedOnly: true, taskColors: true, byMode: { pve: { checked: ids } } },
   });
@@ -126,13 +127,32 @@ async function run() {
         await ready('!!el(".qcarry-packed [data-search=true]") && __quest.carried.size === 0', '局里搜未移出待带或被当作真持钥');
         writeShot(profile.shots, { x: 86, z: -11, y: 3 });
         await ready('!!__view.player', '测试定位未生效');
-        await ev("if (!el('#btn-route').classList.contains('active')) el('#btn-route').click()");
+        await ready("el('#btn-route').classList.contains('active')", '开启顺路后首张定位没有自动启动导航');
         await ready('el("#route-status").textContent.includes("搜钥匙")', '顺路未先导航到钥匙刷点');
         const mini = await waitForTarget(port, t => t.url === 'app://renderer/minimap.html');
         assert.ok(mini, '雷达未启动');
         const radar = expr => evaluate(mini.webSocketDebuggerUrl, expr);
         const label = 'document.querySelector("#mini-nav-info").textContent';
         assert.ok(await waitFor(() => radar(label + '.includes("下一站 搜钥匙")')), '雷达未显示找钥匙站名');
+        const layout = await ev(`(() => {
+          const bar = el('#route-summary'), title = el('#route-status');
+          const rect = s => el(s).getBoundingClientRect();
+          const original = title.textContent;
+          title.textContent = '下一站 ' + '在海关使用 MS2000 指示器标记拖车停车场'.repeat(5);
+          const rows = rect('#route-status').bottom <= rect('#route-metrics').top &&
+            rect('#route-metrics').bottom <= rect('#route-mode').top && title.scrollWidth > title.clientWidth;
+          const fits = [680,420,305].every(width => {
+            bar.style.width = width + 'px';
+            return bar.scrollWidth <= bar.clientWidth + 1 && rect('#route-status').width > 80;
+          });
+          bar.style.removeProperty('width');
+          title.textContent = original;
+          el('#route-fold').click();
+          const folded = !rect('#route-mode').width && !rect('#route-complete').width && !!rect('#route-status').width;
+          el('#route-fold').click();
+          return [rows, fits, folded, !!rect('#route-complete').width];
+        })()`);
+        assert.deepEqual(layout, [true,true,true,true], '下一站、路程、选项应分行显示，窄窗不溢出并可折叠');
         const first = await ev('api.getState().then(s => s.localRoute.points[1])');
         await ev("el('#route-inspect').click()");
         await ready(`api.getState().then(s => {const p = s.localRoute.points[1]; return p.label.includes('搜钥匙') && (p.x !== ${first.x} || p.z !== ${first.z})})`, '排查后未切到另一刷点');

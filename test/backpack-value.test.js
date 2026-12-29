@@ -564,3 +564,16 @@ test('保护策略与低价提醒分别开关，关闭一个策略不影响其�
   assert.deepEqual(normalizeBackpackSettings({ backpackKeepFood: false }, cfg).backpackFoodExceptions, [id]);
   assert.deepEqual(normalizeBackpackSettings({ backpackFoodExceptions: [] }, cfg).backpackFoodExceptions, []);
 });
+
+test('截图估值标注已有钥匙，不多留一把，另有上交缺口时照常留', () => {
+  const doorStatus = {owned:true,label:'仓库已有'};
+  const onlyDoor = {kind:'task', text:'开锁任务', category:'key', doorStatus};
+  const getNeeds = () => ({rows:[onlyDoor],inventory:{remaining:0,firRemaining:0}});
+  const result = rowOf({getNeeds});
+  assert.equal(result.advice,'low');
+  assert.equal(result.requirements[0].ownedKey,'仓库已有');
+  assert.deepEqual(rowOf({getNeeds,policy:{backpackProtectKeys:false}}).requirements,[]);
+  const dual = {...onlyDoor,category:'plain',opensDoor:true,count:2};
+  const missing = () => ({rows:[dual],inventory:{remaining:1,firRemaining:0}});
+  assert.equal(rowOf({getNeeds:missing}).advice,'keep');
+});

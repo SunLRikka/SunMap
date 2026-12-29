@@ -106,3 +106,34 @@ test('关闭普通任务物资跟踪仍可反查所有任务开门钥匙，包�
     }
   }
 });
+
+test('查价按开门组而非交付件数判断备选，单独完成和不想做都生效', () => {
+  const task = { id:'two',name:'两扇门',objectives:[
+    {id:'o',type:'visit',requiredKeys:[['a','b'],['a','c']]},
+    {id:'p',type:'giveItem',itemIds:['a'],count:2,foundInRaid:true}
+  ]};
+  const list = [task];
+  const need = (stock,extra) => taskDemands(list,'a',[],{...options,stock,...extra})[0];
+  const held = {total:1,fir:0};
+  assert.equal(need({b:held}).doorStatus.owned,false);
+  assert.equal(need({b:held,c:held}).doorStatus.label,'已有替代钥匙');
+  assert.equal(need({a:held}).doorStatus.label,'仓库已有');
+  assert.equal(need({a:held}).count,2);
+  assert.equal(need(null).doorStatus.label,'库存未知');
+  assert.equal(need({},{completed:new Set(['o'])}).doorStatus,undefined);
+  assert.equal(need({},{done:new Set(['two'])}),undefined);
+});
+
+test('别墅后门钥匙和科学家钥匙均有开锁任务，完成开锁目标后消失', () => {
+  const items = require('../data/economy-dump.json').items;
+  const key = items.find(i=>i.name==='别墅后门钥匙');
+  const doors = taskDemands(tasks,key.id,[],options).filter(r=>r.category==='key');
+  assert.ok(['塔科夫式手腕','没人能全身而退'].every(name=>doors.some(r=>r.name===name)));
+  const rescue = tasks.find(t=>t.name==='救援行动');
+  const locks = require('../data/task-lock-keys.json');
+  const goal = rescue.objectives.find(o=>locks[o.id]?.length || o.keyPickup);
+  const id = goal.keyPickup?.keyId || locks[goal.id][0];
+  assert.ok(taskDemands(tasks,id,[],options).some(r=>r.questId===rescue.id));
+  const completed = new Set(rescue.objectives.map(o=>o.id));
+  assert.ok(!taskDemands(tasks,id,[],{...options,completed}).some(r=>r.questId===rescue.id));
+});

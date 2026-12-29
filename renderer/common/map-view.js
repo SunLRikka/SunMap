@@ -1493,6 +1493,8 @@ export class MapView {
     this.#buildBase(svgText);
     this.#buildOverlay();
     await this.loadIcons();
+    // 等待期间可能已跳到另一张图，不能再用旧地图的缩放和中心覆盖新视口。
+    if (this.detail !== detail) return;
     // 视野中心回到新图中心（旧图坐标在新图上没有意义），缩放取**这张图自己**记住的倍率。
     // 没有记录（第一次来这张图）就用"整图适配 × 2"= 视野只装地图的一半（用户要求）。
     this.view.cx = this.px.minX + this.px.width / 2;

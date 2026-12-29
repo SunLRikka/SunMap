@@ -2,6 +2,7 @@
 
 const { createSettingsWriter } = require('./settings-writer');
 const { readJsonObject } = require('./json-file');
+const { tagText } = require('./stash-shot-tags');
 const path = require('node:path');
 
 const LAYOUT_FILE = 'stash-layout.json';
@@ -22,9 +23,35 @@ function visibleLayout(layout, inventory) {
   return { time: layout.time, views, links: layout.links || {} };
 }
 
+// 自动关联只在确认新批次时运行一次。重新打开时沿用用户手工改过或主动解除的关联。
+function tagLinks(views, original) {
+  if (views.length !== original.length) return {};
+  const slots = new Map(), containers = new Map(), links = {};
+  const unique = (map, label, entry) => {
+    const tag = tagText(label);
+    if (tag) map.set(tag, map.has(tag) ? null : entry);
+  };
+  views.forEach((view, index) => {
+    if (view.kind === 'container') unique(containers, view.tag, { index, id: view.containerId });
+    if (view.kind === 'stash') {
+      // 核对时不入账的另一只同标签箱子，仍然会使截图归属不明确。
+      for (const slot of original[index].slots) unique(slots, slot?.tag, { index, slot });
+    }
+  });
+  for (const [tag, container] of containers) {
+    const candidate = slots.get(tag);
+    if (!container || !candidate) continue;
+    const { slot, index } = candidate;
+    if (!views[index].slots.includes(slot) || slot.uncertain || slot.count !== 1 || (container.id && container.id !== slot.id)) continue;
+    links[container.index] = [index, slot.x, slot.y].join(':');
+  }
+  return links;
+}
+
 function snapshotLayout(views, rows, time = Date.now()) {
   const stock = Object.fromEntries(rows.map(r => [r.itemId, r]));
   const layout = visibleLayout({ time, views }, stock);
+  layout.links = tagLinks(layout.views, views);
   for (const v of layout.views) {
     for (const s of v.slots) s.recorded = stock[s.id].total;
   }

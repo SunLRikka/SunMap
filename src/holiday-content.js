@@ -21,7 +21,7 @@ function addHolidayTask(dump) {
     nameEn: 'Christmas Dinner',
     wikiBrief: {
       provisional: true,
-      tip: '按游戏内任务截图整理。六种物品都要保留「战局中找到」标记。优先核对背包和仓库中带勾的物品，再按缺口收集。奖励和前置条件待核实。',
+      tip: '六种物品都要带勾。',
       checklist: dinner.recipe,
     },
     requires: [], maps: [], kappa: false, lightkeeper: false, objectives,

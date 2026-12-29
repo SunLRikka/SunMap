@@ -56,3 +56,53 @@ test('旧版仅数量可查看，禁用时不误推，可搜索容器并定位�
   assert.equal(live.rows[0].canSell,true);
   assert.deepEqual(live.rows.map(r=>r.matches),[true,false]);
 });
+
+test('同批标签两端均唯一才关联，允许用户更改或解除，重新加载不再自动覆盖', t => {
+  const { views } = fixture();
+  const rows = [{ itemId: 'box', total: 2 }, { itemId: 'a', total: 2 }];
+  const box = views[0].slots[0];
+  box.tag = '素材+任务';
+  views[0].slots.push({ ...box, x: 6, tag: '藏身处' });
+  views[1].tag = box.tag;
+  views[2].tag = '藏身处';
+  const layout = snapshotLayout(views, rows, 42);
+  assert.deepEqual(layout.links, { 1: '0:2:1', 2: '0:6:1' });
+  const dir = fs.mkdtempSync(require('path').join(require('os').tmpdir(), 'stash-tags-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const store = createStashLayouts(dir, assert.fail);
+  store.set('pve', layout);
+  store.link('pve', { time: 42, view: 1, slot: '' }, () => true);
+  store.link('pve', { time: 42, view: 2, slot: '0:2:1' }, () => true);
+  store.flush();
+  const restored = createStashLayouts(dir, assert.fail).get('pve', { box: { total: 2 } });
+  assert.deepEqual(restored.links, { 2: '0:2:1' });
+  assert.equal(restored.views[1].tag, box.tag);
+});
+
+test('重复、缺失、模糊或箱种冲突不猜测，标签不沿用物品搜索的标点折叠', () => {
+  const { views } = fixture();
+  const rows = [{ itemId: 'box', total: 2 }];
+  const [stash, a, b] = views, box = stash.slots[0];
+  const links = () => snapshotLayout(views, rows, 42).links;
+  box.tag = 'A-1';
+  for (const value of [undefined, '', 'A1', 'a-1', 'A+1', 'A-1\n', {}, 'A-1\uFFFD']) {
+    a.tag = value;
+    assert.deepEqual(links(), {});
+  }
+  a.tag = b.tag = box.tag;
+  assert.deepEqual(links(), {});
+  delete b.tag;
+  a.containerId = 'other';
+  assert.deepEqual(links(), {});
+  a.containerId = box.id;
+  assert.deepEqual(snapshotLayout(views, []).links, {});
+  stash.slots.push({ ...box, x: 6 });
+  assert.deepEqual(links(), {});
+  stash.slots[1].id = 'unchecked';
+  assert.deepEqual(links(), {});
+  stash.slots.pop();
+  box.uncertain = true;
+  assert.deepEqual(links(), {});
+  box.uncertain = false;
+  assert.deepEqual(links(), { 1: '0:2:1' });
+});

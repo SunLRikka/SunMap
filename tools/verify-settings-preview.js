@@ -89,6 +89,13 @@ async function run() {
     assert.equal(await ev("el('#set-guide-toggle').value==='Shift+F5' && el('#set-guide-preset').value==='Shift+F6'"), true);
     assert.equal(await ev("setSample('health-position','bottom');el('.sp-screen').dataset.position"),'bottom');
     await ev("page('value');setSample('backpack-scale',1.5)");
+    await ev(`window.f3Door = () => el('[data-f3-field="key"]'); f3Door().closest('details').open = true`);
+    assert.ok(await ev("f3Door().checked && el('#set-backpack-key').checked"), '两种查价默认都提示开门钥匙');
+    await ev("f3Door().click()");
+    await ready("api.getConfig().then(c=>c.f3Display.key===false && c.backpackProtectKeys!==false)");
+    await ev("el('#set-backpack-key').click();f3Door().click()");
+    await ready("api.getConfig().then(c=>c.f3Display.key===true && c.backpackProtectKeys===false)");
+    await ev("el('#set-backpack-key').click();f3Door().closest('details').open = false");
     await ev("setSample('backpack-drop-icon','cross');setSample('backpack-drop-position','top-right');setSample('backpack-drop-size',60)");
     await ready(`(()=>{const m=el('.drop-preview .drop-mark'),a=m.getBoundingClientRect(),b=m.parentElement.getBoundingClientRect();
       return getComputedStyle(m,'::before').content.includes('×') && a.width/b.width>.54 && a.width/b.width<.62 && a.top-b.top<5 && b.right-a.right<5})()`);

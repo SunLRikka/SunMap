@@ -10,7 +10,7 @@ const { buildEconIndex } = require('../src/econ-index');
 const { recognizeStashText, recognizeStashImage, mergeStashResults } = require('../src/stash-shot');
 const { detectStashRegions, detectStashSlots, detectFoundInRaid } = require('../src/stash-shot-roi');
 const { createQuestInventoryStore, taskNeedSummaryFor } = require('../src/quest-inventory');
-const { stashNeedLookup } = require('../src/stash-shot-needs');
+const { stashNeedLookup, isStashContainer } = require('../src/stash-shot-needs');
 const { loadStashItemIcon } = require('../src/stash-shot-icons');
 const { filterHideoutNeeds, hideoutNeedsFor } = require('../src/ocr-needs');
 const { recipeMode } = require('../src/game-mode');
@@ -138,7 +138,8 @@ function fixture(t) {
     snapshotLayout: require('../src/stash-layout').snapshotLayout, notifyLibraryCollectionChanged() {},
     questInventoryStore: store, notifyInventoryChanged: change => changed.push(change),
     questSlice: require('../src/game-mode').questSlice, inventoryDoneIds: () => [], inventoryCompletedObjectives: () => new Set(), ensureQuestTasks: () => [], effectiveHideoutLevels: () => ({}),
-    taskNeedSummaryFor, stashNeedLookup, filterHideoutNeeds, hideoutNeedsFor, loadStashItemIcon,
+    taskNeedSummaryFor, stashNeedLookup, isStashContainer, filterHideoutNeeds, hideoutNeedsFor, loadStashItemIcon,
+    paddleRequest: async () => JSON.stringify({ lines: [] }),
   });
   vm.runInContext(main.slice(main.indexOf('function inventorySubmittedCounts('), main.indexOf('function readQuestInventory(')), context);
   vm.runInContext(main.slice(main.indexOf('function demandExcludedIds('), main.indexOf('function inventoryCompletedObjectives(')), context);
@@ -615,6 +616,75 @@ test('仓库底边越出视口、以及多格物品底边仅部分完整时不�
   for (let x = right + 4; x < right + image.cell - 4; x++) image.pixels.fill(0, (bottom * image.width + x) * 4, (bottom * image.width + x + 1) * 4);
   region.viewBottom = bottom;
   assert.ok(!detectStashSlots(image, region).some(s => s.x === image.x && s.y === image.y + image.cell));
+});
+
+test('仓库左标签与弹窗右标签互认，底边差几像素的容器必须同时证实箱名、标签和尺寸', async () => {
+  const item = { id: 'junk', name: '垃圾箱', types: ['container'], w: 4, h: 4 };
+  const byText = new Map([[item.name, [item]]]), taskItems = { junk: [] };
+  const line = (text, x, y, w, confidence = .99) => ({ text, confidence,
+    box: [[x, y], [x + w, y], [x + w, y + 16], [x, y + 16]] });
+  const width = 2560, height = 1440, pixels = Buffer.alloc(width * height * 4);
+  const stash = { width, height, pixels }, left = 1686, top = 933, bottom = 1264, x = left + 4 * 84;
+  const rail = Buffer.from([84, 81, 73, 255]);
+  const paint = (img, x, y, len, color) => img.pixels.fill(color, (y * width + x) * 4, (y * width + x + len) * 4);
+  for (let y = 105; y < bottom; y++) {
+    paint(stash, left, y, 1, rail);
+    if (y >= top) for (const edge of [x, x + 336]) paint(stash, edge, y, 1, rail);
+  }
+  for (const y of [177, top]) paint(stash, left, y, 840, rail);
+  paint(stash, left, bottom, 850, Buffer.from([96, 93, 88, 255]));
+  paint(stash, x + 5, top + 5, 60, 220);
+  const region = detectStashRegions(stash)[0];
+  assert.equal(region.rows, 12);
+  assert.ok(!detectStashSlots(stash, region).some(s => s.y === top));
+  for (const missing of [1, 2, 5, 7, 25]) {
+    const atEdge = { ...region, rows: missing <= 2 ? 13 : 12, viewBottom: top + 336 - missing };
+    const slots = detectStashSlots(stash, atEdge, { taggedContainers: true });
+    assert.equal(slots.some(s => s.x === x && s.y === top && s.needsContainerTag), missing <= 5);
+  }
+  const title = line('垃圾箱', x + 282, top + 1, 52);
+  const label = line('素材+任务', x + 6, top + 1, 76);
+  const scan = lines => recognizeStashImage({ ...stash, byText, taskItems, ocrBox: (box, positioned) => {
+    assert.ok(box.y + box.h <= bottom);
+    return positioned && box.x === x && box.y === top ? lines : '';
+  } });
+  for (const lines of [[title], [label], [title, { ...label, confidence: .6 }], [title, label, label],
+    [title, line('素材+任务', x + 115, top + 1, 76)], ['素材+任务', '垃圾箱']]) {
+    assert.equal((await scan(lines)).matched.length, 0);
+  }
+  item.w = 3;
+  assert.equal((await scan([label, title])).matched.length, 0);
+  item.w = 4;
+  const grid = await scan([title, label]);
+  assert.equal(grid.occurrences.length, 1);
+  assert.equal(grid.occurrences[0].tag, '素材+任务');
+  assert.equal(grid.occurrences[0].foundInRaid, false);
+
+  const modal = gridImage();
+  paint(modal, modal.x + 336 - 96, modal.y - 21, 20, 220);
+  const popup = await recognizeStashImage({ ...modal, byText, taskItems, ocrBox: (box, positioned) =>
+    positioned ? [line('垃圾箱', modal.x + 40, modal.y - 28, 65), line('素材+任务', modal.x + 168, modal.y - 28, 88)] : '' });
+  const { views, matched } = mergeStashResults([grid, popup]);
+  assert.equal(views[0].rows, 13);
+  assert.equal(views[1].containerId, item.id);
+  assert.equal(views[1].tag, '素材+任务');
+  assert.equal(matched[0].tag, undefined);
+  const saved = require('../src/stash-layout').snapshotLayout(views, [{ itemId: 'junk', total: 1 }], 42);
+  assert.deepEqual(saved.links, { 1: '0:4:9' });
+  assert.doesNotMatch(JSON.stringify(saved), /pixels|labels|confidence|\.png/);
+});
+
+test('滚动重叠的同一格可补识别标签，冲突后不采信最后一帧', () => {
+  const rows = Array.from({ length: 100 }, (_, y) => Array.from({ length: 30 }, (_, c) => (y * 79 ^ c * 57 ^ c * y * 93) & 255));
+  const frame = tag => ({ regions: [{ kind: 'stash', cols: 10, rows: 10, cell: 10 }],
+    scroll: { x: 0, w: 100, top: 0, phase: 0, cell: 10, rows },
+    occurrences: [{ itemId: 'box', tag, count: 1, box: { x: 10, y: 20, w: 40, h: 40 } }] });
+  const repeated = mergeStashResults([frame(), frame('甲'), frame('甲')]);
+  assert.equal(repeated.views.length, 1);
+  assert.equal(repeated.views[0].slots[0].tag, '甲');
+  assert.equal(repeated.matched[0].count, 1);
+  const conflict = mergeStashResults([frame('甲'), frame('乙'), frame('甲')]);
+  assert.equal(conflict.views[0].slots[0].tag, undefined);
 });
 
 test('无法对齐时 FIR 与总数各取最大，并与容器累计', () => {

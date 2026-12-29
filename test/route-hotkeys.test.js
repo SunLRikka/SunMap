@@ -103,7 +103,7 @@ test('未开顺路时 F8 只完成本人最近的已接目标，稳定信号五�
   assert.equal(progress.completedObjectives.size,0);
   ctx.view.player = player;
   await ctx.routeCommand('complete');
-  assert.match(notices.at(-1).message, /已完成 · 稳定信号/);
+  assert.equal(notices.at(-1).message, '已完成 · 稳定信号');
   assert.deepEqual([...progress.completedObjectives], [obj.id]);
   assert.equal(ctx.selectedQuestTarget,null);
   assert.equal(ctx.view.items.length,0);
@@ -197,22 +197,28 @@ test('F8 只处理顺路下一站，附近有自己的目标也只跳过队友�
   const mine = {...peer, x:0, peerOnly:false, taskId:'mine',spawnKey:'mine'};
   const notices = [], decisions = new Map();
   const toggle = { checked:false, click(){ this.checked = !this.checked; } };
-  const context = {state:{questEpoch:2}, quest:{byMode:{pve:{}},progressMode:'pve'}, view:{player:{x:0,z:0}},
+  const context = {state:{questEpoch:2}, quest:{byMode:{pve:{}},progressMode:'pve',peerSkipped:new Set()}, refreshPeerSkips(){}, view:{player:{x:0,z:0}},
     quickBusy:false,quickId:0,quickUndo:null,routeActive:true,directMarker:null,quickStops:[peer,mine],routeStopDecisions:decisions,
     routeFloorKey:()=>0, quickObjective:(await import('../renderer/common/route-planner.js')).quickObjective,
     currentMapId:()=>'map',renderTaskRoute(){}, $:()=>toggle,api:{routeNotice:(msg,id)=>notices.push({msg,id})}};
   vm.runInNewContext(src.slice(src.indexOf('async function routeCommand('),src.indexOf('let routeActive = false;')) +
     src.slice(src.indexOf('function handleRouteStop('),src.indexOf('async function completeRouteObjective(')),context);
   await context.routeCommand('complete');
-  assert.deepEqual([...decisions],[['spot','peer-skip']]);
+  assert.deepEqual([...context.quest.peerSkipped], ['o']);
+  assert.equal(decisions.size,0);
   assert.match(notices[0].msg,/仅本机跳过/);
   await context.routeCommand('undo',notices[0].id);
   assert.equal(decisions.size,0);
-  context.remainingRouteTaskPoints = () => [peer, {...peer, spawnKey:'other'}, {...peer, objectiveId:'sibling',spawnKey:'ignore'},mine];
+  assert.equal(context.quest.peerSkipped.size,0);
+  await context.routeCommand('inspect');
+  assert.deepEqual([...decisions],[['spot','skip']]);
+  assert.equal(context.quest.peerSkipped.size,0);
   await context.routeCommand('inactive');
-  assert.deepEqual([...decisions.keys()], ['spot', 'other']);
+  assert.deepEqual([...context.quest.peerSkipped], ['o']);
   await context.routeCommand('undo',notices.at(-1).id);
-  assert.equal(decisions.size,0);
+  assert.equal(context.quest.peerSkipped.size,0);
+  assert.deepEqual([...decisions],[['spot','skip']]);
+  decisions.clear();
   context.quickStops = [mine,peer];
   await context.routeCommand('inspect');
   assert.deepEqual([...decisions],[['mine','skip']]);

@@ -59,9 +59,10 @@ function parts(panel) {
   const [firMinus, firPlus, minus, plus] = panel.querySelectorAll('.qi-adjust');
   return { minus, plus, firMinus, firPlus, name: get('qi-name'), status: get('qi-status'), stock: get('qi-stock'), counts: get('qi-counts'), retry: get('qi-retry') };
 }
-async function fixture(overrides = {}, options) {
+async function fixture(overrides = {}, options, defaultView) {
   const { createQuestInventory } = await import('../renderer/common/quest-inventory.js');
   const doc = document();
+  doc.defaultView = defaultView;
   let listener;
   const calls = [];
   const stock = { regular: 1, pve: 0, pvps: 5 };
@@ -84,22 +85,22 @@ test('same-mode details/card update from dedicated IPC; empty tasks hide; names 
   await tick();
   assert.equal(empty.hidden, true);
   assert.equal(parts(a).name.textContent, '<synthetic item>');
-  assert.match(parts(a).counts.textContent, /^本任务需 ×2$/);
-  assert.match(parts(a).stock.textContent, /合计持有 0/);
+  assert.match(parts(a).counts.textContent, /^需要 ×2$/);
+  assert.match(parts(a).stock.textContent, /库存 0/);
   assert.equal(parts(a).minus.disabled, true);
   const plus = parts(a).plus;
   plus.click();
   await tick();
   assert.deepEqual(f.calls, [{ mode: 'pve', itemId: 'collector-item', delta: 1, basis: 'nonFir' }]);
-  for (const panel of [a, b]) assert.match(parts(panel).stock.textContent, /合计持有 1/);
+  for (const panel of [a, b]) assert.match(parts(panel).stock.textContent, /库存 1/);
   assert.equal(parts(a).plus, plus);
   f.stock.pve = 4;
   f.emit(changed('regular', 9));
   await tick();
-  assert.match(parts(a).stock.textContent, /持有 1/);
+  assert.match(parts(a).stock.textContent, /库存 1/);
   f.emit(changed('pve', 4));
   await tick();
-  for (const panel of [a, b]) assert.match(parts(panel).stock.textContent, /合计持有 4/);
+  for (const panel of [a, b]) assert.match(parts(panel).stock.textContent, /库存 4/);
   f.inventory.dispose();
   assert.equal(f.hasListener(), false);
 });
@@ -126,7 +127,7 @@ test('rapid clicks serialize per item and refresh final authoritative amount', a
     await tick();
   }
   assert.equal(pending.length, 3);
-  assert.match(parts(panel).stock.textContent, /合计持有 1/);
+  assert.match(parts(panel).stock.textContent, /库存 1/);
 });
 
 test('out-of-order reads cannot overwrite a later read or another mode/detail', async () => {
@@ -141,7 +142,7 @@ test('out-of-order reads cannot overwrite a later read or another mode/detail', 
   await tick();
   reads[0].d.resolve(response('pve', 'collector', 0));
   await tick();
-  assert.match(parts(first).stock.textContent, /持有 2/);
+  assert.match(parts(first).stock.textContent, /库存 2/);
   f.inventory.setMode('regular');
   await tick();
   f.inventory.setMode('pve');
@@ -153,7 +154,7 @@ test('out-of-order reads cannot overwrite a later read or another mode/detail', 
   reads[3].d.reject(new Error('old details'));
   reads[2].d.resolve(response('regular', 'collector', 10));
   await tick();
-  assert.match(parts(second).stock.textContent, /持有 3/);
+  assert.match(parts(second).stock.textContent, /库存 3/);
   assert.equal(parts(second).status.textContent, '');
   assert.equal(parts(first).stock, undefined);
 });
@@ -168,11 +169,11 @@ test('mode switch drops queued stale clicks and isolates old error messages', as
   await tick();
   f.inventory.setMode('pvps');
   await tick();
-  assert.match(parts(panel).stock.textContent, /持有 5/);
+  assert.match(parts(panel).stock.textContent, /库存 5/);
   pending[0].d.reject(new Error('old mode'));
   await tick();
   assert.equal(pending.length, 1);
-  assert.match(parts(panel).stock.textContent, /持有 5/);
+  assert.match(parts(panel).stock.textContent, /库存 5/);
   assert.equal(parts(panel).status.textContent, '');
 });
 
@@ -204,7 +205,7 @@ test('write failure refreshes without retrying writes; read failure disables con
   assert.equal(p.plus.disabled, false);
   assert.equal(p.minus.disabled, false);
   assert.equal(p.retry.hidden, true);
-  assert.match(p.stock.textContent, /持有 1/);
+  assert.match(p.stock.textContent, /库存 1/);
 });
 
 test('preload uses exact shared contract channels and removes changed listener', async () => {
@@ -256,14 +257,14 @@ test('independent local renderers requery on a matching changed event', async ()
   await tick();
   parts(a).plus.click();
   await tick();
-  assert.match(parts(a).stock.textContent, /持有 1/);
-  assert.match(parts(b).stock.textContent, /持有 1/);
+  assert.match(parts(a).stock.textContent, /库存 1/);
+  assert.match(parts(b).stock.textContent, /库存 1/);
   right.inventory.setMode('pvps');
   await tick();
   parts(a).plus.click();
   await tick();
-  assert.match(parts(a).stock.textContent, /持有 2/);
-  assert.match(parts(b).stock.textContent, /持有 5/);
+  assert.match(parts(a).stock.textContent, /库存 2/);
+  assert.match(parts(b).stock.textContent, /库存 5/);
 });
 
 test('old adjustment failures never set the status of a replacement detail', async () => {
@@ -279,7 +280,7 @@ test('old adjustment failures never set the status of a replacement detail', asy
   await tick();
   operation.reject(new Error('old operation'));
   await tick();
-  assert.match(parts(second).stock.textContent, /持有 0/);
+  assert.match(parts(second).stock.textContent, /库存 0/);
   assert.equal(parts(second).status.textContent, '');
   assert.equal(parts(second).minus.disabled, true);
 });
@@ -349,7 +350,7 @@ test('synthetic DOM click crosses actual sandbox preload and uses only inventory
     { mode: 'pve', itemId: 'collector-item', delta: -1, basis: 'nonFir' },
   ]);
   assert.ok(calls.every(({ channel }) => [contract.IPC_QUEST_INVENTORY_QUEST, contract.IPC_QUEST_INVENTORY_ADJUST].includes(channel)));
-  assert.match(parts(panel).stock.textContent, /合计持有 0/);
+  assert.match(parts(panel).stock.textContent, /库存 0/);
   inventory.dispose();
   assert.equal(subscriptions.size, 0);
 });
@@ -408,11 +409,11 @@ test('actual preload and registered main handlers persist only the sidecar and r
   const panel = ui.create('collector');
   doc.body.append(panel);
   await tick();
-  assert.match(parts(panel).stock.textContent, /合计持有 0/);
+  assert.match(parts(panel).stock.textContent, /库存 0/);
   assert.equal(context.needsOfItem('collector-item', 'pve').inventory.remaining, 1);
   parts(panel).firPlus.click();
   await tick();
-  assert.match(parts(panel).stock.textContent, /合计持有 1/);
+  assert.match(parts(panel).stock.textContent, /库存 1/);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, contract.QUEST_INVENTORY_FILENAME), 'utf8')).byMode.pve['collector-item'], { total: 1, fir: 1 });
   assert.deepEqual(createQuestInventoryStore(dir).read().byMode.pve['collector-item'], { total: 1, fir: 1 });
   assert.equal(refreshes.at(-1).needs.inventory.remaining, 0);
@@ -421,7 +422,7 @@ test('actual preload and registered main handlers persist only the sidecar and r
   parts(panel).plus.click();
   await tick();
   assert.deepEqual(store.read().byMode.pve['collector-item'], { total: 2, fir: 1 });
-  assert.match(parts(panel).stock.textContent, /合计持有 2/);
+  assert.match(parts(panel).stock.textContent, /库存 2/);
   parts(panel).minus.click();
   await tick();
   assert.deepEqual(store.read().byMode.pve['collector-item'], { total: 1, fir: 1 });
@@ -453,14 +454,15 @@ test('filters and steps keyed requirement rows while duplicate item IDs refresh 
   await tick();
   const rows = panel.querySelectorAll('.qi-item');
   assert.equal(rows.length, 3);
-  assert.equal(panel.querySelectorAll('.qi-filters')[0].hidden, true);
+  assert.equal(panel.querySelectorAll('.qi-filters')[0].hidden, false);
+  assert.equal(panel.querySelectorAll('.qi-search')[0].hidden, true);
   const [valid, unsafe] = panel.querySelectorAll('.qi-icon');
   assert.equal(valid.src, 'app://data/item-icons/chip.webp');
   assert.equal(unsafe.hidden, true);
   assert.equal(unsafe.src, undefined);
   valid.dispatch('error');
   assert.equal(valid.hidden, true);
-  assert.match(parts(rows[1]).counts.textContent, /本任务需 ×2/);
+  assert.match(parts(rows[1]).counts.textContent, /需要 ×2/);
   assert.equal(rows[1].querySelectorAll('.qi-fir-badge')[0].hidden, false);
   const [search] = panel.querySelectorAll('.qi-search');
   const [filter] = panel.querySelectorAll('.qi-filter');
@@ -485,7 +487,7 @@ test('filters and steps keyed requirement rows while duplicate item IDs refresh 
   assert.equal(parts(rows[0]).plus, plus);
   assert.deepEqual(rows.map(row => row.hidden), [true, false, true]);
   for (const row of rows.slice(0, 2)) {
-    assert.match(parts(row).stock.textContent, /持有 1/);
+    assert.match(parts(row).stock.textContent, /库存 1/);
     assert.deepEqual(row.querySelectorAll('.qi-stepper-value').map(el => el.textContent), ['0', '1']);
   }
 });
@@ -638,7 +640,7 @@ test('多件物品支持全交和按件上交，首件显示部分进度并保�
   await tick();
   assert.equal(value.value, '1');
   assert.equal(all.indeterminate, true);
-  assert.equal(line.querySelectorAll('.qi-progress')[0].textContent, '已交 1/2');
+  assert.equal(line.querySelectorAll('.qi-progress')[0].textContent, '还缺 1');
   assert.equal(panel.querySelectorAll('.qi-partial-plus')[0], up);
   assert.equal(value.max, '2');
   assert.equal(stepper.querySelectorAll('.qi-partial-total')[0].textContent, '/2');
@@ -665,4 +667,53 @@ test('多件物品支持全交和按件上交，首件显示部分进度并保�
   all.dispatch('change');
   await tick();
   assert.equal(value.value, '0');
+});
+
+test('待收集为默认，同模式物品需求共享筛选并在重开后保留，短清单仍可切回全部', async()=>{
+  const f = await fixture();
+  f.inventory.setMode('pve');
+  const a=f.mount(),b=f.mount('other');
+  await tick();
+  const selector=p=>p.querySelectorAll('.qi-filter')[0];
+  assert.equal(selector(a).value,'collecting');
+  assert.equal(a.querySelectorAll('.qi-filters')[0].hidden,false);
+  selector(a).value='submitted';selector(a).dispatch('change');
+  assert.equal(selector(b).value,'submitted');
+  assert.equal(selector(f.mount()).value,'submitted');
+  f.inventory.setMode('regular');
+  assert.equal(selector(a).value,'collecting');
+  f.inventory.setMode('pve');
+  assert.equal(selector(a).value,'submitted');
+});
+
+test('物品进度筛选支持重新启动，切回时读取另一个窗口改过的筛选', async () => {
+  const data = new Map(), events = new Map();
+  const view = {
+    localStorage: { getItem: key => data.get(key), setItem: (key,value) => data.set(key,value) },
+    addEventListener: (name, fn) => events.set(name, fn),
+    removeEventListener: name => events.delete(name),
+  };
+  const first = await fixture({}, {}, view);
+  first.inventory.setMode('pve');
+  const choose = first.mount().querySelectorAll('.qi-filter')[0];
+  choose.value = 'ready';
+  choose.dispatch('change');
+  first.inventory.dispose();
+  const second = await fixture({}, {}, view);
+  second.inventory.setMode('pve');
+  const select = second.mount().querySelectorAll('.qi-filter')[0];
+  assert.equal(select.value, 'ready');
+  select.dispatch('change');
+  second.inventory.setMode('regular');
+  const key = [...data.keys()][0];
+  data.set(key,'submitted');
+  events.get('storage')({key, newValue:'submitted'});
+  assert.equal(select.value,'collecting');
+  second.inventory.setMode('pve');
+  assert.equal(select.value,'submitted');
+  data.set(key,'all');
+  events.get('storage')({key, newValue:'all'});
+  assert.equal(select.value,'all');
+  second.inventory.dispose();
+  assert.equal(events.size,0);
 });

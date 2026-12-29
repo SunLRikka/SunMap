@@ -37,7 +37,6 @@ const { blockedOnFlea, fleaQuote, fleaListingFee } = globalThis.AquaFleaMarket;
 import { cashOfferSnapshotFor, cashOffersFor, offerMissingUnlocks, selectCashOffer, traderIdFor, unlockContext } from './common/offer-unlocks.js';
 import { RUB_ID, hideoutStock, materialFleaReason, aggregateCollection, collectionProgress, unfinishedLevels, remainingHideoutCost } from './common/library-collection.js';
 
-import { createStashView } from './common/library-stash.js';
 import { createRitualUI } from './common/ritual-ui.js';
 import { fleaSearchTerm, fleaCopyHint } from './common/flea-search.js';
 import { mountHideoutGrid } from './common/hideout-grid.js';
@@ -183,7 +182,6 @@ const TABS = [
   { id: 'ammo', label: '弹药', dumps: ['economy'], ph: '搜索弹药' },
   { id: 'gear', label: '防具', dumps: ['economy'], ph: '搜索防具' },
   { id: 'keys', label: '钥匙', dumps: ['economy'], ph: '搜索钥匙' },
-  { id: 'stash', label: '仓库', dumps: ['economy'], ph: '搜索仓库物品或容器编号' },
   { id: 'collect', label: '收集', dumps: ['economy', 'market'], ph: '搜索物品' },
   { id: 'hideout', label: '藏身处', dumps: ['economy', 'market'], ph: '搜索模块' },
   { id: 'craft', label: '制作', dumps: ['economy', 'market'], ph: '搜索配方' },
@@ -340,7 +338,7 @@ const OFFER_TABS = ['craft', 'barter', 'resale'];
 let taskNamesById = null;
 let mountedPlayerEditor = null;
 
-function collectionTab() { return state.tab === 'stash' || state.tab === 'collect' || state.tab === 'hideout'; }
+function collectionTab() { return state.tab === 'collect' || state.tab === 'hideout'; }
 function collectionOverrides() {
   const mode = state.collection.mode;
   if (!state.collect[mode]) state.collect[mode] = {};
@@ -369,11 +367,6 @@ function collectionStateChanged(st) {
   }
   if (ritualUI.observe(st?.config) && state.tab === 'ritual') render();
   let changed = false;
-  if (st?.config) {
-    const c = st.config;
-    const prefs = JSON.stringify([c.stashSellHints, c.stashSellFirst, c.backpackKeepFood, c.backpackFoodExceptions, c.questFaction, c.questEdition]);
-    if (state.stashPrefs !== prefs) { state.stashPrefs = prefs; if (state.tab === 'stash') changed = true; }
-  }
   if (st?.gameMode && st.gameMode !== state.gameMode) {
     state.gameMode = st.gameMode;
     changed = true;
@@ -502,7 +495,6 @@ let storyItemsPromise, storyItems = new Map(), storyExtras = [];
  * 打开着的详情面板不重画（里面是旧价，重新点一下行就刷新）。
  */
 function invalidatePriceDumps() {
-  if (state.tab === 'stash') state.collectionDirty = true;
   state.data.economy = null;
   state.data.market = null;
   state.loadErr.economy = null;
@@ -845,10 +837,6 @@ function renderTab(tab) {
     case 'barter': renderBarter(); break;
     case 'resale': renderResale(); break;
     case 'player-status': renderPlayerStatus(); break;
-    case 'stash':
-      hideDetail();
-      renderStash(state.collection, state.q, collectionTools('stash', ''));
-      break;
     case 'collect': renderCollect(); break;
     case 'ritual': renderRitual(); break;
     case 'traits': renderTraits(); break;
@@ -1471,10 +1459,18 @@ function keyExtraHtml(info) {
 
   // ---- 商人需求（和"用途"挨着：都是"这把钥匙有什么用"）----
   const needRows = keyNeedRows(info);
-  html += '<h4>商人需求</h4>';
-  if (!needRows.length) {
-    html += '<div class="detail-note">没有商人任务或藏身处需要这把钥匙。</div>';
-  } else {
+  if (info.doors?.length) {
+    html += '<h4>任务开锁</h4><table class="mini-table"><tbody>';
+    for (const task of info.doors) {
+      html += '<tr><td>' + escapeHtml(task.trader) + '</td><td><button type="button" class="key-jump" data-act="map-detail" data-kind="task" data-id="' +
+        escapeHtml(task.questId) + '">' + escapeHtml(task.name) + ' ↗</button></td><td>' + escapeHtml(task.status || '') + '</td></tr>';
+    }
+    html += '</tbody></table>';
+  }
+  if (needRows.length || !info.doors?.length) html += '<h4>商人需求</h4>';
+  if (!needRows.length && !info.doors?.length) {
+    html += '<div class="detail-note">暂无已收录的开锁、上交或藏身处需求。</div>';
+  } else if (needRows.length) {
     html += '<table class="mini-table"><thead><tr><th>商人</th><th>需要什么</th></tr></thead><tbody>';
     for (const r of needRows) html += '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>';
     html += '</tbody></table>';
@@ -2037,8 +2033,6 @@ function inventoryControls(e, basis) {
     '<span>' + countText(n) + '</span><button type="button"' + attrs + ' data-delta="1"' + disabledPlus + ' title="' + basisLabel + ' 增加 1">+</button></span>';
 }
 
-const renderStash = createStashView({ host: $('#list-host'), escapeHtml, itemById, itemIconHtml, wireImages, rub, modeLabel,
-  link: request => collectionAction(() => api.libraryLinkStash(request)) });
 let stashAssetsOpen = false;
 function stashAssetsHtml() {
   const rows = state.collection.stashRows || [];
@@ -2525,7 +2519,6 @@ function switchTab(id) {
   if (state.tab !== id) {
     pendingGoto = null;
     state.tab = id;
-    if (id === 'stash') state.q = $('#q').value = '';
     if (collectionTab()) state.collectionDirty = true;
     state.pages[id] = state.pages[id] || 1;
     // 切页签时详情面板收起：不同页签的选中项不是一回事
@@ -2578,10 +2571,6 @@ function applyGoto(o) {
       const qel = $('#q');
       if (qel) qel.value = '';
     }
-  }
-  if (o.tab === 'stash') {
-    state.collectionDirty = true;
-    if (!o.q) state.q = $('#q').value = '';
   }
   if (o.tab === 'hideout' && typeof o.hideoutModule === 'string') {
     state.filters.hideoutStatus = '';
@@ -2858,7 +2847,7 @@ async function render() {
   }
   try {
     if (collectionTab() && state.collectionDirty) {
-      const snapshot = tab.id === 'stash' ? await api.libraryCollectionState(true) : await api.libraryCollectionState();
+      const snapshot = await api.libraryCollectionState();
       if (seq !== renderSeq) return;
       if (!snapshot || !['regular', 'pve', 'pvps'].includes(snapshot.mode) || !snapshot.inventory || !snapshot.hideoutLevels || !snapshot.taskNeeds) {
         throw new Error('Invalid collection snapshot');

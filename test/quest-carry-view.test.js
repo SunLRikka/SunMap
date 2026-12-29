@@ -161,3 +161,19 @@ test('同图代带按接收人、任务和物品隔离，重连和迟加入回�
   room.caps = [];
   assert.equal(ctx(),null);
 });
+
+test('本机跳过队友目标保留兄弟目标和原始编号，不吞本人同目标，撤销不改队友快照', async () => {
+  const {peerObjectiveMask, routeOwners} = await import('../renderer/common/quest-members.js');
+  const {questObjectiveModel} = await import('../renderer/common/phase6-map-ui.js');
+  const hidden = ['c'], peer={plan:{hidden}}, local=new Set(['a']);
+  const task = {id:'t',objectives:['a','b','c'].map(id=>({id,maps:['m'],text:id}))};
+  const member = id=>({id, options:{checked:new Set(['t']), hiddenObjectives:id==='self'?new Set():peerObjectiveMask(peer,local)}});
+  const members = [member('self'),member('peer')];
+  assert.deepEqual(routeOwners(members,'t','a').map(m=>m.id),['self']);
+  assert.equal(routeOwners(members,'t','b').length,2);
+  const model=()=>questObjectiveModel(task,'m',peerObjectiveMask(peer,local)).entries;
+  assert.deepEqual(model().map(e=>e.index),[1]);
+  local.clear();
+  assert.deepEqual(model().map(e=>e.objective.id),['a','b']);
+  assert.deepEqual(hidden,['c']);
+});

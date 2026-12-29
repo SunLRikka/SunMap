@@ -35,7 +35,9 @@ function sanitizeRouteResume(input, map) {
     ? { group: m.group, x: m.x, z: m.z, ...(coord(m.y) && { y: m.y }) } : null;
   const markers = list(input.markers).map(marker).filter(Boolean).slice(0, 32);
   const direct = marker(input.direct);
+  const peerSkipped = [...new Set(list(input.peerSkipped).filter(id))];
   return { map, target, decisions, skipped: [...new Set(list(input.skipped).filter(id))],
+    ...(peerSkipped.length && { peerSkipped }),
     ...(markers.length && { markers }), ...(direct && { direct }),
     members: members && !members.length ? ['self'] : members,
     start: point(input.start), end: id(input.end) ? input.end : 'auto' };

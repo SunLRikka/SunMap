@@ -184,24 +184,30 @@
         <button type="button" id="quest-focus-clear" class="quest-focus-clear" hidden title="按 Esc 清除任务定位">清除定位 ×</button>
       </div>
       <div class="route-summary" id="route-summary" hidden>
-        <span id="route-terrain" title="灰线表示尚未确认通路，请以游戏现场为准" hidden></span>
         <span id="route-status" role="status"></span>
         <button type="button" id="route-fold" title="收起或展开路线控制栏" aria-expanded="true">折叠</button>
-        <select id="route-mode" title="切换避障折线与仅提供方向" aria-label="顺路路线显示模式"></select>
-        <span id="route-available" hidden></span>
-        <button type="button" id="route-members" aria-label="顺路路线跟踪成员" hidden>我</button>
-        <select id="route-faction" aria-label="撤离点阵营"><option value="pmc">PMC</option><option value="scav">Scav</option></select>
-        <select id="route-end" aria-label="撤离点终点" title="也可点击地图上的撤离点指定终点"><option value="auto">自动选择撤离点</option><option value="none">仅规划任务</option></select>
-        <label title="只规划到自动或手动选择的撤离点"><input type="checkbox" id="route-exit-only"> 不跟踪任务（仅撤离）</label>
-        <button type="button" id="route-clear">清除路线 ×</button>
+        <button type="button" id="route-clear">清除路线</button>
+        <div class="route-facts">
+          <span id="route-metrics" hidden></span>
+          <span id="route-terrain" title="灰线表示尚未确认通路，请以游戏现场为准" hidden></span>
+          <span id="route-available" hidden></span>
+        </div>
+        <div class="route-options">
+          <select id="route-mode" title="切换避障折线与仅提供方向" aria-label="顺路路线显示模式"></select>
+          <button type="button" id="route-members" aria-label="顺路路线跟踪成员" hidden>我</button>
+          <select id="route-faction" aria-label="撤离点阵营"><option value="pmc">PMC</option><option value="scav">Scav</option></select>
+          <select id="route-end" aria-label="撤离点终点" title="也可点击地图上的撤离点指定终点"><option value="auto">自动选择撤离点</option><option value="none">仅规划任务</option></select>
+          <label title="不跟踪任务，只规划到自动或手动选择的撤离点"><input type="checkbox" id="route-exit-only">仅撤离</label>
+        </div>
         <div id="route-markers" hidden></div>
         <div id="route-progress" hidden>
           <button type="button" id="route-entrance" title="仅用于本机的下一站避障折线">设置入口</button>
           <button type="button" id="route-entrance-clear" hidden>清除入口</button>
-          <button type="button" id="route-complete" hidden>完成此目标</button>
+          <button type="button" id="route-complete" hidden>完成目标</button>
+          <button type="button" id="route-inactive" title="本局隐藏队友的当前子目标及其全部刷点，不影响队友进度" hidden>本机跳过目标</button>
           <button type="button" id="route-inspect" title="将当前刷点标为已搜，本局不再规划">已排查</button>
-          <button type="button" id="route-skip">跳过当前点</button>
-          <button type="button" id="route-skip-task">跳过本任务剩余刷点</button>
+          <button type="button" id="route-skip" title="只跳过当前刷点，保留其他位置">跳过此点</button>
+          <button type="button" id="route-skip-task" title="顺路跳过此任务的全部剩余刷点">跳过任务</button>
         </div>
         <button type="button" id="route-reset-stops" hidden>重置排查</button>
       </div>
@@ -905,7 +911,8 @@
             <label class="row"><input type="checkbox" id="set-backpack-task-item" /> 保护任务专用物品</label>
             <label class="row"><input type="checkbox" id="set-backpack-money" /> 保护货币</label>
             <label class="row"><input type="checkbox" id="set-backpack-flea" /> 保护尚未解锁跳蚤购买的物品</label>
-            <label class="row"><input type="checkbox" id="set-backpack-key" /> 保留任务开门钥匙</label>
+            <label class="row"><input type="checkbox" id="set-backpack-key" /> 背包估值提示任务开门钥匙</label>
+            <div class="hint">仓库已有可用钥匙时只标注已有。开锁和上交的需求分开计算。</div>
             <label class="row"><input type="checkbox" id="set-backpack-task" /> 保留任务缺口物品</label>
             <label class="row"><input type="checkbox" id="set-backpack-hideout" /> 保留藏身处缺口物品</label>
             <label class="row"><input type="checkbox" id="set-backpack-warn-low" /> 提示低于单格阈值的物品</label>

@@ -108,19 +108,19 @@ function gridViews(part) {
   const views = [];
   const slot = (item, x, y, cell) => ({ id: item.itemId, x, y,
     w: item.box.cols || Math.round(item.box.w / cell), h: item.box.rows || Math.round(item.box.h / cell),
-    count: item.count, fir: !!item.foundInRaid, uncertain: !!item.quantityUncertain });
+    count: item.count, fir: !!item.foundInRaid, uncertain: !!item.quantityUncertain, ...(item.tag ? { tag: item.tag } : {}) });
   if (part.kind === 'stash' && part.grids.length) {
     const { region, frame } = part.grids[0];
     const top = Math.min(...part.grids.map(g => g.top));
-    const rows = Math.max(...part.grids.map(g => Math.round((g.top - top) / region.cell) + g.region.rows));
     const slots = [...part.slots.values()].map(s => slot(s.item, s.x, Math.round((s.y - top) / region.cell), region.cell));
+    const rows = Math.max(...part.grids.map(g => Math.round((g.top - top) / region.cell) + g.region.rows), ...slots.map(s => s.y + s.h));
     views.push({ kind: 'stash', frame, last: part.grids.at(-1).frame, cols: region.cols, rows, slots });
   }
   for (const { region: r, frame, items } of part.grids) {
     if (r.kind !== 'container') continue;
     const slots = items.filter(({ box: b }) => b.x >= r.x && b.y >= r.y && b.x < r.x + r.w && b.y < r.y + r.h)
       .map(item => slot(item, Math.round((item.box.x - r.x) / r.cell), Math.round((item.box.y - r.y) / r.cell), r.cell));
-    views.push({ kind: r.kind, frame, cols: r.cols, rows: r.rows, slots });
+    views.push({ kind: r.kind, frame, cols: r.cols, rows: r.rows, slots, ...(r.tag ? { tag: r.tag, containerId: r.containerId } : {}) });
   }
   return views;
 }
@@ -137,6 +137,7 @@ function mergeStashResults(results) {
     if (occurrence.quantityUncertain) row.quantityUncertain = true;
     delete row.box;
     delete row.foundInRaid;
+    delete row.tag;
     map.set(row.itemId, row);
   }
   function alignedBox(box, scroll, offset) {
@@ -207,6 +208,11 @@ function mergeStashResults(results) {
           // A badge visible in either overlapping observation confirms the same physical slot.
           component.rows.get(item.itemId).foundInRaidCount += prior.item.count;
           prior.item = { ...prior.item, foundInRaid: true };
+        }
+        // 同一物理格的多张截图只算一处。标签或物品名冲突时整格留给手动关联。
+        if (prior && !prior.tagConflict) {
+          prior.tagConflict = prior.item.itemId !== item.itemId || !!(item.tag && prior.item.tag && item.tag !== prior.item.tag);
+          prior.item = { ...prior.item, tag: prior.tagConflict ? undefined : prior.item.tag || item.tag };
         }
       }
     } else {

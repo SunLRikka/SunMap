@@ -283,3 +283,14 @@ test('已保存的建议排序优先列低价或自留，隐藏列、未确认�
   assert.equal(ids['advice-heading'].hidden,true);
   assert.equal(ids.rows.children[0].children.length,3);
 });
+
+test('背包中已有开锁钥匙保留低价结论和简短的任务用途',()=>{
+  const {ids,render} = setup();
+  render({status:'inventory',threshold:10000,totals:{},rows:[{
+    itemId:'key', name:'钥匙', source:'rig', width:1, height:1, advice:'low',totalPrice:1200,perSlot:1200,
+    requirements:[{kind:'task',text:'开门 · 开锁',ownedKey:'仓库已有'}],
+  }]});
+  const row = ids.rows.children[0];
+  assert.equal(row.dataset.advice,'low');
+  assert.equal(row.children.at(-1).children.at(-1).textContent,'任务开锁 · 仓库已有');
+});

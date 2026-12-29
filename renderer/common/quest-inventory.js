@@ -18,6 +18,29 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
   const panels = new WeakMap();
   const writes = new Map(); // 每个 mode/itemId 的最后一笔操作，保留连击顺序。
   const submissions = new Map();
+  const filtersByMode = new Map();
+  const filterKey = () => 'sunmap.questInventory.progress.' + mode;
+  function savedFilter() {
+    let value = filtersByMode.get(mode);
+    try { value ||= doc.defaultView?.localStorage.getItem(filterKey()); } catch {}
+    return Object.hasOwn(progressLabels, value) ? value : 'collecting';
+  }
+  function changeFilter(value) {
+    if (!Object.hasOwn(progressLabels, value)) return;
+    filtersByMode.set(mode, value);
+    for (const panel of mountedPanels()) {
+      panel.filter.value = value;
+      applyFilters(panel);
+    }
+  }
+  function onStorage(event) {
+    // 另一个窗口可能仍在改刚切走的模式，切回来时重新读取它的选择。
+    if (event.key == null || event.key.startsWith('sunmap.questInventory.progress.')) {
+      filtersByMode.clear();
+      if (event.key == null || event.key === filterKey()) changeFilter(savedFilter());
+    }
+  }
+  doc.defaultView?.addEventListener('storage', onStorage);
 
   function el(tag, cls, text) {
     const node = doc.createElement(tag);
@@ -49,7 +72,7 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
       option.value = value;
       filter.append(option);
     }
-    filter.value = 'all';
+    filter.value = savedFilter();
     filters.append(search, filter);
     const list = el('div', 'qi-list');
     const noMatches = el('p', 'qi-no-matches', '没有符合筛选条件的物品');
@@ -62,7 +85,10 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
       purchases, purchaseTitle, purchaseList, rows: new Map(), request: 0, queued: false };
     retry.addEventListener('click', e => { e.stopPropagation(); readSoon(p); });
     search.addEventListener('input', () => applyFilters(p));
-    filter.addEventListener('change', () => applyFilters(p));
+    filter.addEventListener('change', () => {
+      changeFilter(filter.value);
+      try { doc.defaultView?.localStorage.setItem(filterKey(), filter.value); } catch {}
+    });
     host.append(title, status, retry, filters, list, noMatches, purchases);
     panels.set(host, p);
     reset(p);
@@ -70,6 +96,7 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
   }
 
   function reset(p) {
+    p.filter.value = savedFilter();
     p.rows.clear();
     p.list.replaceChildren();
     p.purchaseList.replaceChildren();
@@ -114,7 +141,9 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
     const firBadge = el('span', 'qi-fir-badge', '带√');
     firBadge.title = '需要战局内找到的物品';
     countLine.append(counts, firBadge, progress);
-    const stock = el('span', 'qi-stock');
+    const stock = el('summary', 'qi-stock');
+    stock.title = '展开调整带勾和不带勾的库存';
+    const editor = el('details', 'qi-editor');
     const controls = el('div', 'qi-controls');
 
     function stepper(basis, label) {
@@ -162,8 +191,8 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
     partial.append(decrement, partialValue, partialTotal, increment);
     const submission = el('div', 'qi-submission');
     submission.append(submitLabel, partial);
-    controls.append(submission);
-    row.append(heading, countLine, stock, controls);
+    editor.append(stock, controls);
+    row.append(heading, countLine, editor, submission);
     const r = { row, name, icon, counts, firBadge, stock, progress, submitLabel, checkbox, partial, partialValue, partialTotal, decrement, increment, item, iconFile: undefined,
       minus: nonFir.minus, plus: nonFir.plus, nonFirValue: nonFir.value,
       firMinus: fir.minus, firPlus: fir.plus, firValue: fir.value };
@@ -201,7 +230,10 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
       r.row.hidden = !searchMatch || (p.filter.value !== 'all' && r.state !== p.filter.value);
       if (!r.row.hidden) visible++;
     }
-    p.filters.hidden = p.rows.size <= 3;
+    p.filters.hidden = !p.rows.size;
+    p.search.hidden = p.rows.size <= 3;
+    p.noMatches.textContent = !query && p.filter.value === 'collecting'
+      ? '没有待收集的物品，切换进度可查看其他物品。' : '没有符合筛选条件的物品';
     p.noMatches.hidden = p.rows.size === 0 || visible > 0;
   }
 
@@ -252,13 +284,14 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
         if (iconFile) r.icon.src = `app://data/item-icons/${iconFile}`;
         else r.icon.removeAttribute('src');
       }
-      r.counts.textContent = `本任务需 ×${item.questCount}`;
+      r.counts.textContent = `需要 ×${item.questCount}`;
       r.firBadge.hidden = !item.firOnly;
-      r.stock.textContent = `合计持有 ${item.total}`;
+      r.stock.textContent = `库存 ${item.total}` + (item.firOnly ? ' · 带勾 ' + item.fir : '');
       const ready = item.ready ?? (item.remaining === 0);
       r.state = item.submitted === true ? 'submitted' : ready ? 'ready' : 'collecting';
-      r.progress.textContent = item.submittedCount > 0 && !item.submitted
-        ? `已交 ${item.submittedCount}/${item.questCount}` : progressLabels[r.state];
+      const gap = item.missingForQuest ?? Math.max(0, item.questCount - (item.submittedCount || 0) -
+        (item.firOnly ? item.fir : item.total));
+      r.progress.textContent = r.state === 'collecting' && gap ? '还缺 ' + gap : progressLabels[r.state];
       r.row.classList.toggle('qi-complete', r.state !== 'collecting');
       r.nonFirValue.textContent = String(item.total - item.fir);
       r.firValue.textContent = String(item.fir);
@@ -272,7 +305,7 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
     if (p.list.children.length !== nodes.length || nodes.some((node, i) => node !== p.list.children[i])) {
       p.list.replaceChildren(...nodes);
     }
-    if (p.rows.size > 3 && rows.size <= 3) { p.search.value = ''; p.filter.value = 'all'; }
+    if (rows.size <= 3) p.search.value = '';
     p.rows = rows;
     p.loaded = true;
     p.readFailed = false;
@@ -439,6 +472,7 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
 
   const unsubscribe = api.onQuestInventoryChanged(changed);
   function dispose() {
+    doc.defaultView?.removeEventListener('storage', onStorage);
     disposed = true;
     generation++;
     unsubscribe();

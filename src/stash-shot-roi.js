@@ -113,9 +113,15 @@ function detectStashRegions({ width, height, pixels, roiMode = 'auto' }) {
 // Locate each fully enclosed item in the grid by testing the divider on the
 // shared edges. The game draws this divider between adjacent occupied slots;
 // it is absent inside a multi-slot item. Empty/unproven cells stay unmatched.
-function detectStashSlots(image, region) {
+function detectStashSlots(image, region, { taggedContainers = false } = {}) {
   const { width, height, pixels } = image;
-  const { x, y, cell, cols, rows, strictEdges } = region;
+  const { x, y, cell, cols, strictEdges } = region;
+  // 滚动停在格线前几像素时，完整箱名和标签仍在。只给仓库标签识别器提供候选，
+  // 不放宽普通物品、背包估价或容器内物品的底边要求。
+  const lastRow = Math.ceil((region.viewBottom - y) / cell);
+  const missing = Math.round(y + lastRow * cell) - region.viewBottom;
+  const nearBottom = taggedContainers && region.kind === 'stash' && !strictEdges && missing > 0 && missing <= cell * .08;
+  const rows = nearBottom ? lastRow : region.rows;
   const color = (xx, yy) => {
     const pos = (yy * width + xx) * 4;
     if (xx < 0 || yy < 0 || xx >= width || yy >= height) return false;
@@ -156,7 +162,9 @@ function detectStashSlots(image, region) {
     while (right < cols && !edge(right, r, true)) right++;
     let bottom = r + 1;
     while (bottom < rows && !edge(c, bottom, false)) bottom++;
-    if ((strictEdges || region.kind === 'stash') && bottom === rows && !edge(c, bottom, false)) continue;
+    const clipped = nearBottom && bottom === rows;
+    if (clipped && (right - c < 2 || bottom - r < 2)) continue;
+    if (!clipped && (strictEdges || region.kind === 'stash') && bottom === rows && !edge(c, bottom, false)) continue;
     let valid = true;
     for (let rr = r; rr < bottom; rr++) {
       if ((strictEdges || c > 0) && !edge(c, rr, true)) valid = false;
@@ -166,15 +174,17 @@ function detectStashSlots(image, region) {
       }
     }
     for (let cc = c; cc < right; cc++) {
-      if (!edge(cc, r, false) || ((strictEdges || bottom < rows || region.kind === 'stash') && !edge(cc, bottom, false))) valid = false;
+      if (!edge(cc, r, false) || (!clipped && (strictEdges || bottom < rows || region.kind === 'stash') && !edge(cc, bottom, false))) valid = false;
     }
     if (!valid) continue;
     for (let rr = r; rr < bottom; rr++) for (let cc = c; cc < right; cc++) seen.add(rr * cols + cc);
     const left = Math.round(x + c * cell), top = Math.round(y + r * cell);
     // The viewport frame can impersonate an item separator at a clipped edge.
     // Never pass a rectangle extending beyond the visible stash to label OCR.
-    if (region.kind === 'stash' && (top < (region.viewTop ?? y) || Math.round(y + bottom * cell) > (region.viewBottom ?? y + region.h))) continue;
-    out.push({ x: left, y: top, w: Math.round(x + right * cell) - left, h: Math.round(y + bottom * cell) - top, cols: right - c, rows: bottom - r });
+    const base = clipped ? region.viewBottom : Math.round(y + bottom * cell);
+    if (region.kind === 'stash' && (top < (region.viewTop ?? y) || base > (region.viewBottom ?? y + region.h))) continue;
+    out.push({ x: left, y: top, w: Math.round(x + right * cell) - left, h: base - top, cols: right - c, rows: bottom - r,
+      ...(clipped ? { needsContainerTag: true } : {}) });
   }
   return out;
 }

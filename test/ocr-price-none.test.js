@@ -292,7 +292,7 @@ test('双用途物品切换显示类别，开门提示不重复计入上交数�
   const popup = loadPopup();
   const payload = { name:'220', needs:{rows:[{kind:'task',category:'plain',opensDoor:true,count:1,text:'化学品 - 1',questId:'q'}]} };
   popup.emit({ ...payload, display:{plain:false} });
-  assert.match(popup.rows(), />钥匙<.*化学品 - 1/);
+  assert.match(popup.rows(), />任务开锁<.*化学品 - 1/);
   assert.doesNotMatch(popup.rows(), /化学品 - 1 ×/);
   popup.emit({ ...payload, display:{plain:false,key:false} });
   assert.doesNotMatch(popup.rows(), /化学品 - 1/);
@@ -324,4 +324,15 @@ test('F3 单独显示队友藏身处，区分已核对缺口和未知库存，�
   popup.emit({...payload,display:{peerHideout:false}});
   assert.match(popup.rows(),/本人仓库/);
   assert.doesNotMatch(popup.rows(),/队友设施/);
+});
+
+test('开锁库存只标明已有，关闭提示后不残留需求，双用途仍提示上交', () => {
+  const popup = loadPopup();
+  const payload = {name:'钥匙',needs:{rows:[{kind:'task',text:'开门任务',questId:'q',category:'key',count:1,
+    doorStatus:{owned:true,label:'仓库已有'}}]}};
+  popup.emit(payload);
+  assert.match(popup.rows(),/任务开锁.*开门任务.*仓库已有/);
+  assert.doesNotMatch(popup.rows(),/建议留|开门任务 ×/);
+  popup.emit({...payload,display:{key:false}});
+  assert.doesNotMatch(popup.rows(),/仓库已有|开门任务/);
 });

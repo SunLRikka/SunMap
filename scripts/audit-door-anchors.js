@@ -9,7 +9,7 @@ const { normalizeQuestMaps } = require('../renderer/common/phase6-map-ui.js');
 const { applyTaskWikiData } = require('../renderer/common/task-wiki-data.js');
 const { taskSpawnKey } = require('../renderer/common/fieldfix-contract.js');
 const { attachEntrances } = require('../renderer/common/door-anchors.js');
-const { optionalObjective } = require('../renderer/common/quest-filter.js');
+const { optionalObjective, mapBringList } = require('../renderer/common/quest-filter.js');
 
 function audit() {
   const root = path.join(__dirname, '../data');
@@ -32,8 +32,25 @@ function audit() {
   return { dump, matched };
 }
 
+// 主进程查价不加载整套地图和场景门。仅导出携带清单补出的门锁，任务本身声明的备选组优先。
+function inferredKeys(dump) {
+  const result = {};
+  const objectives = new Map(dump.tasks.flatMap(t => t.objectives.map(o => [o.id, o])));
+  const { keys } = mapBringList(dump.tasks, null, { allMaps: true, includeObjectives: true, itemName: id => id });
+  for (const { ids, objectiveIds } of keys) {
+    for (const id of objectiveIds) {
+      if (!objectives.get(id)?.requiredKeys?.length) (result[id] ||= []).push(...ids);
+    }
+  }
+  return Object.fromEntries(Object.keys(result).sort().map(id => [id, [...new Set(result[id])].sort()]));
+}
+
 if (require.main === module) {
-  const { matched } = audit();
+  const { matched, dump } = audit();
+  if (process.argv.includes('--write-keys')) {
+    const file = path.join(__dirname, '../data/task-lock-keys.json');
+    require('node:fs').writeFileSync(file, JSON.stringify(inferredKeys(dump), null, 2) + '\n');
+  }
   const doors = Object.values(snapshot.maps).flat();
   const points = [...matched.values()];
   const locks = points.filter(p => p.entrance.source === 'auto-lock');
@@ -42,4 +59,4 @@ if (require.main === module) {
     tasks: new Set(points.map(p => p.task)).size, points: matched.size,
     locks: locks.length, ordinary: matched.size - locks.length }));
 }
-module.exports = { audit };
+module.exports = { audit, inferredKeys };

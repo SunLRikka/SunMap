@@ -428,3 +428,27 @@ test('F3 查询并发、旧请求退出、浮窗关闭、异常都按实际占�
   await ctx.triggerOcrPrice();
   assert.deepEqual(history.slice(-2), [true, false]);
 });
+
+test('F3 与截图背包读取同一模式的开锁库存，不把开锁计为交付缺口', () => {
+  const {ctx} = fixture(true);
+  vm.runInContext(segment('function backpackNeeds(', 'async function locateBackpackGrid'),ctx);
+  const task = ctx.ensureQuestTasks()[0];
+  task.objectives = [{id:'door',type:'visit',requiredKeys:[['key219','key220']]}];
+  ctx.settings.quests.byMode.pvps.checked = [task.id];
+  const stock = ctx.questInventoryStore.read().byMode, owned = {total:1,fir:0};
+  stock.regular.key219 = owned;
+  function check(label) {
+    const f3 = ctx.needsOfItem('key219','pvps'), bag = ctx.backpackNeeds('key219','pvps');
+    assert.equal(f3.rows[0].doorStatus.label,label);
+    assert.deepEqual(f3.rows[0].doorStatus,bag.rows[0].doorStatus);
+    assert.equal(f3.inventory.totalRequired,0);
+  }
+  check('建议留一把');
+  stock.pvps.key220 = owned;
+  check('已有替代钥匙');
+  stock.pvps.key219 = owned;
+  check('仓库已有');
+  ctx.settings.f3Display = {key:false};
+  assert.equal(ctx.needsOfItem('key219','pvps').inventory,undefined);
+  assert.equal(ctx.backpackNeeds('key219','pvps').inventory.total,1);
+});

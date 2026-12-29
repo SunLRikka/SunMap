@@ -98,3 +98,13 @@ test('本图要带的单钥匙和替代钥匙联动，未带时跳过，带上�
     assert.equal(entranceState(entrance, carriedKeys([])).locked, true);
   }
 });
+
+test('查价开锁索引与全图携带清单一致，不用推断覆盖任务已声明的备选组', () => {
+  const table = require('../data/task-lock-keys.json');
+  const {inferredKeys} = require('../scripts/audit-door-anchors');
+  assert.deepEqual(table,inferredKeys(dump));
+  const goals = dump.tasks.flatMap(t => t.objectives);
+  const known = goals.filter(o => table[o.id]);
+  assert.equal(known.length,Object.keys(table).length);
+  assert.ok(known.every(o => !o.requiredKeys?.length && table[o.id].length && !o.optional));
+});

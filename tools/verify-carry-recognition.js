@@ -8,7 +8,7 @@ const { nextFreePort } = require('./verify-all');
 
 async function run() {
   const profile = makeProfile('carry-recognition-', {
-    gameInputSetupDone: true, autoUpdateCheck: false, autoShowMap: false,
+    gameInputSetupDone: true, autoUpdateCheck: false, autoShowMap: false, gameMode:'pve',
     goonAlert: false, minimizeToTray: false, quests: { carryOpen: true, carryOnly: false },
   });
   let app;
@@ -99,22 +99,51 @@ async function run() {
     }
     console.log('PASS 鹰眼跨图目标连续勾选、撤销保留分组展开和滚动位置');
 
+    const dinner = require('../data/holiday-2026.json').dinner;
+    await ev(`window.meal = () => el('#quest-list .quest-row[data-task-id="${dinner.id}"]');
+      window.need = selector => meal()?.querySelector('.quest-inventory '+selector);
+      el('#quest-q').value='圣诞晚餐';el('#quest-q').dispatchEvent(new Event('input'))`);
+    await ready("!!meal()?.querySelector('.quest-row-main')");
+    await ev("meal().querySelector('.quest-row-main').click()");
+    await ready("!!need('.qi-item')");
+    assert.equal(await ev("need('.qi-filter').value"),'collecting');
+    const controls = await ev(`(()=>{const field=need('.qi-partial-value');
+      return [getComputedStyle(field).appearance, need('.qi-editor').open,
+        need('.qi-controls').checkVisibility(), need('.qi-submission').checkVisibility(),
+        need('.qi-progress').textContent]})()`);
+    console.log('物品卡',controls);
+    assert.deepEqual(controls.slice(0,4),['textfield',false,false,true]);
+    assert.match(controls[4], /还缺/);
+    await ev("need('.qi-stock').click()");
+    assert.ok(await ev("need('.qi-controls').getClientRects().length>0"));
+    await ev(`need('.qi-filter').value='all';need('.qi-filter').dispatchEvent(new Event('change'));
+      meal().querySelector('.quest-row-main').click()`);
+    await ready("!need('.qi-filter')");
+    await ev("meal().querySelector('.quest-row-main').click()");
+    await ready("need('.qi-filter')?.value==='all' && !!need('.qi-item')");
+    assert.ok(await ev(`[...meal().querySelectorAll('.qi-item')].every(e=>e.scrollWidth<=e.clientWidth+1)`));
+    console.log('PASS 任务物品默认待收集、记忆筛选、库存按需展开、上交一组加减');
     // 同一次测量中固定任务数与物品数，避免真实数据刷新导致高度断言漂移。
-    const sizes = await ev(`(() => {
+    const sizes = await ev(`(async () => {
+      const {carryPreview} = await import('./common/quest-carry-view.js');
       const panel = el('#quest-panel');
       panel.classList.remove('collapsed');
       panel.style.cssText = 'height:850px;width:530px;bottom:auto';
       const list = el('#quest-list'), body = el('#qcarry-body');
       el('#quest-carry').classList.remove('hidden');
-      body.classList.remove('hidden');
+      body.classList.remove('hidden', 'expanded');
       list.innerHTML = '<div style="height:110px">任务</div>';
-      const items = '<div class="qcarry-row" style="height:50px">钥匙</div>'.repeat(16);
+      const items = '<div class="qcarry-row carry-choice" style="height:50px">钥匙</div>'.repeat(16);
       body.innerHTML = items;
       const measure = () => ({
         list: list.clientHeight, carry: body.clientHeight, space: panel.querySelector('.mascot-space').clientHeight,
         scroll: body.scrollHeight > body.clientHeight,
         fits: el('.quest-foot').getBoundingClientRect().bottom <= panel.getBoundingClientRect().bottom + 1,
       });
+      const expand = el('#qcarry-expand');
+      carryPreview(body, expand);
+      const collapsed = measure();
+      if (!expand.hidden) expand.click();
       const short = measure();
       list.firstChild.style.height = '1200px';
       const long = measure();
@@ -123,9 +152,10 @@ async function run() {
       const narrow = measure();
       panel.classList.add('quest-carry-only');
       const only = measure();
-      return {short, long, narrow, only};
+      return {collapsed, short, long, narrow, only};
     })()`);
     console.log(JSON.stringify(sizes));
+    assert.ok(sizes.collapsed.carry > 0 && sizes.collapsed.carry <= 142 && sizes.collapsed.scroll);
     assert.ok(sizes.short.carry > 320 && !sizes.short.space && sizes.short.scroll);
     assert.ok(sizes.long.list > 100 && sizes.long.carry > 100);
     assert.ok(sizes.narrow.list > 0 && sizes.narrow.carry > 0);

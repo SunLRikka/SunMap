@@ -674,6 +674,24 @@ function makePeer(url) {
     await ev("document.querySelector('#route-clear').click()");
     const downstairs=await guideAt(82.17,15.48,105.24);
     check('转到车库层后直接导航化学品容器',downstairs?.includes('化学品容器') && !downstairs?.includes('楼梯'),downstairs);
+    const localSkip = await ev(`(async () => {
+      const $ = s => document.querySelector(s);
+      const id = ${JSON.stringify(ground.garage)};
+      const count = () => __view.questItems.filter(t => t.id === id).reduce((n,t)=>n+t.spots.length,0);
+      const before = count();
+      const button = $('#route-inactive');
+      const visible = button.getClientRects().length > 0;
+      button.click();
+      const hidden = count() === 0 && !$('#route-reset-stops').hidden;
+      const state = await api.getState();
+      const [obj] = [...__quest.peerSkipped];
+      const local = !!obj && state.routeResume?.peerSkipped?.includes(obj) && !state.questSkipped?.includes(obj)
+        && !state.room.peers.some(p=>p.plan?.hidden?.includes(obj)) && !__quest.completedObjectives.has(obj);
+      $('#route-reset-stops').click();
+      return { visible, before, hidden, local, restored: count() === before && !__quest.peerSkipped.size };
+    })()`);
+    check('本机跳过队友子目标隐藏全部刷点，重置排查可恢复且双方进度不变',
+      localSkip?.visible && localSkip.before > 1 && localSkip.hidden && localSkip.local && localSkip.restored, JSON.stringify(localSkip));
     await ev("document.querySelector('#route-clear').click()");
     peer.send({ t: 'quests', ids: [] });
     await sleep(600);

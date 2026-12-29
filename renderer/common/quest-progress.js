@@ -128,6 +128,12 @@ export function objectiveCount(progress, objective) {
 
 /** 数量和整项勾选共用一份状态，供地图目标与收集面板串行保存，失败时两者一起回退。 */
 export async function saveObjectiveCount(progress, objective, value, persist, prerequisites = []) {
+  const rollback = changeObjectiveCount(progress, objective, value, prerequisites);
+  try { await persist(); }
+  catch (error) { rollback(); throw error; }
+}
+
+function changeObjectiveCount(progress, objective, value, prerequisites = []) {
   const { id, count: total = 1 } = objective;
   const n = typeof value === 'boolean' ? (value ? total : 0) : value;
   if (!id || !Number.isSafeInteger(total) || total < 1 || !Number.isSafeInteger(n) || n < 0 || n > total) {
@@ -144,15 +150,33 @@ export async function saveObjectiveCount(progress, objective, value, persist, pr
   }
   if (n > 0 && n < total) counts.set(id, n);
   else counts.delete(id);
-  try {
-    await persist();
-  } catch (error) {
+  return () => {
     for (const { key, completed, partial } of previous) {
       if (completed) done.add(key);
       else done.delete(key);
       if (partial !== undefined) counts.set(key, partial);
       else counts.delete(key);
     }
-    throw error;
+  };
+}
+
+// 同步、撤销都要核对当前值，旧截图和之后的手动修改不互相覆盖。
+export function submissionUpdates(progress, tasks, matched, rows) {
+  const active = new Set(matched.filter(r => r.status === 'active').map(r => r.id));
+  return (rows || []).flatMap(row => {
+    if (!active.has(row.questId) || progress.done.has(row.questId)) return [];
+    const objective = tasks.get(row.questId)?.objectives.find(o => o.id === row.objectiveId && o.type === 'giveItem');
+    if (!objective || row.total !== (objective.count || 1) || !Number.isSafeInteger(row.count) || row.count > row.total) return [];
+    const before = objectiveCount(progress,objective);
+    return row.count > before ? [{ row, before, objective }] : [];
+  });
+}
+
+export function changeSubmissions(progress, updates, undo = false) {
+  const restore = [];
+  for (const { row, objective, before } of updates) {
+    if (row.skip || objectiveCount(progress,objective) !== (undo ? row.count : before)) continue;
+    restore.push(changeObjectiveCount(progress,objective,undo ? before : row.count));
   }
+  return () => { for (const reset of restore.reverse()) reset(); };
 }

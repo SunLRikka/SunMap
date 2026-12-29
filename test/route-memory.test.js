@@ -17,13 +17,13 @@ const key = JSON.stringify([map, 't1', 'o', 1, null, 2]);
 const route = {
   map, end: 'door:15:8', start: { x: 4, z: 5 }, members: ['self', 'peer:12'],
   target: { mapId: map, taskId: 't1', index: 0, point: { x: 1, y: 0, z: 2 } },
-  decisions: [[key, 'inspect']], skipped: ['t2'],
+  decisions: [[key, 'inspect']], skipped: ['t2'], peerSkipped: ['o2'],
 };
 
 test('顺路记忆只保留本图的必要字段，过滤无效点、其他地图和额外资料', () => {
   const saved = resume.sanitizeRouteResume({ ...route, nickname: 'secret',
     target: { ...route.target, point: { ...route.target.point, imageUrls: ['private'] } },
-    skipped: ['t2', 't2', 3], decisions: [...route.decisions, ['bad', 'skip'],
+    peerSkipped: ['o2', 'o2', '', null, 'x'.repeat(161)], skipped: ['t2', 't2', 3], decisions: [...route.decisions, ['bad', 'skip'],
       [key.replace(map, 'other'), 'skip'], [key, 'arbitrary']] }, map);
   assert.deepEqual(saved, route);
   assert.equal(resume.sanitizeRouteResume(route, 'other'), null);
@@ -102,7 +102,7 @@ function windowModel(saved, player) {
   const s = { questEpoch: 3, mapId: map, raidMapId: map, routeResume: saved };
   const ctx = vm.createContext({ $, state: { questEpoch: 3, cfg: { routeTracking: { enabled: true, exitOnly: true } } },
     BIGMAP: false, lastMainState: s, currentMapId: () => map, selectedQuestTarget: null,
-    quest: { pickRoute: { restore(ids) { members = ids; }, selection: () => members } },
+    quest: { peerSkipped: new Set(), pickRoute: { restore(ids) { members = ids; }, selection: () => members } },
     questLocationKey: () => 'location', syncQuestLocationButtons() {}, isRoutePoint: p => p && Number.isFinite(p.x),
     routePoint: p => p, refreshRouteOptions() {}, renderTaskRoute(save) { if (save) ctx.rememberTaskRoute(); },
     api: { async saveRouteMemory(data) { written.push(data); } }, publishLocalRoute() {},

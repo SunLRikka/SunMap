@@ -148,6 +148,21 @@ async function fixture(t, extractFixtures) {
   return { view, load, flush, down, up, move, key, routeLayer, steps };
 }
 
+test('旧地图图标晚到不能覆盖回跳后的任务视口', async t => {
+  const { view } = await fixture(t, []);
+  let release;
+  view.loadIcons = () => new Promise(resolve => { release = resolve; });
+  const old = view.setMap(map('slow-map'), null);
+  view.loadIcons = async () => {};
+  await view.setMap(map('woods'), null);
+  view.setViewport({ cx: 12, cy: 7, scale: 3, rot: 0 });
+  const focused = view.getViewport();
+  release();
+  await old;
+  assert.equal(view.detail.id, 'woods');
+  assert.deepEqual(view.getViewport(), focused);
+});
+
 test('圣诞树使用独立树形图标，隐藏图例及换图后移除，不绘制个人轨迹', async t => {
   const { view, flush, load } = await fixture(t, []);
   const detail = map('field');
