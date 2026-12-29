@@ -154,9 +154,18 @@ test('主进程接线：设置字段有默认值、会被校验、IPC 提供设�
   assert.match(main, /filterTaskNeeds\(taskNeedsFor\(reqDump, mode, itemId\), doneTaskNames\(mode\)\)/,
     'needsOfItem 没有按已完成任务过滤');
   assert.match(main, /function doneTaskNames\(/, '缺 doneTaskNames');
-  // 已完成任务也按模式取（PVP 做完的在 PVE 里可能还没做）
-  assert.match(main, /const ids = questSlice\(settings, mode\)\.done;/,
-    'doneTaskNames 没按当前模式取已完成任务');
+  // 使用同一份任务目录，实际切换模式并修改「不想做」，验证名字缓存不会串档。
+  const tasks = [{ id:'a', name:'甲' }, { id:'b', name:'乙' }, { id:'c', name:'丙' }];
+  const byMode = { regular:{done:['a']}, pve:{done:['b'], ignored:['c']} };
+  const names = require('node:vm').runInNewContext(
+    'let doneTaskNameCache = null; (' + fnBody(main, 'doneTaskNames') + '\n})',
+    { settings:{quests:{byMode}}, questSlice:require('../src/game-mode').questSlice,
+      currentGameMode:()=> 'regular', ensureQuestTasks:()=>tasks, foldText });
+  assert.deepEqual([...names()], ['甲']);
+  assert.deepEqual([...names('pve')], ['乙','丙']);
+  byMode.pve.ignored = [];
+  assert.deepEqual([...names('pve')], ['乙']);
+  assert.deepEqual([...names()], ['甲']);
   assert.match(main, /ipcMain\.handle\('hideout:facilities'/, '没有给渲染层提供设施清单');
   // 清单要带中文名与最高等级（下拉框按它生成）
   assert.match(main, /function hideoutFacilityList\(/, '缺 hideoutFacilityList');
@@ -169,10 +178,10 @@ test('资料库的钥匙详情也按同一套规则过滤（不能只有浮窗�
   const body = fnBody(main, 'keyInfo');
   assert.ok(body, '找不到 keyInfo');
   // 任务需求：做完的不再提示（需求表只有 regular/pve 两套，PVPS 走 recipeMode，见 src/game-mode.js）
-  assert.match(body, /tasks:\s*reqDump \? filterTaskNeeds\(taskNeedsFor\(reqDump, recipeMode\(mode\), id\), doneTaskNames\(\)\)/,
+  assert.match(body, /tasks:\s*reqDump \? filterTaskNeeds\(taskNeedsFor\(reqDump, recipeMode\(mode\), id\), doneTaskNames\(mode\)\)/,
     'keyInfo 的任务需求没按已完成过滤');
   // 藏身处需求：建到的不再提示，且必须是「先过滤（normalizedName）再翻中文名」
-  assert.match(body, /filterHideoutNeeds\(hideoutNeedsFor\(hideoutNeedIndex, id\), effectiveHideoutLevels\(currentGameMode\(\)\)\)/,
+  assert.match(body, /filterHideoutNeeds\(hideoutNeedsFor\(hideoutNeedIndex, id\), effectiveHideoutLevels\(mode\)\)/,
     'keyInfo 的藏身处需求没按当前模式的设施等级过滤');
   assert.match(body, /\.map\(\(h\) => \(\{ \.\.\.h, module: hideoutName\(h\.module\) \}\)\)/,
     'keyInfo 必须在过滤之后再翻中文名（反了就永远匹配不上）');

@@ -106,7 +106,7 @@ test('主进程接线：OCR 查价索引也折叠', () => {
   // 索引的构建挪到 src/econ-index.js（纯函数，好测），main.js 只负责调用 + 接住结果
   // 2026-11-23 起：建索引在 worker 里（src/econ-worker.js），主进程只接结果
   const worker = read('src/econ-worker.js');
-  assert.match(worker, /const built = buildEconIndex\(dump\);/, 'worker 没走 buildEconIndex');
+  assert.match(worker, /const built = buildEconIndex\(dump, workerData\.storyItems\);/, 'worker 没把经济和剧情物品交给同一个索引');
   assert.match(worker, /built: \{ byText: built\.byText, byId: built\.byId, keyIds: built\.keyIds \}/, 'worker 没把折叠后的索引交出去');
   const idxBlock = main.slice(main.indexOf('function warmEconIndex('), main.indexOf('function findItemsByText'));
   assert.match(idxBlock, /econByText = msg\.built\.byText;/, 'main.js 没接住 worker 的索引');

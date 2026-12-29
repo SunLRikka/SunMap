@@ -147,11 +147,24 @@ test('勾选任务不再整表重建（任务栏不跳）', () => {
   assert.ok(js.includes('function refreshQuestStatLight()'), '没有轻量状态栏更新');
   assert.ok(js.includes('updateQuestGroupCount(row);'), '勾选事件没有调用局部更新');
   assert.ok(js.includes('if (quest.ui.checkedOnly) {'), '「只看已勾选」分支丢了');
-  // 勾选会改变当前筛选的成员时才重建（已接、放弃、失败）。
-  const at = js.indexOf('updateQuestGroupCount(row);');
-  assert.ok(at > 0);
-  const seg = js.slice(Math.max(0, at - 600), at + 400);
-  assert.ok(seg.includes('if (quest.ui.checkedOnly || quest.ui.showIgnored || quest.ui.showFailed) {'), '普通勾选还在无条件重画列表');
+  // 在真实的勾选回调中区分普通勾选和会改变筛选结果的四种情况。
+  const start = js.indexOf("box.addEventListener('change', () => {", js.indexOf('function questRow('));
+  const end = js.indexOf('\n  });', start);
+  assert.ok(start > 0 && end > start);
+  const handler = js.slice(start, end) + '\n  });';
+  for (const key of [null, 'checkedOnly', 'inactiveOnly', 'showIgnored', 'showFailed']) {
+    const calls = [], noop = () => {};
+    const box = { checked:true, addEventListener:(_, fn) => fn() };
+    require('node:vm').runInNewContext(handler, {
+      box, task:{id:'task'}, quest:{ui:key ? {[key]:true} : {}}, prestigeDone:new Set(),
+      row:{classList:{toggle:noop}, querySelector:()=>null}, mine:{}, $:()=>null,
+      setQuestChecked:noop, syncTaskControl:noop, syncQuestLayer:noop, renderQuestCarry:noop,
+      renderLegend:noop, renderMapSelect:noop, saveQuestCfg:async()=>{}, qlScheduleSync:noop,
+      refreshQuests:()=>calls.push('list'), updateQuestGroupCount:()=>calls.push('group'),
+      refreshQuestStatLight:()=>calls.push('stat'),
+    });
+    assert.deepStrictEqual(calls, key ? ['list'] : ['group','stat'], key || '普通勾选只更新分组和状态');
+  }
   assert.ok(!/setQuestChecked\(task\.id, box\.checked\);\s*row\.classList\.toggle\('checked', box\.checked\);\s*refreshQuests\(\);/.test(js),
     '勾选后还是直接 refreshQuests()（会跳）');
 });
