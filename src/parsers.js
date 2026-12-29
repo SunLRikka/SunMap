@@ -132,7 +132,8 @@ function parseLogLine(line) {
   // 4) [Transit] Flag:Common, RaidId:..., Count:0, Locations:factory4_day ->
   const transit = line.match(/\[Transit\][\s\S]*?Locations:\s*([A-Za-z0-9_]+)\s*->\s*([A-Za-z0-9_]+)?/i);
   if (transit) {
-    return { type: transit[2] ? 'transit' : 'transit-status', ts, fromRaidCode: transit[1] };
+    return { type: transit[2] ? 'transit' : 'transit-status', ts, fromRaidCode: transit[1],
+      ...(transit[2] && { toRaidCode: transit[2] }) };
   }
 
   // 5) 匹配 / 进图阶段（战局提示音只认这几行，见 src/raid-alerts.js）

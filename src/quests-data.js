@@ -95,7 +95,7 @@ function summary() {
  * @returns {{applied:number, skipped:number, total:number}}
  */
 const { anyItemGroup } = require('./item-demand');
-const { currentQuest } = require('./quest-corrections');
+const { currentQuest, sameRaidRule } = require('./quest-corrections');
 const { restrictions, profileKey, allowed } = require('./quest-profile');
 
 function applyQuestsOverlay(dump, dataDir) {
@@ -218,6 +218,8 @@ function applyQuestWikiMetadata(dump, dataDir) {
       }
     }
     Object.assign(task, restrictions[task.id]);
+    const rule = sameRaidRule(task);
+    if (rule) task.sameRaid = rule;
     for (const objective of task.objectives || []) {
       // 森林 ZB-014 的可选判定区上游重复叠加了中心坐标。只修正这份异常轮廓，保留实际地堡中心。
       if (objective.id === '5a3fbe3a86f77414422e0d9b') {

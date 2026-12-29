@@ -9,6 +9,23 @@ function currentQuest(task) {
   return task?.id !== retiredSanitary;
 }
 
+// 「同事」的同局限制只写在中文 Wiki 攻略中。其余以明确标注同场的目标为准，
+// 不能把普通的“幸存撤离”或允许跨局的“一命完成”一概当作换局重置。
+function sameRaidRule(task) {
+  const colleagues = task.id === '5edab736cc183c769d778bc2';
+  const goals = (task.objectives || []).filter(o => !o.optional && o.id);
+  if (!goals.length || (!colleagues && !goals.some(o =>
+    /单局内|同场战局|单场战局|单次战局|同一场战斗中完成/.test(o.text)))) return null;
+  const transfer = goals.some(o => /使用转移功能/.test(o.text));
+  const exit = goals.find(o => (o.type === 'extract' && !/转移/.test(o.text)) || /撤离点离开实验室/.test(o.text));
+  let hint = '同一局内完成所有必选目标，未完成的进度换局重置。';
+  if (colleagues) hint = '同一局内到齐疗养院、码头和别墅，顺序不限，最后须幸存撤离。';
+  else if (task.id === '66aa58245ab22944110db6e9') hint = '同一局内侦察并转移到塔科夫街区，再从街区幸存撤离或继续转移。';
+  else if (transfer) hint = '同一局内按任务要求转移，过图保留进度，重新开局后重置未完成的进度。';
+  else if (exit) hint = '同一局内完成必选目标后，按要求撤离。未完成的进度换局重置。';
+  return { transfer, exitId: exit?.id, hint };
+}
+
 function correctTaskNeeds(dump) {
   for (const mode of Object.values(dump.modes || {})) {
     const rows = mode[gasAnalyzer];
@@ -20,4 +37,4 @@ function correctTaskNeeds(dump) {
   return dump;
 }
 
-module.exports = { currentQuest, correctTaskNeeds };
+module.exports = { currentQuest, correctTaskNeeds, sameRaidRule };

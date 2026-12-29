@@ -48,6 +48,7 @@ export function progressOf(questsCfg, mode) {
     conflictFailed: new Set(arr(raw.conflictFailed)),
     ignored, failed,
     completedObjectives: new Set(arr(raw.completedObjectives)),
+    raidProgressAt: Number.isFinite(raw.raidProgressAt) ? raw.raidProgressAt : 0,
     pausedObjectives: new Set(arr(raw.pausedObjectives).filter(id => typeof id === 'string' && id)),
     objectiveSubmittedCounts: new Map(Object.entries(raw.objectiveSubmittedCounts || {})
       .filter(([id, count]) => id && Number.isSafeInteger(count) && count > 0)),
@@ -72,6 +73,7 @@ export function serializeByMode(byMode) {
     if (p.failed?.size) out[m].failed = arr(p.failed);
     if (p.pausedObjectives?.size) out[m].pausedObjectives = arr(p.pausedObjectives);
     if (p.conflictFailed?.size) out[m].conflictFailed = arr(p.conflictFailed);
+    if (p.raidProgressAt) out[m].raidProgressAt = p.raidProgressAt;
     if (p.objectiveSubmittedCounts?.size) {
       out[m].objectiveSubmittedCounts = Object.fromEntries(p.objectiveSubmittedCounts);
     }
@@ -126,11 +128,44 @@ export function objectiveCount(progress, objective) {
   return Number.isSafeInteger(n) && n > 0 && n < count ? n : 0;
 }
 
+export function raidExitBlocked(task, id, completed) {
+  return !!id && task?.sameRaid?.exitId === id && task.objectives.some(o =>
+    o.id && !o.optional && o.id !== id && !completed.has(o.id));
+}
+
+// 进度晚于日志时是重连或回放。已完成的整组、已交付任务和其他模式一律保留。
+export function resetIncompleteRaidGoals(progress, tasks, boundary) {
+  if (!progress || !Number.isFinite(boundary?.at) || boundary.at <= progress.raidProgressAt) return false;
+  let changed = false;
+  for (const task of tasks) {
+    if (!task.sameRaid || progress.done.has(task.id) || (boundary.keepTransfers && task.sameRaid.transfer)) continue;
+    const required = task.objectives.filter(o => !o.optional && o.id);
+    if (required.every(o => progress.completedObjectives.has(o.id))) continue;
+    for (const o of task.objectives) {
+      if (o.optional && !/同场战局/.test(o.text)) continue;
+      changed = progress.completedObjectives.delete(o.id) || changed;
+      changed = progress.objectiveSubmittedCounts.delete(o.id) || changed;
+    }
+  }
+  return changed;
+}
+
 /** 数量和整项勾选共用一份状态，供地图目标与收集面板串行保存，失败时两者一起回退。 */
-export async function saveObjectiveCount(progress, objective, value, persist, prerequisites = []) {
+export async function saveObjectiveCount(progress, objective, value, persist, prerequisites = [], task) {
+  const exit = task?.sameRaid?.exitId;
+  const oldTime = progress.raidProgressAt;
+  if (value && raidExitBlocked(task, objective.id, progress.completedObjectives)) throw new Error('请先在本局完成撤离前的目标');
   const rollback = changeObjectiveCount(progress, objective, value, prerequisites);
+  if (task?.sameRaid) progress.raidProgressAt = Date.now();
+  const undoExit = exit && progress.completedObjectives.has(exit) && raidExitBlocked(task, exit, progress.completedObjectives);
+  if (undoExit) progress.completedObjectives.delete(exit);
   try { await persist(); }
-  catch (error) { rollback(); throw error; }
+  catch (error) {
+    rollback();
+    if (task?.sameRaid) progress.raidProgressAt = oldTime;
+    if (undoExit) progress.completedObjectives.add(exit);
+    throw error;
+  }
 }
 
 function changeObjectiveCount(progress, objective, value, prerequisites = []) {

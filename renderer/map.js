@@ -63,7 +63,7 @@ import { burstFireworks, centerOf } from './common/fireworks.js';
 import './common/prestige-tasks.js';
 import { createPrestigePanel } from './common/prestige-panel.js';
 import { mountOperations, operationReview, canApplyTasks } from './common/operation-tasks.js';
-import { QUEST_MODES, normMode, loadProgressByMode, serializeByMode, reconcileQuestConflicts, objectiveCount, saveObjectiveCount, submissionUpdates, changeSubmissions } from './common/quest-progress.js';
+import { QUEST_MODES, normMode, loadProgressByMode, serializeByMode, reconcileQuestConflicts, objectiveCount, saveObjectiveCount, submissionUpdates, changeSubmissions, raidExitBlocked, resetIncompleteRaidGoals } from './common/quest-progress.js';
 import { blockedQuestObjectives, pendingQuestItemPickups, questItemPickupMaps } from './common/quest-item-dependencies.mjs';
 import { taskBlockedOnMap, squadFilterReset } from './common/quest-filter.js';
 import { createQuestInventory } from './common/quest-inventory.js';
@@ -3404,7 +3404,8 @@ async function applyMainState(s) {
     applyQuestLogProgress(s.questLogProgress);
     if (!BIGMAP && quest.ui?.logSync !== false) prestigePanel.suggest(s.questLogProgress);
   }
-  if (resetCurrentQuests || prestigeDoneChanged || progressChanged) {
+  const raidProgressChanged = currentSnapshot() && applyQuestRaidBoundary(s.questRaidBoundary);
+  if (resetCurrentQuests || prestigeDoneChanged || progressChanged || raidProgressChanged) {
     refreshQuests();
     refreshQuestCardForMap(true);
     questInventory.refresh();
@@ -4972,7 +4973,9 @@ function applyQuestProgress(mode) {
 function resetQuestProgress(info) {
   const progress = quest.byMode?.[info.mode];
   if (!progress) return false;
-  for (const collection of Object.values(progress)) collection.clear();
+  for (const collection of Object.values(progress)) collection.clear?.();
+  progress.raidProgressAt = 0;
+  delete progress.lastBoundary;
   if (info.mode !== quest.progressMode) return false;
   quest.hiddenObjectives.clear();
   quest.peerSkipped.clear();
@@ -5399,6 +5402,7 @@ function initQuests() {
   // 后台预取（不阻塞首屏）
   ensureQuestData().then(() => {
     if (state.questLogProgress) applyQuestLogProgress(state.questLogProgress);
+    applyQuestRaidBoundary(lastMainState?.questRaidBoundary);
     refreshQuests();
   }).catch(() => refreshQuests());
   ensureGuideData().then(() => { if (quest.dump) refreshQuests({ listOnly: true }); });
@@ -9193,6 +9197,18 @@ function saveQuestCfg(immediate = false) {
 
 let questItemSubmission = Promise.resolve();
 
+function applyQuestRaidBoundary(boundary) {
+  if (BIGMAP || !quest.dump || !boundary || boundary.mode !== quest.progressMode) return false;
+  const progress = quest.byMode[boundary.mode];
+  if (!Number.isFinite(boundary.at) || boundary.at < (progress.lastBoundary?.at || 0) ||
+      (boundary.at === progress.lastBoundary?.at && (!progress.lastBoundary.keepTransfers || boundary.keepTransfers))) return false;
+  progress.lastBoundary = boundary;
+  if (!resetIncompleteRaidGoals(progress, quest.dump.tasks, boundary)) return false;
+  saveQuestCfg();
+  for (const panel of document.querySelectorAll('.quest-objectives')) panel.refreshGroups?.();
+  return true;
+}
+
 // 收集面板只允许已接任务上交。目标详情也能为尚未勾选的任务手记进度。
 function setQuestItemSubmitted(questId, objectiveId, value, manual = false, single = false) {
   if (manual && blockPrestigeTask(questId)) return Promise.resolve();
@@ -9207,7 +9223,7 @@ function setQuestItemSubmitted(questId, objectiveId, value, manual = false, sing
     if (!objective) throw new Error('任务目标已变化');
     const pickups = manual && !single ? pendingQuestItemPickups(task, objectiveId, progress.completedObjectives) : [];
     const wasComplete = progress.completedObjectives.has(objectiveId);
-    await saveObjectiveCount(progress, objective, value, () => saveQuestCfg(true), pickups);
+    await saveObjectiveCount(progress, objective, value, () => saveQuestCfg(true), pickups, task);
     if (quest.completedObjectives !== progress.completedObjectives) return;
     if (epoch === state.questEpoch && quest.completedObjectives.has(objectiveId)) {
       let planChanged = false;
@@ -10962,7 +10978,14 @@ function questObjectives(task, mapId, focus = null) {
   }
   const list = document.createElement('div');
   list.className = 'quest-obj-list';
-  panel.append(toolbar, list);
+  panel.append(toolbar);
+  if (task.sameRaid) {
+    const note = document.createElement('small');
+    note.className = 'quest-obj-prerequisite';
+    note.textContent = task.sameRaid.hint;
+    panel.append(note);
+  }
+  panel.append(list);
   const peerMask = quest.ui.peerCheckedOnly && quest.peerIdx?.ids.has(task.id) ? peerHiddenFor(task.id) : null;
   const complete = entry => peerMask ? peerMask.has(entry.objective.id) : questLine.done?.has(task.id) || quest.completedObjectives?.has(entry.objective.id);
   const groupNodes = [];
@@ -11038,10 +11061,14 @@ function questObjectives(task, mapId, focus = null) {
       doneBox.className = 'quest-obj-complete';
       doneBox.checked = quest.completedObjectives?.has(o.id) || false;
       doneBox.title = '保存到当前模式的任务进度，可取消';
+      if (task.sameRaid && !doneBox.checked) {
+        doneBox.disabled = raidExitBlocked(task, o.id, quest.completedObjectives);
+        doneBox.title = doneBox.disabled ? '请先在本局完成其他必选目标' : task.sameRaid.hint;
+      }
       const label = document.createElement('label');
       label.className = 'quest-obj-complete-label';
       const completeText = document.createElement('span');
-      completeText.textContent = '已完成';
+      completeText.textContent = task.sameRaid && !o.optional ? '本局完成' : '已完成';
       label.append(doneBox, completeText);
       let input;
       const submit = async value => {

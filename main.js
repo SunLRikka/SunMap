@@ -4667,6 +4667,7 @@ function resumeRaidPlan(identity, ts) {
   } else if (questPlan || state.raidRoleOverride || state.routeResume) rememberRaidPlan();
 }
 let ocrOnlyRaid = false;
+let questTransit = null;
 let raidPreflightReady = false;
 const raidPreflight = require('./src/raid-preflight').createRaidPreflight();
 const raidContinuity = require('./src/raid-continuity').createRaidContinuity();
@@ -4725,6 +4726,21 @@ setInterval(() => {
 }, 1000).unref();
 
 function applyRaidLogEvent(ev) {
+  // 切换查看的地图、开关房间也会换 questEpoch，不能把这些操作当成死亡或新战局。
+  // 只接受连续性检查后的进场/回菜单事件。跨图任务可能先看到回菜单，后收到转移确认。
+  if (ev.type === 'transit') {
+    questTransit = { at: ev.ts, mapId: mapsData.getByRaidCode(ev.toRaidCode)?.id, mode: state.gameMode };
+  }
+  const starting = !countdownSeen && (ev.type === 'game-spawned' || ev.type === 'game-started');
+  const returning = ev.type === 'profile-selected' && raidSeen;
+  if ((starting || returning) && Number.isFinite(ev.ts)) {
+    // 取消转移后另开一局时，不能把上一局的部分进度带到其他地图或模式。
+    const transferring = questTransit != null && questTransit.mode === state.gameMode &&
+      ev.ts >= questTransit.at && ev.ts - questTransit.at < 15 * 60000 &&
+      (!questTransit.mapId || state.raidMapId === questTransit.mapId);
+    state.questRaidBoundary = { at: ev.ts, mode: state.gameMode, keepTransfers: returning || transferring };
+    if (starting) questTransit = null;
+  }
   if (['profile-selected', 'matching-start', 'matching-completed'].includes(ev.type)) raidPreflightReady = false;
   if (ev.type === 'game-started' && state.raidMapId) {
     const at = ev.ts || Date.now();

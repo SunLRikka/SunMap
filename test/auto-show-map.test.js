@@ -47,6 +47,7 @@ test('1.4 空组号仍能及时开图，转移在读档后重新开图，退出�
   const transfer = parse('Transit reconnect status:MatchWait raidMode:Online location:Shoreline settingsLocal:False');
   assert.equal(transfer.type, 'transit');
   assert.equal(transfer.toRaidCode, 'Shoreline');
+  assert.equal(parse('[Transit] Locations: Lighthouse -> Shoreline').toRaidCode, 'Shoreline');
   assert.equal(s.feed(transfer), 'show');
   assert.equal(s.feed(parse('CompleteSelectedProfile')), 'minimize');
   assert.equal(parse('[Transit] Count:1, EventPlayer:False'), null);
