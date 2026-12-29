@@ -1537,17 +1537,30 @@ function openSettings() {
   $('#f3-order').value = f3.order || 'default';
   $('#f3-order').onchange = e => { f3.order = e.target.value; api.setConfig({ f3Display: f3 }); };
   $('#f3-primary').value = f3.primary;
-  $('#f3-primary').onchange = e => { f3.primary = e.target.value; api.setConfig({ f3Display: f3 }); };
+  let ritualBox;
+  $('#f3-primary').onchange = e => {
+    f3.primary = e.target.value;
+    if (f3.primary === 'ritual') ritualBox.checked = f3.ritual = true;
+    api.setConfig({ f3Display: f3 });
+  };
   $('#f3-fields').replaceChildren(...Object.entries({
-    avg24:'24h 均价', change:'涨跌幅', flea:'最新跳蚤价', reference:'参考买卖价与报价数', sell:'商人收购价', buy:'商人售价', conversion:'转换提示',
+    avg24:'24h 均价', change:'涨跌幅', flea:'最新跳蚤价', reference:'参考买卖价与报价数', sell:'商人收购价', buy:'商人售价', ritual:'仪式圈基准价', conversion:'转换提示',
     inventory:'个人库存与缺口', personal:'本人任务需求', peers:'队友已接任务需求', peerHideout:'队友藏身处需求',
     level:'跳蚤等级', hideout:'本人藏身处需求', fir:'指定带√', plain:'指定不带√', pool:'任意候选', easyFir:'低难度任意带√（食物、饮品、医疗）', key:'开门钥匙',
   }).map(([key, text]) => {
     const label = document.createElement('label');
     const box = document.createElement('input');
     box.type = 'checkbox';
-    box.checked = key === 'peers' || key === 'peerHideout' ? f3[key] === true : f3[key] !== false;
-    box.onchange = () => { f3[key] = box.checked; api.setConfig({ f3Display: f3 }); };
+    box.checked = ['peers', 'peerHideout', 'ritual'].includes(key) ? f3[key] === true : f3[key] !== false;
+    if (key === 'ritual') ritualBox = box;
+    box.onchange = () => {
+      f3[key] = box.checked;
+      if (key === 'ritual' && !box.checked && key === f3.primary) {
+        f3.primary = ['avg24', 'flea'].find(field => f3[field] !== false) || 'bag';
+        $('#f3-primary').value = f3.primary;
+      }
+      api.setConfig({ f3Display: f3 });
+    };
     label.append(box, text + ' ');
     return label;
   }));
@@ -11198,39 +11211,43 @@ function questBringHtml(bring) {
 
 // 同一次展开可能同时生成侧栏、攻略和底栏。按物品 ID 合并查询，避免每行一次 IPC。
 const pendingCarryHints = new Map();
-function carryHint(parent, id, notify) {
+function carryHint(parent, ids, notify, hidden = false) {
   const el = document.createElement('small');
   el.className = 'carry-flea';
   parent.append(el);
-  if (typeof notify === 'function') { el.hidden = true; el.notify = notify; }
-  pendingCarryHints.set(el, id);
+  el.hidden = hidden;
+  pendingCarryHints.set(el, { ids, notify });
   if (pendingCarryHints.size > 1) return;
   queueMicrotask(async () => {
     const rows = [...pendingCarryHints];
     pendingCarryHints.clear();
     const mode = normMode(state.gameMode);
     const level = state.cfg.playerStatusByMode?.[mode]?.pmcLevel;
-    const access = await api.keyFlea([...new Set(rows.map(([, id]) => id))], mode).catch(() => ({}));
-    for (const [el, id] of rows) {
+    const access = await api.keyFlea([...new Set(rows.flatMap(([, row]) => row.ids))], mode).catch(() => ({}));
+    for (const [el, { ids, notify }] of rows) {
       if (!el.isConnected) continue;
+      const id = ids[0];
       el.textContent = carryFleaLabel(access[id]);
       el.title = keyFleaHint(access[id], level);
       const locked = Boolean(access[id]?.protect || access[id]?.blocked);
       el.classList.toggle('locked', locked);
-      el.notify?.(locked ? el.title : el.textContent, locked);
+      notify?.(locked ? el.title : el.textContent, locked, ids.map(id => access[id]?.short));
     }
   });
 }
 
 function carryTools(parent, id, name) {
-  carryHint(parent, id);
-  if (!quest.dump?.items?.[id]) return;
+  if (!quest.dump?.items?.[id]) return carryHint(parent, [id]);
   const copy = document.createElement('button');
   copy.type = 'button';
   copy.className = 'carry-copy';
   copy.textContent = '复制';
-  const term = fleaSearchTerm({ name });
+  let term = fleaSearchTerm({ name });
   copy.title = fleaCopyHint(term);
+  carryHint(parent, [id], (_text, _locked, [short]) => {
+    term = fleaSearchTerm({ name, short });
+    copy.title = fleaCopyHint(term);
+  });
   copy.setAttribute('aria-label', '复制 ' + name);
   copy.onclick = async event => {
     event.stopPropagation();

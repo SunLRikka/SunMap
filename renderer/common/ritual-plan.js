@@ -66,16 +66,23 @@
     return [...presets.values()];
   }
 
+  const validPrice = n => Number.isSafeInteger(n) && n > 0;
+
+  // F3 也用于挑选已经捡到的物品。能否在跳蚤买到只影响配单，不影响普通献祭。
+  function ritualValue(item, mode) {
+    const reason = exclusionReason(item);
+    const base = Number(item.p?.[mode]?.base);
+    return { base: !reason && validPrice(base) ? base : null, reason };
+  }
+
   function quote(item, mode, pmcLevel) {
     if (!item) return { reason: '物品资料已缺失' };
     const record = item.p?.[mode];
-    const base = Number(record?.base);
-    const validPrice = n => Number.isSafeInteger(n) && n > 0;
+    const { base, reason } = ritualValue(item, mode);
     const cost = [record?.avg, record?.last].find(validPrice);
     const minFlea = item.minFlea;
     const row = { id: item.id, name: item.name || item.nameEn || item.id, icon: item.icon, base, cost,
       offers: record?.offers ?? null };
-    const reason = exclusionReason(item);
     if (reason) return { ...row, base: 0, incompatible: true, reason };
     if (noSixHourReward.has(item.id)) row.noSixHourReward = true;
     if (mode !== 'pvps' && (!Number.isInteger(minFlea) || minFlea < 0)) return { ...row, reason: '跳蚤解锁等级未知' };
@@ -150,5 +157,5 @@
     return summarize([...plan.values()].sort((a, b) => b.cost * b.count - a.cost * a.count), threshold);
   }
 
-  return { ordinary, sixHourRewards, exclusionReason, MAX_ITEMS, normalizeLimit, normalizeThreshold, normalizeRitualPresets, planRitual, priceRitualPreset };
+  return { ordinary, sixHourRewards, exclusionReason, ritualValue, MAX_ITEMS, normalizeLimit, normalizeThreshold, normalizeRitualPresets, planRitual, priceRitualPreset };
 });

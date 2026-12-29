@@ -14,6 +14,49 @@ async function drag(ws, selector, dx, dy, fraction = .5) {
   await sleep(100);
 }
 
+async function checkRitualPrice(ev, ready) {
+  const box = "[...el('#f3-fields').children].find(l=>l.textContent.includes('仪式圈基准价')).querySelector('input')";
+  const config = "api.getConfig().then(c=>c.f3Display)";
+  assert.equal(await ev(box + '.checked'), false);
+  // 在隔离实例里用真实浮窗模板和本地价格，替换 OCR 事件源，不触发屏幕识别。
+  const html = await ev("fetch('app://renderer/ocr-price.html').then(r=>r.text())");
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const item = require('../data/economy-dump.json').items.find(i => i.short === 'ComTac 2');
+  const ritual = require('../renderer/common/ritual-plan').ritualValue(item, 'pve');
+  const inspect = async () => {
+    const data = { name: item.name, mode: 'pve', match: { ritual, avg24: 12345 }, display: await ev(config) };
+    return ev(`(() => {
+      const frame = document.createElement('iframe');
+      frame.width = 360;
+      document.body.append(frame);
+      try {
+        const document = frame.contentDocument;
+        document.documentElement.innerHTML = ${JSON.stringify(html)};
+        const window = {api: {onOcrResult: fn => fn(${JSON.stringify(data)})}};
+        ${script}
+        const line = document.querySelector('#rows .ritual');
+        return line && [line.textContent, line.matches('.primary:first-child'), line.scrollWidth <= line.clientWidth];
+      } finally { frame.remove(); }
+    })()`);
+  };
+  const expected = '仪式圈基准价₽ ' + item.p.pve.base.toLocaleString('en-US');
+  assert.equal(await inspect(), null);
+  await ev(box + '.click()');
+  await ready(config + '.then(d=>d.ritual===true)');
+  assert.deepEqual(await inspect(), [expected, false, true]);
+  await ev("el('#settings-dialog').close();el('#btn-settings').click();page('value')");
+  await ready(box + '.checked');
+  await ev(box + '.click()');
+  await ready(config + '.then(d=>d.ritual===false)');
+  await ev("el('#f3-primary').value='ritual';el('#f3-primary').dispatchEvent(new Event('change'))");
+  await ready(config + ".then(d=>d.ritual && d.primary==='ritual')");
+  assert.deepEqual(await inspect(), [expected, true, true]);
+  await ev(box + '.click()');
+  await ready(config + ".then(d=>!d.ritual && d.primary==='avg24')");
+  assert.equal(await inspect(), null);
+  console.log('PASS F3 仪式圈基准价默认关闭、单独显示、回读、主价与关闭恢复');
+}
+
 async function run() {
   const profile = makeProfile('settings-preview-', {
     gameInputSetupDone:true, autoUpdateCheck:false, autoShowMap:false, miniVisible:false,
@@ -134,6 +177,7 @@ async function run() {
     assert.equal(await ev("el('#set-stash-sell-first').checked"), false);
     assert.equal(await ev('api.getConfig().then(c=>c.miniVisible)'),false);
     await cdp(ws,[['Emulation.clearDeviceMetricsOverride',{}]]);
+    await checkRitualPrice(ev, ready);
     const groups = await ev("(async()=>{const {groupScanRows}=await import('./common/scan-changes.js');" +
       "const panel=document.createElement('div');panel.innerHTML='<div id=\"stash-shot-rows\"></div><div id=\"stash-shot-status\"></div><details id=\"stash-shot-unresolved\"><summary></summary><pre></pre></details>';" +
       "const ui=AquaStashShotUI.wire({panel,groupScanRows,getMode:()=> 'pve'});" +
@@ -158,20 +202,28 @@ async function run() {
       await lib("document.querySelectorAll('.ritual-tiers button')[" + index + "].click()");
       assert.deepEqual(await read(), [value,value]);
     }
-    const headset = require('../data/economy-dump.json').items.find(i => i.short === 'ComTac 2');
-    await ev("api.openLibrary({tab:'items',id:" + JSON.stringify(headset.id) + "})");
-    assert.ok(await waitFor(()=>lib("document.querySelector('#detail .copy-name')?.dataset.name?.includes('ComTac 2')"), 10000));
-    const copied = await lib(`(async()=>{
-      const copies = [], el = document.querySelector('#detail .copy-name');
-      Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>copies.push(text)}});
-      try {
-        el.click();
-        el.dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}));
-        return copies;
-      } finally { delete navigator.clipboard; }
-    })()`);
-    assert.deepEqual(copied,['ComTac 2',headset.name]);
-    console.log('PASS 仪式圈实拖后重绘、件数与预设切换、耳机搜索词和 Shift 全名复制', dragged);
+    const items = require('../data/economy-dump.json').items;
+    for (const [name, term] of [
+      ['Peltor ComTac 2 耳机（橄榄绿）', 'ComTac 2/橄榄绿'],
+      ['Peltor ComTac VI 耳机（黑色）', 'ComTac VI/黑色'],
+      ['TW EXFIL Peltor ComTac VI 耳机（黑色）', 'TW/ComTac VI/黑色'],
+      ['显示卡', '显示卡'], ['电钻', '电钻/'],
+    ]) {
+      const item = items.find(i => i.name === name);
+      await ev("api.openLibrary({tab:'items',id:" + JSON.stringify(item.id) + "})");
+      assert.ok(await waitFor(()=>lib("document.querySelector('#detail .copy-name')?.dataset.name===" + JSON.stringify(name)), 10000), name);
+      const copied = await lib(`(() => {
+        const copies = [], el = document.querySelector('#detail .copy-name');
+        Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>copies.push(text)}});
+        try {
+          el.click();
+          el.dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}));
+          return copies;
+        } finally { delete navigator.clipboard; }
+      })()`);
+      assert.deepEqual(copied,[term,name]);
+    }
+    console.log('PASS 仪式圈实拖后重绘、件数与预设切换、型号配色、短名补位和 Shift 全名复制', dragged);
     console.log('PASS 现场拖动与缩放、预设保存和取消、雷达五种位置、健康提示、估值与吃喝例外、仓库分组及设置回读');
   } finally {
     if (app?.alive) { app.kill(); await sleep(1000); }

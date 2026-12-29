@@ -156,7 +156,7 @@ const { TRADER_IDS, normalizePlayerStatus, mergePlayerStatusReview } = require('
 const { recognizeTraderStatusCrops } = require('./src/trader-status-ocr');
 const { prepareOcrFrame, centerOcrFrame, prepareTraderOcrFrame, mapOcrBox } = require('./src/ocr-frame');
 const { traderName: resolveTraderName, readNameSchemes } = require('./renderer/common/display-names');
-const { normalizeRitualPresets } = require('./renderer/common/ritual-plan');
+const { normalizeRitualPresets, ritualValue } = require('./renderer/common/ritual-plan');
 const { buildConversionIndex, bestConversionHint, withBackpackConversionHints } = require('./src/profitable-conversions');
 const { recognizeHideoutBar, hasCompleteBuiltArea, completeHideoutReview } = require('./src/hideout-shot');
 const { createQuestInventoryStore, questInventoryFor, taskNeedSummaryFor, allTaskNeedRowsFor } = require('./src/quest-inventory');
@@ -2184,6 +2184,7 @@ function priceSummary(item, mode) {
   // updated：上游 tarkov.dev 的这条价格**实际更新时间**（用户 2026-11-25：
   // 浮窗该显示它，而不是我们本地 fetch 的 fetchedAt —— 两者能差好几个小时）。
   const out = { flea: null, avg24: null, sell: [], buy: [], mode: mode, updated: (p && p.updated) || null };
+  if (item) out.ritual = ritualValue(item, mode);
   if (!p) return out;
   if (!blockedOnFlea(item)) Object.assign(out, fleaQuote(p), { wikiHistory: !!p.wikiFlea?.history });
   if (p.last != null) out.flea = p.last;
@@ -3306,7 +3307,7 @@ function settingsDefaults() {
     nameSchemes: { active: 'default', schemes: [] },
     showHostCallouts: true,
     showOperations: false,
-    f3Display: { primary: 'avg24', easyFir: true, peers: false, peerHideout: false }, questEdition: '', questFaction: '',
+    f3Display: { primary: 'avg24', easyFir: true, peers: false, peerHideout: false, ritual: false }, questEdition: '', questFaction: '',
     profitableConversionHints: true,
     gameModeDefaultRev: 0,      // 老存档一次性迁移标记（见 loadSettings），别删
     markerScale: 0.5,           // 标记大小乘数
@@ -7371,6 +7372,7 @@ function ocrPriceHeight(payload) {
   else h += 20;                  // "未匹配到物品"那一行
   if (m.sell && m.sell.length) h += 22;
   if (m.avg24 != null) h += 21;
+  if (matched && m.ritual && payload.display?.ritual === true) h += 26;
   if (m.buy && m.buy.length) h += m.buy[0].conditions ? 44 : 22;
   if (matched && (m.offers != null || m.referenceBuy != null)) h += 22;
   const nd = (payload && payload.needs) || {};
@@ -7590,8 +7592,7 @@ function ocrPriceHtml() {
       document.getElementById('lib').disabled = !lastText;
       var rows=[];
       // 认到物品（有名字）就一定有「跳蚤价」这一行：没价写「无」。
-      // 只认到基准价的物品不给数字 —— 那种东西多半跳蚤市场不能上架，
-      // 写个基准价出来会让人以为"能卖这个价"，比空着更骗人。
+      // 献祭基准价单列，不能当作可卖出的价格。
       var matched = !!p.name;
       if(matched && primary==='bag' && p.bagPrice!=null) rows.push('<div class="row primary"><span>背包估值</span><span class="v">₽ '+fmt(p.bagPrice)+'</span></div>');
       if(matched && opt.flea!==false){
@@ -7621,6 +7622,15 @@ function ocrPriceHtml() {
         var bb=m.buy[0];
         rows.push('<div class="row buy"><span class="k">商人售价 · '+esc(bb.name)+'</span><span class="v">₽ '+fmt(bb.p)+'</span></div>');
         if(bb.conditions) rows.push('<div class="row sub"><span class="k">'+esc(bb.conditions)+'</span></div>');
+      }
+      if(matched && m.ritual && opt.ritual===true){
+        var value=m.ritual.base, reason=m.ritual.reason;
+        var prominent=primary==='ritual' && value!=null;
+        var label=reason ? '仪式圈' : '仪式圈基准价';
+        var amount=value!=null ? '₽ '+fmt(value) : esc(reason || '暂无');
+        var row='<div class="row ritual'+(prominent?' primary':'')+'"><span class="k">'+label+'</span><span class="v">'+amount+'</span></div>';
+        if(prominent) rows.unshift(row);
+        else rows.push(row);
       }
       if(!matched) rows.push('<div class="none">' + (p.text ? '未匹配到物品：「'+p.text+'」' : '未识别到文字') + '</div>');
       // 任务 / 藏身处需求：卖掉就废了的那种（FIR）用红字标出来
@@ -8566,7 +8576,10 @@ function setupIpc() {
     ensureEconIndex();
     noteEconUsed();
     const level = settings.playerStatusByMode?.[mode]?.pmcLevel;
-    return Object.fromEntries([...new Set(ids)].map(id => [id, fleaAccess(econById?.get(id), level, true, mode)]));
+    return Object.fromEntries([...new Set(ids)].map(id => {
+      const item = econById?.get(id);
+      return [id, { ...fleaAccess(item, level, true, mode), short: item?.short }];
+    }));
   });
   ipcMain.handle('keys:info', (_e, id, mode) => keyInfo(id, mode));
   // 钥匙 -> 用到它的地图名（列表里搜"海岸线"就能筛出海岸线的钥匙）

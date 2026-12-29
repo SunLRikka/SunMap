@@ -107,16 +107,52 @@ function loadPopup() {
   return { jumps, rows: () => el('rows').innerHTML, emit: (p) => onResult(p), el };
 }
 
-test('布洛芬无需求仍标红，M856 展示 25 级和维和者信任度，任务条件随报价更新', () => {
-  const { fleaAccess } = require('../src/item-demand');
+function loadPriceSummary() {
   const market = require('../renderer/common/flea-market');
   const purchase = require('../src/backpack-purchase');
   const economy = require('../data/economy-dump.json');
-  const summary = new Function('require', 'market', 'purchase', 'econFetchedAt', 'traderName', 'ensureQuestCatalog',
+  return new Function('require', 'market', 'purchase', 'econFetchedAt', 'ritualValue', 'traderName', 'ensureQuestCatalog',
     'const {blockedOnFlea, fleaQuote}=market, {cashOffers,purchaseConditions}=purchase;' +
     priceSummaryBody() + '\nreturn priceSummary;')(
       () => require('../data/cash-offer-unlocks.json'), market, purchase, economy.fetchedAt,
+      require('../renderer/common/ritual-plan').ritualValue,
       id => economy.traders[id]?.name || id, () => ({ find: () => ({ name: '任务<一>' }) }));
+}
+
+test('F3 按当前模式单列仪式圈基准价，不受购买限制影响，不替代成交价', () => {
+  const summary = loadPriceSummary();
+  const popup = loadPopup();
+  const item = { id: 'sample', name: '配件', minFlea: 35,
+    p: { regular: { base: 51000 }, pve: { last: 12345, avg: 12500, base: 72000 } } };
+  const emit = (mode, display = { ritual: true }, data = item) => {
+    popup.emit({ name: data.name, match: summary(data, mode), mode, display });
+    return popup.rows();
+  };
+  const regular = emit('regular');
+  assert.match(regular, /跳蚤价<.*?>无<.*仪式圈基准价<.*₽ 51,000/);
+  assert.equal(regular.match(/₽/g).length, 1);
+  const primary = emit('pve', { ritual: true, primary: 'ritual' });
+  assert.match(primary, /^<div class="row ritual primary">.*仪式圈基准价<.*₽ 72,000.*跳蚤价.*₽ 12,345/);
+  assert.doesNotMatch(emit('pve', { ritual: false }), /仪式圈|72,000/);
+  assert.doesNotMatch(emit('pve', {}), /仪式圈|72,000/);
+  popup.emit({ name: item.name, match: summary(item, 'regular') });
+  assert.doesNotMatch(popup.rows(), /仪式圈|51,000/);
+  assert.match(emit('pvps'), /仪式圈基准价<.*>暂无</);
+  for (const base of [0, -1, null, Infinity]) {
+    assert.match(emit('pve', { ritual: true }, { ...item, p: { pve: { base } } }), /仪式圈基准价<.*>暂无</);
+  }
+  const key = emit('regular', { ritual: true, primary: 'ritual' }, { ...item, types: ['keys'] });
+  assert.match(key, /仪式圈<.*不适用于普通献祭/);
+  assert.doesNotMatch(key, /51,000|仪式圈基准价|ritual primary/);
+  popup.emit({ name: '', match: summary(item, 'regular'), display: { ritual: true } });
+  assert.doesNotMatch(popup.rows(), /仪式圈/);
+});
+
+test('布洛芬无需求仍标红，M856 展示 25 级和维和者信任度，任务条件随报价更新', () => {
+  const { fleaAccess } = require('../src/item-demand');
+  const purchase = require('../src/backpack-purchase');
+  const economy = require('../data/economy-dump.json');
+  const summary = loadPriceSummary();
   const popup = loadPopup();
   function render(item, pmcLevel) {
     popup.emit({ name: item.name, match: summary(item, 'regular'),
@@ -158,7 +194,7 @@ test('价格口径：跳蚤价只认 last / avg，不再用基准价兜底', () 
   assert.match(body, /if \(p\.avg != null\) out\.avg24 = p\.avg;/, '24h 均价没取 avg');
 });
 
-test('浮窗真跑：只有基准价（无 last / 无 avg）→ 跳蚤价显示「无」，不出现任何 ₽ 数字', () => {
+test('浮窗真跑：没有跳蚤报价和仪式圈数据时显示「无」，不出现任何 ₽ 数字', () => {
   const popup = loadPopup();
   popup.emit({
     text: '某任务物品', name: '某任务物品',
@@ -205,6 +241,10 @@ test('「无」的样式：灰、比价格小一号，并说明原因', () => {
 
 test('高度估算：跳蚤价那一行按"认到物品"算，不按有没有价算', () => {
   const fn = main.slice(main.indexOf('function ocrPriceHeight'), main.indexOf('function showOcrPriceWin'));
+  const height = new Function(fn + '\nreturn ocrPriceHeight;')();
+  const sample = { name: '配件', match: { avg24: 100, offers: 1, ritual: { base: 200 } } };
+  assert.equal(height(sample), height({ ...sample, display: { ritual: false } }));
+  assert.ok(height({ ...sample, display: { ritual: true } }) >= height(sample) + 22);
   assert.match(fn, /const matched = !!\(payload && payload\.name\);/, '高度估算没按是否认到物品判断');
   assert.match(fn, /if \(matched\) h \+= 24;/, '跳蚤价行（含"无"）没算 24px');
   assert.match(fn, /else h \+= 20;/, '没认到物品时没给"未匹配"那一行留高度');

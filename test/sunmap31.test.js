@@ -113,13 +113,23 @@ test('固定、自动和仅任务终点按选择工作，识别后排除不可�
 test('仪式圈复制移除不可见字符和默认后缀，非原名子串的简称不参与替换', async () => {
   globalThis.AquaRitualPlan = require('../renderer/common/ritual-plan.js');
   const { fleaSearchTerm } = await import('../renderer/common/ritual-ui.js');
-  assert.equal(fleaSearchTerm({ name: '  铜\u200b线  默认 ' }), '铜线');
+  assert.equal(fleaSearchTerm({ name: '  铜\u200b线  默认 ' }), '铜线/');
   assert.equal(fleaSearchTerm({ name: 'Example item for testing Default', short: 'item' }), 'item');
   assert.equal(fleaSearchTerm({ name: 'Example item for testing', short: 'other' }), 'Example item for');
   const name = 'Peltor ComTac 2 耳机（橄榄绿）';
-  assert.equal(fleaSearchTerm({ name, short: 'ComTac 2' }), 'ComTac 2');
-  assert.equal(fleaSearchTerm({ name }), 'Peltor ComTac 2 耳机');
-  assert.equal(fleaSearchTerm({ name: '护甲(黑色)' }), '护甲');
+  assert.equal(fleaSearchTerm({ name, short: 'ComTac 2' }), 'ComTac 2/橄榄绿');
+  assert.equal(fleaSearchTerm({ name }), 'Peltor ComTac 2/橄榄绿');
+  assert.equal(fleaSearchTerm({ name: '护甲(黑色)' }), '护甲/黑色');
+  assert.equal(fleaSearchTerm({ name: '显示卡', short: '显卡' }), '显示卡');
+  assert.equal(fleaSearchTerm({ name: '实验室钥匙卡·黑', short: '黑卡' }), '实验室钥匙卡/黑');
+  assert.equal(fleaSearchTerm({ name: '电钻' }), '电钻/');
+  assert.equal(fleaSearchTerm({ name: '药' }), '药//');
+  assert.equal(fleaSearchTerm({ name: '12/70 Poleva-3' }), '12/70 Poleva-3');
+  assert.equal(fleaSearchTerm({ name: '5.56x45mm M856A1 弹药包（100发装）', short: 'M856A1' }), 'M856A1/100发装');
+  assert.equal(fleaSearchTerm({ name: '5.56x45mm M856A1 弹药包（50发装）' }), 'M856A1/50发装');
+  assert.equal(fleaSearchTerm({ name: '5.45x39mm BP弹药包（120发装）', short: 'BP' }), '5.45x39mm BP/120发装');
+  assert.equal(fleaSearchTerm({ name: 'Remington Super Magnum 12/70', short: 'Super Magnum' }), 'Super Magnum');
+  assert.equal(fleaSearchTerm({ name: 'TW EXFIL Peltor ComTac VI 耳机（丛林绿）', short: 'ComTac VI' }), 'TW/ComTac VI/丛林绿');
   assert.equal(fleaSearchTerm({ name: '普通物品' }), '普通物品');
 });
 

@@ -258,6 +258,8 @@ test('独立控件与主图快捷开关经增量合并和退出写回，保留�
     assert.deepEqual(JSON.parse(JSON.stringify(restored[key])), value, key);
   }
   assert.equal(controls('#f3-primary').value, 'bag');
+  const ritual = controls('#f3-fields').children.find(label => label.children[1].includes('仪式圈基准价'));
+  assert.equal(ritual.children[0].checked, false, '旧配置没有这一项时保持关闭');
   const easyFir = controls('#f3-fields').children.find(label => label.children[1].includes('低难度任意带√'));
   assert.equal(easyFir.children[0].checked, false);
   assert.equal(controls('#demand-side').value, 'BEAR');

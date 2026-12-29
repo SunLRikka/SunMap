@@ -56,7 +56,7 @@ test('仪式圈同种物品占满五格时横排，逐格保留单价、复制�
   assert.match(cost.textContent, /成本 10,000/);
   assert.match(base.textContent, /基准价 80,000/);
   await copy.events.click();
-  assert.equal(copied, '配件');
+  assert.equal(copied, '配件/');
   await copy.events.click({ shiftKey: true });
   assert.equal(copied, '配件 默认');
   actions.children[0].events.click();

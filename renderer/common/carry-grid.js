@@ -19,6 +19,8 @@ export function carryPopupPosition(x, y, width, height, vw, vh) {
 
 export function carryTile(row, data, actions) {
   const { names, ids, required, taskIds } = data;
+  const terms = names.map(name => fleaSearchTerm({ name }));
+  const alternatives = [];
   const button = (text, label, handler) => {
     const b = document.createElement('button');
     b.type = 'button';
@@ -66,7 +68,10 @@ export function carryTile(row, data, actions) {
   heading('物品资料');
   for (let i = 0; i < ids.length; i++) {
     controls.append(button('资料库 · ' + names[i], names[i] + '资料库', () => { closeCarryPopup(); actions.item(ids[i]); }));
-    if (i) controls.append(button('复制 · ' + names[i], fleaCopyHint(fleaSearchTerm({ name: names[i] })), e => copy(names[i], e)));
+    if (i) {
+      alternatives[i] = button('复制 · ' + names[i], fleaCopyHint(terms[i]), e => copy(i, e));
+      controls.append(alternatives[i]);
+    }
   }
   popup.append(info, controls);
   let pinned = false, access, anchor;
@@ -109,14 +114,14 @@ export function carryTile(row, data, actions) {
     info.textContent = hint();
     position(event);
   }
-  async function copy(full, event) {
-    const name = event.shiftKey ? full : fleaSearchTerm({ name: full });
+  async function copy(index, event) {
+    const name = event.shiftKey ? names[index] : terms[index];
     closeCarryPopup();
     try { await navigator.clipboard.writeText(name); }
     catch { actions.toast('复制失败 · ' + name); return; }
     actions.toast('已复制 · ' + name);
   }
-  const tile = button('', '复制 ' + names[0] + ' ×' + required, e => copy(names[0], e));
+  const tile = button('', '复制 ' + names[0] + ' ×' + required, e => copy(0, e));
   tile.className = 'qcarry-chip';
   tile.dataset.tasks = data.tasks?.join('、') || '';
   const icon = document.createElement('img');
@@ -128,8 +133,9 @@ export function carryTile(row, data, actions) {
   count.textContent = '×' + required;
   tile.append(icon, count);
   row.append(tile);
-  const gesture = fleaCopyHint(fleaSearchTerm({ name: names[0] })) +
+  const instructions = () => fleaCopyHint(terms[0]) +
     (actions.toggle ? '\n中键切换已带 · 右键详情' : '\n右键查看队友需求');
+  let gesture = instructions();
   tile.setAttribute('aria-description', gesture);
   tile.setAttribute('aria-haspopup', 'true');
   // 按下就阻止 Chromium 自动滚动，松开只处理一次。
@@ -148,10 +154,20 @@ export function carryTile(row, data, actions) {
   row.oncontextmenu = event => { event.preventDefault(); show(true, event); };
   tile.onfocus = () => show();
   tile.onblur = () => { if (popup.isConnected && !pinned) closeCarryPopup(); };
-  actions.hint(tile, ids[0], (text, locked) => {
+  actions.hint(tile, ids, (text, locked, shorts) => {
+    shorts.forEach((short, i) => {
+      if (!short) return;
+      terms[i] = fleaSearchTerm({ name: names[i], short });
+      if (i) {
+        alternatives[i].title = fleaCopyHint(terms[i]);
+        alternatives[i].setAttribute('aria-label', alternatives[i].title);
+      }
+    });
+    gesture = instructions();
+    tile.setAttribute('aria-description', gesture);
     access = text;
     tile.classList.toggle('locked', locked);
     if (popup.isConnected) { info.textContent = hint(); position(); }
-  });
+  }, true);
   return row;
 }
