@@ -142,7 +142,8 @@ const { recognizeStoryImage } = require('./src/story-shot');
 const { buildQuestIndex, matchQuestLines, leftHalfBox, questListBox } = require('./src/quest-shot');
 const { traderSubmissions, mergeSubmissions } = require('./src/quest-shot-submissions');
 const { recognizeOperation } = require('./src/operation-shot');
-const { detectRows, traderListBox, traderStatusBox, statusFromBadge, statusOfClass, traderRowReader, CLASS } = require('./src/quest-shot-rows');
+const { createTextReader } = require('./src/ocr-crop-cache');
+const { detectRows, traderListBox, traderStatusBox, statusFromBadge, statusOfClass, CLASS } = require('./src/quest-shot-rows');
 const { migrateQuestFilters } = require('./src/quest-filters');
 const { clockText } = require('./src/time-text');
 const { normalizeAccelerator, acceleratorAdvice, OCR_HOTKEY_DEFAULT, MINI_HOTKEY_DEFAULT } = require('./src/hotkey');
@@ -1837,6 +1838,7 @@ async function previewStashShot(e, request, batch) {
     // 卖出建议关闭时，标签配对仍需要识别仓库里的容器。
     if (!sellHints) for (const [id, item] of econById) if (isStashContainer(item)) table[id] ??= [];
     const results = [];
+    const readLabel = createTextReader(1024);
     for (const [i, file] of files.entries()) {
       report({ done: i, total: files.length, phase: 'image', type: 'stash' });
       const img = await readScanImage(file);
@@ -1853,9 +1855,10 @@ async function previewStashShot(e, request, batch) {
           ocrFile = path.join(scratch, 'capture' + path.extname(file).toLowerCase());
           await fs.promises.copyFile(file, ocrFile);
         }
-        result = await recognizeStashImage({ width, height, pixels: img.toBitmap(), roiMode,
+        const pixels = img.toBitmap();
+        result = await recognizeStashImage({ width, height, pixels, roiMode,
           byText: econByText, taskItems: table, loadItemIcon: loadStashItemIcon, ocrBox: async (box, confidence) => {
-            if (!confidence) return runOcrFile(ocrFile, box);
+            if (!confidence) return readLabel(pixels, width, box, crop => runOcrFile(ocrFile, crop));
             const raw = await paddleRequest(JSON.stringify({ file: ocrFile, box: [box.x, box.y, box.w, box.h] }), 60000);
             try { return JSON.parse(raw)?.lines || []; } catch { return []; }
           } });
@@ -2605,7 +2608,7 @@ async function recognizeShotGroup(event, request, capture) {
   const storyShots = [];
   const operations = [], submissions = [];
   const taskIndex = mode === 'trader' ? buildQuestIndex(ensureQuestTasks(capture.shot.gameMode)) : null;
-  const readRow = mode === 'trader' && traderRowReader();
+  const readRow = mode === 'trader' && createTextReader();
   let operationSkipped = 0, operationIncomplete = 0, submissionErrors = 0;
   const lines = [];
   let failed = 0;

@@ -25,24 +25,6 @@ const MIN_ROW_AVG = 12;
 /** 选中行的亮度下限（实测 154；第二亮的棕行才 21，中间空得很） */
 const SELECTED_AVG = 90;
 
-// 同一商人的多张详情里，左栏常有整行像素完全相同。只在当前批次复用文字，
-// 每张图仍独立判断颜色、选中项和右栏进度。不能按行号或相近的任务名复用。
-function traderRowReader() {
-  const cache = new Map();
-  return async (pixels, width, box, read) => {
-    const hash = require('node:crypto').createHash('sha256').update(box.w + 'x' + box.h);
-    for (let y = box.y; y < box.y + box.h; y++) {
-      const start = (y * width + box.x) * 4;
-      hash.update(pixels.subarray(start, start + box.w * 4));
-    }
-    const key = hash.digest('base64');
-    if (cache.has(key)) return cache.get(key);
-    const text = await read(box);
-    if (text && cache.size < 512) cache.set(key, text);
-    return text;
-  };
-}
-
 const CLASS = Object.freeze({
   selected: 'selected', // 白色：选中的那条，状态要看右上角文字
   active: 'active',     // 棕色：正在做
@@ -194,5 +176,5 @@ function statusOfClass(cls) {
 module.exports = {
   CLASS, MIN_ROW_AVG, SELECTED_AVG,
   classifyColor, detectRows, scanlineColor,
-  traderListBox, traderStatusBox, statusFromBadge, statusOfClass, traderRowReader,
+  traderListBox, traderStatusBox, statusFromBadge, statusOfClass,
 };

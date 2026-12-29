@@ -147,6 +147,8 @@ function fixture(t) {
     detachQuestShot: () => { const shot = context.questShot; context.questShot = null; return { shot }; }, disposeScanCapture: async () => {}, dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: ['fixture.png'] }) }, ensureNeedsIndex() {}, ensureEconIndex: () => true, recipeMode,
     reqDump: { modes: { pve: table, regular: table } }, econByText: byText, econById: new Map([[a.id, a], [b.id, b], [c.id, c]]), hideoutNeedIndex: new Map(),
     fs: { ...fs, promises: { ...fs.promises, stat: async file => stat(file) } }, path, DATA_DIR: path.join(repo, 'data'), readScanImage: () => ({ isEmpty: () => false, getSize: () => ({ width: image.width, height: image.height }), toBitmap: () => image.pixels }),
+    // 测试图只画边框，文字由文件名和坐标模拟，不具有可以复用的字形像素。
+    createTextReader: () => (_pixels, _width, box, read) => read(box),
     runOcrFile: async (file, box) => { calls.push({ file, box }); return mockOCR(image, box, file === 'other.png' ? { '0,0': '气体分析仪', '2,0': '电源线×4' } : sampleLabels); }, recognizeStashImage, mergeStashResults,
     stashLayouts: require('../src/stash-layout').createStashLayouts(dir, assert.fail),
     snapshotLayout: require('../src/stash-layout').snapshotLayout, notifyLibraryCollectionChanged() {},
@@ -954,4 +956,19 @@ test('半面巾短名与 OCR 近形字在中性底色选普通款，迷彩冲突
   assert.equal(await resolveSlotItem(frame, slot, 64, fits, null), items[0]);
   frame.pixels.fill(Buffer.from([20, 32, 24, 255]));
   assert.equal(await resolveSlotItem(frame, slot, 64, fits, null), null);
+});
+
+test('仓库重复标签只复用同尺寸的非空文字，不跨批次或缓存带坐标的结果', async () => {
+  const { createTextReader } = require('../src/ocr-crop-cache');
+  const reader = createTextReader(1);
+  const pixels = Buffer.alloc(16 * 4 * 4);
+  const box = { x: 1, y: 0, w: 4, h: 2 };
+  const read = (value, patch, use = reader) => use(pixels, 16, { ...box, ...patch }, () => value);
+  assert.equal(await read(null), null);
+  assert.deepEqual(await read([{ text: '标签' }]), [{ text: '标签' }]);
+  assert.equal(await read('弹药'), '弹药');
+  assert.equal(await read('不应调用', { x: 5, y: 2 }), '弹药');
+  assert.equal(await read('尺寸不同', { w: 2, h: 4 }), '尺寸不同');
+  assert.equal(await read('越界', { x: -1 }), '越界');
+  assert.equal(await read('新一批', {}, createTextReader()), '新一批');
 });
