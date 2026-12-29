@@ -11,6 +11,17 @@ const snapshot = require('../data/door-anchors.json');
 const { dump, matched } = audit();
 const details = new Map(require('../src/maps-data').get().maps.map(m => [m.id, m.detail]));
 
+test('危机四伏塔科夫在银行门口踩点，收银机不能从地图锁或场景组件混入本图要带', () => {
+  const task = dump.tasks.find(t => t.name === '危机四伏塔科夫');
+  const point = task.objectives.find(o => o.text.includes('阔剑')).zones[0];
+  const detail = details.get(point.map);
+  const register = detail.locks.find(l => /现金收纳机/.test(l.key?.name)).key.id;
+  assert.ok(snapshot.maps[point.map].some(d => d.keyId === register));
+  assert.ok(!entranceCandidates(detail, snapshot.maps[point.map]).some(d => d.keyId === register));
+  assert.equal(point.entrancePoint, undefined);
+  assert.deepEqual(mapBringList([task], point.map, { itemName: id => id }).keys, []);
+});
+
 test('SPT 只收录有场景、组件、世界坐标和确定交互状态的房门', () => {
   assert.equal(Object.keys(snapshot.maps).length, 13);
   assert.ok(snapshot.excluded.carDoors > 0 && snapshot.excluded.vehicleTrunks > 0);

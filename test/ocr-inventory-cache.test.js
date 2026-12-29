@@ -77,7 +77,7 @@ function fixture(withHideout = false) {
     adjust: delta => ctx.adjustQuestInventory(event, { mode: ctx.state.gameMode, itemId: 'a', delta, basis: 'fir' }) };
 }
 
-test('F3 囤货分级随接取和非 FIR 跟踪实时变更', () => {
+test('F3 在关闭非 FIR 囤货时仍提示已接任务的指定物品，取消接取后不预囤', () => {
   const {ctx} = fixture();
   ctx.ensureQuestTasks().push({id:'before'});
   ctx.ensureQuestTasks()[0].requires = ['before'];
@@ -86,7 +86,66 @@ test('F3 囤货分级随接取和非 FIR 跟踪实时变更', () => {
   ctx.settings.quests.byMode.pvps.checked = ['q1'];
   assert.equal(ctx.needsOfItem('a', 'pvps').rows[0].minRemainingPrereqs, 0);
   ctx.settings.trackNonFir = false;
+  assert.equal(ctx.needsOfItem('a', 'pvps').rows[0].count, 2);
+  ctx.settings.quests.byMode.pvps.checked = [];
   assert.equal(ctx.needsOfItem('a', 'pvps').rows.length, 0);
+});
+
+test('新起点 PVE 三转的 Scav 玩偶显示等级差，标为不想做后不再保护并可撤销', () => {
+  const {ctx} = fixture();
+  const catalog = require('../src/quests-data');
+  const dump = JSON.parse(fs.readFileSync(path.join(__dirname,'../data/quests-dump.json'),'utf8'));
+  catalog.applyQuestsOverlay(dump,path.join(__dirname,'../data'));
+  const tasks = catalog.createQuestCatalog(dump.tasks).forMode('pve',{});
+  const task = tasks.find(t=>t.prestigeStage===3);
+  const id = task.objectives.find(o=>o.text.includes('Scav 玩偶')).itemIds[0];
+  ctx.ensureQuestTasks = () => tasks;
+  ctx.ensureQuestCatalog = () => ({forMode:()=>tasks});
+  ctx.completedPrestigeIds = require('../renderer/common/prestige-tasks').completedPrestigeIds;
+  ctx.reqDump = require('../data/requirements-dump.json');
+  ctx.settings.prestigeByMode = {pve:{prestigeLevel:2}};
+  ctx.settings.playerStatusByMode = {pve:{pmcLevel:20}};
+  const row = (backpack=false) => ctx.needsOfItem(id,'pve',{backpack}).rows.find(r=>r.questId===task.id);
+  assert.deepEqual(row().missingRequirements,['等级 20/30']);
+  assert.equal(row().count,3);
+  const progress = ctx.settings.quests.byMode.pve;
+  progress.ignored = [task.id];
+  assert.equal(row(),undefined);
+  assert.equal(row(true),undefined);
+  assert.ok(!ctx.inventoryDoneIds('pve').has(task.id));
+  progress.ignored = [];
+  ctx.settings.playerStatusByMode.pve.pmcLevel=30;
+  assert.equal(row().missingRequirements,undefined);
+  assert.equal(row(true).count,3);
+});
+
+test('不想做仅移除当前模式的对应需求，暂停与跳过仍保留备货', () => {
+  const {ctx}=fixture();
+  ctx.ensureQuestTasks().push({id:'other',name:'另一任务',objectives:[{id:'x',type:'giveItem',itemIds:['a'],count:3}]});
+  const p=ctx.settings.quests.byMode.pvps;
+  p.ignored=['q1']; p.pausedObjectives=['x'];
+  const needs = ctx.needsOfItem('a','pvps');
+  assert.deepEqual(Array.from(needs.rows,r=>r.questId),['other']);
+  assert.equal(needs.inventory.totalRequired,3);
+  assert.equal(ctx.needsOfItem('a','regular').inventory.totalRequired,5);
+});
+
+test('供应商已接时，F3 查 TOZ-106 显示本人缺一把，交枪后不再提示', () => {
+  const { ctx } = fixture();
+  const task = require('../data/quests-dump.json').tasks.find(t => t.name === '供应商');
+  const gun = task.objectives.find(o => o.text.includes('TOZ-106'));
+  const id = gun.itemIds[0];
+  ctx.ensureQuestTasks = () => [task];
+  ctx.reqDump = require('../data/requirements-dump.json');
+  ctx.settings.trackNonFir = false;
+  const progress = ctx.settings.quests.byMode.pve;
+  progress.checked = [task.id];
+  const needs = ctx.needsOfItem(id, 'pve');
+  assert.deepEqual(Array.from(needs.rows, r => [r.name, r.category, r.count]), [['供应商', 'plain', 1]]);
+  assert.equal(needs.inventory.remaining, 1);
+  progress.completedObjectives = [gun.id];
+  assert.equal(ctx.needsOfItem(id, 'pve').rows.length, 0);
+  assert.equal(ctx.needsOfItem(task.objectives.find(o => o !== gun).itemIds[0], 'pve').rows.length, 1);
 });
 
 test('同点 F3 缓存命中实时读取持有和完成集合，+1、-1、完成任务无需重抓屏', async () => {

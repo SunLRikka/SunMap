@@ -133,6 +133,7 @@ function questSlice(settings, mode) {
   const raw = modeSlice(settings && settings.quests && settings.quests.byMode, mode);
   const out = {};
   for (const k of [...QUEST_LIST_KEYS, ...QUEST_OBJECTIVE_KEYS]) out[k] = Array.isArray(raw[k]) ? raw[k] : [];
+  if (Array.isArray(raw.pausedObjectives) && raw.pausedObjectives.length) out.pausedObjectives = raw.pausedObjectives;
   if (!Array.isArray(raw.hiddenObjectives) && Array.isArray(settings?.quests?.hiddenObjectives)) {
     out.hiddenObjectives = settings.quests.hiddenObjectives;
   }

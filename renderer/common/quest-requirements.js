@@ -1,10 +1,7 @@
 import { traderDisplayName } from './trader-order.js';
 import * as playerStateModule from './player-state.js';
 
-const { TRADER_IDS } = globalThis.AquaPlayerState || playerStateModule.default;
-const crownIds = Object.entries(TRADER_IDS).filter(([name]) => !['ref', 'fence'].includes(name)).map(([, id]) => id);
-
-const LL_LABELS = [null, 'I', 'II', 'III', '👑'];
+const { playerQuestRequirements } = globalThis.AquaPlayerState || playerStateModule.default;
 const stateLabels = { done: '已完成', active: '进行中', locked: '未解锁', met: '已满足', missing: '未满足', unknown: '游戏内核对', reference: '解锁要求参考' };
 const hasTask = (ids, id) => ids instanceof Set ? ids.has(id) : ids?.includes(id) === true;
 
@@ -22,36 +19,9 @@ export function questRequirementModel(task, { tasksById, tradersById, checkedTas
     prerequisites.push({ id, label: accepted ? '接取 ' + label : label, state,
       ...(accepted && state === 'active' ? { accepted: true } : {}) });
   }
-  const requirements = [];
-  const level = task.level > 0 ? task.level : wiki?.level;
-  if (Number.isInteger(level) && level > 0) {
-    const current = playerStatus?.pmcLevel;
-    requirements.push({ label: `等级 ${current ?? '—'}/${level}`, state: current >= level ? 'met' : 'missing' });
-  }
   const nameOf = id => traderDisplayName(tradersById?.get(id), communityNames)
     || globalThis.AquaDisplayNames.traderName(id, '未知商人', communityNames);
-  const traderStatus = playerStatus?.traders;
-  // 黑商单独按好感核对，裁判不在皇冠要求里。合并普通门槛，避免同一商人出现两次。
-  const levels = new Map(wiki?.crown ? crownIds.map(id => [id, 4]) : []);
-  const modeLevels = task.traderLevelsByMode?.[mode === 'pve' ? 'pve' : 'regular'] || [];
-  for (const { traderId, level } of [...modeLevels, ...wiki?.traderLevels || []]) {
-    if (LL_LABELS[level]) levels.set(traderId, Math.max(level, levels.get(traderId) || 0));
-  }
-  for (const [traderId, level] of levels) {
-    const name = nameOf(traderId);
-    const current = traderStatus?.[traderId]?.level;
-    requirements.push({ traderId, label: `${name} ${LL_LABELS[current] ?? '—'}/${LL_LABELS[level]}`,
-      title: `${name}，当前 ${LL_LABELS[current] ? `${current} 级` : '未录入'}，要求 ${level} 级`,
-      state: current >= level ? 'met' : 'missing' });
-  }
-  if (wiki?.standing) {
-    const { traderId, min, max } = wiki.standing;
-    const current = traderStatus?.[traderId]?.standing;
-    const target = min ?? max;
-    const label = `${nameOf(traderId)}好感 ${min == null ? '≤' : '≥'} ${target.toFixed(1)}`;
-    const met = Number.isFinite(current) && (min == null ? current <= max : current >= min);
-    requirements.push({ traderId, label, title: `${label} · 当前 ${current ?? '—'}`, state: met ? 'met' : 'missing' });
-  }
+  const requirements = playerQuestRequirements(task, playerStatus, mode, nameOf);
   if (wiki?.any) {
     const { traderId, options } = wiki.any;
     const done = [...doneTaskIds || []].map(id => tasksById?.get(id))

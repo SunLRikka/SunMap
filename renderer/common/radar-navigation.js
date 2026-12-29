@@ -100,6 +100,85 @@ export function radarScreenPoint(point, proj, viewport, width, height) {
   return { x: width / 2 + dx * cos - dy * sin, y: height / 2 + dx * sin + dy * cos };
 }
 
+// 主地图与雷达同源。只传首段世界坐标，雷达晚开时补发，避免另开 worker 重算地形。
+const pathChannel = 'sunmap-radar-path';
+function legKey(mapId, points) {
+  return JSON.stringify([mapId, ...points.slice(0, 2).map(p => [p.x, p.z, p.y])]);
+}
+
+export function publishRadarPaths() {
+  if (!globalThis.window?.BroadcastChannel) return;
+  const channel = new window.BroadcastChannel(pathChannel);
+  let latest;
+  channel.onmessage = ({ data }) => {
+    if (data === 'read' && latest) channel.postMessage(latest);
+  };
+  return (mapId, points, path, uncertain) => {
+    const message = { key: legKey(mapId, points), uncertain, path: path?.map(({ x, z }) => ({ x, z })) };
+    const passage = points[1]?.passage;
+    if (passage) message.guide = { label:passage.label, point:passage.via[0] };
+    latest = path ? message : null;
+    channel.postMessage(message);
+  };
+}
+
+export function listenRadarPaths(update) {
+  if (!globalThis.window?.BroadcastChannel) return;
+  const channel = new window.BroadcastChannel(pathChannel);
+  channel.onmessage = ({ data }) => { if (data?.key) update(data); };
+  channel.postMessage('read');
+}
+
+export function activeRadarPath(state, message) {
+  const route = state?.localRoute;
+  if (!route || state.config?.miniRouteTerrain === false || state.config?.routeDisplayMode === 'direction' ||
+      route.mapId !== state.mapId || !message?.path?.length || message.key !== legKey(route.mapId, route.points)) return null;
+  const start = route.points[0], p = state.position;
+  if (p && (Math.hypot(p.x-start.x,p.z-start.z) > 3 || Math.abs(p.y-start.y) > 3)) return null;
+  return message;
+}
+
+// 取折线第一次越出雷达的交点，箭头沿该段朝外。直接把终点钳到边缘会让折线穿墙。
+export function radarLine(from, points, width, height, square) {
+  const line = [from];
+  let edge;
+  for (const p of points) {
+    edge = radarEdge(p, width, height, square);
+    if (edge.offscreen) {
+      const prev = line.at(-1);
+      if (!radarEdge(prev, width, height, square).offscreen) {
+        const dx = p.x - prev.x, dy = p.y - prev.y;
+        const at = t => ({ x: prev.x + dx * t, y: prev.y + dy * t });
+        let lo = 0, hi = 1;
+        for (let i = 0; i < 16; i++) {
+          const mid = (lo + hi) / 2;
+          if (radarEdge(at(mid), width, height, square).offscreen) hi = mid;
+          else lo = mid;
+        }
+        edge = { ...at(lo), heading: Math.atan2(dy, dx) * 180 / Math.PI, offscreen: true };
+      }
+      line.push(edge);
+      break;
+    }
+    line.push(p);
+  }
+  // 净空只作用于箭头脚下，不能把近处拐弯抹成直线。
+  const gap = 16;
+  let i = 1;
+  while (i < line.length && Math.hypot(line[i].x - from.x, line[i].y - from.y) < gap) i++;
+  const visible = line.slice(i);
+  if (visible.length) {
+    const a = line[i - 1], b = line[i];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const dot = (a.x - from.x) * dx + (a.y - from.y) * dy;
+    const d = dx * dx + dy * dy;
+    const inside = gap * gap - (a.x - from.x) ** 2 - (a.y - from.y) ** 2;
+    const t = (Math.sqrt(dot * dot + d * inside) - dot) / d;
+    visible.unshift({ x: a.x + dx * t, y: a.y + dy * t });
+  }
+  return { edge, points: visible.map(p => p.x + ',' + p.y).join(' ') };
+}
+
 // Clamp along the center-to-target ray so the arrow and target share a bearing.
 export function radarEdge(target, width, height, square, margin = 14) {
   const cx = width / 2, cy = height / 2;

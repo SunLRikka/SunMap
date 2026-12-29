@@ -103,7 +103,7 @@ const { analyzeBackpackImage, bestBackpackPrice } = require('./src/backpack-valu
 const { canValue, mascotEnabled, normalizeMascotSettings, MASCOT_SWITCHES,
   DEFAULT_HEALTH_COOLDOWN, healthStatuses } = require('./src/raid-mascots');
 const { scanFrame, scanInWorker } = require('./src/backpack-worker');
-const { BACKPACK_RESULT_CHANNEL, BACKPACK_DISMISS_CHANNEL, DEFAULT_BACKPACK_SETTINGS, normalizeBackpackSettings } = require('./src/backpack-value-contract');
+const { BACKPACK_RESULT_CHANNEL, BACKPACK_DISMISS_CHANNEL, DEFAULT_BACKPACK_SETTINGS, normalizeBackpackSettings, migrateBackpackFilters } = require('./src/backpack-value-contract');
 const { stripRetiredSettings } = require('./src/settings-migration');
 const { createRaidAlerts, MIN_LEAD_SEC, MAX_LEAD_SEC } = require('./src/raid-alerts');
 const { createWidthProbe, sliceOcrText, sliceIsSpecific, ocrLineCandidates, DEFAULT_W: OCR_DEFAULT_W } = require('./src/ocr-width-scan');
@@ -1661,11 +1661,11 @@ function needsOfItem(itemId, mode, { backpack = false } = {}) {
   const rawTasks = taskDemands(ensureQuestTasks(mode), itemId, baseRows, { prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0,
     mode, edition: settings.questEdition, faction: settings.questFaction,
     showEasyFir: backpack || settings.f3Display?.easyFir !== false,
-    done: inventoryDoneIds(mode), completed: inventoryCompletedObjectives(mode), submitted: inventorySubmittedCounts(mode),
+    done: demandExcludedIds(mode), completed: inventoryCompletedObjectives(mode), submitted: inventorySubmittedCounts(mode),
   });
   const tasks = !rawTasks.length || backpack ? rawTasks : planTaskNeeds({ rows: rawTasks }, ensureQuestTasks(mode),
     { done: inventoryDoneIds(mode), checked: settings.quests?.byMode?.[mode]?.checked,
-      faction: profileKey(settings, mode).faction }, settings).rows;
+      faction: profileKey(settings, mode).faction }, settings, { includeAccepted: true, mode }).rows;
   // 藏身处需求：只留"还没建到的那几级"。过滤必须用 normalizedName（filterHideoutNeeds 的 key），
   // 所以先过滤再翻中文名 —— 反过来查表就永远匹配不上。
   // 等级按**当前模式**取（PVE 和 PVP 的藏身处进度是两份）。
@@ -1707,6 +1707,11 @@ function inventoryDoneIds(mode) {
     for (const id of completedPrestigeIds(ensureQuestCatalog().forMode(mode, settings), mode, settings.prestigeByMode)) done.add(id);
   }
   return done;
+}
+
+// 「不想做」只排除备货需求。不能计为解锁前置、扣库存，也不影响临时暂停的目标。
+function demandExcludedIds(mode) {
+  return new Set([...inventoryDoneIds(mode), ...questSlice(settings, mode).ignored]);
 }
 
 function inventoryCompletedObjectives(mode) {
@@ -1767,7 +1772,7 @@ function adjustQuestInventory(e, request) {
 let stashPreview = null;
 function stashRecommendations(mode, inventory, taskRows) {
   return stashNeedLookup({ dump: reqDump, tasks: ensureQuestTasks(mode), mode, inventory, taskRows,
-    done: inventoryDoneIds(mode), completed: inventoryCompletedObjectives(mode), submitted: inventorySubmittedCounts(mode),
+    done: demandExcludedIds(mode), completed: inventoryCompletedObjectives(mode), submitted: inventorySubmittedCounts(mode),
     prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0, faction: settings.questFaction, edition: settings.questEdition,
     hideoutIndex: hideoutNeedIndex, levels: effectiveHideoutLevels(mode), enabled: settings.stashSellHints !== false,
     items: econById, keepFood: settings.backpackKeepFood !== false, foodExceptions: settings.backpackFoodExceptions });
@@ -1969,16 +1974,18 @@ function refreshOcrInventory({ mode, itemId, reset }) {
 // **按模式取**：PVP 做完的任务在 PVE 里可能还没做（用户 2026-11-12 要求分开）。
 let doneTaskNameCache = null;
 function doneTaskNames(mode = currentGameMode()) {
-  const ids = questSlice(settings, mode).done;
+  const { done: ids, ignored = [] } = questSlice(settings, mode);
   const tasks = ensureQuestTasks(mode);
-  const sig = ids.join(',');
+  const sig = JSON.stringify([ids, ignored]);
   if (doneTaskNameCache?.sig === sig && doneTaskNameCache.tasks === tasks) return doneTaskNameCache.names;
-  const byId = new Map(tasks.map(t => [t.id, t]));
   const names = new Set((tasks.excluded || []).map(t => foldText(t.name)));
-  for (const id of ids) {
-    const t = byId.get(id);
-    if (t && t.name) names.add(foldText(t.name));
+  // 只有任务名的旧快照，仍有同名任务时不能把其它转生阶段一并排除。
+  const excluded = new Set([...ids, ...ignored]);
+  const remaining = new Set();
+  for (const task of tasks) {
+    if (task.name) (excluded.has(task.id) ? names : remaining).add(foldText(task.name));
   }
+  for (const name of remaining) names.delete(name);
   doneTaskNameCache = { sig, names, tasks };
   return names;
 }
@@ -3166,6 +3173,7 @@ function settingsDefaults() {
     // 雷达形状（用户 2026-11-22）：circle = 圆形（默认）| square = 方形
     miniShape: 'circle',
     miniNearestExtract: true,
+    miniRouteTerrain: true,
     miniAutoCenter: true,        // 定位后自动居中到玩家（用户 2026-11-15 要求恢复这个开关）
     miniScale: 1.0,
     miniPos: null,               // 小地图悬浮窗位置 {x,y}（拖动后自动记忆）
@@ -3588,6 +3596,7 @@ function loadSettings() {
   merged.peerColors = normalizePeerColors(merged.peerColors);
   merged.hotkeyEnabled = mergeHotkeyEnabled({}, merged.hotkeyEnabled);
   Object.assign(merged, normalizeBackpackSettings(merged));
+  merged.backpackFilters = migrateBackpackFilters(merged.backpackFilters);
   merged.backpackHudBounds = savedBackpackHudBounds(merged.backpackHudBounds);
   merged.ritualPresets = normalizeRitualPresets(merged.ritualPresets);
   merged.nameSchemes = readNameSchemes(merged.nameSchemes);
@@ -6789,7 +6798,7 @@ function libraryCollectionState(event, withLayout = false) {
   ensureNeedsIndex();
   if (!reqDump) throw new Error('Collection requirements unavailable');
   const taskNeeds = allTaskNeedRowsFor({ dump: reqDump, tasks: ensureQuestTasks(), mode, prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0,
-    doneIds: inventoryDoneIds(mode), completedObjectives: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode), inventory });
+    doneIds: demandExcludedIds(mode), completedObjectives: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode), inventory });
   planTaskNeeds(taskNeeds, ensureQuestTasks(), { done: inventoryDoneIds(mode),
     checked: settings.quests?.byMode?.[mode]?.checked, faction: profileKey(settings, mode).faction }, settings);
   ensureEconIndex();
@@ -7652,8 +7661,10 @@ function ocrPriceHtml() {
           var link = r.questId || r.moduleId;
           var tag = r.category === 'peerHideout' ? '队友设施' : r.peer ? '队友' : r.anyItem ? '任意：' + esc(r.anyItem.label) : ({pool:'候选',key:'钥匙'})[r.category] || (r.kind === 'task' ? '任务' : '藏身处');
           var count = r.category !== 'key' && Number.isSafeInteger(r.count) && r.count > 0 ? (r.category === 'peerHideout' ? (r.known ? ' · 缺 ×' : ' · 需 ×') : r.peer ? ' · 目标 ×' : ' ×') + r.count : '';
-          var gap = r.minRemainingPrereqs > 0 ? '<span class="need-pill" title="还需完成 ' +
-            r.minRemainingPrereqs + ' 个前置任务">差' + r.minRemainingPrereqs + '前置</span>' : '';
+          var unmet = (r.missingRequirements || []).slice();
+          if (r.minRemainingPrereqs > 0) unmet.push('差' + r.minRemainingPrereqs + '前置');
+          var gap = unmet.length ? '<span class="need-pill" title="' + esc(unmet.join(' · ')) + '">' +
+            esc(unmet[0]) + (unmet.length > 1 ? ' +' + (unmet.length - 1) : '') + '</span>' : '';
           var fir = r.fir ? '<span class="need-pill fir" title="必须带√，例如从战局带出或制作">带√</span>' : '';
           demandRows.push((link ? '<button data-jump="' + i + '"' : '<div') + ' class="need ' + (r.kind === 'task' ? 'task' : 'hideout') + '">' +
             '<span class="tag">' + tag + '</span><span class="txt" title="' + esc(r.text) + '">' + esc(r.text) + count +
@@ -8811,14 +8822,14 @@ function setupIpc() {
       const objectiveChanged = oldObjectives.size !== newObjectives.size || [...oldObjectives].some(id => !newObjectives.has(id))
         || Object.keys(oldCounts).length !== Object.keys(counts).length
         || Object.entries(oldCounts).some(([id, count]) => counts[id] !== count);
+      const previous = previousQuests?.byMode?.[inventoryMode], current = settings.quests?.byMode?.[inventoryMode];
+      const needsChanged = objectiveChanged || ['checked','done','ignored'].some(key =>
+        JSON.stringify(previous?.[key] || []) !== JSON.stringify(current?.[key] || []));
       const itemId = ocrPricePayload?.itemId;
-      if (itemId && (changes || objectiveChanged) && !changes?.some(change => change.itemId === itemId)) {
+      if (itemId && (changes || needsChanged) && !changes?.some(change => change.itemId === itemId)) {
         refreshOcrInventory({ mode: inventoryMode, itemId });
       }
-      const previous = previousQuests?.byMode?.[inventoryMode], current = settings.quests?.byMode?.[inventoryMode];
-      if (objectiveChanged || JSON.stringify([previous?.checked, previous?.done]) !== JSON.stringify([current?.checked, current?.done])) {
-        notifyLibraryCollectionChanged();
-      }
+      if (needsChanged) notifyLibraryCollectionChanged();
     }
     // 图例单独倍率：只收 1~4 的整数，其余丢掉（渲染层会传整个 map 过来，这里再兜一层）
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'markerGroupScales')) {
@@ -9899,7 +9910,7 @@ function pushQuests() {
   const progress = questSlice(settings, currentGameMode());
   const selected = new Set(customQuestProgress.sharedChecked(progress.checked));
   for (const id of progress.done || []) selected.delete(id);
-  const skipped = new Set(questPlan?.hidden);
+  const skipped = new Set([...(questPlan?.hidden || []), ...(progress.pausedObjectives || [])]);
   const finished = new Set(progress.completedObjectives);
   const tasks = selected.size ? ensureQuestTasks().filter(task => {
     if (!selected.has(task.id)) return false;
@@ -9914,7 +9925,7 @@ function pushQuests() {
   ids.sort((a, b) => Number(localTaskIds.has(b)) - Number(localTaskIds.has(a)));
   // questSlice 读取 JSON 存档里的数组，跨图前置判断用 Set 查询已完成目标。
   const completed = new Set(progress.completedObjectives);
-  const suppressed = new Set([...(questPlan?.hidden || []), ...completed,
+  const suppressed = new Set([...skipped, ...completed,
     ...blockedQuestObjectives(tasks, completed)]);
   // Do not publish progress on unchecked tasks or personal custom objectives.
   const hidden = [];

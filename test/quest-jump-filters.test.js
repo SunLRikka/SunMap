@@ -13,7 +13,7 @@ test('跳已完成、再跳失败仍可一次恢复原筛选和队友选择，�
   };
   const tasks = ['a','b','c'].map(id => ({id,trader:'t'}));
   const ui = { checkedOnly:true, peerCheckedOnly:true, squadOnly:true, mapOnly:true, locationOnly:true,
-    query:'森林', levelMax:19, trader:'trader', showIgnored:false, showFailed:false, showDone:false };
+    query:'森林', levelMax:19, trader:'trader', showIgnored:false, showFailed:false, showDone:false, inactiveOnly:false };
   const quest = { dump:{tasks}, tasksById:new Map(tasks.map(t=>[t.id,t])), checked:new Set(), carried:new Set(['k:key']),
     pickPeers: { selection:()=>['p1'], restore(x){this.saved=x;} }, expanded:new Set(), collapsedTraders:new Set(['t']),
     ui:{...ui}, requirementTier:2 };

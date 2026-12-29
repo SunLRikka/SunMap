@@ -1475,6 +1475,17 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .carry-actions { display:none; }
 .interactive .carry-actions { display:grid; gap:4px; margin-top:6px; }
 .carry-actions button { text-align:left; }
+.carry-pop.interactive > :first-child { color:var(--muted); font-size:12px; }
+.carry-pop.interactive > :first-child::first-line { color:var(--text); font-size:15px; font-weight:700; }
+.carry-actions strong { border-top:1px solid var(--line); margin-top:4px; padding-top:6px; color:var(--muted); font-size:12px; }
+.carry-actions label { display:flex; gap:6px; align-items:center; padding:3px 6px; border-radius:4px; cursor:pointer; }
+.carry-actions label:has(input:checked) { background:#22d3ee14; color:var(--accent); }
+.carry-actions input { accent-color:var(--accent); margin:0; }
+.carry-actions .carry-task { display:flex; align-items:center; gap:8px; color:var(--accent); }
+.carry-actions .quest-row-color { align-self:stretch; min-height:20px; flex:0 0 20px; }
+.carry-actions .quest-row-color::before { content:attr(data-number); }
+.carry-actions .carry-skip { color:var(--muted); }
+#qcarry-body [data-search=true] .qcarry-chip::after { content:'搜'; color:#ffda88; background:#33270d; }
 .qcarry-label { flex: 0 0 auto; font-size: 12px; color: var(--muted); }
 .qcarry-chips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .qcarry-chip {
@@ -1775,6 +1786,9 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
 .quest-row-name .qbadge[hidden] { display: none; }
 .quest-row-participation { flex: 0 0 6em; font-size: 12px; cursor: default; }
 .quest-row-participation label { padding: 2px 0; }
+.quest-pause { font-size:12px; padding:1px 6px; color:var(--muted); line-height:16px; white-space:nowrap; }
+.quest-row-participation .quest-pause { display:block; margin-top:3px; }
+.quest-pause.paused { color:#ffcf78; border-color:#886735; }
 .quest-row-name { font-size: 13px; color: var(--text); line-height: 1.35; }
 .quest-row.checked .quest-row-name { color: var(--accent); }
 .quest-row-sub { font-size: 12px; color: var(--muted); margin-top: 1px; }

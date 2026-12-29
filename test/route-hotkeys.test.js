@@ -43,6 +43,13 @@ test('完成和撤销经进度队列只改当前目标，恢复部分数量，�
   vm.runInContext(src.slice(src.indexOf('let questItemSubmission'), src.indexOf('function questSuppressedObjectives')) +
     src.slice(src.indexOf('let quickBusy'), src.indexOf('let routeStart = null;')) +
     'routeActive = true; quickStops = [point];', context);
+  for (const kind of ['search', 'door']) {
+    vm.runInContext(`quickStops.unshift({carryKey:'key',kind:'${kind}'})`, context);
+    await context.routeCommand('complete');
+    assert.match(notices.pop()[0], kind === 'search' ? /找到钥匙/ : /门口/);
+    assert.equal(progress.completedObjectives.size, 0);
+    vm.runInContext('quickStops.shift()', context);
+  }
   await context.routeCommand('complete');
   assert.deepEqual([...progress.completedObjectives], ['o']);
   assert.equal(progress.objectiveSubmittedCounts.size, 0);

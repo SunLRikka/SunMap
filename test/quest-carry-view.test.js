@@ -1,7 +1,18 @@
 'use strict';
-
 const assert = require('node:assert/strict');
 const test = require('node:test');
+
+test('简述随指针定位，靠近边缘向内翻转，局里搜从个人待带数量中扣除', () => {
+  const { carryPopupPosition } = require('../renderer/common/carry-grid');
+  const { personalCarryStatus } = require('../renderer/common/quest-carry-view');
+  assert.deepEqual(carryPopupPosition(100, 110, 120, 80, 500, 400), {left:112, top:122});
+  assert.deepEqual(carryPopupPosition(480, 380, 120, 80, 500, 400), {left:348, top:288});
+  const member = { bring:{keys:[{ids:['b','a']},{ids:['c']}], items:[]} };
+  const records = new Map([['self',new Set()]]);
+  const status = personalCarryStatus(member, records, {}, {}, new Set(['k:a|b']));
+  assert.match(status, /局里搜 1 组.*待带 1/);
+  assert.equal(records.get('self').size, 0);
+});
 
 test('手动完成后只恢复对应任务、地图、完成分组，手动收起也保留', async () => {
   const { rememberObjectiveGroups } = await import('../renderer/common/quest-render-state.js');

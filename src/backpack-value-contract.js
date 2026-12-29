@@ -10,6 +10,9 @@ const DEFAULT_BACKPACK_SETTINGS = Object.freeze({
   backpackValueThreshold: DEFAULT_BACKPACK_VALUE_THRESHOLD,
   backpackCloseOnTab: true,
   backpackGridEnabled: false,
+  backpackDropIcon: 'drop',
+  backpackDropPosition: 'bottom-left',
+  backpackDropSize: 40,
   backpackHudEnabled: true,
   backpackIgnoreInsured: false,
   backpackKeepFood: true,
@@ -45,6 +48,13 @@ function normalizeBackpackThreshold(value, fallback = DEFAULT_BACKPACK_VALUE_THR
   return Math.round(numericSetting(value, 0, 1_000_000, fallback));
 }
 
+// 旧版只勾选「吃喝」的配置在移除这一类后会把四个现有类别全部隐藏。
+function migrateBackpackFilters(filters) {
+  if (!filters || filters.food == null) return filters || {};
+  const { food, ...categories } = filters;
+  return food && ['value', 'low', 'keep', 'review'].every(key => categories[key] === false) ? {} : categories;
+}
+
 function normalizeBackpackSettings(patch = {}, current = DEFAULT_BACKPACK_SETTINGS) {
   const result = {};
   for (const [key, fallback] of Object.entries(DEFAULT_BACKPACK_SETTINGS)) {
@@ -63,6 +73,12 @@ function normalizeBackpackSettings(patch = {}, current = DEFAULT_BACKPACK_SETTIN
         const excluded = typeof next === 'boolean' ? next : typeof prior === 'boolean' ? prior : fallback[slot] === true;
         if (excluded || fallback[slot]) result[key][slot] = excluded;
       }
+    } else if (key === 'backpackDropIcon' || key === 'backpackDropPosition') {
+      const allowed = key === 'backpackDropIcon' ? ['drop', 'cross', 'down']
+        : ['bottom-left', 'bottom-right', 'top-left', 'top-right', 'center'];
+      result[key] = [value, previous].find(v => allowed.includes(v)) ?? fallback;
+    } else if (key === 'backpackDropSize') {
+      result[key] = Math.round(numericSetting(value, 20, 75, numericSetting(previous, 20, 75, fallback)));
     } else if (key === 'backpackValueThreshold') {
       result[key] = normalizeBackpackThreshold(value, normalizeBackpackThreshold(previous));
     } else {
@@ -73,6 +89,6 @@ function normalizeBackpackSettings(patch = {}, current = DEFAULT_BACKPACK_SETTIN
 }
 
 module.exports = {
-  BACKPACK_RESULT_CHANNEL, BACKPACK_DISMISS_CHANNEL,
+  BACKPACK_RESULT_CHANNEL, BACKPACK_DISMISS_CHANNEL, migrateBackpackFilters,
   BACKPACK_EQUIPMENT_SLOTS, DEFAULT_BACKPACK_SETTINGS, DEFAULT_BACKPACK_VALUE_THRESHOLD, normalizeBackpackThreshold, normalizeBackpackSettings,
 };

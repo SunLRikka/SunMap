@@ -48,7 +48,7 @@ function backpackDismissKey(code, keys, settings, altKey = false) {
 function visibleInventory(payload, display) {
   if (!Array.isArray(payload.rows)) return payload;
   const ignored = new Set(Array.isArray(display?.backpackIgnored) ? display.backpackIgnored : []);
-  // 忽略物品会扣除估价。类别勾选只改变列表和格子，否则只勾「待确认」时已识别物品会被算成 0。
+  // 忽略物品会扣除估价。类别只筛选列表，格子上的丢弃建议独立开关。
   const exceptions = new Set(display?.backpackFoodExceptions || []);
   const inventory = payload.rows.filter(row => !ignored.has(row.itemId)
     && (!row.food || display?.backpackKeepFood === false || exceptions.has(row.itemId))).map(row => row.insuredLow
@@ -121,7 +121,7 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
     if (windows.get(kind) !== window || window.win.isDestroyed() || !current || !eligible(current.context)) return;
     if (!window.shown && provisional?.context === current.context && provisional !== current
         && current.payload.phase === 'final') {
-      window.win.webContents.send(channel, forDisplay(provisional.payload));
+      window.win.webContents.send(channel, forDisplay(provisional.payload, kind));
     }
     // 窗口可显示时才扣冷却。健康页仍按部位轮换。
     if (kind === 'grid' && current.payload.status === 'health') {
@@ -138,17 +138,17 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
       mascotTimer.unref?.();
       return;
     }
-    window.win.webContents.send(channel, forDisplay(current.payload));
+    window.win.webContents.send(channel, forDisplay(current.payload, kind));
     if (!window.shown) {
       window.shown = true;
       window.win.showInactive();
     }
   }
 
-  function forDisplay(payload) {
+  function forDisplay(payload, kind) {
     const { display } = current.payload;
     const result = display ? { ...payload, display } : payload;
-    return visibleInventory(result, display);
+    return visibleInventory(result, kind === 'grid' ? { ...display, backpackFilters: {} } : display);
   }
 
   async function watchGridForeground(window) {

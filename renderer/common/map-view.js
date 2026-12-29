@@ -1307,6 +1307,10 @@ export class MapView {
     if (!route || route.points.length<2) { if(status) status.hidden=true; return; }
     const hint=text=>{ if(status){ status.hidden=false; status.textContent=text; } };
     route.client?.close();
+    // 雷达只使用本机求出的首段。地形返回前用相同的入口链，不把折点写进任务或房间路线。
+    const [from, to] = route.points;
+    const preview = to && route.mode !== 'direction' ? viaEntrances(from, to) : null;
+    this.onRadarPath?.(this.detail.id, route.points, preview, true);
     if (route.mode==='direction') {
       hint('仅提供方向');
       return;
@@ -1320,6 +1324,7 @@ export class MapView {
       if (route!==this.#route || route.client!==client) return;
       route.legs=data.legs;
       route.uncertain=data.uncertain;
+      this.onRadarPath?.(this.detail.id, route.points, data.legs[0] || data.uncertain?.[0] || preview, !data.legs[0]);
       const mode=data.terrain?'地形绕行参考':'仅避已知危险区';
       hint(route.legs.every(p=>!p) ? '未确认通路 · 灰线仅示方向' :
         mode+(route.legs.includes(null)?' · 灰线仅示方向':''));
@@ -1335,6 +1340,7 @@ export class MapView {
     if (!route) return false;
     route.client?.close();
     this.#route = null;
+    this.onRadarPath?.(this.detail?.id, route.points, null);
     this.refreshRouteTerrain();
     this.#routeLayer?.remove();
     this.#routeLayer = null;

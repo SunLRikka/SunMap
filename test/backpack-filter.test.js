@@ -2,7 +2,19 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { visibleInventory } = require('../src/backpack-hud');
-test('列表和格子共用筛选，忽略同 ID 的全部格子并重新计价，可逆', () => {
+const { normalizeBackpackSettings, migrateBackpackFilters } = require('../src/backpack-value-contract');
+test('只修复旧版仅勾吃喝的空筛选，保留其他筛选与现行全关选择', () => {
+  const none = {value:false,review:false,keep:false,low:false};
+  assert.deepEqual(migrateBackpackFilters({...none,food:true}), {});
+  assert.deepEqual(migrateBackpackFilters({...none,food:false}), none);
+  assert.deepEqual(migrateBackpackFilters(none), none);
+  assert.deepEqual(migrateBackpackFilters({food:true,low:false}), {low:false});
+  const valid = normalizeBackpackSettings({backpackDropIcon:'down',backpackDropPosition:'top-right',backpackDropSize:100});
+  const next = normalizeBackpackSettings({backpackDropIcon:'?',backpackDropPosition:null},valid);
+  assert.deepEqual([next.backpackDropIcon,next.backpackDropPosition,next.backpackDropSize],['down','top-right',75]);
+  assert.equal(normalizeBackpackSettings({backpackDropSize:-1}).backpackDropSize,20);
+});
+test('列表筛选与忽略同 ID 的全部格子分别计价，可逆', () => {
   const payload = { rows: ['a','b','a','c'].map((itemId,i) => ({
     itemId, advice: i === 1 ? 'keep' : 'low', totalPrice: 100, bounds: { x:i } })) };
   const visible = visibleInventory(payload, { backpackIgnored:['a'], backpackFilters:{keep:false} });

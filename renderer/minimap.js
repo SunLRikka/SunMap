@@ -14,7 +14,8 @@ import { createScaleStore } from './common/map-scale-store.js';
 import { isRoutePoint } from './common/route-planner-contract.js';
 import { speedSampler, travelText, floorTravel, localPlace } from './common/navigation-metrics.js';
 const sampleSpeed = speedSampler();
-import { createRadarRouteTracker, createRadarStateReceiver, radarEdge, radarScreenPoint, radarZoomMultiplier } from './common/radar-navigation.js';
+import { createRadarRouteTracker, createRadarStateReceiver, radarEdge, radarLine, radarScreenPoint, radarZoomMultiplier,
+  activeRadarPath, listenRadarPaths } from './common/radar-navigation.js';
 
 import { updateRaidClock } from './common/raid-clock.js';
 const api = window.api;
@@ -36,16 +37,26 @@ let autoZoom = {};
 let autoZoomApplied = false;
 let nearbyRadarSpots = [];
 let speed, nearest, place;
+let radarPath;
+listenRadarPaths(message => {
+  radarPath = message;
+  if (navState) { updateTelemetry(); drawRadarRoute(); }
+});
 function updateTelemetry() {
   navCaption.hidden = !navState?.position || navState.mapId !== detail?.id;
   if (navCaption.hidden) return;
   const target = navNext || nearest;
   const vertical = navNext?.vertical > 0 ? '↑' : navNext?.vertical < 0 ? '↓' : '';
   // 有顺路任务时距离指向下一站，不能让玩家误以为这是到撤离点的距离。
-  const destination = navNext?.exit ? navNext.point.label || nearest?.label : navNext ? '下一站' : nearest?.label;
-  const first = [target && Math.round(target.meters) + 'm', vertical + floorTravel(detail, navState.position, navNext || { point: nearest }),
-    destination, place && place !== destination && place].filter(Boolean).join(' · ');
-  const second = travelText(speed, target?.meters);
+  const destination = navNext ? (navNext.exit ? '撤离 ' : '下一站 ') + (navNext.point.label || '路线点') : nearest?.label;
+  const leg = navNext && activeRadarPath(navState, radarPath);
+  const guide = leg?.guide;
+  const meters = guide ? Math.hypot(guide.point.x-navState.position.x, guide.point.z-navState.position.z)
+    : leg && !leg.uncertain ? leg.path.slice(1).reduce((sum, p, i) =>
+    sum + Math.hypot(p.x - leg.path[i].x, p.z - leg.path[i].z), 0) : target?.meters;
+  const floors = floorTravel(detail, navState.position, navNext || { point: nearest }).replace(/^当前(.+) → 目标/, '$1→');
+  const first = [target && Math.round(meters) + 'm', vertical + (guide?.label || floors), destination].filter(Boolean).join(' · ');
+  const second = [travelText(speed, meters), place && '当前 ' + place].filter(Boolean).join(' · ');
   document.getElementById('mini-nav-info').textContent = first;
   document.getElementById('mini-nav-stats').textContent = second;
   navCaption.title = [target?.point?.label || nearest?.label, first, second].filter(Boolean).join(' · ');
@@ -91,21 +102,21 @@ function drawRadarRoute() {
   const vp = view.getViewport();
   const square = document.body.classList.contains('square');
   const from = radarScreenPoint(navState.position, view.proj, vp, width, height);
-  const to = radarScreenPoint(target, view.proj, vp, width, height);
-  const edge = radarEdge(to, width, height, square);
+  const leg = navNext && activeRadarPath(navState, radarPath);
+  const path = leg?.path.length > 1 ? leg.path.slice(1) : [target];
+  const screen = path.map(p => radarScreenPoint(p, view.proj, vp, width, height));
+  const { edge, points } = radarLine(from, screen, width, height, square);
   nav.hidden = false;
   navArrow.style.display = edge.offscreen ? '' : 'none';
   // 导航 SVG 是独立覆盖层，给下方玩家箭头留出净空。
   const span = Math.hypot(edge.x - from.x, edge.y - from.y);
-  const gap = Math.min(1, 16 / (span || 1));
   navTarget.style.display = edge.offscreen || (navNext && span < 22) ? 'none' : '';
   navLine.style.display = radarEdge(from, width, height, square, 0).offscreen ? 'none' : '';
   navArrow.setAttribute('transform', `translate(${edge.x} ${edge.y}) rotate(${edge.heading})`);
   navTarget.setAttribute('cx', edge.x);
   navTarget.setAttribute('cy', edge.y);
-  for (const [attr, n] of [['x1', from.x + gap * (edge.x - from.x)], ['y1', from.y + gap * (edge.y - from.y)], ['x2', edge.x], ['y2', edge.y]]) {
-    navLine.setAttribute(attr, n);
-  }
+  navLine.setAttribute('data-uncertain', leg?.uncertain ? '1' : '0');
+  navLine.setAttribute('points', points);
 }
 window.__view = view; // 可视化自检 / CDP 验收用（与主窗口一致）
 // 用户一旦在雷达上滚轮缩放过，这张图就按他调的倍率走，不再被"按半径重设"打回去。

@@ -12,22 +12,29 @@
     const dpr = window.devicePixelRatio || 1;
     const px = physical => `${physical / dpr}px`;
     if (payload?.status === 'inventory' && payload.display?.backpackGridEnabled !== false && width > 0 && height > 0) {
-      for (const { bounds, advice, itemId, conversionHint, insured } of payload.rows || []) {
-        if (insured && payload.display?.backpackIgnoreInsured) continue;
-        const markType = payload.display?.profitableConversionHints !== false && advice !== 'keep' && conversionHint?.extraPerSlot > 0 ? 'conversion' : advice;
-        if (!itemId || !bounds || !['keep', 'low', 'value', 'conversion'].includes(markType)) continue;
+      const settings = payload.display || {};
+      for (const row of payload.rows || []) {
+        const { bounds, advice, itemId, conversionHint, insured } = row;
+        if (!itemId || !bounds || advice !== 'low' || row.needsReview || (insured && settings.backpackIgnoreInsured)) continue;
+        if (settings.profitableConversionHints !== false && conversionHint?.extraPerSlot > 0) continue;
         const { x, y, w, h } = bounds;
         if (![x, y, w, h].every(Number.isFinite) || x < 0 || y < 0 || w <= 0 || h <= 0
             || x + w > width || y + h > height) continue;
+        const slot = document.createElement('span');
+        slot.className = 'mark';
+        slot.style.left = px(offset.x + x);
+        slot.style.top = px(offset.y + y);
+        slot.style.width = px(w);
+        slot.style.height = px(h);
+        // 多格物品按单格缩放，只给整件物品放一个标记。
+        const cell = Math.min(w / (row.width || 1), h / (row.height || 1));
         const mark = document.createElement('span');
-        mark.className = 'mark';
-        mark.dataset.advice = markType;
-        mark.style.left = px(offset.x + x);
-        mark.style.top = px(offset.y + y);
-        mark.style.width = px(w);
-        mark.style.height = px(h);
-        mark.style.boxShadow = `inset 0 0 0 ${px(2)} var(--frame)`;
-        fragment.append(mark);
+        mark.className = 'drop-mark';
+        mark.dataset.icon = settings.backpackDropIcon || 'drop';
+        mark.dataset.position = settings.backpackDropPosition || 'bottom-left';
+        mark.style.width = px(cell * (settings.backpackDropSize || 40) / 100);
+        slot.append(mark);
+        fragment.append(slot);
       }
     }
     function sticker(art, left, top, size, below) {

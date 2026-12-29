@@ -9,6 +9,31 @@ const {terrainRoute} = require('../renderer/common/atlas-route.js');
 const {coords, viaEntrances, routingPoint, setEntrance, withEntrance, bindEntrancePicker} = require('../renderer/common/route-entrance.js');
 const {directionCue, routeMode} = require('../renderer/common/route-direction.js');
 
+test('中心区化学品容器在脚下时，先下银行楼梯，过车库通道后恢复目标，不增加任务编号', () => {
+  const {planRoute}=require('../renderer/common/route-planner.js');
+  const task = require('../data/quests-dump.json').tasks.find(t=>t.name==='塔科夫屠夫');
+  const points = task.objectives.find(o=>o.text.includes('在中心区')).spots;
+  const start = {x:76.74,y:24.06,z:101.42};
+  for (const end of points) {
+    const plan = planRoute({start,end,mapId:end.map});
+    assert.equal(plan.points.length,2);
+    const to = plan.points[1];
+    assert.match(to.passage.label,/楼梯下车库/);
+    const {legs,uncertain}=terrainRoute(null,[],plan.points.map(routingPoint));
+    assert.equal(legs[0],null);
+    assert.deepEqual(uncertain[0].map(p=>p.y),[start.y,24.93,15.81,15.73,15.45,end.y]);
+    assert.equal(end.passage,undefined);
+    const route = p=>planRoute({mapId:end.map,start:p,end}).points[1];
+    assert.equal(route({x:49.46,y:18.94,z:152.08}).passage.via[0].y,15.81);
+    assert.match(route({x:54.73,y:15.88,z:149.43}).passage.label,/通道/);
+    assert.equal(route({x:82.17,y:15.48,z:105.24}).passage,undefined);
+    assert.equal(route({...start,y:undefined}).passage,undefined);
+    assert.equal(planRoute({mapId:'other',start,end}).points[1].passage,undefined);
+    assert.equal(planRoute({mapId:end.map,start,end:{...end,entrancePoint:start}}).points[1].passage,undefined);
+    assert.match(planRoute({mapId:end.map,start:end,end:start}).points[1].passage.label,/上地面/);
+  }
+});
+
 function storage() {
   const map = new Map();
   return {localStorage:{getItem:k=>map.get(k) ?? null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)}};

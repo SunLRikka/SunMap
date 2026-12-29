@@ -79,20 +79,35 @@ function objectiveHasLocation(o, mapId) {
  */
 // Group by the exact participants of each objective. Per-peer legend toggles can
 // then use the same visibility rule as a whole task, including overlapping plans.
-export function participationState(task, completed, hidden) {
+export function participationState(task, completed, hidden, paused) {
   const ids = (task.objectives || []).map(o => o.id).filter(id => id && !completed?.has(id));
-  const included = ids.filter(id => !hidden.has(id)).length;
+  const included = ids.filter(id => !hidden.has(id) && !paused?.has(id)).length;
   return { ids, checked: included > 0 && included === ids.length, indeterminate: included > 0 && included < ids.length };
 }
 
 export const optionalObjective = o => o?.optional === true || /[（(]可选项[）)]/.test(o?.text);
 
-export function skipRaidObjectives(checked, tasksById, completed, hidden) {
+export function skipRaidObjectives(checked, tasksById, completed, hidden, paused) {
   for (const id of checked) {
     const task = tasksById.get(id);
     if (!task) continue;
-    for (const oid of participationState(task, completed, hidden).ids) hidden.add(oid);
+    for (const oid of participationState(task, completed, hidden).ids) if (!paused?.has(oid)) hidden.add(oid);
   }
+}
+
+// 两种暂停互斥。只恢复本局时不能顺手清掉跨局暂停，单独恢复一项也不动同任务的其他目标。
+export function setParticipation(hidden, paused, ids, action) {
+  let changed = false;
+  for (const id of ids) {
+    if (action === 'resume') {
+      hidden.delete(id);
+      changed = paused.delete(id) || changed;
+    } else if (action === 'pause') {
+      hidden.delete(id);
+      if (!paused.has(id)) { paused.add(id); changed = true; }
+    } else if (action === 'skip' && !paused.has(id)) hidden.add(id);
+  }
+  return changed;
 }
 
 export function requiredMaps(task) {
@@ -306,6 +321,7 @@ export function mapBringList(tasks, mapId, opts = {}) {
 
       // 自动识别出的锁门也沿用本图清单的 k: 勾选记录。另一张图的门不能混进来。
       const keyGroups = [...(o.requiredKeys || [])];
+      if (o.keyPickup && !keyGroups.length) keyGroups.push([o.keyPickup.keyId]);
       if (!keyGroups.length) {
         for (const p of [...(o.spots || []), ...(o.zones || [])]) {
           const door = p.entrancePoint;
@@ -320,6 +336,7 @@ export function mapBringList(tasks, mapId, opts = {}) {
         const sig = [...ids].sort().join('|');
         if (!keyMap.has(sig)) keyMap.set(sig, { ids, names, tasks: [], taskIds: [] });
         const e = keyMap.get(sig);
+        if (o.keyPickup && !hidden?.has(o.keyPickup.visitId)) e.keyPickup = o.keyPickup;
         if (opts.includeObjectives && o.id) (e.objectiveIds ||= []).push(o.id);
         if (task.name && !e.tasks.includes(task.name)) e.tasks.push(task.name);
         if (!e.taskIds.includes(task.id)) e.taskIds.push(task.id);
@@ -545,6 +562,11 @@ export function filterTasks(tasks, tradersById, opts = {}) {
   const { query = '', traderId = '', mapId = null, mapOnly = true, locationOnly = true, checkedOnly = false,
     checked = null, peerCheckedOnly = false, peerChecked = null, showKill = false, levelMax = 0,
     doneIds, showDone, ignoredIds, showIgnored, failedIds, showFailed, blockedObjectives, completedObjectives } = opts;
+  // 恢复入口包含无坐标、可选以及被前置挡住的目标，不必先把「有地点」等筛选逐个取消。
+  if (opts.inactiveOnly) return tasks.filter(task => checked?.has(task.id) && !doneIds?.has(task.id)
+    && task.objectives?.some(o => o.id && !completedObjectives?.has(o.id) &&
+      (opts.hiddenObjectives?.has(o.id) || opts.pausedObjectives?.has(o.id)))
+    && matchesQuery(task, query, tradersById.get(task.trader)));
   if (opts.searchAll && query.trim()) return tasks.filter(task => matchesQuery(task, query, tradersById.get(task.trader)));
   const statusOnly = showDone || showIgnored || showFailed;
   const out = [];

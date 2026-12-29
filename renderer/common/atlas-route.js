@@ -3,7 +3,7 @@ import { coords, viaEntrances } from './route-entrance.js';
 
 // 进屋和离屋都经过入口。低模封住窄门时保留已求得的绕行段，整段标灰且不冒充已确认里程。
 export function terrainRoute(grid,hazards,points) {
-  const stops=points.flatMap(p=>[p,coords(p.entrancePoint)].filter(Boolean));
+  const stops=points.flatMap(p=>[p,coords(p.entrancePoint),...(p.passage?.via || [])].filter(Boolean));
   // 不在地形缓存里永久开洞，切换钥匙、入口或战局时重新求证。
   const base = grid && { ...grid, walls:grid.walls.slice(), islands:null };
   const g=routeGrid(base,hazards,stops);
@@ -12,10 +12,12 @@ export function terrainRoute(grid,hazards,points) {
   const legs=points.slice(1).map((to,i)=>{
     const chain=viaEntrances(points[i],to);
     if(chain.length<=2) return terrainLeg(g,points[i],to);
-    let complete=true;
+    // 单层栅格无法证明上下楼可通行，保留实测转折点并标灰。
+    let complete=!to.passage;
     const path=[chain[0]];
     for(let j=1;j<chain.length;j++) {
-      const segment=terrainLeg(g,chain[j-1],chain[j]);
+      const crossing=to.passage && Math.abs(chain[j-1].y-chain[j].y)>3;
+      const segment=!crossing && terrainLeg(g,chain[j-1],chain[j]);
       if(segment) path.push(...segment.slice(1));
       else { complete=false; path.push(chain[j]); }
     }

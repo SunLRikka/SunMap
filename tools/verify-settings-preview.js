@@ -7,8 +7,8 @@ const { makeProfile } = require('./lib/suite');
 const { nextFreePort } = require('./verify-all');
 
 // 只向隔离页面派发事件，不移动系统鼠标，不向游戏发键。
-async function drag(ws, selector, dx, dy) {
-  const [x,y] = await evaluate(ws, "(()=>{const r=document.querySelector(" + JSON.stringify(selector) + ").getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()");
+async function drag(ws, selector, dx, dy, fraction = .5) {
+  const [x,y] = await evaluate(ws, "(()=>{const r=document.querySelector(" + JSON.stringify(selector) + ").getBoundingClientRect();return [r.x+" + fraction + "*r.width,r.y+r.height/2]})()");
   const mouse = (type, x, y, buttons) => ['Input.dispatchMouseEvent',{type,x,y,buttons,button:'left',clickCount:1}];
   await cdp(ws, [mouse('mousePressed', x,y,1),mouse('mouseMoved',x+dx,y+dy,1),mouse('mouseReleased',x+dx,y+dy,0)]);
   await sleep(100);
@@ -39,6 +39,9 @@ async function run() {
     assert.equal(await ev("el('#set-guide-toggle').value==='Shift+F5' && el('#set-guide-preset').value==='Shift+F6'"), true);
     assert.equal(await ev("setSample('health-position','bottom');el('.sp-screen').dataset.position"),'bottom');
     await ev("page('value');setSample('backpack-scale',1.5)");
+    await ev("setSample('backpack-drop-icon','cross');setSample('backpack-drop-position','top-right');setSample('backpack-drop-size',60)");
+    await ready(`(()=>{const m=el('.drop-preview .drop-mark'),a=m.getBoundingClientRect(),b=m.parentElement.getBoundingClientRect();
+      return getComputedStyle(m,'::before').content.includes('×') && a.width/b.width>.54 && a.width/b.width<.62 && a.top-b.top<5 && b.right-a.right<5})()`);
     assert.equal(await ev("el('.sp-hud table').style.zoom"),'1.5');
     await ready("el('.sp-hud tr[data-advice=review] img')?.naturalWidth > 0");
     assert.equal(await ev("el('#set-backpack-keep-food').checked && !el('.sp-hud table').textContent.includes('瓶装水')"),true);
@@ -138,6 +141,37 @@ async function run() {
       "{name:'天线',count:2,keepReason:'任务'},{name:'材料',count:1,previousTotal:1,canSell:true},{name:'弹药',count:1,canSell:true,quantityUncertain:true}]});" +
       "const first=panel.querySelector('[data-scan-group]');return [first.dataset.scanGroup,first.open,panel.querySelectorAll('.stash-sale').length,panel.querySelectorAll('.stash-keep').length,panel.querySelectorAll('.stash-review').length]})()");
     assert.deepEqual(groups,['sell',true,1,1,1]);
+    await ev("api.openLibrary({tab:'ritual'})");
+    const library = await waitForTarget(livePort, t=>t.url.includes('library.html'), 20000);
+    const lib = expr => evaluate(library.webSocketDebuggerUrl, expr);
+    const range = '.ritual-head input[type=range]';
+    assert.ok(await waitFor(()=>lib("!!document.querySelector('.ritual-head input[type=range]')"), 15000));
+    const read = () => lib("['range','number'].map(t=>+document.querySelector('.ritual-head input[type='+t+']').value)");
+    assert.deepEqual(await read(), [400000,400000]);
+    const width = await lib("document.querySelector('.ritual-head input[type=range]').getBoundingClientRect().width");
+    await drag(library.webSocketDebuggerUrl, range, width*.4, 0, .2);
+    const [dragged, number] = await read();
+    assert.ok(dragged > 1000000 && dragged < 1400000 && dragged === number, [dragged, number].join('/'));
+    await lib("document.querySelectorAll('.ritual-limit input')[1].click()");
+    assert.deepEqual(await read(), [dragged,dragged]);
+    for (const [index, value] of [350001,400000].entries()) {
+      await lib("document.querySelectorAll('.ritual-tiers button')[" + index + "].click()");
+      assert.deepEqual(await read(), [value,value]);
+    }
+    const headset = require('../data/economy-dump.json').items.find(i => i.short === 'ComTac 2');
+    await ev("api.openLibrary({tab:'items',id:" + JSON.stringify(headset.id) + "})");
+    assert.ok(await waitFor(()=>lib("document.querySelector('#detail .copy-name')?.dataset.name?.includes('ComTac 2')"), 10000));
+    const copied = await lib(`(async()=>{
+      const copies = [], el = document.querySelector('#detail .copy-name');
+      Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>copies.push(text)}});
+      try {
+        el.click();
+        el.dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}));
+        return copies;
+      } finally { delete navigator.clipboard; }
+    })()`);
+    assert.deepEqual(copied,['ComTac 2',headset.name]);
+    console.log('PASS 仪式圈实拖后重绘、件数与预设切换、耳机搜索词和 Shift 全名复制', dragged);
     console.log('PASS 现场拖动与缩放、预设保存和取消、雷达五种位置、健康提示、估值与吃喝例外、仓库分组及设置回读');
   } finally {
     if (app?.alive) { app.kill(); await sleep(1000); }

@@ -145,6 +145,20 @@ function gridFixture(isGameForeground) {
   return { windows, hud };
 }
 
+test('列表隐藏低价时格内仍显示丢弃建议，同时遵守手动忽略和吃喝保护', () => {
+  const { windows, hud } = gridFixture();
+  const display = { backpackGridEnabled:true, backpackFilters:{low:false}, backpackIgnored:['a'] };
+  const rows = ['a','b','c'].map(itemId=>({ itemId, advice:'low', food:itemId==='b' }));
+  hud.show({ context:{}, payload:{status:'inventory', rows, display} });
+  assert.equal(windows.length,2);
+  for (const {kind,win} of windows) {
+    win.webContents.send = (_, data)=>win.sent.push(data.rows.map(r=>r.itemId));
+    win.webContents.emit('did-finish-load');
+    assert.deepEqual(win.sent, [kind==='grid' ? ['c'] : []]);
+  }
+  hud.close();
+});
+
 test('两种显示独立启用，格子层穿透，首屏加载较慢时仍按顺序交付两个阶段', () => {
   const { windows, hud } = gridFixture();
   const context = { gridRevision: hud.gridRevision() };

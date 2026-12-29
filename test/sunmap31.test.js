@@ -115,7 +115,12 @@ test('仪式圈复制移除不可见字符和默认后缀，非原名子串的�
   const { fleaSearchTerm } = await import('../renderer/common/ritual-ui.js');
   assert.equal(fleaSearchTerm({ name: '  铜\u200b线  默认 ' }), '铜线');
   assert.equal(fleaSearchTerm({ name: 'Example item for testing Default', short: 'item' }), 'item');
-  assert.equal(fleaSearchTerm({ name: 'Example item for testing', short: 'other' }), 'Example item for testing');
+  assert.equal(fleaSearchTerm({ name: 'Example item for testing', short: 'other' }), 'Example item for');
+  const name = 'Peltor ComTac 2 耳机（橄榄绿）';
+  assert.equal(fleaSearchTerm({ name, short: 'ComTac 2' }), 'ComTac 2');
+  assert.equal(fleaSearchTerm({ name }), 'Peltor ComTac 2 耳机');
+  assert.equal(fleaSearchTerm({ name: '护甲(黑色)' }), '护甲');
+  assert.equal(fleaSearchTerm({ name: '普通物品' }), '普通物品');
 });
 
 test('桌面、提示与托盘使用方形 PNG，尺寸与生成约定一致', () => {

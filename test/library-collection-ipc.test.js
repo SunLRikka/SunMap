@@ -31,7 +31,7 @@ function fixture() {
     questInventoryStore: { read: () => inventory, adjust: request => { adjust.push(request); return request; } },
     hideoutLevelStore: { read: () => ({ byMode: hideoutLevels }) }, ensureNeedsIndex() {},
     reqDump: { modes: { pve: { a: [] } } }, recipeMode: mode => mode,
-    ensureQuestTasks: () => [], inventoryDoneIds: () => new Set(['quest']),
+    ensureQuestTasks: () => [], inventoryDoneIds: () => new Set(['quest']), demandExcludedIds: () => new Set(['quest','ignored']),
     inventoryCompletedObjectives: () => new Set(), allTaskNeedRowsFor: () => ({ a: [] }),
     hideoutNeedIndex: new Map([['b', []]]), INVENTORY_MODES: ['pve', 'regular', 'pvps'],
     isMode: mode => ['pve', 'regular', 'pvps'].includes(mode),

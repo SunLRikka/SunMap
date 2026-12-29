@@ -26,6 +26,7 @@ async function preflight({ mine = true, peer = true, count = 1, keys = [] } = {}
     { id: 'plant', type: 'plantItem', item: 'hose', count, maps: ['customs'], requiredKeys: keys },
   ] };
   const quest = { dump: { tasks: [task] }, tasksById: new Map([[task.id, task]]),
+    pickCarry: { selection: () => null },
     checked: new Set(mine ? [task.id] : []), hiddenObjectives: new Set(), completedObjectives: new Set(), carried: new Set() };
   const room = { self: { id: 'me' }, status: 'online', caps: ['quests', 'quest-plan', 'quest-assist'],
     quests: peer ? { mate: [task.id] } : {}, peers: [{ id: 'mate', pos: { map: 'woods' } }] };
@@ -89,6 +90,36 @@ test('默认勾选为参与，取消只跳过本人的目标，同一任务仍�
   assert.deepEqual([...f.quest.checked], ['chem']);
   assert.deepEqual(f.published, [[help + '|1']]);
   assert.equal(f.dialog.open, false);
+});
+
+test('进图核对只显示所选队友的代带和持钥信息，切换范围不改其他人的记录', async () => {
+  const f = await preflight({ keys: [['key']] });
+  f.room.peers[0].plan = { map: 'customs', carried: ['k:key', 'i:help|me|chem|hose|0|1'] };
+  f.room.quests.other = ['chem'];
+  f.room.peers.push({ id: 'other' });
+  f.quest.carried.add(help + '|1');
+  f.sync();
+  assert.ok(f.input(help));
+  assert.ok(!f.input('track:i:hose') && !f.input('find:k:key'));
+  f.quest.pickCarry.selection = () => ['self', 'peer:other'];
+  f.sync();
+  assert.ok(!f.input(help));
+  assert.ok(f.input(help.replace('mate', 'other')));
+  assert.ok(f.input('track:i:hose') && f.input('find:k:key'));
+  f.input(help.replace('mate', 'other')).checked = true;
+  f.quest.pickCarry.selection = () => ['self'];
+  f.apply();
+  assert.deepEqual(f.published, [[help + '|1']]);
+});
+
+test('未选队友有需求时不弹空核对窗，选中后才显示', async () => {
+  const f = await preflight({ mine: false });
+  f.quest.pickCarry.selection = () => ['self'];
+  f.sync();
+  assert.equal(f.dialog.open, false);
+  f.quest.pickCarry.selection = () => ['self','peer:mate'];
+  f.sync();
+  assert.ok(f.input(help) && f.dialog.open);
 });
 
 test('本人没有任务，队友还在上一张图也能备战，仅按当前图自带和代带数量抵扣', async () => {

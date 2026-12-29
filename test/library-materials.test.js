@@ -30,7 +30,8 @@ for (const [method, key] of [['renderCraft', 'crafts'], ['renderBarter', 'barter
     const state = { data: { market: { [key]: [recipe] } }, filters: {}, mode: 'regular',
       offerContext: { playerStatus: { pmcLevel: 25 } } };
     let result;
-    const ctx = vm.createContext({ state, ...await helpers, queryTokens: () => null, offerMissingUnlocks: () => [],
+    const ctx = vm.createContext({ state, ...await helpers, ...await import('../renderer/common/flea-search.js'),
+      queryTokens: () => null, offerMissingUnlocks: () => [],
       itemById: id => items[id], itemIconHtml: () => '', priceById: () => 20, selectHtml: () => '',
       traderName: String, stationLabel: String, offerTools: () => '', UNLOCK_COLUMN: {},
       hideDetail() {}, renderList: cfg => { result = cfg; } });

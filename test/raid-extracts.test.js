@@ -285,6 +285,64 @@ test('海关 PMC 与 Scav 共用储备站铁路，旧名兼容且不会误判 Sc
   }
 });
 
+test('街区 PMC 列表的 Primorsky 大道省略出租车，六个出口只推荐两个稳定点', async () => {
+  const md = require('../src/maps-data');
+  const { preferredExits } = require('../renderer/common/extract-eligibility');
+  md.load(require.resolve('../data/maps-dump.json'));
+  const { extracts } = md.getByKey('streets-of-tarkov');
+  const width = 615, height = 720;
+  const pixels = Buffer.alloc(width * height * 4, 27);
+  const lines = [line('找到撤离点', 160, 12)];
+  ['院子', 'Primorsky大道载具撤离点', '升降梯', '污水河', 'Klimov 大街（信号弹）', 'Pinewood地下室（合作撤离点）'].forEach((name, i) => {
+    const y = 62 + i * 47;
+    lines.push(line('撤离点0' + (i + 1) + name, 128, y, 290));
+    paint(pixels, width, 128, y, [240, 240, 240]);
+    if (i < 2) lines.push(line('??:??:??', 509, y, 83));
+  });
+  lines.push(line('转移点01前往中心区', 128, 343));
+  const data = await recognizeRaidExtracts({ width, height, origin: {x:0,y:0}, pixels, extracts,
+    faction: 'pmc', ocrBox: () => ({ lines }) });
+  const points = data.map(e => ({...extracts.find(x => x.id === e.id), ...e}));
+  assert.equal(points.length, 6);
+  assert.equal(points.find(e => e.name.includes('出租车')).status, 'conditional');
+  assert.deepEqual(preferredExits(points).map(e => e.name), ['升降梯', '污水河']);
+});
+
+test('街区 UN 展览馆检查站和淡入时识别成 Ω 的序号只在出口编号处归一化', () => {
+  const md = require('../src/maps-data');
+  const { matchName, nameIndex } = require('../src/raid-extracts');
+  md.load(require.resolve('../data/maps-dump.json'));
+  const names = nameIndex(md.getByKey('streets-of-tarkov').extracts, 'pmc');
+  assert.equal(matchName('撤离点D6UN展览馆检查站',names).extract.name, '展览馆检查站');
+  assert.match(matchName('撤离点Ω4 Klimov大街（信号弹）',names).extract.name, /Klimov/);
+  assert.ok(!matchName('撤离点06 UN路障', names));
+});
+
+test('中心区极暗淡入帧恢复 Nakatani，缺标题、少锚点、低置信度或暗红字不能算可用', async () => {
+  const md = require('../src/maps-data');
+  md.load(require.resolve('../data/maps-dump.json'));
+  const { extracts } = md.getByKey('ground-zero');
+  const width = 615, height = 720;
+  const title = line('找到撤离点', 160, 12);
+  const police = line('撤离点01警方封锁线（载具撤离点）',129,62,283,.93);
+  const coop = line('撤离点Ω2 Scav检查站（合作撤离点）',129,109,289,.92);
+  const stairs = line('撤离点3 Nakatani地下室楼梯',128,156,246,.97);
+  const signal = line('撤离点4 Mira 大道（信号弹）',129,203,244,.92);
+  const lines = [title,police,coop,stairs,signal];
+  const read = async (rows, ink = [82,83,86]) => {
+    const pixels = Buffer.alloc(width * height * 4, 10);
+    paint(pixels,width,128,156,ink);
+    const result = await recognizeRaidExtracts({width,height,pixels,extracts,origin:{x:0,y:0},
+      faction:'pmc',ocrBox:()=>({lines:rows})});
+    return result.filter(e => e.status === 'available').map(e => extracts.find(x=>x.id===e.id).name);
+  };
+  assert.deepEqual(await read(lines), ['Nakatani地下室楼梯']);
+  assert.deepEqual(await read(lines.slice(1)), []);
+  assert.deepEqual(await read([title,police,stairs]), []);
+  assert.deepEqual(await read([title,police,coop,{...stairs,confidence:.91}]), []);
+  assert.deepEqual(await read(lines,[30,32,86]), []);
+});
+
 test('街区 Scav 退出编号，灰字中英混排和分列倒计时，普通点能直接用于规划', async () => {
   const md = require('../src/maps-data');
   const { preferredExits, raidExtractAllowed } = require('../renderer/common/extract-eligibility');

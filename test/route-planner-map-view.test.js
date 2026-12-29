@@ -352,6 +352,8 @@ test('radar renderer tracks Training and PVP before auxiliary loads finish, and 
   const position = (x, y = 0) => ({ x, y, z: 0 });
   const push = (gameMode, mapId, x, other = {}) => receive({ gameMode, mapId, position: position(x), positionAt: x, ...other });
   const route = { mapId: 'training-map', points: [position(20), position(38), position(140, 8)] };
+  route.points[1].label = '药店 #1';
+  route.points[2].label = 'Cardinal 公寓区附近第三家药店';
   push('Training', 'training-map', 10, { config: { miniAutoCenter: true }, localRoute: route });
   push('Training', 'training-map', 20, { headingDeg: 90, localRoute: route });
   mapsFetch.resolve({ maps: mapIds.map(id => ({ detail: map(id) })) });
@@ -372,11 +374,17 @@ test('radar renderer tracks Training and PVP before auxiliary loads finish, and 
   assert.equal(view.heading.yawDeg, 180);
   assert.equal(document.getElementById('mini-nav-arrow').style.display, 'none');
   assert.match(document.getElementById('mini-nav-info').textContent, /^0m/);
+  assert.match(document.getElementById('mini-nav-info').textContent, /下一站 药店 #1/);
+  view.detail.roomLabels = [];
+  view.detail.labels = [{ position: [38,0], text:'药店 #1' }];
   const nextRoute = { ...route, points: route.points.slice(1) };
   push('Training', 'training-map', 38, { headingDeg: 180, localRoute: nextRoute });
   await tick();
   assert.equal(document.getElementById('mini-nav-arrow').style.display, '');
   assert.match(document.getElementById('mini-nav-info').textContent, /^102m · ↑/);
+  assert.match(document.getElementById('mini-nav-info').textContent, /下一站 Cardinal/);
+  assert.doesNotMatch(document.getElementById('mini-nav-info').textContent, /药店 #1/);
+  assert.match(document.getElementById('mini-nav-stats').textContent, /当前 药店 #1/);
   startup.resolve({ mapId: 'training-map', position: position(3) });
   push('PVP', 'pvp-map', 57, { quaternion: [0, 0, 0, 1], localRoute: route });
   await tick();

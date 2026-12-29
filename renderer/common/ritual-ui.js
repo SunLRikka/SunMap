@@ -1,5 +1,7 @@
 import './ritual-exclusions.js';
 import './ritual-plan.js';
+import { fleaSearchTerm, fleaCopyHint } from './flea-search.js';
+export { fleaSearchTerm };
 import { jsonTransfer } from './json-transfer.mjs';
 const { ordinary, sixHourRewards, MAX_ITEMS, normalizeThreshold, normalizeRitualPresets, planRitual, priceRitualPreset } = globalThis.AquaRitualPlan;
 
@@ -34,7 +36,8 @@ export function createRitualUI(api, host, render) {
   }
   function input(type, value, min, max) {
     const element = make('input');
-    Object.assign(element, { type, value, min, max, step: 1 });
+    // range 会立刻把 value 限制在当前范围内，先赋值会在每次重绘时被默认上限 100 截断。
+    Object.assign(element, { type, min, max, step: 1, value });
     return element;
   }
   async function save(next, message) {
@@ -117,12 +120,13 @@ export function createRitualUI(api, host, render) {
         // 与游戏里的献祭格一一对应，同种物品占多格时也按单件显示价格。
         for (let n = 0; n < row.count; n++) {
           const card = make('article', '', 'ritual-card');
-          const copy = button(row.name, async () => {
-            try { await navigator.clipboard.writeText(term); status.textContent = '已复制搜索词：' + term; }
+          const copy = button(row.name, async event => {
+            const text = event?.shiftKey ? row.name : term;
+            try { await navigator.clipboard.writeText(text); status.textContent = '已复制 · ' + text; }
             catch { status.textContent = '复制失败，请再试一次。'; }
           }, 'ritual-copy');
           copy.disabled = row.incompatible === true;
-          copy.title = row.incompatible ? row.reason : '复制搜索词：' + term;
+          copy.title = row.incompatible ? row.reason : fleaCopyHint(term);
           const img = make('img');
           img.alt = '';
           const sources = [item.grid && iconUrl({ icon: item.grid }), iconUrl(item),
@@ -206,15 +210,4 @@ export function createRitualUI(api, host, render) {
     host.replaceChildren(UI);
   }
   return { draw, observe };
-}
-
-// Preset labels contain a catalogue suffix that the in-game flea search never sees.
-export function fleaSearchTerm(item) {
-  const clean = text => String(text ?? '').replace(/[\u200b-\u200f\u2060\ufeff]/g, '')
-    .replace(/\s+/g, ' ').trim().replace(/\s+(?:默认|Default)$/i, '').trim();
-  const full = clean(item.name || item.nameEn);
-  const short = clean(item.short);
-  // Prefer a literal substring. Many catalogue abbreviations use a different word order.
-  if (full.length > 18 && short.length >= 4 && full.includes(short)) return short;
-  return full || short || item.id;
 }

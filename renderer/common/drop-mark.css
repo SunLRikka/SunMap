@@ -1,0 +1,15 @@
+.drop-preview { position:relative; flex:none; width:64px; height:64px; background:#17242a; border:1px solid #788587; }
+#drop-options { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+#drop-options input[type=range] { width:100px; vertical-align:middle; }
+.drop-mark {
+  position:absolute; left:3%; bottom:3%; aspect-ratio:1; container-type:inline-size;
+  display:grid; place-items:center; box-sizing:border-box; pointer-events:none;
+  background:#b71f24; color:white; border:1px solid white; border-radius:25%;
+  box-shadow:0 1px 3px #000, 0 0 0 1px #270507;
+}
+.drop-mark[data-position^="top"] { top:3%; bottom:auto; }
+.drop-mark[data-position$="right"] { left:auto; right:3%; }
+.drop-mark[data-position="center"] { left:50%; top:50%; bottom:auto; transform:translate(-50%,-50%); }
+.drop-mark::before { content:"丢"; font:bold 76cqw/1 "Microsoft YaHei",sans-serif; }
+.drop-mark[data-icon="cross"]::before { content:"×"; font:900 98cqw/1 Arial,sans-serif; }
+.drop-mark[data-icon="down"]::before { content:"↓"; font:900 88cqw/1 Arial,sans-serif; }

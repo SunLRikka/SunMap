@@ -65,25 +65,37 @@ function minRemainingPrereqs(tasks, { done = [], checked = [], faction } = {}) {
 let lastPlan;
 function clearTaskPlan() { lastPlan = null; }
 
-function planTaskNeeds(rowsByItem, tasks, progress, settings) {
+function planTaskNeeds(rowsByItem, tasks, progress, settings, { includeAccepted = false, mode } = {}) {
   // 同一批查价按物品调用。只缓存任务图，物品库存每次仍取最新值。
   const signature = JSON.stringify([[...progress.done || []], [...progress.checked || []], progress.faction]);
   if (lastPlan?.tasks !== tasks || lastPlan.signature !== signature) {
-    lastPlan = { tasks, signature, counts: minRemainingPrereqs(tasks, progress),
+    lastPlan = { tasks, signature, counts: minRemainingPrereqs(tasks, progress), byId: new Map(tasks.map(t => [t.id,t])),
       longTerm: new Set(tasks.filter(t => t.longTerm || t.name === '收藏家' || t.id === '5c51aac186f77432ea65c552').map(t => t.id)) };
   }
   const { counts, longTerm } = lastPlan;
   const threshold = Math.max(0, settings.nearQuestLimit ?? 3);
+  // F3 还要提示已接任务的上交物品，即使收集清单不预囤这类物品。
+  const accepted = includeAccepted ? new Set(progress.checked) : null;
   for (const [item, rows] of Object.entries(rowsByItem)) {
     // 开门钥匙可反复用，不参与收集清单的带勾筛选。F3 有单独的钥匙开关。
     rowsByItem[item] = rows.flatMap(row => {
-      if (!row.fir && settings.trackNonFir === false && row.category !== 'key') {
+      if (!row.fir && settings.trackNonFir === false && row.category !== 'key' &&
+          !(row.category === 'plain' && accepted?.has(row.questId))) {
         if (!row.opensDoor) return [];
         row = { ...row, category: 'key', count: 1 };
       }
       const n = counts.get(row.questId);
       const priority = longTerm.has(row.questId) || row.name === '收藏家' ? 0 : n <= threshold ? 1 : 2;
-      return { ...row, priority, minRemainingPrereqs: Number.isFinite(n) ? n : null };
+      const planned = { ...row, priority, minRemainingPrereqs: Number.isFinite(n) ? n : null };
+      const task = lastPlan.byId.get(row.questId);
+      if (mode && task && !accepted?.has(task.id)) {
+        const { playerQuestRequirements } = require('../renderer/common/player-state');
+        const { traderName } = require('../renderer/common/display-names');
+        const missing = playerQuestRequirements(task, settings.playerStatusByMode?.[mode], mode,
+          id => traderName(id, '商人', settings.communityNames !== false)).filter(req => req.state === 'missing');
+        if (missing.length) planned.missingRequirements = missing.map(req => req.label);
+      }
+      return planned;
     }).sort((a,b) => a.priority - b.priority || Number(b.fir) - Number(a.fir));
   }
   return rowsByItem;

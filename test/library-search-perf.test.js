@@ -119,5 +119,5 @@ test('地图搜索只重画列表：refreshQuests 有 listOnly 短路，两处�
 
 test('「已完成/不想做/失败被隐藏」那两句提示：有搜索词时不算（省两次全量 filterTasks）', () => {
   const js = read('renderer/map.js');
-  assert.match(js, /const hidden = !filterOpts\.query && !filtered\.length && !selected\.length \? statuses\.flatMap/, '搜索时不额外计算隐藏数量');
+  assert.match(js, /const hidden = !filterOpts\.inactiveOnly && !filterOpts\.query && !filtered\.length && !selected\.length \? statuses\.flatMap/, '搜索或查看不参与任务时不额外计算隐藏数量');
 });

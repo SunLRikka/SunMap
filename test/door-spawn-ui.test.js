@@ -112,6 +112,8 @@ test('街区玩偶只列非零类别，按新起点上交和库存筛选，不�
   const rows = dollChoices(markers);
   assert.equal(rows.length, 2);
   const task = dollTask(require('../data/quests-dump.json').tasks);
+  const pve = { ...task, id: 'stage3', prestigeStage: 3, name: '新起点（PVE）' };
+  assert.equal(dollTask([task,pve],pve.id),pve);
   const [first, second] = rows;
   const objective = category => task.objectives.find(o => dollCategoryForObjective(o) === category);
   const done = new Set([objective(first.category).id]);

@@ -53,6 +53,23 @@ function detectBackpackRegions({ width, height, pixels }, { includeEquipment = t
     }
     return null;
   }
+  // 45+ 模块化背包滚到底时口袋顶边已经滚出画面。只借四个独立底框定位，
+  // 截断的口袋和特殊栏不能拿来估值，也不能把下方安全箱误当背包。
+  function clippedPockets() {
+    const positions = [0, 93, 187, 280].map(offset => own + at(offset));
+    const top = at(65);
+    for (let bottom = top + at(30); bottom < viewTop + cell; bottom++) {
+      if (!positions.every(x => columnHeader(x, bottom)) ||
+          positions.slice(1).some(x => divider(x - at(4), bottom))) continue;
+      const y = bottom - Math.round(cell);
+      const start = Math.max(y, top);
+      const side = x => vertical(x, start, bottom - start) >= .82;
+      if (positions.every(x => side(x) && (side(x + at(85)) || side(x + at(86))))) {
+        return { y, positions: [], clipped: true };
+      }
+    }
+    return null;
+  }
   function makeRegion(source, x, y, cols, rows, container) {
     return { kind: source, source, ...(container ? { container } : {}), x, y, w: Math.round(cols * cell),
       h: Math.round(rows * cell), cols, rows, cell, viewTop, viewBottom, strictEdges: true };
@@ -113,13 +130,14 @@ function detectBackpackRegions({ width, height, pixels }, { includeEquipment = t
   // Only a confirmed raid can disambiguate that frame from the out-of-raid stash.
   if (!inRaid && !rightLoot && rightFrameBottom >= .78) return result('stash');
 
-  const pockets = findPockets(own, viewTop + at(9), viewBottom - at(190));
+  const pockets = findPockets(own, viewTop + at(9), viewBottom - at(190)) || clippedPockets();
   if (!pockets) return result('none');
   const bag = grids(own + at(174), Math.round(pockets.y + cell + at(31)),
     Math.min(viewBottom, pockets.y + at(350)), 'backpack', null, true);
   // The first bag may extend beyond the range used to locate its header.
   const backpack = bag.length ? grids(bag[0].x, bag[0].y, viewBottom, 'backpack', null, true) : [];
-  const rig = grids(own + at(174), Math.max(viewTop, pockets.y - at(500)),
+  if (pockets.clipped && (!backpack.length || backpack[0].cols < 2 || backpack[0].rows < 2)) return result('none');
+  const rig = pockets.clipped ? [] : grids(own + at(174), Math.max(viewTop, pockets.y - at(500)),
     pockets.y - at(32), 'rig');
   if (!inRaid && !rightLoot && !rig.length && !backpack.length) return result('none');
   const regions = [...rig, ...pocketRegions(pockets, 'pockets'), ...backpack];
@@ -138,7 +156,7 @@ function detectBackpackRegions({ width, height, pixels }, { includeEquipment = t
     // 特殊栏跟随口袋滚动，三格之间有间隙，不能按连续的背包网格推算。
     for (const [index, dx] of [387, 485, 584].entries()) {
       const container = `special${index + 1}`;
-      if (excludedEquipment?.[container]) continue;
+      if (pockets.clipped || excludedEquipment?.[container]) continue;
       regions.push({ x: own + at(dx), y: pockets.y - at(2), w: at(89), h: at(90),
         source: 'equipment', container, cell, equipmentTypes: ['specialSlot'] });
     }

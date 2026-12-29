@@ -15,6 +15,15 @@ test('切换角色会更新钥匙与物品需求的名称过滤缓存', () => {
   assert.ok(ctx.doneTaskNames().has('镜头就位，开拍！'));
   settings.gameEdition = '黑边';
   assert.ok(!ctx.doneTaskNames().has('镜头就位，开拍！'));
+  const twins = [{id:'a',name:'新起点'}, {id:'b',name:'新起点'}];
+  ctx.ensureQuestTasks = () => twins;
+  const ignored = ['a'];
+  ctx.questSlice = () => ({done:[],ignored});
+  assert.ok(!ctx.doneTaskNames().has('新起点'));
+  ignored.push('b');
+  assert.ok(ctx.doneTaskNames().has('新起点'));
+  ignored.pop();
+  assert.ok(!ctx.doneTaskNames().has('新起点'));
 });
 
 

@@ -6,6 +6,33 @@ const { createRadarRouteTracker, createRadarStateReceiver, radarEdge, radarScree
 const detail = { id: 'map', svgLayer: 'Ground', layers: [{ name: 'Second Level', svgLayer: 'Upper', extents: [{ height: [4, 8] }] }] };
 const p = (x, y = 0) => ({ x, z: 0, y });
 
+test('雷达沿第一个出界路段裁切避障折线，保留转弯方向和玩家箭头净空', () => {
+  const { radarLine } = require('../renderer/common/radar-navigation');
+  for (const square of [true, false]) {
+    const from = { x:100, y:100 };
+    const { points, edge } = radarLine(from, [{ x:105,y:100 }, { x:145,y:100 }, { x:145,y:300 }, from], 200, 200, square);
+    assert.match(points, /^116,100 145,100 145,/);
+    assert.equal(edge.heading, 90);
+    assert.equal(edge.offscreen, true);
+    const radius = square ? edge.y - 100 : Math.hypot(edge.x - 100, edge.y - 100);
+    assert.ok(Math.abs(radius - 86) < 0.01);
+    assert.equal(radarLine(from, [from], 200, 200, square).points, '');
+  }
+});
+
+test('雷达复用同图同一段的折线，改起点、切目标、切图或关闭时不借用旧线', () => {
+  const { activeRadarPath } = require('../renderer/common/radar-navigation');
+  const localRoute = { mapId:'map', points:[p(0),p(16)] };
+  const state = { mapId:'map', localRoute };
+  const message = { key:JSON.stringify(['map',[0,0,0],[16,0,0]]), path:[p(0), p(2), p(16)] };
+  assert.equal(activeRadarPath(state,message), message);
+  for (const patch of [{mapId:'other'}, {config:{miniRouteTerrain:false}}, {config:{routeDisplayMode:'direction'}},
+    {position:p(20)}, {position:p(0,7)},
+    {localRoute:{...localRoute,points:[p(1),p(16)]}}, {localRoute:{...localRoute,points:[p(0),p(16,4)]}}]) {
+    assert.equal(activeRadarPath({...state,...patch},message), null);
+  }
+});
+
 test('雷达按已同步计划顺序推进，同坐标不同楼层须先抵达目标层', () => {
   const tracker = createRadarRouteTracker();
   const route = { mapId: 'map', points: [p(0), { ...p(16, 6), floor: 'Upper' }, p(36, 6)] };

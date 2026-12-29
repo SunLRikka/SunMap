@@ -4,6 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 
 class Element {
+  set value(v) { this.raw = this.type === 'range' ? Math.min(v, this.max ?? 100) : v; }
+  get value() { return this.raw; }
   children = [];
   events = {};
   get lastElementChild() { return this.children.at(-1); }
@@ -37,6 +39,14 @@ test('仪式圈同种物品占满五格时横排，逐格保留单价、复制�
     iconUrl: row => row.icon, openItem: id => { opened = id; } });
   const ui = createRitualUI({}, host, render);
   render();
+  const range = () => host.lastElementChild.children.find(el => el.className === 'ritual-head')
+    .children.find(el => el.type === 'range');
+  assert.equal(range().value, 400000);
+  range().value = 350001;
+  range().events.change();
+  assert.equal(range().value, 350001);
+  range().value = 400000;
+  range().events.change();
   const slots = () => host.lastElementChild.children.find(el => el.className === 'ritual-slots');
   assert.equal(slots().childElementCount, 5);
   assert.match(fs.readFileSync(require.resolve('../renderer/common/ritual-ui.css'), 'utf8'),
@@ -47,6 +57,8 @@ test('仪式圈同种物品占满五格时横排，逐格保留单价、复制�
   assert.match(base.textContent, /基准价 80,000/);
   await copy.events.click();
   assert.equal(copied, '配件');
+  await copy.events.click({ shiftKey: true });
+  assert.equal(copied, '配件 默认');
   actions.children[0].events.click();
   assert.equal(opened, 'item');
   actions.children[1].events.click();

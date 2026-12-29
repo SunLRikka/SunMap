@@ -8,8 +8,11 @@ const outdoors = /室外|户外|屋顶|楼顶|露天|门外|外墙|车门|后备
 
 export function entranceCandidates(detail, doors = []) {
   const candidates = [];
+  // 中心区银行的收银机在地图和场景中都标为 Door。场景记录只有 keyId，两个来源一起排除。
+  const registers = new Set((detail.locks || []).filter(l =>
+    /收银机|现金收纳机|cash[ _-]?register/i.test([l.key?.name, l.key?.normalizedName].join(' '))).map(l => l.key?.id));
   function add(p, keyId) {
-    if (!valid(p)) return;
+    if (!valid(p) || (keyId && registers.has(keyId))) return;
     const { x, y, z } = p;
     candidates.push({ x, y, z, floor: routeFloorKey(detail, p), building: buildingAt(detail, p),
       ...(Number.isFinite(p.yaw) && Number.isInteger(p.componentId) && Number.isInteger(p.level) &&
@@ -35,7 +38,8 @@ export function matchEntrance(detail, candidates, objective, point) {
   if (point?.entrancePoint || !valid(point) || point.indoor === false || objective.indoor === false ||
       ['shoot', 'mark'].includes(objective.type)) return null;
   const text = [objective.text, point.label].join(' ');
-  if (outdoors.test(text)) return null;
+  // 「危机四伏塔科夫」只在门口踩点，不能把玩家引向阔剑所在房间的门内。
+  if (outdoors.test(text) || /找到阔剑地雷/.test(text)) return null;
   const required = (objective.requiredKeys || []).flat();
   const building = buildingAt(detail, point);
   if (!required.length && !point.indoor && !objective.indoor && !building && !indoor.test(text) &&
@@ -65,6 +69,16 @@ export function attachEntrances(tasks, maps, snapshot) {
     detail, candidates: entranceCandidates(detail, snapshot?.maps?.[detail.id]),
   }]));
   for (const task of tasks) for (const objective of task.objectives || []) {
+    // 救援行动的「找到科学家」是可选踩点。办公室和硬盘在楼上，取钥匙要去一楼的尸体容器。
+    if (objective.id === '6575a64d3fc09bdfb38b713d') {
+      const map = byMap.get(objective.zones?.[0]?.map)?.detail;
+      const body = map?.lootContainers?.find(c => c.lootContainer?.normalizedName === 'lab-technician-body');
+      const lock = map?.locks?.find(l => l.key?.id === '658199aa38c79576a2569e13');
+      if (valid(body?.position) && valid(lock?.position)) {
+        objective.keyPickup = { keyId:lock.key.id, point:body.position, door:lock.position,
+          label:'一楼科学家尸体取钥匙', visitId:'6575a62a62028c6d5cb43cb7', insideId:'65817fbbb454159976c91917' };
+      }
+    }
     for (const field of ['spots', 'zones']) {
       if (!objective?.[field]?.length) continue;
       objective[field] = objective[field].map(p => {

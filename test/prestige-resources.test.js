@@ -95,6 +95,22 @@ test('藏身处跨图首尾有重叠后才归零，易碎墙优先采用直接�
   assert.equal(review([{ id: 'defective-wall', level: 5 }, { id: 'gym', level: 1 }], true)['defective-wall'], 5);
 });
 
+test('卢布符号误读为 P 时只认高置信、同排且完整的三币余额', () => {
+  const field = (text, x, y = 65, confidence = .97) => ({ text, confidence,
+    box: [[x,y], [x+88,y], [x+88,y+23], [x,y+23]] });
+  const rub = field('P1 149 374', 2180), eur = field('€ 2 076', 2339), usd = field('$ 3 749', 2454);
+  const parse = (...lines) => parseStashBalances({ lines });
+  const expected = { rub: 1149374, usd: 3749, eur: 2076 };
+  assert.deepEqual(parse(usd, rub, eur), expected);
+  assert.deepEqual(parse(field('Р 1 149 374', 2180), eur, usd), expected);
+  for (const bad of [field('P1 149 374', 2180, 110), field('P1 14 374', 2180),
+    field('P1149374', 2180, 65, .78), field('P1149374', 2570), { ...rub, box: undefined }]) {
+    assert.equal(parse(bad, eur, usd), null);
+  }
+  assert.equal(parse(rub, eur, field('$ 了 749', 2454)), null);
+  assert.equal(parse(rub, usd), null);
+});
+
 test('现金栏需要三种高置信余额，格内现金排除，GP 币保留物资属性，堆叠按单位计价', () => {
   const line = (text, confidence = .95) => ({ text, confidence });
   const lines = [line('₽ 2 500 000'), line('$ 12,200'), line('€ 45')];

@@ -1,5 +1,35 @@
 import { isRoutePoint } from './route-planner-contract.js';
 
+// 中心区「塔科夫屠夫」：地面恰好叠在容器上。只用往返定位均能核实的银行楼梯和车库通道。
+// 这里只记通行节点，不记录玩家轨迹。其他建筑、车库另一端及手选入口不套用这段路线。
+const bankStairs = { x:50.52, y:24.93, z:150.19 };
+const garageStairs = { x:49.64, y:15.81, z:151.50 };
+const hall = { x:54.43, y:15.73, z:147.29 };
+const corner = { x:73.10, y:15.45, z:138.57 };
+const nearStairs = p => Math.hypot(p.x-bankStairs.x, p.z-bankStairs.z) < 4;
+const inHall = p => p.y >= 14 && p.y <= 17.5 && p.x >= 68 && p.x <= 86 && p.z >= 90 && p.z <= 137;
+const atGarageDoor = p => p.y >= 14 && p.y <= 17.5 && p.x >= 47 && p.x < 68 && p.z >= 140 && p.z <= 154;
+const onStreet = p => p.y >= 23 && p.y <= 26 && Math.hypot(p.x-bankStairs.x, p.z-bankStairs.z) <= 90;
+const inStairwell = p => nearStairs(p) && p.y > 17.5 && p.y < 23;
+
+export function floorPassage(mapId, from, to) {
+  if (mapId !== '653e6760052c01c1c805532f' || from.entrancePoint || to.entrancePoint) return null;
+  if (inHall(to) && (onStreet(from) || inStairwell(from))) {
+    const here = nearStairs(from);
+    return { label: here ? '沿楼梯下到车库' : '先到银行楼梯下车库',
+      via: [...(here ? [] : [bankStairs]), garageStairs, hall, corner] };
+  }
+  if (inHall(to) && atGarageDoor(from)) {
+    return { label:'沿车库通道前进', via:from.x < 53 ? [hall, corner] : [corner] };
+  }
+  if (onStreet(to) && (inHall(from) || inStairwell(from) || atGarageDoor(from))) {
+    const here = nearStairs(from);
+    return { label: here ? '沿楼梯上到地面' : '从车库楼梯上地面',
+      via: here ? [bankStairs] : [...(inHall(from) ? [corner, hall] : []), garageStairs, bankStairs] };
+  }
+  return null;
+}
+
 // 锚点是路段的途经点，不参与任务排序、编号或房间共享。
 export function coords(p) {
   if (!isRoutePoint(p) || (p.y != null && !Number.isFinite(p.y))) return null;
@@ -11,11 +41,11 @@ export function routingPoint(p) {
   const door=p.entrancePoint;
   if (entrancePoint && door.portal && (door.source==='auto-spt-door' ||
       (door.source==='auto-lock' && door.locked===false))) entrancePoint.portal=door.portal;
-  return {...coords(p), ...(entrancePoint && {entrancePoint})};
+  return {...coords(p), ...(entrancePoint && {entrancePoint}), ...(p.passage && {passage:p.passage})};
 }
 
 export function viaEntrances(from,to) {
-  const chain=[from,coords(from.entrancePoint),coords(to.entrancePoint),to].filter(Boolean);
+  const chain=[from,coords(from.entrancePoint),...(to.passage?.via || []),coords(to.entrancePoint),to].filter(Boolean);
   return chain.filter((p,i)=>!i || p.x!==chain[i-1].x || p.z!==chain[i-1].z || p.y!==chain[i-1].y);
 }
 
@@ -30,7 +60,7 @@ export function localEntrance(stop,storage=globalThis) {
 }
 export function withEntrance(stop,storage=globalThis) {
   const entrancePoint=localEntrance(stop,storage);
-  return entrancePoint ? {...stop,entrancePoint} : stop;
+  return entrancePoint ? {...stop,entrancePoint,passage:undefined} : stop;
 }
 
 export function bindEntrancePicker(view,button,clear,next,refresh,notice) {

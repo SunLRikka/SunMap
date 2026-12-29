@@ -292,7 +292,7 @@ async function objectiveHarness(guide = null) {
     wireBringRows() {}, questBringHtml: () => '', questValueHtml: () => '', wireGuideContent(card, task, mapId, guide, focus) { card.guideFocus = focus; },
     syncQuestLayer() {}, renderTaskRoute() {}, renderQuestCarry() {}, saveQuestCfg() { calls.push(['save']); return Promise.resolve(); }, refreshQuests() { calls.push(['refresh']); },
   });
-  const progress = { completedObjectives: ctx.quest.completedObjectives, objectiveSubmittedCounts: new Map() };
+  const progress = { completedObjectives: ctx.quest.completedObjectives, pausedObjectives: new Set(), objectiveSubmittedCounts: new Map() };
   Object.assign(ctx.quest, progress, { progressMode: 'regular', byMode: { regular: progress }, tasksById: new Map([[task.id, task]]) });
   vm.runInContext(source.slice(source.indexOf('let questItemSubmission ='), source.indexOf('function questSuppressedObjectives(')), ctx);
   const start = source.indexOf('let pendingQuestTarget = null;');
@@ -868,6 +868,8 @@ test('大地图用本局可撤点更新雷达路线，未知时回退阵营，�
     { x: 0, z: 0, floor: null, label: '当前位置' }, { x: 20, z: 0, floor: null, label: 'Open' },
   ] });
   assert.equal($('#route-available').textContent, '本局可撤离 1 处');
+  assert.match($('#route-available').title, /Open/);
+  assert.deepEqual($('#route-end').options.slice(2).map(o => o.label.split(' · ')[0]), ['Open', 'Closed', 'PMC door']);
   state.raidRole = 'scav';
   vm.runInContext("remainingRouteTaskPoints = () => { throw new Error('Scav 不应读取 PMC 任务'); }; renderTaskRoute()", context);
   assert.equal(payloads.length, 3);

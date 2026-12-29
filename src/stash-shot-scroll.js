@@ -152,6 +152,20 @@ function mergeStashResults(results) {
       a.x + a.w <= b.x + b.w + tolerance && a.y + a.h <= b.y + b.h + tolerance &&
       (a.w < b.w - tolerance || a.h < b.h - tolerance);
   }
+  // 仓库滚动图中间可能穿插容器截图。仅用能对齐的完整格消除底边提示，不跨组累加数量。
+  function coveredBottom(result, note, shifts) {
+    const a = note.box, evidence = new Set();
+    for (const other of results) {
+      if (other === result || !other.scroll || other.regions?.[0]?.kind !== 'stash') continue;
+      for (const { itemId, box: b } of other.occurrences || []) {
+        if (Math.abs(a.x - b.x) > 4 || Math.abs(a.w - b.w) > 4 || b.h <= a.h + 4) continue;
+        if (!shifts.has(other)) shifts.set(other, scrollShift(result.scroll, other.scroll));
+        const shift = shifts.get(other);
+        if (shift !== null && Math.abs(a.y - result.scroll.top - shift - b.y + other.scroll.top) <= 4) evidence.add(itemId);
+      }
+    }
+    return evidence.size === 1 && note.partialIds.includes([...evidence][0]);
+  }
   for (const [frame, result] of results.entries()) {
     const visualShift = scrollShift(previous, result.scroll);
     const shift = visualShift ?? (thumbScale ? scrollShift(previous, result.scroll, thumbScale) : null);
@@ -171,7 +185,9 @@ function mergeStashResults(results) {
     for (const region of result.regions || []) {
       component.grids.push({ region, frame: frame + 1, top: offset + (result.scroll?.phase || 0), items: result.occurrences || [] });
     }
+    const shifts = new Map();
     for (const note of result.unresolved || []) {
+      if (result.scroll && note.clippedBottom && coveredBottom(result, note, shifts)) continue;
       if (result.scroll && note.reason === '占格不符' && note.box && note.partialIds?.length === 1) {
         component.partialReviews.push({ note, frame, box: alignedBox(note.box, result.scroll, offset) });
       } else unresolved.push(note);

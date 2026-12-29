@@ -160,7 +160,7 @@ test('接线：主进程各消费口都按"当前模式"取进度', () => {
   assert.match(main, /function currentGameMode\(\) \{\s*return isMode\(state\.gameMode\) \? state\.gameMode : 'regular';/,
     '没有 currentGameMode()');
   // F3 复用识别结果时必须按本轮捕获的模式取所有需求，默认调用仍取当前模式。
-  assert.match(main, /function doneTaskNames\(mode = currentGameMode\(\)\) \{\s*const ids = questSlice\(settings, mode\)\.done;/,
+  assert.match(main, /function doneTaskNames\(mode = currentGameMode\(\)\) \{\s*const \{ done: ids, ignored = \[\] \} = questSlice\(settings, mode\);/,
     'doneTaskNames 没按传入模式取，或丢了当前模式默认值');
   assert.match(main, /filterTaskNeeds\(taskNeedsFor\(reqDump, mode, itemId\), doneTaskNames\(mode\)\)/, '任务需求的完成集合没有使用同一模式');
   assert.match(main, /filterHideoutNeeds\(hideoutRaw, effectiveHideoutLevels\(mode\)\)/, 'needsOfItem 没按传入模式取藏身处等级');

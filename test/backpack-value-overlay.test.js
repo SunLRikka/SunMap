@@ -100,14 +100,12 @@ test('格子层只显示有安全坐标的标记，清理过期标记', () => {
   render({ status: 'inventory', imageSize: { width: 800, height: 600 }, rows: [
     { itemId: 'x', bounds: goodBox, advice: 'keep', firPending: true },
     { itemId: 'y', bounds: goodBox, advice: 'low' },
-    { itemId: 'z', bounds: { ...goodBox, x: 700 }, advice: 'keep' },
+    { itemId: 'z', bounds: { ...goodBox, x: 700 }, advice: 'low' },
     { itemId: 'a', bounds: goodBox, advice: 'review' },
     { itemId: null, bounds: goodBox, advice: 'low' },
   ] });
-  const [keep, low] = ids.marks.children;
-  assert.equal(ids.marks.children.length, 2);
-  assert.equal(keep.dataset.advice, 'keep');
-  assert.equal(low.dataset.advice, 'low');
+  assert.equal(ids.marks.children.length, 1);
+  assert.equal(ids.marks.children[0].children[0].dataset.icon, 'drop');
   render({ status: 'none' });
   assert.equal(ids.marks.children.length, 0);
 });
@@ -187,27 +185,34 @@ test('背包显示整包总价、当前筛选行数和吃喝例外物品的低�
   assert.match(ids.summary.textContent, /81,300.*显示 0\/3/);
 });
 
-test('格子直标按物品边缘绘制内框，保留保护优先级且不写入格内字符', () => {
+test('格内只标推荐丢弃项，跳过自留、待确认、投保和可增值项，多格物品只标一次', () => {
   const { ids, render, window } = setup(gridScript);
   window.devicePixelRatio = 1.25;
   const bounds = { x: 200, y: 150, w: 100, h: 50 };
   render({ status: 'inventory', imageSize: { width: 800, height: 500 },
     gridLayout: { offset: { x: 105, y: 20 } }, display: { backpackIgnoreInsured: true }, rows: [
     { itemId: 'insured', bounds, advice: 'low', insured: true },
-    { itemId: 'low', bounds, advice: 'low' },
+    { itemId: 'low', bounds, advice: 'low', width: 2, height: 1 },
     { itemId: 'keep', bounds, advice: 'keep', conversionHint: { extraPerSlot: 20 } },
     { itemId: 'food', bounds, advice: 'low', food: true },
     { itemId: 'high', bounds, advice: 'value' },
     { itemId: 'conversion', bounds, advice: 'low', conversionHint: { extraPerSlot: 20 } },
     { itemId: 'review', bounds, advice: 'review' },
-    { itemId: 'offscreen', bounds: { ...bounds, x: 750 }, advice: 'value' },
+    { itemId: 'offscreen', bounds: { ...bounds, x: 750 }, advice: 'low' },
   ] });
-  assert.deepEqual(ids.marks.children.map(mark => mark.dataset.advice), ['low', 'keep', 'low', 'value', 'conversion']);
+  assert.equal(ids.marks.children.length, 2);
   for (const mark of ids.marks.children) {
-    assert.equal(mark.textContent, '');
-    assert.deepEqual(mark.style, { left: '244px', top: '136px', width: '80px', height: '40px',
-      boxShadow: 'inset 0 0 0 1.6px var(--frame)' });
+    assert.deepEqual(mark.style, { left: '244px', top: '136px', width: '80px', height: '40px' });
+    assert.equal(mark.children.length, 1);
+    assert.deepEqual(mark.children[0].dataset, { icon:'drop', position:'bottom-left' });
+    assert.equal(mark.children[0].style.width, '16px');
   }
+  render({ status:'inventory', imageSize:{width:800,height:500},
+    display:{ backpackDropIcon:'cross', backpackDropPosition:'center', backpackDropSize:60 },
+    rows:[{itemId:'headphones',bounds:{...bounds,h:100},width:2,height:2,advice:'low'}] });
+  const badge = ids.marks.children[0].children[0];
+  assert.deepEqual(badge.dataset, {icon:'cross',position:'center'});
+  assert.equal(badge.style.width, '24px');
   assert.match(gridCss, /pointer-events: none/);
 });
 
@@ -227,7 +232,7 @@ test('动画帧暂停时两个背包浮层仍应用最终 FIR，迟到帧不覆�
     window.setTimeout = callback => timeouts.push(callback);
     window.clearTimeout = () => {};
     const before = { status: 'inventory', phase: 'provisional', imageSize: { width: 800, height: 600 },
-      rows: [{ itemId: 'keep', bounds: { x: 100, y: 100, w: 102, h: 80 }, advice: 'keep', firPending: true }] };
+      rows: [{ itemId: 'low', bounds: { x: 100, y: 100, w: 102, h: 80 }, advice: 'low' }] };
     render(before);
     render({ ...before, phase: 'final', rows: [] });
     const layer = code === script ? ids.rows : ids.marks;

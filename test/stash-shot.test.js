@@ -72,6 +72,33 @@ function mockOCR(image, box, labels) {
 }
 const sampleLabels = { '0,0': '气体分析仪', '1,0': '气体分析仪', '2,0': '电源线×3' };
 
+test('仓库赛季文件按中文短名和完整季号区分，不能用第一赛季的同名文件补缺', () => {
+  const { itemsForLabel } = require('../src/stash-shot');
+  const { byText } = buildEconIndex(require('../data/economy-dump.json'));
+  for (const label of ['项目S1','测试S1','蓝图S1','员工S1','医疗S1','技术S1','项目S2','员工S2','医疗S2']) {
+    const matches = itemsForLabel(byText, label);
+    assert.equal(matches.length, 1, label);
+    assert.ok(matches[0].nameEn.endsWith('(Season ' + label.at(-1) + ')'), label);
+  }
+  assert.deepEqual(itemsForLabel(byText,'员工S3'), []);
+  assert.deepEqual(itemsForLabel(byText,'员工S20'), []);
+});
+
+test('同名弹药包按可信的分母选唯一包装，一包不能误记成一百发散弹', async () => {
+  const image = gridImage();
+  const candidates = ['a', 'b', 'c'].map((id, i) => ({ id, w: 1, h: 1,
+    types: [i ? 'ammoBox' : 'ammo'], name: i ? '弹药包（' + (50*i) + '发装）' : '散弹' }));
+  const run = (text, confidence = .99) => recognizeStashImage({ ...image, taskItems: table,
+    byText: new Map([['m856a1', candidates], ['M856A1', candidates]]),
+    ocrBox: async (box, counter) => counter ? [{ text, confidence }] : mockOCR(image, box, { '0,0': 'M856A1' }) });
+  assert.deepEqual((await run('100/100')).matched.map(i => [i.itemId, i.count]), [['c', 1]]);
+  assert.deepEqual((await run('1/50')).matched.map(i => [i.itemId, i.count]), [['b', 1]]);
+  for (const result of [await run('100/100', .5), await run('80/50'), await run('40/40')]) {
+    assert.equal(result.matched.length, 0);
+    assert.equal(result.unresolved.length, 1);
+  }
+});
+
 test('纯 ROI / 占格：只读容器标签，识别重复格与旋转物品，拒绝尺寸冲突和非仓库截图', async () => {
   const image = gridImage();
   const regions = detectStashRegions(image);
@@ -110,10 +137,11 @@ function fixture(t) {
     stashLayouts: require('../src/stash-layout').createStashLayouts(dir, assert.fail),
     snapshotLayout: require('../src/stash-layout').snapshotLayout, notifyLibraryCollectionChanged() {},
     questInventoryStore: store, notifyInventoryChanged: change => changed.push(change),
-    inventoryDoneIds: () => [], inventoryCompletedObjectives: () => new Set(), ensureQuestTasks: () => [], effectiveHideoutLevels: () => ({}),
+    questSlice: require('../src/game-mode').questSlice, inventoryDoneIds: () => [], inventoryCompletedObjectives: () => new Set(), ensureQuestTasks: () => [], effectiveHideoutLevels: () => ({}),
     taskNeedSummaryFor, stashNeedLookup, filterHideoutNeeds, hideoutNeedsFor, loadStashItemIcon,
   });
   vm.runInContext(main.slice(main.indexOf('function inventorySubmittedCounts('), main.indexOf('function readQuestInventory(')), context);
+  vm.runInContext(main.slice(main.indexOf('function demandExcludedIds('), main.indexOf('function inventoryCompletedObjectives(')), context);
   vm.runInContext(main.slice(main.indexOf('let stashPreview = null;'), main.indexOf('function reconcileQuestInventoryProgress(')), context);
   const preview = (request = {}) => context.previewStashShot(event, { mode: 'pve', ...request });
   const confirm = rows => context.confirmStashShot(event, { mode: 'pve', rows });
@@ -141,6 +169,9 @@ test('仓库截图保留需求表外的普通物品，第四个未完成任务�
   assert.equal(data.rows.find(r => r.itemId === 'a').canSell, true);
   assert.equal(data.rows.find(r => r.itemId === 'b').keepReason, '任务');
   assert.equal(data.catalog.find(r => r.itemId === 'c').keepReason, '任务和藏身处');
+  context.settings.quests.byMode = { pve: { ignored: ['q3'] } };
+  assert.equal((await preview()).rows.find(r => r.itemId === 'b').canSell, true);
+  context.settings.quests.byMode.pve.ignored = [];
   context.inventoryDoneIds = () => new Set(['q3']);
   context.settings.stashSellFirst = false;
   const after = await preview();
@@ -655,6 +686,19 @@ test('对齐相邻截图的完整威士忌格只清理同一物品和位置的�
   assert.deepEqual(merged.matched.map(row => [row.itemId, row.count, row.foundInRaidCount]), [['whisky', 1, 1]]);
   assert.deepEqual(new Set(merged.unresolved), new Set([other, ambiguous]));
   assert.equal(mergeStashResults([second]).unresolved.length, 3);
+  // 同一物品只露出第一格。其间穿插容器、重复帧也应认出来自同格的完整证据。
+  const lower = make(0), full = make(50), modal = { regions: [{ kind: 'container' }], matched: [] };
+  const bottom = { ...ambiguous, clippedBottom: true, box: { ...clipped.box, y: 90 } };
+  lower.unresolved.push(bottom);
+  full.occurrences.push({ ...first.occurrences[0], box: { x, y: 40, w: 10, h: 20 } });
+  const batch = mergeStashResults([lower, modal, full, lower]);
+  assert.deepEqual(batch.unresolved, []);
+  assert.equal(batch.matched[0].count, 1);
+  assert.equal(mergeStashResults([lower, modal]).unresolved.length, 1);
+  const conflict = { ...full, occurrences: [{ ...full.occurrences[0], itemId: 'other' }] };
+  assert.ok(mergeStashResults([lower, full, modal, conflict]).unresolved.includes(bottom));
+  full.occurrences[0].box.x += cell;
+  assert.ok(mergeStashResults([lower, full]).unresolved.includes(bottom));
 });
 
 test('仓库物品图案的错位蓝灰像素不切断两格物品，相邻真分隔线仍有效', () => {

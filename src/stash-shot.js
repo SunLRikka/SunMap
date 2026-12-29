@@ -23,7 +23,16 @@ const LABEL_ALIASES = new Map([
 ]);
 function itemsForLabel(byText, text) {
   const key = foldText(text);
-  const items = byText.get(key) || byText.get(foldText(LABEL_ALIASES.get(key))) || [];
+  let items = byText.get(key) || byText.get(foldText(LABEL_ALIASES.get(key))) || [];
+  // 截图写「员工S2」，离线库的简称却是 User S2。两季中文译名不同，用英文全名和季号核对。
+  const season = !items.length && key.match(/^([\u4e00-\u9fff]{2})s([12])$/);
+  if (season) {
+    const titles = new Set((byText.get(season[1]) || []).map(i => i.nameEn).filter(t => / \(Season 1\)$/.test(t)));
+    if (titles.size === 1) {
+      const full = [...titles][0].replace('Season 1', 'Season ' + season[2]);
+      items = (byText.get(foldText(full)) || []).filter(i => i.nameEn === full);
+    }
+  }
   return [...new Map(items.map(item => [item.id, item])).values()];
 }
 
@@ -207,7 +216,7 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
       }
       const fits = candidates.filter(item => !isQuestItem(item) && Number.isInteger(item.w) && Number.isInteger(item.h)
         && ((item.w === slot.cols && item.h === slot.rows) || (item.h === slot.cols && item.w === slot.rows)));
-      let stackCount;
+      let stackCount, packageSize;
       const readStack = async () => {
         if (explicitCount) return count;
         if (stackCount !== undefined) return stackCount;
@@ -217,11 +226,27 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
         const text = Array.isArray(result) ? result.filter(line => line.confidence >= .86).map(line => line.text).join(' ')
           : String(result || '').trim();
         stackCount = /^[1-9]\d{0,8}$/.test(text) ? Number(text) : null;
+        const capacity = Array.isArray(result) && text.match(/^([1-9]\d{0,3})\s*\/\s*([1-9]\d{0,3})$/);
+        if (capacity && +capacity[1] <= +capacity[2]) packageSize = +capacity[2];
         return stackCount;
       };
-      const item = await resolveSlotItem(image, slot, region.cell, fits, loadItemIcon, readStack);
+      let item = await resolveSlotItem(image, slot, region.cell, fits, loadItemIcon, readStack);
+      // M856A1 等散弹与多种弹药包同名同尺寸，100/100 只用于区分包装，仍按一包计。
+      if (!item && fits.length > 1 && fits.some(i => i.types?.includes('ammoBox'))) {
+        await readStack();
+        const packs = fits.filter(i => i.types?.includes('ammoBox') &&
+          Number(i.name?.match(/[（(](\d+)发装[)）]/)?.[1]) === packageSize);
+        if (packs.length === 1) item = packs[0];
+      }
       if (!item || count < 1) {
-        const partialIds = !fits.length ? candidates.filter(item => isRelevant(item, taskItems) && item.w >= slot.cols && item.h >= slot.rows && (item.w > slot.cols || item.h > slot.rows)).map(item => item.id) : [];
+        const atBottom = region.kind === 'stash' && region.viewBottom - slot.y - slot.h < region.cell - 2;
+        const partialIds = !fits.length ? candidates.filter(i => isRelevant(i, taskItems) && (atBottom
+          ? (i.w === slot.cols && i.h > slot.rows) || (i.h === slot.cols && i.w > slot.rows)
+          : i.w >= slot.cols && i.h >= slot.rows && (i.w > slot.cols || i.h > slot.rows))).map(i => i.id) : [];
+        if (atBottom && partialIds.length) {
+          notes(text, '底部截断，请滚动补拍完整物品', slot, { clippedBottom: true, partialIds: [...new Set(partialIds)] });
+          continue;
+        }
         notes(text, !fits.length ? '占格不符' : '重名或数量无效', slot, partialIds.length ? { partialIds: [...new Set(partialIds)] } : {});
         continue;
       }

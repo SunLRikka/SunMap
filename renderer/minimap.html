@@ -40,7 +40,8 @@
     #mini-nav { position: absolute; inset: 0; z-index: 6; pointer-events: none; }
     #mini-nav[hidden] { display: none; }
     #mini-nav svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-    #mini-nav-line { stroke: #5ee4ff; stroke-width: 2; stroke-dasharray: 4 5; }
+    #mini-nav-line { fill: none; stroke: #5ee4ff; stroke-width: 2; stroke-dasharray: 4 5; stroke-linecap: round; stroke-linejoin: round; }
+    #mini-nav-line[data-uncertain="1"] { stroke: #a0afb5; stroke-dasharray: 3 7; }
     #mini-nav-target { fill: rgba(8,19,29,.8); stroke: #5ee4ff; stroke-width: 2; }
     #mini-nav-arrow { fill: #5ee4ff; stroke: #08131d; stroke-width: 2; stroke-linejoin: round; }
     #mini-nav-caption {
@@ -52,6 +53,7 @@
     }
     body.square #mini-nav-caption { bottom: 6%; }
     #mini-nav-caption > div { overflow:hidden; text-overflow:ellipsis; }
+    #mini-nav-info { white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
     body.dragging #mini-root { box-shadow: inset 0 0 0 2px rgba(34,211,238,0.85), inset 0 0 24px rgba(0,0,0,0.55); }
     /* Ctrl + 拖动 = 平移圆盘里的地图：用琥珀色圆环区分"这次动的是地图，不是窗口" */
     body.panning #mini-root { box-shadow: inset 0 0 0 2px rgba(251,191,36,0.9), inset 0 0 24px rgba(0,0,0,0.55); }
@@ -129,7 +131,7 @@
     <div id="mini-guide-marker" hidden></div>
     <div id="mini-nav" hidden>
       <svg aria-hidden="true">
-        <line id="mini-nav-line" />
+        <polyline id="mini-nav-line" />
         <circle id="mini-nav-target" r="6" />
         <path id="mini-nav-arrow" d="M 10 0 L -8 -7 L -4 0 L -8 7 Z" />
       </svg>

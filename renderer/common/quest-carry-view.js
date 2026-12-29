@@ -137,13 +137,16 @@ export function carrySatisfied(carriedBy, key, memberId, required = 1) {
 }
 
 // 旧版全队只渲染非空消耗品，只有钥匙或本人全跳过时看起来像丢了本人的清单。
-export function personalCarryStatus(member, carriedBy, context, suppressed = {}) {
+export function personalCarryStatus(member, carriedBy, context, suppressed = {}, searchKeys = new Set()) {
   if (!member) return '';
   const { keys, items, unknown } = member.bring;
-  const pending = keys.filter(key => !carrySatisfied(carriedBy, 'k:' + [...key.ids].sort().join('|'), 'self')).length +
+  const keyIds = keys.map(key => 'k:' + [...key.ids].sort().join('|'));
+  const searching = keyIds.filter(key => searchKeys.has(key)).length;
+  const pending = keyIds.filter(key => !searchKeys.has(key) && !carrySatisfied(carriedBy, key, 'self')).length +
     items.filter(item => carryShortage(item, 'i:' + item.id, carriedBy.get('self'), context).left > 0).length;
   const labels = [];
   if (keys.length) labels.push('钥匙 ' + keys.length + ' 组');
+  if (searching) labels.push('局里搜 ' + searching + ' 组');
   if (items.length) labels.push('消耗品 ' + items.length + ' 项');
   if (labels.length) labels.push(pending ? '待带 ' + pending : '已全部满足');
   if (unknown) labels.push(unknown + ' 项名称未收录');

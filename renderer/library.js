@@ -38,6 +38,7 @@ import { RUB_ID, hideoutStock, materialFleaReason, aggregateCollection, collecti
 
 import { createStashView } from './common/library-stash.js';
 import { createRitualUI } from './common/ritual-ui.js';
+import { fleaSearchTerm, fleaCopyHint } from './common/flea-search.js';
 import { mountHideoutGrid } from './common/hideout-grid.js';
 import { bindAppearance } from './common/library-appearance.js';
 
@@ -948,7 +949,7 @@ function showItemDetail(id) {
   let html = '<div class="detail-title">' + itemIconHtml(it, 'big') +
     '<div><div class="detail-name">' + escapeHtml(it.name) + '</div>' +
     '<div class="detail-sub">' + escapeHtml(it.short || '') + (it.nameEn ? ' · ' + escapeHtml(it.nameEn) : '') + '</div>' +
-    '</div>' + copyNameButton(it.name) + '</div>';
+    '</div>' + copyNameButton(it.name, it.short) + '</div>';
   html += '<h4>跳蚤市场（' + escapeHtml(modeLabel()) + '）</h4>' + fleaBlockHtml(it);
   html += '<h4>物品属性</h4>' + statGrid([
     ['尺寸', escapeHtml((it.w || 0) + '×' + (it.h || 0)) + '（' + cells + ' 格）'],
@@ -1035,7 +1036,7 @@ function showAmmoDetail(id) {
   if (!a) { hideDetail(); return; }
   let html = '<div class="detail-title">' + itemIconHtml(a, 'big') + '<div><div class="detail-name">' + escapeHtml(a.name) + '</div>' +
     '<div class="detail-sub">' + escapeHtml(a.short || '') + ' · ' + escapeHtml(caliberLabel(a.caliber)) + '</div>' +
-    '</div>' + copyNameButton(a.name) + '</div>';
+    '</div>' + copyNameButton(a.name, a.short) + '</div>';
   html += statGrid([
     ['穿透力', num(a.penetrationPower)],
     ['肉伤', num(a.damage)],
@@ -1115,7 +1116,7 @@ function showGearDetail(id) {
   const zones = g.zones || [];
   let html = '<div class="detail-title">' + itemIconHtml(g, 'big') + '<div><div class="detail-name">' + escapeHtml(g.name) + '</div>' +
     '<div class="detail-sub">' + escapeHtml(g.short || '') + ' · ' + escapeHtml(gearTypeOf(g).label) + '</div>' +
-    '</div>' + copyNameButton(g.name) + '</div>';
+    '</div>' + copyNameButton(g.name, g.short) + '</div>';
   html += statGrid([
     ['防弹等级', g.class == null ? '—' : 'Lv ' + g.class],
     ['耐久', num(g.durability)],
@@ -1207,7 +1208,7 @@ function showKeyDetail(id) {
   const best = bestSell(k, state.mode);
   let html = '<div class="detail-title" data-key-id="' + escapeHtml(k.id) + '">' + itemIconHtml(k, 'big') + '<div><div class="detail-name">' + escapeHtml(k.name) + '</div>' +
     '<div class="detail-sub">' + escapeHtml(k.short || '') + '</div>' +
-    '</div>' + copyNameButton(k.name) + '</div>';
+    '</div>' + copyNameButton(k.name, k.short) + '</div>';
   html += statGrid([
     ['使用次数', num(k.uses)],
     ['重量', k.weight == null ? '—' : Number(k.weight).toFixed(3) + ' kg'],
@@ -1662,9 +1663,11 @@ function materialTools() {
   return '<label><input type="checkbox" data-act="only-flea-materials"' + (state.onlyFleaMaterials ? ' checked' : '') +
     '> 仅看材料跳蚤可购买</label><span class="muted">' + pmcLabel(state.offerContext?.playerStatus?.pmcLevel) + '</span>';
 }
-function copyNameButton(name) {
+function copyNameButton(name, short) {
+  const term = fleaSearchTerm({ name, short });
   const title = escapeHtml(name);
   return '<button type="button" class="copy-name" data-act="copy-name" data-name="' + title +
+    '" data-term="' + escapeHtml(term) + '" title="' + escapeHtml(fleaCopyHint(term)) +
     '" aria-label="复制' + title + '">复制</button>';
 }
 function recipeItems(list, material = false) {
@@ -1675,7 +1678,7 @@ function recipeItems(list, material = false) {
     const amount = material ? ' ×' + countText(row.count) + (row.tool ? ' · 工具' : '') : '';
     return '<div class="recipe-item"><button type="button" class="library-item" data-act="item-detail" data-id="' +
       id + '"' + (id ? '' : ' disabled') + '>' + itemIconHtml(row.item) + '<span>' + title + amount + fleaBadge(row.reason) +
-      '</span></button>' + copyNameButton(row.name) + '</div>';
+      '</span></button>' + copyNameButton(row.name, row.item?.short) + '</div>';
   }).join('') + '</div>';
 }
 
@@ -2124,7 +2127,7 @@ function showCollectDetail(id) {
   let html = '<div class="detail-title">' + itemIconHtml(it, 'big') +
     '<div><div class="detail-name">' + escapeHtml(name) + '</div>' +
     '<div class="detail-sub">' + escapeHtml(it?.short || '') + '</div>' +
-    '</div>' + copyNameButton(name) + '</div>';
+    '</div>' + copyNameButton(name, it?.short) + '</div>';
   html += statGrid([
     ['任务需要', countText(e.taskCount)], ['藏身处需要', countText(e.hideoutCount)],
     ['合计 / FIR', countText(e.total) + ' / ' + countText(e.firRequired)],
@@ -2699,7 +2702,7 @@ function wireChrome() {
         el.textContent = text;
         setTimeout(() => { el.textContent = '复制'; }, 1400);
       };
-      navigator.clipboard.writeText(el.dataset.name).then(() => feedback('已复制'), () => feedback('失败'));
+      navigator.clipboard.writeText(e.shiftKey ? el.dataset.name : el.dataset.term).then(() => feedback('已复制'), () => feedback('失败'));
       return;
     }
     if (act === 'povodyr-report') {

@@ -5,6 +5,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' app:; script-src 'self' app:; style-src 'self' 'unsafe-inline'; img-src 'self' app: data: https:; media-src 'self' app: https://www.eftarkov.com; connect-src 'self' app:" />
   <title>林瞳阳地图</title>
   <link rel="stylesheet" href="common/shot-viewer.css" />
+  <link rel="stylesheet" href="common/drop-mark.css" />
   <link rel="stylesheet" href="map.css" />
   <link rel="stylesheet" href="common/radar-guide.css" />
   <link rel="stylesheet" href="common/settings-preview.css" />
@@ -255,6 +256,7 @@
           </span>
           <span class="chip-pair">
             <button class="chip" id="qc-done" title="只看已完成的任务，可多选状态">已完成</button>
+            <button class="chip" id="qc-inactive" title="查看所有地图上本局跳过或暂停多局的已接任务，展开可逐项恢复">本局不参与</button>
             <button class="chip" id="qc-ignored" title="查看或恢复放弃的任务，含旧版未区分的标记">不想做</button>
             <button class="chip" id="qc-failed" title="查看失败的任务，可撤销或重新接取">失败</button>
           </span>
@@ -285,7 +287,7 @@
           <span class="qcarry-title"><img class="guide-avatar" src="./guides/pack.png" alt="" draggable="false">本图要带</span>
           <span id="qcarry-count" class="qcarry-count"></span>
           <button id="qcarry-member" type="button" aria-label="本图要带视角" hidden>全队</button>
-          <button id="qcarry-reset" title="清除我本局已带和代带的记录" type="button" hidden>重置我已带</button>
+          <button id="qcarry-reset" title="清除我本局已带、局里搜和代带的记录" type="button" hidden>重置我已带</button>
           <button id="qcarry-only" title="切换清单和完整任务栏" type="button" aria-controls="quest-list" aria-expanded="true">仅看本图要带</button>
           <span id="qcarry-caret" class="qcarry-caret">▾</span>
         </div>
@@ -774,6 +776,7 @@
               <label class="row">雷达窗口大小 <input type="range" id="set-mini-size" min="180" max="560" step="10" /></label>
               <label class="row">雷达形状 <select id="set-mini-shape"><option value="circle">圆形</option><option value="square">方形</option></select></label>
               <label class="row"><input type="checkbox" id="set-mini-auto-center" /> 定位后自动居中</label>
+              <label class="row"><input type="checkbox" id="set-mini-route-terrain"> 小雷达跟随主地图显示避障折线（灰线仅示方向，关闭后只指向下一站）</label>
               <label class="row"><input type="checkbox" id="set-mini-nearest-extract"> 未规划路线时，小雷达按撤离偏好指向最近的合适出口</label>
               <label class="row"><input type="checkbox" id="set-mini-spawn-guide" /> 附近刷点提醒 · 雷达显示攻略图</label>
               <label class="row">攻略图触发距离（米） <input id="set-mini-spawn-radius" type="number" min="15" max="150" step="1" /></label>
@@ -866,7 +869,14 @@
             </details>
             <label class="row" for="set-backpack-threshold">低价值阈值（₽/格） <input type="number" id="set-backpack-threshold" min="0" max="1000000" step="1000" /></label>
             <label class="row"><input type="checkbox" id="set-backpack-close-tab" /> 按 Tab 关闭估值 HUD</label>
-            <label class="row"><input type="checkbox" id="set-backpack-grid" /> 在背包格子上显示低价与保护标记</label>
+            <label class="row"><input type="checkbox" id="set-backpack-grid" /> 在物品格内标出建议丢弃的物品</label>
+            <div class="row" id="drop-options">
+              <span class="drop-preview" aria-label="丢弃标记预览"><span class="drop-mark"></span></span>
+              <label>标记 <select id="set-backpack-drop-icon"><option value="drop">丢</option><option value="cross">叉号 ×</option><option value="down">向下箭头 ↓</option></select></label>
+              <label>位置 <select id="set-backpack-drop-position"><option value="bottom-left">左下</option><option value="bottom-right">右下</option><option value="top-left">左上</option><option value="top-right">右上</option><option value="center">居中</option></select></label>
+              <label>大小 <input type="range" id="set-backpack-drop-size" min="20" max="75" step="1" /> <output for="set-backpack-drop-size"></output></label>
+            </div>
+            <small>只标出单格价低于阈值、无需保留且估值已确认的物品。列表筛选不影响格内标记。</small>
             <label class="row"><input type="checkbox" id="set-backpack-hud" /> 显示右下角估值 HUD</label>
             <label class="row"><input type="checkbox" id="set-backpack-ignore-insured" /> 忽略已投保物品（带保险橙框/盾牌）</label>
             <label class="row"><input type="checkbox" id="set-backpack-keep-food" /> 留着吃喝 · 忽略食物和饮料</label>
@@ -909,7 +919,7 @@
               <option value="unitPrice-asc">单价从低到高</option><option value="unitPrice-desc">单价从高到低</option>
             </select></label>
             <div class="hint">点击估值表头可改排序，自动记住排序和筛选。“可舍弃优先”先列未受保护的低价物品。</div>
-            <div class="row">显示类别 <label><input type="checkbox" id="set-backpack-filter-keep" /> 自留</label> <label><input type="checkbox" id="set-backpack-filter-low" /> 低价</label> <label><input type="checkbox" id="set-backpack-filter-value" /> 常规</label> <label><input type="checkbox" id="set-backpack-filter-review" /> 待确认</label></div>
+            <div class="row">列表类别 <label><input type="checkbox" id="set-backpack-filter-keep" /> 自留</label> <label><input type="checkbox" id="set-backpack-filter-low" /> 低价</label> <label><input type="checkbox" id="set-backpack-filter-value" /> 常规</label> <label><input type="checkbox" id="set-backpack-filter-review" /> 待确认</label></div>
             <div class="hint">HUD 显示列</div>
             <label class="row"><input type="checkbox" id="set-backpack-slots" /> 占格</label>
             <label class="row"><input type="checkbox" id="set-backpack-cell" /> 单格价</label>

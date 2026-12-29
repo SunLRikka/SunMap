@@ -1,5 +1,6 @@
 import { factionKind, preferredExits } from './extract-merge.js';
 import { EXACT_ROUTE_LIMIT, isRoutePoint } from './route-planner-contract.js';
+import { floorPassage } from './route-entrance.js';
 
 const distance = (a, b) => Math.hypot(b.x - a.x, b.z - a.z);
 const locationKey = ({ x, z, y, floor }) => JSON.stringify([
@@ -137,10 +138,13 @@ function nearestNeighbor2Opt(distances, startCosts, terminalCosts) {
  * null makes an open route. A point fixes an arbitrary endpoint.
  * Legs report planar metres and signed height change, or null without both heights.
  */
-export function planRoute({ start, tasks = [], extracts = [], faction = 'pmc', end, exitOnly = false, extractPreferences } = {}) {
+export function planRoute({ start, first, tasks = [], extracts = [], faction = 'pmc', end, exitOnly = false, extractPreferences, mapId } = {}) {
   if (!isRoutePoint(start)) return null;
   const fixed = isRoutePoint(end) ? end : null;
   const seen = new Set([locationKey(start)]);
+  // 搜钥匙或拿到钥匙后的门锁必须先到，其余路段按该点重新求顺序和撤离终点。
+  const origin = !exitOnly && isRoutePoint(first) ? first : start;
+  if (origin !== start) seen.add(locationKey(origin));
   if (fixed) seen.add(locationKey(fixed));
   const stops = uniquePoints(!exitOnly && Array.isArray(tasks) ? tasks : [], seen);
   const side = String(faction).toLowerCase() === 'scav' ? 'scav' : 'pmc';
@@ -152,23 +156,27 @@ export function planRoute({ start, tasks = [], extracts = [], faction = 'pmc', e
   if (stops.length) {
     const terminals = stops.map(terminalFrom);
     const terminalCosts = terminals.map(({ cost }) => cost);
-    const startCosts = stops.map(point => distance(start, point));
+    const startCosts = stops.map(point => distance(origin, point));
     const distances = stops.map(a => stops.map(b => distance(a, b)));
     const order = (exact ? heldKarp : nearestNeighbor2Opt)(distances, startCosts, terminalCosts);
     ordered = order.map(i => stops[i]);
     lastExit = terminals[order.at(-1)].point;
   } else {
-    lastExit = terminalFrom(start).point;
+    lastExit = terminalFrom(origin).point;
   }
 
+  if (origin !== start) ordered.unshift(origin);
   const points = [start, ...ordered];
   if (lastExit) {
     if (locationKey(lastExit) !== locationKey(points.at(-1))) points.push(lastExit);
     else if (points.at(-1).spawnKey) points.push(lastExit);
     else if (points.length > 1) points[points.length - 1] = lastExit;
   }
+  // 转层只改变本地引导，不增加可完成的任务站，也不改变共享编号。
   const legs = points.slice(1).map((to, i) => {
     const from = points[i];
+    const passage = floorPassage(mapId, from, to);
+    if (passage) points[i+1] = to = { ...to, passage };
     const heightDelta = Number.isFinite(from.y) && Number.isFinite(to.y) ? to.y - from.y : null;
     return { from, to, distance: distance(from, to), heightDelta };
   });

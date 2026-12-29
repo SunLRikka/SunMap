@@ -5,7 +5,7 @@
 const { getRaidExtractBox } = require('./ocr-frame');
 
 const TITLE = /^(?:(?:找到|寻找|查看|前往|定位)?撤离点(?:列表)?|(?:find\s+the\s+|find\s+|available\s+)?(?:extraction|exfil)\s+(?:points?|zones?))\s*[:：]?$/i;
-const SLOT = /^(?:exfil|exit|撤离点?|退出)\s*#?\s*(?:[0-9OD]\d|\d(?=\D|$))\s*[:：.\-]?\s*/i;
+const SLOT = /^(?:exfil|exit|撤离点?|退出)\s*#?\s*(?:[0-9ODΩ]\d|\d(?=\D|$))\s*[:：.\-]?\s*/i;
 const TRANSIT = /^(?:(?:转移点?|转场点?)\s*#?\s*[DO]?\d+|transit\b)/i;
 const TIMER = /\s*(?:[\d?]{1,2}:)?[\d?]{1,2}:[\d?]{2}$/;
 const HUD_BY_EXTRACT = require('../data/raid-extract-hud.json');
@@ -25,6 +25,8 @@ const equivalents = [
   ['围栏破洞', '围栏缺口'], ['下水道检修孔', '下水道井盖'], ['地堡密闭门', '地堡密封门'],
   ['码头的船', '码头小船'], ['警方封锁线', '警察封锁线'], ['办公室窗户', '办公室窗口'],
   ['Klimov大街', '克里莫夫大街', '克里莫夫街'], ['Mira大道', '米拉大道'],
+  ['Primorsky大道出租车载具撤离点', 'Primorsky大道载具撤离点'],
+  ['UN展览馆检查站', '展览馆检查站'],
   ['污水河', 'Sewer River'], // 街区 Scav 列表会混用英文。不要映射到另一处「下水道」（Sewer）。
 ];
 
@@ -189,6 +191,22 @@ function colorStatus(box, pixels, width, allowDimText = false) {
   return Object.keys(colors).find(color => colors[color] >= total * 0.72) || null;
 }
 
+// 中心区进场时列表还在淡入，Nakatani 一行最亮只有 86。暗红关闭字不能当作灰白字。
+function fadingWhiteRow(box, pixels, width) {
+  let black = 0, strokes = 0;
+  for (let y = box.top; y < box.bottom; y++) {
+    for (let x = box.left, i = (y * width + x) * 4; x < box.right; x++, i += 4) {
+      const hi = Math.max(pixels[i], pixels[i+1], pixels[i+2]);
+      const lo = Math.min(pixels[i], pixels[i+1], pixels[i+2]);
+      if (hi >= 55 && hi - lo > 15) return false;
+      if (hi < 40) black++;
+      if (lo >= 70 && hi - lo <= 12) strokes++;
+    }
+  }
+  const area = (box.right - box.left) * (box.bottom - box.top);
+  return black >= area * .65 && strokes >= area * .04 && strokes <= area * .20;
+}
+
 function nearbyRow(a, b) {
   return Math.abs(a.cy - b.cy) <= 0.50 * Math.max(a.bottom - a.top, b.bottom - b.top);
 }
@@ -260,16 +278,18 @@ async function recognizeRaidExtracts({ width, height, origin, pixels, extracts, 
       || (knownRequirement ? 'conditional' : null);
     matches.push({ ...line, id: extract.id, status, conditional, exactSlot, slotLeft: prefix?.left ?? line.left, numbered: slot, anchored: slot || heading });
   }
-  // 倒计时上方的性能浮层会遮住标题。森林「郊区」在淡入时只剩灰字，
-  // 用另外两个对齐、独立且精确匹配的编号出口代替标题，只恢复确实有灰白笔画的行。
-  if (hasPixels && !titles.length) {
+  // 必须另有两个对齐的精确出口。标题被遮时只接受常规灰字，极暗的淡入帧还要有标题。
+  if (hasPixels) {
     const anchors = matches.filter(m => m.exactSlot);
     for (const m of anchors) {
       if (m.status) continue;
+      if (titles.length && (!m.exactSlot || m.confidence < .94 || !titles.some(t => t.cy < m.cy))) continue;
       const others = anchors.filter(a => a.id !== m.id && !nearbyRow(a, m) &&
         Math.abs(a.slotLeft - m.slotLeft) <= roi.w * .035 && Math.abs(a.cy - m.cy) <= roi.h * .30);
       if (!others.some(a => others.some(b => a.id !== b.id && !nearbyRow(a, b)))) continue;
-      if (colorStatus(m, pixels, width, true) === 'neutral') m.status = m.conditional ? 'conditional' : 'available';
+      if (titles.length ? fadingWhiteRow(m, pixels, width) : colorStatus(m, pixels, width, true) === 'neutral') {
+        m.status = m.conditional ? 'conditional' : 'available';
+      }
     }
   }
   // Clouds can fill the entire glyph box with white. Require a numbered row,

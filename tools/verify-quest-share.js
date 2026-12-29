@@ -625,6 +625,47 @@ function makePeer(url) {
     await sleep(350);
     check('停止跟随只清本地显示', await ev("!document.querySelector('#route-summary').classList.contains('following')") &&
       peer.routeFrames().at(-1)?.squadRoute?.points[1].label === '队长目标');
+    const ground = await ev(`(() => {
+      const tasks = __quest.dump.tasks;
+      const rescue = tasks.find(t => t.name === '救援行动');
+      return { map:rescue.objectives.find(o => o.keyPickup).zones[0].map,
+        garage:tasks.find(t=>t.name==='塔科夫屠夫').id,
+        ids:[rescue.id, tasks.find(t => t.name === '危机四伏塔科夫').id] };
+    })()`);
+    await ev("api.selectMap({ key:'ground-zero' })");
+    peer.send({ t:'map', map:ground.map });
+    peer.send({ t:'quests', ids:ground.ids });
+    const { waitFor } = require('./lib/cdp');
+    check('队友单独接取救援行动，科学家钥匙默认局里搜，银行收银机不进入清单', await waitFor(() => ev(`(() => {
+      const tiles = [...document.querySelectorAll('#qcarry-body .qcarry-chip')];
+      const tile = tiles.find(t => t.dataset.tasks.includes('救援行动'));
+      if (!tile?.closest('[data-search=true]') || tiles.some(t => t.dataset.tasks.includes('危机四伏塔科夫'))) return false;
+      tile.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2}));
+      return !!document.querySelector('.carry-pop.interactive') && !document.querySelector('.carry-pop .carry-skip');
+    })()`), 8000));
+    const pickup = await ev(`(() => {
+      __view.setPlayer({x:-17,y:31,z:62});
+      document.querySelector('#btn-route').click();
+      return document.querySelector('#route-status').textContent;
+    })()`);
+    check('即使已到楼上，仍先引导到科学家尸体', pickup?.includes('科学家尸体'), pickup);
+    await ev("document.querySelector('#route-complete').click()");
+    check('确认取钥匙后导航到办公室门锁，保留队友进度', await waitFor(() => ev(
+      "document.querySelector('#route-status').textContent.includes('去开门') && __quest.carried.size > 0")));
+    await ev("document.querySelector('#route-clear').click()");
+    peer.send({t:'quests',ids:[ground.garage]});
+    await sleep(600);
+    const guideAt = (x,y,z) => ev(`(() => {
+      __view.setPlayer({x:${x},y:${y},z:${z}});
+      document.querySelector('#btn-route').click();
+      return document.querySelector('#route-status').textContent;
+    })()`);
+    const upstairs=await guideAt(76.74,24.06,101.42);
+    check('中心区正对地下容器时先去银行楼梯',upstairs?.includes('楼梯下车库'),upstairs);
+    await ev("document.querySelector('#route-clear').click()");
+    const downstairs=await guideAt(82.17,15.48,105.24);
+    check('转到车库层后直接导航化学品容器',downstairs?.includes('化学品容器') && !downstairs?.includes('楼梯'),downstairs);
+    await ev("document.querySelector('#route-clear').click()");
     peer.send({ t: 'quests', ids: [] });
     await sleep(600);
     check('关闭任务共享后从选择器移除', await ev("document.querySelector('#quest-peers').hidden"));

@@ -144,6 +144,22 @@ test('a region cropped through its last item is not scanned, and the detector sk
   assert.deepEqual(result.rows, []);
 });
 
+test('装备页滚到底只剩四个口袋底框时仍识别完整背包，排除残格、特殊栏和安全箱', () => {
+  const { image, rect, h, v } = gameFrame();
+  for (const x of [875, 968, 1062, 1155]) {
+    h(x, 135, 87); v(x, 65, 70); v(x + 85, 65, 70);
+  }
+  rect(1051, 1015, 171, 168);
+  assert.equal(detectBackpackRegions(image, { inRaid: true }).status, 'none');
+  rect(1051, 280, 423, 675);
+  const found = detectBackpackRegions(image, { inRaid: true });
+  assert.equal(found.status, 'inventory');
+  assert.deepEqual(found.regions.filter(r => r.source === 'backpack').map(r => [r.cols, r.rows]), [[5, 8]]);
+  assert.ok(!found.regions.some(r => r.source === 'pockets' || r.container?.startsWith('special')));
+  h(960, 135, 10);
+  assert.equal(detectBackpackRegions(image).status, 'none');
+});
+
 test('空口袋只有外框时仍能识别本局背包', () => {
   const { image, rect } = gameFrame();
   for (const x of [875, 968, 1062]) rect(x, 470, 87, 84);

@@ -77,5 +77,41 @@
     }
     return missing;
   }
-  return { TRADER_IDS, normalizePlayerStatus, mergePlayerStatusReview, missingUnlocks, hasKnownTaskUnlock };
+
+  const crownIds = Object.entries(TRADER_IDS).filter(([name]) => !['ref', 'fence'].includes(name)).map(([, id]) => id);
+
+  const LL_LABELS = [null, 'I', 'II', 'III', '👑'];
+  function playerQuestRequirements(task, playerStatus, mode, nameOf) {
+    const wiki = task.wikiRequirements;
+    const requirements = [];
+    const level = task.level > 0 ? task.level : wiki?.level;
+    if (Number.isInteger(level) && level > 0) {
+      const current = playerStatus?.pmcLevel;
+      requirements.push({ label: `等级 ${current ?? '—'}/${level}`, state: current >= level ? 'met' : 'missing' });
+    }
+    const traderStatus = playerStatus?.traders;
+    // 黑商单独按好感核对，裁判不在皇冠要求里。合并普通门槛，避免同一商人出现两次。
+    const levels = new Map(wiki?.crown ? crownIds.map(id => [id, 4]) : []);
+    const modeLevels = task.traderLevelsByMode?.[mode === 'pve' ? 'pve' : 'regular'] || [];
+    for (const { traderId, level } of [...modeLevels, ...wiki?.traderLevels || []]) {
+      if (LL_LABELS[level]) levels.set(traderId, Math.max(level, levels.get(traderId) || 0));
+    }
+    for (const [traderId, level] of levels) {
+      const name = nameOf(traderId);
+      const current = traderStatus?.[traderId]?.level;
+      requirements.push({ traderId, label: `${name} ${LL_LABELS[current] ?? '—'}/${LL_LABELS[level]}`,
+        title: `${name}，当前 ${LL_LABELS[current] ? `${current} 级` : '未录入'}，要求 ${level} 级`,
+        state: current >= level ? 'met' : 'missing' });
+    }
+    if (wiki?.standing) {
+      const { traderId, min, max } = wiki.standing;
+      const current = traderStatus?.[traderId]?.standing;
+      const target = min ?? max;
+      const label = `${nameOf(traderId)}好感 ${min == null ? '≤' : '≥'} ${target.toFixed(1)}`;
+      const met = Number.isFinite(current) && (min == null ? current <= max : current >= min);
+      requirements.push({ traderId, label, title: `${label} · 当前 ${current ?? '—'}`, state: met ? 'met' : 'missing' });
+    }
+    return requirements;
+  }
+  return { TRADER_IDS, playerQuestRequirements, normalizePlayerStatus, mergePlayerStatusReview, missingUnlocks, hasKnownTaskUnlock };
 });

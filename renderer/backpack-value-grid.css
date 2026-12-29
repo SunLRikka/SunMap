@@ -3,13 +3,6 @@ body { margin: 0; overflow: hidden; pointer-events: none; }
 .mark {
   position: fixed;
 }
-.mark[data-advice="keep"] { --frame: #d8ad59; }
-.mark[data-advice="low"] {
-  --frame: #873c3a;
-  background: rgb(0 0 0 / 8%);
-}
-.mark[data-advice="value"],
-.mark[data-advice="conversion"] { --frame: #66c6ac; }
 
 .raid-mascot {
   position: fixed; pointer-events: none; text-align: center;

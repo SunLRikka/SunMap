@@ -78,6 +78,7 @@ const SUITES = [
     script: 'verify-prestige.js', kind: 'spawn', group: 'ui', port: 9421, timeoutMs: 120000,
   },
   { id: 'raid-resume', title: '本局参与、携带清单与同局重启恢复', script: 'verify-raid-resume.js', kind: 'spawn', group: 'ui', port: 9477, timeoutMs: 120000 },
+  { id: 'carry-route', title: '清单跳过、局里搜与雷达顺路、多局暂停恢复', script: 'verify-carry-route.js', kind: 'spawn', group: 'ui', port: 9478, timeoutMs: 120000 },
   { id: 'carry-recognition', title: '清单布局与截图识别默认页签', script: 'verify-carry-recognition.js', kind: 'spawn', group: 'ui', port: 9482, timeoutMs: 90000 },
   { id: 'atlas', title: '地图测距、地名与底图切换', script: 'verify-atlas.js', kind: 'spawn', group: 'ui', port: 9488, timeoutMs: 60000 },
   { id: 'map-experience', title: '地图整图加载、组队与行情图表', script: 'verify-map-experience.js', kind: 'spawn', group: 'ui', port: 9494, timeoutMs: 90000 },

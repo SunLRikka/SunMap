@@ -66,6 +66,12 @@ export function bindSettingsPreview(dialog, getAvatar) {
   let showNearby = false, hudRevision = 0;
   window.api.onPricesUpdated(() => { if (dialog.open && page === 'value') paintHud(); });
   async function paintHud() {
+    const mark = $('#drop-options .drop-mark');
+    mark.dataset.icon = read('backpack-drop-icon');
+    mark.dataset.position = read('backpack-drop-position');
+    const size = read('backpack-drop-size') + '%';
+    mark.style.width = size;
+    $('#drop-options output').textContent = size;
     const revision = ++hudRevision;
     const scale = read('backpack-scale');
     const table = $('.sp-hud table'), caption = $('#hud-preview figcaption');

@@ -77,7 +77,7 @@ export function dollChoices(markers) {
 
 // 四个声望阶段同名。正在追踪和已接取的任务优先，不跨模式复用进度。
 export function dollTask(tasks, requested, checked, done) {
-  const candidates = (tasks || []).filter(t => t.name === '新起点' && t.objectives?.some(dollCategoryForObjective));
+  const candidates = (tasks || []).filter(t => (t.prestigeStage || t.name === '新起点') && t.objectives?.some(dollCategoryForObjective));
   return candidates.find(t => t.id === requested) || candidates.find(t => checked?.has(t.id) && !done?.has(t.id))
     || candidates.find(t => !done?.has(t.id)) || candidates.at(-1);
 }

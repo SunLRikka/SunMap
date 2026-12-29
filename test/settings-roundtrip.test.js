@@ -71,6 +71,7 @@ function paint(cfg) {
 
 function sample(field, initial, dir) {
   const strings = {
+    backpackDropIcon:'cross', backpackDropPosition:'center',
     logsPath: path.join(dir, 'logs'), screenshotsPath: path.join(dir, 'screens'),
     routeDisplayMode: 'direction',
     updateProxyMode: 'manual', updateProxyAddress: 'http://localhost:1234', gameMode: 'pvps',
@@ -394,9 +395,10 @@ test('玩家档案、任务共享、雷达引导和主动勾选的 Scav 图例�
   const app = boot(dir);
   assert.equal(app.settings.markerToggles.extract_scav, undefined);
   assert.equal(app.settings.miniNearestExtract, true);
+  assert.equal(app.settings.miniRouteTerrain, true);
   assert.equal(app.settings.privateQuests, true);
   const changes = { gameEdition: '黑边', pveFaction: 'BEAR', pvpFaction: 'USEC', nearQuestLimit: 8,
-    trackNonFir: false, privateQuests: false, carryReminder: false, miniNearestExtract: false };
+    trackNonFir: false, privateQuests: false, carryReminder: false, miniNearestExtract: false, miniRouteTerrain: false };
   app.apply({ ...changes, markerToggles: { extract_scav: true } });
   await app.writer.pump();
   const saved = boot(dir).settings;

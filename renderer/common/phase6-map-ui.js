@@ -561,6 +561,7 @@ export function memberCarryForMap(tasks, mapId, members, opts) {
       if (!shared) {
         sharedKeys.set(sig, { ...key, taskIds: [...key.taskIds], tasks: [...key.tasks] });
       } else {
+        if (key.keyPickup) shared.keyPickup = key.keyPickup;
         shared.taskIds = [...new Set([...shared.taskIds, ...key.taskIds])];
         shared.tasks = [...new Set([...shared.tasks, ...key.tasks])];
       }

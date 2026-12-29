@@ -48,6 +48,7 @@ export function progressOf(questsCfg, mode) {
     conflictFailed: new Set(arr(raw.conflictFailed)),
     ignored, failed,
     completedObjectives: new Set(arr(raw.completedObjectives)),
+    pausedObjectives: new Set(arr(raw.pausedObjectives).filter(id => typeof id === 'string' && id)),
     objectiveSubmittedCounts: new Map(Object.entries(raw.objectiveSubmittedCounts || {})
       .filter(([id, count]) => id && Number.isSafeInteger(count) && count > 0)),
     hiddenObjectives: new Set(arr(Array.isArray(raw.hiddenObjectives) ? raw.hiddenObjectives : questsCfg?.hiddenObjectives)),
@@ -69,6 +70,7 @@ export function serializeByMode(byMode) {
     const arr = (s) => (s && typeof s.forEach === 'function' ? [...s] : []);
     out[m] = { checked: arr(p.checked), done: arr(p.done), doneSkip: arr(p.doneSkip), ignored: arr(p.ignored), completedObjectives: arr(p.completedObjectives), hiddenObjectives: arr(p.hiddenObjectives) };
     if (p.failed?.size) out[m].failed = arr(p.failed);
+    if (p.pausedObjectives?.size) out[m].pausedObjectives = arr(p.pausedObjectives);
     if (p.conflictFailed?.size) out[m].conflictFailed = arr(p.conflictFailed);
     if (p.objectiveSubmittedCounts?.size) {
       out[m].objectiveSubmittedCounts = Object.fromEntries(p.objectiveSubmittedCounts);
@@ -113,7 +115,7 @@ export function checkedOf(questsCfg, mode) {
 
 /** 地图与携带聚合共用：完成目标与隐藏点都退出地点显示。 */
 export function suppressedObjectives(progress) {
-  return new Set([...(progress?.hiddenObjectives || []), ...(progress?.completedObjectives || [])]);
+  return new Set([...(progress?.hiddenObjectives || []), ...(progress?.pausedObjectives || []), ...(progress?.completedObjectives || [])]);
 }
 
 /** 旧版只存了整项目标的勾选。整项完成优先，部分数量只接受目标范围内的整数。 */

@@ -1,3 +1,5 @@
+import { fleaSearchTerm, fleaCopyHint } from './flea-search.js';
+
 // 浮层挂在 body，提示与操作都不参与任务栏的排版。一次只保留一个，重建清单时释放。
 let dismiss;
 export function closeCarryPopup() { dismiss?.(); }
@@ -6,6 +8,13 @@ export function carryGridTip({ names, required, tasks, who, alt }, flea) {
   return [names.join(' 或 ') + ' ×' + required, flea || '跳蚤等级未收录',
     who?.length && '需要 · ' + who.join('、'), alt > 1 && alt + ' 种同类任选一种',
     tasks?.length && '任务 · ' + tasks.join('、')].filter(Boolean).join('\n');
+}
+
+// 靠近边缘时换到指针另一侧，避免提示挡住正在看的格子。
+export function carryPopupPosition(x, y, width, height, vw, vh) {
+  const axis = (v, size, limit) => Math.max(6, Math.min(limit - size - 6,
+    v + size + 18 <= limit ? v + 12 : v - size - 12));
+  return { left: axis(x, width, vw), top: axis(y, height, vh) };
 }
 
 export function carryTile(row, data, actions) {
@@ -25,19 +34,55 @@ export function carryTile(row, data, actions) {
   const controls = document.createElement('div');
   controls.className = 'carry-actions';
   controls.append(...row.childNodes);
-  for (let i = 0; i < ids.length; i++) {
-    controls.append(button('资料库 · ' + names[i], names[i] + '资料库', () => { closeCarryPopup(); actions.item(ids[i]); }));
-    if (i) controls.append(button('复制 · ' + names[i], '复制' + names[i], () => copy(names[i])));
+  if (actions.skip) {
+    const skip = button('本局不参与', '本局跳过我需要此物品的目标，保留已接和任务进度', () => {
+      closeCarryPopup();
+      actions.skip();
+    });
+    skip.className = 'carry-skip';
+    controls.append(skip);
   }
+  const heading = text => {
+    const title = document.createElement('strong');
+    title.textContent = text;
+    controls.append(title);
+  };
+  if (taskIds?.length) heading('来源任务');
   for (const id of taskIds || []) {
     const task = actions.taskName(id);
-    controls.append(button(task, '查看来源任务 · ' + task, () => { closeCarryPopup(); actions.task(id); }));
+    const jump = button(task, '查看来源任务 · ' + task, () => { closeCarryPopup(); actions.task(id); });
+    jump.className = 'carry-task';
+    const { color, number } = actions.taskStyle(id);
+    if (color || number) {
+      const badge = document.createElement('span');
+      badge.className = 'quest-row-color show';
+      badge.style.background = color || 'var(--accent)';
+      badge.dataset.number = number || '';
+      if (number) jump.setAttribute('aria-label', '查看来源任务 · ' + number + ' 号 · ' + task);
+      jump.prepend(badge);
+    }
+    controls.append(jump);
+  }
+  heading('物品资料');
+  for (let i = 0; i < ids.length; i++) {
+    controls.append(button('资料库 · ' + names[i], names[i] + '资料库', () => { closeCarryPopup(); actions.item(ids[i]); }));
+    if (i) controls.append(button('复制 · ' + names[i], fleaCopyHint(fleaSearchTerm({ name: names[i] })), e => copy(names[i], e)));
   }
   popup.append(info, controls);
-  let pinned = false, access;
+  let pinned = false, access, anchor;
   const hint = () => carryGridTip(pinned ? { ...data, tasks: [] } : data, access) +
     (pinned ? '' : '\n' + gesture);
-  function show(menu = false) {
+  function position(event) {
+    if (event?.clientX || event?.clientY) anchor = { x: event.clientX, y: event.clientY };
+    if (!anchor) {
+      const rect = tile.getBoundingClientRect();
+      anchor = { x: rect.right, y: rect.top };
+    }
+    const { left, top } = carryPopupPosition(anchor.x, anchor.y, popup.offsetWidth, popup.offsetHeight, innerWidth, innerHeight);
+    popup.style.left = left + 'px';
+    popup.style.top = top + 'px';
+  }
+  function show(menu = false, event) {
     if (pinned && !menu) return;
     if (!popup.isConnected) {
       closeCarryPopup();
@@ -47,6 +92,7 @@ export function carryTile(row, data, actions) {
         abort.abort();
         popup.remove();
         pinned = false;
+        anchor = null;
         dismiss = null;
       };
       document.addEventListener('pointerdown', e => {
@@ -61,17 +107,16 @@ export function carryTile(row, data, actions) {
     popup.classList.toggle('interactive', menu);
     popup.setAttribute('role', menu ? 'group' : 'tooltip');
     info.textContent = hint();
-    const anchor = row.closest('#qcarry-body').getBoundingClientRect();
-    popup.style.left = Math.max(6, Math.min(innerWidth - popup.offsetWidth - 8, anchor.right + 10)) + 'px';
-    popup.style.bottom = Math.max(8, Math.min(innerHeight - popup.offsetHeight - 8, innerHeight - anchor.bottom)) + 'px';
+    position(event);
   }
-  async function copy(name) {
+  async function copy(full, event) {
+    const name = event.shiftKey ? full : fleaSearchTerm({ name: full });
     closeCarryPopup();
     try { await navigator.clipboard.writeText(name); }
     catch { actions.toast('复制失败 · ' + name); return; }
     actions.toast('已复制 · ' + name);
   }
-  const tile = button('', '复制 ' + names[0] + ' ×' + required, () => copy(names[0]));
+  const tile = button('', '复制 ' + names[0] + ' ×' + required, e => copy(names[0], e));
   tile.className = 'qcarry-chip';
   tile.dataset.tasks = data.tasks?.join('、') || '';
   const icon = document.createElement('img');
@@ -83,7 +128,8 @@ export function carryTile(row, data, actions) {
   count.textContent = '×' + required;
   tile.append(icon, count);
   row.append(tile);
-  const gesture = actions.toggle ? '左键复制 · 中键切换已带 · 右键详情' : '左键复制 · 右键查看队友需求';
+  const gesture = fleaCopyHint(fleaSearchTerm({ name: names[0] })) +
+    (actions.toggle ? '\n中键切换已带 · 右键详情' : '\n右键查看队友需求');
   tile.setAttribute('aria-description', gesture);
   tile.setAttribute('aria-haspopup', 'true');
   // 按下就阻止 Chromium 自动滚动，松开只处理一次。
@@ -96,15 +142,16 @@ export function carryTile(row, data, actions) {
     if (actions.toggle) actions.toggle();
     else actions.toast('队友的清单 · 右键可查看代带选项');
   };
-  row.onpointerenter = () => { if (!document.querySelector('.carry-pop.interactive')) show(); };
+  row.onpointerenter = event => { if (!document.querySelector('.carry-pop.interactive')) show(false, event); };
+  row.onpointermove = event => { if (!pinned && popup.isConnected) position(event); };
   row.onpointerleave = () => { if (!pinned && popup.isConnected) closeCarryPopup(); };
-  row.oncontextmenu = event => { event.preventDefault(); show(true); };
+  row.oncontextmenu = event => { event.preventDefault(); show(true, event); };
   tile.onfocus = () => show();
   tile.onblur = () => { if (popup.isConnected && !pinned) closeCarryPopup(); };
   actions.hint(tile, ids[0], (text, locked) => {
     access = text;
     tile.classList.toggle('locked', locked);
-    if (popup.isConnected) info.textContent = hint();
+    if (popup.isConnected) { info.textContent = hint(); position(); }
   });
   return row;
 }
