@@ -34,7 +34,11 @@ async function classifyImage({ width, height, pixels }, read) {
     if (text == null) throw new Error('OCR 引擎未就绪');
     return classifyShot(text);
   };
-  if (!(width >= 640 && height >= 480)) return full();
+  if (!(width >= 640 && height >= 480)) {
+    // 小图低于仓库网格检测的最低分辨率，不能只凭导航文字写入仓库。
+    const type = await full();
+    return type === 'stash' ? null : type;
+  }
   const bands = detectRows(pixels, width, height, traderListBox(width, height));
   if (bands.some(b => b.cls === CLASS.selected) &&
       bands.some(b => [CLASS.active, CLASS.done, CLASS.locked].includes(b.cls))) {

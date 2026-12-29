@@ -18,6 +18,9 @@ test('自动分类先读底栏，证据不足再读整图，没有网格不接�
   assert.ok(calls[0].h < img.height / 5);
   assert.equal(await classifyImage(img, box => box ? '' : '任务列表'), 'character');
   assert.equal(await classifyImage(img, () => '仓库 背包'), null);
+  const crop = { width: 512, height: 384 };
+  assert.equal(await classifyImage(crop, () => '仓库 背包'), null);
+  assert.equal(await classifyImage(crop, () => '任务列表'), 'character');
 });
 
 test('自动分类按类型保序分流，单张失败或类型不明不写入其他组', async () => {
