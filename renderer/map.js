@@ -1,7 +1,7 @@
 import { mixedReview } from './common/mixed-review.js';
 import { teamLayers, teamSection } from './common/team-layers.js';
 import { carryTile, closeCarryPopup } from './common/carry-grid.js';
-import { compactCarryGroup, carryPreview, carryHelpContext, carryHelp, carryAssistChoices, carryShortage, personalCarryStatus, keyNeededBy, carriedCount, setCarriedCount, carrySatisfied, setCarryOnly, carryDetailGroups, renderCarryDetails, keyFleaHint, carryTaskLabel, carryFleaLabel } from './common/quest-carry-view.js';
+import { compactCarryGroup, carryPreview, carryHelpContext, carryHelp, carryAssistChoices, carryShortage, personalCarryStatus, keyNeededBy, carriedCount, setCarriedCount, carrySatisfied, setCarryOnly, keyFleaHint, carryTaskLabel, carryFleaLabel } from './common/quest-carry-view.js';
 import { updateRaidClock } from './common/raid-clock.js';
 import { jsonTransfer } from './common/json-transfer.mjs';
 import { roomQuestRenderSignature, questListRenderSignature, rememberObjectiveGroups } from './common/quest-render-state.js';
@@ -20,10 +20,11 @@ import { appendBossDetails, bossWikiMediaUrl, findBossDetails, loadBossDetails }
 import { MapView, MARKER_GROUPS, makeProjection, isNewLocation, rightPinSignature, bossGroupKey } from './common/map-view.js';
 import { bindSettingsPreview } from './common/settings-preview.js';
 import { participationState, optionalObjective, requiredMaps, questNumbers, roomQuestNumbers, roomQuestNumberQuery, compactObjectiveModel, questLocationGroups, questPanelWidth, filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, formatBringKeys, peerQuestIndex, checkedCountByMap as questCountsByMap } from './common/quest-filter.js';
-import { peersSignature, peerInitial, sortPeers, roomHint as roomHintFor, pruneRoomToOnline } from './common/room.js';
+import { peersSignature, peerInitial, sortPeers, peerLabel, roomHint as roomHintFor, pruneRoomToOnline } from './common/room.js';
+import { mountToolbar, renderRoster } from './common/map-controls.js';
+let paintToolbar;
 import { editMapGuide } from './common/guide-editor.js';
 import { saveHotkey, LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf, paintBackpackSettings, paintExtractPreferences, showSettingsPage } from './common/settings-live.js';
-import { chanceSpotsText } from './common/key-chance.js';
 import { floorLabel, currentFloor } from './common/floor-names.js';
 import { planRoute, extractForFaction, quickObjective } from './common/route-planner.js';
 import { isRoutePoint } from './common/route-planner-contract.js';
@@ -101,9 +102,6 @@ let lastPosAt = null;
 
 // 资料库「在地图上查看」的目标点：切图是异步的，先记下来，等那张图装好再聚焦。
 let pendingFocus = null;
-// 钥匙卡片「切到下一处用途」跨图时的落点：等新图装好，把卡片重开在那把锁上
-// （见 jumpToUsage / applyPendingKeyCard）。
-let pendingKeyCard = null;
 // 正在加载的地图（同一张图只加载一次，见 applyMainState 第 1 步）
 let mapLoadInFlight = null;
 
@@ -136,7 +134,7 @@ const state = {
 // 每张地图各自记住缩放倍率：切回哪张图就用那张图上次的倍率（见 common/map-scale-store.js）。
 // 只给主窗口 —— 雷达的缩放由半径决定，切图后由 minimap.js#centerOnMap 重设。
 import { updateProgress } from './common/update-progress.js';
-import { mountAlignment, selectAtlasMarker } from './common/atlas-offset.js';
+import { mountAlignment, selectAtlasMarker, attachTaskDeltas, aligned, routeTarget } from './common/atlas-offset.js';
 import { atlasId } from './common/atlas-math.js';
 import { atlasMode } from './common/atlas-mode.js';
 import { ringDistances, batchScales } from './common/map-tools.js';
@@ -154,7 +152,15 @@ view.onRightPinChange = (pin) => {
   if (applyingRemotePin) return;
   try { api.setRightPin(pin); } catch {}
 };
-const atlas = atlasMode(view, () => state.cfg || {}, syncRenderModeSwitch, renderLegend, renderFloorPicker, () => state.maps);
+const atlas = atlasMode(view, () => state.cfg || {}, () => {
+  syncRenderModeSwitch();
+  // 3D 挂载晚于模式回调，等同步装配结束再按新场景刷新目标。
+  queueMicrotask(refreshAlignedRoute);
+}, renderLegend, renderFloorPicker, () => state.maps);
+
+function refreshAlignedRoute() {
+  if (routeActive && !state.leaderRoute) renderTaskRoute();
+}
 window.__view = view; // 可视化自检用
 
 // 卡顿探针（渲染层）：一次长任务会把这一侧的事件循环占住，鼠标键盘同样会"失灵一下"。
@@ -246,6 +252,10 @@ let gameInputUI;
 async function init() {
   state.maps = await api.listMaps();
   state.cfg = await api.getConfig();
+  paintToolbar = mountToolbar($('#toolbar-options'), state.cfg.hiddenToolbarButtons, hiddenToolbarButtons => {
+    state.cfg.hiddenToolbarButtons = hiddenToolbarButtons;
+    api.setConfig({ hiddenToolbarButtons }).catch(() => storyToast('工具栏设置保存失败'));
+  });
   applyNameScheme();
   bindNameSchemes({
     getConfig: () => state.cfg.nameSchemes,
@@ -1551,6 +1561,8 @@ function openSettings() {
   $('#set-default-3d').checked = c.default3D === true;
   $('#set-atlas-satellite').checked = c.atlasSatellite !== false;
   $('#set-atlas-containers').checked = c.atlasContainers === true;
+  $('#set-route-delta').checked = c.routeUseDelta === true;
+  paintToolbar?.(c.hiddenToolbarButtons);
   $('#set-route-mode').value = c.routeDisplayMode === 'direction' ? 'direction' : 'terrain';
   $('#set-range-rings').checked = c.rangeRings === true;
   $('#set-range-step').value = c.rangeStep ?? 50;
@@ -1889,6 +1901,7 @@ function renderRoomStatus(room) {
     label.className = `room-state ${cls}`;
     if (room && room.error && st === 'error') label.textContent = `连接失败：${room.error}`;
   }
+  renderRoster($('#room-roster'), room, id => api.roomRoute('transfer', id));
   applyRoomHint(room);
   if ($('#settings-dialog').open) renderRoomColors();
 }
@@ -1976,8 +1989,9 @@ function syncMapTools() {
 function applyPatchToViews(patch) {
   if (!patch) return;
   atlas.settings(patch);
-  if ('routeDisplayMode' in patch) {
-    $('#route-mode').value=routeMode(patch.routeDisplayMode);
+  if ('hiddenToolbarButtons' in patch) paintToolbar?.(patch.hiddenToolbarButtons);
+  if ('routeDisplayMode' in patch || 'routeUseDelta' in patch) {
+    $('#route-mode').value=routeMode(state.cfg.routeDisplayMode);
     if (nextRouteStop) view.cancelRouteStartPick('mode-change');
     if (routeActive || state.leaderRoute) renderTaskRoute();
   }
@@ -2988,7 +3002,7 @@ async function applyMainState(s) {
     }
     if ($('#settings-dialog').open) paintGuideKeys(s.config);
     const displayPatch = {};
-    for (const key of ['default3D','atlasSatellite','atlasContainers','routeDisplayMode','rulerMode','rangeRings','rangeStep','rangeMax',
+    for (const key of ['default3D','atlasSatellite','atlasContainers','routeDisplayMode','hiddenToolbarButtons','routeUseDelta','rulerMode','rangeRings','rangeStep','rangeMax',
       'sniperScavNormal', 'markerPins', 'mascotBoss', 'mascotBossUnlocked', 'mascotPaused', 'mascotCompanions',
       'mascotHealth', 'mascotTreasure', 'mascotHealthCooldownMinutes', 'mascotHealthStatuses',
       'showTrader', 'bossAreas', 'miniSpawnGuide', 'miniSpawnRadius', 'keyHighlightSec', 'raidShotWindowSec',
@@ -3206,8 +3220,6 @@ async function applyMainState(s) {
   }
   // 1b) 资料库跳转过来的目标点：图装好了才聚焦（否则 focusWorld 拿不到投影）
   applyPendingFocus();
-  // 1b2) 钥匙卡片跨图"切到下一处"：同样等图装好，再把卡片重开在那把锁上
-  applyPendingKeyCard();
   // 1c) 剧情步骤的落点：同上，图装好了才能 unproject
   applyPendingStoryPin();
 
@@ -3577,7 +3589,7 @@ function pickFloor(value) {
 // ---------------------------------------------------------------------------
 // 标记信息卡片
 // ---------------------------------------------------------------------------
-function showInfoCard(m, preInfo) {
+function showInfoCard(m) {
   selectAtlasMarker(view,m);
   const laboratory = state.detail?.key === 'the-lab';
   if (laboratory && m.group.startsWith('extract_')) {
@@ -3590,9 +3602,6 @@ function showInfoCard(m, preInfo) {
   }
   const switchMarker = laboratory && m.switchTo ? view.linkedSwitch(m.switchTo) : null;
   const card = $('#info-card');
-  // 上一张卡画的钥匙连线 / 闸连线先撤掉：这次点的可能不是它们
-  // （fillKeyAcq 会自己再设一遍钥匙连线，闸连线在下面按 m.switchTo 设）
-  view.clearKeyLink();
   view.clearSwitchLink();
   // 撤离点 → 闸 的黄色虚线（用户 2026-11-16："点击需要拉闸的撤离点图标时……
   // 将撤离点和闸之间加一个连线，黄色的虚线就行"）。只有人工表里登记过的撤离点
@@ -3612,21 +3621,21 @@ function showInfoCard(m, preInfo) {
   const dist = pos ? Math.hypot(m.x - pos.x, m.z - pos.z) : null;
   const keyIcon = view.keyMarkerIcon?.(m.group);
   card.innerHTML = `
-    <button class="close" id="info-close">×</button>
+    <button class="close" id="info-close" title="关闭详情">×</button>
     <h4>${keyIcon ? `<img class="info-key-icon" src="app://data/icons/${escapeHtml(keyIcon)}" alt="">` : ''}${escapeHtml(m.shortLabel || m.label)}</h4>
     ${m.tactical ? tacticalCard(m, escapeHtml) : m.keyId ? '' : `<div class="row">类型: ${groupLabel(m.group)}</div>`}
     ${m.seasonHint ? `<div class="row"><b>赛季规则</b>　${escapeHtml(m.seasonHint)}</div>` : ''}
     ${(m.condition || m.isRandomExtract) ? `<div class="row"><b>撤离条件</b>：
       ${m.isRandomExtract ? '<span class="tag-random" title="不保证每局都能用">随机</span>' : ''}
       ${escapeHtml(m.condition || '不保证每局可用（随机撤离点）')}</div>` : ''}
-    ${m.floorText ? `<div class="row">楼层: ${escapeHtml(m.floorText)}${m.offFloor ? '<span class="muted"> · 不在当前楼层</span>' : ''}</div>` : ''}
-    ${m.tactical ? '' : `<div class="row">坐标: ${m.x.toFixed(1)}, ${m.y ? m.y.toFixed(1) : '-'}, ${m.z.toFixed(1)}</div>`}
-    ${dist != null ? `<div class="row">距你: ${dist.toFixed(0)} 米</div>` : ''}
+    ${!m.keyId && m.floorText ? `<div class="row">楼层: ${escapeHtml(m.floorText)}${m.offFloor ? '<span class="muted"> · 不在当前楼层</span>' : ''}</div>` : ''}
+    ${m.tactical || m.keyId ? '' : `<div class="row">坐标: ${m.x.toFixed(1)}, ${m.y ? m.y.toFixed(1) : '-'}, ${m.z.toFixed(1)}</div>`}
+    ${!m.keyId && dist != null ? `<div class="row">距你: ${dist.toFixed(0)} 米</div>` : ''}
     ${m.fieldSource ? `<div class="row muted">${escapeHtml(m.fieldSource)}</div>` : ''}
-    ${m.keyId ? '<div id="key-acq" class="key-acq"><div class="row muted">正在查这把钥匙的获取方式…</div></div>' : ''}
+    ${m.keyId ? '<div id="key-acq" class="key-acq"><div class="row muted">正在读取开锁信息…</div></div>' : ''}
     ${m.fieldGuide ? `<div class="row"><b>${m.group === 'atlasContainer' ? '数据来源' : '寻找装饰球'}</b>　${escapeHtml(m.fieldGuide)}</div>`
       : m.tactical || m.keyId ? '' : `<div class="row">${escapeHtml(m.label)}</div>`}`;
-  mountAlignment(card,view,m);
+  mountAlignment(card,view,m,refreshAlignedRoute);
   if (isRoutePoint(m) && fixedLegendGroup(m.group)) {
     const directions = document.createElement('div');
     directions.className = 'marker-directions';
@@ -3723,43 +3732,25 @@ function showInfoCard(m, preInfo) {
   card.querySelector('#info-close').addEventListener('click', () => {
     selectAtlasMarker(view,null);
     card.classList.add('hidden');
-    view.clearKeyLink();
     view.clearSwitchLink();
     view.revealSwitch(null);
   });
-  // 钥匙锁：异步补「怎么获得 / 本图哪儿能捡到」（用户要求点钥匙图标就能看到获取位置）
-  // preInfo：「切到下一处用途」时卡片是重画的，keyInfo 结果直接带过来，免得闪一下"正在查…"
-  if (m.keyId) fillKeyAcq(card, m, preInfo);
+  if (m.keyId) fillKeyAcq(card, m);
 }
 
-// ---------------------------------------------------------------------------
-// 钥匙锁的信息卡：获取方式 + 地图内刷新点
-// ---------------------------------------------------------------------------
-// 用户要求（原话）："钥匙的获取位置，点击地图上的钥匙图标，就应该能在左上角出来的信息窗口
-// 里面看到；还有：如果是地图内搜的，也要找到位置，不能不写。"
-//
-// 所以这里做两件事：
-//   ① 商人出售 / 跳蚤价 / 交换配方 —— 主进程 keyInfo() 算好，卡片里只负责排版；
-//   ② 散落刷新点（maps-dump 的 lootLoose）—— 给出坐标，点一下把地图对准那个位置。
-//
-// 数据里**确实没有**精确点位的（上游 `lootLoose` 只收录"散落在图上"的，容器里的不带物品信息），
-// 这一节就整个不画 —— 不再写"它在容器里随机刷"+ 报本图容器数量 + 给颗"标出容器"的按钮。
-// 用户原话（2026-11-11）："这个容器内摸出来太蠢了，打开图例的功能也很蠢，去了"。
-// 宁可不写，也不拿一堆和"这把钥匙在哪"无关的数字糊弄人。
+// 同一把钥匙可以开多扇门。卡片只描述当前门，获取方式和其他用途留在资料库。
 let keyAcqSeq = 0;
 
-async function fillKeyAcq(card, m, preInfo) {
+async function fillKeyAcq(card, m) {
   const box = card.querySelector('#key-acq');
   if (!box) return;
   const token = String(++keyAcqSeq);
   card.dataset.keyToken = token;
-  let info = preInfo || null;
-  if (!info) {
-    try { info = await api.keyInfo(m.keyId); } catch { info = null; }
-  }
+  let info;
+  try { info = await api.keyInfo(m.keyId); } catch { info = null; }
   // 用户已经点了别的标记：结果丢掉，否则会出现"名字是 A、获取方式是 B"的错位
   if (!box.isConnected || card.dataset.keyToken !== token) return;
-  box.innerHTML = keyAcqHtml(info, m);
+  box.innerHTML = keyLibBtn(m.keyId, info?.name);
   const details = document.createElement('section');
   const line = document.createElement('div');
   line.className = 'row';
@@ -3775,7 +3766,7 @@ async function fillKeyAcq(card, m, preInfo) {
   ].filter(Boolean).join(' · ');
   details.append(line);
   appendWikiButtons(details, { type: 'key', id: m.keyId, zh: m.wikiDetails?.wikiZh, en: info?.wikiEn }, url => api.openExternal(url));
-  if (m.wikiDetails) appendWikiDetails(details, { ...m.wikiDetails, wikiZh: null, wikiEn: null }, null, openReferenceImage);
+  if (m.wikiDetails) appendWikiDetails(details, { ...m.wikiDetails, description: '', wikiZh: null, wikiEn: null }, null, openReferenceImage);
   box.prepend(details);
   // 标题兜底：锁标记的 label 来自 maps-dump 的 `key.name`，而上游**有时直接给 id**
   // （实测灯塔 328.6, 6.0, 487.2 那扇门，key.name 就是 `6a8d581fe74010bf70069d83`）。
@@ -3796,137 +3787,6 @@ async function fillKeyAcq(card, m, preInfo) {
       api.openLibrary(keyName ? { tab: 'keys', id: keyId, q: keyName } : { tab: 'keys', id: keyId });
     });
   }
-  for (const btn of box.querySelectorAll('button[data-spot-map]')) {
-    btn.addEventListener('click', () => {
-      const mapId = btn.getAttribute('data-spot-map');
-      const x = Number(btn.getAttribute('data-spot-x'));
-      const z = Number(btn.getAttribute('data-spot-z'));
-      if (!Number.isFinite(x) || !Number.isFinite(z)) return;
-      if (!mapId || (state.detail && state.detail.id === mapId)) focusWorld(x, z);
-      else if (api.gotoMap) api.gotoMap({ id: mapId, x, z });
-    });
-  }
-  // 「用途」那行的箭头：一处一处往下切（见 jumpToUsage）
-  const nextBtn = box.querySelector('button[data-use-next]');
-  if (nextBtn) {
-    nextBtn.addEventListener('click', () => {
-      const list = Array.isArray(info && info.usage) ? info.usage : [];
-      if (list.length < 2) return;
-      const at = Number(nextBtn.getAttribute('data-use-next'));
-      const next = Number.isFinite(at) ? (at + 1) % list.length : 0;
-      jumpToUsage(list, next, info, m);
-    });
-  }
-  // 同图内有刷新点 -> 从这扇门拉一条虚线到每个点（用户要求："画一条线连接钥匙与刷新地点"）
-  view.setKeyLink(keyLinkFor(info, m));
-}
-
-// ---------------------------------------------------------------------------
-// 「用途」行：多门/多图时给个箭头，一处一处切过去
-// ---------------------------------------------------------------------------
-// 用户原话（2026-11-11）："如果钥匙有多个用途，可以加一个箭头，切换到下一个地点"。
-//
-// 用法条目（info.usage）是**平铺的锁点**，主进程已按"地图名 -> 锁类型 -> 坐标"排好序，
-// 所以"下一处"就是数组下一格，绕到尾巴再回到第 0 格。当前在第几处不存状态，而是
-// 每次渲染时按坐标反推 —— 卡片会被重画（同图重画 / 跨图重开），存索引反而会错位。
-
-/** 这一条用途写成人话："实验室（其他图） · 门 · 123.4, 56.7" */
-function useWhereText(u, curId) {
-  if (!u) return '—';
-  const name = curId && u.mapId !== curId ? `${u.mapName || '未知地图'}（其他图）` : (u.mapName || '未知地图');
-  const parts = [name];
-  if (u.lockTypeText) parts.push(u.lockTypeText);
-  if (Number.isFinite(u.x) && Number.isFinite(u.z)) parts.push(`${fmtNum(u.x)}, ${fmtNum(u.z)}`);
-  return parts.join(' · ');
-}
-
-/**
- * 当前这扇门对应 usage 里的第几条。
- *
- * 先按"同图 + 坐标最近"找（2 米内算同一扇门）；找不到就退到本图第一条；
- * 本图一条都没有（比如点的是被 trustTrunkLock 过滤掉的车尾箱锁）就从第 0 条起。
- */
-function currentUseIndex(usage, curId, m) {
-  const x = Number(m && m.x);
-  const z = Number(m && m.z);
-  if (Number.isFinite(x) && Number.isFinite(z)) {
-    let best = -1, bestD = Infinity;
-    for (let i = 0; i < usage.length; i++) {
-      const u = usage[i];
-      if (!u || u.mapId !== curId) continue;
-      const d = Math.hypot(Number(u.x) - x, Number(u.z) - z);
-      if (Number.isFinite(d) && d < bestD) { bestD = d; best = i; }
-    }
-    if (best >= 0 && bestD <= 2) return best;
-  }
-  const firstHere = usage.findIndex((u) => u && u.mapId === curId);
-  return firstHere >= 0 ? firstHere : 0;
-}
-
-/**
- * 跳到「用途」里的第 idx 处。
- *
- * ① 同图 focusWorld；跨图 api.gotoMap（主进程会切图 + 聚焦，卡片由 applyPendingKeyCard 重开）；
- * ② 卡片重画成那一处锁的完整信息 —— 坐标/楼层得跟着走，不能留在上一扇门上；
- * ③ 重画时把 keyInfo 结果直接传过去，不闪"正在查这把钥匙的获取方式…"。
- */
-function jumpToUsage(list, idx, info, from) {
-  const u = list[idx];
-  if (!u) return;
-  const x = Number(u.x);
-  const z = Number(u.z);
-  if (!Number.isFinite(x) || !Number.isFinite(z)) return;
-  const curId = state.detail && state.detail.id;
-  const keyId = from && from.keyId;
-  const keyName = (info && info.name) || '';
-  if (!curId || u.mapId === curId) {
-    // 真实标记带着 y / 锁类型；查不到（比如那扇门被图层关了）就拼一个最小标记兜底
-    const marker = (view.lockMarkerAt && view.lockMarkerAt(keyId, x, z)) || {
-      group: 'lock', keyId, x, y: null, z,
-      label: `钥匙锁: ${keyName}`, shortLabel: keyName || '钥匙锁', lockType: u.lockType || 'door',
-    };
-    focusWorld(x, z);
-    showInfoCard(marker, info);
-    return;
-  }
-  // 跨图：图还没装好，先把"要在哪把锁上重开卡片"记下来
-  pendingKeyCard = { mapId: u.mapId, keyId, x, z, name: keyName, lockType: u.lockType || 'door' };
-  if (api.gotoMap) api.gotoMap({ id: u.mapId, x, z });
-}
-
-/**
- * 跨图「切到下一处用途」的落点：新图装好之后，把钥匙卡片重开在目标锁上。
- * 不这么做的话卡片会留在上一张图那扇门上 —— 坐标全是错的，还会接着连错图的线。
- */
-function applyPendingKeyCard() {
-  const p = pendingKeyCard;
-  if (!p) return;
-  if (!state.detail || state.detail.id !== p.mapId) return;
-  pendingKeyCard = null;
-  const marker = (view.lockMarkerAt && view.lockMarkerAt(p.keyId, p.x, p.z)) || {
-    group: 'lock', keyId: p.keyId, x: p.x, y: null, z: p.z,
-    label: `钥匙锁: ${p.name}`, shortLabel: p.name || '钥匙锁', lockType: p.lockType,
-  };
-  showInfoCard(marker);
-}
-
-/**
- * 「这扇门 -> 本图刷新点」的连线数据；没有同图刷新点就返回 null（不画）。
- * 只连**当前这张图**的点：跨图连过去会是一条穿出地图边界的线，纯干扰。
- */
-function keyLinkFor(info, m) {
-  if (!info || !m) return null;
-  if (!Number.isFinite(m.x) || !Number.isFinite(m.z)) return null;
-  const curId = state.detail && state.detail.id;
-  if (!curId) return null;
-  const g = (Array.isArray(info.spawns) ? info.spawns : []).find((x) => x.mapId === curId);
-  if (!g || !Array.isArray(g.points) || !g.points.length) return null;
-  const to = g.points
-    .filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.z))
-    .slice(0, 8)
-    .map(p => view.markerCache?.find(marker => (marker.group === 'wikiKey' || marker.group === 'loose') &&
-      marker.x === p.x && marker.z === p.z && (p.y == null || marker.y === p.y)) || { x:p.x, y:p.y, z:p.z });
-  return to.length ? { from: { x:m.x, y:m.y, z:m.z }, to } : null;
 }
 
 /**
@@ -3941,110 +3801,6 @@ function keyLibBtn(keyId, keyName) {
   if (!keyId) return '';
   const nameAttr = keyName ? ` data-open-name="${escapeHtml(keyName)}"` : '';
   return `<button type="button" class="key-lib" data-open-library="${escapeHtml(keyId)}"${nameAttr} title="在资料库「钥匙」页打开它（用途 / 商人需求 / 价格都在那儿）">在资料库中打开 →</button>`;
-}
-
-function keyAcqHtml(info, m) {
-  const lib = keyLibBtn(m && m.keyId, info && info.name);
-  if (!info) return lib + '<div class="row muted">查不到这把钥匙的获取方式（数据文件缺失？）。</div>';
-  const acq = info.acquire || {};
-  const rows = [];
-  for (const t of (acq.traders || []).slice(0, 3)) rows.push(`商人出售: ${escapeHtml(t.name)} · ${fmtRub(t.p)}`);
-  if (acq.flea != null) rows.push(`跳蚤市场: ${fmtRub(acq.flea)}${acq.avg24 != null ? `（24h 均价 ${fmtRub(acq.avg24)}）` : ''}`);
-  for (const b of (acq.barters || []).slice(0, 2)) {
-    const req = (b.require || []).map((r) => `${escapeHtml(r.name)} ×${r.count}`).join(' + ');
-    rows.push(`交换: ${escapeHtml(b.trader)}${b.level ? ` Lv${b.level}` : ''} ← ${req || '—'}`);
-  }
-
-  let html = lib + '<div class="key-acq-title">获取方式</div>';
-  // 用户 2026-11-15 定的口径：商人 / 跳蚤市场 / 固定位置刷新，**有才写**；
-  // 三个都没有就一句「随机刷出」——不再写"商人不出售，也没有交换配方"这种绕弯的话。
-  if (rows.length) html += rows.map((r) => `<div class="row">${r}</div>`).join('');
-
-  // ---- 地图内刷新点 ----
-  // **有数据才画这一节**。上游没有点位的钥匙，以前这里会写"它是在容器里随机刷出来的"、
-  // 报一堆本图夹克/抽屉/旅行包的数量、再给一颗「在地图上标出这些容器」的按钮。
-  // 用户原话（2026-11-11）："这个容器内摸出来太蠢了，打开图例的功能也很蠢，去了"。
-  // 确实全是废话 —— 数一遍本图有几个夹克，不等于告诉你这把钥匙在哪。删干净。
-  const groups = Array.isArray(info.spawns) ? info.spawns : [];
-  const curId = state.detail && state.detail.id;
-  const cur = groups.find((g) => g.mapId === curId) || null;
-  const others = groups.filter((g) => !cur || g.mapId !== cur.mapId);
-  if (groups.length) {
-    html += '<div class="key-acq-title">固定位置刷新</div>';
-    if (cur) {
-      // 离你最近的那个点高亮（人已经在图里时，第一眼想知道的是"最近的在哪儿"）
-      const me = view.player;
-      let nearest = null;
-      if (me) {
-        let best = Infinity;
-        for (const p of cur.points) {
-          const d = Math.hypot(p.x - me.x, p.z - me.z);
-          if (d < best) { best = d; nearest = p; }
-        }
-      }
-      html += `<div class="row">本图 ${cur.count} 处（点一下把地图对准那个位置）</div><div class="key-spots">`;
-      html += cur.points.slice(0, 6).map((p) => spotBtn(p, cur.mapId, p === nearest)).join('');
-      html += '</div>';
-      if (cur.count > 6) html += `<div class="row muted">还有 ${cur.count - 6} 处，见资料库「钥匙」页</div>`;
-    } else {
-      html += '<div class="row muted">本图没有收录它的散落刷新点。</div>';
-    }
-    if (others.length) {
-      html += '<div class="row">其他图: ' + others.slice(0, 4).map((g) => {
-        const p = g.points[0] || {};
-        return `<button type="button" class="key-spot other" data-spot-map="${escapeHtml(g.mapId)}" data-spot-x="${fmtNum(p.x)}" data-spot-z="${fmtNum(p.z)}" title="切到那张图并对准刷新点">${escapeHtml(g.mapName)} ×${g.count}</button>`;
-      }).join('') + (others.length > 4 ? ` 等 ${others.length} 张` : '') + '</div>';
-    }
-  } else if (!rows.length && !(info.acquire && info.acquire.note)) {
-    // 商人 / 跳蚤 / 固定位置刷新**三个都没有** -> 一句「随机刷出」（用户 2026-11-15 定的口径）。
-    // 泛刷点（街区那 5 处高价值堆）不算固定点位，但"去哪摸"比空着有用，所以写在后面。
-    html += '<div class="row muted">' + escapeHtml(chanceSpotsText(info.chanceSpots)) + '</div>';
-  }
-  // 上游给不出「从哪拿」的钥匙：用人工补的那句（src/key-usage.js 的 KEY_ACQUIRE_NOTES），
-  // 比如 Primorsky 46-48号天桥钥匙 = 「固定刷新在吧台桌上」。
-  if (info.acquire && info.acquire.note) {
-    html += '<div class="row">' + escapeHtml(info.acquire.note) + '</div>';
-  }
-  // 人工补的固定刷新点（KEY_ACQUIRE_SPOTS）：直接给可点的定位按钮，点了切图并对准
-  if (info.acquire && info.acquire.spots && info.acquire.spots.length) {
-    html += '<div class="row">获取点位: ' + info.acquire.spots.map((sp, i) => spotBtn(sp, sp.mapId, i === 0)).join(' ') + '</div>';
-  }
-
-  // ---- 用途（多门 / 多图时给个箭头，一处一处跳过去）----
-  // 用户原话（2026-11-11）："单门钥匙不需要额外标注 用途：本图1处什么的"。
-  // 只开一扇门的钥匙，这一行说的就是"它开它自己"，纯噪音 —— 只有多门（多图）时才值得写。
-  // 又："如果钥匙有多个用途，可以加一个箭头，切换到下一个地点" —— 所以行尾挂个 → 按钮，
-  // 点一次前进一处，下面那行写清"现在站在第几处、是哪张图的哪种锁、坐标多少"。
-  const groupsUse = Array.isArray(info.groups) ? info.groups : [];
-  const usageUse = Array.isArray(info.usage) ? info.usage : [];
-  const totalUse = usageUse.length;
-  if (totalUse > 1) {
-    const here = groupsUse.find((g) => g.mapId === curId);
-    const useIdx = currentUseIndex(usageUse, curId, m);
-    // 用户 2026-11-15："「使用位置」四字应该和「获取方式」一样加粗变色然后提行" ——
-    // 所以它自己占一行标题（.key-acq-title 同一套样式），下面那行只写数量 + 箭头。
-    html += '<div class="key-acq-title">使用位置</div>';
-    html += '<div class="row muted key-use">' +
-      `<span class="key-use-sum">本图 ${here ? here.count : 0} 处 · 共 ${groupsUse.length} 张图 ${totalUse} 处</span>` +
-      `<button type="button" class="key-use-next" data-use-next="${useIdx}" title="切到下一处用途（共 ${totalUse} 处；换图会自动切过去）">→</button>` +
-      '</div>' +
-      `<div class="row muted key-use-now">第 ${useIdx + 1}/${totalUse} 处 · ${escapeHtml(useWhereText(usageUse[useIdx], curId))}</div>`;
-  }
-  return html;
-}
-
-/** 一个刷新点按钮（坐标藏在 data 里，点一下定位） */
-function spotBtn(p, mapId, isFirst) {
-  const me = view.player;
-  const d = me && Number.isFinite(p.x) && Number.isFinite(p.z) ? Math.hypot(p.x - me.x, p.z - me.z) : null;
-  const label = d != null ? `${Math.round(d)} 米` : `${fmtNum(p.x)}, ${fmtNum(p.z)}`;
-  return `<button type="button" class="key-spot here${isFirst ? ' near' : ''}" data-spot-map="${escapeHtml(mapId || '')}" data-spot-x="${fmtNum(p.x)}" data-spot-z="${fmtNum(p.z)}" title="对准这个刷新点">${escapeHtml(label)}</button>`;
-}
-
-/** 坐标：保留 1 位小数（别把 12.300000000000001 写进属性里） */
-function fmtNum(n) {
-  const v = Number(n);
-  return Number.isFinite(v) ? String(Math.round(v * 10) / 10) : '';
 }
 
 // ---------------------------------------------------------------------------
@@ -4158,17 +3914,18 @@ async function openLibraryMapDetail(target) {
 
 function showQuestCard(item, zone) {
   const card = $('#info-card');
-  view.clearKeyLink(); // 同一张卡被任务详情顶掉了，钥匙连线跟着撤
+  view.clearSwitchLink();
   const task = quest.dump && quest.dump.tasks.find((t) => t.id === item.id);
   if (!task) return;
   const trader = quest.tradersById.get(task.trader);
-  const mapId = currentMapId();
+  const mapId = item.previewMap || currentMapId();
+  const here = mapId === currentMapId();
   if (zone && ((zone.map && zone.map !== mapId) || !Number.isFinite(zone.x) || !Number.isFinite(zone.z))) zone = null;
   // 地图区域和刷新点通常是原始引用，图层重建后的点位也可回查到唯一目标。
   const kind = item.spots?.includes(zone) ? '刷新点' : item.zones?.includes(zone) ? '区域' : null;
   const hit = zone && resolveQuestPoint(questObjectiveModel(task, mapId), mapId, zone, kind);
   if (hit) zone = hit.point;
-  selectAtlasMarker(view,zone && {...zone,group:'quest:focus'});
+  selectAtlasMarker(view,here && zone && {...zone,group:'quest:focus'});
   const obj = hit?.entry.objective || null;
 
   const rows = [];
@@ -4181,7 +3938,8 @@ function showQuestCard(item, zone) {
     const y = Number.isFinite(zone.y) ? zone.y : 0;
     const floor = zone.top != null && zone.bottom != null ? ` · 高度 ${zone.bottom.toFixed(1)}~${zone.top.toFixed(1)}m` : '';
     rows.push(`<div class="row">坐标: ${zone.x.toFixed(1)}, ${y.toFixed(1)}, ${zone.z.toFixed(1)}${floor}</div>`);
-    const me = view.player;
+    if (!here) rows.push('<div class="row">所在地图 · ' + escapeHtml(mapNameOf(mapId)) + '</div>');
+    const me = here && view.player;
     if (me) rows.push(`<div class="row">距你: ${Math.hypot(zone.x - me.x, zone.z - me.z).toFixed(0)} 米</div>`);
   }
   if (obj && obj.item) rows.push(`<div class="row">任务物品: ${questItemLink(obj.item)}</div>`);
@@ -4207,7 +3965,7 @@ function showQuestCard(item, zone) {
   card.questDone = questLine.done?.has(task.id);
   card.innerHTML = `
     <header class="quest-card-header">
-    <button class="close" id="info-close" aria-label="关闭攻略">×</button>
+    <button class="close" id="info-close" title="关闭攻略" aria-label="关闭攻略">×</button>
     <div class="quest-identity"><div><h4>${escapeHtml(task.name)}</h4>${rows.shift()}</div></div>
     </header><div class="quest-card-body">
     ${questBringHtml(questCarryForTask(task, mapId))}
@@ -4223,7 +3981,10 @@ function showQuestCard(item, zone) {
   card.classList.remove('hidden');
 
   if (trader?.slug) card.querySelector('.quest-identity').prepend(traderPortrait(trader));
-  const pointGuide = nearestTaskGuide(state.detail?.wikiGuides, task.id, zone);
+  if (here && zone?.deltaKey && view.scene) {
+    mountAlignment(card.querySelector('.quest-card-body'), view, zone, refreshAlignedRoute);
+  }
+  const pointGuide = here && nearestTaskGuide(state.detail?.wikiGuides, task.id, zone);
   if (pointGuide) {
     appendWikiDetails(card.querySelector('.quest-card-body') || card, pointGuide, url => api.openExternal(url), openReferenceImage, openQuestCatalogItem);
     const details = card.querySelector('.wiki-details');
@@ -5281,11 +5042,6 @@ function initQuests() {
   };
   carryOnly.addEventListener('click', toggleCarryOnly);
   $('#quest-carry-only-open').addEventListener('click', toggleCarryOnly);
-  $('#qcarry-details-open').addEventListener('click', event => {
-    event.stopPropagation();
-    $('#qcarry-details').showModal();
-    renderQuestCarry();
-  });
   const carryHead = $('#qcarry-head');
   if (carryHead) {
     carryHead.addEventListener('click', () => {
@@ -5444,7 +5200,8 @@ function ensureQuestData() {
   quest.loading = (async () => {
     const res = await fetch('app://data/quests-dump.json');
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const [dump, wiki, conflicts, maps, doors] = await Promise.all([res.json(), loadTaskWikiData(),
+    const [dump, wiki, deltas, conflicts, maps, doors] = await Promise.all([res.json(), loadTaskWikiData(),
+      fetch('app://data/atlas-deltas.json').then(r => r.ok ? r.json() : null).catch(() => null),
       fetch('app://data/quest-conflicts.json').then(reply => reply.ok ? reply.json() : null).catch(() => null),
       loadMapsDump().catch(() => null),
       fetch('app://data/door-anchors.json').then(reply => reply.ok ? reply.json() : null).catch(() => null),
@@ -5452,6 +5209,7 @@ function ensureQuestData() {
     quest.conflicts = conflicts;
     quest.dump = normalizeQuestMaps(applyTaskWikiData(dump, wiki), state.maps);
     if (maps?.maps) attachEntrances(quest.dump.tasks, maps.maps, doors);
+    attachTaskDeltas(quest.dump.tasks, deltas);
     quest.allTasks = quest.dump.tasks || [];
     quest.briefGuides = new Map(quest.allTasks.filter(t => t.wikiBrief).map(t => [t.id, taskBriefGuide(t)]));
     orderGuideSpots(quest.allTasks, quest.guides);
@@ -8860,8 +8618,6 @@ function guideOf(taskId) {
   return quest.guides?.[taskId] || quest.briefGuides?.get(taskId) || null;
 }
 
-const fmtRub = (n) => (n == null ? '—' : Math.round(n).toLocaleString('zh-CN') + ' ₽');
-
 const GUIDE_SECTIONS = ['物品收集', '物品需求', '钥匙需求', '任务完成对话', '任务失败对话'];
 
 /** 任务攻略块（内容来自 eftarkov 中文 Wiki 离线快照，构建期已白名单清洗） */
@@ -8926,7 +8682,8 @@ function wireGuideContent(card, task, mapId, guide, focus = null) {
     else wireLightboxImage(img, openReferenceImage, img.alt || '任务攻略配图');
   }
   mountGuidePoints(card, model, indexed, focus,
-    (map, point, entry) => navigateQuestObjective(map, point, task, entry, true), mapNameOf);
+    (map, point) => inspectQuestPoint(task, point), mapNameOf,
+    point => navigateQuestObjective(point.map, point, task, model.entries.find(e => e.index === focus.index), true));
   const seenGuideHeadings = new WeakMap();
   const headingText = value => String(value || '').replace(/[\s\p{P}\p{S}]/gu, '');
   for (const a of card.querySelectorAll('.qg-rich a[data-map]')) {
@@ -8966,8 +8723,7 @@ function wireGuideContent(card, task, mapId, guide, focus = null) {
         go.type = 'button';
         go.textContent = `点位 ${index + 1}`;
         go.title = `${point.x.toFixed(1)}, ${point.z.toFixed(1)}`;
-        bindQuestLocation(go, targetMap, point, task, target.entry, true);
-        choices.append(go);
+        appendQuestPoint(choices, go, targetMap, point, task, target.entry);
       });
       a.after(choices);
     }
@@ -9211,7 +8967,7 @@ const routeStopDecisions = new Map();
 const skippedRouteTasks = new Set();
 
 function markerDestination(m) {
-  return { ...routePoint(m, markerName(m)), group: m.group };
+  return { ...routePoint(m, markerName(m)), group: m.group, sourceId:m.sourceId || m.label };
 }
 
 function navigateMarker(marker, via) {
@@ -9380,7 +9136,9 @@ function remainingRouteTaskPoints(mapId, selfOnly = false) {
       const label = (owners.some(m => m.peerId) ? owners.map(m => m.name).join('、') + ' · ' : '') + (objective?.text || task.name);
       const images = point.imageUrls?.length ? point.imageUrls : point.imageUrl ? [point.imageUrl] : isSpawn || state.cfg.miniSpawnGuide
         ? spawnGuide(task, objective, mapId, ordinal ?? 1, count, point.markerId) : [];
-      const stop = { ...routePoint(point, ordinal == null || count === 1 ? label : `${label} · 点位${ordinal}`),
+      const target = routeTarget(mapId, point, view.scene || state.cfg?.routeUseDelta);
+      const stop = { ...routePoint(target, ordinal == null || count === 1 ? label : `${label} · 点位${ordinal}`),
+        ...(target.original && { original:target.original }),
         spawnKey, taskId: task.id, objectiveId: objective?.id, mapId, isSpawn, peerOnly: !owners.includes(self),
         images, imageUrl: images[0] || null };
       if (stop.entrancePoint?.source === 'auto-lock') {
@@ -9431,7 +9189,7 @@ function syncRouteLeader(s) {
     if (supported) {
       const paused = mine ? !canShare : room.followLeader === false;
       selector.add(new Option('队长 · ' + name + (paused ? '（暂停）' : ''), ''));
-      selector.title = !id ? '首个开启顺路路线的成员成为队长。共享路线需要同时开启位置和任务共享。'
+      selector.title = !id ? '等待服务端指定队长。共享路线需要同时开启位置和任务共享。'
         : mine ? '队长可移交给在线成员。关闭位置或任务共享时暂停发送路线。'
         : room.squadRoute && room.squadRoute.mapId !== currentMapId() ? '队长在其他地图，切到同图后跟随' : '跟随队长的顺路路线，可随时暂停';
       if (id && !mine) selector.add(new Option(paused ? '恢复跟随' : '暂停跟随', paused ? 'follow:on' : 'follow:off'));
@@ -9529,7 +9287,7 @@ function startTaskRoute() {
   if (!state.detail || view.drawMode) return;
   if (state.room?.status === 'online' && state.room.caps?.includes('route-leader')) {
     if (state.leaderRoute) api.roomRoute('follow', false);
-    if (!state.room.leaderId && !directMarker) {
+    if (!state.room.leaderId && !directMarker && !state.room.caps.includes('room-leader')) {
       if (state.cfg.privateQuests || state.cfg.room?.sharePos === false || state.cfg.room?.shareQuests === false)
         storyToast('当前仅本机规划，共享路线需要开启位置和任务共享');
       else api.roomRoute('claim');
@@ -9568,9 +9326,10 @@ function renderTaskRoute(remember = false) {
     const { extracts, faction } = refreshRouteOptions();
     renderMarkerStops();
     const exitOnly = $('#route-exit-only').checked;
+    const adjust = p => (view.scene || state.cfg?.routeUseDelta) ? routeTarget(mapId, p, true) : p;
     const plan = routeStart && planRoute(directMarker
-      ? { start: routeStart, end: directMarker }
-      : { start: routeStart, tasks: [...tasks, ...routeMarkers.values()], extracts, faction, end: routeEnd, exitOnly,
+      ? { start: routeStart, end: adjust(directMarker) }
+      : { start: routeStart, tasks: [...tasks, ...[...routeMarkers.values()].map(adjust)], extracts, faction, end: routeEnd, exitOnly,
         extractPreferences: state.cfg?.extractPreferences });
     if (plan) drawRoutePlan(plan, mapId);
   }
@@ -9791,7 +9550,7 @@ function syncQuestColorStrips() {
 function peerNameOf(pid) {
   const peers = (state.room && state.room.peers) || [];
   const p = peers.find((x) => x && x.id === pid);
-  return (p && (p.nick || p.id)) || '队友';
+  return p ? peerLabel(p, [state.room.self, ...peers]) : '队友';
 }
 
 /** 角标上的队友名：短名直接用，长的截断（完整名字在 title 与展开明细里） */
@@ -10336,8 +10095,8 @@ function questRow(task, mapId, opts = {}, row = document.createElement('div')) {
     }).join('');
   badges.innerHTML = `
     ${opts.showTrader ? `<span class="qbadge trader" title="发布这个任务的商人">${escapeHtml(traderDisplayName(quest.tradersById.get(task.trader), state.cfg?.communityNames !== false) || '其他')}</span>` : ''}
-    ${task.level > 0 ? `<span class="qbadge lv">Lv${task.level}</span>` : ''}
-    ${task.kappa ? '<span class="qbadge kappa">Kappa</span>' : ''}
+    ${task.level > 0 ? `<span class="qbadge lv" title="接取任务所需的角色等级">Lv${task.level}</span>` : ''}
+    ${task.kappa ? '<span class="qbadge kappa" title="获得 Kappa 安全箱的前置任务">Kappa</span>' : ''}
     ${!QUEST_LINE_DETACHED && !quest.ui.peerCheckedOnly && questLine.done.has(task.id) ? '<span class="qbadge done" title="任务线里勾了「已完成」；取消上面的「已完成」筛选就看不到这一行">已完成</span>' : ''}
     ${ownerBadge}
     ${bringBadge}
@@ -10346,6 +10105,7 @@ function questRow(task, mapId, opts = {}, row = document.createElement('div')) {
   mine.className = 'qbadge mine';
   mine.style.color = selfColor;
   mine.textContent = '已接 你';
+  mine.title = '你已接取此任务';
   mine.hidden = !mineChecked;
   const trader = quest.tradersById.get(task.trader);
   if (trader?.slug) name.prepend(traderPortrait(trader));
@@ -10466,6 +10226,29 @@ function clearQuestLocation(cancelPending = true) {
   syncQuestLocationButtons();
 }
 
+// 点位名称与地图图标都只切详情。定位单独处理，避免看下一张图时丢失观察视角。
+function inspectQuestPoint(task, point) {
+  showQuestCard({ id: task.id, previewMap: point.map }, point);
+  $('#info-card').querySelector('.quest-point-nav')?.selectPoint(point);
+}
+
+function appendQuestPoint(parent, button, mapId, point, task, entry) {
+  const jump = document.createElement('button');
+  jump.type = 'button';
+  jump.className = 'quest-obj-go quest-locate';
+  jump.textContent = '→';
+  jump.title = '定位跳转 · ' + button.textContent + ' · ' + button.title;
+  jump.setAttribute('aria-label', jump.title);
+  button.title = '查看详情 · ' + button.title;
+  button.locate = jump;
+  button.addEventListener('click', event => {
+    event.stopPropagation();
+    inspectQuestPoint(task, point);
+  });
+  bindQuestLocation(jump, mapId, point, task, entry, true);
+  parent.append(button, jump);
+}
+
 function bindQuestLocation(button, mapId, point, task, entry, guidePoint = false) {
   button.dataset.questLocation = questLocationKey(mapId, point, task, entry);
   button.dataset.locationLabel = button.textContent;
@@ -10496,7 +10279,8 @@ function applyPendingQuestTarget() {
   if (point) {
     const floor = view.questFloorSelection?.(point);
     if (floor) { pickFloor(floor); syncFloorPicker(); }
-    focusWorld(point.x, point.z);
+    const destination = view.scene ? aligned(mapId,point) : point;
+    focusWorld(destination.x, destination.z);
     view.setQuestFocus({ ...point, label: entry?.objective.text || task?.name || '任务目标' });
   }
   highlightQuestTarget(task, entry, mapId);
@@ -10540,7 +10324,9 @@ function revealQuestContent(element) {
 
 function revealQuestGuide(task, entry, mapId, point = null) {
   const card = $('#info-card');
-  if (card.dataset.taskId !== task.id || card.classList.contains('hidden')) showQuestCard({ id: task.id }, null);
+  const closed = card.dataset.taskId !== task.id || card.classList.contains('hidden');
+  if (point && (closed || card.questZone !== point)) return inspectQuestPoint(task, point);
+  if (closed) showQuestCard({ id: task.id }, null);
   if (point && card.querySelector('.quest-point-nav')?.selectPoint(point)) return;
   for (const node of card.querySelectorAll('.quest-guide-target')) node.classList.remove('quest-guide-target');
   const blocks = [...card.querySelectorAll('[data-objective-index]')].filter(node =>
@@ -10781,8 +10567,7 @@ function questObjectives(task, mapId, focus = null) {
         go.title = `${mapNameOf(point.map)} · ${point.x.toFixed(1)}, ${point.z.toFixed(1)}`;
         if (preferredPoint === point) go.classList.add('current');
         if (point.label) go.title += ' · ' + point.label;
-        bindQuestLocation(go, point.map, point, task, entry, true);
-        points.append(go);
+        appendQuestPoint(points, go, point.map, point, task, entry);
       });
       compactPointButtons(points);
       content.append(points);
@@ -10922,8 +10707,7 @@ function questObjectives(task, mapId, focus = null) {
         go.className = 'quest-obj-go quest-objective-point-go';
         go.textContent = kind === '区域' && entry.hasGuideSpots ? '判定区' : `点位${index + 1}`;
         go.title = `${kind} · ${point.x.toFixed(1)}, ${point.z.toFixed(1)}`;
-        bindQuestLocation(go, map.id, point, task, entry, true);
-        pointRow.appendChild(go);
+        appendQuestPoint(pointRow, go, map.id, point, task, entry);
       });
       compactPointButtons(pointRow);
       if (points.length) group.appendChild(pointRow);
@@ -11185,7 +10969,6 @@ function questBringBox(bring) {
  * 所以每次 refreshQuests 都要重算——勾选、取消勾选、切图、改筛选都走同一条路。
  */
 function jumpCarryTask(id) {
-  $('#qcarry-details').close();
   if (quest.ui.carryOnly) $('#qcarry-only').click();
   focusQuest(id, { fromLine: true });
 }
@@ -11255,7 +11038,7 @@ function syncPreflight(s) {
     const key = item.ids ? 'k:' + [...item.ids].sort().join('|') : 'i:' + item.id;
     if (!shortage(item, key).left) continue;
     const peers = item.ids && state.room?.peers?.filter(p => p.plan?.map === request.mapId && p.plan.carried?.includes(key));
-    const group = peers?.length ? shared : item.ids && state.gameMode === 'pve' && keySearchMarkers(key).length ? local : missing;
+    const group = peers?.length ? shared : item.ids && keySearchMarkers(key).length ? local : missing;
     group.push({ item, key, peers });
   }
   const assists = preflightAssists(request.mapId);
@@ -11392,6 +11175,19 @@ function carryControl(data, key, mapId, carriedBy, memberId = 'self', required =
   check.setAttribute('aria-label', `${own ? '我' : peerNameOf(memberId.slice(5))}已带 ${data.names.join(' 或 ')}`);
   check.addEventListener('change', () => updateCarried(key, check.checked ? required : 0));
   label.append(check, own ? '我已带齐' : '队友已带齐');
+  if (own && required > 1) {
+    const number = document.createElement('input');
+    number.type = 'number';
+    number.min = '0';
+    number.max = String(required);
+    number.value = String(quantity);
+    number.title = '实际已带数量';
+    number.setAttribute('aria-label', number.title);
+    number.onchange = () => updateCarried(key, Math.max(0, Math.min(required, Math.trunc(number.valueAsNumber || 0))));
+    const amount = document.createElement('label');
+    amount.append('已带数量 ', number);
+    row.append(amount);
+  }
   row.prepend(label);
   const fulfilled = quantity + (help?.assigned || 0) >= required;
   row.dataset.carried = String(fulfilled || carrySatisfied(carriedBy, key, memberId, required));
@@ -11404,26 +11200,34 @@ function carryControl(data, key, mapId, carriedBy, memberId = 'self', required =
     const left = Math.min(edit.left, Math.max(0, required - quantity - help.assigned));
     assign.textContent = multiple ? '分任务代带' : edit.mine ? '撤销代带' : '我代带' + (left > 1 ? ' ×' + left : '');
     assign.disabled = !multiple && !edit.mine && !left;
-    assign.title = '为该队友携带，放大详情中可调整各任务数量。请先核对游戏内转交限制。';
+    assign.title = '为该队友携带，请先核对游戏内转交限制。';
     if (help.localOnly) {
       assign.textContent += '（仅本机）';
       assign.title = '旧版房间服务在本人未共享任务时无法同步代带，请手动告知队友。';
     }
-    assign.onclick = () => {
-      if (!multiple) return updateCarried(edit.key, edit.mine ? 0 : left);
-      $('#qcarry-details-open').click();
-      const field = $('#qcarry-details-body').querySelector('[data-assist="' + edit.key + '"]');
-      field?.scrollIntoView({ block: 'center' });
-      field?.focus();
-    };
-    row.append(assign);
+    if (!multiple) {
+      assign.onclick = () => updateCarried(edit.key, edit.mine ? 0 : left);
+      row.append(assign);
+    }
+    for (const choice of help.edits.filter(c => multiple || c.count > 1)) {
+      const label = document.createElement('label');
+      const field = document.createElement('input');
+      field.type = 'number';
+      field.min = '0';
+      field.max = String(choice.count);
+      field.value = String(choice.mine);
+      field.dataset.assist = choice.key;
+      field.onchange = () => updateCarried(choice.key, Math.min(choice.count, Math.max(0, Math.trunc(field.valueAsNumber || 0))));
+      label.append('代带' + (help.localOnly ? '（仅本机）' : '') + ' · ' + (quest.tasksById.get(choice.taskId)?.name || choice.taskId) + ' ', field);
+      row.append(label);
+    }
   }
   if (help?.assigned) {
     const note = document.createElement('span');
     note.textContent = help.contributions.map(c => c.name + ' 代带 ×' + c.count).join('、');
     row.append(note);
   }
-  if (state.gameMode === 'pve' && key.startsWith('k:')) {
+  if (key.startsWith('k:')) {
     const matches = keySearchMarkers(key);
     if (matches.length) {
       const search = document.createElement('label');
@@ -11437,10 +11241,12 @@ function carryControl(data, key, mapId, carriedBy, memberId = 'self', required =
         publishQuestPlan();
         renderQuestCarry();
       };
+      search.title = '本局临时高亮已收录的钥匙刷点，实际刷新以游戏为准';
       search.append(toggle, '局里搜');
       const locate = document.createElement('button');
       locate.type = 'button';
       locate.textContent = `定位 · ${matches.length}`;
+      locate.title = '依次定位本图已收录的钥匙刷点';
       let i = 0;
       locate.onclick = () => {
         const marker = matches[i++ % matches.length];
@@ -11458,6 +11264,7 @@ function carryControl(data, key, mapId, carriedBy, memberId = 'self', required =
     row.append(who);
   }
   return carryTile(row, { ...data, required }, {
+    toast: storyToast, toggle: own ? () => updateCarried(key, quantity >= required ? 0 : required) : null,
     hint: carryHint, item: id => api.openLibrary({ tab: 'items', id }), task: jumpCarryTask,
     taskName: id => carryTaskLabel(quest.tasksById.get(id)?.name || id, id, data.taskCounts),
   });
@@ -11493,8 +11300,6 @@ function renderQuestCarry() {
   if (state.raidRole === 'scav') {
     $('#quest-skip-all').hidden = $('#quest-restore').hidden = true;
     $('#qcarry-member').hidden = true;
-    $('#qcarry-details').close();
-    $('#qcarry-details-open').disabled = true;
     $('#qcarry-reset').hidden = true;
     count.textContent = '';
     body.textContent = '当前为 Scav 局';
@@ -11507,7 +11312,6 @@ function renderQuestCarry() {
     routeCarrySignature = signature;
     if (routeActive) renderTaskRoute();
   }
-  $('#qcarry-details-open').disabled = false;
   const mapId = currentMapId();
   $('#quest-restore').hidden = !quest.hiddenObjectives.size;
   $('#quest-skip-all').hidden = ![...quest.checked].some(id => quest.tasksById.get(id)?.objectives?.some(
@@ -11525,16 +11329,6 @@ function renderQuestCarry() {
     if (included.has(peer.id) && peer.plan?.map === mapId) {
       carriedBy.set(`peer:${peer.id}`, new Set(peer.plan.carried));
     }
-  }
-  if ($('#qcarry-details').open) {
-    $('#qcarry-details-title').textContent = '本图要带 · ' + (scoped ? visible.map(m => m.name).join('、') : team ? '全队' : '我');
-    $('#qcarry-details-map').textContent = mapId ? mapNameOf(mapId) : '等待识别地图';
-    renderCarryDetails($('#qcarry-details-body'), carryDetailGroups(bring, carriedBy, quest.ui.hideCarryMet, helpContext), {
-      hint: carryHint, carry: updateCarried,
-      item: id => api.openLibrary({ tab: 'items', id }),
-      taskName: id => quest.tasksById.get(id)?.name || id,
-      task: jumpCarryTask,
-    });
   }
   const personal = team && personalCarryNote(bring.members.find(m => m.id === 'self'), mapId, carriedBy, helpContext);
   if (!scoped && !bring.keys.length && bring.members.every(member => !member.bring.items.length)) {

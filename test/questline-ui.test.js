@@ -472,7 +472,7 @@ test('商人等级：Lv0 一律不标（灯塔商人没有等级）', () => {
   // 是"这个商人没有等级"，写出来只会让人以为要 0 级（其实是无意义信息）。
   assert.ok(!js.includes('Lv${task.level || 0}'), '还有地方把 level=0 写成「Lv0」');
   assert.match(js, /task\.level > 0 \? ` · Lv\$\{task\.level\}` : ''/, '详情卡没跳过 Lv0');
-  assert.match(js, /\$\{task\.level > 0 \? `<span class="qbadge lv">Lv\$\{task\.level\}<\/span>` : ''\}/,
+  assert.match(js, /\$\{task\.level > 0 \? `<span class="qbadge lv" title="接取任务所需的角色等级">Lv\$\{task\.level\}<\/span>` : ''\}/,
     '列表行的 Lv 角标没跳过 Lv0');
 });
 

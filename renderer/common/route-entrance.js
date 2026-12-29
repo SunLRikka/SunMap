@@ -8,6 +8,9 @@ export function coords(p) {
 
 export function routingPoint(p) {
   const entrancePoint=coords(p.entrancePoint);
+  const door=p.entrancePoint;
+  if (entrancePoint && door.portal && (door.source==='auto-spt-door' ||
+      (door.source==='auto-lock' && door.locked===false))) entrancePoint.portal=door.portal;
   return {...coords(p), ...(entrancePoint && {entrancePoint})};
 }
 
@@ -17,7 +20,8 @@ export function viaEntrances(from,to) {
 }
 
 function key(stop) {
-  return 'sunmap:route-entrance:'+JSON.stringify([stop.spawnKey,stop.x,stop.y,stop.z]);
+  const p=stop.original || stop;
+  return 'sunmap:route-entrance:'+JSON.stringify([stop.spawnKey,p.x,p.y,p.z]);
 }
 export function localEntrance(stop,storage=globalThis) {
   if(!stop?.spawnKey) return null;

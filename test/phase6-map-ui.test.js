@@ -331,7 +331,7 @@ test('列表详情和地图任务卡的实际入口均默认仅展示本图目�
     assert.equal(toggle.attributes['aria-expanded'], 'false');
     const points = panel.querySelector('.quest-obj-points').querySelectorAll('.quest-obj-point');
     assert.deepEqual(points.map(point => point.textContent), ['点位1', '点位2']);
-    points[1].click();
+    points[1].locate.click();
     assert.deepEqual(calls.at(-1), ['focus', 2, 3]);
     toggle.click();
     assert.equal(toggle.attributes['aria-expanded'], 'true');
@@ -366,7 +366,7 @@ test('地图点位卡在元数据下置顶命中目标，定位到实际点击�
   const points = focus.querySelectorAll('.quest-obj-point');
   assert.deepEqual(points.map(button => button.textContent), ['点位1', '点位2']);
   assert.equal(points[1].classList.contains('current'), true);
-  points[1].click();
+  points[1].locate.click();
   assert.deepEqual(calls.at(-1), ['focus', 2, 3]);
   assert.equal(doc.card.guideFocus.point, point);
   assert.equal(doc.card.guideFocus.index, 0);
@@ -472,9 +472,9 @@ test('完整地图/目标菜单覆盖地图超过三张、每个点位、纯文�
   assert.deepEqual(calls.at(-1), ['select', 'mapE']);
   const points = menu.querySelectorAll('.quest-objective-point-go');
   assert.equal(points.length, 5);
-  points.find(button => button.title.includes('7.0, 8.0')).click();
+  points.find(button => button.title.includes('7.0, 8.0')).locate.click();
   assert.deepEqual(calls.at(-1), ['goto', 'mapC', 7, 8]);
-  points.find(button => button.title.includes('2.0, 3.0')).click();
+  points.find(button => button.title.includes('2.0, 3.0')).locate.click();
   assert.deepEqual(calls.at(-1), ['focus', 2, 3]);
   const general = menu.querySelectorAll('.quest-objective-text-go').find(button => button.textContent.includes('通用目标'));
   general.click();
@@ -730,7 +730,7 @@ test('攻略深链优先标记 ID 或明确坐标，中文目标唯一匹配可�
 test('目标选中与图钉定位同图即时生效，跨图等待目标地图加载且不残留上一目标图钉', async () => {
   const { doc, ctx, task, state, view, calls } = await objectiveHarness();
   const panel = ctx.questObjectives(task, 'mapA'); doc.root.appendChild(panel);
-  panel.querySelector('.quest-obj-go').click();
+  panel.querySelector('.quest-locate').click();
   assert.equal(view.questFocus.x, 1);
   assert.equal(view.questFocus.z, 2);
   assert.equal(panel.querySelector('.quest-obj-target').dataset.objectiveIndex, '0');
@@ -930,7 +930,7 @@ test('急诊室的故事按攻略八个唯一标记排序，折叠与展开后�
       assert.equal(toggle.textContent, '+5 展开');
       toggle.click();
       assert.equal(visible().length, 8);
-      visible()[7].click();
+      visible()[7].locate.click();
       assert.deepEqual(calls.at(-1), ['focus', spots[7].x, spots[7].z]);
       toggle.click();
       assert.equal(visible().length, 3);

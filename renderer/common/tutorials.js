@@ -35,9 +35,9 @@ export const lessons = [
   ]],
   ['carry', '本图要带', 'pack', '进局前核对钥匙和任务物资', [
     step('切到任务地图', '在任务栏确认「油料快车」已接取，再从地图下拉框选择海关。日志已同步的任务无需重复勾选。', '#map-select', 'change'),
-    step('看清单和缺口', '在任务栏底部找到「本图要带」，点「放大详情」。缺少清单时检查地图、勾选和是否已经完成。', '#qcarry-details-open', 'click', '#qcarry-details[open]'),
-    step('查钥匙或物品', '点名称可复制，点图标看资料。核对所需数量、钥匙与队友已带情况，缺的再准备。', '#qcarry-details-body .carry-name'),
-    step('装包后标记', '确认物品在背包里再点「我已带齐」。多件物品可按实际填写数量，误点可撤销。', '#qcarry-details-body', 'read'),
+    step('看清单和缺口', '在任务栏底部展开「本图要带」。缺少清单时检查地图、勾选和任务进度。', '#qcarry-body', 'read'),
+    step('查钥匙或物品', '左键复制名称，右键查看跳蚤等级、来源任务和资料库入口。', '#qcarry-body .qcarry-chip', 'read'),
+    step('装包后标记', '中键切换我已带齐，展开「已满足」可撤销。队友的消耗品可用右键登记代带。', '#qcarry-body', 'read'),
   ]],
   ['story', '剧情进度', 'story', '按章节核对分支与前置条件', [
     step('进入剧情页', '在任务栏上方打开「剧情」。先核对当前游戏模式，避免记到另一份进度。', '#story-open', 'click', '#story-dialog[open]'),

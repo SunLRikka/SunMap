@@ -870,12 +870,7 @@ export class MapView {
     this.rightPinLine = null;    // 人 → 最近一个点 的虚线
     this.rightPinPathLine = null; // 点与点之间的折线
     this.onRightPinChange = null;
-    // 钥匙连线：把这扇门和本图的刷新点连起来（点开钥匙锁卡片时画，关掉就清）
-    this.keyLink = null;         // {from:{x,z}, to:[{x,z},…]}
     this.switchLink = null;      // 撤离点↔闸的连线（点撤离点时才有）
-    this.keyLinkLayer = null;
-    this.keyLinkRef = null;      // 上一次画的是哪个 link 对象（引用没变就只改坐标）
-    this.keyLinkParts = null;    // [{line, dot, to}] + door
     this.nearestExfil = null;    // 最近撤离点标记（高亮）
     this.playerEl = null;
     this.trailEl = null;
@@ -972,10 +967,6 @@ export class MapView {
     this.rightPinKey = null;
     this.rightPinLine = null;
     this.rightPinPathLine = null;
-    // 钥匙连线同理（它按"link 对象引用没变就只改坐标"缓存）
-    this.keyLinkLayer = null;
-    this.keyLinkRef = null;
-    this.keyLinkParts = null;
   }
 
   #bindEvents() {
@@ -1465,8 +1456,6 @@ export class MapView {
       this.setMeasureMode(false);
       this.revealSwitch(null);
     }
-    // 钥匙连线也是按图算的（门和刷新点都在同一张图上才有意义）
-    this.keyLink = null;
     // 无 SVG 的图走瓦片底图：只有本地确实下过瓦片才开，否则保持原来的"无底图"模式
     // 卫星图模式：即使有 SVG 也走瓦片（用户 2026-11-24 的"卫星图/抽象图"切换）。
     // 瓦片不存在时 buildTileLayers 返回 null，后面会自动退回 SVG，不会白屏。
@@ -2500,6 +2489,7 @@ export class MapView {
 
   #renderQuestFocus(point = this.questFocus) {
     if (!point || !this.proj) return;
+    if (this.scene) point = aligned(this.detail.id,point,this.atlasPreview);
     const p = this.proj.project(point.x, point.z);
     const screen = this.#worldToScreen(p.x, p.y, point.y);
     if (screen.behind) return;
@@ -2655,9 +2645,11 @@ export class MapView {
         if (showNames && item.label) namePts.push({ x: sc.x, y: sc.y, label: taskLabel, offFloor, pin: zonePin, optional: z.optional });
       }
       for (const sp of showSpots ? item.spots || [] : []) {
-        const pr = this.proj.project(sp.x, sp.z);
+        const pos = this.scene ? aligned(this.detail.id,sp,this.atlasPreview) : sp;
+        const pr = this.proj.project(pos.x, pos.z);
         if (cullR > 0 && Math.hypot(pr.x - this.view.cx, pr.y - this.view.cy) > cullR + questBox) continue;
-        const s = this.#worldToScreen(pr.x, pr.y, groundHeight(this.scene?.ground,sp.x,sp.z,sp.y));
+        const y = pos === sp ? groundHeight(this.scene?.ground,sp.x,sp.z,sp.y) : pos.y;
+        const s = this.#worldToScreen(pr.x, pr.y, y);
         if (this.labelGrid && !this.labelGrid.quest(s.x, s.y, spotR * 2, spotPin)) continue;
         // 刷新点 = 橘色虚线圈（和图例 swatch 同款，里面不再点实心小点）
         const c = document.createElementNS(ns(), 'circle');
@@ -3498,7 +3490,6 @@ export class MapView {
     this.questMarkLayer.appendChild(questFrag);
     this.questMarkLayer.appendChild(pinned);
     this.questMarkLayer.appendChild(forced);
-    this.#renderKeyLink();
     this.#renderSwitchLink();
     this.#renderStoryPin();
     this.#renderRightPin();
@@ -3829,77 +3820,6 @@ export class MapView {
   }
 
   /**
-   * 钥匙连线：把「这扇门」和「本图的刷新点」连起来。
-   *
-   * 用户原话（2026-11-11）："如果是同图内钥匙，点开钥匙的信息面板后，可以画一条线连接钥匙
-   * 与刷新地点"。所以只在**同一张图**有刷新点时才画 —— 跨图的点连过去只会是一条穿出地图的线。
-   * @param {{from:{x:number,z:number}, to:Array<{x:number,z:number}>}|null} link
-   */
-  setKeyLink(link) {
-    const ok = link && link.from && Array.isArray(link.to) && link.to.length
-      && Number.isFinite(link.from.x) && Number.isFinite(link.from.z);
-    this.keyLink = ok ? link : null;
-    this.#renderOverlay();
-  }
-
-  clearKeyLink() { this.setKeyLink(null); }
-
-  /** 钥匙连线画在标记之上、图钉之下（虚线不抢眼，但要看得到） */
-  #renderKeyLink() {
-    if (!this.overlaySvg) return;
-    if (!this.keyLinkLayer) {
-      this.keyLinkLayer = document.createElementNS(ns(), 'g');
-      this.keyLinkLayer.setAttribute('class', 'key-link-layer');
-    }
-    this.overlaySvg.appendChild(this.keyLinkLayer);
-    const link = this.keyLink;
-    // 换了一把钥匙（或者关掉了）才重建节点；同一把钥匙在拖动/缩放时只改坐标，
-    // 免得每帧重造十几个 SVG 节点（连线图那次卡顿就是这么来的）
-    if (this.keyLinkRef !== link) {
-      this.keyLinkRef = link;
-      this.keyLinkLayer.innerHTML = '';
-      this.keyLinkParts = null;
-      if (link && this.proj) {
-        const door = document.createElementNS(ns(), 'circle');
-        door.setAttribute('r', '5');
-        door.setAttribute('class', 'key-link-door');
-        this.keyLinkLayer.appendChild(door);
-        const parts = [];
-        for (const to of link.to) {
-          if (!to || !Number.isFinite(to.x) || !Number.isFinite(to.z)) continue;
-          const line = document.createElementNS(ns(), 'line');
-          line.setAttribute('class', 'key-link');
-          const dot = document.createElementNS(ns(), 'circle');
-          dot.setAttribute('r', '4');
-          dot.setAttribute('class', 'key-link-dot');
-          this.keyLinkLayer.appendChild(line);
-          this.keyLinkLayer.appendChild(dot);
-          parts.push({ line, dot, to });
-        }
-        this.keyLinkParts = { door, from: link.from, items: parts };
-      }
-    }
-    const parts = this.keyLinkParts;
-    if (!parts) return;
-    const p0 = this.proj.project(parts.from.x, parts.from.z);
-    const s0 = this.#worldToScreen(p0.x, p0.y, parts.from.y);
-    parts.door.setAttribute('cx', String(s0.x));
-    parts.door.setAttribute('cy', String(s0.y));
-    for (const it of parts.items) {
-      const point = this.scene ? aligned(this.detail.id,it.to,this.atlasPreview) : it.to;
-      const p = this.proj.project(point.x,point.z);
-      const s = this.#worldToScreen(p.x,p.y,point.y);
-      it.line.style.display = s.behind || s0.behind ? 'none' : '';
-      it.line.setAttribute('x1', String(s0.x));
-      it.line.setAttribute('y1', String(s0.y));
-      it.line.setAttribute('x2', String(s.x));
-      it.line.setAttribute('y2', String(s.y));
-      it.dot.setAttribute('cx', String(s.x));
-      it.dot.setAttribute('cy', String(s.y));
-    }
-  }
-
-  /**
    * 撤离点 ↔ 闸 的连线（用户 2026-11-16："点击需要拉闸的撤离点图标时……将撤离点和闸之间
    * 加一个连线，黄色的虚线就行"）。
    *
@@ -3923,7 +3843,7 @@ export class MapView {
 
   clearSwitchLink() { this.setSwitchLink(null); }
 
-  /** 开关连线画在标记之上（和钥匙连线同一层意思：虚线不抢眼，但要看得到） */
+  /** 开关连线画在标记之上。 */
   #renderSwitchLink() {
     if (!this.overlaySvg) return;
     if (!this.switchLinkLayer) {
@@ -3932,8 +3852,7 @@ export class MapView {
     }
     this.overlaySvg.appendChild(this.switchLinkLayer);
     const link = this.switchLink;
-    // 换了目标才重建节点；拖动/缩放时只改坐标（跟 #renderKeyLink 同一个理由：
-    // 每帧重造节点在街区那种图上会掉帧）
+    // 换了目标才重建节点，拖动和缩放时只改坐标。
     if (this.switchLinkRef !== link) {
       this.switchLinkRef = link;
       this.switchLinkLayer.innerHTML = '';
@@ -4511,8 +4430,7 @@ export class MapView {
       push('spawn_' + kind, s.position.x, s.position.z, s.position.y,
         zn ? `${tag} 出生点: ${zn}` : `${tag} 出生点`, { sides: sides.join(',') });
     }
-    // 锁标记带上 keyId：点钥匙图标时信息卡要查"这把钥匙怎么获得、本图哪儿能捡到"
-    // （见 renderer/map.js 的 fillKeyAcq）。锁类型/是否需供电也一起带上，卡片里直接用。
+    // 门和散落钥匙属于不同图例，仅用 keyId 查使用次数、交易等级和开门图。
     for (const l of detail.locks || []) {
       // 车尾箱的钥匙关联上游经常是错的（工厂紧急出口钥匙被挂到 5 张图 30 个车尾箱上，
       // 光立交桥就 13 个）。判据和主进程算「用途」时同一条（见 common/lock-key.js）：

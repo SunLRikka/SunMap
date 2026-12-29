@@ -162,7 +162,7 @@ function makePeer(url) {
   const srv = createRoomServer({ host: '127.0.0.1', port: 0, logLevel: 'error' });
   const port = await new Promise((r) => srv.start(r));
   const prof = makeProfile(port);
-  const proc = spawn(require('electron'), buildArgs({ port: PORT }), {
+  const proc = spawn(require('electron'), [...buildArgs({ port: PORT }), '--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'], {
     cwd: ROOT,
     env: { ...process.env, TAKOV_USER_DATA: prof.userData, TAKOV_VERIFY_QUIET: '1', HTTP_PROXY: '', HTTPS_PROXY: '' },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -257,7 +257,7 @@ function makePeer(url) {
       }
     })()`);
     check('海关两倍图例显示四个转移目的地，关闭文字仍保留图标',
-      transits?.visible.length === 4 && new Set(transits.visible).size === 4 && transits.visible.every(name => /^前往.+/.test(name))
+      transits?.visible.length === 4 && new Set(transits.visible).size === 4 && transits.visible.every(name => /^[←↖↑↗→↘↓↙] 往.+/.test(name))
       && transits.hidden.length === 4 && !transits.hidden.some(Boolean), JSON.stringify(transits));
 
     const candidates = await ev(`(() => {
@@ -530,11 +530,11 @@ function makePeer(url) {
         && $('#qcarry-member').textContent.includes(${JSON.stringify(PEER_NICK)});
       $('#route-clear').click();
       const season = window.__view.getLegend().find(g => g.id === 'g-season');
-      return { chosen, enabled, status, safe, season:season?.items.reduce((n,v)=>n+v.count,0) };
+      return { chosen, enabled, status, safe, season:!!season || window.__view.markerCache.some(m=>m.group.startsWith("season:")) };
     })()`);
     check('队友已接下个人状态按钮变灰、禁用并可恢复', squad?.chosen && squad?.enabled, JSON.stringify(squad));
     check('指定队友的顺路路线标注姓名并禁止代完成', squad?.safe && squad.status.includes(PEER_NICK), squad?.status);
-    check('第二赛季点位进入海关图例', squad?.season > 0, squad?.season);
+    check('已结束的第二赛季不再显示图例和旧点位', squad?.season === false, squad?.season);
     const carry = await ev(`(async () => {
       const $ = sel => document.querySelector(sel);
       const q = window.__quest;
@@ -577,7 +577,7 @@ function makePeer(url) {
       menu.hidePopover();
       const hose = () => [...document.querySelectorAll('#qcarry-body .carry-choice')].find(el => el.querySelector('img')?.alt.includes('波纹软管'));
       const assist = () => {
-        hose()?.querySelector('.carry-more').click();
+        hose()?.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
         return document.querySelector('.carry-pop.interactive .carry-assist');
       };
       const send = assist();
@@ -597,7 +597,7 @@ function makePeer(url) {
     const includesHelp = frame => frame?.plan?.carried?.includes(assisted?.record);
     check('队友端按顺序收到代带记录和撤销快照', frames.some(includesHelp) && !includesHelp(frames.at(-1)));
     const leader = await ev("document.querySelector('#route-leader').selectedOptions[0]?.textContent");
-    check('首次开启顺路后清除路线仍是队长', leader?.includes('队长 · 我') && peer.routeFrames().at(-1)?.leaderId === MY_PID, leader);
+    check('首位成员清除路线后仍是队长', leader?.includes('队长 · 我') && (peer.routeFrames().at(-1) || welcome).leaderId === MY_PID, leader);
     const launch = await ev("window.__view.setPlayer({x:0,y:0,z:0}); document.querySelector('#btn-route').click(); document.querySelector('#route-status').textContent");
     await sleep(500);
     const sharedRoute = peer.routeFrames().at(-1)?.squadRoute;

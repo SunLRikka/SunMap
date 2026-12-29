@@ -4,7 +4,10 @@ import { coords, viaEntrances } from './route-entrance.js';
 // 进屋和离屋都经过入口。低模封住窄门时保留已求得的绕行段，整段标灰且不冒充已确认里程。
 export function terrainRoute(grid,hazards,points) {
   const stops=points.flatMap(p=>[p,coords(p.entrancePoint)].filter(Boolean));
-  const g=routeGrid(grid,hazards,stops);
+  // 不在地形缓存里永久开洞，切换钥匙、入口或战局时重新求证。
+  const base = grid && { ...grid, walls:grid.walls.slice(), islands:null };
+  const g=routeGrid(base,hazards,stops);
+  if (grid) for (const p of points) verifyDoorCell(g,p.entrancePoint);
   const uncertain={};
   const legs=points.slice(1).map((to,i)=>{
     const chain=viaEntrances(points[i],to);
@@ -21,6 +24,26 @@ export function terrainRoute(grid,hazards,points) {
     return null;
   });
   return {terrain:!!grid,legs,uncertain};
+}
+
+// 低模可能把窄门封成一格墙。只放通有场景组件、同层且门两侧都有连续落脚面的这一格。
+// 危险区、缺高程、厚墙和跨楼层仍保留灰线。正面方向来自 Unity 世界旋转。
+export function verifyDoorCell(g, door) {
+  const p=door?.portal;
+  if (!g || g.flat || !Number.isFinite(p?.yaw) || !Number.isInteger(p.level) ||
+      !Number.isInteger(p.componentId) || !Number.isFinite(door.y) || door.locked) return false;
+  const i=cell(g,door.x,door.z);
+  if (i<0 || (g.walls[i]&5)!==1 || g.floor[i]===-32768) return false;
+  const alongX=Math.abs(Math.sin(p.yaw*Math.PI/180))>Math.SQRT1_2;
+  if (alongX && (i%g.w===0 || i%g.w===g.w-1)) return false;
+  const stride=alongX ? 1 : g.w;
+  for (const n of [i-stride,i+stride]) {
+    if (n<0 || n>=g.floor.length || g.floor[n]===-32768 || g.walls[n]&5 ||
+        Math.abs(g.floor[n]-door.y*100)>125 || Math.abs(g.floor[n]-g.floor[i])>Math.max(45,g.step*85)) return false;
+  }
+  g.walls[i]&=~1;
+  g.islands=null;
+  return true;
 }
 
 // 栅格只用来连接已知目标，任务编号和原始坐标始终由调用方保管。

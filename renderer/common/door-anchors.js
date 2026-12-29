@@ -12,6 +12,8 @@ export function entranceCandidates(detail, doors = []) {
     if (!valid(p)) return;
     const { x, y, z } = p;
     candidates.push({ x, y, z, floor: routeFloorKey(detail, p), building: buildingAt(detail, p),
+      ...(Number.isFinite(p.yaw) && Number.isInteger(p.componentId) && Number.isInteger(p.level) &&
+        { portal: { yaw:p.yaw, level:p.level, componentId:p.componentId } }),
       ...(keyId ? { source: 'auto-lock', keyId } : { source: 'auto-spt-door' }) });
   }
   for (const l of detail.locks || []) {
@@ -53,7 +55,7 @@ export function matchEntrance(detail, candidates, objective, point) {
   }
   if (!best) return null;
   const { x, y, z, source, keyId } = best;
-  return { x, y, z, source, ...(keyId && { keyId }),
+  return { x, y, z, source, ...(best.portal && { portal:best.portal }), ...(keyId && { keyId }),
     ...(keyId && objective.requiredKeys?.length > 1 && { requiredKeys: objective.requiredKeys }) };
 }
 

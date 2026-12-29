@@ -33,6 +33,7 @@ async function run() {
       }});
       api.gotoMap({id:${JSON.stringify(map.id)}})`);
     await ready("v.detail?.key==='streets-of-tarkov' && !!el('.key-menu')");
+    await require('./verify-key-card').checkDoorCard(ev);
     await ev(`window.armory = v.markersOfGroup('lock',true).find(m=>m.shortLabel==='TerraGroup军械库钥匙');
       v.onMarkerClick(armory)`);
     await ready("!!el('#key-acq .key-lib')");
@@ -61,19 +62,17 @@ async function run() {
     })()`));
     console.log('PASS 钥匙逐点循环与玩偶非零子项');
     await ev(`el('#info-close').click();
-      window.carry=()=>{
-        el('#qcarry-body .carry-more[aria-label*="废弃工厂符号钥匙"]')?.click();
-        return el('.carry-pop input[aria-label*="废弃工厂符号钥匙"]');
-      };
+      window.carry=()=>el('#qcarry-body .qcarry-chip[aria-label*="废弃工厂符号钥匙"]');
+      window.pack=()=>carry().dispatchEvent(new MouseEvent('auxclick',{button:1,bubbles:true,cancelable:true}));
       window.historyPlans=[];window.saveRoute=v.setRoute.bind(v);
       v.setRoute=(plan,opts)=>{historyPlans.push(plan);return saveRoute(plan,opts)};
       window.goal=()=>historyPlans.at(-1)?.points.find(p=>p.taskId===${JSON.stringify(task)});
       v.player={...armory.wikiDetails.position};el('#btn-route').click()`);
     await ready('!!carry() && historyPlans.length>0');
-    assert.ok(await ev('!carry().checked && !goal()'));
-    await ev('carry().click()');
+    assert.ok(await ev('!__quest.carried.size && !goal()'));
+    await ev('pack()');
     await ready("goal()?.entrancePoint?.source==='auto-lock' && goal().entrancePoint.locked===false");
-    await ev('carry().click()');
+    await ev('pack()');
     await ready('!goal() && !__quest.carried.size');
     console.log('PASS 真实勾选变更即时重排路线');
     await ev("el('#btn-settings').click()");

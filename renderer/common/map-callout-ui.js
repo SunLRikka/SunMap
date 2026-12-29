@@ -51,7 +51,7 @@ export function bindMapCallouts({ view, getRoom, showHostCallouts, send }) {
     unshare.hidden = !editing.shared;
     save.textContent = scope ? '保存并同步' : '保存到本地';
     remove.textContent = entry.target ? '恢复默认' : '删除本地报点';
-    hint.textContent = input.readOnly ? '房主共享报点。' : scope
+    hint.textContent = input.readOnly ? '队长共享报点。' : scope
       ? '当前房间的队友将收到这次更改。' : '保存在本机。';
     if (!dialog.open) dialog.showModal();
     if (!input.readOnly) input.focus();

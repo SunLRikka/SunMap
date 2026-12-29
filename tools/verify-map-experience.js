@@ -77,6 +77,7 @@ async function run() {
   let app,ev;
   try {
     const result=await launchReady({port,userData:profile.userData,logFile:profile.path('electron.log'),
+      args:['--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'],
       match:t=>t.url==='app://renderer/map.html'});
     app=result.app;
     ev=expr=>evaluate(result.target.webSocketDebuggerUrl,expr);
@@ -154,6 +155,25 @@ async function run() {
       return !v.atlasPreview && !localStorage.getItem(saved) && preview().x===key.x &&
         origin.every((value,i)=>value===[key.x,key.y,key.z][i]);
     })()`),'休息室钥匙微调、预览撤销、保存恢复与点位隔离');
+    assert.ok(await ev(`(async()=>{
+      const task=__quest.dump.tasks.find(t=>t.name==='急诊室的故事');
+      const spot=task.objectives[0].spots.find(p=>p.atlasDelta);
+      const {aligned,offsetKey}=await import('app://renderer/common/atlas-offset.js');
+      const initial=aligned(spot.map,spot), key=offsetKey(spot.map,spot);
+      v.onQuestClick(task,spot);
+      const panel=el('#info-card .atlas-adjust');
+      panel.open=true;
+      const click=text=>[...panel.querySelectorAll('button')].find(b=>b.textContent===text).click();
+      const x=panel.querySelector('input');
+      x.value='0';x.dispatchEvent(new Event('input'));
+      if(aligned(spot.map,spot,v.atlasPreview).x!==spot.x || aligned(spot.map,spot).x!==initial.x) return false;
+      click('保存偏移');
+      if(JSON.parse(localStorage.getItem(key)).dx!==0 || aligned(spot.map,spot).x!==spot.x) return false;
+      click('恢复内置校正');
+      el('#info-close').click();
+      return !localStorage.getItem(key) && aligned(spot.map,spot).x===initial.x && spot.x!==initial.x;
+    })()`),'任务刷点内置校正、本机微调与恢复');
+    console.log('PASS 3D 任务校正、预览、保存、还原和钥匙微调兼容');
     await ev("el('[data-fly]').click()");
     await ready("v.scene.flying && v.scene.frame.focal>0");
     await ready("v.scene.cleanFlight && v.overlaySvg.classList.contains('clean-flight') && !el('[data-flight-labels]').hidden");

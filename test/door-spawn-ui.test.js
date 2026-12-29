@@ -40,11 +40,8 @@ test('街区军械库只有开门图和随机物资池，合并栏目与开门�
   attachMapGuides(copy, [{ ...door.wikiDetails, kind: 'key', name: '开锁地点及刷点' }]);
   assert.equal(copy.locks[0].wikiDetails.kind, 'lock');
   assert.ok(!copy.lootLoose?.length);
-  const ctx = { state: { detail: streets }, view: {} };
-  vm.runInNewContext(map.slice(map.indexOf('function keyLinkFor('), map.indexOf('function keyLibBtn(')), ctx);
-  assert.equal(ctx.keyLinkFor({ spawns: [], chanceSpots: chance.get(id) }, door.position), null);
-  const p = Object.values(keys).flatMap(wikiSpawnPoints).find(p => p.mapId === streets.id);
-  assert.ok(ctx.keyLinkFor({ spawns: [{ mapId: streets.id, points: [p] }] }, door.position));
+  assert.ok(Object.values(keys).flatMap(wikiSpawnPoints).some(p => p.mapId === streets.id));
+  assert.doesNotMatch(map, /keyLinkFor|view\.setKeyLink/);
 });
 
 test('附近刷点图默认不透明，滑条限制 30–100，持久化、预览和恢复使用同一配置键', t => {

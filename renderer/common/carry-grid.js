@@ -15,6 +15,7 @@ export function carryTile(row, data, actions) {
     b.type = 'button';
     b.textContent = text;
     b.setAttribute('aria-label', label);
+    if (text) b.title = label;
     b.onclick = handler;
     return b;
   };
@@ -30,10 +31,12 @@ export function carryTile(row, data, actions) {
   }
   for (const id of taskIds || []) {
     const task = actions.taskName(id);
-    controls.append(button(task, task, () => { closeCarryPopup(); actions.task(id); }));
+    controls.append(button(task, '查看来源任务 · ' + task, () => { closeCarryPopup(); actions.task(id); }));
   }
   popup.append(info, controls);
-  let pinned = false, access, timer;
+  let pinned = false, access;
+  const hint = () => carryGridTip(pinned ? { ...data, tasks: [] } : data, access) +
+    (pinned ? '' : '\n' + gesture);
   function show(menu = false) {
     if (pinned && !menu) return;
     if (!popup.isConnected) {
@@ -41,7 +44,6 @@ export function carryTile(row, data, actions) {
       const abort = new AbortController();
       const opts = { capture: true, signal: abort.signal };
       dismiss = () => {
-        clearTimeout(timer);
         abort.abort();
         popup.remove();
         pinned = false;
@@ -58,20 +60,16 @@ export function carryTile(row, data, actions) {
     pinned = menu;
     popup.classList.toggle('interactive', menu);
     popup.setAttribute('role', menu ? 'group' : 'tooltip');
-    info.textContent = carryGridTip(data, access);
+    info.textContent = hint();
     const anchor = row.closest('#qcarry-body').getBoundingClientRect();
     popup.style.left = Math.max(6, Math.min(innerWidth - popup.offsetWidth - 8, anchor.right + 10)) + 'px';
     popup.style.bottom = Math.max(8, Math.min(innerHeight - popup.offsetHeight - 8, innerHeight - anchor.bottom)) + 'px';
   }
   async function copy(name) {
-    show(pinned);
-    let result;
-    try { await navigator.clipboard.writeText(name); result = '已复制 · '; }
-    catch { result = '复制失败 · '; }
-    if (!popup.isConnected) return;
-    info.textContent = result + name;
-    clearTimeout(timer);
-    timer = setTimeout(() => { info.textContent = carryGridTip(data, access); }, 1300);
+    closeCarryPopup();
+    try { await navigator.clipboard.writeText(name); }
+    catch { actions.toast('复制失败 · ' + name); return; }
+    actions.toast('已复制 · ' + name);
   }
   const tile = button('', '复制 ' + names[0] + ' ×' + required, () => copy(names[0]));
   tile.className = 'qcarry-chip';
@@ -83,10 +81,21 @@ export function carryTile(row, data, actions) {
   icon.src = base + '-grid.webp';
   const count = document.createElement('b');
   count.textContent = '×' + required;
-  const more = button('⋯', names[0] + '详情', () => show(true));
-  more.className = 'carry-more';
   tile.append(icon, count);
-  row.append(tile, more);
+  row.append(tile);
+  const gesture = actions.toggle ? '左键复制 · 中键切换已带 · 右键详情' : '左键复制 · 右键查看队友需求';
+  tile.setAttribute('aria-description', gesture);
+  tile.setAttribute('aria-haspopup', 'true');
+  // 按下就阻止 Chromium 自动滚动，松开只处理一次。
+  tile.onmousedown = e => { if (e.button === 1) e.preventDefault(); };
+  tile.onauxclick = e => {
+    if (e.button !== 1) return;
+    e.preventDefault();
+    e.stopPropagation();
+    closeCarryPopup();
+    if (actions.toggle) actions.toggle();
+    else actions.toast('队友的清单 · 右键可查看代带选项');
+  };
   row.onpointerenter = () => { if (!document.querySelector('.carry-pop.interactive')) show(); };
   row.onpointerleave = () => { if (!pinned && popup.isConnected) closeCarryPopup(); };
   row.oncontextmenu = event => { event.preventDefault(); show(true); };
@@ -95,7 +104,7 @@ export function carryTile(row, data, actions) {
   actions.hint(tile, ids[0], (text, locked) => {
     access = text;
     tile.classList.toggle('locked', locked);
-    if (popup.isConnected) info.textContent = carryGridTip(data, access);
+    if (popup.isConnected) info.textContent = hint();
   });
   return row;
 }

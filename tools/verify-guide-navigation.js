@@ -29,6 +29,7 @@ async function run() {
       'GameStarted:110.54(11.72) real:121.37(12.02) diff:10.83',
     ].map(msg => stamp + '|1.1.5.1.47473|Info|application|' + msg + '\n').join(''));
     const result = await launchReady({ port, userData: profile.userData, logFile: profile.path('electron.log'),
+      args: ['--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'],
       match: t => t.url === 'app://renderer/map.html' });
     app = result.app;
     const ev = expr => evaluate(result.target.webSocketDebuggerUrl, expr);
@@ -65,14 +66,16 @@ async function run() {
     assert.equal(await ev('el(".quest-point-strip [aria-pressed=true]").textContent'), '点位 2');
     await ev('el("#qc-focus .quest-point-toggle").click()');
     assert.equal(await ev('all("#qc-focus .quest-obj-point:not([hidden])").length'), 8);
-    await ev('all("#qc-focus .quest-obj-point")[6].click()');
+    await ev('window.cameraBefore=JSON.stringify(__view.view);all("#qc-focus .quest-obj-point")[6].click()');
     const aligned = n => `(() => {
       const section = el('.quest-point-section[data-point-index="${n}"]');
       return section.open && Math.abs(section.getBoundingClientRect().top - el('.quest-card-body').getBoundingClientRect().top) < 3 &&
-        __view.questFocus?.x === spots[${n-1}].x && el('.quest-point-strip [aria-pressed=true]')?.textContent === '点位 ${n}';
+        el('.quest-point-strip [aria-pressed=true]')?.textContent === '点位 ${n}';
     })()`;
     await ready(aligned(7), '第七段定位偏移');
-    assert.ok(await ev('!!el(".quest-point-section.quest-guide-target")'));
+    assert.ok(await ev('!__view.questFocus && cameraBefore===JSON.stringify(__view.view) && !!el(".quest-point-section.quest-guide-target")'));
+    await ev('el(".quest-point-nav .quest-locate").click()');
+    await ready('__view.questFocus?.x === spots[6].x', '显式定位没有跳转');
     await sleep(400);
     assert.ok(await ev(aligned(7)), '图片加载后定位偏移');
     await ev('el(".quest-point-nav > button").click()');
@@ -81,6 +84,7 @@ async function run() {
     assert.equal(await ev('all(".quest-point-section[open]").length'), 8);
     await ev('all(".quest-point-strip button")[3].click()');
     await ready(aligned(4), '导航栏切换失败');
+    assert.ok(await ev('__view.questFocus?.x===spots[6].x'), '切换详情不应改定位');
     await ev('el(".quest-point-nav > button:last-child").click()');
     assert.equal(await ev('el(".quest-card-body").scrollTop'), 0);
     await ev(`el('#info-close').click();

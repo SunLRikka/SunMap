@@ -66,7 +66,7 @@ export function indexGuidePoints(rich, model) {
 }
 
 export function compactPointButtons(container) {
-  const buttons = [...container.children];
+  const buttons = [...container.children].filter(b => !b.classList.contains('quest-locate'));
   if (buttons.length <= 4) return;
   const toggle = container.ownerDocument.createElement('button');
   toggle.type = 'button';
@@ -75,14 +75,17 @@ export function compactPointButtons(container) {
     toggle.setAttribute('aria-expanded', String(open));
     toggle.textContent = open ? '收起' : '+' + (buttons.length - 3) + ' 展开';
     container.classList.toggle('expanded', open);
-    for (const button of buttons.slice(3)) button.hidden = !open;
+    for (const button of buttons.slice(3)) {
+      button.hidden = !open;
+      if (button.locate) button.locate.hidden = !open;
+    }
   }
   toggle.addEventListener('click', e => { e.stopPropagation(); set(toggle.getAttribute('aria-expanded') !== 'true'); });
   container.append(toggle);
   set(false);
 }
 
-export function mountGuidePoints(card, model, indexed, focus, navigate, mapName) {
+export function mountGuidePoints(card, model, indexed, focus, navigate, mapName, locate) {
   const body = card.querySelector('.quest-card-body');
   if (!body) return;
   const doc = card.ownerDocument;
@@ -109,7 +112,7 @@ export function mountGuidePoints(card, model, indexed, focus, navigate, mapName)
         if (kind === '区域' && entry.hasGuideSpots) return;
         const button = add(strip, '点位 ' + (i + 1), () => navigate(map, point, entry));
         button.dataset.pointIndex = String(i + 1);
-        button.title = [mapName(map), entry.objective.text, point.label].filter(Boolean).join(' · ');
+        button.title = ['查看详情', mapName(map), entry.objective.text, point.label].filter(Boolean).join(' · ');
         buttons.set(point, button);
       });
     }
@@ -199,6 +202,11 @@ export function mountGuidePoints(card, model, indexed, focus, navigate, mapName)
       toggle.textContent = [...sections.values()].every(s => s.open) ? '全部折叠' : '全部展开';
     }
     for (const section of sections.values()) section.addEventListener('toggle', update);
+  }
+  if (locate && focus?.point) {
+    const go = add(nav, '定位 →', () => locate(focus.point));
+    go.className = 'quest-locate';
+    go.title = '将地图镜头移到当前点位';
   }
   add(nav, '回到顶部', () => { cancel(); body.scrollTop = 0; });
   nav.selectPoint = select;

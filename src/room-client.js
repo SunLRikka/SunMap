@@ -210,8 +210,8 @@ const EMPTY_STATE = () => ({
   quests: {},         // peerId -> [任务 id]（只含别人的勾选；服务端支持才非空）
   hostId: null,
   leaderId: null, squadRoute: null, followLeader: true,
-  callouts: [],       // 仅当前连接的房主报点
-  calloutScope: null, // 每次取得房主身份换令牌，拒绝旧对话框发来的分享
+  callouts: [],       // 仅当前连接的队长报点
+  calloutScope: null, // 每次取得队长身份换令牌，拒绝旧对话框发来的分享
   caps: [],           // 服务端声明的能力（含 'quests' 才会共享勾选的任务）
   roomHint: null,     // 房间标识前 6 位（排查用，不是暗号）
   onlineSince: null,
@@ -307,7 +307,7 @@ class RoomClient {
     this.routeReady = false;
     this.lastRouteSent = null;
     const { wsUrl } = this.cfg.server;
-    this.setState({ status: this.state.attempts ? 'reconnecting' : 'connecting', error: null, server: { ...this.cfg.server }, hostId: null, callouts: [], calloutScope: null });
+    this.setState({ status: this.state.attempts ? 'reconnecting' : 'connecting', error: null, server: { ...this.cfg.server }, leaderId: null, squadRoute: null, hostId: null, callouts: [], calloutScope: null });
     this.onLog(`连接房间 ${wsUrl}`);
     let ws;
     try {
@@ -582,6 +582,7 @@ class RoomClient {
     if (op === 'claim' && !leaderId && this.cfg.sharePos && this.cfg.shareQuests)
       return this.send({ t: 'route', op });
     if (op === 'transfer' && leaderId && target !== leaderId &&
+        (!caps.includes('room-leader') || leaderId === self?.id) &&
         (target === self?.id || this.state.peers.some(p => p.id === target && p.routeCap)))
       return this.send({ t: 'route', op, target });
     return false;
@@ -746,11 +747,13 @@ class RoomClient {
       case 'room-route': {
         if (this.state.status !== 'online' || !this.state.caps.includes('route-leader')) return;
         this.readRoute(m);
+        if (this.state.caps.includes('room-leader') && m.hostId === this.state.leaderId) this.readCallouts(m);
         this.emit();
         return;
       }
       case 'room-callouts': {
         if (this.state.status !== 'online' || !this.state.caps.includes('callouts')) return;
+        if (this.state.caps.includes('room-leader') && m.hostId !== this.state.leaderId) return;
         this.readCallouts(m);
         this.emit();
         return;
@@ -836,7 +839,7 @@ class RoomClient {
           // 重连也是同样的结果：标记成致命错误并停止重连，把原因显示给用户
           this.fatal = m.code;
           this.closedByUs = true;
-          this.setState({ status: 'error', error: m.msg || m.code, hostId: null, callouts: [], calloutScope: null });
+          this.setState({ status: 'error', error: m.msg || m.code, leaderId: null, squadRoute: null, hostId: null, callouts: [], calloutScope: null });
         } else {
           this.setState({ error: m.msg || m.code });
         }

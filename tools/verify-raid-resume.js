@@ -13,7 +13,7 @@ async function run() {
   const tasks = names.map(name => require('../data/quests-dump.json').tasks.find(t => t.name === name));
   const ids = tasks.map(t => t.id);
   const profile = makeProfile('raid-resume-', {
-    gameInputSetupDone: true, gameMode: 'pve', carryReminder: false, autoShowMap: false,
+    autoUpdateCheck: false, gameInputSetupDone: true, gameMode: 'pve', carryReminder: false, autoShowMap: false,
     experimentalScreenshot: false, goonAlert: false, minimizeToTray: false,
     quests: { checkedOnly: true, byMode: { pve: { checked: ids } } },
   });
@@ -30,6 +30,7 @@ async function run() {
     log('MatchingCompleted:10');
     for (const restart of [false,true]) {
       const result = await launchReady({ port: await nextFreePort(port), userData: profile.userData,
+        args:['--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'],
         logFile: profile.path('electron.log'), match: t => t.url === 'app://renderer/map.html' });
       app = result.app;
       const ev = expr => evaluate(result.target.webSocketDebuggerUrl,expr);
@@ -40,21 +41,25 @@ async function run() {
         if (!el('#btn-quests').classList.contains('active')) el('#btn-quests').click();`);
       await ready('rowsById.every(get => !!get()?.querySelector(".quest-task-skip"))', '参与选择未出现');
       if (!restart) {
-        await ready('document.querySelectorAll("#qcarry-body .carry-entry").length >= 3', '本图清单缺失');
+        // 两把备选钥匙合并为一格，两项任务的同种指示器汇总成另一格。
+        await ready('document.querySelectorAll("#qcarry-body .carry-choice").length === 2', '本图清单缺失');
         await ev("el('#quest-skip-all').click()");
-        await ready("__quest.checked.size===3 && __quest.hiddenObjectives.size>4 && !el('#quest-restore').hidden && el('#quest-skip-all').hidden && !el('#qcarry-body .carry-entry')", '本局全不参与未清空携带提示或错误改动已接任务');
+        await ready("__quest.checked.size===3 && __quest.hiddenObjectives.size>4 && !el('#quest-restore').hidden && el('#quest-skip-all').hidden && !el('#qcarry-body .carry-choice')", '本局全不参与未清空携带提示或错误改动已接任务');
         await ev("el('#quest-restore').click()");
-        await ready("__quest.hiddenObjectives.size===0 && document.querySelectorAll('#qcarry-body .carry-entry').length>=3", '恢复本局参与失败');
-        await ev("el('#qcarry-details-open').click()");
-        await ready('document.querySelectorAll("#qcarry-details-body .carry-flea:not(:empty)").length >= 3','跳蚤信息未显示');
+        await ready("__quest.hiddenObjectives.size===0 && document.querySelectorAll('#qcarry-body .carry-choice').length===2", '恢复本局参与失败');
+        await ready('document.querySelectorAll("#qcarry-body .carry-flea:not(:empty)").length === 2','跳蚤信息未显示');
         assert.ok(await ev(`(() => {
-          const details = el('#qcarry-details-body');
-          const keys = [...details.querySelectorAll('li')].find(item => item.textContent.includes('219'));
-          const entries = keys?.querySelectorAll('.carry-detail-entry');
-          return entries?.length === 2 && entries[0].getBoundingClientRect().bottom <= entries[1].getBoundingClientRect().top &&
-            entries[1].textContent.includes('220') && details.textContent.includes('医疗隐私 - 1 ×4') && details.textContent.includes('麻醉 ×3');
-        })()`), '备选钥匙分行或任务用量有误');
-        await ev(`[...el('#qcarry-details-body').querySelectorAll('button')].find(b => b.textContent === '麻醉 ×3').click()`);
+          const open = tile => {
+            tile.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
+            return el('.carry-pop.interactive');
+          };
+          const tiles = [...document.querySelectorAll('#qcarry-body .qcarry-chip')];
+          const keys = open(tiles.find(t => t.getAttribute('aria-label').includes('219')));
+          if (!keys.textContent.includes('220')) return false;
+          const details = open(tiles.find(t => t.dataset.tasks.includes('麻醉')));
+          return details.textContent.includes('医疗隐私 - 1 ×4') && details.textContent.includes('麻醉 ×3');
+        })()`), '备选钥匙或任务用量有误');
+        await ev(`[...el('.carry-pop').querySelectorAll('button')].find(b => b.textContent === '麻醉 ×3').click()`);
         await ready('!!rowsById[1]().querySelector(".quest-detail .qb-row .carry-flea:not(:empty)")', '跳转任务后未显示物品购买等级');
         assert.ok(await ev(`(async () => {
           const row = rowsById[1]();
@@ -69,7 +74,7 @@ async function run() {
           return copied && copied === entry.querySelector('[data-quest-item]').textContent;
         })()`),'已接前置、物品数量、排版或复制异常');
         await ev(`rowsById[0]().querySelector('.quest-task-skip').click();
-          el('#qcarry-body .carry-choice input').click();
+          el('#qcarry-body .qcarry-chip').dispatchEvent(new MouseEvent('auxclick',{button:1,bubbles:true,cancelable:true}));
           el('#raid-role').value = 'pmc'; el('#raid-role').dispatchEvent(new Event('change'))`);
         await ready('__quest.hiddenObjectives.size === 4 && __quest.carried.size === 1', '进场前参与和携带未记录');
         log('Reconnecting aborted. ErrorCode: 0');

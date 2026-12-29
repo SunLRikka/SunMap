@@ -49,6 +49,7 @@ export const LIVE_FIELDS = [
   { sel: '#set-default-3d', path: 'default3D', kind: 'bool' },
   { sel: '#set-atlas-satellite', path: 'atlasSatellite', kind: 'bool' },
   { sel: '#set-atlas-containers', path: 'atlasContainers', kind: 'bool' },
+  { sel: '#set-route-delta', path: 'routeUseDelta', kind: 'bool' },
   { sel: '#set-route-mode', path: 'routeDisplayMode', kind: 'str' },
   { sel: '#set-range-rings', path: 'rangeRings', kind: 'bool' },
   { sel: '#set-range-step', path: 'rangeStep', kind: 'int', min: 10, max: 1000, fallback: 50 },
@@ -197,7 +198,7 @@ export const LIVE_FIELDS = [
 
 /** 设置页里"只做事、不写配置"的控件（选了目录、打开文件夹、按下按键捕获…） */
 export const LIVE_ACTIONS = [
-  '#atlas-clear',
+  '#atlas-clear', '#toolbar-reset',
   '#raid-minutes-reset',
   '#set-library-font-size', '#set-library-theme', // 和资料库共用即时预览与保存逻辑。
   '#name-entry-add', '#name-scheme-save', '#name-scheme-import', '#name-scheme-export', '#name-scheme-delete',

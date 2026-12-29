@@ -174,10 +174,10 @@ async function run() {
     await ev('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}))');
     await snap('tasks','.quest-row.checked');
     await snap('marked');
-    await click('#qcarry-details-open');
-    await ready('!!el("#qcarry-details-body .carry-name")');
-    await snap('carry','#qcarry-details');
-    await ev('el("#qcarry-details").close()');
+    await ev("el('#qcarry-body .qcarry-chip').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))");
+    await ready('!!el(".carry-pop.interactive")');
+    await snap('carry','.carry-pop');
+    await ev('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');
     await click('#story-open');
     await ready('!!el(".story-card")');
     await snap('chapters','#story-dialog');

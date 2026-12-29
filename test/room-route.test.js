@@ -34,13 +34,30 @@ async function setup(t) {
   };
 }
 
-test('房主与队长分离，关闭路线和重连不让位，迟加入、暂停跟随、换图、隐私及移交', async t => {
+test('首位成员统一管理报点和路线，迟加入、暂停跟随、换图、隐私、断线顺延及移交', async t => {
   const join = await setup(t);
   const host = await join('host1'), captain = await join('lead2');
   assert.equal(captain.syncRoute(route), false, '自动恢复不会选举');
-  assert.equal(captain.routeControl('claim'), true);
+  assert.equal(captain.routeControl('claim'), false);
+  assert.equal(host.state.leaderId, host.state.hostId);
+  assert.equal(host.state.leaderId, 'host1');
+  const oldScope = host.state.calloutScope;
+  assert.ok(oldScope);
+  const callout = { id:'room-mark', name:'测试报点', map:route.mapId, ...route.points[2] };
+  const add = { op:'set', callout };
+  assert.equal(host.sendCallout(oldScope, add), true);
+  await until(() => captain.state.callouts.length === 1);
+  assert.equal(captain.routeControl('transfer','lead2'),false);
+  assert.equal(host.routeControl('transfer','lead2'),true);
   await until(() => host.state.leaderId === 'lead2' && captain.state.leaderId === 'lead2');
-  assert.equal(host.state.hostId, 'host1');
+  assert.equal(host.state.hostId, 'lead2');
+  assert.equal(host.state.calloutScope,null);
+  assert.ok(captain.state.calloutScope);
+  assert.deepEqual(captain.state.callouts, []);
+  assert.deepEqual(host.state.callouts, []);
+  assert.equal(host.sendCallout(oldScope, add), false);
+  assert.equal(captain.sendCallout(captain.state.calloutScope, add), true);
+  await until(() => host.state.callouts[0]?.id === callout.id);
   assert.equal(captain.syncRoute(route), true);
   assert.equal(captain.syncRoute(route), false);
   await until(() => host.followedRoute('woods'));
@@ -49,8 +66,9 @@ test('房主与队长分离，关闭路线和重连不让位，迟加入、暂�
   assert.equal(captain.followedRoute('woods'), null);
   const late = await join('late3');
   assert.deepEqual(late.followedRoute('woods'), route);
+  assert.deepEqual(late.state.callouts, host.state.callouts);
   const other = await join('other4','另一房间');
-  assert.equal(other.state.leaderId, null);
+  assert.equal(other.state.leaderId, 'other4');
   assert.equal(other.followedRoute('woods'), null);
   assert.equal(late.routeControl('follow',false), true);
   assert.equal(late.followedRoute('woods'), null);
@@ -83,9 +101,14 @@ test('房主与队长分离，关闭路线和重连不让位，迟加入、暂�
   captain.disconnect();
   await until(() => !host.followedRoute('woods'));
   assert.equal(host.routeControl('claim'),false);
-  assert.equal(host.state.leaderId,'lead2');
+  assert.equal(host.state.leaderId, 'host1');
+  assert.notEqual(host.state.calloutScope,oldScope);
+  assert.deepEqual(host.state.callouts, []);
+  assert.equal(host.sendCallout(oldScope, add), false);
   const returned = await join('lead2');
-  assert.equal(returned.state.leaderId,'lead2');
+  assert.equal(returned.state.leaderId,'host1');
+  assert.equal(host.routeControl('transfer','lead2'),true);
+  await until(() => returned.state.leaderId === 'lead2');
   assert.equal(returned.syncRoute(route),true);
   await until(() => late.followedRoute('woods'));
   assert.equal(returned.routeControl('transfer','late3'),true);
@@ -94,7 +117,7 @@ test('房主与队长分离，关闭路线和重连不让位，迟加入、暂�
   assert.equal(returned.syncRoute(route),false);
   late.disconnect();
   await until(() => host.state.peers.every(p => p.id !== 'late3'));
-  host.routeControl('transfer','host1');
+  assert.equal(host.state.hostId,'host1');
   await until(() => host.state.leaderId === 'host1');
 });
 

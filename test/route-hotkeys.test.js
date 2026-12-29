@@ -69,6 +69,7 @@ test('未开顺路时 F8 只完成本人最近的已接目标，稳定信号五�
     ...await import('../renderer/common/quest-item-dependencies.mjs'),
     ...await import('../renderer/common/fieldfix-contract.js'),
     ...await import('../renderer/common/route-planner.js'),
+    ...await import('../renderer/common/atlas-offset.js'),
     ...await import('../renderer/common/route-planner-contract.js'),
     ...await import('../renderer/common/nearby-spawn.js'),
     quest:{byMode:{pve:progress}, progressMode:'pve', ...progress, hiddenObjectives:new Set(),

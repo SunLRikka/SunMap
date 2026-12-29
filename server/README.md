@@ -1,8 +1,8 @@
-# 林瞳阳地图 (SunMap) 房间服务端 2.6.0
+# 林瞳阳地图 (SunMap) 房间服务端 2.7.0
 
 服务名和 `/healthz` 返回的 `name` 为 `sunmap-server`。迁移时请同步修改镜像地址和依赖服务名的监控规则，保留原有数据卷、房间配置及端口。协议与标注格式不变。
 
-2.6.0 新增两项可选能力。`route-leader` 让首个主动开启顺路的成员担任队长，按顺序同步本图路线。移交或关闭位置、任务共享时清空原路线，队长断线保留席位，房间清空后重置。`hideout-needs` 单独转发主动分享的藏身处材料需求，按游戏模式区分。关闭分享或退出房间后撤回。两项数据都只保存在内存中，旧服务端仍可使用本机路线和个人查价。
+2.7.0 新增 `room-leader`。最先加入且支持路线的在线成员担任队长，统一管理报点和顺路。队长可移交，断线后按入房顺序递补，重新加入不会抢回权限。变更时撤回旧路线和临时报点。全员都是旧客户端时由首位成员管理报点。旧字段 `hostId` 始终等于 `leaderId`。关闭位置或任务共享会撤回路线。藏身处需求独立开关，按游戏模式区分，退出即撤回。
 
 协议 v2。服务端通过 WebSocket 同步位置、手绘标注、报点、撤离状态和任务计划。无需账号或数据库。客户端截图、物品识图过程和原始游戏日志留在本机。
 
@@ -27,7 +27,7 @@ docker compose down           # 停
 
 ```bash
 docker run -d --name tarkov-room -p 8787:8787 --restart unless-stopped \
-  ghcr.io/sunlrikka/sunmap-server:2.6.0
+  ghcr.io/sunlrikka/sunmap-server:2.7.0
 ```
 
 **方式 C：Windows 单文件 exe（不想装 Node / Docker 就用这个）**
@@ -46,7 +46,7 @@ node tools/verify-server-exe.js   # 端到端验收：真起 exe + 两个真客�
 双击启动后，窗口里会**直接打印该填什么**：
 
 ```
-  林瞳阳地图 · 房间服务端 v2.6.0（协议 v2）
+  林瞳阳地图 · 房间服务端 v2.7.0（协议 v2）
   正在监听：0.0.0.0:8787
   客户端「设置 → 房间（联机）」里填：
       服务器地址 = 192.168.31.101   （以太网）  端口 = 8787
@@ -56,11 +56,11 @@ node tools/verify-server-exe.js   # 端到端验收：真起 exe + 两个真客�
 命令行开关（等价的环境变量写在括号里，优先级：**命令行 > 环境变量 > 默认值**）：
 
 ```powershell
-.\sunmap-server-2.6.0-win-x64.exe                      # 默认 0.0.0.0:8787，纯内存
-.\sunmap-server-2.6.0-win-x64.exe --port 9000          # 换端口
-.\sunmap-server-2.6.0-win-x64.exe --persist --data-dir D:\room-annos   # 标注落盘，重启不丢
-.\sunmap-server-2.6.0-win-x64.exe --max-room-peers 8 --log-level debug
-.\sunmap-server-2.6.0-win-x64.exe --help               # 全部开关
+.\sunmap-server-2.7.0-win-x64.exe                      # 默认 0.0.0.0:8787，纯内存
+.\sunmap-server-2.7.0-win-x64.exe --port 9000          # 换端口
+.\sunmap-server-2.7.0-win-x64.exe --persist --data-dir D:\room-annos   # 标注落盘，重启不丢
+.\sunmap-server-2.7.0-win-x64.exe --max-room-peers 8 --log-level debug
+.\sunmap-server-2.7.0-win-x64.exe --help               # 全部开关
 ```
 
 | 开关 | 环境变量 | 默认 | 说明 |
@@ -96,7 +96,7 @@ PORT=8787 node server.js                 # 也支持命令行： node server.js 
 
 ```bash
 curl http://127.0.0.1:8787/healthz
-# {"ok":true,"name":"sunmap-server","ver":"2.6.0","proto":2,"uptime":3,"rooms":0,"peers":0,...}
+# {"ok":true,"name":"sunmap-server","ver":"2.7.0","proto":2,"uptime":3,"rooms":0,"peers":0,...}
 ```
 
 浏览器打开 `http://<服务器IP>:8787/` 能看到一行纯文本状态（房间数、在线人数、内存占用，**不含任何房间标识**）。
@@ -197,9 +197,9 @@ room.example.com {
 | ↑ | `newraid` — 我开新一局了（上一局的定位作废；不带字段） |
 | ↑ | `ping` |
 | ↑ | `raid-context{extracts?,memberColor?}` — 仅在 `caps` 含 `raid-context` 时发。`extracts` 为当前地图可用点 ID（最多 64 个），空数组表示已识别且无可用点。`null` 清除对应字段。 |
-| ↑ | `callout{op:"set",callout}` / `callout{op:"del",id}` — 仅在 `caps` 含 `callouts` 时可用。每条包含 `id,map,name,x,y,z`，可选 `floor,target`。房主连接每秒最多 12 次操作，单房间最多 48 条。 |
+| ↑ | `callout{op:"set",callout}` / `callout{op:"del",id}` — 仅在 `caps` 含 `callouts` 时可用。每条包含 `id,map,name,x,y,z`，可选 `floor,target`。队长连接每秒最多 12 次操作，单房间最多 48 条。 |
 | ↓ | `welcome{proto,ver,caps,self,peers[],annos{},quests{},hostId?,callouts?}` — 进房快照 |
-| ↓ | `room-callouts{hostId,callouts[]}` — 当前房主及全量报点。房主离场或连接被顶替后会清空。报点只保存在房间内存。 |
+| ↓ | `room-callouts{hostId,callouts[]}` — 当前队长及全量报点。队长离场或连接被顶替后会清空。报点只保存在房间内存。 |
 | ↓ | `peer-join{peer}` / `peer-left{id}` |
 | ↓ | `peer-map{id,map}` — `peer-*` 系列都**不回给本人**，只表示"别人的状态变了" |
 | ↓ | `peer-pos{id,map,x,y,z,hdg,ts,trail?}` |
@@ -213,7 +213,7 @@ room.example.com {
 > （不会报错也不会断连），未知 `kind` 的笔画会被丢掉。协议大版本 `PROTO` 仍然是 2，
 > 所以混用版本不会互相拒连；想拿到"新局清队友残留 + 椭圆标注同步 + 共享勾选任务 + 本次不去 + 我已带"的完整效果，
 > 请把两端都更新。**加能力走 `welcome.caps`，不升 `PROTO`**：客户端只会发两端都声明过的能力，
-> 新客户端连接老服务端时仍可使用本地报点。只有服务端声明 `callouts` 才会同步房主报点。房主进房时自动共享最近保存的最多 48 条，房内编辑自动同步。
+> 新客户端连接老服务端时仍可使用本地报点。只有服务端声明 `callouts` 才会同步队长报点。队长进房时自动共享最近保存的最多 48 条，房内编辑自动同步。
 
 `err` 的 `code`：`bad-version` / `bad-room` / `need-hello` / `room-full` / `too-large` / `bad-json` / `rate-limit` / `anno-limit` / `replaced`。
 

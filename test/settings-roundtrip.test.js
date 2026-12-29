@@ -58,7 +58,7 @@ function paint(cfg) {
     offFloorOf: c => c.offFloorStyle, paintBackpackSettings, paintExtractPreferences,
     s: { config: cfg, displays: [{ id: 42 }] },
   });
-  for (const name of ['paintFoodOptions', 'paintGuideKeys', 'renderIgnoredItems', 'renderManualPrices', 'renderGameModeNow', 'syncModeButtons',
+  for (const name of ['paintToolbar', 'paintFoodOptions', 'paintGuideKeys', 'renderIgnoredItems', 'renderManualPrices', 'renderGameModeNow', 'syncModeButtons',
     'refreshImeGuard', 'syncCarryPreferences', 'applyMiniSettingsDisabled', 'renderOcrHotkey', 'renderMiniHotkey',
     'syncAppearance', 'renderPlayerSettings', 'renderHideoutLevels', 'renderRoomStatus', 'renderRoomColors',
     'refreshServerStatus', 'syncRangeVals', 'showSettingsPage']) ctx[name] = () => {};

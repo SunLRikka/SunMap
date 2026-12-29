@@ -1,0 +1,101 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { createRoomServer } = require('../server/server');
+const { RoomClient } = require('../src/room-client');
+const { launchReady } = require('./lib/spawn-electron');
+const { evaluate, waitFor, sleep } = require('./lib/cdp');
+const { makeProfile } = require('./lib/suite');
+const { nextFreePort } = require('./verify-all');
+
+async function run() {
+  const server = createRoomServer({host:'127.0.0.1',port:0,logLevel:'error',persist:false});
+  const port = await new Promise(resolve => server.start(resolve));
+  const peer = new RoomClient();
+  const room = { enabled:true, nick:'玩家甲', url:'127.0.0.1', port, roomId:'controls' };
+  const source = require('../data/atlas-deltas.json').records;
+  const profile = makeProfile('map-controls-', {
+    gameMode:'pve', room, goonAlert:false, gameInputSetupDone:true, gameImeGuard:false,
+    autoUpdateCheck:false, autoShowMap:false, carryReminder:false, minimizeToTray:false,
+    quests:{carryOpen:true,checkedOnly:true,byMode:{pve:{checked:[source[0].taskId,'6391372c8ba6894d155e77d7']}}},
+  });
+  let app,ev;
+  const ready = async expr => assert.ok(await waitFor(() => ev(expr),12000,150),expr);
+  try {
+    const result = await launchReady({port:await nextFreePort(9522),userData:profile.userData,
+      args:['--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'],
+      logFile:profile.path('electron.log'),match:t=>t.url==='app://renderer/map.html'});
+    app=result.app;
+    ev=expr=>evaluate(result.target.webSocketDebuggerUrl,expr);
+    await ready('window.__quest?.dump && window.__view && !!window.__settings');
+    await ev(`window.el=s=>document.querySelector(s);window.all=s=>[...document.querySelectorAll(s)];
+      window.v=__view;window.spots=__quest.tasksById.get('${source[0].taskId}').objectives[0].spots;
+      window.scan=scope=>{
+        const nodes=all(scope+' *').filter(n=>n.checkVisibility() && [...n.childNodes].some(t=>t.nodeType===3 && t.textContent.trim()));
+        const tag=n=>n.id || n.className?.baseVal || n.className || n.tagName;
+        const tiny=nodes.filter(n=>parseFloat(getComputedStyle(n).fontSize)<12);
+        const unknown=nodes.filter(n=>n.matches('button, [role=button]')&&!n.title&&n.textContent.trim().length<=3);
+        return {count:nodes.length,small:[...new Set(tiny.map(tag))].slice(0,30),unexplained:[...new Set(unknown.map(n=>n.textContent.trim()))].slice(0,22)};
+      };api.gotoMap({id:spots[0].map})`);
+    await ready("v.detail?.id===spots[0].map && !!el('#qcarry-body .qcarry-chip')");
+    await ev("if (!el('#btn-quests').classList.contains('active')) el('#btn-quests').click()");
+    await ready("api.getState().then(s=>s.room?.status==='online')");
+    console.log('主界面',await ev('scan(".topbar")'),'任务栏',await ev('scan("#quest-panel")'));
+    await ev(`window.tile=()=>el('#qcarry-body .qcarry-chip');
+      Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text}}});
+      tile().click()`);
+    await ready("window.copied===tile().querySelector('img').alt && el('#story-toast').textContent.includes(copied)");
+    await ev("tile().dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))");
+    await ready("!!el('.carry-pop.interactive') && /跳蚤|不可交易/.test(el('.carry-pop').textContent)");
+    console.log('气泡',await ev('scan(".carry-pop")'));
+    assert.ok(await ev("el('.carry-pop').textContent.includes('资料库') && !el('.carry-more,#qcarry-details-open')"));
+    await ev("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))");
+    assert.ok(await ev(`!tile().dispatchEvent(new MouseEvent('mousedown',{button:1,cancelable:true,bubbles:true}))`));
+    await ev(`window.pack=()=>tile().dispatchEvent(new MouseEvent('auxclick',{button:1,bubbles:true,cancelable:true}));pack()`);
+    await ready('__quest.carried.size===1');
+    await ev('pack()');
+    await ready('!__quest.carried.size');
+    console.log('PASS 图标复制、Toast、中键勾选撤销和右键操作');
+    await ev(`window.plans=[];window.setRoute=v.setRoute.bind(v);
+      v.setRoute=(plan,opts)=>{plans.push(plan);return setRoute(plan,opts)};
+      v.player={...spots[0]};el('#btn-route').click();
+      window.calibrated=()=>spots.filter(p=>p.atlasDelta);
+      window.matchRoute=enabled=>calibrated().every(p=>plans.at(-1)?.points.some(q=>q.spawnKey===p.deltaKey&&
+        ['x','y','z'].every(k=>Math.abs(q[k]-(p[k]+(enabled?p.atlasDelta.delta['d'+k]:0)))<1e-6)))`);
+    await ready('calibrated().length===3 && matchRoute(false)');
+    await ev("el('#btn-settings').click();el('[data-settings-page=map]').click()");
+    await ready("el('#settings-dialog').open");
+    await ev(`window.box=el('#toolbar-options input[value="btn-measure"]');
+      box.closest('details').open=true;box.click();el('#set-route-delta').click()`);
+    await ready('matchRoute(true) && !el("#btn-measure").checkVisibility() && !el("#ruler-mode").checkVisibility()');
+    await ready("api.getConfig().then(c=>c.hiddenToolbarButtons.includes('btn-measure')&&c.routeUseDelta)");
+    console.log('设置页',await ev('scan("#settings-dialog")'));
+    await ev(`el('#toolbar-reset').click();el('#set-route-delta').click()`);
+    await ready('matchRoute(false)&&el("#btn-measure").checkVisibility()&&el("#btn-settings").checkVisibility()');
+    await ready('api.getConfig().then(c=>c.hiddenToolbarButtons.length===0 && !c.routeUseDelta)');
+    console.log('PASS 三处任务点可选反哺、还原和工具栏即时隐藏恢复');
+    peer.applyConfig({...room, nick:'玩家乙',peerId:'peerB'});
+    await ev("el('[data-settings-page=room]').click()");
+    await ready("all('#room-roster > div').length===2 && !!el('#room-roster button')");
+    assert.ok(await ev("el('#room-roster b').parentElement.textContent.includes('（我）')"));
+    await ev("el('#room-roster button').click()");
+    await ready("el('#room-roster b').parentElement.textContent.includes('玩家乙') && !el('#room-roster button')");
+    assert.ok(await waitFor(()=>peer.state.leaderId==='peerB'&&peer.state.hostId==='peerB'&&!!peer.state.calloutScope));
+    peer.disconnect();
+    await ready("all('#room-roster > div').length===1 && el('#room-roster b').parentElement.textContent.includes('（我）')");
+    console.log('PASS 真实房间玩家列表、统一移交与退房递补');
+  } catch (error) {
+    if(ev) console.error(await ev(`JSON.stringify({room:el('#room-roster')?.innerText,small:window.copied,
+      status:el('#route-status')?.textContent,points:window.plans?.at(-1)?.points?.length,
+      delta:window.calibrated?.().length,carried:__quest.carried.size,count:all('.qcarry-chip').length})`).catch(()=>null));
+    throw error;
+  } finally {
+    peer.destroy();
+    if(app?.alive){app.kill();await sleep(900);}
+    await new Promise(resolve => server.close(resolve));
+    profile.cleanup();
+    assert.ok(!fs.existsSync(profile.userData));
+  }
+}
+run().catch(error=>{console.error(error);process.exitCode=1;});

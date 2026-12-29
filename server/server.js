@@ -7,7 +7,7 @@
  * 目标就一个字：轻。没有数据库、没有账号、没有落盘依赖（可选开关），
  * 一个 Node 进程 + 一张内存表，几十 MB 内存就能挂住整个小队甚至几百人。
  *
- * 最早仍在线的连接是报点房主，只管理临时共享报点。
+ * 同一个在线队长管理临时报点和路线，hostId 只为兼容旧客户端保留。
  * 成员各自管理自己的标注（见 onAnno）。
  *
  * 传输：WebSocket 文本帧 JSON。房间号不在 URL 里，也不落日志明文
@@ -212,7 +212,7 @@ function createRoomServer(opts = {}) {
       key,
       peers: new Map(),
       leaderId: null, squadRoute: null,
-      callouts: new Map(), // 仅属于当前房主连接，永不落盘
+      callouts: new Map(), // 仅属于当前队长连接，永不落盘
       annos: new Map(), // mapId -> Map(annoId -> stroke{...,owner})
       annoCount: 0,
       dirty: false,
@@ -271,10 +271,22 @@ function createRoomServer(opts = {}) {
   }
 
   function calloutState(room) {
-    return { hostId: room.peers.keys().next().value || null, callouts: [...room.callouts.values()] };
+    return { hostId: room.leaderId, callouts: [...room.callouts.values()] };
   }
 
-  // 房主管理报点，队长管理顺路。只在首次主动开启时竞争，不按进房或重连顺序选队长。
+  // 先按入房顺序选择支持路线的在线成员。全是旧客户端时仍允许首人共享报点。
+  function elect(room, next = null, joining = null) {
+    const leader = next || [...room.peers.values()].find(p => p.routeCap) || room.peers.values().next().value;
+    const id = leader?.id || null;
+    if (room.leaderId === id) return;
+    room.leaderId = id;
+    room.squadRoute = null;
+    room.callouts.clear();
+    // 同帧带两种身份，避免移交时短暂保留旧队长的报点写权限。
+    broadcast(room, { t: 'room-route', leaderId: id, squadRoute: null, ...calloutState(room) }, joining);
+    broadcast(room, { t: 'room-callouts', ...calloutState(room) }, joining);
+  }
+
   function publishRoute(room) {
     broadcast(room, { t: 'room-route', leaderId: room.leaderId, squadRoute: room.squadRoute });
   }
@@ -288,18 +300,13 @@ function createRoomServer(opts = {}) {
 
   function onRoute(peer, msg) {
     const room = peer.room;
-    if (!peer.routeCap) return;
-    if (msg.op === 'claim') {
-      if (room.leaderId) return;
-      room.leaderId = peer.id;
-    } else if (msg.op === 'transfer') {
-      const current = room.peers.get(room.leaderId);
-      // 队长暂离保留席位。仅在其离线或降级时允许房主手动交接。
-      if (!room.leaderId || (current?.routeCap ? current : room.peers.values().next().value) !== peer ||
-          msg.target === room.leaderId || !room.peers.get(msg.target)?.routeCap) return;
-      room.leaderId = msg.target;
-      room.squadRoute = null;
-    } else if (msg.op === 'set' && room.leaderId === peer.id) {
+    if (!peer.routeCap || room.peers.get(room.leaderId) !== peer) return;
+    if (msg.op === 'transfer') {
+      const target = room.peers.get(msg.target);
+      if (target?.routeCap && target !== peer) elect(room, target);
+      return;
+    }
+    if (msg.op === 'set') {
       if (msg.route === null) return withdrawRoute(peer);
       const route = P.normalizeLocalRoute(msg.route, peer.map);
       if (!route || JSON.stringify(route) === JSON.stringify(room.squadRoute)) return;
@@ -309,18 +316,13 @@ function createRoomServer(opts = {}) {
   }
 
   function removePeer(room, peer) {
-    const wasHost = room.peers.values().next().value === peer;
     room.peers.delete(peer.id);
-    withdrawRoute(peer);
-    if (wasHost) {
-      room.callouts.clear();
-      broadcast(room, { t: 'room-callouts', ...calloutState(room) });
-    }
+    if (room.leaderId === peer.id) elect(room);
   }
 
   function onCallout(peer, msg) {
     const room = peer.room;
-    if (room.peers.values().next().value !== peer) return;
+    if (room.peers.get(room.leaderId) !== peer) return;
     const update = P.sanitizeCalloutOperation(msg);
     if (!update) return;
     const second = Math.floor(Date.now() / 1000);
@@ -394,6 +396,7 @@ function createRoomServer(opts = {}) {
       dropped: 0,
     };
     room.peers.set(pid, peer);
+    if (!room.peers.get(room.leaderId)?.routeCap) elect(room, null, pid);
     ws.peer = peer;
     ws.helloDone = true;
     ws.roomKey = key;
@@ -597,7 +600,6 @@ function createRoomServer(opts = {}) {
     const room = peer.room;
     if (room.peers.get(peer.id) === peer) {
       removePeer(room, peer);
-      if (!room.peers.size) room.leaderId = null;
       broadcast(room, { t: 'peer-left', id: peer.id });
       log('info', `leave ${short(room.key)} id=${peer.id} 人数=${room.peers.size}`);
     }

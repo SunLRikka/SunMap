@@ -176,7 +176,7 @@ button.toggle.warn { border-color: var(--yellow); color: var(--yellow); }
 .peer-layer .peer-mark:hover circle { stroke-width: 3.5; }
 .peer-trail { pointer-events: none; }
 .peer-anno { pointer-events: none; }
-.legend-when { color: var(--muted); font-size: 11px; }
+.legend-when { color: var(--muted); font-size: 12px; }
 .player-pulse { animation: pulse 1.6s ease-out infinite; transform-origin: center; transform-box: fill-box; }
 @keyframes pulse { 0% { transform: scale(0.6); opacity: 0.9; } 100% { transform: scale(2.2); opacity: 0; } }
 
@@ -203,7 +203,7 @@ button.toggle.warn { border-color: var(--yellow); color: var(--yellow); }
 .tooltip {
   position: fixed; z-index: 50; pointer-events: none;
   background: rgba(10, 14, 20, 0.95); border: 1px solid var(--line);
-  padding: 6px 10px; border-radius: 6px; font-size: 12px; color: var(--text);
+  padding: 6px 10px; border-radius: 6px; font-size: 13px; color: var(--text);
   max-width: 320px; box-shadow: 0 4px 16px rgba(0,0,0,.5);
 }
 .tooltip.hidden { display: none; }
@@ -231,7 +231,7 @@ body.quest-open .info-card { left: calc(var(--quest-width, 310px) + 22px); }
   display: block; width: 100%; max-height: 220px; object-fit: cover;
   border: 1px solid var(--line); border-radius: 6px; cursor: zoom-in; background: #0a0d12;
 }
-.info-card .ref-shot-hint { font-size: 11px; color: var(--muted); margin-top: 4px; }
+.info-card .ref-shot-hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
 
 /* 路线层使用屏幕像素，缩放时虚线与站点编号仍可辨认。 */
 .route-planner-layer { pointer-events: none; }
@@ -248,17 +248,7 @@ body.quest-open .info-card { left: calc(var(--quest-width, 310px) + 22px); }
   text-anchor: middle; dominant-baseline: central;
 }
 
-/* ---------- 钥匙连线（门 -> 本图刷新点，点开钥匙锁卡片时出现） ---------- */
-/* 覆盖层是屏幕坐标系，所以线宽/虚线间距直接按像素写，不随缩放变 */
-.key-link {
-  stroke: rgba(251, 191, 36, 0.72); stroke-width: 1.6;
-  stroke-dasharray: 6 5; stroke-linecap: round;
-}
-.key-link-dot { fill: #0b0e13; stroke: #fbbf24; stroke-width: 2; }
-.key-link-door { fill: #fbbf24; stroke: #0b0e13; stroke-width: 1.5; }
-
-/* 撤离点 ↔ 闸 的连线（用户 2026-11-16："黄色的虚线就行"）。
-   和钥匙连线同一个视觉语言（黄虚线），但闸那一头是「⚡」圈，不会和钥匙的锁混。 */
+/* 撤离点 ↔ 闸 */
 .switch-link {
   stroke: #facc15; stroke-width: 1.8;
   stroke-dasharray: 7 5; stroke-linecap: round;
@@ -279,7 +269,7 @@ body.quest-open .info-card { left: calc(var(--quest-width, 310px) + 22px); }
   border: 1px solid rgba(248, 113, 113, 0.45);
 }
 
-/* ---------- 钥匙锁卡片里的「获取方式 / 地图内刷新点」 ---------- */
+/* 钥匙锁开门信息 */
 /* 内容可能很长（商人 + 交换 + 一堆刷新点），所以这一块自己滚，别把整张卡片撑到屏幕外 */
 .info-card .key-acq {
   margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line);
@@ -289,38 +279,13 @@ body.quest-open .info-card { left: calc(var(--quest-width, 310px) + 22px); }
 }
 .info-card .key-acq::-webkit-scrollbar { width: 6px; }
 .info-card .key-acq::-webkit-scrollbar-thumb { background: #2a3341; border-radius: 3px; }
-.info-card .key-acq-title { font-size: 13px; font-weight: 700; color: #fbbf24; margin: 8px 0 4px; letter-spacing: 0.3px; }
-.info-card .key-acq-title:first-child { margin-top: 0; }
-.info-card .key-spots { display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0 2px; }
-.info-card .key-spot {
-  font-size: 12.5px; line-height: 18px; color: var(--text);
-  background: rgba(251, 191, 36, .10); border: 1px solid rgba(251, 191, 36, .35);
-  border-radius: 5px; padding: 1px 6px; cursor: pointer; font-family: inherit;
-}
-.info-card .key-spot:hover { background: rgba(251, 191, 36, .22); }
-.info-card .key-spot.near { border-color: #fbbf24; color: #fbbf24; font-weight: 600; }
-.info-card .key-spot.other { background: rgba(148, 163, 184, .10); border-color: rgba(148, 163, 184, .35); }
-.info-card .key-spot.other:hover { background: rgba(148, 163, 184, .22); }
-/* 「在资料库中打开」：整行宽，贴着 key-acq 的顶部，不用滚就能看见 */
 .info-card .key-lib {
   display: block; width: 100%; margin: 0 0 6px;
-  font-size: 11.5px; line-height: 20px; color: var(--text);
+  font-size: 13px; line-height: 20px; color: var(--text);
   background: rgba(34, 211, 238, .10); border: 1px solid rgba(34, 211, 238, .38);
   border-radius: 5px; padding: 1px 8px; cursor: pointer; font-family: inherit;
 }
 .info-card .key-lib:hover { background: rgba(34, 211, 238, .22); border-color: rgba(34, 211, 238, .6); }
-/* 「用途」行 + 切下一处的箭头（多门钥匙才出现） */
-.info-card .key-use { display: flex; align-items: center; gap: 6px; }
-.info-card .key-use-sum { flex: 1 1 auto; }
-.info-card .key-use-next {
-  flex: 0 0 auto; font-size: 11px; line-height: 15px; color: var(--text);
-  background: rgba(251, 191, 36, .10); border: 1px solid rgba(251, 191, 36, .38);
-  border-radius: 5px; padding: 0 6px; cursor: pointer; font-family: inherit;
-}
-.info-card .key-use-next:hover { background: rgba(251, 191, 36, .24); border-color: #fbbf24; }
-.info-card .key-use-next:active { transform: translateY(1px); }
-.info-card .key-use-now { font-size: 11px; opacity: .9; }
-
 /* ---------- 任务详情卡里的中文 Wiki 攻略块（来自 eftarkov 离线快照） ---------- */
 .qg-wrap { max-height: 48vh; overflow-y: auto; margin-top: 6px; }
 .qg-wrap::-webkit-scrollbar { width: 8px; }
@@ -489,7 +454,7 @@ body.bigmap #route-summary { margin-top: 68px; }
 :is(.legend-actions, .legend-extra-actions, .quest-head-actions) {
   display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; min-width: 0;
 }
-.legend-head button { padding: 2px 6px; font-size: 11px; }
+.legend-head button { padding: 2px 6px; font-size: 12px; }
 #legend-destination:not([hidden]) { display: grid; gap: 5px; margin-bottom: 8px; }
 #legend-destination select { width: 100%; min-width: 0; font-size: 12px; }
 #legend-destination > div, .marker-directions, #route-markers:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -530,7 +495,7 @@ body.bigmap #route-summary { margin-top: 68px; }
 /* 没有文字的大类：开关置灰、不可点（tooltip 里说明原因） */
 .legend-text-toggle.off { opacity: 0.35; cursor: default; }
 .legend-text-toggle.off:hover { background: none; }
-.legend-caret { width: 14px; flex: none; color: var(--muted); font-size: 11px; text-align: center; }
+.legend-caret { width: 14px; flex: none; color: var(--muted); font-size: 12px; text-align: center; }
 .legend-caret:hover { color: var(--accent); }
 .legend-section.collapsed .legend-items { display: none; }
 .legend-group-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -571,7 +536,7 @@ body.bigmap #route-summary { margin-top: 68px; }
   font-size: 10px; font-weight: 700; color: var(--muted); letter-spacing: -0.5px;
 }
 .legend-name { flex: 1; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.legend-count { color: var(--muted); font-size: 11px; }
+.legend-count { color: var(--muted); font-size: 12px; }
 
 /* ---------- 设置对话框 ---------- */
 /* 响应式：宽度跟着视口走，窄屏自动从多列收成一列；高度超了就整体滚动 */
@@ -621,7 +586,7 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .settings-panel .settings-card:not(.collapsed) > h3 { margin: 0 0 14px; }
 .settings-panel .settings-card > :last-child { margin-bottom: 0; }
 .settings-panel [data-sec="hotkeys"] .row input[type=text] { flex: 1 1 90px; min-width: 70px; margin: 0; }
-.settings-panel [data-sec="hotkeys"] .hotkey-enabled { color: var(--muted); font-size: 11px; }
+.settings-panel [data-sec="hotkeys"] .hotkey-enabled { color: var(--muted); font-size: 12px; }
 .settings-panel[data-settings-panel="levels"] .settings-grid { grid-template-columns: minmax(210px,1fr) minmax(0,2fr); }
 .settings-panel[data-settings-panel="value"] .settings-card:last-child { grid-column: 1 / -1; }
 .settings-danger {
@@ -669,8 +634,8 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .settings-mode-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
 .settings-mode-head h3 { font-size: 12px; color: var(--muted); font-weight: 600; margin: 0; }
 /* 「当前生效：PVE（日志判定）」—— 选完按钮要能立刻看到到底哪一档在起作用 */
-.settings-mode-now { font-size: 11px; color: var(--accent); }
-.settings-mode .hint { font-size: 11px; color: var(--muted); line-height: 1.5; margin: 8px 0 0; }
+.settings-mode-now { font-size: 12px; color: var(--accent); }
+.settings-mode .hint { font-size: 12px; color: var(--muted); line-height: 1.5; margin: 8px 0 0; }
 /* 分段按钮：和资料库顶栏那三个模式按钮同一套观感（library.css 的 .mode-switch） */
 .mode-switch { display: flex; flex-wrap: wrap; }
 .mode-switch .mode-btn {
@@ -720,11 +685,11 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 /* 滑块右边的当前数值（即时生效时最需要"我到底调到了多少"） */
 .settings-form .range-val {
   flex: 0 0 auto; min-width: 34px; text-align: right;
-  color: var(--accent); font: 600 11px/1 ui-monospace, Consolas, monospace;
+  color: var(--accent); font: 600 12px/1 ui-monospace, Consolas, monospace;
 }
 .settings-form input[type=text] { width: 100%; margin-top: 4px; }
 .settings-form input[type=checkbox] { accent-color: var(--accent); }
-.settings-form .hint { font-size: 11px; color: var(--muted); line-height: 1.5; margin: -2px 0 8px; }
+.settings-form .hint { font-size: 12px; color: var(--muted); line-height: 1.5; margin: -2px 0 8px; }
 /* ---- 更新（用户 2026-12-01）----
    和别的设置项不同：这一块会出现"进度/结果"文字，还会按状态显示不同按钮，
    所以单独给一套窄而紧凑的样式，别把设置面板撑变形。 */
@@ -765,10 +730,10 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .settings-form .hint.warn { color: #fbbf24; }
 /* 目录选择：「选择文件夹…」/「打开文件夹」两个小按钮紧跟对应的输入框（设置页里的次要按钮） */
 .settings-form .dir-row { display: flex; gap: 6px; margin: -4px 0 8px; }
-.settings-form .dir-row button { padding: 2px 8px; font-size: 11px; }
+.settings-form .dir-row button { padding: 2px 8px; font-size: 12px; }
 /* 「目录」卡片里的日志识别控件（用户 2026-12-01）：开关 / 重新读取 / 我转生了 */
 .settings-form .ql-ctl { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 6px; }
-.settings-form .ql-ctl button { padding: 3px 9px; font-size: 11px; }
+.settings-form .ql-ctl button { padding: 3px 9px; font-size: 12px; }
 .settings-form .ql-ctl .ql-sync { color: var(--muted); }
 .settings-form .ql-ctl .ql-sync.active {
   color: var(--accent); border-color: rgba(34, 211, 238, 0.55);
@@ -1476,10 +1441,10 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
   padding: 6px 10px; cursor: pointer; user-select: none;
 }
 .qcarry-head:hover { background: rgba(255, 255, 255, 0.03); }
-.qcarry-title { font-size: 11.5px; font-weight: 600; color: #facc15; }
-.qcarry-count { font-size: 10.5px; color: var(--muted); }
-.qcarry-caret { margin-left: auto; font-size: 11px; color: var(--muted); }
-.qcarry-switches { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; padding: 3px 6px; }
+.qcarry-title { font-size: 12px; font-weight: 600; color: #facc15; }
+.qcarry-count { font-size: 12px; color: var(--muted); }
+.qcarry-caret { margin-left: auto; font-size: 12px; color: var(--muted); }
+.qcarry-switches { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; padding: 3px 6px; }
 .qcarry-switches label { cursor: pointer; }
 .qcarry-body {
   display: grid; align-content: start; gap: 4px; padding: 0 10px 8px;
@@ -1493,34 +1458,33 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .quest-carry.folded .qcarry-switches { display: none; }
 #qcarry-body { gap: 2px; padding: 0 7px 5px; grid-template-columns: minmax(0,1fr); }
 #qcarry-body:not(.expanded) { max-height: min(17vh, 142px); }
-#qcarry-expand { font-size: 11px; padding: 1px 5px; }
+#qcarry-expand { font-size: 12px; padding: 1px 5px; }
 #qcarry-head { gap: 3px 6px; padding: 4px 7px; }
-#qcarry-head button { font-size: 11px; padding: 2px 4px; }
-#qcarry-body .qcarry-label { max-width: 100%; padding-block: 2px; cursor: pointer; font-size: 11px; }
+#qcarry-head button { font-size: 12px; padding: 2px 4px; }
+#qcarry-body .qcarry-label { max-width: 100%; padding-block: 2px; cursor: pointer; font-size: 12px; }
 #qcarry-body .qcarry-chips { display:grid; grid-template-columns:repeat(auto-fill,minmax(54px,1fr)); gap:3px; }
 #qcarry-body .carry-choice { position:relative; display:block; aspect-ratio:1; padding:0; border:1px solid #69777a80; border-radius:3px; background:linear-gradient(145deg,#344246,#182328); }
 #qcarry-body .carry-choice:is(:hover,:focus-within) { border-color:#dbc080; }
 #qcarry-body .qcarry-chip { display:grid; width:100%; height:100%; padding:3px; border:0; background:none; cursor:copy; }
-#qcarry-body .qcarry-chip img { position:absolute; inset:4%; width:92%; height:92%; object-fit:contain; font-size:11px; }
+#qcarry-body .qcarry-chip img { position:absolute; inset:4%; width:92%; height:92%; object-fit:contain; font-size:12px; }
 #qcarry-body .qcarry-chip b { position:absolute; bottom:1px; right:2px; padding:0 2px; font:700 13px/16px system-ui; color:#fff3ca; background:#081013c9; border-radius:2px; }
 #qcarry-body .qcarry-chip.locked::before { content:''; position:absolute; z-index:1; top:4px; left:4px; width:7px; height:7px; border-radius:50%; background:#ff6965; box-shadow:0 0 0 1px #200; }
 #qcarry-body [data-carried=true] .qcarry-chip::after { content:'✓'; position:absolute; bottom:2px; left:2px; padding:0 2px; color:#91ffd6; background:#092d25; font-weight:bold; }
-#qcarry-body .carry-more { position:absolute; right:1px; top:1px; border:none; padding:0 3px; height:17px; background:#091418bc; color:#fff; cursor:pointer; }
-.carry-pop { position:fixed; z-index:2000; width:min(264px,80vw); max-height:70vh; overflow:auto; padding:10px 12px; background:#101c23fa; color:#eef2eb; border:1px solid #617477; box-shadow:0 6px 18px #0006; border-radius:5px; white-space:pre-line; font:12px/1.7 system-ui; pointer-events:none; overflow-wrap:anywhere; }
+.carry-pop { position:fixed; z-index:2000; width:min(264px,80vw); max-height:70vh; overflow:auto; padding:10px 12px; background:#101c23fa; color:#eef2eb; border:1px solid #617477; box-shadow:0 6px 18px #0006; border-radius:5px; white-space:pre-line; font:13px/1.7 system-ui; pointer-events:none; overflow-wrap:anywhere; }
 .carry-pop.interactive { pointer-events:auto; }
 .carry-actions { display:none; }
 .interactive .carry-actions { display:grid; gap:4px; margin-top:6px; }
 .carry-actions button { text-align:left; }
-.qcarry-label { flex: 0 0 auto; font-size: 10px; color: var(--muted); }
+.qcarry-label { flex: 0 0 auto; font-size: 12px; color: var(--muted); }
 .qcarry-chips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .qcarry-chip {
-  font-size: 11px; padding: 1px 6px; border-radius: 999px; white-space: nowrap;
+  font-size: 12px; padding: 1px 6px; border-radius: 999px; white-space: nowrap;
   color: var(--text);
   background: rgba(250, 204, 21, 0.10); border: 1px solid rgba(250, 204, 21, 0.35);
 }
 .qcarry-chip b { color: #facc15; font-weight: 600; }
 .qcarry-chip .qcarry-alt { color: var(--muted); }
-.qcarry-empty, .qcarry-note { font-size: 11px; line-height: 1.5; color: var(--muted); }
+.qcarry-empty, .qcarry-note { font-size: 12px; line-height: 1.5; color: var(--muted); }
 .qcarry-note { padding: 0 10px 8px; }
 
 /* ---------- 关于 ---------- */
@@ -1593,7 +1557,7 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
 
 /* ---------- 房间联机（v2.0） ---------- */
 .room-chip {
-  font-size: 11px; padding: 2px 9px; border-radius: 999px; cursor: pointer;
+  font-size: 12px; padding: 2px 9px; border-radius: 999px; cursor: pointer;
   background: rgba(148, 163, 184, 0.12); color: var(--muted);
   border: 1px solid var(--line);
 }
@@ -1673,7 +1637,7 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
 .quest-title { align-self: center; font-size: 13px; font-weight: 600; }
 /* 「日志识别任务」：默认亮着；关掉后按钮变灰，不再自动同步 */
 .quest-log-sync {
-  flex: none; padding: 1px 6px; font-size: 10.5px; line-height: 16px;
+  flex: none; padding: 1px 6px; font-size: 12px; line-height: 16px;
   white-space: nowrap; border-radius: 6px; cursor: pointer;
   color: var(--muted); background: transparent; border: 1px solid var(--line);
 }
@@ -1682,7 +1646,7 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
   background: rgba(34, 211, 238, 0.10);
 }
 .quest-head-actions button {
-  padding: 1px 6px; font-size: 10.5px; line-height: 16px;
+  padding: 1px 6px; font-size: 12px; line-height: 16px;
   white-space: nowrap; flex: none;
 }
 /* × 固定成 18×18 的方块：让它永远待在面板里，不再被前四个按钮挤出去 */
@@ -1703,14 +1667,14 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
    包成 inline-flex 后要么一起在上一行、要么整对换到下一行，不会被拆开。 */
 .chip-pair { display: inline-flex; gap: 4px; }
 .chip {
-  padding: 2px 8px; font-size: 11px; border-radius: 10px;
+  padding: 2px 8px; font-size: 12px; border-radius: 10px;
   background: var(--panel2); color: var(--muted); border: 1px solid var(--line);
 }
 .chip:hover { color: var(--text); border-color: var(--accent); }
 .chip.active { background: rgba(34,211,238,0.16); color: var(--accent); border-color: var(--accent); }
 .quest-selects { display: flex; gap: 6px; margin-top: 6px; }
 .quest-selects select {
-  flex: 1; min-width: 0; padding: 3px 6px; font-size: 11px;
+  flex: 1; min-width: 0; padding: 3px 6px; font-size: 12px;
   background: var(--panel2); color: var(--text);
   border: 1px solid var(--line); border-radius: 6px;
 }
@@ -1735,7 +1699,7 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
 .quest-list { grid-row: 1; min-height: 0; overflow-y: auto; padding: 0 6px 10px; }
 .quest-foot {
   padding: 6px 10px; border-top: 1px solid var(--line);
-  font-size: 11px; color: var(--muted);
+  font-size: 12px; color: var(--muted);
 }
 
 /* 商人大组 */
@@ -1756,8 +1720,8 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
 }
 .quest-trader-head:hover { background: #223047; }
 .quest-trader-name { font-size: 12px; font-weight: 600; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.quest-trader-en { font-size: 10px; color: var(--muted); }
-.quest-trader-count { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.quest-trader-en { font-size: 12px; color: var(--muted); }
+.quest-trader-count { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .quest-trader-checked { color: var(--accent); }
 /* 商人分组折叠时，下面的任务行整块收起（以前中间还有一层"阶段"小节，已按用户要求删掉） */
 .quest-trader-group.collapsed .quest-rows { display: none; }
@@ -1794,17 +1758,17 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
 }
 .quest-row-color.show { opacity: 1; }
 .quest-row-text { flex: 1; min-width: 0; }
-.quest-squad-badge { color: #7ee2d2; font-size: 11px; white-space: nowrap; }
+.quest-squad-badge { color: #7ee2d2; font-size: 12px; white-space: nowrap; }
 .quest-row-name .trader-portrait, .quest-identity .trader-portrait { width: 24px; height: 24px; margin-right: 5px; vertical-align: middle; }
 .quest-row-name .qbadge[hidden] { display: none; }
 .quest-row-participation { flex: 0 0 6em; font-size: 12px; cursor: default; }
 .quest-row-participation label { padding: 2px 0; }
 .quest-row-name { font-size: 13px; color: var(--text); line-height: 1.35; }
 .quest-row.checked .quest-row-name { color: var(--accent); }
-.quest-row-sub { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+.quest-row-sub { font-size: 12px; color: var(--muted); margin-top: 1px; }
 .quest-row-badges { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 2px; }
 .qbadge {
-  font-size: 10px; padding: 0 5px; border-radius: 8px; line-height: 15px;
+  font-size: 12px; padding: 0 5px; border-radius: 8px; line-height: 15px;
   background: var(--panel2); color: var(--muted); border: 1px solid var(--line);
 }
 .qbadge.lv { color: var(--yellow); border-color: rgba(251,191,36,0.4); }
@@ -1945,6 +1909,8 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
 .quest-obj-prerequisite { display: block; margin-top: 3px; color: var(--muted); }
 .quest-obj-actions { display: flex; flex-wrap: wrap; gap: 3px 6px; align-items: center; }
 .quest-obj-actions:empty { display: none; }
+.quest-locate { color: var(--accent); min-width: 25px; }
+.quest-obj-points .quest-locate { margin-left: -4px; }
 .quest-obj-points { display: flex; gap: 4px; overflow-x: auto; padding: 3px 1px; }
 .quest-obj-points .quest-obj-go { white-space: nowrap; }
 .quest-obj-points.expanded { flex-wrap: wrap; }
@@ -1952,7 +1918,7 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
 .quest-point-nav, .quest-point-strip { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .quest-point-nav { flex: none; padding: 4px 0 6px; border-bottom: 1px solid var(--line); }
 .quest-point-strip { flex: 1; overflow-x: auto; }
-.quest-point-nav button { flex: none; font-size: 11px; padding: 3px 5px; white-space: nowrap; }
+.quest-point-nav button { flex: none; font-size: 13px; padding: 3px 5px; white-space: nowrap; }
 .quest-point-strip [aria-pressed="true"], .quest-point-section > summary { color: var(--accent); }
 .quest-point-strip [aria-pressed="true"] { border-color: var(--accent); }
 .quest-point-section > summary { padding: 6px 0; cursor: pointer; }
@@ -1968,15 +1934,15 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
   gap: 3px; padding-top: 1px;
 }
 .quest-detail-btn {
-  font-size: 10px; padding: 0 6px; line-height: 16px;
+  font-size: 12px; padding: 0 6px; line-height: 16px;
   background: var(--panel2); color: var(--muted); border: 1px solid var(--line); border-radius: 8px;
 }
-.quest-row-actions .quest-ignore-btn { font-size: 10px; padding: 0 6px; line-height: 16px; }
+.quest-row-actions .quest-ignore-btn { font-size: 12px; padding: 0 6px; line-height: 16px; }
 .quest-detail-btn:hover { border-color: var(--accent); color: var(--accent); }
 /* 行内「完成」：尺寸跟「详情」一模一样，只有颜色区分状态（绿=还没做，灰=已完成）。
    min-width 兜住「完成 / 已完成」两个字的宽度差，切换时整列不会抖。 */
 .quest-row-done {
-  font-size: 10px; padding: 0 6px; line-height: 16px; min-width: 42px;
+  font-size: 12px; padding: 0 6px; line-height: 16px; min-width: 42px;
   border-radius: 8px; cursor: pointer;
   color: var(--green); background: rgba(34, 197, 94, 0.1);
   border: 1px solid rgba(34, 197, 94, 0.45);
@@ -1985,7 +1951,7 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
 .quest-row-done.on { color: var(--muted); background: transparent; border-color: var(--line); }
 .quest-row-done.on:hover { color: var(--yellow); border-color: rgba(251, 191, 36, 0.5); }
 .quest-obj-go {
-  flex: none; font-size: 10px; padding: 0 6px; line-height: 16px;
+  flex: none; font-size: 12px; padding: 0 6px; line-height: 16px;
   background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
 }
 .quest-obj-go:hover { border-color: var(--accent); color: var(--accent); }
@@ -2005,9 +1971,9 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
   border-top: 1px dashed var(--line);
 }
 .anno-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-.anno-tag { font-size: 11px; color: var(--accent); font-weight: 600; margin-right: 2px; }
+.anno-tag { font-size: 12px; color: var(--accent); font-weight: 600; margin-right: 2px; }
 .anno-tool, .anno-widths button, #anno-undo, #anno-clear, #anno-cancel {
-  padding: 3px 8px; font-size: 11px; border-radius: 6px; cursor: pointer;
+  padding: 3px 8px; font-size: 12px; border-radius: 6px; cursor: pointer;
   background: var(--panel2); color: var(--text); border: 1px solid var(--line);
 }
 .anno-tool.active, .anno-widths button.active {
@@ -2025,11 +1991,11 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
 /* 任务详情卡里的按钮行 */
 .info-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .info-actions button {
-  padding: 3px 10px; font-size: 11px; border-radius: 6px;
+  padding: 3px 10px; font-size: 12px; border-radius: 6px;
   background: var(--panel2); color: var(--text); border: 1px solid var(--line); cursor: pointer;
 }
 .info-actions button:hover { border-color: var(--accent); color: var(--accent); }
-.info-card .muted { color: var(--muted); font-size: 10.5px; }
+.info-card .muted { color: var(--muted); font-size: 12px; }
 .info-card .quest-obj-list { margin-top: 4px; }
 
 /* 点「已完成」放的烟花：全屏透明画布，pointer-events: none 保证它只是好看、不吃鼠标。
@@ -2393,7 +2359,7 @@ svg.clean-flight > :not(.marker-layer,.quest-mark-layer) { display:none; }
 .quest-map-group { margin-bottom: 7px; }
 .quest-map-head { background: #18283a; color: var(--text); font-weight: 600; padding: 7px 6px; cursor: pointer; border-radius: 4px; }
 .quest-map-head > span { vertical-align: middle; }
-.quest-map-go { float: right; font-size: 11px; padding: 1px 5px; }
+.quest-map-go { float: right; font-size: 12px; padding: 1px 5px; }
 .wiki-details { margin-top: 9px; }
 .wiki-description { white-space: pre-wrap; overflow-wrap: anywhere; }
 .wiki-details-image { display: block; width: 100%; max-height: 200px; object-fit: contain; margin: 6px 0; border-radius: 4px; }
@@ -2421,12 +2387,12 @@ svg.clean-flight > :not(.marker-layer,.quest-mark-layer) { display:none; }
 
 /* 单个任务的本图目标、完整目标和跨图导航。 */
 .quest-objectives { margin: 7px 0; }
-.quest-objectives-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; font-size: 11px; }
-.quest-objectives-toggle { font-size: 11px; color: var(--accent); padding: 3px 6px; }
-.quest-objective-navigation { margin-top: 6px; border: 1px solid var(--line); border-radius: 4px; font-size: 11px; }
+.quest-objectives-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+.quest-objectives-toggle { font-size: 12px; color: var(--accent); padding: 3px 6px; }
+.quest-objective-navigation { margin-top: 6px; border: 1px solid var(--line); border-radius: 4px; font-size: 12px; }
 .quest-objective-navigation > summary { padding: 5px 7px; cursor: pointer; color: var(--accent); }
 .quest-objective-nav-group { padding: 6px 8px; border-top: 1px solid var(--line); }
-.quest-objective-map-go { width: 100%; text-align: left; font-size: 11px; }
+.quest-objective-map-go { width: 100%; text-align: left; font-size: 12px; }
 .quest-objective-nav-label { margin: 6px 0 3px; overflow-wrap: anywhere; }
 .quest-objective-text-go { display: block; margin: 3px 0 3px 8px; max-width: calc(100% - 8px); }
 
@@ -2434,7 +2400,7 @@ svg.clean-flight > :not(.marker-layer,.quest-mark-layer) { display:none; }
   margin: 5px 0; padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px;
 }
 .quest-objective-map-group > summary, .quest-guide-map-group > summary {
-  cursor: pointer; color: var(--accent); padding: 3px 0; font-size: 11px;
+  cursor: pointer; color: var(--accent); padding: 3px 0; font-size: 12px;
 }
 .quest-objective-map-group[open] > summary { margin-bottom: 4px; }
 .quest-obj.obj-hidden .quest-obj-text { opacity: 0.65; }
@@ -2461,13 +2427,13 @@ svg.clean-flight > :not(.marker-layer,.quest-mark-layer) { display:none; }
 }
 .quest-guide-go { flex-shrink: 0; }
 .quest-guide-points { display: inline-flex; flex-wrap: wrap; gap: 3px; margin-left: 4px; }
-.quest-guide-points button { padding: 1px 4px; font-size: 11px; }
+.quest-guide-points button { padding: 1px 4px; font-size: 12px; }
 
 
 /* 任务物品入口与本图携带清单 */
 .quest-item-link { appearance: none; border: 0; background: transparent; padding: 0 2px; color: #67c8f2; font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .quest-item-link:hover { color: #bdeaff; }
-.quest-obj-complete-label { display: inline-flex; align-items: center; gap: 3px; color: #8cdbac; font-size: 11px; cursor: pointer; white-space: nowrap; }
+.quest-obj-complete-label { display: inline-flex; align-items: center; gap: 3px; color: #8cdbac; font-size: 12px; cursor: pointer; white-space: nowrap; }
 .qcarry-chip[role="button"] { cursor: pointer; display: inline-flex; align-items: center; flex-wrap: wrap; gap: 3px; }
 .qcarry-chip[role="button"]:hover { border-color: #facc15; }
 .qcarry-library { appearance: none; color: #83ccf2; background: transparent; border: 0; padding: 0 2px; line-height: 1; cursor: pointer; font: inherit; }
@@ -2589,27 +2555,12 @@ body.bigmap #st-role { display:none; }
 .quest-carry-only .quest-content > :is(.quest-list, .mascot-space) { display: none; }
 .quest-carry-only .quest-content { grid-template-rows: 0 0 minmax(0, 1fr); }
 #qcarry-head { flex-wrap: wrap; }
-#qcarry-details { width: min(900px, calc(100vw - 32px)); max-height: calc(100vh - 32px); }
-#qcarry-details header { display: flex; align-items: start; justify-content: space-between; gap: 16px; }
-#qcarry-details header :is(h2, p) { margin: 0 0 6px; }
-#qcarry-details-body { overflow-wrap: anywhere; }
-#qcarry-details-body ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 8px; padding: 0; list-style: none; }
-#qcarry-details-body img { width: 92px; height: 92px; object-fit: contain; vertical-align: middle; }
-#qcarry-details-body strong { color: #facc15; }
-#qcarry-details-body .carry-icon { background: var(--bg); border-radius: 8px; padding: 4px; }
-#qcarry-details-body .carry-name {
-  font-size: 15px; font-weight: 600; color: var(--accent); white-space: normal;
-  max-width: 100%; text-align: left; border: 0; background: transparent;
-}
-#qcarry-details-body .carry-name:hover { text-decoration: underline; }
-.carry-flea { color: var(--muted); font-size: 11px; line-height: 1.4; white-space: nowrap; }
+.carry-flea { color: var(--muted); font-size: 12px; line-height: 1.4; white-space: nowrap; }
 .carry-flea.locked { color: #ffb975; }
-#qcarry-details-body button { margin: 4px 4px 0 0; }
-#qcarry-details-body input { width: 55px; }
-#qcarry-details-body li { padding: 12px; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; }
-#qcarry-details-body li span { display: block; margin-top: 4px; color: var(--muted); }
+.carry-pop input[type=number] { width: 55px; }
+.carry-actions :is(button,label) { font-size: 13px; white-space: normal; overflow-wrap: anywhere; }
 .qcarry-packed { min-width: 0; border-top: 1px solid var(--line); padding-top: 4px; }
-.qcarry-packed > summary { font-size: 11px; color: #86efac; cursor: pointer; }
+.qcarry-packed > summary { font-size: 12px; color: #86efac; cursor: pointer; }
 .qcarry-packed .qcarry-row { margin-top: 5px; }
 .qcarry-packed .qcarry-chip { border-color: #4ade8066; background: #14532d55; }
 .qcarry-packed .carry-choice label { color: var(--accent); }
@@ -2628,7 +2579,7 @@ body.bigmap #st-role { display:none; }
 .trader-portrait[hidden] { display: none; }
 
 .quest-row-color { width: 20px; }
-.quest-row-color.show { display: grid; place-items: center; color: #081522; font-weight: bold; font-size: 11px; }
+.quest-row-color.show { display: grid; place-items: center; color: #081522; font-weight: bold; font-size: 12px; }
 #price-rows { overflow: auto; max-height: 240px; margin: 8px 0; }
 
 #settings-player-inline fieldset { min-width: 0; border: 1px solid #355068; padding: 7px; }
@@ -2732,3 +2683,15 @@ body.quest-open .info-card:has(.boss-wiki-details) { width: min(440px, 100% - va
 .settings-form input[type=number]:focus { outline:1px solid var(--accent); }
 #ime-status, #ime-source { overflow-wrap:anywhere; }
 #ime-status { color:#b9cbdc; }
+
+.topbar [data-toolbar-hidden],
+.topbar .render-mode:not(:has(button:not([data-toolbar-hidden]))),
+.topbar .quick-shot:not(:has(button:not([hidden],[data-toolbar-hidden]))) { display: none !important; }
+#toolbar-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px,1fr)); gap: 6px; margin: 8px 0; }
+#toolbar-options label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+#room-roster { padding: 10px; margin-block: 8px; border: 1px solid var(--line); border-radius: 6px; }
+#room-roster div { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
+#room-roster span { flex: 1; overflow-wrap: anywhere; }
+#room-roster b { color: var(--accent); }
+
+.settings-form .guide-keys { font-size: 12px; }
