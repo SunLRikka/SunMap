@@ -149,6 +149,7 @@ function probeServer(input, defaultPort = DEFAULT_PORT, timeoutMs = 4000) {
         resolve({
           ok: true,
           protoOk,
+          serviceOk: body.name === 'sunmap-server' || (!body.name && body.proto != null && body.ver != null && body.maxRoomPeers != null),
           ver: body.ver || null,
           proto: body.proto || null,
           maxRoomPeers: body.maxRoomPeers || null,
@@ -262,6 +263,10 @@ class RoomClient {
     if (!incoming.peerId && this.cfg && this.cfg.peerId) incoming.peerId = this.cfg.peerId;
     const next = normalizeConfig(incoming);
     const prev = this.cfg;
+    if (prev?.sharePos && !next.sharePos) {
+      this.pendingPos = null;
+      if (this.state.status === 'online') this.send({t:'newraid'});
+    }
     if (prev?.shareQuests && !next.shareQuests && this.state.caps.includes('quests')) {
       this.send({ t: 'quests', ids: [] });
       this.lastQuestsSent = null;
@@ -282,6 +287,8 @@ class RoomClient {
     //   于是开关打开却一直不连（GUI 里走"加入房间"按钮能兜住，走"保存"就哑了）。
     const wasEnabled = !!(prev && prev.enabled);
     const changed = !prev || !sameTarget(prev, next) || !wasEnabled;
+    if (!changed && (prev.sharePos !== next.sharePos || prev.shareQuests !== next.shareQuests || prev.privateQuests !== next.privateQuests))
+      this.sendSharing();
     if (!changed && !prev?.shareQuests && next.shareQuests) this.flushQuests();
     if (changed) {
       this.fatal = null; // 重新开启时清掉上一次的致命错误（房间满/版本不符），给用户一次重试机会
@@ -483,6 +490,11 @@ class RoomClient {
   }
 
   /** 把当前这份勾选发给服务端（上线时/内容变化时各调一次；内容没变就不重复发） */
+  sendSharing() {
+    if (this.state.status !== 'online' || !this.state.caps.includes('share-status')) return;
+    this.send({t:'share-status',sharing:{position:this.cfg.sharePos,tasks:this.cfg.shareQuests && !this.cfg.privateQuests}});
+  }
+
   flushQuests() {
     if (!this.cfg || !this.cfg.shareQuests) return false;
     if (!Array.isArray(this.state.caps) || !this.state.caps.includes('quests')) return false;
@@ -681,6 +693,7 @@ class RoomClient {
     this.state.attempts = 0;
     this.setState({ status: 'online', error: null, onlineSince: this.now() });
     this.startPing();
+    this.sendSharing();
     if (this.myMap) this.send({ t: 'map', map: this.myMap });
     this.routeReady = true;
     this.flushRaidContext();
@@ -723,6 +736,7 @@ class RoomClient {
       case 'welcome': {
         this.state.self = m.self ? { id: m.self.id, nick: m.self.nick } : null;
         this.state.roomHint = null;
+        this.state.serverVersion = typeof m.ver === 'string' ? m.ver.slice(0,32) : null;
         this.state.caps = Array.isArray(m.caps) ? m.caps.filter((c) => typeof c === 'string').slice(0, 16) : [];
         this.state.peers = (m.peers || []).map((p) => normalizePeer(p, this.now()));
         this.state.annos = normalizeAnnos(m.annos);
@@ -785,6 +799,21 @@ class RoomClient {
         // 房间里"过滤（renderer/common/room.js#annosOfOnlinePeers）—— 图上立刻看不到，
         // 而他一回来（同一份数据还在）立刻又能看到，不用他重发、也不受"只补发当前这张图"限制。
         if (before !== this.state.peers.length) this.onLog(`队友离开：${m.id}（他的标注先隐藏，回来即恢复）`);
+        this.emit();
+        return;
+      }
+      case 'peer-sharing': {
+        const sharing=P.sharingState(m.sharing);
+        if (!sharing || !this.state.caps.includes('share-status')) return;
+        const peer=this.state.peers.find(p=>p.id===m.id);
+        if (!peer) return;
+        peer.sharing=sharing;
+        if (!sharing.position) peer.pos=null;
+        if (!sharing.tasks) {
+          peer.plan=null;
+          peer.quests=[];
+          this.state.quests=dropQuestOwner(this.state.quests,m.id);
+        }
         this.emit();
         return;
       }
@@ -926,9 +955,11 @@ function normalizeConfig(raw) {
     nick,
     peerId,
     pass: String(cfg.pass == null ? '' : cfg.pass),
+    privateQuests: !!cfg.privateQuests,
     sharePos: cfg.sharePos !== false,
     shareAnno: cfg.shareAnno !== false,
-    shareQuests: cfg.shareQuests !== false,
+    // hello、迟加入快照、重连与主动推送都必须遵守同一份隐私开关。
+    shareQuests: cfg.shareQuests !== false && !cfg.privateQuests,
     shareHideout: cfg.shareHideout === true,
     ver: cfg.ver || null,
   };
@@ -955,6 +986,8 @@ function sameTarget(a, b) {
 function normalizePeer(p, at) {
   const peer = { id: p.id, nick: p.nick, map: p.map || null, pos: p.pos || null, at, quests: sanitizeQuestIds(p.quests) || [] };
   if (p.routeCap === true) peer.routeCap = true;
+  const sharing=P.sharingState(p.sharing);
+  if (sharing) peer.sharing=sharing;
   const plan = P.sanitizeQuestPlan(p.plan);
   if (plan) peer.plan = plan;
   const patch = P.sanitizeRaidContext(p);

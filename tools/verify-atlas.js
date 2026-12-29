@@ -62,6 +62,33 @@ async function run() {
       }
       await ready("!!v.scene?.canvas.dataset.ready");
     };
+    if (process.argv.includes('--quest-streets')) {
+      const snapshot=require('../data/atlas-deltas.json');
+      const cars=snapshot.records.filter(r=>r.source.car);
+      assert.equal(cars.length,8);
+      await ev('api.gotoMap({id:'+JSON.stringify(cars[0].map)+'})');
+      await ready("v.detail.key==='streets-of-tarkov' && !!window.__quest?.guides");
+      await ev('window.task=__quest.dump.tasks.find(t=>t.id==='+JSON.stringify(cars[0].taskId)+');window.spots=task.objectives[0].spots');
+      await show3D();
+      console.log('街区已加载',await ev('v.scene.canvas.dataset.loaded'));
+      await ev("v.onQuestClick(task,spots[2])");
+      await ready("el('#qc-focus .quest-candidate-detail .row')?.textContent.includes('地标定位')");
+      for (const i of [2,0,1,3,4,5,6,7]) {
+        const p=cars[i], position=await ev(`(() => {
+          document.querySelectorAll('#qc-focus .quest-numbers button')[${i}].click();
+          el('#qc-focus .quest-locate').click();
+          return {coords:el('#qc-focus .quest-candidate-detail .row').textContent,marker:v.questFocus?.markerId};
+        })()`);
+        assert.equal(position.marker,p.markerId);
+        assert.ok(position.coords.includes(p.precision==='item'?'物品定位':'地标定位'));
+        assert.ok(position.coords.includes((p.original.z+p.delta.dz).toFixed(1)));
+        await sleep(320);
+        if (process.env.SUNMAP_VERIFY_SHOTS && i===2)
+          await require('./lib/cdp').screenshot(result.target.webSocketDebuggerUrl,require('node:path').join(process.env.SUNMAP_VERIFY_SHOTS,'pinewood.png'));
+      }
+      console.log('PASS 街区八辆救护车 3D 实景中的编号、精度和定位');
+      return;
+    }
     const satelliteOnly = process.argv.includes('--satellite-only');
     for (let i=0;!satelliteOnly && i<2;i++) {
       const start=Date.now();

@@ -9,7 +9,7 @@ export function createGround(bounds) {
   return { x,z,step,w,h, floor:new Int16Array(w*h).fill(missing), walls:new Uint8Array(w*h) };
 }
 
-export function rasterize(grid, buffer, meshes, materials) {
+export function rasterize(grid, buffer, meshes, materials, layerY = null) {
   const { w,h,step,floor,walls } = grid;
   for (let k=0; k<meshes.length; k++) {
     const m = meshes[k], mat = materials[k];
@@ -36,6 +36,7 @@ export function rasterize(grid, buffer, meshes, materials) {
         const x=pts[p],y=pts[p+1],z=pts[p+2];
         const dx=pts[q]-x, dy=pts[q+1]-y, dz=pts[q+2]-z;
         const ex=pts[r]-x, ey=pts[r+1]-y, ez=pts[r+2]-z;
+        if (layerY != null && (y+Math.max(0,dy,ey)<layerY-.8 || y+Math.min(0,dy,ey)>layerY+2)) continue;
         const det=dx*ez-ex*dz;
         // 近垂直面不会覆盖栅格中心。按最长投影边采样，墙和悬崖也要参与避障。
         if (!ground && Math.max(0,dy,ey)-Math.min(0,dy,ey)>1.25 &&
@@ -55,6 +56,7 @@ export function rasterize(grid, buffer, meshes, materials) {
           const l=((u-x)*ez-(v-z)*ex)/det, m=((v-z)*dx-(u-x)*dz)/det;
           if(l < -1e-5 || m < -1e-5 || l+m>1.00001) continue;
           const j=v*w+u, value=Math.round((y+l*dy+m*ey)*100);
+          if (layerY != null && Math.abs(value-layerY*100)>35) continue;
           if (value<=missing || value>32767) continue;
           // 场景地表优先；室内仅保留下层表面，避免把屋顶当道路。
           if (floor[j]===missing || (ground ? !(walls[j]&2) || value>floor[j] : !(walls[j]&2) && value<floor[j])) {

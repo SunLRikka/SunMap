@@ -2575,7 +2575,8 @@ export class MapView {
       if (showMine) who.unshift('你');
       const ownerTip = item.ownersText ? `（${who.join(' + ')} 参与）` : '';
       const taskLabel = !showMine && item.label ? '队友 ' + item.label : item.label;
-      for (const z of showZones ? item.zones || [] : []) {
+      for (const rawZone of showZones ? item.zones || [] : []) {
+        const z=this.scene ? aligned(this.detail.id,rawZone,this.atlasPreview) : rawZone;
         const offFloor = offLayer(z);
         const pc = this.proj.project(z.x, z.z);
         // 地点标记（小框）在圆盘内才画；区域另按"整块包围盒是否压到圆盘"判定
@@ -2611,7 +2612,7 @@ export class MapView {
           }
         }
         if (!boxNear) continue;
-        const sc = this.#worldToScreen(pc.x, pc.y, groundHeight(this.scene?.ground,z.x,z.z,z.y));
+        const sc = this.#worldToScreen(pc.x, pc.y, z === rawZone ? groundHeight(this.scene?.ground,z.x,z.z,z.y) : z.y);
         if (this.labelGrid && !this.labelGrid.quest(sc.x, sc.y, questBox, zonePin)) continue;
         // 地点标记 = 橘色半透明小框（可点，用来弹详情卡）
         const box = document.createElementNS(ns(), 'rect');
@@ -2638,7 +2639,7 @@ export class MapView {
         box.addEventListener('click', (e) => {
           e.stopPropagation();
           if (this.#pickingTool(e)) return;
-          if (this.onQuestClick) this.onQuestClick(item, z);
+          if (this.onQuestClick) this.onQuestClick(item, rawZone);
         });
         markFrag.appendChild(box);
         // 任务名称：先收集，循环完按距离去重再画（同一任务多个刷点挤在一起时只标最下面那个）
@@ -2663,7 +2664,7 @@ export class MapView {
         c.setAttribute('stroke-width', '1.8');
         c.setAttribute('stroke-dasharray', '4 3');
         c.setAttribute('class', 'quest-spot');
-        const offFloor = offLayer(sp);
+        const offFloor = offLayer(pos);
         if (offFloor) c.setAttribute('opacity', '0.35');
         if (sp.optional) {
           c.setAttribute('stroke', '#c9a3ff');

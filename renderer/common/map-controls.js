@@ -50,9 +50,10 @@ export function roomRoster(room) {
   }));
 }
 
-export function renderRoster(root, room, transfer) {
+export function renderRoster(root, room, transfer, describe) {
   const members = roomRoster(room);
   const unified = !!room?.caps?.includes('room-leader');
+  for (const member of members) member.status=describe?.(member);
   const signature = JSON.stringify([unified,members]);
   if (root.dataset.signature === signature) return;
   root.dataset.signature = signature;
@@ -82,6 +83,12 @@ export function renderRoster(root, room, transfer) {
       row.append(button);
     }
     root.append(row);
+    if (p.status) {
+      const status=document.createElement('p');
+      status.className='room-member-status';
+      status.textContent=p.status;
+      root.append(status);
+    }
   }
   const hint = document.createElement('p');
   hint.className = 'hint';

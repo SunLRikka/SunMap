@@ -95,12 +95,12 @@ body {
 
 .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: 1 1 auto; justify-content: flex-end; min-width: 0; }
 .controls label { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; }
-select, input[type=text], .op-review textarea {
+select, input[type=text], input[type=password], .op-review textarea {
   background: var(--panel2); color: var(--text);
   border: 1px solid var(--line); border-radius: 6px;
   padding: 4px 7px; font-size: 12px; outline: none;
 }
-select:focus, input[type=text]:focus, .op-review textarea:focus { border-color: var(--accent); }
+select:focus, input[type=text]:focus, input[type=password]:focus, .op-review textarea:focus { border-color: var(--accent); }
 button {
   background: var(--panel2); color: var(--text);
   border: 1px solid var(--line); border-radius: 6px;
@@ -687,7 +687,7 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
   flex: 0 0 auto; min-width: 34px; text-align: right;
   color: var(--accent); font: 600 12px/1 ui-monospace, Consolas, monospace;
 }
-.settings-form input[type=text] { width: 100%; margin-top: 4px; }
+.settings-form :is(input[type=text],input[type=password]) { width: 100%; margin-top: 4px; }
 .settings-form input[type=checkbox] { accent-color: var(--accent); }
 .settings-form .hint { font-size: 12px; color: var(--muted); line-height: 1.5; margin: -2px 0 8px; }
 /* ---- 更新（用户 2026-12-01）----
@@ -1568,6 +1568,18 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
 .room-chip:hover { filter: brightness(1.15); }
 
 .room-card { grid-column: 1 / -1; }
+.room-card [hidden] { display:none !important; }
+.room-entry { margin-bottom:10px; }
+.room-entry button { flex:1; font-size:14px; min-height:34px; }
+.room-entry button[aria-pressed="true"] { color:var(--accent); border-color:var(--accent); background:rgba(34,211,238,.08); }
+#room-fields { display:grid; gap:8px; grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+#room-fields label { min-width:0; }
+#room-fields #room-host-field { grid-column:1/-1; }
+#room-fields #room-port-field[hidden] + label { grid-column:1/-1; }
+#room-diagnostics { margin:8px 0; padding:8px 12px 8px 30px; background:rgba(148,163,184,.07); border-radius:6px; line-height:1.65; }
+.room-card :is(.hint, input, select, label, button, ol, .room-hint) { font-size:13px; }
+#set-room-adapter, #set-room-invite { min-width:0; max-width:100%; }
+.room-member-status { margin:3px 0 6px; color:var(--muted); font-size:13px; line-height:1.5; }
 .room-state {
   margin-left: 8px; font-size: 11px; font-weight: 400; padding: 1px 7px;
   border-radius: 999px; border: 1px solid var(--line); color: var(--muted);
@@ -2412,7 +2424,22 @@ svg.clean-flight > :not(.marker-layer,.quest-mark-layer) { display:none; }
 .quest-card-body { min-height: 0; overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain; }
 .quest-card-body .qg-wrap { max-height: none; overflow: visible; }
 .quest-card-body img[data-shot] { aspect-ratio: auto 16 / 9; width: 100%; object-fit: contain; }
-.quest-point-focus { margin: 8px 0; padding: 6px; border: 1px solid var(--accent); border-radius: 4px; }
+.quest-point-focus { margin: 8px 0; }
+.quest-candidates { container-type: inline-size; margin-top: 8px; }
+.quest-numbers { display:grid; grid-template-columns:repeat(var(--columns), minmax(0,1fr)); gap:4px; }
+@container (max-width: 241px) {
+  .quest-numbers { grid-template-columns:repeat(var(--narrow), minmax(0,1fr)); }
+}
+.quest-numbers button { min-height:28px; padding:2px; font-size:13px; font-variant-numeric:tabular-nums; }
+.quest-numbers [aria-pressed="true"] { border-color:var(--accent); color:var(--accent); background:rgba(34,211,238,.12); }
+.quest-candidates > .quest-locate { width:100%; font-size:13px; min-height:30px; margin:6px 0 10px; }
+.quest-candidates .quest-focused-guide img { display:block; width:100%; margin:5px 0; }
+.quest-candidates .quest-focused-guide [hidden] { display:none; }
+#qc-focus .quest-obj-target { outline:none; background:transparent; padding:0; }
+#qc-focus :is(.quest-obj-text,.quest-obj-type,.quest-obj-actions,.quest-obj-actions *, .qg-rich,.qg-rich p,.row,button),
+.quest-card-body > .row { font-size:13px; }
+#qc-focus .quest-obj-text { line-height:1.55; }
+#qc-focus .quest-obj-content { width:100%; }
 .quest-point-focus .quest-obj { margin: 0; }
 .quest-focused-guide { margin-top: 6px; }
 .quest-dialogue > summary { cursor: pointer; }

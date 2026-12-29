@@ -46,7 +46,7 @@ export async function prepareScene(id, offline, signal, report) {
     signal.throwIfAborted();
     if(canvas.getContext('webgl2').isContextLost()) throw Error('显存不足，请重试');
     Object.assign(canvas.dataset,{total:sectors.length,loaded:sectors.length,cached,ready:'1'});
-    return {id,model,canvas,ground,persisted,bounds:data.bounds,dispose:()=>model.destroy()};
+    return {id,model,canvas,ground,persisted,sectors,bounds:data.bounds,dispose:()=>model.destroy()};
   } catch(error) {
     model.destroy();
     throw error;

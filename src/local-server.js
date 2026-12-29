@@ -53,12 +53,14 @@ function clampPort(v, def = DEFAULT_PORT) {
 }
 
 /** 本机内网 IPv4（设置页要告诉朋友"填这个地址"）。可能是空数组：只有回环网卡的环境 */
-function lanAddresses() {
+function lanAddresses() { return interfaces().map(i=>i.address); }
+function interfaces() {
   const out = [];
   try {
-    for (const list of Object.values(os.networkInterfaces())) {
+    for (const [name,list] of Object.entries(os.networkInterfaces())) {
       for (const ni of list || []) {
-        if (ni && ni.family === 'IPv4' && !ni.internal) out.push(ni.address);
+        if (ni && (ni.family === 'IPv4' || ni.family === 4) && !ni.internal &&
+            !/^(?:127\.|0\.|169\.254\.)/.test(ni.address)) out.push({name,address:ni.address});
       }
     }
   } catch {}
@@ -80,6 +82,7 @@ function errText(e, wantPort) {
 
 /** 供 IPC 用的状态快照（纯数据，不含函数/服务端对象） */
 function state() {
+  const adapters=interfaces();
   const running = !!srv;
   let health = null;
   if (running) {
@@ -88,7 +91,8 @@ function state() {
   return {
     running,
     port,
-    lan: lanAddresses(),
+    interfaces: adapters,
+    lan: adapters.map(i=>i.address),
     maxConnPerIp: (running && srv.cfg && srv.cfg.maxConnPerIp) || DEFAULT_MAX_CONN_PER_IP,
     error: lastError || loadError,
     uptime: health ? health.uptime : 0,

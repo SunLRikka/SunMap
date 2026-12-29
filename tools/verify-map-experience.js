@@ -158,7 +158,14 @@ async function run() {
     assert.ok(await ev(`(async()=>{
       const task=__quest.dump.tasks.find(t=>t.name==='急诊室的故事');
       const spot=task.objectives[0].spots.find(p=>p.atlasDelta);
-      const {aligned,offsetKey}=await import('app://renderer/common/atlas-offset.js');
+      const {aligned,offsetKey,checkAtlasSectors}=await import('app://renderer/common/atlas-offset.js');
+      // 合成三角形的区块清单与真实街区不匹配。先验证停用，再模拟切回所记录的版本。
+      if (aligned(spot.map,spot)!==spot) return false;
+      v.onQuestClick(task,spot);
+      if (!el('#info-card .atlas-adjust').textContent.includes('待复核')) return false;
+      el('#info-close').click();
+      const {sector,sha256}=spot.atlasDelta.source;
+      checkAtlasSectors(spot.map,[{id:sector,sha256}]);
       const initial=aligned(spot.map,spot), key=offsetKey(spot.map,spot);
       v.onQuestClick(task,spot);
       const panel=el('#info-card .atlas-adjust');

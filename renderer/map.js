@@ -1,7 +1,7 @@
 import { mixedReview } from './common/mixed-review.js';
 import { teamLayers, teamSection } from './common/team-layers.js';
 import { carryTile, closeCarryPopup } from './common/carry-grid.js';
-import { compactCarryGroup, carryPreview, carryHelpContext, carryHelp, carryAssistChoices, carryShortage, personalCarryStatus, keyNeededBy, carriedCount, setCarriedCount, carrySatisfied, setCarryOnly, keyFleaHint, carryTaskLabel, carryFleaLabel } from './common/quest-carry-view.js';
+import { compactCarryGroup, carryPreview, carryHelpContext, carryHelp, carryAssistChoices, carryShortage, personalCarryStatus, keyNeededBy, carriedCount, setCarriedCount, carrySatisfied, selectedCarry, hasKeyChoice, teamEntrance, setCarryOnly, keyFleaHint, carryTaskLabel, carryFleaLabel } from './common/quest-carry-view.js';
 import { updateRaidClock } from './common/raid-clock.js';
 import { jsonTransfer } from './common/json-transfer.mjs';
 import { roomQuestRenderSignature, questListRenderSignature, rememberObjectiveGroups } from './common/quest-render-state.js';
@@ -21,6 +21,7 @@ import { MapView, MARKER_GROUPS, makeProjection, isNewLocation, rightPinSignatur
 import { bindSettingsPreview } from './common/settings-preview.js';
 import { participationState, optionalObjective, requiredMaps, questNumbers, roomQuestNumbers, roomQuestNumberQuery, compactObjectiveModel, questLocationGroups, questPanelWidth, filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, formatBringKeys, peerQuestIndex, checkedCountByMap as questCountsByMap } from './common/quest-filter.js';
 import { peersSignature, peerInitial, sortPeers, peerLabel, roomHint as roomHintFor, pruneRoomToOnline } from './common/room.js';
+import { inviteText, parseInvite, diagnose, memberSharing } from './common/room-setup.js';
 import { mountToolbar, renderRoster } from './common/map-controls.js';
 let paintToolbar;
 import { editMapGuide } from './common/guide-editor.js';
@@ -29,11 +30,11 @@ import { floorLabel, currentFloor } from './common/floor-names.js';
 import { planRoute, extractForFaction, quickObjective } from './common/route-planner.js';
 import { isRoutePoint } from './common/route-planner-contract.js';
 import { bindEntrancePicker, withEntrance } from './common/route-entrance.js';
-import { attachEntrances, carriedKeys, entranceState } from './common/door-anchors.js';
+import { attachEntrances } from './common/door-anchors.js';
 import { routeMode } from './common/route-direction.js';
 import { bindLegendNavigation, fixedLegendGroup, markerKey, markerName } from './common/legend-navigation.js';
 import { DOLL_CATEGORIES, taskSpawnKey } from './common/fieldfix-contract.js';
-import { orderGuideSpots, indexGuidePoints, mountGuidePoints, compactPointButtons } from './common/quest-guide-points.js';
+import { orderGuideSpots, indexGuidePoints, mountGuidePoints, compactPointButtons, candidatePoints, candidatePicker, mountCandidates } from './common/quest-guide-points.js';
 import { buildKeyMenu, nearestTaskGuide, spawnJump } from './common/wiki-guides.js';
 import { tasksForMode, mapBringList } from './common/quest-filter.js';
 import { markerPin } from './common/label-grid.js';
@@ -134,7 +135,7 @@ const state = {
 // 每张地图各自记住缩放倍率：切回哪张图就用那张图上次的倍率（见 common/map-scale-store.js）。
 // 只给主窗口 —— 雷达的缩放由半径决定，切图后由 minimap.js#centerOnMap 重设。
 import { updateProgress } from './common/update-progress.js';
-import { mountAlignment, selectAtlasMarker, attachTaskDeltas, aligned, routeTarget } from './common/atlas-offset.js';
+import { mountAlignment, selectAtlasMarker, attachTaskDeltas, activeDelta, aligned, routeTarget } from './common/atlas-offset.js';
 import { atlasId } from './common/atlas-math.js';
 import { atlasMode } from './common/atlas-mode.js';
 import { ringDistances, batchScales } from './common/map-tools.js';
@@ -155,7 +156,10 @@ view.onRightPinChange = (pin) => {
 const atlas = atlasMode(view, () => state.cfg || {}, () => {
   syncRenderModeSwitch();
   // 3D 挂载晚于模式回调，等同步装配结束再按新场景刷新目标。
-  queueMicrotask(refreshAlignedRoute);
+  queueMicrotask(() => {
+    refreshAlignedRoute();
+    refreshQuestCardForMap(true);
+  });
 }, renderLegend, renderFloorPicker, () => state.maps);
 
 function refreshAlignedRoute() {
@@ -1669,6 +1673,8 @@ function openSettings() {
   renderHideoutLevels();
   // 房间（联机）
   const r = (c.room || {});
+  $('#set-room-invite').value = '';
+  $('#invite-preview').textContent = '';
   $('#set-room-enabled').checked = !!r.enabled;
   $('#set-room-url').value = r.url || '';
   $('#set-room-port').value = r.port || 8787;
@@ -1901,8 +1907,10 @@ function renderRoomStatus(room) {
     label.className = `room-state ${cls}`;
     if (room && room.error && st === 'error') label.textContent = `连接失败：${room.error}`;
   }
-  renderRoster($('#room-roster'), room, id => api.roomRoute('transfer', id));
   applyRoomHint(room);
+  renderRoster($('#room-roster'), room, id => api.roomRoute('transfer', id),
+    member => memberSharing(room,member,state.cfg || {},currentMapId()));
+  paintRoomChecks(room);
   if ($('#settings-dialog').open) renderRoomColors();
 }
 
@@ -2093,6 +2101,9 @@ function applyControlNow(sel) {
   const field = fieldOf(sel);
   const el = $(sel);
   if (!field || !el) return null;
+  // 预览邀请期间，失焦也不能把新口令或地址提交到原来的连接。
+  if (/^#set-room-(url|port|id|pass|nick)$/.test(sel) &&
+      (creatingRoom || $('#set-room-invite').value.trim())) return null;
   const value = readLiveValue(field, el);
   if (el.type === 'number' && field.kind === 'int') el.value = value;
   if (value && (sel === '#set-logs' || sel === '#set-shots')) {
@@ -3912,7 +3923,7 @@ async function openLibraryMapDetail(target) {
   showInfoCard(marker);
 }
 
-function showQuestCard(item, zone) {
+function showQuestCard(item, zone, rebuild = false) {
   const card = $('#info-card');
   view.clearSwitchLink();
   const task = quest.dump && quest.dump.tasks.find((t) => t.id === item.id);
@@ -3923,7 +3934,16 @@ function showQuestCard(item, zone) {
   if (zone && ((zone.map && zone.map !== mapId) || !Number.isFinite(zone.x) || !Number.isFinite(zone.z))) zone = null;
   // 地图区域和刷新点通常是原始引用，图层重建后的点位也可回查到唯一目标。
   const kind = item.spots?.includes(zone) ? '刷新点' : item.zones?.includes(zone) ? '区域' : null;
-  const hit = zone && resolveQuestPoint(questObjectiveModel(task, mapId), mapId, zone, kind);
+  const model = questObjectiveModel(task, mapId);
+  if (!zone) {
+    const groups = model.entries.map(e => candidatePoints(e, mapId)).filter(group => group.length);
+    if (groups.length === 1) zone = groups[0][0];
+  }
+  const hit = zone && resolveQuestPoint(model, mapId, zone, kind);
+  const choices = candidatePoints(hit?.entry, mapId);
+  const candidates = choices.includes(hit?.point) ? choices : null;
+  if (!rebuild && candidates && !card.classList.contains('hidden') && card.dataset.taskId === task.id &&
+      card.querySelector('#qc-focus .quest-candidates')?.selectPoint(hit.point)) return;
   if (hit) zone = hit.point;
   selectAtlasMarker(view,here && zone && {...zone,group:'quest:focus'});
   const obj = hit?.entry.objective || null;
@@ -3934,15 +3954,16 @@ function showQuestCard(item, zone) {
   const traderLabel = traderDisplayName(trader, state.cfg?.communityNames !== false);
   const traderNickname = state.cfg?.communityNames !== false && trader?.nickname && trader.nickname !== traderLabel ? ` · ${trader.nickname}` : '';
   rows.push(`<div class="row">${escapeHtml(traderLabel ? traderLabel + traderNickname : '未知商人')}${lvText}${task.stage ? ` · 前置链 ${task.stage}` : ''}${task.kappa ? ' · <b>Kappa</b>' : ''}${task.lightkeeper ? ' · <b>灯塔</b>' : ''}</div>`);
-  if (zone) {
-    const y = Number.isFinite(zone.y) ? zone.y : 0;
-    const floor = zone.top != null && zone.bottom != null ? ` · 高度 ${zone.bottom.toFixed(1)}~${zone.top.toFixed(1)}m` : '';
-    rows.push(`<div class="row">坐标: ${zone.x.toFixed(1)}, ${y.toFixed(1)}, ${zone.z.toFixed(1)}${floor}</div>`);
+  if (zone && !candidates) {
+    const pos = here && view.scene ? aligned(mapId, zone) : zone;
+    const y = Number.isFinite(pos.y) ? pos.y : 0;
+    const floor = pos.top != null && pos.bottom != null ? ` · 高度 ${pos.bottom.toFixed(1)}~${pos.top.toFixed(1)}m` : '';
+    rows.push(`<div class="row">坐标: ${pos.x.toFixed(1)}, ${y.toFixed(1)}, ${pos.z.toFixed(1)}${floor}</div>`);
     if (!here) rows.push('<div class="row">所在地图 · ' + escapeHtml(mapNameOf(mapId)) + '</div>');
     const me = here && view.player;
-    if (me) rows.push(`<div class="row">距你: ${Math.hypot(zone.x - me.x, zone.z - me.z).toFixed(0)} 米</div>`);
+    if (me) rows.push(`<div class="row">距你: ${Math.hypot(pos.x - me.x, pos.z - me.z).toFixed(0)} 米</div>`);
   }
-  if (obj && obj.item) rows.push(`<div class="row">任务物品: ${questItemLink(obj.item)}</div>`);
+  if (!candidates && obj && obj.item) rows.push(`<div class="row">任务物品: ${questItemLink(obj.item)}</div>`);
   const keys = [];
   for (const grp of obj?.requiredKeys || []) if (grp?.length) {
     keys.push((grp.length > 1 ? '任选一把 · ' : '') + grp.map(k => questItemLink(k)).join(' / '));
@@ -3981,10 +4002,10 @@ function showQuestCard(item, zone) {
   card.classList.remove('hidden');
 
   if (trader?.slug) card.querySelector('.quest-identity').prepend(traderPortrait(trader));
-  if (here && zone?.deltaKey && view.scene) {
+  if (!candidates && here && zone?.deltaKey && view.scene) {
     mountAlignment(card.querySelector('.quest-card-body'), view, zone, refreshAlignedRoute);
   }
-  const pointGuide = here && nearestTaskGuide(state.detail?.wikiGuides, task.id, zone);
+  const pointGuide = !candidates && here && nearestTaskGuide(state.detail?.wikiGuides, task.id, zone);
   if (pointGuide) {
     appendWikiDetails(card.querySelector('.quest-card-body') || card, pointGuide, url => api.openExternal(url), openReferenceImage, openQuestCatalogItem);
     const details = card.querySelector('.wiki-details');
@@ -3998,7 +4019,7 @@ function showQuestCard(item, zone) {
       section.parentElement.hidden = itemLinks.length > 0 && itemLinks.every(link => coveredItems.has(link.dataset.item));
     }
   } });
-  const focus = hit ? { index: hit.entry.index, mapId, point: zone,
+  const focus = hit ? { index: hit.entry.index, mapId, point: zone, candidates,
     container: card.querySelector('#qc-focus') } : null;
   if (focus) {
     // 点位重点文字和图片完整占据元数据下的首个区块，库存紧随其后。
@@ -4025,7 +4046,12 @@ function showQuestCard(item, zone) {
   // 攻略快照是后台预取的：点开时若还没到位，加载完再补一次渲染（卡片仍停在这个任务上才补）
   if (!quest.guides) {
     ensureGuideData().then(() => {
-      if (inventoryPanel.isConnected && !card.classList.contains('hidden')) showQuestCard(item, zone);
+      if (inventoryPanel.isConnected && !card.classList.contains('hidden')) {
+        const top = card.querySelector('.quest-card-body')?.scrollTop;
+        card.querySelector('.quest-candidates')?.remove();
+        showQuestCard(item, card.questZone);
+        if (top) card.querySelector('.quest-card-body').scrollTop = top;
+      }
     });
   }
   card.querySelector('#qc-check').addEventListener('click', () => {
@@ -4249,23 +4275,119 @@ bindLiveSettings();
 // ---------------------------------------------------------------------------
 // 房间（联机）
 // ---------------------------------------------------------------------------
+let creatingRoom=false, localStatus, roomProbe, roomProbeToken=0;
+function paintRoomChecks(room=state.room) {
+  const box=$('#room-diagnostics');
+  const cfg=roomFormPatch();
+  const active=cfg.url===state.cfg?.room?.url && cfg.port===state.cfg.room.port &&
+    cfg.roomId===state.cfg.room.roomId && cfg.pass===state.cfg.room.pass;
+  const online=active && room?.status==='online';
+  $('#room-copy').disabled=!(online && localStatus?.running && cfg.port===localStatus.port &&
+    cfg.url==='127.0.0.1' && inviteText($('#set-room-adapter').value,cfg.port,cfg.roomId));
+  const rows=diagnose(roomProbe,room,active,!!cfg.roomId);
+  if (creatingRoom) rows.unshift(['本机服务',localStatus?.running?'监听端口 '+localStatus.port:localStatus?.error || '待启动']);
+  box.hidden=!roomProbe && !creatingRoom && (!room || room.status==='off');
+  const signature=JSON.stringify(rows);
+  if (box.dataset.signature===signature) return;
+  box.dataset.signature=signature;
+  box.replaceChildren(...rows.map(([title,message])=>{
+    const line=document.createElement('li');
+    line.textContent=title+' · '+message;
+    return line;
+  }));
+}
+function roomEntry(create) {
+  creatingRoom=create;
+  roomProbe=null;
+  roomProbeToken++;
+  $('#room-join-mode').setAttribute('aria-pressed',String(!create));
+  $('#room-create-mode').setAttribute('aria-pressed',String(create));
+  for (const id of ['room-host-field','room-port-field','room-connect','room-invite-join','room-test'])
+    $('#'+id).hidden=create;
+  $('#room-invite-create').hidden=$('#room-create').hidden=!create;
+  if (create) {
+    $('#set-room-invite').value='';
+    $('#invite-preview').textContent='';
+    refreshServerStatus();
+  }
+  paintRoomChecks();
+}
+$('#room-join-mode').onclick=()=>roomEntry(false);
+$('#room-create-mode').onclick=()=>roomEntry(true);
+$('#set-room-adapter').onchange=()=>paintRoomChecks();
+$('#room-copy').onclick=async () => {
+  paintRoomChecks();
+  const cfg=roomFormPatch();
+  const invite=inviteText($('#set-room-adapter').value,cfg.port,cfg.roomId);
+  if (!invite || $('#room-copy').disabled) return;
+  try {
+    await navigator.clipboard.writeText(invite);
+    setRoomHint('邀请已复制，未附口令','room-hint ok');
+  } catch { setRoomHint(invite,'room-hint',30000); }
+};
+$('#set-room-invite').oninput=event=>{
+  const text=event.target.value.trim(), invite=parseInvite(text);
+  $('#invite-preview').textContent=invite ? '请核对 '+invite.url+':'+invite.port+' · 房间 '+invite.roomId+'，如有口令请另填。'
+    : text ? '邀请格式不正确，请粘贴完整邀请或清空后手动填写。' : '';
+  if (invite) {
+    $('#set-room-url').value=invite.url;
+    $('#set-room-port').value=invite.port;
+    $('#set-room-id').value=invite.roomId;
+    $('#set-room-pass').value='';
+  }
+  roomProbe=null;
+  roomProbeToken++;
+  paintRoomChecks();
+};
+for (const id of ['url','port','id','pass']) $('#set-room-'+id).addEventListener('input',()=>{
+  roomProbe=null;
+  roomProbeToken++;
+  paintRoomChecks();
+});
 $('#room-test').addEventListener('click', async () => {
   const cfg = roomFormPatch();
+  if (!cfg.url) return setRoomHint('请先填写服务器地址','room-hint bad');
+  const token=++roomProbeToken;
   setRoomHint('正在探测服务端…', 'room-hint');
-  const res = await api.roomTest({ url: cfg.url, port: cfg.port });
-  if (res && res.ok && res.protoOk) {
-    setRoomHint(`连接成功：服务端 v${res.ver}，单房间上限 ${res.maxRoomPeers} 人`, 'room-hint ok', 20000);
+  const res = await api.roomTest({ url: cfg.url, port: cfg.port }).catch(e=>({ok:false,error:e.message}));
+  if (token!==roomProbeToken) return;
+  roomProbe=res;
+  paintRoomChecks();
+  if (res?.ok && res.protoOk && res.serviceOk!==false) {
+    setRoomHint(`服务可用 · v${res.ver} · 单房间上限 ${res.maxRoomPeers} 人，加入后检查握手`, 'room-hint ok', 20000);
   } else {
-    setRoomHint(`失败：${(res && res.error) || '未知错误'}`, 'room-hint bad', 20000);
+    setRoomHint(res?.error || '服务身份不符', 'room-hint bad', 20000);
   }
 });
 
+$('#room-create').onclick=async event=>{
+  const button=event.currentTarget;
+  if (!$('#set-room-id').value.trim()) return setRoomHint('请填写房间号','room-hint bad');
+  button.disabled=true;
+  try {
+    const res=await api.serverStart({port:Number($('#set-server-port').value)});
+    renderServerState(res.state);
+    if (!res.ok || !res.state.running) return setRoomHint(res.error || '本机服务启动失败','room-hint bad');
+    if (!creatingRoom) return;
+    $('#set-room-url').value='127.0.0.1';
+    $('#set-room-port').value=res.state.port;
+    await joinRoom();
+  } catch (e) { setRoomHint(e.message,'room-hint bad'); }
+  finally { button.disabled=false; }
+};
 $('#room-connect').addEventListener('click', async () => {
+  const text=$('#set-room-invite').value.trim();
+  if (text && !parseInvite(text)) return setRoomHint('请检查邀请格式或清空邀请','room-hint bad');
+  try { await joinRoom(); } catch(e) { setRoomHint(e.message,'room-hint bad'); }
+});
+async function joinRoom() {
   const patch = roomFormPatch();
   if (!patch.url || !patch.roomId) {
     setRoomHint('至少要填「服务器地址」和「房间号」', 'room-hint bad', 20000);
     return;
   }
+  $('#set-room-invite').value='';
+  $('#invite-preview').textContent='';
   patch.enabled = true;
   $('#set-room-enabled').checked = true;
   state.cfg = { ...state.cfg, room: { ...(state.cfg.room || {}), ...patch } };
@@ -4277,7 +4399,7 @@ $('#room-connect').addEventListener('click', async () => {
   if (snap) state.room = snap;
   state.roomHintManual = null;
   renderRoomStatus(state.room);
-});
+}
 
 $('#room-disconnect').addEventListener('click', async () => {
   $('#set-room-enabled').checked = false;
@@ -4315,6 +4437,18 @@ function fmtUptime(sec) {
 function renderServerState(st) {
   const box = $('#server-state');
   if (!box) return;
+  localStatus=st;
+  const select=$('#set-room-adapter');
+  const options=st?.interfaces || (st?.lan || []).map(address=>({address,name:'本机网卡'}));
+  const signature=JSON.stringify(options);
+  if (select && select.dataset.list!==signature) {
+    const before=select.value;
+    select.dataset.list=signature;
+    select.replaceChildren(...options.map(o=>new Option(o.name+' · '+o.address,o.address)));
+    if (options.length!==1) select.prepend(new Option(options.length?'请选择要分享的网卡':'未找到可分享地址',''));
+    select.value=options.some(o=>o.address===before)?before:options.length===1?options[0].address:'';
+  }
+  if (select) paintRoomChecks();
   const addr = $('#server-addr');
   const log = $('#server-log');
   if (!st || !st.running) {
@@ -8662,6 +8796,29 @@ function wireGuideContent(card, task, mapId, guide, focus = null) {
   const indexed = new Map();
   for (const rich of card.querySelectorAll('.qg-guide')) {
     for (const [block, hit] of indexGuidePoints(rich, model)) indexed.set(block, hit);
+  }
+  if (focus?.candidates) {
+    const entry = model.entries.find(e => e.index === focus.index);
+    mountCandidates(card, focus, indexed, {
+      locate: p => navigateQuestObjective(mapId, p, task, entry, true),
+      select(p, coords, adjust) {
+        const here = mapId === currentMapId();
+        selectAtlasMarker(view, here && { ...p, group:'quest:focus' });
+        const update = () => {
+          const pos = here && view.scene ? aligned(mapId, p) : p;
+          const label = activeDelta(p)?.precision === 'landmark' ? '地标定位' :
+            activeDelta(p)?.precision === 'item' ? '物品定位' : '';
+          const text = [pos.x, pos.y, pos.z].map(x => Number.isFinite(x) ? x.toFixed(1) : '—').join(', ');
+          coords.textContent = [here ? '' : mapNameOf(mapId), here && view.scene ? label : '', text].filter(Boolean).join(' · ');
+          coords.title = 'X、Y（高度）、Z · ' + (pos === p ? '原始坐标' : '3D 校正坐标');
+        };
+        update();
+        if (here && view.scene) mountAlignment(adjust, view, p, () => { update(); refreshAlignedRoute(); });
+      },
+    });
+  }
+  for (const rich of card.querySelectorAll('.qg-guide')) {
+    if (focus?.candidates && !rich.children.length) { rich.remove(); continue; }
     let focusedGuide = null;
     if (focus) {
       focusedGuide = document.createElement('div');
@@ -8681,7 +8838,7 @@ function wireGuideContent(card, task, mapId, guide, focus = null) {
     if (img.classList.contains('qg-reward-icon') || img.classList.contains('qg-demand-icon')) img.addEventListener('error', () => { img.hidden = true; });
     else wireLightboxImage(img, openReferenceImage, img.alt || '任务攻略配图');
   }
-  mountGuidePoints(card, model, indexed, focus,
+  if (!focus?.candidates) mountGuidePoints(card, model, indexed, focus,
     (map, point) => inspectQuestPoint(task, point), mapNameOf,
     point => navigateQuestObjective(point.map, point, task, model.entries.find(e => e.index === focus.index), true));
   const seenGuideHeadings = new WeakMap();
@@ -9142,7 +9299,9 @@ function remainingRouteTaskPoints(mapId, selfOnly = false) {
         spawnKey, taskId: task.id, objectiveId: objective?.id, mapId, isSpawn, peerOnly: !owners.includes(self),
         images, imageUrl: images[0] || null };
       if (stop.entrancePoint?.source === 'auto-lock') {
-        stop.entrancePoint = entranceState(stop.entrancePoint, keys ||= carriedKeys(quest.carried));
+        stop.entrancePoint = teamEntrance(stop.entrancePoint, keys ||= selectedCarry(state.room, mapId, members, quest.carried), peerNameOf);
+        const companions = stop.entrancePoint.companions;
+        if (companions?.length) stop.label += ' · ' + companions.join('、') + ' 可开门，需同行';
       }
       points.set(spawnKey, stop.entrancePoint?.locked ? withEntrance(stop) : stop);
     };
@@ -10277,9 +10436,9 @@ function applyPendingQuestTarget() {
   if (view.questFocus) view.clearQuestFocus();
   selectedQuestTarget = { taskId: task?.id, index: entry?.index, mapId, point, key: questLocationKey(mapId, point, task, entry) };
   if (point) {
-    const floor = view.questFloorSelection?.(point);
-    if (floor) { pickFloor(floor); syncFloorPicker(); }
     const destination = view.scene ? aligned(mapId,point) : point;
+    const floor = view.questFloorSelection?.(destination);
+    if (floor) { pickFloor(floor); syncFloorPicker(); }
     focusWorld(destination.x, destination.z);
     view.setQuestFocus({ ...point, label: entry?.objective.text || task?.name || '任务目标' });
   }
@@ -10327,7 +10486,7 @@ function revealQuestGuide(task, entry, mapId, point = null) {
   const closed = card.dataset.taskId !== task.id || card.classList.contains('hidden');
   if (point && (closed || card.questZone !== point)) return inspectQuestPoint(task, point);
   if (closed) showQuestCard({ id: task.id }, null);
-  if (point && card.querySelector('.quest-point-nav')?.selectPoint(point)) return;
+  if (point && (card.querySelector('#qc-focus .quest-candidates')?.selectPoint(point) || card.querySelector('.quest-point-nav')?.selectPoint(point))) return;
   for (const node of card.querySelectorAll('.quest-guide-target')) node.classList.remove('quest-guide-target');
   const blocks = [...card.querySelectorAll('[data-objective-index]')].filter(node =>
     node.closest('.quest-guide-map-group') || node.closest('.quest-focused-guide'));
@@ -10363,7 +10522,10 @@ function revealQuestGuide(task, entry, mapId, point = null) {
 function refreshQuestCardForMap(preserveLocation = false) {
   const card = $('#info-card');
   if (!card || card.classList.contains('hidden') || !card.querySelector('.quest-objectives')) return;
-  showQuestCard({ id: card.dataset.taskId }, preserveLocation ? card.questZone : null);
+  const scroll = card.querySelector('.quest-card-body')?.scrollTop;
+  showQuestCard({ id: card.dataset.taskId, previewMap: preserveLocation && card.questZone?.map },
+    preserveLocation ? card.questZone : null, true);
+  if (preserveLocation && scroll) card.querySelector('.quest-card-body')?.scrollTo(0, scroll);
 }
 
 /** 侧栏和地图卡片共用的目标面板。当前未完成目标直显，其余地图及已完成目标折叠。 */
@@ -10555,6 +10717,13 @@ function questObjectives(task, mapId, focus = null) {
     }
     if (complete(entry) || (peerMask || quest.hiddenObjectives).has(o.id)) line.classList.add('obj-hidden');
     container.appendChild(line);
+    if (preferredPoint && focus?.candidates) return;
+    const choices = candidatePoints(entry,groupMap);
+    if (choices.length && choices.length===targets.length) {
+      candidatePicker(content,choices,choices[0],p=>inspectQuestPoint(task,p),
+        p=>navigateQuestObjective(groupMap,p,task,entry,true));
+      return;
+    }
     if (targets.length > 1) {
       const points = document.createElement('div');
       points.className = 'quest-obj-points';
@@ -10698,6 +10867,12 @@ function questObjectives(task, mapId, focus = null) {
           navigateQuestObjective(map.id, null, task, entry);
         });
         group.appendChild(go);
+      }
+      const choices=candidatePoints(entry,map.id);
+      if (choices.length && choices.length===points.length) {
+        candidatePicker(group,choices,choices[0],p=>inspectQuestPoint(task,p),
+          p=>navigateQuestObjective(map.id,p,task,entry,true));
+        continue;
       }
       const pointRow = document.createElement('div');
       pointRow.className = 'quest-obj-points';
@@ -11256,11 +11431,11 @@ function carryControl(data, key, mapId, carriedBy, memberId = 'self', required =
       row.append(search, locate);
     }
   }
-  const names = sortPeers(state.room?.peers).filter(p => key.startsWith('k:') && carriedBy.get('peer:' + p.id)?.has(key))
+  const names = sortPeers(state.room?.peers).filter(p => key.startsWith('k:') && hasKeyChoice(carriedBy.get('peer:' + p.id), key))
     .map(p => peerNameOf(p.id));
   if (names.length) {
     const who = document.createElement('span');
-    who.textContent = `${names.join('、')} 已带`;
+    who.textContent = `${names.join('、')} 可开门，需同行`;
     row.append(who);
   }
   return carryTile(row, { ...data, required }, {
@@ -11307,11 +11482,6 @@ function renderQuestCarry() {
     return;
   }
 
-  const signature = [...carriedKeys(quest.carried)].sort().join('|');
-  if (signature !== routeCarrySignature) {
-    routeCarrySignature = signature;
-    if (routeActive) renderTaskRoute();
-  }
   const mapId = currentMapId();
   $('#quest-restore').hidden = !quest.hiddenObjectives.size;
   $('#quest-skip-all').hidden = ![...quest.checked].some(id => quest.tasksById.get(id)?.objectives?.some(
@@ -11323,12 +11493,12 @@ function renderQuestCarry() {
   const scoped = visible.length < members.length;
   const bring = memberCarryForMap(mapId ? quest.dump?.tasks || [] : [], mapId, visible, { itemName: questItemName });
   const helpContext = currentCarryHelp(mapId);
-  const carriedBy = new Map([['self', quest.carried]]);
-  const included = new Set(visible.map(m => m.peerId));
-  for (const peer of state.room?.peers || []) {
-    if (included.has(peer.id) && peer.plan?.map === mapId) {
-      carriedBy.set(`peer:${peer.id}`, new Set(peer.plan.carried));
-    }
+  const carriedBy = selectedCarry(state.room, mapId, visible, quest.carried);
+  const signature = JSON.stringify([mapId,state.room?.leaderId,[...carriedBy].map(([id,set])=>
+    [id,[...set].filter(k=>k.startsWith('k:')).sort()])]);
+  if (signature !== routeCarrySignature) {
+    routeCarrySignature = signature;
+    if (routeActive && !state.leaderRoute) renderTaskRoute();
   }
   const personal = team && personalCarryNote(bring.members.find(m => m.id === 'self'), mapId, carriedBy, helpContext);
   if (!scoped && !bring.keys.length && bring.members.every(member => !member.bring.items.length)) {

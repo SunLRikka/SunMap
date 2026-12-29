@@ -252,6 +252,7 @@ function createRoomServer(opts = {}) {
   function peerPublic(peer) {
     const out = { id: peer.id, nick: peer.nick, map: peer.map || null };
     if (peer.routeCap) out.routeCap = true;
+    if (peer.sharing) out.sharing = peer.sharing;
     if (peer.pos) out.pos = peer.pos;
     if (peer.extracts != null) out.extracts = peer.extracts;
     if (peer.memberColor != null) out.memberColor = peer.memberColor;
@@ -582,6 +583,16 @@ function createRoomServer(opts = {}) {
         return onHideout(peer, m);
       case 'route':
         return onRoute(peer, m);
+      case 'share-status': {
+        const sharing=P.sharingState(m.sharing);
+        if (!sharing) return;
+        peer.sharing=sharing;
+        if (!sharing.position) onNewRaid(peer);
+        if (!sharing.position || !sharing.tasks) withdrawRoute(peer);
+        if (!sharing.tasks && (peer.quests || peer.plan)) onQuests(peer,{ids:[]});
+        broadcast(peer.room,{t:'peer-sharing',id:peer.id,sharing},peer.id);
+        return;
+      }
       case 'quests':
         return onQuests(peer, m);
       case 'callout':

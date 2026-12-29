@@ -1,3 +1,4 @@
+import { checkAtlasSectors } from './atlas-offset.js';
 import { atlasManager } from './atlas-manager.js';
 import { mountScene } from './atlas-scene.js';
 import { atlasId } from './atlas-math.js';
@@ -64,6 +65,7 @@ export function atlasMode(view, cfg, changed, refreshLegend, refreshFloors, maps
     };
     try {
       if (next === '3d') {
+        checkAtlasSectors(view.detail?.id, prepared.sectors);
         view.scene = mountScene(view,prepared,controls,failed);
         view.invalidate();
       } else if (remote) {

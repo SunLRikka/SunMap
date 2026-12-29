@@ -18,7 +18,7 @@ function example(snapshot = data, patch = {}) {
   return { r, original, p:objective.spots[0] };
 }
 
-test('任务校正表仅命中三处截图、手机模板和救护车模型均有记录的点，原始点及 2D 默认结果不变', () => {
+test('任务校正表区分五辆地标和三处手机，车辆旁单独导航，原始点及 2D 默认结果不变', () => {
   const { dump } = require('../scripts/audit-door-anchors').audit();
   const task = dump.tasks.find(t=>t.name==='急诊室的故事');
   const spots = task.objectives[0].spots;
@@ -27,19 +27,23 @@ test('任务校正表仅命中三处截图、手机模板和救护车模型均�
   assert.deepEqual(spots,before);
   const current = task.objectives[0].spots;
   assert.equal(current.length,8);
-  assert.equal(current.filter(p=>p.atlasDelta).length,3);
+  assert.equal(current.filter(p=>p.atlasDelta?.precision==='item').length,3);
+  assert.equal(current.filter(p=>p.atlasDelta?.precision==='landmark').length,5);
   const raw = require('../data/quests-dump.json').tasks.find(t=>t.id===task.id).objectives[0];
   for (const p of current) {
     assert.equal(routeTarget(p.map,p,false),p);
-    const q = routeTarget(p.map,p,true);
+    const q = aligned(p.map,p);
+    const stop=routeTarget(p.map,p,true);
+    assert.deepEqual({x:stop.x,y:stop.y,z:stop.z},p.atlasDelta.approach);
     if (!p.atlasDelta) { assert.equal(q,p); continue; }
     const { original, source } = p.atlasDelta;
-    assert.deepEqual(q.original,original);
+    assert.deepEqual(stop.original,original);
     assert.equal(q.deltaKey,p.deltaKey);
     assert.equal(source.item,raw.item);
     assert.equal(source.shots.length,2);
     for (const shot of source.shots) assert.ok(fs.existsSync(path.join(__dirname,'../data/task-shots',shot)));
-    assert.ok(raw.spots.some(r=>['x','y','z'].every(k=>Math.abs(r[k]-q[k])<.01)));
+    if (p.atlasDelta.precision==='item') assert.ok(raw.spots.some(r=>['x','y','z'].every(k=>Math.abs(r[k]-q[k])<.01)));
+    else assert.equal(source.group,undefined);
     assert.ok(q.x>=source.box[0] && q.x<=source.box[3] && q.z>=source.box[2] && q.z<=source.box[5]);
     assert.ok(Math.hypot(q.x-source.car.x,q.z-source.car.z)<3);
     assert.equal(aligned('other',p),p);
@@ -98,4 +102,13 @@ test('实际同层匹配保留 SPT 场景组件和门朝向，普通锁的坐标
   const entry=matchEntrance(detail,entranceCandidates(detail,doors[detail.id]),row.objective,point);
   assert.deepEqual(routingPoint({...point,entrancePoint:entry}).entrancePoint.portal,row.entrance.portal);
   assert.ok(doors[detail.id].some(d=>d.componentId===entry.portal.componentId && d.level===entry.portal.level && d.yaw===entry.portal.yaw));
+});
+
+test('同目标重叠点按 markerId 独立校正，不让手调跨点生效',()=>{
+  const r=data.records[0];
+  const o={id:r.objectiveId,spots:[r.markerId,'second'].map(markerId=>({...r.original,map:r.map,markerId}))};
+  attachTaskDeltas([{id:r.taskId,objectives:[o]}],data);
+  assert.equal(o.spots[0].atlasDelta,r);
+  assert.equal(o.spots[1].atlasDelta,null);
+  assert.notEqual(...o.spots.map(p=>offsetKey(p.map,p)));
 });

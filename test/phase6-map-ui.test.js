@@ -193,7 +193,7 @@ test('统一入口装载仓库模块、样式和面板；房间名在全楼层�
 // This exercises button handlers and map selection instead of checking only source patterns.
 function objectiveDom() {
   class Element {
-    constructor(tag) { this.tagName = tag; this.children = []; this.dataset = {}; this.attributes = {}; this.className = ''; this.text = ''; this.handlers = {}; this.style = {}; }
+    constructor(tag) { this.tagName = tag; this.children = []; this.dataset = {}; this.attributes = {}; this.className = ''; this.text = ''; this.handlers = {}; this.style = { setProperty(k,v) { this[k]=v; } }; }
     get ownerDocument() { return doc; }
     get parentElement() { return this.parent; }
     getBoundingClientRect() { return this.rect || { top: 0, bottom: 0 }; }
@@ -905,7 +905,7 @@ test('大地图用本局可撤点更新雷达路线，未知时回退阵营，�
   assert.equal(payloads.at(-1), null);
 });
 
-test('急诊室的故事按攻略八个唯一标记排序，折叠与展开后保持各自坐标', async () => {
+test('急诊室的故事按攻略八个唯一标记排序，共用定位按钮且完整显示', async () => {
   const { audit } = require('../tools/audit-quest-points');
   const id = '64f3176921045e77405d63b5';
   const { report } = audit();
@@ -922,19 +922,14 @@ test('急诊室的故事按攻略八个唯一标记排序，折叠与展开后�
   state.map = spots[0].map;
   for (const count of [4, 8]) {
     const panel = ctx.questObjectives({ ...task, objectives: [{ ...task.objectives[0], spots: spots.slice(0, count) }] }, state.map);
-    const visible = () => panel.querySelectorAll('.quest-obj-point').filter(p => !p.hidden);
-    assert.equal(visible().length, count === 4 ? 4 : 3);
-    const toggle = panel.querySelector('.quest-point-toggle');
-    if (count === 4) assert.equal(toggle, null);
-    else {
-      assert.equal(toggle.textContent, '+5 展开');
-      toggle.click();
-      assert.equal(visible().length, 8);
-      visible()[7].locate.click();
-      assert.deepEqual(calls.at(-1), ['focus', spots[7].x, spots[7].z]);
-      toggle.click();
-      assert.equal(visible().length, 3);
-    }
+    const list=panel.querySelector('.quest-obj-list');
+    const visible = () => list.querySelectorAll('.quest-obj-point').filter(p => !p.hidden);
+    assert.equal(visible().length,count);
+    assert.equal(panel.querySelector('.quest-point-toggle'),null);
+    assert.equal(list.querySelectorAll('.quest-locate').length,1);
+    assert.equal(visible().at(-1).textContent,String(count));
+    list.querySelector('.quest-locate').click();
+    assert.deepEqual(calls.at(-1), ['focus', spots[0].x, spots[0].z]);
   }
 });
 

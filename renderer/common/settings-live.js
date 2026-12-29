@@ -213,6 +213,7 @@ export const LIVE_ACTIONS = [
   '#set-route-toggle-capture', '#set-route-complete-capture', '#set-route-exit-only-capture',
   '#settings-about', '#price-clear', '#price-search', '#price-filter', '#price-mode', '#price-plan', '#price-plan-name', '#price-copy', '#price-delete', '#price-add', '#price-value', '#price-save', '#show-trader',
   '#settings-player-status', '#settings-hideout-scan', '#settings-hideout-reset', '#settings-close',
+  '#room-join-mode', '#room-create-mode', '#set-room-adapter', '#set-room-invite', '#room-copy', '#room-create',
   '#room-test', '#room-connect', '#room-disconnect',
   // 成员颜色与动态队友列表共用 map.js 的校验和即时预览。
   '#set-member-color', '#set-member-color-reset',

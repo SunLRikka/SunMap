@@ -60,43 +60,51 @@ async function run() {
     console.log('PASS 新任务三处图文、圣诞晚餐暂用资料与六把符号钥匙分组');
     await ready('all(".quest-mark-layer .quest-spot").length === 8', '地图应绘制八个点');
     await ev('all(".quest-mark-layer .quest-spot")[1].dispatchEvent(new MouseEvent("click",{bubbles:true}))');
-    await ready('all(".quest-point-strip button").length === 8', '导航栏应有八个点');
-    assert.equal(await ev('all(".quest-point-section").length'), 8);
-    assert.equal(await ev('all("#qc-focus .quest-obj-point:not([hidden])").length'), 3);
-    assert.equal(await ev('el(".quest-point-strip [aria-pressed=true]").textContent'), '点位 2');
-    await ev('el("#qc-focus .quest-point-toggle").click()');
-    assert.equal(await ev('all("#qc-focus .quest-obj-point:not([hidden])").length'), 8);
-    await ev('window.cameraBefore=JSON.stringify(__view.view);all("#qc-focus .quest-obj-point")[6].click()');
-    const aligned = n => `(() => {
-      const section = el('.quest-point-section[data-point-index="${n}"]');
-      return section.open && Math.abs(section.getBoundingClientRect().top - el('.quest-card-body').getBoundingClientRect().top) < 3 &&
-        el('.quest-point-strip [aria-pressed=true]')?.textContent === '点位 ${n}';
-    })()`;
-    await ready(aligned(7), '第七段定位偏移');
-    assert.ok(await ev('!__view.questFocus && cameraBefore===JSON.stringify(__view.view) && !!el(".quest-point-section.quest-guide-target")'));
-    await ev('el(".quest-point-nav .quest-locate").click()');
+    const aligned = n => `el('#qc-focus .quest-numbers [aria-pressed=true]')?.textContent === '${n}' &&
+      el('#qc-focus .quest-locate')?.textContent === '定位到点位 ${n}' && el('#info-card').questZone === spots[${n}-1]`;
+    await ready(aligned(2), '地图未打开第二处');
+    assert.equal(await ev('all(".quest-point-nav, #qc-focus .quest-point-toggle, #qc-focus .quest-focused-guide a[data-map]").length'), 0);
+    await ev('window.cameraBefore=JSON.stringify(__view.view);window.originalCardBody=el(".quest-card-body")');
+    for (const width of [260,310,360]) for (const zoom of [1,1.25]) {
+      const geometry = await ev(`(() => {
+        const c=el('#info-card');
+        Object.assign(c.style,{width:'${width}px',minWidth:'0',maxWidth:'none',zoom:'${zoom}'});
+        const buttons=all('#qc-focus .quest-numbers button');
+        const rows=Object.values(Object.groupBy(buttons,b=>b.offsetTop)).map(r=>r.length);
+        return {rows, fit:buttons.every(b=>b.scrollWidth<=b.clientWidth+1 && b.offsetHeight>=26) &&
+          originalCardBody.scrollWidth<=originalCardBody.clientWidth+1};
+      })()`);
+      console.log(width,zoom,geometry);
+      assert.deepEqual(geometry.rows, width===260 ? [4,4] : [8]);
+      assert.ok(geometry.fit);
+      if (process.env.SUNMAP_VERIFY_SHOTS && zoom===1) {
+        await sleep(280);
+        const clip=await ev(`(() => {const {x,y,width,height}=el('#info-card').getBoundingClientRect();return {x,y,width,height,scale:1}})()`);
+        const [shot]=await require('./lib/cdp').cdp(result.target.webSocketDebuggerUrl,[['Page.captureScreenshot',{format:'png',clip}]],9000);
+        fs.writeFileSync(path.join(process.env.SUNMAP_VERIFY_SHOTS,'quest-'+width+'.png'),Buffer.from(shot,'base64'));
+      }
+    }
+    await ev('el("#info-card").style.cssText="";originalCardBody.scrollTop=24');
+    for (const n of [1,8,4,5,6,7]) {
+      await ev(`all("#qc-focus .quest-numbers button")[${n-1}].click()`);
+      await ready(aligned(n),'原地切换点位失败');
+      assert.ok(await ev(`originalCardBody === el('.quest-card-body') && originalCardBody.scrollTop===24 &&
+        all('.quest-focused-guide > :not([hidden]) img').length===2 && !__view.questFocus && cameraBefore===JSON.stringify(__view.view)`));
+    }
+    await ev('el("#qc-focus .quest-locate").click()');
     await ready('__view.questFocus?.x === spots[6].x', '显式定位没有跳转');
-    await sleep(400);
-    assert.ok(await ev(aligned(7)), '图片加载后定位偏移');
-    await ev('el(".quest-point-nav > button").click()');
-    assert.equal(await ev('all(".quest-point-section[open]").length'), 0);
-    await ev('el(".quest-point-nav > button").click()');
-    assert.equal(await ev('all(".quest-point-section[open]").length'), 8);
-    await ev('all(".quest-point-strip button")[3].click()');
-    await ready(aligned(4), '导航栏切换失败');
-    assert.ok(await ev('__view.questFocus?.x===spots[6].x'), '切换详情不应改定位');
-    await ev('el(".quest-point-nav > button:last-child").click()');
-    assert.equal(await ev('el(".quest-card-body").scrollTop'), 0);
+    await ev('all(".quest-mark-layer .quest-spot")[3].dispatchEvent(new MouseEvent("click",{bubbles:true}))');
+    await ready(aligned(4), '地图未切到第四处');
+    assert.ok(await ev('__view.questFocus?.x===spots[6].x && el(".quest-card-body")===originalCardBody'), '切换详情不应改定位和重建卡片');
     await ev(`el('#info-close').click();
       if (!el('#btn-quests').classList.contains('active')) el('#btn-quests').click();
       window.row = () => el('#quest-list .quest-row[data-task-id="${taskId}"]')`);
     await ready('!!row()', '侧栏未找到任务');
     await ev('row().querySelector(".quest-row-main").click()');
-    await ready('!!row().querySelector(".quest-obj-list .quest-point-toggle")', '任务侧栏缺少展开按钮');
-    await ev(`row().querySelector('.quest-obj-list .quest-point-toggle').click();
-      row().querySelectorAll('.quest-obj-list .quest-obj-point')[7].click()`);
+    await ready('row().querySelectorAll(".quest-obj-list .quest-numbers button").length===8', '任务侧栏没有完整显示八个编号');
+    await ev(`row().querySelectorAll('.quest-obj-list .quest-obj-point')[7].click()`);
     await sleep(450);
-    assert.ok(await ev(aligned(8)), '从任务侧栏打开第八段未贴顶');
+    assert.ok(await ev(aligned(8)), '从侧栏打开第八处失败');
     await ev('el("#info-close").click(); el("#btn-settings").click(); el("#settings-profile-link").click()');
     assert.ok(await ev('el("#set-log-prestige").checkVisibility() && el("#nearQuestLimit").checkVisibility()'));
     await ev(`el('#nearQuestLimit').value = '8'; el('#nearQuestLimit').dispatchEvent(new Event('change'));

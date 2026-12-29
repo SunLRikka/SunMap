@@ -21,7 +21,7 @@ const PROTO = 2; // 协议大版本：不一致直接拒（客户端会提示"�
  * 新客户端连老服务端 = 该功能静默关闭，老客户端连新服务端 = 忽略不认识的字段。
  * quests = 允许客户端共享"我勾选的任务"（整份任务 id 列表，服务端只做校验与转发）。
  */
-const CAPS = ['quests', 'raid-context', 'callouts', 'quest-plan', 'quest-assist', 'route-leader', 'hideout-needs', 'room-leader'];
+const CAPS = ['quests', 'raid-context', 'callouts', 'quest-plan', 'quest-assist', 'route-leader', 'hideout-needs', 'room-leader', 'share-status'];
 const CALLOUT_MAX = 48;
 const CALLOUT_NAME_MAX = 32;
 const CALLOUT_COORD_MAX = 100000;
@@ -335,7 +335,14 @@ function sanitizeCalloutOperation(msg) {
   return null;
 }
 
+// 仅同步两类当前可用性，严禁把本地隐私开关、目录或房间参数透传给其他人。
+function sharingState(input) {
+  if (typeof input?.position !== 'boolean' || typeof input.tasks !== 'boolean') return null;
+  return { position:input.position, tasks:input.tasks };
+}
+
 module.exports = {
+  sharingState,
   CALLOUT_MAX,
   sanitizeCallout,
   sanitizeCalloutOperation,

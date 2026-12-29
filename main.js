@@ -8733,7 +8733,7 @@ function setupIpc() {
         }
       }
     } // 分段计时：整体 >150ms 才写一行（见函数末尾）
-    const roomChanged = patch && Object.prototype.hasOwnProperty.call(patch, 'room');
+    const roomChanged = patch && (Object.hasOwn(patch, 'room') || Object.hasOwn(patch, 'privateQuests'));
     // markerToggles 是"增量合并"：只传变的那些开关。
     // 例外：值是 null 表示**删掉这个开关**（房间成员的开关会随人来人走，需要能清干净）。
     const togglePatch = (patch && patch.markerToggles) || null;
@@ -9807,7 +9807,7 @@ function syncRoom() {
     });
   }
   pushRaidContext();
-  const on = room.applyConfig({ ...settings.room, ver: app.getVersion() });
+  const on = room.applyConfig({ ...settings.room, privateQuests: settings.privateQuests, ver: app.getVersion() });
   if (on) pushQuests();
   // 日志里写**解析后的** host:port：地址栏允许直接写 `host:端口`，那时再拼一遍 room.port
   // 就会出现 `frp-dog.com:26676:25565` 这种看不懂的串（排查时最容易被它带偏）

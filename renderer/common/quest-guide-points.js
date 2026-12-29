@@ -65,6 +65,121 @@ export function indexGuidePoints(rich, model) {
   return result;
 }
 
+// 取一个物品的多个刷点共享一个目标。区域、打卡和需要分别完成的目标不能被折叠进去。
+export function candidatePoints(entry, map) {
+  const o = entry?.objective;
+  if (!o?.id || !o.item || o.type !== 'findQuestItem' || o.count !== 1) return [];
+  const spots = (o.spots || []).filter(p => p.map === map && Number.isFinite(p.x) && Number.isFinite(p.z));
+  return spots.length > 1 ? spots : [];
+}
+
+export function candidatePicker(container,candidates,initial,select,jump) {
+  const doc=container.ownerDocument;
+  let current=initial;
+  const panel = doc.createElement('div');
+  panel.className = 'quest-candidates';
+  const grid = doc.createElement('div');
+  grid.className = 'quest-numbers';
+  grid.setAttribute('role', 'group');
+  grid.setAttribute('aria-label', '查看候选点位');
+  grid.style.setProperty('--columns', Math.min(candidates.length, 8));
+  grid.style.setProperty('--narrow', Math.min(candidates.length, 4));
+  const locate = doc.createElement('button');
+  locate.type = 'button';
+  locate.className = 'quest-locate';
+  locate.title = '移动地图镜头到当前点位';
+  locate.addEventListener('click',event=>{event.stopPropagation();jump(current);});
+  const buttons = candidates.map((point, i) => {
+    const button = doc.createElement('button');
+    button.type = 'button';
+    button.className = 'quest-obj-point';
+    button.textContent = String(i + 1);
+    button.title = '查看点位 ' + (i + 1) + (point.label ? ' · ' + point.label : '');
+    button.setAttribute('aria-label', button.title);
+    button.addEventListener('click',event=>{
+      event.stopPropagation();
+      panel.markPoint(point);
+      select(point);
+    });
+    grid.append(button);
+    return button;
+  });
+  panel.markPoint=point=>{
+    const i=candidates.indexOf(point);
+    if (i<0) return;
+    current=point;
+    buttons.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+    locate.textContent='定位到点位 '+(i+1);
+  };
+  panel.append(grid,locate);
+  container.append(panel);
+  panel.markPoint(initial);
+  return panel;
+}
+
+export function mountCandidates(card, focus, indexed, callbacks) {
+  const { candidates, container } = focus;
+  const doc = card.ownerDocument;
+  const body = card.querySelector('.quest-card-body');
+  const panel = candidatePicker(container,candidates,focus.point,select,callbacks.locate);
+  const detail = doc.createElement('div');
+  detail.className = 'quest-candidate-detail';
+  const title = doc.createElement('strong');
+  const coords = doc.createElement('div');
+  coords.className = 'row muted';
+  const media = doc.createElement('div');
+  media.className = 'qg-rich quest-focused-guide';
+  const adjust = doc.createElement('div');
+  detail.append(title, coords, media, adjust);
+  panel.append(detail);
+  const pages = new Map(candidates.map(point => [point, []]));
+  for (const [block, hit] of indexed) {
+    if (hit.entry.index !== focus.index || !pages.has(hit.point)) continue;
+    indexed.delete(block);
+    block.remove();
+    // 保留攻略说明与嵌入的物品链接，移除重复的标题和定位入口。
+    const link = block.querySelector('a[data-map]');
+    if (link) {
+      link.remove();
+      const plain = text => text.replace(/[\s\p{P}\p{S}]/gu, '');
+      if (plain(block.textContent) === plain(hit.entry.objective.text || '') && !block.querySelector('img')) continue;
+    }
+    if (block.firstChild?.nodeType === 3) block.firstChild.textContent =
+      block.firstChild.textContent.replace(/^\s*刷(?:新)?点\s*[#＃]?\s*\d+[，、,:：\s]*/, '');
+    if (block.textContent.trim() || block.querySelector('img')) pages.get(hit.point).push(block);
+  }
+  const sections = new Map();
+  for (const [point, blocks] of pages) {
+    const section = doc.createElement('div');
+    const photos = blocks.filter(b => b.querySelector('img'));
+    if (!photos.length) for (const src of point.imageUrls || [point.imageUrl]) {
+      if (!src) continue;
+      const img = doc.createElement('img');
+      img.src = src;
+      img.alt = point.label || '任务点位';
+      section.append(img);
+    }
+    section.append(...photos, ...blocks.filter(b => !photos.includes(b)));
+    sections.set(point, section);
+    media.append(section);
+  }
+  function select(point) {
+    if (!panel.isConnected || !pages.has(point)) return false;
+    const top = body.scrollTop;
+    const i = candidates.indexOf(point);
+    focus.point = card.questZone = point;
+    panel.markPoint(point);
+    title.textContent = point.label || '点位 ' + (i + 1);
+    for (const [p, section] of sections) section.hidden = p !== point;
+    adjust.replaceChildren();
+    callbacks.select(point, coords, adjust);
+    body.scrollTop = top;
+    return true;
+  }
+  panel.selectPoint = select;
+  select(focus.point);
+}
+
 export function compactPointButtons(container) {
   const buttons = [...container.children].filter(b => !b.classList.contains('quest-locate'));
   if (buttons.length <= 4) return;

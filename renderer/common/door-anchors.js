@@ -56,7 +56,7 @@ export function matchEntrance(detail, candidates, objective, point) {
   if (!best) return null;
   const { x, y, z, source, keyId } = best;
   return { x, y, z, source, ...(best.portal && { portal:best.portal }), ...(keyId && { keyId }),
-    ...(keyId && objective.requiredKeys?.length > 1 && { requiredKeys: objective.requiredKeys }) };
+    ...(keyId && objective.requiredKeys?.length > 0 && { requiredKeys: objective.requiredKeys }) };
 }
 
 // 只装饰本次载入的任务副本。截图、手测坐标和本机入口均不写回快照。

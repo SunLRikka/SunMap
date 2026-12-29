@@ -1036,3 +1036,39 @@ test('报点写入令牌随房主身份授予和撤销，老服务端忽略扩�
   assert.equal(client.sendCallout(firstHostScope, request), false);
   assert.equal(client.sendCallout(secondHostScope, request), true);
 });
+
+test('真实房间的任务、钥匙及共享状态随迟加入、隐私开关和重连同步', async t => {
+  const {srv,port}=await startServer();
+  const clients=[];
+  t.after(()=>{ for(const c of clients) c.destroy(); srv.close(); });
+  const roomId='分享状态';
+  const config={enabled:true,url:'127.0.0.1',port,roomId,nick:'向导'};
+  const a=await onlineClient(port,roomId,config.nick);
+  clients.push(a);
+  a.setMap('streets');
+  const send=()=>a.sendQuests(['quest101'],{map:'streets',carried:['k:door']});
+  send();
+  const b=await onlineClient(port,roomId,'新人');
+  clients.push(b);
+  const wait=async (predicate,message)=>{
+    for(let i=0;i<120;i++){
+      const state=b.snapshot(),p=state.peers[0];
+      if(p && predicate(p,state)) return;
+      await sleep(25);
+    }
+    assert.fail(message);
+  };
+  const received=(p,s)=>p.sharing?.tasks && p.plan?.carried.includes('k:door') && s.quests[p.id]?.includes('quest101');
+  const hidden=(p,s)=>p.sharing?.tasks===false && !p.plan && !s.quests[p.id]?.length;
+  await wait(received,'迟加入丢失共享状态或钥匙');
+  a.applyConfig({...config,privateQuests:true});
+  send();
+  await wait(hidden,'隐私开启后任务未撤回');
+  a.connect();
+  for(let i=0;i<100 && a.snapshot().status!=='online';i++) await sleep(30);
+  assert.equal(a.snapshot().status,'online');
+  await wait(hidden,'重连泄露任务或携带');
+  a.applyConfig(config);
+  send();
+  await wait(received,'重新开启后没有同步');
+});

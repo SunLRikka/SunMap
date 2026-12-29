@@ -96,8 +96,43 @@ export function carryAssistChoices(members, context) {
   return rows;
 }
 
+// 旧版选项组 k:a|b 只声明「其中一把」，不能据此承诺能开只认 a 的另一扇门。
+export function hasKeyChoice(records, key) {
+  if (!records || !key.startsWith('k:')) return false;
+  const accepts=new Set(key.slice(2).split('|').filter(Boolean));
+  for (const record of records) {
+    if (record.startsWith('k:') && record.slice(2).split('|').every(id=>accepts.has(id))) return true;
+  }
+  return false;
+}
+
+export function selectedCarry(room, mapId, members, mine) {
+  const selected=new Set(members.map(m=>m.id));
+  const result=new Map([['self',mine]]);
+  if (room?.status!=='online' || !room.caps?.includes('quest-plan')) return result;
+  for (const p of room.peers || []) {
+    if (!selected.has('peer:'+p.id) || !room.quests?.[p.id]?.length || p.sharing?.tasks===false ||
+        p.plan?.map!==mapId || p.map && p.map!==mapId) continue;
+    result.set('peer:'+p.id,new Set(p.plan.carried));
+  }
+  return result;
+}
+
+export function teamEntrance(door, carriedBy, nameOf) {
+  if (door?.source!=='auto-lock') return door;
+  const groups=(door.requiredKeys || []).filter(g=>g.length);
+  if (!groups.some(g=>g.includes(door.keyId))) groups.push([door.keyId]);
+  const companions=new Set();
+  for (const group of groups) {
+    const holder=[...carriedBy].find(([,records])=>hasKeyChoice(records,'k:'+group.join('|')));
+    if (!holder) return {...door,locked:true};
+    if (holder[0]!=='self') companions.add(nameOf(holder[0].slice(5)));
+  }
+  return {...door,locked:false,companions:[...companions]};
+}
+
 export function carrySatisfied(carriedBy, key, memberId, required = 1) {
-  if (key.startsWith('k:')) return [...carriedBy.values()].some(records => records.has(key));
+  if (key.startsWith('k:')) return [...carriedBy.values()].some(records => hasKeyChoice(records,key));
   return carriedCount(carriedBy.get(memberId), key, required) >= required;
 }
 
@@ -129,7 +164,7 @@ export function keyNeededBy(members, ids) {
 export function carryDetailGroups(bring, carriedBy, hideMet = false, context = null) {
   function status(key, memberId, count) {
     const owners = bring.members.filter(m => (key.startsWith('k:') || m.id === memberId)
-      && carriedCount(carriedBy.get(m.id), key, count) >= count).map(m => m.name);
+      && (key.startsWith('k:') ? hasKeyChoice(carriedBy.get(m.id),key) : carriedCount(carriedBy.get(m.id), key, count) >= count)).map(m => m.name);
     return { key, count, owners, met: carrySatisfied(carriedBy, key, memberId, count),
       mine: carriedCount(carriedBy.get('self'), key, count), editable: key.startsWith('k:') || memberId === 'self' };
   }

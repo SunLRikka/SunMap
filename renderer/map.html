@@ -950,18 +950,40 @@
           <section class="settings-card room-card" data-sec="房间（联机）">
             <h3><img class="guide-avatar" src="./guides/room.png" alt="" draggable="false">房间（联机）<span id="room-state" class="room-state off">未联机</span></h3>
             <p class="hint">默认关闭。启用并加入房间后才会共享位置。</p>
+            <div class="room-actions room-entry">
+              <button type="button" id="room-join-mode" aria-pressed="true">加入房间</button>
+              <button type="button" id="room-create-mode" aria-pressed="false">创建房间</button>
+            </div>
+            <div id="room-invite-join">
+              <label>粘贴邀请 <input type="text" id="set-room-invite" autocomplete="off" placeholder="粘贴 SunMap 邀请，核对后点击加入" /></label>
+              <div id="invite-preview" class="hint" role="status"></div>
+            </div>
+            <div id="room-invite-create" hidden>
+              <label>邀请地址 <select id="set-room-adapter" title="只选择分享给朋友的地址，不改变监听范围"></select></label>
+              <div class="hint">同一局域网选择联网网卡。使用 UU 云联机时选择双方可达的虚拟网卡。请只在可信网络开服。</div>
+              <div class="room-actions">
+                <button type="button" id="room-copy" disabled>复制邀请</button>
+                <span class="hint">不含口令，口令请另行告知。</span>
+              </div>
+            </div>
+            <div id="room-fields">
+            <label id="room-host-field">服务器地址 <input id="set-room-url" type="text" placeholder="例如 192.168.1.10 或 wss://room.example.com" /></label>
+              <label id="room-port-field">端口 <input id="set-room-port" type="number" min="1" max="65535" /></label>
+              <label>房间号 <input id="set-room-id" type="text" placeholder="与队友填写相同房间号" /></label>
+              <label>口令 <input id="set-room-pass" type="password" autocomplete="off" placeholder="可留空" /></label>
+              <label>昵称 <input id="set-room-nick" type="text" maxlength="16" placeholder="地图上显示第一个字 + 朝向" /></label>
+            </div>
+            <div class="room-actions">
+              <button type="button" id="room-test">测试连接</button>
+              <button type="button" id="room-connect">加入房间</button>
+              <button type="button" id="room-create" hidden>启动并加入本机房间</button>
+              <button type="button" id="room-disconnect">离开房间</button>
+              <span id="room-hint" class="room-hint"></span>
+            </div>
+            <ol id="room-diagnostics" aria-live="polite" hidden></ol>
             <div id="room-roster" hidden></div>
             <label class="row"><input type="checkbox" id="set-room-enabled" /> 启用房间</label>
             <label class="row"><input type="checkbox" data-carry-pref="privateQuests"> 不同步自己的任务</label>
-            <label>服务器地址 <input id="set-room-url" type="text" placeholder="例如 192.168.1.10 或 wss://room.example.com" /></label>
-            <div class="room-row">
-              <label>端口 <input id="set-room-port" type="number" min="1" max="65535" /></label>
-              <label>房间号 <input id="set-room-id" type="text" placeholder="与队友填写相同房间号" /></label>
-            </div>
-            <div class="room-row">
-              <label>口令 <input id="set-room-pass" type="text" placeholder="可留空" /></label>
-              <label>昵称 <input id="set-room-nick" type="text" maxlength="16" placeholder="地图上显示第一个字 + 朝向" /></label>
-            </div>
             <label class="row"><input type="checkbox" id="set-room-pos" /> 共享我的位置与轨迹（手动截图时更新）</label>
             <label class="row"><input type="checkbox" id="set-room-anno" /> 共享我画的标注</label>
             <label class="row"><input type="checkbox" id="set-room-quests" /> 共享我勾选的任务</label>
@@ -978,14 +1000,8 @@
               </div>
               <div id="room-color-hint" class="hint" role="status">我的颜色会自动同步给队友，并用于地图标注。纯绿表示全队可撤离。</div>
             </div>
-            <div class="room-actions">
-              <button type="button" id="room-test">测试连接</button>
-              <button type="button" id="room-connect">加入房间</button>
-              <button type="button" id="room-disconnect">离开房间</button>
-              <span id="room-hint" class="room-hint"></span>
-            </div>
             <div class="server-box">
-              <h4>在本机开房</h4>
+              <h4>本机服务端 · 高级设置</h4>
               <label class="row"><input type="checkbox" id="set-server-auto" /> 启动应用时自动开房</label>
               <div class="room-row">
                 <label>服务端端口 <input id="set-server-port" type="number" min="1" max="65535" /></label>
