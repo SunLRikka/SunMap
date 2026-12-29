@@ -238,7 +238,7 @@
       </div>
       <div class="quest-tools">
         <div class="quest-search">
-          <input id="quest-q" type="search" placeholder="搜索任务 / 目标 / 商人 / #编号" autocomplete="off" />
+          <input id="quest-q" type="search" placeholder="搜索任务 / 剧情 / 目标 / 商人 / #编号" autocomplete="off" />
           <label title="搜索全部（忽略下方筛选条件）"><input type="checkbox" id="quest-search-all">搜索全部</label>
           <button id="quest-clear" title="清空任务搜索条件" type="button" aria-label="清空任务搜索">清空</button>
         </div>
@@ -525,6 +525,8 @@
           <section class="settings-card">
             <h3>提示与行为</h3>
             <label class="row"><input type="checkbox" id="set-game-ime-guard" disabled /> 临时修复游戏中误触中文输入法（Windows）</label>
+            <label class="row"><input type="checkbox" id="set-game-ime-raid-only" /> 仅在战局内屏蔽中文输入法</label>
+            <div class="hint">开启上方助手后生效。离局自动停止干预，藏身处和仓库可自行切换中文输入。</div>
             <div class="row"><button type="button" id="set-ime-install" disabled>下载助手</button>
               <button type="button" id="set-ime-local" disabled>从本地导入</button>
               <a id="ime-source" href="https://github.com/SunLRikka/TarkovImeGuard/releases/tag/v1.0.0">源码与发布包 ↗</a></div>
@@ -555,8 +557,8 @@
               <button type="button" id="set-ocr-capture" title="点这里，然后按下你想用的组合键">捕获</button>
             </label>
             <div class="hint" id="set-ocr-hint"></div>
-            <label class="row">大地图开关 <input id="set-bigmap-hotkey" type="text" placeholder="F10" />
-              <button type="button" id="set-bigmap-hotkey-capture" title="点这里，然后按下你想用的键（默认 F10）">捕获</button>
+            <label class="row">大地图开关 <input id="set-bigmap-hotkey" type="text" placeholder="Shift+F10" />
+              <button type="button" id="set-bigmap-hotkey-capture" title="点这里，然后按下你想用的键（默认 Shift+F10）">捕获</button>
             </label>
             <label class="row">小地图开关 <input id="set-mini-hotkey" type="text" placeholder="F6" />
               <button type="button" id="set-mini-hotkey-capture" title="点这里，然后按下你想用的键（默认 F6）">捕获</button>
@@ -564,8 +566,12 @@
             <div class="hint" id="set-mini-hotkey-hint"></div>
             <label class="row">顺路路线开关 <input id="set-route-toggle" type="text" placeholder="F7"><button type="button" id="set-route-toggle-capture">捕获</button></label>
             <div class="hint" id="set-route-toggle-hint"></div>
-            <label class="row">处理最近目标 <input id="set-route-complete" type="text" placeholder="F8"><button type="button" id="set-route-complete-capture">捕获</button></label>
+            <label class="row">处理当前目标 <input id="set-route-complete" type="text" placeholder="F8"><button type="button" id="set-route-complete-capture">捕获</button></label>
             <div class="hint" id="set-route-complete-hint"></div>
+            <label class="row">跳过当前刷点 <input id="set-route-inspect" type="text" placeholder="Shift+F8"><button type="button" id="set-route-inspect-capture">捕获</button></label>
+            <div class="hint" id="set-route-inspect-hint"></div>
+            <label class="row">本局不参与当前子目标 <input id="set-route-inactive" type="text" placeholder="F10"><button type="button" id="set-route-inactive-capture">捕获</button></label>
+            <div class="hint" id="set-route-inactive-hint"></div>
             <label class="row">路线仅撤离 <input id="set-route-exit-only" type="text" placeholder="F9"><button type="button" id="set-route-exit-only-capture">捕获</button></label>
             <div class="hint" id="set-route-exit-only-hint"></div>
             <label class="row">攻略图显隐 <input id="set-guide-toggle" type="text" placeholder="Shift+F5"><button type="button" id="set-guide-toggle-capture">捕获</button></label>
@@ -635,6 +641,7 @@
               <span class="sp-exit"><img src="app://data/icons/extract_pmc.png" alt="">撤离点</span>
               <img class="sp-lock" src="app://data/icons/lock.png" alt="">
               <i class="sp-player"></i>
+              <div class="sp-layout" hidden><span>任务</span><span>图例</span><b>本图要带 · 钥匙 ×1</b></div>
               <div class="sp-nearby-stage" hidden><div class="nearby-spawn-card"></div></div>
             </div>
             <div class="sp-radar" hidden>
@@ -761,6 +768,15 @@
                 <span id="name-scheme-status" role="status"></span>
               </div>
             </details>
+            <label class="row"><input type="checkbox" id="set-raid-immersive" /> 局内沉浸模式 · 自动收起任务和图例</label>
+            <div class="hint">主地图和全屏大地图均生效。点击两侧箭头可临时展开，离局恢复原布局。</div>
+            <label class="row">本图要带位置
+              <select id="set-carry-position">
+                <option value="sidebar">任务栏底部</option>
+                <option value="raid">仅局内顶部居中</option>
+                <option value="top">始终顶部居中</option>
+              </select>
+            </label>
             <label class="row"><input type="checkbox" id="set-bigmap-resident" /> 大地图常驻内存，加快打开速度</label>
           </section>
           <section class="settings-card">

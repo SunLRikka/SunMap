@@ -97,7 +97,7 @@ test('资料库热路径都走 matchFields（物品/钥匙/弹药/装备/转卖/
   // 每件物品 5 字段的老长链必须全部换掉
   assert.ok(!/matchText\(it\.name, q\) \|\|/.test(js), '物品页还在用 5 字段长链');
   // 物品页那条必须用字段表，不是手写数组（改了字段表就两边不一致）
-  assert.match(js, /if \(!matchFields\(it, ITEM_SEARCH_KEYS, q\)\) continue;/, '物品页没走 ITEM_SEARCH_KEYS');
+  assert.match(js, /if \(!matchFields\(it, ITEM_SEARCH_KEYS, q\) &&\s+!\(storyItems\.has\(it\.id\) && matchFields\(storyItems\.get\(it\.id\), \['search'\], q\)\)\) continue;/, '物品页没走 ITEM_SEARCH_KEYS');
 });
 
 test('地图搜索只重画列表：refreshQuests 有 listOnly 短路，两处搜索都传了它', () => {

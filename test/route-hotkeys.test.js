@@ -17,7 +17,9 @@ test('路线热键分别响应自定义改绑并持久保留各自开关', () =>
   actions['Alt+J']();
   actions['Alt+K']();
   actions.F9();
-  assert.deepEqual(sent, [['route:command','toggle'],['route:command','complete'], ['route:command','exit-only']]);
+  actions['Shift+F8']();
+  actions.F10();
+  assert.deepEqual(sent, ['toggle','complete','exit-only','inspect','inactive'].map(c=>['route:command',c]));
   assert.deepEqual(mergeHotkeyEnabled({ routeToggleHotkey:false }, { routeCompleteHotkey:true }),
     { routeToggleHotkey:false, routeCompleteHotkey:true });
 });
@@ -159,7 +161,7 @@ test('旧默认只迁移一次，自定义绑定和显式启用沿用', () => {
   migrateMapHotkeys(settings);
   assert.equal(settings.routeToggleHotkey, 'F7');
   assert.equal(settings.routeCompleteHotkey, 'Alt+P');
-  assert.equal(settings.bigMapHotkey, 'F10');
+  assert.equal(settings.bigMapHotkey, 'Shift+F10');
   assert.equal(isHotkeyEnabled(settings, 'bigMapHotkey'), false);
   settings.routeToggleHotkey = 'Alt+R';
   settings.hotkeyEnabled = { bigMapHotkey: true };
@@ -172,19 +174,31 @@ test('F9 只迁移未启用的旧默认，不抢占大地图、其他功能或�
   for (const patch of [{hotkeyEnabled:{bigMapHotkey:true}}, {gameScreenshotKey:'F9'}, {ocrHotkey:'F9'}, {}]) {
     const cfg = {...MAP_HOTKEY_DEFAULTS, bigMapHotkey:'F9', mapHotkeysMigrated:true, ...patch};
     migrateMapHotkeys(cfg);
-    assert.equal(cfg.bigMapHotkey, patch.hotkeyEnabled ? 'F9' : 'F10');
+    assert.equal(cfg.bigMapHotkey, patch.hotkeyEnabled ? 'F9' : 'Shift+F10');
     assert.equal(isHotkeyEnabled(cfg, 'routeExitOnlyHotkey'), !Object.keys(patch).length);
   }
 });
 
-test('F8 取同层最近的队友点，仅在本机跳过并可撤销，F9 来回切换仅撤离', async () => {
+test('新增快捷键保留玩家已启用的大地图、截图和自定义绑定', () => {
+  for (const patch of [{hotkeyEnabled:{bigMapHotkey:true}}, {gameScreenshotKey:'F10'}, {miniHotkey:'F10'}, {}]) {
+    const cfg = {...MAP_HOTKEY_DEFAULTS, bigMapHotkey:'F10', mapHotkeysMigrated:true, ...patch};
+    migrateMapHotkeys(cfg);
+    assert.equal(cfg.bigMapHotkey, patch.hotkeyEnabled ? 'F10' : 'Shift+F10');
+    assert.equal(isHotkeyEnabled(cfg,'routeInactiveHotkey'), Object.keys(patch).length === 0);
+  }
+  const cfg = { ...MAP_HOTKEY_DEFAULTS, ocrHotkey:'Shift+F8' };
+  migrateMapHotkeys(cfg);
+  assert.equal(isHotkeyEnabled(cfg,'routeInspectHotkey'),false);
+});
+
+test('F8 只处理顺路下一站，附近有自己的目标也只跳过队友点，F9 来回切换仅撤离', async () => {
   const src = read('renderer/map.js');
   const peer = {mapId:'map',taskId:'peer',objectiveId:'o',x:1,z:0,peerOnly:true,spawnKey:'spot',label:'队友点'};
-  const mine = {...peer, x:30, peerOnly:false, taskId:'mine',spawnKey:'mine'};
+  const mine = {...peer, x:0, peerOnly:false, taskId:'mine',spawnKey:'mine'};
   const notices = [], decisions = new Map();
   const toggle = { checked:false, click(){ this.checked = !this.checked; } };
   const context = {state:{questEpoch:2}, quest:{byMode:{pve:{}},progressMode:'pve'}, view:{player:{x:0,z:0}},
-    quickBusy:false,quickId:0,quickUndo:null,routeActive:true,directMarker:null,quickStops:[mine,peer],routeStopDecisions:decisions,
+    quickBusy:false,quickId:0,quickUndo:null,routeActive:true,directMarker:null,quickStops:[peer,mine],routeStopDecisions:decisions,
     routeFloorKey:()=>0, quickObjective:(await import('../renderer/common/route-planner.js')).quickObjective,
     currentMapId:()=>'map',renderTaskRoute(){}, $:()=>toggle,api:{routeNotice:(msg,id)=>notices.push({msg,id})}};
   vm.runInNewContext(src.slice(src.indexOf('async function routeCommand('),src.indexOf('let routeActive = false;')) +
@@ -194,6 +208,29 @@ test('F8 取同层最近的队友点，仅在本机跳过并可撤销，F9 来�
   assert.match(notices[0].msg,/仅本机跳过/);
   await context.routeCommand('undo',notices[0].id);
   assert.equal(decisions.size,0);
+  context.remainingRouteTaskPoints = () => [peer, {...peer, spawnKey:'other'}, {...peer, objectiveId:'sibling',spawnKey:'ignore'},mine];
+  await context.routeCommand('inactive');
+  assert.deepEqual([...decisions.keys()], ['spot', 'other']);
+  await context.routeCommand('undo',notices.at(-1).id);
+  assert.equal(decisions.size,0);
+  context.quickStops = [mine,peer];
+  await context.routeCommand('inspect');
+  assert.deepEqual([...decisions],[['mine','skip']]);
+  await context.routeCommand('undo',notices.at(-1).id);
+  assert.equal(decisions.size,0);
+  context.quest.tasksById = new Map([['mine',{objectives:[{id:'o'},{id:'sibling'}]}]]);
+  context.quest.byMode.pve.completedObjectives = new Set();
+  context.quest.hiddenObjectives = new Set();
+  context.blockPrestigeTask = () => false;
+  context.changeParticipation = (_,ids,include) => ids.forEach(id=>context.quest.hiddenObjectives[include?'delete':'add'](id));
+  await context.routeCommand('inactive');
+  assert.deepEqual([...context.quest.hiddenObjectives],['o']);
+  await context.routeCommand('undo',notices.at(-1).id);
+  assert.equal(context.quest.hiddenObjectives.size,0);
+  context.state.leaderRoute = {};
+  await context.routeCommand('complete');
+  assert.match(notices.at(-1).msg,/跟随队长/);
+  context.state.leaderRoute = null;
   for (const expected of [true,false]) {
     await context.routeCommand('exit-only');
     assert.equal(toggle.checked,expected);

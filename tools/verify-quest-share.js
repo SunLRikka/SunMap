@@ -408,6 +408,16 @@ function makePeer(url) {
     ids = await rowIds();
     check('只开「已勾选」-> 只列我勾的（队友独有任务不出现）',
       ids.includes(mine.id) && !ids.includes(peerOnly.id), `命中我=${ids.includes(mine.id)} 命中他=${ids.includes(peerOnly.id)}`);
+    await ev(`window.stableRow = document.querySelector('#quest-list .quest-row[data-task-id="${mine.id}"]');
+      window.stableMain = stableRow.querySelector('.quest-row-main');
+      window.stableScroll = document.querySelector('#quest-list').scrollTop; true`);
+    peer.send({ t: 'quests', ids: [mine.id] });
+    const { waitFor } = require('./lib/cdp');
+    const updated = await waitFor(() => ev(`!__quest.peerIdx.ids.has('${peerOnly.id}')`));
+    check('队友取消独有任务后，个人列表保留原节点和滚动位置', updated && await ev(`stableMain.isConnected &&
+      stableRow.isConnected && stableScroll === document.querySelector('#quest-list').scrollTop`));
+    peer.send({ t: 'quests', ids: [mine.id, peerOnly.id] });
+    await waitFor(() => ev(`__quest.peerIdx.ids.has('${peerOnly.id}')`));
     await clickChip('#qc-checked'); // 恢复
     await clickChip('#qc-map');     // 恢复本图
     await sleep(400);
@@ -635,7 +645,6 @@ function makePeer(url) {
     await ev("api.selectMap({ key:'ground-zero' })");
     peer.send({ t:'map', map:ground.map });
     peer.send({ t:'quests', ids:ground.ids });
-    const { waitFor } = require('./lib/cdp');
     check('队友单独接取救援行动，科学家钥匙默认局里搜，银行收银机不进入清单', await waitFor(() => ev(`(() => {
       const tiles = [...document.querySelectorAll('#qcarry-body .qcarry-chip')];
       const tile = tiles.find(t => t.dataset.tasks.includes('救援行动'));

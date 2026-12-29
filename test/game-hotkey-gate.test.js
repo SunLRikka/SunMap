@@ -54,6 +54,14 @@ test('显式 Shift+功能键优先，改绑及移除后正确释放，组合键�
   assert.equal(h.registered.has('Control+A'), false);
 });
 
+test('关闭跳过排查后，Shift+F8 不得落回完成目标', () => {
+  const h = harness();
+  h.bindings([{ name: 'routeCompleteHotkey', accel: 'F8', action() {} },
+    { name: 'routeInactiveHotkey', accel: 'F10', action() {} }]);
+  h.gate.sync();
+  assert.deepEqual([...h.registered.keys()], ['F8', 'F10']);
+});
+
 test('系统主键注册失败不单独占住 Shift 变体，释放后可重新注册', () => {
   let blocked = true;
   const registered = new Set();

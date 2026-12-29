@@ -115,4 +115,8 @@ function createGameImeGuard({ directory, platform = process.platform, launch = s
   return { sync, stop, status, install: localFile => pending ||= download(localFile).finally(() => { pending = null; }) };
 }
 
-module.exports = { createGameImeGuard, RELEASE, REPO };
+function shouldRunGameImeGuard(settings, raidActive) {
+  return settings?.gameImeGuard === true && (settings.gameImeRaidOnly === false || raidActive === true);
+}
+
+module.exports = { createGameImeGuard, shouldRunGameImeGuard, RELEASE, REPO };

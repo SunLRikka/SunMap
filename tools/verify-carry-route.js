@@ -7,6 +7,62 @@ const { evaluate, waitFor, waitForTarget, sleep } = require('./lib/cdp');
 const { makeProfile, writeShot } = require('./lib/suite');
 const { nextFreePort } = require('./verify-all');
 
+async function verifyMapLayout(ev, ready, port) {
+  await ev(`window.carryNode=el('#quest-carry');
+    window.layoutBefore=[el('#quest-panel').inert,el('#legend-panel').inert];
+    el('#btn-settings').click();el('[data-settings-page=map]').click()`);
+  assert.deepEqual(await ev(`['route-inspect','route-inactive','bigmap-hotkey','carry-position'].map(id=>el('#set-'+id).value)`),
+    ['Shift+F8','F10','Shift+F10','sidebar']);
+  await ev(`window.setCarry=value=>{const field=el('#set-carry-position');field.value=value;field.dispatchEvent(new Event('input',{bubbles:true}))};
+    el('#set-raid-immersive').click();setCarry('raid');el('#settings-close').click()`);
+  await ready(`el('#quest-panel').inert && el('#legend-panel').inert && el('#map-root > #quest-carry')===carryNode &&
+    !!tile()?.querySelector('.carry-caption')?.getClientRects().length`, '沉浸模式或清单位置没有即时生效');
+  assert.ok(await ev(`(() => {const r=carryNode.getBoundingClientRect();return all('#quest-carry').length===1 &&
+    Math.abs(r.left+r.width/2-innerWidth/2)<3 && r.width>320 && r.height>0})()`), '顶部清单未居中');
+  await ev("el('#quest-edge').click();api.setConfig({carryPosition:'top'})");
+  await ready("!el('#quest-panel').inert && el('#map-root > #quest-carry')===carryNode", '临时打开侧栏失效');
+  await ev("api.bigmapToggle()");
+  const big = await waitForTarget(port,t=>t.url.includes('map.html?bigmap'));
+  const full = expr => evaluate(big.webSocketDebuggerUrl,expr);
+  assert.ok(await waitFor(()=>full(`window.__view?.detail && document.querySelector('#map-root > #quest-carry .qcarry-chip') &&
+    document.querySelector('#quest-panel').inert && document.querySelector('#legend-panel').inert`), 12000), '独立大地图未应用沉浸布局');
+  const drag = await full(`(async()=>{
+    const v=__view, el=v.el, w=v.worldG, base=w.getAttribute('transform');
+    const fire=(type,x)=>el.dispatchEvent(new MouseEvent(type,{clientX:x,clientY:330,button:1,bubbles:true,cancelable:true}));
+    fire('mousedown',410);fire('mousemove',485);fire('mousemove',615);
+    await new Promise(r=>requestAnimationFrame(r));
+    const start = w.getScreenCTM().e;
+    const preview = w.getAttribute('transform')===base && v.svg.style.transform===v.overlaySvg.style.transform &&
+      v.svg.style.transform.includes('205px') && getComputedStyle(v.svg).overflow==='visible';
+    fire('mouseup',615);
+    const end = w.getScreenCTM().e;
+    const head=document.querySelector('#bigmap-head'), box=document.querySelector('#quest-carry');
+    return [preview, !v.svg.style.transform && !v.overlaySvg.style.transform && base!==w.getAttribute('transform'),
+      Math.abs(start-end)<1, box.getBoundingClientRect().top>=head.getBoundingClientRect().bottom];
+  })()`);
+  assert.deepEqual(drag,[true,true,true,true],'全屏拖图应同步平移、松手位置不跳、清单不挡标题');
+  // 两份 renderer 不能互相覆盖已勾选的剧情进度。
+  await full("document.querySelector('#quest-edge').click();document.querySelector('#story-open').click()");
+  assert.ok(await waitFor(()=>full("!!document.querySelector('.story-card')"),8000));
+  const key = await full(`(() => {
+    [...document.querySelectorAll('.story-card')].find(b=>b.textContent.includes('陨落星辰')).click();
+    const box = document.querySelector('#story-steps [data-obj]');
+    if (box.checked) throw Error('隔离进度应为空');
+    box.click();
+    document.querySelector('#story-close').click();
+    return box.dataset.obj;
+  })()`);
+  await ready(`__story.checked.has('${key}')`, '大地图的剧情进度未同步至主窗口');
+  await ev("el('#story-open').click();all('.story-card').find(b=>b.textContent.includes('陨落星辰')).click()");
+  await ready(`el('[data-obj="${key}"]')?.checked`, '主窗剧情步骤未更新');
+  await ev(`el('[data-obj="${key}"]').click();el('#story-close').click()`);
+  assert.ok(await waitFor(()=>full(`!__story.checked.has('${key}')`),8000),'反向取消未同步');
+  await full("api.bigmapClose()");
+  await ev("el('#btn-settings').click();el('[data-settings-page=map]').click();setCarry('sidebar');el('#set-raid-immersive').click();el('#settings-close').click()");
+  await ready("el('.quest-content > #quest-carry')===carryNode && layoutBefore.every((v,i)=>v===el(i?'#legend-panel':'#quest-panel').inert)", '关闭沉浸模式未还原原有布局');
+  console.log('PASS 全屏拖图、沉浸模式、临时展开、顶部清单、恢复侧栏和快捷键回填');
+}
+
 async function run() {
   const base = Number(process.argv.find(a => a.startsWith('--port='))?.split('=')[1] || 9478);
   const tasks = require('../data/quests-dump.json').tasks;
@@ -47,6 +103,8 @@ async function run() {
       await ready('!!row()?.querySelector(".quest-task-skip")', '任务参与选择未出现');
       if (!restart) {
         await ready('!!tile()', 'X 光检查室钥匙未出现');
+        await verifyMapLayout(ev, ready, port);
+        await ready('!!tile()', '恢复侧栏后清单丢失');
         assert.ok(await ev(`(() => {
           const owner = tile().parentElement;
           owner.dispatchEvent(new PointerEvent('pointerenter',{clientX:100,clientY:150}));
@@ -119,7 +177,14 @@ async function run() {
         await ev("el('#qc-inactive').click(); detailOpen(); row().querySelector('.quest-ignore-btn').click()");
         await ready(`api.getConfig().then(c=>c.quests.byMode.pve.ignored.includes('${ids[0]}') && !c.quests.byMode.pve.checked.includes('${ids[0]}'))`, '不想做未同步到查价进度');
         await ev(`if (!el('#quest-search-all').checked) el('#quest-search-all').click();
-          el('#quest-q').value = '新起点'; el('#quest-q').dispatchEvent(new Event('input'));
+          el('#quest-q').value = '飞行记录仪'; el('#quest-q').dispatchEvent(new Event('input'))`);
+        await ready("el('#quest-stories[open] .quest-story-row')?.textContent.includes('陨落星辰')", '剧情任务未按物品筛选');
+        await ev("el('.quest-story-row').click()");
+        await ready("el('#story-dialog').open && el('#story-detail-title').textContent==='陨落星辰'", '未打开对应章节');
+        await ev(`all('#story-steps .story-step').find(s=>s.textContent.includes('从飞机上回收飞行记录仪')).querySelector('input').click();
+          el('#story-close').click()`);
+        await ready("el('.quest-story-row')?.textContent.includes('将飞行记录仪留在指定交货位置')", '剧情任务进度未随勾选联动');
+        await ev(`el('#quest-q').value = '新起点'; el('#quest-q').dispatchEvent(new Event('input'));
           window.stage3 = () => all('.quest-row').find(r => __quest.tasksById.get(r.dataset.taskId)?.prestigeStage === 3)`);
         await ready('!!stage3()', '未找到 PVE 三转新起点');
         const stageId = await ev("stage3().dataset.taskId");
@@ -127,6 +192,14 @@ async function run() {
         await ready("!!stage3()?.querySelector('.quest-ignore-btn')", '未接任务缺少不想做入口');
         await ev("stage3().querySelector('.quest-ignore-btn').click()");
         await ready(`api.getConfig().then(c=>c.quests.byMode.pve.ignored.includes('${stageId}') && !c.quests.byMode.pve.done.includes('${stageId}'))`, '三转任务未按 ID 保存不想做');
+        await ev(`window.outsidePanels=[el('#quest-panel').inert,el('#legend-panel').inert];
+          api.setConfig({raidImmersive:true,carryPosition:'raid'})`);
+        await ready("el('#quest-panel').inert && el('#legend-panel').inert && !!el('#map-root > #quest-carry')", '未进入局内布局');
+        const endStamp = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0,23).replace('T',' ');
+        fs.appendFileSync(path.join(dir, session + ' application_000.log'), endStamp + '|1.1.5.1.47473|Info|application|MainMenuShown\n');
+        await ready(`api.getState().then(s => !s.raidActive && !s.raidMapId && !!el('.quest-content > #quest-carry') &&
+          outsidePanels.every((v,i)=>v===el(i?'#legend-panel':'#quest-panel').inert))`, '菜单日志未恢复局外布局');
+        console.log('PASS 剧情步骤联动，回到主菜单后自动退出沉浸模式和局内清单');
       }
       await ev('setTimeout(() => window.close(),100)');
       assert.ok(await waitFor(() => !app.alive,10000), '隔离客户端未退出');

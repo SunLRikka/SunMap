@@ -2,7 +2,7 @@
 
 const HOTKEY_SETTING_NAMES = Object.freeze([
   'ocrHotkey', 'miniHotkey', 'bigMapHotkey',
-  'routeToggleHotkey', 'routeCompleteHotkey', 'routeExitOnlyHotkey',
+  'routeToggleHotkey', 'routeCompleteHotkey', 'routeInspectHotkey', 'routeInactiveHotkey', 'routeExitOnlyHotkey',
   'miniSizeUpHotkey', 'miniSizeDownHotkey',
   'guideToggleHotkey', 'guidePresetHotkey',
 ]);
@@ -42,13 +42,28 @@ function hotkeyEnabledPatch(configPatch, settings) {
 const MAP_HOTKEY_DEFAULTS = Object.freeze({
   routeToggleHotkey: 'F7',
   routeCompleteHotkey: 'F8',
+  routeInspectHotkey: 'Shift+F8',
   routeExitOnlyHotkey: 'F9',
-  bigMapHotkey: 'F10',
+  routeInactiveHotkey: 'F10',
+  bigMapHotkey: 'Shift+F10',
 });
 
 const GUIDE_HOTKEY_DEFAULTS = Object.freeze({ guideToggleHotkey: 'Shift+F5', guidePresetHotkey: 'Shift+F6' });
 
 function migrateMapHotkeys(settings) {
+  // 已启用的旧绑定优先。未启用的大地图移开，之后打开它也不会占用本局不参与。
+  if (settings.bigMapHotkey === 'F10' && !isHotkeyEnabled(settings, 'bigMapHotkey')) {
+    settings.bigMapHotkey = MAP_HOTKEY_DEFAULTS.bigMapHotkey;
+  }
+  for (const key of ['routeInspectHotkey', 'routeInactiveHotkey']) {
+    const accel = MAP_HOTKEY_DEFAULTS[key];
+    if (settings[key] !== accel || typeof settings.hotkeyEnabled?.[key] === 'boolean') continue;
+    const { shortcutIdentity, keyFromCode } = require('./game-hotkey-gate');
+    if (keyFromCode(settings.gameScreenshotKey) === accel || HOTKEY_SETTING_NAMES.some(k =>
+      k !== key && isHotkeyEnabled(settings, k) && shortcutIdentity(settings[k]) === accel)) {
+      settings.hotkeyEnabled = { ...settings.hotkeyEnabled, [key]: false };
+    }
+  }
   for (const [key, accel] of Object.entries(GUIDE_HOTKEY_DEFAULTS)) {
     if (settings[key] !== accel || typeof settings.hotkeyEnabled?.[key] === 'boolean') continue;
     const { shortcutIdentity } = require('./game-hotkey-gate');

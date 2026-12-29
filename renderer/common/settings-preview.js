@@ -7,7 +7,7 @@ import { bindNearbyLayout, createNearbySpawnCard } from './nearby-spawn.js';
 export function previewScene(id) {
   if (/^set-(mini($|-)|player-avatar)/.test(id)) return 'radar';
   if (id.startsWith('set-nearby-') || /^set-range-(rings|step|max)$/.test(id)) return 'map';
-  if (/^set-(auto-zoom|map-opacity|quest-opacity|player-marker-size|marker-.+|label-scale|offfloor)$/.test(id)) return 'map';
+  if (/^set-(raid-immersive|carry-position|auto-zoom|map-opacity|quest-opacity|player-marker-size|marker-.+|label-scale|offfloor)$/.test(id)) return 'map';
   return null;
 }
 
@@ -63,7 +63,7 @@ export function bindSettingsPreview(dialog, getAvatar) {
   const sample = createNearbySpawnCard(card, { onSnooze() {}, onDisable() {}, onInspect() {} });
   sample.update([{ label: '化学品 - 4 · 在海关找到装有化学品的载具', spawnKey: 'chemical-4',
     imageUrl: $('#mini-guide-image').getAttribute('src'), meters: 12, sameFloor: true }]);
-  let showNearby = false, hudRevision = 0;
+  let showNearby = false, showLayout = false, hudRevision = 0;
   window.api.onPricesUpdated(() => { if (dialog.open && page === 'value') paintHud(); });
   async function paintHud() {
     const mark = $('#drop-options .drop-mark');
@@ -150,6 +150,15 @@ export function bindSettingsPreview(dialog, getAvatar) {
     drawRings($('.sp-rings'), { x: 0, z: 0 }, distances,
       (x,z) => ({ x: cx + x * scale, y: cy + z * scale }), 'sp-range-rings');
     if (far) info.textContent += ' · 测距环 ' + distances.length + ' 圈，最远 ' + far + ' 米';
+    const layout = $('.sp-layout');
+    layout.hidden = !showLayout;
+    if (showLayout) {
+      const immersive = read('raid-immersive'), top = read('carry-position') !== 'sidebar';
+      layout.classList.toggle('immersive', immersive);
+      layout.classList.toggle('top', top);
+      info.textContent = '局内预览 · ' + (immersive ? '两侧收起' : '沿用两侧开合') + ' · ' +
+        (top ? '本图要带居中' : immersive ? '展开左栏查看清单' : '本图要带在左下');
+    }
     stage.hidden = !showNearby || !read('nearby-reminders');
     if (!showNearby) return;
     const w = document.getElementById('map-root').clientWidth || 1280;
@@ -213,7 +222,7 @@ export function bindSettingsPreview(dialog, getAvatar) {
   }
 
   panel.addEventListener('click', ({ target }) => {
-    if (target.dataset.scene) { scene = target.dataset.scene; showNearby = false; }
+    if (target.dataset.scene) { scene = target.dataset.scene; showNearby = showLayout = false; }
     else if (target.dataset.zoom) zoom = target.dataset.zoom;
     else if (target.matches('.sp-fit')) fitted = !fitted;
     else if (target.matches('.sp-toggle')) {
@@ -230,6 +239,7 @@ export function bindSettingsPreview(dialog, getAvatar) {
       if (!next) return;
       scene = next;
       showNearby = target.id.startsWith('set-nearby-');
+      showLayout = ['set-raid-immersive', 'set-carry-position'].includes(target.id);
       if (target.id === 'set-mini-indoor-zoom') zoom = 'indoor';
       if (target.id === 'set-mini-default-zoom') zoom = 'default';
       if (target.id === 'set-mini-size') fitted = false;

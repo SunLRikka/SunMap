@@ -6,7 +6,7 @@ const path = require('node:path');
 const { PassThrough } = require('node:stream');
 const { EventEmitter } = require('node:events');
 const { createHash } = require('node:crypto');
-const { createGameImeGuard, REPO } = require('../src/game-ime-guard');
+const { createGameImeGuard, shouldRunGameImeGuard, REPO } = require('../src/game-ime-guard');
 
 async function setup(t, platform = 'win32') {
   const directory = await fs.mkdtemp(path.join(__dirname, 'ime-test-'));
@@ -109,6 +109,30 @@ test('下载大小、摘要或 HTTP 异常均不落盘，启动前再次校验',
   await guard.sync(true);
   assert.equal(state.children.length,0);
   assert.equal((await guard.status()).installed,false);
+});
+
+test('启用助手时默认局外放行，可取消限制，离局中止校验并结束助手', async t => {
+  const {guard,state} = await setup(t);
+  await guard.install();
+  const settings = {gameImeGuard:true};
+  const sync = active => guard.sync(shouldRunGameImeGuard(settings, active));
+  await sync(false);
+  assert.equal(state.children.length, 0);
+  const opening = sync(true);
+  await sync(false);
+  await opening;
+  assert.equal(state.children.length, 0);
+  await sync(true);
+  assert.equal(state.children.length, 1);
+  await sync(false);
+  assert.ok(state.children[0].stopped);
+  settings.gameImeRaidOnly = false;
+  await sync(false);
+  assert.equal(state.children.length, 2);
+  settings.gameImeGuard = false;
+  await sync(true);
+  assert.ok(state.children[1].stopped);
+  assert.equal(shouldRunGameImeGuard({},true), false);
 });
 
 test('取消待启动、握手、主动停止和意外退出均不留下助手', async t => {

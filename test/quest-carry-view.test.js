@@ -100,6 +100,16 @@ test('position heartbeats and ordering cannot dirty a task render, but plans and
     questListRenderSignature(['customs'], [false], new Set(['a'])));
 });
 
+test('房间同步只在可见任务、顺序和本机筛选相同的情况下复用原行', async () => {
+  const { canReuseQuestRows } = await import('../renderer/common/quest-render-state.js');
+  const a = { id: 'a' }, b = { id: 'b' };
+  const original = { localSignature: 'mine', dump: {}, guides: {}, filtered: [a, b] };
+  assert.equal(canReuseQuestRows(original, {...original, filtered:[a,b], signature:'peer changed'}), true);
+  for (const change of [{ filtered:[a] }, { filtered:[b,a] }, { filtered:[a,{...b}] }, { dump:{} }, { guides:{} }, { localSignature:'all' }]) {
+    assert.equal(canReuseQuestRows(original, {...original,...change}), false);
+  }
+});
+
 test('按任务汇总 MS2000 用量，跳蚤只显示一次购买门槛', async () => {
   const {mapBringList} = await import('../renderer/common/quest-filter.js');
   const {carryTaskLabel, carryFleaLabel, carryDetailGroups} = await import('../renderer/common/quest-carry-view.js');

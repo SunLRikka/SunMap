@@ -56,7 +56,7 @@ const fs = require('fs');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { createInputActivity, directoryHealth, screenshotKey, normalizeGameInputSettings } = require('./src/game-input-health');
-const { createGameImeGuard } = require('./src/game-ime-guard');
+const { createGameImeGuard, shouldRunGameImeGuard } = require('./src/game-ime-guard');
 const { createScreenshotTrigger, leavesRaid } = require('./src/game-screenshot-trigger');
 const { pathToFileURL } = require('url');
 const os = require('os');
@@ -157,6 +157,7 @@ const { recognizeTraderStatusCrops } = require('./src/trader-status-ocr');
 const { prepareOcrFrame, centerOcrFrame, prepareTraderOcrFrame, mapOcrBox } = require('./src/ocr-frame');
 const { traderName: resolveTraderName, readNameSchemes } = require('./renderer/common/display-names');
 const { normalizeRitualPresets, ritualValue } = require('./renderer/common/ritual-plan');
+const { loadStoryItems, pendingStoryUses } = require('./renderer/common/story-items');
 const { buildConversionIndex, bestConversionHint, withBackpackConversionHints } = require('./src/profitable-conversions');
 const { recognizeHideoutBar, hasCompleteBuiltArea, completeHideoutReview } = require('./src/hideout-shot');
 const { createQuestInventoryStore, questInventoryFor, taskNeedSummaryFor, allTaskNeedRowsFor } = require('./src/quest-inventory');
@@ -1358,8 +1359,9 @@ async function warmEconIndex(force = false) {
     const { Worker } = require('worker_threads');
     // 入口和依赖走真实路径。Electron fs 异步读包内或用户目录，由 worker 负责哈希和解析。
     const workerPath = unpackedPath(path.join(__dirname, 'src', 'econ-worker.js'), app.isPackaged);
-    const buffer = await fs.promises.readFile(file);
-    const worker = new Worker(workerPath, { workerData: { buffer }, transferList: [buffer.buffer] });
+    const [buffer, storyItems] = await Promise.all([fs.promises.readFile(file),
+      loadStoryItems(async name => JSON.parse(await fs.promises.readFile(path.join(DATA_DIR, name), 'utf8')))]);
+    const worker = new Worker(workerPath, { workerData: { buffer, storyItems }, transferList: [buffer.buffer] });
     const done = (fn) => {
       try { fn(); } finally { try { worker.terminate(); } catch {} }
     };
@@ -3019,7 +3021,9 @@ const HOTKEY_SLOTS = {
   guideToggleHotkey: { label: '攻略图显隐', extra: [] },
   guidePresetHotkey: { label: '攻略图 A/B', extra: [] },
   routeToggleHotkey: { label: '顺路路线', extra: [] },
-  routeCompleteHotkey: { label: '处理最近目标', extra: [] },
+  routeCompleteHotkey: { label: '处理当前目标', extra: [] },
+  routeInspectHotkey: { label: '跳过当前刷点', extra: [] },
+  routeInactiveHotkey: { label: '本局不参与当前子目标', extra: [] },
   routeExitOnlyHotkey: { label: '仅撤离', extra: [] },
   ocrHotkey: { label: 'OCR 查价', now: null, extra: [], prevWant: null, err: null },      // 当前真正注册成功的键（null = 没注册上）
   miniHotkey: { label: '小地图开关', now: null, extra: [], prevWant: null, err: null },
@@ -3068,7 +3072,8 @@ function applyGuideHotkeys() {
 }
 
 function applyRouteHotkeys() {
-  for (const [name, command] of [['routeToggleHotkey', 'toggle'], ['routeCompleteHotkey', 'complete'], ['routeExitOnlyHotkey', 'exit-only']]) {
+  for (const [name, command] of [['routeToggleHotkey', 'toggle'], ['routeCompleteHotkey', 'complete'],
+    ['routeInspectHotkey', 'inspect'], ['routeInactiveHotkey', 'inactive'], ['routeExitOnlyHotkey', 'exit-only']]) {
     const info = applyHotkey(name, settings[name], MAP_HOTKEY_DEFAULTS[name], () => {
       if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('route:command', command);
     });
@@ -3198,6 +3203,7 @@ function settingsDefaults() {
     // 实测（`npm start -- --bigmap-bench`，2560x1440）：按下到"地图真正可用"从 371ms → 12ms，
     // 代价是常驻一个渲染进程（约 +200MB）。默认关 = 保持老行为（关窗即释放）。
     bigmapResident: false,
+    raidImmersive: false, carryPosition: 'sidebar',
     // 雷达大小快捷调节（用户 2026-11-23）：默认小键盘的 - 和 +，一次 20px
     miniSizeUpHotkey: 'numadd',
     miniSizeDownHotkey: 'numsub',
@@ -3276,6 +3282,7 @@ function settingsDefaults() {
     autoShowMap: true,
     rememberRecognitionTab: false,
     gameImeGuard: false,
+    gameImeRaidOnly: true,
     // 三狗追踪提醒（用户 2026-11-22）：**只做 PVE**（PVP/PVPS 明确不做）。
     // 开始匹配/进图时，若 eftarkov 追踪网站最近 3 次上报里有这张图，就响一声并弹提示。
     goonAlert: true,
@@ -3491,6 +3498,8 @@ function loadSettings() {
     ['miniHotkey', defaults.miniHotkey],
     ['routeToggleHotkey', defaults.routeToggleHotkey],
     ['routeCompleteHotkey', defaults.routeCompleteHotkey],
+    ['routeInspectHotkey', defaults.routeInspectHotkey],
+    ['routeInactiveHotkey', defaults.routeInactiveHotkey],
     ['routeExitOnlyHotkey', defaults.routeExitOnlyHotkey],
     ...Object.entries(GUIDE_HOTKEY_DEFAULTS),
     ['bigMapHotkey', defaults.bigMapHotkey],
@@ -3666,6 +3675,7 @@ const state = {
   raidRole: null,
   raidRoleOverride: null,
   raidMapId: null,
+  raidActive: false,
   localRoute: null,
   mapKey: null,
   floor: 'auto',      // 'auto' | svgLayer 名
@@ -4642,6 +4652,7 @@ function applyLogEvent(ev) {
     applyRaidLogEvent(event);
     if (raidIdentity && state.raidMapId) resumeRaidPlan(raidIdentity, event.ts);
   }
+  if (events.length) syncRaidActivity();
 }
 
 const { createRaidClock, endRaidPatch } = require('./src/raid-clock');
@@ -4651,6 +4662,8 @@ function stopClock() {
   state.raidDeadline = state.raidWarning = null;
 }
 setInterval(() => {
+  // 部分版本缺少进场事件，复用倒计时兜底，避免在加载场景时就收起清单。
+  syncRaidActivity();
   if (!state.raidDeadline || !inRaidNow()) return;
   const now = Date.now();
   if (now >= state.raidDeadline && screenshotConfirmedRaid != null) stopRaidScreenshots();
@@ -7322,6 +7335,7 @@ const raidExtractCapture = createRaidExtractCapture({
       appLog('[raid] 根据本局 HUD 撤离点识别为 Scav');
     }
     broadcast({ ...ocrRaid, raidExtracts, raidRole, ...(becameScav && { preflight: null, localRoute: null }) });
+    if (fallback) syncRaidActivity();
   },
   log: message => appLog(`[extracts] ${message}`),
 });
@@ -7373,6 +7387,7 @@ function ocrPriceHeight(payload) {
   if (m.sell && m.sell.length) h += 22;
   if (m.avg24 != null) h += 21;
   if (matched && m.ritual && payload.display?.ritual === true) h += 26;
+  if (matched && payload.storyUse) h += 40;
   if (m.buy && m.buy.length) h += m.buy[0].conditions ? 44 : 22;
   if (matched && (m.offers != null || m.referenceBuy != null)) h += 22;
   const nd = (payload && payload.needs) || {};
@@ -7407,7 +7422,8 @@ function showOcrPriceWin(payload) {
     needs.rows = [...peerRows, ...needs.rows.filter(r => !r.peer && (display.personal !== false || r.kind !== 'task'))];
     payload = { ...payload, needs };
   }
-  payload = { ...payload, display, bagPrice };
+  const use = pendingStoryUses(item, settings.story, payload.mode)[0];
+  payload = { ...payload, display, bagPrice, storyUse: use ? use.name + ' · ' + use.title : null };
   ocrPricePayload = payload;
   if (ocrPriceWin && !ocrPriceWin.isDestroyed()) {
     try { ocrPriceWin.setSize(360, ocrPriceHeight(payload)); } catch {}
@@ -7635,6 +7651,7 @@ function ocrPriceHtml() {
       if(!matched) rows.push('<div class="none">' + (p.text ? '未匹配到物品：「'+p.text+'」' : '未识别到文字') + '</div>');
       // 任务 / 藏身处需求：卖掉就废了的那种（FIR）用红字标出来
       var nd = p.needs || {};
+      if (matched && p.storyUse) rows.push('<div class="need"><span class="need-pill">剧情所需</span><span class="txt">'+esc(p.storyUse)+'</span></div>');
       var nr = nd.rows || [], flea = nd.flea;
       if (flea && opt.level !== false) {
         var protection = flea.protect && !nr.some(function(row){ return row.fir; }) &&
@@ -8690,7 +8707,8 @@ function setupIpc() {
     },
   });
   ipcMain.handle('config:set', (_e, patch) => {
-    if (Object.hasOwn(patch || {}, 'gameImeGuard')) requireImeSettings(_e);
+    const imeChanged = ['gameImeGuard', 'gameImeRaidOnly'].some(key => Object.hasOwn(patch || {}, key));
+    if (imeChanged) requireImeSettings(_e);
     validateHotkeyPatch(settings, patch, HOTKEY_SLOTS);
     if (Object.hasOwn(patch || {}, 'gameScreenshotKey') && patch.gameScreenshotKey != null && !screenshotKey(patch.gameScreenshotKey)) {
       throw new Error('请输入有效键名，例如 PrintScreen、F8、KeyP、Digit1。');
@@ -8886,7 +8904,7 @@ function setupIpc() {
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'alertLeadSec') && raidAlerts) raidAlerts.setLeadSec(patch.alertLeadSec);
     // 自动开图开关：立刻生效（关掉时状态机自己复位，不会残留"以为在匹配"的状态）
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'autoShowMap') && autoShow) autoShow.setEnabled(patch.autoShowMap);
-    if (Object.hasOwn(patch || {}, 'gameImeGuard')) gameImeGuard.sync(!VERIFY_QUIET && settings.gameImeGuard);
+    if (imeChanged) syncGameImeGuard();
     // 勾选任务变了：同步给房间（队友的图上就有你的勾选）
     if (patch && (Object.hasOwn(patch, 'quests') || Object.hasOwn(patch, 'privateQuests'))) pushQuests();
     const roleChanged = ['gameEdition', 'pveFaction', 'pvpFaction'].some(key => Object.hasOwn(patch || {}, key));
@@ -8921,7 +8939,8 @@ function setupIpc() {
     // 小地图开关快捷键：同上
     if (patch && (Object.prototype.hasOwnProperty.call(patch, 'miniHotkey') || Object.hasOwn(patch.hotkeyEnabled || {}, 'miniHotkey'))) applyMiniHotkey(settings.miniHotkey);
     if (Object.keys(GUIDE_HOTKEY_DEFAULTS).some(k => Object.hasOwn(patch || {}, k) || Object.hasOwn(patch?.hotkeyEnabled || {}, k))) applyGuideHotkeys();
-    if (['routeToggleHotkey', 'routeCompleteHotkey', 'routeExitOnlyHotkey'].some(k => Object.hasOwn(patch || {}, k) || Object.hasOwn(patch?.hotkeyEnabled || {}, k))) applyRouteHotkeys();
+    if (['routeToggleHotkey', 'routeCompleteHotkey', 'routeInspectHotkey', 'routeInactiveHotkey', 'routeExitOnlyHotkey']
+      .some(k => Object.hasOwn(patch || {}, k) || Object.hasOwn(patch?.hotkeyEnabled || {}, k))) applyRouteHotkeys();
     if (Object.hasOwn(patch || {}, 'gameOnlyHotkeys')) syncSystemHotkeysForForeground();
     if (Object.hasOwn(patch || {}, 'bigMapHotkey') || Object.hasOwn(patch?.hotkeyEnabled || {}, 'bigMapHotkey')) {
       const info = applyHotkey('bigMapHotkey', settings.bigMapHotkey, MAP_HOTKEY_DEFAULTS.bigMapHotkey, (o) => toggleBigMap(true, o));
@@ -8948,7 +8967,7 @@ function setupIpc() {
     if (patch?.questFaction !== undefined || patch?.questEdition !== undefined) {
       if (ocrPricePayload?.itemId) refreshOcrInventory(ocrPricePayload);
     }
-    if (conversionDisplayChanged || patch?.f3Display) refreshOcrConversion();
+    if (conversionDisplayChanged || patch?.f3Display || patch?.story) refreshOcrConversion();
     if (patch?.raidWarningMode === 'off') state.raidWarning = null;
     const tMid = Date.now();
     broadcast({}); // 立刻把新配置推给所有窗口（雷达的透明度/方向/楼层/穿透等）
@@ -9574,6 +9593,18 @@ const gameImeGuard = createGameImeGuard({
     customMirror: settings.updateCustomMirror, mirrors: settings.updateMirrors,
   }),
 });
+function syncGameImeGuard() {
+  void gameImeGuard.sync(!VERIFY_QUIET && !reallyQuit && shouldRunGameImeGuard(settings, state.raidActive));
+}
+
+function syncRaidActivity() {
+  if (!settings || reallyQuit) return;
+  const raidActive = !!state.raidMapId && inRaidNow() && (!state.raidDeadline || Date.now() < state.raidDeadline);
+  if (raidActive === state.raidActive) return;
+  broadcast({ raidActive });
+  if (settings.gameImeRaidOnly !== false) syncGameImeGuard();
+}
+
 let gameInputHealthTimer = null;
 let pendingInputHealth = null;
 let inputActivityNotice = null;
@@ -9743,6 +9774,7 @@ function startWatchers() {
       raidSeenAt = 0;
       countdownSeen = false;
       enteredMap = false;
+      syncRaidActivity();
       if (autoShow) autoShow.reset();
       raidPreflight.reset();
       state.preflight = null;
@@ -10659,7 +10691,7 @@ app.whenReady().then(async () => {
   // 在创建任何窗口之前先接管 app://，防止系统弹出协议选择框。
   registerAppProtocol();
   settings = loadSettings();
-  gameImeGuard.sync(!VERIFY_QUIET && settings.gameImeGuard);
+  syncGameImeGuard();
   try { customQuestProgress.initialize(settings); }
   catch (error) { appLog(`[custom-quests] 加载失败: ${error.message}`); }
   // 把 loadSettings 里的一次性迁移（尤其 quests.filtersRev）立刻落盘：

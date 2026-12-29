@@ -23,8 +23,8 @@ async function checkRitualPrice(ev, ready) {
   const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
   const item = require('../data/economy-dump.json').items.find(i => i.short === 'ComTac 2');
   const ritual = require('../renderer/common/ritual-plan').ritualValue(item, 'pve');
-  const inspect = async () => {
-    const data = { name: item.name, mode: 'pve', match: { ritual, avg24: 12345 }, display: await ev(config) };
+  const inspect = async storyUse => {
+    const data = { storyUse, name: item.name, mode: 'pve', match: { ritual, avg24: 12345 }, display: await ev(config) };
     return ev(`(() => {
       const frame = document.createElement('iframe');
       frame.width = 360;
@@ -34,11 +34,13 @@ async function checkRitualPrice(ev, ready) {
         document.documentElement.innerHTML = ${JSON.stringify(html)};
         const window = {api: {onOcrResult: fn => fn(${JSON.stringify(data)})}};
         ${script}
+        if (${!!storyUse}) return document.querySelector('#rows .need')?.textContent;
         const line = document.querySelector('#rows .ritual');
         return line && [line.textContent, line.matches('.primary:first-child'), line.scrollWidth <= line.clientWidth];
       } finally { frame.remove(); }
     })()`);
   };
+  assert.match(await inspect('陨落星辰 · 从飞机上回收飞行记录仪'), /剧情所需.*陨落星辰.*回收飞行记录仪/);
   const expected = '仪式圈基准价₽ ' + item.p.pve.base.toLocaleString('en-US');
   assert.equal(await inspect(), null);
   await ev(box + '.click()');
@@ -79,6 +81,11 @@ async function run() {
       "window.page = name => el('[data-settings-page='+name+']').click(); el('#btn-settings').click()");
     await ready("el('#settings-dialog').open");
     assert.equal(await ev("getComputedStyle(el('#ime-source')).color === 'rgb(34, 211, 238)' && el('#ime-source').href.endsWith('/releases/tag/v1.0.0') && !!el('#set-ime-local')"),true);
+    assert.equal(await ev("el('#set-game-ime-raid-only').checked && !el('#set-game-ime-guard').checked"), true);
+    await ev("el('#set-game-ime-raid-only').click()");
+    await ready("api.getConfig().then(c=>!c.gameImeRaidOnly && !c.gameImeGuard)");
+    await ev("el('#set-game-ime-raid-only').click()");
+    await ready("api.getConfig().then(c=>c.gameImeRaidOnly && !c.gameImeGuard)");
     assert.equal(await ev("el('#set-guide-toggle').value==='Shift+F5' && el('#set-guide-preset').value==='Shift+F6'"), true);
     assert.equal(await ev("setSample('health-position','bottom');el('.sp-screen').dataset.position"),'bottom');
     await ev("page('value');setSample('backpack-scale',1.5)");
@@ -100,7 +107,9 @@ async function run() {
     await ready("document.querySelectorAll('.sp-hud tr[data-advice]').length===1 && !!el('.sp-hud tr[data-advice=review]')");
     await ev("el('#set-stash-sell-first').click(); el('#set-stash-sell-hints').click()");
     await ready("api.getConfig().then(c=>!c.stashSellFirst && !c.stashSellHints && el('#set-stash-sell-first').disabled)");
-    await ev("page('map');setSample('marker-max',90);setSample('marker-scale',2)");
+    await ev("page('map');setSample('carry-position','raid');el('#set-raid-immersive').click()");
+    await ready("!!el('.sp-layout.top.immersive:not([hidden])')");
+    await ev("setSample('carry-position','sidebar');el('#set-raid-immersive').click();setSample('marker-max',90);setSample('marker-scale',2)");
     assert.equal(await ev("el('.sp-exit img').style.width"),'52px');
     await ev("setSample('nearby-guide-size',700);setSample('nearby-guide-position','center')");
     await ready("el('.sp-nearby-stage img')?.naturalWidth>0 && Math.abs(el('.sp-nearby-stage .nearby-spawn-card').offsetWidth-700)<2");
@@ -202,6 +211,19 @@ async function run() {
       await lib("document.querySelectorAll('.ritual-tiers button')[" + index + "].click()");
       assert.deepEqual(await read(), [value,value]);
     }
+    await ev("api.openLibrary({tab:'items',q:'飞行记录仪'})");
+    assert.ok(await waitFor(() => lib("!![...document.querySelectorAll('#list-host tbody tr')].find(t=>t.textContent.includes('坠毁飞机的飞行记录仪') && t.querySelector('.story-badge'))"), 10000), '飞行记录仪未标剧情');
+    const recorder = await lib(`(() => {
+      const row = [...document.querySelectorAll('#list-host tbody tr')].find(t=>t.textContent.includes('坠毁飞机的飞行记录仪'));
+      row.click();
+      const panel = document.querySelector('#detail');
+      return [row.innerText.includes('0×0'), !!panel.querySelector('.copy-name'), ...[...panel.querySelectorAll('.story-use')].map(t=>t.textContent)];
+    })()`);
+    assert.deepEqual(recorder.slice(0,2), [false,false]);
+    assert.equal(recorder.length, 4);
+    assert.match(recorder[2], /陨落星辰.*森林.*回收飞行记录仪/);
+    assert.match(recorder[3], /海岸线.*将飞行记录仪留在指定交货位置/);
+    console.log('PASS 资料库可搜剧情专用物品，回收和交货分开列出');
     const items = require('../data/economy-dump.json').items;
     for (const [name, term] of [
       ['Peltor ComTac 2 耳机（橄榄绿）', 'ComTac 2/橄榄绿'],

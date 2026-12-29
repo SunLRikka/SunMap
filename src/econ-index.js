@@ -27,7 +27,7 @@ const { foldText } = require('./search-fold.js');
  *   items   合并后的完整列表（items 在前、补进来的钥匙在后）
  *   keysAdded 从 keys 里补进来几条（正常是 0；不是 0 说明 items 已经不含钥匙了）
  */
-function buildEconIndex(dump) {
+function buildEconIndex(dump, storyItems) {
   const items = (dump && dump.items) || [];
   const keys = (dump && dump.keys) || [];
 
@@ -55,6 +55,14 @@ function buildEconIndex(dump) {
     keysAdded += 1;
   }
 
+  // 剧情专用道具没有交易记录，仍然应当能按全名查到。已有物品保留原价格和钥匙身份。
+  for (const [id, stub] of storyItems || []) {
+    if (byId.has(id)) byId.set(id, { ...byId.get(id), storyUses: stub.storyUses });
+    else {
+      byId.set(id, stub);
+      all.push(stub);
+    }
+  }
   const byText = new Map();
   for (const it of all) {
     for (const raw of [it.name, it.short, it.nameEn, it.shortEn]) {

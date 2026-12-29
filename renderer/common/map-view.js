@@ -1012,7 +1012,7 @@ export class MapView {
         if (!this._panPreviewFrame) {
           this._panPreviewFrame = requestAnimationFrame(() => {
             this._panPreviewFrame = 0;
-            this.#panPreview(this._dragDx, this._dragDy, scx, scy);
+            this.#panPreview(this._dragDx, this._dragDy);
           });
         }
       });
@@ -1189,27 +1189,13 @@ export class MapView {
    * 少画几层仍然是 O(标记数) 的 DOM 创建；而纯 transform 由合成器处理，跟标记数量无关。
    * 松手时提交一次，视觉上完全一致（拖动过程中图标大小本来也不该变）。
    */
-  #panPreview(dx, dy, scx, scy) {
-    // 拖动时**实时更新底图 transform**，而不是挪视口容器
-    // （用户 2026-11-26：CSS 挪容器时，viewBox 只有视口大小 → 视口外是空的，拖过去一片空白）。
-    // 只改两个属性、不重建 DOM，所以不会有 11-23 那种"一拖就卡死"：
-    //   - worldG 的 transform：底图（整张 SVG/瓦片）实时平移，拖到哪都有内容
-    //   - overlaySvg 的 CSS translate：标记层同步平移，位置不会错
-    // 配合 .mapstage-overlay svg { overflow: visible } 让视口外的标记也露出来。
-    const r = this.el.getBoundingClientRect();
-    this.satellite?.pan(dx,dy);
-    if (!this.scene) {
-      const next = panCenterAfterDrag(scx, scy, this.view.scale, this.view.rot, dx, dy);
-      const t = `translate(${(r.width || 100) / 2} ${(r.height || 100) / 2}) rotate(${(this.view.rot * 180) / Math.PI}) scale(${this.view.scale}) translate(${-next.cx} ${-next.cy})`;
-      this.worldG.setAttribute('transform', t);
-    if (!this.mini) {
-      const grid = Math.max(28, Math.min(128, 64 * this.view.scale / this.refScale));
-      this.el.style.backgroundSize = grid + 'px ' + grid + 'px';
-      this.el.style.backgroundPosition = (r.width/2 - this.view.cx*this.view.scale) + 'px ' +
-        (r.height/2 - this.view.cy*this.view.scale) + 'px';
-    }
-    }
-    if (this.overlaySvg) this.overlaySvg.style.transform = `translate(${dx}px, ${dy}px)`;
+  #panPreview(dx, dy) {
+    // 全屏时每帧改 worldG 都会让复杂 SVG 重新栅格化。让两层共享同一位移，
+    // 底图可绘制到视口外，由 map-root 裁边，松手后再一次性更新世界坐标。
+    this.satellite?.pan(dx, dy);
+    const offset = `translate3d(${dx}px, ${dy}px, 0)`;
+    this.svg.style.transform = offset;
+    if (this.overlaySvg) this.overlaySvg.style.transform = offset;
     this._panPreviewing = true;
   }
 
@@ -1217,6 +1203,7 @@ export class MapView {
     if (!this._panPreviewing) return;
     this._panPreviewing = false;
     this.satellite?.pan(0,0);
+    this.svg.style.transform = '';
     if (this.overlaySvg) this.overlaySvg.style.transform = '';
   }
 
@@ -3033,6 +3020,12 @@ export class MapView {
     if (this.overlaySvg.getAttribute('viewBox') !== box) this.overlaySvg.setAttribute('viewBox', box);
     const t = `translate(${r.width / 2} ${r.height / 2}) rotate(${(this.view.rot * 180) / Math.PI}) scale(${this.view.scale}) translate(${-this.view.cx} ${-this.view.cy})`;
     this.worldG.setAttribute('transform', t);
+    if (!this.mini && !this.scene) {
+      const grid = Math.max(28, Math.min(128, 64 * this.view.scale / this.refScale));
+      this.el.style.backgroundSize = grid + 'px ' + grid + 'px';
+      this.el.style.backgroundPosition = (r.width / 2 - this.view.cx * this.view.scale) + 'px ' +
+        (r.height / 2 - this.view.cy * this.view.scale) + 'px';
+    }
   }
 
   /** 补层落点：层序里第一个已经挂上的节点（null = 追加到末尾，等价于最上层） */

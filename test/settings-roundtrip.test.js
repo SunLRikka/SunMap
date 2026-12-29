@@ -80,6 +80,8 @@ function sample(field, initial, dir) {
     miniPlayerStyle: 'avatar', backpackStrategy: 'average', backpackSort: 'advice-asc', 'room.pass': ' keep spaces ',
     'room.url': 'localhost', 'room.roomId': 'room-test', 'room.nick': '测试',
     guideToggleHotkey: 'Shift+F1', guidePresetHotkey: 'Shift+F2', ocrHotkey: 'F4', routeExitOnlyHotkey: 'Alt+I', miniHotkey: 'F2', routeToggleHotkey: 'Alt+Y', routeCompleteHotkey: 'Alt+U',
+    carryPosition: 'raid',
+    routeInspectHotkey: 'Alt+H', routeInactiveHotkey: 'Alt+N',
     bigMapHotkey: 'M', miniSizeUpHotkey: 'F11', miniSizeDownHotkey: 'F12',
   };
   if (field.kind === 'bool') return !(initial ?? field.fallback);
@@ -309,6 +311,9 @@ test('雷达参考图旧默认宽度只升级一次，自选宽度保留，前�
   assert.equal(app.settings.miniGuidePosition, 'center');
   assert.equal(app.settings.gameOnlyHotkeys, true);
   assert.equal(app.settings.gameImeGuard, false);
+  assert.equal(app.settings.gameImeRaidOnly, true);
+  assert.equal(app.settings.raidImmersive, false);
+  assert.equal(app.settings.carryPosition, 'sidebar');
   assert.equal(app.settings.rememberRecognitionTab, false);
   app.apply({ miniGuideSize: 54, gameOnlyHotkeys: false, rememberRecognitionTab: true });
   await app.writer.pump();

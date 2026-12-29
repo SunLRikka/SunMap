@@ -21,8 +21,10 @@ test('worker 能建出索引并回一份内容哈希', async () => {
   if (!fs.existsSync(file)) return;   // 精简环境没有 dump 就跳过
   const buffer = await fs.promises.readFile(file);
   const expectedHash = createHash('sha256').update(buffer).digest('hex');
+  const { loadStoryItems } = require('../renderer/common/story-items');
+  const storyItems = await loadStoryItems(async name => JSON.parse(read('data/' + name)));
   const msg = await new Promise((resolve, reject) => {
-    const w = new Worker(path.join(ROOT, 'src', 'econ-worker.js'), { workerData: { buffer }, transferList: [buffer.buffer] });
+    const w = new Worker(path.join(ROOT, 'src', 'econ-worker.js'), { workerData: { buffer, storyItems }, transferList: [buffer.buffer] });
     w.once('message', (m) => { w.terminate(); resolve(m); });
     w.once('error', reject);
   });
@@ -33,6 +35,8 @@ test('worker 能建出索引并回一份内容哈希', async () => {
   assert.ok(msg.built.byId instanceof Map, 'byId 不是 Map');
   assert.ok(msg.built.keyIds instanceof Set, 'keyIds 不是 Set');
   assert.ok(msg.built.byText.size > 1000, 'byText 条目太少');
+  const recorder = msg.built.byText.get('飞行记录仪').find(i => i.name === '坠毁飞机的飞行记录仪');
+  assert.equal(msg.built.byId.get(recorder.id).storyUses.length, 2);
   assert.ok(!('items' in msg.built), 'items 不该回传（白克隆 5498 个对象）');
 });
 

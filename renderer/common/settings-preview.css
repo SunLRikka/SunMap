@@ -39,6 +39,12 @@
 .sp-avatar { width:28px; border-radius:50%; border:2px solid #66e4ee; }
 .sp-player { background:#9bfffe; clip-path:polygon(50% 0,96% 100%,50% 78%,4% 100%); }
 .sp-radar { position:absolute; aspect-ratio:1; }
+.sp-layout { position: absolute; inset: 0; font-size: 12px; }
+.sp-layout span { position: absolute; inset: 0 auto 0 0; width: 25%; padding: 6px; background: #0c151ee0; }
+.sp-layout span + span { left: auto; right: 0; width: 20%; }
+.sp-layout b { position: absolute; bottom: 5px; left: 4px; padding: 4px; color: #facc15; border-radius: 4px; background: var(--panel); }
+.sp-layout.top b { top: 6px; bottom: auto; left: 50%; transform: translateX(-50%); }
+.sp-layout.immersive span, .sp-layout.immersive:not(.top) b { display: none; }
 .sp-nearby-stage { position:absolute; top:50%; left:50%; outline:2px solid #81a2b6; }
 .sp-disc, .sp-small-radar { border:2px solid #72d5dc; }
 .sp-disc .sp-tile { filter:brightness(.78); }

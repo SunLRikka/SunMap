@@ -14,6 +14,12 @@ export function questListRenderSignature(state, filters, ...sets) {
   return JSON.stringify([state, filters, sets.map(sorted)]);
 }
 
+export function canReuseQuestRows(prior, next) {
+  return !!prior && prior.localSignature === next.localSignature && prior.dump === next.dump &&
+    prior.guides === next.guides && prior.filtered?.length === next.filtered.length &&
+    next.filtered.every((task, index) => task === prior.filtered[index]);
+}
+
 // 进度保存后整张列表可能因筛选而重建。只恢复原先打开的组，不能把另一任务的同名地图一起展开。
 export function rememberObjectiveGroups(list) {
   const key = group => JSON.stringify([group.closest('.quest-objectives').dataset.taskId,

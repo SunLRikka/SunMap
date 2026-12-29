@@ -28,6 +28,7 @@ import { foldText } from './common/search-fold.js';
 import { ITEM_SEARCH_KEYS, queryTokens, matchText, matchFields } from './common/item-search.js';
 import { chanceSpotsText } from './common/key-chance.js';
 import './common/display-names.js';
+import './common/story-items.js';
 import './common/trader-level.js';
 import { mountPlayerStatusEditor } from './common/player-status-editor.js';
 import './common/flea-market.js';
@@ -458,7 +459,18 @@ async function ensureDump(key) {
       try {
         const res = await fetch('app://data/' + meta.file);
         if (!res.ok) throw new Error('HTTP ' + res.status);
-        state.data[key] = await res.json();
+        const dump = await res.json();
+        if (key === 'economy') {
+          storyItemsPromise ||= globalThis.SunMapStoryItems.loadStoryItems(async file => (await fetch('app://data/' + file)).json());
+          storyItems = await storyItemsPromise;
+          // 只扩充物品页的候选集，避免无行情的剧情物品混入仪式圈、配方和仓库估价。
+          for (const item of storyItems.values()) {
+            item.search = '剧情所需 ' + item.storyUses.map(use => use.name + ' ' + use.title).join(' ');
+          }
+          const ids = new Set(dump.items.map(it => it.id));
+          storyExtras = [...storyItems.values()].filter(it => !ids.has(it.id));
+        }
+        state.data[key] = dump;
       } catch (e) {
         // 只记警告 + 占位，不抛：某个数据缺失不应该让整个资料库不可用
         console.warn('[资料库] 数据缺失 ' + meta.file, e);
@@ -480,6 +492,7 @@ async function ensureDump(key) {
 }
 
 let econIndex = null;
+let storyItemsPromise, storyItems = new Map(), storyExtras = [];
 /**
  * 主进程后台刷完跳蚤价格（每 10 分钟一轮）后调用：作废 economy/market 的已解析数据，
  * 让 render() 重新 fetch 新文件再重画。
@@ -505,7 +518,7 @@ function itemById(id) {
     for (const it of state.data.economy.items || []) byId.set(it.id, it);
     econIndex = byId;
   }
-  return econIndex.get(id) || null;
+  return econIndex.get(id) || storyItems.get(id) || null;
 }
 
 function priceRec(item, mode) {
@@ -613,9 +626,21 @@ function itemIconHtml(it, cls) {
   return libraryIconHtml(/^[\w.-]+$/.test(file || '') ? 'app://data/item-icons/' + file : null, cls);
 }
 
+function storyBadge(id) {
+  return storyItems.has(id) ? ' <span class="tag story-badge">剧情所需</span>' : '';
+}
+function storyDetails(id) {
+  const uses = storyItems.get(id)?.storyUses;
+  if (!uses?.length) return '';
+  return '<h4>剧情所需</h4>' + uses.map(use => {
+    const chapter = [use.name, !use.pages.includes(0) ? '分支' : '', ...use.maps].filter(Boolean).join(' · ');
+    return '<div class="story-use"><b>' + escapeHtml(chapter) + '</b>' +
+      (use.count ? ' × ' + escapeHtml(String(use.count)) : '') + '<div>' + escapeHtml(use.title) + '</div></div>';
+  }).join('');
+}
 function itemNameHtml(item, name, short) {
   return '<span class="library-item">' + itemIconHtml(item) +
-    '<span><span class="cell-name">' + escapeHtml(name) + '</span>' +
+    '<span><span class="cell-name">' + escapeHtml(name) + '</span>' + storyBadge(item?.id) +
     (short ? '<span class="cell-sub">' + escapeHtml(short) + '</span>' : '') + '</span></span>';
 }
 let chartWindow = 24;
@@ -886,9 +911,9 @@ function itemRow(it) {
 const ITEM_COLUMNS = [
   { key: 'icon', label: '', sortable: false, width: '42px', cell: function (r) { return itemIconHtml(r.it); } },
   { key: 'name', label: '名称', sortDir: 'asc', value: function (r) { return r.name; }, cell: function (r) {
-    return '<span class="cell-name">' + escapeHtml(r.name) + '</span><span class="cell-sub">' + escapeHtml(r.it.short || '') + '</span>';
+    return '<span class="cell-name">' + escapeHtml(r.name) + '</span>' + storyBadge(r.it.id) + '<span class="cell-sub">' + escapeHtml(r.it.short || '') + '</span>';
   } },
-  { key: 'cells', label: '格数', sortDir: 'desc', align: 'num', value: function (r) { return r.cells; }, cell: function (r) { return escapeHtml((r.it.w || 0) + '×' + (r.it.h || 0)); } },
+  { key: 'cells', label: '格数', sortDir: 'desc', align: 'num', value: function (r) { return r.cells; }, cell: function (r) { return r.it.w && r.it.h ? escapeHtml(r.it.w + '×' + r.it.h) : '—'; } },
   { key: 'flea', label: '当前跳蚤价', sortDir: 'desc', align: 'num', value: function (r) { return r.flea; }, cell: function (r) { return rub(r.flea); } },
   { key: 'offers', label: '在卖', title: '跳蚤市场当前在卖的挂单数；买不到的东西不显示', sortDir: 'desc', align: 'num', value: function (r) { return r.offers; }, cell: function (r) { return offersCell(r.offers); } },
   { key: 'perSlot', label: '单格价值', sortDir: 'desc', align: 'num', value: function (r) { return r.perSlot; }, cell: function (r) { return rub(r.perSlot); } },
@@ -899,7 +924,7 @@ const ITEM_COLUMNS = [
 /** 物品页参与搜索的字段（顺序无关，命中任一即可） */
 
 function renderItems() {
-  const all = (state.data.economy && state.data.economy.items) || [];
+  const all = (state.data.economy?.items || []).concat(storyExtras);
   // 钥匙一律只留在「钥匙」页（那页有使用次数、用在哪几张图、商人的用途需求，物品页给不了）。
   //
   // 判据用**钥匙页实际收录的 id 集合**，不要用 types 里带不带 keys。
@@ -916,7 +941,8 @@ function renderItems() {
   const rows = [];
   for (const it of all) {
     if (keyIds.has(it.id)) continue;
-    if (!matchFields(it, ITEM_SEARCH_KEYS, q)) continue;
+    if (!matchFields(it, ITEM_SEARCH_KEYS, q) &&
+        !(storyItems.has(it.id) && matchFields(storyItems.get(it.id), ['search'], q))) continue;
     if (cat && it.cat !== cat && (it.cats || []).indexOf(cat) < 0) continue;
     rows.push(itemRow(it));
   }
@@ -949,7 +975,13 @@ function showItemDetail(id) {
   let html = '<div class="detail-title">' + itemIconHtml(it, 'big') +
     '<div><div class="detail-name">' + escapeHtml(it.name) + '</div>' +
     '<div class="detail-sub">' + escapeHtml(it.short || '') + (it.nameEn ? ' · ' + escapeHtml(it.nameEn) : '') + '</div>' +
-    '</div>' + copyNameButton(it.name, it.short) + '</div>';
+    '</div>' + (it.storyOnly ? '' : copyNameButton(it.name, it.short)) + '</div>';
+  html += storyDetails(id);
+  if (it.storyOnly) {
+    showDetail(html + '<div class="detail-note">剧情道具，暂无交易和占格数据。</div><div class="detail-actions">' +
+      wikiButtonsHtml({ type: 'item', id: it.id, en: it.wiki }, 'link-btn') + '</div>');
+    return;
+  }
   html += '<h4>跳蚤市场（' + escapeHtml(modeLabel()) + '）</h4>' + fleaBlockHtml(it);
   html += '<h4>物品属性</h4>' + statGrid([
     ['尺寸', escapeHtml((it.w || 0) + '×' + (it.h || 0)) + '（' + cells + ' 格）'],
@@ -1209,6 +1241,7 @@ function showKeyDetail(id) {
   let html = '<div class="detail-title" data-key-id="' + escapeHtml(k.id) + '">' + itemIconHtml(k, 'big') + '<div><div class="detail-name">' + escapeHtml(k.name) + '</div>' +
     '<div class="detail-sub">' + escapeHtml(k.short || '') + '</div>' +
     '</div>' + copyNameButton(k.name, k.short) + '</div>';
+  html += storyDetails(id);
   html += statGrid([
     ['使用次数', num(k.uses)],
     ['重量', k.weight == null ? '—' : Number(k.weight).toFixed(3) + ' kg'],
@@ -2569,6 +2602,7 @@ function selectById(id) {
   // 落到「物品」页 —— 而那一页现在已经不列钥匙了，跳过去就是一片空白。
   if ((econ.keys || []).some(function (x) { return x.id === id; })) tab = 'keys';
   else if ((econ.items || []).some(function (x) { return x.id === id; })) tab = 'items';
+  else if (storyItems.has(id)) tab = 'items';
   else if ((econ.ammo || []).some(function (x) { return x.id === id; })) tab = 'ammo';
   else if ((econ.gear || []).some(function (x) { return x.id === id; })) tab = 'gear';
   else if ((econ.keys || []).some(function (x) { return x.id === id; })) tab = 'keys';

@@ -165,6 +165,8 @@ button.toggle.warn { border-color: var(--yellow); color: var(--yellow); }
 #map-root .mapstage[data-base="3d"] > .mapstage-svg { display: none; }
 .mapstage.route-start-pick { cursor: crosshair; }
 .mapstage.dragging { cursor: grabbing; }
+#map-root .mapstage-svg { overflow: visible; }
+#map-root .mapstage.dragging:not([data-base="3d"]) :is(.mapstage-svg, .mapstage-overlay > svg) { will-change: transform; }
 .mapstage-svg { width: 100%; height: 100%; display: block; }
 .mapstage-overlay { position: absolute; inset: 0; pointer-events: none; }
 .mapstage-overlay svg { width: 100%; height: 100%; overflow: visible; /* 拖动时视口外的标记也要露出来 */ }
@@ -1468,6 +1470,38 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 #qcarry-body .qcarry-chip { display:grid; width:100%; height:100%; padding:3px; border:0; background:none; cursor:copy; }
 #qcarry-body .qcarry-chip img { position:absolute; inset:4%; width:92%; height:92%; object-fit:contain; font-size:12px; }
 #qcarry-body .qcarry-chip b { position:absolute; bottom:1px; right:2px; padding:0 2px; font:700 13px/16px system-ui; color:#fff3ca; background:#081013c9; border-radius:2px; }
+.carry-caption { display: none; }
+/* 同一份清单可从侧栏移到地图上方。与顺路摘要分行，底图保持全尺寸。 */
+#map-root:has(> #quest-carry:not(.hidden)) {
+  display: grid; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr);
+}
+#map-root > #quest-carry {
+  position: relative; z-index: 202; grid-area: 1 / 1; justify-self: center;
+  width: min(780px, calc(100% - 24px - var(--route-quest-gutter, 0px) - var(--route-legend-gutter, 0px)));
+  margin: 10px var(--route-legend-gutter, 0px) 0 var(--route-quest-gutter, 0px);
+  max-height: min(36vh, 340px); border: 1px solid var(--line); border-radius: 9px;
+  box-shadow: 0 4px 14px #0006;
+}
+body.bigmap #map-root > #quest-carry { margin-top: var(--bigmap-head-bottom, 70px); }
+#map-root:has(> #quest-carry:not(.hidden)) > #route-summary { grid-area: 2 / 1; margin-top: 6px; }
+#map-root:has(> #quest-carry:not(.hidden)) > .info-card { grid-area: 3 / 1; }
+#map-root > #quest-carry.folded { width: auto; }
+#map-root > #quest-carry .qcarry-head { flex-wrap: wrap; gap: 6px 12px; }
+#map-root > #quest-carry :is(.qcarry-title, .qcarry-count) { font-size: 15px; }
+#map-root > #quest-carry .guide-avatar { width: 30px; height: 30px; }
+#map-root > #quest-carry .qcarry-switches { padding: 1px 8px 5px; }
+#map-root > #quest-carry .qcarry-chips { grid-template-columns: repeat(auto-fill, minmax(min(150px,100%),1fr)); gap: 5px; }
+#map-root > #quest-carry .carry-choice { aspect-ratio: auto; min-height: 64px; min-width: 0; }
+#map-root > #quest-carry .qcarry-chip { grid-template-columns: 54px 1fr; align-items: center; gap: 5px; text-align: left; }
+#map-root > #quest-carry .qcarry-chip img { position: static; width: 54px; height: 54px; }
+#map-root > #quest-carry .qcarry-chip b { right: auto; left: 28px; }
+#map-root > #quest-carry .carry-caption {
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  font: 600 14px/17px system-ui; color: #f1f5f9; overflow-wrap: anywhere;
+}
+@media (max-width: 940px) {
+  #map-root > #quest-carry { --route-quest-gutter: 0px; --route-legend-gutter: 0px; }
+}
 #qcarry-body .qcarry-chip.locked::before { content:''; position:absolute; z-index:1; top:4px; left:4px; width:7px; height:7px; border-radius:50%; background:#ff6965; box-shadow:0 0 0 1px #200; }
 #qcarry-body [data-carried=true] .qcarry-chip::after { content:'✓'; position:absolute; bottom:2px; left:2px; padding:0 2px; color:#91ffd6; background:#092d25; font-weight:bold; }
 .carry-pop { position:fixed; z-index:2000; width:min(264px,80vw); max-height:70vh; overflow:auto; padding:10px 12px; background:#101c23fa; color:#eef2eb; border:1px solid #617477; box-shadow:0 6px 18px #0006; border-radius:5px; white-space:pre-line; font:13px/1.7 system-ui; pointer-events:none; overflow-wrap:anywhere; }
@@ -2383,6 +2417,14 @@ svg.clean-flight > :not(.marker-layer,.quest-mark-layer) { display:none; }
 }
 
 .quest-map-group { margin-bottom: 7px; }
+#quest-stories > summary { padding: 6px 8px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--accent); }
+.quest-story-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; width: 100%; gap: 4px; padding: 8px;
+  text-align: left; font-size: 12px; white-space: normal; line-height: 1.45; color: var(--muted);
+}
+.quest-story-row > span:not(:first-child) { grid-column: 1 / -1; }
+.quest-story-row b, .quest-story-row .story-required { color: var(--accent); }
+#quest-list > .quest-empty[hidden] { display: none; }
 .quest-map-head { background: #18283a; color: var(--text); font-weight: 600; padding: 7px 6px; cursor: pointer; border-radius: 4px; }
 .quest-map-head > span { vertical-align: middle; }
 .quest-map-go { float: right; font-size: 12px; padding: 1px 5px; }

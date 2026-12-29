@@ -131,7 +131,10 @@ export function carryTile(row, data, actions) {
   icon.src = base + '-grid.webp';
   const count = document.createElement('b');
   count.textContent = '×' + required;
-  tile.append(icon, count);
+  const caption = document.createElement('span');
+  caption.className = 'carry-caption';
+  caption.textContent = names[0];
+  tile.append(icon, count, caption);
   row.append(tile);
   const instructions = () => fleaCopyHint(terms[0]) +
     (actions.toggle ? '\n中键切换已带 · 右键详情' : '\n右键查看队友需求');
@@ -158,6 +161,7 @@ export function carryTile(row, data, actions) {
     shorts.forEach((short, i) => {
       if (!short) return;
       terms[i] = fleaSearchTerm({ name: names[i], short });
+      if (!i) caption.textContent = short;
       if (i) {
         alternatives[i].title = fleaCopyHint(terms[i]);
         alternatives[i].setAttribute('aria-label', alternatives[i].title);

@@ -153,6 +153,9 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
   padding: 0 6px; border-radius: 999px; margin: 1px 3px 1px 0;
 }
 .tag b { color: var(--text); font-weight: 600; }
+.tag.story-badge { color: var(--accent); margin-inline-start: 5px; white-space: nowrap; }
+.story-use { margin: 5px 0 9px; line-height: 1.5; }
+.story-use b { color: var(--accent); }
 .muted { color: var(--muted); }
 
 /* ---------- 角色状态与解锁条件 ---------- */

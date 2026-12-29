@@ -86,7 +86,9 @@ function createSystemHotkeyGate({ appFocused, confirm = () => true, list, regist
     for (const name of retryAt.keys()) if (!entries.has(name)) retryAt.delete(name);
     const exact = new Set([...entries.values()].map(binding => shortcutIdentity(binding.accel)));
     const desired = new Map([...entries].map(([name, binding]) => [name,
-      systemVariants(binding.accel).filter((accel, index) => index === 0 || !exact.has(shortcutIdentity(accel)))]));
+      // 禁用或改绑「跳过排查」之后，Shift+F8 也绝不能退回到完成目标。
+      ['routeCompleteHotkey', 'routeInactiveHotkey'].includes(name) ? [binding.accel] :
+        systemVariants(binding.accel).filter((accel, index) => index === 0 || !exact.has(shortcutIdentity(accel)))]));
     // 先释放旧绑定，显式 Shift+F 键优先于原有功能键衍生的 Shift 变体。
     for (const [name, binding] of live) {
       if (desired.get(name)?.join('|') !== binding.wanted.join('|')) release(name);

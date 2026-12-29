@@ -115,7 +115,7 @@ test('拖动只做 GPU 平移：不每帧重建覆盖层（2026-11-23 卡死修�
   assert.ok(at > 0, '找不到拖动处理');
   const block = src.slice(at, src.indexOf("window.addEventListener('mouseup'", at));
   // 平移已回退到 2.6.5 的 CSS translate3d 实现（用户 2026-11-26）
-  assert.match(block, /requestAnimationFrame\(\(\) => \{[\s\S]*?this\.#panPreview\(this\._dragDx, this\._dragDy, scx, scy\);/,
+  assert.match(block, /requestAnimationFrame\(\(\) => \{[\s\S]*?this\.#panPreview\(this\._dragDx, this\._dragDy\);/,
     '拖动需要在动画帧里使用最近的平移坐标');
   assert.ok(!/#requestRender\(\)/.test(block), '拖动时还在每帧重画覆盖层');
   // 松手才提交真实视图
@@ -123,7 +123,11 @@ test('拖动只做 GPU 平移：不每帧重建覆盖层（2026-11-23 卡死修�
   assert.match(up, /this\.#clearPanPreview\(\);/, '松手没清掉预览变换');
   assert.match(up, /this\.#renderOverlayNow\(\);/, '松手没补一次完整重画');
   // 两个辅助方法存在
-  assert.match(src, /#panPreview\(dx, dy, scx, scy\) \{/, '没有 #panPreview');
+  const preview = src.slice(src.indexOf('#panPreview(dx, dy) {'), src.indexOf('#clearPanPreview() {'));
+  assert.match(preview, /translate3d/);
+  assert.match(preview, /this\.svg\.style\.transform = offset/);
+  assert.match(preview, /overlaySvg\.style\.transform = offset/);
+  assert.doesNotMatch(preview, /worldG\.setAttribute|getBoundingClientRect/);
   assert.match(src, /#clearPanPreview\(\) \{/, '没有 #clearPanPreview');
   // 遗留调试数组必须删掉（每帧 push + 强制布局）
   assert.ok(!src.includes('window.__rects'), '调试用的 window.__rects 还在');

@@ -82,6 +82,7 @@ export const LIVE_FIELDS = [
   { sel: '#set-auto-show-map', path: 'autoShowMap', kind: 'bool' },
   { sel: '#set-remember-recognition-tab', path: 'rememberRecognitionTab', kind: 'bool' },
   { sel: '#set-game-ime-guard', path: 'gameImeGuard', kind: 'bool' },
+  { sel: '#set-game-ime-raid-only', path: 'gameImeRaidOnly', kind: 'bool' },
   { sel: '#set-auto-delete', path: 'autoDeleteScreenshots', kind: 'bool' },
   { sel: '#set-operations', path: 'showOperations', kind: 'bool' },
   { sel: '#set-shot-reset', path: 'resetAutoShot', kind: 'bool' },
@@ -168,6 +169,8 @@ export const LIVE_FIELDS = [
   // 2026-12-01 移除「仅在操作人物时打开大地图」：判定不可靠，用户要求去掉。
   // 大地图常驻（用户 2026-12-01，默认关）：勾上后窗口不销毁，只 show/hide。
   // 实测按下到"地图可用" 371ms → 12ms，代价约 +200MB 渲染进程内存。
+  { sel: '#set-raid-immersive', path: 'raidImmersive', kind: 'bool' },
+  { sel: '#set-carry-position', path: 'carryPosition', kind: 'str', fallback: 'sidebar' },
   { sel: '#set-bigmap-resident', path: 'bigmapResident', kind: 'bool' },
   { sel: '#set-mini-size', path: 'miniSize', kind: 'int', min: 180, max: 560, fallback: 300 },
   { sel: '#set-mini-shape', path: 'miniShape', kind: 'str' },
@@ -182,6 +185,8 @@ export const LIVE_FIELDS = [
   { sel: '#set-route-exit-only', path: 'routeExitOnlyHotkey', kind: 'str' },
   { sel: '#set-route-toggle', path: 'routeToggleHotkey', kind: 'str' },
   { sel: '#set-route-complete', path: 'routeCompleteHotkey', kind: 'str' },
+  { sel: '#set-route-inspect', path: 'routeInspectHotkey', kind: 'str' },
+  { sel: '#set-route-inactive', path: 'routeInactiveHotkey', kind: 'str' },
   // ---- OCR 查价快捷键（默认 F3；主进程会归一化并回报注册结果）----
   { sel: '#set-ocr-hotkey', path: 'ocrHotkey', kind: 'str' },
   // ---- 房间（联机）----
@@ -215,6 +220,7 @@ export const LIVE_ACTIONS = [
   '#set-ocr-capture', '#quest-reset', '#story-reset', '#collection-reset',
   '#set-mini-hotkey-capture',
   '#set-route-toggle-capture', '#set-route-complete-capture', '#set-route-exit-only-capture',
+  '#set-route-inspect-capture', '#set-route-inactive-capture',
   '#settings-about', '#price-clear', '#price-search', '#price-filter', '#price-mode', '#price-plan', '#price-plan-name', '#price-copy', '#price-delete', '#price-add', '#price-value', '#price-save', '#show-trader',
   '#settings-player-status', '#settings-hideout-scan', '#settings-hideout-reset', '#settings-close',
   '#room-join-mode', '#room-create-mode', '#set-room-adapter', '#set-room-invite', '#room-copy', '#room-create',
@@ -330,7 +336,9 @@ const HOTKEY_CONTROLS = [
   ['#set-ocr-hotkey', 'ocrHotkey', 'OCR 查价'],
   ['#set-mini-hotkey', 'miniHotkey', '小地图开关'],
   ['#set-route-toggle', 'routeToggleHotkey', '顺路路线'],
-  ['#set-route-complete', 'routeCompleteHotkey', '处理最近目标'],
+  ['#set-route-complete', 'routeCompleteHotkey', '处理当前目标'],
+  ['#set-route-inspect', 'routeInspectHotkey', '跳过当前刷点'],
+  ['#set-route-inactive', 'routeInactiveHotkey', '本局不参与当前子目标'],
   ['#set-guide-toggle', 'guideToggleHotkey', '攻略图显隐'],
   ['#set-guide-preset', 'guidePresetHotkey', '攻略图 A/B'],
   ['#set-route-exit-only', 'routeExitOnlyHotkey', '路线仅撤离'],
