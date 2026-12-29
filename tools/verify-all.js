@@ -105,6 +105,7 @@ const SUITES = [
   { id: 'annotations', title: '手动标注（六种工具/椭圆/撤销/图例）', script: 'verify-annotations.js', kind: 'attach', group: 'ui' },
   { id: 'map-pin', title: '地图手势（右键标点 / 中键拖动）', script: 'verify-map-pin.js', kind: 'attach', group: 'ui', timeoutMs: 240000 },
   { id: 'quests', title: '任务侧边栏（搜索/勾选/详情/一键切图）', script: 'verify-quests.js', kind: 'attach', group: 'ui' },
+  { id: 'quest-squad', title: '小队共享筛选与目标标记', script: 'verify-quest-squad.js', kind: 'attach', group: 'ui' },
   { id: 'quest-shot-modes', title: '截图添任务（角色/商人两种模式 + 不限张数）', script: 'verify-quest-shot-modes.js', kind: 'attach', group: 'ui' },
   { id: 'quest-next', title: '任务线「完成 -> 自动标出下一个」', script: 'verify-quest-next.js', kind: 'attach', group: 'ui', timeoutMs: 240000 },
   { id: 'quest-graph', title: '任务线连线图（点节点 -> 整条线高亮）', script: 'verify-quest-graph.js', kind: 'attach', group: 'ui', timeoutMs: 240000 },

@@ -551,19 +551,29 @@ export function peerQuestIndex(quests) {
   return { ids, byTask, byPeer };
 }
 
+// 「小队共享」描述游戏目标本身。旧配置可能还同时勾着「我已接」和「队友已接」。
+// 按最后主动选择的入口切换，保留地图、商人和搜索词等独立筛选。
+const progressFilters = ['checkedOnly', 'peerCheckedOnly', 'inactiveOnly', 'showDone', 'showIgnored', 'showFailed'];
+export function squadFilterReset(ui, selected = 'squadOnly') {
+  if (!ui.squadOnly || !ui[selected]) return [];
+  if (selected === 'squadOnly') return progressFilters.filter(key => ui[key]);
+  return progressFilters.includes(selected) ? ['squadOnly'] : [];
+}
+
 /**
  * 过滤任务。
  * opts: { query, traderId, mapId, mapOnly, locationOnly, checkedOnly, checked,
  *         peerCheckedOnly, peerChecked, showKill, levelMax, doneIds, showDone,
  *         ignoredIds, showIgnored, failedIds, showFailed }
  * 我已接和队友已接取交集。归档状态多选取并集，未选时默认隐藏这三类。
+ * 小队共享只看任务类型，不使用任何人的接取、完成或暂停进度。
  */
 export function filterTasks(tasks, tradersById, opts = {}) {
-  const { query = '', traderId = '', mapId = null, mapOnly = true, locationOnly = true, checkedOnly = false,
+  const { query = '', traderId = '', mapId = null, mapOnly = true, squadOnly = false, locationOnly = !squadOnly, checkedOnly = false,
     checked = null, peerCheckedOnly = false, peerChecked = null, showKill = false, levelMax = 0,
     doneIds, showDone, ignoredIds, showIgnored, failedIds, showFailed, blockedObjectives, completedObjectives } = opts;
   // 恢复入口包含无坐标、可选以及被前置挡住的目标，不必先把「有地点」等筛选逐个取消。
-  if (opts.inactiveOnly) return tasks.filter(task => checked?.has(task.id) && !doneIds?.has(task.id)
+  if (opts.inactiveOnly && !squadOnly) return tasks.filter(task => checked?.has(task.id) && !doneIds?.has(task.id)
     && task.objectives?.some(o => o.id && !completedObjectives?.has(o.id) &&
       (opts.hiddenObjectives?.has(o.id) || opts.pausedObjectives?.has(o.id)))
     && matchesQuery(task, query, tradersById.get(task.trader)));
@@ -573,30 +583,37 @@ export function filterTasks(tasks, tradersById, opts = {}) {
   for (const task of tasks) {
     if (traderId && task.trader !== traderId) continue;
     if (levelMax && (task.level || 0) > levelMax) continue;
-    // 状态筛选（勾选状态不动 —— 地图上照旧画，那是另一套语义）
-    const isDone = Boolean(doneIds && doneIds.has(task.id));
-    const isIgnored = Boolean(ignoredIds && ignoredIds.has(task.id));
-    const isFailed = failedIds?.has(task.id);
-    // 队友发来的是他仍在进行的任务，本人的归档与前置进度不能将它排除。
-    if (!peerCheckedOnly && statusOnly) {
-      if (!(isDone && showDone || isIgnored && showIgnored || isFailed && showFailed)) continue;
-    } else if (!peerCheckedOnly && (isDone || isIgnored || isFailed)) continue;
-    if (checkedOnly && !(checked && checked.has(task.id))) continue;
-    if (peerCheckedOnly && !(peerChecked && peerChecked.has(task.id))) continue;
+    let blocked = null;
+    if (squadOnly) {
+      if (!task.squadShared) continue;
+    } else {
+      if (checkedOnly && !checked?.has(task.id)) continue;
+      // 队友发来的是他仍在进行的任务，本人的归档与前置进度不能将它排除。
+      if (peerCheckedOnly) {
+        if (!peerChecked?.has(task.id)) continue;
+        blocked = opts.peerHidden?.get(task.id);
+      } else {
+        const isDone = doneIds?.has(task.id);
+        const isIgnored = ignoredIds?.has(task.id);
+        const isFailed = failedIds?.has(task.id);
+        if (statusOnly) {
+          if (!(isDone && showDone || isIgnored && showIgnored || isFailed && showFailed)) continue;
+        } else if (isDone || isIgnored || isFailed) continue;
+        if (mapOnly && mapId && !statusOnly) blocked = blockedObjectives;
+        if (blocked && taskBlockedOnMap(task, mapId, blocked, completedObjectives, opts.showOptional)) continue;
+      }
+    }
     const trader = tradersById.get(task.trader);
     if (!matchesQuery(task, query, trader)) continue;
     // 转生任务有目标但未必有地图坐标，主动搜索时允许找到它。
     const prestigeSearch = Boolean(task.prestigeStage && String(query).trim());
-    if (opts.squadOnly && !task.squadShared) continue;
     if (!prestigeSearch && mapOnly && mapId && !matchesTaskMap(task, mapId, opts.showOptional)) continue;
-    const blocked = peerCheckedOnly ? opts.peerHidden?.get(task.id) : mapOnly && mapId && !statusOnly && blockedObjectives;
-    if (!peerCheckedOnly && taskBlockedOnMap(task, mapId, blocked, completedObjectives, opts.showOptional)) continue;
     if (!prestigeSearch && locationOnly && !taskHasLocation(task, mapOnly ? mapId : null,
       { showKill, showOptional: opts.showOptional, hiddenObjectives: blocked })) continue;
     out.push(task);
   }
   // 单看放弃或失败时按标记的先后排序。Set 和存盘数组都保留插入顺序。
-  const ordered = showDone || (showIgnored && showFailed) ? null : showIgnored ? ignoredIds : showFailed ? failedIds : null;
+  const ordered = squadOnly || showDone || (showIgnored && showFailed) ? null : showIgnored ? ignoredIds : showFailed ? failedIds : null;
   if (ordered?.size) {
     const order = new Map();
     let at = 0;

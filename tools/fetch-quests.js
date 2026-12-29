@@ -19,6 +19,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { readRefreshInput } = require('../src/refresh-data');
+const { currentQuest } = require('../src/quest-corrections');
 const REPO = path.join(__dirname, '..');
 const REFRESH_DIR = process.env.TARKOV_REFRESH_DIR;
 const BASE = 'https://json.tarkov.dev/regular';
@@ -221,6 +222,7 @@ if (require.main === module) (async () => {
 
   const out = [];
   for (const t of tasks) {
+    if (!currentQuest(t)) continue;
     const exclusive = pveOnly.has(t.id);
     const tx = (k) => (k && ((exclusive && pveZh?.[k]) || zh[k])) || null;
     const maps = new Set();

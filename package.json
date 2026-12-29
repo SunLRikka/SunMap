@@ -106,7 +106,7 @@
       "src/{update-chain-worker,update-apply}.js",
       "src/{backpack-worker,backpack-value-roi,stash-shot-roi,health-page-reader,health-page,health-digits,raid-mascots,raid-effect-signatures}.js",
       "tools/**",
-      "src/{econ-worker,econ-index,search-fold,game-mode,refresh-data,wiki-flea}.js",
+      "src/{econ-worker,econ-index,search-fold,game-mode,refresh-data,quest-corrections,wiki-flea}.js",
       "node_modules/{socket.io-client,engine.io-client,engine.io-parser,socket.io-parser,@socket.io/component-emitter,debug,ms,ws,xmlhttprequest-ssl}/**"
     ],
     "extraResources": [

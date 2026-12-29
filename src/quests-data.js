@@ -12,6 +12,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const squad = require('../data/quest-squad.json');
 
 let DATA = null;
 
@@ -94,6 +95,7 @@ function summary() {
  * @returns {{applied:number, skipped:number, total:number}}
  */
 const { anyItemGroup } = require('./item-demand');
+const { currentQuest } = require('./quest-corrections');
 const { restrictions, profileKey, allowed } = require('./quest-profile');
 
 function applyQuestsOverlay(dump, dataDir) {
@@ -174,9 +176,13 @@ function applyQuestsOverlay(dump, dataDir) {
 }
 
 function applyQuestWikiMetadata(dump, dataDir) {
+  // 客户端可能仍在使用更新目录中上一次下载的快照。
+  if (Array.isArray(dump.tasks)) dump.tasks = dump.tasks.filter(currentQuest);
   const briefs = fs.existsSync(path.join(dataDir, 'task-briefs.json')) ? require('../data/task-briefs.json') : {};
-  const sharedKills = new Set(["5d26fd8886f77469f0445745","5d27276886f7740701348578"]);
   for (const task of dump.tasks || []) {
+    // 同一任务的 Wiki 详情优先，包括已核对且没有共享目标的空列表。
+    const wikiShared = squad.wiki[task.id];
+    const sharedIds = wikiShared ?? squad.templates[task.id];
     if (briefs.collector && task.id === briefs.collector.id) {
       const objectives = task.objectives ||= [];
       const known = new Set(objectives.filter(o => o.type === 'giveItem').flatMap(o => o.itemIds || []));
@@ -238,9 +244,9 @@ function applyQuestWikiMetadata(dump, dataDir) {
       const group = anyItemGroup(objective);
       if (group) objective.anyItem = group;
       objective.optional = objective.optional === true || /[（(]可选项[）)]/.test(objective.text);
-      objective.squadShared = objective.squadShared === true || sharedKills.has(objective.id);
+      objective.squadShared = sharedIds?.includes(objective.id) === true || (!wikiShared && objective.squadShared === true);
     }
-    task.squadShared = task.squadShared === true || task.objectives?.some(o => o.squadShared) === true;
+    task.squadShared = task.objectives?.some(o => o.squadShared) === true || (!wikiShared && task.squadShared === true);
     // 「事倍功半」只要求海关秘密撤离。同步裁掉目标上的地图，避免坐标归一化时又加回来。
     if (task.id === '675c1cf4a757ddd00404f0a3') {
       const maze = '6733700029c367a3d40b02af';

@@ -65,7 +65,7 @@ import { createPrestigePanel } from './common/prestige-panel.js';
 import { mountOperations, operationReview, canApplyTasks } from './common/operation-tasks.js';
 import { QUEST_MODES, normMode, loadProgressByMode, serializeByMode, reconcileQuestConflicts, objectiveCount, saveObjectiveCount, submissionUpdates, changeSubmissions } from './common/quest-progress.js';
 import { blockedQuestObjectives, pendingQuestItemPickups, questItemPickupMaps } from './common/quest-item-dependencies.mjs';
-import { taskBlockedOnMap } from './common/quest-filter.js';
+import { taskBlockedOnMap, squadFilterReset } from './common/quest-filter.js';
 import { createQuestInventory } from './common/quest-inventory.js';
 import { createQuestRequirementPanel, isQuestAvailable } from './common/quest-requirements.js';
 import { questRewardsHtml } from './common/quest-rewards.js';
@@ -5102,6 +5102,7 @@ function applyQuestMode(mode) {
 function initQuests() {
   const cfg = (state.cfg && state.cfg.quests) || {};
   quest.ui = { ...QUEST_UI_DEFAULT, ...cfg };
+  for (const key of squadFilterReset(quest.ui)) quest.ui[key] = false;
   view.setQuestOpacity(quest.ui.opacity);
 
   // 进度按模式分开（用户 2026-11-12）：三份独立存档，切模式就换一套集合。
@@ -5260,6 +5261,8 @@ function initQuests() {
     routeStopDecisions.clear();
     skippedRouteTasks.clear();
     if (fromSidebar) {
+      quest.ui.squadOnly = false;
+      $('#qc-squad').classList.remove('active');
       quest.ui.inactiveOnly = false;
       $('#qc-inactive').classList.remove('active');
       quest.ui.peerCheckedOnly = true;
@@ -5332,6 +5335,10 @@ function initQuests() {
     btn.addEventListener('click', () => {
       quest.requirementTier = null;
       quest.ui[key] = !quest.ui[key];
+      for (const other of squadFilterReset(quest.ui, key)) {
+        quest.ui[other] = false;
+        $('#' + jumpChips[other]).classList.remove('active');
+      }
       if (key === 'inactiveOnly' && quest.ui.inactiveOnly) {
         for (const k of ['peerCheckedOnly', 'showDone', 'showIgnored', 'showFailed']) {
           quest.ui[k] = false;
@@ -10228,7 +10235,7 @@ function refreshQuests({ listOnly = false, optionalChanged = false, roomOnly = f
   const candidates = lookupNumber ? tasks.filter(task => numbers.get(task.id) === requestedNumber) : tasks;
   let filtered = lookupNumber && !filterOpts.inactiveOnly ? candidates :
     filterTasks(candidates, quest.tradersById, lookupNumber ? { ...filterOpts, query: '' } : filterOpts);
-  if (!filterOpts.inactiveOnly && !searchAll && !filterOpts.peerCheckedOnly && filterOpts.mapOnly && mapId && !filterOpts.showDone && !filterOpts.showFailed && !filterOpts.showIgnored) {
+  if (!filterOpts.inactiveOnly && !searchAll && !filterOpts.squadOnly && !filterOpts.peerCheckedOnly && filterOpts.mapOnly && mapId && !filterOpts.showDone && !filterOpts.showFailed && !filterOpts.showIgnored) {
     filtered = filtered.filter(task => {
       if (!task.objectives?.some(o => quest.completedObjectives.has(o.id))) return true;
       const model = compactObjectiveModel(questObjectiveModel(task, mapId), mapId);
@@ -10246,7 +10253,7 @@ function refreshQuests({ listOnly = false, optionalChanged = false, roomOnly = f
     control.disabled = filterOpts.peerCheckedOnly;
     control.title = control.disabled ? '队友已接按各自共享的任务筛选。关闭队友已接后可筛选个人进度。' : '筛选我的任务状态，可多选';
   }
-  const statuses = filterOpts.peerCheckedOnly ? [] : [
+  const statuses = filterOpts.peerCheckedOnly || filterOpts.squadOnly ? [] : [
     ['showDone', '已完成', filterOpts.doneIds], ['showIgnored', '不想做', filterOpts.ignoredIds],
     ['showFailed', '失败', filterOpts.failedIds],
   ];
@@ -11342,7 +11349,7 @@ function questRequirementsFor(task) {
         quest.ui.levelMax = 0;
         $('#quest-level').value = '0';
         for (const [key, sel] of [['mapOnly', '#qc-map'], ['locationOnly', '#qc-loc'], ['checkedOnly', '#qc-checked'],
-          ['peerCheckedOnly', '#qc-peer'], ['showDone', '#qc-done'], ['showIgnored', '#qc-ignored'], ['showFailed', '#qc-failed']]) {
+          ['peerCheckedOnly', '#qc-peer'], ['squadOnly', '#qc-squad'], ['showDone', '#qc-done'], ['showIgnored', '#qc-ignored'], ['showFailed', '#qc-failed']]) {
           quest.ui[key] = false;
           $(sel).classList.remove('active');
         }
@@ -12162,7 +12169,8 @@ function focusQuest(taskId, opts = {}) {
   if (quest.ui.inactiveOnly) { quest.ui.inactiveOnly = false; $('#qc-inactive').classList.remove('active'); }
   if (quest.ui.checkedOnly && !quest.checked.has(id)) { quest.ui.checkedOnly = false; $('#qc-checked').classList.remove('active'); }
   if (quest.ui.peerCheckedOnly) { quest.ui.peerCheckedOnly = false; $('#qc-peer').classList.remove('active'); }
-  if (quest.ui.squadOnly && !quest.tasksById.get(id)?.squadShared) {
+  if (quest.ui.squadOnly && (!quest.tasksById.get(id)?.squadShared || questLine.done.has(id) ||
+      questLine.ignored.has(id) || questLine.failed.has(id))) {
     quest.ui.squadOnly = false;
     $('#qc-squad').classList.remove('active');
   }

@@ -245,6 +245,7 @@ module.exports = { parseTask };
 
 // ---------- 主流程 ----------
 if (require.main === module) (async () => {
+  const { wikiObjectives, updateSquad } = require('./quest-squad');
   const dump = JSON.parse(fs.readFileSync(QUEST_DUMP, 'utf8'));
   const ourIds = (dump.tasks || []).map((t) => t.id);
 
@@ -256,11 +257,13 @@ if (require.main === module) (async () => {
   const images = fs.existsSync(ASSETS) ? JSON.parse(fs.readFileSync(ASSETS, 'utf8')).images : [];
   const assetUrls = new Map(images.map(({url,name}) => [url,name]));
   const failures = (old.failures || []).filter(row => !ids.includes(row.id));
+  const squadPages = new Map();
 
   for (const id of ids) {
     const html = await fetchText(`${BASE}/task/${id}`);
     const g = parseTask(html, id);
     if (!g.name || !g.sections.some(s => s.title === '任务目标')) throw new Error('任务资料不完整，保留快照');
+    squadPages.set(id, wikiObjectives(html));
     guides[id] = g;
     if (g.illustration) assetUrls.set(`/uploads/task/${g.illustration}`, g.illustration);
     for (const shot of g.shots) {
@@ -281,6 +284,7 @@ if (require.main === module) (async () => {
   };
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   fs.writeFileSync(OUT, JSON.stringify(payload));
+  updateSquad(dump.tasks, squadPages);
   fs.writeFileSync(ASSETS, JSON.stringify({
     generatedAt: payload.fetchedAt,
     source: BASE,

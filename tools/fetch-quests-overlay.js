@@ -50,6 +50,7 @@ const LIMIT = Number(arg('limit', 0)) || 0;
 const ONLY = arg('only', null); // 任务名包含就只抓它（冒烟）
 
 const { wikiFetch } = require('./lib/wiki-fetch');
+const { wikiObjectives, updateSquad } = require('./quest-squad');
 
 function decode(s) {
   return String(s)
@@ -179,7 +180,7 @@ function parseDetail(html) {
   const nameEn = strip((html.match(/class="task-title-en mb-3">([^<]+)/) || [])[1] || '');
   const prereqBlock = (html.match(/>前置任务<\/div>([\s\S]*?)<\/div>\s*<\/div>/) || [])[1] || '';
   const requires = [...prereqBlock.matchAll(/href="\/task\/([a-f0-9]{24})"/g)].map(m => m[1]);
-  return { objTexts, cards, items, prestigeStage, nameEn, requires };
+  return { objTexts, cards, items, prestigeStage, nameEn, requires, squad: wikiObjectives(html) };
 }
 
 /**
@@ -464,6 +465,7 @@ if (require.main === module) (async () => {
   for (const task of tasks) merged.set(task.id, task);
   fs.writeFileSync(OUT + '.tmp', JSON.stringify({ ...previous, ...out, tasks: [...merged.values()] }, null, 1) + '\n');
   fs.renameSync(OUT + '.tmp', OUT);
+  updateSquad(tasks, new Map(details.map(d => [d.row.id, d.squad])));
   console.log(`[完成] 写入 ${OUT}（${tasks.length} 条）`);
   if (!calibReport.length) return;
   try {

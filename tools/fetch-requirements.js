@@ -14,6 +14,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { correctTaskNeeds } = require('../src/quest-corrections');
 
 const REPO = path.join(__dirname, '..');
 const OUT = path.join(REPO, 'data', 'requirements-dump.json');
@@ -36,6 +37,6 @@ const BASE = 'https://member.kaedeori.com/api/tarkov/task/requirements';
     attribution: '任务物品需求来自 tarkov.dev，经 kaedeori 中文站整理；游戏素材版权归 Battlestate Games 所有。',
     modes,
   };
-  fs.writeFileSync(OUT, JSON.stringify(payload));
+  fs.writeFileSync(OUT, JSON.stringify(correctTaskNeeds(payload)));
   console.log(`[out] ${OUT} ${(fs.statSync(OUT).size / 1024).toFixed(0)} KB`);
 })();
