@@ -18,10 +18,14 @@ export function speedSampler() {
 }
 
 const clock = seconds => Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
-export function travelText(speed, meters) {
-  const seconds = travelSeconds(meters, speed);
+export function travelText(speed, meters, profile) {
+  const seconds = travelSeconds(meters, speed, profile);
   const eta = Number.isFinite(seconds) ? clock(Math.ceil(seconds)) : '--';
-  return (speed == null ? '--' : speed.toFixed(1)) + 'm/s · ETA ' + eta;
+  const label = (speed == null ? '--' : speed.toFixed(1)) + 'm/s · ';
+  if (!profile || !Number.isFinite(seconds) || profile.samples < 5) return label + 'ETA ' + eta;
+  const bound = v => clock(Math.ceil(travelSeconds(meters, speed, { ...profile, speed:v })));
+  const low = bound(profile.fast), high = bound(profile.slow);
+  return label + '个人 ETA ' + (low === high ? eta : low + '–' + high);
 }
 
 export function hideScreenshotImport(config, shots) {

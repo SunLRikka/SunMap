@@ -2,6 +2,36 @@
 const { CLASS, detectRows, traderListBox, traderStatusBox, statusFromBadge } = require('./quest-shot-rows');
 const { storyCheckboxes, storyHeaderBox, storyHeadingBox } = require('./story-shot');
 const { detectStashRegions } = require('./stash-shot-roi');
+const { observation } = require('./field-events');
+const { questListBox } = require('./quest-shot');
+
+// 只有实测过的 1.4.0 原始尺寸才走捷径。沿用 tools/raid-stamina.py 的两条色带，
+// NativeImage.toBitmap() 是 BGRA。单个杂色、耗尽后全黑的腿条均交给正常识别。
+function raidHudImage(img) {
+  const { width, height } = img.getSize();
+  if (width !== 2560 || height !== 1440) return false;
+  const pixels = img.toBitmap();
+  if (pixels?.length !== width * height * 4) return false;
+  let arms = 0, legs = 0;
+  for (let x = 68; x < 263; x++) {
+    const a = (1371 * width + x) * 4, l = (1383 * width + x) * 4;
+    if (pixels[a] === 127 && pixels[a + 1] === 111 && pixels[a + 2] === 32) arms++;
+    const b = pixels[l], g = pixels[l + 1], r = pixels[l + 2];
+    if ((b === 102 && g === 124 && r === 31) || (b === 14 && g === 14 && r === 166)) legs++;
+    else if (b || g || r) return false;
+  }
+  if (arms < 4 || legs < 4) return false;
+  // 局内也能打开任务页。列表行、剧情勾选框等冲突证据优先，宁可多做 OCR。
+  for (const box of [questListBox(width, height), traderListBox(width, height)]) {
+    if (detectRows(pixels, width, height, box).some(row => row.h <= height * .12)) return false;
+  }
+  return !storyCheckboxes(width, height, pixels).length;
+}
+
+function raidShotCandidate(name, modifiedAt, seenAt, startedAt) {
+  return startedAt > 0 && modifiedAt >= startedAt && modifiedAt <= seenAt + 2000 &&
+    seenAt - modifiedAt <= 65000 && !!observation(name, modifiedAt);
+}
 
 const traders = [/俄商|普拉波|帕拉波|prapor/i, /医生|治疗师|therapist/i, /黑商|销赃人|fence/i,
   /滑雪|skier/i, /维和|peacekeeper/i, /机械师|枪匠|mechanic/i, /服装商|拉格曼|ragman/i, /耶格|猎人|jaeger/i];
@@ -79,14 +109,16 @@ async function classifyImage({ width, height, pixels }, read, hints = {}) {
 }
 
 async function routeShots(files, identify, recognize) {
-  const groups = new Map(), results = [], skipped = [], skippedGroups = [], unknown = [];
+  const groups = new Map(), results = [], skipped = [], skippedGroups = [], unknown = [], raid = [];
   for (const file of files) {
     let type;
     try { type = await identify(file); } catch { /* 单张坏图不影响同批其他截图。 */ }
+    if (type === 'raid-hud') { raid.push(file.name); skipped.push(file.name); continue; }
     if (!type) { unknown.push(file.name); skipped.push(file.name); continue; }
     if (!groups.has(type)) groups.set(type, []);
     groups.get(type).push(file);
   }
+  if (raid.length) skippedGroups.push({ names: raid, reason: '识别到本局坐标和体力条，已跳过局内画面。原图已保留，可手动导入识别。' });
   if (unknown.length) skippedGroups.push({ names: unknown, reason: '未识别出截图类型' });
   for (const [type, batch] of groups) {
     try {
@@ -102,4 +134,4 @@ async function routeShots(files, identify, recognize) {
   return { results, skipped, skippedGroups };
 }
 
-module.exports = { classifyShot, classifyImage, routeShots };
+module.exports = { classifyShot, classifyImage, routeShots, raidShotCandidate, raidHudImage };

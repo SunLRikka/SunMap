@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { createCustomQuestProgressStore } = require('../src/custom-quest-progress');
-const { LIVE_FIELDS, patchFor, readLiveValue, paintBackpackSettings, paintExtractPreferences } = require('../renderer/common/settings-live');
+const { LIVE_FIELDS, patchFor, readLiveValue, paintBackpackSettings, paintExtractPreferences, paintFieldSettings } = require('../renderer/common/settings-live');
 const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
 const map = fs.readFileSync(path.join(__dirname, '../renderer/map.js'), 'utf8');
 const get = (obj, key) => key.split('.').reduce((v, k) => v?.[k], obj);
@@ -27,6 +27,7 @@ function boot(dir, appLog = assert.fail) {
     ...require('../src/raid-experience-state'), ...require('../src/prestige-state'),
     ...require('../renderer/common/player-state'), ...require('../renderer/common/ritual-plan'),
     ...require('../renderer/common/display-names'),
+    fieldDefaults: require('../renderer/common/field-contract'),
     fs, SETTINGS_FILE: file, DOCUMENTS_DIR: dir, DEFAULT_SCREENSHOTS_DIR: path.join(dir, 'shots'),
     INVENTORY_MODES: ['pve', 'regular', 'pvps'], randomPeerId: () => 'test-peer',
     customQuestProgress: createCustomQuestProgressStore(file, dir),
@@ -55,7 +56,7 @@ function paint(cfg) {
   const ctx = vm.createContext({
     $, document: { createElement, querySelector: $ }, state: { cfg, maps: [] }, quest: { ui: cfg.quests },
     api: { mascotAvatarClick: async () => {} }, gameInputUI: null, normMode: () => 'pve',
-    offFloorOf: c => c.offFloorStyle, paintBackpackSettings, paintExtractPreferences,
+    offFloorOf: c => c.offFloorStyle, paintBackpackSettings, paintExtractPreferences, paintFieldSettings,
     s: { config: cfg, displays: [{ id: 42 }] },
   });
   for (const name of ['paintToolbar', 'paintFoodOptions', 'paintGuideKeys', 'renderIgnoredItems', 'renderManualPrices', 'renderGameModeNow', 'syncModeButtons',

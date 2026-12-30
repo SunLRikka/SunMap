@@ -161,7 +161,7 @@ test('退局与主菜单在重连过滤前撤销定时器，旧日志不影响�
   for (const text of ['GameEnded', 'CompleteSelectedProfile', 'MainMenuShown', 'GameState: MainMenu', 'LeaveRaid']) {
     const ev = parseLogLine('2026-12-24 10:30:00.000|version|Info|application|' + text);
     let cancelled = 0, stopped = 0;
-    const ctx = { leavesRaid, screenshotConfirmedRaid: ev.ts - 5000, raidContinuity: { feed: () => [] } };
+    const ctx = { leavesRaid, squadPreview: { boundary() {} }, raidSeen: false, screenshotConfirmedRaid: ev.ts - 5000, raidContinuity: { feed: () => [] } };
     ctx.screenshotTrigger = createScreenshotTrigger({
       getContext: () => ctx.screenshotConfirmedRaid && { key: 'F8' },
       makeWorker: () => ({ stop: () => stopped++ }), schedule: () => 1, cancel: () => cancelled++ });

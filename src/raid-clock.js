@@ -13,7 +13,7 @@ function readClock(lines = []) {
   return null;
 }
 
-function evacuationETA({ position, trail, raidExtracts, mapId, localRoute, raidRole, gameMode, showPveCoopExtracts, extractPreferences }, map, now, faction = 'pmc') {
+function evacuationETA({ position, trail, raidExtracts, mapId, localRoute, raidRole, gameMode, showPveCoopExtracts, extractPreferences, travelProfile }, map, now, faction = 'pmc') {
   if (!position || !map || map.id !== mapId) return Infinity;
   const distance = p => Math.hypot(p.x - position.x, p.z - position.z);
   const prev = trail?.at(-2), last = trail?.at(-1);
@@ -21,6 +21,8 @@ function evacuationETA({ position, trail, raidExtracts, mapId, localRoute, raidR
   const available = raidExtracts?.mapId === map.id ? raidExtracts.entries : null;
   const route = localRoute?.mapId === mapId ? localRoute : null;
   const side = raidRole || route?.faction || faction;
+  // 提醒用个人区间较慢一侧，宁可多预留时间。Scav 不借用 PMC 的速度。
+  const profile = side !== 'scav' && travelProfile?.mode === gameMode && travelProfile ? { ...travelProfile, speed: travelProfile.slow } : null;
   const all = (map.extracts || []).filter(e => e.position);
   const candidates = extractsForMode(all, gameMode)
     .filter(e => raidExtractAllowed(e, { mode: gameMode, raidRole, showPveCoopExtracts }));
@@ -28,12 +30,12 @@ function evacuationETA({ position, trail, raidExtracts, mapId, localRoute, raidR
   if (fixed) {
     const atEnd = all.filter(e => Math.hypot(e.position.x - fixed.x, e.position.z - fixed.z) < 3);
     // 手选只决定路程估算。阵营与 PVE 合作设置仍然生效，识别结果不替玩家改终点。
-    if (atEnd.some(e => candidates.some(c => c.position === e.position)) || (!atEnd.length && !available && raidRole !== 'scav')) return travelSeconds(distance(fixed), speed);
+    if (atEnd.some(e => candidates.some(c => c.position === e.position)) || (!atEnd.length && !available && raidRole !== 'scav')) return travelSeconds(distance(fixed), speed, profile);
   }
   const exits = preferredExits(candidates.filter(e => available || ['shared', side].includes(factionKind(e)))
     .map(e => ({ ...withSeasonRules(e, gameMode, side), seasonCheck: seasonCheck(map, gameMode), status: available ? available.find(r => r.id === e.id)?.status || 'absent' : null })),
     extractPreferences);
-  return travelSeconds(Math.min(...exits.map(e => distance(e.position))), speed);
+  return travelSeconds(Math.min(...exits.map(e => distance(e.position))), speed, profile);
 }
 
 function createRaidClock() {

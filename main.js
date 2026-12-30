@@ -126,6 +126,9 @@ const { MAPKEY_TO_SVG } = require('./src/constants');
 const { clampToWorkArea, dragTarget, defaultPos, clampMiniSize, resizeAroundCenter } = require('./src/mini-geometry');
 const { placePopup } = require('./src/popup-position');
 const { unpackedPath } = require('./src/paths');
+const fieldDefaults = require('./renderer/common/field-contract');
+const { fieldMapIds, runHistory, createFieldNotes } = require('./src/field-notes');
+const { createSquadPreview } = require('./src/squad-preview');
 const { isPng, refreshOverlayPath, readRefreshOverlay, resolveRefreshFile } = require('./src/refresh-data');
 const { foldText } = require('./src/search-fold');
 const { isKeyItem } = require('./src/econ-index');   // 建索引的活已经挪到 src/econ-worker.js
@@ -2428,7 +2431,7 @@ function questShotStop() {
 
 /**
  * 新截图进来（ScreenshotWatcher 的"任意新 PNG"回调）。
- * 收图期间跳过定位回调，原图由采集会话在结束后统一清理。
+ * 收图期间只有自动分类可跳过本局 HUD，手动导入一律保留原有识别路径。
  */
 const importedScreenshotOriginals = new Set();
 
@@ -2469,11 +2472,15 @@ async function questShotTakeFile(fileName, importedPath) {
 
 async function copyQuestShot(capture, fileName, importedPath) {
   const src = importedPath || path.join(capture.originalDir, fileName);
+  const raid = !importedPath && capture.mode === 'auto' && settings.raidShotRouting !== false &&
+    state.raidActive && raidSession && capture.originalDir === settings.screenshotsPath &&
+    { session: raidSession, startedAt: raidSeenAt };
   const idx = capture.nextIndex = (capture.nextIndex || 0) + 1;
   if (importedPath) fileName = `import-${idx}${path.extname(fileName).toLowerCase()}`;
   const dst = path.join(capture.dir, `${String(idx).padStart(2, '0')}-${fileName}`);
   // 手选旧图不能把倒计时从导入这一刻重新起算。
   const takenAt = importedPath ? (await fs.promises.stat(src).catch(() => null))?.mtimeMs : Date.now();
+  const modifiedAt = raid && (await fs.promises.stat(src).catch(() => null))?.mtimeMs;
   try {
     await fs.promises.copyFile(src, dst);
   } catch (e) {
@@ -2484,7 +2491,7 @@ async function copyQuestShot(capture, fileName, importedPath) {
     await fs.promises.unlink(dst).catch(() => {});
     return false;
   }
-  let w = 0, h = 0, thumb = '';
+  let w = 0, h = 0, thumb = '', raidHud = false;
   try {
     let img = await readScanImage(dst);
     if (importedPath && img.isEmpty()) img = nativeImage.createFromPath(dst);
@@ -2493,6 +2500,11 @@ async function copyQuestShot(capture, fileName, importedPath) {
       w = size.width; h = size.height;
       // 缩略图只用于界面显示：480 宽 + JPEG 72，一张几十 KB，10 张也不会卡
       thumb = `data:image/jpeg;base64,${img.resize({ width: 480 }).toJPEG(72).toString('base64')}`;
+      if (raid && state.raidActive && settings.raidShotRouting !== false && raid.session === raidSession &&
+          raid.startedAt === raidSeenAt && capture.originalDir === settings.screenshotsPath) {
+        const { raidShotCandidate, raidHudImage } = require('./src/shot-classifier');
+        raidHud = raidShotCandidate(fileName, modifiedAt, takenAt, raid.startedAt) && raidHudImage(img);
+      }
     }
   } catch (e) {
     appLog(`[quest-shot] 生成缩略图失败：${e.message}`);
@@ -2502,7 +2514,7 @@ async function copyQuestShot(capture, fileName, importedPath) {
     return false;
   }
   const entry = { name: fileName, thumb, w, h, at: Date.now(), token: `${capture.id}:${idx}` };
-  const file = { ...entry, takenAt, imported: !!importedPath, path: dst, gameMode: capture.gameMode };
+  const file = { ...entry, takenAt, imported: !!importedPath, path: dst, gameMode: capture.gameMode, raidHud };
   capture.files.push(file);
   appLog(`[quest-shot] 收到第 ${idx} 张：${fileName} (${w}x${h})`);
   if (capture.mode === 'stash') {
@@ -2511,6 +2523,8 @@ async function copyQuestShot(capture, fileName, importedPath) {
     try { mainWin.webContents.send('quest-shot:file', entry); } catch {}
   }
   capture.live?.add(file);
+  // dispatchShot 只对返回 true 的弹窗截图自动清理原件。保留分流图以便手动补识别。
+  if (raidHud) return { routed: 'raid' };
   return true;
 }
 
@@ -2640,6 +2654,7 @@ function liveShotAnalysis(event, shot) {
       if (event.sender.isDestroyed() || shot.gameMode !== currentGameMode()) throw new Error('截图会话已失效');
     };
     check();
+    if (file.raidHud && settings.raidShotRouting !== false) return { type: 'raid-hud' };
     if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) await initPaddleOcr();
     if (!paddleReady || !paddleProc) return;
     const img = await readScanImage(file.path);
@@ -2712,8 +2727,9 @@ async function recognizeMixedShots(event, capture, requestId) {
       '/' + files.length + ' 张，结束收集后等待 ' + (Date.now() - start) + 'ms');
     return await routeShots(files, async file => {
       report({ phase: 'classify', done: done++, total: files.length });
+      if (file.raidHud && settings.raidShotRouting !== false) return 'raid-hud';
       const evidence = prepared?.get(file);
-      if (evidence) {
+      if (evidence && evidence.type !== 'raid-hud') {
         file.prepared = evidence;
         return evidence.type;
       }
@@ -3337,6 +3353,7 @@ function isGroupScale(n, key) {
 
 function settingsDefaults() {
   return {
+    ...fieldDefaults,
     // 全新安装时日志目录留空：先按 detectGameDirs() 轮询，全都没有就保持空，
     // 设置页显示「需要手动设置」。截图目录按用户要求固定给 Documents 下那个。
     logsPath: '',
@@ -4071,6 +4088,10 @@ function refreshGameMode() {
       currentRaidKey = null;
     }
     broadcast({ gameMode: r.mode, gameModeSource: r.source, gameModeDetail: state.gameModeDetail });
+    if (r.mode !== prev && prev) {
+      squadPreview.reset();
+      refreshFieldProfile(400);
+    }
     // 换了模式 = 换了一套进度：房间那边队友看到的勾选也要跟着换
     if (room) pushQuests();
   }
@@ -4804,12 +4825,41 @@ let questTransit = null;
 let raidPreflightReady = false;
 const raidPreflight = require('./src/raid-preflight').createRaidPreflight();
 const raidContinuity = require('./src/raid-continuity').createRaidContinuity();
+const fieldNotes = createFieldNotes({
+  getOptions: () => ({ logsPath: settings.logsPath, screenshotsPath: settings.screenshotsPath,
+    raidReview: settings.raidReview, raidNetwork: settings.raidNetwork, personalEta: settings.personalEta,
+    fleaLedger: settings.fleaLedger, mapIds: fieldMapIds(mapsData) }),
+  run: options => runHistory(unpackedPath(path.join(__dirname, 'src', 'field-history.js'), app.isPackaged), options),
+});
+const squadPreview = createSquadPreview({
+  context: () => settings?.squadPreview !== false && settings?.carryReminder !== false &&
+    !state.raidActive && !(state.preflight?.until > Date.now()) && logWatcher?.root === settings?.logsPath && logWatcher?.currentDir?.full || null,
+  lookup: code => mapsData.getByRaidCode(code),
+  publish: preview => broadcast({ squadPreview: preview && { ...preview, mode: currentGameMode() } }),
+});
+let fieldTimer, previewTimer, fieldRevision = 0;
+function refreshFieldProfile(delay = 0) {
+  const revision = ++fieldRevision;
+  clearTimeout(fieldTimer);
+  fieldNotes.clear();
+  if (state.travelProfile) broadcast({ travelProfile: null });
+  if (!settings.personalEta || !settings.logsPath || !settings.screenshotsPath) return;
+  fieldTimer = setTimeout(async () => {
+    const mode = currentGameMode();
+    const data = await fieldNotes.query({mode, section:'profile'}).catch(() => null);
+    if (revision === fieldRevision && mode === currentGameMode() && data?.profile) {
+      broadcast({ travelProfile: { ...data.profile, mode } });
+    }
+  }, delay);
+}
 function stopRaidScreenshots() {
   screenshotConfirmedRaid = null;
   screenshotTrigger.stop();
 }
 
 function applyLogEvent(ev) {
+  squadPreview.boundary(ev);
+  if (ev.type === 'profile-selected' && raidSeen) refreshFieldProfile(2000);
   if (leavesRaid(ev, screenshotConfirmedRaid)) stopRaidScreenshots();
   if (ev.type === 'raid-stall') {
     if (settings.raidStallAlerts !== false) {
@@ -8870,6 +8920,15 @@ function setupIpc() {
   // 初次加载也要带上房间快照（broadcast 里就带着它）。
   // 少这一口的话，窗口刚打开/刷新时如果已经在房间里，顶栏胶囊和设置页的提示行
   // 要等到"下一个状态事件"才会出现 —— 队友不动、你也不按截图键，那就一直空着。
+  ipcMain.handle('field:notes', (e, request) => {
+    const market = request?.section === 'sales';
+    const win = market ? libraryWin : mainWin;
+    const page = market ? 'library' : 'map';
+    if (!win || win.isDestroyed() || e.sender !== win.webContents || !e.senderFrame ||
+        e.senderFrame !== e.sender.mainFrame || e.senderFrame.url.split(/[?#]/)[0] !== 'app://renderer/' + page + '.html' ||
+        !market && (request?.section !== 'raids' || request?.mode !== currentGameMode())) throw Error('无效的本机记录请求');
+    return fieldNotes.query(request);
+  });
   ipcMain.handle('state:get', () => {
     const leaderRoute = room?.followedRoute(state.mapId);
     return { ...state, config: settings, room: room ? room.snapshot() : null, ...envFields(),
@@ -8967,6 +9026,9 @@ function setupIpc() {
     },
   });
   ipcMain.handle('config:set', (_e, patch) => {
+    for (const key of Object.keys(fieldDefaults)) {
+      if (Object.hasOwn(patch || {}, key) && typeof patch[key] !== 'boolean') throw Error('战局设置无效');
+    }
     const imeChanged = ['gameImeGuard', 'gameImeRaidOnly'].some(key => Object.hasOwn(patch || {}, key));
     if (imeChanged) requireImeSettings(_e);
     validateHotkeyPatch(settings, patch, HOTKEY_SLOTS);
@@ -9174,6 +9236,12 @@ function setupIpc() {
       notifyLibraryCollectionChanged();
     }
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'gameMode')) refreshGameMode();
+    if (['raidReview', 'raidNetwork', 'personalEta', 'fleaLedger', 'logsPath', 'screenshotsPath']
+      .some(key => Object.hasOwn(patch || {}, key))) refreshFieldProfile(400);
+    if (['squadPreview','carryReminder','logsPath'].some(key => Object.hasOwn(patch || {}, key))) {
+      squadPreview.reset();
+      void squadPreview.tick();
+    }
     if (stashWin && ['gameMode', 'stashSellHints', 'stashSellFirst', 'backpackKeepFood', 'backpackFoodExceptions',
       'questFaction', 'questEdition'].some(key => Object.hasOwn(patch || {}, key))) notifyLibraryCollectionChanged();
     // 小地图开关同理：设置页勾/去勾必须立刻开/关窗口，不能只改配置。
@@ -10059,6 +10127,8 @@ function startWatchers() {
   // 任务日志：先订阅实时诊断及增量事件，再回扫历史。
   syncQuestLogWatcher(1200);
   refreshGameMode(); // 启动就判定一次 PVE/PVP（日志里 Session mode 那一行）
+  refreshFieldProfile(3000);
+  previewTimer ??= setInterval(() => void squadPreview.tick(), 3000);
 }
 
 // 场景加载、倒计时和进场是三个阶段。背包估值、截图清理和地图热键共用此判定。
@@ -11163,6 +11233,10 @@ app.on('before-quit', () => {
   // （这是它**唯一**会被结束的时机 —— 平时不再有空闲回收，见 paddleProc 那段的说明）
   if (paddleProc) { try { paddleProc.stdin.write('quit\n'); } catch {} try { paddleProc.kill(); } catch {} paddleProc = null; paddleReady = false; }
   if (logWatcher) logWatcher.stop();
+  clearInterval(previewTimer);
+  clearTimeout(fieldTimer);
+  ++fieldRevision;
+  fieldNotes.clear();
   if (questLogWatcher) questLogWatcher.stop();
   backpackHud.close();
   if (shotWatcher) shotWatcher.stop();

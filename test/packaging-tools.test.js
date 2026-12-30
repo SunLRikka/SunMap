@@ -46,7 +46,7 @@ test('只解包五个更新工具、价格 worker 及纯 Node 需要的实际依
     assert.ok(matches(selectsUnpack, entry), `${entry} 未物理解包`);
     for (const dependency of Object.keys(pkg.dependencies || {})) deps.add(dependency);
   }
-  for (const entry of ['data/maps-dump.json', 'data/price-index.json', 'src/constants.js', 'renderer/map.html']) {
+  for (const entry of ['data/maps-dump.json', 'data/price-index.json', 'src/field-notes.js', 'renderer/map.html']) {
     assert.ok(matches(selectsAppFile, entry), `${entry} 缺少 build.files`);
     assert.ok(!matches(selectsUnpack, entry), `${entry} 应留在 ASAR`);
   }

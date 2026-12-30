@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('api', {
   windowStrip: process.argv.includes('--sunmap-window-strip'),
   localHotkey: (key) => ipcRenderer.send('hotkey:local', key),
   getState: () => ipcRenderer.invoke('state:get'),
+  fieldNotes: request => ipcRenderer.invoke('field:notes', request),
   miniGuideCommand: (command, spawnKey, epoch) => ipcRenderer.send('mini:guide-command', command, spawnKey, epoch),
   onMiniGuideCard: fn => ipcRenderer.on('mini:guide-card', (_event, value) => fn(value)),
   previewRadar: () => ipcRenderer.invoke('guide:preview'),
