@@ -94,12 +94,19 @@ function taskDemands(tasks, itemId, summaryRows, options) {
   for (const entries of groups.values()) {
     const task = entries[0].task;
     const totals = {}, doors = [];
-    for (const { o, type, fir, group, keys } of entries) {
+    const handIns = entries.filter(e => e.o.type === 'giveItem' && e.type !== 'key');
+    // 「纺织业」只在找到目标写带√，即使已找到，上交仍要带√。同名任务不能靠旧快照分配条件。
+    const pairedFir = handIns.length === 1 && handIns[0].type === 'plain'
+      && entries.some(e => e.o.type === 'findItem' && e.type === 'fir' && e.o.count === handIns[0].o.count);
+    for (const entry of entries) {
+      const { o, group, keys } = entry;
+      const type = pairedFir && entry === handIns[0] ? 'fir' : entry.type;
+      const fir = type === 'fir' || entry.fir;
       if (options.showEasyFir === false && group?.lowDifficulty && fir) continue;
       if (completed.has(o.id)) continue;
       if (type === 'key') doors.push(keys);
       // 找到与上交常指同一批物资，优先采用上交口径。
-      if (type !== 'key' && o.type === 'findItem' && entries.some(e => e.o.type === 'giveItem' && e.type !== 'key')) continue;
+      if (type !== 'key' && o.type === 'findItem' && handIns.length) continue;
       const count = type === 'key' ? 1 : (o.count || 1) - (submitted[o.id] || 0);
       if (count <= 0) continue;
       totals[type] = type === 'key' ? 1 : (totals[type] || 0) + count;

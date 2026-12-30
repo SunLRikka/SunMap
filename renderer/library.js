@@ -17,7 +17,7 @@ import { groupZones, zonesText, zonesTitle } from './common/gear-zones.js';
  *  - 数据全部 fetch('app://data/xxx.json')（主进程注册的 app:// 协议），运行时不联网；
  *    本文件里不允许出现任何外部网址的 fetch —— 外链一律交给 api.openExternal。
  *  - economy-dump.json 8MB 启动时只读一次并缓存在 state.data.economy；
- *    market / bosses / task-guides 等页签第一次点开时懒加载，省首屏时间也省内存。
+ *    market / bosses 等页签第一次点开时懒加载，省首屏时间也省内存。
  *  - 任何数据文件缺失都只让"当前页签"显示中文占位，绝不让窗口白屏：
  *    render() 把每个页签的渲染都包在 try/catch 里。
  *  - 所有进入 innerHTML 的动态字符串必须过 escapeHtml（用全名而不是短别名，
@@ -197,7 +197,7 @@ const TABS = [
   { id: 'traits', label: '特质', dumps: ['traits'], ph: '搜索特质' },
   { id: 'boss', label: 'BOSS', dumps: ['bosses'], ph: '搜索 BOSS' },
   { id: 'btr', label: 'BTR', dumps: ['btr'], ph: '搜索地图' },
-  { id: 'source', label: '来源', dumps: ['economy', 'market', 'bosses', 'taskGuides', 'btr', 'requirements', 'traits'], ph: '无需搜索' },
+  { id: 'source', label: '来源', dumps: ['economy'], ph: '无需搜索' },
 ];
 
 const DUMPS = {
@@ -208,7 +208,6 @@ const DUMPS = {
   quests: { file: 'quests-dump.json', script: 'npm run fetch:quests' },
   cashUnlocks: { file: 'cash-offer-unlocks.json', script: 'node tools/fetch-cash-offer-unlocks.js' },
   bosses: { file: 'bosses-dump.json', script: 'npm run fetch:bosses' },
-  taskGuides: { file: 'task-guides.json', script: 'npm run fetch:guides' },
   btr: { file: 'btr-dump.json', script: 'npm run fetch:btr' },
   requirements: { file: 'requirements-dump.json', script: 'npm run fetch:requirements' },
   traits: { file: 'traits-dump.json', script: 'npm run fetch:traits' },
@@ -286,7 +285,7 @@ const state = {
   sorts: {},     // { 页签: { key, dir } }
   pages: {},     // { 页签: 页码 }
   filters: { category: '', caliber: '', gearType: '', station: '', trader: '' },
-  data: {},      // { economy / market / bosses / taskGuides: dump 对象 }
+  data: {},      // 按需读取的快照，quests 只保留任务名和链接索引
   loadErr: {},   // 加载失败的 dump，避免每次渲染都重试同一个 404
   loading: {},   // 进行中的加载 Promise
   collection: null, // 主进程的当前模式、库存、设施等级和任务进度快照
@@ -344,7 +343,6 @@ function applyCollectionResets(epochs) {
 }
 const OFFER_TABS = ['craft', 'barter', 'resale'];
 const PRICE_TABS = ['items', 'ammo', 'gear', 'keys'];
-let taskNamesById = null;
 let mountedPlayerEditor = null;
 
 function collectionTab() { return state.tab === 'collect' || state.tab === 'hideout'; }
@@ -488,10 +486,13 @@ async function ensureDump(key) {
           for (const item of storyItems.values()) {
             item.search = '剧情所需 ' + item.storyUses.map(use => use.name + ' ' + use.title).join(' ');
           }
-          const ids = new Set(dump.items.map(it => it.id));
-          storyExtras = [...storyItems.values()].filter(it => !ids.has(it.id));
+          econIndex = indexEconomy(dump);
+          storyExtras = [...storyItems.values()].filter(it => !econIndex.has(it.id));
         }
-        state.data[key] = dump;
+        // 解锁条件和收集详情只用任务名和链接，不必常驻目标、前置和整份任务物品表。
+        state.data[key] = key === 'quests'
+          ? new Map((dump.tasks || []).map(({ id, name, nameEn, wiki }) => [id, { id, name, nameEn, wiki }]))
+          : dump;
       } catch (e) {
         if (state.loading[key] !== request) return;
         // 只记警告 + 占位，不抛：某个数据缺失不应该让整个资料库不可用
@@ -516,6 +517,18 @@ async function ensureDump(key) {
 
 let econIndex = null;
 let storyItemsPromise, storyItems = new Map(), storyExtras = [];
+
+function indexEconomy(dump) {
+  const byId = new Map(dump.items.map(item => [item.id, item]));
+  // fetch-economy 生成时共用同一份报价，JSON 往返后变成了多份。兼容旧快照中单独的报价。
+  for (const group of [dump.ammo, dump.gear, dump.keys]) {
+    for (const row of group || []) {
+      const price = byId.get(row.id)?.p;
+      if (price && row.p && JSON.stringify(price) === JSON.stringify(row.p)) row.p = price;
+    }
+  }
+  return byId;
+}
 /**
  * 主进程后台刷完跳蚤价格（每 10 分钟一轮）后调用：作废 economy/market 的已解析数据，
  * 让 render() 重新 fetch 新文件再重画。
@@ -532,16 +545,12 @@ function invalidatePriceDumps() {
   state.loadErr.economy = null;
   state.loadErr.market = null;
   econIndex = null;
+  noFleaCache = null;
   return render();
 }
 
 function itemById(id) {
   if (!state.data.economy) return null;
-  if (!econIndex) {
-    const byId = new Map();
-    for (const it of state.data.economy.items || []) byId.set(it.id, it);
-    econIndex = byId;
-  }
   return econIndex.get(id) || storyItems.get(id) || null;
 }
 
@@ -642,17 +651,17 @@ function wireImages(root) {
   for (const img of root.querySelectorAll('img')) {
     if (img.dataset.wired) continue;
     img.dataset.wired = '1';
-    const fallback = () => {
-      if (img.dataset.fallback) {
-        img.src = img.dataset.fallback;
-        delete img.dataset.fallback;
-        return;
-      }
-      if (img.getAttribute('src') !== LIBRARY_PLACEHOLDER) img.src = LIBRARY_PLACEHOLDER;
-    };
-    img.addEventListener('error', fallback);
-    if (img.complete && img.naturalWidth === 0) fallback();
+    img.addEventListener('error', () => fallbackImage(img));
+    if (img.complete && img.naturalWidth === 0) fallbackImage(img);
   }
+}
+function fallbackImage(img) {
+  if (img.dataset.fallback) {
+    img.src = img.dataset.fallback;
+    delete img.dataset.fallback;
+    return;
+  }
+  if (img.getAttribute('src') !== LIBRARY_PLACEHOLDER) img.src = LIBRARY_PLACEHOLDER;
 }
 function statGrid(pairs) {
   let html = '<div class="stat-grid">';
@@ -930,7 +939,32 @@ function restoreList(tab) {
   return true;
 }
 
-// 一次渲染 = 工具条 + 汇总 + 表格 + 分页；排序/分页/选行都在这里接事件
+// 缓存的表格会脱离文档，图标加载失败也要就地回退。只给表格绑一次事件，
+// 避免每行、每张图都挂闭包，尤其不能让闭包经 cfg.rows 持有筛选前后的整张表。
+function wireListTable(table, tabId, onSelect, slice) {
+  table.addEventListener('error', e => {
+    if (e.target.tagName === 'IMG') fallbackImage(e.target);
+  }, true);
+  function pick(e) {
+    if (e.target.closest('input, button, select, a')) return;
+    const tr = e.target.closest('tbody tr[data-idx]');
+    if (!tr) return;
+    if (e.type === 'keydown') e.preventDefault();
+    table.querySelector('tr.selected')?.classList.remove('selected');
+    tr.classList.add('selected');
+    onSelect(slice[Number(tr.dataset.idx)]);
+  }
+  table.addEventListener('click', e => {
+    const th = e.target.closest('th[data-sort]');
+    if (th) onSortClick(tabId, th.dataset.sort, th.dataset.dir);
+    else if (onSelect) pick(e);
+  });
+  if (onSelect) table.addEventListener('keydown', e => {
+    if ((e.key === 'Enter' || e.key === ' ') && !isEditableKeyEvent(e)) pick(e);
+  });
+}
+
+// 一次渲染 = 工具条 + 汇总 + 表格 + 分页
 function renderList(cfg) {
   const host = $('#list-host');
   const tabId = cfg.tabId;
@@ -961,35 +995,12 @@ function renderList(cfg) {
   html += pagerHtml(page, pages, rows.length);
   host.innerHTML = html;
 
-  for (const th of host.querySelectorAll('th[data-sort]')) {
-    th.addEventListener('click', function () {
-      onSortClick(tabId, th.getAttribute('data-sort'), th.getAttribute('data-dir'));
-    });
-  }
-  if (cfg.onSelect) {
-    for (const tr of host.querySelectorAll('tbody tr[data-idx]')) {
-      const pick = function () {
-        host.querySelector('tr.selected')?.classList.remove('selected');
-        tr.classList.add('selected');
-        cfg.onSelect(slice[Number(tr.getAttribute('data-idx'))]);
-      };
-      // 行里可能有勾选框：点它只是勾选，不要顺带把详情面板顶开
-      tr.addEventListener('click', function (e) {
-        if (e.target && e.target.closest && e.target.closest('input, button, select, a')) return;
-        pick();
-      });
-      tr.addEventListener('keydown', function (e) {
-        if (isEditableKeyEvent(e)) return;
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); }
-      });
-    }
-  }
+  wireListTable(host.querySelector('.lib-table'), tabId, cfg.onSelect, cfg.onSelect && slice);
   const prev = host.querySelector('[data-page="prev"]');
   const next = host.querySelector('[data-page="next"]');
   if (prev) prev.addEventListener('click', function () { if (page > 1) { state.pages[tabId] = page - 1; render(); } });
   if (next) next.addEventListener('click', function () { if (page < pages) { state.pages[tabId] = page + 1; render(); } });
   if (cfg.wire) cfg.wire(host);
-  wireImages(host);
   if (PRICE_TABS.includes(tabId) || OFFER_TABS.includes(tabId)) {
     listPages.set(tabId, { inputs: listInputs(tabId), nodes: [...host.childNodes], ids: slice.map(cfg.keyOf) });
     // 控件先变值，异步重画可能被另一次切页取消。这份列表不能再按旧筛选恢复。
@@ -1824,10 +1835,11 @@ const UNLOCK_COLUMN = {
   cell: ({ missing }) => {
     if (!missing.length) return '<span class="unlocked-label">已解锁</span>';
     return '<ul class="missing-unlocks">' + missing.map(({ type, id, level }) => {
+      const task = type === 'task' && state.data.quests?.get(id);
       const message = type === 'station' ? stationLabel(id) + ' Lv ' + level
         : type === 'trader' ? traderName(id) + ' LL ' + formatTraderLevel(level)
           : type === 'pmc' ? '跳蚤需要 PMC Lv ' + level
-          : type === 'task' ? '完成任务：' + (taskNamesById?.has(id) ? globalThis.AquaDisplayNames.taskName(taskNamesById.get(id)) : id)
+          : type === 'task' ? '完成任务：' + (task ? globalThis.AquaDisplayNames.taskName(task) : id)
             : type === 'peace-market' ? '维和者全局任务进度请在游戏内核对'
             : type === 'offer-unknown' ? '报价缺少解锁条件'
               : '角色进度暂不可用';
@@ -1838,7 +1850,7 @@ const UNLOCK_COLUMN = {
       } else if (type === 'task' && /^[a-f0-9]{24}$/i.test(id)) {
         content = '<button type="button" class="requirement-link" data-act="map-detail" data-kind="task" data-id="' +
           escapeHtml(id) + '">' + content + ' ↗</button>';
-        content += wikiButtonsHtml({ type: 'task', id, en: state.data.quests?.tasks?.find(task => task.id === id)?.wiki }, 'requirement-link');
+        content += wikiButtonsHtml({ type: 'task', id, en: task?.wiki }, 'requirement-link');
       }
       return '<li>' + content + '</li>';
     }).join('') + '</ul>';
@@ -2148,7 +2160,6 @@ function renderBoss() {
 
 function renderSource() {
   const host = $('#list-host');
-  const d = state.data.economy || state.data.market || state.data.bosses;
   let html = '<div class="table-wrap" style="padding:14px 16px">';
   html += '<h4 style="color:var(--accent);border-bottom:1px solid var(--line);padding-bottom:4px;margin-bottom:8px">数据来源与版权</h4>';
   html += '<div class="detail-note">物品 / 价格 / 任务 / BOSS 数据来自 tarkov.dev，中文任务资料来自 逃离塔科夫中文 Wiki；' +
@@ -2189,7 +2200,7 @@ function taskNamesText(tasks) {
   const names = [];
   for (const t of tasks) {
     if (!t) continue;
-    const task = taskNamesById?.get(t.questId) || { id: t.questId, name: t.name };
+    const task = state.data.quests?.get(t.questId) || { id: t.questId, name: t.name };
     const n = globalThis.AquaDisplayNames.taskName(task);
     if (n && names.indexOf(n) < 0) names.push(n);
   }
@@ -2346,10 +2357,10 @@ function showCollectDetail(id) {
   else {
     html += '<table class="mini-table"><thead><tr><th>任务</th><th>商人</th><th class="num">数量</th><th>要求</th></tr></thead><tbody>';
     for (const t of e.tasks) {
-      const task = state.data.quests?.tasks?.find(task => task.id === t.questId);
+      const task = state.data.quests?.get(t.questId);
       const taskName = escapeHtml(globalThis.AquaDisplayNames.taskName(task || { id: t.questId, name: t.name || '' }));
       const label = taskName + ' · ' + escapeHtml(priorityText(t)) + wikiButtonsHtml({ type: 'task', id: t.questId,
-        en: state.data.quests?.tasks?.find(task => task.id === t.questId)?.wiki }, 'requirement-link');
+        en: task?.wiki }, 'requirement-link');
       html += '<tr><td>' + label + '</td><td>' + escapeHtml(t.trader || '—') + '</td>' +
         '<td class="num">' + countText(t.count) + '</td><td>' + (t.fir ? 'FIR' : '任意') + '</td></tr>';
     }
@@ -3077,9 +3088,6 @@ async function render() {
       if (offers) {
         await Promise.all([ensureDump('quests'), ...(tab.id === 'resale' ? [ensureDump('cashUnlocks')] : [])]);
         if (seq !== renderSeq) return;
-        if (!taskNamesById && state.data.quests) {
-          taskNamesById = new Map((state.data.quests.tasks || []).map(task => [task.id, task]));
-        }
         state.offerContext = context ? unlockContext(context, hideoutModules()) : null;
       }
     }

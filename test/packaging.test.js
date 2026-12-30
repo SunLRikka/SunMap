@@ -14,6 +14,10 @@ function extraNames() {
   return (build.extraResources || []).map((it) => (typeof it === 'string' ? it : it && it.from)).filter(Boolean);
 }
 
+test('Windows 目录版只带简繁中文和 Chromium 默认英文回退语言包', () => {
+  assert.deepStrictEqual([...build.win.electronLanguages].sort(), ['en-US', 'zh-CN', 'zh-TW']);
+});
+
 test('extraResources 将自包含 ONNX OCR 目录放到 resources/ocr_onnx', () => {
   const ocr = (build.extraResources || []).filter(it => /ocr/i.test(JSON.stringify(it)));
   assert.deepStrictEqual(ocr, [{ from: 'ocr-helper/onnx/out', to: 'ocr_onnx' }]);

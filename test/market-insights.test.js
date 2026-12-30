@@ -8,6 +8,24 @@ before(async () => {
   ({createLedger} = await import('../renderer/common/market-insights-ui.js'));
 });
 
+test('账本把建造带勾材料、运行、放置和可选献祭分开，同一物品切档不泄漏', () => {
+  const market = require('../data/market-dump.json');
+  const requirements = require('../src/market-task-needs').marketTaskNeeds(require('../data/requirements-dump.json'));
+  const items = require('../data/economy-dump.json').items;
+  const moon = items.find(r => r.short === '私酒');
+  const d = demandForItem(moon.id,'pve',market,requirements,moon);
+  assert.ok(d.upgrades.some(r => r.fir && r.station.normalizedName === 'scav-case' && r.count === 3));
+  assert.match(d.operating,/每次可用私酒 ×1/);
+  assert.match(d.ritual,/×2.*400,000/);
+  const marker = items.find(i => i.name === '信号干扰器');
+  const use = demandForItem(marker.id,'regular',market,requirements,marker);
+  assert.ok(use.direct.some(t => t.placement && t.name === '信号 - 3' && t.count === 3));
+  const season = demandForItem(moon.id,'pvps',market,requirements,moon);
+  assert.equal(season.operating,null);
+  assert.equal(season.ritual,null);
+  assert.equal(season.hasTasks,false);
+});
+
 const day = 86400000;
 const now = new Date(2026, 11, 30, 14, 0).getTime();
 const sale = (id, amount, extra = {}) => ({ id, amount, qty: 2, itemId: 'bolt', currency: 'RUB', season: 2,

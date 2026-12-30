@@ -6,7 +6,7 @@ const { buildPriceModel, describePrice } = require('../src/price-model');
 const { blockedOnFlea } = require('../renderer/common/flea-market');
 const data = {
   economy: require('../data/economy-dump.json'), market: require('../data/market-dump.json'),
-  requirements: require('../data/requirements-dump.json'), baseline: require('../data/market-baseline.json'),
+  requirements: require('../src/market-task-needs').marketTaskNeeds(require('../data/requirements-dump.json')), baseline: require('../data/market-baseline.json'),
 };
 
 function median(errors) {
@@ -24,10 +24,17 @@ function audit(mode) {
   const model = buildPriceModel(data, mode);
   const errors = [], pairedErrors = [], previousErrors = [];
   const holdout = { peer:[], prior:[], combined:[] };
+  const uses = { operations:0, ritual:0, placements:0, handIns:0, upgrades:0, firOnly:0 };
   let vendors = 0, near44 = 0, vendorWins = 0;
   let explanations = 0, estimates = 0, quotes = 0, paired = 0, inside = 0;
   for (const row of model.rows.values()) {
     const { id, item, old, q } = row;
+    if (row.operating) uses.operations++;
+    if (row.ritual) uses.ritual++;
+    if (row.tasks.some(t => t.placement)) uses.placements++;
+    if (row.tasks.some(t => !t.placement)) uses.handIns++;
+    if (row.upgrades.length) uses.upgrades++;
+    if ((row.tasks.length || row.upgrades.length) && !row.direct && !row.facilities) uses.firOnly++;
     const result = describePrice(model, id);
     if (q) quotes++;
     if (q && old) paired++;
@@ -69,7 +76,7 @@ function audit(mode) {
   return {mode, items:model.rows.size, explanations, estimates, quotes, paired, scored:errors.length, inside,
     medianErrorPct:medianPercent(errors), pairedScored:pairedErrors.length,
     pairedMedianErrorPct:medianPercent(pairedErrors), previousMedianErrorPct:medianPercent(previousErrors),
-    vendors,near44,vendorWins,index:model.marketIndex(),
+    uses,vendors,near44,vendorWins,index:model.marketIndex(),
     holdout: { n:holdout.peer.length, peer:medianPercent(holdout.peer), prior:medianPercent(holdout.prior),
       combined:medianPercent(holdout.combined) }};
 }
@@ -80,6 +87,19 @@ for (const mode of ['regular','pve','pvps']) console.log(JSON.stringify(audit(mo
 function auditSpt(folder) {
   const fs = require('node:fs'), path = require('node:path');
   const read = name => JSON.parse(fs.readFileSync(path.join(folder,'database',name+'.json'),'utf8').replace(/^\uFEFF/,''));
+  const { facilities, operatingUse } = require('../renderer/common/market-demand');
+  const operating = facilities(data.market);
+  const dispatch = read('hideout/production').scavRecipes.flatMap(r => r.requirements.filter(x => x.type === 'Item'));
+  const equipment = read('hideout/areas').filter(a => a.type === 4 || a.type === 17)
+    .flatMap(a => a.stages[1].bonuses.flatMap(b => b.filter || []));
+  const inputs = new Set([...dispatch.map(r => r.templateId), ...equipment]);
+  const uses = data.economy.items.filter(i => operatingUse(i.id,'pve',operating));
+  assert.deepEqual(new Set(uses.map(i => i.id)),inputs,'SPT 派遣或设施耗材有变化，请复核用途');
+  for (const choice of dispatch) {
+    const label = operatingUse(choice.templateId,'pve',operating);
+    assert.ok(!choice.isSpawnedInSession && label.includes(choice.count.toLocaleString('zh-CN')), 'SPT 派遣用量有变化');
+  }
+  console.log(JSON.stringify({dispatch:dispatch.length, equipment:equipment.length, operating:inputs.size}));
   const handbook = new Map(read('templates/handbook').Items.map(x => [x.Id,x.Price]));
   const prices = read('templates/prices');
   const {communityItemTax,communityRequirementTax,priceStabilizerEnabled} = read('globals').config.RagFair;

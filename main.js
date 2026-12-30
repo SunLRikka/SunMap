@@ -74,6 +74,7 @@ let appLogFlushing = null;
 
 const mapsData = require('./src/maps-data');
 const questsData = require('./src/quests-data');
+const { marketTaskNeeds } = require('./src/market-task-needs');
 const { addHolidayTree, addHolidayNeeds } = require('./src/holiday-content');
 const { profileKey, stashLocked, effectiveLevels } = require('./src/quest-profile');
 const { planTaskNeeds, clearTaskPlan } = require('./src/quest-planning');
@@ -4336,7 +4337,7 @@ function registerAppProtocol() {
       const refreshedBody = overlay ? await readRefreshOverlay(overlay) : null;
       let body = refreshedBody ?? await fs.promises.readFile(full);
       if (rel === 'data/market-dump.json') body = JSON.stringify(addHolidayTree(JSON.parse(body)));
-      if (rel === 'data/requirements-dump.json') body = JSON.stringify(addHolidayNeeds(JSON.parse(body)));
+      if (rel === 'data/requirements-dump.json') body = JSON.stringify(marketTaskNeeds(JSON.parse(body)));
       // 上游部分 Boss 头像实际是 PNG，保留既有 .webp URL。
       const contentType = type === 'image/webp' && rel.startsWith('data/boss-portraits/') && isPng(body)
         ? 'image/png' : type;

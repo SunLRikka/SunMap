@@ -461,12 +461,13 @@ const clickByText = (text) => `(function(){
         reason: ${reasonsEnabled} ? closed && reason.open && /THICC/i.test(reason.innerText) &&
           !!summary?.innerText.trim() && /需求基线.*₽/.test(reason.querySelector('.price-reason-range')?.innerText) &&
           /商人回收.*₽.*首次追平/.test(reason.querySelector('.price-reason-vendor')?.innerText) &&
-          /交换物挂价指数/.test(reason.innerText) : !reason,
+          /交换物挂价指数/.test(reason.innerText) && /Scav 宝箱每次可用私酒 ×1/.test(reason.innerText) &&
+          /Scav宝箱.*×3.*战局中找到/.test(reason.innerText) : !reason,
         fits: slot.scrollWidth <= slot.clientWidth + 1,
       };
     })()`));
     rep.check('私酒列表保留缩略图，详情使用本地大图', !!info?.images);
-    rep.check('私酒说明遵循开关，展开可核对 THICC 需求、回收追平价、交换物指数和估价区间', !!info?.reason && info.fits);
+    rep.check('私酒说明遵循开关，展开可核对 THICC 需求、宝箱建造与派遣、回收追平价、交换物指数和估价区间', !!info?.reason && info.fits);
     await evaluate(ws, 'document.querySelector("#detail .detail-close")?.click()');
   }
 

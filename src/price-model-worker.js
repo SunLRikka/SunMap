@@ -1,9 +1,11 @@
 'use strict';
 const { parentPort, workerData } = require('node:worker_threads');
-const { buildPriceModel, describePrice } = require('./price-model');
+const { buildPriceModel, describePrice, compactEconomy } = require('./price-model');
 const data = {};
 for (const [key, bytes] of Object.entries(workerData)) {
-  data[key] = JSON.parse(Buffer.from(bytes.buffer,bytes.byteOffset,bytes.byteLength).toString('utf8'));
+  data[key] = key === 'requirements' ? bytes :
+    JSON.parse(Buffer.from(bytes.buffer,bytes.byteOffset,bytes.byteLength).toString('utf8'));
+  if (key === 'economy') data[key] = compactEconomy(data[key]);
   delete workerData[key];
 }
 // 模式只有三个，复用各自的只读索引。行情刷新时主进程会整体销毁线程。

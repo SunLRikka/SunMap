@@ -43,6 +43,43 @@ test('指定带√优先，按完成、版本和阵营过滤', () => {
   for (const patch of [{ done: new Set(['q']) }, { completed: new Set(['o']) }, { edition: 'standard' }, { faction: 'USEC' }])
     assert.equal(lookup(patch).length, 0);
 });
+test('纺织业同名任务的上交继承找到目标的带√限制，只按上交进度扣减一次', () => {
+  const { taskNeedSummaryFor } = require('../src/quest-inventory');
+  const dump = require('../data/requirements-dump.json');
+  for (const name of ['纺织业 - 1', '纺织业 - 2']) {
+    const variants = tasks.filter(t => t.name === name);
+    assert.equal(variants.length, 2);
+    for (const task of variants) {
+      const give = task.objectives.find(o => o.type === 'giveItem');
+      const itemId = give.itemIds[0];
+      const find = task.objectives.find(o => o.type === 'findItem' && o.itemIds.includes(itemId));
+      const completed = new Set([find.id]), submitted = { [give.id]: 2 };
+      const { rows } = taskNeedSummaryFor({ dump, tasks, mode: options.mode, itemId,
+        completedObjectives: completed, submittedCounts: submitted });
+      const lookup = patch => taskDemands(tasks, itemId, rows, { ...options, completed, submitted, ...patch })
+        .find(r => r.questId === task.id);
+      const row = lookup();
+      assert.equal(row.category, 'fir');
+      assert.equal(row.fir, true);
+      assert.equal(row.count, give.count - 2);
+      assert.equal(lookup({ completed: new Set([give.id]) }), undefined);
+      assert.equal(lookup({ done: new Set([task.id]) }), undefined);
+    }
+  }
+});
+test('带√只在同任务同物品的确定配对内传递，不跨阵营或可选目标', () => {
+  const give = { id: 'give', type: 'giveItem', itemIds: ['x'], count: 3 };
+  const find = { id: 'find', type: 'findItem', itemIds: ['x'], count: 3, foundInRaid: true };
+  const list = [
+    { id: 'a', name: '同名', faction: 'BEAR', objectives: [give, find] },
+    { id: 'b', name: '同名', faction: 'USEC', objectives: [give, { ...find, optional: true }] },
+    { id: 'c', name: '其他', faction: 'USEC', objectives: [give, { ...find, itemIds: ['y'] }] },
+  ];
+  const lookup = faction => taskDemands(list, 'x', [], { ...options, faction })
+    .map(row => [row.questId, row.category, row.count]);
+  assert.deepEqual(lookup('BEAR'), [['a', 'fir', 3]]);
+  assert.deepEqual(lookup('USEC'), [['b', 'plain', 3], ['c', 'plain', 3]]);
+});
 test('未解锁有需求，无√且普通保护关闭仍自留', () => {
   const item = { id:'a', name:'a', minFlea:25, p:{ regular:{ last:1 } } };
   const flea = fleaAccess(item, 24, true);

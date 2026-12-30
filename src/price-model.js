@@ -3,6 +3,9 @@
 // 在后台线程里按模式建索引。估计目标物品时始终留出自己的当前挂单，避免用答案预测答案。
 const { blockedOnFlea, trustedSource, snapshotOffer, listingOutcome, bestFleaListing, vendorParity, priorScans } = require('../renderer/common/flea-market');
 const { traderName } = require('../renderer/common/display-names');
+const { facilities, operatingUse, ritualCount, ritualLabel } = require('../renderer/common/market-demand');
+const { hideoutName } = require('./hideout-names');
+const EMPTY = Object.freeze([]);
 const positive = n => Number.isSafeInteger(n) && n > 0;
 const rub = n => Math.round(n).toLocaleString('zh-CN') + ' ₽';
 const day = t => (t || '').slice(0, 10);
@@ -23,7 +26,8 @@ function recipeGroups(rows) {
     if (!groups.has(key)) groups.set(key, { kind, vendor, level, output, inputs:new Map(), variants:new Map() });
     const group = groups.get(key), amounts = new Map();
     for (const [id,count] of materials) {
-      if (id && positive(count)) amounts.set(id, (amounts.get(id) || 0) + count);
+      // 集水器生产纯净水按滤芯耐久扣除，允许不足一件的消耗。
+      if (id && Number.isFinite(count) && count > 0 && count <= Number.MAX_SAFE_INTEGER) amounts.set(id, (amounts.get(id) || 0) + count);
     }
     if (!amounts.size) continue;
     group.variants.set(JSON.stringify([...amounts].sort()), amounts);
@@ -44,11 +48,37 @@ function currentRecipes(market, mode) {
   return rows;
 }
 
+function vendorInfo(p) {
+  if (p?.vendor) return p.vendor;
+  let sell = 0, buyer;
+  for (const r of p?.sell || EMPTY) {
+    if (positive(r.p) && r.p > sell && (!r.currency || r.currency === 'RUB')) {
+      sell = r.p;
+      buyer = r.t;
+    }
+  }
+  return { sell, buyer, buy:!!p?.buy?.some(r => positive(r.p)) };
+}
+
+// 后台无需图片、说明、图表点和全套商人报价。保留验价和识别跨模式复制所用的原始字段。
+function compactEconomy({ source, fetchedAt, traders, items }) {
+  function price(p) {
+    if (!p) return p;
+    const { base, last, avg, offers, scan, low24, high24, currency, scanHistory } = p;
+    return { base, last, avg, offers, scan, low24, high24, currency, scanHistory, vendor:vendorInfo(p) };
+  }
+  return { source, fetchedAt, traders, items:items.map(item => {
+    const { id, name, short, nameEn, types, cat, propsType, canSacrifice, minFlea, fleaAllowed, p } = item;
+    return { id, name, short, nameEn, types, cat, propsType, canSacrifice, minFlea, fleaAllowed,
+      p:{ regular:price(p?.regular), pve:price(p?.pve), pvps:p?.pvps && { vendor:vendorInfo(p.pvps) } } };
+  }) };
+}
+
 function buildPriceModel({economy, market, requirements, baseline}, mode) {
-  const items = new Map(economy.items.map(i => [i.id, i]));
-  const name = id => items.get(id)?.name || '未收录物品';
+  const rows = new Map();
+  const name = id => rows.get(id)?.item.name || '未收录物品';
   const short = id => {
-    const s = items.get(id)?.short;
+    const s = rows.get(id)?.item.short;
     return s && /[\u3400-\u9fff]/.test(s) ? s : name(id);
   };
   const sourceOK = trustedSource(economy.source);
@@ -60,22 +90,20 @@ function buildPriceModel({economy, market, requirements, baseline}, mode) {
     Date.parse(market?.fetchedAt) >= Date.parse(baseline.s2?.marketAt) &&
     ['barters','crafts'].every(k => market?.[k]?.some(r => r.mode === mode));
   const prior = recipeGroups(comparable ? baseline.inputs[mode] : []);
-  const rows = new Map();
-  for (const item of items.values()) {
+  const building = facilities(market);
+  const taskTable = requirements?.modes?.[mode];
+  for (const item of economy.items) {
     const id = item.id, p = item.p?.[mode];
     const q = sourceOK && snapshotOffer(item,mode,economy.fetchedAt) ? p : null;
     const old = historic && baseline.prices?.[id]?.[mode === 'regular' ? 0 : 1];
-    const sell = Math.max(0, ...(p?.sell || []).map(r => positive(r.p) && (!r.currency || r.currency === 'RUB') ? r.p : 0));
-    const tasks = requirements?.modes?.[mode]?.[id] || [];
-    rows.set(id, { id, item, q, old:positive(old) ? old : null, sell,
-      buy:(p?.buy || []).some(r => positive(r.p)), actions:[], trade:0, craft:0, supply:0,
-      tasks:tasks.filter(r => !r.foundInRaid && positive(r.count)), facilities:0 });
-  }
-  for (const station of market?.hideout?.modules || []) {
-    for (const level of station.levels || []) for (const need of level.requirements || []) {
-      const row = rows.get(need.item);
-      if (row && !need.fir && positive(need.count)) row.facilities += need.count;
-    }
+    const vendor = vendorInfo(p);
+    const tasks = taskTable?.[id]?.filter(r => positive(r.count)) || EMPTY;
+    const upgrades = building.upgrades.get(id) || EMPTY;
+    const direct = tasks.reduce((n,r) => r.foundInRaid ? n : n + r.count, 0);
+    const construction = upgrades.reduce((n,r) => r.fir ? n : n + r.count, 0);
+    rows.set(id, { id, item, q, old:positive(old) ? old : null, sell:vendor.sell, buyer:vendor.buyer, buy:vendor.buy,
+      actions:EMPTY, trade:0, craft:0, supply:0, tasks, direct, facilities:construction, upgrades,
+      operating:operatingUse(id, mode, building), ritual:ritualCount(item, mode, building) });
   }
   for (const key of new Set([...prior.keys(),...current.keys()])) {
     const before = prior.get(key), after = current.get(key), group = after || before;
@@ -86,19 +114,22 @@ function buildPriceModel({economy, market, requirements, baseline}, mode) {
       if (!row) continue;
       const a = comparable ? (before?.inputs.get(id) || 0) : null, b = after?.inputs.get(id) || 0;
       row[group.kind] += b;
+      if (!row.actions.length) row.actions = [];
       row.actions.push({ group, before, after, a, b, change:a == null ? 0 : b-a });
     }
   }
   const pool = [];
   for (const r of rows.values()) {
-    r.actions.sort((x,y) => Math.abs(y.change)-Math.abs(x.change) || y.b-x.b);
-    r.direct = sum(r.tasks.map(task => task.count));
-    r.previous = sum(r.actions.map(x => x.a || 0));
+    if (r.actions.length > 1) r.actions.sort((x,y) => Math.abs(y.change)-Math.abs(x.change) || y.b-x.b);
+    if (!rubles || blockedOnFlea(r.item)) continue;
+    r.previous = r.actions.reduce((n,x) => n + (x.a || 0), 0);
     r.growth = Math.log1p(r.trade+r.craft) - Math.log1p(r.previous);
     // 同样的售价，基准价越低越容易被手续费吃掉。用历史挂价衡量这个差异，留出本品现价。
     const base = r.item.p?.[mode]?.base;
     r.premium = r.old && positive(base) ? Math.log(r.old/base) : null;
-    r.features = [...[r.trade, r.craft, r.direct, r.facilities, r.supply].map(Math.log1p), r.growth];
+    // 设施运行只区分有无，献祭以同种凑档所需件数的倒数衡量可替代性。都不虚构使用次数或加价。
+    r.features = [Math.log1p(r.trade), Math.log1p(r.craft), Math.log1p(r.direct), Math.log1p(r.facilities),
+      Math.log1p(r.supply), r.growth, Number(!!r.operating), r.ritual ? 1 / r.ritual : 0];
     if (r.q) pool.push(r);
   }
 
@@ -106,10 +137,61 @@ function buildPriceModel({economy, market, requirements, baseline}, mode) {
   const basket = comparable ? pool.filter(r => r.old && positive(r.q.base) && r.q.offers >= 5 &&
     r.item.types?.includes('barter') && baseline.basket?.[mode]?.[r.id] === r.q.base &&
     !baseline.recipes?.[mode]?.changes?.[r.id] && !r.actions.some(a => a.change)) : [];
+  basket.sort((a,b) => a.q.last/a.old - b.q.last/b.old);
   function marketIndex(excludeId) {
-    const ratios = basket.filter(r => r.id !== excludeId).map(r => r.q.last/r.old);
-    return ratios.length < 20 ? null : { count:ratios.length, ratio:quantile(ratios,.5) };
+    const skip = basket.findIndex(r => r.id === excludeId);
+    const count = basket.length - Number(skip >= 0);
+    if (count < 20) return null;
+    const at = i => {
+      const row = basket[i + Number(skip >= 0 && i >= skip)];
+      return row.q.last/row.old;
+    };
+    return { count, ratio:(at((count-1) >> 1) + at(count >> 1))/2 };
   }
+
+  // 同类先建倒排索引。只保留当前最近的 15 件，距离相同用原始快照顺序打破平局。
+  const categories = new Map(), types = new Map();
+  function index(map, key, row) {
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(row);
+  }
+  for (let i = 0; i < pool.length; i++) {
+    const row = pool[i];
+    row.order = i;
+    if (row.item.cat) index(categories, row.item.cat, row);
+    for (const t of row.item.types || EMPTY) if (t !== 'noFlea') index(types, t, row);
+  }
+
+  function nearest(row, anchor, useHistory) {
+    const seen = new Set(), nearest = [];
+    function consider(group) {
+      for (const p of group || EMPTY) {
+        const base = useHistory ? p.old : p.sell;
+        if (!base || p.id === row.id || base > anchor*5 || base < anchor/5 || seen.has(p)) continue;
+        seen.add(p);
+        const category = row.item.cat && row.item.cat === p.item.cat;
+        const premium = row.premium != null && p.premium != null ? Math.abs(row.premium - p.premium) : 0;
+        const vendor = useHistory && row.sell && p.sell ? Math.abs(Math.log(row.sell/p.sell)) : 0;
+        let features = 0;
+        for (let i = 0; i < row.features.length; i++) features += Math.abs(row.features[i]-p.features[i]);
+        const d = premium + vendor + Math.abs(Math.log(base/anchor)) + (category ? 0 : 1) + Number(row.buy !== p.buy) + features;
+        let pos = nearest.length;
+        while (pos && (nearest[pos-1].d > d || (nearest[pos-1].d === d && nearest[pos-1].p.order > p.order))) pos--;
+        if (pos >= 15) continue;
+        nearest.splice(pos, 0, { p, d });
+        if (nearest.length > 15) nearest.pop();
+      }
+    }
+    consider(categories.get(row.item.cat));
+    for (const t of row.item.types || EMPTY) consider(types.get(t));
+    return nearest.map(x => x.p);
+  }
+
+  // 用其他同种凑档方案给出替代预算。只在说明中对比行情，不参与预测或假设奖励。
+  const alternatives = pool.filter(r => r.ritual && r.q.offers >= 5 && r.q.last >= r.q.base * .1 &&
+    Number.isInteger(r.item.minFlea) && r.item.minFlea >= 0 && r.item.minFlea < 99)
+    .sort((a,b) => a.ritual*a.q.last - b.ritual*b.q.last).slice(0,2);
+  const alternativeFor = id => alternatives.find(r => r.id !== id);
 
   // 同一报价单里一并增加或减少的材料，往往承受相近的需求变化。不能混入另一种替代配方。
   function companions(row, action) {
@@ -140,20 +222,7 @@ function buildPriceModel({economy, market, requirements, baseline}, mode) {
     let peers = links;
     if (!linked) {
       // 同类样本优先，按价格量级、批量消耗、一次性交付和获取渠道筛选最相近的 15 件。
-      const candidates = [];
-      for (const p of pool) {
-        const base = useHistory ? p.old : p.sell;
-        if (!base || p.id === row.id || base > anchor*5 || base < anchor/5) continue;
-        const category = row.item.cat && row.item.cat === p.item.cat;
-        if (!category && !p.item.types?.some(t => t !== 'noFlea' && row.item.types?.includes(t))) continue;
-        const premium = row.premium != null && p.premium != null ? Math.abs(row.premium - p.premium) : 0;
-        const vendor = useHistory && row.sell && p.sell ? Math.abs(Math.log(row.sell/p.sell)) : 0;
-        const d = premium + vendor + Math.abs(Math.log(base/anchor)) + (category ? 0 : 1) + Number(row.buy !== p.buy) +
-          sum(row.features.map((v,i) => Math.abs(v-p.features[i])));
-        candidates.push({ p, d });
-      }
-      candidates.sort((a,b) => a.d-b.d);
-      peers = candidates.slice(0,15).map(x => x.p);
+      peers = nearest(row, anchor, useHistory);
       if (peers.length < 5) return null;
     }
     const scale = p => anchor / (useHistory ? p.old : p.sell);
@@ -183,7 +252,7 @@ function buildPriceModel({economy, market, requirements, baseline}, mode) {
         (recent ? '，得 ' + rub(peerMid) + '。再与近 7 天 ' + scans.length + ' 次历史扫描的中位价 ' + rub(recent) + ' 取几何平均' : '') +
         '。区间参考中间一半样本与 24 小时波动，未用本品当前价。'};
   }
-  return {rows, baselineFor, marketIndex, name, short, comparable, mode, economy, market, baseline};
+  return {rows, baselineFor, marketIndex, alternativeFor, name, short, comparable, mode, economy, market, baseline};
 }
 
 function describePrice(model, itemId, community = true, intelligence = 0) {
@@ -217,11 +286,15 @@ function describePrice(model, itemId, community = true, intelligence = 0) {
         .map(m => [...m].map(([id,n]) => short(id) + ' ×' + n).join(' + '));
       if (alternatives.length) add('当前其他方案（任选一组）　' + alternatives.slice(0,3).join(' 或 '));
     }
-  } else if (row.direct || row.facilities) {
-    summary = [row.direct && '可购买交任务 ×' + row.direct, row.facilities && '设施升级消耗 ×' + row.facilities].filter(Boolean).join('，');
+  } else if (row.operating) summary = row.operating + '（SPT 参考）';
+  else if (row.direct || row.facilities) {
+    summary = [row.direct && '任务消耗 ×' + row.direct, row.facilities && '设施升级消耗 ×' + row.facilities].filter(Boolean).join('，');
+  } else if (row.tasks.length || row.upgrades.length) {
+    summary = '任务或升级须战局中找到，跳蚤购入无法满足';
   } else if (row.supply || row.buy) {
     summary = [row.buy && '商人有售', row.supply && '有 ' + row.supply + ' 种制作或兑换来源'].filter(Boolean).join('，');
   } else if (blockedOnFlea(row.item)) summary = '不可上跳蚤，参考商人回收价';
+  else if (row.ritual) summary = ritualLabel(row.ritual);
   else if (row.sell && row.q && Math.abs(row.q.last / row.sell - 1) <= .1) summary = '挂单接近商人回收价';
   else if (row.q) summary = '快照有 ' + row.q.offers + ' 个挂单，未收录集中消耗用途';
   else if (row.sell) summary = '缺少可比挂单，可参考商人回收价';
@@ -250,11 +323,30 @@ function describePrice(model, itemId, community = true, intelligence = 0) {
   } else if (advantage < 0 && !top?.change) {
     summary = '按最低挂价成交，卖商人多得 ' + rub(-advantage);
   }
-  if (row.direct) add('可购买交付 ' + row.direct + ' 件，包括「' + row.tasks[0].name + '」。不计战局中找到的要求。');
-  if (row.facilities) add('藏身处累计消耗 ' + row.facilities + ' 件，不含限定战局获取的材料。');
+  if (row.operating) add(row.operating + '。按 SPT 规则参考，不预设使用频率。');
+  for (const fir of [false, true]) {
+    const tasks = row.tasks.filter(t => !!t.foundInRaid === fir);
+    const levels = row.upgrades.filter(r => r.fir === fir);
+    const limit = fir ? '，须战局中找到，未计入购买量。' : '，不限战局来源。';
+    if (tasks.length) {
+      const n = sum(tasks.map(t => t.count));
+      const task = tasks[0];
+      add('任务交付或放置共 ' + n + ' 件，包括「' + task.name + '」' + (task.placement ? '放置' : '交付') + ' ×' + task.count + limit);
+    }
+    if (levels.length) {
+      const n = sum(levels.map(r => r.count));
+      const examples = levels.slice(0,2).map(r => hideoutName(r.station.normalizedName) + ' Lv.' + r.level + ' ×' + r.count);
+      add('藏身处建造与升级共 ' + n + ' 件（' + examples.join('、') + (levels.length > 2 ? '等' : '') + '）' + limit);
+    }
+  }
+  if (row.ritual) {
+    const other = model.alternativeFor(itemId);
+    const comparison = other && row.q ? '。按最低挂价估算，合计 ' + rub(row.q.last * row.ritual) +
+      '，换用' + name(other.id) + ' ×' + other.ritual + ' 约 ' + rub(other.q.last * other.ritual) : '';
+    add(ritualLabel(row.ritual) + comparison + '。材料可替换，不保证奖励。');
+  }
   if (vendor) {
-    const best = row.q.sell.find(r => r.p === row.sell && (!r.currency || r.currency === 'RUB'));
-    const buyer = traderName(best.t,economy.traders?.[best.t]?.name || '商人',community);
+    const buyer = traderName(row.buyer,economy.traders?.[row.buyer]?.name || '商人',community);
     const net = highFee ? '' : '基准价 ' + rub(row.q.base) + '，挂 ' + rub(listing.price) + ' 扣费 ' +
       rub(listing.fee) + '，到手 ' + rub(listing.net) + '（' + (rate ? '已计情报中心 3 级减免' : '未计减免') + '）。';
     add(net + buyer + '回收 ' + rub(row.sell) + '，需满足解锁和品相要求。');
@@ -285,4 +377,4 @@ function describePrice(model, itemId, community = true, intelligence = 0) {
     currency:estimate?.currency ?? null, date:dates.join(' / '),basis:estimate?.basis || '资料库快照'};
 }
 
-module.exports = { buildPriceModel, describePrice, recipeGroups };
+module.exports = { buildPriceModel, describePrice, recipeGroups, compactEconomy };

@@ -23,6 +23,20 @@ test('旧课程 ID 保留，每一步都配离线实图，实操使用业务控�
   }
   assert.ok(SUITES.some(s => s.id === 'tutorials' && s.kind === 'spawn'));
 });
+test('查价与截图图解指向现有开关，区分派遣和建造以及实时和批量识别', () => {
+  const copy = id => lessons.find(([key]) => key === id)[4].map(s => s.text).join(' ');
+  const html = fs.readFileSync(path.join(__dirname, '../renderer/map.html'), 'utf8');
+  for (const label of ['战局与交易','识物与资料库刷新','个人交易账本']) {
+    assert.ok(html.includes(label) && copy('price').includes(label), label);
+  }
+  assert.match(copy('price'), /F3.*扣费.*私酒.*带勾.*派遣.*成交与估价.*仪式圈/);
+  const { footerActions } = require('../renderer/common/recognition-shell');
+  for (const live of [true,false]) {
+    const label = footerActions('auto','collecting',{live, files:1}).find(a => a.id === 'scan').label;
+    assert.ok(copy('scan').includes(label), label);
+  }
+});
+
 test('教程入口不替玩家提交或绕过识别离开守卫', () => {
   const src = fs.readFileSync(path.join(__dirname,'../renderer/common/tutorials.js'), 'utf8');
   assert.doesNotMatch(src,/api\.|\.submit\(|innerHTML|\.checked\s*=[^=]/);
@@ -38,6 +52,9 @@ test('日志同步是任务的默认来源，勾选、截图和完成按钮只�
   for (const label of ['自动勾选', '日志识别任务', '重新读取', '无需', '漏记', '失败后重新接取']) {
     assert.ok(tasks.includes(label), label);
   }
+  assert.match(tasks,/任务与剧情.*日志识别任务.*同局/);
+  assert.match(steps('story')[0].text,/本图要带.*跟踪剧情当前阶段/);
+  assert.match(steps('carry')[1].text,/圈号.*小队共享/);
   assert.match(steps('scan')[1].text, /角色页.*进行中.*商人页/);
   const html = fs.readFileSync(path.join(__dirname, '../renderer/map.html'), 'utf8');
   assert.match(html, /<b>任务清单<\/b>[^<]*接取、完成和失败/);

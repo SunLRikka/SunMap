@@ -209,15 +209,21 @@ function comparisonHtml(item, { mode, economy, baseline, escapeHtml }, blocked, 
 }
 
 function demandHtml(id, {market, requirements, mode, itemById, hideoutName, traderName, escapeHtml, blockedOnFlea, fleaQuote}) {
-  const d = demandForItem(id, mode, market, requirements);
+  const d = demandForItem(id, mode, market, requirements, itemById(id));
+  const upgrade = r => hideoutName(r.station) + ' Lv.' + r.level + ' ×' + r.count;
+  const task = r => r.name + (r.placement ? '（放置）' : '') + ' ×' + r.count;
   const product = r => itemById(r.output)?.name || '未收录产物';
   const station = r => market?.hideout?.modules?.find(m => m.id === r.station);
   const groups = [
-    ['藏身处升级', d.upgrades.map(r => hideoutName(r.station) + ' Lv.' + r.level + ' ×' + r.count)],
+    ['设施运行 · SPT 参考', d.operating ? [d.operating] : []],
+    ['可选献祭', d.ritual ? [d.ritual + '，也可用其他材料组合'] : []],
+    ['藏身处升级', d.upgrades.filter(r => !r.fir).map(upgrade)],
+    ['升级须战局中找到', d.upgrades.filter(r => r.fir).map(upgrade)],
     ['制作消耗', d.crafts.map(r => (station(r) ? hideoutName(station(r)) : '制作') + ' · ' + product(r) + ' ×' + r.count)],
     ['商人交换', d.barters.map(r => traderName(r.trader) + ' · ' + product(r) + ' ×' + r.count)],
-    ['可购买后交付', d.direct.map(r => r.name + ' ×' + r.count)],
-    ['必须战局中找到', d.found.map(r => r.name + ' ×' + r.count)],
+    ['任务交付 · 不限来源', d.direct.filter(r => !r.placement).map(task)],
+    ['任务放置 · 不限来源', d.direct.filter(r => r.placement).map(task)],
+    ['必须战局中找到', d.found.map(task)],
     ['可复用工具', d.reusable.map(product)],
   ];
   const facts = groups.filter(([, rows]) => rows.length).map(([name, rows]) =>

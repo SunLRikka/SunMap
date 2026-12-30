@@ -1,6 +1,7 @@
 'use strict';
 const { Worker } = require('node:worker_threads');
 const fs = require('node:fs');
+const { marketTaskNeeds } = require('./market-task-needs');
 
 // F3 与资料库常在同一秒查同一件。首次查询才读盘，刷新时整代作废，迟到的答复不能重画旧价。
 function createPriceInsights({workerPath, fileFor, onError = () => {}, idleMs = 120000}) {
@@ -24,8 +25,11 @@ function createPriceInsights({workerPath, fileFor, onError = () => {}, idleMs = 
     const files = await Promise.all(Object.entries(names).map(async ([key, file]) =>
       [key, await fs.promises.readFile(fileFor(file))]));
     if (state !== active) return;
-    const worker = state.worker = new Worker(workerPath, { workerData:Object.fromEntries(files),
-      transferList:files.map(([,b]) => b.buffer) });
+    // 任务补充来自包内的小表，在此合并后交给纯 Node 线程，避免把 data 目录散装到安装目录。
+    const workerData = Object.fromEntries(files);
+    workerData.requirements = marketTaskNeeds(JSON.parse(workerData.requirements.toString('utf8')));
+    const worker = state.worker = new Worker(workerPath, { workerData,
+      transferList:Object.values(workerData).filter(Buffer.isBuffer).map(b => b.buffer) });
     worker.on('error', err => fail(state,err));
     worker.on('exit', code => fail(state,new Error('价格工作线程退出 ' + code)));
     worker.on('message', ({id,result}) => {

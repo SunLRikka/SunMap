@@ -97,6 +97,12 @@ if (files.length) {
   ok(hasFile('tools/fetch-market.js'), '清单含 tools/fetch-market.js（交换/制作成本按新价重算）');
   const unpacked = fs.existsSync(p.replace(/app\.asar$/, 'app.asar.unpacked/tools/fetch-economy.js'));
   ok(unpacked, 'tools 解包在 app.asar.unpacked（node 子进程能执行）');
+  for (const entry of ['src/price-model-worker.js', 'src/price-model.js', 'src/hideout-names.js',
+    'renderer/common/display-names.js', 'renderer/common/flea-market.js',
+    'renderer/common/market-demand.js', 'renderer/common/ritual-plan.js', 'renderer/common/ritual-exclusions.js']) {
+    ok(fs.existsSync(path.join(unpackedDir, entry)), '估价线程可加载 ' + entry);
+  }
+  ok(hasFile('data/market-task-supplement.json'), '清单含任务放置需求');
 }
 
 const source = files.filter(name => /^\/src\/.*\.js$/.test(name)).map(name => {

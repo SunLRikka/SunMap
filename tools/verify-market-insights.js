@@ -26,7 +26,7 @@ const port = Number(process.argv.find(x => x.startsWith('--port='))?.split('=')[
       const sales = [1200,1500,1800].map((amount,i)=>({id:String(i+1),itemId:'sample',currency:'RUB',
         qty:3,amount,season:2,at:now-i*10000,expiresAt:now+900000}));
       const stamp = new Date(now).toISOString();
-      const item = {id:'sample',name:'测试导线',p:{regular:{offers:5, last:500, updated:stamp, scan:stamp}}};
+      const item = {id:'sample',name:'测试导线',p:{regular:{base:80000,offers:5, last:500, updated:stamp, scan:stamp}}};
       const baseline = {schema:1,source:'json.tarkov.dev',s1:{economyAt:stamp,marketAt:stamp},s2:{economyAt:stamp,marketAt:stamp},
         prices:{sample:[400,300]},recipes:{regular:{uses:{sample:[2,1,0,0,0,0]},
           changes:{sample:[{slot:0,product:'测试接头',before:[1],after:[]}]}}}};
@@ -34,6 +34,10 @@ const port = Number(process.argv.find(x => x.startsWith('--port='))?.split('=')[
       const context={mode:'regular',modeLabel:'PVP',enabled:true,notes:{mode:'regular',available:true,sales},
         economy:{items:[item],fetchedAt:stamp,source:'json.tarkov.dev'},baseline,query:'',itemById:()=>item,escapeHtml:x=>x,fmtTime:at=>new Date(at).toISOString(),
         blockedOnFlea:()=>false,fleaQuote:q=>q||{}};
+      context.market={hideout:{modules:[{normalizedName:'cultist-circle',levels:[
+        {level:1,requirements:[{item:'sample',count:3,fir:true}]}]}]}};
+      context.hideoutName=()=>'仪式圈';
+      context.requirements={modes:{regular:{sample:[{placement:true,count:2,name:'测试任务'}]}}};
       const ledger=createLedger(async()=>null);
       ledger.draw(box,context);
       const shown=box.querySelectorAll('tbody tr').length===3 && box.querySelectorAll('circle').length===3 &&
@@ -41,16 +45,18 @@ const port = Number(process.argv.find(x => x.startsWith('--port='))?.split('=')[
       const seasonal=box.querySelector('[data-season-offers]').textContent.includes('+25.0%') &&
         box.querySelector('[data-season-uses]').textContent.includes('2 → 1') &&
         box.textContent.includes('测试接头') && box.textContent.includes('S2 快照未收录');
+      const demand=['升级须战局中找到','仪式圈 Lv.1 ×3','测试任务（放置） ×2','同种物品 ×5'].every(x=>box.textContent.includes(x));
       const currency=box.querySelector('[data-ledger=currency]');
       currency.value='EUR';
       currency.dispatchEvent(new Event('change',{bubbles:true}));
       const isolated=box.querySelector('[data-estimate]').textContent==='—' &&
         !box.querySelector('[data-season-offers]').textContent.includes('+25.0%');
       ledger.draw(box,{...context,mode:'pve',modeLabel:'PVE'});
-      return {shown,seasonal,isolated,switched:!box.querySelector('tbody tr')&&!box.querySelector('circle')};
+      return {shown,seasonal,demand,isolated,switched:!box.querySelector('tbody tr')&&!box.querySelector('circle')};
     })()`);
     report.check('合成成交展示到期提示、走势与估值', result.shown);
     report.check('S1 与 S2 单品最低挂单、配方用途和未收录提示分列', result.seasonal);
+    report.check('升级带勾、任务放置和仪式圈可选材料分列', result.demand);
     report.check('切币种不混入卢布估值', result.isolated);
     report.check('模式错配不显示旧成交', result.switched);
   } catch (err) {

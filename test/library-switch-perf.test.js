@@ -12,35 +12,96 @@ function setup() {
     data: { economy: {}, market: {} }, loading: {}, loadErr: {}, mode: 'pve', q: '',
     pages: {}, sorts: {}, filters: {}, sel: {}, playerContexts: new Map(),
   };
-  const details = [], requests = [];
+  const details = [], requests = [], sorts = [];
   const tools = { addEventListener(name, handler) { this[name] = handler; } };
   const host = {
-    writes: 0, set innerHTML(html) { this.writes++; this.replaceChildren({ html }); },
+    writes: 0, set innerHTML(html) {
+      this.writes++;
+      this.replaceChildren({ html, querySelector: () => null, addEventListener(name, handler) { this[name] = handler; } });
+    },
     replaceChildren(...nodes) { this.childNodes = nodes; this.firstChild = nodes[0]; },
     querySelectorAll: () => [],
     querySelector(selector) {
       if (selector === '.list-tools') return tools;
+      if (selector === '.lib-table') return this.firstChild;
       if (selector.startsWith('tr[data-idx=')) return { classList: { add: () => { this.highlight = selector; } } };
     },
   };
   const ctx = {
-    state, $: () => host, PAGE_SIZE: 100, num: String, sortRows: rows => rows, tableHtml() {}, pagerHtml() {}, wireImages() {},
+    state, $: () => host, PAGE_SIZE: 100, num: String, sortRows: rows => rows, tableHtml() {}, pagerHtml() {},
+    onSortClick: (...args) => sorts.push(args), isEditableKeyEvent: e => e.editable, LIBRARY_PLACEHOLDER: 'fallback',
     hideDetail() {}, showItemDetail: id => details.push(id), showAmmoDetail() {}, showGearDetail() {}, showKeyDetail() {},
-    DUMPS: { market: { file: 'market' } }, render() {}, pendingGoto: null,
+    DUMPS: { market: { file: 'market' }, quests: { file: 'quests' } }, render() {}, pendingGoto: null,
+    noFleaCache: { src: state.data.economy },
     fetch: () => new Promise((resolve, reject) => requests.push({ resolve, reject })),
   };
-  const { renderList, restoreList, ensureDump, invalidatePriceDumps } = vm.runInNewContext(
-    section('const OFFER_TABS =', 'let taskNamesById') +
+  const { renderList, restoreList, ensureDump, invalidatePriceDumps, indexEconomy } = vm.runInNewContext(
+    section('const OFFER_TABS =', 'let mountedPlayerEditor') +
+    section('function fallbackImage(', 'function statGrid(') +
     section('const listPages =', 'function renderTab(') +
     section('async function ensureDump(', 'function itemById(') +
-    '({renderList, restoreList, ensureDump, invalidatePriceDumps})', ctx);
-  function draw(tabId) {
+    '({renderList, restoreList, ensureDump, invalidatePriceDumps, indexEconomy})', ctx);
+  function draw(tabId, onSelect) {
     renderList({ tabId, rows: [{ key: 'a' }, { key: 'b' }], keyOf: row => row.key,
-      defaultSort: { key: 'name', dir: 'asc' } });
+      defaultSort: { key: 'name', dir: 'asc' }, onSelect });
     return host.firstChild;
   }
-  return { state, host, tools, details, requests, draw, restoreList, ensureDump, invalidatePriceDumps };
+  return { ctx, state, host, tools, details, requests, sorts, draw, restoreList, ensureDump, invalidatePriceDumps, indexEconomy };
 }
+
+test('整表委托保留缓存行的选中、排序和图标回退，行内控件不误选', () => {
+  const { draw, sorts, restoreList } = setup();
+  const selected = [];
+  const table = draw('items', row => selected.push(row.key));
+  draw('craft');
+  const img = { tagName: 'IMG', dataset: {}, getAttribute: () => 'bad' };
+  table.error({ target: img });
+  assert.equal(img.src, 'fallback');
+  assert.ok(restoreList('items'));
+  const header = { dataset: { sort: 'name', dir: 'asc' } };
+  table.click({ target: { closest: sel => sel === 'th[data-sort]' && header } });
+  assert.deepEqual(sorts, [['items', 'name', 'asc']]);
+  const row = { dataset: { idx: '1' }, classList: { add() {} } };
+  const target = { closest: sel => sel === 'tbody tr[data-idx]' && row };
+  const control = { closest: sel => sel.includes('button') || target.closest(sel) };
+  table.click({ target: control });
+  table.keydown({ target: control, key: 'Enter' });
+  table.keydown({ target, key: ' ', editable: true });
+  assert.deepEqual(selected, []);
+  table.click({ target });
+  let prevented = false;
+  table.keydown({ target, key: 'Enter', type: 'keydown', preventDefault() { prevented = true; } });
+  assert.deepEqual(selected, ['b', 'b']);
+  assert.equal(prevented, true);
+});
+
+test('同 ID 同报价才共享行情对象，保留缺失及不同报价，刷新释放旧快照', () => {
+  const { ctx, indexEconomy, invalidatePriceDumps } = setup();
+  const item = { id: 'id', p: { regular: { last: 10 }, pve: { sell: [{ p: 20 }] } } };
+  const other = structuredClone(item);
+  other.p.pve.sell[0].p++;
+  const dump = { items: [item], gear: [structuredClone(item)], ammo: [other], keys: [{ id: 'id' }] };
+  const byId = indexEconomy(dump);
+  assert.equal(byId.get(item.id), item);
+  assert.equal(dump.gear[0].p, item.p);
+  assert.notEqual(other.p, item.p);
+  assert.equal(other.p.pve.sell[0].p, 21);
+  assert.equal(dump.keys[0].p, undefined);
+  invalidatePriceDumps();
+  assert.equal(ctx.noFleaCache, null);
+});
+
+test('来源只依赖经济快照，资料库任务索引保留双语名称和 Wiki 链接', async () => {
+  const tabs = vm.runInNewContext(section('const TABS =', 'const DUMPS =') + 'TABS');
+  assert.deepEqual([...tabs.find(t => t.id === 'source').dumps], ['economy']);
+  const { requests, ensureDump } = setup();
+  const expected = { id: 'q', name: '任务', nameEn: 'Quest', wiki: 'entry' };
+  const pending = ensureDump('quests');
+  await Promise.resolve();
+  requests[0].resolve({ ok: true, json: async () => ({ tasks: [{ ...expected, objectives: [{}] }] }) });
+  const index = await pending;
+  assert.deepEqual({ ...index.get('q') }, expected);
+});
 
 test('资料库返回同一页复用列表，按当前跳转目标重画详情，控件改过即失效', () => {
   const { state, host, tools, details, draw, restoreList } = setup();

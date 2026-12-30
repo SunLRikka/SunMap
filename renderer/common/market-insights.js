@@ -1,5 +1,9 @@
 import { priceAnalysis } from './price-analysis.js';
 import * as flea from './flea-market.js';
+import './ritual-exclusions.js';
+import './ritual-plan.js';
+import * as demand from './market-demand.js';
+const { facilities, operatingUse, ritualCount, ritualLabel } = demand.default || globalThis.AquaMarketDemand;
 
 const DAY = 86400000;
 const positive = n => Number.isSafeInteger(n) && n > 0;
@@ -104,17 +108,15 @@ export function estimateMarket({ item, sales, mode, currency, now, slot, blocked
 
 // 不把要求战局中找到的交付物计入可购买需求，也不把可重复使用的工具当成消耗。
 // 对照的常规服配方只用于解释赛季差异，不推断它就是 S1。
-export function demandForItem(id, mode, market, requirements) {
-  const direct = [], found = [], upgrades = [], reusable = [];
+export function demandForItem(id, mode, market, requirements, item) {
+  const direct = [], found = [], reusable = [];
   const tasks = requirements?.modes?.[mode];
   for (const task of tasks?.[id] || []) (task.foundInRaid ? found : direct).push(task);
-  for (const station of market?.hideout?.modules || []) {
-    for (const level of station.levels || []) {
-      for (const need of level.requirements || []) {
-        if (need.item === id) upgrades.push({ station, level: level.level, count: need.count });
-      }
-    }
-  }
+  const index = facilities(market);
+  const upgrades = index.upgrades.get(id) || [];
+  const operating = operatingUse(id, mode, index);
+  const count = ritualCount(item, mode, index);
+  const ritual = count ? ritualLabel(count) : null;
   function recipes(key, scope) {
     const rows = [];
     for (const r of market?.[key] || []) {
@@ -133,7 +135,7 @@ export function demandForItem(id, mode, market, requirements) {
   const hasMode = scope => ['crafts', 'barters'].every(k => market?.[k]?.some(r => r.mode === scope));
   const comparison = mode === 'pvps' && hasMode('pvps') && hasMode('regular')
     ? { crafts: recipes('crafts', 'regular'), barters: recipes('barters', 'regular') } : null;
-  return { direct, found, upgrades, reusable, crafts, barters, comparison,
+  return { direct, found, upgrades, reusable, crafts, barters, comparison, operating, ritual,
     hasTasks: !!tasks, hasRecipes: hasMode(mode), hasHideout: !!market?.hideout?.modules };
 }
 
