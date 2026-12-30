@@ -215,12 +215,13 @@ contextBridge.exposeInMainWorld('api', {
   // 截图添加任务：开一轮收集 → 玩家在游戏里按 Print Screen → 图片自动出现在弹窗里
   // → 点「确定」由主进程 OCR 每张图的左半侧并匹配任务名
   questShotStart: (mode) => ipcRenderer.invoke('quest-shot:start', mode),
-  questShotLive: (id, enabled) => ipcRenderer.invoke('quest-shot:live', id, enabled),
+  questShotLive: (id, enabled, roiMode) => ipcRenderer.invoke('quest-shot:live', id, enabled, roiMode),
+  questShotFinish: id => ipcRenderer.invoke('quest-shot:finish', id),
   importQuestShots: () => ipcRenderer.invoke('quest-shot:import'),
   questShotStop: () => ipcRenderer.invoke('quest-shot:stop'),
   questShotState: () => ipcRenderer.invoke('quest-shot:state'),
   questShotRemove: (name, token) => ipcRenderer.invoke('quest-shot:remove', name, token),
-  questShotOcr: ({ entry, requestId }) => ipcRenderer.invoke('quest-shot:ocr', { entry, requestId }),
+  questShotOcr: ({ entry, requestId, captureId }) => ipcRenderer.invoke('quest-shot:ocr', { entry, requestId, captureId }),
   resetHideoutLevels: (mode, keepStash) => ipcRenderer.invoke('hideout-levels:reset', { mode, keepStash }),
   getHideoutLevels: () => ipcRenderer.invoke('hideout-levels:get'),
   updateHideoutLevels: (mode, levels) => ipcRenderer.invoke('hideout-levels:update', { mode, levels }),
@@ -235,11 +236,11 @@ contextBridge.exposeInMainWorld('api', {
   // 沙盒 preload 只加载 electron。通道字面量与共享契约由无界面测试校对。
   questInventoryQuest: ({ mode, questId }) => ipcRenderer.invoke('quest-inventory:quest', { mode, questId }),
   ocrInventoryAdjust: ({ mode, itemId, action, basis }) => ipcRenderer.invoke('ocr:inventory-adjust', { mode, itemId, action, ...(basis !== undefined ? { basis } : {}) }),
-  questInventoryStashPreview: ({ mode, roiMode, screenshotIds, requestId }) => ipcRenderer.invoke('quest-inventory:stash-preview', { mode, roiMode, screenshotIds, requestId }),
+  questInventoryStashPreview: ({ mode, roiMode, screenshotIds, requestId, captureId }) => ipcRenderer.invoke('quest-inventory:stash-preview', { mode, roiMode, screenshotIds, requestId, captureId }),
   stashShotStart: () => ipcRenderer.invoke('stash-shot:start'),
   stashShotStop: () => ipcRenderer.invoke('stash-shot:stop'),
   stashShotState: () => ipcRenderer.invoke('stash-shot:state'),
-  stashShotRemove: name => ipcRenderer.invoke('stash-shot:remove', name),
+  stashShotRemove: (name, token) => ipcRenderer.invoke('stash-shot:remove', name, token),
   onStashShotFile: cb => {
     const h = (_e, f) => cb(f);
     ipcRenderer.on('stash-shot:file', h);

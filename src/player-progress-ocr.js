@@ -1,5 +1,6 @@
 'use strict';
 const { skills, levels } = require('../renderer/common/progress-data');
+const { skillXpTarget } = require('../renderer/common/player-state');
 const names = Object.entries(skills).sort((a,b) => b[1].length-a[1].length);
 
 function parsePlayerProgress({ lines, width, height }) {
@@ -28,7 +29,7 @@ function parsePlayerProgress({ lines, width, height }) {
     if (!lv || !progress || Math.abs(lv.y-progress.y)>.025) continue;
     const n = Number(lv.text.match(/\d+/)[0]);
     const [current, max] = progress.text.replace(',','.').split('/').map(Number);
-    if (n <= 51 && current <= max && max === Math.min(100,(n+1)*10)) rows[id] = { level:n, xp:current };
+    if (current <= max && max === skillXpTarget(n)) rows[id] = { level:n, xp:current };
   }
   if (!verified && !Object.keys(rows).length) return null;
   return { pmcLevel:verified ? level : null, ...(verified ? { pmcXp:xp } : {}), skills:rows, traders:[] };

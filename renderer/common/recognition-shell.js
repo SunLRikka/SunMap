@@ -36,8 +36,7 @@ export function footerActions(tab, state, { busy, files, canApply = true, canLoc
   switch (state) {
     case 'idle': return [close, button('start', '开始收集')];
     case 'collecting': return [button('import', '导入截图'), close,
-      button('scan', tab === 'auto' && live ? '结束收集并核对' :
-        '开始识别', !files)];
+      button('scan', live ? '结束收集并核对' : '开始识别', !files)];
     case 'recognizing':
       if (!ready) return [close];
       return tab === 'stash' ? [button('restart', '重新收集'), close, button('review', '核对结果')]
@@ -80,7 +79,7 @@ export function mountRecognitionShell(dialog, jobs, wireStatus, onReview, dispat
     }) !== 'allow');
     const meta = RECOGNITION_TABS[tab];
     if (live) {
-      live.hidden = tab !== 'auto' || state !== 'collecting';
+      live.hidden = state !== 'collecting';
       dialog.querySelector('#qs-live').disabled = !!options.busy;
     }
     const lines = mode === 'trader' && meta.traderGuide || meta.guide;

@@ -97,6 +97,7 @@ async function verifyCustomsSupply(base) {
   const map = require('../data/maps-dump.json').maps.find(m => m.detail.key === 'customs').detail.id;
   const profile = makeProfile('carry-supply-', {
     gameMode:'pve', gameInputSetupDone:true, gameImeGuard:false, autoUpdateCheck:false,
+    playerStatusByMode:{pve:{pmcLevel:11,traders:{ [require('../renderer/common/player-state').TRADER_IDS.jaeger]:{level:1} }}},
     goonAlert:false, minimizeToTray:false, carryReminder:false, autoShowMap:false,
     quests:{ carryOpen:true, checkedOnly:true, byMode:{ pve:{ checked } } },
   });
@@ -105,7 +106,8 @@ async function verifyCustomsSupply(base) {
     require('../src/quest-inventory').createQuestInventoryStore(profile.userData).setCounts({ mode:'pve',
       rows:[{ itemId:item('Zibbo打火机'), total:2, fir:1, expected:0 },
         { itemId:item('宿舍220房间钥匙'), total:2, fir:1, expected:0 }] });
-    const result = await launchReady({ port:await nextFreePort(base), userData:profile.userData,
+    const port = await nextFreePort(base);
+    const result = await launchReady({ port, userData:profile.userData,
       args:['--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'],
       logFile:profile.path('electron.log'), match:t => t.url === 'app://renderer/map.html' });
     app = result.app;
@@ -159,6 +161,53 @@ async function verifyCustomsSupply(base) {
     assert.deepEqual(labels,['6B47 头盔','ComTac2 耳机','Gzhel-K 小灰甲','WiFi 摄像头','OLI 物流钥匙']
       .map(name=>[name,true,true]),'立交桥右侧简称不得截断，悬浮须保留完整原名');
     console.log('PASS 立交桥五种任务物品右侧简称完整可见，悬浮保留原名');
+    const openKey = () => ev(`tile('OLI物流').dispatchEvent(new MouseEvent('contextmenu',
+      {bubbles:true,button:2,cancelable:true,clientX:innerWidth-4,clientY:innerHeight-4}))`);
+    const oli = await ev("tile('OLI物流').dataset.itemLabel");
+    await ev(`window.originalOli=tile('OLI物流'); window.oliGate=()=>originalOli.parentElement.querySelector('.carry-tier');
+      el('#btn-settings').click(); el('[data-settings-page=map]').click();
+      window.accessMode=value=>{ const field=el('#set-carry-access');field.value=value;
+        field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true})); }`);
+    await ready("oliGate()?.innerText.includes('25') && el('#set-carry-access').value==='auto'");
+    await ev("accessMode('never')");
+    await ready("!oliGate() && originalOli===tile('OLI物流')");
+    await ev("accessMode('auto'); el('#settings-close').click()");
+    await ready("oliGate()?.innerText.includes('25') && originalOli===tile('OLI物流')");
+    await openKey();
+    await ready(`el('.carry-pop .trader-portrait[data-slug=jaeger]')?.naturalWidth>0 &&
+      el('.supply-tier')?.textContent==='III' && el('.supply-head .supply-status')?.dataset.status==='locked' &&
+      el('.supply-materials')?.children.length===3`);
+    assert.ok(await ev(`(() => {
+      const menu=el('.carry-pop.interactive'), rect=menu.getBoundingClientRect();
+      const parts=[...menu.querySelectorAll('.supply-material')];
+      return rect.left>=0 && rect.right<=innerWidth && rect.top>=0 && rect.bottom<=innerHeight &&
+        menu.scrollWidth<=menu.clientWidth+1 && parts.every(row=>row.scrollWidth<=row.clientWidth+1 &&
+          row.querySelector('.supply-have').offsetLeft===parts[0].querySelector('.supply-have').offsetLeft);
+    })()`), '右下角浮窗或材料列越界');
+    await ev("el('.carry-pop .carry-task').click()");
+    await ready(`!!el('.quest-row[data-task-id="${checked[7]}"] .quest-detail') && !el('.carry-pop')`);
+    await openKey();
+    await ev("el('.carry-pop .carry-lock').click()");
+    await ready(`__view.libraryKey?.keyId==='${oli}' && !!el('.quest-row[data-task-id="${checked[7]}"] .quest-detail')`);
+    await openKey();
+    await ev("el('.carry-pop .carry-library').click()");
+    const target = await waitForTarget(port, t => t.url.includes('library.html'));
+    const lib = expr => evaluate(target.webSocketDebuggerUrl,expr);
+    assert.ok(await waitFor(()=>lib(`!!document.querySelector('#detail [data-key-id="${oli}"]')`),10000),
+      '资料库未选中 OLI 物流钥匙');
+    await openKey();
+    const material = await ev(`(() => {
+      const button=el('.carry-pop .supply-material button'), name=button.querySelector('img').alt;
+      button.click();
+      return name;
+    })()`);
+    assert.ok(await waitFor(()=>lib(`document.querySelector('#detail .detail-name')?.textContent===${JSON.stringify(material)}
+      && !!document.querySelector('#detail [data-inspect-item]')`),10000), '材料没有打开物品详情');
+    await ev("api.setPlayerStatus('pve',{pmcLevel:26,traders:{}})");
+    await ready("!tile('OLI物流').parentElement.querySelector('.carry-tier')");
+    await ev("api.setConfig({carryAccess:'always'})");
+    await ready("tile('OLI物流').parentElement.querySelector('.carry-tier.available')?.textContent.includes('25')");
+    console.log('PASS 耶格头像、等级和状态，逐行材料、来源任务、门锁和资料库实际跳转');
   } finally {
     if (app?.alive) { app.kill(); await sleep(1000); }
     profile.cleanup();

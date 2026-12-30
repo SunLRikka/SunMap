@@ -140,6 +140,30 @@ const check = report.check;
   check('切回角色模式：主进程会话重新开过一轮',
     st2 && st2.mode === 'character' && st2.active === true, JSON.stringify(st2));
 
+  const liveModes = await ev(`(async () => {
+    const { RECOGNITION_TABS } = await import('./common/recognition-shell.js');
+    const live = document.querySelector('#qs-live');
+    const option = document.querySelector('#qs-live-option');
+    const result = [];
+    for (const tab of Object.keys(RECOGNITION_TABS)) {
+      document.querySelector('#qs-tab-' + tab).click();
+      const mode = tab === 'task' ? 'character' : tab;
+      for (let i = 0; i < 100; i++) {
+        const snapshot = await (tab === 'stash' ? window.api.stashShotState() : window.api.questShotState());
+        const scan = document.querySelector('.qs-actions [data-action=scan]');
+        if (snapshot.mode === mode && snapshot.active && snapshot.live?.total === 0 &&
+            live.checked && !live.disabled && option.getClientRects().length > 0 && scan?.disabled &&
+            scan.textContent === '结束收集并核对') {
+          result.push(snapshot.id);
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+    }
+    return new Set(result).size === Object.keys(RECOGNITION_TABS).length;
+  })()`);
+  check('全部截图页都能显示实时收集开关，各自持有独立队列，空批次不可核对', !!st1.live && liveModes === true);
+
   // 取消：会话要真的关掉，不然会一直收玩家之后的每一张截图
   await ev(`document.querySelector('.qs-actions [data-action=close]').click()`);
   await sleep(400);

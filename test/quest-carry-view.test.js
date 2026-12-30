@@ -2,6 +2,21 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
+test('解锁角标只提示仍需解锁的物品，可选始终显示或关闭，仓库按钮始终优先', async () => {
+  const { carryAccessLabel } = await import('../renderer/common/carry-grid.js');
+  const locked = {buy:25,protected:true};
+  const ready = {buy:25,protected:false};
+  assert.equal(carryAccessLabel([locked]),'跳蚤 25 级');
+  assert.equal(carryAccessLabel([locked, {buy:15,levelUnknown:true}]), '跳蚤 15 级');
+  assert.equal(carryAccessLabel([locked, ready]),'');
+  assert.equal(carryAccessLabel([{...locked,obtainable:true}]),'');
+  assert.equal(carryAccessLabel([ready],'always'),'跳蚤 25 级');
+  assert.equal(carryAccessLabel([{...locked,total:1}],'always'),'');
+  assert.equal(carryAccessLabel([{blocked:true}]),'禁售');
+  assert.equal(carryAccessLabel([locked],'never'),'');
+  assert.equal(carryAccessLabel([{season:true}],'always'),'');
+});
+
 test('共享钥匙的需求队号按全房在线 ID 分配，重名、视角、跨图和筛选不改变编号', async () => {
   const { roomMemberBadges, memberMarks, selectedMembers, sharingPeers } = await import('../renderer/common/quest-members.js');
   const { keyUsers, keyNeededBy } = await import('../renderer/common/quest-carry-view.js');

@@ -858,6 +858,13 @@
                 <option value="top">顶部居中</option>
               </select>
             </label>
+            <label class="row">本图要带 · 跳蚤解锁提示
+              <select id="set-carry-access">
+                <option value="auto">仅在无法直接获取时显示</option>
+                <option value="always">始终显示等级（库存优先）</option>
+                <option value="never">不显示</option>
+              </select>
+            </label>
             <label class="row"><input type="checkbox" id="set-bigmap-resident" /> 大地图常驻内存，加快打开速度</label>
           </section>
           <section class="settings-card">
@@ -1082,8 +1089,8 @@
               <label>房间号 <input id="set-room-id" type="text" placeholder="与队友填写相同房间号" /></label>
               <label>口令 <input id="set-room-pass" type="password" autocomplete="off" placeholder="可留空" /></label>
               <label>昵称 <input id="set-room-nick" type="text" maxlength="16" placeholder="地图上显示第一个字 + 朝向" /></label>
-              <label>我的队号 <input id="set-member-mark" type="text" maxlength="1" pattern="[0-9a-zA-Z@一-鿿]" placeholder="自动编号" /></label>
-              <div class="hint">填一位数字或字母，填 @ 取昵称首字。留空、重号或旧版房间自动编号。关闭任务共享后不发送自定义队号。</div>
+              <label>我的队号 <input id="set-member-mark" type="text" maxlength="1" placeholder="留空自动编号" autocomplete="off" aria-describedby="member-mark-hint" /></label>
+              <div id="member-mark-hint" class="hint"><span role="alert">队号无效，已保留原队号。</span>输入一个数字、字母或汉字即可同步，填 @ 取昵称首字。留空、重号或旧版房间使用自动编号。关闭任务共享后不发送自定义队号。</div>
             </div>
             <div class="room-actions">
               <button type="button" id="room-test">测试连接</button>
@@ -1371,11 +1378,11 @@
       <div class="qs-tabs" role="tablist" aria-label="识别类型"></div>
       <p class="qs-lead"></p>
       <div id="qs-tab-status" class="qs-status" role="status" hidden></div>
-      <div id="qs-capture-panel" role="tabpanel" aria-labelledby="qs-tab-task">
       <label id="qs-live-option" class="qs-live-option" hidden>
         <input id="qs-live" type="checkbox" checked>边收集边识别
-        <span>收到截图后在本机分析，核对确认后才同步</span>
+        <span id="qs-live-hint" role="status">收到截图后在本机分析，核对确认后才同步</span>
       </label>
+      <div id="qs-capture-panel" role="tabpanel" aria-labelledby="qs-tab-task">
       <div id="qs-task-modes" class="qs-modes" role="group" aria-label="截图来源">
         <button type="button" class="qs-mode active" data-qs-mode="character">角色 → 任务</button>
         <button type="button" class="qs-mode" data-qs-mode="trader">商人 → 任务</button>

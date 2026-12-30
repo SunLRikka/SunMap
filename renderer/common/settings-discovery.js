@@ -14,6 +14,7 @@ const aliases = {
   'set-logs': '日志路径 日志文件夹 Logs',
   'set-shots': '截图路径 截图文件夹 Screenshots',
   'set-room-quests': '队员 队友 本图要带 顺路 任务共享',
+  'set-member-mark': '编号 我的编号 自定义编号 队伍编号 小队编号 队员编号 玩家编号 号码 本图要带 共享钥匙 昵称首字',
   'set-mini-radar': '雷达 小地图',
   'set-ocr-enabled': 'OCR 查价 识别',
 };
@@ -144,9 +145,8 @@ export function bindSettingsDiscovery(dialog, { ledger, review }) {
   for (const b of dialog.querySelectorAll('[data-settings-link]')) {
     b.onclick = () => showSettingsPage(dialog, b.dataset.settingsLink);
   }
-  for (const b of dialog.querySelectorAll('[data-settings-target]')) {
-    b.onclick = () => jump(entries.find(entry => entry.id === b.dataset.settingsTarget));
-  }
+  const focusSetting = id => jump(entries.find(entry => entry.id === id));
+  for (const b of dialog.querySelectorAll('[data-settings-target]')) b.onclick = () => focusSetting(b.dataset.settingsTarget);
   for (const [id, open, key] of [['review', review, 'raid-review'], ['ledger', ledger, 'flea-ledger']]) {
     const button = dialog.querySelector('#settings-open-' + id);
     if (!open) { button.hidden = true; continue; }
@@ -157,4 +157,5 @@ export function bindSettingsDiscovery(dialog, { ledger, review }) {
       open();
     };
   }
+  return focusSetting;
 }

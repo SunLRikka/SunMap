@@ -1,3 +1,5 @@
+import { carryMembers, carryOwner } from './carry-members.js';
+
 export function setCarryOnly(panel, button, enabled) {
   panel.classList.toggle('quest-carry-only', enabled);
   button.setAttribute('aria-expanded', String(!enabled));
@@ -215,18 +217,19 @@ export function carryFleaLabel(access) {
   return access?.buy ? '跳蚤 ' + access.buy + ' 级' : '跳蚤等级未知';
 }
 
-export function compactCarryGroup(label, rows, color, key, previous, legend = []) {
+export function compactCarryGroup(label, rows, color, key, previous, legend = [], owner = null) {
   const group = document.createElement('details');
   group.className = 'qcarry-row';
   group.dataset.group = key;
   group.open = previous.get(key) ?? true;
   const title = document.createElement('summary');
   title.className = 'qcarry-label';
-  title.textContent = label + ' · ' + rows.length;
+  const countLabel = label + ' · ' + rows.length;
+  if (owner) title.append(carryOwner(owner), '的' + countLabel);
+  else title.textContent = countLabel;
   if (legend.length) {
-    const names = document.createElement('span');
-    names.className = 'carry-team';
-    names.textContent = legend.join('　');
+    const names = carryMembers(legend, true);
+    names.className += ' carry-team';
     title.append(names);
   }
   if (color) title.style.color = color;

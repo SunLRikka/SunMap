@@ -46,13 +46,17 @@ test('注册表生成全部面板入口，仅挂载一次浮条，底栏无遗�
   assert.equal(nodes.get('#qs-live-option').hidden, true);
   assert.equal(nodes.get('#qs-live').disabled, true);
   render('stash', 'stash', 'collecting', { files: 0, collected: 2 });
-  assert.equal(nodes.get('#qs-live-option').hidden, true);
+  assert.equal(nodes.get('#qs-live-option').hidden, false);
   assert.equal(deferred, true);
   render('stash', 'stash', 'collecting', { files: 0, collected: 0 });
   assert.equal(deferred, false);
   assert.deepEqual(nodes.get('.qs-tabs').children.map(n => n.dataset.qsTab), Object.keys(RECOGNITION_TABS));
   for (const tab of Object.keys(RECOGNITION_TABS)) {
-    render(tab, tab, 'collecting', { files: 1 });
+    render(tab, tab, 'collecting', { files: 1, live: true });
+    assert.equal(nodes.get('#qs-live-option').hidden, false);
+    assert.equal(nodes.get('.qs-actions').children.at(-1).textContent, '结束收集并核对');
+    assert.equal(footerActions(tab, 'collecting', { files: 0, live: true }).at(-1).disabled, true);
+    assert.equal(footerActions(tab, 'collecting', { files: 1, live: false }).at(-1).label, '开始识别');
     assert.equal(deferred, true);
     assert.equal(nodes.get('.qs-lead').textContent.split('\n').length, 2);
     assert.deepEqual(nodes.get('.qs-actions').children.map(n => n.dataset.action), ['import', 'close', 'scan']);

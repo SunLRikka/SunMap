@@ -100,7 +100,7 @@ test('主进程：收图、两种模式识别、不限张数、退出清理都�
   assert.match(main, /hasPosition: !!position/);
   assert.match(main, /dispatchShot\([^]*?async \(\) => \{ await hud; return deleteRaidScreenshot\(info\); \}/);
   assert.match(read('src/shot-pipeline.js'), /: isInRaid && context\.hasPosition\) await remove\(\)/, '局外截图也会被后台删除');
-  for (const ch of ['quest-shot:start', 'quest-shot:stop', 'quest-shot:state', 'quest-shot:remove', 'quest-shot:ocr']) {
+  for (const ch of ['quest-shot:start', 'quest-shot:stop', 'quest-shot:state', 'quest-shot:remove', 'quest-shot:live', 'quest-shot:finish', 'quest-shot:ocr']) {
     assert.ok(main.includes(`'${ch}'`), `缺少 IPC：${ch}`);
   }
 });
@@ -120,7 +120,7 @@ test('OCR 服务：只有 PaddleOCR，它得支持读图片文件', () => {
 
 test('preload 暴露了截图添加任务要用的接口', () => {
   const pre = read('preload.js');
-  for (const fn of ['questShotStart', 'questShotStop', 'questShotState', 'questShotRemove', 'questShotOcr', 'onQuestShotFile', 'onOcrScanProgress']) {
+  for (const fn of ['questShotStart', 'questShotStop', 'questShotState', 'questShotRemove', 'questShotLive', 'questShotFinish', 'questShotOcr', 'onQuestShotFile', 'onOcrScanProgress']) {
     assert.ok(pre.includes(fn), `preload 缺 ${fn}`);
   }
 });
@@ -162,7 +162,7 @@ test('界面逻辑：模式切换、按状态落进度、任务线同步、一�
   assert.match(js, /function wireQuestShot\(/, '没有接线函数');
   assert.match(js, /api\.onQuestShotFile\(/, '没监听新截图');
   assert.match(js, /qsAppendThumb\(f\)/, '不限张数之后还整块重建缩略图会越截越卡');
-  assert.match(js, /api\.questShotOcr\(request\)/, '没调用识别');
+  assert.match(js, /api\.questShotOcr\(\{ \.\.\.request, captureId: questShot\.captureId \}\)/, '识别请求须绑定当前截图批次');
   assert.match(js, /api\.questShotStart\(questShot\.mode\)/, '开会话没带模式');
   assert.match(js, /function qsSwitchMode\(/, '没有模式切换');
   // 勾选统一走 setQuestChecked（唯一写入口：勾上时顺手摘掉「不想做\/失败」）

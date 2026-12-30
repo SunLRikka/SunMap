@@ -1,5 +1,7 @@
 import { fleaSearchTerm, fleaCopyHint } from './flea-search.js';
 import { carryArt } from './item-art.js';
+import { carryMembers } from './carry-members.js';
+import { renderCarryOffers } from './carry-offers.js';
 
 // 浮层挂在 body，提示与操作都不参与任务栏的排版。一次只保留一个，重建清单时释放。
 let dismiss;
@@ -83,6 +85,16 @@ export function carrySupplyReport(entries, required) {
   return { stock, obtainable, summary };
 }
 
+// 右下角优先显示可拿数量。任选物品中有一项可买或可换，就不再提示去解锁另一项。
+export function carryAccessLabel(entries, mode = 'auto') {
+  if (!entries.length || mode === 'never' || entries.some(e => e.total > 0)) return '';
+  const gated = e => e.blocked || e.protected || e.levelUnknown;
+  if (mode !== 'always' && entries.some(e => !gated(e) || e.obtainable)) return '';
+  const levels = entries.map(e => e.buy).filter(n => n > 0);
+  if (levels.length) return '跳蚤 ' + Math.min(...levels) + ' 级';
+  return entries.every(e => e.blocked) ? '禁售' : '';
+}
+
 // 靠近边缘时换到指针另一侧，避免提示挡住正在看的格子。
 export function carryPopupPosition(x, y, width, height, vw, vh) {
   const axis = (v, size, limit) => Math.max(6, Math.min(limit - size - 6,
@@ -109,17 +121,29 @@ export function carryTile(row, data, actions) {
   const info = document.createElement('div');
   const controls = document.createElement('div');
   controls.className = 'carry-actions';
-  controls.append(...row.childNodes);
+  const choices = document.createElement('div');
+  choices.className = 'carry-choices';
+  choices.append(...row.childNodes);
   const report = document.createElement('div');
   report.className = 'carry-report';
-  controls.prepend(report);
+  controls.append(report, choices);
+  let offers;
+  // 报价先供格子判断获取状态。真正打开时才创建商人、材料图标及跳转按钮。
+  const showOffers = () => {
+    if (!offers) return;
+    renderCarryOffers(report, offers, required, {
+      portrait: actions.portrait,
+      item(id) { closeCarryPopup(); actions.item(id); },
+      task(id) { closeCarryPopup(); actions.task(id); },
+    }, button);
+  };
   if (actions.skip) {
     const skip = button('本局不参与', '本局跳过我需要此物品的目标，保留已接和任务进度', () => {
       closeCarryPopup();
       actions.skip();
     });
     skip.className = 'carry-skip';
-    controls.append(skip);
+    choices.append(skip);
   }
   const heading = text => {
     const title = document.createElement('strong');
@@ -130,6 +154,9 @@ export function carryTile(row, data, actions) {
   const refreshBadges = [];
   for (const id of taskIds || []) {
     const task = actions.taskName(id);
+    const group = document.createElement('div');
+    group.className = 'carry-source';
+    controls.append(group);
     const jump = button(task, '查看来源任务 · ' + task, () => { closeCarryPopup(); actions.task(id); });
     jump.className = 'carry-task';
     // 暂停与携带无关的任务时保留物品节点，任务编号却可能变化，打开详情时再取。
@@ -144,17 +171,18 @@ export function carryTile(row, data, actions) {
       badge.dataset.number = number || '';
       jump.prepend(badge);
     });
-    controls.append(jump);
+    group.append(jump);
     if (actions.lock) for (const [index, keyId] of ids.entries()) {
       const label = ids.length > 1 ? '定位门锁 · ' + names[index] : '定位门锁并展开任务';
       const locate = button(label, '定位门锁 · ' + task, () => { closeCarryPopup(); actions.lock(id, keyId); });
       locate.className = 'carry-lock';
-      controls.append(locate);
+      group.append(locate);
     }
   }
-  heading('物品资料');
   for (let i = 0; i < ids.length; i++) {
-    controls.append(button('资料库 · ' + names[i], names[i] + '资料库', () => { closeCarryPopup(); actions.item(ids[i]); }));
+    const library = button('资料库 · ' + names[i], names[i] + '资料库', () => { closeCarryPopup(); actions.item(ids[i]); });
+    library.className = 'carry-library';
+    controls.append(library);
     if (i) {
       alternatives[i] = button('复制 · ' + names[i], fleaCopyHint(terms[i]), e => copy(i, e));
       controls.append(alternatives[i]);
@@ -164,8 +192,16 @@ export function carryTile(row, data, actions) {
   popup.append(info, controls);
   let pinned = false, anchor;
   const hint = () => {
-    info.textContent = pinned ? text.details : text.title;
+    info.textContent = text.title;
     if (pinned) {
+      if (data.neededMembers?.length) info.append(carryMembers(data.neededMembers,true));
+      else if (data.who?.length) {
+        const people = document.createElement('span');
+        people.textContent = data.who.join('、');
+        info.append(people);
+      }
+      if (data.alt > 1) info.append('（任选一种）');
+      showOffers();
       for (const update of refreshBadges) update();
       return;
     }
@@ -211,6 +247,7 @@ export function carryTile(row, data, actions) {
       document.body.append(popup);
     }
     pinned = menu;
+    if (menu) popup.scrollTop = 0;
     popup.classList.toggle('interactive', menu);
     popup.setAttribute('role', menu ? 'group' : 'tooltip');
     hint();
@@ -237,11 +274,19 @@ export function carryTile(row, data, actions) {
   caption.className = 'carry-caption';
   caption.textContent = captions.get(ids[0]) || carryCaption(names[0]);
   tile.append(icon, caption);
-  if (data.neededBy || data.heldBy) {
+  if ((data.isKey && data.neededMembers?.length) || data.heldMembers?.length) {
     const owners = document.createElement('span');
     owners.className = 'carry-needed';
-    owners.textContent = [data.neededBy && '需' + data.neededBy, data.heldBy && (data.isKey ? '带' : '代') + data.heldBy].filter(Boolean).join(' ');
+    if (data.isKey && data.neededMembers?.length) owners.append(carryMembers(data.neededMembers));
+    if (data.heldMembers?.length) {
+      const held = carryMembers(data.heldMembers);
+      held.className += ' carry-held';
+      held.prepend(data.isKey ? '已带' : '代带');
+      owners.append(held);
+    }
     if (data.who?.length) tile.setAttribute('aria-label', '复制 ' + names[0] + ' ×' + required + '，需要 ' + data.who.join('、'));
+    if (data.heldMembers?.length) tile.setAttribute('aria-label', tile.getAttribute('aria-label') +
+      (data.isKey ? '，已带 ' : '，代带 ') + data.heldMembers.map(m => m.name).join('、'));
     tile.append(owners);
   }
   tile.append(meta);
@@ -265,7 +310,16 @@ export function carryTile(row, data, actions) {
   tile.onfocus = () => show();
   tile.onblur = () => { if (popup.isConnected && !pinned) closeCarryPopup(); };
   const supplyControls = [];
-  actions.hint(tile, ids, (text, locked, shorts, entries) => {
+  const tier = document.createElement('span');
+  tier.className = 'carry-tier';
+  row.refreshAccess = mode => {
+    const label = carryAccessLabel(offers || [], mode);
+    if (!label) return tier.remove();
+    tier.textContent = label;
+    tier.classList.toggle('available', offers.some(e => e.obtainable || e.buy && !e.protected && !e.levelUnknown));
+    if (!tier.parentNode) row.append(tier);
+  };
+  actions.hint(tile, ids, (_text, _locked, shorts, entries) => {
     for (const node of supplyControls.splice(0)) node.remove();
     shorts.forEach((short, i) => {
       if (!short) return;
@@ -276,20 +330,15 @@ export function carryTile(row, data, actions) {
       }
     });
     const options = entries.map((entry,i) => ({ ...entry, id:ids[i], name:names[i] }));
-    const { stock, obtainable, summary } = carrySupplyReport(options, required);
-    report.textContent = summary || text;
+    const { stock } = carrySupplyReport(options, required);
+    offers = options;
+    if (pinned) showOffers();
     if (entries[0].building || shorts[0]) {
       const next = carryCaption(names[0], entries[0].building, shorts[0]);
       captions.set(ids[0], next);
       if (caption.textContent !== next) caption.textContent = next;
     }
-    if ((locked || entries[0].levelUnknown) && !obtainable && !stock.length) {
-      const tier = document.createElement('span');
-      tier.className = 'carry-tier';
-      tier.textContent = entries[0].buy ? '跳蚤 ' + entries[0].buy + ' 级' : '禁售';
-      row.append(tier);
-      supplyControls.push(tier);
-    }
+    row.refreshAccess(actions.accessMode?.());
     if (stock.length) {
       const first = stock[0];
       const locate = button((first.reserved ? '可拿 ' : '仓 ×') + first.available,

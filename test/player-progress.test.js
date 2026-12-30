@@ -42,6 +42,48 @@ test('技能跨屏合并保留其他技能，冲突与越界值不得写入', ()
   }
 });
 
+test('多图的角色、技能和已定位商人去重互补，矛盾数据保留来源，未定位商人不互相合并', async () => {
+  const { collectProfileRows, playerBar } = await import('../renderer/common/player-status-editor.js');
+  const traderId = state.TRADER_IDS.therapist;
+  const shots = [
+    { pmcLevel:21, skills:{ Strength:{level:0}, Health:{level:3,xp:1.2} }, traders:[{traderId,standing:0}] },
+    { pmcXp:553267, skills:{ Strength:{xp:5.2}, Health:{xp:1.2,level:3} }, traders:[{traderId,level:2}] },
+    { pmcLevel:21, pmcXp:553267, skills:{ Strength:{xp:5.2,level:0}, Barter:{level:null,xp:null} },
+      traders:[{traderId,level:2,standing:0},{level:1},{level:1}] },
+  ];
+  const result = collectProfileRows(shots);
+  assert.equal(result.count, 6);
+  assert.equal(result.conflicts, 0);
+  assert.deepEqual(result.pmcs,[{pmcLevel:21,pmcXp:553267,sources:[1,2]}]);
+  assert.equal(result.skillRows.length,2);
+  assert.deepEqual(result.skillRows[0], {skillId:'Strength',level:0,xp:5.2,sources:[1,2]});
+  assert.equal(result.traders.length,3);
+  assert.deepEqual(result.traders[0], {traderId,level:2,standing:0,sources:[1,2]});
+  const conflict = collectProfileRows([...shots,{skills:{Strength:{level:0,xp:6}}}]);
+  assert.equal(conflict.conflicts,1);
+  const html = playerBar(conflict, () => '大妈', true);
+  assert.equal((html.match(/data-skill="Strength"/g)||[]).length,2);
+  assert.match(html,/图 4 · 冲突/);
+  assert.doesNotMatch(html,/data-initial/);
+});
+
+test('新档显示 1 级与 0 经验，标准未练技能和其他条目分别折叠，0 级已有经验可见', async () => {
+  const { playerBar } = await import('../renderer/common/player-status-editor.js');
+  const { startingSkills, training } = require('../renderer/common/progress-data');
+  assert.ok(startingSkills.every(id => skills[id] && training[id]));
+  const html = playerBar({traders:{}, skills:{Strength:{level:0,xp:1},Endurance:{level:0,xp:0}}}, () => '');
+  assert.match(html,/name="pmc"[^>]+data-initial="1" value="1"/);
+  assert.match(html,/name="pmcXp"[^>]+data-initial="0" value="0"/);
+  const [active,untrained,other] = html.split('<details class="skill-pool">');
+  assert.match(active,/data-skill="Strength"/);
+  assert.doesNotMatch(active,/data-skill="Endurance"|BEAR突击行动/);
+  assert.match(untrained,/data-skill="Endurance"/);
+  assert.ok(untrained.includes(training.Endurance));
+  assert.match(other,/BEAR突击行动/);
+  assert.match(other,/暂无可核实的解锁条件/);
+  assert.deepEqual([0,1,8,9,50,-1,52,null].map(state.skillXpTarget),[10,20,90,100,100,null,null,null]);
+});
+
 test('物品角标语言均有本地数据，S2 文件图标存在，宿舍钥匙标对楼栋', () => {
   const buildings = require('../data/item-labels/buildings.json');
   const { items } = require('../data/economy-dump.json');

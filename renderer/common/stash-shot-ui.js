@@ -1,6 +1,6 @@
 (function (root) {
   'use strict';
-  function wire({ api, getMode, panel, jobs, groupScanRows, onState = () => {}, onSubmitted = () => {}, onConfirmed = (_result) => {}, onStatus = (_message) => {} }) {
+  function wire({ api, getMode, panel, jobs, groupScanRows, onState = () => {}, onSubmitted = () => {}, onRoiChange, onConfirmed = (_result) => {}, onStatus = (_message) => {} }) {
     const doc = panel.ownerDocument;
     const $ = id => panel.querySelector('#' + id);
     const rows = $('stash-shot-rows'), status = $('stash-shot-status'), unresolved = $('stash-shot-unresolved');
@@ -21,6 +21,12 @@
       const option = make('option', '', text); option.value = value; roi.append(option);
     }
     roiLabel.append(roi); controls.append(roiLabel);
+    roi.addEventListener('change', async () => {
+      if (busy || !capturing || !onRoiChange) return;
+      busy = true; updateButtons();
+      try { await onRoiChange(roi.value); }
+      finally { busy = false; updateButtons(); }
+    });
     const countLabel = make('label', 'stash-shot-mode', '默认勾选');
     const countMode = make('select', 'stash-shot-count-mode');
     for (const [value, text] of [['smart', '智能（按需求）'], ['fir', '带√'], ['all', '全部']]) {
@@ -94,7 +100,7 @@
     editor.hidden = true;
     const selectedFiles = new Set();
     let canApply = false;
-    let files = [], cards = [], result = null, active = false, capturing = false, busy = false, unsubscribe = null;
+    let files = [], cards = [], result = null, active = false, capturing = false, busy = false, unsubscribe = null, captureId = null;
     const report = message => { status.textContent = message || ''; onStatus(message || ''); };
     const validCount = input => input.value !== '' && Number.isSafeInteger(Number(input.value)) && Number(input.value) >= 0;
     function reviewIssue(selected = cards.filter(card => card.checked.checked)) {
@@ -174,7 +180,10 @@
         if (typeof file.thumb === 'string' && /^data:image\/(?:png|jpeg|webp);base64,/.test(file.thumb)) thumbnail.src = file.thumb;
         const remove = button('×', async () => {
           if (busy) return;
-          try { const state = await api.stashShotRemove(file.name); syncFiles(state); }
+          try {
+            const state = await api.stashShotRemove(file.name, file.token);
+            if (capturing && state?.id === captureId) syncFiles(state);
+          }
           catch (error) { report(error.message || String(error)); }
         });
         remove.setAttribute('aria-label', '移除截图 ' + file.name);
@@ -191,7 +200,8 @@
       renderFiles();
     }
     function onFile(file) {
-      if (!active || !file || typeof file.name !== 'string' || files.some(existing => existing.name === file.name)) return;
+      if (!active || !capturing || !file || (captureId && !file.token?.startsWith(captureId + ':')) ||
+          typeof file.name !== 'string' || files.some(existing => existing.name === file.name)) return;
       files.push(file); selectedFiles.add(file.name); renderFiles();
     }
     const cash = make('div', 'stash-cash-preview');
@@ -309,7 +319,7 @@
       if (busy || !capturing || (screenshotIds && !screenshotIds.length)) return;
       const mode = getMode(), roiMode = roi.value;
       const submitted = jobs.start('stash', mode, async ({ requestId }) => {
-        return await api.questInventoryStashPreview({ mode, roiMode, requestId, ...(screenshotIds ? { screenshotIds } : {}) });
+        return await api.questInventoryStashPreview({ mode, roiMode, requestId, ...(captureId ? { captureId } : {}), ...(screenshotIds ? { screenshotIds } : {}) });
       });
       if (!submitted) return;
       capturing = false;
@@ -377,7 +387,9 @@
         const state = await api.stashShotState();
         const captureState = state?.active ? state : await api.stashShotStart();
         capturing = !!captureState?.active;
+        captureId = captureState?.id;
         syncFiles(captureState);
+        return { id: captureId, roiMode: roi.value };
       } catch (error) {
         active = false; if (typeof unsubscribe === 'function') unsubscribe(); unsubscribe = null; throw error;
       } finally { busy = false; refreshCapture(); updateButtons(); }
@@ -390,6 +402,7 @@
         const state = capturing ? await api.stashShotStop() : null;
         if (state?.active) { report('仓库截图仍在处理中，请稍候。'); return false; }
         active = capturing = false;
+        captureId = null;
         if (typeof unsubscribe === 'function') unsubscribe(); unsubscribe = null;
         syncFiles({ files: [] }); clearPreview(); report(''); return true;
       } finally { busy = false; updateButtons(); }

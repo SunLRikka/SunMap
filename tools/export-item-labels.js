@@ -46,8 +46,16 @@ const skills = Object.fromEntries(Object.keys(globals.SkillsSettings).filter(key
   .map(key => [key, ch[key]]));
 Object.assign(skills, { TroubleShooting:'故障排除', Lockpicking:'开锁' });
 const levels = globals.exp.level.exp_table.map(x => x.exp);
+// SkillsSettings 也包含仅有翻译的占位项。初始技能顺序以普通档案为准，阵营取并集。
+const profile = read('templates/profiles.json').Standard;
+const startingSkills = [...new Set([profile.bear, profile.usec].flatMap(side =>
+  side.character.Skills.Common.map(row => row.Id).filter(id => Object.hasOwn(skills, id))))];
+const training = Object.fromEntries(Object.entries(ch)
+  .filter(([key]) => key.endsWith('LevelingUpDescription'))
+  .map(([key, text]) => [startingSkills.find(id => (id + 'LevelingUpDescription').toLowerCase() === key.toLowerCase()), text])
+  .filter(([id, text]) => id && text));
 fs.writeFileSync(path.join(root,'renderer/common/progress-data.js'), '// 由 tools/export-item-labels.js 从 SPT 静态数据导出。\n' +
-  '(() => {\n  const data = '+ JSON.stringify({skills,levels,languages},null,2) + ';\n' +
+  '(() => {\n  const data = '+ JSON.stringify({skills,levels,languages,startingSkills,training},null,2) + ';\n' +
   "  if (typeof module !== 'undefined' && module.exports) module.exports = data;\n  else globalThis.SunMapProgress = data;\n})();\n");
 console.log({ descriptions:Object.keys(desc).length, buildings:Object.keys(buildings).length,
   languages:Object.keys(languages).length, skills:Object.keys(skills).length });

@@ -42,3 +42,16 @@ test('设置搜索支持分区、别名、多个条件和全角，不检索输�
   assert.deepEqual(findSettings(list, '不供搜索'), []);
   assert.deepEqual(findSettings(list, '  '), []);
 });
+
+test('搜编号和共享钥匙能直达现有队号，输入全角、字母、汉字和昵称首字标记即时生效', () => {
+  const { liveEventFor, normalizeMemberMark } = require('../renderer/common/settings-live.js');
+  const list = [{name:'我的队号',pageName:'房间联机',id:'set-member-mark'}];
+  for (const query of ['编号','自定义编号','我的编号','共享钥匙 编号','联机 队号']) {
+    assert.deepEqual(findSettings(list,query),list);
+  }
+  assert.equal(html.split('id="set-member-mark"').length,2);
+  assert.equal(liveEventFor({type:'text',id:'set-member-mark'}),'input');
+  assert.equal(liveEventFor({type:'text',id:'set-room-nick'}),'change');
+  assert.deepEqual(['','0','ｑ','7','A','林','＠','*','AA','ß'].map(normalizeMemberMark),
+    ['','0','Q','7','A','林','@',null,null,null]);
+});

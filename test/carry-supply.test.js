@@ -36,6 +36,13 @@ test('白卡的商人两档报价、前置任务和信任度分别判断，等�
   const result = lookup({ item, done: ['quest'] });
   assert.equal(result.obtainable, true);
   assert.equal(result.offers.length, 2);
+  const [cheap, expensive] = result.sources;
+  assert.equal(cheap.slug, 'therapist');
+  assert.equal(cheap.level, 2);
+  assert.deepEqual(cheap.tasks, [{id:'quest',name:'前置',done:true}]);
+  assert.equal(cheap.ready, true);
+  assert.equal(expensive.ready, false);
+  assert.equal(expensive.known, true);
   assert.match(result.offers[0], /大妈.*II.*完成「前置」.*94,520 ₽/);
   assert.match(result.offers[1], /III.*未解锁.*208,500 ₽/);
   assert.match(lookup({ item, level: 25 }).offers[0], /跳蚤.*75,000 ₽/);
@@ -47,6 +54,8 @@ test('白卡的 17.5 GP 单位价按 35 换 2 核对材料预留，不将半枚�
   const recipes = [recipe(17.5)];
   const stock = { coin: { total: 35, fir: 1 } };
   const full = lookup({ recipes, stock });
+  assert.equal(full.sources[0].materials[0].count,35);
+  assert.equal(full.sources[0].reward,2);
   assert.equal(full.obtainable, true);
   assert.match(full.offers[0], / · 兑换 ×2 · GP ×35（有）.*按比例折算，批次以游戏为准/);
   const short = lookup({ recipes, stock, needs: { coin: { reserved: 1, reservedFir: 1 } } });
@@ -59,6 +68,7 @@ test('不明解锁、无法还原的折算、未知材料不推荐直接兑换�
   const stock = { coin: { total: 200 } };
   const unlock = lookup({ recipes: [recipe(2)], traders: {}, stock });
   assert.equal(unlock.obtainable, false);
+  assert.equal(unlock.sources[0].known,false);
   assert.match(unlock.offers[0], /解锁待核对 · 兑换/);
   for (const count of [0.99, 0, -1, NaN, Infinity]) {
     const result = lookup({ recipes: [recipe(count)], stock });
@@ -75,6 +85,13 @@ test('重复材料合并后按缺口补买，比较当前能用的跳蚤和商�
   const material = { minFlea: 20, p: { regular: { last: 500, offers: 1,
     buy: [{ t: 'therapist', p: 600, level: 2, taskUnlock: null }] } } };
   const result = lookup({ recipes, stock, material });
+  const [source] = result.sources;
+  assert.equal(source.kind,'barter');
+  assert.equal(source.cost,1200);
+  assert.equal(source.materials.length,1);
+  assert.equal(source.materials[0].available,3);
+  assert.equal(source.materials[0].lacking,2);
+  assert.equal(source.materials[0].source.traderId,therapist);
   assert.equal(result.obtainable, true);
   assert.match(result.offers[0], /GP ×5（缺 2，大妈.*补购.*补购约 1,200 ₽/);
   assert.match(lookup({ recipes, stock, material, level: 20 }).offers[0], /缺 2，跳蚤补购.*补购约 1,000 ₽/);

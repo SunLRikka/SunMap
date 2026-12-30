@@ -191,6 +191,7 @@ export const LIVE_FIELDS = [
   { sel: '#set-raid-immersive', path: 'raidImmersive', kind: 'bool' },
   { sel: '#set-carry-position', path: 'carryPosition', kind: 'str', fallback: 'top' },
   { sel: '#set-carry-raid-position', path: 'carryRaidPosition', kind: 'str', fallback: 'hide' },
+  { sel: '#set-carry-access', path: 'carryAccess', kind: 'str', fallback: 'auto' },
   { sel: '#set-member-mark', path: 'memberMark', kind: 'str' },
   { sel: '#set-bigmap-resident', path: 'bigmapResident', kind: 'bool' },
   { sel: '#set-mini-size', path: 'miniSize', kind: 'int', min: 180, max: 560, fallback: 300 },
@@ -261,10 +262,17 @@ export const LIVE_ACTIONS = [
 
 /** 一个控件该在哪个事件上即时生效 */
 export function liveEventFor(el) {
+  if (el?.id === 'set-member-mark') return 'input';
   const type = String((el && el.type) || '').toLowerCase();
   if (type === 'range' || type === 'checkbox') return 'input';
   if (el && String(el.tagName || '').toUpperCase() === 'SELECT') return 'input';
   return 'change';
+}
+
+// 输入法可能提交全角字符。房间按大写判重，设置框也显示同一个队号。
+export function normalizeMemberMark(value) {
+  const mark = String(value ?? '').normalize('NFKC').trim();
+  return !mark || /^[0-9a-zA-Z@\p{Script=Han}]$/u.test(mark) ? mark.toUpperCase() : null;
 }
 
 /** 按 kind 把控件里的值读成配置值（数值一律夹到 min~max，空值回 fallback） */

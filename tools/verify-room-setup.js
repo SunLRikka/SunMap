@@ -17,7 +17,9 @@ async function freePort() {
   return n;
 }
 async function open(i) {
+  const checked=process.argv.includes('--loopback') ? [require('../data/quests-dump.json').tasks.find(t=>t.name==='损失惨重').id] : [];
   const profile=makeProfile('room-setup-',{gameInputSetupDone:true,serverAutoStart:false,autoUpdateCheck:false,
+    ...(checked.length && {gameMode:'pve',carryPosition:'top',quests:{carryOpen:true,byMode:{pve:{checked}}}}),
     gameImeGuard:false,goonAlert:false,autoShowMap:false,carryReminder:false});
   profiles.push(profile);
   const {app,target}=await launchReady({port:i?await freePort():port,userData:profile.userData,logFile:profile.path('electron.log'),
@@ -98,7 +100,50 @@ async function verifyLegacyRoom(page) {
   }
 }
 
-// 只验队长链路时完全走回环，服务端和两个配置目录都不依赖本机已有服务或局域网地址。
+async function verifyMemberMark(a,b) {
+  const map=require('../data/maps-dump.json').maps.find(m=>m.detail.key==='interchange').detail.id;
+  for (const p of [a,b]) {
+    await p.ev(`el('settings-close').click();
+      window.myMark=()=>document.querySelector('.carry-team button[data-settings-target="set-member-mark"]');
+      window.marked=mark=>[...document.querySelectorAll('.carry-needed .carry-mark')].some(n=>n.textContent===mark);
+      api.gotoMap({id:'${map}'})`);
+    await p.ready("!!myMark()?.getClientRects().length && document.querySelectorAll('.carry-needed .carry-mark').length===2",'清单未同步两人的钥匙需求');
+    assert.equal(await p.ev("document.querySelectorAll('.carry-team button').length"),1);
+  }
+  async function edit(selector, root='myMark()') {
+    const point=await a.ev(`(()=>{const b=${root}.querySelector('${selector}').getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}})()`);
+    await cdp(a.url,['mousePressed','mouseReleased'].map(type=>['Input.dispatchMouseEvent',{...point,type,button:'left',clickCount:1}]));
+    await a.ready("el('settings-dialog').open && document.activeElement===el('set-member-mark') && el('set-member-mark').getClientRects().length>0",'未聚焦我的队号');
+    assert.ok(await a.ev("myMark().closest('details').open"),'点击队号折叠了共享钥匙');
+  }
+  const type=text=>cdp(a.url,[['Input.insertText',{text}]]);
+  async function synced(mark) {
+    await a.ready(`myMark().querySelector('.carry-mark').textContent==='${mark}' && document.querySelector('.qcarry-self button .carry-mark')?.textContent==='${mark}' && marked('${mark}')`,'本机队号未即时更新');
+    await b.ready(`api.roomStatus().then(r=>r.peers[0]?.memberMark==='${mark}' && marked('${mark}'))`,'队友未收到新队号');
+  }
+  await edit('.carry-mark');
+  await type('q');
+  await synced('Q');
+  await a.ev("el('settings-close').click()");
+  await edit('.carry-member-name', "document.querySelector('.qcarry-self button')");
+  assert.ok(await a.ev("el('set-member-mark').selectionStart===0 && el('set-member-mark').selectionEnd===1"),'已有队号未选中');
+  await type('!');
+  assert.ok(await a.ev("api.getConfig().then(c=>c.memberMark==='Q' && el('set-member-mark').getAttribute('aria-invalid')==='true')"),'无效编号覆盖已有队号');
+  await type('７');
+  await synced('7');
+  await a.ev("el('settings-search').focus()");
+  await type('编号');
+  await a.ready("el('settings-hits').querySelector('[aria-selected=true]')?.textContent.includes('我的队号')",'搜索编号未命中我的队号');
+  await a.ev("el('settings-hits').querySelector('[aria-selected=true]').click()");
+  await type('@');
+  await synced('向');
+  await cdp(a.url,['keyDown','keyUp'].map(type=>['Input.dispatchKeyEvent',{type,key:'Backspace',code:'Backspace',windowsVirtualKeyCode:8}]));
+  await b.ready("api.roomStatus().then(r=>!r.peers[0]?.memberMark && marked('1') && marked('2'))",'清空后没有恢复自动编号');
+  await b.ev('settings()');
+  console.log('PASS 点击本人圆标或姓名聚焦队号，搜索编号、输入校验、首字与自动编号双端同步，分组保持展开');
+}
+
+// 只验本机房间时完全走回环，服务端和两个配置目录都不依赖本机已有服务或局域网地址。
 async function loopback(a,b) {
   const service=require('../server/server').createRoomServer({host:'127.0.0.1',port:0,persist:false,logLevel:'error',roomSquadsJson:''});
   const address=await new Promise(resolve=>service.start(resolve));
@@ -111,6 +156,7 @@ async function loopback(a,b) {
       await page.ready("api.roomStatus().then(r=>r.status==='online' && r.caps.includes('leader-request'))",'本机服务握手失败');
     }
     await verifyLeadership(a,b);
+    await verifyMemberMark(a,b);
     await b.ev("action('申请队长').click()");
     await a.ready("!!action('拒绝')",'断线验收前申请未显示');
     await b.ready("!!action('撤回申请')",'断线验收前申请人未收到确认');

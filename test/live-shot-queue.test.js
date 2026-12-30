@@ -4,6 +4,88 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createLiveShotQueue } = require('../src/live-shot-queue');
 
+function singleCapture(mode, hooks = {}) {
+  const source = require('node:fs').readFileSync('main.js', 'utf8');
+  const api = ['liveShotAnalysis', 'setLiveShots', 'finishSingleShots', 'questShotRecognize'].map(name => {
+    const start = source.indexOf((name === 'liveShotAnalysis' ? '' : 'async ') + 'function ' + name + '(');
+    return source.slice(start, source.indexOf('\n}', start) + 2);
+  }).join('\n');
+  const sender = { isDestroyed: () => false };
+  const calls = [], reports = [];
+  const shot = { id: 'one', mode, gameMode: 'pve', files: [{ path: 'first' }] };
+  const ctx = {
+    questShot: shot, settings: {}, stashShotOwner: sender, paddleReady: true, paddleProc: true,
+    createLiveShotQueue, verifyStashShotSender() {}, appLog() {}, currentGameMode: () => 'pve',
+    questShotStop() { ctx.questShot = null; },
+    scanProgressReporter: (owner, entry, id) => data => reports.push({ entry, id, ...data }),
+    createTextReader() {}, stashScanTable: () => ({ table: {}, sellHints: true }),
+    ensureQuestTasks() {}, buildQuestIndex() {}, questShotSnapshot: () => ({ id: shot.id }),
+    scanStashFile(path, roi) { calls.push(['stash', path, roi]); return { matched: [] }; },
+    scanTraderStatus(_event, _token, file) { calls.push(['traders', file.path, null]); return { screenshots: [] }; },
+    scanQuestFile(type, file) { calls.push([type, file.path, null]); return { matched: [] }; },
+    ...hooks,
+  };
+  require('node:vm').runInNewContext(api, ctx);
+  const event = { sender };
+  return { ctx, shot, calls, reports, event,
+    start: roi => ctx.setLiveShots(event, shot.id, true, roi),
+    finish: () => ctx.finishSingleShots(event, shot.id),
+  };
+}
+
+test('单项入口跳过自动分类，导入与监听统一预读，末张写完再按文件复用', async () => {
+  for (const mode of ['character', 'trader', 'story', 'hideout', 'stash', 'traders']) {
+    const { shot, calls, reports, start, finish } = singleCapture(mode);
+    await start();
+    const gate = Promise.withResolvers();
+    const last = { path: 'last' };
+    shot.writes = new Set([gate.promise.then(() => {
+      shot.files.push(last);
+      shot.live.add(last);
+    })]);
+    const done = finish();
+    assert.equal(shot.finishing, true);
+    await assert.rejects(finish(), /已切换/);
+    gate.resolve();
+    await done;
+    const roi = mode === 'stash' ? 'auto' : null;
+    assert.deepEqual(calls, [[mode, 'first', roi], [mode, 'last', roi]]);
+    assert.deepEqual(shot.files.map(file => file.prepared.type), [mode, mode]);
+    assert.equal(shot.live, null);
+    assert.deepEqual(reports.at(-1), { entry: mode, id: 'one', phase: 'live', total: 2, done: 2, failed: 0 });
+  }
+});
+
+test('仓库切范围丢弃旧结果，关闭预读后不再收图，切回时重新分析当前列表', async () => {
+  const { ctx, event, shot, calls, start, finish } = singleCapture('stash');
+  await assert.rejects(ctx.setLiveShots({ sender: {} }, shot.id, true), /已切换/);
+  await assert.rejects(start('bogus'), /无效仓库/);
+  await start('stash');
+  await start('container');
+  await ctx.setLiveShots(event, shot.id, false);
+  assert.equal(shot.live, null);
+  shot.files.push({ path: 'late' });
+  await start('auto');
+  await finish();
+  assert.deepEqual(calls.map(call => call[2]), ['stash', 'container', 'auto', 'auto']);
+  assert.deepEqual(shot.files.map(file => file.prepared.roiMode), ['auto', 'auto']);
+});
+
+test('旧批次完成和提交不能覆盖新收集，游戏模式不匹配时拒绝核对', async () => {
+  const gate = Promise.withResolvers();
+  const { ctx, event, shot, start, finish } = singleCapture('character', { scanQuestFile: () => gate.promise });
+  await start();
+  const old = finish();
+  ctx.questShot = { ...shot, id: 'two', files: [{ path: 'first' }], finishing: false, live: null };
+  gate.resolve('已识别');
+  await assert.rejects(old, /已切换/);
+  assert.equal(ctx.questShot.files[0].prepared, undefined);
+  assert.equal((await ctx.questShotRecognize(event, { entry: 'task', captureId: 'one' })).ok, false);
+  ctx.currentGameMode = () => 'regular';
+  await assert.rejects(ctx.finishSingleShots(event, 'two'), /游戏模式已切换/);
+  assert.equal(ctx.questShot, null);
+});
+
 test('到图立即串行分析，提前结束只等在途图片，重复事件不会多识别', async () => {
   const gate = Promise.withResolvers(), calls = [], progress = [];
   const queue = createLiveShotQueue(async f => {

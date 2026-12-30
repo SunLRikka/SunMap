@@ -3,6 +3,7 @@ setupItemPresentation();
 import { mixedReview } from './common/mixed-review.js';
 import { teamLayers, teamSection } from './common/team-layers.js';
 import { carryTile, closeCarryPopup } from './common/carry-grid.js';
+import { carryMemberRoles, carryOwner } from './common/carry-members.js';
 import { fleaSearchTerm, fleaCopyHint } from './common/flea-search.js';
 import { keyRouteStep, doorFor } from './common/key-route.js';
 import { compactCarryGroup, carryPreview, carryHelpContext, carryHelp, carryAssistChoices, carryShortage, personalCarryStatus, keyUsers, carriedCount, setCarriedCount, carrySatisfied, selectedCarry, hasKeyChoice, teamEntrance, setCarryOnly, keyFleaHint, carryTaskLabel, carryFleaLabel } from './common/quest-carry-view.js';
@@ -36,7 +37,7 @@ import { inviteText, parseInvite, diagnose, memberSharing } from './common/room-
 import { mountToolbar, renderRoster } from './common/map-controls.js';
 let paintToolbar;
 import { editMapGuide } from './common/guide-editor.js';
-import { saveHotkey, LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf, paintBackpackSettings, paintExtractPreferences, paintFieldSettings, showSettingsPage } from './common/settings-live.js';
+import { saveHotkey, LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf, paintBackpackSettings, paintExtractPreferences, paintFieldSettings, showSettingsPage, normalizeMemberMark } from './common/settings-live.js';
 import { floorLabel, currentFloor } from './common/floor-names.js';
 import { planRoute, extractForFaction, quickObjective, completionBlocker } from './common/route-planner.js';
 import { isRoutePoint } from './common/route-planner-contract.js';
@@ -387,9 +388,18 @@ async function init() {
   });
   const settingsDialog = $('#settings-dialog');
   bindSettingsPreview(settingsDialog, () => state.cfg.playerAvatar);
-  bindSettingsDiscovery(settingsDialog, {
+  const focusSetting = bindSettingsDiscovery(settingsDialog, {
     ledger: () => api.openLibrary({ tab: 'ledger' }),
     review: BIGMAP ? null : () => window.dispatchEvent(new Event('sunmap-open-review')),
+  });
+  $('#quest-carry').addEventListener('click', event => {
+    const edit = event.target.closest('.carry-member[data-settings-target]');
+    if (!edit) return;
+    // 队号在 summary 里，打开设置不能顺带收起分组。
+    event.preventDefault();
+    event.stopPropagation();
+    openSettings();
+    focusSetting(edit.dataset.settingsTarget);
   });
   $('#settings-profile-link').addEventListener('click', () => showSettingsPage(settingsDialog, 'levels'));
   for (const button of settingsDialog.querySelectorAll('[data-settings-page]')) {
@@ -1762,6 +1772,7 @@ function openSettings() {
   $('#set-raid-immersive').checked = c.raidImmersive === true;
   $('#set-carry-position').value = c.carryPosition === 'raid' ? 'sidebar' : c.carryPosition || 'top';
   $('#set-carry-raid-position').value = c.carryRaidPosition || 'hide';
+  $('#set-carry-access').value = c.carryAccess || 'auto';
   $('#set-member-mark').value = c.memberMark || '';
   if ($('#set-bigmap-resident')) $('#set-bigmap-resident').checked = !!c.bigmapResident;
   // 雷达大小快捷键（用户 2026-11-23）：默认小键盘 + / -
@@ -2127,6 +2138,7 @@ function applyPatchToViews(patch) {
   if ('showPveCoopExtracts' in patch) $('#set-pve-coop-extracts').checked = patch.showPveCoopExtracts === true;
   if (patch.carryReminder === false) $('#carry-check').close();
   if ('carryReminder' in patch || 'privateQuests' in patch) syncCarryPreferences();
+  if ('carryAccess' in patch) syncCarryAccess(patch.carryAccess);
   if ('privateQuests' in patch || 'room' in patch) renderQuestCarry();
   if ('nearbyReminders' in patch) { clearTimeout(nearbyTimer); nearbyTimer = null; renderTaskRoute(); }
   if (Object.keys(patch).some(k => k.startsWith('nearbyGuide'))) nearbySpawnCard?.setLayout(globalThis.guidePreset({ ...state.cfg, ...patch }, state.guidePresetB));
@@ -2227,6 +2239,13 @@ function applyControlNow(sel) {
   // 预览邀请期间，失焦也不能把新口令或地址提交到原来的连接。
   if (/^#set-room-(url|port|id|pass|nick)$/.test(sel) &&
       (creatingRoom || $('#set-room-invite').value.trim())) return null;
+  if (sel === '#set-member-mark') {
+    const mark = normalizeMemberMark(el.value);
+    if (mark == null) el.setAttribute('aria-invalid', 'true');
+    else { el.removeAttribute('aria-invalid'); el.value = mark; }
+    if (document.activeElement === el) el.select();
+    if (mark == null || mark === state.cfg.memberMark) return mark;
+  }
   const value = readLiveValue(field, el);
   if (el.type === 'number' && field.kind === 'int') el.value = value;
   if (value && (sel === '#set-logs' || sel === '#set-shots')) {
@@ -2596,6 +2615,16 @@ async function applyPricePlans(plans) {
 }
 
 function bindLiveSettings() {
+  const mark = $('#set-member-mark');
+  mark.addEventListener('focus', () => mark.select());
+  mark.addEventListener('click', () => mark.select());
+  mark.addEventListener('compositionend', () => applyControlNow('#set-member-mark'));
+  mark.addEventListener('blur', () => {
+    if (mark.hasAttribute('aria-invalid')) {
+      mark.removeAttribute('aria-invalid');
+      mark.value = state.cfg.memberMark || '';
+    }
+  });
   $('#set-stash-sell-hints').addEventListener('change', e => {
     $('#set-stash-sell-first').disabled = !e.target.checked;
   });
@@ -2695,7 +2724,10 @@ function bindLiveSettings() {
     if (!el) continue;
     const ev = liveEventFor(el);
     // 仅连续拖动需要节流，勾选或切换后立即关闭设置也要保留最后一次选择。
-    el.addEventListener(ev, () => scheduleLive(f.sel, el.type !== 'range'));
+    el.addEventListener(ev, event => {
+      if (el === mark && event.isComposing) return;
+      scheduleLive(f.sel, el.type !== 'range');
+    });
     if (el.type === 'range') el.addEventListener('change', () => {
       if (!liveTimers.has(f.sel)) return;
       clearTimeout(liveTimers.get(f.sel));
@@ -3106,7 +3138,11 @@ async function applyMainState(s) {
       $('#quest-operations').hidden = s.config.showOperations !== true;
       if (changed) syncQuestCategories();
     }
-    for (const key of ['raidImmersive', 'carryPosition', 'carryRaidPosition', 'gameOnlyHotkeys', 'gameImeGuard', 'gameImeRaidOnly', 'rememberRecognitionTab', 'routeExitOnlyHotkey', 'routeInspectHotkey', 'routeInactiveHotkey', 'guideToggleHotkey', 'guidePresetHotkey']) {
+    if (s.config.carryAccess && state.cfg.carryAccess !== s.config.carryAccess) {
+      state.cfg.carryAccess = s.config.carryAccess;
+      syncCarryAccess(s.config.carryAccess);
+    }
+    for (const key of ['raidImmersive', 'carryPosition', 'carryRaidPosition', 'memberMark', 'gameOnlyHotkeys', 'gameImeGuard', 'gameImeRaidOnly', 'rememberRecognitionTab', 'routeExitOnlyHotkey', 'routeInspectHotkey', 'routeInactiveHotkey', 'guideToggleHotkey', 'guidePresetHotkey']) {
       if (Object.hasOwn(s.config, key)) state.cfg[key] = s.config[key];
     }
     state.cfg.positionedShotDir = s.config.positionedShotDir;
@@ -5818,17 +5854,15 @@ function qsAppendThumb(f) {
 
 function qsCollectHint() {
   if (questShot.stage !== 'collecting') return;
-  if (questShot.tab === 'auto' && questShot.live) {
-    const total = questShot.files.length;
+  const hint = $('#qs-live-hint');
+  const total = questShot.tab === 'stash' ? questShot.stashState.files : questShot.files.length;
+  if (questShot.live && total) {
     const { done, failed } = questShot.live;
     const remaining = Math.max(0, total - done);
-    qsSetStatus(!total ? '等待截图，可连续截图或导入图片。' :
-      '已收 ' + total + ' 张 · 已分析 ' + Math.max(0, total - remaining - failed) + ' 张' +
+    hint.textContent = '已收 ' + total + ' 张 · 已分析 ' + Math.max(0, total - remaining - failed) + ' 张' +
       (remaining ? ' · 剩余 ' + remaining + ' 张，可继续截图' : ' · 可继续截图或结束收集') +
-      (failed ? ' · ' + failed + ' 张将在核对前重试' : ''));
-    return;
-  }
-  qsSetStatus(questShot.files.length ? `已收 ${questShot.files.length} 张（不限张数），点「开始识别」继续` : '');
+      (failed ? ' · ' + failed + ' 张将在核对前重试' : '');
+  } else hint.textContent = total ? `已收 ${total} 张，点「开始识别」继续` : '收到截图后在本机分析，核对确认后才同步';
 }
 
 /** 模式按钮 + 对应的说明文字；识别中/已出结果时不许换模式（会丢掉撤销清单） */
@@ -5971,22 +6005,24 @@ async function qsStartCapture() {
   questShot.hideoutMode = hideoutMode();
   questShot.hideoutPreview = null;
   questShot.changes = qsEmptyChanges();
+  qsSetStatus('');
   qsRenderGrid();
-  if (questShot.tab === 'auto' && st.id && $('#qs-live')?.checked) await qsSetLive(true);
+  if (st.id && $('#qs-live')?.checked) await qsSetLive(true);
   qsCollectHint();
 }
 
 async function qsSetLive(enabled) {
   const id = questShot.captureId;
-  if (!id || questShot.tab !== 'auto' || questShot.stage !== 'collecting' || questShot.changingLive) return;
+  if (!id || questShot.stage !== 'collecting' || questShot.changingLive) return;
   questShot.changingLive = true;
   qsUpdateActions();
   try {
-    const progress = await api.questShotLive(id, enabled);
+    const progress = await api.questShotLive(id, enabled, questShot.tab === 'stash' ? questShot.stashRoi : 'auto');
     if (questShot.captureId !== id) return;
     questShot.live = progress;
     try { localStorage.setItem('sunmap.questShot.live', enabled ? '1' : '0'); } catch {}
   } catch (error) {
+    if (questShot.captureId !== id) return;
     $('#qs-live').checked = !!questShot.live;
     qsTabStatus('未能切换识别方式，' + error.message);
   } finally {
@@ -6022,7 +6058,7 @@ function qsOptions() {
   const stash = tab === 'stash';
   return {
     busy: busy || switching || questShot.importing || questShot.changingLive || (stash && stashState.busy),
-    live: tab === 'auto' && !!questShot.live,
+    live: !!questShot.live,
     files: stash ? stashState.selected : files.length,
     showOperations: state.cfg.showOperations === true,
     collected: stash ? stashState.files : files.length,
@@ -6085,7 +6121,15 @@ async function qsActivateEntry(requestedMode) {
   }
   if (questShot.tab === 'stash') {
     if (!questShot.stash) throw new Error('仓库识别模块未加载');
-    return questShot.stash.activate();
+    const capture = await questShot.stash.activate();
+    if (capture?.id) {
+      questShot.captureId = capture.id;
+      questShot.stashRoi = capture.roiMode;
+      questShot.captureGeneration++;
+      if ($('#qs-live')?.checked) await qsSetLive(true);
+      qsCollectHint();
+    }
+    return;
   }
   questShot.mode = questShot.tab === 'task' ? questShot.taskMode : questShot.tab;
   if (qsEntryPending(questShot.tab)) {
@@ -6173,6 +6217,7 @@ async function qsSwitchTab(tab, requestedMode) {
     if (questShot.tab === 'stash') {
       const released = await questShot.stash?.deactivate();
       if (released === false) return;
+      questShot.captureId = questShot.live = null;
     } else await qsStopCapture();
     questShot.tab = tab;
     questShot.stage = 'idle';
@@ -6197,6 +6242,7 @@ async function qsClose() {
     if (questShot.tab === 'stash') {
       const released = await questShot.stash?.deactivate();
       if (released === false) return;
+      questShot.captureId = questShot.live = null;
     } else await qsStopCapture();
     if (questShot.mixed) {
       await questShot.stash?.deactivate();
@@ -6578,13 +6624,29 @@ async function qsConfirm() {
     qsSetStatus('角色或转生切点已变更，请关闭后重新收集截图。', 'bad');
     return;
   }
-  if (!questShot.jobs.start(entry, mode, request => api.questShotOcr(request), questShot.tab)) return;
+  if (!questShot.jobs.start(entry, mode, request => api.questShotOcr({ ...request, captureId: questShot.captureId }), questShot.tab)) return;
   if (entry === 'task') questShot.jobs.get(entry).prestigeEpoch = epoch;
   // Main owns the queued files after submission. Closing the local panel
   // must not call stop against the next entry's capture session.
   questShot.capturing = false;
   questShot.captureGeneration++;
-  await qsClose();
+  await qsSubmitted(entry);
+}
+
+// 实时收集结束后在原页核对。关闭实时识别时仍提交后台，保留原来的并行操作。
+async function qsSubmitted(entry) {
+  if (!questShot.live) return qsClose();
+  const job = questShot.jobs.get(entry);
+  const id = questShot.captureId;
+  questShot.busy = true;
+  qsTabStatus('正在汇总已收截图，等待剩余识别完成…');
+  qsRenderMode();
+  try { await job.finished; }
+  finally { questShot.busy = false; qsRenderMode(); }
+  if (id !== questShot.captureId || questShot.jobs.get(entry) !== job || !$('#quest-shot-dialog').open) return;
+  questShot.captureId = questShot.live = null;
+  qsTabStatus(job.error || '');
+  if (job.phase === 'ready') await qsOpenReview(entry);
 }
 
 async function qsMixed(apply) {
@@ -6620,7 +6682,7 @@ async function qsMixed(apply) {
     qsRenderMode();
     qsSetStatus(questShot.live ? '正在汇总已收截图，等待剩余识别完成…' : '正在分类并识别 ' + questShot.files.length + ' 张截图…');
     const requestId = questShot.autoRequest = crypto.randomUUID();
-    const output = await api.questShotOcr({ entry: 'auto', requestId });
+    const output = await api.questShotOcr({ entry: 'auto', requestId, captureId: questShot.captureId });
     if (!output.results) throw new Error(output.error || '未收到分类结果');
     const shots = questShot.files;
     questShot.capturing = false;
@@ -6743,8 +6805,26 @@ async function qsDispatch(action) {
     if (tab === 'auto') return qsMixed(false);
     if (tab === 'stash') return stash.scan();
     if (tab === 'traders') {
-      const tokens = questShot.files.map(file => file.token).filter(Boolean);
-      if (tokens.length) await questShot.scanTraderFile(tokens);
+      const id = questShot.captureId;
+      questShot.busy = true;
+      questShot.stage = 'recognizing';
+      qsRenderMode();
+      try {
+        const batch = await api.questShotFinish(id);
+        if (batch.id !== id || questShot.captureId !== id) return;
+        qsTabStatus();
+        questShot.files = batch.files;
+        qsRenderGrid();
+        const tokens = batch.files.map(file => file.token).filter(Boolean);
+        if (tokens.length) await questShot.scanTraderFile(tokens);
+      } catch (error) { qsTabStatus(error.message); }
+      finally {
+        if (questShot.captureId === id) {
+          questShot.busy = true;
+          try { await qsStopCapture(); }
+          finally { questShot.busy = false; qsRenderMode(); }
+        }
+      }
       return;
     }
     return qsConfirm();
@@ -6788,11 +6868,12 @@ function wireQuestShot() {
   });
   questShot.jobs = window.AquaScanJobs.createScanJobs({ subscribe: api.onOcrScanProgress });
   api.onOcrScanProgress(data => {
-    if (data.phase === 'live' && data.entry === 'auto' && data.requestId === questShot.captureId &&
-        questShot.capturing && questShot.tab === 'auto') {
+    if (data.phase === 'live' && data.requestId === questShot.captureId && $('#qs-live').checked &&
+        (questShot.stage === 'collecting' || questShot.stage === 'recognizing')) {
       questShot.live = data;
       if (questShot.stage === 'collecting') qsCollectHint();
-      else if (questShot.stage === 'recognizing') qsSetStatus('正在识别剩余截图 · 已分析 ' + data.done + '/' + data.total + ' 张');
+      else if (questShot.tab === 'auto') qsSetStatus('正在识别剩余截图 · 已分析 ' + data.done + '/' + data.total + ' 张');
+      else qsTabStatus('正在识别剩余截图 · 已分析 ' + data.done + '/' + data.total + ' 张');
       return;
     }
     if (data.entry !== 'auto' || !questShot.autoRequest || data.requestId !== questShot.autoRequest ||
@@ -6811,10 +6892,15 @@ function wireQuestShot() {
   questShot.stash = window.AquaStashShotUI?.wire({
     groupScanRows,
     api, getMode: () => qsEntryMode('stash'), panel: $('#stash-shot-panel'),
-    jobs: questShot.jobs, onSubmitted: qsClose,
+    jobs: questShot.jobs, onSubmitted: () => qsSubmitted('stash'),
+    onRoiChange: roiMode => {
+      questShot.stashRoi = roiMode;
+      if (questShot.live) return qsSetLive(true);
+    },
     onState: next => {
       questShot.stashState = next;
       if (questShot.tab === 'stash' || questShot.tab === 'auto') qsUpdateActions();
+      if (questShot.tab === 'stash' && next.capturing) qsCollectHint();
     },
     onConfirmed: async ({ count }) => {
       questShot.stage = 'applied';
@@ -6858,7 +6944,8 @@ function wireQuestShot() {
   }
   // 新截图进弹窗（主进程在收到文件后推送；不是"收集阶段"就忽略）
   api.onQuestShotFile((f) => {
-    if (!questShot.capturing || questShot.switching || questShot.tab === 'stash' || !f) return;
+    if (!questShot.capturing || questShot.tab === 'stash' || !f ||
+        !f.token?.startsWith(questShot.captureId + ':') || questShot.files.some(item => item.token === f.token)) return;
     const finishing = questShot.tab === 'auto' && questShot.stage === 'recognizing' &&
       f.token?.startsWith(questShot.captureId + ':');
     if (questShot.stage !== 'collecting' && !finishing) return;
@@ -11980,17 +12067,21 @@ function scheduleCarrySupply(mode) {
   }, 80);
 }
 
+function syncCarryAccess(mode) {
+  for (const row of document.querySelectorAll('#qcarry-body .carry-choice')) row.refreshAccess?.(mode);
+}
+
 function carryHint(parent, ids, notify, hidden = false) {
   const el = document.createElement('small');
   el.className = 'carry-flea';
   parent.append(el);
   el.hidden = hidden;
   const mode = normMode(state.gameMode);
-  const level = state.cfg.playerStatusByMode?.[mode]?.pmcLevel;
   let previous;
   const apply = entries => {
+    const level = state.cfg.playerStatusByMode?.[mode]?.pmcLevel;
     if (hidden) {
-      const signature = JSON.stringify(entries);
+      const signature = JSON.stringify([level,entries]);
       if (signature === previous) return;
       previous = signature;
     }
@@ -12000,7 +12091,8 @@ function carryHint(parent, ids, notify, hidden = false) {
     const locked = entries.every(({ access }) => access?.protect || access?.blocked);
     el.classList.toggle('locked', locked);
     notify?.(locked ? el.title : el.textContent, locked, entries.map(e => e.access?.short),
-      entries.map(e => ({ ...e.supply, buy:e.access?.buy, levelUnknown:!(level > 0) && !!e.access?.buy, flea:keyFleaHint(e.access, level) })));
+      entries.map(e => ({ ...e.supply, buy:e.access?.buy, blocked:e.access?.blocked, season:e.access?.season,
+        protected:e.access?.protect, levelUnknown:!(level > 0) && !!e.access?.buy, flea:keyFleaHint(e.access, level) })));
   };
   // 同批核对的异步报价只补信息，已知楼栋和简称在首次绘制时直接复用。
   if (hidden) el.reloadCarry = () => requestCarryHints(el, ids, apply, mode);
@@ -12424,19 +12516,16 @@ function carryControl(data, key, mapId, carriedBy, memberId = 'self', required =
       row.append(search, locate);
     }
   }
-  const names = sortPeers(state.room?.peers).filter(p => key.startsWith('k:') && hasKeyChoice(carriedBy.get('peer:' + p.id), key))
-    .map(p => peerNameOf(p.id));
+  const isKey = key.startsWith('k:');
+  const names = isKey ? data.heldMembers.filter(m => m.id !== state.room?.self?.id).map(m => m.name) : [];
   if (names.length) {
     const who = document.createElement('span');
     who.textContent = `${names.join('、')} 可开门，需同行`;
     row.append(who);
   }
-  const isKey = key.startsWith('k:');
-  const marks = roomMemberBadges(state.room?.self?.id, state.room?.peers, state.room?.self?.memberMark);
-  const holders = isKey ? [...carriedBy].filter(([,records]) => hasKeyChoice(records, key))
-    .map(([id]) => id === 'self' ? state.room?.self?.id : id.slice(5)) : (help?.contributions || []).map(c => c.peerId);
-  const heldBy = [...marks].filter(([id]) => holders.includes(id)).map(([,mark]) => mark).join('');
-  return carryTile(row, { ...data, required, isKey, heldBy }, {
+  return carryTile(row, { ...data, required, isKey }, {
+    accessMode: () => state.cfg.carryAccess,
+    portrait: traderPortrait,
     lock: isKey ? (taskId, id) => locateCarryLock(taskId, data, mapId, id) : null,
     stash: id => api.openStash({ id }),
     toast: storyToast, toggle: own ? () => setQuantity(quantity >= required ? 0 : required) : null,
@@ -12468,7 +12557,7 @@ function personalCarryNote(member, mapId, carriedBy, context) {
   const note = document.createElement('div');
   note.className = 'qcarry-self';
   const title = document.createElement('b');
-  title.textContent = (member.badge || '') + '我 · ';
+  title.append(carryOwner(member), ' · ');
   note.append(title, personalCarryStatus(member, carriedBy, context, suppressed, searchKeys));
   return note;
 }
@@ -12483,6 +12572,7 @@ function carryForMembers(mapId, visible, stages) {
     const users = keyUsers(bring.members, key.ids);
     key.who = users.map(m => (m.badge || '') + m.name);
     key.neededBy = memberMarks(users) || (users.some(m => m.peerId) ? key.who.join('、') : '');
+    key.neededIds = users.map(m => m.peerId || state.room?.self?.id);
   }
   return bring;
 }
@@ -12560,7 +12650,12 @@ function renderQuestCarry() {
     carryRevision++;
   }
   const marks = roomMemberBadges(state.room?.self?.id, state.room?.peers, state.room?.self?.memberMark);
-  const people = [...marks].map(([id, mark]) => mark + (id === state.room.self.id ? '我' : peerNameOf(id)));
+  const people = [...marks].map(([id, mark]) => {
+    const mine = id === state.room.self.id;
+    const color = mine ? memberColorValue(state.cfg?.memberColor) || SELF_MEMBER_COLOR
+      : effectiveMemberColor(state.room.peers.find(p => p.id === id));
+    return { id, mark, color, name: mine ? '我' : peerNameOf(id) };
+  });
   const describe = data => JSON.stringify(data, (_, v) => v instanceof Set || v instanceof Map ? [...v] : v);
   const display = describe([mapId, carryRevision, box.dataset.placement, quest.ui.carryOnly, quest.ui.hideCarryMet,
     personal?.textContent, scoped, people, bring.members.map(({id, name, color, badge, bring}) => [id, name, color, badge, bring]),
@@ -12573,12 +12668,15 @@ function renderQuestCarry() {
   body.carrySignature = display;
   const oldRows = body.carryRows;
   const rows = body.carryRows = new Map();
+  const playerId = id => id === 'self' ? state.room?.self?.id : id.slice(5);
   // 同类物品数量变化时复用其它格的图标、楼栋和报价，避免异步重建让旧名称闪现一帧。
   function control(data, key, memberId = 'self', required = 1, help = null) {
-    const holders = key.startsWith('k:') ? [...carriedBy].filter(([, records]) => hasKeyChoice(records, key)).map(([id]) => id) : [];
-    const identity = describe([mapId, carryRevision, memberId, key, data, required, help, people, holders,
+    const holders = key.startsWith('k:') ? [...carriedBy].filter(([, records]) => hasKeyChoice(records, key))
+      .map(([id]) => playerId(id)) : (help?.contributions || []).map(c => c.peerId);
+    const roles = carryMemberRoles(people, data.neededIds || [playerId(memberId)], holders);
+    const identity = describe([mapId, carryRevision, memberId, key, data, required, help, roles,
       carriedCount(carriedBy.get(memberId), key, required), searchKeys.has(key)]);
-    const row = oldRows?.get(identity) || carryControl(data, key, mapId, carriedBy, memberId, required, help);
+    const row = oldRows?.get(identity) || carryControl({ ...data, ...roles }, key, mapId, carriedBy, memberId, required, help);
     rows.set(identity, row);
     return row;
   }
@@ -12607,14 +12705,15 @@ function renderQuestCarry() {
   let remaining = 0;
   const previous = new Map([...body.querySelectorAll('details.qcarry-row')].map(el => [el.dataset.group,el.open]));
 
-  const appendGroup = (label, chips, key, color) => {
+  const appendGroup = (label, chips, key, owner) => {
+    const color = team && owner?.color;
     const pending = chips.filter(row => row.dataset.carried !== 'true');
     const carried = chips.filter(row => row.dataset.carried === 'true');
     remaining += pending.length;
     packedCount += carried.length;
-    const legend = key === 'keys' ? people : [];
-    if (pending.length) frag.appendChild(compactCarryGroup(label, pending, color, key, previous, legend));
-    if (carried.length) packed.appendChild(compactCarryGroup(label, carried, color, 'packed:' + key, previous, legend));
+    const legend = key === 'keys' ? people.map(p => p.id === state.room.self.id ? { ...p, editMark:true } : p) : [];
+    if (pending.length) frag.appendChild(compactCarryGroup(label, pending, color, key, previous, legend, owner));
+    if (carried.length) packed.appendChild(compactCarryGroup(label, carried, color, 'packed:' + key, previous, legend, owner));
   };
 
   if (bring.keys.length) {
@@ -12633,7 +12732,7 @@ function renderQuestCarry() {
     const chips = member.bring.items.map((it) => {
       return control({ ...it, ids: [it.id], names: [it.name] }, 'i:' + it.id, member.id, it.count, carryHelp(it, member.id, helpContext));
     });
-    appendGroup((member.badge || '') + member.name + '的消耗品', chips, member.id, team ? member.color : null);
+    appendGroup('消耗品', chips, member.id, member);
   }
 
   const itemCount = lists.reduce((sum, member) => sum + member.bring.items.length, 0);

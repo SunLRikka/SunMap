@@ -70,8 +70,11 @@ async function exerciseMixedReview() {
     update();
     dialog.style.maxHeight = '420px';
     dialog.showModal();
-    const group = review.add('商人总览', [sources[0].name], panel);
-    const shots = [{ pmcLevel: 19, traders: [{ traderId, level: 2, standing: 0.37 }] }];
+    const group = review.add('角色与商人', sources.slice(0,2).map(s => s.name), panel);
+    const shots = [
+      { pmcLevel:19, traders:[{traderId,level:2}], skills:{ Strength:{level:3,xp:14.25} } },
+      { pmcLevel:19, traders:[{traderId,standing:0.37}], skills:{ Strength:{level:3,xp:14.25}, Endurance:{level:0,xp:3} } },
+    ];
     mountMixedTraderReview(group, panel, shots, {
       mode: 'pve', traderName: id => id, api: { async applyTraderStatusScan(mode, rows) {
         if (++saves === 1) throw new Error('模拟保存失败');
@@ -79,20 +82,25 @@ async function exerciseMixedReview() {
       } },
     }, update);
     const names = sources.map(s => s.name);
-    const stash = review.add('仓库物品', names.slice(1, 12));
-    const task = review.add('角色任务', names.slice(12));
+    const stash = review.add('仓库物品', names.slice(2, 13));
+    const task = review.add('角色任务', names.slice(13));
     stash.body.style.minHeight = task.body.style.minHeight = '650px';
     stash.apply = task.apply = () => { throw new Error('未选分类不能保存'); };
     update();
     const initial = !confirm().disabled && !!dialog.querySelector('.qs-actions [role=status]');
+    const strength = panel.querySelector('[data-skill=Strength]');
+    const merged = panel.querySelectorAll('.player-review-source').length===1 &&
+      panel.querySelectorAll('.trader-tile').length===1 && panel.querySelectorAll('[name=apply]').length===4 &&
+      strength?.querySelector('progress')?.max===40 && strength.querySelector('progress').value===14.25 &&
+      !panel.querySelector('.profile-originals').open && panel.querySelectorAll('.profile-originals pre').length===2;
     const tiles = [...container.querySelectorAll('.mixed-shot')];
     const more = container.querySelector('.mixed-more');
-    const collapsed = !tiles[6].offsetWidth && tiles[5].offsetWidth > 0;
+    const collapsed = !tiles[7].offsetWidth && tiles[6].offsetWidth > 0;
     more.click();
-    tiles[6].click();
+    tiles[7].click();
     const preview = container.querySelector('.mixed-preview:not([hidden])');
-    const previews = collapsed && tiles.length === 27 && tiles[6].offsetWidth > 0 &&
-      tiles[6].textContent.includes('#7 · 12-28 18:05') && preview?.textContent.includes(names[6]) &&
+    const previews = collapsed && tiles.length === 27 && tiles[7].offsetWidth > 0 &&
+      tiles[7].textContent.includes('#8 · 12-28 18:05') && preview?.textContent.includes(names[7]) &&
       preview.querySelector('img')?.src === thumb && dialog.scrollWidth <= dialog.clientWidth + 1;
     preview?.click();
     more.click();
@@ -148,7 +156,7 @@ async function exerciseMixedReview() {
     const applied = group.done && group.check.disabled && !review.canApply() && saves === 2;
     review.release();
     const released = panel.hidden && !container.contains(panel);
-    const checks = { initial, previews, located, viaHint, nested, linked, invalid, none, retry, applied, released };
+    const checks = { initial, merged, previews, located, viaHint, nested, linked, invalid, none, retry, applied, released };
     return { ok: Object.values(checks).every(Boolean), ...checks };
   } finally { review.release(); host.remove(); }
 }
@@ -232,6 +240,7 @@ async function run(profile, restart) {
     } else {
       const saved = await exec('api.getConfig().then(c => c.playerStatusByMode.pve)');
       report.check('重启回读自动分类的角色与商人', saved?.pmcLevel === 19 &&
+        saved.skills?.Strength?.xp===14.25 && saved.skills?.Endurance?.level===0 &&
         Object.values(saved.traders).some(t => t.level === 2 && t.standing === 0.37));
     }
     await exec("window.api.openLibrary({tab: 'craft'})");

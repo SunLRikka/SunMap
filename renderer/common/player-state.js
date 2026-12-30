@@ -15,6 +15,9 @@
   function integerInRange(value, min, max) {
     return Number.isInteger(value) && value >= min && value <= max ? value : null;
   }
+  function skillXpTarget(level) {
+    return integerInRange(level, 0, 51) == null ? null : Math.min(100, (level + 1) * 10);
+  }
   function normalizePlayerStatus(value) {
     const traders = {};
     for (const id of Object.values(TRADER_IDS)) {
@@ -133,5 +136,5 @@
     }
     return requirements;
   }
-  return { TRADER_IDS, playerQuestRequirements, normalizePlayerStatus, mergePlayerStatusReview, missingUnlocks, hasKnownTaskUnlock };
+  return { TRADER_IDS, playerQuestRequirements, normalizePlayerStatus, mergePlayerStatusReview, missingUnlocks, hasKnownTaskUnlock, skillXpTarget };
 });

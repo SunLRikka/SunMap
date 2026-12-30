@@ -1887,11 +1887,15 @@ async function previewStashShot(e, request, batch) {
     if (batch) {
       files = batch.map(file => file.path);
     } else if (ids.length) {
-      if (questShot?.mode !== 'stash' || stashShotOwner !== e.sender) throw new Error('截图会话已失效，请重新收集');
-      const captured = new Map(questShot.files.map(f => [f.name, f.path]));
+      if (questShot?.mode !== 'stash' || stashShotOwner !== e.sender ||
+          (request.captureId != null && request.captureId !== questShot.id)) throw new Error('截图会话已失效，请重新收集');
+      const captured = new Set(questShot.files.map(f => f.name));
       if (ids.some(id => !captured.has(id))) throw new Error('截图会话中没有选中的文件');
+      if (questShot.live) await finishSingleShots(e, questShot.id);
       const selected = new Set(ids);
-      files = questShot.files.filter(file => selected.has(file.name)).map(file => file.path);
+      // 等待末张写完时沿用新图默认勾选规则，不把之前手动取消的图片加回来。
+      batch = questShot.files.filter(file => selected.has(file.name) || !captured.has(file.name));
+      files = batch.map(file => file.path);
       capture = detachQuestShot();
     } else {
       const picked = await dialog.showOpenDialog({ title: '选择仓库截图', properties: ['openFile', 'multiSelections'], filters: [{ name: '截图', extensions: ['png', 'jpg', 'jpeg', 'bmp'] }] });
@@ -1908,7 +1912,7 @@ async function previewStashShot(e, request, batch) {
     for (const [i, file] of files.entries()) {
       report({ done: i, total: files.length, phase: 'image', type: 'stash' });
       const saved = batch?.[i]?.prepared;
-      results.push(saved?.type === 'stash' && saved.sellHints === sellHints ? saved.data :
+      results.push(saved?.type === 'stash' && saved.sellHints === sellHints && (saved.roiMode || 'auto') === roiMode ? saved.data :
         await scanStashFile(file, roiMode, table, readLabel));
     }
     if (mode !== currentGameMode()) throw new Error('游戏模式已切换，请重新识别');
@@ -2684,9 +2688,9 @@ async function scanQuestFile(mode, f, taskIndex, readRow, onRow, check, frame) {
   });
 }
 
-// 自动分类的预读只用会话副本。关闭、移除或换模式后至多等当前一次 OCR 请求返回。
-function liveShotAnalysis(event, shot) {
-  const report = scanProgressReporter(event.sender, 'auto', shot.id);
+// 单项入口已指定截图类型，直接读取证据，避免再跑一遍分类而改变玩家选择的来源。
+function liveShotAnalysis(event, shot, roiMode = 'auto') {
+  const report = scanProgressReporter(event.sender, shot.mode, shot.id);
   const readRow = createTextReader(), readLabel = createTextReader(1024);
   let tasks, stash;
   return createLiveShotQueue(async (file, valid) => {
@@ -2695,49 +2699,86 @@ function liveShotAnalysis(event, shot) {
       if (event.sender.isDestroyed() || shot.gameMode !== currentGameMode()) throw new Error('截图会话已失效');
     };
     check();
-    if (file.raidHud && settings.raidShotRouting !== false) return { type: 'raid-hud' };
+    if (shot.mode === 'auto' && file.raidHud && settings.raidShotRouting !== false) return { type: 'raid-hud' };
     if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) await initPaddleOcr();
     if (!paddleReady || !paddleProc) return;
-    const img = await readScanImage(file.path);
-    if (img.isEmpty()) return;
-    const frame = { img, ...img.getSize(), pixels: img.toBitmap() };
-    const type = await classifyImage(frame, box => {
-      check();
-      return readRow(frame.pixels, frame.width, box, crop => runOcrFile(file.path, crop));
-    }, file.hints = {});
+    let type = shot.mode, frame;
+    if (type === 'auto') {
+      const img = await readScanImage(file.path);
+      if (img.isEmpty()) return;
+      frame = { img, ...img.getSize(), pixels: img.toBitmap() };
+      type = await classifyImage(frame, box => {
+        check();
+        return readRow(frame.pixels, frame.width, box, crop => runOcrFile(file.path, crop));
+      }, file.hints = {});
+    }
     check();
     if (!type) return { type: null };
     if (type === 'stash') {
       if (!stash || stash.sellHints !== (settings.stashSellHints !== false)) stash = stashScanTable(shot.gameMode);
-      const data = await scanStashFile(file.path, 'auto', stash.table, readLabel, check, frame);
-      return { type, data, sellHints: stash.sellHints };
+      const data = await scanStashFile(file.path, roiMode, stash.table, readLabel, check, frame);
+      return { type, data, sellHints: stash.sellHints, roiMode };
     }
     if (type === 'traders') return { type, data: await scanTraderStatus(event, null, file, check) };
     if (type === 'trader') tasks ??= buildQuestIndex(ensureQuestTasks(shot.gameMode));
     const operations = settings.showOperations === true;
     const data = await scanQuestFile(type, file, tasks, readRow, null, check, frame);
-    return { type, data, operations };
+    return data ? { type, data, operations } : undefined;
   }, status => report({ phase: 'live', ...status }));
 }
 
-async function setLiveShots(event, id, enabled) {
+async function setLiveShots(event, id, enabled, roiMode = 'auto') {
   verifyStashShotSender(event);
   const shot = questShot;
-  if (!shot || shot.mode !== 'auto' || shot.id !== id) throw new Error('截图会话已切换');
-  if (enabled === true && !shot.live) {
-    shot.live = liveShotAnalysis(event, shot);
-    for (const file of shot.files) shot.live.add(file);
-  } else if (!enabled && shot.live) {
+  if (!shot || shot.id !== id || shot.finishing || (shot.mode === 'stash' && stashShotOwner !== event.sender)) throw new Error('截图会话已切换');
+  if (shot.mode !== 'stash') roiMode = 'auto';
+  if (!['auto', 'container', 'stash'].includes(roiMode)) throw new Error('无效仓库识别区域');
+  if (shot.live && (!enabled || shot.liveRoi !== roiMode)) {
     const queue = shot.live;
     shot.live = null;
     await queue.cancel();
+    if (shot !== questShot || shot.finishing) throw new Error('截图会话已切换');
+  }
+  if (enabled === true && !shot.live) {
+    shot.liveRoi = roiMode;
+    shot.live = liveShotAnalysis(event, shot, roiMode);
+    for (const file of shot.files) shot.live.add(file);
   }
   return shot.live?.status() || null;
+}
+
+// 等复制中的末张进队后再封存结果。只给当前批次的文件附证据，沿用普通提交的合并和核对。
+async function finishSingleShots(event, id) {
+  verifyStashShotSender(event);
+  const shot = questShot;
+  if (!shot || shot.id !== id || shot.mode === 'auto' || shot.finishing ||
+      (shot.mode === 'stash' && stashShotOwner !== event.sender)) throw new Error('截图会话已切换');
+  if (shot.gameMode !== currentGameMode()) {
+    await questShotStop();
+    throw new Error('游戏模式已切换，请重新收集');
+  }
+  shot.finishing = true;
+  if (shot.writes?.size) await Promise.allSettled(shot.writes);
+  const results = await shot.live?.finish();
+  if (shot !== questShot) throw new Error('截图会话已切换');
+  if (shot.gameMode !== currentGameMode()) {
+    await questShotStop();
+    throw new Error('游戏模式已切换，请重新收集');
+  }
+  let reused = 0;
+  for (const file of shot.files) {
+    const saved = results?.get(file);
+    if (saved?.type === shot.mode) { file.prepared = saved; reused++; }
+  }
+  if (results) appLog('[quest-shot] 边收集边识别 ' + shot.mode + '：复用 ' + reused + '/' + shot.files.length + ' 张');
+  shot.live = null;
+  return questShotSnapshot();
 }
 
 async function questShotRecognize(event, request) {
   verifyStashShotSender(event);
   if (!questShot || questShot.mode === 'stash') return { ok: false, error: '没有正在进行的截图会话' };
+  if (request?.captureId != null && request.captureId !== questShot.id) return { ok: false, error: '截图会话已切换' };
   if (!questShot.files.length) return { ok: false, error: '还没有截到图' };
   if (questShot.mode === 'auto' && request?.entry === 'auto') {
     const shot = questShot;
@@ -2751,6 +2792,7 @@ async function questShotRecognize(event, request) {
   const entry = questShot.mode === 'hideout' ? 'hideout' : 'task';
   if (request?.entry !== entry) return { ok: false, error: '截图入口已切换，请重新收集' };
   if (ocrScanEntries.has(entry)) return { ok: false, error: '此入口正在识别' };
+  if (questShot.live) await finishSingleShots(event, questShot.id);
   const capture = detachQuestShot();
   try { return await recognizeShotGroup(event, request, capture); }
   finally { await disposeScanCapture(capture); }
@@ -3437,7 +3479,7 @@ function settingsDefaults() {
     // 实测（`npm start -- --bigmap-bench`，2560x1440）：按下到"地图真正可用"从 371ms → 12ms，
     // 代价是常驻一个渲染进程（约 +200MB）。默认关 = 保持老行为（关窗即释放）。
     bigmapResident: false,
-    raidImmersive: false, carryPosition: 'top', carryRaidPosition: 'hide', memberMark: '',
+    raidImmersive: false, carryPosition: 'top', carryRaidPosition: 'hide', carryAccess: 'auto', memberMark: '',
     // 雷达大小快捷调节（用户 2026-11-23）：默认小键盘的 - 和 +，一次 20px
     miniSizeUpHotkey: 'numadd',
     miniSizeDownHotkey: 'numsub',
@@ -7088,6 +7130,7 @@ async function scanTraderStatus(event, token, batchFile, check) {
     else if (token != null) {
       const entry = questShot?.mode === 'traders' && questShot.files.find(item => item.token === token);
       if (!entry || owner !== mainWin) throw new Error('本次截图收集已结束');
+      if (entry.prepared?.type === 'traders') return entry.prepared.data;
       file = entry.path;
     } else {
       const pick = await dialog.showOpenDialog(owner, {
@@ -9750,11 +9793,12 @@ function setupIpc() {
     verifyStashShotSender(e);
     return questShot?.mode === 'stash' && stashShotOwner === e.sender ? questShotSnapshot() : emptyShotSnapshot();
   });
-  ipcMain.handle('stash-shot:remove', (e, name) => {
+  ipcMain.handle('stash-shot:remove', (e, name, token) => {
     verifyStashShotSender(e);
-    return stashShotOwner === e.sender ? removeCollectedShot(name, true) : emptyShotSnapshot();
+    return stashShotOwner === e.sender ? removeCollectedShot(name, true, token) : emptyShotSnapshot();
   });
   ipcMain.handle('quest-shot:live', setLiveShots);
+  ipcMain.handle('quest-shot:finish', finishSingleShots);
   ipcMain.handle('quest-shot:ocr', questShotRecognize);
   ipcMain.handle('hideout-levels:get', allEffectiveLevels);
   ipcMain.handle('hideout-levels:update', (_e, { mode, levels }) => {

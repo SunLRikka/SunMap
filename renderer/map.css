@@ -1524,7 +1524,24 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 #qcarry-body .qcarry-chip img { width:100%; height:54px; object-fit:contain; font-size:12px; }
 #qcarry-body .carry-meta { display:flex; flex-wrap:wrap; gap:2px 4px; align-items:center; justify-content:center; min-width:0; line-height:16px; }
 #qcarry-body .qcarry-chip b { font:700 13px/16px system-ui; color:#fff3ca; }
-#qcarry-body .carry-needed { color:#99ebfd; font:600 13px/16px system-ui; overflow-wrap:anywhere; }
+#qcarry-body .carry-needed {
+  display:flex; flex-wrap:wrap; align-items:center; gap:3px 6px; min-width:0;
+  color:#c7d7df; font:600 12px/16px system-ui;
+}
+.carry-members { display:inline-flex; align-items:center; max-width:100%; flex-wrap:wrap; gap:3px; vertical-align:middle; }
+.carry-member { display:inline-flex; align-items:center; gap:4px; min-width:0; max-width:100%; }
+.carry-mark {
+  box-sizing:border-box; display:inline-grid; place-items:center; width:18px; height:18px; flex:none;
+  border:1.4px solid currentColor; border-radius:50%; background:#0b151bef;
+  font:700 12px/1 system-ui; font-variant-numeric:tabular-nums;
+}
+.carry-member-name { min-width:0; white-space:normal; overflow-wrap:anywhere; }
+.carry-held { color:#9de4c3; }
+.carry-held .carry-mark { background:color-mix(in srgb,currentColor 20%,#0b151b); }
+#quest-carry[data-placement=sidebar] .carry-needed { justify-content:center; }
+#quest-carry[data-placement=sidebar] .carry-needed > .carry-members:not(.carry-held):has(> :nth-child(4):last-child) {
+  display:grid; grid-template-columns:repeat(2,18px);
+}
 .carry-caption { display: none; }
 /* 同一份清单可从侧栏移到地图上方。与顺路摘要分行，底图保持全尺寸。 */
 #map-root:has(> #quest-carry[data-placement=top]:not(.hidden)) {
@@ -1562,8 +1579,11 @@ body.bigmap #map-root > #quest-carry { margin-top: var(--bigmap-head-bottom, 70p
   border-radius:3px; padding:1px 3px; color:#ffce9f; background:#623618a8; font:600 11px/16px system-ui;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; pointer-events:none;
 }
-#qcarry-body .carry-needed { width:100%; background:#16282c; font-size:12px; }
-.carry-team { margin-inline-start:12px; color:#a3d7f2; overflow-wrap:anywhere; }
+#qcarry-body .carry-tier.available { background:#244039; color:#a8d8c0; }
+.carry-team { margin-inline-start:12px; max-width:calc(100% - 12px); gap:3px 12px; }
+.carry-members button.carry-member { padding:0; border:0; background:none; font:inherit; cursor:pointer; }
+.carry-members button .carry-member-name { text-decoration:underline dotted; text-underline-offset:3px; }
+.carry-members button:is(:hover,:focus-visible) .carry-member-name { text-decoration-style:solid; }
 #map-root > #quest-carry .carry-caption {
   display: block; min-width: 0; white-space: normal; text-wrap: balance;
   font: 600 14px/17px system-ui; color: #f1f5f9; overflow-wrap: anywhere;
@@ -1573,18 +1593,50 @@ body.bigmap #map-root > #quest-carry { margin-top: var(--bigmap-head-bottom, 70p
 }
 #qcarry-body [data-carried=true] .carry-meta::after { content:'✓'; color:#91ffd6; font-weight:bold; }
 .carry-pop { position:fixed; z-index:2000; width:min(264px,80vw); max-height:70vh; overflow:auto; padding:10px 12px; background:#101c23fa; color:#eef2eb; border:1px solid #617477; box-shadow:0 6px 18px #0006; border-radius:5px; white-space:pre-line; font:13px/1.7 system-ui; pointer-events:none; overflow-wrap:anywhere; }
-.carry-pop.interactive { pointer-events:auto; }
+.carry-pop.interactive {
+  pointer-events:auto; width:min(356px,calc(100vw - 16px)); box-sizing:border-box;
+  max-height:min(86vh,calc(100vh - 16px)); white-space:normal; line-height:1.45; overscroll-behavior:contain;
+}
 .carry-gestures { display:flex; align-items:center; gap:4px; color:var(--muted); font-size:12px; margin-top:4px; }
 .carry-gestures kbd { border-radius:4px; border:1px solid #556779; padding:0 4px; color:var(--text); }
 .carry-gestures kbd:not(:first-child) { margin-left:5px; }
-.carry-report { font-size:12px; color:#c8dfed; line-height:1.6; padding:6px; border-left:2px solid #589baf; background:#243644; }
+.carry-pop.interactive > :first-child { display:flex; flex-wrap:wrap; align-items:center; gap:5px 10px; font-size:15px; font-weight:700; }
+.carry-pop.interactive > :first-child > span { font-size:12px; font-weight:500; gap:6px 10px; }
 .carry-lock { color:#8ad8e9; }
 .carry-actions { display:none; }
-.interactive .carry-actions { display:grid; gap:4px; margin-top:6px; }
-.carry-actions button { text-align:left; }
-.carry-pop.interactive > :first-child { color:var(--muted); font-size:12px; }
-.carry-pop.interactive > :first-child::first-line { color:var(--text); font-size:15px; font-weight:700; }
-.carry-actions strong { border-top:1px solid var(--line); margin-top:4px; padding-top:6px; color:var(--muted); font-size:12px; }
+.interactive .carry-actions { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; margin-top:7px; }
+.carry-actions button { text-align:left; min-width:0; }
+.carry-actions strong { border-top:1px solid var(--line); padding-top:6px; font-weight:500; color:var(--muted); font-size:12px; }
+.carry-choices,.carry-source { display:flex; flex-wrap:wrap; gap:5px; align-items:center; }
+.carry-choices > span { flex-basis:100%; color:var(--muted); font-size:12px; }
+.carry-choices .carry-skip { margin-inline-start:auto; }
+.carry-source > button { flex:1 0 9em; }
+.carry-source > .carry-lock { flex-basis:10.5em; text-align:center; }
+.carry-report { display:grid; grid-template-columns:minmax(0,1fr); gap:5px; font-size:13px; font-variant-numeric:tabular-nums; }
+.carry-report:empty { display:none; }
+.supply-offer { padding:7px 9px; background:#1b2a34; border-radius:4px; }
+.supply-market,.supply-head,.supply-status,.supply-tier { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.supply-market,.supply-note,.supply-kind { color:var(--muted); font-size:12px; }
+.supply-market { background:#ffffff08; padding:5px 9px; border-radius:4px; }
+.supply-status,.supply-tier { gap:4px; font-size:12px; }
+.supply-status { margin-left:auto; color:#c3ccd3; }
+.supply-status[data-status=open],.supply-have.enough { color:#87d7ae; }
+.supply-status[data-status=locked],.supply-have { color:#eeb482; }
+.carry-report .profile-icon { width:16px; height:16px; }
+.supply-tier { color:#e0c998; background:#0c1317; padding:2px 5px; border-radius:3px; font-weight:600; }
+.supply-name,.supply-option { font-weight:600; }
+.supply-head .trader-portrait { width:32px; height:32px; border-radius:3px; }
+.supply-materials { margin-top:6px; display:grid; gap:3px; border-top:1px solid #ffffff16; padding-top:6px; }
+.supply-material { display:grid; grid-template-columns:minmax(0,1fr) 3em 3em 5.4em; align-items:center; gap:4px; }
+.supply-material button,.supply-task { background:none; border:none; border-radius:2px; color:var(--text); padding:0; }
+.supply-task { color:#a9ddf0; margin-top:5px; }
+.supply-material button { display:flex; align-items:center; gap:6px; }
+.supply-material button:hover,.supply-task:hover { color:var(--accent); background:#ffffff0a; }
+.supply-material .carry-art,.supply-material .carry-art img { display:block; flex:none; width:24px; height:24px; object-fit:contain; }
+.supply-amount,.supply-have,.supply-purchase { text-align:right; font-size:12px; }
+.supply-amount,.supply-purchase { color:#b8c7d2; }
+.supply-cost { margin-top:4px; text-align:right; color:#e0c998; }
+.supply-stock { color:#c7deea; }
 .carry-actions label { display:flex; gap:6px; align-items:center; padding:3px 6px; border-radius:4px; cursor:pointer; }
 .carry-actions label:has(input:checked) { background:#22d3ee14; color:var(--accent); }
 .carry-actions input { accent-color:var(--accent); margin:0; }
@@ -1693,6 +1745,9 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
 #room-fields { display:grid; gap:8px; grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
 #room-fields label { min-width:0; }
 #room-fields #room-host-field { grid-column:1/-1; }
+#member-mark-hint { grid-column:1/-1; }
+#member-mark-hint [role=alert] { display:none; color:#ffae91; }
+#room-fields:has(#set-member-mark[aria-invalid=true]) #member-mark-hint [role=alert] { display:inline; }
 #room-fields #room-port-field[hidden] + label { grid-column:1/-1; }
 #room-diagnostics { margin:8px 0; padding:8px 12px 8px 30px; background:rgba(148,163,184,.07); border-radius:6px; line-height:1.65; }
 .room-card :is(.hint, input, select, label, button, ol, .room-hint) { font-size:13px; }
@@ -2468,7 +2523,7 @@ svg.clean-flight > :not(.marker-layer,.quest-mark-layer) { display:none; }
 #trader-shot-panel .trader-strip { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
 #trader-shot-panel .trader-tile { min-width: 0; overflow-wrap: anywhere; }
 #trader-shot-panel .trader-tile label { max-width: 100%; flex-wrap: wrap; justify-content: center; }
-#trader-shot-panel .trader-tile img { height: 108px; }
+#trader-shot-panel .trader-tile .player-portrait { height: 108px; }
 #trader-shot-panel .player-status-review { color: var(--text); font-size: 14px; }
 #trader-shot-panel .player-status-review:not(:empty) + .qs-status:empty,
 #trader-shot-panel:has(.player-status-review form) #trader-shot-grid,
