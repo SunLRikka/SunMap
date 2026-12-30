@@ -33,6 +33,8 @@ import './common/trader-level.js';
 import { mountPlayerStatusEditor } from './common/player-status-editor.js';
 import './common/flea-market.js';
 import { priceAnalysis, chartHtml, comparisonRows } from './common/price-analysis.js';
+import { createLedger } from './common/market-insights-ui.js';
+import './common/field-contract.js';
 const { blockedOnFlea, fleaQuote, fleaListingFee } = globalThis.AquaFleaMarket;
 import { cashOfferSnapshotFor, cashOffersFor, offerMissingUnlocks, selectCashOffer, traderIdFor, unlockContext } from './common/offer-unlocks.js';
 import { RUB_ID, hideoutStock, materialFleaReason, aggregateCollection, collectionProgress, unfinishedLevels, remainingHideoutCost } from './common/library-collection.js';
@@ -43,6 +45,7 @@ import { mountHideoutGrid } from './common/hideout-grid.js';
 import { bindAppearance } from './common/library-appearance.js';
 
 const api = window.api;
+const ledger = createLedger(async request => api.fieldNotes(request));
 const { formatTraderLevel } = globalThis.AquaTraderLevel;
 const $ = function (sel) { return document.querySelector(sel); };
 
@@ -187,6 +190,7 @@ const TABS = [
   { id: 'craft', label: '制作', dumps: ['economy', 'market'], ph: '搜索配方' },
   { id: 'barter', label: '交换', dumps: ['economy', 'market'], ph: '搜索交换' },
   { id: 'resale', label: '倒卖', dumps: ['economy'], ph: '搜索物品' },
+  { id: 'ledger', label: '跳蚤账本', dumps: ['economy'], ph: '搜索成交记录或查询物品估价' },
   { id: 'player-status', label: '角色状态', dumps: [], ph: '此页无需搜索' },
   { id: 'ritual', label: '仪式圈', dumps: ['economy'], ph: '搜索物品' },
   { id: 'traits', label: '特质', dumps: ['traits'], ph: '搜索特质' },
@@ -199,6 +203,7 @@ const DUMPS = {
   // script = 缺数据时告诉用户跑哪条命令（tools/fetch-*.js，见 README"数据更新"一节）
   economy: { file: 'economy-dump.json', script: 'npm run fetch:economy' },
   market: { file: 'market-dump.json', script: 'npm run fetch:market' },
+  marketBaseline: { file: 'market-baseline.json', script: 'node tools/build-market-baseline.js' },
   quests: { file: 'quests-dump.json', script: 'npm run fetch:quests' },
   cashUnlocks: { file: 'cash-offer-unlocks.json', script: 'node tools/fetch-cash-offer-unlocks.js' },
   bosses: { file: 'bosses-dump.json', script: 'npm run fetch:bosses' },
@@ -290,6 +295,7 @@ const state = {
   collectionError: '',
   collect: {}, // 按模式保存手动覆盖，仅影响勾选状态
   gameMode: null,
+  fleaLedger: globalThis.SunMapFieldDefaults.fleaLedger,
   progressKey: null,
   playerContexts: new Map(),
   offerContext: null,
@@ -350,6 +356,14 @@ function collectionLevels() { return state.collection.hideoutLevels?.[state.coll
 const syncAppearance = bindAppearance(document.documentElement, $('#library-theme'), null, patch => api.setConfig(patch));
 function collectionStateChanged(st) {
   if (st?.config) syncAppearance(st.config);
+  if (st?.config && ((Object.hasOwn(st.config, 'logsPath') && state.ledgerLogs !== st.config.logsPath) ||
+      (typeof st.config.fleaLedger === 'boolean' && state.fleaLedger !== st.config.fleaLedger))) {
+    if (Object.hasOwn(st.config, 'logsPath')) state.ledgerLogs = st.config.logsPath;
+    if (typeof st.config.fleaLedger === 'boolean') state.fleaLedger = st.config.fleaLedger;
+    if (state.tab === 'ledger') document.querySelector('.ledger')?.remove();
+    ledger.reset();
+    if (state.tab === 'ledger') render();
+  }
   let namesChanged = false;
   if (st?.config) {
     if (Object.hasOwn(st.config, 'nameSchemes') && state.nameSchemes !== st.config.nameSchemes) {
@@ -659,7 +673,7 @@ function fleaBlockHtml(item) {
   ].map(([label,value]) => '<div><span>' + label + '</span><strong>' + value + '</strong></div>').join('') +
     '</div><div class="detail-note">报价时间：' + escapeHtml(fmtTime(q.updated || q.scan)) +
     (!blocked && q.referenceSell ? ' · 参考价依据：' + source : '') + '</div></section>';
-  return html;
+  return html + '<button type="button" data-act="ledger-item" data-id="' + escapeHtml(item.id) + '">成交与估价</button>';
 }
 
 $('#detail').addEventListener('click', event => {
@@ -2517,6 +2531,7 @@ function paintDataTime() {
 function switchTab(id) {
   if (!TABS.some(function (t) { return t.id === id; })) return;
   if (state.tab !== id) {
+    if (state.tab === 'ledger') ledger.reset();
     pendingGoto = null;
     state.tab = id;
     if (collectionTab()) state.collectionDirty = true;
@@ -2551,6 +2566,13 @@ function applyGoto(o) {
       paintMode();
     }
   }
+  if (o.tab === 'ledger') {
+    ledger.reset(o.id);
+    state.tab = 'ledger';
+    state.q = $('#q').value = o.q || '';
+    return;
+  }
+  if (state.tab === 'ledger') ledger.reset();
   // 带搜索文字：填进搜索框并触发搜索。没显式指定页签时落到「物品」页签（搜索物品是默认意图）
   if (o.q != null && String(o.q).length > 0) {
     const targetTab = o.tab && TABS.some(function (t) { return t.id === o.tab; }) ? o.tab : 'items';
@@ -2716,6 +2738,10 @@ function wireChrome() {
     const el = e.target.closest('[data-act]');
     if (!el) return;
     const act = el.getAttribute('data-act');
+    if (act === 'ledger-item') {
+      onGoto({ tab: 'ledger', id: el.dataset.id });
+      return;
+    }
     if (act === 'item-detail') {
       onGoto({ tab: 'items', id: el.dataset.id });
       return;
@@ -2846,6 +2872,22 @@ async function render() {
     if (!state.data[key]) { showMissing(key, tab); return; }
   }
   try {
+    if (tab.id === 'ledger') {
+      hideDetail();
+      const mode = state.mode;
+      // 切换模式和关闭账本时立即撤下旧记录。配方或任务快照缺失也能核对本地货款。
+      if (host.firstElementChild?.dataset.mode !== mode || !state.fleaLedger) {
+        host.innerHTML = '<div class="placeholder">正在读取行情…</div>';
+      }
+      const [notes, market, requirements, baseline] = await Promise.all([
+        ledger.read(mode, state.fleaLedger), ensureDump('market'), ensureDump('requirements'), ensureDump('marketBaseline'),
+      ]);
+      if (seq !== renderSeq) return;
+      ledger.draw(host, { mode, modeLabel: modeLabel(), notes, enabled: state.fleaLedger, economy: state.data.economy,
+        market, requirements, baseline, query: state.q, itemById, escapeHtml, fmtTime, fleaQuote, blockedOnFlea: cannotBuyOnFlea,
+        traderName, hideoutName, refresh: render });
+      return;
+    }
     if (collectionTab() && state.collectionDirty) {
       const snapshot = await api.libraryCollectionState();
       if (seq !== renderSeq) return;

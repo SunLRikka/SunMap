@@ -1,0 +1,88 @@
+'use strict';
+
+// 固定两个本地 Git 快照，避免在用户刷新行情后悄悄改写历史对照。
+const fs = require('node:fs');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { blockedOnFlea } = require('../renderer/common/flea-market');
+const root = path.resolve(__dirname, '..');
+const out = path.join(root, 'data', 'market-baseline.json');
+const modes = ['regular', 'pve'];
+
+function snapshot(ref) {
+  function read(name) {
+    return JSON.parse(execFileSync('git', ['show', ref + ':data/' + name + '-dump.json'],
+      { cwd: root, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8' }));
+  }
+  const economy = read('economy'), market = read('market');
+  if (![economy, market].every(d => d.source.startsWith('json.tarkov.dev') && Date.parse(d.fetchedAt))) {
+    throw Error('快照来源或时间无法确认');
+  }
+  return { economy, market, meta: { ref, economyAt: economy.fetchedAt, marketAt: market.fetchedAt } };
+}
+
+// 交换 ID 会随抓取重排。按商人或设施、等级、产物和原料用途比较，不用名称配对。
+function ingredients(market, mode) {
+  const records = new Map();
+  for (const kind of ['crafts', 'barters']) {
+    const rows = market[kind].filter(r => r.mode === mode);
+    if (!rows.length) throw Error(mode + ' 缺少 ' + kind + '，不能比较');
+    for (const r of rows) {
+      const outputs = r.reward.map(p => [p.item, p.count]).sort();
+      // 比特币等被动生产没有消耗材料，空数组本身有效。
+      if (!outputs.length || !Array.isArray(r.require)) throw Error('配方输入或产物缺失');
+      for (const n of r.require) {
+        const slot = n.tool ? 2 : kind === 'crafts' ? 0 : 1;
+        const key = JSON.stringify([n.item, slot, r.stationId || r.traderId, r.level, outputs]);
+        if (!records.has(key)) records.set(key, { id: n.item, slot, outputs, quantities: [] });
+        records.get(key).quantities.push(n.count);
+      }
+    }
+  }
+  return records;
+}
+
+function compareRecipes(a, b, mode, names) {
+  const first = ingredients(a, mode), second = ingredients(b, mode);
+  const uses = {}, changes = {};
+  for (const key of new Set([...first.keys(), ...second.keys()])) {
+    const { id, slot, outputs } = first.get(key) || second.get(key);
+    const before = first.get(key)?.quantities.sort() || [];
+    const after = second.get(key)?.quantities.sort() || [];
+    const totals = uses[id] ??= [0, 0, 0, 0, 0, 0];
+    totals[slot * 2] += before.length;
+    totals[slot * 2 + 1] += after.length;
+    if (JSON.stringify(before) === JSON.stringify(after)) continue;
+    const product = outputs.map(([item]) => names.get(item) || item).join('、');
+    (changes[id] ??= []).push({ slot, product, before, after });
+  }
+  return { uses, changes };
+}
+
+async function build() {
+  const { snapshotOffer } = await import('../renderer/common/market-insights.js');
+  const a = snapshot('07bdb0f1'), b = snapshot('bf37e07f');
+  const prices = {}, recipes = {};
+  for (const item of a.economy.items) {
+    const row = modes.map(mode => snapshotOffer(item, mode, a.meta.economyAt, blockedOnFlea(item)));
+    if (row.some(Boolean)) prices[item.id] = row;
+  }
+  const names = new Map([...a.economy.items, ...b.economy.items].map(i => [i.id, i.name]));
+  for (const mode of modes) recipes[mode] = compareRecipes(a.market, b.market, mode, names);
+  return { schema: 1, source: 'json.tarkov.dev', s1: a.meta, s2: b.meta, prices, recipes };
+}
+
+if (require.main === module) build().then(result => {
+  const bytes = JSON.stringify(result) + '\n';
+  if (process.argv.includes('--check')) {
+    if (fs.readFileSync(out, 'utf8') !== bytes) throw Error('历史对照索引与指定快照不一致');
+  } else fs.writeFileSync(out, bytes);
+  console.log('单品', Object.keys(result.prices).length, '字节', Buffer.byteLength(bytes));
+  for (const [i, mode] of modes.entries()) {
+    const { uses, changes } = result.recipes[mode];
+    console.log(mode, '挂单', Object.values(result.prices).filter(row => row[i]).length,
+      '配方材料', Object.keys(uses).length, '用途有差异', Object.keys(changes).length);
+  }
+}).catch(error => { console.error(error); process.exitCode = 1; });
+
+module.exports = { compareRecipes };

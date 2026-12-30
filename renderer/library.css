@@ -372,3 +372,48 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
 .library-stash-assets td, .library-stash-assets th { text-align: start; padding: 3px 8px; }
 
 .library-stash-assets [data-stack] { width: 76px; }
+
+/* 跳蚤账本与物品资料共用主题变量。窄窗口切成单列，列表自己滚动。 */
+.ledger {
+  display: grid; grid-template-columns: minmax(390px, 1fr) minmax(430px, 1.12fr);
+  align-items: start; min-height: 0; overflow: auto; gap: 12px; font-size: .95rem;
+}
+.ledger section { min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.ledger h2 { font-size: 1.12rem; }
+.ledger h3 { font-size: 1rem; margin-top: 16px; margin-bottom: 6px; }
+.ledger-row { display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center; }
+.ledger .muted, .ledger small { color: var(--muted); font-size: .86rem; }
+.ledger p, .ledger-row { margin-block-end: 8px; overflow-wrap: anywhere; }
+.ledger select { min-width: 0; max-width: 100%; }
+.ledger select[data-ledger="item"] { flex: 1 1 155px; }
+.ledger-table { max-height: 62vh; overflow: auto; margin-bottom: 8px; }
+.ledger-table table { width: 100%; font-variant-numeric: tabular-nums; }
+.ledger-table td { white-space: nowrap; }
+.ledger-table td:first-child { white-space: normal; min-width: 110px; }
+.ledger .ledger-item { white-space: normal; text-align: left; color: var(--accent); background: transparent; border: 0; padding: 0; overflow-wrap: anywhere; }
+.ledger .ledger-item:hover { text-decoration: underline; }
+.ledger small, .ledger b { display: block; }
+.ledger .ledger-soon { color: var(--yellow); }
+.ledger [aria-pressed="true"], .ledger-slots .active { border-color: var(--accent); background: var(--selected); }
+.ledger-elapsed { color: var(--muted); }
+.ledger-empty { color: var(--muted); text-align: center; padding: 22px 6px; }
+.ledger-prices, .ledger-slots { display: grid; gap: 6px; margin-block: 10px; }
+.ledger-prices { grid-template-columns: 1.65fr 1fr 1fr; }
+.ledger-slots { grid-template-columns: repeat(auto-fit, minmax(82px, 1fr)); }
+.ledger-prices > div, .ledger-slots > div {
+  padding: 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel2);
+  overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+}
+.ledger [data-estimate] { color: var(--accent); }
+.ledger-chart { color: var(--muted); font-size: .86rem; margin-top: 8px; }
+.ledger-chart svg { display: block; width: 100%; max-height: 148px; }
+.ledger-chart polyline { stroke: var(--accent); fill: none; stroke-width: 1.6; }
+.ledger-chart circle { fill: var(--accent); }
+.ledger-chart path { stroke: var(--line); fill: none; }
+.ledger details { margin-bottom: 6px; }
+.ledger summary { color: var(--accent); cursor: pointer; }
+.ledger ul { padding-inline-start: 18px; }
+@media (max-width: 900px) {
+  .ledger { grid-template-columns: minmax(0, 1fr); }
+  .ledger-table { max-height: 40vh; }
+}
