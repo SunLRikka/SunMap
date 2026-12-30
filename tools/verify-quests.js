@@ -221,6 +221,35 @@ function check(name, ok, detail) {
     const cleared = await ev(`document.querySelectorAll('#quest-list .quest-row').length`);
     check('清空搜索后列表恢复', cleared === before, `${cleared} vs ${before}`);
 
+    // 不带前置的任务勾选再取消会精确回到旧签名，不能让已修改的行跟着旧签名复活。
+    const cardToggle = await ev(`(() => {
+      const q = window.__quest;
+      const all = () => [...document.querySelectorAll('#quest-list .quest-row')];
+      const box = row => row.querySelector('.quest-check-hit input:not(:disabled)');
+      const row = all().find(r => box(r) && !box(r).checked && !q.tasksById.get(r.dataset.taskId)?.requires?.length);
+      if (!row) return null;
+      const id = row.dataset.taskId;
+      const current = () => all().find(r => r.dataset.taskId === id);
+      const matches = checked => {
+        const r = current();
+        return !!r && q.checked.has(id) === checked && box(r)?.checked === checked &&
+          r.classList.contains('checked') === checked && r.querySelector('.qbadge.mine').hidden === !checked;
+      };
+      box(row).click();
+      const accepted = matches(true);
+      current().querySelector('.quest-detail-btn').click();
+      document.querySelector('#qc-check').click();
+      const cancelled = matches(false);
+      const map = document.querySelector('#qc-map');
+      const initial = map.classList.contains('active');
+      map.click();
+      const switched = map.classList.contains('active') !== initial;
+      if (switched) map.click();
+      return { accepted, cancelled, switched, restored: matches(false) };
+    })()`);
+    check('列表勾选后从详情取消，切换本图再返回仍保持未接', cardToggle && Object.values(cardToggle).every(Boolean),
+      JSON.stringify(cardToggle));
+
     const participation = await ev(`(async () => {
       const accept = document.querySelector('#quest-list .quest-row:not(.checked) .quest-check-hit input:not(:disabled)');
       if (!accept) return null;

@@ -43,6 +43,7 @@ const has = (f) => process.argv.includes(f);
  *   manual —— 需要打包产物 / 真实鼠标 / 你自己的服务端地址，只能手动跑（runner 只列命令）
  */
 const SUITES = [
+  { id: 'app-dialog', title: '应用内确认、提示与取消', script: 'verify-app-dialog.js', kind: 'spawn', group: 'ui', port: 9548, timeoutMs: 90000 },
   { id: 'settings-discovery', title: '设置搜索、键盘导航和即时保存', script: 'verify-settings-discovery.js', kind: 'spawn', group: 'ui', port: 9491, timeoutMs: 90000 },
   { id: 'field-pipeline', title: '组队预告与战局成交日志', script: 'verify-field-pipeline.js', kind: 'spawn', group: 'ui', port: 9493, timeoutMs: 120000 },
   { id: 'field-review', title: '战局回顾与赛季候选点', script: 'verify-field-review.js', kind: 'spawn', group: 'ui', port: 9492, timeoutMs: 120000 },

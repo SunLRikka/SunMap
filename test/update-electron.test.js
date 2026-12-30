@@ -156,8 +156,8 @@ test('点击确认后处理 IPC 返回的失败，状态行不再用“已校验
   const elements = {}, notices = [], state = { update: { ready: true, latest: '3.1.1' } };
   const render = vm.runInNewContext(part + '\n({renderUpdateState, onUpdateDownloadClick})', {
     updateProgress: (await import('../renderer/common/update-progress.js')).updateProgress,
-    state, $: selector => elements[selector] ??= { dataset: {}, replaceChildren() {}, removeAttribute() {} }, confirm: () => true,
-    alert: msg => notices.push(msg), api: { applyUpdate: async () => ({ ok: false, error: 'extract-failed', state: { ...state.update, error: 'extract-failed' } }) },
+    state, $: selector => elements[selector] ??= { dataset: {}, replaceChildren() {}, removeAttribute() {} }, appDialog: { confirm: async () => true,
+      alert: msg => notices.push(msg) }, api: { applyUpdate: async () => ({ ok: false, error: 'extract-failed', state: { ...state.update, error: 'extract-failed' } }) },
   });
   await render.onUpdateDownloadClick();
   assert.match(notices[0], /解压/);
@@ -176,7 +176,7 @@ test('检查失败保留页面并可重试，取消回退不会安装', async ()
   const ui = vm.runInNewContext(part + '\n({queryVersions, onUpdateDownloadClick})', {
     updateProgress: (await import('../renderer/common/update-progress.js')).updateProgress,
     state, $: selector => elements[selector] ??= { dataset: {}, replaceChildren() {}, removeAttribute() {} },
-    confirm: msg => { prompt = msg; return false; },
+    appDialog: { confirm: async msg => { prompt = msg; return false; } },
     api: { checkUpdate: async () => {
       if (!attempts++) throw new Error('offline');
       return { current: '3.2.2', lastResult: 'no-update' };

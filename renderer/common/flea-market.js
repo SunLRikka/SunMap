@@ -3,6 +3,7 @@
 // 主进程和资料库都要处理同一批旧快照，不能只在下次抓取时纠正。
 (() => {
   const positive = n => Number.isSafeInteger(n) && n > 0;
+  const trustedSource = source => source === 'json.tarkov.dev' || source === 'json.tarkov.dev (tarkov.dev)';
   function blockedOnFlea(item) {
     if (!item || item.fleaAllowed === false) return true;
     // 弹药（如 M856）同时带 noFlea 和具体解锁等级。0 和 99 不能证明可交易。
@@ -17,7 +18,11 @@
     if (!positive(q?.last) || !positive(q.offers) || q.currency && q.currency !== 'RUB') return null;
     const age = Date.parse(fetchedAt) - Date.parse(q.scan);
     if (!(age >= 0 && age <= 48 * 3600000)) return null;
-    if (mode === 'pve' && JSON.stringify(q) === JSON.stringify(item.p.regular)) return null;
+    if (mode === 'pve' && item.p.regular) {
+      // 两个模式各自的本地历史不能让复制来的同一条报价变成独立样本。
+      const regular = item.p.regular;
+      if (['last','offers','scan','avg','low24','high24','base'].every(k => q[k] === regular[k])) return null;
+    }
     return q.last;
   }
 
@@ -67,7 +72,38 @@
     return listingOutcome(base, peak, intelligenceLevel, extraDiscount);
   }
 
-  const api = { blockedOnFlea, snapshotOffer, fleaQuote, fleaListingFee, listingOutcome, bestFleaListing };
+  // 卖给商人是可放弃的机会。只在净收入上升段反求首次追平回收价的整数挂价。
+  function vendorParity(base, vendor, intelligenceLevel = 0) {
+    if (!positive(base) || !positive(vendor)) return null;
+    let lo = vendor, hi = base;
+    if (listingOutcome(base, hi, intelligenceLevel)?.net < vendor) {
+      const peak = bestFleaListing(base, intelligenceLevel);
+      if (!peak || peak.net < vendor) return null;
+      hi = peak.price;
+    }
+    while (lo < hi) {
+      const mid = lo + Math.floor((hi-lo)/2);
+      if (listingOutcome(base, mid, intelligenceLevel)?.net >= vendor) hi = mid;
+      else lo = mid + 1;
+    }
+    return listingOutcome(base, lo, intelligenceLevel)?.net >= vendor ? lo : null;
+  }
+
+  // 历史只保留真实扫描。按扫描时间去重，同一小时内的刷新不能重复计权。
+  function priorScans(records, base, end) {
+    if (!positive(base) || !Number.isFinite(end) || !Array.isArray(records)) return [];
+    const hours = new Map();
+    for (const row of records) {
+      if (!Array.isArray(row)) continue;
+      const [at, price, previousBase] = row;
+      if (!positive(at) || !positive(price) || previousBase !== base || at >= end || end-at > 7 * 86400000) continue;
+      const slot = Math.floor(at / 3600000);
+      if (!hours.has(slot) || at > hours.get(slot)[0]) hours.set(slot, [at, price, base]);
+    }
+    return [...hours.values()].sort((a,b) => a[0]-b[0]).slice(-24);
+  }
+
+  const api = { blockedOnFlea, trustedSource, snapshotOffer, fleaQuote, fleaListingFee, listingOutcome, bestFleaListing, vendorParity, priorScans };
   if (typeof module !== 'undefined') module.exports = api;
   else globalThis.AquaFleaMarket = api;
 })();

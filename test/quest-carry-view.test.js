@@ -136,6 +136,29 @@ test('房间同步只在可见任务、顺序和本机筛选相同的情况下�
   }
 });
 
+test('列表筛选仅复用同一批次的任务行，切图、更新进度和房间同步均丢弃旧行', async () => {
+  const { questFilterRows, questListRenderSignature } = await import('../renderer/common/quest-render-state.js');
+  const task = { id: 'same' }, duplicate = { ...task };
+  const done = new Set(), skipped = new Set();
+  const signature = (room = 'alone') => questListRenderSignature(['map', room], [], done, skipped);
+  const prior = { rowSignature: signature(), rows: new Map([[task, 'first'], [duplicate, 'second']]),
+    dump: {}, guides: {}, detail: {} };
+  const next = { ...prior, localSignature: 'different filter' };
+  const reused = questFilterRows(prior, next, true);
+  assert.equal(reused.get(task), 'first');
+  assert.equal(reused.get(duplicate), 'second');
+  assert.equal(questFilterRows(prior, next, false).size, 0);
+  assert.equal(questFilterRows(null, next, true).size, 0);
+  for (const change of [{ dump: {} }, { guides: {} }, { detail: {} }, { rowSignature: signature('new peer') }]) {
+    assert.equal(questFilterRows(prior, { ...next, ...change }, true).size, 0);
+  }
+  for (const changed of [done, skipped]) {
+    changed.add('objective');
+    assert.equal(questFilterRows(prior, { ...next, rowSignature: signature() }, true).size, 0);
+    changed.clear();
+  }
+});
+
 test('按任务汇总 MS2000 用量，跳蚤只显示一次购买门槛', async () => {
   const {mapBringList} = await import('../renderer/common/quest-filter.js');
   const {carryTaskLabel, carryFleaLabel, carryDetailGroups} = await import('../renderer/common/quest-carry-view.js');

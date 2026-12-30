@@ -21,7 +21,7 @@ export function bindAppearance(root, theme, size, save) {
     try { await save(patch); }
     catch (error) {
       if (current === pending) sync(previous);
-      alert(error.message);
+      appDialog.alert(error.message);
     }
   }
   theme.addEventListener('change', () => change({ libraryTheme: theme.value }));

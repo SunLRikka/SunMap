@@ -339,7 +339,11 @@
     roi.addEventListener('change', () => { clearPreview(); report('范围已更改，请重新识别。'); });
     async function apply(mixed = false) {
       if (!canApply || busy || result.mode !== getMode()) return;
-      if (!cards.some(card => card.checked.checked && Number(card.input.value)) && !root.confirm('清单为空，确认清空当前模式的全部记录库存？')) return false;
+      if (!cards.some(card => card.checked.checked && Number(card.input.value))) {
+        const preview = result;
+        if (!await root.appDialog.confirm('清单为空，确认清空当前模式的全部记录库存？') ||
+            busy || !canApply || result !== preview || result.mode !== getMode()) return false;
+      }
       busy = true; updateButtons();
       const { mode } = result;
       const selected = cards.filter(card => card.checked.checked)

@@ -6,14 +6,15 @@ const positive = n => Number.isSafeInteger(n) && n > 0;
 export const currencies = { RUB: '₽', EUR: '€', USD: '$' };
 export const timeSlot = at => Math.floor(new Date(at).getHours() / 4);
 
-export const snapshotOffer = (flea.default || globalThis.AquaFleaMarket).snapshotOffer;
+const { trustedSource, snapshotOffer } = flea.default || globalThis.AquaFleaMarket;
+export { snapshotOffer };
 
 export function seasonComparison({ item, mode, baseline, economy, blocked, currency }) {
   if (baseline?.schema !== 1 || !['regular','pve'].includes(mode)) return null;
   const before = baseline.prices?.[item.id]?.[mode === 'regular' ? 0 : 1];
   const after = snapshotOffer(item, mode, economy?.fetchedAt, blocked);
   const comparable = currency === 'RUB' && positive(before) && after &&
-    economy.source?.startsWith('json.tarkov.dev') && Date.parse(economy.fetchedAt) >= Date.parse(baseline.s2?.economyAt);
+    trustedSource(economy.source) && Date.parse(economy.fetchedAt) >= Date.parse(baseline.s2?.economyAt);
   const recipes = baseline.recipes?.[mode];
   return {
     before: currency === 'RUB' && positive(before) ? before : null,
@@ -59,7 +60,7 @@ export function checkMarketHistory(current) {
   const errors = [];
   const recent = [...current].sort((a, b) => b.at - a.at);
   for (const row of recent.slice(0, 30)) {
-    const past = recent.filter(s => s.at < row.at);
+    const past = recent.filter(s => Math.floor(s.at/1000) < Math.floor(row.at/1000));
     if (past.length < 3) break;
     const same = past.filter(s => timeSlot(s.at) === timeSlot(row.at));
     const center = distribution(same.length >= 3 ? same : past).median;
@@ -85,8 +86,9 @@ export function estimateMarket({ item, sales, mode, currency, now, slot, blocked
   const sample = sameTime ? bySlot[slot] : distribution(current);
   const result = { last, history, quoteAt, fresh, s1, s2, current, bySlot, sameTime, sample, prediction: null };
   if (blocked || offers === 0) return result;
-  const anchor = fresh && currency === 'RUB' && mode !== 'pvps' && (!q.currency || q.currency === currency) &&
-    positive(offers ?? q.offers) && !(mode === 'pve' && JSON.stringify(q) === JSON.stringify(item.p?.regular)) ? last : null;
+  // 个人账本与资料库使用同一套挂单筛选。用户刷新次数和图表历史不能使跨模式回填价变可信。
+  const anchor = fresh && currency === 'RUB' && positive(offers ?? q.offers) &&
+    snapshotOffer(item, mode, fetchedAt ?? new Date(now).toISOString(), blocked) ? last : null;
   if (sample.count >= 3) {
     // 挂单不能当成已成交，仅用它校正近期个人价位；限幅避免单个异常低价拖偏整组。
     const adjustment = anchor ? Math.max(-.1, Math.min(.1, (anchor / sample.median - 1) / 4)) : 0;

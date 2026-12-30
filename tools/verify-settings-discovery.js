@@ -20,7 +20,8 @@ async function run() {
     app = result.app;
     const ev = expr => evaluate(result.target.webSocketDebuggerUrl, expr);
     const ready = expr => waitFor(async () => (await ev(expr)) === true, 12000);
-    assert.ok(await ready('!!window.__settings'));
+    // __settings 在模块求值时即存在。等待 init 读完配置并绑定工具栏，避免冷启动漏掉首次点击。
+    assert.ok(await ready("!!window.__settings && !!document.querySelector('#map-select option')"));
     await ev(`window.el = s => document.querySelector(s);
       window.findSetting = text => {
         const box = el('#settings-search');

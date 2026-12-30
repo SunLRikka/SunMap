@@ -471,15 +471,19 @@ async function ensureDump(key) {
   if (state.data[key]) return state.data[key];
   if (state.loadErr[key]) return null;
   if (!state.loading[key]) {
-    state.loading[key] = (async function () {
+    // 刷新期间可能还在读取上一版。旧请求的结果、报错和 finally 都不能覆盖新请求。
+    const request = Promise.resolve().then(async function () {
       const meta = DUMPS[key];
       try {
         const res = await fetch('app://data/' + meta.file);
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const dump = await res.json();
+        if (state.loading[key] !== request) return;
         if (key === 'economy') {
           storyItemsPromise ||= globalThis.SunMapStoryItems.loadStoryItems(async file => (await fetch('app://data/' + file)).json());
-          storyItems = await storyItemsPromise;
+          const items = await storyItemsPromise;
+          if (state.loading[key] !== request) return;
+          storyItems = items;
           // 只扩充物品页的候选集，避免无行情的剧情物品混入仪式圈、配方和仓库估价。
           for (const item of storyItems.values()) {
             item.search = '剧情所需 ' + item.storyUses.map(use => use.name + ' ' + use.title).join(' ');
@@ -489,12 +493,13 @@ async function ensureDump(key) {
         }
         state.data[key] = dump;
       } catch (e) {
+        if (state.loading[key] !== request) return;
         // 只记警告 + 占位，不抛：某个数据缺失不应该让整个资料库不可用
         console.warn('[资料库] 数据缺失 ' + meta.file, e);
         state.loadErr[key] = e;
         state.data[key] = null;
       } finally {
-        state.loading[key] = null;
+        if (state.loading[key] === request) state.loading[key] = null;
       }
       // economy 到货后补跳：主进程发 library:goto 时数据往往还没解析完
       if (key === 'economy' && pendingGoto) {
@@ -502,7 +507,8 @@ async function ensureDump(key) {
         pendingGoto = null;
         applyGoto(g);
       }
-    })();
+    });
+    state.loading[key] = request;
   }
   await state.loading[key];
   return state.data[key] || null;
@@ -519,6 +525,8 @@ let storyItemsPromise, storyItems = new Map(), storyExtras = [];
  * 列表会按选中项重画详情。旧的解读请求不能写进刷新后的行情卡。
  */
 function invalidatePriceDumps() {
+  listPages.clear();
+  state.loading.economy = state.loading.market = null;
   state.data.economy = null;
   state.data.market = null;
   state.loadErr.economy = null;
@@ -588,7 +596,7 @@ function showDetail(html) {
   d.innerHTML = '<div class="detail-head"><span>详情</span>' +
     '<button type="button" class="detail-close" data-act="close-detail" title="收起详情（Esc）">×</button></div>' +
     '<div class="detail-body">' + html + '</div>';
-  d.scrollTop = 0;
+  // 真正的滚动容器是刚重建的 .detail-body。给外壳写 scrollTop 会强制整张表同步排版。
   wireImages(d);
   updatePriceReason();
   const box = d.querySelector('.market-fee');
@@ -891,6 +899,37 @@ function onSortClick(tabId, key, defaultDir) {
   render();
 }
 
+// 每个行情页只保留最近一页的列表节点。切走后节点脱离文档，返回时复用事件绑定；
+// 详情、报价说明和钥匙用途仍按当前选中项重新取，避免把旧异步结果带回来。
+const listPages = new Map();
+function listInputs(tab) {
+  const { data, mode, q, filters, pages, sorts } = state;
+  const sort = sorts[tab];
+  const inputs = [data.economy, mode, q, pages[tab], sort?.key, sort?.dir, state.communityNames, state.nameSchemes];
+  if (tab === 'items') inputs.push(filters.category);
+  if (tab === 'ammo') inputs.push(filters.caliber);
+  if (tab === 'gear') inputs.push(filters.gearType);
+  if (tab === 'keys') inputs.push(state.keyMaps);
+  if (OFFER_TABS.includes(tab)) inputs.push(data.market, data.quests, data.cashUnlocks,
+    state.playerContexts.get(mode), state.onlyUnlocked, state.onlyFleaMaterials, filters.station, filters.trader);
+  return inputs;
+}
+
+function restoreList(tab) {
+  const page = listPages.get(tab);
+  if (!page || !listInputs(tab).every((value, i) => value === page.inputs[i])) return false;
+  const host = $('#list-host');
+  if (host.firstChild !== page.nodes[0]) host.replaceChildren(...page.nodes);
+  host.querySelector('tr.selected')?.classList.remove('selected');
+  const id = state.sel[tab];
+  if (id && PRICE_TABS.includes(tab)) {
+    const i = page.ids.indexOf(id);
+    if (i >= 0) host.querySelector('tr[data-idx="' + i + '"]')?.classList.add('selected');
+    ({ items: showItemDetail, ammo: showAmmoDetail, gear: showGearDetail, keys: showKeyDetail })[tab](id);
+  } else hideDetail();
+  return true;
+}
+
 // 一次渲染 = 工具条 + 汇总 + 表格 + 分页；排序/分页/选行都在这里接事件
 function renderList(cfg) {
   const host = $('#list-host');
@@ -951,6 +990,11 @@ function renderList(cfg) {
   if (next) next.addEventListener('click', function () { if (page < pages) { state.pages[tabId] = page + 1; render(); } });
   if (cfg.wire) cfg.wire(host);
   wireImages(host);
+  if (PRICE_TABS.includes(tabId) || OFFER_TABS.includes(tabId)) {
+    listPages.set(tabId, { inputs: listInputs(tabId), nodes: [...host.childNodes], ids: slice.map(cfg.keyOf) });
+    // 控件先变值，异步重画可能被另一次切页取消。这份列表不能再按旧筛选恢复。
+    host.querySelector('.list-tools')?.addEventListener('change', () => listPages.delete(tabId), true);
+  }
 }
 
 /* ===========================================================================
@@ -991,7 +1035,7 @@ function handbookCategoryOptions() {
     // handbook 分类里有重名（两个"背包"），加父分类名区分
     opts.push({ value: c.id, label: parent && parent !== c.name ? parent + ' / ' + c.name : c.name });
   }
-  opts.sort(function (a, b) { return a.label.localeCompare(b.label, 'zh-Hans-CN'); });
+  opts.sort((a, b) => ZH_COLLATOR.compare(a.label, b.label));
   return opts;
 }
 
@@ -1122,7 +1166,7 @@ function ammoCaliberOptions(all) {
   for (const a of all) if (a.caliber) set[a.caliber] = 1;
   const arr = [];
   for (const c of Object.keys(set)) arr.push({ value: c, label: caliberLabel(c) });
-  arr.sort(function (a, b) { return a.label.localeCompare(b.label, 'zh-Hans-CN'); });
+  arr.sort((a, b) => ZH_COLLATOR.compare(a.label, b.label));
   return arr;
 }
 
@@ -1915,7 +1959,7 @@ function renderCraft() {
     { key: 'perHour', label: '每小时利润', sortDir: 'desc', align: 'num', value: function (r) { return r.perHour; }, cell: function (r) { return '<span class="chg ' + (r.perHour >= 0 ? 'up' : 'down') + '">' + rub(r.perHour) + '</span>'; } },
   ];
   const stationOpts = Object.keys(stationSet).map(function (id) { return { value: id, label: stationLabel(id) }; });
-  stationOpts.sort(function (a, b) { return a.label.localeCompare(b.label, 'zh-Hans-CN'); });
+  stationOpts.sort((a, b) => ZH_COLLATOR.compare(a.label, b.label));
   const tools = '<label>设施 ' + selectHtml('f-station', stationOpts, stationFilter, '全部设施') + '</label>' +
     materialTools() + offerTools();
   renderList({
@@ -1984,7 +2028,7 @@ function renderBarter() {
     { key: 'profit', label: '利润', sortDir: 'desc', align: 'num', value: function (r) { return r.profit; }, cell: function (r) { return '<span class="chg ' + (r.profit >= 0 ? 'up' : 'down') + '">' + rub(r.profit) + '</span>'; } },
   ];
   const traderOpts = Object.keys(traderSet).map(function (id) { return { value: id, label: traderName(id) }; });
-  traderOpts.sort(function (a, b) { return a.label.localeCompare(b.label, 'zh-Hans-CN'); });
+  traderOpts.sort((a, b) => ZH_COLLATOR.compare(a.label, b.label));
   const tools = '<label>商人 ' + selectHtml('f-trader', traderOpts, traderFilter, '全部商人') + '</label>' +
     materialTools() + offerTools();
   renderList({
@@ -2878,8 +2922,8 @@ function wireChrome() {
     if (act === 'map-detail') {
       e.preventDefault();
       api.openLibraryMapDetail({ kind: el.dataset.kind, id: el.dataset.id, mapId: el.dataset.map })
-        .then(ok => { if (!ok) alert('无法打开主地图上的详情'); })
-        .catch(error => alert(error.message));
+        .then(ok => { if (!ok) appDialog.alert('无法打开主地图上的详情'); })
+        .catch(error => appDialog.alert(error.message));
       return;
     }
     if (act === 'close-detail') hideDetail();
@@ -3039,7 +3083,7 @@ async function render() {
         state.offerContext = context ? unlockContext(context, hideoutModules()) : null;
       }
     }
-    renderTab(tab);
+    if (!restoreList(tab.id)) renderTab(tab);
   } catch (e) {
     if (seq !== renderSeq) return;
     console.error('[资料库] 页签渲染失败', e);

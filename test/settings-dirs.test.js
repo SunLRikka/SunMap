@@ -44,7 +44,7 @@ test('接线：目录按钮 -> preload -> 主进程（只选目录 / 只开已�
   assert.ok(/async function pickDirInto[\s\S]{0,900}?applyControlNow\(inputSel\)/.test(js), '选完目录要立刻生效');
   assert.ok(!/async function pickDirInto[\s\S]{0,900}?api\.setConfig/.test(js),
     '目录生效统一走 applyControlNow（别在按钮里自己拼配置，绕过节流与视图同步）');
-  assert.ok(js.includes('if (res && res.error) alert(res.error)'), '失败要说出来，别静默');
+  assert.ok(js.includes('if (res && res.error) appDialog.alert(res.error)'), '失败要说出来，别静默');
 
   const pre = read('preload.js');
   assert.ok(pre.includes("ipcRenderer.invoke('util:pick-folder'"), '缺少 pickFolder');

@@ -201,9 +201,11 @@ async function run() {
     await ev("el('#atlas-cache').closest('details').open=true");
     await ready("el('[data-atlas=streets]')?.textContent.includes('已缓存')");
     try {
-      await ev("window.originalConfirm=window.confirm;window.confirm=()=>true;el('[data-atlas=streets] button:last-child').click()");
+      await ev("el('[data-atlas=streets] button:last-child').click()");
+      await ev("el('#app-dialog [data-action=accept]').click()");
       await ready("el('[data-atlas=streets]')?.textContent.includes('未缓存') && !el('#atlas-clear').disabled");
       await ev("repairAtlas().then(()=>el('#atlas-clear').click())");
+      await ev("el('#app-dialog [data-action=accept]').click()");
       await ready("!el('#atlas-clear').disabled");
       assert.ok(await ev(`(async()=>{
         const db=await new Promise(resolve=>{const req=indexedDB.open('sunmap-atlas');req.onsuccess=()=>resolve(req.result)});
@@ -212,7 +214,7 @@ async function run() {
         return keys.some(k=>k.startsWith('images/')) && !keys.some(k=>k.startsWith('mesh/') || k.startsWith('ground/') || k.startsWith('data/geometry-quality/'));
       })()`));
     } finally {
-      await ev("window.confirm=window.originalConfirm;delete window.originalConfirm;el('#atlas-cache').closest('details').open=false");
+      await ev("el('#atlas-cache').closest('details').open=false");
     }
     console.log('PASS 单图与全部清理保留卫星图');
     await ready("!!el('.map-marker[data-group=fieldHoliday]')");

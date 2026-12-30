@@ -6998,6 +6998,7 @@ function openStash({ id, q } = {}) {
   if (!stashWin || stashWin.isDestroyed()) {
     const { width, height } = screen.getPrimaryDisplay().workArea;
     const win = stashWin = new BrowserWindow({
+      ...(process.platform === 'win32' ? { titleBarStyle: 'hidden', titleBarOverlay: libraryTitleBarOverlay('dark') } : {}),
       title: '仓库 · 林瞳阳地图', backgroundColor: '#10161c', show: false, autoHideMenuBar: true,
       width: Math.min(width, 1240), height: Math.min(height, 860),
       minWidth: Math.min(width, 810), minHeight: Math.min(height, 560),
@@ -9038,18 +9039,24 @@ function setupIpc() {
   });
   ipcMain.handle('input-health:check', () => checkGameInputHealth());
   ipcMain.handle('input-health:scan', () => detectGameDirs());
-  ipcMain.handle('screenshots:experimental', async (_event, enabled) => {
+  let screenshotRequest = 0;
+  ipcMain.handle('screenshots:experimental', async (event, enabled) => {
+    const frame = event.senderFrame;
+    if (event.sender !== mainWin?.webContents || frame !== event.sender.mainFrame ||
+        frame?.url !== 'app://renderer/map.html') return false;
+    const request = ++screenshotRequest;
     if (enabled !== true) {
       settings.experimentalScreenshot = false;
     } else if (process.platform === 'win32') {
       if (!screenshotKey(settings.gameScreenshotKey)) return false;
       if (!settings.experimentalScreenshotConsent) {
-        const warning = await dialog.showMessageBox(mainWin, {
-          type: 'warning', title: '实验性自动截图', message: '启用实验性自动截图？',
-          detail: '通过模拟按键触发游戏自带截图，可能造成瞬间微卡顿，理论上存在极低概率触发反作弊警告。更推荐将游戏截图键改为鼠标侧键，或在游戏规则允许时使用外设硬件宏。',
-          buttons: ['取消', '启用'], defaultId: 0, cancelId: 0,
-        });
-        if (warning.response !== 1 || !screenshotKey(settings.gameScreenshotKey)) return false;
+        // 主进程只接受当前主窗口这一次明确同意，等待期间关闭开关或换键均作废。
+        const key = settings.gameScreenshotKey;
+        const warning = '通过模拟按键触发游戏自带截图，可能造成瞬间微卡顿，理论上存在极低概率触发反作弊警告。更推荐将游戏截图键改为鼠标侧键，或在游戏规则允许时使用外设硬件宏。';
+        const approved = await frame.executeJavaScript(`window.appDialog.confirm(${JSON.stringify(warning)},
+          { title: '启用实验性自动截图？', accept: '启用' })`).catch(() => false);
+        if (approved !== true || request !== screenshotRequest || frame !== mainWin?.webContents.mainFrame ||
+            key !== settings.gameScreenshotKey || !screenshotKey(key)) return false;
         settings.experimentalScreenshotConsent = true;
       }
       settings.experimentalScreenshot = true;

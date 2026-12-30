@@ -20,6 +20,13 @@ export function canReuseQuestRows(prior, next) {
     next.filtered.every((task, index) => task === prior.filtered[index]);
 }
 
+// 只在连续切换列表筛选时复用同一份任务快照的行。以任务对象为键，同 ID 补录不会共用节点。
+export function questFilterRows(prior, next, filterOnly) {
+  if (filterOnly && prior?.rows && prior.rowSignature === next.rowSignature &&
+      prior.dump === next.dump && prior.guides === next.guides && prior.detail === next.detail) return prior.rows;
+  return new Map();
+}
+
 // 进度保存后整张列表可能因筛选而重建。只恢复原先打开的组，不能把另一任务的同名地图一起展开。
 export function rememberObjectiveGroups(list) {
   const key = group => JSON.stringify([group.closest('.quest-objectives').dataset.taskId,

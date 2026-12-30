@@ -1,7 +1,7 @@
 'use strict';
 
 // 在后台线程里按模式建索引。估计目标物品时始终留出自己的当前挂单，避免用答案预测答案。
-const { blockedOnFlea, snapshotOffer, listingOutcome, bestFleaListing } = require('../renderer/common/flea-market');
+const { blockedOnFlea, trustedSource, snapshotOffer, listingOutcome, bestFleaListing, vendorParity, priorScans } = require('../renderer/common/flea-market');
 const { traderName } = require('../renderer/common/display-names');
 const positive = n => Number.isSafeInteger(n) && n > 0;
 const rub = n => Math.round(n).toLocaleString('zh-CN') + ' ₽';
@@ -51,11 +51,12 @@ function buildPriceModel({economy, market, requirements, baseline}, mode) {
     const s = items.get(id)?.short;
     return s && /[\u3400-\u9fff]/.test(s) ? s : name(id);
   };
-  const sourceOK = economy.source?.startsWith('json.tarkov.dev');
-  const historic = baseline?.schema === 1 && baseline.source === 'json.tarkov.dev' && mode !== 'pvps'
+  const sourceOK = trustedSource(economy.source);
+  const rubles = sourceOK && ['regular','pve'].includes(mode);
+  const historic = rubles && baseline?.schema === 1 && baseline.source === 'json.tarkov.dev'
     && Date.parse(economy.fetchedAt) >= Date.parse(baseline.s2?.economyAt);
   const current = recipeGroups(currentRecipes(market, mode));
-  const comparable = historic && Array.isArray(baseline.inputs?.[mode]) &&
+  const comparable = historic && trustedSource(market?.source) && Array.isArray(baseline.inputs?.[mode]) &&
     Date.parse(market?.fetchedAt) >= Date.parse(baseline.s2?.marketAt) &&
     ['barters','crafts'].every(k => market?.[k]?.some(r => r.mode === mode));
   const prior = recipeGroups(comparable ? baseline.inputs[mode] : []);
@@ -64,7 +65,7 @@ function buildPriceModel({economy, market, requirements, baseline}, mode) {
     const id = item.id, p = item.p?.[mode];
     const q = sourceOK && snapshotOffer(item,mode,economy.fetchedAt) ? p : null;
     const old = historic && baseline.prices?.[id]?.[mode === 'regular' ? 0 : 1];
-    const sell = Math.max(0, ...(p?.sell || []).map(r => positive(r.p) ? r.p : 0));
+    const sell = Math.max(0, ...(p?.sell || []).map(r => positive(r.p) && (!r.currency || r.currency === 'RUB') ? r.p : 0));
     const tasks = requirements?.modes?.[mode]?.[id] || [];
     rows.set(id, { id, item, q, old:positive(old) ? old : null, sell,
       buy:(p?.buy || []).some(r => positive(r.p)), actions:[], trade:0, craft:0, supply:0,
@@ -101,6 +102,15 @@ function buildPriceModel({economy, market, requirements, baseline}, mode) {
     if (r.q) pool.push(r);
   }
 
+  // 比较跨季整体变化时，排除基准价改变、配方改变、买卖稀疏的交换物。仅用于解释行情。
+  const basket = comparable ? pool.filter(r => r.old && positive(r.q.base) && r.q.offers >= 5 &&
+    r.item.types?.includes('barter') && baseline.basket?.[mode]?.[r.id] === r.q.base &&
+    !baseline.recipes?.[mode]?.changes?.[r.id] && !r.actions.some(a => a.change)) : [];
+  function marketIndex(excludeId) {
+    const ratios = basket.filter(r => r.id !== excludeId).map(r => r.q.last/r.old);
+    return ratios.length < 20 ? null : { count:ratios.length, ratio:quantile(ratios,.5) };
+  }
+
   // 同一报价单里一并增加或减少的材料，往往承受相近的需求变化。不能混入另一种替代配方。
   function companions(row, action) {
     // 需求分散在十几种兑换时，最大的一张单不能代表整件物品。
@@ -120,7 +130,8 @@ function buildPriceModel({economy, market, requirements, baseline}, mode) {
   }
 
   function baselineFor(row) {
-    if (mode === 'pvps' || blockedOnFlea(row.item) || !sourceOK) return null;
+    const p = row.item.p?.[mode];
+    if (!rubles || blockedOnFlea(row.item) || p?.currency && p.currency !== 'RUB') return null;
     const links = companions(row, row.actions[0]);
     const linked = links.length >= 2;
     const useHistory = !!row.old;
@@ -152,18 +163,27 @@ function buildPriceModel({economy, market, requirements, baseline}, mode) {
       const q = p.q;
       return (positive(q.low24) && positive(q.high24) && q.low24 <= q.high24 ? q[side] : q.last) * scale(p);
     });
-    const mid = Math.round(quantile(values,.5));
+    const peerMid = Math.round(quantile(values,.5));
+    // 同单材料的结构性变动优先。其他商品在对数价格上给同类与近期历史各一半权重。
+    // 截止时间不能由本品现价决定，剔除本次及未来扫描，图表的 updated 时间无效。
+    const end = Date.parse(p?.scan);
+    const scans = !linked && end <= Date.parse(economy.fetchedAt) && end >= Date.parse(economy.fetchedAt)-48*3600000
+      ? priorScans([historic && baseline.history?.[mode]?.[row.id], ...(Array.isArray(p.scanHistory) ? p.scanHistory : [])], p.base, end)
+      : [];
+    const recent = scans.length ? quantile(scans.map(s => s[1]),.5) : null;
+    const mid = recent ? Math.round(Math.sqrt(peerMid * recent)) : peerMid;
     const low = Math.max(1,Math.round(Math.min(quantile(values,.25),quantile(band('low24'),.25))));
     const high = Math.round(Math.max(quantile(values,.75),quantile(band('high24'),.75)));
-    if (!positive(mid) || !positive(high)) return null;
+    if (!positive(peerMid) || !positive(mid) || !positive(high)) return null;
     const note = linked ? (peers.length < 5 ? '样本较少，' : '') + '同一方案用量同向变化的材料 ' + peers.map(p => short(p.id) + ' ' + percent(p.q.last/p.old)).join('、')
       : '同类 ' + peers.length + ' 件，按消耗量、供给渠道、回收价' +
         (row.premium == null ? '匹配' : '和历史挂价相对基准价的倍数匹配');
-    return {low,mid,high,currency:'RUB', note, peers:peers.length, linked,
+    return {low:Math.min(low,mid),mid,high:Math.max(high,mid),peerMid,recent,scans:scans.length,currency:'RUB', note, peers:peers.length, linked,
       basis: (useHistory ? 'S1 挂单 × 参照品跨季价格比中位数' : '回收价 × 参照品挂单与回收价比值中位数') +
+        (recent ? '，得 ' + rub(peerMid) + '。再与近 7 天 ' + scans.length + ' 次历史扫描的中位价 ' + rub(recent) + ' 取几何平均' : '') +
         '。区间参考中间一半样本与 24 小时波动，未用本品当前价。'};
   }
-  return {rows, baselineFor, name, short, comparable, mode, economy, market, baseline};
+  return {rows, baselineFor, marketIndex, name, short, comparable, mode, economy, market, baseline};
 }
 
 function describePrice(model, itemId, community = true, intelligence = 0) {
@@ -208,7 +228,11 @@ function describePrice(model, itemId, community = true, intelligence = 0) {
   else return null;
   const rate = intelligence >= 3 ? 3 : 0;
   const listing = row.q && listingOutcome(row.q.base,row.q.last,rate);
-  if (listing && listing.fee >= listing.price*.25) {
+  const parity = listing && vendorParity(row.q.base,row.sell,rate);
+  const advantage = listing && row.sell ? listing.net - row.sell : null;
+  const vendor = parity ? { parity, sell:row.sell, net:listing.net, difference:advantage, level:rate } : null;
+  const highFee = listing && listing.fee >= listing.price*.25;
+  if (highFee) {
     const peak = bestFleaListing(row.q.base,rate);
     const discount = rate ? '情报中心 3 级减免 30%' : '无情报中心减免';
     if (peak) {
@@ -223,13 +247,25 @@ function describePrice(model, itemId, community = true, intelligence = 0) {
         '，到手 ' + rub(listing.net) + '。', '约挂 ' + rub(peak.price) + ' 时单件到手最高 ' + rub(peak.net) +
         '，再涨价反而少赚。按中文 Wiki 公式估算，' + discount + '，未计管理技能。');
     }
+  } else if (advantage < 0 && !top?.change) {
+    summary = '按最低挂价成交，卖商人多得 ' + rub(-advantage);
   }
   if (row.direct) add('可购买交付 ' + row.direct + ' 件，包括「' + row.tasks[0].name + '」。不计战局中找到的要求。');
   if (row.facilities) add('藏身处累计消耗 ' + row.facilities + ' 件，不含限定战局获取的材料。');
-  if (row.sell) add('商人最高回收 ' + rub(row.sell) + '，实际取决于解锁情况。');
+  if (vendor) {
+    const best = row.q.sell.find(r => r.p === row.sell && (!r.currency || r.currency === 'RUB'));
+    const buyer = traderName(best.t,economy.traders?.[best.t]?.name || '商人',community);
+    const net = highFee ? '' : '基准价 ' + rub(row.q.base) + '，挂 ' + rub(listing.price) + ' 扣费 ' +
+      rub(listing.fee) + '，到手 ' + rub(listing.net) + '（' + (rate ? '已计情报中心 3 级减免' : '未计减免') + '）。';
+    add(net + buyer + '回收 ' + rub(row.sell) + '，需满足解锁和品相要求。');
+  } else if (row.sell && mode !== 'pvps') add('商人最高回收 ' + rub(row.sell) + '，实际取决于解锁情况。');
   if (estimate) add(estimate.note + '。');
   if (row.q && row.old) add('最低挂单　S1 ' + rub(row.old) + ' → 当前 ' + rub(row.q.last) +
     '（' + percent(row.q.last/row.old) + '）。两次快照不能单独证明涨跌原因。');
+  const index = row.q && row.old && model.marketIndex(itemId);
+  if (index) add('以 S1 为 100，其他 ' + index.count + ' 种基准价和配方用量未变的交换物挂价指数为 ' +
+    (index.ratio*100).toFixed(1) + '。本品相对这组物品' + (row.q.last/row.old >= index.ratio ? '走强 ' : '走弱 ') +
+    (Math.abs(row.q.last/row.old/index.ratio-1)*100).toFixed(1) + '%。');
   if (mode === 'pvps') add('赛季服缺少 S1 兑换表和可比的欧元报价，只列本期用途。');
   else if (!estimate) add(blockedOnFlea(row.item) ? '不可在跳蚤市场交易。' : '同模式可比样本不足，暂不估价。');
   const dates = [...new Set([row.old || top?.change ? day(baseline?.s1?.marketAt) : null,day(market?.fetchedAt),day(economy.fetchedAt)].filter(Boolean))];
@@ -245,7 +281,7 @@ function describePrice(model, itemId, community = true, intelligence = 0) {
       }
     }
   }
-  return {summary,details,caution:cautions.join(' · '),low:estimate?.low ?? null,mid:estimate?.mid ?? null,high:estimate?.high ?? null,
+  return {summary,details,vendor,caution:cautions.join(' · '),low:estimate?.low ?? null,mid:estimate?.mid ?? null,high:estimate?.high ?? null,
     currency:estimate?.currency ?? null, date:dates.join(' / '),basis:estimate?.basis || '资料库快照'};
 }
 

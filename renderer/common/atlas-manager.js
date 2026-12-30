@@ -59,7 +59,7 @@ export function atlasManager(view, maps, warn, enter) {
   }
   async function remove(id) {
     if(busy()) return;
-    if(!window.confirm('清理'+(id?title(id):'全部地图')+'的 3D 缓存？保留卫星图与个人微调。')) return;
+    if(!await appDialog.confirm('清理'+(id?title(id):'全部地图')+'的 3D 缓存？保留卫星图与个人微调。') || busy()) return;
     clearing=true; switching++; revision++;
     paint();
     try {

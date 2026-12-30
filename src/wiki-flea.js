@@ -1,5 +1,6 @@
 'use strict';
 
+const { snapshotOffer, trustedSource, priorScans } = require('../renderer/common/flea-market');
 const MODES = { regular: 'pvp', pve: 'pve', pvps: 'season' };
 const price = n => Number.isSafeInteger(n) && n > 0;
 
@@ -41,14 +42,35 @@ function parseWikiFlea(html, mode) {
   return Object.keys(result).length ? result : null;
 }
 
-async function syncWikiFlea(items, previous, { mode, ids, fetchPage = fetch, now = Date.now(), wait = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
-  const old = new Map(previous.map(item => [item.id, item.p]));
+function carryScans(current, oldItem, mode, previousAt, fetchedAt) {
+  if (mode === 'pvps') return;
+  const end = Date.parse(current.scan);
+  const prior = oldItem.p[mode];
+  const scan = Date.parse(prior.scan);
+  if (!(scan <= Date.parse(previousAt) && scan <= end && end <= fetchedAt) || prior.base !== current.base) return;
+  // 图表 samples 可用资料更新时间，滚动估值只能用真实扫描。无挂单时保留已验证的更早记录。
+  const records = Array.isArray(prior.scanHistory)
+    ? prior.scanHistory.filter(row => Array.isArray(row) && row[0] < scan) : [];
+  const last = snapshotOffer(oldItem, mode, previousAt);
+  if (last) records.push([scan, last, prior.base]);
+  const history = priorScans(records, current.base, end);
+  if (history.length) current.scanHistory = history;
+}
+
+async function syncWikiFlea(items, previous, { mode, ids, fetchedAt, fetchPage = fetch, now = Date.now(), wait = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
+  const oldItems = Array.isArray(previous) ? previous : previous?.items;
+  const old = new Map(Array.isArray(oldItems) ? oldItems.filter(item => item?.id).map(item => [item.id, item]) : []);
+  const at = Date.parse(fetchedAt);
+  const trusted = trustedSource(previous?.source) &&
+    Date.parse(previous.fetchedAt) <= at;
   for (const item of items) {
+    const oldItem = old.get(item.id);
     for (const key of Object.keys(MODES)) {
-      const previousPrice = old.get(item.id)?.[key];
+      const previousPrice = oldItem?.p?.[key];
       const current = item.p[key];
       // 常规刷新不请求 Wiki。仅保留真实的旧快照，近期每 3 小时一个点，前六天每天一个点。
       if (current && previousPrice) {
+        if (trusted) carryScans(current, oldItem, key, previous.fetchedAt, at);
         const end = Date.parse(current.updated || current.scan);
         const prior = Date.parse(previousPrice.updated || previousPrice.scan);
         const samples = new Map();

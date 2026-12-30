@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { buildPriceModel, describePrice, recipeGroups } = require('../src/price-model');
 const { createPriceInsights } = require('../src/price-insight');
-const { bestFleaListing, listingOutcome, fleaListingFee } = require('../renderer/common/flea-market');
+const { bestFleaListing, listingOutcome, fleaListingFee, vendorParity, priorScans } = require('../renderer/common/flea-market');
 
 const data = {
   economy:require('../data/economy-dump.json'), market:require('../data/market-dump.json'),
@@ -78,6 +78,55 @@ test('手续费峰值可由邻近价逐一核验，四舍五入一次，拒绝�
   assert.equal(bestFleaListing(2500).net,listingOutcome(2500,128818).net);
 });
 
+test('追平商人按单件扣费后首次达到计算，回收价不作为挂单下限', () => {
+  for (const [base, price, level] of [[200000,88000,0],[200000,88000,3],[2500,1100,0],[2500,40000,0],[1,1,0]]) {
+    const parity = vendorParity(base, price, level);
+    assert.ok(listingOutcome(base,parity,level).net >= price);
+    if (parity > 1) assert.ok(listingOutcome(base,parity-1,level).net < price);
+  }
+  for (const args of [[2500,52071],[0,12],[3,0],[12,1.2],[1,Infinity]]) assert.equal(vendorParity(...args),null);
+  const plain = describePrice(fresh,moon.id);
+  assert.deepEqual(plain.vendor,{parity:105740,sell:88000,net:61002,difference:-26998,level:0});
+  assert.equal(describePrice(fresh,moon.id,true,3).vendor.parity,100521);
+  assert.match(plain.details.join(''),/交换物挂价指数.*走弱/);
+  assert.match(plain.details.join(''),/耶格回收 88,000/);
+  assert.equal(describePrice(buildPriceModel(data,'pvps'),moon.id).vendor,null);
+  const box = data.economy.items.find(i => i.name === 'THICC 物品箱');
+  assert.equal(describePrice(fresh,box.id).vendor,null);
+});
+
+test('仅对未改变基准价和配方的活跃交换物计算跨季指数，移除被查物品', () => {
+  const full = fresh.marketIndex();
+  assert.ok(full.count >= 20 && full.ratio > 0);
+  assert.deepEqual(fresh.marketIndex(moon.id),full);
+  const id = Object.keys(data.baseline.basket.pve).find(id => fresh.marketIndex(id).count === full.count-1);
+  assert.ok(id);
+  const partial = buildPriceModel({...data,baseline:{...data.baseline,basket:{pve:{[id]:data.baseline.basket.pve[id]}}}},mode);
+  assert.equal(partial.marketIndex(),null);
+  const foreign = buildPriceModel({...data,economy:{...data.economy,source:'json.tarkov.dev.invalid'}},mode);
+  assert.equal(foreign.marketIndex(),null);
+  assert.equal(describePrice(foreign,moon.id).mid,null);
+});
+
+test('同类估值结合过去七天真实扫描，同单优先，过期、重复、未来与不同基准价记录被剔除', () => {
+  const end = Date.parse(moon.p.pve.scan), hour = 3600000, slot = Math.floor(end/hour)*hour;
+  const valid = [slot-1,320000,200000];
+  assert.deepEqual(priorScans([null,[slot-2,340000,200000],valid,valid,[end,12,200000],
+    [end+1,10,200000],[end-169*hour,10,200000],[end-hour,12,100],[end-hour,0,200000]],200000,end),[valid]);
+  assert.equal(fresh.baselineFor(fresh.rows.get(moon.id)).scans,0);
+  const row = [...fresh.rows.values()].find(r => r.q && fresh.baselineFor(r)?.recent);
+  const before = fresh.baselineFor(row);
+  assert.equal(before.mid,Math.round(Math.sqrt(before.peerMid * before.recent)));
+  const replace = fields => fresh.baselineFor({...row,item:{...row.item,p:{pve:{...row.q,...fields}}}});
+  assert.deepEqual(replace({last:1,avg:1,offers:1,samples:[[end-1,1]]}),before);
+  assert.equal(replace({scan:null}).mid,before.peerMid);
+  const prior = Date.parse(row.q.scan)-hour;
+  const updated = replace({scanHistory:[[prior,5000,row.q.base],[prior+2*hour,20000,row.q.base]]});
+  assert.equal(updated.scans,2);
+  assert.equal(updated.recent,(before.recent+5000)/2);
+  assert.equal(replace({currency:'EUR'}),null);
+});
+
 test('缺配方不能推定某种兑换消失，缺少历史快照时仍能说明现有用途', () => {
   const missing = buildPriceModel({...data, market:{...data.market,barters:[]}},mode);
   assert.equal(missing.comparable,false);
@@ -105,4 +154,11 @@ test('工作线程更新时取消旧请求，查询不同模式、折扣和失�
   const [pve,pvp] = await Promise.all([s.query(query),s.query({mode:'regular',itemId:smoke.id,intelligence:3})]);
   assert.equal(pve.mid,describePrice(fresh,moon.id).mid);
   assert.match(pvp.details[1],/30%/);
+  pve.vendor.parity = 0;
+  assert.equal((await s.query({...query,mode:'pvps'})).vendor,null);
+  assert.match((await s.query({...query,community:false})).summary,/Therapist/);
+  assert.equal((await s.query({...query,intelligence:3})).vendor.parity,100521);
+  assert.deepEqual(await s.query(query),describePrice(fresh,moon.id));
+  s.reset();
+  assert.deepEqual(await s.query(query),describePrice(fresh,moon.id));
 });

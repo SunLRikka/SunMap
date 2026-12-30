@@ -1,10 +1,10 @@
 'use strict';
 
-// 固定两个本地 Git 快照，避免在用户刷新行情后悄悄改写历史对照。
+// 固定本地 Git 快照，避免在用户刷新行情后悄悄改写历史对照。
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { snapshotOffer } = require('../renderer/common/flea-market');
+const { snapshotOffer, trustedSource } = require('../renderer/common/flea-market');
 const root = path.resolve(__dirname, '..');
 const out = path.join(root, 'data', 'market-baseline.json');
 const modes = ['regular', 'pve'];
@@ -15,7 +15,7 @@ function snapshot(ref) {
       { cwd: root, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8' }));
   }
   const economy = read('economy'), market = read('market');
-  if (![economy, market].every(d => d.source.startsWith('json.tarkov.dev') && Date.parse(d.fetchedAt))) {
+  if (![economy, market].every(d => trustedSource(d.source) && Date.parse(d.fetchedAt))) {
     throw Error('快照来源或时间无法确认');
   }
   return { economy, market, meta: { ref, economyAt: economy.fetchedAt, marketAt: market.fetchedAt } };
@@ -61,7 +61,23 @@ function compareRecipes(a, b, mode, names) {
 
 async function build() {
   const a = snapshot('07bdb0f1'), b = snapshot('70fb003a');
-  const prices = {}, recipes = {};
+  const early = snapshot('bf37e07f');
+  const prices = {}, recipes = {}, basket = {}, history = {};
+  // 保留时点与基准价，不能用本期最低挂单反推本期。只收录同模式且确有扫描的记录。
+  for (const mode of modes) {
+    basket[mode] = {};
+    for (const i of a.economy.items) {
+      const p = i.p?.[mode];
+      if (i.types?.includes('barter') && p?.offers >= 5 && p.base > 0 && snapshotOffer(i,mode,a.meta.economyAt)) {
+        basket[mode][i.id] = p.base;
+      }
+    }
+    history[mode] = {};
+    for (const i of early.economy.items) {
+      const price = snapshotOffer(i,mode,early.meta.economyAt), q = i.p?.[mode];
+      if (price && q.base > 0) history[mode][i.id] = [Date.parse(q.scan),price,q.base];
+    }
+  }
   for (const item of a.economy.items) {
     const row = modes.map(mode => snapshotOffer(item, mode, a.meta.economyAt));
     if (row.some(Boolean)) prices[item.id] = row;
@@ -81,7 +97,8 @@ async function build() {
     }
     inputs[mode] = [...rows].sort().map(line => JSON.parse(line));
   }
-  return { schema: 1, source: 'json.tarkov.dev', s1: a.meta, s2: b.meta, prices, recipes, inputs };
+  return { schema: 1, source: 'json.tarkov.dev', s1: a.meta, s2: b.meta, prices, recipes, inputs,
+    basket, early:early.meta, history };
 }
 
 if (require.main === module) build().then(result => {

@@ -39,7 +39,10 @@ async function run() {
     const text = id => evalPage(`document.getElementById(${JSON.stringify(id)}).textContent`);
     const saved = () => evalPage('window.api.getConfig()');
     assert.ok(await waitFor(() => evalPage("Boolean(document.querySelector('#map-select option'))"), 20000), '地图未就绪');
-    await evalPage('window.confirm = () => true');
+    const approve = async () => {
+      assert.ok(await waitFor(() => evalPage("!!document.querySelector('#app-dialog:modal')")), '缺少二次确认');
+      await evalPage("document.querySelector('#app-dialog [data-action=accept]').click()");
+    };
     await click('story-open');
     const storySteps = () => evalPage("Array.from(document.querySelectorAll('#story-list .story-num b'), node => Number(node.textContent)).reduce((a, b) => a + b, 0)");
     assert.ok(await waitFor(() => evalPage("Boolean(document.querySelector('#story-list .story-card'))")), '剧情列表未加载');
@@ -60,6 +63,7 @@ async function run() {
     assert.equal(corrected.prestigeByMode.pve.cutoffTime, cutoff);
     assert.deepEqual(corrected.story.byMode.pve, before.story.byMode.pve);
     await click('prestige-rebuild-story');
+    await approve();
     assert.ok(await waitFor(async () => !(await saved()).prestigeByMode.pve.storyNeedsRebuild));
     const rebuilt = await saved();
     assert.deepEqual(rebuilt.story.byMode.pve.choices, {});
@@ -68,6 +72,8 @@ async function run() {
     assert.equal(await evalPage("document.querySelector('#prestige-level').valueAsNumber"), 3);
     await evalPage("document.querySelector('#prestige-time').value = '2099-01-01T00:00'");
     await evalPage("document.querySelector('#prestige-editor').requestSubmit()");
+    await approve(); // 切点
+    await approve(); // 资源重置
     assert.ok(await waitFor(async () => (await text('prestige-status')).includes('三转')));
     assert.deepEqual((await saved()).story.byMode.pve, { checked: [], choices: {} });
     await click('prestige-close');
@@ -82,6 +88,7 @@ async function run() {
     await click('settings-profile-link');
     await click('set-log-prestige');
     await evalPage("Array.from(document.querySelectorAll('#prestige-history button')).find(button => button.textContent === '设为生效').click()");
+    await approve();
     assert.ok(await waitFor(async () => (await text('prestige-status')).includes('二转')));
     assert.equal((await saved()).prestigeByMode.pve.cutoffTime, cutoff);
     if (original) assert.ok(original.equals(fs.readFileSync(source)), '原存档发生变化');

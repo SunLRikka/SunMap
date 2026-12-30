@@ -401,7 +401,7 @@ test('「商人分组」是开关：默认开、排在击杀区右边、状态�
   // 关掉分组时要走平铺分支，并且行上补商人名（否则看不出任务是谁给的）
   assert.match(js, /quest\.ui\.groupByTrader === false/, '没有平铺分支');
   assert.match(js, /renderRow\(t, \{ showTrader: true \}\)/, '平铺时行上没补商人名');
-  assert.match(js, /return questRow\(task, mapId, options, row\)/, '复用任务行时未透传平铺选项');
+  assert.match(js, /questRow\(task, mapId, options, row, suppressed\)/, '复用任务行时未透传平铺选项与本轮隐藏目标');
   assert.match(js, /qbadge trader/, '缺少商人角标样式类');
 });
 

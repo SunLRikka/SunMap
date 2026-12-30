@@ -9,7 +9,7 @@ import { jsonTransfer } from './common/json-transfer.mjs';
 import { prepareStorylines, storyQuestRows, currentStoryStages, storyCarryForMap, storyStageId, storyCarryLimit } from './common/story-quests.js';
 import { stageMaps } from './common/story-stage-maps.js';
 import { storyGearForStep, storyGearMapIds } from './common/story-gear.js';
-import { roomQuestRenderSignature, questListRenderSignature, canReuseQuestRows, rememberObjectiveGroups } from './common/quest-render-state.js';
+import { roomQuestRenderSignature, questListRenderSignature, canReuseQuestRows, questFilterRows, rememberObjectiveGroups } from './common/quest-render-state.js';
 import { directoryError } from './common/tutorials.js';
 import { initGameInputUI } from './common/game-input-ui.js';
 import { ITEM_SEARCH_KEYS, queryTokens, matchFields } from './common/item-search.js';
@@ -347,7 +347,7 @@ async function init() {
   }, navigateMarker);
   $('#btn-import').addEventListener('click', async () => {
     const res = await api.pickScreenshot();
-    if (res && res.error) alert(res.error);
+    if (res && res.error) appDialog.alert(res.error);
   });
   // 目录选择 / 打开：设置页里那两个按钮（"选择文件夹…" 只填进输入框，"保存"才落盘）
   $('#set-logs-pick').addEventListener('click', () => pickDirInto('#set-logs', '选择游戏日志目录（build\\Logs）'));
@@ -405,9 +405,11 @@ async function init() {
   $('#settings-hideout-reset').addEventListener('click', async () => {
     const mode = hideoutMode();
     const keep = profileStashLocked() || $('#settings-hideout-keep').checked;
-    if (!confirm(`将 ${modeLabel(mode)} 藏身处设施等级全部归零${keep ? '（保留仓库等级）' : ''}？`)) return;
+    const unchanged = guardReset(mode, { hideout: true });
+    if (!await appDialog.confirm(`将 ${modeLabel(mode)} 藏身处设施等级全部归零${keep ? '（保留仓库等级）' : ''}？`)) return;
+    if (!await unchanged() || mode !== hideoutMode()) return;
     try { await api.resetHideoutLevels(mode, keep); await renderHideoutLevels(); }
-    catch (error) { alert(error.message); }
+    catch (error) { appDialog.alert(error.message); }
   });
   for (const key of ['gameEdition', 'pveFaction', 'pvpFaction']) {
     $('#' + key).onchange = async event => {
@@ -433,7 +435,10 @@ async function init() {
     const button = event.currentTarget;
     const status = $('#settings-reset-status');
     const mode = state.gameMode;
-    if (!mode || !confirm(`清空 ${modeLabel(mode)} 的已收集物品数量和资料库收集勾选？此操作无法撤销。`)) return;
+    if (!mode) return;
+    const unchanged = guardReset(mode, { inventory: true, collection: true }, status);
+    if (!await appDialog.confirm(`清空 ${modeLabel(mode)} 的已收集物品数量和资料库收集勾选？此操作无法撤销。`)) return;
+    if (!await unchanged() || mode !== state.gameMode) return;
     button.disabled = true;
     try {
       const result = await api.managePrestige({ mode, action: 'clear-collected' });
@@ -792,6 +797,7 @@ async function init() {
   api.onLibraryMapDetail(target => openLibraryMapDetail(target).catch(error => console.error('资料库定位失败', error)));
   api.onPricesUpdated(() => questInventory.refresh());
   const stopDollSync = api.onQuestInventoryChanged(message => {
+    if (message?.mode) inventoryChanges[message.mode] = (inventoryChanges[message.mode] || 0) + 1;
     if (message?.mode === quest.progressMode) scheduleDollTracking();
   });
   window.addEventListener('unload', stopDollSync, { once: true });
@@ -1350,10 +1356,10 @@ async function pickDirInto(inputSel, title) {
   try {
     res = await api.pickFolder({ title, defaultPath: input.value.trim() });
   } catch (e) {
-    alert(`打开文件夹选择框失败：${e && e.message ? e.message : e}`);
+    appDialog.alert(`打开文件夹选择框失败：${e && e.message ? e.message : e}`);
     return;
   }
-  if (res && res.error) { alert(res.error); return; }
+  if (res && res.error) { appDialog.alert(res.error); return; }
   if (res && res.path) {
     const problem = directoryError(inputSel === '#set-logs' ? 'logs' : 'shots', res.path);
     if (problem) { $('#set-game-input-status').textContent = problem; return; }
@@ -1368,10 +1374,10 @@ async function openDir(p) {
   try {
     res = await api.openPath(p);
   } catch (e) {
-    alert(`打开文件夹失败：${e && e.message ? e.message : e}`);
+    appDialog.alert(`打开文件夹失败：${e && e.message ? e.message : e}`);
     return;
   }
-  if (res && res.error) alert(res.error);
+  if (res && res.error) appDialog.alert(res.error);
 }
 
 /**
@@ -1436,6 +1442,34 @@ function applyMiniSettingsDisabled() {
   if (hint) hint.hidden = !off;
 }
 
+// 日志、资料库和仓库仍能在确认框打开时更新进度。按模式和重置范围核对，条数相同也可能换了内容。
+const inventoryChanges = {};
+function guardReset(mode, scope, status) {
+  const snapshot = () => JSON.stringify([
+    prestigeEpochs[mode],
+    scope.quests && [serializeByMode(quest.byMode)[mode], [...quest.hiddenObjectives], [...quest.carried]],
+    scope.story && serializeStoryByMode(story.byMode)[mode],
+    scope.player && state.cfg.playerStatusByMode?.[mode],
+    scope.inventory && [inventoryChanges[mode], state.cfg.stashBalancesByMode?.[mode]],
+    scope.collection && JSON.parse(localStorage.getItem('tarkov-lib-collect-overrides-v2') || '{}')[mode],
+  ]);
+  const levels = () => api.getHideoutLevels().then(all => JSON.stringify(all[mode] || {})).catch(() => null);
+  let initial;
+  try { initial = snapshot(); } catch { /* 读取失败时保留原进度 */ }
+  const before = scope.hideout && levels();
+  return async () => {
+    try {
+      const previous = scope.hideout ? await before : false;
+      const sameLevels = !scope.hideout || (previous != null && await levels() === previous);
+      if (initial && sameLevels && initial === snapshot()) return true;
+    } catch { /* 资料库本地存储可能不可用 */ }
+    const message = '进度已变化或暂时无法核对，已保留现有数据。请重新确认。';
+    if (status) status.textContent = message;
+    else appDialog.alert(message);
+    return false;
+  };
+}
+
 // 危险操作只在设置里出现。原面板的 toast 位于模态层下方，结果要在设置内反馈。
 async function clearSettingsQuests() {
   const button = $('#quest-reset');
@@ -1452,7 +1486,9 @@ async function clearSettingsQuests() {
     status.textContent = `${label} 任务栏已为空。`;
     return;
   }
-  if (!confirm(`清空 ${label} 任务栏？\n已接 ${checked} · 已完成 ${done} · 跳过 ${skipped} · 失败 ${failed}\n同时清除目标进度和日志识别记录。此操作无法撤销。`)) return;
+  const unchanged = guardReset(mode, { quests: true }, status);
+  if (!await appDialog.confirm(`清空 ${label} 任务栏？\n已接 ${checked} · 已完成 ${done} · 跳过 ${skipped} · 失败 ${failed}\n同时清除目标进度和日志识别记录。此操作无法撤销。`)) return;
+  if (!await unchanged() || mode !== quest.progressMode) return;
   button.disabled = true;
   try {
     // 等待 IPC 时可能收到模式切换，不能误清刚切换到的新角色。
@@ -1485,7 +1521,8 @@ async function clearSettingsQuests() {
 
 async function clearSettingsStory() {
   const status = $('#settings-reset-status');
-  const label = modeLabel(story.progressMode);
+  const mode = story.progressMode;
+  const label = modeLabel(mode);
   const steps = story.checked.size;
   const routes = Object.keys(story.choices);
   status.textContent = '';
@@ -1493,7 +1530,9 @@ async function clearSettingsStory() {
     status.textContent = `${label} 剧情进度已为空。`;
     return;
   }
-  if (!confirm(`清空 ${label} 模式下的剧情进度？\n已勾选 ${steps} 步 · 路线选择 ${routes.length} 处\n此操作无法撤销，其他模式不受影响。`)) return;
+  const unchanged = guardReset(mode, { story: true }, status);
+  if (!await appDialog.confirm(`清空 ${label} 模式下的剧情进度？\n已勾选 ${steps} 步 · 路线选择 ${routes.length} 处\n此操作无法撤销，其他模式不受影响。`)) return;
+  if (!await unchanged() || mode !== story.progressMode) return;
   story.checked.clear();
   for (const key of routes) delete story.choices[key];
   if (story.data) storyShowList();
@@ -2272,7 +2311,7 @@ function hideoutMode() {
 
 async function saveHideoutLevel(mode, key, level) {
   try { await api.updateHideoutLevels(mode, { [key]: level }); }
-  catch (error) { alert(`藏身处等级保存失败：${error.message}`); }
+  catch (error) { appDialog.alert(`藏身处等级保存失败：${error.message}`); }
   await renderHideoutLevels();
 }
 
@@ -2571,7 +2610,9 @@ function bindLiveSettings() {
   $('#price-delete').onclick = async () => {
     await priceWrite;
     const plans = pricePlans();
-    if (plans.length > 1 && confirm('删除当前方案「' + plans[0].name + '」？')) await applyPricePlans(plans.slice(1));
+    const before = JSON.stringify(plans);
+    if (plans.length > 1 && await appDialog.confirm('删除当前方案「' + plans[0].name + '」？') &&
+        before === JSON.stringify(pricePlans())) await applyPricePlans(plans.slice(1));
   };
   $('#price-editor').ontoggle = () => { if ($('#price-editor').open) renderManualPrices(); };
   $('#price-add').onclick = () => {
@@ -2594,8 +2635,11 @@ function bindLiveSettings() {
   $('#price-value').onkeydown = event => {
     if (event.key === 'Enter') { event.preventDefault(); $('#price-save').click(); }
   };
-  $('#price-clear').onclick = () => {
-    if (confirm('清空所有模式的手动单价？此操作无法撤销。')) {
+  $('#price-clear').onclick = async () => {
+    await priceWrite;
+    const before = JSON.stringify(pricePlans()[0]);
+    if (await appDialog.confirm('清空所有模式的手动单价？此操作无法撤销。')) {
+      if (before !== JSON.stringify(pricePlans()[0])) return appDialog.alert('手动单价或方案已变化，请重新核对。');
       selectPriceItem(null);
       saveManualPrices(() => ({ pve: {}, regular: {}, pvps: {} }));
     }
@@ -2609,7 +2653,7 @@ function bindLiveSettings() {
     saveFoodChoices(ids);
   };
   $('#food-clear').onclick = () => { saveFoodChoices(new Set()); renderFoodChoices(); };
-  const reset = fields => resetDisplayControls(fields).catch(error => alert('恢复默认失败：' + error.message));
+  const reset = fields => resetDisplayControls(fields).catch(error => appDialog.alert('恢复默认失败：' + error.message));
   for (const card of document.querySelectorAll('#settings-dialog .settings-card')) {
     const fields = LIVE_FIELDS.filter(field => $(field.sel)?.closest('.settings-card') === card);
     if (!fields.some(field => ['range', 'number'].includes($(field.sel).type))) continue;
@@ -2743,7 +2787,7 @@ function showSandboxTroubleBanner(trouble) {
 //   2. api.onUpdateState()  —— 主进程主动推（下载进度、检查结果、安装中）
 // 两条路写同一个 renderUpdateState()，所以不会打架。
 // ---------------------------------------------------------------------------
-const prestigePanel = createPrestigePanel($, api, () => normMode(state.gameMode ?? state.applyState?.gameMode));
+const prestigePanel = createPrestigePanel($, api, () => normMode(state.gameMode ?? state.applyState?.gameMode), guardReset);
 let prestigeEpochs = {};
 let prestigeProfiles;
 let prestigeDone = new Set();
@@ -2952,15 +2996,15 @@ async function onUpdateDownloadClick() {
   if (u.ready) {
     // 装之前再说一次：程序会关掉再起来，游戏里正在用的定位会中断
     const ok = u.rollback
-      ? confirm(`从 v${u.current} 回退到 v${u.latest} 并重启软件？请先备份 SunMap_data。`)
-      : confirm('现在重启并安装更新？\n程序会关闭并自动重新打开，正在显示的地图会重新加载。');
-    if (!ok) return;
+      ? await appDialog.confirm(`从 v${u.current} 回退到 v${u.latest} 并重启软件？请先备份 SunMap_data。`)
+      : await appDialog.confirm('现在重启并安装更新？\n程序会关闭并自动重新打开，正在显示的地图会重新加载。');
+    if (!ok || !state.update?.ready || u.latest !== state.update.latest || u.rollback !== state.update.rollback) return;
     try {
       const result = await api.applyUpdate();
       if (result?.state) renderUpdateState(result.state);
-      if (!result?.ok) alert(UPDATE_ERROR_TEXT[result?.error] || UPDATE_ERROR_TEXT['apply-failed']);
+      if (!result?.ok) appDialog.alert(UPDATE_ERROR_TEXT[result?.error] || UPDATE_ERROR_TEXT['apply-failed']);
     } catch {
-      alert(UPDATE_ERROR_TEXT['apply-failed']);
+      appDialog.alert(UPDATE_ERROR_TEXT['apply-failed']);
     }
     return;
   }
@@ -2971,7 +3015,7 @@ async function onUpdateDownloadClick() {
       // 状态行已经写了原因，这里不再弹框打断
     }
   } catch (e) {
-    alert(`下载失败：${(e && e.message) || e}`);
+    appDialog.alert(`下载失败：${(e && e.message) || e}`);
   }
 }
 
@@ -4734,10 +4778,13 @@ async function initAnnos() {
     renderLegend();
   }, currentMapId);
   $('#anno-undo').addEventListener('click', () => { view.undoAnno(); renderLegend(); });
-  $('#anno-clear').addEventListener('click', () => {
+  $('#anno-clear').addEventListener('click', async () => {
+    const mapId = currentMapId();
     const n = currentAnnos().length;
     if (!n) return;
-    if (!confirm(`清空本图 ${n} 笔标注？（其它地图的标注不受影响）`)) return;
+    const before = JSON.stringify(currentAnnos());
+    if (!await appDialog.confirm(`清空本图 ${n} 笔标注？（其它地图的标注不受影响）`)) return;
+    if (mapId !== currentMapId() || before !== JSON.stringify(currentAnnos())) return appDialog.alert('地图或标注已变化，请重新核对。');
     view.clearAnnos();
     renderLegend();
   });
@@ -5422,7 +5469,7 @@ function initQuests() {
         $('#qc-checked').classList.remove('active');
       }
       btn.classList.toggle('active', quest.ui[key]);
-      refreshQuests({ optionalChanged: key === 'showOptional' });
+      refreshQuests({ optionalChanged: key === 'showOptional', filterOnly: key === 'mapOnly' || key === 'locationOnly' });
       saveQuestCfg();
     });
   };
@@ -5442,12 +5489,12 @@ function initQuests() {
   $('#quest-trader').addEventListener('change', (e) => {
     quest.requirementTier = null;
     quest.ui.trader = e.target.value;
-    refreshQuests();
+    refreshQuests({ filterOnly: true });
     saveQuestCfg();
   });
   $('#quest-level').addEventListener('change', (e) => {
     quest.ui.levelMax = Number(e.target.value) || 0;
-    refreshQuests();
+    refreshQuests({ filterOnly: true });
     saveQuestCfg();
   });
   $('#quest-reset').addEventListener('click', clearSettingsQuests);
@@ -5906,9 +5953,15 @@ function qsGuard(intent) {
   return leaveGuard(questShot.stage, intent, options);
 }
 
-function qsMayLeave(intent) {
+async function qsMayLeave(intent) {
   const guard = qsGuard(intent);
-  return guard === 'allow' || (guard === 'confirm' && confirm('当前截图尚未核对，离开会清空本批收集。继续吗？'));
+  if (guard !== 'confirm') return guard === 'allow';
+  const { tab, stage, captureGeneration } = questShot;
+  const collected = qsOptions().collected;
+  if (!await appDialog.confirm('当前截图尚未核对，离开会清空本批收集。继续吗？')) return false;
+  // 等待确认期间仍会收到新截图，旧批次的确认不能丢弃新内容。
+  return tab === questShot.tab && stage === questShot.stage && captureGeneration === questShot.captureGeneration &&
+    collected === qsOptions().collected && qsGuard(intent) === 'confirm';
 }
 
 function qsUpdateActions() {
@@ -6005,7 +6058,7 @@ async function qsOpen(requestedTab, requestedMode) {
 async function qsSwitchMode(mode) {
   if (questShot.tab !== 'task' || questShot.switching || questShot.busy || questShot.stage !== 'collecting' || qsEntryPending('task')) return;
   const m = mode === 'trader' ? 'trader' : 'character';
-  if ((m === questShot.taskMode && questShot.capturing) || !qsMayLeave('switch')) return;
+  if ((m === questShot.taskMode && questShot.capturing) || !await qsMayLeave('switch') || questShot.switching) return;
   questShot.switching = true;
   qsRenderMode();
   qsTabStatus();
@@ -6025,7 +6078,7 @@ async function qsSwitchMode(mode) {
 async function qsSwitchTab(tab, requestedMode) {
   if (tab === 'task' && questShot.tab === tab && requestedMode === 'trader') return qsSwitchMode(requestedMode);
   if (!Object.hasOwn(RECOGNITION_TABS, tab) || (tab === questShot.tab && (tab !== 'traders' || !requestedMode)) ||
-      !qsMayLeave('switch')) return;
+      !await qsMayLeave('switch') || questShot.switching) return;
   questShot.switching = true;
   qsRenderMode();
   qsTabStatus();
@@ -6328,7 +6381,7 @@ async function qsUndoHideout() {
 async function qsOpenReview(entry) {
   const job = questShot.jobs.get(entry);
   if (job?.phase !== 'ready' || questShot.switching || questShot.busy || questShot.importing) return;
-  if ($('#quest-shot-dialog').open && !qsMayLeave('background')) {
+  if ($('#quest-shot-dialog').open && !await qsMayLeave('background')) {
     qsTabStatus('请先处理当前批次，再打开后台识别结果。');
     return;
   }
@@ -6560,15 +6613,15 @@ async function qsDispatch(action) {
   if (qsOptions().busy) return;
   const { tab, stage, stash } = questShot;
   if (action === 'close') {
-    if (qsMayLeave('close')) await qsClose();
+    if (await qsMayLeave('close') && !questShot.switching) await qsClose();
     return;
   }
   if (action === 'undo' && stage === 'applied') return qsCancel();
   if (action === 'review') return qsOpenReview(qsJobEntry(tab));
   if (action === 'restart' && tab === 'stash' && stage === 'recognizing') {
     const job = questShot.jobs.get('stash');
-    if (job?.phase !== 'ready' || !confirm('丢弃上一批未核对的仓库结果，重新开始收集截图？已记录的库存和截图原件会保留。')) return;
-    if (questShot.jobs.get('stash') !== job || !questShot.jobs.clear('stash')) return;
+    if (job?.phase !== 'ready' || !await appDialog.confirm('丢弃上一批未核对的仓库结果，重新开始收集截图？已记录的库存和截图原件会保留。')) return;
+    if (questShot.tab !== tab || qsOptions().busy || questShot.jobs.get('stash') !== job || !questShot.jobs.clear('stash')) return;
     return qsDispatch('start');
   }
   if (action === 'import' && stage === 'collecting') {
@@ -10366,7 +10419,15 @@ function reviewLegacyObjectives() {
 
 let lastQuestListRender = null;
 
-function refreshQuests({ listOnly = false, optionalChanged = false, roomOnly = false } = {}) {
+// 原地操作会改写缓存中的 DOM。列表勾选后用详情卡取消，数据会回到旧签名，但行仍是勾选态。
+// 只保留恢复展开位置所需的范围，下次刷新不能跳过重绘或复用旧行。
+function invalidateQuestRowState() {
+  if (!lastQuestListRender) return;
+  const { mapId, mode } = lastQuestListRender;
+  lastQuestListRender = { mapId, mode };
+}
+
+function refreshQuests({ listOnly = false, optionalChanged = false, roomOnly = false, filterOnly = false } = {}) {
   syncJumpHint();
   refreshQuestRequirementPanels('#info-card .quest-requirements');
   const panel = $('#quest-panel');
@@ -10392,14 +10453,16 @@ function refreshQuests({ listOnly = false, optionalChanged = false, roomOnly = f
   const { query, trader, mapOnly, locationOnly, checkedOnly, peerCheckedOnly,
     levelMax, showKill, showDone, showFailed, showIgnored, groupByTrader, taskColors } = quest.ui;
   const searchAll = $('#quest-search-all').checked && !!query.trim();
-  const localSignature = questListRenderSignature([
+  const rowState = questListRenderSignature([
     searchAll, quest.ui.inactiveOnly,
     nextMapId, quest.progressMode, state.questEpoch,
     quest.requirementTier, state.cfg.communityNames, state.cfg.nameSchemes, state.cfg.showTrader,
-  ], [query, trader, mapOnly, locationOnly, checkedOnly, peerCheckedOnly, levelMax,
+    state.cfg.memberColor,
+  ], [query, checkedOnly, peerCheckedOnly,
     showKill, quest.ui.showOptional, quest.ui.squadOnly, showDone, showFailed, showIgnored, groupByTrader, taskColors],
   quest.checked, questLine.done, questLine.failed, questLine.ignored, quest.completedObjectives,
   quest.hiddenObjectives, quest.pausedObjectives, quest.carried);
+  const localSignature = JSON.stringify([rowState, trader, mapOnly, locationOnly, levelMax]);
   const signature = questListRenderSignature([localSignature, state.roomQuestsSig, state.roomMembersSig], [],
     quest.expanded, quest.collapsedTraders, quest.openedMapGroups, quest.peerSkipped);
   if (lastQuestListRender?.signature === signature && lastQuestListRender.dump === quest.dump
@@ -10407,7 +10470,9 @@ function refreshQuests({ listOnly = false, optionalChanged = false, roomOnly = f
   const restoreGroups = quest.expanded.size && lastQuestListRender?.mapId === nextMapId &&
     lastQuestListRender?.mode === quest.progressMode ? rememberObjectiveGroups(list) : null;
   const prior = lastQuestListRender;
-  lastQuestListRender = { signature, localSignature, mapId: nextMapId, mode: quest.progressMode,
+  const rowSignature = questListRenderSignature([rowState, state.roomQuestsSig, state.roomMembersSig], [],
+    quest.expanded, quest.peerSkipped);
+  lastQuestListRender = { signature, localSignature, rowSignature, detail: state.detail, mapId: nextMapId, mode: quest.progressMode,
     dump: quest.dump, guides: quest.guides, syncedMap: !listOnly || quest.lastDrawn == null };
 
   const tasks = quest.dump.tasks || [];
@@ -10497,12 +10562,21 @@ function refreshQuests({ listOnly = false, optionalChanged = false, roomOnly = f
   } else {
     // 可选点位会改变分组和行数。沿用其他任务的原节点，避免折叠进度、输入焦点和已加载图片一起丢失。
     const previous = optionalChanged ? new Map([...list.querySelectorAll('.quest-row')].map(row => [row.dataset.taskId, row])) : null;
+    // 本图/有地点一次可显示五百多行。前置任务只在本轮求一次，下一次进度或队友变化重新取。
+    const suppressed = questSuppressedObjectives();
+    const rows = questFilterRows(prior, lastQuestListRender, filterOnly);
+    lastQuestListRender.rows = rows;
     const renderRow = (task, options) => {
       const row = previous?.get(task.id);
       if (row && !task.objectives?.some(optionalObjective)) return row;
-      return questRow(task, mapId, options, row);
+      // 已接与展开行带有可编辑状态，筛选后按当前进度重建，不把这些控件留在缓存里。
+      if (quest.checked.has(task.id) || quest.expanded.has(task.id)) return questRow(task, mapId, options, row, suppressed);
+      if (!rows.has(task)) rows.set(task, questRow(task, mapId, options, row, suppressed));
+      return rows.get(task);
     };
     list.innerHTML = '';
+    // 被筛掉的行不能通过父节点留住整个旧分组及其它已展开的详情。
+    for (const row of rows.values()) row.remove();
     if (!tasks.length) {
       list.innerHTML = '<div class="quest-empty">任务数据没有加载出来，请重新打开程序试试。</div>';
     } else if (!filtered.length) {
@@ -10574,7 +10648,8 @@ function questMapSection(id, tasks, mapId, expanded, renderRow) {
   section.open = expanded || id === mapId;
   if (id && id !== mapId) {
     section.addEventListener('toggle', () => {
-      if (!section.isConnected || quest.ui.query) return;
+      if (!section.isConnected || quest.ui.query || quest.openedMapGroups.has(id) === section.open) return;
+      invalidateQuestRowState();
       if (section.open) quest.openedMapGroups.add(id);
       else quest.openedMapGroups.delete(id);
     });
@@ -10638,6 +10713,7 @@ function questTraderSection(group, renderRow) {
     : String(group.count);
   head.addEventListener('click', () => {
     const willCollapse = !quest.collapsedTraders.has(group.trader.id);
+    invalidateQuestRowState();
     if (willCollapse) quest.collapsedTraders.add(group.trader.id);
     else quest.collapsedTraders.delete(group.trader.id);
     sec.classList.toggle('collapsed', willCollapse);
@@ -10680,6 +10756,7 @@ function syncParticipation(task) {
 }
 
 function changeParticipation(task, ids, include, pause = false) {
+  invalidateQuestRowState();
   const tasks = Array.isArray(task) ? task : [task];
   const persistent = setParticipation(quest.hiddenObjectives, quest.pausedObjectives, ids, pause ? 'pause' : include ? 'resume' : 'skip');
   if (persistent) saveQuestCfg(true).catch(() => showQuestNotice('保存暂停状态失败'));
@@ -10748,7 +10825,7 @@ function participationControl(task) {
   return label;
 }
 
-function questRow(task, mapId, opts = {}, row = document.createElement('div')) {
+function questRow(task, mapId, opts = {}, row = document.createElement('div'), suppressed = questSuppressedObjectives()) {
   row.replaceChildren();
   const peerState = () => JSON.stringify((state.room?.peers || [])
     .filter(peer => quest.visiblePeerQuests?.[peer.id]?.includes(task.id))
@@ -10774,6 +10851,7 @@ function questRow(task, mapId, opts = {}, row = document.createElement('div')) {
   box.checked = checked;
   box.addEventListener('change', () => {
     if (prestigeDone.has(task.id)) { box.checked = checked; blockPrestigeTask(task.id); return; }
+    invalidateQuestRowState();
     setQuestChecked(task.id, box.checked);
     row.classList.toggle('checked', box.checked);
     mine.hidden = !box.checked;
@@ -10790,7 +10868,7 @@ function questRow(task, mapId, opts = {}, row = document.createElement('div')) {
       // 普通勾选只影响：本组标题计数 / 地图任务点 / 图例计数 / 地图下拉勾选数 / 底栏要带。
       // 不重建列表 —— 用户 2026-11-15："一点击勾选，任务栏就会跳动一下，不要这样"。
       updateQuestGroupCount(row);
-      syncQuestLayer();
+      quest.lastDrawn = syncQuestLayer();
       renderQuestCarry();
       renderLegend();
       renderMapSelect();
@@ -10823,11 +10901,12 @@ function questRow(task, mapId, opts = {}, row = document.createElement('div')) {
   const sub = document.createElement('div');
   sub.className = 'quest-row-sub';
   const masks = [];
-  if (!quest.ui.peerCheckedOnly && quest.checked.has(task.id)) masks.push(questSuppressedObjectives());
+  if (!quest.ui.peerCheckedOnly && checked) masks.push(suppressed);
   for (const peer of state.room?.peers || []) {
     if (quest.visiblePeerQuests?.[peer.id]?.includes(task.id)) masks.push(peerObjectiveMask(peer, quest.peerSkipped));
   }
-  const hiddenObjectives = masks.length ? new Set([...masks[0]].filter(id => masks.every(mask => mask.has(id)))) : questSuppressedObjectives();
+  const hiddenObjectives = masks.length > 1
+    ? new Set([...masks[0]].filter(id => masks.every(mask => mask.has(id)))) : masks[0] || suppressed;
   const rowOptions = { showKill: quest.ui.showKill, showOptional: quest.ui.showOptional, hiddenObjectives };
   sub.textContent = taskSummary(task, mapId, quest.dump.maps, rowOptions);
   const badges = document.createElement('div');
@@ -10952,6 +11031,7 @@ function questRow(task, mapId, opts = {}, row = document.createElement('div')) {
   main.addEventListener('click', (e) => {
     // 勾选框外面包了一层 label（放大热区）：点它的任何位置都算"勾选"，不要顺手展开这一行
     if (e.target === box || checkHit.contains(e.target)) return;
+    invalidateQuestRowState();
     if (quest.expanded.has(task.id)) quest.expanded.delete(task.id);
     else quest.expanded.add(task.id);
     skipBtn.hidden = !quest.expanded.has(task.id);

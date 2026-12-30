@@ -152,17 +152,21 @@ test('勾选任务不再整表重建（任务栏不跳）', () => {
   const end = js.indexOf('\n  });', start);
   assert.ok(start > 0 && end > start);
   const handler = js.slice(start, end) + '\n  });';
+  const invalidate = js.slice(js.indexOf('function invalidateQuestRowState('), js.indexOf('function refreshQuests('));
   for (const key of [null, 'checkedOnly', 'inactiveOnly', 'showIgnored', 'showFailed']) {
     const calls = [], noop = () => {};
     const box = { checked:true, addEventListener:(_, fn) => fn() };
-    require('node:vm').runInNewContext(handler, {
+    const context = {
+      lastQuestListRender:{ mapId:'customs', mode:'pve', signature:'before', rowSignature:'before', rows:new Map() },
       box, task:{id:'task'}, quest:{ui:key ? {[key]:true} : {}}, prestigeDone:new Set(),
       row:{classList:{toggle:noop}, querySelector:()=>null}, mine:{}, $:()=>null,
       setQuestChecked:noop, syncTaskControl:noop, syncQuestLayer:noop, renderQuestCarry:noop,
       renderLegend:noop, renderMapSelect:noop, saveQuestCfg:async()=>{}, qlScheduleSync:noop,
       refreshQuests:()=>calls.push('list'), updateQuestGroupCount:()=>calls.push('group'),
       refreshQuestStatLight:()=>calls.push('stat'),
-    });
+    };
+    require('node:vm').runInNewContext(invalidate + handler, context);
+    assert.deepEqual({ ...context.lastQuestListRender }, { mapId:'customs', mode:'pve' }, '原地勾选后必须废弃旧签名和行');
     assert.deepStrictEqual(calls, key ? ['list'] : ['group','stat'], key || '普通勾选只更新分组和状态');
   }
   assert.ok(!/setQuestChecked\(task\.id, box\.checked\);\s*row\.classList\.toggle\('checked', box\.checked\);\s*refreshQuests\(\);/.test(js),

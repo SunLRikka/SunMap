@@ -459,12 +459,14 @@ const clickByText = (text) => `(function(){
         images: row.width >= 44 && big.width >= 82 && row.src.endsWith(${JSON.stringify(drink.icon)}) &&
           big.src.endsWith(${JSON.stringify(drink.grid)}),
         reason: ${reasonsEnabled} ? closed && reason.open && /THICC/i.test(reason.innerText) &&
-          !!summary?.innerText.trim() && /需求基线.*₽/.test(reason.querySelector('.price-reason-range')?.innerText) : !reason,
+          !!summary?.innerText.trim() && /需求基线.*₽/.test(reason.querySelector('.price-reason-range')?.innerText) &&
+          /商人回收.*₽.*首次追平/.test(reason.querySelector('.price-reason-vendor')?.innerText) &&
+          /交换物挂价指数/.test(reason.innerText) : !reason,
         fits: slot.scrollWidth <= slot.clientWidth + 1,
       };
     })()`));
     rep.check('私酒列表保留缩略图，详情使用本地大图', !!info?.images);
-    rep.check('私酒说明遵循开关，开启时可展开核对 THICC 需求和估价区间', !!info?.reason && info.fits);
+    rep.check('私酒说明遵循开关，展开可核对 THICC 需求、回收追平价、交换物指数和估价区间', !!info?.reason && info.fits);
     await evaluate(ws, 'document.querySelector("#detail .detail-close")?.click()');
   }
 

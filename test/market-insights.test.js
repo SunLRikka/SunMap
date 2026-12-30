@@ -70,7 +70,16 @@ test('历史估价只看过去的同档同币种成交，同秒和当前挂单�
   assert.deepEqual(result.check,{count:3,error:.5});
   assert.deepEqual(estimate(rows,{item:{...item,p:{regular:{...record,last:700}}}}).check,result.check);
   assert.equal(estimate(rows.map(s=>({...s,at:now}))).check,null);
+  assert.equal(estimate(rows.map((s,i)=>({...s,at:now-1000+i}))).check,null);
   assert.equal(estimate(rows.slice(1)).check,null);
+});
+
+test('不同图表历史不能让同一份 PVP 回填价参与 PvE 账本估值', () => {
+  const pve = {...record,scanHistory:[[now-60000,123,100]],samples:[[now-30000,456]]};
+  const copy = {...item,p:{regular:record,pve}};
+  assert.equal(estimate([],{mode:'pve',item:copy}).prediction,null);
+  assert.equal(estimate([],{mode:'pve',item:copy,fetchedAt:new Date(now-60000).toISOString()}).prediction,null);
+  assert.equal(estimate([],{mode:'regular',fetchedAt:new Date(now-60000).toISOString()}).prediction,null);
 });
 
 test('配方需求按模式隔离，区分原料、工具、可买交付、战局限定和藏身处', () => {

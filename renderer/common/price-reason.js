@@ -8,6 +8,13 @@ export function priceReasonHtml(result, escapeHtml) {
   let body = range ? '<div class="price-reason-range">需求基线 <strong>' + rub(mid) + '</strong> · 参考区间 ' +
     rub(low) + ' – ' + rub(high) + '</div>' : '';
   if (range && result.caution) body = '<div class="price-reason-caution">' + escapeHtml(result.caution) + '</div>' + body;
+  const v = result.vendor;
+  if (v && [v.sell, v.parity].every(n => Number.isSafeInteger(n) && n > 0) && Number.isSafeInteger(v.difference)) {
+    const choice = v.difference === 0 ? '两者到手相同' :
+      (v.difference > 0 ? '跳蚤多得 ' : '商人多得 ') + rub(Math.abs(v.difference));
+    body = '<div class="price-reason-vendor"><strong>' + choice + '</strong>（按最低挂价成交）' +
+      '<br>商人回收 ' + rub(v.sell) + ' · 挂到 ' + rub(v.parity) + ' 首次追平</div>' + body;
+  }
   if (points.length) body += '<ul>' + points.map(point => '<li>' + escapeHtml(point) + '</li>').join('') + '</ul>';
   const source = [basis, date].filter(Boolean).map(escapeHtml).join(' · ');
   if (source) body += '<div class="price-reason-source">' + source + '</div>';

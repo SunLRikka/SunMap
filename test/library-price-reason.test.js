@@ -20,6 +20,10 @@ test('物品和账本共用简短说明，展开后提供区间、用途、日�
   const html = render(data);
   assert.match(html, /^<details class="price-reason"><summary>可换 &lt;THICC&gt;<\/summary>/);
   assert.match(html, /需求基线.*15,000 ₽.*10,000 ₽.*20,000 ₽/);
+  const vendor = { sell:88000, parity:105740, difference:-26998 };
+  assert.match(render({ ...data, vendor }),/商人多得 26,998 ₽.*商人回收 88,000 ₽.*105,740 ₽ 首次追平/);
+  assert.match(render({ ...data, vendor:{...vendor,difference:20} }),/跳蚤多得 20 ₽/);
+  assert.doesNotMatch(render({ ...data, vendor:{...vendor,sell:'<img>'} }),/price-reason-vendor|<img>/);
   assert.match(render({ ...data, caution: '仅 2 件 <参照>' }), /price-reason-caution.*仅 2 件 &lt;参照&gt;.*需求基线/);
   assert.match(html, /需要 50 &amp; 60.*&lt;img&gt;.*&lt;参考&gt;.*2026-12-30/);
   for (const partial of [{ currency: null }, { low: null }, { mid: Number.NaN }, { high: 5000 }]) {

@@ -8,7 +8,7 @@ function localInput(time) {
   return new Date(time - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 23);
 }
 
-export function createPrestigePanel($, api, currentMode) {
+export function createPrestigePanel($, api, currentMode, guardReset) {
   const dialog = $('#prestige-dialog');
   const editor = $('#prestige-editor');
   const feedback = $('#prestige-feedback');
@@ -100,18 +100,21 @@ export function createPrestigePanel($, api, currentMode) {
     if (busy) return;
     const state = records[mode];
     const record = state?.history.find(entry => entry.id === request.id);
-    if (request.action === 'remove' && !confirm('删除这条转生记录？')) return;
     const changesCutoff = request.action === 'create' && request.cutoffTime !== state?.cutoffTime ||
       request.action === 'edit' && record?.id === state?.activeId && request.cutoffTime !== state?.cutoffTime ||
       request.action === 'activate' && (record?.cutoffTime ?? null) !== state?.cutoffTime ||
       request.action === 'remove' && record?.id === state?.activeId;
-    if (changesCutoff && !confirm(`更改 ${modeNames[mode]} 生效切点？该模式的任务和剧情会按日志重算，手动进度会清空。`)) return;
-    if (request.action === 'rebuild-story' && !confirm(`按当前切点重算 ${modeNames[mode]} 剧情？剧情勾选和分支选择会重置。`)) return;
-    if (request.action === 'create' || request.action === 'reset-resources') {
-      const resources = selectedResources();
-      if (request.action === 'create' && request.level > (state?.prestigeLevel || 0)) {
-        resources.inventory = resources.collection = true;
-      }
+    const resources = request.action === 'create' || request.action === 'reset-resources' ? selectedResources() : null;
+    if (request.action === 'create' && request.level > (state?.prestigeLevel || 0)) {
+      resources.inventory = resources.collection = true;
+    }
+    const unchanged = guardReset(mode, {
+      ...resources, quests: changesCutoff, story: changesCutoff || request.action === 'rebuild-story',
+    }, feedback);
+    if (request.action === 'remove' && !await appDialog.confirm('删除这条转生记录？')) return;
+    if (changesCutoff && !await appDialog.confirm(`更改 ${modeNames[mode]} 生效切点？该模式的任务和剧情会按日志重算，手动进度会清空。`)) return;
+    if (request.action === 'rebuild-story' && !await appDialog.confirm(`按当前切点重算 ${modeNames[mode]} 剧情？剧情勾选和分支选择会重置。`)) return;
+    if (resources) {
       const names = [resources.inventory && '仓库库存与货币余额',
         resources.hideout && (resources.keepStash ? '藏身处设施（保留仓库等级）' : '藏身处设施'),
         resources.player && '角色与商人', resources.collection && '资料库收集勾选'].filter(Boolean);
@@ -119,9 +122,11 @@ export function createPrestigePanel($, api, currentMode) {
         feedback.textContent = '请勾选至少一项重置范围。';
         return;
       }
-      if (names.length && !confirm(`确认重置 ${modeNames[mode]} 的${names.join('、')}？`)) return;
+      if (names.length && !await appDialog.confirm(`确认重置 ${modeNames[mode]} 的${names.join('、')}？`)) return;
       request.resources = resources;
     }
+    if (!await unchanged() || busy || !dialog.open || mode !== currentMode() ||
+        JSON.stringify(state) !== JSON.stringify(records[mode])) return;
     busy = true;
     feedback.textContent = '正在保存…';
     try {
@@ -173,9 +178,10 @@ export function createPrestigePanel($, api, currentMode) {
   $('#prestige-edit-cancel').addEventListener('click', () => { if (!busy) editor.hidden = true; });
   $('#prestige-deactivate').addEventListener('click', () => submit({ action: 'activate', id: null }));
   $('#prestige-rebuild-story').addEventListener('click', () => submit({ action: 'rebuild-story' }));
-  $('#prestige-purge').addEventListener('click', () => {
+  $('#prestige-purge').addEventListener('click', async () => {
     const cutoff = records[mode]?.cutoffTime;
-    if (!busy && cutoff && confirm(`永久删除 ${modeNames[mode]} 在 ${timeLabel(cutoff)} 前的独占日志会话？删除后无法用于历史回退。`)) {
+    if (!busy && cutoff && await appDialog.confirm(`永久删除 ${modeNames[mode]} 在 ${timeLabel(cutoff)} 前的独占日志会话？删除后无法用于历史回退。`)) {
+      if (cutoff !== records[mode]?.cutoffTime) return;
       submit({ action: 'purge-logs', confirmCutoff: cutoff });
     }
   });

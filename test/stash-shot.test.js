@@ -363,7 +363,7 @@ test('仓库上一批识别和待核对期间明确停收，重新收集可收�
   const map = fs.readFileSync(path.join(repo,'renderer/map.js'), 'utf8');
   const questShot = { jobs, tab: 'stash', stage: 'idle', stashState: {}, files: [] };
   let finish, listener, approved = false;
-  const ctx = vm.createContext({ questShot, state: { cfg: {} }, confirm: () => approved,
+  const ctx = vm.createContext({ questShot, state: { cfg: {} }, appDialog: { confirm: async () => approved },
     ...await import('../renderer/common/recognition-shell.js'), qsRenderMode() {} });
   vm.runInContext(map.slice(map.indexOf('function qsJobEntry('), map.indexOf('function qsGuard(')) +
     map.slice(map.indexOf('function qsUpdateActions('), map.indexOf('function qsOpeningTab(')) +
