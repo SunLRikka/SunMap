@@ -30,6 +30,7 @@ import { appendDirection, routeMode } from './route-direction.js';
 import { routingPoint, viaEntrances, withEntrance } from './route-entrance.js';
 import { atlasId } from './atlas-math.js';
 import { atlasClient } from './atlas-client.js';
+import { PASS_GROUPS } from './pass-documents.js';
 import { drape, groundHeight } from './atlas-ground.js';
 import { mergeExtractFactions, isCooperativeExtract, raidExtractAllowed, forceRaidExtract, seasonCheck, seasonExitHint } from './extract-merge.js';
 import { drawRings } from './map-tools.js';
@@ -198,6 +199,8 @@ export function radarIconSize(group, scale = 1) {
 export function markerFontSize(view, group, sf, groupScale = 1) {
   const scale = view.markerLabelScale || 1;
   if (!view.mini && (group.startsWith('extract_') || group === 'transit')) return 10 * sf * scale * groupScale;
+  // 默认图标上限 13px，普通物资的文字最多 7.8px，会被防重叠逻辑的 9px 门槛全部过滤。
+  if (PASS_GROUPS.includes(group)) return Math.max(9, 12 * sf * scale * groupScale);
   const raw = (view.mini ? 10 : 12) * sf * scale;
   return Math.max(view.markerMinSize * 0.55, Math.min(view.markerMaxSize * 0.6, raw));
 }
@@ -261,6 +264,7 @@ export function legendGroupIdOf(groupKey) {
   if (k === 'lock' || k === 'switch') return 'g-access';
   if (k === 'hazard' || k === 'weapon') return 'g-hazard';
   if (fieldKeys.includes(k)) return 'g-field';
+  if (PASS_GROUPS.includes(k)) return 'g-pass';
   if (k.startsWith('loot:') || k === 'loose' || k === 'atlasContainer') return 'g-loot';
   if (k === 'sniperScav' || k === 'cultist' || Object.hasOwn(tacticalGroups, k)) return 'g-threat';
   if (k === 'wikiTask' || k === 'wikiOther') return 'g-wiki-guides';
@@ -308,7 +312,7 @@ export const LEGEND_TEXT_GROUPS = new Set([
   'g-threat',     // Boss 名字（出生点按缩放判定，通常不写）
   'g-access',     // 钥匙锁 / 开关（放大到参考缩放的 0.6 倍后写名字）
   'g-hazard',     // 危险 / 固定武器（同上）
-  'g-field',
+  'g-field', 'g-pass',
   'g-wiki-doll', 'g-wiki-key',
   'g-loot',       // 物资箱（放大后写名字；散落物资不写）
   'g-quest',      // 任务标记：图标正下方的任务名（用户 2026-11-26，跟着这个 Aa 开关走）
@@ -344,6 +348,7 @@ const MINI_LABEL_MAX = 6;
 export function miniMarkerRank(group) {
   const g = String(group || '');
   if (g.startsWith('extract')) return 1;
+  if (PASS_GROUPS.includes(g)) return 2;
   if (isBossGroup(g)) return 2;
   if (g === 'btrStop') return 3;
   if (g === 'transit') return 4;
@@ -375,7 +380,7 @@ export function trimMiniMarkers(picks, cap) {
 function miniLabelWorthy(group) {
   const g = String(group || '');
   return g.startsWith('extract') || isBossGroup(g) || g === 'btrStop' || g === 'transit'
-    || fieldKeys.includes(g);
+    || fieldKeys.includes(g) || PASS_GROUPS.includes(g);
 }
 
 /**
@@ -2840,6 +2845,7 @@ export class MapView {
 
   /** 标记 -> 图标文件名（无则 null） */
   #iconFor(m) {
+    if (m.passType) return 'season_' + m.passType.type + '.webp';
     if (m.group === 'fieldHoliday') return 'christmas-tree.svg';
     if (m.group === 'bossStay') return 'tactical-star.svg';
     if (m.group === 'atlasContainer') return this.#lootIcon('crate');
@@ -2961,7 +2967,7 @@ export class MapView {
     if (m.group === 'loose' || isLabelGroup(m.group) || m.group.startsWith('spawn')) return false;
     const always = ['extract_pmc', 'extract_scav', 'extract_shared', 'transit'];
     if (always.includes(m.group) || isBossGroup(m.group)) return true;
-    if (m.group === 'btrStop') return true;
+    if (m.passType || m.group === 'btrStop') return true;
     // 物资/锁/开关/危险/武器等：放大到参考缩放的 0.6 倍后显示标签，避免密集区域重叠
     const ref = this.refScale || this.view.scale;
     return this.view.scale >= ref * 0.6;
@@ -3461,7 +3467,7 @@ export class MapView {
       const teamLabel = highlight?.team ? '全队可撤离'
         : highlight?.owners.some(owner => owner.name !== '我') ? `可用成员：${highlight.owners.map(owner => owner.name).join('、')}` : null;
       const markerTip = m.condition ? `${m.label} ｜ ${m.condition}` : m.label;
-      const tipText = [markerTip, m.fieldGuide, raidLabel, teamLabel].filter(Boolean).join(' ｜ ');
+      const tipText = [markerTip, m.fieldGuide, m.passNote, raidLabel, teamLabel].filter(Boolean).join(' ｜ ');
       this.#tip(el, m.floorText ? `${tipText} · ${m.floorText}` : tipText);
       // 供验收脚本按"图例大类"数图标 / 文字（视觉验收要把"只看图标"量化，不能只靠肉眼）
       el.setAttribute('data-group', m.group);
@@ -4518,6 +4524,13 @@ export class MapView {
         dollCategories: group === 'wikiDoll' ? dollCategoriesForPoint(lc) : undefined });
     }
     for (const w of detail.stationaryWeapons || []) push('weapon', w.position.x, w.position.z, w.position.y, `固定武器: ${w.stationaryWeapon?.name}`, { shortLabel: w.stationaryWeapon?.name });
+    for (const doc of detail.passDocuments || []) {
+      const { kind, x, y, z, uuid, note } = doc;
+      push('season2:' + kind.type, x, z, y, kind.name, {
+        sourceId: uuid, shortLabel: kind.shortName, color: kind.color, floorText: this.#floorText(doc),
+        passType: kind, passNote: note, fieldSource: 'S2 刷点 · kaedeori',
+      });
+    }
     // BTR 站点（1.1.5.0 灯塔/森林/街区新增；字段为扁平的 x/y/z）
     for (const b of detail.btrStops || []) {
       const q = p(b.position) || p(b);
@@ -4734,6 +4747,13 @@ export class MapView {
       id: 'g-field', label: '节日活动',
       items: fieldKeys.map(entry).filter(Boolean),
     });
+
+    const pass = PASS_GROUPS.filter(id => counts[id]).map(id => {
+      const kind = this.markerCache.find(m => m.group === id).passType;
+      const icons = this.#legendIcons(id);
+      return { id, label: kind.name.replace('（第二赛季）', ''), count: counts[id], color: kind.color, icon: icons[0], icons };
+    });
+    if (pass.length) groups.push({ id: 'g-pass', label: 'S2 通行证文件', items: pass });
 
     // 6) 物资箱 · 散落物资
     const loot = [entry('atlasContainer')].filter(Boolean);

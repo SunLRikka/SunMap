@@ -5,6 +5,7 @@
  */
 import { isEditableKeyEvent, wireLocalHotkeys } from './common/keyboard-input.js';
 wireLocalHotkeys(window, key => window.api.localHotkey(key));
+import { loadMapsWithPass } from './common/pass-documents.js';
 import { MapView, metersToScreen, panCenterAfterDrag, filterAnnosForMini, isNewLocation, rightPinSignature } from './common/map-view.js';
 import { questLocationGroups, questsFingerprint, tasksForMode } from './common/quest-filter.js';
 import { checkedOf, progressOf, suppressedObjectives } from './common/quest-progress.js';
@@ -171,8 +172,7 @@ let lastPositionAt = null;
 let mapsDumpPromise = null;
 function loadMapsDump() {
   if (!mapsDumpPromise) {
-    mapsDumpPromise = fetch('app://data/maps-dump.json')
-      .then((r) => r.json())
+    mapsDumpPromise = loadMapsWithPass()
       .catch((e) => { mapsDumpPromise = null; throw e; });
   }
   return mapsDumpPromise;

@@ -22,6 +22,7 @@ import { bindNameSchemes } from './common/name-schemes-ui.js';
 import { appendBossDetails, bossWikiMediaUrl, findBossDetails, loadBossDetails } from './common/boss-wiki-details.js';
 'use strict';
 
+import { loadMapsWithPass, PASS_GROUPS, passVideo } from './common/pass-documents.js';
 import { MapView, MARKER_GROUPS, makeProjection, isNewLocation, rightPinSignature, bossGroupKey } from './common/map-view.js';
 import { bindSettingsPreview } from './common/settings-preview.js';
 import { participationState, optionalObjective, requiredMaps, questNumbers, roomQuestNumbers, roomQuestNumberQuery, compactObjectiveModel, questLocationGroups, questPanelWidth, filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, formatBringKeys, peerQuestIndex, checkedCountByMap as questCountsByMap } from './common/quest-filter.js';
@@ -788,7 +789,7 @@ function setAllToggles(on) {
   for (const key of Object.keys(MARKER_GROUPS)) toggles[key] = on;
   // 也要覆盖"别的图上出现过、当前图例里没有"的组（例如 reserve 的银行保险箱）：否则全关之后切到那张图，这些组仍然是开着的。
   for (const key of Object.keys(view.markerToggles || {})) toggles[key] = on;
-  for (const gid of view.allGroupIds()) toggles[gid] = on;
+  for (const gid of [...PASS_GROUPS, ...view.allGroupIds()]) toggles[gid] = on;
   api.setConfig({ markerToggles: toggles });
   if (on) view.setKeyFilter(null);
   view.setMarkerToggles(toggles);
@@ -3487,8 +3488,7 @@ function onPlayerSettled(pos, heading) {
 let mapsDumpPromise = null;
 function loadMapsDump() {
   if (!mapsDumpPromise) {
-    mapsDumpPromise = fetch('app://data/maps-dump.json')
-      .then((r) => r.json())
+    mapsDumpPromise = loadMapsWithPass()
       .catch((e) => { mapsDumpPromise = null; throw e; });
   }
   return mapsDumpPromise;
@@ -3725,8 +3725,9 @@ function showInfoCard(m) {
       ${m.isRandomExtract ? '<span class="tag-random" title="不保证每局都能用">随机</span>' : ''}
       ${escapeHtml(m.condition || '不保证每局可用（随机撤离点）')}</div>` : ''}
     ${!m.keyId && m.floorText ? `<div class="row">楼层: ${escapeHtml(m.floorText)}${m.offFloor ? '<span class="muted"> · 不在当前楼层</span>' : ''}</div>` : ''}
-    ${m.tactical || m.keyId ? '' : `<div class="row">坐标: ${m.x.toFixed(1)}, ${m.y ? m.y.toFixed(1) : '-'}, ${m.z.toFixed(1)}</div>`}
+    ${m.tactical || m.keyId ? '' : `<div class="row">坐标: ${m.x.toFixed(1)}, ${Number.isFinite(m.y) ? m.y.toFixed(1) : '-'}, ${m.z.toFixed(1)}</div>`}
     ${!m.keyId && dist != null ? `<div class="row">距你: ${dist.toFixed(0)} 米</div>` : ''}
+    ${m.passNote ? `<div class="row"><b>位置</b>　${escapeHtml(m.passNote)}</div>` : ''}
     ${m.fieldSource ? `<div class="row muted">${escapeHtml(m.fieldSource)}</div>` : ''}
     ${m.keyId ? '<div id="key-acq" class="key-acq"><div class="row muted">正在读取开锁信息…</div></div>' : ''}
     ${m.fieldGuide ? `<div class="row"><b>${m.group === 'atlasContainer' ? '数据来源' : '寻找装饰球'}</b>　${escapeHtml(m.fieldGuide)}</div>`
@@ -3741,6 +3742,15 @@ function showInfoCard(m) {
       button.type = 'button';
       button.textContent = label;
       button.onclick = () => { if (detail === state.detail) navigateMarker(m, via); };
+      directions.append(button);
+    }
+    const video = m.passType && passVideo(detail?.key);
+    if (video) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = '本图找点视频 · C_and_N';
+      button.title = '在哔哩哔哩查看 S2 路线参考，视频与图中点位可能有出入';
+      button.onclick = () => api.openExternal(video);
       directions.append(button);
     }
     card.append(directions);
@@ -4167,6 +4177,7 @@ function groupLabel(group) {
     switch: '开关', hazard: '危险', weapon: '固定武器', loose: '散落物资',
     btrStop: 'BTR站点', label: '地名', labelUpper: '室内地名', roomLabel: '房间号', wikiKey: '钥匙刷点', wikiDoll: '玩偶刷点',
   };
+  if (PASS_GROUPS.includes(group)) return 'S2 通行证文件';
   if (group && group.startsWith('loot:')) return '物资箱';
   return map[group] || MARKER_GROUPS[group]?.label || group;
 }

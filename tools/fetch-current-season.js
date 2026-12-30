@@ -10,6 +10,22 @@ const source = 'https://member.kaedeori.com/api/tarkov/season-document/location/
 const output = path.resolve(__dirname, '../data/season-2.json');
 const cache = process.argv.find(arg => arg.startsWith('--cache='))?.slice(8);
 
+function checkCoverage(result, saved) {
+  if (Object.keys(result.types).length !== 8 || new Set(Object.values(result.types).map(t => t.type)).size !== 8 ||
+      !result.total || saved?.total > result.total) throw Error('返回数据不完整，保留原点位');
+  // 同一 UUID 可能更正地图（本次森林两点迁回工厂）。按全局 ID 查丢失，并单独检查整图空响应。
+  const current = new Map(Object.entries(result.maps).flatMap(([id, map]) => map.points.map(p => [p.uuid, id])));
+  const missing = [], moved = [];
+  for (const [id, map] of Object.entries(saved?.maps || {})) {
+    if (!result.maps[id]?.points.length) throw Error('缺少地图，保留原点位 ' + map.key);
+    for (const p of map.points) {
+      if (!current.has(p.uuid)) missing.push(p.uuid);
+      else if (current.get(p.uuid) !== id) moved.push(p.uuid);
+    }
+  }
+  return { missing, moved };
+}
+
 async function collect() {
   const result = { season: 2, source, fetchedAt: new Date().toISOString(), types: {}, maps: {}, total: 0 };
   const seen = new Set();
@@ -38,12 +54,16 @@ async function collect() {
     if (points.length) result.maps[d.id] = { key: d.key, name: d.name, points };
   }
   result.total = seen.size;
-  if (Object.keys(result.types).length !== 8 || new Set(Object.values(result.types).map(t => t.type)).size !== 8 ||
-      !result.total || (fs.existsSync(output) && JSON.parse(fs.readFileSync(output)).total > result.total)) {
-    throw Error('返回数据不完整，保留原点位');
+  const saved = fs.existsSync(output) ? JSON.parse(fs.readFileSync(output)) : null;
+  const { missing, moved } = checkCoverage(result, saved);
+  if (missing.length || moved.length) console.log('撤下', missing.length, '更正地图', moved.length);
+  if (process.argv.includes('--check')) {
+    require('node:assert/strict').deepStrictEqual({ ...result, fetchedAt: saved?.fetchedAt }, saved, '当前 S2 点位与来源不一致');
+  } else {
+    fs.writeFileSync(output, JSON.stringify(result, null, 2) + '\n');
   }
-  fs.writeFileSync(output, JSON.stringify(result, null, 2) + '\n');
   console.log('第二赛季', Object.keys(result.maps).length, '张地图', result.total, '个点位');
 }
 
-collect().catch(error => { console.error(error.message); process.exitCode = 1; });
+module.exports = { checkCoverage };
+if (require.main === module) collect().catch(error => { console.error(error.message); process.exitCode = 1; });
