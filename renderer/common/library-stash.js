@@ -3,7 +3,7 @@ import { queryTokens, matchText } from './item-search.js';
 
 const position = s => '第 ' + (s.y + 1) + ' 行 ' + (s.x + 1) + ' 列';
 const key = (index, s) => [index, s.x, s.y].join(':');
-const shot = v => '图 ' + v.frame + (v.last > v.frame ? '–' + v.last : '');
+const shot = v => '图 ' + (v.frames?.join('、') || (v.frame + (v.last > v.frame ? '–' + v.last : '')));
 
 export function stashModel(snapshot, query, itemById) {
   const { layout, stashRows, saleStatus } = snapshot;
@@ -12,7 +12,9 @@ export function stashModel(snapshot, query, itemById) {
   let stashes = 0, cases = 0;
   for (const [index, v] of (layout?.views || []).entries()) {
     const label = v.kind === 'container' ? '容器 ' + ++cases : '仓库 ' + ++stashes;
-    const name = v.tag ? label + ' · ' + v.tag : label;
+    const outer = boxes.get(layout.links?.[index]);
+    const title = [outer?.row.name, v.tag || outer?.s.tag].filter(Boolean).join(' · ');
+    const name = title ? label + ' · ' + title : label;
     views.push({ ...v, name });
     for (const s of v.slots) {
       const row = stock.get(s.id);
@@ -29,7 +31,8 @@ export function stashModel(snapshot, query, itemById) {
     const item = itemById(row.id) || row;
     const canSell = saleStatus === 'ready' && !row.customKeep && !!row.canSell;
     const reason = canSell ? '任务和藏身处暂无需求' : row.keepReason || (saleStatus === 'off' ? '卖出建议已关闭' : '需求资料不足');
-    const matches = matchText([row.name, item?.short, item?.nameEn, row.id, ...spots.flatMap(p => [p.name,p.s.tag,boxes.get(layout?.links?.[p.index])?.s.tag])].join(' '), q);
+    const matches = matchText([row.name, item?.short, item?.nameEn, row.id, row.keyDetails?.building,
+      ...(row.keyDetails?.maps || []), ...spots.flatMap(p => [p.name,p.s.tag,boxes.get(layout?.links?.[p.index])?.s.tag])].join(' '), q);
     const observed = spots.reduce((n, p) => n + p.s.count, 0);
     return { ...row, spots, observed, item, matches, canSell, reason };
   });
@@ -42,8 +45,40 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;'
 const number = n => Number(n || 0).toLocaleString('zh-CN');
 const rub = n => number(n) + ' ₽';
 const sum = rows => rub(rows.reduce((n,r) => n + r.subtotal, 0));
-const reason = r => r.canSell ? '可卖' : r.customKeep ? '自定义保留' : r.keepReason ? '保留' : '';
+const reason = r => r.canSell ? (r.traderId ? '卖给' : '') + (r.source || '可卖') :
+  r.customKeep ? '自定义保留' : r.keepReason === '任务' && r.keepDetails?.length ? r.keepDetails[0] : r.keepReason || '';
 const spotName = p => p.s.tag || p.name;
+const cashText = n => Number(n).toLocaleString('en-US').replace(/,/g, ' ');
+
+const categories = [
+  ['医疗物品','meds','injectors'], ['钥匙','keys'], ['食品饮料','provisions'], ['弹药','ammo','ammoBox'],
+  ['武器配件','mods','pistolGrip','suppressor'], ['武器','gun','grenade'], ['容器','container','backpack'],
+  ['装备','armor','armorPlate','helmet','rig','wearable','glasses','headphones'], ['交换物品','barter'],
+];
+export function stashClassPath(row, depth) {
+  const category = categories.find(([, ...types]) => types.some(t => row.types?.includes(t)))?.[0] || '其他物品';
+  const path = [category];
+  if (category === '钥匙' && depth >= 2) {
+    path.push(row.keyDetails?.maps.join(' / ') || '未收录锁位');
+    if (depth >= 3) path.push(row.keyDetails?.building || '其他建筑');
+  }
+  return path;
+}
+
+function groupedCards(rows, card, depth, folded, parents = []) {
+  const groups = new Map();
+  for (const r of rows) {
+    const key = stashClassPath(r, depth)[parents.length];
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(r);
+  }
+  return [...groups].map(([key,list]) => {
+    if (!key) return list.map(card).join('');
+    const path = [...parents,key], id = JSON.stringify(path);
+    return `<details class="stash-section" data-section="${esc(id)}" ${folded.has(id) ? '' : 'open'}>
+      <summary>${esc(key)} · ${list.length}<span>${sum(list)}</span></summary>${groupedCards(list,card,depth,folded,path)}</details>`;
+  }).join('');
+}
 
 function placeCase(box, left, top) {
   const toolbar = box.closest('.stash-panel').querySelector('.stash-grid-tools');
@@ -79,10 +114,18 @@ function details(row, views, time) {
   const positions = row.spots.map(p => `<button data-spot="${p.key}">${esc(spotName(p))} · ${shot(views[p.index])} · ${position(p.s)} ×${p.s.count}${p.s.fir ? ' ✓' : ''}</button>`);
   const mismatch = row.observed !== row.total && positions.length;
   const changed = row.spots.some(p => p.s.recorded !== row.total || p.s.uncertain);
+  const keyInfo = row.keyDetails;
+  const locks = keyInfo?.locks.map((lock,i) =>
+    `<button data-door="${i}">定位 ${esc(lock.mapName)} · ${esc(keyInfo.building || lock.lockTypeText)} ${i+1} ↗</button>` +
+    (lock.nearby.length ? '<small>门边 5 米内的高价值散物候选 · ' + esc(lock.nearby.join('、')) + '（未确认房间归属）</small>' : '')).join('');
   return `<form method="dialog"><button aria-label="关闭明细">关闭</button></form>
     <h2>${esc(row.name)}</h2><p>库存 ${row.total}　战局中发现 ${row.fir}　单价 ${rub(row.unitPrice)}</p>
-    <p>${esc(row.reason)}</p>
+    <p>${esc(row.source)} · ${esc(row.saleNote)}</p>
+    <p>${esc(row.reason)}${row.reserved ? ' · 需预留 ' + row.reserved + (row.reservedFir ? '（其中带√ ' + row.reservedFir + '）' : '') : ''}</p>
+    ${row.keepDetails?.filter(d => d !== row.reason).map(d => '<div>' + esc(d) + '</div>').join('') || ''}
     ${row.activeNeeds?.length ? '<p>已接任务 · ' + esc(row.activeNeeds.join('、')) + '</p>' : ''}
+    ${keyInfo ? `<p>关联开锁任务 · ${esc(keyInfo.related.join('、') || '未收录')}</p>
+      <div class="stash-positions">${locks || '未收录可靠的门锁坐标'}</div><p><button data-key-info>钥匙资料 ↗</button></p>` : ''}
     ${mismatch ? `<p>截图合计 ${row.observed} 件，可能重复或有变动。以核对后的 ${row.total} 件为准。</p>` : ''}
     ${changed ? '<p>有数量调整或识别不确定的位置，请在游戏内核对。</p>' : ''}
     <div class="stash-positions">${positions.join('') || '未记录位置，可重新截图识别。'}</div>
@@ -90,14 +133,18 @@ function details(row, views, time) {
     <small>行列从截图左上完整格起算。空格可能未识别，✓ 表示战局带出或制作。</small>` : ''}`;
 }
 
-export function createStashView({ host, notify, link, keep, copy, detail }) {
+export function createStashView({ host, notify, link, keep, copy, detail, setQuery, gotoDoor }) {
   let filter = 'all', selected = '', pos = '', batch = '', size = 62, base = -1, opened = -1;
+  let trader = '', restore = null;
+  let unit = localStorage.getItem('stash.price') === 'unit';
+  let depth = Number(localStorage.getItem('stash.depth')) || 2;
+  const folded = new Set();
   function boundCase() {
     const box = host.querySelector('.stash-case');
     if (box?.style.left) placeCase(box, box.offsetLeft, box.offsetTop);
   }
   window.addEventListener('resize', boundCase);
-  return function render(snapshot, query, target) {
+  return function render(snapshot, query, target, revealHidden = false) {
     const { mode, layout, saleStatus, stashBalances: cash } = snapshot;
     const { rows, views, boxes } = stashModel(snapshot, query, () => null);
     const byId = new Map(rows.map(row => [row.id,row]));
@@ -108,6 +155,7 @@ export function createStashView({ host, notify, link, keep, copy, detail }) {
     const changed = nextBatch !== batch;
     if (changed) {
       batch = nextBatch;
+      trader = ''; restore = null;
       filter = 'all';
       selected = pos = '';
       base = views.findIndex(v => v.kind === 'stash');
@@ -125,6 +173,7 @@ export function createStashView({ host, notify, link, keep, copy, detail }) {
       else opened = -1;
     };
     if (target) {
+      restore = null;
       filter = 'all';
       selected = target;
       const spots = byId.get(target)?.spots;
@@ -134,17 +183,26 @@ export function createStashView({ host, notify, link, keep, copy, detail }) {
     const sell = rows.filter(r => r.canSell);
     const filters = [['all','全部',rows],['sell','推荐卖出',sell],['keep','保留',rows.filter(r => r.keepReason)],
       ['custom','自定义保留',rows.filter(r => r.customKeep)],['missing','未定位',rows.filter(r => !r.spots.length)]];
-    const matches = filters.find(f => f[0] === filter)[2].filter(r => r.matches);
+    const traders = new Map(sell.filter(r => r.traderId).map(r => [r.traderId,r.source]));
+    if (trader && !traders.has(trader) && trader !== 'direct') trader = '';
+    const matches = filters.find(f => f[0] === filter)[2].filter(r => r.matches &&
+      (filter !== 'sell' || !trader || (trader === 'direct' ? !!r.traderId : r.traderId === trader)));
     const visible = new Set(matches.map(r => r.id));
     if (!visible.has(selected)) selected = pos = '';
     const tabs = filters.map(([id,name,list]) => `<button data-filter="${id}" aria-pressed="${id === filter}">${name} ${list.length}</button>`).join('');
-    const cards = matches.map(r => {
+    const card = r => {
       const label = r.spots.length ? esc(spotName(r.spots[0])) + (r.spots.length > 1 ? ' 等 ' + r.spots.length + ' 处' : '') : '未定位';
-      return `<button class="stash-card" data-item-id="${esc(r.id)}">
+      return `<button class="stash-card" data-item-id="${esc(r.id)}" title="单击定位 · 右键明细">
         ${stashArtHtml({ id:r.id, grid:r.icon, icon:r.icon })}
-        <span><strong>${esc(r.name)} ×${r.total}</strong><small class="${r.canSell ? 'stash-sale' : ''}">${reason(r)}　${label}</small></span>
-        <span>${rub(r.subtotal)}</span></button>`;
-    }).join('');
+        <span><strong data-name title="复制物品名">${esc(r.name)}</strong> ×${r.total}<small class="${r.canSell ? 'stash-sale' : ''}">${esc(reason(r))}　${label}</small></span>
+        <span title="${esc(r.saleNote)}">${r.unitPrice ? rub(unit ? r.unitPrice : r.subtotal) : '—'}</span></button>`;
+    };
+    const cards = filter === 'sell' ? groupedCards(matches,card,depth,folded) : matches.map(card).join('');
+    const controls = filter === 'sell' ? `<select class="stash-depth" aria-label="卖出建议分类精度">
+      ${['物品分类','细分地图','细分建筑'].map((s,i) => `<option value="${i+1}" ${depth === i+1 ? 'selected' : ''}>${s}</option>`).join('')}
+      </select><select class="stash-trader" aria-label="建议出售渠道"><option value="">全部渠道</option>
+      <option value="direct" ${trader === 'direct' ? 'selected' : ''}>直接卖商人</option>
+      ${[...traders].map(([id,name]) => `<option value="${esc(id)}" ${trader === id ? 'selected' : ''}>卖给${esc(name)}</option>`).join('')}</select>` : '';
     function grid(index) {
       const v = views[index];
       if (!v) return `<p class="empty">${rows.length ? '没有仓库格子记录，截图识别后可定位物品。' : '点击「截图识别」录入仓库。'}</p>`;
@@ -159,7 +217,7 @@ export function createStashView({ host, notify, link, keep, copy, detail }) {
         return `<button class="stash-slot${r.canSell ? ' sell' : ''}${dim ? ' dim' : ''}${id === links[opened] ? ' parent' : ''}"
           data-pos="${id}" data-item-id="${esc(s.id)}" title="${esc(hint)}"
           style="grid-column:${s.x+1}/span ${s.w};grid-row:${s.y+1}/span ${s.h}">
-          ${stashArtHtml(r,s)}<small>${esc(r.short || r.name)}</small>
+          ${stashArtHtml(r,s)}<small data-item-label="${esc(r.id)}">${esc(r.short || r.name)}</small>
           ${s.tag ? `<em>${esc(s.tag)}</em>` : ''}
           ${r.canSell ? '<span class="stash-sell">卖</span>' : r.customKeep ? '<span class="stash-retain">留</span>' : ''}
           ${checkMark(badge)}${s.uncertain || s.count > 1 ? '<b>' + (s.uncertain ? '?' : '×' + s.count) + '</b>' : ''}</button>`;
@@ -185,13 +243,20 @@ export function createStashView({ host, notify, link, keep, copy, detail }) {
     const offset = oldBox?.style?.left && [oldBox.offsetLeft, oldBox.offsetTop];
     const openDetails = !changed && !target && selected && host.querySelector('.stash-details[open]');
     host.style.setProperty('--cell',size + 'px');
-    host.innerHTML = `<section class="stash-panel">
+    const left = `<div class="stash-tabs">${tabs}</div>
+      <div class="stash-sort">${controls}${restore ? '<button data-restore>还原筛选</button>' : ''}
+      <label>价格 <select class="stash-price"><option value="total">总价</option><option value="unit" ${unit ? 'selected' : ''}>单价</option></select></label></div>
+      <div class="stash-cards">${cards || '<p class="empty">没有符合条件的物品</p>'}</div>`;
+    // 右侧点到筛掉的物品只重建左边，外箱留在鼠标下才能接到第二击。
+    if (revealHidden) {
+      host.querySelector('.stash-left').innerHTML = left;
+      for (const node of host.querySelectorAll('.stash-slot.dim')) node.classList.remove('dim');
+    } else host.innerHTML = `<section class="stash-panel">
       <div class="stash-tools"><b>物资估值　${sum(rows)}</b>
       <span>${saleStatus === 'ready' ? '可卖　' + sum(sell) : saleStatus === 'off' ? '卖出建议已关闭' : '暂缺需求资料'}</span>
       <div class="stash-legend">${checkMark('fir')} 战局 / 制作 ${checkMark('task')} 任务所需</div>
-      ${cash ? `<small>${number(cash.rub)} ₽　${number(cash.usd)} $　${number(cash.eur)} €</small>` : ''}</div>
-      <div class="stash-layout"><div class="stash-left"><div class="stash-tabs">${tabs}</div>
-      <div class="stash-cards">${cards || '<p class="empty">没有符合条件的物品</p>'}</div></div>
+      ${cash ? `<small class="stash-money">₽ ${cashText(cash.rub)}　€ ${cashText(cash.eur)}　$ ${cashText(cash.usd)}</small>` : ''}</div>
+      <div class="stash-layout"><div class="stash-left">${left}</div>
       <div class="stash-right"><div class="stash-grid-tools">
       ${options ? `<select class="stash-view" aria-label="切换仓库或容器">${options}</select>
       <label>格子 <input type="range" min="36" max="96" step="2" value="${size}" aria-label="格子大小"></label>` : ''}
@@ -200,8 +265,15 @@ export function createStashView({ host, notify, link, keep, copy, detail }) {
     const panel = host.querySelector('.stash-panel');
     const cardsBox = panel.querySelector('.stash-cards');
     const modal = panel.querySelector('dialog');
+    for (const section of cardsBox.querySelectorAll('[data-section]')) {
+      section.ontoggle = () => {
+        if (!section.isConnected) return;
+        if (section.open) folded.delete(section.dataset.section);
+        else folded.add(section.dataset.section);
+      };
+    }
     const box = panel.querySelector('.stash-case');
-    if (box) {
+    if (box && !revealHidden) {
       if (offset) placeCase(box, ...offset);
       dragCase(box);
     }
@@ -224,11 +296,22 @@ export function createStashView({ host, notify, link, keep, copy, detail }) {
         node.classList.toggle('focused', active && node.dataset.pos === pos);
       }
       if (reveal) {
-        panel.querySelector('.stash-card[aria-pressed=true]')?.scrollIntoView({block:'nearest'});
+        revealCard();
         for (const el of panel.querySelectorAll('.stash-slot.parent,.stash-slot.focused')) el.scrollIntoView({block:'center',inline:'center'});
       }
     }
-    select(!!target || !!pos);
+    function revealCard() {
+      const card = panel.querySelector('.stash-card[aria-pressed=true]');
+      for (let section = card?.closest('details'); section; section = section.parentElement.closest('details')) section.open = true;
+      card?.scrollIntoView({block:'nearest'});
+    }
+    function showDetails(row) {
+      modal.innerHTML = details(row,views,layout?.time) +
+        `<p><button data-library>物品资料 ↗</button> <button data-inspect-item="${esc(row.id)}">原版详情</button></p>`;
+      modal.showModal();
+    }
+    select(!revealHidden && (!!target || !!pos));
+    if (revealHidden) revealCard();
     const draw = () => render(snapshot,query);
     const close = () => { opened = -1; selected = pos = ''; draw(); };
     function openBox(slot) {
@@ -239,24 +322,51 @@ export function createStashView({ host, notify, link, keep, copy, detail }) {
       draw();
     }
     panel.ondblclick = e => openBox(e.target.closest('[data-pos]')?.dataset.pos);
+    panel.oncontextmenu = e => {
+      const target = e.target.closest('[data-item-id]');
+      if (!target) return;
+      e.preventDefault();
+      selected = target.dataset.itemId;
+      pos = target.dataset.pos || '';
+      select();
+      showDetails(byId.get(selected));
+    };
     panel.onclick = e => {
       const b = e.target.closest('button');
       if (!b) return;
       const d = b.dataset, row = byId.get(selected);
-      if (d.filter) {
+      if ('restore' in d && restore) {
+        const prev = restore;
+        restore = null;
+        filter = prev.filter; trader = prev.trader;
+        selected = prev.selected; pos = prev.pos;
+        setQuery(prev.query);
+        render(snapshot, prev.query);
+        host.querySelector('.stash-cards').scrollTop = prev.scroll;
+      } else if (d.filter) {
+        restore = null;
         filter = d.filter; selected = pos = ''; draw();
         host.querySelector('.stash-cards').scrollTop = 0;
       } else if (d.spot) {
         modal.close();
         locate(row.spots.find(p => p.key === d.spot)); draw();
       } else if (d.itemId) {
+        if (!d.pos && e.target.closest('.stash-art')) return detail(d.itemId);
+        if (!d.pos && e.target.closest('[data-name]')) return copy(byId.get(d.itemId), true);
         if (d.pos && boxes.has(d.pos) && e.detail === 0 && e.isTrusted) return openBox(d.pos);
+        if (d.pos && !visible.has(d.itemId)) {
+          restore ||= { filter, trader, query, selected, pos, scroll: cardsBox.scrollTop };
+          filter = 'all'; trader = ''; selected = d.itemId; pos = d.pos;
+          setQuery('');
+          render(snapshot, '', undefined, true);
+          return;
+        }
         selected = d.itemId;
         if (!d.pos) { locate(byId.get(selected).spots[0]); draw(); }
         else {
           pos = d.pos;
           select();
-          panel.querySelector('.stash-card[aria-pressed=true]')?.scrollIntoView({block:'nearest'});
+          revealCard();
         }
       } else if ('closeCase' in d) close();
       else if ('parent' in d) {
@@ -265,14 +375,22 @@ export function createStashView({ host, notify, link, keep, copy, detail }) {
       } else if ('keep' in d) keep({ mode, itemId:selected, keep:!row.customKeep });
       else if ('copy' in d) copy(row, e.shiftKey);
       else if ('library' in d) detail(selected);
-      else if ('detail' in d) {
-        modal.innerHTML = details(row,views,layout?.time) + '<button data-library>物品资料 ↗</button>';
-        modal.showModal();
-      }
+      else if ('keyInfo' in d) detail(selected, 'keys');
+      else if ('door' in d) gotoDoor(row, row.keyDetails.locks[Number(d.door)]);
+      else if ('detail' in d) showDetails(row);
     };
     panel.onchange = e => {
       if (e.target.matches('.stash-view')) { switchTo(Number(e.target.value)); selected = pos = ''; draw(); }
       if (e.target.matches('.stash-bind')) link({ mode, time: layout.time, view:opened, slot:e.target.value });
+      if (e.target.matches('.stash-price')) {
+        unit = e.target.value === 'unit'; localStorage.setItem('stash.price', e.target.value); draw();
+      }
+      if (e.target.matches('.stash-depth')) {
+        depth = Number(e.target.value); localStorage.setItem('stash.depth', e.target.value); draw();
+      }
+      if (e.target.matches('.stash-trader')) {
+        trader = e.target.value; draw(); host.querySelector('.stash-cards').scrollTop = 0;
+      }
     };
     panel.oninput = e => {
       if (e.target.type !== 'range') return;

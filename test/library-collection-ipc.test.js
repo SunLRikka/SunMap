@@ -9,12 +9,13 @@ const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
 const preload = fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 'utf8');
 
 function fixture() {
-  const messages = [], adjust = [], notify = [];
+  const messages = [], mapChanges = [], adjust = [], notify = [];
   const frame = { url: 'app://renderer/library.html' };
   const library = { mainFrame: frame, send: (...args) => messages.push(args) };
   const event = { sender: library, senderFrame: frame };
   const mapFrame = { url: 'app://renderer/map.html' };
-  const map = { mainFrame: mapFrame, send: (...args) => messages.push(args) };
+  const map = { mainFrame: mapFrame, send: (...args) =>
+    (args[0] === 'library:collection-changed' ? mapChanges : messages).push(args) };
   const mapEvent = { sender: map, senderFrame: mapFrame };
   const inventory = { version: 2, byMode: { pve: { a: { total: 3, fir: 1 } } } };
   const hideoutLevels = { pve: { security: 1 } };
@@ -23,7 +24,7 @@ function fixture() {
   const saves = [];
   const settings = { quests, playerStatusByMode };
   const ctx = vm.createContext({ library, settings, ensureEconIndex() {}, econById: null,
-    ...require('../src/stash-assets'), isCurrency: require('../src/stash-shot').isCurrency,
+    ...require('../src/stash-assets'), traderName: String, isCurrency: require('../src/stash-shot').isCurrency,
     ...require('../src/quest-profile'), ...require('../src/quest-planning'),
     needsStackQuantity: require('../src/stash-shot').needsStackQuantity, currentGameMode: () => 'pve',
     mainWin: { isDestroyed: () => false, webContents: map }, bigmapWin: null, focusMainWindow: () => true,
@@ -41,7 +42,7 @@ function fixture() {
   assert.ok(start !== -1 && end > start);
   vm.runInContext(main.slice(main.indexOf('function inventorySubmittedCounts('), main.indexOf('function inventoryRequest(')), ctx);
   vm.runInContext(main.slice(start, end) + '\nlibraryWin = { webContents: library, isDestroyed: () => false };', ctx);
-  return { ctx, event, mapEvent, inventory, hideoutLevels, quests, messages, adjust, notify, saves, settings };
+  return { ctx, event, mapEvent, inventory, hideoutLevels, quests, messages, mapChanges, adjust, notify, saves, settings };
 }
 
 test('资料库只读快照使用当前模式的库存版本、OCR 等级与任务进度', () => {
@@ -76,6 +77,7 @@ test('资料库快捷识图打开仓库、藏身处和所选模式的商人总�
   assert.throws(() => f.ctx.openCollectionShot(f.event, 'traders', 'other'), /Invalid player progress mode/);
   assert.throws(() => f.ctx.openCollectionShot(f.event, 'task'), /Invalid collection screenshot tab/);
   f.ctx.notifyLibraryCollectionChanged();
+  assert.deepEqual(f.mapChanges, [['library:collection-changed']]);
   assert.deepEqual(f.messages, [['library:collection-shot', 'stash'], ['library:collection-shot', 'hideout'],
     ['library:collection-shot', 'traders', 'pve'], ['library:collection-changed']]);
   assert.match(preload, /libraryCollectionState:.*library:collection-state/);
@@ -95,6 +97,7 @@ test('商人总览只接收地图主框架，按模式合并勾选项并保留�
     { pmcLevel: 20, traders: { [mechanic]: { level: 3, standing: 0.2 } } });
   assert.deepEqual(Object.keys(f.saves[0]), ['pve']);
   assert.deepEqual(f.messages, [['library:collection-changed', 'pve']]);
+  assert.deepEqual(f.mapChanges, [['library:collection-changed', 'pve']]);
   assert.match(preload, /applyTraderStatusScan:.*player-progress:apply-scan/);
 });
 

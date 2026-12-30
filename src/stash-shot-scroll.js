@@ -4,8 +4,7 @@
 // overlapping pixels (not just item names) distinguishes a repeated physical
 // slot from a second copy of an identical item further down the stash.
 // The vertical thumb is a solid blue-gray strip outside the 10-column grid.
-// Use it only as secondary alignment evidence after learning its pixel ratio
-// from an independently matched, textured overlap in the same stash sequence.
+// 位移还须经重叠纹理或带标签的同一格复核，不能单凭滑块推算库存。
 function stashThumb(image, region, top, bottom) {
   const scale = region.cell / 84;
   const x = Math.round(region.x + region.w + 10 * scale);
@@ -60,7 +59,24 @@ function learnThumbScale(a, b, shift) {
   return ratio >= approximate * .85 && ratio <= approximate * 1.15 ? ratio : null;
 }
 
-function scrollShift(a, b, thumbScale = null) {
+// 只有两张图还未校准过滚动条时，同列、同种、同尺寸且两张截图中标签唯一的箱子可以消歧。
+// 仍须同时满足滚动条位移、网格相位和重叠区像素，避免把另一只同名箱直接当成原箱。
+function taggedShifts(before, after) {
+  const unique = frame => {
+    const map = new Map();
+    for (const item of frame?.occurrences || []) if (item.tag) map.set(item.tag, map.has(item.tag) ? null : item);
+    return map;
+  };
+  const shifts = [], next = unique(after);
+  for (const [tag, a] of unique(before)) {
+    const b = next.get(tag);
+    if (!a || !b || a.itemId !== b.itemId || ['x','w','h'].some(k => Math.abs(a.box[k] - b.box[k]) > 4)) continue;
+    shifts.push(a.box.y - before.scroll.top - b.box.y + after.scroll.top);
+  }
+  return shifts;
+}
+
+function scrollShift(a, b, thumbScale = null, anchors = []) {
   if (!a || !b || a.w !== b.w || a.x !== b.x || Math.abs(a.cell - b.cell) > .5) return null;
   const minOverlap = Math.round(a.cell * .65);
   const candidates = [];
@@ -87,12 +103,19 @@ function scrollShift(a, b, thumbScale = null) {
   const textured = candidates.filter(c => c.contrast >= 8);
   const best = textured[0];
   const alternative = best && textured.find(c => Math.abs(c.d - best.d) > 4);
-  if (best && best.score <= 14 && (!alternative || alternative.score - best.score >= 2.5)) return best.d;
+  const delta = thumbDelta(a, b);
+  const estimate = delta === null ? null : delta * a.rows.length / a.thumb.length;
+  const plausible = d => estimate === null || Math.abs(d - estimate) <= Math.max(5, Math.abs(estimate) * .15);
+  if (best && best.score <= 14 && plausible(best.d) && (!alternative || alternative.score - best.score >= 2.5)) return best.d;
   // A mostly empty overlap can lack contrast or repeat every grid row. A
   // calibrated thumb fixes the row ambiguity, while pixel agreement is still
   // required. Never infer a shift from an uncalibrated or resized scrollbar.
-  const delta = thumbDelta(a, b);
-  if (!thumbScale || delta === null) return null;
+  if (delta === null) return null;
+  if (!thumbScale) {
+    const anchored = candidates.find(c => c.score <= 12 && plausible(c.d) && anchors.length &&
+      anchors.every(shift => Math.abs(shift - c.d) <= 4));
+    return anchored?.d ?? null;
+  }
   const expected = delta * thumbScale;
   const tolerance = Math.min(a.cell / 4, Math.max(5, Math.abs(expected) * .012));
   const near = candidates.filter(c => Math.abs(c.d - expected) <= tolerance && c.score <= 12)
@@ -112,22 +135,70 @@ function gridViews(part) {
   if (part.kind === 'stash' && part.grids.length) {
     const { region, frame } = part.grids[0];
     const top = Math.min(...part.grids.map(g => g.top));
-    const slots = [...part.slots.values()].map(s => slot(s.item, s.x, Math.round((s.y - top) / region.cell), region.cell));
+    const slots = [...part.slots.values()].map(s => ({ ...slot(s.item, s.x, Math.round((s.y - top) / region.cell), region.cell),
+      ...(s.tagConflict ? { tagConflict: true } : {}) }));
     const rows = Math.max(...part.grids.map(g => Math.round((g.top - top) / region.cell) + g.region.rows), ...slots.map(s => s.y + s.h));
-    views.push({ kind: 'stash', frame, last: part.grids.at(-1).frame, cols: region.cols, rows, slots });
+    const last = part.grids.at(-1).frame;
+    views.push({ kind: 'stash', frame, last, cols: region.cols, rows, slots,
+      ...(last - frame + 1 !== part.grids.length ? { frames: part.grids.map(g => g.frame) } : {}) });
   }
   for (const { region: r, frame, items } of part.grids) {
     if (r.kind !== 'container') continue;
     const slots = items.filter(({ box: b }) => b.x >= r.x && b.y >= r.y && b.x < r.x + r.w && b.y < r.y + r.h)
       .map(item => slot(item, Math.round((item.box.x - r.x) / r.cell), Math.round((item.box.y - r.y) / r.cell), r.cell));
-    views.push({ kind: r.kind, frame, cols: r.cols, rows: r.rows, slots, ...(r.tag ? { tag: r.tag, containerId: r.containerId } : {}) });
+    views.push({ kind: r.kind, frame, cols: r.cols, rows: r.rows, slots,
+      ...(r.tag ? { tag: r.tag, containerId: r.containerId, containerIds: r.containerIds } : {}) });
   }
   return views;
 }
 
+// 同名同尺寸不等于同一箱。只有唯一的带标签外箱、兼容的箱型和一致的格位证据
+// 才合并重复弹窗。没有这些证据时保留独立视图与原有的保守数量。
+function confirmedContainers(views) {
+  const outer = new Map(), groups = new Map(), duplicates = new Set(), totals = new Map();
+  for (const view of views) {
+    if (view.kind === 'stash') {
+      for (const slot of view.slots) if (slot.tag) outer.set(slot.tag, outer.has(slot.tag) ? null : slot);
+    } else if (view.tag) {
+      if (!groups.has(view.tag)) groups.set(view.tag, []);
+      groups.get(view.tag).push(view);
+    }
+  }
+  const key = s => [s.x, s.y, s.w, s.h, s.id, s.count].join(':');
+  for (const [tag, group] of groups) {
+    const box = outer.get(tag), latest = group.at(-1);
+    if (!box || box.uncertain || box.count !== 1 || !latest.slots.length) continue;
+    const slots = new Map(latest.slots.map(s => [key(s), s]));
+    if (!group.every(v => {
+      if (v.cols !== latest.cols || v.rows !== latest.rows ||
+         (v.containerId && v.containerId !== box.id) || (v.containerIds?.length && !v.containerIds.includes(box.id))) return false;
+      // 上午和下午各拍一组时，大箱会多或少一两件。稀疏小箱须完全一致，
+      // 其余只有九成以上同位置同物品同数量时才按后一张，避免把已转走的物品再加回去。
+      const common = v.slots.filter(s => slots.has(key(s))).length;
+      return common >= .9 * Math.max(v.slots.length, slots.size);
+    })) continue;
+    if (group.length > 1) {
+      latest.frames = group.map(v => v.frame);
+      for (const view of group.slice(0,-1)) {
+        duplicates.add(view);
+        for (const s of view.slots) if (s.fir && slots.has(key(s))) slots.get(key(s)).fir = true;
+      }
+    }
+    // 不同的已确认外箱可以各放一份同种物品，按箱相加。未定位的帧仅提供总数下界。
+    for (const s of slots.values()) {
+      const entry = totals.get(s.id) || { count: 0, fir: 0 };
+      entry.count += s.count;
+      if (s.fir) entry.fir += s.count;
+      totals.set(s.id, entry);
+    }
+  }
+  return { views: views.filter(v => !duplicates.has(v)), totals,
+    repeated: new Set([...duplicates].map(v => v.frame)) };
+}
+
 function mergeStashResults(results) {
   const matched = new Map(), unresolved = [], components = [];
-  let component = null, previous = null, offset = 0, thumbScale = null;
+  let stashPart = null, previous = null, offset = 0, thumbScale = null;
   function add(map, occurrence) {
     const row = map.get(occurrence.itemId) || { ...occurrence, count: 0, foundInRaidCount: 0, labels: [] };
     row.count += occurrence.count;
@@ -168,18 +239,24 @@ function mergeStashResults(results) {
     return evidence.size === 1 && note.partialIds.includes([...evidence][0]);
   }
   for (const [frame, result] of results.entries()) {
-    const visualShift = scrollShift(previous, result.scroll);
-    const shift = visualShift ?? (thumbScale ? scrollShift(previous, result.scroll, thumbScale) : null);
+    // 打开箱子再回到仓库，滚动位置和之前的仓库视口仍可比较，弹窗不应截断这段证据。
+    const visualShift = scrollShift(previous?.scroll, result.scroll, null,
+      previous && result.scroll ? taggedShifts(previous, result) : []);
+    const shift = visualShift ?? (thumbScale ? scrollShift(previous?.scroll, result.scroll, thumbScale) : null);
+    let component = stashPart;
     if (shift === null || !component) {
       component = { grids: [], rows: new Map(), slots: new Map(), partialReviews: [], fullBoxes: [], kind: result.regions?.[0]?.kind };
       components.push(component);
-      offset = 0;
-      thumbScale = null;
+      if (result.scroll) {
+        stashPart = component;
+        offset = 0;
+        thumbScale = null;
+      }
     } else {
       offset += shift;
       if (visualShift !== null) {
-        if (thumbDelta(previous, result.scroll) === null) thumbScale = null;
-        const learned = learnThumbScale(previous, result.scroll, visualShift);
+        if (thumbDelta(previous.scroll, result.scroll) === null) thumbScale = null;
+        const learned = learnThumbScale(previous.scroll, result.scroll, visualShift);
         if (learned !== null) thumbScale = learned;
       }
     }
@@ -218,12 +295,13 @@ function mergeStashResults(results) {
     } else {
       for (const row of result.matched || []) component.rows.set(row.itemId, { ...row, labels: [...(row.labels || [])] });
     }
-    previous = result.scroll || null;
+    if (result.scroll) previous = result;
   }
-  // Different unaligned stash views use the conservative legacy maximum.
-  // A modal container is its own inventory, but repeated modal scans still use max.
+  const { views, totals, repeated } = confirmedContainers(components.flatMap(gridViews));
+  // 未确认是否同箱时，每种物品仍取各张截图中能确认的最大数量。
   const stash = new Map(), containers = new Map();
   for (const part of components) {
+    if (part.kind === 'container' && part.grids.length === 1 && repeated.has(part.grids[0].frame)) continue;
     for (const review of part.partialReviews) {
       if (!part.fullBoxes.some(full => coveredPartial(review, full))) unresolved.push(review.note);
     }
@@ -239,8 +317,15 @@ function mergeStashResults(results) {
       }
     }
   }
+  for (const [id, total] of totals) {
+    const row = containers.get(id);
+    if (!row) continue;
+    row.count = Math.max(row.count, total.count);
+    if (row.stackCount != null) row.stackCount = row.count;
+    row.foundInRaidCount = Math.max(row.foundInRaidCount, total.fir);
+  }
   for (const rows of [stash, containers]) for (const row of rows.values()) add(matched, row);
-  return { matched: [...matched.values()], unresolved, views: components.flatMap(gridViews) };
+  return { matched: [...matched.values()], unresolved, views };
 }
 
 module.exports = { stashScrollEvidence, scrollShift, mergeStashResults };

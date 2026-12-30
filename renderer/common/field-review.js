@@ -232,6 +232,44 @@ export function mountFieldReview({ api, loadMapsDump, modeLabel, copyPoint = tex
       summary.push('PMC 赶路中位 ' + p.speed.toFixed(1) + ' 米/秒 · ' + p.games + ' 局 ' + p.samples + ' 段');
     }
     report.append(node('h3', summary.join('　')), node('p', '仅核对截图附近的位置，无法判断是否幸存或拾取。坐标顺序为 X / Y / Z。', 'fr-muted'));
+    if (shots.length) {
+      const gallery = node('div', null, 'fr-gallery');
+      const photo = node('img'), caption = node('span'), pick = node('select');
+      photo.alt = '战局定位截图';
+      photo.hidden = true;
+      pick.setAttribute('aria-label', '回看截图');
+      shots.forEach((point,i) => pick.add(new Option('第 ' + (i+1) + ' 张 · ' + new Date(point.at).toLocaleTimeString() + ' · ' + coordinates(point),i)));
+      const prev = button('上一张', () => viewFrame(pick.selectedIndex-1));
+      const next = button('下一张', () => viewFrame(pick.selectedIndex+1));
+      const zoom = button('放大', () => {
+        const full = node('dialog',null,'fr-zoom');
+        const image = photo.cloneNode();
+        full.append(image,button('关闭', () => full.close()));
+        full.onclose = () => full.remove();
+        gallery.append(full);
+        full.showModal();
+      });
+      let sequence = 0;
+      async function viewFrame(index) {
+        const ticket = ++sequence;
+        pick.selectedIndex = index;
+        prev.disabled = !index;
+        next.disabled = index === shots.length - 1;
+        zoom.disabled = photo.hidden = true;
+        caption.textContent = '正在读取截图…';
+        const url = await api.fieldFrame({ mode, raidId:raid.id, index, at:shots[index].at }).catch(() => null);
+        if (ticket !== sequence || !gallery.isConnected) return;
+        caption.textContent = url ? '' : '截图已移走或无法读取。';
+        if (url) {
+          photo.src = url;
+          zoom.disabled = photo.hidden = false;
+        }
+      }
+      pick.onchange = () => viewFrame(pick.selectedIndex);
+      gallery.append(photo,caption,prev,pick,next,zoom);
+      report.append(gallery);
+      viewFrame(0);
+    }
     if (!shots.length || !detail) {
       report.append(node('p', !shots.length ? '本局没有可定位的截图。' : '本局地图暂未收录。'));
       return;
@@ -299,6 +337,8 @@ export function mountFieldReview({ api, loadMapsDump, modeLabel, copyPoint = tex
     kind.add(new Option('容器', 'container'));
     const choose = () => {
       const point = shots[frames.value];
+      const gallery = report.querySelector('.fr-gallery select');
+      if (gallery && gallery.value !== frames.value) { gallery.value = frames.value; gallery.onchange(); }
       if (point) pending.replaceChildren(row({ name: '未收录' + kind.selectedOptions[0].text, point, kind: kind.value,
         key: 'new-' + kind.value + '-' + point.at, evidence: '玩家站位 · 待核实' }, true));
     };

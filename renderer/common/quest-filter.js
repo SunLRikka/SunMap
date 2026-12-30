@@ -79,19 +79,20 @@ function objectiveHasLocation(o, mapId) {
  */
 // Group by the exact participants of each objective. Per-peer legend toggles can
 // then use the same visibility rule as a whole task, including overlapping plans.
-export function participationState(task, completed, hidden, paused) {
-  const ids = (task.objectives || []).map(o => o.id).filter(id => id && !completed?.has(id));
+export function participationState(task, completed, hidden, paused, showOptional = false) {
+  const ids = (task.objectives || []).filter(o => showOptional || !optionalObjective(o))
+    .map(o => o.id).filter(id => id && !completed?.has(id));
   const included = ids.filter(id => !hidden.has(id) && !paused?.has(id)).length;
   return { ids, checked: included > 0 && included === ids.length, indeterminate: included > 0 && included < ids.length };
 }
 
 export const optionalObjective = o => o?.optional === true || /[（(]可选项[）)]/.test(o?.text);
 
-export function skipRaidObjectives(checked, tasksById, completed, hidden, paused) {
+export function skipRaidObjectives(checked, tasksById, completed, hidden, paused, showOptional = false) {
   for (const id of checked) {
     const task = tasksById.get(id);
     if (!task) continue;
-    for (const oid of participationState(task, completed, hidden).ids) if (!paused?.has(oid)) hidden.add(oid);
+    for (const oid of participationState(task, completed, hidden, paused, showOptional).ids) if (!paused?.has(oid)) hidden.add(oid);
   }
 }
 

@@ -27,8 +27,8 @@ export function wikiLinks({ type = 'map', id, slug, zh, en, sourcesOnly = false 
   const suppliedEn = detailUrl(en, ['escapefromtarkov.fandom.com'], /^\/wiki\/[^/]+/);
   const keyedZh = zhPath !== 'map' && /^[a-f0-9]{24}$/i.test(id) ? zhSite + '/' + zhPath + '/' + id : null;
   const bossPage = type === 'boss' && Object.hasOwn(bossPages, slug) ? enSite + bossPages[slug] : null;
-  const zhDetail = suppliedZh || keyedZh;
-  const enDetail = suppliedEn || bossPage;
+  const zhDetail = type === 'goon' ? zhSite + '/goon?mode=pve' : suppliedZh || keyedZh;
+  const enDetail = type === 'goon' ? enSite + bossPages['the-goons'] : suppliedEn || bossPage;
   return [
     { label: '中文 Wiki', url: zhDetail || zhSite + '/' + zhPath, fallback: !zhDetail },
     { label: '英文 Wiki', url: enDetail || enSite + enPage, fallback: !enDetail },

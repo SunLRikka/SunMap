@@ -1514,7 +1514,7 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 #qcarry-head button { font-size: 12px; padding: 2px 4px; }
 #qcarry-body .qcarry-label { max-width: 100%; padding-block: 2px; cursor: pointer; font-size: 12px; }
 #qcarry-body .qcarry-chips { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(62px,100%),1fr)); gap:3px; }
-#qcarry-body .carry-choice { display:flex; flex-flow:column; gap:0; padding:0; border:1px solid #69777a80; border-radius:4px; background:linear-gradient(145deg,#344246,#182328); }
+#qcarry-body .carry-choice { display:flex; position:relative; flex-flow:column; gap:0; padding:0; border:1px solid #69777a80; border-radius:4px; background:linear-gradient(145deg,#344246,#182328); }
 /* 库存与需求是独立信息，不能压住游戏原图右上角的物品简称。 */
 #qcarry-body .carry-stash { margin:0 3px 3px; max-width:calc(100% - 6px); border:1px solid #427760; border-radius:3px;
   padding:1px 4px; background:#10362eef; color:#9dfbd6; font:600 11px/15px system-ui; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -1527,19 +1527,24 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 #qcarry-body .carry-needed { color:#99ebfd; font:600 13px/16px system-ui; overflow-wrap:anywhere; }
 .carry-caption { display: none; }
 /* 同一份清单可从侧栏移到地图上方。与顺路摘要分行，底图保持全尺寸。 */
-#map-root:has(> #quest-carry:not(.hidden)) {
+#map-root:has(> #quest-carry[data-placement=top]:not(.hidden)) {
   display: grid; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr);
 }
 #map-root > #quest-carry {
   position: relative; z-index: 202; grid-area: 1 / 1; justify-self: center;
   width: min(980px, calc(100% - 24px - var(--route-quest-gutter, 0px) - var(--route-legend-gutter, 0px)));
   margin: 10px var(--route-legend-gutter, 0px) 0 var(--route-quest-gutter, 0px);
-  max-height: min(38vh, 340px); border: 1px solid var(--line); border-radius: 9px;
+  max-height: calc(100vh - 192px); border: 1px solid var(--line); border-radius: 9px;
   box-shadow: 0 4px 14px #0006;
 }
 body.bigmap #map-root > #quest-carry { margin-top: var(--bigmap-head-bottom, 70px); }
-#map-root:has(> #quest-carry:not(.hidden)) > #route-summary { grid-area: 2 / 1; margin-top: 6px; }
-#map-root:has(> #quest-carry:not(.hidden)) > .info-card { grid-area: 3 / 1; }
+#map-root:has(> #quest-carry[data-placement=top]:not(.hidden)) > #route-summary { grid-area: 2 / 1; margin-top: 6px; }
+#map-root:has(> #quest-carry[data-placement=top]:not(.hidden)) > .info-card { grid-area: 3 / 1; }
+#map-root > #quest-carry[data-placement=hide] { display:none; }
+#map-root > #quest-carry[data-placement=corner] {
+  position:absolute; bottom:12px; left:calc(var(--route-quest-gutter, 0px) + 10px);
+  margin:0; max-width:calc(100% - 20px - var(--route-quest-gutter, 0px));
+}
 #map-root > #quest-carry.folded { width: auto; }
 #map-root > #quest-carry .qcarry-head { flex-wrap: wrap; gap: 6px 12px; }
 #map-root > #quest-carry :is(.qcarry-title, .qcarry-count) { font-size: 15px; }
@@ -1547,9 +1552,18 @@ body.bigmap #map-root > #quest-carry { margin-top: var(--bigmap-head-bottom, 70p
 #map-root > #quest-carry .qcarry-switches { padding: 1px 8px 5px; }
 #map-root > #quest-carry .qcarry-chips { grid-template-columns:repeat(auto-fill,minmax(min(174px,100%),1fr)); gap:5px; }
 #map-root > #quest-carry .qcarry-chip { grid-template-columns:min(64px,44%) minmax(0,1fr); grid-template-rows:1fr auto; align-items:center; column-gap:6px; text-align:left; }
-#map-root > #quest-carry .qcarry-chip img { grid-row:1 / 3; height:64px; }
+#map-root > #quest-carry .qcarry-chip img { grid-row:1 / -1; height:64px; }
+#map-root > #quest-carry .qcarry-chip:has(.carry-needed) { grid-template-rows:1fr auto auto; }
 #map-root > #quest-carry .carry-meta { justify-content:flex-start; }
-#map-root > #quest-carry .carry-stash { align-self:flex-end; }
+#map-root > #quest-carry :is(.carry-stash,.carry-tier) {
+  position:absolute; right:4px; bottom:2px; margin:0; max-width:calc(100% - 106px);
+}
+#qcarry-body .carry-tier {
+  border-radius:3px; padding:1px 3px; color:#ffce9f; background:#623618a8; font:600 11px/16px system-ui;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; pointer-events:none;
+}
+#qcarry-body .carry-needed { width:100%; background:#16282c; font-size:12px; }
+.carry-team { margin-inline-start:12px; color:#a3d7f2; overflow-wrap:anywhere; }
 #map-root > #quest-carry .carry-caption {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   font: 600 14px/17px system-ui; color: #f1f5f9; overflow-wrap: anywhere;
@@ -1557,10 +1571,14 @@ body.bigmap #map-root > #quest-carry { margin-top: var(--bigmap-head-bottom, 70p
 @media (max-width: 940px) {
   #map-root > #quest-carry { --route-quest-gutter: 0px; --route-legend-gutter: 0px; }
 }
-#qcarry-body .qcarry-chip.locked .carry-meta::before { content:''; width:7px; height:7px; border-radius:50%; background:#ff6965; box-shadow:0 0 0 1px #200; }
 #qcarry-body [data-carried=true] .carry-meta::after { content:'✓'; color:#91ffd6; font-weight:bold; }
 .carry-pop { position:fixed; z-index:2000; width:min(264px,80vw); max-height:70vh; overflow:auto; padding:10px 12px; background:#101c23fa; color:#eef2eb; border:1px solid #617477; box-shadow:0 6px 18px #0006; border-radius:5px; white-space:pre-line; font:13px/1.7 system-ui; pointer-events:none; overflow-wrap:anywhere; }
 .carry-pop.interactive { pointer-events:auto; }
+.carry-gestures { display:flex; align-items:center; gap:4px; color:var(--muted); font-size:12px; margin-top:4px; }
+.carry-gestures kbd { border-radius:4px; border:1px solid #556779; padding:0 4px; color:var(--text); }
+.carry-gestures kbd:not(:first-child) { margin-left:5px; }
+.carry-report { font-size:12px; color:#c8dfed; line-height:1.6; padding:6px; border-left:2px solid #589baf; background:#243644; }
+.carry-lock { color:#8ad8e9; }
 .carry-actions { display:none; }
 .interactive .carry-actions { display:grid; gap:4px; margin-top:6px; }
 .carry-actions button { text-align:left; }
@@ -1794,7 +1812,13 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
 .quest-operations > summary::after { content: '行动任务'; float: right; color: var(--muted); }
 .op-body { padding: 0 8px 7px; overflow-y: auto; max-height: min(30vh, 310px); font-size: 13px; }
 .op-body .chip { margin-right: 5px; }
-.op-card { border-top: 1px solid var(--line); padding: 6px 0; line-height: 1.55; overflow-wrap: anywhere; }
+.op-card { border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.op-time { color: var(--yellow); margin-left: auto; }
+.op-card .quest-obj { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.op-card .op-goal { color: var(--muted); margin-top: 6px; }
+.op-card .quest-row-badges .chip { padding-block: 0; }
+#quest-side { display: block; width: 100%; border: 0; background: transparent; color: var(--accent); text-align: left; padding: 6px 8px; font-weight: 600; }
+#quest-side[aria-expanded="false"] ~ * { display: none; }
 .op-card label { color: #c9e5ec; cursor: pointer; }
 .op-card label input { vertical-align: middle; margin: 0 5px 2px 0; }
 .op-card.op-muted { opacity: .68; }
@@ -2556,6 +2580,9 @@ svg.clean-flight > :not(.marker-layer,.quest-mark-layer) { display:none; }
 .quest-card-body img[data-shot] { aspect-ratio: auto 16 / 9; width: 100%; object-fit: contain; }
 .quest-point-focus { margin: 8px 0; }
 .quest-candidates { container-type: inline-size; margin-top: 8px; }
+.quest-area-tabs { display: flex; flex-wrap: wrap; gap: 5px; margin-block: 6px; }
+.quest-area-tabs button { flex: 1 1 9em; min-width: 0; white-space: normal; }
+.quest-area-tabs button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
 .quest-numbers { display:grid; grid-template-columns:repeat(var(--columns), minmax(0,1fr)); gap:4px; }
 @container (max-width: 241px) {
   .quest-numbers { grid-template-columns:repeat(var(--narrow), minmax(0,1fr)); }
@@ -2857,3 +2884,13 @@ body.quest-open .info-card:has(.boss-wiki-details) { width: min(440px, 100% - va
 #room-roster b { color: var(--accent); }
 
 .settings-form .guide-keys { font-size: 12px; }
+#st-goon.goon-status { cursor:pointer; border:none; background:transparent; padding:0 3px; font:inherit; color:inherit; }
+#st-goon:hover { text-decoration:underline; }
+#goon-reports { width:min(600px,92vw); overflow:auto; }
+#goon-reports header, #goon-reports footer { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+#goon-reports header strong { margin-right:auto; font-size:16px; }
+#goon-reports footer { color:var(--muted); padding-top:12px; }
+.goon-columns { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:16px; }
+.goon-columns section { display:grid; gap:6px; align-content:start; overflow-wrap:anywhere; }
+.goon-columns section > div { padding:5px; border-bottom:1px solid var(--line); }
+.goon-columns .current { color:#f6cc7c; background:#ffb00012; }

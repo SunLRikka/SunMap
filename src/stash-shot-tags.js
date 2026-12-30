@@ -31,7 +31,8 @@ async function readContainerTag(image, rect, cell, itemsFor, ocrBox) {
   if (!Array.isArray(lines) || lines.length !== 2) return;
   const parts = [];
   for (const line of lines) {
-    if (!Number.isFinite(line?.confidence) || line.confidence < .95 || !Array.isArray(line.box) || line.box.length !== 4) return;
+    // 3X4+任务 的弹窗识别为 0.93，外箱为 0.98。仍要求两端文字完全一致且各自唯一。
+    if (!Number.isFinite(line?.confidence) || line.confidence < (modal ? .90 : .95) || !Array.isArray(line.box) || line.box.length !== 4) return;
     if (!line.box.every(p => Number.isFinite(p?.[0]) && Number.isFinite(p?.[1]) && p[1] >= y && p[1] <= y + h) ||
         !tagText(line.text)) return;
     const xs = line.box.map(p => p[0]);
@@ -41,11 +42,12 @@ async function readContainerTag(image, rect, cell, itemsFor, ocrBox) {
   if (a.left < 0 || a.left > px(18) || b.right > w || b.right < w - px(modal ? 28 : 10) ||
       b.left - a.right < px(4) || a.right <= a.left || b.right <= b.left) return;
   const [name, tag] = modal ? [a.text, b.text] : [b.text, a.text];
-  const items = itemsFor(name);
-  if (items.length !== 1 || !isStashContainer(items[0])) return;
-  const item = items[0];
-  if (!modal && !((item.w === rect.cols && item.h === rect.rows) || (item.h === rect.cols && item.w === rect.rows))) return;
-  return { tag, containerId: item.id, name };
+  // 「狗牌」也是物品名，「医疗箱」有两种同名同尺寸的箱子。标题只证明箱种，
+  // 具体外箱仍由格子底色和图标确定，不因资料库多了另一版本就丢掉用户标签。
+  const items = itemsFor(name).filter(item => isStashContainer(item) && (modal ||
+    (item.w === rect.cols && item.h === rect.rows) || (item.h === rect.cols && item.w === rect.rows)));
+  if (!items.length || new Set(items.map(i => i.name || i.id)).size !== 1) return;
+  return { tag, containerId: items.length === 1 ? items[0].id : undefined, containerIds: items.map(i => i.id), name };
 }
 
 module.exports = { readContainerTag, tagText };

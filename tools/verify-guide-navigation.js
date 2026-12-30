@@ -190,6 +190,24 @@ async function run() {
     await ready("api.getState().then(s => s.raidRole === 'pmc' && !s.raidRoleOverride)", '恢复自动身份失败');
     console.log('PASS 雷达刷点位置与图片、调整位置和宽度、隐藏按钮、换点、已搜和本局身份');
     console.log('PASS 街区八点、攻略导航和滚动、设置分区和写入、雷达引导开关及仅撤离路线');
+    await ev(`window.fuel = __quest.dump.tasks.find(t => t.name === '燃油危机');
+      window.fuelMap = fuel.objectives[0].zones[0].map;
+      __questLine.done.add(fuel.id);
+      __view.setMarkerToggles({'quest:mine':false, 'quest:zone':false});
+      openTaskCard(fuel.id)`);
+    await ready('all("#qc-focus .quest-area-tabs button").length===2 && all("#qc-focus .quest-numbers button").length===2', '燃油危机未按两区显示候选点');
+    const selected = (area, index) => `el('#info-card').questZone === fuel.objectives[${area}].zones[${index}] &&
+      all('#qc-focus .quest-focused-guide > div:not([hidden]) img').length === 1`;
+    assert.ok(await ev(selected(0,0)), '发电站第一辆缺少对应攻略图');
+    await ev('all("#qc-focus .quest-area-tabs button")[1].click(); all("#qc-focus .quest-numbers button")[1].click()');
+    assert.ok(await ev(selected(1,1)), '北部区域第二辆未对齐攻略图');
+    await ev('el("#qc-focus .quest-locate").click()');
+    await ready('__view.detail.id===fuelMap && __view.questPreview?.zones.length===2 && __view.groupVisible("quest:zone")', '跨图定位已完成目标未临时显示同区点位');
+    await ev('el("#quest-focus-clear").click()');
+    assert.ok(await ev('!__view.questPreview && !__view.groupVisible("quest:zone")'), '清除后未恢复原任务图例');
+    await ev('openTaskCard(task.id)');
+    await ready('all("#qc-focus .quest-numbers button").length===8 && !el(".quest-point-nav") && __view.detail.id===fuelMap', '离开街区后没有原地预览八个候选点');
+    console.log('PASS 燃油危机分区与照片、跨图定位已完成目标、还原图例和异图八点预览');
   } catch (error) {
     if (app) console.error(profile.read('app.log').split('\n').filter(l => /raid|场景|map switch|shots|watcher|LogEvent|地图|进图/.test(l)).slice(-9).join('\n'));
     throw error;

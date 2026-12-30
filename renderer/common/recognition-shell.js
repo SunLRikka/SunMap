@@ -1,6 +1,6 @@
 export const RECOGNITION_TABS = Object.freeze({
   auto: { label: '自动分类', panel: 'qs-capture-panel', queue: null, undo: false, apply: '确认所选分类',
-    guide: ['混合收集任务、剧情、商人、仓库和藏身处。按游戏截图键或导入截图。', '按界面文字分组，无法判断的截图会跳过。请逐组核对，仓库确认后全量覆盖。'] },
+    guide: ['混合收集任务、剧情、技能、商人、仓库和藏身处。按游戏截图键或导入截图。', '按界面文字分组，无法判断的截图会跳过。请逐组核对，仓库确认后全量覆盖。'] },
   task: { label: '任务', panel: 'qs-capture-panel', queue: 'task', undo: true, apply: '确认同步',
     guide: ['打开角色 → 任务，露出完整任务名。按游戏截图键或导入截图。', '长列表可分次截图。角色页只识别进行中的任务，核对后同步任务线。'],
     operationGuide: '打开商人 → 任务。日常、周常请接取后逐个选中，保留倒计时和目标。',
@@ -11,8 +11,8 @@ export const RECOGNITION_TABS = Object.freeze({
     guide: ['打开藏身处并滚动底栏。按游戏截图键或导入截图。', '核对设施等级，跳过不确定的项。同步后更新材料需求。'] },
   stash: { label: '仓库物品', panel: 'stash-shot-panel', queue: 'stash', undo: false, apply: '确认库存',
     guide: ['按游戏截图键或导入截图。容器取唯一标签，拍到仓库格左上角和容器窗口右上角即可自动关联。', '重名或看不清可手动关联。确认将覆盖当前库存，未拍到的物品会清零。'] },
-  traders: { label: '商人总览', panel: 'trader-shot-panel', queue: null, undo: false, apply: '保存勾选结果',
-    guide: ['打开商人总览，让 PMC 等级、头像和声望同屏。按游戏截图键或导入截图。', '只识别最后一张。核对后勾选要保存的项，留空保留原值。'] },
+  traders: { label: '角色与商人', panel: 'trader-shot-panel', queue: null, undo: false, apply: '保存勾选结果',
+    guide: ['截取角色总览、技能或商人总览。按游戏截图键或导入截图，可多选。', '技能列表可分屏截取，保留上方经验条。核对后勾选要保存的项，留空保留原值。'] },
 });
 
 // 后台槽与弹窗寿命不同。任务和剧情共用槽，关闭弹窗不能清掉正在运行的作业。
@@ -37,7 +37,7 @@ export function footerActions(tab, state, { busy, files, canApply = true, canLoc
     case 'idle': return [close, button('start', '开始收集')];
     case 'collecting': return [button('import', '导入截图'), close,
       button('scan', tab === 'auto' && live ? '结束收集并核对' :
-        tab === 'traders' && files > 1 ? '识别最后一张' : '开始识别', !files)];
+        '开始识别', !files)];
     case 'recognizing':
       if (!ready) return [close];
       return tab === 'stash' ? [button('restart', '重新收集'), close, button('review', '核对结果')]

@@ -98,7 +98,7 @@ function singleGlyphItems(byText) {
   return items;
 }
 
-async function matchStashItemIcon(image, slot, candidates, loadItemIcon = loadStashItemIcon, minimum = .61) {
+async function matchStashItemIcon(image, slot, candidates, loadItemIcon = loadStashItemIcon, minimum = .61, margin = .08) {
   if (typeof loadItemIcon !== 'function' || !candidates.length) return null;
   const equipped = slot.source === 'equipment';
   const shape = equipped && Math.abs(slot.w / slot.h - 1) < .2 ? 'icon' : 'grid';
@@ -114,7 +114,7 @@ async function matchStashItemIcon(image, slot, candidates, loadItemIcon = loadSt
   if (ranked.some(match => !match)) return null;
   ranked.sort((a, b) => b.score - a.score);
   const [winner, second] = ranked;
-  return winner?.score >= minimum && (!second || winner.score - second.score >= .08) ? winner.item : null;
+  return winner?.score >= minimum && (!second || winner.score - second.score >= margin) ? winner.item : null;
 }
 
 const SECURE_FLASH = '590c621186f774138d11ea29';

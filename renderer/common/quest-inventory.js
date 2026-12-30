@@ -53,7 +53,7 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
     return Array.from(doc.querySelectorAll('.quest-inventory'), host => panels.get(host)).filter(Boolean);
   }
 
-  function create(questId, { onRows } = {}) {
+  function create(questId, { onRows, compact = false } = {}) {
     const host = el('section', 'quest-inventory');
     const title = el('h5', 'qi-title');
     const status = el('div', 'qi-status');
@@ -81,7 +81,7 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
     const purchaseList = el('ul', 'qi-purchase-list');
     purchases.append(purchaseTitle, purchaseList);
 
-    const p = { host, questId, onRows, title, status, retry, filters, search, filter, list, noMatches,
+    const p = { host, questId, onRows, compact, title, status, retry, filters, search, filter, list, noMatches,
       purchases, purchaseTitle, purchaseList, rows: new Map(), request: 0, queued: false };
     retry.addEventListener('click', e => { e.stopPropagation(); readSoon(p); });
     search.addEventListener('input', () => applyFilters(p));
@@ -235,6 +235,11 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
     p.noMatches.textContent = !query && p.filter.value === 'collecting'
       ? '没有待收集的物品，切换进度可查看其他物品。' : '没有符合筛选条件的物品';
     p.noMatches.hidden = p.rows.size === 0 || visible > 0;
+    if (p.compact && !p.readFailed) {
+      const empty = !visible && !query && p.filter.value === 'collecting';
+      p.host.hidden = (empty || !p.rows.size) && p.purchases.hidden && !p.writeError;
+      if (empty) p.noMatches.hidden = p.filters.hidden = true;
+    }
   }
 
   function renderPurchases(p, purchases) {
@@ -309,10 +314,10 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
     p.rows = rows;
     p.loaded = true;
     p.readFailed = false;
-    applyFilters(p);
     renderPurchases(p, purchases);
+    applyFilters(p);
     updateSubmissionControls(p);
-    p.host.hidden = rows.size === 0 && p.purchases.hidden;
+    if (!p.compact) p.host.hidden = rows.size === 0 && p.purchases.hidden;
     p.status.textContent = p.writeError;
     p.retry.hidden = true;
   }

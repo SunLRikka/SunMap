@@ -155,11 +155,13 @@ function fixture(t) {
     questInventoryStore: store, notifyInventoryChanged: change => changed.push(change),
     questSlice: require('../src/game-mode').questSlice, inventoryDoneIds: () => [], inventoryCompletedObjectives: () => new Set(), ensureQuestTasks: () => [], effectiveHideoutLevels: () => ({}),
     taskNeedSummaryFor, stashNeedLookup, isStashContainer, filterHideoutNeeds, hideoutNeedsFor, loadStashItemIcon,
-    paddleRequest: async () => JSON.stringify({ lines: [] }),
+    paddleRequest: async () => JSON.stringify({ lines: [] }), allEffectiveLevels: () => ({ pve:{} }),
+    traderName: String, saveSettings() {},
   });
   vm.runInContext(main.slice(main.indexOf('function inventorySubmittedCounts('), main.indexOf('function readQuestInventory(')), context);
   vm.runInContext(main.slice(main.indexOf('function demandExcludedIds('), main.indexOf('function inventoryCompletedObjectives(')), context);
   vm.runInContext(main.slice(main.indexOf('const stashPreviews = new Map();'), main.indexOf('function reconcileQuestInventoryProgress(')), context);
+  vm.runInContext(main.slice(main.indexOf('function stashPricing('), main.indexOf('function libraryCollectionState(')), context);
   const preview = (request = {}) => context.previewStashShot(event, { mode: 'pve', ...request });
   const confirm = rows => context.confirmStashShot(event, { mode: 'pve', rows });
   const startSession = () => {
@@ -171,6 +173,23 @@ function fixture(t) {
 }
 
 const compact = rows => JSON.parse(JSON.stringify(rows.map(({ itemId, count, expected, previousHeld }) => [itemId, count, expected, previousHeld])));
+
+test('核对仓库的同时保存三种货币，失败或并发冲突不会部分落账', async t => {
+  const { context, event, preview, store } = fixture(t);
+  const apply = balances => context.confirmStashShot(event, { mode:'pve', rows:[{ itemId:'a', total:3, fir:1 }], balances });
+  const cash = { rub:219634, eur:1856, usd:3819 };
+  await preview();
+  assert.throws(() => apply({ ...cash, eur:-1 }), /货币余额无效/);
+  assert.equal(store.read().byMode.pve.a.total, 1);
+  apply(cash);
+  assert.deepEqual({ ...context.settings.stashBalancesByMode.pve }, cash);
+  assert.equal(store.read().byMode.pve.a.total, 3);
+  await preview();
+  context.settings.stashBalancesByMode.pve = { ...cash, rub:12345 };
+  assert.throws(() => apply(cash), /余额已变化/);
+  apply(undefined);
+  assert.equal(context.settings.stashBalancesByMode.pve.rub, 12345);
+});
 
 test('自动分类与后台仓库结果各自核对，旧结果不能覆盖已变化的库存', async t => {
   const { context, event, preview, confirm } = fixture(t);
@@ -186,6 +205,7 @@ test('自动分类与后台仓库结果各自核对，旧结果不能覆盖已�
 
 test('仓库截图保留需求表外的普通物品，第四个未完成任务仍会阻止可卖建议', async t => {
   const { context, preview } = fixture(t);
+  for (const [id, item] of context.econById) context.econById.set(id, { ...item, p:{ pve:{ sell:[{ t:'med', p:100 }] } } });
   context.reqDump = { modes: { pve: { c: [] } } };
   context.hideoutNeedIndex = new Map([['c', [{ module:'bench', level:2, count:1 }]]]);
   context.inventoryDoneIds = () => new Set();
@@ -729,7 +749,7 @@ test('独立 UI 智能、带√及全部同步口径，保留库存下降和堆�
   const api = {
     stashShotState: async () => ({ active: true, files: [{ name: 'first.png' }] }),
     onStashShotFile: () => () => {},
-    questInventoryStashPreview: async () => ({ mode: 'pve', rows: [
+    questInventoryStashPreview: async () => ({ mode: 'pve', balances: { rub:219634, eur:1856, usd:3819 }, rows: [
       { itemId: 'a', name: 'A', count: 5, foundInRaidCount: 2, requiresFirOnly: true, expected: { total: 3, fir: 3 } },
       { itemId: 'b', name: 'B', count: 4, foundInRaidCount: 1, canSell: true, expected: { total: 2, fir: 0 } },
       { itemId: 'c', name: 'C', count: 7, foundInRaidCount: 4, quantityUncertain: true },
@@ -744,6 +764,12 @@ test('独立 UI 智能、带√及全部同步口径，保留库存下降和堆�
   await state.scan();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(state.openReview(jobs.get('stash')), true);
+  const [syncCash, rub, eur, usd] = panel.querySelector('.stash-cash-preview').querySelectorAll('input');
+  assert.ok(syncCash.checked);
+  assert.deepEqual([rub,eur,usd].map(i => [i.name,i.value]), [['rub','219 634'],['eur','1 856'],['usd','3 819']]);
+  rub.value = '30.5'; rub.dispatch('input');
+  assert.equal(state.reviewIssue().target, rub);
+  rub.value = '220 634'; rub.dispatch('input');
   const select = panel.querySelector('.stash-shot-count-mode');
   const values = () => rows.querySelectorAll('.stash-shot-card').map(card => {
     const [checked, input, fir] = card.querySelectorAll('input');
@@ -767,6 +793,7 @@ test('独立 UI 智能、带√及全部同步口径，保留库存下降和堆�
   select.value = 'all'; select.dispatch('change');
   assert.deepEqual(values(), [[5, 2, true], [6, 5, true], [7, 4, false], [2, 0, true]]);
   await state.apply();
+  assert.deepEqual(submitted[0].balances, { rub:220634, eur:1856, usd:3819 });
   assert.deepEqual(submitted[0].rows, [{ itemId: 'a', total: 5, fir: 2 }, { itemId: 'b', total: 6, fir: 5 }, { itemId: 'd', total: 2, fir: 0 }]);
 });
 

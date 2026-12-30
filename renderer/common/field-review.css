@@ -27,3 +27,10 @@
   padding: 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel2); color: inherit; }
 #field-review .fr-evidence { max-height: 220px; overflow: auto; margin-top: 8px; font-size: 12px; }
 #field-review .fr-evidence b { color: var(--accent); }
+.fr-gallery { display:flex; gap:6px; align-items:center; justify-content:center; flex-wrap:wrap; margin-bottom:12px; }
+.fr-gallery > img { width:100%; max-height:37vh; object-fit:contain; background:#080a0d; }
+.fr-gallery > span:not(:empty) { width:100%; text-align:center; color:var(--muted); }
+.fr-gallery select { max-width:65%; }
+.fr-zoom { padding:6px; max-width:96vw; max-height:90vh; }
+.fr-zoom img { display:block; max-width:93vw; max-height:81vh; }
+.fr-zoom button { position:absolute; top:8px; right:8px; }

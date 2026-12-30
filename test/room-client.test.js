@@ -1000,6 +1000,29 @@ test('成员上下文缺失与空数组可区分，换图、新局及晚到的�
   assert.equal(client.snapshot().peers[0].memberColor, '#225588');
 });
 
+test('自定义队号仅在支持的房间中共享，重连补发，关闭任务共享后撤回', t => {
+  const client = newClient();
+  t.after(() => client.disconnect());
+  client.applyConfig(CFG);
+  client.setRaidContext({ memberMark:'z' });
+  const self = { id:'peerAAAA1', nick:'A' };
+  for (const supported of [false, true, true]) {
+    if (supported) client.connect();
+    const ws = FakeWS.instances.at(-1);
+    ws.doOpen();
+    ws.doMsg({t:'welcome', self, peers:[], caps:['raid-context','share-status', ...(supported ? ['member-mark'] : [])]});
+    assert.equal(ws.sent.find(m => m.t === 'raid-context').memberMark, supported ? 'Z' : undefined);
+    assert.equal(client.snapshot().self.memberMark, supported ? 'Z' : undefined);
+  }
+  const ws = FakeWS.instances.at(-1);
+  const lastMark = () => ws.sent.filter(m => m.t === 'raid-context').at(-1).memberMark;
+  client.applyConfig({...CFG, privateQuests:true});
+  assert.equal(lastMark(), null);
+  assert.equal(client.snapshot().self.memberMark, undefined);
+  client.applyConfig(CFG);
+  assert.equal(lastMark(), 'Z');
+});
+
 test('报点写入令牌随房主身份授予和撤销，老服务端忽略扩展消息', (t) => {
   const client = newClient();
   t.after(() => client.disconnect());

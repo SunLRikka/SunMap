@@ -256,6 +256,7 @@ function createRoomServer(opts = {}) {
     if (peer.pos) out.pos = peer.pos;
     if (peer.extracts != null) out.extracts = peer.extracts;
     if (peer.memberColor != null) out.memberColor = peer.memberColor;
+    if (peer.memberMark != null) out.memberMark = peer.memberMark;
     // 勾选的任务：随成员信息一起发（新加入的人立刻就能看到，不用等下一次变更）
     if (peer.quests && peer.quests.length) out.quests = peer.quests;
     if (peer.plan) out.plan = peer.plan;
@@ -517,6 +518,7 @@ function createRoomServer(opts = {}) {
    */
   function onRaidContext(peer, m) {
     const patch = P.sanitizeRaidContext(m);
+    if (peer.sharing?.tasks === false) patch.memberMark = null;
     if (patch.extracts != null && !peer.map) delete patch.extracts;
     for (const field of Object.keys(patch)) {
       if (JSON.stringify(peer[field] ?? null) === JSON.stringify(patch[field])) {
@@ -590,6 +592,7 @@ function createRoomServer(opts = {}) {
         if (!sharing.position) onNewRaid(peer);
         if (!sharing.position || !sharing.tasks) withdrawRoute(peer);
         if (!sharing.tasks && (peer.quests || peer.plan)) onQuests(peer,{ids:[]});
+        if (!sharing.tasks && peer.memberMark) onRaidContext(peer, {memberMark:null});
         broadcast(peer.room,{t:'peer-sharing',id:peer.id,sharing},peer.id);
         return;
       }

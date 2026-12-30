@@ -1,6 +1,20 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
+test('可选目标默认不参加，开启后才纳入整任务开关和本局跳过', async () => {
+  const { participationState, skipRaidObjectives } = await import('../renderer/common/quest-filter.js');
+  const task = {id:'q', objectives:[{id:'a'}, {id:'b',optional:true}, {id:'c',text:'（可选项）调查'}]};
+  const hidden = new Set();
+  const done = new Set();
+  assert.deepEqual(participationState(task, done, hidden).ids, ['a']);
+  skipRaidObjectives(['q'], new Map([['q',task]]), done, hidden);
+  assert.deepEqual([...hidden],['a']);
+  assert.equal(participationState(task, done, hidden).indeterminate,false);
+  assert.equal(participationState(task, done, hidden, null, true).indeterminate,true);
+  skipRaidObjectives(['q'], new Map([['q',task]]), done, hidden, null, true);
+  assert.deepEqual([...hidden],['a','b','c']);
+});
+
 test('按目标暂停跨局保留并按模式隔离，临时全不参与和全部参与不改变暂停项', async () => {
   const { participationState, setParticipation, skipRaidObjectives, filterTasks } = await import('../renderer/common/quest-filter.js');
   const { loadProgressByMode, serializeByMode, suppressedObjectives } = await import('../renderer/common/quest-progress.js');

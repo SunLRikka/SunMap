@@ -54,7 +54,7 @@
     return quote;
   }
   // 2026-12-30 中文 Wiki 物品页计算器。两项费率均为 5%，合计折扣后取整。
-  // 角色进度中没有藏身处管理技能等级，仅自动带入情报中心。手动试算可另传额外减免比例。
+  // 手动试算允许覆盖管理技能带来的额外减免。
   function rawFee(base, quote, intelligenceLevel, extraDiscount) {
     const ratio = Math.log10(quote / base);
     const power = n => n > 0 ? n ** 1.08 : n;
@@ -90,20 +90,20 @@
   }
 
   // 卖给商人是可放弃的机会。只在净收入上升段反求首次追平回收价的整数挂价。
-  function vendorParity(base, vendor, intelligenceLevel = 0) {
+  function vendorParity(base, vendor, intelligenceLevel = 0, extraDiscount = 0) {
     if (!positive(base) || !positive(vendor)) return null;
     let lo = vendor, hi = base;
-    if (listingOutcome(base, hi, intelligenceLevel)?.net < vendor) {
-      const peak = bestFleaListing(base, intelligenceLevel);
+    if (listingOutcome(base, hi, intelligenceLevel, extraDiscount)?.net < vendor) {
+      const peak = bestFleaListing(base, intelligenceLevel, extraDiscount);
       if (!peak || peak.net < vendor) return null;
       hi = peak.price;
     }
     while (lo < hi) {
       const mid = lo + Math.floor((hi-lo)/2);
-      if (listingOutcome(base, mid, intelligenceLevel)?.net >= vendor) hi = mid;
+      if (listingOutcome(base, mid, intelligenceLevel, extraDiscount)?.net >= vendor) hi = mid;
       else lo = mid + 1;
     }
-    return listingOutcome(base, lo, intelligenceLevel)?.net >= vendor ? lo : null;
+    return listingOutcome(base, lo, intelligenceLevel, extraDiscount)?.net >= vendor ? lo : null;
   }
 
   // 历史只保留真实扫描。按扫描时间去重，同一小时内的刷新不能重复计权。
@@ -120,7 +120,27 @@
     return [...hours.values()].sort((a,b) => a[0]-b[0]).slice(-24);
   }
 
-  const api = { blockedOnFlea, fleaBuyLevel, trustedSource, snapshotOffer, fleaQuote, fleaListingFee, listingOutcome, bestFleaListing, vendorParity, priorScans };
+  // 对比的是完成同一笔自用需求的总价。其他材料与产出单位必须按同一批次计。
+  // 资料库 report.routes 每项含 title、input、output、price（本品挂价）、marketPrice（产物挂价）、
+  // count（本品用量）、units（产物数量）、rest（其余耗材合计）、condition（门槛）、note（用途）。
+  // vendor 为产物直购，alternative 为其他路径取得同一批产物的总成本，均可缺失。
+  function recipeValue(route, price = route.price, marketPrice = route.marketPrice) {
+    const { count, units, rest, vendor, alternative } = route;
+    if (!(count > 0 && units > 0 && rest >= 0)) return null;
+    const options = [];
+    if (positive(vendor?.price)) options.push({ ...vendor, total:vendor.price * units });
+    if (positive(marketPrice)) options.push({ source:'跳蚤', locked:route.marketLocked, total:marketPrice * units });
+    if (positive(alternative)) options.push({ source:route.alternativeSource || '其他配方', locked:route.alternativeLocked, total:alternative });
+    const materialCost = positive(price) ? Math.ceil(price * count + rest) : null;
+    options.sort((a,b) => Number(!!a.locked) - Number(!!b.locked) || a.total - b.total);
+    for (const option of options) {
+      option.ceiling = Math.max(0, Math.floor((option.total-rest) / count));
+      option.saving = materialCost == null ? null : option.total-materialCost;
+    }
+    return { materialCost, options, best:options.find(o => !o.locked) };
+  }
+
+  const api = { recipeValue, blockedOnFlea, fleaBuyLevel, trustedSource, snapshotOffer, fleaQuote, fleaListingFee, listingOutcome, bestFleaListing, vendorParity, priorScans };
   if (typeof module !== 'undefined') module.exports = api;
   else globalThis.AquaFleaMarket = api;
 })();

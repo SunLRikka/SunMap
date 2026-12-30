@@ -307,6 +307,8 @@ async function readFixedPortrait(fixed, whole, readBox, frame) {
 }
 
 async function recognizeTraderStatusCrops({ width, height, pixels, readBox, fullText, lines }) {
+  const progress = require('./player-progress-ocr').parsePlayerProgress({ lines,width,height });
+  if (progress) return { ...progress, text:String(fullText || '').slice(0,9000) };
   const whole = parseTraderStatusOcr(fullText);
   const spatial = readPortraitLayout({ width, height, lines });
   if (spatial.fixed) return readFixedPortrait(spatial.fixed, whole, readBox, { width, height, pixels });

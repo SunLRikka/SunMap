@@ -1,0 +1,63 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { classifyShot } = require('../src/shot-classifier');
+const { parsePlayerProgress } = require('../src/player-progress-ocr');
+const { languages,skills } = require('../renderer/common/progress-data');
+const state = require('../renderer/common/player-state');
+globalThis.AquaPlayerState = state;
+globalThis.AquaTraderLevel = require('../renderer/common/trader-level');
+const line = (text,x,y) => ({ text,box:[[x,y],[x+20,y],[x+20,y+10],[x,y+10]] });
+const header = [line('当前经验值：',30,80),line('553,267',150,80),line('剩余经验值：24,711',450,80)];
+const parse = lines => parsePlayerProgress({ lines,width:1000,height:1000 });
+
+test('角色经验须与等级表相符，技能只匹配同栏的进度和等级', async () => {
+  assert.equal(classifyShot(header.map(x=>x.text).join(' ')),'traders');
+  assert.equal(parse([header[0],line('553,266',150,80),header[2]]),null);
+  const data = parse([...header,line(skills.HideoutManagement,25,270),line('等级 15',30,330),
+    line('10.78/100',355,330),line(skills.Shotgun,530,270),line('等级 1',531,330),line('6.34/20',860,330),
+    line(skills.Health,560,530),line('等级 2',565,590),line('30/100',870,590)]);
+  assert.equal(data.pmcLevel,21);
+  assert.equal(data.pmcXp,553267);
+  assert.deepEqual(data.skills,{ HideoutManagement:{level:15,xp:10.78},Shotgun:{level:1,xp:6.34} });
+  const { levelProgress,playerBar } = await import('../renderer/common/player-status-editor.js');
+  assert.equal(levelProgress(data.pmcLevel,data.pmcXp).left,24711);
+  assert.equal(levelProgress(22,data.pmcXp),null);
+  const view = playerBar(data,()=>'',true);
+  assert.equal((view.match(/data-proposal="skill"/g)||[]).length,2);
+  assert.match(view,/name="pmcXp"/);
+  assert.deepEqual(parse(header).skills,{});
+});
+
+test('技能跨屏合并保留其他技能，冲突与越界值不得写入', () => {
+  const row = {skillId:'Shotgun',level:1,xp:6.34};
+  const initial = {pmcLevel:20, skills:{Strength:{level:0,xp:0}}};
+  const next = state.mergePlayerStatusReview(initial,[row,row,{pmcXp:553267,pmcLevel:21}]);
+  assert.equal(next.skills.Strength.xp,0);
+  assert.equal(next.skills.Shotgun.xp,6.34);
+  assert.equal(initial.pmcLevel,20);
+  assert.throws(()=>state.mergePlayerStatusReview(next,[row,{...row,xp:2}]),/冲突/);
+  for (const bad of [{xp:-1},{level:52},{xp:101},{skillId:'__proto__'}]) {
+    assert.throws(()=>state.mergePlayerStatusReview(next,[{...row,...bad}]),/技能/);
+  }
+});
+
+test('物品角标语言均有本地数据，S2 文件图标存在，宿舍钥匙标对楼栋', () => {
+  const buildings = require('../data/item-labels/buildings.json');
+  const { items } = require('../data/economy-dump.json');
+  for (const language of Object.keys(languages)) {
+    const entries = require('../data/item-labels/'+language+'.json');
+    assert.ok(Object.keys(entries).length>1000,language);
+  }
+  for (const [room,building] of [['218','三层宿舍楼'],['206','双层宿舍楼']]) {
+    const key = items.find(i=>i.name === '宿舍'+room+'房间钥匙');
+    assert.equal(buildings[key.id],building);
+  }
+  for (const name of ['项目 S2','技术 S2']) {
+    const item = items.find(i=>i.short===name);
+    for (const type of ['icon','grid']) {
+      const file = require('node:path').join(__dirname,'../data/item-icons/',item.id+'-'+type+'.webp');
+      assert.equal(require('node:fs').readFileSync(file).toString('ascii',8,12),'WEBP');
+    }
+  }
+});

@@ -65,7 +65,7 @@ async function run() {
           const row = rowsById[1]();
           const entry = row.querySelector('.qb-row');
           if (entry.textContent.includes('全任务') || entry.scrollWidth > entry.clientWidth ||
-              !row.querySelector('.qr-fold summary')?.textContent.includes('已接取')) return false;
+              row.querySelector('.qr-fold summary')?.getClientRects().length) return false;
           let copied;
           // 只测试传给剪贴板的纯物品名，不修改操作系统剪贴板。
           Object.defineProperty(navigator, 'clipboard', {configurable:true, value:{writeText: async name => { copied = name; }}});

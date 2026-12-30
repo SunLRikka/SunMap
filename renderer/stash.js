@@ -1,3 +1,5 @@
+import { setupItemPresentation } from './common/item-presentation.js';
+setupItemPresentation();
 import { createStashView } from './common/library-stash.js';
 import { fleaSearchTerm } from './common/flea-search.js';
 
@@ -16,6 +18,7 @@ function notify(text) {
 const report = error => notify(error.message || '操作失败，请重试');
 const draw = createStashView({
   host, notify,
+  setQuery: value => { search.value = value; },
   link: request => api.libraryLinkStash(request).catch(report),
   keep: request => api.keepStashItem(request).catch(report),
   async copy(row, full) {
@@ -23,7 +26,9 @@ const draw = createStashView({
     try { await navigator.clipboard.writeText(term); notify('已复制 · ' + term); }
     catch { notify('复制失败 · ' + term); }
   },
-  detail: id => api.openLibrary({ tab:'items', id }),
+  detail: (id, tab = 'items') => api.openLibrary({ tab, id }).catch(report),
+  gotoDoor: (row, door) => api.gotoMap({ id:door.mapId, x:door.x, z:door.z,
+    group:'lock', keyId:row.id, keyName:row.name }).catch(report),
 });
 function render() {
   if (!snapshot) return;

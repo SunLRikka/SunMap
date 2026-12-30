@@ -8,6 +8,36 @@ const now = Date.UTC(2026, 11, 27, 1);
 const detail = { title: '寻物上交', trader: '滑雪者', clock: '23:56:11', badge: '任意地点\n进行中！',
   objective: '上交在战局中找到或合成的物品：“红球”\n奖励\n10 000', takenAt: now };
 
+test('行动任务按地图和角色提示，马宝路只为未上交的七包预留带勾库存', async () => {
+  const { operationDetails, operationHints, operationNeeds, timeLeft } = await board;
+  const dump = { items:{ pack:'马宝路香烟' }, maps:{ coast:{name:'海岸线'} }, traders:[{slug:'fence',name:'商人'}] };
+  const weekly = parseOperation({ ...detail, clock:'3天08:06:20', objective:'上交在战局中找到或合成的物品：“马宝路香烟” 4 / 11' });
+  const scav = parseOperation({ ...detail, trader:'黑商', title:'歼灭', objective:'消灭任意PMC干员: 命中左腿或右腿 0/3' });
+  const pmc = parseOperation({ ...detail, trader:'维和者', title:'歼灭', badge:'海岸线 进行中！', objective:'消灭任意PMC干员: Q 从高于100米的距离' });
+  const rows = [weekly, scav, pmc];
+  assert.equal(operationDetails(scav, dump).trader.slug, 'fence');
+  assert.deepEqual(operationNeeds(rows, dump, now), [{itemId:'pack',name:'滑雪者 · 寻物上交',remaining:7,fir:true,expiresAt:weekly.expiresAt}]);
+  assert.deepEqual(operationNeeds([{...weekly,done:true}], dump, now), []);
+  assert.deepEqual(operationNeeds(rows, dump, weekly.expiresAt), []);
+  assert.deepEqual(operationHints(rows, dump, now, 'other', 'scav'), ['黑商 · 击杀 PMC干员 · 命中左腿或右腿 · 还差 3']);
+  assert.equal(operationHints(rows, dump, now, 'other', 'pmc').length, 1);
+  assert.equal(operationHints(rows, dump, now, 'coast', 'pmc')[1], '维和者 · 击杀 PMC干员 · 100 米外');
+  assert.ok(!pmc.goal.includes('Q'));
+  assert.equal(timeLeft(weekly.expiresAt, now), '3天 8时7分');
+  assert.equal(timeLeft(weekly.expiresAt, now + 60000), '3天 8时6分');
+  assert.equal(timeLeft(weekly.expiresAt, weekly.expiresAt), '已到期');
+});
+
+test('行动任务同名物品、看不清的数量或地图不会被猜测补齐', async () => {
+  const { operationDetails, operationHints, operationNeeds } = await board;
+  const row = parseOperation({ ...detail, objective:'上交物品：香烟 1/3', badge:'不明地点 已接受' });
+  const dump = { items:{a:'香烟', b:'香烟'}, maps:{}, traders:[] };
+  assert.ok(!operationDetails(row, dump).goals[0].item);
+  assert.deepEqual(operationNeeds([row], dump, now), []);
+  assert.deepEqual(operationNeeds([{...row,goal:'上交物品：香烟'}], {items:{a:'香烟'}}, now), []);
+  assert.deepEqual(operationHints([row], dump, now, 'm', 'pmc'), []);
+});
+
 test('商人页优先于顶部商人总览，常规任务继续走旧识别', () => {
   assert.equal(classifyShot('Prapor Therapist Ragman 0.20 显示已完成 行动任务 进行中'), 'trader');
   assert.equal(classifyShot('Prapor Therapist Ragman 0.20 声望'), 'traders');

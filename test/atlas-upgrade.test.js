@@ -8,7 +8,7 @@ const { createGround, rasterize, groundHeight, encodeGround, decodeGround, drape
 const { terrainLeg, routeGrid } = require('../renderer/common/atlas-route.js');
 const { visibleScale, previewIndices } = require('../renderer/common/atlas-lod.js');
 const { alignMarker, offsetKey, validOffset } = require('../renderer/common/atlas-offset.js');
-const { carryGridTip } = require('../renderer/common/carry-grid.js');
+const { carryGridText, carrySupplyReport } = require('../renderer/common/carry-grid.js');
 
 test('主图和雷达不加载旧赛季点，旧开关不能恢复图层',()=>{
   const fs=require('node:fs');
@@ -163,8 +163,12 @@ test('3D 微调隔离地图、点位及版本，原坐标冻结时仍可应用�
   assert.equal(marker.z,3);
 });
 
-test('容器提示包含备选钥匙、携带数量、跳蚤等级、成员和任务',()=>{
-  const text=carryGridTip({names:['甲','乙'],required:2,who:['队友'],tasks:['任务一','任务二']},'跳蚤 Lv 15');
-  for (const s of ['甲 或 乙 ×2','跳蚤 Lv 15','队友','任务一、任务二']) assert.ok(text.includes(s));
-  assert.match(carryGridTip({names:['甲'],required:1}),/未收录/);
+test('携带格悬浮只显示备选钥匙和数量，详情保留成员、任务和各自的跳蚤门槛',()=>{
+  const text=carryGridText({names:['甲','乙'],required:2,who:['队友'],alt:2,tasks:['任务一','任务二']});
+  assert.equal(text.title, '甲 或 乙 ×2');
+  assert.equal(text.details, '甲 或 乙 ×2\n需要 · 队友\n任选一种，共 2 种');
+  assert.equal(text.tasks, '任务一、任务二');
+  const report=carrySupplyReport([{name:'甲',flea:'跳蚤 15 级'}, {name:'乙',flea:'跳蚤 25 级'}],2);
+  assert.match(report.summary, /甲\n跳蚤 15 级[\s\S]*乙\n跳蚤 25 级/);
+  assert.match(carrySupplyReport([{name:'甲'}],1).summary,/未收录/);
 });

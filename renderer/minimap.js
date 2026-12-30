@@ -533,7 +533,7 @@ async function applyState(s, superseded) {
   const peerAnnos = room && Array.isArray((room.annos || {})[detail.id])
     ? room.annos[detail.id].filter((a) => a && a.owner !== myId)
     : [];
-  view.setPeers(room?.peers?.filter(peer => peer.id !== myId), { memberColor: s.config?.memberColor, raidExtracts: s.raidExtracts, selfId: myId });
+  view.setPeers(room?.peers?.filter(peer => peer.id !== myId), { memberColor: s.config?.memberColor, raidExtracts: s.raidExtracts, selfId: myId, selfMark: room?.self?.memberMark });
 
   view.setPeerAnnos(filterAnnosForMini('all', [], peerAnnos).peers);
   loadMyAnnotations(detail.id, s.annosAt);

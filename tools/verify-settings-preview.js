@@ -117,8 +117,14 @@ async function run() {
     await ready("document.querySelectorAll('.sp-hud tr[data-advice]').length===1 && !!el('.sp-hud tr[data-advice=review]')");
     await ev("el('#set-stash-sell-first').click(); el('#set-stash-sell-hints').click()");
     await ready("api.getConfig().then(c=>!c.stashSellFirst && !c.stashSellHints && el('#set-stash-sell-first').disabled)");
-    await ev("page('map');setSample('carry-position','raid');el('#set-raid-immersive').click()");
+    await ev("page('map');setSample('carry-raid-position','top');el('#set-raid-immersive').click()");
     await ready("!!el('.sp-layout.top.immersive:not([hidden])')");
+    await ev("setSample('carry-raid-position','corner')");
+    await ready("el('.sp-layout b').offsetWidth>0 && el('.sp-info').textContent.includes('收至左下角')");
+    await ev("setSample('carry-raid-position','hide')");
+    await ready("!el('.sp-layout b').offsetWidth && el('.sp-info').textContent.includes('自动隐藏')");
+    await ev("setSample('carry-position','top')");
+    await ready("!!el('.sp-layout.top:not(.immersive)') && el('.sp-layout b').offsetWidth>0 && el('.sp-info').textContent.includes('局外预览')");
     await ev("setSample('carry-position','sidebar');el('#set-raid-immersive').click();setSample('marker-max',90);setSample('marker-scale',2)");
     assert.equal(await ev("el('.sp-exit img').style.width"),'52px');
     await ev("setSample('nearby-guide-size',700);setSample('nearby-guide-position','center')");

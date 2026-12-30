@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' app:; script-src 'self' app:; style-src 'self' 'unsafe-inline'; img-src 'self' app: data: https:; media-src 'self' app: https://www.eftarkov.com; connect-src 'self' app:" />
+  <link rel="stylesheet" href="common/item-presentation.css">
   <title>林瞳阳地图</title>
   <link rel="stylesheet" href="common/shot-viewer.css" />
   <link rel="stylesheet" href="common/drop-mark.css" />
@@ -66,7 +67,6 @@
       </label>
     </div>
     <div class="controls">
-      <button id="btn-goon" title="三狗追踪：eftarkov 玩家最新上报（本地 / 线上）">三狗报告</button>
       <button type="button" id="btn-field-review" hidden aria-haspopup="dialog">战局回顾</button>
       <button id="btn-mini" class="toggle" title="显示/隐藏圆形小地图">小地图雷达</button>
       <button id="btn-legend" class="toggle active" title="标记点图例，可配置图钉显示">图例</button>
@@ -239,6 +239,7 @@
       <div class="quest-head">
         <span class="quest-title">任务</span>
         <div class="quest-head-actions">
+          <button id="quest-collapse-details" type="button" title="收起所有任务详情，保留当前筛选和分组">收起详情</button>
           <button id="questline-open" title="按系列和前置关系查看任务，可逐项或整条标记完成">任务线</button>
           <button id="story-open" title="查看章节和已同步的关联步骤，手动或用截图补记进度">剧情</button>
           <button id="quest-carry-only-open" type="button" title="折叠上方任务列表">仅看要带</button>
@@ -257,7 +258,7 @@
           <button class="chip" id="qc-kill" title="击杀类目标给的是刷怪区，默认不画（很大很糊）">击杀区</button>
           <button class="chip" id="qc-squad" title="查看含小队共享目标的任务，无需组队或接取，也包含已完成的任务">小队共享</button>
           <button type="button" class="chip active" id="qc-restore" title="本次跳转临时调整了筛选，点击恢复跳转前的条件" hidden>↶ 恢复筛选</button>
-          <button class="chip" id="qc-optional" title="列表和地图同时包括可选点位，不计入路线与要带清单">可选点位</button>
+          <button class="chip" id="qc-optional" title="让可选目标参与本图筛选、地图标记和顺路规划">可选点位</button>
           <button class="chip" id="qc-checked" title="只看我已接的任务">我已接</button>
           <span class="quest-peer-filter" role="group" aria-label="队友已接任务">
             <button class="chip" id="qc-peer" title="与「我已接」同时开启时，只看共同接取的任务">队友已接</button>
@@ -356,7 +357,7 @@
     <span id="st-heading">朝向: -</span>
     <span id="st-log">日志: -</span>
     <span id="st-shot">截图: -</span>
-    <span id="st-goon" class="goon-status" data-confidence="unknown" title="三狗 · 暂无本图数据">三狗</span>
+    <button type="button" id="st-goon" class="goon-status" data-confidence="unknown" title="查看三狗报告" aria-haspopup="dialog">三狗</button>
     <span id="st-exfil">最近撤离: -</span>
   </aside>
 
@@ -544,6 +545,7 @@
             <h3>任务与剧情</h3>
             <label class="row"><input type="checkbox" id="set-track-story"> 跟踪剧情当前阶段（任务栏、地图和本图要带）</label>
             <label class="row"><input type="checkbox" id="set-operations"> 显示并识别日常、周常任务（实验性）</label>
+            <label class="row"><input type="checkbox" id="set-quest-optional"> 可选目标参与地图和顺路规划</label>
             <div class="ql-ctl">
               <label class="row"><input type="checkbox" id="show-trader" /> 任务详情显示商人头像</label>
               <button type="button" id="set-log-sync" class="ql-sync active" title="日志识别任务：自动读游戏日志里的任务通知来同步任务栏和任务线。点一下可暂停/恢复">日志识别任务：开</button>
@@ -673,6 +675,7 @@
             <label class="row">临近任务最多差 <input id="nearQuestLimit" type="number" min="0" max="999" value="3" style="width:65px"> 个前置</label>
             <label class="row"><input type="checkbox" id="trackNonFir"> 收集清单跟踪不带√需求</label>
             <label class="row"><input type="checkbox" data-carry-pref="carryReminder"> 不提示本图要带（免打扰）</label>
+            <label class="row" title="替换仓库和本图要带的物品图角标。未收录的简称沿用中文。">物品图片简称 <select data-item-language></select></label>
             <button type="button" id="settings-player-status">在资料库打开</button>
           </section>
           <section class="settings-card">
@@ -841,11 +844,18 @@
             </details>
             <label class="row"><input type="checkbox" id="set-raid-immersive" /> 局内沉浸模式 · 自动收起任务和图例</label>
             <div class="hint">主地图和全屏大地图均生效。点击两侧箭头可临时展开，离局恢复原布局。</div>
-            <label class="row">本图要带位置
+            <label class="row">局外本图要带
               <select id="set-carry-position">
                 <option value="sidebar">任务栏底部</option>
-                <option value="raid">仅局内顶部居中</option>
-                <option value="top">始终顶部居中</option>
+                <option value="top">顶部居中</option>
+              </select>
+            </label>
+            <label class="row">局内本图要带
+              <select id="set-carry-raid-position">
+                <option value="hide">自动隐藏</option>
+                <option value="corner">收至左下角，点击展开</option>
+                <option value="sidebar">任务栏底部</option>
+                <option value="top">顶部居中</option>
               </select>
             </label>
             <label class="row"><input type="checkbox" id="set-bigmap-resident" /> 大地图常驻内存，加快打开速度</label>
@@ -1072,6 +1082,8 @@
               <label>房间号 <input id="set-room-id" type="text" placeholder="与队友填写相同房间号" /></label>
               <label>口令 <input id="set-room-pass" type="password" autocomplete="off" placeholder="可留空" /></label>
               <label>昵称 <input id="set-room-nick" type="text" maxlength="16" placeholder="地图上显示第一个字 + 朝向" /></label>
+              <label>我的队号 <input id="set-member-mark" type="text" maxlength="1" pattern="[0-9a-zA-Z@一-鿿]" placeholder="自动编号" /></label>
+              <div class="hint">填一位数字或字母，填 @ 取昵称首字。留空、重号或旧版房间自动编号。关闭任务共享后不发送自定义队号。</div>
             </div>
             <div class="room-actions">
               <button type="button" id="room-test">测试连接</button>
@@ -1423,6 +1435,11 @@
 
   <!-- 剧情（storyline）：数据来自 data/storylines.json（eftarkov 剧情页离线快照）。
        列表 → 点开看全部步骤，勾选进度存 settings.story.checked -->
+  <dialog id="goon-reports" aria-labelledby="goon-heading">
+    <header><strong id="goon-heading">三狗报告 · PVE</strong><button type="button" data-refresh>刷新</button><button type="button" data-close>关闭</button></header>
+    <p role="status"></p><div class="goon-columns"></div>
+    <footer>玩家上报仅供参考，不能确认本局刷新。</footer>
+  </dialog>
   <div id="goon-toast" class="story-toast" role="status" hidden></div>
 
   <dialog id="story-dialog">

@@ -227,6 +227,16 @@ test('preload uses exact shared contract channels and removes changed listener',
   assert.equal(subscriptions.size, 0);
 });
 
+test('支线详情无待收集物品时隐藏库存，完整任务卡仍能切换进度', async () => {
+  const f = await fixture({ questInventoryQuest: async ({ mode, questId }) => response(mode, questId, 3) });
+  const detail = f.mount('q', { compact:true });
+  const card = f.mount('q');
+  f.inventory.setMode('pve');
+  await tick();
+  assert.equal(detail.hidden, true);
+  assert.equal(card.hidden, false);
+});
+
 test('map wiring mounts inventory in both existing task entry points', () => {
   const map = fs.readFileSync(path.join(root, 'renderer/map.js'), 'utf8');
   const card = map.slice(map.indexOf('function showQuestCard('), map.indexOf('function openReferenceImage('));

@@ -169,7 +169,7 @@ test('按任务汇总 MS2000 用量，跳蚤只显示一次购买门槛', async 
   const [row] = group.rows;
   assert.equal(row.count,3);
   assert.deepEqual(tasks.map(t=>carryTaskLabel(t.name,t.id,row.taskCounts)),['医疗隐私 ×1','麻醉 ×2']);
-  assert.equal(carryFleaLabel({buy:17,protect:true}), '跳蚤 Lv 17');
+  assert.equal(carryFleaLabel({buy:17,protect:true}), '跳蚤 17 级');
   assert.equal(carryFleaLabel({blocked:true}), '不可交易');
 });
 
@@ -225,4 +225,26 @@ test('本机跳过队友目标保留兄弟目标和原始编号，不吞本人�
   local.clear();
   assert.deepEqual(model().map(e=>e.objective.id),['a','b']);
   assert.deepEqual(hidden,['c']);
+});
+test('队号占位、重号、昵称首字按整个房间稳定分配，不受观察者和共享顺序影响', async () => {
+  const { roomMemberBadges } = await import('../renderer/common/quest-members.js');
+  const party = [{ id:'a', memberMark:'3' }, { id:'b', memberMark:'杨' }, { id:'c', memberMark:'3' }, { id:'d' }, { id:'e' }];
+  for (const me of party) {
+    const others = party.filter(p => p.id !== me.id).reverse();
+    assert.deepEqual([...roomMemberBadges(me.id, others, me.memberMark).values()], ['3', '杨', '①', '②', '④']);
+  }
+});
+
+test('本图要带保留宿舍楼和房号，按预留后的可用量和可执行交易判断缺口', async () => {
+  const { carryCaption, carrySupplyReport } = await import('../renderer/common/carry-grid.js');
+  assert.equal(carryCaption('宿舍218房间钥匙', '三层宿舍楼'), '三层宿舍楼 · 218钥匙');
+  assert.equal(carryCaption('宿舍206房间钥匙', '双层宿舍楼'), '双层宿舍楼 · 206钥匙');
+  assert.equal(carryCaption('拖车停车场工棚钥匙', ''), '拖车停车场工棚钥匙');
+  const stock = { total: 2, fir: 1, reserved: 1, available: 1, offers: ['大妈未解锁'] };
+  assert.equal(carrySupplyReport([stock], 1).obtainable, true);
+  assert.equal(carrySupplyReport([stock], 2).obtainable, false);
+  assert.match(carrySupplyReport([stock], 2).summary, /预留 1 · 可拿 1\n先拿不带勾的.*\n还缺 1/);
+  const buy = { total:0, available:0, obtainable:true, offers:['大妈 · 购买'] };
+  assert.equal(carrySupplyReport([stock, buy], 2).obtainable, true);
+  assert.match(carrySupplyReport([buy], 1).summary, /大妈 · 购买/);
 });

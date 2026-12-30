@@ -5,6 +5,18 @@ const fs = require('node:fs');
 const read = name => fs.readFileSync(require.resolve('../' + name), 'utf8');
 const { MAP_HOTKEY_DEFAULTS, migrateMapHotkeys, isHotkeyEnabled, mergeHotkeyEnabled } = require('../src/hotkey-enabled');
 
+test('F8 在 30 米边界内核对高度与楼层，无有效位置不提交', async () => {
+  const { completionBlocker } = await import('../renderer/common/route-planner.js');
+  const floor = p => p.floor;
+  const player = {x:0,y:1,z:0,floor:1};
+  const check = point => completionBlocker(point, player, floor);
+  assert.equal(check({x:30,z:0,y:2,floor:1}), '');
+  assert.match(check({x:30,z:1}), /靠近/);
+  assert.match(check({x:0,z:1,y:9}), /楼层/);
+  assert.match(check({x:1,z:1,y:4,floor:2}), /楼层/);
+  assert.match(check({x:NaN,z:1}), /不明/);
+});
+
 test('路线热键分别响应自定义改绑并持久保留各自开关', () => {
   const source = read('main.js');
   const settings = { routeToggleHotkey:'Alt+J', routeCompleteHotkey:'Alt+K' };
@@ -27,7 +39,7 @@ test('路线热键分别响应自定义改绑并持久保留各自开关', () =>
 test('完成和撤销经进度队列只改当前目标，恢复部分数量，过期令牌无效', async () => {
   const src = read('renderer/map.js');
   const { saveObjectiveCount, objectiveCount } = await import('../renderer/common/quest-progress.js');
-  const { quickObjective } = await import('../renderer/common/route-planner.js');
+  const { quickObjective, completionBlocker } = await import('../renderer/common/route-planner.js');
   const progress = { completedObjectives: new Set(), objectiveSubmittedCounts: new Map([['o', 2]]) };
   const point = { taskId:'q', objectiveId:'o', mapId:'map', label:'任务点', x:0, z:0 };
   const notices = [];
@@ -38,7 +50,7 @@ test('完成和撤销经进度队列只改当前目标，恢复部分数量，�
     state: { questEpoch:1 }, questLine:{done:new Set()}, view:{player:null},
     api:{routeNotice:(message, id) => notices.push([message,id])}, currentMapId:()=>'map',
     createRadarGuide: (await import('../renderer/common/nearby-spawn.js')).createRadarGuide,
-    document:{querySelectorAll:()=>[]}, saveObjectiveCount, objectiveCount, quickObjective,
+    document:{querySelectorAll:()=>[]}, saveObjectiveCount, objectiveCount, quickObjective, completionBlocker, routeFloorKey:()=>0,
     blockPrestigeTask:()=>false, refreshQuests() {}, saveQuestCfg() {}, renderTaskRoute(){ revisions++; },
     pendingQuestItemPickups:()=>[{id:'other'}], point,
   });
@@ -52,6 +64,13 @@ test('完成和撤销经进度队列只改当前目标，恢复部分数量，�
     assert.equal(progress.completedObjectives.size, 0);
     vm.runInContext('quickStops.shift()', context);
   }
+  await context.routeCommand('complete');
+  assert.match(notices.pop()[0], /定位/);
+  context.view.player = {x:350, z:0};
+  await context.routeCommand('complete');
+  assert.match(notices.pop()[0], /350 米/);
+  assert.equal(progress.completedObjectives.size, 0);
+  context.view.player = {x:4, z:0};
   await context.routeCommand('complete');
   assert.deepEqual([...progress.completedObjectives], ['o']);
   assert.equal(progress.objectiveSubmittedCounts.size, 0);
@@ -199,7 +218,7 @@ test('F8 只处理顺路下一站，附近有自己的目标也只跳过队友�
   const toggle = { checked:false, click(){ this.checked = !this.checked; } };
   const context = {state:{questEpoch:2}, quest:{byMode:{pve:{}},progressMode:'pve',peerSkipped:new Set()}, refreshPeerSkips(){}, view:{player:{x:0,z:0}},
     quickBusy:false,quickId:0,quickUndo:null,routeActive:true,directMarker:null,quickStops:[peer,mine],routeStopDecisions:decisions,
-    routeFloorKey:()=>0, quickObjective:(await import('../renderer/common/route-planner.js')).quickObjective,
+    routeFloorKey:()=>0, ...await import('../renderer/common/route-planner.js'),
     currentMapId:()=>'map',renderTaskRoute(){}, $:()=>toggle,api:{routeNotice:(msg,id)=>notices.push({msg,id})}};
   vm.runInNewContext(src.slice(src.indexOf('async function routeCommand('),src.indexOf('let routeActive = false;')) +
     src.slice(src.indexOf('function handleRouteStop('),src.indexOf('async function completeRouteObjective(')),context);

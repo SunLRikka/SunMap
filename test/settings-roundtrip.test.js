@@ -81,7 +81,7 @@ function sample(field, initial, dir) {
     miniPlayerStyle: 'avatar', backpackStrategy: 'average', backpackSort: 'advice-asc', 'room.pass': ' keep spaces ',
     'room.url': 'localhost', 'room.roomId': 'room-test', 'room.nick': '测试',
     guideToggleHotkey: 'Shift+F1', guidePresetHotkey: 'Shift+F2', ocrHotkey: 'F4', routeExitOnlyHotkey: 'Alt+I', miniHotkey: 'F2', routeToggleHotkey: 'Alt+Y', routeCompleteHotkey: 'Alt+U',
-    carryPosition: 'raid',
+    carryPosition: 'sidebar', carryRaidPosition: 'corner', memberMark: 'M',
     routeInspectHotkey: 'Alt+H', routeInactiveHotkey: 'Alt+N',
     bigMapHotkey: 'M', miniSizeUpHotkey: 'F11', miniSizeDownHotkey: 'F12',
   };

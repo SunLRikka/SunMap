@@ -463,10 +463,10 @@ test('侧栏头部给标题和关闭按钮留出空间，附加操作单独换�
   const css = fs.readFileSync(path.join(ROOT, 'renderer', 'map.css'), 'utf-8');
   const head = html.slice(html.indexOf('quest-head-actions'), html.indexOf('quest-tools'));
   // 文案：每个按钮最多 5 个字（面板只有 310px，五个按钮挤不下长文案）
-  // 「截图添任务」就是 5 个字 —— 用户要求的是去掉"加"，不是去掉"添加"
   const labels = [...head.matchAll(/<button id="([a-z-]+)"[^>]*>([^<]+)<\/button>/g)]
     .map((m) => [m[1], m[2].trim()]);
-  assert.deepEqual(labels.map(([id]) => id), ['questline-open', 'story-open', 'quest-carry-only-open', 'quest-close']);
+  assert.deepEqual(labels.map(([id]) => id), ['quest-collapse-details', 'questline-open', 'story-open', 'quest-carry-only-open', 'quest-close']);
+  assert.equal(labels[0][1], '收起详情');
   for (const [id, text] of labels) {
     assert.ok(text.length <= 5, `${id} 的文案「${text}」太长（≤5 个字）`);
   }

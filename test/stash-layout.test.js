@@ -106,3 +106,80 @@ test('重复、缺失、模糊或箱种冲突不猜测，标签不沿用物品�
   box.uncertain = false;
   assert.deepEqual(links(), { 1: '0:2:1' });
 });
+
+test('仓库截图隔着弹窗，用滚动条、标签和格位校验同一外箱，重复内箱只留一份', async () => {
+  const { stashModel } = await import('../renderer/common/library-stash.js');
+  const cell = 20;
+  const stash = (shift, other, tag = '日常医疗') => ({
+    regions: [{ kind:'stash', cell, x:0, y:0, cols:10, rows:10 }],
+    // 重复行本身没有纹理，不足以匹配；滑块移动 20 像素对应仓库滚动两格。
+    scroll:{ x:0, top:0, phase:0, w:200, cell, thumb:{ start:shift / 2, length:100 },
+      rows:Array.from({length:200}, () => Array(30).fill(12)) },
+    occurrences:[tag, other].flatMap((t, i) => t ? [{ itemId:'box', tag:t, count:1,
+      box:{x:80*i, y:80-shift, w:60, h:60} }] : [])
+  });
+  const popup = (tag, fir = false) => ({
+    regions: [{ kind:'container', x:0, y:0, cols:8, rows:8, cell, w:160, h:160, tag, containerId:'box' }],
+    occurrences: [{ itemId:'pill', count:1, foundInRaid:fir, box:{x:40,y:20,w:20,h:20} }],
+    matched: [{ itemId:'pill', count:1, foundInRaidCount:Number(fir) }]
+  });
+  const batch = mergeStashResults([stash(0), popup('日常医疗'), stash(40), popup('日常医疗',true)]);
+  assert.deepEqual(batch.views.map(v => v.frames), [[1,3],[2,4]]);
+  assert.deepEqual(batch.matched.map(m => [m.itemId,m.count,m.foundInRaidCount]), [['box',1,0],['pill',1,1]]);
+  const stock = batch.matched.map(m => ({itemId:m.itemId,total:m.count}));
+  const layout = snapshotLayout(batch.views,stock,42);
+  assert.deepEqual(layout.links, {1:'0:0:4'});
+  const view = stashModel({layout,stashRows:[{id:'box',container:true,name:'医疗箱',subtotal:1},{id:'pill',name:'布洛芬',subtotal:1}]},'',()=>null);
+  assert.deepEqual([...view.boxes.keys()], ['0:0:4']);
+  assert.deepEqual(view.rows.find(r => r.id==='pill').spots.map(s => s.key), ['1:2:1']);
+  const noThumb = stash(40);
+  noThumb.scroll.thumb = null;
+  assert.equal(mergeStashResults([stash(0),noThumb]).views.length,2);
+  const wrongShift = stash(40);
+  wrongShift.scroll.thumb.start = 0;
+  assert.equal(mergeStashResults([stash(0),wrongShift]).views.length,2);
+  const different = mergeStashResults([stash(0,'急救'),popup('日常医疗'),popup('急救')]);
+  assert.equal(different.matched.find(r=>r.itemId==='pill').count,2);
+  assert.deepEqual(snapshotLayout(different.views,stock,42).links, {1:'0:0:4',2:'0:4:4'});
+  const same = mergeStashResults([stash(0,'日常医疗'),popup('日常医疗'),popup('日常医疗')]);
+  assert.equal(same.views.length,3);
+  assert.deepEqual(snapshotLayout(same.views,stock,42).links,{});
+  // 同批两次拍到大半格位一致的同一箱，转走的单件不能留在总数里。
+  const before = popup('日常医疗');
+  before.occurrences = Array.from({length:10},(_,i)=>({
+    itemId:i===9 ? 'moved' : 'pill',count:1,box:{x:(i%8)*20,y:Math.floor(i/8)*20,w:20,h:20}
+  }));
+  before.matched = [{itemId:'pill',count:9},{itemId:'moved',count:1}];
+  const after = { ...before,occurrences:before.occurrences.slice(0,9),matched:before.matched.slice(0,1) };
+  const changed = mergeStashResults([stash(0),before,after]);
+  assert.equal(changed.views.length,2);
+  assert.equal(changed.views[1].slots.length,9);
+  assert.ok(!changed.matched.some(r=>r.itemId==='moved'));
+  assert.equal(mergeStashResults([stash(0),before,popup('日常医疗')]).views.length,3);
+});
+
+test('未标箱只在内部尺寸、内容、数量都唯一时关联，不能绕过标签冲突', () => {
+  const items = new Map(require('../data/economy-dump.json').items.map(i=>[i.id,i]));
+  const box = [...items.values()].find(i=>i.short==='医疗箱' && i.bg==='blue');
+  const pill = [...items.values()].find(i=>i.short==='布洛芬');
+  const make = id => ({id,x:0,y:0,w:1,h:1,count:1});
+  const outer = {kind:'stash',frame:1,cols:10,rows:12,slots:[{...make(box.id),w:3,h:3}]};
+  const inner = {kind:'container',frame:2,cols:8,rows:8,slots:[make(pill.id)]};
+  const links = (count=1) => snapshotLayout([outer,inner],[{itemId:box.id,total:count},{itemId:pill.id,total:1}],42,items).links;
+  assert.deepEqual(links(),{1:'0:0:0'});
+  assert.deepEqual(links(2),{});
+  outer.slots.push({...outer.slots[0],x:3});
+  assert.deepEqual(links(),{});
+  outer.slots.pop();
+  inner.rows = 9;
+  assert.deepEqual(links(),{});
+  inner.rows = 8;
+  const food = [...items.values()].find(i=>i.nameEn==='Can of beef stew (Large)');
+  inner.slots = [make(food.id)];
+  assert.deepEqual(snapshotLayout([outer,inner],[{itemId:box.id,total:1},{itemId:food.id,total:1}],42,items).links,{});
+  inner.slots = [make(box.id)];
+  assert.deepEqual(links(),{});
+  inner.slots = [make(pill.id)];
+  outer.slots[0].tagConflict = true;
+  assert.deepEqual(links(),{});
+});

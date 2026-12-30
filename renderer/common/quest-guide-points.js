@@ -1,3 +1,5 @@
+import { optionalObjective } from './quest-filter.js';
+
 // 已校准的点位可晚于任务表加载。只调整展示顺序，保留坐标对象与对应图片。
 export function orderGuideSpots(tasks, guides) {
   if (!guides) return;
@@ -38,6 +40,8 @@ export function indexGuidePoints(rich, model) {
   const ordered = candidates.length === 1 && numbered.length > 1;
   const ordinalAt = new Map(numbered.map((row, i) => [row.i, i]));
   const starts = new Map();
+  const text = s => (s || '').replace(/[\s\p{P}\p{S}]/gu, '');
+  const sameObjective = new Map();
   let header = -1;
   for (const [i, block] of blocks.entries()) {
     const link = block.querySelector('a[data-map]');
@@ -46,6 +50,18 @@ export function indexGuidePoints(rich, model) {
       const id = link.getAttribute('data-marker');
       const hit = id && points.find(({ point }) => point.markerId === id || point.id === id);
       starts.set(i, hit || null);
+      // 燃油危机有两个不同的「任选一辆」。快照里的判定区没有 Wiki 标记 ID，
+      // 只在地图、目标原文和图文段数都吻合时，按该目标自己的顺序匹配。
+      if (!hit) {
+        const map = link.getAttribute('data-map');
+        const title = text(block.textContent?.replace(link.textContent, ''));
+        const entries = model.entries.filter(e => e.maps?.includes(map) && title && text(e.objective.text) === title);
+        if (entries.length === 1) {
+          const entry = entries[0];
+          if (!sameObjective.has(entry)) sameObjective.set(entry, []);
+          sameObjective.get(entry).push({ i, map });
+        }
+      }
     }
     if (!ordinalAt.has(i)) continue;
     const start = header >= 0 ? header : i;
@@ -56,6 +72,13 @@ export function indexGuidePoints(rich, model) {
     }
     header = -1;
   }
+  for (const [entry, links] of sameObjective) {
+    const map = links[0].map;
+    const choices = candidatePoints(entry, map);
+    if (!choices.length || choices.length !== links.length || links.some(l => l.map !== map) ||
+        choices.some(p => p.markerId)) continue;
+    links.forEach(({ i }, ordinal) => { if (!starts.get(i)) starts.set(i, { entry, point:choices[ordinal] }); });
+  }
   const result = new Map();
   let active;
   for (const [i, block] of blocks.entries()) {
@@ -65,12 +88,41 @@ export function indexGuidePoints(rich, model) {
   return result;
 }
 
-// 取一个物品的多个刷点共享一个目标。区域、打卡和需要分别完成的目标不能被折叠进去。
+// 点位只在同一目标和同一地图内编号。切换查看不影响完成状态，判定区与刷新点分开。
 export function candidatePoints(entry, map) {
   const o = entry?.objective;
-  if (!o?.id || !o.item || o.type !== 'findQuestItem' || o.count !== 1) return [];
-  const spots = (o.spots || []).filter(p => p.map === map && Number.isFinite(p.x) && Number.isFinite(p.z));
-  return spots.length > 1 ? spots : [];
+  if (!o?.id) return [];
+  const valid = p => p.map === map && Number.isFinite(p.x) && Number.isFinite(p.z);
+  const spots = (o.spots || []).filter(valid);
+  const zones = (o.zones || []).filter(valid);
+  // 击杀区与多件收集沿用相同的查看工具，不改变累计进度或标成「任选一处」。
+  if (o.type === 'shoot' && zones.length > 1) return zones;
+  if (o.type === 'findItem' && spots.length > 1) return spots;
+  if (o.count !== 1) return [];
+  if (o.type === 'findQuestItem' && o.item && spots.length > 1) return spots;
+  if (spots.length > 1 && spots.some(p => p.markerId)) return spots;
+  if (zones.length > 1 && !spots.length && ['mark', 'visit', 'plantItem'].includes(o.type)) return zones;
+  return [];
+}
+
+export function candidateGroups(model, preferredMap, completed, showOptional) {
+  const groups = [];
+  for (const entry of model.entries) {
+    const o = entry.objective;
+    if (!showOptional && optionalObjective(o)) continue;
+    for (const map of entry.maps) {
+      const points = candidatePoints(entry, map);
+      if (!points.length) continue;
+      const choice = /任意一|任选一/.test(o.text);
+      const label = choice ? o.text.match(/标记(.+?)的任意一/)?.[1] : '';
+      const name = label || (o.type === 'findQuestItem' ? '刷新点' : '目标 ' + (entry.index + 1));
+      groups.push({entry, map, points, label:name + (choice ? ' · 任选一处' : ''), done: completed?.has(o.id) });
+    }
+  }
+  // 同图优先，当前地图不涉及该任务时也能先看攻略，不会擅自切图。
+  const preferred = groups.filter(g => g.map === preferredMap);
+  const local = preferred.length ? preferred : groups;
+  return { groups, initial: local.find(g => !g.done) || local[0] };
 }
 
 export function candidatePicker(container,candidates,initial,select,jump) {

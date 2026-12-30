@@ -3,11 +3,27 @@ function eligiblePeers(room) {
 }
 
 // 队号按房间全体在线 ID 排序，包含本人和暂未共享任务的人。各端的「我」、昵称和筛选都不同。
-export function roomMemberBadges(selfId, peers) {
+export function roomMemberBadges(selfId, peers, selfMark) {
   if (!selfId || !peers?.length) return new Map();
   const ids = [...new Set([selfId, ...peers.map(p => p?.id)].filter(Boolean))].sort();
   if (ids.length < 2) return new Map();
-  return new Map(ids.map((id, i) => [id, i < 20 ? String.fromCodePoint(0x2460 + i) : '[' + (i + 1) + ']']));
+  // 昵称首字和手填号可能重复。同号按稳定 ID 决定归属，留空及冲突成员依次补空号。
+  const preferred = new Map(peers.map(p => [p?.id, p?.memberMark]));
+  preferred.set(selfId, selfMark);
+  const claimed = new Set();
+  const marks = new Map();
+  for (const id of ids) {
+    const mark = preferred.get(id);
+    if (typeof mark !== 'string' || !/^[0-9A-Z\p{Script=Han}]$/u.test(mark) || claimed.has(mark)) continue;
+    claimed.add(mark);
+    marks.set(id, mark);
+  }
+  let number = 0;
+  return new Map(ids.map(id => {
+    if (marks.has(id)) return [id, marks.get(id)];
+    do { number++; } while (claimed.has(String(number)));
+    return [id, number <= 20 ? String.fromCodePoint(0x245f + number) : '[' + number + ']'];
+  }));
 }
 
 export function memberMarks(members) {

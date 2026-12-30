@@ -24,3 +24,15 @@
 .trader-tile select { width: 100%; }
 .trader-tile[data-change]:not([data-change=same]), .player-pmc[data-change] { border: 1px solid var(--change, var(--accent)); }
 .trader-tile span[data-change] { font-size: .85em; }
+.pmc-progress,.skill-row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.pmc-progress output { display:flex; align-items:center; gap:6px; color:var(--accent); }
+.pmc-progress progress { width:9em; accent-color:var(--accent); }
+.skill-editor { margin:10px 0; }
+.skill-editor summary { cursor:pointer; color:var(--accent); }
+.skill-rows { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,305px),1fr)); gap:5px; margin:6px 0; }
+.skill-editor .skill-rows { max-height:300px; overflow:auto; }
+.skill-row { border:1px solid var(--line); background:var(--panel2); padding:6px; border-radius:4px; font-size:12px; }
+.skill-row strong { margin-right:auto; }
+.pmc-progress input[name=pmcXp],.skill-row input[type=number],.player-pmc input[name=pmcXp] { color:var(--text); background:var(--bg); border:1px solid var(--line); padding:4px; width:6em; }
+.pmc-progress input[name=pmcXp],.player-pmc input[name=pmcXp] { width:9em; }
+.skill-row input[name=skillLevel] { width:4em; }

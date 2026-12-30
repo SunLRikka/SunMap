@@ -25,11 +25,19 @@
         ? row.standing : null;
       if (level !== null || standing !== null) traders[id] = { level, standing };
     }
-    return { pmcLevel: integerInRange(value?.pmcLevel, 1, 100), traders };
+    const status = { pmcLevel: integerInRange(value?.pmcLevel, 1, 100), traders };
+    if (integerInRange(value?.pmcXp,0,1e9) != null) status.pmcXp = value.pmcXp;
+    for (const [key,row] of Object.entries(value?.skills || {}).slice(0,100)) {
+      if (!/^[A-Z][A-Za-z]{1,45}$/.test(key)) continue;
+      const level = integerInRange(row?.level,0,51);
+      const xp = Number.isFinite(row?.xp) && row.xp >= 0 && row.xp <= 100 ? row.xp : null;
+      if (level != null || xp != null) (status.skills ??= {})[key] = { level,xp };
+    }
+    return status;
   }
   // Blank OCR fields retain the saved value. A blank in the manual editor clears it.
   function mergePlayerStatusReview(status, rows) {
-    if (!Array.isArray(rows) || !rows.length || rows.length > Object.keys(TRADER_IDS).length + 2) {
+    if (!Array.isArray(rows) || !rows.length || rows.length > 512) {
       throw new Error('识别结果数量无效。');
     }
     const draft = normalizePlayerStatus(status);
@@ -42,7 +50,19 @@
     }
     for (const row of rows) {
       if (!row || typeof row !== 'object') throw new Error('识别结果无效。');
-      if (row.pmcLevel != null) {
+      if (row.skillId) {
+        const id = row.skillId;
+        if (!/^[A-Z][A-Za-z]{1,45}$/.test(id) || (row.level != null && integerInRange(row.level,0,51) == null) ||
+            (row.xp != null && (!Number.isFinite(row.xp) || row.xp < 0 || row.xp > 100))) throw Error('技能数值无效。');
+        const target = (draft.skills ??= {})[id] ??= {level:null,xp:null};
+        apply(id+':level',target,'level',row.level);
+        apply(id+':xp',target,'xp',row.xp);
+      } else if (row.pmcLevel != null || row.pmcXp != null) {
+        if (row.pmcXp != null) {
+          if (integerInRange(row.pmcXp,0,1e9) == null) throw Error('角色经验无效。');
+          apply('pmcXp',draft,'pmcXp',row.pmcXp);
+        }
+        if (row.pmcLevel == null) continue;
         if (integerInRange(row.pmcLevel, 1, 100) == null) throw new Error('PMC 等级无效。');
         apply('pmc', draft, 'pmcLevel', row.pmcLevel);
       } else if (row.level != null || row.standing != null) {

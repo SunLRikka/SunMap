@@ -1,8 +1,10 @@
+import { setupItemPresentation } from './common/item-presentation.js';
+setupItemPresentation();
 import { mixedReview } from './common/mixed-review.js';
 import { teamLayers, teamSection } from './common/team-layers.js';
 import { carryTile, closeCarryPopup } from './common/carry-grid.js';
 import { fleaSearchTerm, fleaCopyHint } from './common/flea-search.js';
-import { keyRouteStep } from './common/key-route.js';
+import { keyRouteStep, doorFor } from './common/key-route.js';
 import { compactCarryGroup, carryPreview, carryHelpContext, carryHelp, carryAssistChoices, carryShortage, personalCarryStatus, keyUsers, carriedCount, setCarriedCount, carrySatisfied, selectedCarry, hasKeyChoice, teamEntrance, setCarryOnly, keyFleaHint, carryTaskLabel, carryFleaLabel } from './common/quest-carry-view.js';
 import { updateRaidClock } from './common/raid-clock.js';
 import { jsonTransfer } from './common/json-transfer.mjs';
@@ -36,14 +38,14 @@ let paintToolbar;
 import { editMapGuide } from './common/guide-editor.js';
 import { saveHotkey, LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf, paintBackpackSettings, paintExtractPreferences, paintFieldSettings, showSettingsPage } from './common/settings-live.js';
 import { floorLabel, currentFloor } from './common/floor-names.js';
-import { planRoute, extractForFaction, quickObjective } from './common/route-planner.js';
+import { planRoute, extractForFaction, quickObjective, completionBlocker } from './common/route-planner.js';
 import { isRoutePoint } from './common/route-planner-contract.js';
 import { bindEntrancePicker, withEntrance } from './common/route-entrance.js';
 import { attachEntrances } from './common/door-anchors.js';
 import { routeMode } from './common/route-direction.js';
 import { bindLegendNavigation, fixedLegendGroup, markerKey, markerName } from './common/legend-navigation.js';
 import { DOLL_CATEGORIES, taskSpawnKey } from './common/fieldfix-contract.js';
-import { orderGuideSpots, indexGuidePoints, mountGuidePoints, compactPointButtons, candidatePoints, candidatePicker, mountCandidates } from './common/quest-guide-points.js';
+import { orderGuideSpots, indexGuidePoints, mountGuidePoints, compactPointButtons, candidatePoints, candidateGroups, candidatePicker, mountCandidates } from './common/quest-guide-points.js';
 import { buildKeyMenu, nearestTaskGuide, spawnJump } from './common/wiki-guides.js';
 import { tasksForMode, mapBringList } from './common/quest-filter.js';
 import { markerPin } from './common/label-grid.js';
@@ -729,7 +731,9 @@ async function init() {
   prestigePanel.setRecords(state.cfg.prestigeByMode);
   initAnnos();
   view.onQuestFocusChange = point => {
+    const previewChanged = !!view.questPreview || !!selectedQuestTarget?.preview;
     if (!point) clearQuestLocation(false);
+    if (previewChanged) renderLegend();
   };
   $('#quest-focus-clear')?.addEventListener('click', () => clearQuestLocation());
   window.addEventListener('keydown', e => {
@@ -795,7 +799,7 @@ async function init() {
     if (state.detail && state.detail.id === f.mapId) applyPendingFocus();
   });
   api.onLibraryMapDetail(target => openLibraryMapDetail(target).catch(error => console.error('资料库定位失败', error)));
-  api.onPricesUpdated(() => questInventory.refresh());
+  api.onPricesUpdated(() => { questInventory.refresh(); invalidateCarryHints(); });
   const stopDollSync = api.onQuestInventoryChanged(message => {
     if (message?.mode) inventoryChanges[message.mode] = (inventoryChanges[message.mode] || 0) + 1;
     if (message?.mode === quest.progressMode) scheduleDollTracking();
@@ -1691,6 +1695,7 @@ function openSettings() {
   void refreshImeGuard();
   $('#set-auto-delete').checked = !!c.autoDeleteScreenshots;
   $('#set-operations').checked = c.showOperations === true;
+  $('#set-quest-optional').checked = !!quest.ui?.showOptional;
   $('#set-track-story').checked = c.trackStoryQuests === true;
   paintFieldSettings(document, c);
   $('#set-shot-reset').checked = c.resetAutoShot !== false;
@@ -1754,7 +1759,9 @@ function openSettings() {
   if ($('#set-bigmap-hotkey')) $('#set-bigmap-hotkey').value = c.bigMapHotkey || 'Shift+F10';
   // 大地图常驻（用户 2026-12-01，默认关）
   $('#set-raid-immersive').checked = c.raidImmersive === true;
-  $('#set-carry-position').value = c.carryPosition || 'top';
+  $('#set-carry-position').value = c.carryPosition === 'raid' ? 'sidebar' : c.carryPosition || 'top';
+  $('#set-carry-raid-position').value = c.carryRaidPosition || 'hide';
+  $('#set-member-mark').value = c.memberMark || '';
   if ($('#set-bigmap-resident')) $('#set-bigmap-resident').checked = !!c.bigmapResident;
   // 雷达大小快捷键（用户 2026-11-23）：默认小键盘 + / -
   if ($('#set-mini-size-up')) $('#set-mini-size-up').value = c.miniSizeUpHotkey || 'numadd';
@@ -1841,7 +1848,7 @@ function renderOcrHotkey() {
 
 function renderMiniHotkey() {
   renderHotkeyHint('#set-route-toggle-hint', '#set-route-toggle', state.routeToggleHotkey, '开关顺路路线');
-  renderHotkeyHint('#set-route-complete-hint', '#set-route-complete', state.routeCompleteHotkey, '顺路只处理下一站，队友独有子目标仅在本机隐藏。未开顺路时处理定位附近的本人已接目标');
+  renderHotkeyHint('#set-route-complete-hint', '#set-route-complete', state.routeCompleteHotkey, '仅处理定位附近 30 米内的目标。顺路只处理下一站，队友独有目标仅本机隐藏。');
   renderHotkeyHint('#set-route-inspect-hint', '#set-route-inspect', state.routeInspectHotkey, '仅跳过顺路当前刷点，继续排查其他位置，不勾完成');
   renderHotkeyHint('#set-route-inactive-hint', '#set-route-inactive', state.routeInactiveHotkey, '仅本局跳过当前子目标的所有刷点，不影响其他目标和队友进度');
   renderHotkeyHint('#set-guide-toggle-hint', '#set-guide-toggle', state.guideToggleHotkey, '隐藏或恢复附近刷点攻略图');
@@ -2111,7 +2118,10 @@ function applyPatchToViews(patch) {
   }
   if (['rulerMode','rangeRings','rangeStep','rangeMax'].some(k => k in patch)) syncMapTools();
   if ('trackStoryQuests' in patch) refreshStoryTracking();
-  if ('showOperations' in patch) $('#quest-operations').hidden = patch.showOperations !== true;
+  if ('showOperations' in patch) {
+    $('#quest-operations').hidden = patch.showOperations !== true;
+    syncQuestCategories();
+  }
   if ('extractPreferences' in patch) paintExtractPreferences(document, state.cfg);
   if ('showPveCoopExtracts' in patch) $('#set-pve-coop-extracts').checked = patch.showPveCoopExtracts === true;
   if (patch.carryReminder === false) $('#carry-check').close();
@@ -2199,6 +2209,11 @@ function applyPatchToViews(patch) {
     quest.ui = { ...quest.ui, ...patch.quests };
     if (patch.quests.opacity != null) view.setQuestOpacity(Number(quest.ui.opacity) || 0.18);
     if ('taskColors' in patch.quests) { syncQuestLayer(); syncQuestColorStrips(); }
+    if ('showOptional' in patch.quests) {
+      $('#qc-optional').classList.toggle('active', !!quest.ui.showOptional);
+      refreshQuests({ optionalChanged:true });
+      refreshQuestCardForMap(true);
+    }
     saveQuestCfg();
   }
 }
@@ -3085,10 +3100,12 @@ async function applyMainState(s) {
       refreshStoryTracking();
     }
     if (Object.hasOwn(s.config, 'showOperations')) {
+      const changed = state.cfg.showOperations !== s.config.showOperations;
       state.cfg.showOperations = s.config.showOperations;
       $('#quest-operations').hidden = s.config.showOperations !== true;
+      if (changed) syncQuestCategories();
     }
-    for (const key of ['raidImmersive', 'carryPosition', 'gameOnlyHotkeys', 'gameImeGuard', 'gameImeRaidOnly', 'rememberRecognitionTab', 'routeExitOnlyHotkey', 'routeInspectHotkey', 'routeInactiveHotkey', 'guideToggleHotkey', 'guidePresetHotkey']) {
+    for (const key of ['raidImmersive', 'carryPosition', 'carryRaidPosition', 'gameOnlyHotkeys', 'gameImeGuard', 'gameImeRaidOnly', 'rememberRecognitionTab', 'routeExitOnlyHotkey', 'routeInspectHotkey', 'routeInactiveHotkey', 'guideToggleHotkey', 'guidePresetHotkey']) {
       if (Object.hasOwn(s.config, key)) state.cfg[key] = s.config[key];
     }
     state.cfg.positionedShotDir = s.config.positionedShotDir;
@@ -3140,9 +3157,9 @@ async function applyMainState(s) {
     Object.assign(state.cfg, backpackPatch);
     if (Object.hasOwn(s.config || {}, 'playerStatusByMode')) {
       const mode = normMode(state.gameMode);
-      const before = state.cfg.playerStatusByMode?.[mode]?.pmcLevel;
+      const before = state.cfg.playerStatusByMode?.[mode];
       state.cfg.playerStatusByMode = s.config.playerStatusByMode;
-      if (before !== state.cfg.playerStatusByMode?.[mode]?.pmcLevel && quest.dump) renderQuestCarry();
+      if (quest.dump && JSON.stringify(before) !== JSON.stringify(state.cfg.playerStatusByMode?.[mode])) renderQuestCarry();
     }
     if ($('#settings-dialog').open) paintGuideKeys(s.config);
     const displayPatch = {};
@@ -3491,6 +3508,9 @@ async function applyMainState(s) {
     if (!BIGMAP) publishQuestPlan();
   }
   syncPreflight(s);
+  if (!BIGMAP && s.raidActive && s.raidMapId === currentMapId()) {
+    quest.operations?.remind(s.questRaidBoundary?.at || s.raidDeadline, s.raidMapId, state.raidRole);
+  }
   if (s === lastMainState) updateSquadPreview(s);
   if (raidRoleChanged) renderQuestCarry();
   if (hasConfig || modeChanged) refreshQuestRequirementPanels();
@@ -4105,18 +4125,22 @@ function showQuestCard(item, zone, rebuild = false) {
   const task = quest.dump && quest.dump.tasks.find((t) => t.id === item.id);
   if (!task) return;
   const trader = quest.tradersById.get(task.trader);
-  const mapId = item.previewMap || currentMapId();
+  let mapId = item.previewMap || currentMapId();
+  const omitted = peerSkipsFor(task);
+  let model = questObjectiveModel(task, mapId, omitted);
+  const { groups, initial } = candidateGroups(model, mapId, quest.completedObjectives, quest.ui.showOptional);
+  if (!zone && initial && (initial.map === mapId || !model.current.some(e => e.points.some(({point}) => point.map === mapId)))) {
+    zone = initial.points[0];
+    if (initial.map !== mapId) {
+      mapId = initial.map;
+      model = questObjectiveModel(task, mapId, omitted);
+    }
+  }
   const here = mapId === currentMapId();
   if (zone && ((zone.map && zone.map !== mapId) || !Number.isFinite(zone.x) || !Number.isFinite(zone.z))) zone = null;
   // 地图区域和刷新点通常是原始引用，图层重建后的点位也可回查到唯一目标。
   const kind = item.spots?.includes(zone) ? '刷新点' : item.zones?.includes(zone) ? '区域' : null;
-  const omitted = peerSkipsFor(task);
-  const model = questObjectiveModel(task, mapId, omitted);
   if (zone && omitted && !resolveQuestPoint(model, mapId, zone, kind)) zone = null;
-  if (!zone) {
-    const groups = model.entries.map(e => candidatePoints(e, mapId)).filter(group => group.length);
-    if (groups.length === 1) zone = groups[0][0];
-  }
   const hit = zone && resolveQuestPoint(model, mapId, zone, kind);
   const choices = candidatePoints(hit?.entry, mapId);
   const candidates = choices.includes(hit?.point) ? choices : null;
@@ -4197,9 +4221,24 @@ function showQuestCard(item, zone, rebuild = false) {
       section.parentElement.hidden = itemLinks.length > 0 && itemLinks.every(link => coveredItems.has(link.dataset.item));
     }
   } });
-  const focus = hit ? { index: hit.entry.index, mapId, point: zone, candidates,
+  const focus = hit ? { index: hit.entry.index, mapId, point: zone, candidates, groups,
     container: card.querySelector('#qc-focus') } : null;
   if (focus) {
+    if (candidates && groups.length > 1) {
+      const sections = document.createElement('div');
+      sections.className = 'quest-area-tabs';
+      for (const group of groups) {
+        const tab = document.createElement('button');
+        tab.type = 'button';
+        tab.textContent = (group.done || questLine.done.has(task.id) ? '✓ ' : '') +
+          (group.map === mapId ? '' : mapNameOf(group.map) + ' · ') + group.label;
+        tab.title = group.entry.objective.text || group.label;
+        tab.setAttribute('aria-pressed', String(group.points.includes(zone)));
+        tab.onclick = () => inspectQuestPoint(task, group.points[0]);
+        sections.append(tab);
+      }
+      focus.container.append(sections);
+    }
     // 点位重点文字和图片完整占据元数据下的首个区块，库存紧随其后。
     focus.container.after(inventoryPanel);
   } else {
@@ -4227,7 +4266,7 @@ function showQuestCard(item, zone, rebuild = false) {
       if (inventoryPanel.isConnected && !card.classList.contains('hidden')) {
         const top = card.querySelector('.quest-card-body')?.scrollTop;
         card.querySelector('.quest-candidates')?.remove();
-        showQuestCard(item, card.questZone);
+        showQuestCard({ ...item, previewMap:card.questZone?.map || item.previewMap }, card.questZone, true);
         if (top) card.querySelector('.quest-card-body').scrollTop = top;
       }
     });
@@ -4336,7 +4375,7 @@ function renderGoonStatus() {
     : confidence === 'safe' ? '近期无本图上报'
     : confidence === 'medium' ? '有较早的本图上报'
     : `本图近一小时有玩家上报${recent.length ? '（已列出 ' + recent.length + ' 条）' : ''}`;
-  status.title = '三狗 · ' + summary;
+  status.title = '三狗 · ' + summary + ' · 点击查看报告';
   return summary;
 }
 
@@ -4344,6 +4383,7 @@ function showGoonAlert(report, manual = false) {
   goonReport = report || { error: true };
   report = goonReport;
   const summary = renderGoonStatus();
+  if (manual) return paintGoonReport(report, summary);
   const toast = $('#goon-toast');
   toast.textContent = '三狗 · ' + (report.error ? (String(report.error).includes('限流') ? '中文 Wiki 限流，已暂停查询' : '读取上报失败') : summary);
   toast.hidden = false;
@@ -4352,8 +4392,39 @@ function showGoonAlert(report, manual = false) {
   if (!manual) beep('goon');
 }
 
-$('#btn-goon')?.addEventListener('click', async () => {
-  const button = $('#btn-goon');
+const goonDialog = $('#goon-reports');
+function paintGoonReport(report, summary) {
+  const status = goonDialog.querySelector('[role=status]');
+  const updated = report.at ? ' · 更新于 ' + new Date(report.at).toLocaleTimeString() : '';
+  status.textContent = (report.error ? String(report.error).includes('限流') ? '中文 Wiki 限流，已暂停查询' :
+    '读取失败，下方仅显示已有记录' : (report.mapName || '') + ' · ' + summary) + updated;
+  const columns = goonDialog.querySelector('.goon-columns');
+  columns.replaceChildren();
+  for (const [scope, rows] of [['本地',report.localList],['线上',report.onlineList]]) {
+    const group = document.createElement('section');
+    const heading = document.createElement('strong');
+    heading.textContent = 'PVE ' + scope;
+    group.append(heading);
+    for (const row of rows || []) {
+      const line = document.createElement('div');
+      if (row.mapKey && row.mapKey === view.detail?.key) line.className = 'current';
+      const ago = row.minutes == null ? row.agoText : Math.floor(row.minutes + Math.max(0,Date.now()-report.at)/60000) + ' 分钟前';
+      line.textContent = [row.map, ago, row.reporter].filter(Boolean).join(' · ');
+      group.append(line);
+    }
+    if (!rows?.length) group.append(document.createTextNode('暂无上报'));
+    columns.append(group);
+  }
+}
+appendWikiButtons(goonDialog.querySelector('footer'), { type:'goon' }, url => api.openExternal(url));
+goonDialog.querySelector('[data-close]').onclick = () => goonDialog.close();
+$('#st-goon').onclick = () => {
+  paintGoonReport(goonReport || {}, renderGoonStatus());
+  goonDialog.showModal();
+  goonDialog.querySelector('[data-refresh]').click();
+};
+goonDialog.querySelector('[data-refresh]').addEventListener('click', async event => {
+  const button = event.currentTarget;
   button.disabled = true;
   try {
     showGoonAlert(await api.goonReports(), true);
@@ -5000,15 +5071,19 @@ function syncRaidLayout(s) {
     raidPanels = null;
   }
 
-  const top = state.cfg.carryPosition === 'top' || (inRaid && state.cfg.carryPosition === 'raid');
   const box = $('#quest-carry');
-  const parent = top ? $('#map-root') : panel.querySelector('.quest-content');
-  if (box.parentElement === parent) return;
+  const placement = inRaid ? state.cfg.carryRaidPosition || 'hide' : state.cfg.carryPosition === 'top' ? 'top' : 'sidebar';
+  if (box.dataset.placement === placement) return;
+  box.dataset.placement = placement;
+  delete box.dataset.raidOpen;
+  const detached = placement !== 'sidebar';
+  const parent = detached ? $('#map-root') : panel.querySelector('.quest-content');
   closeCarryPopup();
-  parent.appendChild(box);
-  $('#quest-carry-only-open').hidden = top;
-  $('#qcarry-only').hidden = top;
-  setCarryOnly(panel, $('#qcarry-only'), !top && quest.ui.carryOnly === true);
+  if (box.parentElement !== parent) parent.appendChild(box);
+  $('#quest-carry-only-open').hidden = detached;
+  $('#qcarry-only').hidden = detached;
+  setCarryOnly(panel, $('#qcarry-only'), !detached && quest.ui.carryOnly === true);
+  applyCarryCollapsed();
   // 独立大地图第一次收到状态时，任务索引和地图可能都没就绪。待正常加载完成再计算需求。
   if (quest.tasksById && state.detail) renderQuestCarry();
 }
@@ -5346,7 +5421,7 @@ function initQuests() {
     for (const { sl, step } of trackedStoryStages()) {
       if (stageMaps(step).some(m => m.mapId === currentMapId())) storyRaid().hidden.add(storyStageId(sl, step));
     }
-    skipRaidObjectives(quest.checked, quest.tasksById, quest.completedObjectives, quest.hiddenObjectives, quest.pausedObjectives);
+    skipRaidObjectives(quest.checked, quest.tasksById, quest.completedObjectives, quest.hiddenObjectives, quest.pausedObjectives, quest.ui.showOptional);
     clearQuestLocation();
     if (!quest.hiddenObjectives.size) return refreshStoryTracking();
     publishQuestPlan(); refreshQuests(); refreshQuestCardForMap(true);
@@ -5415,6 +5490,12 @@ function initQuests() {
   const carryHead = $('#qcarry-head');
   if (carryHead) {
     carryHead.addEventListener('click', () => {
+      const box = $('#quest-carry');
+      if (box.dataset.placement === 'corner') {
+        box.dataset.raidOpen = String(box.dataset.raidOpen !== 'true');
+        applyCarryCollapsed();
+        return;
+      }
       quest.ui.carryOpen = quest.ui.carryOpen === false;
       applyCarryCollapsed();
       saveQuestCfg();
@@ -5469,6 +5550,10 @@ function initQuests() {
         $('#qc-checked').classList.remove('active');
       }
       btn.classList.toggle('active', quest.ui[key]);
+      if (key === 'showOptional') {
+        $('#set-quest-optional').checked = quest.ui.showOptional;
+        refreshQuestCardForMap(true);
+      }
       refreshQuests({ optionalChanged: key === 'showOptional', filterOnly: key === 'mapOnly' || key === 'locationOnly' });
       saveQuestCfg();
     });
@@ -5599,6 +5684,7 @@ function ensureQuestData() {
     quest.briefGuides = new Map(quest.allTasks.filter(t => t.wikiBrief).map(t => [t.id, taskBriefGuide(t)]));
     orderGuideSpots(quest.allTasks, quest.guides);
     quest.tradersById = new Map((dump.traders || []).map(t => [t.id, t]));
+    quest.operations?.sync();
     selectQuestCatalog(normMode(quest.progressMode || state.gameMode));
     $('#quest-level').value = String(quest.ui.levelMax || 0);
     return quest.dump;
@@ -6656,8 +6742,8 @@ async function qsDispatch(action) {
     if (tab === 'auto') return qsMixed(false);
     if (tab === 'stash') return stash.scan();
     if (tab === 'traders') {
-      const token = questShot.files.at(-1)?.token;
-      if (token) await questShot.scanTraderFile(token);
+      const tokens = questShot.files.map(file => file.token).filter(Boolean);
+      if (tokens.length) await questShot.scanTraderFile(tokens);
       return;
     }
     return qsConfirm();
@@ -6676,7 +6762,29 @@ function wireQuestShot() {
   try { live.checked = localStorage.getItem('sunmap.questShot.live') !== '0'; } catch {}
   live.addEventListener('change', () => qsSetLive(live.checked));
   $('#quest-operations').hidden = state.cfg.showOperations !== true;
-  quest.operations = mountOperations($('#quest-operations'), hideoutMode, () => qsOpen('task', 'trader'));
+  quest.operations = mountOperations($('#quest-operations'), hideoutMode, () => qsOpen('task', 'trader'), {
+    dump: () => quest.dump,
+    portrait: traderPortrait,
+    goto: id => navigateQuestObjective(id),
+    item: id => api.openLibrary({ tab:'items', id }),
+    notify: hints => showQuestNotice('行动任务 · ' + hints.join('　')),
+    needs(mode, rows) {
+      if (BIGMAP || JSON.stringify(state.cfg.operationNeedsByMode?.[mode] || []) === JSON.stringify(rows)) return;
+      const operationNeedsByMode = { ...state.cfg.operationNeedsByMode, [mode]: rows };
+      state.cfg.operationNeedsByMode = operationNeedsByMode;
+      api.setConfig({ operationNeedsByMode }).catch(() => showQuestNotice('行动任务物资预留同步失败'));
+    },
+  });
+  $('#quest-collapse-details').addEventListener('click', () => {
+    quest.operations.collapse();
+    quest.expanded.clear();
+    invalidateQuestRowState();
+    for (const panel of $('#quest-list').querySelectorAll('.quest-row > .quest-detail')) {
+      const ignore = panel.parentElement.querySelector('.quest-row-actions .quest-ignore-btn');
+      if (ignore) ignore.hidden = true;
+      panel.remove();
+    }
+  });
   questShot.jobs = window.AquaScanJobs.createScanJobs({ subscribe: api.onOcrScanProgress });
   api.onOcrScanProgress(data => {
     if (data.phase === 'live' && data.entry === 'auto' && data.requestId === questShot.captureId &&
@@ -8558,6 +8666,7 @@ function syncStoryPins() {
 }
 
 function refreshStoryTracking() {
+  syncQuestCategories();
   if (!story.data || !quest.dump) return;
   renderStoryQuests();
   syncStoryPins();
@@ -8601,6 +8710,30 @@ function wireStoryActions(box) {
 }
 
 let storiesExpanded = true;
+let sideExpanded = true;
+function syncQuestCategories() {
+  const list = $('#quest-list');
+  const previous = $('#quest-side');
+  if (!list || !quest.dump || !(state.cfg.trackStoryQuests || state.cfg.showOperations) || !list.querySelector('.quest-row')) {
+    previous?.remove();
+    return;
+  }
+  if (previous) return;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.id = 'quest-side';
+  const count = lastQuestListRender?.filtered?.length ?? new Set([...list.querySelectorAll('.quest-row')].map(r => r.dataset.taskId)).size;
+  function display(open) {
+    button.setAttribute('aria-expanded', String(open));
+    button.textContent = (open ? '▼ ' : '▶ ') + '支线任务（' + count + '）';
+  }
+  button.onclick = () => display(sideExpanded = button.getAttribute('aria-expanded') !== 'true');
+  display(sideExpanded || !!quest.ui.query);
+  const storyGroup = list.querySelector('#quest-stories');
+  if (storyGroup) storyGroup.after(button);
+  else list.prepend(button);
+}
+
 function renderStoryQuests() {
   const list = $('#quest-list');
   if (!story.data || !quest.dump || !list) return;
@@ -9265,6 +9398,13 @@ function wireGuideContent(card, task, mapId, guide, focus = null) {
   }
   if (focus?.candidates) {
     const entry = model.entries.find(e => e.index === focus.index);
+    // 另一区的图片由自己的页签显示，避免在当前点位下方又铺出全部攻略。
+    for (const [block, hit] of indexed) {
+      if (!focus.candidates.includes(hit.point) && focus.groups.some(g => g.points.includes(hit.point))) {
+        block.remove();
+        indexed.delete(block);
+      }
+    }
     mountCandidates(card, focus, indexed, {
       locate: p => navigateQuestObjective(mapId, p, task, entry, true),
       select(p, coords, adjust) {
@@ -9599,6 +9739,10 @@ async function routeCommand(command, undoId) {
       renderTaskRoute(true);
       return api.routeNotice('已跳过当前点', quickUndo.id);
     }
+    if (command === 'complete') {
+      const blocked = completionBlocker(point, view.player, p => routeFloorKey(state.detail, p));
+      if (blocked) return api.routeNotice(blocked);
+    }
     if (point.peerOnly) {
       quickUndo = { point, progress, id: ++quickId, epoch: state.questEpoch, peerSkipped: true };
       quest.peerSkipped.add(point.objectiveId);
@@ -9816,7 +9960,7 @@ async function completeRouteObjective(point) {
 
 function questMembers() {
   const selfId = state.room?.self?.id;
-  const badges = roomMemberBadges(selfId, state.room?.peers);
+  const badges = roomMemberBadges(selfId, state.room?.peers, state.room?.self?.memberMark);
   const members = [{ id: 'self', name: '我', badge: badges.get(selfId), color: memberColorValue(state.cfg?.memberColor) || SELF_MEMBER_COLOR,
     options: { checked: quest.checked, doneIds: questLine.done, hiddenObjectives: questSuppressedObjectives() } }];
   for (const peer of sortPeers(sharingPeers(state.room))) {
@@ -9860,13 +10004,13 @@ function remainingRouteTaskPoints(mapId, selfOnly = false) {
       points.set(spawnKey, stop.entrancePoint?.locked ? withEntrance(stop) : stop);
     };
     (task.objectives || []).forEach((objective, index) => {
-      if (!objective || optionalObjective(objective)) return;
+      if (!objective || (!quest.ui.showOptional && optionalObjective(objective))) return;
       owners = routeOwners(members, task.id, objective.id);
       if (selected?.index === index && !self.options.hiddenObjectives.has(objective.id) && !owners.includes(self)) owners.unshift(self);
       if (!owners.length) return;
       if (checked || selected?.index === index) {
-        const { zones, spots } = taskLocation({ objectives: [objective] }, mapId, { showKill: quest.ui.showKill });
-        for (const point of zones) add(point, objective, index, false);
+        const { zones, spots } = taskLocation({ objectives: [objective] }, mapId, { showKill: quest.ui.showKill, showOptional: quest.ui.showOptional });
+        zones.forEach((point, ordinal) => add(point, objective, index, false, ordinal + 1, zones.length));
         spots.forEach((point, ordinal) => add(point, objective, index, true, ordinal + 1, spots.length));
       }
       if (selected?.index === index) {
@@ -10236,7 +10380,7 @@ function syncQuestLayer() {
   }
   const focusedTask = quest.tasksById.get(selectedQuestTarget?.taskId);
   const focusedObjective = focusedTask?.objectives?.[selectedQuestTarget.index];
-  if (focusedObjective && (quest.hiddenObjectives.has(focusedObjective.id) || quest.pausedObjectives?.has(focusedObjective.id) || quest.completedObjectives?.has(focusedObjective.id) ||
+  if (focusedObjective && !selectedQuestTarget.preview && (quest.hiddenObjectives.has(focusedObjective.id) || quest.pausedObjectives?.has(focusedObjective.id) || quest.completedObjectives?.has(focusedObjective.id) ||
       pendingQuestItemPickups(focusedTask, focusedObjective.id, quest.completedObjectives).length)) {
     clearQuestLocation();
   }
@@ -10620,6 +10764,7 @@ function refreshQuests({ listOnly = false, optionalChanged = false, roomOnly = f
       if (general.length) list.appendChild(questMapSection(null, general, mapId, true, renderRow));
     }
     renderStoryQuests();
+    syncQuestCategories();
   }
   syncQuestColorStrips();
   // 在恢复滚动位置之前展开，否则浏览器会按折叠后的高度截断 scrollTop。
@@ -10751,7 +10896,7 @@ function questTraderSection(group, renderRow) {
 
 /** 单个任务行 */
 function syncParticipation(task) {
-  const { checked, indeterminate, ids } = participationState(task, quest.completedObjectives, quest.hiddenObjectives, quest.pausedObjectives);
+  const { checked, indeterminate, ids } = participationState(task, quest.completedObjectives, quest.hiddenObjectives, quest.pausedObjectives, quest.ui.showOptional);
   for (const box of document.querySelectorAll('.quest-task-skip')) {
     if (box.dataset.taskId !== task.id) continue;
     box.checked = checked;
@@ -10787,7 +10932,7 @@ function pauseControl(task, objectiveId) {
   button.type = 'button';
   button.className = 'quest-pause';
   button.dataset.taskId = task.id;
-  const targets = () => objectiveId ? [objectiveId] : participationState(task, quest.completedObjectives, quest.hiddenObjectives).ids;
+  const targets = () => objectiveId ? [objectiveId] : participationState(task, quest.completedObjectives, quest.hiddenObjectives, null, quest.ui.showOptional).ids;
   button.syncPause = () => {
     const ids = targets();
     const paused = ids.filter(id => quest.pausedObjectives.has(id)).length;
@@ -10820,14 +10965,14 @@ function participationControl(task) {
   box.type = 'checkbox';
   box.className = 'quest-task-skip';
   box.dataset.taskId = task.id;
-  const state = participationState(task, quest.completedObjectives, quest.hiddenObjectives, quest.pausedObjectives);
+  const state = participationState(task, quest.completedObjectives, quest.hiddenObjectives, quest.pausedObjectives, quest.ui.showOptional);
   box.checked = state.checked;
   box.indeterminate = state.indeterminate;
   box.disabled = !state.ids.length;
   label.addEventListener('click', e => e.stopPropagation());
   box.addEventListener('change', event => {
     event.stopPropagation();
-    changeParticipation(task, participationState(task, quest.completedObjectives, quest.hiddenObjectives).ids, box.checked);
+    changeParticipation(task, participationState(task, quest.completedObjectives, quest.hiddenObjectives, null, quest.ui.showOptional).ids, box.checked);
   });
   label.append(box, '本局参与');
   return label;
@@ -11074,9 +11219,11 @@ function syncQuestLocationButtons(remember = true) {
 
 function clearQuestLocation(cancelPending = true) {
   if (cancelPending) pendingQuestTarget = null;
+  const preview = view.questPreview;
   selectedQuestTarget = null;
   highlightQuestTarget(null, null, null);
   if (view.questFocus) view.clearQuestFocus();
+  if (preview) renderLegend();
   syncQuestLocationButtons();
 }
 
@@ -11135,7 +11282,12 @@ function applyPendingQuestTarget() {
     const floor = view.questFloorSelection?.(destination);
     if (floor) { pickFloor(floor); syncFloorPicker(); }
     focusWorld(destination.x, destination.z);
-    view.setQuestFocus({ ...point, label: entry?.objective.text || task?.name || '任务目标' });
+    // 已完成任务不会进入本人已接图层。只借用当前目标的同图点位，清除定位时还原原图例。
+    const preview = task && entry && (questLine.done.has(task.id) || quest.completedObjectives.has(entry.objective.id));
+    selectedQuestTarget.preview = !!preview;
+    const points = kind => (entry.points || []).filter(row => row.kind === kind && row.point.map === mapId).map(row => row.point);
+    view.setQuestFocus({ ...point, label: entry?.objective.text || task?.name || '任务目标' }, preview ?
+      { id:task.id, label:task.name, mine:true, zones:points('区域'), spots:points('刷新点') } : null);
   }
   highlightQuestTarget(task, entry, mapId);
   syncQuestLocationButtons();
@@ -11282,7 +11434,7 @@ function questObjectives(task, mapId, focus = null) {
     content.className = 'quest-obj-content';
     const actions = document.createElement('div');
     actions.className = 'quest-obj-actions';
-    if (!peerMask && quest.checked.has(task.id) && o.id && !questLine.done?.has(task.id)) {
+    if ((!optionalObjective(o) || quest.ui.showOptional) && !peerMask && quest.checked.has(task.id) && o.id && !questLine.done?.has(task.id)) {
       const participation = document.createElement('label');
       participation.className = 'quest-participation';
       participation.title = '取消后，本局地图、路线和携带清单会跳过这一项。切图或新局自动恢复。';
@@ -11430,9 +11582,22 @@ function questObjectives(task, mapId, focus = null) {
     container.appendChild(line);
     if (preferredPoint && focus?.candidates) return;
     const choices = candidatePoints(entry,groupMap);
-    if (choices.length && choices.length===targets.length) {
+    if (choices.length) {
+      if (/任意一|任选一/.test(o.text)) {
+        const note = document.createElement('span');
+        note.className = 'qbadge';
+        note.textContent = '本区域任选一处';
+        content.append(note);
+      }
       candidatePicker(content,choices,choices[0],p=>inspectQuestPoint(task,p),
         p=>navigateQuestObjective(groupMap,p,task,entry,true));
+      for (const point of targets.filter(p => !choices.includes(p))) {
+        const go = document.createElement('button');
+        go.type = 'button';
+        go.textContent = '定位到判定区';
+        bindQuestLocation(go, point.map, point, task, entry);
+        content.append(go);
+      }
       return;
     }
     if (targets.length > 1) {
@@ -11455,9 +11620,10 @@ function questObjectives(task, mapId, focus = null) {
   }
   function render() {
     // 库存面板已接管的目标无需重复显示。
-    const visibleModel = { ...model, entries: model.entries.filter(entry => !covered.has(entry.index)) };
+    const visibleModel = { ...model, entries: model.entries.filter(entry =>
+      !covered.has(entry.index) && (quest.ui.showOptional || !optionalObjective(entry.objective))) };
     const groups = objectiveMapGroups(visibleModel, mapId, complete, focusedEntry?.index);
-    panel.hidden = covered.size > 0 && covered.size === model.entries.length;
+    panel.hidden = !visibleModel.entries.length;
     if (focusedRows) {
       focusedRows.replaceChildren();
       renderEntry(focusedEntry, mapId, focusedRows, focus.point);
@@ -11564,6 +11730,7 @@ function questObjectives(task, mapId, focus = null) {
     mapGo.addEventListener('click', () => navigateQuestObjective(map.id));
     group.appendChild(mapGo);
     for (const entry of map.entries) {
+      if (!quest.ui.showOptional && optionalObjective(entry.objective)) continue;
       const label = document.createElement('div');
       label.className = 'quest-objective-nav-label';
       label.textContent = `${entry.index + 1}. ${entry.objective.text || typeLabel(entry.objective.type)}`;
@@ -11580,7 +11747,7 @@ function questObjectives(task, mapId, focus = null) {
         group.appendChild(go);
       }
       const choices=candidatePoints(entry,map.id);
-      if (choices.length && choices.length===points.length) {
+      if (choices.length) {
         candidatePicker(group,choices,choices[0],p=>inspectQuestPoint(task,p),
           p=>navigateQuestObjective(map.id,p,task,entry,true));
         continue;
@@ -11696,8 +11863,9 @@ function questDetail(task, mapId) {
   // 最上面先给「进图要带」：钥匙 / 要带进图放置·使用的物品（黄色高亮，一眼能看到）
   const bring = questCarryForTask(task, mapId);
   if (!bring.empty) wrap.appendChild(questBringBox(bring));
-  const inventoryPanel = questInventory.create(task.id, { onRows: items => objectives.coverCollection?.(items) });
-  wrap.append(questRequirementsFor(task), inventoryPanel);
+  const inventoryPanel = questInventory.create(task.id, { onRows: items => objectives.coverCollection?.(items), compact:true });
+  if (!quest.checked.has(task.id) && !questLine.done.has(task.id)) wrap.append(questRequirementsFor(task));
+  wrap.append(inventoryPanel);
   const objectives = questObjectives(task, mapId);
   wrap.appendChild(objectives);
 
@@ -11785,27 +11953,74 @@ function questBringHtml(bring, title = '进图要带') {
 
 // 同一次展开可能同时生成侧栏、攻略和底栏。按物品 ID 合并查询，避免每行一次 IPC。
 const pendingCarryHints = new Map();
+let carryCache = new Map();
+let carryContext = '';
+let carryRevision = 0;
+function invalidateCarryHints() {
+  carryContext = '';
+  if (quest.dump) renderQuestCarry();
+}
+
+let carryUpdateTimer;
+function scheduleCarrySupply(mode) {
+  if (mode && mode !== normMode(state.gameMode)) return;
+  // 整仓识别可能逐项通知。一次合并查询当前格，未显示的旧库存不再复用。
+  clearTimeout(carryUpdateTimer);
+  carryUpdateTimer = setTimeout(() => {
+    carryCache = new Map();
+    for (const el of document.querySelectorAll('#qcarry-body .carry-flea[hidden]')) el.reloadCarry?.();
+  }, 80);
+}
+
 function carryHint(parent, ids, notify, hidden = false) {
   const el = document.createElement('small');
   el.className = 'carry-flea';
   parent.append(el);
   el.hidden = hidden;
-  pendingCarryHints.set(el, { ids, notify });
+  const mode = normMode(state.gameMode);
+  const level = state.cfg.playerStatusByMode?.[mode]?.pmcLevel;
+  let previous;
+  const apply = entries => {
+    if (hidden) {
+      const signature = JSON.stringify(entries);
+      if (signature === previous) return;
+      previous = signature;
+    }
+    const access = entries[0]?.access;
+    el.textContent = carryFleaLabel(access);
+    el.title = keyFleaHint(access, level);
+    const locked = entries.every(({ access }) => access?.protect || access?.blocked);
+    el.classList.toggle('locked', locked);
+    notify?.(locked ? el.title : el.textContent, locked, entries.map(e => e.access?.short),
+      entries.map(e => ({ ...e.supply, buy:e.access?.buy, levelUnknown:!(level > 0) && !!e.access?.buy, flea:keyFleaHint(e.access, level) })));
+  };
+  // 同批核对的异步报价只补信息，已知楼栋和简称在首次绘制时直接复用。
+  if (hidden) el.reloadCarry = () => requestCarryHints(el, ids, apply, mode);
+  if (hidden && ids.every(id => carryCache.has(id))) return apply(ids.map(id => carryCache.get(id)));
+  requestCarryHints(el, ids, apply, mode);
+}
+
+function requestCarryHints(el, ids, apply, mode) {
+  pendingCarryHints.set(el, { ids, apply });
   if (pendingCarryHints.size > 1) return;
   queueMicrotask(async () => {
     const rows = [...pendingCarryHints];
     pendingCarryHints.clear();
-    const mode = normMode(state.gameMode);
-    const level = state.cfg.playerStatusByMode?.[mode]?.pmcLevel;
-    const access = await api.keyFlea([...new Set(rows.flatMap(([, row]) => row.ids))], mode).catch(() => ({}));
-    for (const [el, { ids, notify }] of rows) {
-      if (!el.isConnected) continue;
-      const id = ids[0];
-      el.textContent = carryFleaLabel(access[id]);
-      el.title = keyFleaHint(access[id], level);
-      const locked = Boolean(access[id]?.protect || access[id]?.blocked);
-      el.classList.toggle('locked', locked);
-      notify?.(locked ? el.title : el.textContent, locked, ids.map(id => access[id]?.short));
+    const cache = carryCache;
+    const all = [...new Set(rows.flatMap(([, row]) => row.ids))];
+    const requested = [...new Set(rows.flatMap(([el, row]) => el.hidden ? row.ids : []))];
+    const [access, supplies] = await Promise.all([
+      api.keyFlea(all, mode).catch(() => ({})),
+      requested.length && api.carrySupply ? api.carrySupply(mode, requested).catch(() => ({})) : {},
+    ]);
+    if (mode !== normMode(state.gameMode)) return;
+    for (const [el, { ids, apply }] of rows) {
+      if (!el.isConnected || (el.hidden && cache !== carryCache)) continue;
+      apply(ids.map(id => {
+        const entry = { access:access[id], supply:supplies[id] };
+        if (el.hidden && supplies[id]) cache.set(id, entry);
+        return entry;
+      }));
     }
   });
 }
@@ -11868,6 +12083,23 @@ function jumpCarryTask(id) {
   }
   if (quest.ui.carryOnly && !$('#qcarry-only').hidden) $('#qcarry-only').click();
   focusQuest(id, { fromLine: true });
+}
+
+function locateCarryLock(taskId, data, mapId, keyId) {
+  if (mapId !== currentMapId()) return;
+  jumpCarryTask(taskId);
+  const locks = view.markersOfGroup('lock', true).filter(m => m.keyId === keyId);
+  const targets = remainingRouteTaskPoints(mapId).filter(t => t.taskId === taskId);
+  const plan = { ids:[keyId], objectiveIds: targets.map(t => t.objectiveId),
+    keyPickup:data.keyPickup?.keyId === keyId ? data.keyPickup : null };
+  const door = doorFor(plan, targets, locks);
+  if (!door) {
+    showQuestNotice(locks.length ? '本图有多把匹配的门锁，任务入口尚未确认' : '本图未收录这把钥匙对应的门锁');
+    return;
+  }
+  const key = { group:'lock', keyId, name:data.names[data.ids.indexOf(keyId)] };
+  view.revealLibraryKey({ ...door, mapId, key }, state.cfg.keyHighlightSec);
+  focusWorld(door.x, door.z);
 }
 
 function publishQuestPlan() {
@@ -12075,23 +12307,8 @@ function updateCarried(key, count, limit = Infinity) {
   renderQuestCarry();
 }
 
-// 只在本机按模式读一次库存。队友携带和库存是两件事，不把仓库数量同步成已带。
-let carryStock = null;
-function loadCarryStock() {
-  const mode = normMode(state.gameMode);
-  if (carryStock?.mode === mode || !api.stashTotals) return;
-  const pending = carryStock = { mode };
-  api.stashTotals(mode).then(totals => {
-    if (carryStock !== pending || mode !== normMode(state.gameMode)) return;
-    pending.totals = totals;
-    if (Object.keys(totals).length) renderQuestCarry();
-  }).catch(() => { if (carryStock === pending) carryStock = null; });
-}
-api.onQuestInventoryChanged(change => {
-  if (change.mode !== carryStock?.mode) return;
-  carryStock = null;
-  renderQuestCarry();
-});
+api.onQuestInventoryChanged(change => scheduleCarrySupply(change.mode));
+api.onLibraryCollectionChanged?.(scheduleCarrySupply);
 
 function carryControl(data, key, mapId, carriedBy, memberId = 'self', required = 1, help = null) {
   const row = document.createElement('div');
@@ -12206,11 +12423,13 @@ function carryControl(data, key, mapId, carriedBy, memberId = 'self', required =
     who.textContent = `${names.join('、')} 可开门，需同行`;
     row.append(who);
   }
-  const stock = data.ids.flatMap((id, i) => {
-    const total = carryStock?.totals?.[id];
-    return total > 0 ? [{ id, total, name: data.names[i] }] : [];
-  });
-  return carryTile(row, { ...data, required, stock }, {
+  const isKey = key.startsWith('k:');
+  const marks = roomMemberBadges(state.room?.self?.id, state.room?.peers, state.room?.self?.memberMark);
+  const holders = isKey ? [...carriedBy].filter(([,records]) => hasKeyChoice(records, key))
+    .map(([id]) => id === 'self' ? state.room?.self?.id : id.slice(5)) : (help?.contributions || []).map(c => c.peerId);
+  const heldBy = [...marks].filter(([id]) => holders.includes(id)).map(([,mark]) => mark).join('');
+  return carryTile(row, { ...data, required, isKey, heldBy }, {
+    lock: isKey ? (taskId, id) => locateCarryLock(taskId, data, mapId, id) : null,
     stash: id => api.openStash({ id }),
     toast: storyToast, toggle: own ? () => setQuantity(quantity >= required ? 0 : required) : null,
     skip: own && data.objectiveIds?.length ? () => {
@@ -12266,8 +12485,11 @@ function renderQuestCarry() {
   const body = $('#qcarry-body');
   const count = $('#qcarry-count');
   if (!box || !body || !count) return;
-  closeCarryPopup();
   if (state.raidRole === 'scav') {
+    closeCarryPopup();
+    body.carrySignature = null;
+    body.carryRows = null;
+    box.classList?.add('hidden');
     $('#quest-skip-all').hidden = $('#quest-restore').hidden = true;
     $('#qcarry-member').hidden = true;
     $('#qcarry-reset').hidden = true;
@@ -12321,6 +12543,37 @@ function renderQuestCarry() {
     if (routeActive && !state.leaderRoute) renderTaskRoute();
   }
   const personal = team && personalCarryNote(bring.members.find(m => m.id === 'self'), mapId, carriedBy, helpContext);
+  // 暂停无关目标和无关队友的心跳都不应重置滚动、弹窗和已显示的物品名称。
+  const mode = normMode(state.gameMode);
+  const context = JSON.stringify([mode, state.cfg.playerStatusByMode?.[mode]]);
+  if (context !== carryContext) {
+    carryContext = context;
+    carryCache = new Map();
+    carryRevision++;
+  }
+  const marks = roomMemberBadges(state.room?.self?.id, state.room?.peers, state.room?.self?.memberMark);
+  const people = [...marks].map(([id, mark]) => mark + (id === state.room.self.id ? '我' : peerNameOf(id)));
+  const describe = data => JSON.stringify(data, (_, v) => v instanceof Set || v instanceof Map ? [...v] : v);
+  const display = describe([mapId, carryRevision, box.dataset.placement, quest.ui.carryOnly, quest.ui.hideCarryMet,
+    personal?.textContent, scoped, people, bring.members.map(({id, name, color, badge, bring}) => [id, name, color, badge, bring]),
+    carriedBy, helpContext, quest.keyRoutes]);
+  if (body.carrySignature === display) {
+    applyCarryCollapsed();
+    return;
+  }
+  closeCarryPopup();
+  body.carrySignature = display;
+  const oldRows = body.carryRows;
+  const rows = body.carryRows = new Map();
+  // 同类物品数量变化时复用其它格的图标、楼栋和报价，避免异步重建让旧名称闪现一帧。
+  function control(data, key, memberId = 'self', required = 1, help = null) {
+    const holders = key.startsWith('k:') ? [...carriedBy].filter(([, records]) => hasKeyChoice(records, key)).map(([id]) => id) : [];
+    const identity = describe([mapId, carryRevision, memberId, key, data, required, help, people, holders,
+      carriedCount(carriedBy.get(memberId), key, required), searchKeys.has(key)]);
+    const row = oldRows?.get(identity) || carryControl(data, key, mapId, carriedBy, memberId, required, help);
+    rows.set(identity, row);
+    return row;
+  }
   if (!scoped && !bring.keys.length && bring.members.every(member => !member.bring.items.length)) {
     box.classList.toggle('hidden', !quest.ui.carryOnly || $('#qcarry-only').hidden);
     const empty = document.createElement('div');
@@ -12333,14 +12586,13 @@ function renderQuestCarry() {
     return;
   }
   box.classList.remove('hidden');
-  loadCarryStock();
   const lists = bring.members;
 
   const frag = document.createDocumentFragment();
   if (personal) frag.appendChild(personal);
   const packed = document.createElement('details');
   packed.className = 'qcarry-packed';
-  packed.open = Boolean(body.querySelector('.qcarry-packed')?.open);
+  packed.open = body.querySelector('.qcarry-packed')?.open ?? $('#qcarry-only').hidden;
   const summary = document.createElement('summary');
   packed.append(summary);
   let packedCount = 0;
@@ -12352,8 +12604,9 @@ function renderQuestCarry() {
     const carried = chips.filter(row => row.dataset.carried === 'true');
     remaining += pending.length;
     packedCount += carried.length;
-    if (pending.length) frag.appendChild(compactCarryGroup(label, pending, color, key, previous));
-    if (carried.length) packed.appendChild(compactCarryGroup(label, carried, color, 'packed:' + key, previous));
+    const legend = key === 'keys' ? people : [];
+    if (pending.length) frag.appendChild(compactCarryGroup(label, pending, color, key, previous, legend));
+    if (carried.length) packed.appendChild(compactCarryGroup(label, carried, color, 'packed:' + key, previous, legend));
   };
 
   if (bring.keys.length) {
@@ -12362,15 +12615,15 @@ function renderQuestCarry() {
     const chips = bring.keys.map((k) => {
       const key = 'k:' + [...k.ids].sort().join('|');
       const mine = ownKeys.find(item => 'k:' + [...item.ids].sort().join('|') === key);
-      return carryControl({ ...k, objectiveIds: mine?.objectiveIds, names: k.ids.map((id, i) => k.names[i] || questItemName(id)) }, key, mapId, carriedBy);
+      return control({ ...k, objectiveIds: mine?.objectiveIds, names: k.ids.map((id, i) => k.names[i] || questItemName(id)) }, key);
     });
-    appendGroup(team ? '共享钥匙' : '钥匙', chips, 'keys');
+    appendGroup(people.length ? '共享钥匙' : '钥匙', chips, 'keys');
   }
 
   for (const member of [...lists].sort((a,b) => Number(b.id === 'self') - Number(a.id === 'self'))) {
     if (!member.bring.items.length) continue;
     const chips = member.bring.items.map((it) => {
-      return carryControl({ ...it, ids: [it.id], names: [it.name] }, 'i:' + it.id, mapId, carriedBy, member.id, it.count, carryHelp(it, member.id, helpContext));
+      return control({ ...it, ids: [it.id], names: [it.name] }, 'i:' + it.id, member.id, it.count, carryHelp(it, member.id, helpContext));
     });
     appendGroup((member.badge || '') + member.name + '的消耗品', chips, member.id, team ? member.color : null);
   }
@@ -12398,7 +12651,7 @@ function renderQuestCarry() {
     summary.textContent = `已满足 ${packedCount}` + (searching ? ` · 局里搜 ${searching}` : '') + ' · 可撤销';
     body.appendChild(packed);
   }
-  carryPreview(body, $('#qcarry-expand'), quest.ui.carryOnly && !$('#qcarry-only').hidden);
+  carryPreview(body, $('#qcarry-expand'), $('#qcarry-only').hidden || quest.ui.carryOnly);
   count.textContent = remaining || packedCount ? `待带 ${remaining} · 已满足 ${packedCount}` : '';
   applyCarryCollapsed();
 }
@@ -12408,8 +12661,9 @@ function applyCarryCollapsed() {
   const body = $('#qcarry-body');
   const caret = $('#qcarry-caret');
   if (!body) return;
-  const collapsed = quest.ui.carryOpen === false;
-  $('#quest-carry').classList.toggle('folded', collapsed);
+  const box = $('#quest-carry');
+  const collapsed = box.dataset.placement === 'corner' ? box.dataset.raidOpen !== 'true' : quest.ui.carryOpen === false;
+  box.classList.toggle('folded', collapsed);
   body.classList.toggle('hidden', collapsed);
   if (caret) caret.textContent = collapsed ? '▶' : '▼';
 }
@@ -12548,6 +12802,8 @@ function focusQuest(taskId, opts = {}) {
     row = $(`#quest-list .quest-row[data-task-id="${id}"]`);
   }
   if (row) {
+    const side = $('#quest-side');
+    if (side?.getAttribute('aria-expanded') === 'false') side.click();
     const group = row.closest('.quest-map-group');
     if (group) group.open = true;
     row.scrollIntoView({ block: 'center' });
@@ -12572,9 +12828,9 @@ function applyRoomView(roomState) {
   const myId = roomState && roomState.self ? roomState.self.id : null;
   const mine = (annosByMap[mapId] || []).filter((a) => a && a.owner !== myId);
   const selfColor = memberColorValue(state.cfg?.memberColor) || SELF_MEMBER_COLOR;
-  view.setPeers(peers, { raidExtracts: state.raidExtracts, memberColor: selfColor, selfId: myId });
+  view.setPeers(peers, { raidExtracts: state.raidExtracts, memberColor: selfColor, selfId: myId, selfMark: roomState?.self?.memberMark });
   view.setPeerAnnos(mine);
-  const memberSig = JSON.stringify([selfColor, ...sortPeers(peers).map(p => [p.id, p.nick, p.memberColor])]);
+  const memberSig = JSON.stringify([selfColor, roomState?.self?.memberMark, ...sortPeers(peers).map(p => [p.id, p.nick, p.memberColor, p.memberMark])]);
   const membersChanged = memberSig !== state.roomMembersSig;
   state.roomMembersSig = memberSig;
   // 队友的勾选任务变了：任务图层要重算（合并显示 + 图例里的「XX勾选的任务」）

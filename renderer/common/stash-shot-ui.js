@@ -98,6 +98,10 @@
     const report = message => { status.textContent = message || ''; onStatus(message || ''); };
     const validCount = input => input.value !== '' && Number.isSafeInteger(Number(input.value)) && Number(input.value) >= 0;
     function reviewIssue(selected = cards.filter(card => card.checked.checked)) {
+      if (cashCheck?.checked) {
+        const bad = cashInputs.find(i => !/^\d+$/.test(amount(i)) || !Number.isSafeInteger(Number(amount(i))));
+        if (bad) return { target: bad, message: '请核对三种货币的非负整数余额，或取消同步货币。' };
+      }
       for (const { input, firInput, source } of selected) {
         if (!validCount(input)) return { target: input, message: source.name + '的总数应为非负整数' };
         if (!validCount(firInput)) return { target: firInput, message: source.name + '的带√数量应为非负整数' };
@@ -138,6 +142,7 @@
     function setAll(value) { for (const card of cards) card.checked.checked = value; updateButtons(); }
     function clearPreview() {
       cash.replaceChildren();
+      cashCheck = null; cashInputs = [];
       editor.hidden = true;
       result = null; cards = []; rows.replaceChildren(); compare.hidden = true; unresolved.hidden = true;
       unresolved.querySelector('pre').textContent = ''; updateButtons();
@@ -190,33 +195,31 @@
       files.push(file); selectedFiles.add(file.name); renderFiles();
     }
     const cash = make('div', 'stash-cash-preview');
+    let cashCheck, cashInputs = [];
+    const amount = input => String(input.value).replace(/[\s,，]/gu, '');
+    const formatCash = n => n == null ? '' : Number(n).toLocaleString('en-US').replace(/,/g, ' ');
     status.after(cash);
     function renderCash(data) {
       cash.replaceChildren();
-      const mode = data.mode;
       const source = data.balances || data.previousBalances;
-      cash.append(make('strong', '', data.balances ? '识别到右上角货币' : '未识别到右上角货币'));
-      const inputs = [['rub', '₽'], ['usd', '$'], ['eur', '€']].map(([key, symbol]) => {
+      const toggle = make('label');
+      cashCheck = make('input');
+      cashCheck.type = 'checkbox'; cashCheck.checked = !!data.balances;
+      cashCheck.addEventListener('change', updateButtons);
+      toggle.append(cashCheck, make('strong', '', data.balances ? '同步货币' : '同步货币（未识别，默认保留原余额）'));
+      cash.append(toggle);
+      cashInputs = [['rub', '₽'], ['eur', '€'], ['usd', '$']].map(([key, symbol]) => {
         const label = make('label', '', symbol + ' ');
         const input = make('input');
-        input.type = 'number'; input.min = '0'; input.step = '1';
-        input.name = key; input.value = source?.[key] ?? '';
+        input.type = 'text'; input.inputMode = 'numeric';
+        input.name = key; input.value = formatCash(source?.[key]);
+        input.addEventListener('input', () => { cashCheck.checked = true; updateButtons(); });
+        input.addEventListener('blur', () => {
+          if (/^\d+$/.test(amount(input)) && Number.isSafeInteger(Number(amount(input)))) input.value = formatCash(amount(input));
+        });
         label.append(input); cash.append(label);
         return input;
       });
-      const message = make('small');
-      const store = async clear => {
-        if (!clear && inputs.some(input => input.value === '' || !input.reportValidity())) {
-          message.textContent = '请填齐三种货币的非负整数余额。';
-          return;
-        }
-        try {
-          await api.setStashBalances(mode, clear ? null : Object.fromEntries(inputs.map(input => [input.name, input.valueAsNumber])));
-          if (clear) inputs.forEach(input => { input.value = ''; });
-          message.textContent = clear ? '余额已清空' : '余额已保存';
-        } catch (error) { message.textContent = error.message; }
-      };
-      cash.append(button('保存余额', () => store(false)), button('清空余额', () => store(true)), message);
     }
     function showPreview(data) {
       clearPreview(); result = data;
@@ -251,9 +254,9 @@
       if (result.saleStatus === 'ready' && row.quantityUncertain) {
         description.append(make('small', 'stash-review', '待核对 · 堆叠数量不确定'));
       } else if (!row.quantityUncertain && (row.canSell || row.keepReason)) {
-        hint = row.canSell ? make('small', 'stash-sale', '可卖 · 任务和藏身处暂无需求')
+        hint = row.canSell ? make('small', 'stash-sale', '可卖 · ' + (row.source || '任务和藏身处暂无需求'))
           : make('small', 'stash-keep', '保留 · ' + row.keepReason);
-        hint.title = '按当前模式全部未完成任务和藏身处后续升级判断。自用、制作和交换请自行留足。';
+        hint.title = [...(row.keepDetails || []), row.saleNote].filter(Boolean).join('\n');
         description.append(hint);
       }
       if (row.labels?.length) description.append(make('small', '', [...new Set(row.labels)].join(' / ')));
@@ -350,7 +353,8 @@
         .map(card => ({ itemId: card.itemId, total: Number(card.input.value), fir: Number(card.firInput.value) }));
       let changes;
       try {
-        changes = await api.questInventoryStashConfirm({ mode, rows: selected, ...(mixed && { mixed: true }) });
+        const balances = cashCheck?.checked ? Object.fromEntries(cashInputs.map(i => [i.name, Number(amount(i))])) : undefined;
+        changes = await api.questInventoryStashConfirm({ mode, rows: selected, ...(balances && { balances }), ...(mixed && { mixed: true }) });
       } catch (error) {
         if (mixed) throw error;
         report(error?.message || error || '同步失败，请重试。');

@@ -52,4 +52,5 @@
 
 .stash-cash-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .stash-cash-preview:empty { display: none; }
-.stash-cash-preview input { width: 100px; }
+.stash-cash-preview label { display:flex; align-items:center; gap:5px; font-variant-numeric:tabular-nums; }
+.stash-cash-preview input[type=text] { width:110px; text-align:right; }

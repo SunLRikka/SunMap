@@ -1,0 +1,82 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { carrySupply } = require('../src/carry-supply');
+const { TRADER_IDS: { therapist, ref } } = require('../renderer/common/player-state');
+
+function lookup({ stock = {}, needs = {}, item = {}, material = {}, recipes = [], done = [], level = 15,
+  traders = { [therapist]: { level: 2 }, [ref]: { level: 3 } } } = {}) {
+  return carrySupply({
+    ids: ['card', 'card', 'unknown'], mode: 'regular', recipeMode: 'regular',
+    items: new Map([['card', item], ['coin', { short: 'GP', ...material }]]),
+    stock, needs: id => needs[id] || {}, context: { doneTaskIds: done, playerStatus: { pmcLevel: level, traders } },
+    barters: new Map([['card', recipes]]), traderName: id => id === therapist ? '大妈' : '裁判', taskName: () => '前置',
+  }).card;
+}
+
+const recipe = (count, extra = {}) => ({ traderId: ref, level: 3, taskUnlock: null, mode: 'regular',
+  reward: [{ item: 'card', count: 1 }], require: [{ item: 'coin', count }], ...extra });
+
+test('进图可拿数量扣除预留，缺带勾物时普通库存仍可拿', () => {
+  const stock = { card: { total: 5, fir: 2 } };
+  assert.equal(lookup({ stock }).available, 5);
+  const result = lookup({ stock, needs: { card: { reserved: 5, reservedFir: 4 } } });
+  assert.equal(result.reserved, 3);
+  assert.equal(result.available, 2);
+  assert.equal(result.fir, 2);
+  assert.equal(lookup({ stock, needs: { card: { reserved: 8 } } }).available, 0);
+});
+
+test('白卡的商人两档报价、前置任务和信任度分别判断，等级不够买跳蚤也可买商人', () => {
+  const item = { minFlea: 25, p: { regular: { last: 75000, offers: 2, buy: [
+    { t: 'therapist', p: 208500, level: 3, taskUnlock: null },
+    { t: 'therapist', p: 94520, level: 2, taskUnlock: 'quest' },
+  ] } } };
+  assert.equal(lookup({ item }).obtainable, false);
+  const result = lookup({ item, done: ['quest'] });
+  assert.equal(result.obtainable, true);
+  assert.equal(result.offers.length, 2);
+  assert.match(result.offers[0], /大妈.*II.*完成「前置」.*94,520 ₽/);
+  assert.match(result.offers[1], /III.*未解锁.*208,500 ₽/);
+  assert.match(lookup({ item, level: 25 }).offers[0], /跳蚤.*75,000 ₽/);
+  item.p.regular.offers = 0;
+  assert.equal(lookup({ item, level: 25 }).obtainable, false);
+});
+
+test('白卡的 17.5 GP 单位价按 35 换 2 核对材料预留，不将半枚代币计作可用', () => {
+  const recipes = [recipe(17.5)];
+  const stock = { coin: { total: 35, fir: 1 } };
+  const full = lookup({ recipes, stock });
+  assert.equal(full.obtainable, true);
+  assert.match(full.offers[0], / · 兑换 ×2 · GP ×35（有）.*按比例折算，批次以游戏为准/);
+  const short = lookup({ recipes, stock, needs: { coin: { reserved: 1, reservedFir: 1 } } });
+  assert.equal(short.obtainable, false);
+  assert.match(short.offers[0], /缺 1，需收集/);
+  assert.equal(lookup({ recipes: [recipe(17.5, { mode: 'pve' })], stock }).offers.length, 0);
+});
+
+test('不明解锁、无法还原的折算、未知材料不推荐直接兑换，不同状态用分隔符显示', () => {
+  const stock = { coin: { total: 200 } };
+  const unlock = lookup({ recipes: [recipe(2)], traders: {}, stock });
+  assert.equal(unlock.obtainable, false);
+  assert.match(unlock.offers[0], /解锁待核对 · 兑换/);
+  for (const count of [0.99, 0, -1, NaN, Infinity]) {
+    const result = lookup({ recipes: [recipe(count)], stock });
+    assert.equal(result.obtainable, false);
+    assert.match(result.offers[0], /兑换比例待核对/);
+  }
+  assert.equal(lookup({ recipes: [recipe(1, { require: [{ item: 'missing', count: 1 }] })] }).obtainable, false);
+  assert.equal(lookup({ recipes: [recipe(2, { taskUnlock: undefined })], stock }).obtainable, false);
+});
+
+test('重复材料合并后按缺口补买，比较当前能用的跳蚤和商人报价', () => {
+  const recipes = [recipe(1, { require: [{ item: 'coin', count: 2 }, { item: 'coin', count: 3 }] })];
+  const stock = { coin: { total: 3 } };
+  const material = { minFlea: 20, p: { regular: { last: 500, offers: 1,
+    buy: [{ t: 'therapist', p: 600, level: 2, taskUnlock: null }] } } };
+  const result = lookup({ recipes, stock, material });
+  assert.equal(result.obtainable, true);
+  assert.match(result.offers[0], /GP ×5（缺 2，大妈.*补购.*补购约 1,200 ₽/);
+  assert.match(lookup({ recipes, stock, material, level: 20 }).offers[0], /缺 2，跳蚤补购.*补购约 1,000 ₽/);
+  assert.equal(lookup({ recipes, stock, material, traders: { [ref]: { level: 3 } } }).obtainable, false);
+});

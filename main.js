@@ -159,6 +159,7 @@ const { peerTaskDemands, taskDemands, fleaAccess } = require('./src/item-demand'
 const { hideoutName } = require('./src/hideout-names');
 const { createHideoutLevelStore } = require('./src/hideout-level-store');
 const { TRADER_IDS, normalizePlayerStatus, mergePlayerStatusReview } = require('./renderer/common/player-state');
+const { carrySupply } = require('./src/carry-supply');
 const { recognizeTraderStatusCrops } = require('./src/trader-status-ocr');
 const { prepareOcrFrame, centerOcrFrame, prepareTraderOcrFrame, mapOcrBox } = require('./src/ocr-frame');
 const { traderName: resolveTraderName, readNameSchemes } = require('./renderer/common/display-names');
@@ -167,7 +168,8 @@ const { loadStoryItems, pendingStoryUses } = require('./renderer/common/story-it
 const { buildConversionIndex, bestConversionHint, withBackpackConversionHints } = require('./src/profitable-conversions');
 const { recognizeHideoutBar, hasCompleteBuiltArea, completeHideoutReview } = require('./src/hideout-shot');
 const { createQuestInventoryStore, questInventoryFor, taskNeedSummaryFor, allTaskNeedRowsFor } = require('./src/quest-inventory');
-const { parseStashBalances, validStashBalances, stashUnitValue, stashSubtotal } = require('./src/stash-assets');
+const { parseStashBalances, validStashBalances, stashOffer, stashAdvice, stashSubtotal } = require('./src/stash-assets');
+const { stashKeyDetails } = require('./src/stash-key-details');
 const { classifyImage, routeShots } = require('./src/shot-classifier');
 const { createLiveShotQueue } = require('./src/live-shot-queue');
 const { replacementRows } = require('./src/stash-review');
@@ -1429,6 +1431,15 @@ async function warmEconIndex(force = false) {
   }
 }
 
+// 主动打开详情时可以等首次后台索引，避免启动时把「尚在加载」显示成物品缺失。
+async function waitForEconIndex() {
+  if (ensureEconIndex()) return;
+  const until = Date.now() + 4500;
+  while (!econLoaded && econLoading && Date.now() < until) {
+    await new Promise(resolve => setTimeout(resolve, 40));
+  }
+}
+
 function ensureEconIndex() {
   if (econLoaded) return true;
   // 还没建好：这次先当"没有价格"，同时把后台建索引踢起来（不阻塞调用方）
@@ -1794,6 +1805,7 @@ function stashRecommendations(mode, inventory, taskRows) {
     done: demandExcludedIds(mode), completed: inventoryCompletedObjectives(mode), submitted: inventorySubmittedCounts(mode),
     prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0, faction: settings.questFaction, edition: settings.questEdition,
     hideoutIndex: hideoutNeedIndex, levels: effectiveHideoutLevels(mode), enabled: settings.stashSellHints !== false,
+    operations: settings.showOperations ? settings.operationNeedsByMode?.[mode] : [],
     items: econById, checked: settings.quests?.byMode?.[mode]?.checked,
     customKeep: settings.stashKeepByMode?.[mode], keepFood: settings.backpackKeepFood !== false, foodExceptions: settings.backpackFoodExceptions });
 }
@@ -1904,22 +1916,34 @@ async function previewStashShot(e, request, batch) {
     const balances = results.map(result => result.balances).filter(Boolean).at(-1) || null;
     const inventory = inventorySnapshot.byMode[mode];
     const needs = stashRecommendations(mode, inventorySnapshot);
+    const pricing = stashPricing(mode);
     const { matched, unresolved, views } = mergeStashResults(results);
     const rows = matched.map(row => {
       const item = econById?.get(row.itemId);
       const icon = item?.icon || `${row.itemId}-icon.webp`;
       const safeIcon = /^[a-zA-Z0-9_.-]+$/.test(icon) && fs.existsSync(path.join(DATA_DIR, 'item-icons', icon));
       const previous = inventory[row.itemId] ?? { total: 0, fir: 0 };
-      const unitPrice = stashUnitValue(item, mode);
-      return { ...row, unitPrice, subtotal: stashSubtotal(unitPrice, row.count), ...needs(row.itemId), expected: previous,
+      const offer = stashOffer(item, mode, pricing);
+      return { ...row, ...offer, subtotal: stashSubtotal(offer.unitPrice, row.count),
+        ...stashAdvice(needs(row.itemId), offer), expected: previous,
         previousTotal: previous.total, previousFir: previous.fir, previousHeld: previous.total,
         firstSeen: !Object.hasOwn(inventory, row.itemId), iconUrl: safeIcon ? `app://data/item-icons/${icon}` : '' };
     });
     if ((stashResetEpochs[mode] || 0) !== resetEpoch) throw new Error('仓库已重置，请重新识别');
+    // 手工补录目录含全部物品，判断有没有有效报价即可，避免为几千行生成从未展示的价格说明。
+    const catalogPricing = { ...pricing, priceOnly: true };
     const catalog = [...econById.values()].filter(item => !isCurrency(item) && !isQuestItem(item) && item.name)
-      .map(({ id, name, short, nameEn, icon }) => ({ itemId: id, name, short, nameEn, expected: inventory[id], ...needs(id),
-        iconUrl: icon ? 'app://data/item-icons/' + icon : '' }));
-    stashPreviews.set(slot, { mode, sender: e.sender, inventory, views, ids: new Set(catalog.map(item => item.itemId)) });
+      .map(item => {
+        const { id, name, short, nameEn, icon } = item;
+        const need = needs(id);
+        const offer = need.canSell && stashOffer(item, mode, catalogPricing);
+        const advice = offer ? stashAdvice(need, offer) : need;
+        return { itemId: id, name, short, nameEn, expected: inventory[id], canSell: advice.canSell,
+          keepReason: advice.keepReason, requiresFirOnly: advice.requiresFirOnly,
+          iconUrl: icon ? 'app://data/item-icons/' + icon : '' };
+      });
+    stashPreviews.set(slot, { mode, sender: e.sender, inventory, views, previousCash: settings.stashBalancesByMode?.[mode],
+      ids: new Set(catalog.map(item => item.itemId)) });
     const saleStatus = !sellHints ? 'off' : needs.ready ? 'ready' : 'unavailable';
     appLog(`[stash] ${mode} 识别 ${rows.length} 种，建议 ${saleStatus}，可卖 ${rows.filter(r => r.canSell && !r.quantityUncertain).length} 种`);
     return { mode, rows, catalog, unresolved, images: files.length, balances, saleStatus,
@@ -1935,8 +1959,20 @@ function confirmStashShot(e, request) {
   const stashPreview = stashPreviews.get(slot);
   if (!stashPreview || stashPreview.mode !== mode || stashPreview.sender !== e.sender || !Array.isArray(request.rows)) throw new Error('识别预览已失效');
   const rows = replacementRows(stashPreview.inventory, questInventoryStore.read().byMode[mode], stashPreview.ids, request.rows);
+  const { balances } = request;
+  if (balances !== undefined) {
+    if (!balances || !validStashBalances(balances)) throw Error('货币余额无效');
+    if (['rub','eur','usd'].some(k => stashPreview.previousCash?.[k] !== settings.stashBalancesByMode?.[mode]?.[k])) {
+      throw Error('核对期间余额已变化。请取消同步货币，或重新识别。');
+    }
+  }
   const changes = rows.length ? questInventoryStore.setCounts({ mode, rows }) : [];
-  stashLayouts.set(mode, snapshotLayout(stashPreview.views, rows));
+  stashLayouts.set(mode, snapshotLayout(stashPreview.views, rows, Date.now(), econById));
+  if (balances) {
+    settings.stashBalancesByMode = { ...settings.stashBalancesByMode, [mode]:
+      { rub: balances.rub, eur: balances.eur, usd: balances.usd } };
+    saveSettings();
+  }
   stashPreviews.delete(slot);
   if (!changes.length) notifyLibraryCollectionChanged(mode);
   for (const change of changes) notifyInventoryChanged(change);
@@ -2445,7 +2481,7 @@ async function importQuestShots(event) {
   if (!mainWin || event.sender !== mainWin.webContents || event.senderFrame !== event.sender.mainFrame ||
       !session || (session.mode === 'stash' && stashShotOwner !== event.sender)) return;
   const { canceled, filePaths } = await dialog.showOpenDialog(mainWin, {
-    title: '导入截图', properties: session.mode === 'traders' ? ['openFile'] : ['openFile', 'multiSelections'],
+    title: '导入截图', properties: ['openFile', 'multiSelections'],
     filters: [{ name: '截图', extensions: ['png', 'jpg', 'jpeg', 'bmp'] }],
   });
   if (canceled || session !== questShot) return;
@@ -3401,7 +3437,7 @@ function settingsDefaults() {
     // 实测（`npm start -- --bigmap-bench`，2560x1440）：按下到"地图真正可用"从 371ms → 12ms，
     // 代价是常驻一个渲染进程（约 +200MB）。默认关 = 保持老行为（关窗即释放）。
     bigmapResident: false,
-    raidImmersive: false, carryPosition: 'top',
+    raidImmersive: false, carryPosition: 'top', carryRaidPosition: 'hide', memberMark: '',
     // 雷达大小快捷调节（用户 2026-11-23）：默认小键盘的 - 和 +，一次 20px
     miniSizeUpHotkey: 'numadd',
     miniSizeDownHotkey: 'numsub',
@@ -3656,6 +3692,10 @@ function loadSettings() {
   let merged = defaults;
   try {
     const raw = stripRetiredSettings(readJsonObject(SETTINGS_FILE));
+    if (raw.carryPosition === 'raid') {
+      raw.carryPosition = 'sidebar';
+      raw.carryRaidPosition ??= 'top';
+    }
     // 仅升级旧出厂组合，保留用户选的宽度、位置及今后主动调回的小图。
     if (!raw.miniGuideLayoutMigrated && (!raw.miniGuidePosition || raw.miniGuidePosition === 'top') &&
         (raw.miniGuideSize == null || raw.miniGuideSize === 78 || (!raw.miniGuideSizeMigrated && raw.miniGuideSize === 54))) {
@@ -7051,7 +7091,7 @@ async function scanTraderStatus(event, token, batchFile, check) {
       file = entry.path;
     } else {
       const pick = await dialog.showOpenDialog(owner, {
-        title: '选择商人总览截图', properties: ['openFile'],
+        title: '选择角色总览、技能或商人总览截图', properties: ['openFile'],
         filters: [{ name: '截图', extensions: ['png', 'jpg', 'jpeg', 'bmp'] }],
       });
       file = pick.filePaths[0];
@@ -7060,7 +7100,7 @@ async function scanTraderStatus(event, token, batchFile, check) {
     const stat = await fs.promises.stat(file);
     if (!stat.isFile() || stat.size > 64 * 1024 * 1024) throw new Error('请选择不超过 64 MB 的截图文件');
     const original = await readScanImage(file);
-    if (original.isEmpty()) throw new Error('无法读取商人截图');
+    if (original.isEmpty()) throw new Error('无法读取角色或商人截图');
     const image = prepareTraderOcrFrame(original, (pixels, size) => nativeImage.createFromBitmap(pixels, size));
     if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) await initPaddleOcr();
     if (!paddleProc || !paddleReady) throw new Error('OCR 引擎未就绪，请稍后重试');
@@ -7078,6 +7118,19 @@ async function scanTraderStatus(event, token, batchFile, check) {
     try { details = JSON.parse(raw); } catch { /* 旧引擎可回退为纯文字。 */ }
     const values = await recognizeTraderStatusCrops({ ...image.getSize(), fullText: details?.text ?? (details ? '' : raw),
       pixels: image.toBitmap(), lines: details?.lines, readBox: box => { check?.(); return runOcrFile(input, box); } });
+    // 商人的标定画布会缩小技能栏小字。仅角色页再读原图，补齐校验过的缺项。
+    if (values.skills && image !== original && original.getSize().height > image.getSize().height) {
+      check?.();
+      const full = await paddleRequest(JSON.stringify({ file }), 60000).catch(() => null);
+      check?.();
+      let lines;
+      try { lines = JSON.parse(full)?.lines; } catch { /* 缩放后的结果仍可核对。 */ }
+      const native = require('./src/player-progress-ocr').parsePlayerProgress({ lines, ...original.getSize() });
+      if (native && (native.pmcXp === values.pmcXp || values.pmcXp == null)) {
+        if (native.pmcXp != null) Object.assign(values, {pmcLevel:native.pmcLevel,pmcXp:native.pmcXp});
+        values.skills = { ...native.skills, ...values.skills };
+      }
+    }
     return { canceled: false, screenshots: [{ name: path.basename(file), ...values }] };
   } finally {
     if (temporaryFile) await fs.promises.unlink(temporaryFile).catch(() => {});
@@ -7103,6 +7156,14 @@ function allEffectiveLevels() {
   return Object.fromEntries(Object.entries(modes).map(([mode, levels]) => [mode, effectiveLevels(levels, settings)]));
 }
 
+function stashPricing(mode) {
+  const levels = allEffectiveLevels()[mode] || {};
+  return { pmcLevel: settings.playerStatusByMode?.[mode]?.pmcLevel,
+    management: settings.playerStatusByMode?.[mode]?.skills?.HideoutManagement?.level || 0,
+    intelligence: levels['intelligence-center'] ?? levels['5d484fdf654e7600691aadf8'] ?? 0,
+    traderName };
+}
+
 function libraryCollectionState(event, withLayout = false) {
   if (withLayout === true) verifyStashSender(event);
   else verifyLibrarySender(event);
@@ -7117,14 +7178,18 @@ function libraryCollectionState(event, withLayout = false) {
     checked: settings.quests?.byMode?.[mode]?.checked, faction: profileKey(settings, mode).faction }, settings);
   ensureEconIndex();
   const needs = withLayout === true ? stashRecommendations(mode, inventory, taskNeeds) : null;
+  const pricing = stashPricing(mode);
   const stashRows = Object.entries(inventory.byMode[mode]).flatMap(([id, { total, fir }]) => {
     const item = econById?.get(id);
     if (isCurrency(item || { id })) return [];
-    const unitPrice = stashUnitValue(item, mode);
-    return [{ id, name: item?.name || id, total, fir, unitPrice,
-      ...(needs ? { ...needs(id), container: isStashContainer(item),
+    const offer = stashOffer(item, mode, pricing);
+    const keyDetails = needs && item?.types?.includes('keys') ? stashKeyDetails(id, {
+      usage: usageFor(ensureKeyUsageIndex(), id), locations: ensureKeyLocations().get(id)?.locations,
+      mapsData, items: econById, mode, tasks: ensureQuestTasks(mode) }) : null;
+    return [{ id, name: item?.name || id, total, fir, ...offer,
+      ...(needs ? { ...stashAdvice(needs(id), offer), container: isStashContainer(item), types: item?.types, keyDetails,
         short: item?.short, nameEn: item?.nameEn, grid: item?.grid, icon: item?.icon } : {}),
-      subtotal: stashSubtotal(unitPrice, total), stackCount: needsStackQuantity(item || {}) ? total : null }];
+      subtotal: stashSubtotal(offer.unitPrice, total), stackCount: needsStackQuantity(item || {}) ? total : null }];
   });
   if (needs) return { mode, stashRows, layout: stashLayouts.get(mode, inventory.byMode[mode]),
     sellFirst: settings.stashSellFirst !== false, stashBalances: settings.stashBalancesByMode?.[mode] || null,
@@ -7154,7 +7219,8 @@ function libraryCollectionAdjust(event, request) {
 
 function notifyLibraryCollectionChanged(...args) {
   if (settings?.room?.shareHideout) scheduleHideoutShare();
-  for (const win of [libraryWin, stashWin]) {
+  // 部分上交、行动任务和设施升级都可能改变进图可拿数量，即使库存本身没有变化。
+  for (const win of [libraryWin, stashWin, mainWin, bigmapWin]) {
     if (win && !win.isDestroyed()) win.webContents.send('library:collection-changed', ...args);
   }
 }
@@ -7660,7 +7726,9 @@ function pushRaidContext() {
   if (!room) return;
   const extracts = state.raidExtracts?.mapId === state.mapId
     ? state.raidExtracts.entries.filter(entry => entry.status === 'available').map(entry => entry.id) : null;
-  room.setRaidContext({ memberColor: settings.memberColor, extracts: extracts ?? null });
+  const mark = settings.memberMark === '@' ? [...String(settings.room?.nick || '')][0] : settings.memberMark;
+  room.setRaidContext({ memberColor: settings.memberColor, extracts: extracts ?? null,
+    memberMark: typeof mark === 'string' && /^[0-9a-zA-Z\p{Script=Han}]$/u.test(mark) ? mark : null });
 }
 
 async function deleteRaidScreenshot({ path: file, fileCreatedAt }) {
@@ -7910,7 +7978,7 @@ function ocrPriceHtml() {
       try {
         var info = await window.api.priceInsight({ mode: p.mode, itemId: p.itemId });
         if (request !== reasonRequest || !info?.summary?.trim()) return;
-        reason.textContent = info.summary;
+        reason.textContent = info.report?.headline || info.summary;
         reason.hidden = false;
         fitWindow();
       } catch {} // 解释不可用时仍保留价格、搜索和库存操作。
@@ -8884,7 +8952,31 @@ function setupIpc() {
   });
   ipcMain.handle('library:collection-state', libraryCollectionState);
   ipcMain.handle('stash:open', (_event, target) => { openStash(target); return true; });
+  ipcMain.handle('item:inspect', async (event, id) => {
+    if (event.sender === stashWin?.webContents) verifyStashSender(event);
+    else verifyLibrarySender(event);
+    if (typeof id !== 'string' || !/^[a-f0-9]{24}$/i.test(id)) return null;
+    await waitForEconIndex();
+    const item = econById?.get(id);
+    if (!item) return null;
+    const {name,short,nameEn,w,h,weight,grid,icon,types,minFlea,wiki} = item;
+    return { id,name,short,nameEn,w,h,weight,grid,icon,types,minFlea,wiki,blocked:blockedOnFlea(item) };
+  });
   ipcMain.handle('stash:keep', keepStashItem);
+  ipcMain.handle('carry:supply', async (event, mode, ids) => {
+    inventoryRequest(event, { mode, scope: 'carry' }, 'scope');
+    if (!Array.isArray(ids) || ids.length > 512 || ids.some(id => typeof id !== 'string')) return {};
+    await waitForEconIndex();
+    if (!econById || mode !== currentGameMode()) return {};
+    ensureNeedsIndex();
+    const inventory = questInventoryStore.read();
+    const tasks = new Map(ensureQuestTasks(mode).map(task => [task.id, task.name]));
+    return carrySupply({ ids, items: econById, mode, stock: inventory.byMode[mode],
+      context: playerProgressContext(mode), needs: stashRecommendations(mode, inventory),
+      recipeMode: recipeMode(mode, hasSeasonBarters), barters: barterByReward,
+      cash:item => cashOffers(item,mode,econFetchedAt,require('./data/cash-offer-unlocks.json')),
+      traderName, taskName: id => tasks.get(id) });
+  });
   ipcMain.handle('stash:totals', (event, mode) => {
     inventoryRequest(event, { mode, scope: 'stash' }, 'scope');
     const stock = questInventoryStore.read().byMode[mode];
@@ -8997,10 +9089,25 @@ function setupIpc() {
       (page === 'app://renderer/ocr-price.html' && e.sender === ocrPriceWin?.webContents);
     if (!valid || !isMode(request?.mode)) return null;
     const levels = effectiveHideoutLevels(request.mode);
+    const { playerStatus, doneTaskIds } = playerProgressContext(request.mode);
     const result = await priceInsights.query({ mode: request.mode, itemId: request.itemId,
+      access: { pmc:playerStatus?.pmcLevel, traders:Object.fromEntries(Object.entries(playerStatus?.traders || {})
+        .map(([id,t]) => [id,t.level])), done:doneTaskIds },
+      management: settings.playerStatusByMode?.[request.mode]?.skills?.HideoutManagement?.level || 0,
       intelligence: levels['intelligence-center'] ?? levels['5d484fdf654e7600691aadf8'] ?? 0,
       community: settings.communityNames !== false });
     return settings.priceReasons === false ? null : result;
+  });
+  const readFrame = require('./src/field-frame').createFrameReader();
+  ipcMain.handle('field:frame', async (event, { mode, raidId, index, at } = {}) => {
+    inventoryRequest(event, { mode, scope:'frame' }, 'scope');
+    if (event.sender !== mainWin?.webContents || settings.raidReview === false || !Number.isSafeInteger(index)) return null;
+    const directory = settings.screenshotsPath;
+    const history = await fieldNotes.query({ mode, section:'raids' });
+    const point = history.raids.find(r => r.id === raidId)?.shots[index];
+    if (!point || point.at !== at || directory !== settings.screenshotsPath) return null;
+    const image = await readFrame(directory, point).catch(() => null);
+    return settings.raidReview !== false && mode === currentGameMode() && directory === settings.screenshotsPath ? image : null;
   });
   ipcMain.handle('field:notes', (e, request) => {
     const market = request?.section === 'sales';
@@ -9330,8 +9437,9 @@ function setupIpc() {
       squadPreview.reset();
       void squadPreview.tick();
     }
-    if (stashWin && ['gameMode', 'stashSellHints', 'stashSellFirst', 'backpackKeepFood', 'backpackFoodExceptions',
-      'questFaction', 'questEdition'].some(key => Object.hasOwn(patch || {}, key))) notifyLibraryCollectionChanged();
+    if (['gameMode', 'stashSellHints', 'stashSellFirst', 'backpackKeepFood', 'backpackFoodExceptions',
+      'questFaction', 'questEdition', 'playerStatusByMode', 'operationNeedsByMode', 'showOperations']
+      .some(key => Object.hasOwn(patch || {}, key))) notifyLibraryCollectionChanged();
     // 小地图开关同理：设置页勾/去勾必须立刻开/关窗口，不能只改配置。
     // 顺手交出自动开图的处置权 —— 用户既然自己设了，局末就别替他关。
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'miniVisible')) {
@@ -9366,7 +9474,7 @@ function setupIpc() {
     }
     // 房间配置变了（开关/地址/房间号/昵称/共享项）才重新握手
     if (roomChanged) syncRoom();
-    else if (Object.hasOwn(patch || {}, 'memberColor')) pushRaidContext();
+    else if (Object.hasOwn(patch || {}, 'memberColor') || Object.hasOwn(patch || {}, 'memberMark')) pushRaidContext();
     // 本机服务端端口改了：正在跑就按新端口重起，否则设置页写着新端口、实际还挂在老端口上
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'serverPort') && localServer.running()) {
       restartLocalServer().catch(() => {});

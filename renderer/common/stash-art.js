@@ -17,9 +17,15 @@ export function wireStashArt(root) {
   for (const img of root.querySelectorAll('.stash-art img')) {
     if (img.dataset.wired) continue;
     img.dataset.wired = '1';
-    // 武器改装后占格可能与资料库不同，实际图片和截图格子一横一竖时才需要旋转。
-    const orient = () => img.classList.toggle('rotated',
-      (img.naturalWidth - img.naturalHeight) * Number(img.dataset.axis) < 0);
+    const orient = () => {
+      const axis = Number(img.dataset.axis);
+      // 项目 S2 的竖直卷筒居中放在横幅上。只裁掉这张图的侧边留白，
+      // 以后补回常规格子图或加载占位图时仍按图片自身的方向处理。
+      const roll = axis !== 0 && img.naturalWidth === 512 && img.naturalHeight === 350 &&
+        /\/6aede7f52510c33996f99bd6-(?:grid|icon)\.webp$/.test(img.src);
+      img.classList.toggle('stash-roll', roll);
+      img.classList.toggle('rotated', (roll ? -1 : img.naturalWidth - img.naturalHeight) * axis < 0);
+    };
     const fallback = () => {
       if (img.getAttribute('src') === placeholder) return;
       img.src = img.dataset.icon || placeholder;

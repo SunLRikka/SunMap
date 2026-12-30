@@ -33,7 +33,7 @@ function readObjective(text) {
   return result.map((line, i) => {
     if (!i) return line;
     return (/(^|\s)\d+\/\d+$/.test(result[i - 1]) ? '\n' : ' ') + line;
-  }).join('');
+  }).join('').replace(/((?:消灭|击杀)[^:\n]*:\s*)[Q〇○]\s*(?=从(?:高于|低于)\s*\d+\s*米)/g, '$1');
 }
 
 function parseOperation({ title, badge, clock, objective, trader, takenAt, section }) {

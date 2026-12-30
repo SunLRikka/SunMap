@@ -1,5 +1,7 @@
 import { changeKind, changeSymbol } from './scan-changes.js';
 import './player-state.js';
+import * as progressData from './progress-data.js';
+const { skills,levels } = globalThis.SunMapProgress || progressData.default;
 import './trader-level.js';
 
 const { formatTraderLevel } = globalThis.AquaTraderLevel;
@@ -18,7 +20,20 @@ export function playerBar(status, traderName, review = false) {
   const pmc = review && status.pmcLevel == null ? '' :
     `<label class="player-pmc" ${review ? 'data-proposal="pmc"' : ''}>${check} PMC 等级 ${numberInput('pmc', 'PMC 等级', status.pmcLevel)}</label>`;
   const rows = review ? status.traders || [] : traderIds.map(traderId => ({ traderId, ...status.traders[traderId] }));
-  return pmc + '<div class="trader-strip">' + rows.map(({ traderId, level, standing }) => {
+  const experience = '<label>累计经验 <input name="pmcXp" type="number" min="0" max="1000000000" value="' + escapeHtml(status.pmcXp) + '"></label>';
+  const head = review ? (status.pmcXp != null ? '<div class="player-pmc" data-proposal="pmc">' + check +
+    '<label>PMC 等级 ' + numberInput('pmc','PMC 等级',status.pmcLevel) + '</label>' + experience + '</div>' : pmc) :
+    '<div class="pmc-progress">' + pmc + experience + '<output data-experience></output></div>';
+  const body = (review ? Object.keys(status.skills || {}) : Object.keys(skills)).filter(id => Object.hasOwn(skills,id)).map(id => {
+    const value = status.skills?.[id];
+    return '<div class="skill-row" data-skill="' + id + '"' + (review ? ' data-proposal="skill"' : '') + '>' + check +
+      '<strong>' + escapeHtml(skills[id]) + '</strong><label>等级 <input type="number" name="skillLevel" min="0" max="51" value="' +
+      escapeHtml(value?.level) + '"></label><label>经验 <input type="number" name="skillXp" min="0" max="100" step="any" value="' +
+      escapeHtml(value?.xp) + '"></label></div>';
+  }).join('');
+  const skillRows = body ? (review ? '<div class="skill-rows">' + body + '</div>' :
+    '<details class="skill-editor"><summary>技能等级与经验</summary><div class="skill-rows">' + body + '</div></details>') : '';
+  return head + skillRows + (review && !rows.length ? '' : '<div class="trader-strip">' + rows.map(({ traderId, level, standing }) => {
     const id = portrait.has(traderId) ? traderId : '';
     const name = id ? escapeHtml(traderName(id)) : '选择商人';
     const prefix = review ? '' : id + '-';
@@ -35,10 +50,39 @@ export function playerBar(status, traderName, review = false) {
       <small>未解锁 / 未知</small>
       <label>声望 ${numberInput(prefix + 'standing', name + ' 声望', standing, true)}</label>
     </div>`;
-  }).join('') + '</div>';
+  }).join('') + '</div>');
 }
 
-function bindPlayerBar(root) {
+export function levelProgress(level,xp) {
+  if (!Number.isInteger(level) || level < 1 || level > levels.length || !Number.isInteger(xp)) return null;
+  const start = levels.slice(0,level).reduce((a,b) => a+b,0);
+  if (xp < start || xp >= start + levels[level]) return null;
+  return { current:xp-start, required:levels[level] || 0, left:levels[level] ? start+levels[level]-xp : 0 };
+}
+function skillValue(row) {
+  return { level:valueOf(row.querySelector('[name=skillLevel]')), xp:valueOf(row.querySelector('[name=skillXp]')) };
+}
+function readSkills(root) {
+  return Object.fromEntries(Array.from(root.querySelectorAll('[data-skill]'), r => [r.dataset.skill,skillValue(r)]));
+}
+function bindPlayerBar(root, review = false) {
+  const output = !review && root.querySelector('[data-experience]');
+  if (output) {
+    const level = root.querySelector('[name=pmc]'), xp = root.querySelector('[name=pmcXp]');
+    const paint = () => {
+      const progress = levelProgress(valueOf(level), valueOf(xp));
+      output.replaceChildren();
+      if (!progress) { output.textContent = xp.value && level.value ? '请核对等级与累计经验' : ''; return; }
+      if (!progress.required) { output.textContent = '已达到资料库最高等级'; return; }
+      const bar = document.createElement('progress');
+      bar.max = progress.required;
+      bar.value = progress.current;
+      output.append(bar,' 还差 ' + progress.left.toLocaleString('zh-CN') + ' 经验升级');
+    };
+    level.addEventListener('input',paint);
+    xp.addEventListener('input',paint);
+    paint();
+  }
   for (const tile of root.querySelectorAll('.trader-tile')) {
     const level = tile.querySelector('input[name$="level"]');
     const buttons = tile.querySelectorAll('[data-level]');
@@ -62,7 +106,7 @@ function mountCompactEditor(container, { mode, context, api, traderName, onSaved
   section.className = 'compact-player';
   section.innerHTML = `<div class="player-toolbar">
     <strong>${labels[mode] || ''}</strong>
-    <button class="recognition-entry" type="button" data-scan>识别 PMC 等级</button><button class="recognition-entry" type="button" data-scan>识别商人等级与声望</button></div>
+    <button class="recognition-entry" type="button" data-scan>识别角色与技能</button><button class="recognition-entry" type="button" data-scan>识别商人等级与声望</button></div>
     ${playerBar(draft, traderName)}
     <div role="status" class="player-status-message"></div>`;
   const message = section.querySelector('[role=status]');
@@ -86,6 +130,12 @@ function mountCompactEditor(container, { mode, context, api, traderName, onSaved
     draft.pmcLevel = valueOf(pmc);
     save();
   };
+  section.addEventListener('change', ({ target }) => {
+    if (!['pmcXp','skillLevel','skillXp'].includes(target.name) || !target.reportValidity()) return;
+    if (target.name === 'pmcXp') draft.pmcXp = valueOf(target);
+    else draft.skills = readSkills(section);
+    save();
+  });
   for (const row of section.querySelectorAll('[data-trader]')) {
     const id = row.dataset.trader;
     const standing = row.querySelector('input[type=number]');
@@ -132,7 +182,7 @@ export function mountPlayerStatusEditor(container, { mode, context, api, traderN
     const quick = section.ownerDocument.createElement('button');
     quick.type = 'button';
     quick.className = 'recognition-entry';
-    quick.textContent = '识别 PMC 等级';
+    quick.textContent = '识别角色与技能';
     quick.onclick = onScan;
     section.querySelector('.player-pmc').after(quick);
     section.querySelector('[data-scan]').textContent = '识别商人等级与声望';
@@ -147,6 +197,7 @@ export function mountPlayerStatusEditor(container, { mode, context, api, traderN
   function readDraft() {
     return {
       pmcLevel: valueOf(form.elements.namedItem('pmc')),
+      pmcXp:valueOf(form.elements.namedItem('pmcXp')), skills:readSkills(form),
       traders: Object.fromEntries(traderIds.map(id => [id, {
         level: valueOf(form.elements.namedItem(id + '-level')),
         standing: valueOf(form.elements.namedItem(id + '-standing')),
@@ -239,7 +290,13 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
     setBusy(true);
     message.textContent = '正在识别截图…';
     try {
-      const result = token ? await api.recognizeTraderStatus(token) : await api.recognizeTraderStatus();
+      const result = { screenshots:[] };
+      for (const id of Array.isArray(token) ? token : [token]) {
+        const next = id ? await api.recognizeTraderStatus(id) : await api.recognizeTraderStatus();
+        if (next?.canceled) { result.canceled = true; break; }
+        if (!Array.isArray(next?.screenshots)) throw Error('没有返回识别结果');
+        result.screenshots.push(...next.screenshots);
+      }
       if (result?.canceled) { message.textContent = ''; return; }
       if (!Array.isArray(result?.screenshots)) throw new Error('没有返回识别结果');
       showReview(result.screenshots);
@@ -254,9 +311,19 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
 
   function showReview(screenshots) {
     let count = 0;
-    const groups = screenshots.map(shot => {
+    const seen = new Set();
+    const groups = screenshots.map(source => {
+      const shot = { ...source, skills:{} };
+      const duplicate = (id, value) => {
+        const signature = JSON.stringify([id,value]);
+        if (seen.has(signature)) return true;
+        seen.add(signature);
+        return false;
+      };
+      if (duplicate('pmc',[shot.pmcLevel,shot.pmcXp])) { shot.pmcLevel = null; shot.pmcXp = null; }
+      for (const [id,value] of Object.entries(source.skills || {})) if (!duplicate(id,value)) shot.skills[id] = value;
       const cards = playerBar(shot, traderName, true);
-      const n = (shot.pmcLevel != null ? 1 : 0) + (shot.traders?.length || 0);
+      const n = (shot.pmcLevel != null ? 1 : 0) + (shot.traders?.length || 0) + Object.keys(shot.skills).length;
       count += n;
       return '<section class="player-review-source"><h3>' + escapeHtml(shot.name || '截图') + '</h3>' + (n ? cards :
         '<p class="muted">没有识别到可用的等级或声望。</p>') + (shot.text ?
@@ -274,7 +341,7 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
         notifySelection();
       });
     }
-    bindPlayerBar(review);
+    bindPlayerBar(review, true);
     const old = normalizePlayerStatus(currentStatus?.());
     for (const section of review.querySelectorAll('.player-review-source')) {
       const rows = [...section.querySelectorAll('[data-proposal]')];
@@ -282,11 +349,13 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
         for (const badge of row.querySelectorAll('span[data-change]')) badge.remove();
         const pmc = row.dataset.proposal === 'pmc';
         const trader = old.traders[row.querySelector('[name=trader]')?.value];
-        const fields = pmc ? [['pmc', old.pmcLevel]] : [['level', trader?.level], ['standing', trader?.standing]];
+        const skill = old.skills?.[row.dataset.skill];
+        const fields = row.dataset.skill ? [['skillLevel',skill?.level],['skillXp',skill?.xp]] :
+          pmc ? [['pmc', old.pmcLevel],['pmcXp',old.pmcXp]] : [['level', trader?.level], ['standing', trader?.standing]];
         const kinds = [];
         for (const [key, previous] of fields) {
           const input = row.querySelector(`[name="${key}"]`);
-          if (input.value === '') continue;
+          if (!input || input.value === '') continue;
           const kind = changeKind(previous, Number(input.value));
           kinds.push(kind);
           const badge = document.createElement('span');
@@ -315,11 +384,20 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
       const picked = [...review.querySelectorAll('[data-proposal]')].filter(row => row.querySelector('[name="apply"]').checked);
       const first = review.querySelector('[name="apply"]');
       if (!picked.length) return { issue: { target: first, message: first
-        ? '请勾选 PMC 等级或至少一位商人，或取消同步此分类'
+        ? '请勾选角色、技能或商人，或取消同步此分类'
         : '没有识别到等级或商人，请取消同步此分类' } };
       const rows = [];
       for (const row of picked) {
+        if (row.dataset.skill) {
+          const invalid = row.querySelector('input:invalid');
+          const values = skillValue(row);
+          if (invalid || (values.level == null && values.xp == null)) return {issue:{target:invalid || row,message:'请核对技能等级和经验'}};
+          rows.push({skillId:row.dataset.skill,...values});
+          continue;
+        }
         const pmc = row.querySelector('[name=pmc]');
+        const xp = row.querySelector('[name=pmcXp]');
+        if (xp && !xp.validity.valid) return {issue:{target:xp,message:'请核对角色经验'}};
         const standing = row.querySelector('[name=standing]');
         const number = pmc || standing;
         if (!number.validity.valid) return { issue: { target: number,
@@ -329,7 +407,7 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
         const level = row.querySelector('[name=level]');
         if (!number.value && !level?.value) return { issue: { target: number,
           message: pmc ? '请填写 PMC 等级或取消勾选' : '请选择信任度或填写声望，也可以取消勾选' } };
-        rows.push(pmc ? { pmcLevel: valueOf(pmc) } : {
+        rows.push(pmc ? { pmcLevel: valueOf(pmc), ...(xp ? {pmcXp:valueOf(xp)} : {}) } : {
           traderId: trader.value, level: valueOf(level), standing: valueOf(standing),
         });
       }

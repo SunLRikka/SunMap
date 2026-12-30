@@ -35,6 +35,19 @@ export function quickObjective(points, player, floor) {
   return closestPoint(player, same.length ? same : stops).point;
 }
 
+// F8 是盲操作。手选的顺路起点、路线的下一站都不能用作玩家所在位置。
+export function completionBlocker(point, player, floor) {
+  if (!isRoutePoint(player)) return '请先截图定位，再完成附近目标';
+  if (!isRoutePoint(point)) return '目标位置不明，请在详情中确认';
+  const meters = distance(player, point);
+  if (meters > 30) return '距目标 ' + Math.round(meters) + ' 米，靠近至 30 米内再完成';
+  const here = floor(player), there = floor(point);
+  if ((here != null && there != null && here !== there) ||
+      (Number.isFinite(player.y) && Number.isFinite(point.y) && Math.abs(player.y - point.y) > 5))
+    return '目标与定位高度不符，请确认所在楼层';
+  return '';
+}
+
 function closestPoint(from, points) {
   let point = null, cost = Infinity;
   for (const candidate of points) {

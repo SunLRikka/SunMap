@@ -1,5 +1,16 @@
 'use strict';
 
+const { hideoutName } = require('./hideout-names');
+const ornaments = new Set(require('../data/holiday-2026.json').balls.map(b => b.item));
+
+function specialKeep(item, activeTree) {
+  if (!item) return;
+  if (ornaments.has(item.id) && activeTree) return '圣诞树活动制作材料';
+  if (/\(Season [12]\)$/.test(item.nameEn) && item.types?.includes('noFlea')) return '赛季通行证解锁文件';
+  if (item.id === '6526909b539ee574cb624991') return '主线录音带播放工具';
+  if (item.id === '6a8c4c7999baf8bd5802f7fe') return '从海岸线或灯塔转移至破冰船';
+}
+
 /** Only unfinished task/hideout demands count; an ordinary demand permits any copy. */
 function requiresFirOnly(taskNeeds, hideoutNeeds) {
   const pending = [...(taskNeeds || []), ...(hideoutNeeds || [])]
@@ -10,7 +21,7 @@ function requiresFirOnly(taskNeeds, hideoutNeeds) {
 // 整批只读一次进度。库存已经够用不代表需求消失，开门钥匙和可替代物也得保留。
 function stashNeedLookup({ dump, tasks, mode, inventory, done, completed, submitted, prestigeLevel,
     items, taskRows, keepFood, foodExceptions, customKeep, checked,
-    hideoutIndex, levels, enabled, faction, edition }) {
+    hideoutIndex, levels, enabled, faction, edition, operations, now = Date.now() }) {
   const { allTaskNeedRowsFor } = require('./quest-inventory');
   const { taskDemands } = require('./item-demand');
   const { filterHideoutNeeds, hideoutNeedsFor } = require('./ocr-needs');
@@ -20,6 +31,12 @@ function stashNeedLookup({ dump, tasks, mode, inventory, done, completed, submit
   const ready = enabled && tasks?.length > 0 && hideoutIndex?.size > 0 && levels && Object.keys(rows).length > 0;
   // 有些标记、安放目标只在文案里提到工具，需求表和 itemIds 都找不到。
   const retained = new Set(Array.isArray(customKeep) ? customKeep : []);
+  // 离线资料始终带有圣诞树配方。未建树时按 SPT 的 christmas 日历（12 月 13–31 日），
+  // 玩家已录入的树优先，避免活动跨年后反而把可制作的装饰球推去卖。
+  const date = new Date(now);
+  const activeTree = levels?.['christmas-tree'] > 0 || (date.getMonth() === 11 && date.getDate() >= 13);
+  const timed = (Array.isArray(operations) ? operations : []).filter(r => r && r.expiresAt > now &&
+    Number.isSafeInteger(r.remaining) && r.remaining > 0 && typeof r.name === 'string');
   const active = new Set(checked || []), activeTools = new Map();
   const implicit = new Set();
   if ((ready || active.size) && tasks?.length) {
@@ -40,11 +57,24 @@ function stashNeedLookup({ dump, tasks, mode, inventory, done, completed, submit
   function lookup(itemId) {
     if (!cache.has(itemId)) {
       const base = rows[itemId] || [];
-      const upgrades = hideoutIndex ? filterHideoutNeeds(hideoutNeedsFor(hideoutIndex, itemId), levels) : [];
-      const info = { requiresFirOnly: requiresFirOnly(base, upgrades) };
+      const facilities = hideoutIndex ? hideoutNeedsFor(hideoutIndex, itemId) : [];
+      const upgrades = filterHideoutNeeds(facilities, levels).filter(f => activeTree || f.module !== 'christmas-tree');
+      const daily = timed.filter(r => r.itemId === itemId).map(r => ({ name:r.name, count:r.remaining, fir:r.fir === true }));
+      // 仓库关掉卖出建议也要为进图清单留足上交、设施及限时任务物资。
+      // 任务需求表只含上交，避免把本次正要带的开门钥匙和放置物扣掉。
+      const reserved = [...base, ...upgrades, ...daily];
+      const info = { requiresFirOnly: requiresFirOnly([...base, ...daily], upgrades),
+        reserved: reserved.reduce((sum, r) => sum + r.count, 0),
+        reservedFir: reserved.reduce((sum, r) => sum + ((r.fir || r.foundInRaid) ? r.count : 0), 0) };
       // 金勾只看在做的任务，关闭出售建议或手动保留不能隐藏它。
       const demands = (ready || active.size) && tasks?.length ? taskDemands(tasks, itemId, base, options) : [];
-      const current = demands.filter(r => active.has(r.questId));
+      const current = [...demands.filter(r => active.has(r.questId)), ...daily];
+      const item = items?.get(itemId);
+      const special = specialKeep(item, activeTree);
+      const details = [special, ...daily.map(r => r.name + ' ×' + r.count + (r.fir ? ' ✓' : '')),
+        ...demands.map(r => r.name + (r.category === 'key' ? ' · 开锁' : ' ×' + r.count + (r.fir ? ' ✓' : ''))),
+        ...upgrades.map(r => hideoutName(r.module) + ' Lv' + r.level + ' ×' + r.count + (r.fir ? ' ✓' : ''))].filter(Boolean);
+      if (details.length) info.keepDetails = [...new Set(details)];
       if (current.length || activeTools.has(itemId)) {
         info.activeNeeds = [...new Set([...current.map(r => r.name), activeTools.get(itemId)].filter(Boolean))];
         info.activeFirOnly = !activeTools.has(itemId) && current.every(r => r.fir && !r.opensDoor);
@@ -55,8 +85,9 @@ function stashNeedLookup({ dump, tasks, mode, inventory, done, completed, submit
       } else if (ready) {
         // 不走 F3 的任务条数 / 规划范围。未接取的后续任务也可能需要这件物品。
         const task = implicit.has(itemId) || base.length || demands.length;
-        const item = items?.get(itemId);
-        if (task || upgrades.length) info.keepReason = task ? (upgrades.length ? '任务和藏身处' : '任务') : '藏身处';
+        if (special) info.keepReason = special;
+        else if (daily.length) info.keepReason = '行动任务 · ' + daily[0].name;
+        else if (task || upgrades.length) info.keepReason = task ? (upgrades.length ? '任务和藏身处' : '任务') : '藏身处';
         else if (isStashContainer(item)) info.keepReason = '容器，请先核对内容';
         else if (keepFood && item?.propsType === 'ItemPropertiesFoodDrink' && !foodExceptions?.includes(itemId)) info.keepReason = '自留吃喝';
         else info.canSell = true;

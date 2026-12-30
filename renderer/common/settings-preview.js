@@ -7,7 +7,7 @@ import { bindNearbyLayout, createNearbySpawnCard } from './nearby-spawn.js';
 export function previewScene(id) {
   if (/^set-(mini($|-)|player-avatar)/.test(id)) return 'radar';
   if (id.startsWith('set-nearby-') || /^set-range-(rings|step|max)$/.test(id)) return 'map';
-  if (/^set-(raid-immersive|carry-position|auto-zoom|map-opacity|quest-opacity|player-marker-size|marker-.+|label-scale|offfloor)$/.test(id)) return 'map';
+  if (/^set-(raid-immersive|carry-(?:raid-)?position|auto-zoom|map-opacity|quest-opacity|player-marker-size|marker-.+|label-scale|offfloor)$/.test(id)) return 'map';
   return null;
 }
 
@@ -153,11 +153,17 @@ export function bindSettingsPreview(dialog, getAvatar) {
     const layout = $('.sp-layout');
     layout.hidden = !showLayout;
     if (showLayout) {
-      const immersive = read('raid-immersive'), top = read('carry-position') !== 'sidebar';
+      const raid = showLayout !== 'set-carry-position';
+      const immersive = raid && read('raid-immersive');
+      const placement = read(raid ? 'carry-raid-position' : 'carry-position');
       layout.classList.toggle('immersive', immersive);
-      layout.classList.toggle('top', top);
-      info.textContent = '局内预览 · ' + (immersive ? '两侧收起' : '沿用两侧开合') + ' · ' +
-        (top ? '本图要带居中' : immersive ? '展开左栏查看清单' : '本图要带在左下');
+      layout.classList.toggle('top', placement === 'top');
+      const chip = layout.querySelector('b');
+      chip.hidden = placement === 'hide' || (immersive && placement === 'sidebar');
+      chip.textContent = placement === 'corner' ? '本图要带 ▸' : '本图要带 · 钥匙 ×1';
+      const labels = { top: '本图要带居中', corner: '本图要带收至左下角', hide: '本图要带自动隐藏',
+        sidebar: immersive ? '展开左栏查看清单' : '本图要带在任务栏底部' };
+      info.textContent = (raid ? '局内预览 · ' + (immersive ? '两侧收起' : '沿用两侧开合') : '局外预览') + ' · ' + labels[placement];
     }
     stage.hidden = !showNearby || !read('nearby-reminders');
     if (!showNearby) return;
@@ -239,7 +245,7 @@ export function bindSettingsPreview(dialog, getAvatar) {
       if (!next) return;
       scene = next;
       showNearby = target.id.startsWith('set-nearby-');
-      showLayout = ['set-raid-immersive', 'set-carry-position'].includes(target.id);
+      showLayout = ['set-raid-immersive', 'set-carry-position', 'set-carry-raid-position'].includes(target.id) && target.id;
       if (target.id === 'set-mini-indoor-zoom') zoom = 'indoor';
       if (target.id === 'set-mini-default-zoom') zoom = 'default';
       if (target.id === 'set-mini-size') fitted = false;

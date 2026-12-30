@@ -224,9 +224,9 @@ async function run() {
     await ev("el('input[data-group=fieldHoliday]').click()");
     await ev("if(!el('#btn-quests').classList.contains('active')) el('#btn-quests').click()");
     await ready("document.querySelectorAll('#qcarry-body .carry-choice').length>4");
-    const carry=await ev("(()=>{const b=el('#qcarry-body');const rows=[...b.querySelectorAll('.carry-choice')];const before=b.clientHeight; const max=Math.max(...rows.map(n=>n.offsetHeight));el('#qcarry-expand').click();return {before,max,full:b.clientHeight,expanded:b.classList.contains('expanded'),rows:rows.length}})()");
+    const carry=await ev("(()=>{const b=el('#qcarry-body');const rows=[...b.querySelectorAll('.carry-choice')];const before=b.clientHeight; const max=Math.max(...rows.map(n=>n.offsetHeight));return {before,max,expanded:b.classList.contains('expanded'),noPreview:el('#qcarry-expand').hidden,rows:rows.length}})()");
     console.log('本图要带',carry);
-    assert.ok(carry.before>0 && carry.before<=142 && carry.expanded && carry.max>=50 && carry.max<90);
+    assert.ok(carry.before>0 && carry.noPreview && carry.expanded && carry.max>=50);
     const grid=await ev(`(()=>{
       const row=el('#qcarry-body .carry-choice'), before=row.offsetHeight;
       row.dispatchEvent(new PointerEvent('pointerenter'));

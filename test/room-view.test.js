@@ -253,14 +253,15 @@ test('渲染层接线：队友图层、图例分组、点击、雷达同步都�
 
   const mj = read('renderer/map.js');
   assert.ok(mj.includes('function applyRoomView(roomState)'), '缺少 applyRoomView');
-  assert.ok(mj.includes('view.setPeers(peers, { raidExtracts: state.raidExtracts, memberColor: selfColor, selfId: myId })') && mj.includes('view.setPeerAnnos(mine)'));
+  assert.ok(mj.includes('view.setPeers(peers, { raidExtracts: state.raidExtracts, memberColor: selfColor, selfId: myId, selfMark: roomState?.self?.memberMark })') && mj.includes('view.setPeerAnnos(mine)'));
+  assert.ok(mv.includes('roomMemberBadges(options.selfId, this.peers, options.selfMark)'), '队号必须根据全房间成员和自己的标记统一分配');
   assert.ok(mj.includes('peersSignature(peers, mapId, annosByMap)'), '图例要按指纹重建');
   assert.ok(mj.includes("kind === 'peer'"), '图例 swatch 要支持队友（圆底+首字）');
   assert.ok(mj.includes('escapeHtml(initial'), '队友昵称来自网络，进 innerHTML 前必须转义');
   assert.ok(mj.includes('view.onPeerClick = (peer) =>'), '点队友标记要能跳过去');
 
   const mm = read('renderer/minimap.js');
-  assert.ok(mm.includes('view.setPeers(') && mm.includes('view.setPeerAnnos('), '雷达也要画队友');
+  assert.ok(mm.includes('view.setPeers(') && mm.includes('view.setPeerAnnos(') && mm.includes('selfMark: room?.self?.memberMark'), '雷达也要画队友并传入同一队号');
   // 雷达是固定半径的圆：出范围的队友必须钳到边上（否则标记跑到窗口外，等于"队友消失了"）
   assert.ok(mv.includes('clampToRadar(s.x, s.y, cx, cy, radarR)'), '雷达上要调用 clampToRadar');
   assert.ok(mv.includes("g.setAttribute('data-off-range', '1')"), '出范围的标记要能看出来（验收脚本靠它断言）');

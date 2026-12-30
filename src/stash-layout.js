@@ -3,6 +3,7 @@
 const { createSettingsWriter } = require('./settings-writer');
 const { readJsonObject } = require('./json-file');
 const { tagText } = require('./stash-shot-tags');
+const containerSpecs = require('./stash-containers.json');
 const path = require('node:path');
 
 const LAYOUT_FILE = 'stash-layout.json';
@@ -32,7 +33,7 @@ function tagLinks(views, original) {
     if (tag) map.set(tag, map.has(tag) ? null : entry);
   };
   views.forEach((view, index) => {
-    if (view.kind === 'container') unique(containers, view.tag, { index, id: view.containerId });
+    if (view.kind === 'container') unique(containers, view.tag, { index, id: view.containerId, ids: view.containerIds });
     if (view.kind === 'stash') {
       // 核对时不入账的另一只同标签箱子，仍然会使截图归属不明确。
       for (const slot of original[index].slots) unique(slots, slot?.tag, { index, slot });
@@ -43,15 +44,50 @@ function tagLinks(views, original) {
     if (!container || !candidate) continue;
     const { slot, index } = candidate;
     if (!views[index].slots.includes(slot) || slot.uncertain || slot.count !== 1 || (container.id && container.id !== slot.id)) continue;
+    if (container.ids?.length && !container.ids.includes(slot.id)) continue;
     links[container.index] = [index, slot.x, slot.y].join(':');
   }
   return links;
 }
 
-function snapshotLayout(views, rows, time = Date.now()) {
+function inferBoxes(layout, original, stock, items) {
+  const { views, links } = layout;
+  if (!items || views.length !== original.length) return;
+  const used = new Set(Object.values(links)), boxes = [], claims = new Map();
+  for (const [i, view] of original.entries()) {
+    if (view.kind !== 'stash') continue;
+    for (const slot of view.slots) {
+      const spec = containerSpecs[slot.id], key = [i, slot.x, slot.y].join(':');
+      if (spec && !used.has(key)) boxes.push({ spec, key, slot, i });
+    }
+  }
+  for (const [i, view] of views.entries()) {
+    if (view.kind !== 'container' || links[i] || !view.slots.length) continue;
+    const fits = boxes.filter(({ slot, spec }) => {
+      if (view.cols !== spec.cols || view.rows !== spec.rows) return false;
+      if (view.containerId && view.containerId !== slot.id || view.containerIds?.length && !view.containerIds.includes(slot.id)) return false;
+      // 有标签却未通过双向唯一校验时，尺寸猜测不能推翻冲突或重名证据。
+      if (slot.tagConflict || (slot.tag && view.tag)) return false;
+      // 尺寸相同的医疗箱、弹匣箱、物品箱不能靠格数硬配。
+      return view.slots.every(s => spec.allow.includes(s.id) || (!spec.exclude.includes(s.id) &&
+        items.get(s.id)?.types?.some(t => spec.types.includes(t))));
+    });
+    for (const box of fits) {
+      const { slot, key } = box;
+      const single = fits.length === 1 && stock[slot.id]?.total === 1 && views[box.i].slots.includes(slot) &&
+        !slot.uncertain && slot.count === 1 && !claims.has(key);
+      claims.set(key, single ? i : null);
+    }
+  }
+  // 同一外箱有多个可能的弹窗，不能凭截图顺序任选第一个。
+  for (const [key, i] of claims) if (i != null) links[i] = key;
+}
+
+function snapshotLayout(views, rows, time = Date.now(), items) {
   const stock = Object.fromEntries(rows.map(r => [r.itemId, r]));
   const layout = visibleLayout({ time, views }, stock);
   layout.links = tagLinks(layout.views, views);
+  inferBoxes(layout, views, stock, items);
   for (const v of layout.views) {
     for (const s of v.slots) s.recorded = stock[s.id].total;
   }

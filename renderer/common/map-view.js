@@ -1881,7 +1881,7 @@ export class MapView {
   /** 房间里的队友 [{id,nick,map,mapName,pos,at}]（只有同图且有定位的会画出来） */
   setPeers(list, options = {}) {
     this.peers = Array.isArray(list) ? list : [];
-    this.memberBadges = roomMemberBadges(options.selfId, this.peers);
+    this.memberBadges = roomMemberBadges(options.selfId, this.peers, options.selfMark);
     this.selfBadge = this.memberBadges.get(options.selfId);
     if (Object.hasOwn(options, 'raidExtracts')) this.raidExtracts = options.raidExtracts;
     if (Object.hasOwn(options, 'memberColor')) this.memberColor = memberColorValue(options.memberColor);
@@ -2354,8 +2354,9 @@ export class MapView {
    * 只传"当前地图"的部分，切图/换楼层由调用方重新算。
    */
   /** Show a temporary location independently of the checked quest overlay. */
-  setQuestFocus(point) {
+  setQuestFocus(point, preview = null) {
     if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.z)) return this.clearQuestFocus();
+    this.questPreview = preview;
     this.questFocus = { ...point, x: point.x, z: point.z };
     this.#renderOverlay();
     if (this.onQuestFocusChange) this.onQuestFocusChange(this.questFocus);
@@ -2364,6 +2365,7 @@ export class MapView {
 
   clearQuestFocus() {
     if (!this.questFocus) return false;
+    this.questPreview = null;
     this.questFocus = null;
     this.#renderOverlay();
     if (this.onQuestFocusChange) this.onQuestFocusChange(null);
@@ -2391,7 +2393,13 @@ export class MapView {
   }
 
   // 成员开关和区域/刷新点开关相互独立。旧数据没有归属信息时按本人处理。
+  #listedQuests() {
+    const items = this.questItems || [];
+    return this.questPreview ? [...items, this.questPreview] : items;
+  }
+
   #myQuestVisible(item) {
+    if (item === this.questPreview) return true;
     return (item.mine ?? !item.peers?.length) && !this.#off('quest:mine');
   }
 
@@ -2468,6 +2476,9 @@ export class MapView {
 
   /** 某个标记分组现在画不画（含上面那条"老存档跟着地名走"的兜底），给顶栏开关读状态用 */
   groupVisible(groupKey) {
+    if (this.questPreview && (groupKey === 'quest:mine' ||
+        (groupKey === 'quest:spot' && this.questPreview.spots.length) ||
+        (groupKey === 'quest:zone' && this.questPreview.zones.length))) return true;
     return !this.#off(groupKey);
   }
 
@@ -2543,7 +2554,7 @@ export class MapView {
       return;
     }
     this.#renderQuestFocus();
-    const items = this.questItems || [];
+    const items = this.#listedQuests();
     if (!this.proj || !items.length) return;
     const showZones = !this.#off('quest:zone');
     const showSpots = !this.#off('quest:spot');
@@ -2593,7 +2604,7 @@ export class MapView {
       if (showMine && this.selfBadge) marks.push(this.selfBadge);
       const prefix = marks.filter(Boolean).sort().join('') || (!showMine ? '队友' : '');
       const taskLabel = prefix && item.label ? prefix + ' ' + item.label : item.label;
-      for (const rawZone of showZones ? item.zones || [] : []) {
+      for (const rawZone of showZones || item === this.questPreview ? item.zones || [] : []) {
         const z=this.scene ? aligned(this.detail.id,rawZone,this.atlasPreview) : rawZone;
         const offFloor = offLayer(z);
         const pc = this.proj.project(z.x, z.z);
@@ -2663,7 +2674,7 @@ export class MapView {
         // 任务名称：先收集，循环完按距离去重再画（同一任务多个刷点挤在一起时只标最下面那个）
         if (showNames && item.label) namePts.push({ x: sc.x, y: sc.y, label: taskLabel, offFloor, pin: zonePin, optional: z.optional });
       }
-      for (const sp of showSpots ? item.spots || [] : []) {
+      for (const sp of showSpots || item === this.questPreview ? item.spots || [] : []) {
         const pos = this.scene ? aligned(this.detail.id,sp,this.atlasPreview) : sp;
         const pr = this.proj.project(pos.x, pos.z);
         if (cullR > 0 && Math.hypot(pr.x - this.view.cx, pr.y - this.view.cy) > cullR + questBox) continue;
@@ -4112,7 +4123,7 @@ export class MapView {
     if (groupKey === 'quest:zone' || groupKey === 'quest:spot') {
       const key = groupKey === 'quest:zone' ? 'zones' : 'spots';
       const out = [];
-      for (const it of this.questItems || []) {
+      for (const it of this.#listedQuests()) {
         if (!this.#questVisible(it)) continue;
         for (const z of it[key] || []) {
           if (!z || !Number.isFinite(z.x) || !Number.isFinite(z.z)) continue;
@@ -4645,12 +4656,12 @@ export class MapView {
 
     // 0) 任务标记（玩家勾选的任务：区域 + 物品刷新点）—— 地图上画了就必须在图例里有
     // 只统计"真的会画出来"的那部分（被队友开关关掉的、或者合并后不可见的都不算）
-    const drawn = (this.questItems || []).filter((it) => this.#questVisible(it));
+    const drawn = this.#listedQuests().filter((it) => this.#questVisible(it));
     const questZones = drawn.reduce((n, it) => n + (it.zones || []).length, 0);
     const questSpots = drawn.reduce((n, it) => n + (it.spots || []).length, 0);
     const questItems = [
-      { id: 'quest:zone', label: '任务区域', count: questZones, swatch: 'zone', color: '#f59e0b' },
-      { id: 'quest:spot', label: '任务物品刷新点', count: questSpots, swatch: 'spot', color: '#f59e0b' },
+      { id: 'quest:zone', label: '任务区域' + (this.questPreview?.zones.length ? ' · 临时定位' : ''), count: questZones, swatch: 'zone', color: '#f59e0b' },
+      { id: 'quest:spot', label: '任务物品刷新点' + (this.questPreview?.spots.length ? ' · 临时定位' : ''), count: questSpots, swatch: 'spot', color: '#f59e0b' },
       { id: 'quest:mine', label: (this.selfBadge || '') + '我参与的任务', swatch: 'zone', color: this.memberColor || SELF_MEMBER_COLOR,
         count: new Set(drawn.filter(it => this.#myQuestVisible(it)).map(it => it.id)).size },
     ];

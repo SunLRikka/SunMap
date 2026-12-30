@@ -21,7 +21,7 @@ const PROTO = 2; // 协议大版本：不一致直接拒（客户端会提示"�
  * 新客户端连老服务端 = 该功能静默关闭，老客户端连新服务端 = 忽略不认识的字段。
  * quests = 允许客户端共享"我勾选的任务"（整份任务 id 列表，服务端只做校验与转发）。
  */
-const CAPS = ['quests', 'raid-context', 'callouts', 'quest-plan', 'quest-assist', 'route-leader', 'hideout-needs', 'room-leader', 'share-status'];
+const CAPS = ['quests', 'raid-context', 'callouts', 'quest-plan', 'quest-assist', 'route-leader', 'hideout-needs', 'room-leader', 'share-status', 'member-mark'];
 const CALLOUT_MAX = 48;
 const CALLOUT_NAME_MAX = 32;
 const CALLOUT_COORD_MAX = 100000;
@@ -176,6 +176,10 @@ function sanitizeRaidContext(msg) {
   } else if (typeof msg.memberColor === 'string' && /^#[0-9a-f]{6}$/i.test(msg.memberColor)) {
     const color = msg.memberColor.toLowerCase();
     if (color !== '#00ff00') patch.memberColor = color;
+  }
+  if (msg.memberMark === null) patch.memberMark = null;
+  else if (typeof msg.memberMark === 'string' && /^[0-9a-zA-Z\p{Script=Han}]$/u.test(msg.memberMark)) {
+    patch.memberMark = msg.memberMark.toUpperCase();
   }
   return patch;
 }

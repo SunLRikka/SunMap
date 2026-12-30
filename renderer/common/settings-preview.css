@@ -44,7 +44,7 @@
 .sp-layout span + span { left: auto; right: 0; width: 20%; }
 .sp-layout b { position: absolute; bottom: 5px; left: 4px; padding: 4px; color: #facc15; border-radius: 4px; background: var(--panel); }
 .sp-layout.top b { top: 6px; bottom: auto; left: 50%; transform: translateX(-50%); }
-.sp-layout.immersive span, .sp-layout.immersive:not(.top) b { display: none; }
+.sp-layout.immersive span, .sp-layout b[hidden] { display: none; }
 .sp-nearby-stage { position:absolute; top:50%; left:50%; outline:2px solid #81a2b6; }
 .sp-disc, .sp-small-radar { border:2px solid #72d5dc; }
 .sp-disc .sp-tile { filter:brightness(.78); }

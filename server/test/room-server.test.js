@@ -521,3 +521,23 @@ test('撤离上下文按能力扩展，成员快照保留空数组，新局或�
   assert.equal(bPeer.extracts, undefined);
   assert.equal(bPeer.memberColor, '#83b0ff');
 });
+
+test('共享队号只接受单字符，晚加入可见，关闭共享即清除且不再接受', async t => {
+  const { srv, url } = await start();
+  t.after(() => srv.close());
+  const { p:a, w:welcome } = await join(url, { nick:'A', pid:'peerAAAA1' });
+  t.after(() => a.close());
+  const { p:b } = await join(url, { nick:'B', pid:'peerBBBB2' });
+  t.after(() => b.close());
+  assert.ok(welcome.caps.includes('member-mark'));
+  b.send({ t:'raid-context', memberMark:'<a>' });
+  b.send({ t:'raid-context', memberMark:'m' });
+  assert.equal((await a.next('peer-raid-context')).memberMark, 'M');
+  const { p:c, w } = await join(url, { nick:'C', pid:'peerCCCC3' });
+  t.after(() => c.close());
+  assert.equal(w.peers.find(p => p.id === 'peerBBBB2').memberMark, 'M');
+  b.send({ t:'share-status', sharing:{ position:true, tasks:false } });
+  assert.equal((await a.next('peer-raid-context')).memberMark, null);
+  b.send({ t:'raid-context', memberMark:'杨', memberColor:'#225588' });
+  assert.deepEqual(await a.next('peer-raid-context'), { t:'peer-raid-context', id:'peerBBBB2', memberColor:'#225588' });
+});

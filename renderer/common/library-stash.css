@@ -33,6 +33,16 @@ small,.empty { color:var(--muted); }
 .stash-tools small { margin-left:auto; }
 .stash-tabs { gap:4px; }
 .stash-tabs button { flex:1; padding:5px; }
+.stash-sort { display:flex; flex-wrap:wrap; gap:5px; align-items:center; font-size:.85rem; }
+.stash-sort label { margin-left:auto; }
+.stash-sort select { padding:4px; }
+.stash-section > summary { padding:6px; color:#98dfea; background:#182631; margin-bottom:4px; cursor:pointer; }
+.stash-section > summary span { float:right; color:var(--muted); font-size:.86rem; }
+.stash-section .stash-section { margin-left:9px; }
+.stash-section .stash-section > summary { font-size:.88rem; }
+.stash-tools .stash-money { font-size:1rem; font-weight:600; font-variant-numeric:tabular-nums; }
+.stash-card [data-name]:hover { text-decoration:underline; color:var(--accent); }
+.stash-card .stash-art:hover { outline:1px solid var(--accent); }
 .stash-info { display:flex; align-items:center; min-width:0; flex:1; gap:6px; justify-content:flex-end; }
 .stash-info strong, .case-title strong, .case-title span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .stash-info strong { margin-right:auto; }
@@ -64,7 +74,7 @@ small,.empty { color:var(--muted); }
 .stash-cards, .stash-scroll { overflow:auto; flex:1; min-height:0; scrollbar-gutter:stable; }
 .stash-card { display:grid; grid-template-columns:auto 1fr auto; width:100%; gap:9px; align-items:center; padding:8px;
   background:var(--panel); text-align:left; border:1px solid var(--line); margin-bottom:4px; font-size:.92rem; white-space:normal; }
-.stash-card small { display:block; color:var(--muted); margin-top:4px; }
+.stash-card small { display:block; color:var(--muted); margin-top:4px; overflow-wrap:anywhere; }
 .stash-card .stash-sale { color:var(--accent); }
 .stash-panel button[aria-pressed=true] { border-color:var(--accent); color:var(--accent); background:var(--selected); }
 .stash-grid { display:grid; width:max-content; margin:auto; background-color:#171e26;

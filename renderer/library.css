@@ -235,6 +235,20 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
 .price-reason ul { padding-inline-start: 1.2em; }
 .price-reason > :not(summary) { margin-top: 6px; font-size: .93rem; }
 .price-reason .price-reason-source { color: var(--muted); font-size: .86rem; }
+.price-reason > p { margin-block-end: 0; }
+.price-recipe {
+  display: grid; gap: 6px; padding: 9px; background: var(--panel); border-radius: 6px;
+  font-variant-numeric: tabular-nums; grid-template-columns: minmax(0, 1fr);
+}
+.price-recipe > label { display: flex; gap: 8px; align-items: center; }
+.price-recipe select { min-width: 0; flex: 1; text-overflow: ellipsis; }
+.recipe-prices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); gap: 8px; }
+.recipe-prices input { display: block; margin-top: 3px; width: 100%; min-width: 0; }
+.recipe-row { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 6px; padding-block: 3px; }
+.recipe-row + .recipe-row { border-top: 1px solid var(--line); }
+.recipe-row span:not(:first-child) { text-align: right; }
+.price-recipe small, .recipe-row:first-of-type, .recipe-row.locked { color: var(--muted); font-size: .86rem; }
+.recipe-row:not(:first-of-type, .locked) span:nth-child(2) { color: var(--accent); }
 .market-fee {
   margin-bottom: 12px; padding: 8px 10px; border-radius: 6px; background: var(--panel);
   font-size: .94rem; overflow-wrap: anywhere;

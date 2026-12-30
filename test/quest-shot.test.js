@@ -157,13 +157,18 @@ test('含自动分类的六个截图分页均可无监听目录导入，停止�
     assert.equal(context.questShotStart(mode).active, true);
     if (mode === 'stash') context.stashShotOwner = sender;
     assert.equal((await context.importQuestShots(event)).failed, 0);
-    const { files } = context.questShotSnapshot();
-    assert.equal(files.length, mode === 'traders' ? 1 : 2);
+    const snapshot = context.questShotSnapshot();
+    const { files } = snapshot;
+    assert.equal(snapshot.mode, mode);
+    assert.equal(snapshot.limit, 0, `${mode} 应允许多张截图`);
+    assert.equal(files.length, sources.length, `${mode} 应保留全部同名截图`);
     assert.equal(new Set(files.map(file => file.name)).size, files.length);
+    assert.equal(new Set(files.map(file => file.token)).size, files.length);
     assert.ok(files.every(file => file.thumb.startsWith('data:image/jpeg')));
     if (mode === 'stash') await context.disposeScanCapture(context.detachQuestShot());
     else await context.questShotStop();
     assert.equal(fs.readdirSync(scratch).length, 0);
+    assert.deepEqual(sources.map(file => fs.readFileSync(file, 'utf8')), ['a', 'b']);
   }
   settings.screenshotsPath = path.dirname(sources[0]);
   for (const dispose of [false, true]) {

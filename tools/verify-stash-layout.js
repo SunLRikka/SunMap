@@ -33,6 +33,7 @@ async function run() {
   const woods = intro.objectives.find(o=>o.spots.length).spots[0].map;
   const vet = require('../data/quests-dump.json').tasks.find(t=>t.name==='兽医也是医');
   const profile = makeProfile('stash-layout-', {gameMode:'pve',goonAlert:false,gameInputSetupDone:true,autoUpdateCheck:false,carryReminder:false,
+    stashBalancesByMode:{pve:{rub:219634,eur:1856,usd:3819}},playerStatusByMode:{pve:{pmcLevel:1}},
     quests:{filtersRev:2,checkedOnly:true,byMode:{pve:{done:[intro.id],checked:[vet.id]}}}});
   let app;
   try {
@@ -53,6 +54,7 @@ async function run() {
     const sizes=await stash('({w:el(".stash-slot").offsetWidth,h:el(".stash-scroll").clientHeight,count:all(".stash-card").length,options:all(".stash-view option").length,ratio:outerWidth/screen.availWidth})');
     console.log('仓库布局', sizes);
     assert.ok(sizes.w>20 && sizes.h>90 && sizes.count===4 && sizes.options===2 && sizes.ratio>.95);
+    assert.equal(await stash('el(".stash-money").textContent'), '₽ 219 634　€ 1 856　$ 3 819');
     await ready('el(".stash-slot .thumb").naturalWidth===253 && el(".stash-slot .thumb").src.endsWith("-grid.webp")','未加载高清垃圾箱');
     assert.ok(await stash('!!el(".stash-slot.sell .stash-check.fir") && !!el(".stash-slot.sell .stash-sell")'));
     await stash('el("#fullscreen").click()');
@@ -61,7 +63,12 @@ async function run() {
     await ready('!document.fullscreenElement','仓库未离开全屏');
     await stash('el("#q").value="素材+任务";el("#q").dispatchEvent(new Event("input"))');
     assert.equal(await stash('all(".stash-card").length'),2);
-    await stash('el("#q").value="";el("#q").dispatchEvent(new Event("input"))');
+    await stash('el(".stash-slot.dim").click()');
+    assert.ok(await stash('!el("#q").value && !!el(".stash-card[aria-pressed=true]") && !!el("[data-restore]")'));
+    await stash('el("[data-restore]").click()');
+    assert.ok(await stash('el("#q").value==="素材+任务" && all(".stash-card").length===2'));
+    await stash('el("#q").value="盖革";el("#q").dispatchEvent(new Event("input"))');
+    assert.ok(await stash('el(".stash-slot").classList.contains("dim")'), '未覆盖筛选隐藏的外箱');
     const point=await stash('(()=>{const r=el(".stash-slot").getBoundingClientRect();return {x:r.left+16,y:r.top+16}})()');
     await cdp(target.webSocketDebuggerUrl,[1,2].flatMap(clickCount=>['mousePressed','mouseReleased'].map(type=>
       ['Input.dispatchMouseEvent',{type,...point,button:'left',clickCount}])));
@@ -69,12 +76,22 @@ async function run() {
     assert.ok(await stash('!!el(".stash-case .stash-slot .stash-check.task")'), '已接开锁任务没有金勾');
     await stash('el(".stash-case .stash-slot").click();el("[data-detail]").click()');
     assert.ok(await stash('el(".stash-details[open]").textContent.includes("第 11 行") && !el(".stash-info").textContent.includes("行")'));
+    assert.ok(await stash('el(".stash-details [data-door]")?.textContent.includes("塔科夫街区")'));
+    await stash('el("[data-inspect-item]").click()');
+    await ready('el(".game-inspect[open]")?.textContent.includes("X光检查室钥匙") && !!el(".game-inspect p")','未打开仓库原版详情');
+    await stash('el(".game-inspect button").click()');
     await stash('el("[data-spot]").click();window.bindTo=i=>{const b=el(".stash-bind");b.selectedIndex=i;b.dispatchEvent(new Event("change",{bubbles:true}))};bindTo(0)');
     await ready('el(".stash-bind")?.selectedIndex===0 && !el(".stash-slot.parent")','未解除关联');
     await stash('bindTo(1)');
     await ready('!!el(".stash-slot.parent")','手动关联未保存');
     await stash('el("[data-close-case]").click();el("[data-filter=sell]").click()');
     assert.ok(await stash('all(".stash-card").length>0 && all(".stash-card").every(c=>c.querySelector(".stash-sale"))'),'卖出筛选异常');
+    await stash('window.setSelect=(s,v)=>{const e=el(s);e.value=v;e.dispatchEvent(new Event("change",{bubbles:true}))};setSelect(".stash-depth","3");setSelect(".stash-price","unit");setSelect(".stash-trader","direct")');
+    assert.ok(await stash('el(".stash-section").open && el(".stash-price").value==="unit" && el(".stash-sale").textContent.includes("卖给")'));
+    await stash('el(".stash-card").dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true}))');
+    assert.ok(await stash('el(".stash-details[open]").textContent.includes("回收")'));
+    await stash('el(".stash-details").close()');
+    console.log('PASS 货币顺序、临时定位与恢复、原版详情、商人筛选和右键估价');
     await stash('el(".stash-card").click();el("[data-keep]").click()');
     await ready('el("[data-filter=custom]").textContent.includes("1") && !el(".stash-sale")','自定义保留未从可卖移除');
     assert.equal(await stash('!!el("[data-keep]")'),false,'筛选后残留了已隐藏物品的操作栏');

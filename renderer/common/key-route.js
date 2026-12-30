@@ -4,8 +4,8 @@ import { isRoutePoint } from './route-planner-contract.js';
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 // 同一把钥匙可能开多扇门。优先用任务点已校对的入口，其次只采用唯一的同图门锁。
-function doorFor(plan, tasks, locks) {
-  if (plan.keyPickup) return plan.keyPickup.door;
+export function doorFor(plan, tasks, locks) {
+  if (plan.keyPickup?.door) return plan.keyPickup.door;
   const related = tasks.filter(t => plan.objectiveIds.includes(t.objectiveId));
   const entrance = related.map(t => t.entrancePoint).find(p =>
     isRoutePoint(p) && plan.ids.includes(p.keyId) && p.source === 'auto-lock');

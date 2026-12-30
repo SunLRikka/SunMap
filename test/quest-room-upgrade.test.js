@@ -8,6 +8,30 @@ const {sharingState}=require('../server/protocol');
 const {roomQuestRenderSignature}=require('../renderer/common/quest-render-state');
 const {attachTaskDeltas,aligned,checkAtlasSectors,routeTarget,offsetKey}=require('../renderer/common/atlas-offset');
 
+test('急诊室的故事跨图预览八处，燃油危机按两区分别选择，完成一区只推荐另一区', () => {
+  const {candidateGroups} = require('../renderer/common/quest-guide-points');
+  const {questObjectiveModel} = require('../renderer/common/phase6-map-ui');
+  const {tasks} = require('../src/quests-data').load(require.resolve('../data/quests-dump.json'));
+  const city = tasks.find(t=>t.name==='急诊室的故事');
+  const fuel = tasks.find(t=>t.name==='燃油危机');
+  const model = questObjectiveModel(fuel, 'other');
+  const {initial, groups} = candidateGroups(model, 'other', new Set([fuel.objectives[0].id]));
+  assert.deepEqual(groups.map(g=>g.points.length), [2,2]);
+  assert.deepEqual(groups.map(g=>g.label), ['发电站周边 · 任选一处','北部区域 · 任选一处']);
+  assert.equal(initial.entry.objective.id,fuel.objectives[1].id);
+  const other = candidateGroups(questObjectiveModel(city, 'other'),'other');
+  assert.equal(other.initial.points.length,8);
+  assert.equal(other.initial.map,city.objectives[0].spots[0].map);
+  const missing = [];
+  for (const task of tasks) for (const entry of questObjectiveModel(task, null).entries) {
+    for (const map of entry.maps) {
+      const points = entry.points.filter(r => r.point.map === map);
+      if (points.length > 1 && !candidatePoints(entry, map).length) missing.push([task.name, entry.index]);
+    }
+  }
+  assert.deepEqual(missing, []);
+});
+
 test('候选点限定同目标、同图、同一件物品，原始编号不变，判定区独立',()=>{
   const spots=[{map:'a',x:1,z:2},{map:'b',x:2,z:1},{map:'a',x:3,z:1}];
   const o={type:'findQuestItem',id:'obj',count:1,item:'item',spots,zones:[{map:'a'}]};

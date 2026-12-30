@@ -13,8 +13,13 @@ async function verifyMapLayout(ev, ready, port) {
     el('#btn-settings').click();el('[data-settings-page=map]').click()`);
   assert.deepEqual(await ev(`['route-inspect','route-inactive','bigmap-hotkey','carry-position'].map(id=>el('#set-'+id).value)`),
     ['Shift+F8','F10','Shift+F10','top']);
-  await ev(`window.setCarry=value=>{const field=el('#set-carry-position');field.value=value;field.dispatchEvent(new Event('input',{bubbles:true}))};
-    el('#set-raid-immersive').click();setCarry('raid');el('#settings-close').click()`);
+  assert.ok(await ev("el('#set-carry-raid-position').value==='hide' && !carryNode.getClientRects().length"), '局内默认应隐藏');
+  await ev(`window.setCarry=value=>{const field=el('#set-carry-raid-position');field.value=value;field.dispatchEvent(new Event('input',{bubbles:true}))};
+    el('#set-raid-immersive').click();setCarry('corner');el('#settings-close').click()`);
+  await ready("carryNode.dataset.placement==='corner' && carryNode.classList.contains('folded') && carryNode.offsetHeight>0", '局内未收至左下角');
+  await ev("el('#qcarry-head').click()");
+  await ready("!carryNode.classList.contains('folded') && !!tile().offsetHeight", '左下角不能临时展开');
+  await ev("api.setConfig({carryRaidPosition:'top'})");
   await ready(`el('#quest-panel').inert && el('#legend-panel').inert && el('#map-root > #quest-carry')===carryNode &&
     !!tile()?.querySelector('.carry-caption')?.getClientRects().length`, '沉浸模式或清单位置没有即时生效');
   assert.ok(await ev(`(() => {const r=carryNode.getBoundingClientRect();return all('#quest-carry').length===1 &&
@@ -39,6 +44,7 @@ async function verifyMapLayout(ev, ready, port) {
     } finally { stock.remove(); carryNode.style.width=oldWidth; }
   })()`);
   assert.ok(clearArt, '正常和窄窗下名称、数量、队号、库存都应避开原图');
+  assert.ok(await ev("el('#qcarry-expand').hidden && el('#qcarry-body').scrollHeight<=el('#qcarry-body').clientHeight+1"),'顶部未完整展开');
   await ev("el('#quest-edge').click();api.setConfig({carryPosition:'top'})");
   await ready("!el('#quest-panel').inert && el('#map-root > #quest-carry')===carryNode", '临时打开侧栏失效');
   await ev("api.bigmapToggle()");
@@ -83,8 +89,69 @@ async function verifyMapLayout(ev, ready, port) {
   console.log('PASS 全屏拖图、沉浸模式、临时展开、顶部清单、恢复侧栏和快捷键回填');
 }
 
+async function verifyCustomsSupply(base) {
+  const dump = require('../data/quests-dump.json');
+  const checked = ['水瓶座行动', '化学品 - 1', '金色失物', '愿者上钩', '急先锋', '向导'].map(name => dump.tasks.find(t => t.name === name).id);
+  const item = name => Object.keys(dump.items).find(id => (dump.items[id].name || dump.items[id]) === name);
+  const map = require('../data/maps-dump.json').maps.find(m => m.detail.key === 'customs').detail.id;
+  const profile = makeProfile('carry-supply-', {
+    gameMode:'pve', gameInputSetupDone:true, gameImeGuard:false, autoUpdateCheck:false,
+    goonAlert:false, minimizeToTray:false, carryReminder:false, autoShowMap:false,
+    quests:{ carryOpen:true, checkedOnly:true, byMode:{ pve:{ checked } } },
+  });
+  let app;
+  try {
+    require('../src/quest-inventory').createQuestInventoryStore(profile.userData).setCounts({ mode:'pve',
+      rows:[{ itemId:item('Zibbo打火机'), total:2, fir:1, expected:0 },
+        { itemId:item('宿舍220房间钥匙'), total:2, fir:1, expected:0 }] });
+    const result = await launchReady({ port:await nextFreePort(base), userData:profile.userData,
+      args:['--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'],
+      logFile:profile.path('electron.log'), match:t => t.url === 'app://renderer/map.html' });
+    app = result.app;
+    const ev = expr => evaluate(result.target.webSocketDebuggerUrl, expr);
+    const ready = async expr => assert.ok(await waitFor(() => ev(expr),12000),expr);
+    await ready('window.__quest?.dump && !!window.__view');
+    await ev(`window.el=s=>document.querySelector(s);
+      window.tile=name=>el('#qcarry-body .qcarry-chip[aria-label*="'+name+'"]');
+      api.gotoMap({id:${JSON.stringify(map)}})`);
+    await ready(`__view.detail?.key==='customs' && tile('206')?.innerText.includes('双层宿舍楼') &&
+      tile('220')?.innerText.includes('三层宿舍楼') && tile('拖车停车场')?.innerText.includes('工棚钥匙')`);
+    const card = item('TerraGroup实验室访问钥匙卡');
+    const prices = await ev(`api.carrySupply('pve', ['${card}']).then(data=>data['${card}'].offers)`);
+    assert.ok(prices.some(s => s.includes('大妈') && s.includes('₽')), '实验室白卡缺少大妈报价');
+    assert.ok(prices.some(s => s.includes('兑换 ×2') && s.includes('×35') && s.includes('按比例折算')), '白卡按整批核对 GP');
+    await ev(`window.oldKey=tile('220'); window.stockLabel=()=>oldKey.parentElement.querySelector('.carry-stash')?.title;
+      api.questInventoryAdjust({mode:'pve',itemId:'${item('宿舍220房间钥匙')}',delta:1,basis:'nonFir'})`);
+    await ready("stockLabel()?.includes('仓库 3')");
+    assert.ok(await ev("oldKey===tile('220') && oldKey.parentElement.querySelectorAll('.carry-stash').length===1"),
+      '库存变化只更新可拿数量，不能重建原格或叠加按钮');
+    await ev(`window.oldTile=tile('206'); window.oldGroup=oldTile.closest('.qcarry-row');
+      el('.quest-row[data-task-id="${checked[5]}"] .quest-task-skip').click()`);
+    await ready('__quest.hiddenObjectives.size > 0');
+    assert.ok(await ev("oldGroup === tile('206').closest('.qcarry-row')"), '无关任务暂停不应重建清单');
+    await ev(`window.oldSize=document.querySelectorAll('.qcarry-chip').length;
+      el('.quest-row[data-task-id="${checked[4]}"] .quest-task-skip').click()`);
+    await ready("document.querySelectorAll('.qcarry-chip').length < oldSize");
+    assert.ok(await ev("oldTile === tile('206')"), '其它物品变化不应换掉钥匙节点');
+    await ready("!!tile('Zibbo')?.parentElement.querySelector('.carry-stash')");
+    assert.ok(await ev(`(() => {
+      const row=tile('Zibbo').parentElement;
+      const center = sel => { const r=row.querySelector(sel).getBoundingClientRect(); return r.top + r.height / 2; };
+      return Math.abs(center('.carry-stash')-center('.carry-meta b'))<3;
+    })()`), '需求和可拿数量应在同一行');
+    await ev(`tile('206').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
+      el('.carry-pop .carry-lock').click()`);
+    await ready(`__view.libraryKey?.keyId==='${item('宿舍206房间钥匙')}' && !!el('.quest-row[data-task-id="${checked[0]}"] .quest-detail')`);
+    console.log('PASS 宿舍楼栋、白卡报价、无关暂停保留节点、库存对齐和开锁定位');
+  } finally {
+    if (app?.alive) { app.kill(); await sleep(1000); }
+    profile.cleanup();
+  }
+}
+
 async function run() {
   const base = Number(process.argv.find(a => a.startsWith('--port='))?.split('=')[1] || 9478);
+  await verifyCustomsSupply(base);
   const tasks = require('../data/quests-dump.json').tasks;
   const ids = ['兽医也是医', '芭蕾舞者'].map(name => tasks.find(t => t.name === name).id);
   const profile = makeProfile('carry-route-', {
@@ -233,7 +300,7 @@ async function run() {
         await ev("stage3().querySelector('.quest-ignore-btn').click()");
         await ready(`api.getConfig().then(c=>c.quests.byMode.pve.ignored.includes('${stageId}') && !c.quests.byMode.pve.done.includes('${stageId}'))`, '三转任务未按 ID 保存不想做');
         await ev(`window.outsidePanels=[el('#quest-panel').inert,el('#legend-panel').inert];
-          api.setConfig({raidImmersive:true,carryPosition:'raid'})`);
+          api.setConfig({raidImmersive:true,carryPosition:'sidebar',carryRaidPosition:'top'})`);
         await ready("el('#quest-panel').inert && el('#legend-panel').inert && !!el('#map-root > #quest-carry')", '未进入局内布局');
         const endStamp = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0,23).replace('T',' ');
         fs.appendFileSync(path.join(dir, session + ' application_000.log'), endStamp + '|1.1.5.1.47473|Info|application|MainMenuShown\n');

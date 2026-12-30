@@ -76,7 +76,7 @@ const { detectStashRegions, detectStashSlots, detectFoundInRaid } = require('./s
 // The rarity tint in the empty label corner is independent of the object art.
 // Use only a dominant tint and leave contradictory colors unresolved.
 function slotBackground(image, slot, cell) {
-  const votes = { blue: 0, green: 0, red: 0, black: 0 };
+  const votes = { blue: 0, green: 0, red: 0, black: 0, violet: 0 };
   let total = 0;
   for (let y = slot.y + Math.round(cell * .045); y < slot.y + cell * .18; y++) {
     for (let x = slot.x + Math.round(cell * .045); x < slot.x + cell * .27; x++) {
@@ -87,6 +87,7 @@ function slotBackground(image, slot, cell) {
       if (g - r >= 7 && g - r <= 17 && b - g >= 2 && b - g <= 20) votes.blue++;
       if (g - r >= 4 && g - r <= 14 && g - b >= 8 && g - b <= 19) votes.green++;
       if (r - g >= 15 && r - g <= 30 && g - b >= 0 && g - b <= 10) votes.red++;
+      if (b - g >= 10 && r - g >= 5 && b >= r) votes.violet++;
       if (Math.max(r, g, b) - Math.min(r, g, b) <= 4) votes.black++;
     }
   }
@@ -146,13 +147,17 @@ async function resolveSlotItem(image, slot, cell, fits, loadItemIcon, readStack)
     const plain = fits.filter(item => item.bg === 'default');
     if (plain.length === 1) return plain[0];
   }
-  if (fits.every(item => ['blue', 'green', 'red', 'black'].includes(item.bg))
+  // 两种折叠车钥匙的模型和 40 次耐久完全相同，旧版为紫底，流通版为蓝底。
+  if (fits.every(item => ['blue', 'green', 'red', 'black', 'violet'].includes(item.bg))
     && new Set(fits.map(item => item.bg)).size === fits.length) {
     const bg = slotBackground(image, slot, cell);
     const colored = fits.find(item => item.bg === bg);
     if (colored) return colored;
   }
-  const visual = beefCan(image, slot, fits) || await matchStashItemIcon(image, slot, fits, loadItemIcon);
+  // 斜纹遮罩下半面巾与原图相关度会降到 0.56；降低门槛时同步拉大与次选的差距。
+  const masked = fits.every(item => item.short === '半面巾');
+  const visual = beefCan(image, slot, fits) || await matchStashItemIcon(image, slot, fits, loadItemIcon,
+    masked ? .54 : undefined, masked ? .25 : undefined);
   if (visual) return visual;
   const stacks = fits.filter(needsStackQuantity);
   if (stacks.length && stacks.length < fits.length && await readStack() > 1) {
@@ -178,7 +183,7 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
   for (const region of regions) {
     if (region.kind === 'container') {
       const header = await readContainerTag(image, region, region.cell, itemsFor, ocrBox);
-      if (header) Object.assign(region, { tag: header.tag, containerId: header.containerId });
+      if (header) Object.assign(region, { tag: header.tag, containerId: header.containerId, containerIds: header.containerIds });
     }
     for (const slot of detectStashSlots(image, region, { taggedContainers: true })) {
       const tagged = region.kind === 'stash' && await readContainerTag(image, slot, region.cell, itemsFor, ocrBox);
@@ -213,6 +218,7 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
       }
       if (!text) { if (slot.cols === 1 && slot.rows === 1) unidentified.push({ ...slot, cell: region.cell }); continue; }
       let candidates = itemsFor(text), count = 1, explicitCount = false;
+      if (tagged) candidates = candidates.filter(i => tagged.containerIds.includes(i.id));
       if (!candidates.length) {
         const suffix = text.match(/^(.+?)\s*[×xX]\s*(\d{1,6})$/u);
         if (suffix) { candidates = itemsFor(suffix[1]); count = Number(suffix[2]); explicitCount = true; }

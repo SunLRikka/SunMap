@@ -753,6 +753,24 @@ test('地图任务点依图例显示共同参与人的队号，隐藏或重连�
   assert.ok(view.questMarkLayer.querySelector('.quest-dot'));
 });
 
+test('已完成目标仅在定位时临时显示对应区域与图例，不改存储的开关', async t => {
+  const { view, flush } = await fixture(t);
+  const zone = {x:0, z:1, bottom:-1, top:1};
+  view.setMarkerToggles({'quest:mine':false,'quest:zone':false,'quest:spot':false});
+  view.setQuestFocus(zone, {id:'q', label:'已完成', mine:true, zones:[zone], spots:[]});
+  flush();
+  assert.equal(view.groupVisible('quest:zone'),true);
+  assert.equal(view.groupVisible('quest:spot'),false);
+  assert.equal(view.markerToggles['quest:zone'],false);
+  assert.equal(view.markersOfGroup('quest:zone').length,1);
+  assert.ok(view.questMarkLayer.querySelector('.quest-dot'));
+  view.clearQuestFocus();
+  flush();
+  assert.equal(view.groupVisible('quest:zone'),false);
+  assert.equal(view.markersOfGroup('quest:zone').length,0);
+  assert.ok(!view.questMarkLayer.querySelector('.quest-dot'));
+});
+
 test('点击任务点切到目标层并居中，异层任务框和刷点随手动楼层切换淡显', async t => {
   const { view, flush } = await fixture(t);
   // fixture 使用空白底图，补入真实 SVG 才有的可选层。

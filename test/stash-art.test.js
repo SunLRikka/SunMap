@@ -39,9 +39,9 @@ test('格子拒绝外部地址、路径穿越和 HTML 注入，只有小图或�
   }
 });
 
-async function mount(slot, complete = false, naturalWidth = 0, naturalHeight = 0) {
+async function mount(slot, complete = false, naturalWidth = 0, naturalHeight = 0, source = item) {
   const { stashArtHtml, wireStashArt } = await art;
-  const html = stashArtHtml(item, slot);
+  const html = stashArtHtml(source, slot);
   const attr = name => html.match(new RegExp(' ' + name + '="([^"]+)"'))?.[1];
   const img = Object.assign(new EventTarget(), {
     src: attr('src'), naturalWidth, naturalHeight, complete,
@@ -78,5 +78,29 @@ test('按真实图片方向适配横竖格子，方形图片或方格不转', as
     Object.assign(img, { naturalWidth: iw, naturalHeight: ih });
     img.dispatchEvent(new Event('load'));
     assert.equal(img.classList.rotated, rotated);
+  }
+});
+
+test('项目 S2 横幅上的卷筒实际为竖向，横放才转；其他同尺寸图片沿用通常方向', async () => {
+  const docs = require('../data/economy-dump.json').items;
+  const project = docs.find(i=>i.short==='项目 S2');
+  const technical = docs.find(i=>i.short==='技术 S2');
+  const portrait = await mount({w:1,h:2},true,512,350,project);
+  assert.equal(portrait.classList['stash-roll'],true);
+  assert.equal(portrait.classList.rotated,false);
+  assert.equal((await mount({w:2,h:1},true,512,350,project)).classList.rotated,true);
+  assert.equal((await mount({w:1,h:2},true,512,350,technical)).classList['stash-roll'],false);
+  assert.equal((await mount({w:1,h:2},true,64,127,project)).classList['stash-roll'],false);
+  assert.equal((await mount(undefined,true,512,350,project)).classList['stash-roll'],false);
+});
+
+test('长语言角标缩小并保留完整悬停文字，切回短名恢复字号', async () => {
+  const {applyItemCaption} = await import('../renderer/common/item-presentation.js');
+  const el = {classList:{contains:()=>false,toggle(name,enabled){this[name]=enabled;}}};
+  for (const label of ['Technical S2','Ибупрофен','技术 S2']) {
+    applyItemCaption(el,label);
+    assert.equal(el.textContent,label);
+    assert.equal(el.title,label);
+    assert.equal(el.classList['long-caption'],label!=='技术 S2');
   }
 });

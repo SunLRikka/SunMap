@@ -40,7 +40,7 @@ function createPriceInsights({workerPath, fileFor, onError = () => {}, idleMs = 
     // 读完最后一条答复后允许进程正常退出。
     if (!state.pending.size) worker.unref();
   }
-  async function query({itemId,mode,community = true,intelligence = 0} = {}) {
+  async function query({itemId,mode,community = true,intelligence = 0,management = 0,access} = {}) {
     if (!['regular','pve','pvps'].includes(mode) || typeof itemId !== 'string' || !/^[\w-]{1,80}$/.test(itemId)) return null;
     clearTimeout(timer);
     timer = setTimeout(reset,idleMs);
@@ -56,7 +56,7 @@ function createPriceInsights({workerPath, fileFor, onError = () => {}, idleMs = 
       const id = ++nextId;
       state.pending.set(id,resolve);
       state.worker.ref();
-      try { state.worker.postMessage({id,mode,itemId,community,intelligence}); }
+      try { state.worker.postMessage({id,mode,itemId,community,intelligence,management,access}); }
       catch (e) { fail(state,e); }
     });
   }

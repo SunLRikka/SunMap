@@ -1,0 +1,53 @@
+'use strict';
+// 只读取安装包的公开静态目录。物品 ID 以当前快照为准，避免混入废弃模板和个人档案。
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.resolve(__dirname, '..');
+const db = path.resolve(process.argv[2] || path.join(root, '../SPT/SPT_Runtime/SPT_Data/database'));
+const read = file => JSON.parse(fs.readFileSync(path.join(db, file), 'utf8'));
+const { items } = require('../data/economy-dump.json');
+const out = path.join(root, 'data/item-labels');
+fs.mkdirSync(out, { recursive: true });
+const write = (file, value) => fs.writeFileSync(file, JSON.stringify(value) + '\n');
+const ch = read('locales/global/ch.json');
+const globals = read('globals.json').config;
+const byItem = lookup => Object.fromEntries(items.map(item => [item.id,lookup(item)]).filter(([,v]) => v));
+// 从已知名词提取楼名，避免只拿到「东楼」而丢失兵营或疗养院，也不按房间号猜楼。
+const places = [
+  /[双两三二]层宿舍楼|疗养院[东西]楼|大型红色仓库|集装箱宿舍|拖车停车场|加油站|军事基地检查站|水电站|疗养院|变电站|检查哨站/,
+  /兵营[东西南北]楼|东部营房|外围安保人员宿舍|教学楼|后勤与维修中心|地下仓库|地下指挥中心|防空地堡|雷达站|军医院|军用车辆与装备检修中心|空域管理中心/,
+  /OLI|KIBA|Goshan|IDEA|EMERCOM|LexOs车行|Concordia|Zmeevsky \d+|Primorsky \d+(?:-\d+)?|Aspect|Chekannaya \d+|Unity Credit/i,
+  /城市金融机构|房屋管理处|\d+号儿童综合诊所|第\d+中学|TerraGroup主大楼|不动产管理处|污水处理厂|诊所|海关办公区/,
+];
+const buildings = byItem(({ id, types, name }) => {
+  if (!types.includes('keys')) return;
+  const text = (ch[id+' Description'] || '').split(/[，。]|附近|的桥旁边/)[0] + ' ' + name;
+  if (/附近|的桥旁边/.test(ch[id+' Description'])) return;
+  for (const pattern of places) {
+    const match = text.match(pattern);
+    if (match) return match[0];
+  }
+});
+write(path.join(out, 'buildings.json'), buildings);
+const desc = byItem(({id}) => ch[id+' Description']?.trim());
+write(path.join(out, 'description.json'), desc);
+const locales = { ch:'简体中文',en:'English',ru:'Русский',jp:'日本語',kr:'한국어',fr:'Français',ge:'Deutsch',
+  es:'Español',it:'Italiano',pl:'Polski',po:'Português',cz:'Čeština',hu:'Magyar',sk:'Slovenčina',ro:'Română',
+  th:'ไทย',vi:'Tiếng Việt',tu:'Türkçe','es-mx':'Español (México)',in:'Bahasa Indonesia' };
+const languages = {};
+for (const [lang, label] of Object.entries(locales)) {
+  const dict = read('locales/global/'+lang+'.json');
+  const entries = byItem(({id,short,shortEn}) => lang === 'ch' ? short : lang === 'en' ? shortEn : dict[id+' ShortName']?.trim());
+  if (Object.keys(entries).length < 1000) continue;
+  languages[lang] = label;
+  write(path.join(out, lang+'.json'), entries);
+}
+const skills = Object.fromEntries(Object.keys(globals.SkillsSettings).filter(key => ch[key] && !/^(Bot|WeaponSkill)/.test(key))
+  .map(key => [key, ch[key]]));
+Object.assign(skills, { TroubleShooting:'故障排除', Lockpicking:'开锁' });
+const levels = globals.exp.level.exp_table.map(x => x.exp);
+fs.writeFileSync(path.join(root,'renderer/common/progress-data.js'), '// 由 tools/export-item-labels.js 从 SPT 静态数据导出。\n' +
+  '(() => {\n  const data = '+ JSON.stringify({skills,levels,languages},null,2) + ';\n' +
+  "  if (typeof module !== 'undefined' && module.exports) module.exports = data;\n  else globalThis.SunMapProgress = data;\n})();\n");
+console.log({ descriptions:Object.keys(desc).length, buildings:Object.keys(buildings).length,
+  languages:Object.keys(languages).length, skills:Object.keys(skills).length });

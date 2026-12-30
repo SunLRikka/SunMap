@@ -1,3 +1,5 @@
+import { setupItemPresentation } from './common/item-presentation.js';
+setupItemPresentation();
 import { wikiButtonsHtml } from './common/wiki-links.js';
 import { bindReferenceViewer } from './common/phase6-map-ui.js';
 import { bossCostume } from './common/boss-costume.js';
@@ -33,7 +35,7 @@ import './common/trader-level.js';
 import { mountPlayerStatusEditor } from './common/player-status-editor.js';
 import './common/flea-market.js';
 import { priceAnalysis, chartHtml, comparisonRows } from './common/price-analysis.js';
-import { priceReasonHtml } from './common/price-reason.js';
+import { priceReasonHtml, bindRecipeTrial } from './common/price-reason.js';
 import { createLedger } from './common/market-insights-ui.js';
 import './common/field-contract.js';
 const { blockedOnFlea, fleaBuyLevel, fleaQuote, snapshotOffer, listingOutcome, bestFleaListing } = globalThis.AquaFleaMarket;
@@ -638,7 +640,8 @@ async function updatePriceReason() {
     const result = await api.priceInsight({ mode, itemId });
     // 键盘连选、切模式、刷新快照以及关闭后重开说明，都可能先于上一条请求返回。
     if (seq !== priceReasonSeq || !host.isConnected || mode !== state.mode || economy !== state.data.economy) return;
-    host.innerHTML = priceReasonHtml(result, escapeHtml);
+    host.innerHTML = priceReasonHtml(result, escapeHtml, true);
+    if (result?.report?.routes?.length) bindRecipeTrial(host, result.report.routes, escapeHtml);
   } catch (error) {
     console.warn('[资料库] 价格说明不可用', error);
   }
@@ -686,15 +689,17 @@ function feeLossLabel(outcome) {
 
 function feeCalculatorHtml(base, last) {
   const level = intelligenceLevel();
-  const current = listingOutcome(base, last, level);
+  const management = state.playerContexts.get(state.mode)?.playerStatus?.skills?.HideoutManagement?.level || 0;
+  const discount = level >= 3 ? +(management*.3).toFixed(2) : 0;
+  const current = listingOutcome(base, last, level, discount/100);
   const loss = '<span class="fee-loss">' + feeLossLabel(current) + '</span>';
   return '<details class="market-fee" data-base="' + base + '" data-level="' + level + '">' +
     '<summary>手续费试算' + loss + '</summary><div class="fee-inputs">' +
     '<label>单件挂价（₽）<input data-fee-price type="number" min="1" step="1" required placeholder="输入挂价" value="' +
     (current?.price ?? '') + '"></label>' +
-    '<label>额外减免（%）<input data-fee-discount type="number" min="0" max="95" step="any" value="0"></label></div>' +
+    '<label>额外减免（%）<input data-fee-discount type="number" min="0" max="95" step="any" value="' + discount + '"></label></div>' +
     '<div class="detail-note">情报中心 ' + level + ' 级' + (level >= 3 ? '，已减免 30%' : '，未减免') +
-    '。藏身处管理技能减免请手填，合计最高 95%。</div>' +
+    '。藏身处管理加成按已录等级估算，可手动调整，合计最高 95%。</div>' +
     '<div data-fee-result role="status"></div><button type="button" data-fee-best>填入净到手最高的挂价</button>' +
     '<div class="detail-note">按单件成交计算，最高净到手仅考虑手续费，不保证能卖出。</div></details>';
 }
@@ -1156,6 +1161,7 @@ function showItemDetail(id) {
     '<div><div class="detail-name">' + escapeHtml(it.name) + '</div>' +
     '<div class="detail-sub">' + escapeHtml(it.short || '') + (it.nameEn ? ' · ' + escapeHtml(it.nameEn) : '') + '</div>' +
     '</div>' + (it.storyOnly ? '' : copyNameButton(it.name, it.short)) + '</div>';
+  if (!it.storyOnly) html += '<button type="button" class="inspect-item-btn" data-inspect-item="' + escapeHtml(id) + '">查看原版详情</button>';
   html += storyDetails(id);
   if (it.storyOnly) {
     showDetail(html + '<div class="detail-note">剧情道具，暂无交易和占格数据。</div><div class="detail-actions">' +
@@ -2260,7 +2266,7 @@ let stashAssetsOpen = false;
 function stashAssetsHtml() {
   const rows = state.collection.stashRows || [];
   const balance = state.collection.stashBalances;
-  const fields = [['rub', '卢布 ₽'], ['usd', '美元 $'], ['eur', '欧元 €']];
+  const fields = [['rub', '卢布 ₽'], ['eur', '欧元 €'], ['usd', '美元 $']];
   return '<details class="library-stash-assets"' + (stashAssetsOpen ? ' open' : '') + '><summary>仓库总资产 · 物资估值 ' +
     rub(rows.reduce((total, row) => total + row.subtotal, 0)) + ' · ' +
     (balance ? fields.map(([key, label]) => label + ' ' + num(balance[key])).join(' / ') : '暂无货币余额快照') +

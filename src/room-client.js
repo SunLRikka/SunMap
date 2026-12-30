@@ -287,8 +287,11 @@ class RoomClient {
     //   于是开关打开却一直不连（GUI 里走"加入房间"按钮能兜住，走"保存"就哑了）。
     const wasEnabled = !!(prev && prev.enabled);
     const changed = !prev || !sameTarget(prev, next) || !wasEnabled;
-    if (!changed && (prev.sharePos !== next.sharePos || prev.shareQuests !== next.shareQuests || prev.privateQuests !== next.privateQuests))
+    if (!changed && (prev.sharePos !== next.sharePos || prev.shareQuests !== next.shareQuests || prev.privateQuests !== next.privateQuests)) {
       this.sendSharing();
+      this.flushRaidContext();
+      this.emit();
+    }
     if (!changed && !prev?.shareQuests && next.shareQuests) this.flushQuests();
     if (changed) {
       this.fatal = null; // 重新开启时清掉上一次的致命错误（房间满/版本不符），给用户一次重试机会
@@ -524,6 +527,7 @@ class RoomClient {
     if (this.state.status !== 'online' || !this.state.caps.includes('raid-context')) return false;
     const { extracts, memberColor } = this.myRaidContext;
     const msg = { t: 'raid-context', extracts: this.myMap ? extracts ?? null : null, memberColor: memberColor ?? null };
+    if (this.state.caps.includes('member-mark')) msg.memberMark = this.cfg?.shareQuests ? this.myRaidContext.memberMark ?? null : null;
     const key = JSON.stringify(msg);
     if (key === this.lastRaidContextSent || !this.send(msg)) return false;
     this.lastRaidContextSent = key;
@@ -619,9 +623,11 @@ class RoomClient {
   }
 
   snapshot() {
+    const self = this.state.self && copyRaidContext({ ...this.state.self, ...this.myRaidContext });
+    if (self && (!this.cfg?.shareQuests || !this.state.caps.includes('member-mark'))) delete self.memberMark;
     return {
       ...this.state,
-      self: this.state.self && copyRaidContext({ ...this.state.self, ...this.myRaidContext }),
+      self,
       peers: this.state.peers.map((p) => {
         const { extractsAt, ...peer } = p;
         return copyRaidContext(peer);
@@ -1006,11 +1012,13 @@ function patchRaidContext(target, patch, at) {
   }
   if (patch.memberColor === null) delete next.memberColor;
   else if (patch.memberColor !== undefined) next.memberColor = patch.memberColor;
+  if (patch.memberMark === null) delete next.memberMark;
+  else if (patch.memberMark !== undefined) next.memberMark = patch.memberMark;
   return next;
 }
 
 function sameRaidContext(a, b) {
-  return a.memberColor === b.memberColor && JSON.stringify(a.extracts) === JSON.stringify(b.extracts);
+  return a.memberColor === b.memberColor && a.memberMark === b.memberMark && JSON.stringify(a.extracts) === JSON.stringify(b.extracts);
 }
 
 function copyRaidContext(snapshot) {

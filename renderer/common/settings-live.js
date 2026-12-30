@@ -102,6 +102,7 @@ export const LIVE_FIELDS = [
   { sel: '#set-game-ime-raid-only', path: 'gameImeRaidOnly', kind: 'bool' },
   { sel: '#set-auto-delete', path: 'autoDeleteScreenshots', kind: 'bool' },
   { sel: '#set-operations', path: 'showOperations', kind: 'bool' },
+  { sel: '#set-quest-optional', path: 'quests.showOptional', kind: 'bool' },
   { sel: '#set-track-story', path: 'trackStoryQuests', kind: 'bool' },
   { sel: '#set-shot-reset', path: 'resetAutoShot', kind: 'bool' },
   { sel: '#set-health-position', path: 'healthPosition', kind: 'str' },
@@ -189,6 +190,8 @@ export const LIVE_FIELDS = [
   // 实测按下到"地图可用" 371ms → 12ms，代价约 +200MB 渲染进程内存。
   { sel: '#set-raid-immersive', path: 'raidImmersive', kind: 'bool' },
   { sel: '#set-carry-position', path: 'carryPosition', kind: 'str', fallback: 'top' },
+  { sel: '#set-carry-raid-position', path: 'carryRaidPosition', kind: 'str', fallback: 'hide' },
+  { sel: '#set-member-mark', path: 'memberMark', kind: 'str' },
   { sel: '#set-bigmap-resident', path: 'bigmapResident', kind: 'bool' },
   { sel: '#set-mini-size', path: 'miniSize', kind: 'int', min: 180, max: 560, fallback: 300 },
   { sel: '#set-mini-shape', path: 'miniShape', kind: 'str' },

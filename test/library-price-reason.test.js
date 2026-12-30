@@ -34,6 +34,81 @@ test('物品和账本共用简短说明，展开后提供区间、用途、日�
   assert.doesNotMatch(render({ summary: '只有用途' }), /details|summary/);
 });
 
+const fuel = { title:'俄商 II · 兑换金属燃料桶', input:'伏特加', output:'金属燃料桶', count:6, units:1, rest:0,
+  price:39000, marketPrice:280000, vendor:{ source:'耶格直购', price:238944 }, condition:'俄商 2 级', note:'发电机燃料' };
+
+function trialHost() {
+  const field = () => ({ selectedIndex:0, value:'', validity:{badInput:false},
+    get valueAsNumber() { return this.value ? Number(this.value) : NaN; },
+    addEventListener(type, fn) { this[type] = fn; } });
+  const fields = { price:field(), market:field(), route:field(), desc:{}, result:{} };
+  const box = { querySelector:sel => fields[sel.match(/data-recipe-(\w+)/)[1]] };
+  return { ...fields, querySelector:sel => sel === '.price-recipe' && box };
+}
+
+test('用途试算只出现在物品详情，保留综合报告，区间依据、用途和报价来源均转义', async () => {
+  const { priceReasonHtml, bindRecipeTrial } = await import('../renderer/common/price-reason.js');
+  const routes = [{...fuel, title:'<img> & 换桶', vendor:{...fuel.vendor, source:'<script>'}}, fuel];
+  const report = { headline:'理论区间', budget:'价格依据', rangeNote:'<门槛>', demand:'消耗', sale:'卖出建议', routes };
+  const data = { summary:'行情', report };
+  assert.doesNotMatch(priceReasonHtml(data, escapeHtml), /price-recipe/);
+  const html = priceReasonHtml(data, escapeHtml, true);
+  assert.match(html, /理论区间.*价格依据.*&lt;门槛&gt;.*消耗.*卖出建议.*用途试算/);
+  assert.match(html, /&lt;img&gt; &amp; 换桶/);
+  assert.doesNotMatch(html, /<img>|<门槛>/);
+  assert.equal(html.match(/<option /g).length, 2);
+  assert.equal(html.match(/data-recipe-result/g).length, 1);
+  const host = trialHost();
+  bindRecipeTrial(host, routes, escapeHtml);
+  assert.match(host.result.innerHTML, /&lt;script&gt;/);
+  assert.doesNotMatch(host.result.innerHTML, /<script>/);
+  assert.doesNotMatch(priceReasonHtml({...data, report:{...report,routes:[]}},escapeHtml,true), /price-recipe/);
+});
+
+test('伏特加 6 换 1 同时比较耶格与跳蚤，改两种单价只影响当次试算', async () => {
+  const { bindRecipeTrial } = await import('../renderer/common/price-reason.js');
+  const host = trialHost();
+  bindRecipeTrial(host, [Object.freeze({...fuel})], escapeHtml);
+  assert.match(host.desc.textContent, /伏特加 ×6 → 金属燃料桶 ×1.*俄商 2 级.*发电机燃料/);
+  assert.equal(host.price.value, '39000');
+  assert.equal(host.market.value, '280000');
+  host.price.value = '35000';
+  host.price.input();
+  assert.match(host.result.innerHTML, /本批成本 210,000 ₽.*耶格直购 238,944 ₽.*39,824 ₽.*省 28,944 ₽.*跳蚤 280,000 ₽.*46,666 ₽.*省 70,000 ₽/);
+  host.market.value = '180000';
+  host.market.input();
+  assert.match(host.result.innerHTML, /跳蚤 180,000 ₽.*30,000 ₽.*多花 30,000 ₽.*耶格直购/);
+  host.market.value = '';
+  host.market.input();
+  assert.doesNotMatch(host.result.innerHTML, /跳蚤|NaN/);
+  host.price.value = '3.5';
+  host.price.input();
+  assert.match(host.result.textContent, /正整数/);
+  bindRecipeTrial(host, [fuel], escapeHtml);
+  assert.equal(host.price.value, '39000');
+  assert.equal(host.market.value, '280000');
+});
+
+test('切用途保留本品报价，重置产物报价，按整批扣除其他材料，锁定渠道仅作条件参照', async () => {
+  const { bindRecipeTrial } = await import('../renderer/common/price-reason.js');
+  const next = { ...fuel, output:'新产物', units:2, rest:20000, count:1, marketPrice:31000, marketLocked:true,
+    vendor:null, alternative:68000, alternativeSource:'另一配方' };
+  const host = trialHost();
+  bindRecipeTrial(host, [fuel, next, {...fuel, locked:true}], escapeHtml);
+  host.price.value = '48000';
+  host.route.selectedIndex = 1;
+  host.route.change();
+  assert.equal(host.price.value, '48000');
+  assert.equal(host.market.value, '31000');
+  assert.match(host.desc.textContent, /其他材料 20,000 ₽.*新产物 ×2/);
+  assert.match(host.result.innerHTML, /另一配方 68,000 ₽.*48,000 ₽.*持平.*跳蚤 62,000 ₽（仅供条件参照）.*42,000 ₽/);
+  assert.doesNotMatch(host.result.innerHTML, /耶格直购/);
+  host.route.selectedIndex = 2;
+  host.route.change();
+  assert.match(host.desc.textContent, /未解锁/);
+  assert.equal(host.result.innerHTML.match(/仅供条件参照/g).length, 2);
+});
+
 test('切物品、换服、刷新和来回开关均丢弃迟到回复，配置广播不重复查价', async () => {
   const { priceReasonHtml } = await import('../renderer/common/price-reason.js');
   const pending = [];
