@@ -460,7 +460,7 @@ const clickByText = (text) => `(function(){
       row.click();
       return true;
     })()`));
-    const info = picked && await waitFor(() => evaluate(ws, `(() => {
+    const info = picked && await waitFor(() => evaluate(ws, `(async () => {
       const row = document.querySelector('#list-host tr.selected .thumb');
       const big = document.querySelector('#detail .thumb.big');
       const slot = document.querySelector('#detail [data-price-item]');
@@ -470,19 +470,57 @@ const clickByText = (text) => `(function(){
       const summary = reason?.querySelector('summary');
       const closed = reason && !reason.open;
       summary?.click();
+      const model = reason && await window.api.priceInsight({ mode:slot.dataset.mode, itemId:slot.dataset.priceItem });
+      const report = model?.report;
+      const entries = [...slot.querySelectorAll('.price-evidence > li')];
+      const sources = entries.length > 0 && entries.length === report?.evidence?.length && entries.every((el,i) => {
+        const row = report.evidence[i];
+        const ids = el.querySelector('.price-evidence-ids');
+        const taskIds = row.taskIds || [];
+        const hasIds = [row.recipeId,row.itemId,...taskIds].filter(Boolean);
+        return el.querySelector('b')?.textContent === row.title && (!row.detail || el.textContent.includes(row.detail)) &&
+          (!row.status || el.querySelector('.price-evidence-status')?.textContent.includes(row.status)) &&
+          hasIds.every(id => ids?.textContent.includes(id)) &&
+          (!row.recipeId || !ids.open);
+      });
+      const recipeIndex = report?.evidence?.findIndex(row => row.recipeId);
+      const ids = entries[recipeIndex]?.querySelector('.price-evidence-ids');
+      ids?.querySelector('summary')?.click();
+      const trial = reason?.querySelector('.price-recipe');
+      const selector = trial?.querySelector('[data-recipe-route]');
+      const price = trial?.querySelector('[data-recipe-price]');
+      const output = trial?.querySelector('[data-recipe-market]');
+      if (selector && selector.options.length > 1) {
+        selector.selectedIndex = 1;
+        selector.dispatchEvent(new Event('change', {bubbles:true}));
+        price.value = '35000';
+        output.value = '280000';
+        output.dispatchEvent(new Event('input', {bubbles:true}));
+      }
+      const audit = reason?.querySelector('.price-audit');
+      audit?.querySelector('summary')?.click();
+      const quote = report?.routes?.[1] && window.AquaFleaMarket.recipeValue(report.routes[1], 35000, 280000);
       return {
         images: row.width >= 44 && big.width >= 82 && row.src.endsWith(${JSON.stringify(drink.icon)}) &&
           big.src.endsWith(${JSON.stringify(drink.grid)}),
-        reason: ${reasonsEnabled} ? closed && reason.open && /THICC/i.test(reason.innerText) &&
-          !!summary?.innerText.trim() && /需求基线.*₽/.test(reason.querySelector('.price-reason-range')?.innerText) &&
+        reason: ${reasonsEnabled} ? closed && reason.open && audit?.open && /THICC/i.test(reason.innerText) &&
+          summary?.innerText.trim() === report?.headline && /同类参考.*₽/.test(audit.innerText) &&
           /商人回收.*₽.*首次追平/.test(reason.querySelector('.price-reason-vendor')?.innerText) &&
           /交换物挂价指数/.test(reason.innerText) && /Scav 宝箱每次可用私酒 ×1/.test(reason.innerText) &&
           /Scav宝箱.*×3.*战局中找到/.test(reason.innerText) : !reason,
+        evidence: !${reasonsEnabled} || sources && ids?.open && !!ids.querySelector('code')?.offsetWidth &&
+          (!report.ritual || reason.querySelector('.price-ritual')?.textContent.includes(report.ritual)),
+        trial: !${reasonsEnabled} || selector?.options.length === report?.routes?.length && selector?.selectedIndex === 1 &&
+          trial?.querySelector('[data-recipe-desc]')?.textContent.includes(report.routes[1].output) &&
+          trial?.querySelector('[data-recipe-result]')?.textContent.includes(quote.materialCost.toLocaleString('zh-CN') + ' ₽') &&
+          trial?.querySelector('[data-theoretical-ceiling]')?.innerText === quote.theoreticalBest.ceiling.toLocaleString('zh-CN') + ' ₽/件',
         fits: slot.scrollWidth <= slot.clientWidth + 1,
       };
     })()`));
     rep.check('私酒列表保留缩略图，详情使用本地大图', !!info?.images);
     rep.check('私酒说明遵循开关，展开可核对 THICC 需求、宝箱建造与派遣、回收追平价、交换物指数和估价区间', !!info?.reason && info.fits);
+    rep.check('私酒报告展示全部来源和个人解锁条件，配方 ID 单独展开核对', !!info?.evidence);
+    rep.check('私酒可切换配方并按两项单价试算全服上限', !!info?.trial);
     await evaluate(ws, 'document.querySelector("#detail .detail-close")?.click()');
   }
 

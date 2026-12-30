@@ -18,6 +18,7 @@
  *
  * 用法:
  *   node tools/fetch-item-icons.js [--jobs=16] [--limit=100] [--force]
+ *   node tools/fetch-item-icons.js --base  单独维护本图要带、仓库用的无字原图
  */
 const fs = require('fs');
 const path = require('path');
@@ -160,7 +161,41 @@ async function syncItemIcons(items, { dir = OUTDIR, bundled = [], background = f
   return report;
 }
 
+// 现有格子图带英文，截图识别也依赖它。无字图单独存放，离线包只补多格任务物品、
+// 容器、赛季文件和常用的特殊装备。普通单格物品已有同尺寸无字小图。
+async function syncBaseImages(items) {
+  const { tasks } = JSON.parse(fs.readFileSync(path.join(REPO, 'data/quests-dump.json'), 'utf8'));
+  const needed = new Set(tasks.flatMap(t => t.objectives.flatMap(o => [o.item, ...o.itemIds || [], ...o.requiredKeys?.flat() || []])));
+  const dir = path.join(REPO, 'data', 'item-art');
+  fs.mkdirSync(dir, { recursive: true });
+  const selected = items.filter(i => /^[0-9a-f]{24}$/.test(i.id) && (
+    (i.w * i.h > 1 && (needed.has(i.id) || i.types.includes('container'))) ||
+    i.types.includes('specialSlot') || /^(物流办公室|布洛芬|6B47.*|Gzhel-K.*|.* S[12])$/.test(i.short)
+  ));
+  let next = 0;
+  async function worker() {
+    while (next < selected.length) {
+      const { id, short } = selected[next++];
+      const file = path.join(dir, id + '.webp');
+      if (fs.existsSync(file) && validWebp(fs.readFileSync(file))) continue;
+      const result = await download(ASSETS + '/' + id + '-base-image.webp', file);
+      if (result.status !== 'ok') console.warn('[base]', short, id, result.status);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(8, JOBS) }, worker));
+  const files = fs.readdirSync(dir).filter(name => /^[0-9a-f]{24}\.webp$/.test(name)).sort();
+  const colors = new Map(items.map(i => [i.id, /^[a-z]+$/.test(i.bg) && i.bg]));
+  const backgrounds = Object.fromEntries(files.map(f => [f.slice(0,24), colors.get(f.slice(0,24)) || 'default']));
+  const special = items.filter(i => i.types.includes('specialSlot')).map(i => i.id).sort();
+  const source = '// 由 node tools/fetch-item-icons.js --base 生成。\n' +
+    'export const backgrounds = ' + JSON.stringify(backgrounds,null,2) + ';\n' +
+    'export const specialSlots = new Set(' + JSON.stringify(special,null,2) + ');\n';
+  replaceFile(path.join(REPO,'renderer/common/item-art-data.js'), source);
+  console.log('[base] 已收录', files.length, '张无字原图');
+}
+
 module.exports = { syncItemIcons, validWebp };
 if (require.main === module) {
-  syncItemIcons(itemList()).catch(error => { console.error(error); process.exitCode = 1; });
+  const sync = process.argv.includes('--base') ? syncBaseImages : syncItemIcons;
+  sync(itemList()).catch(error => { console.error(error); process.exitCode = 1; });
 }

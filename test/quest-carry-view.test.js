@@ -235,6 +235,30 @@ test('队号占位、重号、昵称首字按整个房间稳定分配，不受�
   }
 });
 
+test('携带格优先社区叫法，区分盔罩、枪与弹匣、镜头和楼栋，悬浮仍用完整原名', async () => {
+  const { carryCaption, carryGridText } = await import('../renderer/common/carry-grid.js');
+  const cases = [
+    ['6B47 Ratnik-BSh 头盔（橄榄绿）','6B47','', '6B47 头盔'],
+    ['6B47 Ratnik-BSh 头盔（极地数码迷彩盔罩）','6B47 EMRA','', '6B47 头盔（极地）'],
+    ['Peltor ComTac 2 耳机（橄榄绿）','ComTac 2','', 'ComTac2 耳机'],
+    ['BNTI Gzhel-K（彩瓷-K）防弹衣','Gzhel-K','', 'Gzhel-K 小灰甲'],
+    ['WIFI摄像头','摄像头','', 'WiFi 摄像头'],
+    ['OLI物流部钥匙','物流办公室','OLI', 'OLI 物流钥匙'],
+    ['疗养院西楼 205 房间钥匙','西205','疗养院西楼','疗养院西楼 · 205钥匙'],
+    ['RB-ST钥匙','RB-ST','军用车辆与装备检修中心','装备检修中心 · RB-ST'],
+    ['DVL-10 7.62x51 10发弹匣','DVL-10','','DVL-10 10发弹匣'],
+    ['DVL-10 7.62x51 栓动式狙击步枪','DVL-10','','DVL-10 步枪'],
+    ['Trijicon REAP-IR热成像步枪瞄准镜','REAP-IR','','REAP-IR 热成像'],
+    ['7.62x51mm TCW SP 弹药包（20发装）','TCW SP','','TCW SP 弹药包 20发'],
+  ];
+  for (const [name,short,building,expected] of cases) {
+    assert.equal(carryCaption(name,building,short),expected);
+    assert.equal(carryGridText({names:[name],required:2}).title,name+' ×2');
+  }
+  assert.notEqual(carryCaption('MP-155 "Ultima"热成像摄像头','','Ultima热成像'),'WiFi 摄像头');
+  assert.equal(carryCaption('未知的新装备（全新型号）'), '未知的新装备（全新型号）');
+});
+
 test('本图要带保留宿舍楼和房号，按预留后的可用量和可执行交易判断缺口', async () => {
   const { carryCaption, carrySupplyReport } = await import('../renderer/common/carry-grid.js');
   assert.equal(carryCaption('宿舍218房间钥匙', '三层宿舍楼'), '三层宿舍楼 · 218钥匙');

@@ -21,10 +21,10 @@ function quantile(values, fraction) {
 // 同商人同产物可能有多个互斥的报价单。逐个输入取最高单次用量，绝不把不同方案相加。
 function recipeGroups(rows) {
   const groups = new Map();
-  for (const [kind, vendor, level, output, units, materials, taskUnlock] of rows) {
+  for (const [kind, vendor, level, output, units, materials, taskUnlock, recipeId] of rows) {
     if (!output || !positive(units)) continue;
     const key = JSON.stringify([kind, vendor, level, output, units]);
-    if (!groups.has(key)) groups.set(key, { kind, vendor, level, output, units, inputs:new Map(), variants:new Map(), unlocks:new Map() });
+    if (!groups.has(key)) groups.set(key, { kind, vendor, level, output, units, inputs:new Map(), variants:new Map(), unlocks:new Map(), offers:new Map() });
     const group = groups.get(key), amounts = new Map();
     for (const [id,count] of materials) {
       // 集水器生产纯净水按滤芯耐久扣除，允许不足一件的消耗。
@@ -33,6 +33,8 @@ function recipeGroups(rows) {
     if (!amounts.size) continue;
     const signature = JSON.stringify([...amounts].sort());
     group.variants.set(signature, amounts);
+    if (!group.offers.has(signature)) group.offers.set(signature, []);
+    group.offers.get(signature).push({recipeId, taskUnlock});
     if (!group.unlocks.has(signature) || taskUnlock === null) group.unlocks.set(signature,taskUnlock);
     for (const [id,n] of amounts) group.inputs.set(id, Math.max(n, group.inputs.get(id) || 0));
   }
@@ -45,7 +47,7 @@ function currentRecipes(market, mode) {
     for (const r of market?.[key] || []) {
       if (r.mode !== mode || r.reward?.length !== 1) continue;
       rows.push([type, r.traderId || r.stationId, r.level, r.reward[0].item, r.reward[0].count,
-        (r.require || []).filter(n => !n.tool).map(n => [n.item, n.count]),r.taskUnlock]);
+        (r.require || []).filter(n => !n.tool).map(n => [n.item, n.count]),r.taskUnlock,r.id]);
     }
   }
   return rows;

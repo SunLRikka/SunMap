@@ -9088,10 +9088,9 @@ function setupIpc() {
     const valid = (page === 'app://renderer/library.html' && e.sender === libraryWin?.webContents) ||
       (page === 'app://renderer/ocr-price.html' && e.sender === ocrPriceWin?.webContents);
     if (!valid || !isMode(request?.mode)) return null;
-    const levels = effectiveHideoutLevels(request.mode);
-    const { playerStatus, doneTaskIds } = playerProgressContext(request.mode);
+    const { playerStatus, doneTaskIds, hideoutLevels:levels } = playerProgressContext(request.mode);
     const result = await priceInsights.query({ mode: request.mode, itemId: request.itemId,
-      access: { pmc:playerStatus?.pmcLevel, traders:Object.fromEntries(Object.entries(playerStatus?.traders || {})
+      access: { pmc:playerStatus?.pmcLevel, levels, traders:Object.fromEntries(Object.entries(playerStatus?.traders || {})
         .map(([id,t]) => [id,t.level])), done:doneTaskIds },
       management: settings.playerStatusByMode?.[request.mode]?.skills?.HideoutManagement?.level || 0,
       intelligence: levels['intelligence-center'] ?? levels['5d484fdf654e7600691aadf8'] ?? 0,

@@ -141,6 +141,94 @@ test('同时开启仅产生一个队长，非队长不能伪造路线、清除�
   assert.equal(late.state.leaderId,owner.state.self.id);
 });
 
+test('成员申请、撤回、队长拒绝只改变申请队列，批准移交清空队列和上一任路线', async t => {
+  const join = await setup(t);
+  const leader = await join('lead1'), member = await join('user2');
+  assert.ok(member.state.caps.includes('leader-request'));
+  assert.ok(leader.syncRoute(route));
+  await until(() => member.followedRoute('woods'));
+  const scope = leader.state.calloutScope;
+  assert.equal(leader.routeControl('request'),false);
+  assert.equal(member.routeControl('cancel'),false);
+  assert.equal(member.routeControl('request'),true);
+  await until(() => [leader,member].every(c => c.state.leaderRequests.includes('user2')));
+  assert.equal(member.routeControl('request'),false);
+  assert.equal(member.routeControl('decline','user2'),false);
+  assert.equal(leader.routeControl('decline','none'),false);
+  const late = await join('late3');
+  assert.deepEqual(late.snapshot().leaderRequests,['user2']);
+  assert.equal(late.routeControl('request'),true);
+  await until(() => [leader,member,late].every(c => c.state.leaderRequests.length === 2));
+  assert.equal(member.routeControl('cancel','late3'),true);
+  await until(() => [leader,member,late].every(c => c.state.leaderRequests.length === 1 && c.state.leaderRequests[0] === 'late3'));
+  assert.equal(leader.routeControl('decline','late3'),true);
+  await until(() => [leader,member,late].every(c => !c.state.leaderRequests.length));
+  assert.equal(leader.state.calloutScope,scope);
+  assert.deepEqual(member.followedRoute('woods'),route);
+  assert.ok(member.routeControl('request'));
+  assert.ok(late.routeControl('request'));
+  await until(() => leader.state.leaderRequests.length === 2);
+  assert.equal(late.routeControl('transfer','user2'),false);
+  assert.ok(leader.routeControl('transfer','user2'));
+  await until(() => [leader,member,late].every(c => c.state.leaderId === 'user2' && c.state.hostId === 'user2'));
+  for (const c of [leader,member,late]) {
+    assert.deepEqual(c.state.leaderRequests,[]);
+    assert.equal(c.state.squadRoute,null);
+  }
+  assert.equal(leader.state.calloutScope,null);
+  assert.ok(member.state.calloutScope);
+  assert.equal(member.routeControl('request'),false);
+  assert.ok(member.routeControl('transfer','late3'));
+  await until(() => [leader,member,late].every(c => c.state.leaderId === 'late3'));
+});
+
+test('申请人断线撤回，重进不自动申请，队长离开时新队长不继承待批列表', async t => {
+  const join = await setup(t);
+  const leader = await join('lead1'), first = await join('user2'), another = await join('late3');
+  assert.ok(first.routeControl('request'));
+  await until(() => leader.state.leaderRequests.includes('user2'));
+  first.destroy();
+  await until(() => !leader.state.leaderRequests.length && !leader.state.peers.some(p => p.id === 'user2'));
+  const back = await join('user2');
+  assert.deepEqual(back.snapshot().leaderRequests,[]);
+  assert.ok(back.routeControl('request'));
+  await until(() => another.state.leaderRequests.includes('user2'));
+  leader.destroy();
+  await until(() => another.state.leaderId === 'late3' && back.state.leaderId === 'late3');
+  assert.deepEqual(another.snapshot().leaderRequests,[]);
+  assert.deepEqual(back.snapshot().leaderRequests,[]);
+  assert.equal(another.routeControl('decline','user2'),false);
+});
+
+test('旧统一队长服务端忽略申请字段与新动作，直接移交和暂停跟随仍可用', t => {
+  const c = new RoomClient();
+  t.after(() => c.destroy());
+  const sent = [];
+  c.send = msg => { sent.push(msg); return true; };
+  Object.assign(c.state,{status:'online', caps:['room-leader','route-leader'],self:{id:'user2'},peers:[{id:'lead1',routeCap:true}]});
+  const frame = {t:'room-route', leaderId:'lead1', leaderRequests:['user2'], squadName:'旧房间', defaultLeaderId:'lead1'};
+  c.onMessage(JSON.stringify(frame));
+  assert.deepEqual(c.snapshot().leaderRequests,[]);
+  assert.equal(c.state.squadName,'');
+  assert.equal(c.state.defaultLeaderId,null);
+  for (const op of ['request','cancel','decline']) assert.equal(c.routeControl(op,'user2'),false);
+  assert.equal(c.routeControl('follow',false),true);
+  assert.deepEqual(sent,[]);
+  c.onMessage(JSON.stringify({...frame,leaderId:'user2'}));
+  assert.equal(c.routeControl('transfer','lead1'),true);
+  assert.deepEqual(sent,[{t:'route',op:'transfer',target:'lead1'}]);
+  c.state.caps.push('leader-request');
+  c.onMessage(JSON.stringify(frame));
+  assert.deepEqual(c.state.leaderRequests,['user2']);
+  c.onClose(1006);
+  assert.deepEqual(c.state.leaderRequests,[]);
+  assert.equal(c.state.defaultLeaderId,null);
+  assert.equal(c.state.squadName,'');
+  assert.equal(c.routeControl('request'),false);
+  c.onMessage(JSON.stringify(frame));
+  assert.deepEqual(c.state.leaderRequests,[]);
+});
+
 test('无能力的旧服务端不发新帧，拒绝越界、异图和私有信息', () => {
   const client = new RoomClient();
   client.state.status = 'online';

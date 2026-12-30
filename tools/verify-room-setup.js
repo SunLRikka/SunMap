@@ -17,7 +17,8 @@ async function freePort() {
   return n;
 }
 async function open(i) {
-  const profile=makeProfile('room-setup-',{gameInputSetupDone:true,serverAutoStart:false});
+  const profile=makeProfile('room-setup-',{gameInputSetupDone:true,serverAutoStart:false,autoUpdateCheck:false,
+    gameImeGuard:false,goonAlert:false,autoShowMap:false,carryReminder:false});
   profiles.push(profile);
   const {app,target}=await launchReady({port:i?await freePort():port,userData:profile.userData,logFile:profile.path('electron.log'),
     args:['--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'],
@@ -31,9 +32,118 @@ async function open(i) {
     Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.invite=text}}})`);
   return {ev,ready,url:target.webSocketDebuggerUrl};
 }
+
+async function verifyLeadership(a,b) {
+  for (const page of [a,b]) await page.ev(`
+    window.action=label=>[...el('room-roster').querySelectorAll('button')].find(x=>x.textContent===label);
+    window.menu=op=>[...el('route-leader').options].find(x=>x.value.split(':')[0]===op);
+    window.choose=op=>{const s=el('route-leader');s.value=menu(op).value;s.dispatchEvent(new Event('change',{bubbles:true}))};
+    window.settings=()=>{el('btn-settings').click();document.querySelector('[data-settings-page=room]').click()};
+  `);
+  await a.ready("!!action('移交队长') && !action('申请队长')",'队长应仅能移交');
+  await b.ready("!!action('申请队长') && !action('移交队长')",'成员未显示申请按钮');
+  await b.ev("action('申请队长').click()");
+  await a.ready("!!action('同意移交') && !!action('拒绝') && !!menu('decline')",'队长未看到申请');
+  await b.ready("!!action('撤回申请') && !!menu('cancel') && !menu('request')",'申请后没有切到撤回');
+  await b.ev("el('settings-close').click();choose('cancel')");
+  await a.ready("!!action('移交队长') && !action('拒绝') && !menu('decline')",'撤回后仍有待批申请');
+  await b.ready("!!menu('request') && !menu('cancel')",'撤回后没有恢复申请入口');
+  await b.ev("choose('request')");
+  await a.ready("!!menu('decline') && menu('transfer')?.textContent.includes('同意')",'顶栏缺少同意或拒绝');
+  await a.ev("el('settings-close').click();choose('decline')");
+  await a.ready("!menu('decline') && !menu('transfer')?.textContent.includes('同意')",'拒绝未撤销待批');
+  await b.ready("!!menu('request') && !menu('cancel')",'成员未收到拒绝');
+  await b.ev("choose('request')");
+  await a.ev("settings()");
+  await a.ready("!!action('同意移交') && !!action('拒绝')",'再次申请未到达名册');
+  await a.ev("action('同意移交').click()");
+  await b.ready("api.roomStatus().then(r=>r.leaderId===r.self.id && r.hostId===r.self.id && !r.leaderRequests.length)",'批准没有移交路线与报点');
+  await b.ev("settings()");
+  await b.ready("!!action('移交队长') && !action('拒绝') && !menu('request')",'新队长仍显示成员操作或旧申请');
+  await a.ready("!!action('申请队长') && !action('拒绝') && !!menu('request')",'原队长未恢复成员操作');
+  await b.ev("action('移交队长').click()");
+  await a.ready("api.roomStatus().then(r=>r.leaderId===r.self.id && r.hostId===r.self.id && !r.leaderRequests.length)",'直接移交失败');
+  await b.ready("!!action('申请队长')",'直接移交后角色未更新');
+  console.log('PASS 双端名册与顶栏交叉申请、撤回、拒绝、同意移交、直接移交及申请清空');
+}
+
+// 同一台客户端先连新服，再连只支持统一队长的旧服，防止上个房间的能力残留。
+async function verifyLegacyRoom(page) {
+  const {WebSocketServer}=require('ws');
+  const legacy=new WebSocketServer({host:'127.0.0.1',port:0,path:'/ws'});
+  const actions=[];
+  legacy.on('connection',ws=>ws.on('message',raw=>{
+    const m=JSON.parse(raw);
+    if (m.t==='route') actions.push(m.op);
+    if (m.t==='ping') ws.send(JSON.stringify({t:'pong'}));
+    if (m.t==='hello') ws.send(JSON.stringify({
+      t:'welcome',proto:m.v,ver:'2.8.0',caps:['room-leader','route-leader','callouts'],
+      self:{id:m.pid,nick:m.nick},peers:[{id:'oldlead',nick:'旧队长',routeCap:true}],
+      hostId:'oldlead',leaderId:'oldlead',leaderRequests:[m.pid],annos:{},quests:{},callouts:[]
+    }));
+  }));
+  try {
+    await new Promise((resolve,reject)=>{legacy.once('listening',resolve);legacy.once('error',reject)});
+    await page.ev(`el('set-room-port').value='${legacy.address().port}';el('room-connect').click()`);
+    await page.ready("api.roomStatus().then(r=>r.status==='online' && r.leaderId==='oldlead' && !r.leaderRequests.length && el('room-roster').textContent.includes('旧队长') && !!menu('follow'))",'旧服未保留队长跟随');
+    assert.ok(await page.ev("!action('申请队长') && !action('撤回申请') && !action('同意移交') && !action('拒绝') && !menu('request') && !menu('cancel') && !menu('decline')"),'旧服显示不支持的队长申请');
+    assert.equal(await page.ev("api.roomRoute('request')"),false);
+    await page.ev("el('room-disconnect').click()");
+    assert.ok(await waitFor(()=>!legacy.clients.size),'客户端未离开旧服');
+    assert.deepEqual(actions,[]);
+    console.log('PASS 由新服切换至旧服，跟随可用，名册和顶栏隐藏申请入口且不发送申请');
+  } finally {
+    for (const socket of legacy.clients) socket.terminate();
+    await new Promise(resolve=>legacy.close(resolve));
+  }
+}
+
+// 只验队长链路时完全走回环，服务端和两个配置目录都不依赖本机已有服务或局域网地址。
+async function loopback(a,b) {
+  const service=require('../server/server').createRoomServer({host:'127.0.0.1',port:0,persist:false,logLevel:'error',roomSquadsJson:''});
+  const address=await new Promise(resolve=>service.start(resolve));
+  const id=randomUUID();
+  try {
+    for (const [page,nick] of [[a,'向导'],[b,'新手']]) {
+      await page.ev(`el('set-room-url').value='127.0.0.1';el('set-room-port').value='${address}';
+        el('set-room-id').value='${id}';el('set-room-pass').value='local-only';el('set-room-nick').value='${nick}';
+        el('room-connect').click()`);
+      await page.ready("api.roomStatus().then(r=>r.status==='online' && r.caps.includes('leader-request'))",'本机服务握手失败');
+    }
+    await verifyLeadership(a,b);
+    await b.ev("action('申请队长').click()");
+    await a.ready("!!action('拒绝')",'断线验收前申请未显示');
+    await b.ready("!!action('撤回申请')",'断线验收前申请人未收到确认');
+    const pid=await b.ev("api.roomStatus().then(r=>r.self.id)");
+    const socket=[...service.wss.clients].find(ws=>ws.peer?.id===pid);
+    assert.ok(socket,'未找到本机申请人的连接');
+    socket.terminate();
+    await b.ready("api.roomStatus().then(r=>r.status==='online' && !r.leaderRequests.length && !!action('申请队长') && !!menu('request') && !action('撤回申请'))",'意外断线自动重连后仍显示旧申请');
+    await a.ready("api.roomStatus().then(r=>r.peers.length===1 && !r.leaderRequests.length && !!action('移交队长') && !menu('decline'))",'重连后队长侧成员或申请异常');
+    console.log('PASS 申请中意外断线，自动重连后双方恢复名册并清除旧申请');
+    await b.ev("action('申请队长').click()");
+    await a.ready("!!action('拒绝')",'重连后再次申请未显示');
+    await b.ev("el('room-disconnect').click()");
+    await a.ready("api.roomStatus().then(r=>!r.peers.length && !r.leaderRequests.length && !action('拒绝') && !menu('decline'))",'掉线成员的申请未清除');
+    await b.ready("el('room-roster').hidden && el('route-leader').hidden",'离线仍显示名册或队长菜单');
+    await b.ev("el('room-connect').click()");
+    await b.ready("!!action('申请队长') && !action('撤回申请')",'重进后自动恢复了旧申请');
+    await a.ready("!!action('移交队长')",'重进的成员未出现');
+    await a.ev("el('room-disconnect').click()");
+    await b.ready("api.roomStatus().then(r=>r.leaderId===r.self.id && r.hostId===r.self.id && !r.leaderRequests.length)",'队长离开后未递补');
+    await b.ev("el('room-disconnect').click()");
+    await b.ready("el('room-roster').hidden && el('route-leader').hidden",'离开新服后名册未清空');
+    console.log('PASS 申请人离线、重进、队长离开后递补');
+    await verifyLegacyRoom(b);
+  } finally {
+    await new Promise(resolve=>service.close(resolve));
+  }
+}
 async function run(){
   try {
-    const a=await open(0), b=await open(1), address=await freePort();
+    const a=await open(0), b=await open(1);
+    if (process.argv.includes('--loopback')) return await loopback(a,b);
+    const address=await freePort();
     const id=randomUUID();
     await a.ev(`el('room-create-mode').click();el('set-server-port').value='${address}';
       el('set-room-id').value='${id}';el('set-room-pass').value='isolation-secret';el('set-room-nick').value='向导';
@@ -53,6 +163,7 @@ async function run(){
     await b.ev(`el('set-room-pass').value='isolation-secret';el('room-connect').click()`);
     await a.ready(`api.roomStatus().then(r=>r.peers.length===1 && r.peers[0].sharing?.tasks)`,'队友共享状态缺失');
     await b.ready(`el('room-roster').textContent.includes('向导')`,'队长未显示');
+    await verifyLeadership(a,b);
     if(process.env.SUNMAP_VERIFY_SHOTS){
       const clip=await a.ev(`(() => {const {x,y,width,height}=el('settings-dialog').getBoundingClientRect();return {x,y,width,height,scale:1}})()`);
       const [shot]=await cdp(a.url,[['Page.captureScreenshot',{format:'png',clip}]],9000);
@@ -65,7 +176,7 @@ async function run(){
       '填写邀请时提前改写了原连接');
     await b.ev(`el('set-room-quests').click();el('set-room-pos').click()`);
     await a.ready(`api.roomStatus().then(s=>s.peers[0]?.sharing?.tasks===false && s.peers[0]?.sharing?.position===false)`,'关闭共享后状态未撤回');
-    await a.ev(`el('room-roster').querySelector('button').click()`);
+    await a.ev("action('移交队长').click()");
     await b.ready(`api.roomStatus().then(s=>s.self.id===s.leaderId)`,'移交失败');
     await b.ev(`el('room-disconnect').click()`);
     await a.ready(`api.roomStatus().then(s=>s.peers.length===0 && s.self.id===s.leaderId)`,'离开后未递补');

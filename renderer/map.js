@@ -654,6 +654,7 @@ async function init() {
     const [op, id] = e.target.value.split(':');
     e.target.selectedIndex = 0;
     if (op === 'transfer') api.roomRoute('transfer', id);
+    if (['request','cancel','decline'].includes(op)) api.roomRoute(op, id);
     if (op === 'follow') api.roomRoute('follow', id === 'on');
   };
   $('#quest-focus-route').addEventListener('click', startTaskRoute);
@@ -2022,7 +2023,7 @@ function renderRoomStatus(room) {
   }
   applyRoomHint(room);
   renderRoster($('#room-roster'), room, id => api.roomRoute('transfer', id),
-    member => memberSharing(room,member,state.cfg || {},currentMapId()));
+    member => memberSharing(room,member,state.cfg || {},currentMapId()), (op,id) => api.roomRoute(op,id));
   paintRoomChecks(room);
   if ($('#settings-dialog').open) renderRoomColors();
 }
@@ -10038,22 +10039,29 @@ function syncRouteLeader(s) {
   const leader = peers.find(p => p.id === id);
   const name = mine ? '我' : leader ? peerNameOf(id) : id ? '暂离' : '待定';
   const canShare = !state.cfg.privateQuests && state.cfg.room?.shareQuests !== false && state.cfg.room?.sharePos !== false;
-  const signature = supported && JSON.stringify([id, name, room.hostId, room.followLeader, state.roomMembersSig, canShare,
+  const requests = room?.caps?.includes('leader-request') ? room.leaderRequests || [] : null;
+  const signature = supported && JSON.stringify([id, name, requests, room.hostId, room.followLeader, state.roomMembersSig, canShare,
     peers.map(p => p.routeCap), room.squadRoute?.mapId, currentMapId()]);
   if (signature !== state.leaderMenuKey) {
     state.leaderMenuKey = signature;
     selector.replaceChildren();
     if (supported) {
       const paused = mine ? !canShare : room.followLeader === false;
-      selector.add(new Option('队长 · ' + name + (paused ? '（暂停）' : ''), ''));
+      const pending = requests?.includes(room.self?.id);
+      const hint = mine && requests?.length ? ' · ' + requests.length + ' 人申请' : pending ? ' · 申请中' : '';
+      selector.add(new Option('队长 · ' + name + hint + (paused ? '（暂停）' : ''), ''));
+      if (id && !mine && requests) selector.add(new Option(pending ? '撤回申请' : '申请成为队长', pending ? 'cancel' : 'request'));
       selector.title = !id ? '等待服务端指定队长。共享路线需要同时开启位置和任务共享。'
         : mine ? '队长可移交给在线成员。关闭位置或任务共享时暂停发送路线。'
         : room.squadRoute && room.squadRoute.mapId !== currentMapId() ? '队长在其他地图，切到同图后跟随' : '跟随队长的顺路路线，可随时暂停';
       if (id && !mine) selector.add(new Option(paused ? '恢复跟随' : '暂停跟随', paused ? 'follow:on' : 'follow:off'));
       if (mine || (id && !leader?.routeCap && room.hostId === room.self?.id)) {
         if (!mine) selector.add(new Option('由我接任', 'transfer:' + room.self.id));
-        for (const p of sortPeers(peers)) if (p.routeCap && p.id !== id)
-          selector.add(new Option('移交给 ' + peerNameOf(p.id), 'transfer:' + p.id));
+        for (const p of sortPeers(peers)) if (p.routeCap && p.id !== id) {
+          const applied = requests?.includes(p.id);
+          selector.add(new Option((applied ? '同意移交给 ' : '移交给 ') + peerNameOf(p.id), 'transfer:' + p.id));
+          if (applied) selector.add(new Option('拒绝 ' + peerNameOf(p.id) + ' 的申请', 'decline:' + p.id));
+        }
       }
     }
   }

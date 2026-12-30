@@ -49,12 +49,35 @@ test('同名玩家按 ID 区分，名单包含未共享者，队长仅可移交�
   assert.ok(!legacy.some(p=>p.transfer));
 });
 
-test('连接被替换时立即清除队长、路线与报点权限', () => {
+test('名册只允许成员操作自己的申请，队长看到待批和默认队长，旧服仍能直接移交', () => {
+  const leader = { id:'lead1', nick:'同名', routeCap:true };
+  const member = { id:'user2', nick:'同名', routeCap:true };
+  const old = { id:'user3', nick:'同名' };
+  const state = { status:'online', caps:['route-leader','room-leader','leader-request'], leaderId:leader.id,
+    defaultLeaderId:member.id, leaderRequests:[member.id], self:leader, peers:[member,old] };
+  const roster = roomRoster(state);
+  assert.equal(roster[0].canRequest,false);
+  assert.deepEqual(roster.filter(p=>p.pending && p.transfer && p.preferred).map(p=>p.id),[member.id]);
+  assert.ok(!roster.some(p=>p.canRequest));
+  const self = roomRoster({...state,self:member,peers:[leader,old]});
+  assert.deepEqual(self.filter(p=>p.canRequest && p.pending).map(p=>p.id),[member.id]);
+  assert.ok(!self.some(p=>p.transfer));
+  const legacy = roomRoster({...state,caps:['route-leader','room-leader']});
+  assert.ok(!legacy.some(p=>p.canRequest || p.preferred || p.pending));
+  assert.deepEqual(legacy.filter(p=>p.transfer).map(p=>p.id),[member.id]);
+  assert.ok(!roomRoster({...state,leaderId:null}).some(p=>p.canRequest || p.pending || p.preferred));
+});
+
+test('连接被替换时立即清除队长、申请、小队、路线与报点权限', () => {
   const client = new RoomClient();
   Object.assign(client.state,{status:'online', leaderId:'id001', hostId:'id001',
+    leaderRequests:['id002'], defaultLeaderId:'id002', squadName:'甲队',
     calloutScope:'previous', callouts:[{}], squadRoute:{mapId:'woods'}});
   client.onMessage(JSON.stringify({t:'err', code:'replaced'}));
   for (const key of ['leaderId','hostId','calloutScope','squadRoute']) assert.equal(client.state[key],null);
   assert.deepEqual(client.state.callouts,[]);
+  assert.deepEqual(client.state.leaderRequests,[]);
+  assert.equal(client.state.defaultLeaderId,null);
+  assert.equal(client.state.squadName,'');
   client.destroy();
 });

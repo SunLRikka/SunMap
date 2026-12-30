@@ -21,7 +21,17 @@ const PROTO = 2; // 协议大版本：不一致直接拒（客户端会提示"�
  * 新客户端连老服务端 = 该功能静默关闭，老客户端连新服务端 = 忽略不认识的字段。
  * quests = 允许客户端共享"我勾选的任务"（整份任务 id 列表，服务端只做校验与转发）。
  */
-const CAPS = ['quests', 'raid-context', 'callouts', 'quest-plan', 'quest-assist', 'route-leader', 'hideout-needs', 'room-leader', 'share-status', 'member-mark'];
+const CAPS = ['quests', 'raid-context', 'callouts', 'quest-plan', 'quest-assist', 'route-leader', 'hideout-needs', 'room-leader', 'share-status', 'member-mark', 'leader-request'];
+// 申请人身份来自连接。队长同意走原 transfer；仅在线的小队成员可在 welcome/room-route 看到申请。
+const LEADER_OPS = Object.freeze(['request', 'cancel', 'decline']);
+function leadershipState(frame) {
+  const requests = Array.isArray(frame?.leaderRequests) ? frame.leaderRequests : [];
+  return {
+    leaderRequests:[...new Set(requests.filter(id => typeof id === 'string' && ID_RE.test(id)))].slice(0, 256),
+    squadName:typeof frame?.squadName === 'string' ? frame.squadName.slice(0,32) : '',
+    defaultLeaderId:typeof frame?.defaultLeaderId === 'string' && ID_RE.test(frame.defaultLeaderId) ? frame.defaultLeaderId : null,
+  };
+}
 const CALLOUT_MAX = 48;
 const CALLOUT_NAME_MAX = 32;
 const CALLOUT_COORD_MAX = 100000;
@@ -346,6 +356,7 @@ function sharingState(input) {
 }
 
 module.exports = {
+  LEADER_OPS, leadershipState,
   sharingState,
   CALLOUT_MAX,
   sanitizeCallout,

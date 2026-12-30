@@ -7,8 +7,8 @@ const art = import('../renderer/common/stash-art.js');
 const item = { grid: 'case-grid.webp', icon: 'case-icon.webp' };
 
 // 只看 WebP 文件头即可确认格子原图的分辨率，无需启动 Electron。
-function webpSize(file) {
-  const b = fs.readFileSync(path.join(__dirname, '../data/item-icons', file));
+function webpSize(file, dir = 'item-icons') {
+  const b = fs.readFileSync(path.join(__dirname, '../data', dir, file));
   switch (b.toString('ascii', 12, 16)) {
     case 'VP8L': return [(b.readUInt16LE(21) & 0x3fff) + 1, ((b.readUInt32LE(21) >>> 14) & 0x3fff) + 1];
     case 'VP8X': return [b.readUIntLE(24, 3) + 1, b.readUIntLE(27, 3) + 1];
@@ -22,9 +22,11 @@ test('4×4 幸运 Scav 垃圾箱优先使用足够覆盖默认格子的本地原
   const box = require('../data/economy-dump.json').items.find(i => i.nameEn === 'Lucky Scav Junk box');
   const grid = webpSize(box.grid), icon = webpSize(box.icon);
   assert.ok(grid.every((side, i) => side >= 4 * 58 && side > icon[i]));
+  assert.deepEqual(webpSize(box.id + '.webp', 'item-art'), grid);
   for (const data of [box, { id: box.id }]) {
     const html = stashArtHtml(data, { w: 4, h: 4 });
-    assert.ok(html.includes('src="app://data/item-icons/' + box.grid + '"'));
+    assert.ok(html.includes('src="app://data/item-art/' + box.id + '.webp"'));
+    assert.ok(html.includes('data-icon="app://data/item-icons/' + box.grid + '"'));
     assert.match(html, /<img class="thumb" alt="" loading="lazy" decoding="async"/);
   }
 });
@@ -46,7 +48,7 @@ async function mount(slot, complete = false, naturalWidth = 0, naturalHeight = 0
   const img = Object.assign(new EventTarget(), {
     src: attr('src'), naturalWidth, naturalHeight, complete,
     getAttribute(name) { return this[name]; },
-    dataset: { axis: attr('data-axis'), icon: attr('data-icon') },
+    dataset: { axis: attr('data-axis'), icon: attr('data-icon'), last:attr('data-last'), print:attr('data-print') },
     classList: { toggle(name, enabled) { this[name] = enabled; } },
   });
   const host = { querySelectorAll: () => [img] };
@@ -103,4 +105,54 @@ test('长语言角标缩小并保留完整悬停文字，切回短名恢复字�
     assert.equal(el.title,label);
     assert.equal(el.classList['long-caption'],label!=='技术 S2');
   }
+});
+
+test('无字原图清单和资源一致，摄像头的 SPEC 及颜色来自游戏物品信息', async () => {
+  const { backgrounds, specialSlots } = await import('../renderer/common/item-art-data.js');
+  const { validWebp } = require('../tools/fetch-item-icons');
+  const dir = path.resolve(__dirname,'../data/item-art');
+  assert.deepEqual(Object.keys(backgrounds).map(id => id+'.webp').sort(),fs.readdirSync(dir).sort());
+  for (const id of Object.keys(backgrounds)) {
+    assert.match(id,/^[a-f0-9]{24}$/);
+    const b = fs.readFileSync(path.join(dir,id+'.webp'));
+    assert.ok(validWebp(b));
+    assert.ok(b.toString('ascii',12,16) === 'VP8L' ? b[24] & 16 : b[20] & 16, id+' 缺少透明通道');
+  }
+  const items = require('../data/economy-dump.json').items;
+  assert.deepEqual(specialSlots,new Set(items.filter(i=>i.types.includes('specialSlot')).map(i=>i.id)));
+  for (const name of ['ComTac 2','6B47','Gzhel-K','物流办公室','摄像头','布洛芬']) {
+    const it = items.find(i=>i.short===name);
+    assert.equal(backgrounds[it.id],it.bg,name);
+    assert.deepEqual(webpSize(it.id+'.webp','item-art'),webpSize(it.grid));
+    if (name==='摄像头') {
+      const html=(await art).stashArtHtml(it,it);
+      assert.match(html,/data-special="1"/);
+      assert.match(html,/data-item-bg="orange"/);
+    }
+  }
+});
+
+test('有英文的旧图不叠字，加载失败后按原图、格子图、图标顺序回退', async () => {
+  const items = require('../data/economy-dump.json').items;
+  const {itemArt} = await import('../renderer/common/item-art.js');
+  const cam = items.find(i=>i.short==='摄像头');
+  const img = await mount(cam,false,0,0,cam);
+  assert.ok(img.src.includes('/item-art/'));
+  img.dispatchEvent(new Event('error'));
+  assert.ok(img.src.endsWith(cam.icon));
+  assert.equal(img.dataset.hasPrint,undefined);
+  img.dispatchEvent(new Event('error'));
+  assert.ok(img.src.endsWith(cam.grid));
+  assert.equal(img.dataset.hasPrint,'');
+  const old = itemArt('unknown',{w:2,h:1},item.grid,item.icon);
+  assert.deepEqual(old.sources,[item.grid,item.icon]);
+  assert.equal(old.labeled,old.sources[0]);
+  assert.equal(itemArt('unknown',{w:1,h:1},item.grid,item.icon).sources[0],item.icon);
+  const { applyItemCaption } = await import('../renderer/common/item-presentation.js');
+  const frame = {dataset:{}};
+  const tile = {classList:{contains:()=>true},querySelector:()=>frame};
+  applyItemCaption(tile,'摄像头');
+  assert.equal(frame.dataset.gameLabel,'摄像头');
+  applyItemCaption(tile,'');
+  assert.equal(frame.dataset.gameLabel,undefined);
 });

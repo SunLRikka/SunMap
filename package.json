@@ -1,7 +1,7 @@
 {
   "name": "sunmap",
   "productName": "林瞳阳地图",
-  "version": "3.9.0",
+  "version": "3.9.1",
   "description": "林瞳阳地图 - SunMap，《逃离塔科夫》地图、任务规划、离线识别与小队协作工具",
   "main": "main.js",
   "private": true,
@@ -104,7 +104,7 @@
     ],
     "asarUnpack": [
       "src/{update-chain-worker,update-apply}.js",
-      "src/{price-model-worker,price-model,price-report,price-constraints,hideout-names}.js",
+      "src/{price-model-worker,price-model,price-report,price-constraints,price-evidence,price-ritual,hideout-names}.js",
       "renderer/common/{display-names,flea-market,market-demand,ritual-plan,ritual-exclusions}.js",
       "src/{backpack-worker,backpack-value-roi,stash-shot-roi,health-page-reader,health-page,health-digits,raid-mascots,raid-effect-signatures}.js",
       "tools/**",

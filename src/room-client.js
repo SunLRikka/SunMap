@@ -211,6 +211,7 @@ const EMPTY_STATE = () => ({
   quests: {},         // peerId -> [任务 id]（只含别人的勾选；服务端支持才非空）
   hostId: null,
   leaderId: null, squadRoute: null, followLeader: true,
+  ...P.leadershipState(),
   callouts: [],       // 仅当前连接的队长报点
   calloutScope: null, // 每次取得队长身份换令牌，拒绝旧对话框发来的分享
   caps: [],           // 服务端声明的能力（含 'quests' 才会共享勾选的任务）
@@ -585,6 +586,7 @@ class RoomClient {
     const id = typeof msg.leaderId === 'string' && /^[A-Za-z0-9_-]{4,40}$/.test(msg.leaderId) ? msg.leaderId : null;
     if (id !== this.state.leaderId) this.lastRouteSent = null;
     this.state.leaderId = id;
+    Object.assign(this.state, P.leadershipState(this.state.caps.includes('leader-request') ? msg : null));
     this.state.squadRoute = id && P.normalizeLocalRoute(msg.squadRoute, msg.squadRoute?.mapId);
   }
 
@@ -597,6 +599,14 @@ class RoomClient {
     }
     if (op === 'claim' && !leaderId && this.cfg.sharePos && this.cfg.shareQuests)
       return this.send({ t: 'route', op });
+    if (P.LEADER_OPS.includes(op)) {
+      if (!leaderId || !self || !caps.includes('leader-request')) return false;
+      const pending = this.state.leaderRequests;
+      if (op === 'decline') return leaderId === self.id && pending.includes(target) &&
+        this.send({ t:'route', op, target });
+      if (leaderId === self.id || (op === 'cancel') !== pending.includes(self.id)) return false;
+      return this.send({ t:'route', op });
+    }
     if (op === 'transfer' && leaderId && target !== leaderId &&
         (!caps.includes('room-leader') || leaderId === self?.id) &&
         (target === self?.id || this.state.peers.some(p => p.id === target && p.routeCap)))
@@ -641,6 +651,7 @@ class RoomClient {
   // ------------------------------------------------------------------ 内部
   setState(patch) {
     Object.assign(this.state, patch);
+    if (this.state.status !== 'online') Object.assign(this.state, P.leadershipState());
     this.emit();
   }
 

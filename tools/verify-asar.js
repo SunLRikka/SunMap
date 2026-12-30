@@ -98,6 +98,7 @@ if (files.length) {
   const unpacked = fs.existsSync(p.replace(/app\.asar$/, 'app.asar.unpacked/tools/fetch-economy.js'));
   ok(unpacked, 'tools 解包在 app.asar.unpacked（node 子进程能执行）');
   for (const entry of ['src/price-model-worker.js', 'src/price-model.js', 'src/hideout-names.js',
+    'src/price-report.js', 'src/price-constraints.js', 'src/price-evidence.js', 'src/price-ritual.js',
     'renderer/common/display-names.js', 'renderer/common/flea-market.js',
     'renderer/common/market-demand.js', 'renderer/common/ritual-plan.js', 'renderer/common/ritual-exclusions.js']) {
     ok(fs.existsSync(path.join(unpackedDir, entry)), '估价线程可加载 ' + entry);

@@ -1,15 +1,61 @@
 import { fleaSearchTerm, fleaCopyHint } from './flea-search.js';
+import { carryArt } from './item-art.js';
 
 // 浮层挂在 body，提示与操作都不参与任务栏的排版。一次只保留一个，重建清单时释放。
 let dismiss;
 export function closeCarryPopup() { dismiss?.(); }
-// 楼栋来自静态简介，不随仓库和商人数据变化。报价重算期间不要闪回截短前的名称。
-const buildings = new Map();
+// 只缩短格子右侧的显示名。原名仍用于悬浮、右键、搜索和复制，游戏图上的语言单独处理。
+const captions = new Map();
+const keyLabels = new Map([
+  ['“白鲸”餐厅经理办公室钥匙', '白鲸餐厅经理钥匙'],
+  ['车行封闭区域钥匙', 'LexOs车行 · 封闭区'],
+  ['车行负责人办公室钥匙', 'LexOs车行 · 负责人'],
+  ['Chekannaya 15号公寓钥匙', 'Chek. 15 公寓钥匙'],
+  ['Primorsky 46-48号天桥钥匙', 'Primorsky 46-48 天桥'],
+  ['海关 Tarcone 主管办公室钥匙', '海关 Tarcone 主管钥匙'],
+  ['TerraGroup 实验室武器测试区域钥匙', '实验室武器测试区钥匙'],
+  ['粘有胶带的疗养院办公室钥匙', '疗养院胶带钥匙'],
+]);
 
-export function carryCaption(name, building) {
-  if (!building || name.includes(building)) return name;
-  const dorm = name.match(/^宿舍(\d+)房间钥匙$/);
-  return building + ' · ' + (dorm ? dorm[1] + '钥匙' : name);
+function gearCaption(name, short) {
+  // 火线速递常说的“小灰甲”保留型号，6B47 的其他盔罩也不能和任务指定款混在一起。
+  if (/Gzhel-K.*防弹衣/i.test(name)) return 'Gzhel-K 小灰甲';
+  if (/^6B47\b.*头盔/i.test(name)) return '6B47 头盔' + (/极地/.test(name) ? '（极地）' : /迷彩/.test(name) ? '（迷彩）' : '');
+  const headset = name.match(/^Peltor ComTac\s*(\d+)\s*耳机/i);
+  if (headset) return 'ComTac' + headset[1] + ' 耳机';
+  if (/^WI-?FI\s*摄像头$/i.test(name)) return 'WiFi 摄像头';
+  if (/^MS2000\s*指示器$/i.test(name)) return 'MS2000 标记器';
+  if (name === '本地网络黑客入侵装置') return 'LAN 黑客装置';
+  if (/^军用COFDM/.test(name)) return '军用 COFDM';
+  if (/^TerraGroup\s*实验室访问钥匙卡/i.test(name)) return '实验室白卡';
+  if (/^Object\s*#\w+\s*钥匙卡/i.test(name)) return name.replace(/^Object\s*/i, '');
+  if (/^(?:OLI|IDEA|Goshan)物流部钥匙/i.test(name)) return name.replace('物流部', ' 物流');
+  const kiba = name.match(/^KIBA\s*商店(内|外).*钥匙$/i);
+  if (kiba) return 'KIBA ' + kiba[1] + '门钥匙';
+  if (/钥匙|钥卡/.test(name)) return name.replace(/^TerraGroup\s*/i, 'TG ').replace(/(\d+)\s*房间钥匙$/, '$1钥匙');
+
+  // 同一个简称可能同时指枪和弹匣，弹药包还要保留每包发数。不要截取字符串前几个字。
+  if (!short || short === name) return name;
+  if (name.startsWith('Leatherman')) return 'Leatherman 工具钳';
+  if (name.startsWith('MF-UNTAR')) return name;
+  const pack = name.match(/（(\d+发)装）$/);
+  if (pack && name.includes(short)) return short + ' 弹药包 ' + pack[1];
+  const kind = name.match(/(\d+发弹匣|头盔|防弹衣|耳机|冲锋枪|步枪|霰弹枪|手枪|手榴弹|消音器|瞄准镜|注射器|背包|帽|口粮|处理器|TNT)(?:（[^）]+）)?$/)?.[1];
+  if (kind && /[a-z0-9]/i.test(short) && !short.includes(kind)) {
+    return short + ' ' + (name.includes('热成像') ? '热成像' : kind);
+  }
+  return name.length > 10 && short.length >= 3 && name.includes(short) ? short : name;
+}
+
+export function carryCaption(name, building = '', short = '') {
+  if (keyLabels.has(name)) return keyLabels.get(name);
+  const dorm = name.match(/^(?:宿舍|疗养院[东西]楼)\s*(\d+)\s*房间钥匙$/);
+  if (dorm && building) return building + ' · ' + dorm[1] + '钥匙';
+  const label = gearCaption(name, short).replace(/(\d+)\s*办公室钥匙$/, '$1办公室');
+  if (!building || label.toLowerCase().includes(building.toLowerCase())) return label;
+  const place = building.replace('军用车辆与装备检修中心', '装备检修中心').replace('69号儿童综合诊所', '69号诊所');
+  const door = label.replace(/钥匙$/, '').replace('公司主管办公室', '主管办').replace('公寓管理员', '管理员');
+  return place + ' · ' + door;
 }
 
 export function carryGridText({ names, required, who, alt, tasks }) {
@@ -181,11 +227,7 @@ export function carryTile(row, data, actions) {
   tile.className = 'qcarry-chip';
   tile.dataset.itemLabel = ids[0];
   tile.dataset.tasks = text.tasks;
-  const icon = document.createElement('img');
-  icon.alt = names[0];
-  const base = 'app://data/item-icons/' + encodeURIComponent(ids[0]);
-  icon.onerror = () => { icon.onerror = null; icon.src = base + '-icon.webp'; };
-  icon.src = base + '-grid.webp';
+  const icon = carryArt(ids[0], names[0]);
   const count = document.createElement('b');
   count.textContent = '×' + required;
   const meta = document.createElement('span');
@@ -193,7 +235,7 @@ export function carryTile(row, data, actions) {
   meta.append(count);
   const caption = document.createElement('span');
   caption.className = 'carry-caption';
-  caption.textContent = carryCaption(names[0], buildings.get(ids[0]));
+  caption.textContent = captions.get(ids[0]) || carryCaption(names[0]);
   tile.append(icon, caption);
   if (data.neededBy || data.heldBy) {
     const owners = document.createElement('span');
@@ -236,9 +278,10 @@ export function carryTile(row, data, actions) {
     const options = entries.map((entry,i) => ({ ...entry, id:ids[i], name:names[i] }));
     const { stock, obtainable, summary } = carrySupplyReport(options, required);
     report.textContent = summary || text;
-    if (entries[0].building) {
-      buildings.set(ids[0], entries[0].building);
-      caption.textContent = carryCaption(names[0], entries[0].building);
+    if (entries[0].building || shorts[0]) {
+      const next = carryCaption(names[0], entries[0].building, shorts[0]);
+      captions.set(ids[0], next);
+      if (caption.textContent !== next) caption.textContent = next;
     }
     if ((locked || entries[0].levelUnknown) && !obtainable && !stock.length) {
       const tier = document.createElement('span');

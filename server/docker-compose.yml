@@ -14,7 +14,7 @@
 services:
   room:
     # 官方镜像（也可以自己 build：把 image 换成 tarkov-room:local 并打开下面 build 那行）
-    image: ghcr.io/sunlrikka/sunmap-server:2.9.0
+    image: ghcr.io/sunlrikka/sunmap-server:2.9.1
     # build: .
     container_name: tarkov-map-room
     restart: unless-stopped
@@ -22,6 +22,7 @@ services:
       - "8787:8787"
     environment:
       MAX_ROOM_PEERS: "16"     # 单个房间人数上限
+      ROOM_SQUADS_JSON: "${ROOM_SQUADS_JSON:-}"  # 在主机环境或私有 --env-file 中配置，格式见 README
       ROOM_TTL: "600"          # 房间空了以后在内存里保留多少秒
       MAX_CONN_PER_IP: "8"     # 单 IP 并发连接上限
       LOG_LEVEL: "info"        # error | warn | info | debug

@@ -25,6 +25,7 @@
  *   DATA_DIR=/data         落盘目录（PERSIST=1 时才有用）
  *   PUBLIC_STATUS=1        1 = 允许匿名访问 / 看一行状态（0 = 关掉）
  *   TRUST_PROXY=0          1 = 用 X-Forwarded-For 的第一段当客户端 IP
+ *   ROOM_SQUADS_JSON       可选，按房间标识和稳定成员 ID 设置小队、默认队长
  *   LOG_LEVEL=info         error | warn | info | debug
  */
 const http = require('http');
@@ -53,6 +54,7 @@ const CLOSE = {
 };
 
 const LEVELS = { error: 0, warn: 1, info: 2, debug: 3 };
+const validPid = id => typeof id === 'string' && /^[A-Za-z0-9_-]{4,40}$/.test(id);
 
 // ---------------------------------------------------------------------------
 // 配置
@@ -66,6 +68,49 @@ function envInt(key, def, min, max) {
   const n = Number(envStr(key, def));
   if (!Number.isFinite(n)) return def;
   return Math.max(min, Math.min(max, Math.round(n)));
+}
+
+// 错配不能退回全房广播。只提示位置，不把房间摘要或成员 ID 写入启动日志。
+function parseRoomSquads(raw) {
+  const rooms = new Map();
+  if (!raw) return rooms;
+  const fail = reason => { throw new Error('ROOM_SQUADS_JSON 配置错误，' + reason); };
+  const record = obj => obj && typeof obj === 'object' && !Array.isArray(obj);
+  let parsed;
+  try { parsed = JSON.parse(raw); } catch { fail('需要合法 JSON'); }
+  if (!record(parsed)) fail('顶层应为房间标识到配置的对象');
+  for (const [id, room] of Object.entries(parsed)) {
+    const key = P.normRoomKey(id);
+    const at = '第 ' + (rooms.size + 1) + ' 个房间';
+    if (!key || rooms.has(key)) fail(at + '标识无效或重复');
+    if (!record(room) || Object.keys(room).some(k => !['squads', 'defaultLeaderId'].includes(k)) ||
+        (room.squads !== undefined && !Array.isArray(room.squads)) ||
+        (room.defaultLeaderId !== undefined && !validPid(room.defaultLeaderId))) fail(at + '字段或队长 ID 无效');
+    const byMember = new Map();
+    const names = new Set();
+    for (const group of room.squads || []) {
+      const here = at + '第 ' + (names.size + 1) + ' 个小队';
+      if (!record(group) || Object.keys(group).some(k => !['members', 'name', 'defaultLeaderId'].includes(k)) ||
+          !Array.isArray(group.members) || !group.members.length) fail(here + '需要成员列表');
+      const name = typeof group.name === 'string' && group.name.trim();
+      if (!name || name.length > 32 || /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(name) || names.has(name)) {
+        fail(here + '名称无效或重复');
+      }
+      names.add(name);
+      if (group.defaultLeaderId !== undefined && !group.members.includes(group.defaultLeaderId)) fail(here + '的队长不在队内');
+      // 组名不能拼进文件路径。组序调整时继续读同一份标注，原组沿用旧文件。
+      const scope = {
+        key: key + '-' + crypto.createHash('sha256').update(name).digest('hex').slice(0, 32),
+        squadName: name, defaultLeaderId: group.defaultLeaderId || null,
+      };
+      for (const pid of group.members) {
+        if (!validPid(pid) || byMember.has(pid) || pid === room.defaultLeaderId) fail(here + '成员 ID 无效或分组冲突');
+        byMember.set(pid, scope);
+      }
+    }
+    rooms.set(key, { byMember, defaultLeaderId: room.defaultLeaderId || null });
+  }
+  return rooms;
 }
 
 function loadConfig(over = {}) {
@@ -92,12 +137,15 @@ function loadConfig(over = {}) {
 // 服务端
 // ---------------------------------------------------------------------------
 function createRoomServer(opts = {}) {
-  const cfg = loadConfig(opts);
+  const { roomSquadsJson = envStr('ROOM_SQUADS_JSON', ''), ...over } = opts;
+  const squads = parseRoomSquads(roomSquadsJson);
+  const cfg = loadConfig(over);
   const logLevel = LEVELS[cfg.logLevel] === undefined ? LEVELS.info : LEVELS[cfg.logLevel];
   const startedAt = Date.now();
 
   /** @type {Map<string, Room>} 房间标识 -> 房间（纯内存，重启即清） */
   const rooms = new Map();
+  const populations = new Map(); // 跨小队合计，分组不抬高原房间的在线人数上限
   const connPerIp = new Map();
 
   // 日志去向：默认 console（命令行 / 单文件 exe 直接看）。
@@ -205,12 +253,14 @@ function createRoomServer(opts = {}) {
     if (room.saveTimer.unref) room.saveTimer.unref(); // 待写的定时器不该拖着进程不让退出
   }
 
-  function getRoom(key) {
+  function getRoom(key, roomKey, scope) {
     let room = rooms.get(key);
     if (room) return room;
     room = {
-      key,
+      key, roomKey,
       peers: new Map(),
+      squadName: scope?.squadName || '', defaultLeaderId: scope?.defaultLeaderId || null,
+      leaderRequests: [], transferred: false,
       leaderId: null, squadRoute: null,
       callouts: new Map(), // 仅属于当前队长连接，永不落盘
       annos: new Map(), // mapId -> Map(annoId -> stroke{...,owner})
@@ -276,21 +326,29 @@ function createRoomServer(opts = {}) {
     return { hostId: room.leaderId, callouts: [...room.callouts.values()] };
   }
 
-  // 先按入房顺序选择支持路线的在线成员。全是旧客户端时仍允许首人共享报点。
+  function routeState(room) {
+    return { leaderId: room.leaderId, squadRoute: room.squadRoute, ...P.leadershipState(room) };
+  }
+
+  // 默认队长只在自动选举时优先，主动移交的任期持续到接任者离线。
   function elect(room, next = null, joining = null) {
-    const leader = next || [...room.peers.values()].find(p => p.routeCap) || room.peers.values().next().value;
+    const preferred = room.peers.get(room.defaultLeaderId);
+    const leader = next || (preferred?.routeCap && preferred) || [...room.peers.values()].find(p => p.routeCap)
+      || preferred || room.peers.values().next().value;
     const id = leader?.id || null;
     if (room.leaderId === id) return;
     room.leaderId = id;
+    room.transferred = !!next;
+    room.leaderRequests.length = 0;
     room.squadRoute = null;
     room.callouts.clear();
     // 同帧带两种身份，避免移交时短暂保留旧队长的报点写权限。
-    broadcast(room, { t: 'room-route', leaderId: id, squadRoute: null, ...calloutState(room) }, joining);
+    broadcast(room, { t: 'room-route', ...routeState(room), ...calloutState(room) }, joining);
     broadcast(room, { t: 'room-callouts', ...calloutState(room) }, joining);
   }
 
   function publishRoute(room) {
-    broadcast(room, { t: 'room-route', leaderId: room.leaderId, squadRoute: room.squadRoute });
+    broadcast(room, { t: 'room-route', ...routeState(room) });
   }
 
   function withdrawRoute(peer) {
@@ -302,10 +360,24 @@ function createRoomServer(opts = {}) {
 
   function onRoute(peer, msg) {
     const room = peer.room;
-    if (!peer.routeCap || room.peers.get(room.leaderId) !== peer) return;
+    if (!peer.routeCap || room.peers.get(peer.id) !== peer || peer.ws.readyState !== 1) return;
+    const isLeader = room.leaderId === peer.id;
+    if (P.LEADER_OPS.includes(msg.op)) {
+      if (msg.op === 'request') {
+        if (isLeader || room.leaderRequests.includes(peer.id)) return;
+        room.leaderRequests.push(peer.id);
+      } else {
+        if (msg.op === 'decline' && !isLeader) return;
+        const index = room.leaderRequests.indexOf(msg.op === 'decline' ? msg.target : peer.id);
+        if (index < 0) return;
+        room.leaderRequests.splice(index, 1);
+      }
+      return publishRoute(room);
+    }
+    if (!isLeader) return;
     if (msg.op === 'transfer') {
       const target = room.peers.get(msg.target);
-      if (target?.routeCap && target !== peer) elect(room, target);
+      if (target?.routeCap && target.ws.readyState === 1 && target !== peer) elect(room, target);
       return;
     }
     if (msg.op === 'set') {
@@ -319,7 +391,15 @@ function createRoomServer(opts = {}) {
 
   function removePeer(room, peer) {
     room.peers.delete(peer.id);
-    if (room.leaderId === peer.id) elect(room);
+    const remaining = populations.get(room.roomKey) - 1;
+    if (remaining) populations.set(room.roomKey, remaining);
+    else populations.delete(room.roomKey);
+    if (room.leaderId === peer.id) return elect(room);
+    const index = room.leaderRequests.indexOf(peer.id);
+    if (index >= 0) {
+      room.leaderRequests.splice(index, 1);
+      publishRoute(room);
+    }
   }
 
   function onCallout(peer, msg) {
@@ -354,9 +434,19 @@ function createRoomServer(opts = {}) {
       return;
     }
     const nick = P.normNick(m.nick);
-    const pid = typeof m.pid === 'string' && /^[A-Za-z0-9_-]{4,40}$/.test(m.pid) ? m.pid : crypto.randomBytes(6).toString('hex');
+    const pid = validPid(m.pid) ? m.pid : crypto.randomBytes(6).toString('hex');
 
-    const room = getRoom(key);
+    // 只按服务端配置分组。所有共享、快照、移交和标注持久化都沿用同一作用域。
+    const config = squads.get(key);
+    const scope = config?.byMember.get(pid) || config;
+    const scopeKey = scope?.key || key;
+    const count = populations.get(key) || 0;
+    if (count >= cfg.maxRoomPeers && !rooms.get(scopeKey)?.peers.has(pid)) {
+      sendErr(ws, 'room-full', `房间人数已满（上限 ${cfg.maxRoomPeers} 人）`, CLOSE.roomFull);
+      log('info', `拒绝 ${short(key)}：房间满（${count}/${cfg.maxRoomPeers}）`);
+      return;
+    }
+    const room = getRoom(scopeKey, key, scope);
     if (room.gcTimer) {
       clearTimeout(room.gcTimer);
       room.gcTimer = null;
@@ -372,12 +462,6 @@ function createRoomServer(opts = {}) {
       try {
         old.ws.close(CLOSE.replaced, 'replaced');
       } catch {}
-    }
-
-    if (room.peers.size >= cfg.maxRoomPeers) {
-      sendErr(ws, 'room-full', `房间人数已满（上限 ${cfg.maxRoomPeers} 人）`, CLOSE.roomFull);
-      log('info', `拒绝 ${short(key)}：房间满（${room.peers.size}/${cfg.maxRoomPeers}）`);
-      return;
     }
 
     const initialQuests = P.sanitizeQuests({ ids: m.quests }) || [];
@@ -398,7 +482,8 @@ function createRoomServer(opts = {}) {
       dropped: 0,
     };
     room.peers.set(pid, peer);
-    if (!room.peers.get(room.leaderId)?.routeCap) elect(room, null, pid);
+    populations.set(key, (populations.get(key) || 0) + 1);
+    if (!room.peers.get(room.leaderId)?.routeCap || (pid === room.defaultLeaderId && !room.transferred)) elect(room, null, pid);
     ws.peer = peer;
     ws.helloDone = true;
     ws.roomKey = key;
@@ -412,7 +497,7 @@ function createRoomServer(opts = {}) {
       peers: [...room.peers.values()].filter((p) => p.id !== pid).map(peerPublic),
       annos: annosFor(room),
       quests: questsFor(room),
-      leaderId: room.leaderId, squadRoute: room.squadRoute,
+      ...routeState(room),
       ...calloutState(room),
     });
     if (peer.hideoutCap) for (const other of room.peers.values()) {
@@ -903,6 +988,7 @@ function usageText() {
     '  --host <addr>                监听地址（HOST，默认 0.0.0.0）',
     '  --port <n>                   监听端口（PORT，默认 8787）',
     '  --max-room-peers <n>         单房间人数上限（MAX_ROOM_PEERS，默认 16）',
+    '  ROOM_SQUADS_JSON             可选环境变量，按房间标识配置小队与默认队长，示例见 README',
     '  --room-ttl <秒>              房间空了以后保留多久（ROOM_TTL，默认 600）',
     '  --max-conn-per-ip <n>        单 IP 并发连接上限（MAX_CONN_PER_IP，默认 8）',
     '  --max-annos-per-room <n>     单房间标注总数上限（MAX_ANNOS_PER_ROOM，默认 2000）',
@@ -966,7 +1052,12 @@ function main() {
   const parsed = parseArgs(process.argv.slice(1));
   if (parsed.help) { console.log(usageText()); return; }
   if (parsed.version) { console.log(`${SERVER_NAME} v${SERVER_VERSION}（协议 v${P.PROTO}）`); return; }
-  const srv = createRoomServer(parsed.over);
+  let srv;
+  try { srv = createRoomServer(parsed.over); }
+  catch (e) {
+    console.error('启动失败，' + e.message);
+    return pauseBeforeExit(1);
+  }
   if (parsed.unknown.length) console.log(`  提示：忽略了不认识的参数 ${parsed.unknown.join(' ')}（--help 看用法）`);
 
   srv.server.on('error', (e) => {

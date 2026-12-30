@@ -43,26 +43,30 @@ export function roomRoster(room) {
   const sharing = new Set(sharingPeers(room).map(p => p.id));
   const badges = roomMemberBadges(room.self.id, room.peers, room.self.memberMark);
   const members = [room.self, ...sortPeers(room.peers).filter(p => p.id !== room.self.id)];
+  const requests = room.caps?.includes('leader-request') && unified && room.leaderId;
   return members.map(p => ({
     id:p.id, name:peerLabel(p,members), badge:badges.get(p.id), self:p.id === room.self.id, sharing:sharing.has(p.id),
     role:unified ? (p.id === room.leaderId ? '队长' : '') :
       [p.id === room.hostId && '报点管理',p.id === room.leaderId && '路线队长'].filter(Boolean).join(' · '),
     transfer:!!(unified && room.self.id === room.leaderId && p.id !== room.self.id && p.routeCap),
+    preferred:!!requests && room.defaultLeaderId === p.id,
+    pending:!!requests && room.leaderRequests?.includes(p.id),
+    canRequest:!!requests && p.id === room.self.id && room.leaderId !== p.id,
   }));
 }
 
-export function renderRoster(root, room, transfer, describe) {
+export function renderRoster(root, room, transfer, describe, control) {
   const members = roomRoster(room);
   const unified = !!room?.caps?.includes('room-leader');
   for (const member of members) member.status=describe?.(member);
-  const signature = JSON.stringify([unified,members]);
+  const signature = JSON.stringify([unified,room?.squadName,members]);
   if (root.dataset.signature === signature) return;
   root.dataset.signature = signature;
   root.hidden = !members.length;
   root.replaceChildren();
   if (!members.length) return;
   const heading = document.createElement('strong');
-  heading.textContent = '当前房间玩家 · ' + members.length + ' 人';
+  heading.textContent = (room.squadName ? '小队 · ' + room.squadName : '当前房间玩家') + ' · ' + members.length + ' 人';
   root.append(heading);
   for (const p of members) {
     const row = document.createElement('div');
@@ -70,19 +74,24 @@ export function renderRoster(root, room, transfer, describe) {
     name.textContent = (p.badge ? p.badge + ' ' : '') + p.name + (p.self ? '（我）' : '');
     name.title = p.self ? '我的角色' : p.sharing ? '已共享任务，可在队友筛选中选择' : '暂无共享任务';
     row.append(name);
-    if (p.role) {
+    if (p.role || p.preferred || p.pending) {
       const role = document.createElement('b');
-      role.textContent = p.role;
+      role.textContent = [p.role, p.preferred && '默认队长', p.pending && '申请中'].filter(Boolean).join(' · ');
       row.append(role);
     }
-    if (p.transfer) {
+    function action(label, title, click) {
       const button = document.createElement('button');
       button.type = 'button';
-      button.textContent = '移交队长';
-      button.title = '将报点和路线管理交给 ' + p.name + '，并撤回我共享的路线和报点';
-      button.onclick = () => transfer(p.id);
+      button.textContent = label;
+      button.title = title;
+      button.onclick = click;
       row.append(button);
     }
+    if (p.transfer) {
+      action(p.pending ? '同意移交' : '移交队长','将报点和路线管理交给 ' + p.name + '，并撤回我共享的路线和报点',() => transfer(p.id));
+      if (p.pending) action('拒绝','拒绝 ' + p.name + ' 的申请',() => control('decline',p.id));
+    }
+    if (p.canRequest) action(p.pending ? '撤回申请' : '申请队长','由当前队长决定是否移交',() => control(p.pending ? 'cancel' : 'request'));
     root.append(row);
     if (p.status) {
       const status=document.createElement('p');

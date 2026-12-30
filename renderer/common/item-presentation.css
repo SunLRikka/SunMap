@@ -1,16 +1,41 @@
-#qcarry-body .qcarry-chip[data-game-label] { position:relative; }
-#qcarry-body .qcarry-chip[data-game-label]::after, .stash-grid .stash-slot small[data-item-label] {
-  color:#fbfbfa; background:#182127; text-shadow:0 1px #000; font:11px/14px system-ui;
+/* 原版的简称用独立描边。中文用游戏中的宋体，西文字体优先使用本机安装的 Bender。 */
+#qcarry-body .carry-art { display:block; position:relative; height:54px; min-width:0; pointer-events:none; }
+#map-root > #quest-carry .qcarry-chip .carry-art { grid-row:1 / -1; height:64px; }
+#qcarry-body .carry-art img { display:block; }
+#qcarry-body .carry-art[data-game-label]:not(.has-print)::after, .stash-grid .stash-slot small[data-item-label] {
+  color:#c5cfd4; background:transparent; -webkit-text-stroke:2px #080909; paint-order:stroke fill;
+  font:11px/14px Bender, Bahnschrift, SimSun, 'Noto Sans SC', sans-serif;
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right; box-sizing:border-box;
+  position:absolute; right:0; top:0; padding:0 2px; pointer-events:none; width:100%;
 }
-#qcarry-body .qcarry-chip[data-game-label]::after {
-  position:absolute; left:3px; top:3px; content:attr(data-game-label); width:calc(100% - 6px); padding:0 2px; pointer-events:none;
-}
-#map-root > #quest-carry #qcarry-body .qcarry-chip[data-game-label]::after { width:min(64px,44%); }
-.stash-grid .stash-slot small[data-item-label] { width:100%; }
+#qcarry-body .carry-art[data-game-label]:not(.has-print)::after { content:attr(data-game-label); }
+.stash-grid .stash-slot small[data-item-label] { font-size:clamp(10px,calc(var(--cell) * .18),14px); }
 .stash-grid .stash-slot small[data-item-label].long-caption { font-size:clamp(9px,calc(var(--cell) * .15),11px); }
+.stash-grid .stash-slot:has(em) small[data-item-label], .stash-grid .stash-slot:has(small[data-item-label]:not(:empty)) em {
+  max-width:50%; box-sizing:border-box;
+}
+.stash-grid .stash-slot .stash-art:has([data-has-print]) + small[data-item-label], .stash-grid .stash-slot small[data-item-label]:empty {
+  display:none;
+}
 .stash-grid .stash-slot .stash-art .thumb.stash-roll { object-fit:cover; }
-.stash-grid .stash-slot:has(em) small[data-item-label] { width:auto; }
+/* 只给透明原图补游戏的格子底色。原版带色图保留原有背景。 */
+:is(.carry-art,.stash-art)[data-item-bg] {
+  background:repeating-linear-gradient(135deg,#0001,#0001 1px,transparent 1px,transparent 3px),var(--item-tone,#272725);
+  box-shadow:inset 0 0 0 1px #ffffff29;
+}
+[data-item-bg="orange"] { --item-tone:#2d2118; }
+[data-item-bg="blue"] { --item-tone:#1d2c33; }
+[data-item-bg="grey"] { --item-tone:#373739; }
+[data-item-bg="green"] { --item-tone:#222d21; }
+[data-item-bg="red"] { --item-tone:#371e1d; }
+[data-item-bg="black"] { --item-tone:#181a1b; }
+[data-item-bg="violet"] { --item-tone:#2a1d2e; }
+[data-item-bg="yellow"] { --item-tone:#36331e; }
+html:not(.item-no-labels) .carry-art[data-special]:not(.has-print)::before,
+html:not(.item-no-labels) .stash-slot:not(:has(.stash-sell,.stash-retain)) .stash-art[data-special]:not(:has([data-has-print]))::after {
+  content:'SPEC'; position:absolute; bottom:3px; left:3px; z-index:1; font:900 10px/10px Bender,Bahnschrift,sans-serif;
+  color:#1d1005; background:#753c08; letter-spacing:.5px; padding:0 1px; pointer-events:none;
+}
 .game-inspect {
   box-sizing:border-box; background:#121619; border:1px solid #575750; padding:0; width:min(580px,94vw); color:#d3cfbf;
   max-height:86vh; font:14px/1.6 system-ui; box-shadow:0 12px 40px #000b; overflow:auto;

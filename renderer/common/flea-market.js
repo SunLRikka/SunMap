@@ -132,12 +132,13 @@
     if (positive(marketPrice)) options.push({ source:'跳蚤', locked:route.marketLocked, total:marketPrice * units });
     if (positive(alternative)) options.push({ source:route.alternativeSource || '其他配方', locked:route.alternativeLocked, total:alternative });
     const materialCost = positive(price) ? Math.ceil(price * count + rest) : null;
-    options.sort((a,b) => Number(!!a.locked) - Number(!!b.locked) || a.total - b.total);
+    // 同一笔需求的全服理论上限只看最低成本。个人进度只影响当前可以买的来源。
+    options.sort((a,b) => a.total - b.total);
     for (const option of options) {
       option.ceiling = Math.max(0, Math.floor((option.total-rest) / count));
       option.saving = materialCost == null ? null : option.total-materialCost;
     }
-    return { materialCost, options, best:options.find(o => !o.locked) };
+    return { materialCost, options, theoreticalBest:options[0], best:options.find(o => !o.locked) };
   }
 
   const api = { recipeValue, blockedOnFlea, fleaBuyLevel, trustedSource, snapshotOffer, fleaQuote, fleaListingFee, listingOutcome, bestFleaListing, vendorParity, priorScans };

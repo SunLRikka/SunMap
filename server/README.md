@@ -1,6 +1,8 @@
-# 林瞳阳地图 (SunMap) 房间服务端 2.9.0
+# 林瞳阳地图 (SunMap) 房间服务端 2.9.1
 
 服务名和 `/healthz` 返回的 `name` 为 `sunmap-server`。迁移时请同步修改镜像地址和依赖服务名的监控规则，保留原有数据卷、房间配置及端口。协议与标注格式不变。
+
+2.9.1 支持队长申请、设定默认队长和按成员 ID 分队，详见小队配置。
 
 2.9.0 新增 `member-mark`。启用任务共享时，可通过 `raid-context` 同步一位自定义队号，迟加入的成员也能看到。关闭任务共享时撤回队号，旧服务端继续使用自动编号。
 
@@ -33,7 +35,7 @@ docker compose down           # 停
 
 ```bash
 docker run -d --name tarkov-room -p 8787:8787 --restart unless-stopped \
-  ghcr.io/sunlrikka/sunmap-server:2.9.0
+  ghcr.io/sunlrikka/sunmap-server:2.9.1
 ```
 
 **方式 C：Windows 单文件 exe（不想装 Node / Docker 就用这个）**
@@ -52,7 +54,7 @@ node tools/verify-server-exe.js   # 端到端验收：真起 exe + 两个真客�
 双击启动后，窗口里会**直接打印该填什么**：
 
 ```
-  林瞳阳地图 · 房间服务端 v2.9.0（协议 v2）
+  林瞳阳地图 · 房间服务端 v2.9.1（协议 v2）
   正在监听：0.0.0.0:8787
   客户端「设置 → 房间（联机）」里填：
       服务器地址 = 192.168.31.101   （以太网）  端口 = 8787
@@ -62,11 +64,11 @@ node tools/verify-server-exe.js   # 端到端验收：真起 exe + 两个真客�
 命令行开关（等价的环境变量写在括号里，优先级：**命令行 > 环境变量 > 默认值**）：
 
 ```powershell
-.\sunmap-server-2.9.0-win-x64.exe                      # 默认 0.0.0.0:8787，纯内存
-.\sunmap-server-2.9.0-win-x64.exe --port 9000          # 换端口
-.\sunmap-server-2.9.0-win-x64.exe --persist --data-dir D:\room-annos   # 标注落盘，重启不丢
-.\sunmap-server-2.9.0-win-x64.exe --max-room-peers 8 --log-level debug
-.\sunmap-server-2.9.0-win-x64.exe --help               # 全部开关
+.\sunmap-server-2.9.1-win-x64.exe                      # 默认 0.0.0.0:8787，纯内存
+.\sunmap-server-2.9.1-win-x64.exe --port 9000          # 换端口
+.\sunmap-server-2.9.1-win-x64.exe --persist --data-dir D:\room-annos   # 标注落盘，重启不丢
+.\sunmap-server-2.9.1-win-x64.exe --max-room-peers 8 --log-level debug
+.\sunmap-server-2.9.1-win-x64.exe --help               # 全部开关
 ```
 
 | 开关 | 环境变量 | 默认 | 说明 |
@@ -102,7 +104,7 @@ PORT=8787 node server.js                 # 也支持命令行： node server.js 
 
 ```bash
 curl http://127.0.0.1:8787/healthz
-# {"ok":true,"name":"sunmap-server","ver":"2.9.0","proto":2,"uptime":3,"rooms":0,"peers":0,...}
+# {"ok":true,"name":"sunmap-server","ver":"2.9.1","proto":2,"uptime":3,"rooms":0,"peers":0,...}
 ```
 
 浏览器打开 `http://<服务器IP>:8787/` 能看到一行纯文本状态（房间数、在线人数、内存占用，**不含任何房间标识**）。
@@ -130,6 +132,7 @@ curl http://127.0.0.1:8787/healthz
 | `HOST` | `0.0.0.0` | 监听地址 |
 | `PORT` | `8787` | 监听端口 |
 | `MAX_ROOM_PEERS` | `16` | 单房间人数上限 |
+| `ROOM_SQUADS_JSON` | 空 | 按房间标识配置小队和默认队长，示例见下节 |
 | `ROOM_TTL` | `600` | 房间空了以后在内存里保留多少秒（0 = 立刻回收） |
 | `MAX_CONN_PER_IP` | `8` | 单 IP 并发连接上限（防一个人开一堆连接） |
 | `MAX_ANNOS_PER_ROOM` | `2000` | 单房间标注总数上限 |
@@ -139,6 +142,36 @@ curl http://127.0.0.1:8787/healthz
 | `PUBLIC_STATUS` | `1` | `0` = 关掉匿名状态页（只留 `/healthz`） |
 | `TRUST_PROXY` | `0` | `1` = 按 `X-Forwarded-For` 第一段识别客户端 IP（反代时打开） |
 | `LOG_LEVEL` | `info` | `error` / `warn` / `info` / `debug` |
+
+## 小队和默认队长（可选）
+
+队员可申请成为队长，也可以撤回申请。队长可以同意、拒绝或直接移交给支持路线的在线队员。申请人断线或连接被替换时清除本人的申请。更换队长时清空全部申请、原路线和临时报点。旧客户端仍可按原协议加入。
+
+服务端启动时读取 `ROOM_SQUADS_JSON`。下面的示例给第一个房间只设默认队长，给第二个房间划分两个独立小队。示例中的房间标识和成员 ID 均为虚构值。
+
+```json
+{
+  "0123456789abcdef0123456789abcdef": {
+    "defaultLeaderId": "peerAlpha"
+  },
+  "fedcba9876543210fedcba9876543210": {
+    "defaultLeaderId": "peerBravo",
+    "squads": [
+      { "name": "一队", "members": ["peerCharlie", "peerDelta"], "defaultLeaderId": "peerCharlie" },
+      { "name": "二队", "members": ["peerEcho", "peerFoxtrot"] }
+    ]
+  }
+}
+```
+
+- 顶层键使用客户端发送的房间标识 `roomKey`。成员使用客户端的稳定 `peerId`（协议里的 `pid`，4 至 40 位英文字母、数字、下划线或短横线），改昵称不影响分组。房间号或口令变化会改变房间标识。
+- 未配置的房间沿用原规则。未分组者留在原组，顶层 `defaultLeaderId` 只对原组生效。各队的 `defaultLeaderId` 可省略，填写时必须在该队 `members` 中。一个成员只能属于一组，队名在同一房间内须唯一且不超过 32 个字符。配置不合法将终止启动。
+- 各组独立选举并同步队员、位置、任务、路线、标注、报点和藏身处需求。原组沿用旧标注文件，小队标注按房间标识和队名分别保存，改队名后不会自动迁移。人数上限按整个房间合计。健康检查中的房间数按独立组统计。
+- 默认队长未上线时按原规则递补。支持路线的默认队长迟到会自动接任。若已手动移交，接任者在线期间默认队长重新加入也不会抢回权限。接任者离线后重新优先选择在线的默认队长。
+
+请把真实配置放在仓库外，限制文件读取权限。房间标识可用于加入房间，成员 ID 由客户端提供，仅适用于可信队友间的分组。对公网部署仍需保护网络入口。不要把配置、渲染后的 Compose 内容或真实成员标识贴到公开日志。
+
+Docker Compose 可在私有环境文件中将上述 JSON 压成一行，例如 `ROOM_SQUADS_JSON='{"0123456789abcdef0123456789abcdef":{"defaultLeaderId":"peerAlpha"}}'`。在仓库根目录运行 `docker compose --env-file /etc/sunmap/room.env -f server/docker-compose.yml up -d room`。Windows 单文件服务端可在启动前用 PowerShell 设置 `$env:ROOM_SQUADS_JSON = Get-Content -Raw -Encoding UTF8 'D:\private\room-squads.json'`。修改后重建容器或重启服务端生效。
 
 ## 落盘（可选）
 
@@ -204,7 +237,10 @@ room.example.com {
 | ↑ | `ping` |
 | ↑ | `raid-context{extracts?,memberColor?}` — 仅在 `caps` 含 `raid-context` 时发。`extracts` 为当前地图可用点 ID（最多 64 个），空数组表示已识别且无可用点。`null` 清除对应字段。 |
 | ↑ | `callout{op:"set",callout}` / `callout{op:"del",id}` — 仅在 `caps` 含 `callouts` 时可用。每条包含 `id,map,name,x,y,z`，可选 `floor,target`。队长连接每秒最多 12 次操作，单房间最多 48 条。 |
-| ↓ | `welcome{proto,ver,caps,self,peers[],annos{},quests{},hostId?,callouts?}` — 进房快照 |
+| ↑ | `route{op:"request"\|"cancel"}` — 服务端声明 `leader-request` 时可申请或撤回。申请人以当前连接为准。 |
+| ↑ | `route{op:"decline"\|"transfer",target}` — 仅队长可以拒绝申请、批准或直接移交。批准和直接移交均使用 `transfer`。 |
+| ↓ | `welcome{proto,ver,caps,self,peers[],annos{},quests{},hostId?,callouts?,leaderId,squadRoute,leaderRequests[],squadName,defaultLeaderId}` — 进房快照 |
+| ↓ | `room-route{leaderId,squadRoute,leaderRequests[],squadName,defaultLeaderId}` — 当前组的队长、路线、申请人 ID 列表、组名和默认队长。原组名称为空，未设默认队长时其 ID 为 `null`。 |
 | ↓ | `room-callouts{hostId,callouts[]}` — 当前队长及全量报点。队长离场或连接被顶替后会清空。报点只保存在房间内存。 |
 | ↓ | `peer-join{peer}` / `peer-left{id}` |
 | ↓ | `peer-map{id,map}` — `peer-*` 系列都**不回给本人**，只表示"别人的状态变了" |

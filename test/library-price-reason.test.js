@@ -101,12 +101,55 @@ test('切用途保留本品报价，重置产物报价，按整批扣除其他�
   assert.equal(host.price.value, '48000');
   assert.equal(host.market.value, '31000');
   assert.match(host.desc.textContent, /其他材料 20,000 ₽.*新产物 ×2/);
-  assert.match(host.result.innerHTML, /另一配方 68,000 ₽.*48,000 ₽.*持平.*跳蚤 62,000 ₽（仅供条件参照）.*42,000 ₽/);
+  assert.match(host.result.innerHTML, /全服理论上限 .*42,000 ₽.*跳蚤 62,000 ₽（本人未解锁）.*42,000 ₽.*另一配方 68,000 ₽.*48,000 ₽.*持平/);
   assert.doesNotMatch(host.result.innerHTML, /耶格直购/);
   host.route.selectedIndex = 2;
   host.route.change();
-  assert.match(host.desc.textContent, /未解锁/);
-  assert.equal(host.result.innerHTML.match(/仅供条件参照/g).length, 2);
+  assert.match(host.desc.textContent, /本人未解锁此用途，仅供条件参照/);
+  assert.doesNotMatch(host.result.innerHTML, /本人未解锁/);
+});
+
+test('同一用途全服理论上限不随渠道解锁变动，个人当前可选渠道继续按实际条件筛选', async () => {
+  const { recipeValue } = require('../renderer/common/flea-market');
+  const { bindRecipeTrial } = await import('../renderer/common/price-reason.js');
+  for (const locked of [true, false]) {
+    const route = { ...fuel, vendor:{...fuel.vendor,locked} };
+    const value = recipeValue(route);
+    assert.equal(value.theoreticalBest.ceiling,39824);
+    assert.equal(value.best.ceiling,locked ? 46666 : 39824);
+    const host = trialHost();
+    bindRecipeTrial(host,[route],escapeHtml);
+    assert.match(host.result.innerHTML,/data-theoretical-ceiling>39,824 ₽\/件.*耶格直购.*跳蚤/);
+    assert.equal(host.result.innerHTML.includes('本人未解锁'),locked);
+    host.market.value = '180000';
+    host.market.input();
+    assert.match(host.result.innerHTML, /data-theoretical-ceiling>30,000 ₽\/件.*跳蚤.*耶格直购/);
+  }
+  const allLocked = recipeValue({ ...fuel, vendor:{...fuel.vendor,locked:true}, marketLocked:true,
+    alternative:150000, alternativeLocked:true });
+  assert.equal(allLocked.best,undefined);
+  assert.equal(allLocked.theoreticalBest.ceiling,25000);
+});
+
+test('默认收合的价格报告逐条保留配方、个人条件、任务和物品跳转，ID 可核对且外部文本转义', async () => {
+  const { priceReasonHtml } = await import('../renderer/common/price-reason.js');
+  const item = 'a'.repeat(24), task = 'b'.repeat(24), other = 'c'.repeat(24);
+  const evidence = [
+    { title:'兑换 <原料>', detail:'A & B', status:'缺 <任务>', recipeId:'配方-1', itemId:item, taskIds:[task,other,task] },
+    { title:'制作', detail:'材料 ×3', status:'已解锁', recipeId:'配方-2', itemId:item, taskIds:[] },
+    { title:'未知', recipeId:'<img>', itemId:'" onclick="bad', taskIds:['<script>'] },
+  ];
+  const report = {headline:'最低 10 ₽ · 最高 20 ₽', ritual:'价值 <参考>', evidence};
+  const html = priceReasonHtml({ report },escapeHtml,true,{item:()=>'<物品>',task:()=>'任务 & 前置'});
+  assert.match(html,/^<details class="price-reason"><summary>最低 10 ₽ · 最高 20 ₽<\/summary>/);
+  assert.match(html,/price-ritual.*价值 &lt;参考&gt;.*兑换 &lt;原料&gt;.*A &amp; B.*缺 &lt;任务&gt;/);
+  assert.equal(html.match(/<li>/g).length,3);
+  assert.equal(html.match(/<details class="price-evidence-ids">/g).length,3);
+  assert.equal(html.match(/data-act="map-detail" data-kind="task"/g).length,2);
+  assert.equal(html.match(/data-act="item-detail"/g).length,2);
+  assert.match(html,/&lt;物品&gt;.*任务 &amp; 前置.*配方-1.*配方-2.*&lt;img&gt;/);
+  assert.doesNotMatch(html, /<img>|<script>|" onclick="|undefined/);
+  assert.doesNotMatch(priceReasonHtml({report:{headline:'无明细'}},escapeHtml), /price-evidence|核对 ID|price-ritual/);
 });
 
 test('切物品、换服、刷新和来回开关均丢弃迟到回复，配置广播不重复查价', async () => {

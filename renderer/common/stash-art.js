@@ -1,3 +1,5 @@
+import { itemArt } from './item-art.js';
+
 const placeholder = 'app://renderer/common/item-placeholder.svg';
 const localImage = file => typeof file === 'string' && /^[\w-]+\.webp$/.test(file)
   ? 'app://data/item-icons/' + file : '';
@@ -7,10 +9,14 @@ export function stashArtHtml(item, slot) {
   const id = /^[a-f0-9]{24}$/i.test(item?.id) ? item.id : '';
   const grid = localImage(item?.grid ?? (id && id + '-grid.webp'));
   const icon = localImage(item?.icon ?? (id && id + '-icon.webp'));
-  const fallback = grid && icon && grid !== icon ? ' data-icon="' + icon + '"' : '';
+  const { bg, special, sources, labeled } = itemArt(id, slot, grid, icon);
+  const [src = placeholder, second, third] = sources;
+  const fallback = (second ? ' data-icon="' + second + '"' : '') + (third ? ' data-last="' + third + '"' : '');
+  const print = labeled ? ' data-print="' + labeled + '"' : '';
+  const attrs = (bg ? ' data-item-bg="' + bg + '"' : '') + (special ? ' data-special="1"' : '');
   const axis = Math.sign(slot?.w - slot?.h) || 0;
-  return '<span class="stash-art"><img class="thumb" alt="" loading="lazy" decoding="async" data-axis="' +
-    axis + '"' + fallback + ' src="' + (grid || icon || placeholder) + '"></span>';
+  return '<span class="stash-art"' + attrs + '><img class="thumb" alt="" loading="lazy" decoding="async" data-axis="' +
+    axis + '"' + fallback + print + (src === labeled ? ' data-has-print' : '') + ' src="' + src + '"></span>';
 }
 
 export function wireStashArt(root) {
@@ -28,8 +34,13 @@ export function wireStashArt(root) {
     };
     const fallback = () => {
       if (img.getAttribute('src') === placeholder) return;
-      img.src = img.dataset.icon || placeholder;
-      delete img.dataset.icon;
+      const src = img.dataset.icon || placeholder;
+      if (src === img.dataset.print || src === placeholder) img.dataset.hasPrint = '';
+      else delete img.dataset.hasPrint;
+      img.src = src;
+      if (img.dataset.last) img.dataset.icon = img.dataset.last;
+      else delete img.dataset.icon;
+      delete img.dataset.last;
     };
     img.addEventListener('load', orient);
     img.addEventListener('error', fallback);

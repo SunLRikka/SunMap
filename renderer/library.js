@@ -640,8 +640,24 @@ async function updatePriceReason() {
     const result = await api.priceInsight({ mode, itemId });
     // 键盘连选、切模式、刷新快照以及关闭后重开说明，都可能先于上一条请求返回。
     if (seq !== priceReasonSeq || !host.isConnected || mode !== state.mode || economy !== state.data.economy) return;
-    host.innerHTML = priceReasonHtml(result, escapeHtml, true);
+    host.innerHTML = priceReasonHtml(result, escapeHtml, true, {
+      item: id => itemById(id)?.name,
+      task: id => state.data.quests?.get(id)?.name,
+    });
     if (result?.report?.routes?.length) bindRecipeTrial(host, result.report.routes, escapeHtml);
+    // 从物品页直接查看报告时可能尚未加载任务索引，展开后才补齐按钮名。
+    if (!state.data.quests && result?.report?.evidence?.some(e => e.taskIds?.length)) {
+      const panel = host.querySelector('.price-reason');
+      panel?.addEventListener('toggle', async () => {
+        if (!panel.open) return;
+        await ensureDump('quests');
+        if (!panel.isConnected || mode !== state.mode) return;
+        for (const button of panel.querySelectorAll('.price-evidence [data-kind="task"]')) {
+          const task = state.data.quests?.get(button.dataset.id);
+          if (task) button.textContent = globalThis.AquaDisplayNames.taskName(task) + ' ↗';
+        }
+      }, { once: true });
+    }
   } catch (error) {
     console.warn('[资料库] 价格说明不可用', error);
   }

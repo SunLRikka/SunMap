@@ -48,9 +48,12 @@ async function inspect(id) {
 
 export function applyItemCaption(el, text) {
   if (el.classList.contains('qcarry-chip')) {
-    if (text) el.dataset.gameLabel = text;
-    else delete el.dataset.gameLabel;
-  } else if (text) {
+    const art = el.querySelector('.carry-art');
+    if (!art) return;
+    if (text) art.dataset.gameLabel = text;
+    else delete art.dataset.gameLabel;
+  } else {
+    text ||= '';
     if (el.textContent !== text) el.textContent = text;
     el.title = text;
     // 不逐格读取 scrollWidth，避免大仓库重绘时反复触发布局。
@@ -62,6 +65,7 @@ export function setupItemPresentation() {
   const select = document.querySelector('[data-item-language]');
   if (select) {
     for (const [id,label] of Object.entries(languages)) select.add(new Option(label,id));
+    select.add(new Option('仅看原图','original'));
     select.onchange = () => {
       localStorage.setItem(languageKey,select.value);
       update();
@@ -75,9 +79,15 @@ export function setupItemPresentation() {
   }
   async function update() {
     const requested = localStorage.getItem(languageKey);
-    const language = Object.hasOwn(languages,requested) ? requested : 'ch';
+    const language = requested === 'original' || Object.hasOwn(languages,requested) ? requested : 'ch';
     if (select) select.value = language;
     const ticket = ++version;
+    document.documentElement.classList.toggle('item-no-labels', language === 'original');
+    if (language === 'original') {
+      captions = {};
+      document.querySelectorAll(selector).forEach(apply);
+      return;
+    }
     const labels = await read(language).catch(() => ({}));
     const fallback = language === 'ch' ? {} : await read('ch').catch(() => ({}));
     if (ticket !== version) return;

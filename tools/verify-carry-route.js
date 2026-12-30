@@ -91,7 +91,8 @@ async function verifyMapLayout(ev, ready, port) {
 
 async function verifyCustomsSupply(base) {
   const dump = require('../data/quests-dump.json');
-  const checked = ['水瓶座行动', '化学品 - 1', '金色失物', '愿者上钩', '急先锋', '向导'].map(name => dump.tasks.find(t => t.name === name).id);
+  const checked = ['水瓶座行动', '化学品 - 1', '金色失物', '愿者上钩', '急先锋', '向导',
+    '火线速递', '损失惨重', '情报就是力量'].map(name => dump.tasks.find(t => t.name === name).id);
   const item = name => Object.keys(dump.items).find(id => (dump.items[id].name || dump.items[id]) === name);
   const map = require('../data/maps-dump.json').maps.find(m => m.detail.key === 'customs').detail.id;
   const profile = makeProfile('carry-supply-', {
@@ -143,6 +144,21 @@ async function verifyCustomsSupply(base) {
       el('.carry-pop .carry-lock').click()`);
     await ready(`__view.libraryKey?.keyId==='${item('宿舍206房间钥匙')}' && !!el('.quest-row[data-task-id="${checked[0]}"] .quest-detail')`);
     console.log('PASS 宿舍楼栋、白卡报价、无关暂停保留节点、库存对齐和开锁定位');
+    const interchange = require('../data/maps-dump.json').maps.find(m=>m.detail.key==='interchange').detail.id;
+    await ev(`api.gotoMap({id:${JSON.stringify(interchange)}})`);
+    await ready("__view.detail?.key==='interchange' && !!tile('6B47') && !!tile('WIFI') && !!tile('OLI物流')");
+    const labels = await ev(`['6B47','ComTac','Gzhel','WIFI','OLI物流'].map(name=>{
+      const item=tile(name), text=item.querySelector('.carry-caption');
+      const before=text.getBoundingClientRect(), meta=item.querySelector('.carry-meta').getBoundingClientRect();
+      item.parentElement.dispatchEvent(new PointerEvent('pointerenter',{clientX:360,clientY:220}));
+      const original=el('.carry-pop')?.innerText.includes(item.querySelector('img').alt);
+      item.parentElement.dispatchEvent(new PointerEvent('pointerleave'));
+      return [text.textContent,original,before.width>0 && before.bottom<=meta.top+1 &&
+        text.scrollWidth<=text.clientWidth+1 && text.scrollHeight<=text.clientHeight+1 && before.height<=35];
+    })`);
+    assert.deepEqual(labels,['6B47 头盔','ComTac2 耳机','Gzhel-K 小灰甲','WiFi 摄像头','OLI 物流钥匙']
+      .map(name=>[name,true,true]),'立交桥右侧简称不得截断，悬浮须保留完整原名');
+    console.log('PASS 立交桥五种任务物品右侧简称完整可见，悬浮保留原名');
   } finally {
     if (app?.alive) { app.kill(); await sleep(1000); }
     profile.cleanup();
