@@ -2356,7 +2356,7 @@ function renderPlayerSettings() {
   mountPlayerStatusEditor($('#settings-player-inline'), {
     mode, compact: true, context: { playerStatus: state.cfg.playerStatusByMode?.[mode] },
     traderName: id => globalThis.AquaDisplayNames.traderName(id, '', state.cfg?.communityNames !== false),
-    api: { setPlayerStatus: api.setPlayerStatus }, onScan: launch,
+    api: { setPlayerStatus: api.setPlayerStatus, openLibrary: api.openLibrary }, onScan: launch,
     onSaved: saved => { state.cfg.playerStatusByMode = { ...state.cfg.playerStatusByMode, [mode]: saved.playerStatus }; },
   });
 }
@@ -4126,6 +4126,8 @@ async function openLibraryMapDetail(target) {
     await ensureQuestData();
     const task = quest.dump?.tasks.find(entry => entry.id === target.id);
     if (!task) { showQuestNotice('当前任务目录没有这项任务'); return; }
+    // 从角色设置查技能再打开关联任务时，不能让设置对话框挡住已定位的任务卡。
+    if ($('#settings-dialog').open) $('#settings-dialog').close();
     const model = questObjectiveModel(task, currentMapId());
     const points = model.entries.flatMap(entry => entry.points.map(({ point }) => point));
     const point = points.find(entry => entry.map === currentMapId()) || points.find(entry => state.maps.some(map => map.id === entry.map));

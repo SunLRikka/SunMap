@@ -1,8 +1,8 @@
 'use strict';
 
 const { normalizeAccelerator } = require('./hotkey');
+const screenshotKeys = require('../renderer/common/screenshot-keys');
 const aliases = {
-  NumpadAdd: 'numadd', NumpadSubtract: 'numsub', NumpadMultiply: 'nummult', NumpadDivide: 'numdiv', NumpadDecimal: 'numdec',
   // Num Lock 关闭时 uiohook 使用另一组扫描码，仍按物理键匹配。
   NumpadInsert: 'num0', NumpadEnd: 'num1', NumpadArrowDown: 'num2', NumpadPageDown: 'num3',
   NumpadArrowLeft: 'num4', NumpadArrowRight: 'num6', NumpadHome: 'num7', NumpadArrowUp: 'num8',
@@ -10,14 +10,12 @@ const aliases = {
   Space: 'Space', Tab: 'Tab', Enter: 'Return', NumpadEnter: 'numenter', Escape: 'Escape',
   Backspace: 'Backspace', Delete: 'Delete', Insert: 'Insert', Home: 'Home', End: 'End',
   PageUp: 'PageUp', PageDown: 'PageDown', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right',
-  PrintScreen: 'PrintScreen', CapsLock: 'Capslock', NumLock: 'Numlock', ScrollLock: 'Scrolllock',
-  Comma: ',', Period: '.', Slash: '/', Backslash: '\\', Semicolon: ';', Quote: "'", BracketLeft: '[',
-  BracketRight: ']', Backquote: '`', Minus: '-', Equal: '=',
+  CapsLock: 'Capslock', NumLock: 'Numlock', ScrollLock: 'Scrolllock',
 };
 
 function keyFromCode(code) {
-  const match = /^(?:Key([A-Z])|Digit([0-9])|Numpad([0-9]))$/.exec(code);
-  if (match) return match[1] || match[2] || `num${match[3]}`;
+  const binding = screenshotKeys.lookup(code);
+  if (binding) return binding.accel;
   if (/^(?:[A-Z0-9]|F(?:[1-9]|1\d|2[0-4]))$/.test(code)) return code;
   return aliases[code] || '';
 }

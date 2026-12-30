@@ -343,6 +343,7 @@ export function paintBackpackSettings(doc, config) {
 }
 
 import { paintKeyboard } from './hotkey-board.js';
+import { screenshotKeys } from './keyboard-input.js';
 import './guide-hotkeys.js';
 
 export async function saveHotkey(doc, api, save) {
@@ -424,11 +425,13 @@ export function bindHotkeyEnableControls(doc, api) {
     }
     const bindings = HOTKEY_CONTROLS.filter(([, key]) => controls.some(c => c.key === key && c.input.checked))
       .map(([, key, name]) => [config[key], name]);
-    const shot = config.gameScreenshotKey;
-    if (shot) bindings.push([shot.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'num'), '游戏截图']);
+    const shot = screenshotKeys.lookup(config.gameScreenshotKey);
+    if (shot) bindings.push([shot.accel, '游戏截图']);
     if (config.miniSpawnGuide) {
       for (const [key, { label }] of Object.entries(globalThis.SunMapGuideHotkeys || {})) {
-        if (!bindings.some(([bound]) => bound === key)) bindings.push([key, label + '（图片卡显示时）']);
+        const claimed = bindings.find(([bound]) => bound === key);
+        if (claimed) claimed[1] += '（' + label + '已让位）';
+        else bindings.push([key, label + '（图片卡显示时）']);
       }
     }
     paintKeyboard(doc.querySelector('#hotkey-board'), bindings);

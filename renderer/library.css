@@ -188,6 +188,33 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
 .player-status-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .player-status-message { color: var(--accent); margin-top: 6px; }
 
+/* 技能列表随详情栏开合重排，仍共用页签的搜索框、模式和主题。 */
+.sk-filters { position:sticky; top:0; display:flex; flex-wrap:wrap; align-items:center; gap:5px; padding-block:4px 8px; background:var(--bg); z-index:1; }
+.sk-filters button[aria-pressed=true], .sk-card[aria-pressed=true] { border-color:var(--accent); color:var(--accent); background:var(--selected); }
+.sk-filters .muted { margin-inline-start:auto; font-size:.9rem; }
+.sk-section { margin-bottom:.65rem; }
+.sk-section h3 { font-size:1rem; margin-block:0 .55rem; }
+.sk-section h3 small, .sk-detail small, .sk-values { font-size:.86rem; font-weight:400; color:var(--muted); }
+.sk-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,14rem),1fr)); gap:6px; }
+.sk-card { display:flex; align-items:center; gap:.65rem; padding:.55rem; text-align:start; scroll-margin-top:4rem; }
+.sk-card > span, .sk-status > div { flex:1; min-width:0; overflow-wrap:anywhere; }
+.sk-card .profile-icon, .sk-detail .profile-icon { width:3.3rem; height:3.3rem; border-radius:.25rem; background:#161715; }
+.sk-detail .profile-icon { width:4.4rem; height:4.4rem; }
+.sk-values, .sk-status, .sk-ref { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:3px .4em; }
+.sk-values { margin-top:.18rem; line-height:1.45; font-variant-numeric:tabular-nums; }
+:is(.sk-card,.sk-status) progress { display:block; margin-block:.2rem; width:100%; height:.33rem; appearance:none; }
+:is(.sk-card,.sk-status) progress::-webkit-progress-bar { background:var(--line); border-radius:2px; }
+:is(.sk-card,.sk-status) progress::-webkit-progress-value { background:var(--accent); border-radius:2px; }
+.sk-detail { line-height:1.6; overflow-wrap:anywhere; }
+.sk-card, .sk-ref { white-space:normal; overflow-wrap:anywhere; }
+.sk-detail p { margin-block:.5rem; }
+.sk-status { gap:1rem; background:var(--panel2); padding:.6rem .8rem; border-radius:6px; }
+.sk-status .sk-values { color:var(--text); font-size:1rem; }
+.sk-ref { text-align:start; width:100%; padding:.45rem .6rem; color:var(--accent); margin-top:4px; }
+.sk-ref small { margin-left:auto; }
+.sk-rules { margin-top:1rem; font-size:.9rem; color:var(--muted); }
+.sk-rules summary { color:var(--text); cursor:pointer; }
+
 /* ---------- 分页 ---------- */
 .pager { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 2px 0 2px; }
 .page-info { font-size: 0.857rem; color: var(--muted); }

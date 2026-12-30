@@ -95,13 +95,14 @@ test('两名队友开始折叠位置、轨迹、绘图和勾选任务，不改�
 
 test('紧凑携带组保留折叠选择，超过四项出现一键展开并可还原',async t=>{
   const {compactCarryGroup,carryPreview}=await import('../renderer/common/quest-carry-view.js');
-  const element=tag=>({tag,style:{},dataset:{},children:[],append(...xs){this.children.push(...xs);},setAttribute(k,v){this[k]=v;}});
+  const element=tag=>({tag,style:{setProperty(k,v){this[k]=v;}},dataset:{},children:[],append(...xs){this.children.push(...xs);},setAttribute(k,v){this[k]=v;}});
   global.document={createElement:element};
   t.after(()=>{delete global.document;});
   const rows=Array.from({length:5},()=>element('div'));
   const keys=compactCarryGroup('共享钥匙',rows,null,'keys',new Map([['keys',false]]));
   assert.equal(keys.open,false);
   assert.equal(keys.children[0].textContent,'共享钥匙 · 5');
+  assert.equal(keys.children[1].style['--carry-items'],5);
   assert.deepEqual(keys.children[1].children,rows);
   let expanded=false;
   const body={querySelectorAll:s=>s.includes('details')?[keys]:rows,

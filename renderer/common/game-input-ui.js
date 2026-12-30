@@ -1,5 +1,5 @@
 import { directoryError, mountTutorials } from './tutorials.js';
-import { beginKeyCapture } from './keyboard-input.js';
+import { beginKeyCapture, screenshotKeys } from './keyboard-input.js';
 
 const $ = id => document.getElementById(id);
 const DEFAULT_KEY = 'PrintScreen';
@@ -11,7 +11,7 @@ const statusText = {
 };
 
 function keyLabel(code) {
-  return (code || '').replace(/^(?:Key|Digit)/, '').replace(/^Numpad/, '小键盘 ');
+  return screenshotKeys.lookup(code)?.label || '';
 }
 
 function healthText(next) {
@@ -32,6 +32,19 @@ export function describeInputCheck(next, draft, watching) {
   const checks = [healthText(next)];
   if (next.shots.status === 'ok') checks.push(watching ? '截图监听中' : '等待截图监听');
   checks.push(next.key ? '请核对游戏内截图键是否相同' : '请捕获并确认游戏内截图键');
+  if (watching && next.shots.status === 'ok') {
+    const shot = next.lastShot;
+    const result = {
+      'no-coordinates': '文件名无坐标，请在局内用游戏截图键截图',
+      'no-raid': '已读到坐标，日志尚未确认进场',
+      collecting: '截图识别收集中，暂停定位',
+      position: '已读到定位坐标',
+    }[shot?.status];
+    if (result) {
+      const time = new Date(shot.at).toLocaleTimeString('zh-CN', { hour12: false });
+      checks.push(`${time} 收到${shot.automatic ? '自动' : ''}截图，${result}`);
+    } else checks.push('本次监听还没收到新 PNG，请在游戏内截图后再检查');
+  }
   return checks.join(' · ');
 }
 
@@ -44,8 +57,7 @@ function bindKeyInput(input, button, save) {
   button.onclick = () => beginKeyCapture(input, button, {
     singleKey: true,
     isModifier: () => false,
-    convert: event => !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey
-      && /^(?:PrintScreen|F(?:[1-9]|1[0-2])|Key[A-Z]|Digit[0-9]|Numpad[0-9])$/.test(event.code) ? event.code : null,
+    convert: screenshotKeys.fromEvent,
     onCaptured(code) {
       showKey(input, code);
       if (save) void save();
@@ -290,7 +302,10 @@ export function initGameInputUI({ api, openSettings, openDir, getConfig, openRoo
       await check();
       if (!result.gameScreenshotKey) status.textContent = '请捕获有效截图键，例如 PrintScreen、F8、P 或 1。';
       else showKey(key, result.gameScreenshotKey);
-    } catch (problem) { status.textContent = problem.message; }
+    } catch (problem) {
+      showKey(key, health?.key);
+      status.textContent = problem.message;
+    }
   }
   $('set-confirm-shot-key').onclick = saveKey;
   $('set-experimental-shot').onchange = async () => {

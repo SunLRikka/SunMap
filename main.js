@@ -5578,13 +5578,14 @@ function dispatchGuideKey(key, source = 'hook') {
 // 只对匹配的裸键检查前台，未匹配的按键直接返回。
 async function handleLetterHotkey(e) {
   if ((!letterHotkeys.size && !state.miniGuide) || sunmapFocused()) return;
-  let key = eventShortcut(getHookKeys().get(e.keycode), e);
+  const key = eventShortcut(getHookKeys().get(e.keycode), e);
   if (!key) return;
+  let guideKey = key;
   if (!state.guideHidden && state.miniGuide?.count > 1 && (key === 'numsub' || key === 'numadd') && !guideKeyTaken(key)) {
-    if (key === 'numsub') key = '-';
-    if (key === 'numadd') key = '=';
+    // 小键盘仅借用翻图动作，不得连带触发用户绑在主键盘 = 和 - 上的快捷键。
+    guideKey = key === 'numsub' ? '-' : '=';
   }
-  const guide = !state.guideHidden && state.miniGuide && guideHotkeys[key]?.command ? state.miniGuide : null;
+  const guide = !state.guideHidden && state.miniGuide && guideHotkeys[guideKey]?.command && !guideKeyTaken(guideKey) ? state.miniGuide : null;
   const entry = [...letterHotkeys.values()].find(binding => binding.key === key);
   if (!guide && (!entry || entry.busy || Date.now() - entry.lastAt < 400)) return;
   if (!guide) entry.busy = true;
@@ -5592,7 +5593,7 @@ async function handleLetterHotkey(e) {
     const foreground = settings.gameOnlyHotkeys === false && miniVisibleForHotkeys() ? null : await gameForegroundNow();
     if (sunmapFocused() || (entry && letterHotkeys.get(entry.name) !== entry)) return;
     if (foreground !== true && (settings.gameOnlyHotkeys !== false || !miniVisibleForHotkeys())) return;
-    if (guide && guide.epoch === state.miniGuide?.epoch && guide.spawnKey === state.miniGuide?.spawnKey && dispatchGuideKey(key)) return;
+    if (guide && guide.epoch === state.miniGuide?.epoch && guide.spawnKey === state.miniGuide?.spawnKey && dispatchGuideKey(guideKey)) return;
     if (!entry || (guide && (entry.busy || Date.now() - entry.lastAt < 400))) return;
     entry.lastAt = Date.now();
     entry.action({ mouseLockedTrusted: true });
@@ -9189,7 +9190,10 @@ function setupIpc() {
     }
     return gameImeGuard.install(file);
   });
-  ipcMain.handle('input-health:check', () => checkGameInputHealth());
+  ipcMain.handle('input-health:check', async () => {
+    const result = await checkGameInputHealth();
+    return result && { ...result, lastShot: lastShotReceipt };
+  });
   ipcMain.handle('input-health:scan', () => detectGameDirs());
   let screenshotRequest = 0;
   ipcMain.handle('screenshots:experimental', async (event, enabled) => {
@@ -10244,6 +10248,8 @@ function backpackContext(directory) {
     excludedEquipment: settings.excludedEquipment, shotRevision: backpackShotRevision };
 }
 
+// 只在手动检查时回报本次监听的最近一次接收结果，避免随每张截图广播或保存文件信息。
+let lastShotReceipt = null;
 function handleWatchedScreenshot(info, position) {
   const automatic = screenshotTrigger.takeAutomaticShot(info);
   observeGameInput(info, automatic ? null : position);
@@ -10251,6 +10257,8 @@ function handleWatchedScreenshot(info, position) {
   if (!automatic && !capture && inRaidNow()) ++backpackShotRevision;
   const context = { ...backpackContext(info.dir), isAutoScreenshot: automatic, hasPosition: !!position,
     popup: !!capture, fileCreatedAt: info.fileCreatedAt };
+  lastShotReceipt = { at: info.at || Date.now(), automatic: !!automatic,
+    status: capture ? 'collecting' : !position ? 'no-coordinates' : !context.isInRaid ? 'no-raid' : 'position' };
   if (!automatic && settings.resetAutoShot !== false) screenshotTrigger.resetTimer();
   // OO 已限定会话、文件夹和时间窗。等前台/鼠标探针返回可能错过截图，或把 HUD 分到背包。
   const hud = !capture && (!automatic || settings.experimentalScreenshot) ? raidExtractCapture.consume(info, automatic) : null;
@@ -10302,6 +10310,7 @@ function syncWatchers() {
   if (logWatcher) syncQuestLogWatcher();
   if (logsChanged) logWatcher.setRoot(settings.logsPath);
   if (shotWatcher && shotWatcher.dir !== settings.screenshotsPath) {
+    lastShotReceipt = null;
     shotWatcher.setDir(settings.screenshotsPath);
   }
   const inputHealth = state.gameInputHealth;

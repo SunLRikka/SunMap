@@ -32,6 +32,16 @@ test('别名、大小写、空格都归一化（手改配置写成 ctrl+alt+q �
   assert.strictEqual(normalizeAccelerator('ctrl+num5'), 'Control+num5');
 });
 
+test('手输加号与 Shift 加等号的捕获结果相同，保留小键盘的独立键位', () => {
+  assert.equal(normalizeAccelerator('+'), 'Shift+=');
+  assert.equal(normalizeAccelerator('Plus'), 'Shift+=');
+  assert.equal(normalizeAccelerator('Ctrl++'), 'Control+Shift+=');
+  assert.equal(normalizeAccelerator('Alt + +'), 'Alt+Shift+=');
+  assert.equal(normalizeAccelerator('Shift++'), 'Shift+=');
+  assert.equal(normalizeAccelerator('NumpadAdd'), 'numadd');
+  assert.equal(normalizeAccelerator('='), '=');
+});
+
 test('认不出来的写法返回空串（调用方回默认键）', () => {
   assert.strictEqual(normalizeAccelerator(''), '');
   assert.strictEqual(normalizeAccelerator('   '), '');

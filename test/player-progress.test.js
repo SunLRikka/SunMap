@@ -84,6 +84,21 @@ test('新档显示 1 级与 0 经验，标准未练技能和其他条目分别�
   assert.deepEqual([0,1,8,9,50,-1,52,null].map(state.skillXpTarget),[10,20,90,100,100,null,null,null]);
 });
 
+test('手动与识别核对共用技能说明、图标与进度，资料库入口不提交表单', async () => {
+  const { playerBar } = await import('../renderer/common/player-status-editor.js');
+  const { skillInfo } = await import('../renderer/common/skill-catalog.js');
+  const info = skillInfo('Strength');
+  for (const review of [false,true]) {
+    const html = playerBar({ traders:review ? [] : {}, skills:{ Strength:{ level:3,xp:14.25 } } }, () => '', review);
+    const row = html.split('data-skill="Strength"')[1].split('</div>')[0];
+    const link = row.match(/<button type="button" class="skill-link"[^>]*>.*?<\/button>/)?.[0];
+    assert.ok(link?.includes('title="' + (info.description || info.training)));
+    assert.match(link, /<img [^>]*Strength\.webp[^>]*><strong>力量<\/strong>/);
+    assert.match(row, /class="skill-progress"[^>]*><progress aria-label="力量经验">/);
+    assert.equal(row.includes('name="apply"'),review);
+  }
+});
+
 test('物品角标语言均有本地数据，S2 文件图标存在，宿舍钥匙标对楼栋', () => {
   const buildings = require('../data/item-labels/buildings.json');
   const { items } = require('../data/economy-dump.json');

@@ -1,3 +1,7 @@
+import * as shotModule from './screenshot-keys.js';
+
+export const screenshotKeys = globalThis.SunMapScreenshotKeys || shotModule.default;
+
 /** Input controls, including inherited contenteditable and shadow DOM targets. */
 export function isEditableKeyEvent(event, doc = globalThis.document) {
   const editable = node => !!node && (['INPUT', 'TEXTAREA', 'SELECT'].includes(node.tagName) || node.isContentEditable === true || !!node.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])'));

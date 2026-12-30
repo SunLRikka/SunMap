@@ -2,12 +2,13 @@ import { changeKind, changeSymbol } from './scan-changes.js';
 import './player-state.js';
 import * as progressData from './progress-data.js';
 import { profileIcon } from './profile-icons.js';
-const { skills, levels, startingSkills, training } = globalThis.SunMapProgress || progressData.default;
+import { skillInfo, skillProgress } from './skill-catalog.js';
+const { skills, levels, startingSkills } = globalThis.SunMapProgress || progressData.default;
 import './trader-level.js';
 
 const { formatTraderLevel } = globalThis.AquaTraderLevel;
 
-const { TRADER_IDS, normalizePlayerStatus, mergePlayerStatusReview, skillXpTarget } = globalThis.AquaPlayerState;
+const { TRADER_IDS, normalizePlayerStatus, mergePlayerStatusReview } = globalThis.AquaPlayerState;
 const traderIds = Object.values(TRADER_IDS);
 const labels = { regular: 'PVP', pve: 'PVE', pvps: 'PVPS' };
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -73,16 +74,19 @@ export function playerBar(status, traderName, review = false) {
   const renderSkill = row => {
     const { skillId:id, level, xp } = row;
     const start = !review && level == null && xp == null ? 0 : null;
-    const name = escapeHtml(skills[id]);
-    const hint = training[id] || '标准档案未列出该技能，暂无可核实的解锁条件。';
+    const info = skillInfo(id);
+    if (!info) return '';
+    const name = escapeHtml(info.name);
+    const hint = info.description || info.training || '标准档案未列出该技能，暂无可核实的解锁条件。';
     const showTraining = !review && !(level > 0 || xp > 0);
     return '<div class="skill-row" data-skill="' + id + '"' + (review ? ' data-proposal="skill"' : '') + '>' +
-      check + profileIcon(id) + '<strong title="' + escapeHtml(hint) + '">' + name +
-      '<progress hidden aria-label="' + name + '经验"></progress></strong>' +
+      check + '<button type="button" class="skill-link" aria-label="在资料库查看' + name + '" title="' +
+      escapeHtml(hint) + '&#10;点击查看资料库详情">' + profileIcon(id) + '<strong>' + name + '</strong></button>' +
       '<label>等级<input type="number" aria-label="' + name + '等级" name="skillLevel" min="0" max="51" ' +
       displayValue(level, start) + '></label><label>经验<input type="number" aria-label="' + name + '经验" name="skillXp" min="0" max="100" step="any" ' +
-      displayValue(xp, start) + '></label>' + conflictLabel(row) +
-      (showTraining && training[id] ? '<small>' + escapeHtml(hint) + '</small>' : '') + '</div>';
+      displayValue(xp, start) + '></label>' +
+      '<div class="skill-progress" hidden><progress aria-label="' + name + '经验"></progress><span></span></div>' +
+      conflictLabel(row) + (showTraining && info.training ? '<small>' + escapeHtml(info.training) + '</small>' : '') + '</div>';
   };
   const grid = list => list.length ? '<div class="skill-rows">' + list.map(renderSkill).join('') + '</div>' : '';
   let skillRows;
@@ -136,18 +140,26 @@ function skillValue(row) {
 function readSkills(root) {
   return Object.fromEntries(Array.from(root.querySelectorAll('[data-skill]'), r => [r.dataset.skill,skillValue(r)]));
 }
-function bindPlayerBar(root, review = false) {
+function bindPlayerBar(root, { mode, api, message, review = false }) {
   for (const row of root.querySelectorAll('[data-skill]')) {
+    row.querySelector('.skill-link').onclick = async () => {
+      try {
+        await api.openLibrary({ tab:'skills', skillId:row.dataset.skill, mode });
+      } catch (error) {
+        message.textContent = '打开技能资料失败。' + (error?.message || '');
+      }
+    };
     const level = row.querySelector('[name=skillLevel]'), xp = row.querySelector('[name=skillXp]');
+    const progress = row.querySelector('.skill-progress');
     const bar = row.querySelector('progress');
     const paint = () => {
-      const max = skillXpTarget(level.valueAsNumber);
-      const current = xp.valueAsNumber;
-      bar.hidden = !max || !Number.isFinite(current) || current < 0 || current > max || level.valueAsNumber === 51;
-      if (bar.hidden) return;
-      bar.max = max;
-      bar.value = current;
-      bar.title = current + ' / ' + max;
+      const value = skillProgress(level.valueAsNumber, xp.valueAsNumber);
+      progress.hidden = !value;
+      if (!value) return;
+      bar.max = value.target;
+      bar.value = value.current;
+      bar.nextElementSibling.textContent = value.elite ? '精英 · 已满级' :
+        value.current + ' / ' + value.target + ' · 还差 ' + value.left;
     };
     row.addEventListener('input', paint);
     paint();
@@ -214,7 +226,7 @@ function mountCompactEditor(container, { mode, context, api, traderName, onSaved
       }
     });
   }
-  bindPlayerBar(section);
+  bindPlayerBar(section, { mode, api, message });
   const pmc = section.querySelector('[name=pmc]');
   pmc.onchange = () => {
     if (!pmc.reportValidity()) return;
@@ -285,11 +297,11 @@ export function mountPlayerStatusEditor(container, { mode, context, api, traderN
     section.querySelector('[data-scan]').textContent = '识别商人等级与声望';
   }
   container.replaceChildren(section);
-  bindPlayerBar(section);
   const form = section.querySelector('.player-status-form');
   const fieldset = form.querySelector('fieldset');
   const scan = section.querySelector('[data-scan]');
   const message = section.querySelector('.player-status-message');
+  bindPlayerBar(section, { mode, api, message });
   let busy = false;
   function readDraft() {
     return {
@@ -427,7 +439,7 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
         notifySelection();
       });
     }
-    bindPlayerBar(review, true);
+    bindPlayerBar(review, { mode, api, message, review:true });
     const old = normalizePlayerStatus(currentStatus?.());
     for (const section of review.querySelectorAll('.player-review-source')) {
       const rows = [...section.querySelectorAll('[data-proposal]')];

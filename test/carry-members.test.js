@@ -35,11 +35,16 @@ test('同名、代带和筛选不改变需求人，换色和更换持有人会�
   assert.deepEqual(seen([]), { neededMembers:[], heldMembers:[], heldBy:'' });
 });
 
+function el(tag) {
+  return { tag, style:{ setProperty(k,v){ this[k]=v; } }, dataset:{}, children:[],
+    append(...nodes){ this.children.push(...nodes); }, setAttribute(k,v){ this[k]=v; } };
+}
+
 test('四人共享钥匙标题和格子使用同一套队色圆标，只有图例带昵称', t => {
-  const el = tag => ({tag,style:{},dataset:{},children:[],append(...nodes){this.children.push(...nodes);}});
   global.document = { createElement:el };
   t.after(() => { delete global.document; });
   const group = compactCarryGroup('共享钥匙',[el('div')],null,'keys',new Map(),people);
+  assert.equal(group.children[1].style['--carry-items'],1,'共享同一把钥匙的队友不多占物品列');
   const legend = group.children[0].children[0];
   const cells = carryMembers(people);
   assert.match(legend.className,/carry-team/);
@@ -52,7 +57,6 @@ test('四人共享钥匙标题和格子使用同一套队色圆标，只有图�
 });
 
 test('只有本人的标题队号能打开编号设置，同名队友和钥匙格保持只读', t => {
-  const el = tag => ({tag,style:{},dataset:{},children:[],append(...nodes){this.children.push(...nodes);},setAttribute(k,v){this[k]=v;}});
   global.document = { createElement:el };
   t.after(() => { delete global.document; });
   const team = people.map(p => ({ ...p, name:'我', editMark:p.id==='c' }));
@@ -67,7 +71,6 @@ test('只有本人的标题队号能打开编号设置，同名队友和钥匙�
 });
 
 test('只有消耗品时，分组和已带分组沿用彩色可编辑队号，单人不显示空圆标', t => {
-  const el = tag => ({tag,style:{},dataset:{},children:[],append(...nodes){this.children.push(...nodes);},setAttribute(k,v){this[k]=v;}});
   global.document = { createElement:el };
   t.after(() => { delete global.document; });
   const title = (key, owner) => compactCarryGroup('消耗品',[el('div')],owner.color,key,new Map(),[],owner).children[0];

@@ -48,7 +48,7 @@ async function exerciseMixedReview() {
   const panel = dialog.querySelector('#trader-shot-panel');
   const container = dialog.querySelector('#qs-status');
   const traderId = Object.values(window.AquaPlayerState.TRADER_IDS)[0];
-  let saves = 0, applying;
+  let saves = 0, applying, openedSkill;
   const render = mountRecognitionShell(dialog, null, () => document.createElement('div'), null, action => {
     if (action === 'locate' || action === 'apply' && !review.canApply()) review.revealIssue();
     else if (action === 'apply') applying = review.apply(() => {});
@@ -76,7 +76,7 @@ async function exerciseMixedReview() {
       { pmcLevel:19, traders:[{traderId,standing:0.37}], skills:{ Strength:{level:3,xp:14.25}, Endurance:{level:0,xp:3} } },
     ];
     mountMixedTraderReview(group, panel, shots, {
-      mode: 'pve', traderName: id => id, api: { async applyTraderStatusScan(mode, rows) {
+      mode: 'pve', traderName: id => id, api: { openLibrary(opts) { openedSkill = opts; }, async applyTraderStatusScan(mode, rows) {
         if (++saves === 1) throw new Error('模拟保存失败');
         await window.api.applyTraderStatusScan(mode, rows);
       } },
@@ -89,6 +89,23 @@ async function exerciseMixedReview() {
     update();
     const initial = !confirm().disabled && !!dialog.querySelector('.qs-actions [role=status]');
     const strength = panel.querySelector('[data-skill=Strength]');
+    const link = strength.querySelector('.skill-link');
+    const selected = strength.querySelector('[name=apply]').checked;
+    link.querySelector('img').click();
+    const skillLink = link.title.includes('资料库') && openedSkill?.tab === 'skills' && openedSkill.skillId === 'Strength' &&
+      openedSkill.mode === 'pve' && strength.querySelector('[name=apply]').checked === selected && !saves;
+    const level = strength.querySelector('[name=skillLevel]');
+    const meter = strength.querySelector('.skill-progress');
+    const setLevel = value => {
+      level.value = value;
+      level.dispatchEvent(new Event('input', { bubbles:true }));
+    };
+    setLevel('');
+    const incomplete = meter.hidden;
+    setLevel(51);
+    const elite = !meter.hidden && meter.textContent.includes('精英') && meter.querySelector('progress').position === 1;
+    setLevel(3);
+    const skillMeter = incomplete && elite && !meter.hidden && meter.textContent.includes('14.25 / 40') && meter.textContent.includes('还差 25.75');
     const merged = panel.querySelectorAll('.player-review-source').length===1 &&
       panel.querySelectorAll('.trader-tile').length===1 && panel.querySelectorAll('[name=apply]').length===4 &&
       strength?.querySelector('progress')?.max===40 && strength.querySelector('progress').value===14.25 &&
@@ -156,7 +173,7 @@ async function exerciseMixedReview() {
     const applied = group.done && group.check.disabled && !review.canApply() && saves === 2;
     review.release();
     const released = panel.hidden && !container.contains(panel);
-    const checks = { initial, merged, previews, located, viaHint, nested, linked, invalid, none, retry, applied, released };
+    const checks = { initial, merged, skillLink, skillMeter, previews, located, viaHint, nested, linked, invalid, none, retry, applied, released };
     return { ok: Object.values(checks).every(Boolean), ...checks };
   } finally { review.release(); host.remove(); }
 }

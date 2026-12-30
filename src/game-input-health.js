@@ -1,13 +1,13 @@
 'use strict';
 
 const fs = require('node:fs/promises');
+const screenshotKeys = require('../renderer/common/screenshot-keys');
 
 const OBSERVATION_MS = 120_000;
 const NOTICE_COOLDOWN_MS = 10 * 60_000;
 
 function screenshotKey(value) {
-  const key = typeof value === 'string' ? value.trim() : '';
-  return /^(?:PrintScreen|F(?:[1-9]|1[0-2])|Key[A-Z]|Digit[0-9]|Numpad[0-9])$/.test(key) ? key : null;
+  return screenshotKeys.lookup(value)?.code || null;
 }
 
 async function directoryHealth(path, open = fs.opendir) {

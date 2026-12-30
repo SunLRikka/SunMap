@@ -235,6 +235,7 @@ export function compactCarryGroup(label, rows, color, key, previous, legend = []
   if (color) title.style.color = color;
   const list = document.createElement('div');
   list.className = 'qcarry-chips';
+  list.style.setProperty('--carry-items', rows.length);
   list.append(...rows);
   group.append(title, list);
   return group;

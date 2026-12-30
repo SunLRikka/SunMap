@@ -1,15 +1,11 @@
 'use strict';
 
 const { spawn } = require('node:child_process');
-const { screenshotKey, screenshotInterval } = require('./game-input-health');
+const { screenshotInterval } = require('./game-input-health');
+const screenshotKeys = require('../renderer/common/screenshot-keys');
 
 function virtualKey(value) {
-  const key = screenshotKey(value);
-  if (!key) return null;
-  if (key === 'PrintScreen') return 0x2c;
-  if (key.startsWith('F')) return 0x6f + Number(key.slice(1));
-  if (key.startsWith('Numpad')) return 0x60 + Number(key.slice(-1));
-  return key.charCodeAt(key.length - 1);
+  return screenshotKeys.lookup(value)?.vk ?? null;
 }
 
 // Keep the native checks in the same process as the keypress so changing focus
@@ -25,9 +21,28 @@ public static class SunMapScreenshot {
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
   [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
   [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
-  [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
-
-  public static void TryPress(byte key, long expiresAt) {
+  [DllImport("user32.dll")] static extern uint SendInput(uint count, INPUT[] inputs, int size);
+  [StructLayout(LayoutKind.Sequential)]
+  struct KEYBDINPUT {
+    public ushort vk, scan;
+    public uint flags, time;
+    public UIntPtr extra;
+  }
+  [StructLayout(LayoutKind.Sequential)]
+  struct INPUT {
+    public uint type;
+    public KEYBDINPUT keyboard;
+    // INPUT 的联合体要按最大的 MOUSEINPUT 对齐，比 KEYBDINPUT 多 8 字节。
+    public uint padding1, padding2;
+  }
+  static INPUT Key(byte key, bool up) {
+    var scan = key == 0x2c ? (ushort)0x37 : (ushort)MapVirtualKey(key, 0);
+    var extended = key == 0x2c || key == 0x6f; // PrintScreen 和小键盘除号
+    return new INPUT { type = 1, keyboard = new KEYBDINPUT {
+      vk = key, scan = scan, flags = (extended ? 1u : 0u) | (up ? 2u : 0u) } };
+  }
+  static bool Held(int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; }
+  public static void TryPress(byte key, long expiresAt, bool shift) {
     if (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() > expiresAt) return;
     var hwnd = GetForegroundWindow();
     uint pid;
@@ -35,21 +50,24 @@ public static class SunMapScreenshot {
     using (var process = Process.GetProcessById((int)pid)) {
       if (!String.Equals(process.ProcessName, "EscapeFromTarkov", StringComparison.OrdinalIgnoreCase)) return;
     }
-    var scan = key == 0x2c ? (byte)0x37 : (byte)MapVirtualKey(key, 0);
-    var flags = key == 0x2c ? 1u : 0u;
-    if (GetForegroundWindow() != hwnd || DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() > expiresAt) return;
-    if ((GetAsyncKeyState(1) & 0x8000) != 0 || (GetAsyncKeyState(2) & 0x8000) != 0) return;
-    if ((GetAsyncKeyState(key) & 0x8000) != 0) return;
-    Console.WriteLine("sent " + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-    keybd_event(key, scan, flags, UIntPtr.Zero);
-    keybd_event(key, scan, flags | 2u, UIntPtr.Zero);
+    if (Held(1) || Held(2) || Held(key) || Held(0x11) || Held(0x12) || Held(0x5b) || Held(0x5c)) return;
+    // 不松开玩家自己按住的 Shift。合并成一次发送，避免助手中途退出留下按住的修饰键。
+    var heldShift = Held(0x10);
+    if (heldShift && !shift && (key >= 0xba || (key >= 0x30 && key <= 0x39))) return;
+    var keys = shift && !heldShift
+      ? new[] { Key(0xa0, false), Key(key, false), Key(key, true), Key(0xa0, true) }
+      : new[] { Key(key, false), Key(key, true) };
+    var at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    if (GetForegroundWindow() != hwnd || at > expiresAt) return;
+    if (SendInput((uint)keys.Length, keys, Marshal.SizeOf(typeof(INPUT))) == keys.Length)
+      Console.WriteLine("sent " + at);
   }
 }
 '@
 [Console]::WriteLine('ready')
 while ($null -ne ($line = [Console]::ReadLine())) {
   $fields = $line.Split(' ')
-  try { [SunMapScreenshot]::TryPress([byte]$fields[0], [long]$fields[1]) } catch {}
+  try { [SunMapScreenshot]::TryPress([byte]$fields[0], [long]$fields[1], ($fields[2] -eq '1')) } catch {}
   [Console]::WriteLine('ready')
 }
 `;
@@ -79,10 +97,10 @@ function startKeyWorker(onSent) {
   child.stdin.on('error', () => { closed = true; });
   return {
     get closed() { return closed; },
-    press(vk, expiresAt) {
+    press(vk, expiresAt, shift) {
       if (!ready || closed) return false;
       ready = false;
-      child.stdin.write(`${vk} ${expiresAt}\n`);
+      child.stdin.write(`${vk} ${expiresAt} ${shift ? 1 : 0}\n`);
       return true;
     },
     stop() { closed = true; child.kill(); },
@@ -108,8 +126,8 @@ function createScreenshotTrigger({ getContext, makeWorker = startKeyWorker, rand
   }
   function sync() {
     const context = getContext();
-    const vk = virtualKey(context?.key);
-    const next = vk && JSON.stringify(context);
+    const key = screenshotKeys.lookup(context?.key);
+    const next = key && JSON.stringify(context);
     if (!next || next !== signature) stop();
     if (!next || timer != null) return;
     signature = next;
@@ -126,7 +144,7 @@ function createScreenshotTrigger({ getContext, makeWorker = startKeyWorker, rand
       if (JSON.stringify(getContext()) === next && (!sent || time - sent.at >= SCREENSHOT_WRITE_MS)
           && (!priority || (time <= priority.until && priority.pending()))) {
         // 只在助手尚未就绪时短暂等待。一旦交给前台检查，即使游戏失焦，也不再补按。
-        if (worker?.press(vk, time + 350) === false && priority && time + 150 <= priority.until) {
+        if (worker?.press(key.vk, time + 350, key.shift) === false && priority && time + 150 <= priority.until) {
           opening = { ...priority, at: time + 150 };
         }
       }

@@ -1,5 +1,7 @@
 'use strict';
 
+const { shiftedBase } = require('../renderer/common/screenshot-keys');
+
 /**
  * 快捷键（Electron accelerator）的归一化与校验 —— 纯函数，便于单测。
  *
@@ -90,7 +92,8 @@ const FKEY_RE = /^F([1-9]|1\d|2[0-4])$/;
 function normalizeAccelerator(input) {
   const raw = String(input == null ? '' : input).trim();
   if (!raw) return '';
-  const parts = raw.split('+').map((s) => s.trim()).filter(Boolean);
+  // 单独输入 + 或 Ctrl++ 时，最后一个 + 是主键，不能和组合键分隔符一起丢掉。
+  const parts = raw.replace(/(^|\+\s*)\+$/, '$1Plus').split('+').map((s) => s.trim()).filter(Boolean);
   if (!parts.length) return '';
 
   const mods = [];
@@ -103,7 +106,11 @@ function normalizeAccelerator(input) {
       continue;
     }
     if (key) return ''; // 出现了两个主键：不合法（多半是手改配置写错了）
-    if (NAMED_KEYS[low]) key = NAMED_KEYS[low];
+    const base = shiftedBase(low === 'plus' ? '+' : part);
+    if (base) {
+      if (!mods.includes('Shift')) mods.push('Shift');
+      key = base;
+    } else if (NAMED_KEYS[low]) key = NAMED_KEYS[low];
     else if (/^[a-z]$/i.test(part)) key = part.toUpperCase();
     else if (FKEY_RE.test(part.toUpperCase())) key = part.toUpperCase();
     else if (/^num(?:pad)?([0-9])$/i.test(part)) key = 'num' + part.slice(-1);

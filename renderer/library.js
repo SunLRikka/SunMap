@@ -33,6 +33,8 @@ import './common/display-names.js';
 import './common/story-items.js';
 import './common/trader-level.js';
 import { mountPlayerStatusEditor } from './common/player-status-editor.js';
+import { skillInfo } from './common/skill-catalog.js';
+import { matchSkills, skillListHtml, skillDetailHtml } from './common/skill-library.js';
 import './common/flea-market.js';
 import { priceAnalysis, chartHtml, comparisonRows } from './common/price-analysis.js';
 import { priceReasonHtml, bindRecipeTrial } from './common/price-reason.js';
@@ -200,6 +202,7 @@ const TABS = [
   { id: 'resale', label: '倒卖', dumps: ['economy'], ph: '搜索物品' },
   { id: 'ledger', label: '跳蚤账本', dumps: ['economy'], ph: '搜索成交记录或查询物品估价' },
   { id: 'player-status', label: '角色状态', dumps: [], ph: '此页无需搜索' },
+  { id: 'skills', label: '技能', dumps: ['quests'], ph: '搜索技能、效果或提升方式' },
   { id: 'ritual', label: '仪式圈', dumps: ['economy'], ph: '搜索物品' },
   { id: 'traits', label: '特质', dumps: ['traits'], ph: '搜索特质' },
   { id: 'boss', label: 'BOSS', dumps: ['bosses'], ph: '搜索 BOSS' },
@@ -288,6 +291,7 @@ const state = {
   mode: 'pve',   // 和主进程的 DEFAULT_MODE 一致：拿不到主状态时先按 PVE 渲染，别闪一帧 PVP
   tab: 'items',
   q: '',
+  skillQuery: '',
   sel: {},       // { 页签: 选中行 key }，切页签/切模式后据此恢复详情
   sorts: {},     // { 页签: { key, dir } }
   pages: {},     // { 页签: 页码 }
@@ -419,7 +423,7 @@ function invalidateCollection(playerStatusMode) {
   if (mountedPlayerEditor && mountedPlayerEditor.mode === playerStatusMode) mountedPlayerEditor = null;
   // 选行直接画详情，不会再取角色等级。缓存作废时把当前报价和后续选行共用的进度一起刷新。
   if (collectionTab() || (PRICE_TABS.includes(state.tab) && state.data.economy)) renderKeepCollectionScroll();
-  else if (OFFER_TABS.includes(state.tab) || (state.tab === 'player-status' && state.mode === playerStatusMode)) render();
+  else if (OFFER_TABS.includes(state.tab) || state.tab === 'skills' || (state.tab === 'player-status' && state.mode === playerStatusMode)) render();
 }
 function renderKeepCollectionScroll() {
   const tab = state.tab;
@@ -667,6 +671,7 @@ function hideDetail() {
   d.classList.add('hidden');
   d.innerHTML = '';
   $('#list-host tr.selected')?.classList.remove('selected');
+  $('#list-host .sk-card[aria-pressed=true]')?.setAttribute('aria-pressed', 'false');
   state.sel[state.tab] = null;
 }
 // 大图缺失时退回图标，两者都缺失才用占位图。这里用 addEventListener 而不是 <img onerror>，
@@ -1050,6 +1055,7 @@ function renderTab(tab) {
     case 'barter': renderBarter(); break;
     case 'resale': renderResale(); break;
     case 'player-status': renderPlayerStatus(); break;
+    case 'skills': renderSkills(); break;
     case 'collect': renderCollect(); break;
     case 'ritual': renderRitual(); break;
     case 'traits': renderTraits(); break;
@@ -1863,12 +1869,45 @@ function showHideoutDetail(norm) {
   showDetail(html);
 }
 
-/* ---------- 7.6 制作 ---------- */
+/* ---------- 技能与角色进度 ---------- */
+
+function renderSkills() {
+  const host = $('#list-host');
+  const category = state.filters.skillGroup || '';
+  const rows = matchSkills(state.skillQuery, category, state.sel.skills);
+  const selected = rows.find(s => s.id === state.sel.skills);
+  const context = state.playerContexts.get(state.mode);
+  host.innerHTML = skillListHtml(rows, category, selected?.id, context?.playerStatus?.skills);
+  if (selected) showSkill(selected);
+  else { hideDetail(); host.scrollTop = 0; }
+}
+
+function showSkill(skill) {
+  state.sel.skills = skill.id;
+  $('#list-host .sk-card[aria-pressed=true]')?.setAttribute('aria-pressed', 'false');
+  const card = $('#list-host [data-skill-id="' + skill.id + '"]');
+  card?.setAttribute('aria-pressed', 'true');
+  showDetail(skillDetailHtml(skill, state.playerContexts.get(state.mode), state.data.quests, HIDEOUT_NAMES));
+  card?.scrollIntoView({ block:'nearest' });
+}
+
+function editSkill(id) {
+  const row = $('#list-host [data-skill="' + id + '"]');
+  if (!row) return;
+  for (let node = row.closest('details'); node; node = node.parentElement.closest('details')) node.open = true;
+  row.querySelector('[name=skillLevel]')?.focus();
+  row.scrollIntoView({ block:'nearest' });
+}
 
 function renderPlayerStatus() {
   hideDetail();
   const host = $('#list-host');
   const mode = state.mode;
+  // 查技能后返回同一角色时复用原表单，避免丢失尚未保存的经验和商人输入。
+  if (mountedPlayerEditor?.mode === mode && mountedPlayerEditor.returnFromSkills) {
+    mountedPlayerEditor.returnFromSkills = false;
+    host.replaceChildren(mountedPlayerEditor.element);
+  }
   if (mountedPlayerEditor?.mode === mode && mountedPlayerEditor.element.parentElement === host) return;
   const context = state.playerContexts.get(mode);
   if (!context) {
@@ -1878,7 +1917,7 @@ function renderPlayerStatus() {
   const element = mountPlayerStatusEditor(host, { mode, context, api, traderName, onSaved(saved) {
     // A save can finish after another mode or tab has already been opened.
     state.playerContexts.set(mode, saved);
-    if (state.mode === mode && OFFER_TABS.includes(state.tab)) render();
+    if (state.mode === mode && (OFFER_TABS.includes(state.tab) || state.tab === 'skills')) render();
   } });
   mountedPlayerEditor = { mode, element };
 }
@@ -2755,6 +2794,10 @@ function upstreamDataTime() {
 }
 
 function paintDataTime() {
+  if (state.tab === 'skills') {
+    $('#data-time').textContent = '离线技能资料';
+    return;
+  }
   const t = upstreamDataTime();
   $('#data-time').textContent = '数据时间: ' + (t ? fmtTime(t) : '未知');
 }
@@ -2764,6 +2807,8 @@ function switchTab(id) {
   if (state.tab !== id) {
     if (state.tab === 'ledger') ledger.reset();
     pendingGoto = null;
+    // 查技能常从物品搜索进入，两个页签的查询词各自保留。
+    if (id === 'skills' || state.tab === 'skills') $('#q').value = id === 'skills' ? state.skillQuery : state.q;
     state.tab = id;
     if (collectionTab()) state.collectionDirty = true;
     state.pages[id] = state.pages[id] || 1;
@@ -2804,6 +2849,14 @@ function applyGoto(o) {
     return;
   }
   if (state.tab === 'ledger') ledger.reset();
+  if (o.tab === 'skills') {
+    state.tab = 'skills';
+    state.sel.skills = skillInfo(o.skillId)?.id || null;
+    state.filters.skillGroup = '';
+    state.skillQuery = $('#q').value = o.skillId ? '' : String(o.q || '');
+    return;
+  }
+  if (state.tab === 'skills' && (o.tab || o.id || o.q)) $('#q').value = state.q;
   // 带搜索文字：填进搜索框并触发搜索。没显式指定页签时落到「物品」页签（搜索物品是默认意图）
   if (o.q != null && String(o.q).length > 0) {
     const targetTab = o.tab && TABS.some(function (t) { return t.id === o.tab; }) ? o.tab : 'items';
@@ -2952,23 +3005,33 @@ function wireChrome() {
   });
 
   const q = $('#q');
-  const later = debounce(function () {
-    state.q = q.value;
+  function search() {
+    if (state.tab === 'skills') state.skillQuery = q.value;
+    else state.q = q.value;
     state.pages[state.tab] = 1;
     render();
-  }, 200);
-  q.addEventListener('input', later);
-  q.addEventListener('search', function () {
-    state.q = q.value;
-    state.pages[state.tab] = 1;
-    render();
-  });
+  }
+  q.addEventListener('input', debounce(search, 200));
+  q.addEventListener('search', search);
 
   // 详情/藏身处/外链等都用 data-act 委托，innerHTML 换来换去也不用重新绑定
   document.addEventListener('click', function (e) {
     const el = e.target.closest('[data-act]');
     if (!el) return;
     const act = el.getAttribute('data-act');
+    if (act === 'skill' && state.tab === 'skills') {
+      const { skillId, skillFilter, skillModule, skillEdit } = el.dataset;
+      if (skillId) showSkill(skillInfo(skillId));
+      else if (skillModule) onGoto({tab:'hideout', hideoutModule:skillModule});
+      else if (skillEdit) {
+        state.editSkill = skillEdit;
+        switchTab('player-status');
+      } else {
+        state.filters.skillGroup = skillFilter;
+        renderSkills();
+      }
+      return;
+    }
     if (act === 'ledger-item') {
       onGoto({ tab: 'ledger', id: el.dataset.id });
       return;
@@ -3080,6 +3143,11 @@ async function render() {
   $('#q').disabled = tab.id === 'player-status';
 
   const host = $('#list-host');
+  if (tab.id !== 'player-status') {
+    state.editSkill = null;
+    if (mountedPlayerEditor) mountedPlayerEditor.returnFromSkills = tab.id === 'skills' &&
+      (mountedPlayerEditor.element.parentElement === host || mountedPlayerEditor.returnFromSkills);
+  }
   let loading = false;
   for (const key of tab.dumps) if (!state.data[key] && !state.loadErr[key]) loading = true;
   if (loading) host.innerHTML = '<div class="placeholder">正在加载数据…</div>';
@@ -3131,7 +3199,7 @@ async function render() {
       paintMode();
     }
     const offers = OFFER_TABS.includes(tab.id);
-    if (offers || PRICE_TABS.includes(tab.id) || tab.id === 'player-status') {
+    if (offers || PRICE_TABS.includes(tab.id) || tab.id === 'player-status' || tab.id === 'skills') {
       const mode = state.mode;
       // Preserve the manual draft when state or prices update in the background.
       const editing = tab.id === 'player-status' && mountedPlayerEditor?.mode === mode && mountedPlayerEditor.element.parentElement === host;
@@ -3151,6 +3219,10 @@ async function render() {
       }
     }
     if (!restoreList(tab.id)) renderTab(tab);
+    if (tab.id === 'player-status' && state.editSkill) {
+      editSkill(state.editSkill);
+      state.editSkill = null;
+    }
   } catch (e) {
     if (seq !== renderSeq) return;
     console.error('[资料库] 页签渲染失败', e);

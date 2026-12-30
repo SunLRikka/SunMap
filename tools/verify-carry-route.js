@@ -149,6 +149,23 @@ async function verifyCustomsSupply(base) {
     const interchange = require('../data/maps-dump.json').maps.find(m=>m.detail.key==='interchange').detail.id;
     await ev(`api.gotoMap({id:${JSON.stringify(interchange)}})`);
     await ready("__view.detail?.key==='interchange' && !!tile('6B47') && !!tile('WIFI') && !!tile('OLI物流')");
+    const fit = await ev(`(() => {
+      const box = el('#quest-carry'), body = el('#qcarry-body'), style = getComputedStyle(box);
+      const row = tile('6B47').closest('.qcarry-chips'), group = row.closest('details');
+      const panel = box.getBoundingClientRect(), map = el('#map-root').getBoundingClientRect();
+      const center = map.left + (map.width + parseFloat(style.marginLeft) - parseFloat(style.marginRight)) / 2;
+      const last = row.lastElementChild.getBoundingClientRect(), first = row.firstElementChild.getBoundingClientRect();
+      const fits = last.top > first.top || Math.abs(last.right - row.getBoundingClientRect().right) < 1;
+      const clear = [box,body,row].every(n=>n.scrollWidth<=n.clientWidth+1);
+      const alpha = parseFloat(style.backgroundColor.split(',')[3]);
+      const wasOpen = group.open;
+      try {
+        group.open = false;
+        return [fits, clear, Math.abs(panel.left+panel.width/2-center)<1, alpha>0 && alpha<.95,
+          panel.width<450 || box.getBoundingClientRect().width<panel.width];
+      } finally { group.open = wasOpen; }
+    })()`);
+    assert.deepEqual(fit,[true,true,true,true,true], '顶部半透明清单应按最宽展开组居中，折叠组不占列');
     const labels = await ev(`['6B47','ComTac','Gzhel','WIFI','OLI物流'].map(name=>{
       const item=tile(name), text=item.querySelector('.carry-caption');
       const before=text.getBoundingClientRect(), meta=item.querySelector('.carry-meta').getBoundingClientRect();
@@ -277,8 +294,12 @@ async function run() {
         await ready('!row() && !!tile()', '恢复后清单或筛选未更新');
         await ev("el('#qc-inactive').click(); openCarry(); all('.carry-pop label').find(l => l.textContent.includes('局里搜')).querySelector('input').click()");
         await ready('!!el(".qcarry-packed [data-search=true]") && __quest.carried.size === 0', '局里搜未移出待带或被当作真持钥');
+        await ready('window.api.checkGameInput().then(v => v && v.lastShot === null)', '初次监听不应回报历史截图');
+        fs.writeFileSync(path.join(profile.shots, 'no-coordinates.png'), 'fixture');
+        await ready("window.api.checkGameInput().then(v => v?.lastShot?.status === 'no-coordinates')", '未提示截图文件名缺少坐标');
         writeShot(profile.shots, { x: 86, z: -11, y: 3 });
         await ready('!!__view.player', '测试定位未生效');
+        await ready("window.api.checkGameInput().then(v => v?.lastShot?.status === 'position')", '未回报已收到定位坐标');
         await ready("el('#btn-route').classList.contains('active')", '开启顺路后首张定位没有自动启动导航');
         await ready('el("#route-status").textContent.includes("搜钥匙")', '顺路未先导航到钥匙刷点');
         const mini = await waitForTarget(port, t => t.url === 'app://renderer/minimap.html');

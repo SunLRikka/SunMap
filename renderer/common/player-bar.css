@@ -37,7 +37,9 @@
 .pmc-progress label .profile-icon { width:23px; height:23px; }
 .pmc-progress output { display:flex; align-items:center; gap:7px; color:var(--muted); font-size:13px; flex-wrap:wrap; }
 .pmc-progress progress { appearance:none; width:9em; height:7px; }
-.skill-row progress:not([hidden]) { appearance:none; display:block; height:3px; margin-top:4px; width:100%; max-width:12em; }
+.skill-progress:not([hidden]) { display:flex; align-items:center; flex-basis:100%; gap:8px; color:var(--muted); }
+.skill-progress progress { appearance:none; flex:1; min-width:3em; height:7px; }
+.skill-progress span { min-width:11em; text-align:right; }
 :is(.pmc-progress,.skill-row) progress::-webkit-progress-bar { background:#504e43; }
 :is(.pmc-progress,.skill-row) progress::-webkit-progress-value { background:#cfbd96; }
 .skill-editor { margin:10px 0; }
@@ -45,13 +47,20 @@
 .skill-pool summary,.skill-pool p,.profile-originals { color:var(--muted); font-size:12px; margin:7px 0; }
 .skill-panel { max-height:min(40vh,390px); overflow:auto; padding-inline-end:4px; }
 .skill-rows { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr)); gap:4px; margin:7px 0; }
+/* 核对时两项数值前都可能有变化标记，窄窗口先减为一列。 */
+.player-status-review .skill-rows { grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr)); }
 .skill-row {
   display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; padding:5px 7px; min-width:0;
   border:1px solid var(--line); background:var(--panel2); border-radius:4px; font-size:12px; font-variant-numeric:tabular-nums;
 }
-.skill-row strong { margin-inline-end:auto; min-width:3em; flex:1; overflow-wrap:anywhere; line-height:1.25; }
+.skill-row .skill-link {
+  display:flex; align-items:center; gap:6px; min-width:6em; flex:1; border:0; padding:0; background:none;
+  color:var(--accent); font:inherit; text-align:left; white-space:normal; overflow-wrap:anywhere; line-height:1.25;
+}
+.skill-link:is(:hover,:focus-visible) strong { text-decoration:underline; text-underline-offset:3px; }
 .skill-row .profile-icon { width:32px; height:32px; background:#161715; border-radius:2px; }
 .skill-row input[type=checkbox] { margin:0; }
+.skill-row label { margin:0; }
 .skill-row label,.skill-row small { color:var(--muted); }
 .skill-row small,.skill-conflict { flex-basis:100%; font-size:12px; line-height:1.5; }
 .skill-conflict { color:#ffc67b; }

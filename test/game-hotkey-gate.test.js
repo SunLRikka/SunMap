@@ -165,6 +165,16 @@ test('雷达仅在有多图且可见时请求系统翻图键，主键盘不重�
   ctx.HOTKEY_SLOTS.other = { now: '=', action() {} };
   gate.sync();
   assert.equal(registered.size, 0);
+  let hits = 0;
+  ctx.registerLetterHotkey('other', '=', () => hits++);
+  await ctx.handleLetterHotkey({ keycode: 78 });
+  assert.equal(hits, 0, '小键盘加号不能触发主键盘等号的自定义操作');
+  await ctx.handleLetterHotkey({ keycode: 13 });
+  assert.equal(hits, 1);
+  ctx.settings.gameScreenshotKey = 'Shift+Equal';
+  await ctx.handleLetterHotkey({ keycode: 13, shiftKey: true });
+  assert.equal(commands.length, 4, '截图加号不能切换雷达刷点');
+  ctx.clearLetterHotkey('other');
   delete ctx.settings.gameScreenshotKey;
   delete ctx.HOTKEY_SLOTS.other;
   visible = false; gate.sync(); assert.equal(registered.size, 0);

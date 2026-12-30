@@ -88,6 +88,20 @@ test('only a confirmed automatic keypress claims a newly written shot from its o
   assert.equal(take(now + 200), false);
 });
 
+test('目录检查按最近一次接收结果指引定位，监听未就绪时不沿用旧提示', async () => {
+  const { describeInputCheck } = await import('../renderer/common/game-input-ui.js');
+  const form = { logs: 'D:/Tarkov/Logs', shots: 'E:/Screenshots', key: 'NumpadAdd' };
+  const health = { logs: { path: form.logs, status: 'ok' }, shots: { path: form.shots, status: 'ok' }, key: form.key };
+  assert.match(describeInputCheck(health, form, true), /小键盘 \+.*还没收到新 PNG/);
+  for (const [status, expected] of Object.entries({
+    collecting: /暂停定位/, 'no-coordinates': /文件名无坐标/, 'no-raid': /日志尚未确认进场/, position: /收到自动截图，已读到定位坐标/,
+  })) {
+    health.lastShot = { status, at: Date.now(), automatic: status === 'position' };
+    assert.match(describeInputCheck(health, form, true), expected);
+    assert.doesNotMatch(describeInputCheck(health, form, false), expected);
+  }
+});
+
 test('watcher dispatch keeps automatic, manual and recognition screenshots on their own paths', async () => {
   const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
   const start = main.indexOf('function backpackContext(');
@@ -108,9 +122,11 @@ test('watcher dispatch keeps automatic, manual and recognition screenshots on th
   });
   vm.runInContext(main.slice(start, end), context);
   const directory = path.resolve('shots');
-  const shot = { dir: directory, file: 'screen.png', fileCreatedAt: 50 };
+  const shot = { dir: directory, file: 'screen.png', fileCreatedAt: 50, at: 55 };
+  const receipt = () => ({ ...vm.runInContext('lastShotReceipt', context) });
   const position = { x: 2 };
   assert.notEqual(context.handleWatchedScreenshot(shot, position), false);
+  assert.deepEqual(receipt(), { at: 55, automatic: true, status: 'position' });
   await new Promise(setImmediate);
   assert.deepEqual(calls.splice(0), [['health', null]]);
   automatic = false;
@@ -119,7 +135,56 @@ test('watcher dispatch keeps automatic, manual and recognition screenshots on th
   assert.deepEqual(calls.splice(0), [['health', position], 'extract', ['backpack', directory, shot.file, true, false]]);
   context.questShot = { originalDir: directory };
   assert.equal(context.handleWatchedScreenshot(shot, position), false);
+  assert.equal(receipt().status, 'collecting');
   assert.deepEqual(calls.splice(0), [['health', position], 'recognition']);
+  context.questShot = null;
+  context.inRaidNow = () => false;
+  assert.equal(context.handleWatchedScreenshot(shot, position), false);
+  assert.equal(receipt().status, 'no-raid');
+  assert.equal(context.handleWatchedScreenshot(shot, null), false);
+  assert.equal(receipt().status, 'no-coordinates');
+});
+
+test('截图符号在捕获、配置回读、快捷键对照和自动截图之间保持物理按键与 Shift', async () => {
+  const { screenshotKeys } = await import('../renderer/common/keyboard-input.js');
+  const { eventShortcut, keyFromCode } = require('../src/game-hotkey-gate');
+  const { normalizeAccelerator } = require('../src/hotkey');
+  const pairs = [
+    ['Equal', '=', '+', 0xbb], ['Minus', '-', '_', 0xbd], ['Backquote', '`', '~', 0xc0],
+    ['BracketLeft', '[', '{', 0xdb], ['BracketRight', ']', '}', 0xdd], ['Backslash', '\\', '|', 0xdc],
+    ['Semicolon', ';', ':', 0xba], ['Quote', "'", '"', 0xde], ['Comma', ',', '<', 0xbc],
+    ['Period', '.', '>', 0xbe], ['Slash', '/', '?', 0xbf],
+    ['NumpadAdd', 'numadd', null, 0x6b], ['NumpadSubtract', 'numsub', null, 0x6d],
+    ['NumpadMultiply', 'nummult', null, 0x6a], ['NumpadDivide', 'numdiv', null, 0x6f],
+    ['NumpadDecimal', 'numdec', null, 0x6e],
+  ];
+  for (let i = 0; i < 10; ++i) pairs.push(['Digit' + i, String(i), ')!@#$%^&*('[i], 0x30 + i]);
+  const pressed = [];
+  let key, callback;
+  const trigger = createScreenshotTrigger({
+    getContext: () => ({ key }), now: () => 100,
+    schedule: run => (callback = run), cancel() {},
+    makeWorker: () => ({ press: (...args) => pressed.push(args), stop() {} }),
+  });
+  for (const [code, base, upper, vk] of pairs) {
+    for (const shiftKey of upper ? [false, true] : [false]) {
+      const event = { code, shiftKey };
+      const captured = screenshotKeys.fromEvent(event);
+      key = normalizeGameInputSettings({ gameScreenshotKey: captured }).gameScreenshotKey;
+      assert.equal(key, (shiftKey ? 'Shift+' : '') + code);
+      assert.equal(keyFromCode(key), eventShortcut(base, event));
+      assert.equal(normalizeAccelerator(shiftKey ? upper : base), keyFromCode(key));
+      assert.equal(virtualKey(key), vk);
+      trigger.sync();
+      callback();
+      assert.deepEqual(pressed.pop(), [vk, 450, shiftKey], key);
+    }
+  }
+  trigger.stop();
+  for (const modifier of ['altKey', 'metaKey', 'ctrlKey']) assert.equal(screenshotKeys.fromEvent({ code: 'Equal', [modifier]: true }), null);
+  for (const code of ['Shift+KeyA', 'Shift+F8', 'Alt+Equal', 'Shift+NumpadAdd', 'NumpadUnknown', 'Escape', 'F13']) {
+    assert.equal(virtualKey(code), null);
+  }
 });
 
 test('experimental trigger cancels stale raid and key changes, with a strictly bounded interval', () => {
@@ -147,7 +212,7 @@ test('experimental trigger cancels stale raid and key changes, with a strictly b
   trigger.sync();
   assert.equal(pending.delay, 8000);
   pending.callback();
-  assert.deepEqual(pressed, [[0x2c, 80_350]]);
+  assert.deepEqual(pressed, [[0x2c, 80_350, false]]);
   context = null;
   pending.callback();
   assert.equal(pressed.length, 1);

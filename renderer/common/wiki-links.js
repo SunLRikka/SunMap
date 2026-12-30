@@ -2,7 +2,7 @@ const zhSite = 'https://www.eftarkov.com';
 const enSite = 'https://escapefromtarkov.fandom.com/wiki/';
 const categories = {
   boss: ['boss', 'Bosses'], task: ['task', 'Quests'], item: ['item', 'Loot'],
-  key: ['item', 'Keys_%26_Intel'], map: ['map', 'Locations'],
+  key: ['item', 'Keys_%26_Intel'], map: ['map', 'Locations'], skill: ['skill', 'Character_skills'],
 };
 const bossPages = {
   reshala: 'Reshala', knight: 'Knight', 'cultist-priest': 'Cultists', cultists: 'Cultists',

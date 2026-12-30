@@ -1549,7 +1549,8 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 }
 #map-root > #quest-carry {
   position: relative; z-index: 202; grid-area: 1 / 1; justify-self: center;
-  width: min(980px, calc(100% - 24px - var(--route-quest-gutter, 0px) - var(--route-legend-gutter, 0px)));
+  --carry-limit: min(980px, calc(100% - 24px - var(--route-quest-gutter, 0px) - var(--route-legend-gutter, 0px)));
+  width: var(--carry-limit);
   margin: 10px var(--route-legend-gutter, 0px) 0 var(--route-quest-gutter, 0px);
   max-height: calc(100vh - 192px); border: 1px solid var(--line); border-radius: 9px;
   box-shadow: 0 4px 14px #0006;
@@ -1563,11 +1564,24 @@ body.bigmap #map-root > #quest-carry { margin-top: var(--bigmap-head-bottom, 70p
   margin:0; max-width:calc(100% - 20px - var(--route-quest-gutter, 0px));
 }
 #map-root > #quest-carry.folded { width: auto; }
+#map-root > #quest-carry[data-placement=top]:not(.folded) {
+  width: fit-content; max-width: var(--carry-limit);
+  background: rgba(13, 17, 24, .74); --muted: #bdcbdc;
+}
 #map-root > #quest-carry .qcarry-head { flex-wrap: wrap; gap: 6px 12px; }
 #map-root > #quest-carry :is(.qcarry-title, .qcarry-count) { font-size: 15px; }
 #map-root > #quest-carry .guide-avatar { width: 30px; height: 30px; }
 #map-root > #quest-carry .qcarry-switches { padding: 1px 8px 5px; }
-#map-root > #quest-carry .qcarry-chips { grid-template-columns:repeat(auto-fill,minmax(min(174px,100%),1fr)); gap:5px; }
+#map-root > #quest-carry .qcarry-chips {
+  --carry-gap: 5px; gap: var(--carry-gap);
+  grid-template-columns: repeat(auto-fill, minmax(min(174px, 100%), 1fr));
+}
+/* 按原来五列时的单格宽度估算每组所需空间。标题、开关和已展开的最宽组决定面板宽度，
+   排版时各组再铺满面板，共用同一套列宽和窄窗换行规则。 */
+#map-root > #quest-carry[data-placement=top] .qcarry-chips {
+  width: calc(var(--carry-items) * (189px + var(--carry-gap)) - var(--carry-gap));
+  min-width: 100%; max-width: 100%;
+}
 #map-root > #quest-carry .qcarry-chip { grid-template-columns:min(64px,44%) minmax(0,1fr); grid-template-rows:1fr auto; align-items:center; column-gap:6px; text-align:left; }
 #map-root > #quest-carry .qcarry-chip img { grid-row:1 / -1; height:64px; }
 #map-root > #quest-carry .qcarry-chip:has(.carry-needed) { grid-template-rows:1fr auto auto; }

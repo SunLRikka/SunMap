@@ -19,8 +19,12 @@ test('捕获、手输、启用和改截图键都校验同一个组合，不改�
   assert.doesNotThrow(() => validate({ miniHotkey: 'F9', bigMapHotkey: 'F6', hotkeyEnabled: { bigMapHotkey: true } }));
   assert.throws(() => validate({ bigMapHotkey: 'F6', hotkeyEnabled: { bigMapHotkey: true } }), /冲突/);
   config.miniSpawnGuide = true;
-  assert.throws(() => validate({ ocrHotkey: 'Shift+=' }), /冲突.*切换刷点/);
-  assert.throws(() => validate({ gameScreenshotKey: 'Backquote' }), /冲突.*已搜/);
+  assert.doesNotThrow(() => validate({ ocrHotkey: 'Shift+=' }));
+  assert.doesNotThrow(() => validate({ gameScreenshotKey: 'Backquote' }));
+  assert.doesNotThrow(() => validate({ gameScreenshotKey: 'Shift+Equal', miniHotkey: '=', ocrHotkey: 'numadd' }));
+  assert.throws(() => validate({ gameScreenshotKey: 'Shift+Equal', ocrHotkey: '+' }), /游戏截图.*查价/);
+  assert.throws(() => validate({ gameScreenshotKey: 'NumpadAdd', miniHotkey: 'numadd' }), /游戏截图.*雷达/);
+  assert.throws(() => validate({ gameScreenshotKey: 'Equal', ocrHotkey: '=' }), /游戏截图.*查价/);
   assert.doesNotThrow(() => validate({ miniSpawnGuide: false, ocrHotkey: 'Shift+=' }));
   assert.equal(config.ocrHotkey, 'Ctrl+Alt+num5');
 });
