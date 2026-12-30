@@ -51,7 +51,7 @@ import { bindNearbyLayout, createNearbySpawnCard, nearbyTaskSpawns, guideSpawnIm
 import { routeFloorKey, publishRadarPaths } from './common/radar-navigation.js';
 import { speedSampler, travelText, hideScreenshotImport } from './common/navigation-metrics.js';
 const sampleSpeed = speedSampler();
-import { mergeExtractFactions, isCooperativeExtract, raidExtractAllowed, preferredExits, conditionalExit, seasonCheck, seasonExitHint, seasonVehicle } from './common/extract-merge.js';
+import { mergeExtractFactions, isCooperativeExtract, raidExtractAllowed, preferredExits, conditionalExit, seasonCheck, seasonExitHint, extractName } from './common/extract-merge.js';
 import { createScaleStore } from './common/map-scale-store.js';
 import { traderDisplayName, traderOrderIndex } from './common/trader-order.js';
 import { RECOGNITION_TABS, mountRecognitionShell, recognitionState, leaveGuard } from './common/recognition-shell.js';
@@ -3228,11 +3228,12 @@ async function applyMainState(s) {
   const extracted = state.raidExtracts?.mapId === state.detail?.id ? state.raidExtracts?.entries || [] : [];
   const available = extracted.filter(e => e.status === 'available').length;
   resetExtracts.textContent = extracted.length ? `复位撤离点 · 可用 ${available}/${extracted.length}` : '复位撤离点';
+  const extractMode = s.gameMode ?? state.gameMode;
   resetExtracts.title = ['清除本局识别结果', ...extracted.map(e => {
     const label = { available: '可用', conditional: '有条件', unavailable: '不可用' }[e.status];
-    return label + ' · ' + (state.detail?.extracts?.find(x => x?.id === e.id)?.name || e.id);
+    const exit = state.detail?.extracts?.find(x => x?.id === e.id);
+    return label + ' · ' + (extractName(exit, extractMode, state.raidRole) || e.id);
   }), ...transits.map(t => `转移点 · ${t.description}`)].join('\n');
-  const extractMode = s.gameMode ?? state.gameMode;
   view.setRaidContext({ raidRole: state.raidRole, mode: extractMode,
     showPveCoopExtracts: state.cfg.showPveCoopExtracts, raidExtracts: state.raidExtracts, extractPreferences: state.cfg.extractPreferences });
   $('#st-mode').textContent = '模式: ' + modeLabel(extractMode) +
@@ -9960,18 +9961,17 @@ function refreshRouteOptions() {
   const raidRole = state.raidRole;
   const mode = view.raidContext?.mode ?? state.gameMode;
   const check = seasonCheck(state.detail, mode);
-  const extracts = mergeExtractFactions(rawExtracts).filter(e => isRoutePoint(e.position) &&
+  const extracts = mergeExtractFactions(rawExtracts, { mode, raidRole: raidRole || state.cfg?.routeFaction || 'pmc' }).filter(e => isRoutePoint(e.position) &&
     raidExtractAllowed(e, { raidRole, mode, showPveCoopExtracts: state.cfg?.showPveCoopExtracts })).map(e => {
     const status = raidExtractStatus(statuses, extractMarkerIds(e, rawExtracts));
     // OCR 读到的是自己的撤离列表，阵营下拉只用于未知时的静态回退。
-    const car = seasonVehicle(mode, e.name);
     const conditional = conditionalExit(e) || status === 'conditional';
     const warning = status === 'unavailable' ? '识别为关闭' : status === 'absent' ? '本局未识别到此点'
       : e.available === false ? '仅手选' : check && status !== 'available' ? '赛季待核对' : '';
     return { ...routePoint(e.position, e.name), seasonCheck: check, exitKey: `${e.id}:${e.position.x}:${e.position.z}`,
       conditional, warning, exitPreference: e.exitPreference,
       caption: [e.name, warning || (conditional ? '条件' : status === 'available' ? '本局识别' : '稳定'),
-        car ? '欧元' : e.conditionShort].filter(Boolean).join(' · '),
+        e.conditionShort].filter(Boolean).join(' · '),
       faction: statuses ? 'shared' : e.faction, cooperative: isCooperativeExtract(e), status, available: e.available !== false };
   });
   // 街区的静态顺序可能连续三个都未命中。把本局实测的出口放在手选备选项前。

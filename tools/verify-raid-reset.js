@@ -218,7 +218,7 @@ const appendPreset = (file, bundle, rcid, when) =>
       const current = async () => (await window.api.getState()).localRoute;
       el('btn-route').click();
       try {
-        const marker = v.markerCache.find(m => m.extractIds && m.extractName === '十字路口');
+        const marker = v.markerCache.find(m => m.extractIds && m.extractName === 'UN 检查站');
         const flare = [...end.options].find(o => o.text.includes('信号弹'));
         select(flare.value);
         const guided = await current();
@@ -233,7 +233,7 @@ const appendPreset = (file, bundle, rcid, when) =>
           !automatic?.points.at(-1).label.includes('信号弹') };
       } finally { el('route-clear').click(); }
     })()`);
-    check('顺路路线可下拉手选信号弹、点图改为十字路口，再切回自动', manual?.picked && manual.switched && manual.auto, JSON.stringify(manual));
+    check('顺路路线可下拉手选信号弹、点图改为 UN 检查站，再切回自动', manual?.picked && manual.switched && manual.auto, JSON.stringify(manual));
 
     const old = new Date(Date.now() - 3600 * 1000); // 1 小时前的进图行（模拟日志回放/重连）
     appendPreset(logFile, 'woods_preset', 'woods', old);

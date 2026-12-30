@@ -31,7 +31,7 @@
     return raidRole === 'scav' && factionKind(extract) !== 'pmc' && status != null && status !== 'absent';
   }
 
-  // 1.4 公告只列出受影响的地图与规则类型，未给出逐点名单。不得按坐标猜测。
+  // 即使识别到地图上的出口，赛季仍需核对本局是否可用。
   const restrictedMaps = new Set(['ground-zero', 'interchange', 'customs', 'woods',
     'shoreline', 'lighthouse', 'streets-of-tarkov']);
   function seasonCheck(map, mode) {
@@ -42,9 +42,62 @@
     return mode === 'pvps' && /载具|黑车|V-Ex\b/i.test(name || '');
   }
 
-  function seasonExitHint(map, mode, name) {
+  // 先按模式收窄阵营，再合并同一扇门。赛季 PMC 关闭时，可能还有同名的 Scav 出口。
+  function extractsForMode(extracts, mode) {
+    const bit = mode === 'pvps' ? 4 : mode === 'pve' ? 2 : 1;
+    return (extracts || []).flatMap(e => {
+      const masks = e?.wikiDetails?.modeMasks;
+      if (!masks) return [e];
+      const faction = factionKind(e);
+      const available = (faction === 'shared' ? ['pmc', 'scav'] : [faction])
+        .filter(side => (masks[side] ?? 7) & bit);
+      if (!available.length) return [];
+      return [available.length === 1 && faction !== available[0] ? { ...e, faction: available[0] } : e];
+    });
+  }
+
+  function extractName(e, mode, raidRole) {
+    const guide = e?.wikiDetails;
+    const side = raidRole || (factionKind(e) === 'scav' ? 'scav' : 'pmc');
+    return (mode === 'pvps' && guide?.seasonNames?.[side]) || guide?.sideNames?.[side] || e?.name;
+  }
+
+  // 共享出口不能把 PMC 的装备或开放时间套给 Scav。
+  function withSeasonRules(e, mode, raidRole) {
+    if (!e) return e;
+    const name = extractName(e, mode, raidRole);
+    const role = factionKind(e) === 'shared' ? raidRole || 'pmc' : factionKind(e);
+    const marker = e.wikiDetails?.sideIds?.[role];
+    if (name !== e.name || marker) {
+      const wikiDetails = e.wikiDetails && { ...e.wikiDetails, name };
+      if (marker && wikiDetails.wikiZh) {
+        wikiDetails.id = marker;
+        wikiDetails.wikiZh = wikiDetails.wikiZh.split('?')[0] + '?marker=' + marker;
+      }
+      e = { ...e, name, wikiDetails };
+    }
+    if (mode !== 'pvps') return e;
+    const guide = e.wikiDetails;
+    const rules = guide?.season;
+    const side = factionKind(e) === 'shared' ? raidRole || 'shared' : factionKind(e);
+    const rule = side === 'shared'
+      ? [rules?.pmc && 'PMC ' + rules.pmc, rules?.scav && 'Scav ' + rules.scav].filter(Boolean).join(' / ')
+      : rules?.[side];
+    const car = seasonVehicle(mode, e.name);
+    const id = guide?.seasonIds?.[side === 'shared' ? 'pmc' : side];
+    if (!rule && !car && !id) return e;
+    // 常规黑车的攻略和上交物品仍写着卢布，赛季卡片只显示当季费用。
+    const wikiDetails = id && guide?.wikiZh ? { ...guide, id, name,
+      wikiZh: guide.wikiZh.split('?')[0] + '?mode=season&marker=' + id } : guide;
+    return { ...e, seasonRule: rule, exitPreference: undefined,
+      conditionShort: rule || (car ? '欧元' : e.conditionShort), wikiDetails,
+      ...(car && { condition: null, wikiDetails: { ...wikiDetails, description: '', items: [] } }) };
+  }
+
+  function seasonExitHint(map, mode, name, rule) {
     if (mode !== 'pvps') return '';
-    if (seasonVehicle(mode, name)) return '赛季载具撤离用欧元支付，不增加 Fence 声望。请核对本局车辆和费用。';
+    if (seasonVehicle(mode, name)) return '赛季载具撤离' + (rule ? '需支付 ' + rule : '用欧元支付') + '，不增加 Fence 声望。请核对本局车辆和费用。';
+    if (rule) return rule + '。请以本局撤离列表为准。';
     return seasonCheck(map, mode)
       ? '本图部分出口受联合国（UNTAR）敌对关系、开放时间、单人、技能或装备限制。请按本局列表核对该出口。'
       : '';
@@ -76,7 +129,7 @@
       /载具|黑车|信号弹|合作|装甲列车|旧加油站|老加油站/.test(e.name || e.label));
   }
 
-  const api = { seasonVehicle, seasonCheck, seasonExitHint, factionKind, isCooperativeExtract, recommendExtract, raidExtractAllowed, forceRaidExtract, allowsExitPreference, preferredExits, conditionalExit };
+  const api = { seasonVehicle, seasonCheck, seasonExitHint, extractsForMode, extractName, withSeasonRules, factionKind, isCooperativeExtract, recommendExtract, raidExtractAllowed, forceRaidExtract, allowsExitPreference, preferredExits, conditionalExit };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else globalThis.SunMapExtractEligibility = api;
 })();

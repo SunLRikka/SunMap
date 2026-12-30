@@ -30,6 +30,13 @@
         "通往军事基地的铁路": {
           "name": "通往储备站的铁路",
           "faction": "shared"
+        },
+        "十字路口": {
+          "name": "UN 检查站",
+          "aliases": [
+            "UN Checkpoint",
+            "Crossroads"
+          ]
         }
       }
     },
@@ -64,8 +71,10 @@
       "_reason": "游戏 1.3.x 更新后移除了这个撤离点（用户 2026-11-29 实测：游戏内已经不存在，走不到那里）。上游 maps-dump 还留着，加载时删掉。",
       "updateExtracts": {
         "EMERCOM 检查站": {
+          "name": "UN 检查站",
           "aliases": [
-            "Emercom 检查点"
+            "Emercom 检查点",
+            "UN Checkpoint"
           ]
         },
         "走私者隧道": {
@@ -80,6 +89,12 @@
     "5714dc692459777137212e12": {
       "_mapName": "塔科夫街区",
       "updateExtracts": {
+        "展览馆检查站": {
+          "name": "UN 展览馆检查站",
+          "aliases": [
+            "Expo Checkpoint"
+          ]
+        },
         "走私者地下室入口": {
           "faction": "shared"
         }
@@ -106,6 +121,13 @@
     "5704e4dad2720bb55b8b4567": {
       "_mapName": "灯塔",
       "updateExtracts": {
+        "北部检查站": {
+          "name": "UN 北部检查站",
+          "aliases": [
+            "Northern Checkpoint",
+            "UN Northern Checkpoint"
+          ]
+        },
         "湖边小径": {
           "faction": "shared"
         }
@@ -129,6 +151,13 @@
       "updateExtracts": {
         "山边地堡": {
           "faction": "shared"
+        },
+        "通往海关的路": {
+          "name": "UN 检查站",
+          "aliases": [
+            "UN Checkpoint",
+            "Road to Customs"
+          ]
         }
       }
     },
@@ -137,9 +166,21 @@
       "updateExtracts": {
         "前往塔科夫的铁路桥": {
           "faction": "shared"
+        },
+        "北部UN路障": {
+          "name": "UN 北部路障",
+          "aliases": [
+            "Northern UN Roadblock"
+          ]
+        },
+        "UN路障": {
+          "name": "UN 南部路障",
+          "aliases": [
+            "UN Roadblock"
+          ]
         }
       }
     }
   },
-  "_wiki": "https://www.eftarkov.com/map/<mapId> · 2026-12-24 · 13 张常规地图，按撤离类别和名称核对，变更项已校准位置。保留上游 ID 和坐标。"
+  "_wiki": "https://www.eftarkov.com/map/<mapId> · 2026-12-30 · 13 张常规地图，按模式和阵营核对撤离点。已有点位保留上游 ID 和坐标。"
 }

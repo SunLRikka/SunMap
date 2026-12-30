@@ -4751,6 +4751,7 @@ function feedRaidAlerts(ev) {
 }
 
 const { inferRaidRole } = require('./src/raid-role');
+const { extractsForMode } = require('./renderer/common/extract-eligibility');
 let loggedRaidRole = null;
 const { raidKey, readRaidResume, sanitizeRouteResume } = require('./src/raid-resume');
 let currentRaidKey = null;
@@ -4773,7 +4774,7 @@ function rememberRaidPlan() {
 
 function setRaidRoleOverride(role) {
   const map = mapsData.getById(state.raidMapId || state.mapId);
-  const raidRole = role || loggedRaidRole || inferRaidRole(state.raidExtracts?.entries || [], map?.extracts || []);
+  const raidRole = role || loggedRaidRole || inferRaidRole(state.raidExtracts?.entries || [], extractsForMode(map?.extracts, state.gameMode));
   if (raidRole === 'scav') raidPreflight.reset();
   broadcast({ raidRoleOverride: role, raidRole, preflight: null, localRoute: null });
   rememberRaidPlan();
@@ -7545,7 +7546,7 @@ const raidExtractCapture = createRaidExtractCapture({
         settings.experimentalScreenshotConsent && raidSession && !priceBlocksScreenshots()),
       directory: settings.screenshotsPath, shotWindowSec: settings.raidShotWindowSec, fallback: !inRaid } : null;
   },
-  getExtracts: mapId => mapsData.getById(mapId)?.extracts,
+  getExtracts: mapId => extractsForMode(mapsData.getById(mapId)?.extracts, state.gameMode),
   getFaction: () => state.raidRoleOverride || loggedRaidRole,
   getTransits: mapId => mapsData.getById(mapId)?.transits,
   isForeground: async () => {
@@ -7575,7 +7576,7 @@ const raidExtractCapture = createRaidExtractCapture({
         raidDeadline: seconds == null ? raidClock.start(at, map, settings.raidMinutes) : raidClock.sync(at, seconds) };
     }
     const raidRole = state.raidRoleOverride || loggedRaidRole || inferRaidRole(raidExtracts.entries,
-      map?.extracts || []);
+      extractsForMode(map?.extracts, state.gameMode));
     const becameScav = raidRole === 'scav' && state.raidRole !== 'scav';
     if (becameScav) {
       raidPreflight.reset();

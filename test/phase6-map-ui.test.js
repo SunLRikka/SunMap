@@ -140,6 +140,9 @@ test('Wiki 卡片 URL 准入和安全 DOM，旧数据仍可打开', async () => 
   assert.equal(section.childNodes[1].childNodes.length, 1);
   section.childNodes[1].childNodes[0].click();
   assert.deepEqual(opened, ['https://www.eftarkov.com/item/abcdef']);
+  appendWikiDetails(card, { kind: 'extract', wikiZh: 'https://www.eftarkov.com/map/abcdef' }, url => opened.push(url));
+  const buttons = card.childNodes.at(-1).childNodes[0].childNodes;
+  assert.deepEqual(buttons.map(button => button.textContent), ['中文 Wiki', '英文 Wiki（分类）']);
 });
 
 test('房间标注仅对应当前楼层，旧数据及异常坐标兼容', async () => {

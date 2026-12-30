@@ -65,7 +65,7 @@ export function appendWikiDetails(card, details, openExternal, openImage, openIt
     }
   }
   if (details.wikiZh || details.wikiEn) {
-    appendWikiButtons(section, { zh: details.wikiZh, en: details.wikiEn, sourcesOnly: true }, openExternal, doc);
+    appendWikiButtons(section, { zh: details.wikiZh, en: details.wikiEn, sourcesOnly: details.kind !== 'extract' }, openExternal, doc);
   }
   if (section.childNodes.length) card.append(section);
 }
@@ -519,6 +519,7 @@ export function effectiveMemberColor(peer, overrides) {
 
 /** mergeExtractFactions keeps one display ID even if the two factions use different IDs. */
 export function extractMarkerIds(extract, originals) {
+  if (extract.mergedIds) return extract.mergedIds;
   if (!extract.mergedFactions) return [extract.id];
   const own = originals.find(item => item.id === extract.id && item.name === extract.name && item.position);
   if (!own) return [extract.id];

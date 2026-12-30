@@ -56,7 +56,7 @@ test('森林自己的 UN路障 / Scav地堡不能被误删', () => {
   const md = freshLoad();
   const forest = md.getById(FOREST);
   const names = (forest.extracts || []).map((e) => e.name);
-  assert.ok(names.includes('UN路障'), '森林的 UN路障被误删了');
+  assert.ok(names.includes('UN 南部路障') && names.includes('UN 北部路障'), '森林的 UN 路障被误删了');
   assert.ok(names.includes('Scav地堡'), '森林的 Scav地堡被误删了');
 });
 

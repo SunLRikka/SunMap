@@ -14,7 +14,11 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609212003351134.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609212003409873.webp"
-    ]
+    ],
+    "faction": "shared",
+    "sideIds": {
+     "scav": "6a9d40b1665d69f31529c001"
+    }
    },
    {
     "id": "6a9d3e9d13c2c76388423201",
@@ -29,7 +33,8 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609212004497732.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609212004556529.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6a9d3f263c15252c7b116001",
@@ -44,7 +49,8 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609212002532262.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609212002596690.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6a9d3f6157fdfc6bdf31fe01",
@@ -61,7 +67,8 @@
      "https://www.eftarkov.com/uploads/infoImg/202609212004134833.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609212004171227.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609212004204072.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6a9d3fb63dd1cef0df46a801",
@@ -83,7 +90,11 @@
       "id": "675aaaf674a7619a5304c233",
       "name": "写有暗号“Ark”的纸条"
      }
-    ]
+    ],
+    "faction": "shared",
+    "sideIds": {
+     "scav": "6ab304298b3a69a545939301"
+    }
    },
    {
     "id": "6a9d3fca111f4384454a8901",
@@ -99,7 +110,8 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609211959153369.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609211959201557.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6a9d400e0b97e9f504d08201",
@@ -164,7 +176,8 @@
     "wikiFloorLayer": "Basement",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609212001068793.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9d4113982f047b7d1f4601",
@@ -178,7 +191,8 @@
     "wikiFloorLayer": "Third_Floor",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609212005565252.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9d44aa1b450171c0977c01",
@@ -2449,7 +2463,17 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609212200324902.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609212200374135.webp"
-    ]
+    ],
+    "faction": "shared",
+    "season": {
+     "pmc": "开局15分钟后"
+    },
+    "seasonIds": {
+     "pmc": "6b32b2f671c6a90d0b982301"
+    },
+    "sideIds": {
+     "scav": "6a9d628ddfbcaa08f4f93501"
+    }
    },
    {
     "id": "6a9d5fd2ecad9165acbbb201",
@@ -2466,7 +2490,14 @@
      "https://www.eftarkov.com/uploads/infoImg/202609212156335440.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609212156402292.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609212156455014.webp"
-    ]
+    ],
+    "faction": "shared",
+    "modeMasks": {
+     "pmc": 3
+    },
+    "sideIds": {
+     "scav": "6a9d63e1ff695b42c6101001"
+    }
    },
    {
     "id": "6a9d60040e86fd3c8d383001",
@@ -2482,7 +2513,8 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609212207505887.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609212207568909.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6a9d60557fccf180a1938201",
@@ -2497,7 +2529,17 @@
     "description": "海关的黑车不是百分百刷新，需要上交卢布撤离",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609212221556280.webp"
-    ]
+    ],
+    "faction": "pmc",
+    "season": {
+     "pmc": "150欧元"
+    },
+    "seasonIds": {
+     "pmc": "6b32b29f4b4e5f53a6629001"
+    },
+    "seasonNames": {
+     "pmc": "UN 宿舍载具撤离点"
+    }
    },
    {
     "id": "6a9d6080f7fd01f85360dd01",
@@ -2520,16 +2562,23 @@
    {
     "id": "6a9d60aa3083afa140021401",
     "kind": "extract",
-    "name": "十字路口",
+    "name": "UN 检查站",
     "position": {
-     "x": -334.8,
-     "y": 2.19,
-     "z": -87.98
+     "x": -330.056,
+     "y": 0,
+     "z": -86.568
     },
     "wikiFloorLayer": "Ground_Level",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609212206147576.webp"
-    ]
+    ],
+    "faction": "shared",
+    "sideIds": {
+     "scav": "6a9d62186599e776e2196401"
+    },
+    "sideNames": {
+     "scav": "十字路口"
+    }
    },
    {
     "id": "6a9d60e7c84ed2bf51ddbf01",
@@ -2543,7 +2592,17 @@
     "wikiFloorLayer": "Ground_Level",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609212207291964.webp"
-    ]
+    ],
+    "faction": "shared",
+    "season": {
+     "pmc": "携带GPS导航"
+    },
+    "seasonIds": {
+     "pmc": "6b32b1ed7dccd7c6725c1501"
+    },
+    "sideIds": {
+     "scav": "6a9d646082e2156f4581c701"
+    }
    },
    {
     "id": "6a9d625b57840f5c71825e01",
@@ -2561,22 +2620,14 @@
      "https://www.eftarkov.com/uploads/infoImg/202609212206541422.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609212206585537.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609212207023622.webp"
-    ]
-   },
-   {
-    "id": "6a9d628ddfbcaa08f4f93501",
-    "kind": "extract",
-    "name": "ZB-1011",
-    "position": {
-     "x": 624.574,
-     "y": 0,
-     "z": -129.754
+    ],
+    "faction": "shared",
+    "modeMasks": {
+     "pmc": 3
     },
-    "wikiFloorLayer": "Ground_Level",
-    "images": [
-     "https://www.eftarkov.com/uploads/infoImg/202609212200324902.webp",
-     "https://www.eftarkov.com/uploads/infoImg/202609212200374135.webp"
-    ]
+    "sideIds": {
+     "scav": "6aeb8c959e2e661787d27d01"
+    }
    },
    {
     "id": "6a9d62b008c495bc92ac6d01",
@@ -2590,7 +2641,8 @@
     "wikiFloorLayer": "Ground_Level",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609212213584684.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9d62cf908f928315bf6d01",
@@ -2604,7 +2656,8 @@
     "wikiFloorLayer": "Ground_Level",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609212210102865.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9d6389d12800e179cc4301",
@@ -2618,7 +2671,17 @@
     "wikiFloorLayer": "Ground_Level",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609212214241509.webp"
-    ]
+    ],
+    "faction": "shared",
+    "sideIds": {
+     "pmc": "6ac8e516d3adae6d5dc64001"
+    },
+    "season": {
+     "pmc": "单人开局10分钟后"
+    },
+    "seasonIds": {
+     "pmc": "6b32b2379df5d82735373d01"
+    }
    },
    {
     "id": "6a9d6402e512294c98991a01",
@@ -2632,7 +2695,8 @@
     "wikiFloorLayer": "Ground_Level",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609212212384337.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9d64259962546e09e15d01",
@@ -2646,7 +2710,8 @@
     "wikiFloorLayer": "Ground_Level",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609212215007628.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9d6441965e839c291ee801",
@@ -2660,7 +2725,8 @@
     "wikiFloorLayer": "Ground_Level",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609212214517462.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9d64c567427d9591d15801",
@@ -2674,7 +2740,8 @@
     "wikiFloorLayer": "Ground_Level",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202610070024203449.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9d7b451e766e72fc325501",
@@ -4378,7 +4445,14 @@
       "id": "675aaab74bca0b001d02f356",
       "name": "写有暗号“Voron”的纸条"
      }
-    ]
+    ],
+    "faction": "shared",
+    "modeMasks": {
+     "pmc": 3
+    },
+    "sideIds": {
+     "scav": "6ab304929c938391a8d65f01"
+    }
    },
    {
     "id": "6aaddaa0ba86b64a77fb1d01",
@@ -4738,7 +4812,14 @@
       "id": "675aaab74bca0b001d02f356",
       "name": "写有暗号“Voron”的纸条"
      }
-    ]
+    ],
+    "faction": "shared",
+    "modeMasks": {
+     "pmc": 3
+    },
+    "sideIds": {
+     "scav": "6ab304803e58e15e819a6a01"
+    }
    },
    {
     "id": "6ab855dcf23fc70d6dfd6501",
@@ -5736,7 +5817,8 @@
      "https://www.eftarkov.com/uploads/infoImg/202609212155477696.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609212155521529.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609212155583423.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6acf11ef8f885fd9b38f4401",
@@ -8265,7 +8347,8 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220424215501.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609220424267528.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6a9d8b98be42a4f767b6e701",
@@ -8282,7 +8365,11 @@
      "https://www.eftarkov.com/uploads/infoImg/202609220414293716.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609220415412816.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609220415495649.webp"
-    ]
+    ],
+    "faction": "pmc",
+    "modeMasks": {
+     "pmc": 3
+    }
    },
    {
     "id": "6a9d8bba7e32d80860957401",
@@ -8296,7 +8383,17 @@
     "wikiFloorLayer": "__base__",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220425038460.webp"
-    ]
+    ],
+    "faction": "shared",
+    "season": {
+     "pmc": "携带GPS导航"
+    },
+    "seasonIds": {
+     "pmc": "6b32b4c0e3a6b58bc0132b01"
+    },
+    "sideIds": {
+     "scav": "6a9d8d59148d178a44cf4b01"
+    }
    },
    {
     "id": "6a9d8bd7848626fd921b8901",
@@ -8311,21 +8408,38 @@
     "description": "森林的黑车不是百分百刷新，需要上交卢布撤离",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220447251148.webp"
-    ]
+    ],
+    "faction": "pmc",
+    "season": {
+     "pmc": "150欧元"
+    },
+    "seasonIds": {
+     "pmc": "6b32b3cb599eac1d869c7101"
+    },
+    "seasonNames": {
+     "pmc": "UN 大桥载具撤离点"
+    }
    },
    {
     "id": "6a9d8c02396892d927023a01",
     "kind": "extract",
-    "name": "北部UN路障",
+    "name": "UN 北部路障",
     "position": {
-     "x": -557.32,
-     "y": 9.32,
-     "z": -67.05
+     "x": -562.496,
+     "y": 10.67,
+     "z": -70.904
     },
     "wikiFloorLayer": "__base__",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220422491550.webp"
-    ]
+    ],
+    "faction": "pmc",
+    "season": {
+     "pmc": "不能背包"
+    },
+    "seasonIds": {
+     "pmc": "6b32b410e7f19698f7dbdc01"
+    }
    },
    {
     "id": "6a9d8c14e29d09ec30861601",
@@ -8341,7 +8455,14 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220417522137.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609220417565562.webp"
-    ]
+    ],
+    "faction": "pmc",
+    "season": {
+     "pmc": "开局15分钟后"
+    },
+    "seasonIds": {
+     "pmc": "6b32b42e865d5c8641ccfa01"
+    }
    },
    {
     "id": "6a9d8c38254ec754f1d25f01",
@@ -8357,12 +8478,19 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220420465738.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609220420515258.webp"
-    ]
+    ],
+    "faction": "shared",
+    "modeMasks": {
+     "pmc": 3
+    },
+    "sideIds": {
+     "scav": "6ab30701380ab21e4cb5d601"
+    }
    },
    {
     "id": "6a9d8c523d3c9cb82c0fdf01",
     "kind": "extract",
-    "name": "UN路障",
+    "name": "UN 南部路障",
     "position": {
      "x": -534.615,
      "y": 10.67,
@@ -8371,7 +8499,11 @@
     "wikiFloorLayer": "__base__",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220420223363.webp"
-    ]
+    ],
+    "faction": "shared",
+    "sideIds": {
+     "scav": "6a9d8d7cca8520eb5e2d5c01"
+    }
    },
    {
     "id": "6a9d8c6d900a6cec4f1cb101",
@@ -8385,7 +8517,14 @@
     "wikiFloorLayer": "__base__",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220419383320.webp"
-    ]
+    ],
+    "faction": "pmc",
+    "season": {
+     "pmc": "单人开局10分钟后"
+    },
+    "seasonIds": {
+     "pmc": "6b32b4a6997d71107c73c001"
+    }
    },
    {
     "id": "6a9d8ce50ee5e4eb1b8cec01",
@@ -8462,7 +8601,8 @@
     "wikiFloorLayer": "__base__",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220419383320.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9d8dc9749cdb7946b05a01",
@@ -8477,7 +8617,8 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220427145604.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609220427202416.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9d8deab580c4f802644c01",
@@ -8491,7 +8632,8 @@
     "wikiFloorLayer": "__base__",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220426275424.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9d8e7ed04c0719102b0b01",
@@ -8506,7 +8648,14 @@
     "description": "合作撤离点需要 PMC + SCAV 一起撤离",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220423143621.webp"
-    ]
+    ],
+    "faction": "shared",
+    "modeMasks": {
+     "pmc": 3
+    },
+    "sideIds": {
+     "scav": "6ab1925b784e8cdfc385e701"
+    }
    },
    {
     "id": "6a9d8f07dc36a4517a099901",
@@ -8520,7 +8669,8 @@
     "wikiFloorLayer": "__base__",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220427031184.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9d8f26da3222daec3f7001",
@@ -8535,7 +8685,8 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220418235258.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609220418297044.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9d8f6943f3a2a3dff89701",
@@ -8549,7 +8700,8 @@
     "wikiFloorLayer": "__base__",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220426432293.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9d8f8773a88e865956a101",
@@ -8563,7 +8715,8 @@
     "wikiFloorLayer": "__base__",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220427333633.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9d8fb64bbd15cefcaf2701",
@@ -8578,7 +8731,8 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220425324290.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609220425375717.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9d92eb84f06efd0dc41201",
@@ -13720,6 +13874,57 @@
     "taskIds": [
      "6afff81825e7cd0e1237ebbb"
     ]
+   },
+   {
+    "id": "6b32aa7080e6ce36a291aa01",
+    "kind": "extract",
+    "name": "前往末路",
+    "position": {
+     "x": -269.066,
+     "y": -13.27,
+     "z": -413.11
+    },
+    "wikiFloorLayer": "__base__",
+    "description": "马拉松转移点，长按互动转移到其他地图",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612290228495971.webp"
+    ]
+   },
+   {
+    "id": "6b32aa8c82764df83727df01",
+    "kind": "extract",
+    "name": "前往末路",
+    "position": {
+     "x": -153.903,
+     "y": 31.47,
+     "z": -277.548
+    },
+    "wikiFloorLayer": "__base__",
+    "description": "马拉松转移点，长按互动转移到其他地图",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612290229179370.webp"
+    ]
+   },
+   {
+    "id": "6b32af45cb9934bd01036a01",
+    "kind": "extract",
+    "name": "村庄浅滩",
+    "position": {
+     "x": -60.634,
+     "y": 31.47,
+     "z": -756.964
+    },
+    "wikiFloorLayer": "__base__",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612290249273222.webp"
+    ],
+    "faction": "pmc",
+    "season": {
+     "pmc": "耐力7级"
+    },
+    "modeMasks": {
+     "pmc": 4
+    }
    }
   ],
   "5704e4dad2720bb55b8b4567": [
@@ -13892,16 +14097,17 @@
    {
     "id": "6aa2ecf73ea3cdbae011e401",
     "kind": "extract",
-    "name": "北部检查站",
+    "name": "UN 北部检查站",
     "position": {
-     "x": 114.67,
-     "y": 11.86,
-     "z": -989.46
+     "x": 119.386,
+     "y": 5.94,
+     "z": -980.781
     },
     "wikiFloorLayer": "__base__",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220849313129.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6aa2ed2fad8c98f96cb97d01",
@@ -13919,7 +14125,11 @@
     ],
     "taskIds": [
      "6a763df2161e4b45b1015663"
-    ]
+    ],
+    "faction": "shared",
+    "sideIds": {
+     "scav": "6aa2f35d7e04e590849c2901"
+    }
    },
    {
     "id": "6aa2ed65598701a8d8688301",
@@ -13935,7 +14145,11 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220851527962.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609220851581982.webp"
-    ]
+    ],
+    "faction": "shared",
+    "sideIds": {
+     "scav": "6ab3071f5ccac79b2b8cae01"
+    }
    },
    {
     "id": "6aa2ed813ed41ef2ceddc601",
@@ -13949,7 +14163,11 @@
     "wikiFloorLayer": "__base__",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220855232761.webp"
-    ]
+    ],
+    "faction": "shared",
+    "sideIds": {
+     "scav": "6aa2f28118e3d22db63c1001"
+    }
    },
    {
     "id": "6aa2eda9a46dd8ca93016201",
@@ -13964,7 +14182,8 @@
     "description": "需要：Red Rebel冰镐 + 尼龙绳索",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220850302664.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6aa2ee55201662d982ba2101",
@@ -13980,7 +14199,11 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220855394428.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609220855435280.webp"
-    ]
+    ],
+    "faction": "shared",
+    "sideIds": {
+     "scav": "6aa2f38da78bc308c780ed01"
+    }
    },
    {
     "id": "6aa2f0f8dbf4ae94aee65201",
@@ -13995,7 +14218,8 @@
     "description": "灯塔的黑车不是百分百刷新，需要上交卢布撤离",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220854476145.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6aa2f1415de73e6b0e39d901",
@@ -14009,7 +14233,8 @@
     "wikiFloorLayer": "__base__",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220850026476.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6aa2f262ca60b64a5216dc01",
@@ -14023,7 +14248,8 @@
     "wikiFloorLayer": "__base__",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220850026476.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6aa2f2b94ad512cadd270e01",
@@ -14037,7 +14263,8 @@
     "wikiFloorLayer": "Underground_Level",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220857117183.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6aa2f2fa14b3c7d8595da501",
@@ -14051,7 +14278,8 @@
     "wikiFloorLayer": "__base__",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220856551630.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6aa2f33112abd865105cbd01",
@@ -14065,7 +14293,8 @@
     "wikiFloorLayer": "__base__",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609220856435743.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6aa2f420b3cb4fe14a8da901",
@@ -19299,7 +19528,14 @@
     "wikiFloorLayer": "Ground_Level",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609221349409638.webp"
-    ]
+    ],
+    "faction": "pmc",
+    "season": {
+     "pmc": "智力7级"
+    },
+    "seasonIds": {
+     "pmc": "6b32b6e6d0160733c5cfec01"
+    }
    },
    {
     "id": "6a9daed594c03a67e4337b01",
@@ -19313,7 +19549,8 @@
     "wikiFloorLayer": "Ground_Level",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609221348116148.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6a9daf18017b472f13d1bf01",
@@ -19328,7 +19565,8 @@
     "description": "需要：Red Rebel冰镐 + 尼龙绳索",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609221344562948.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6a9daf74f19d4e5fd2bd4301",
@@ -19350,7 +19588,14 @@
       "id": "675aab0d6b6addc02a08f097",
       "name": "写有暗号“Heartbeat”的纸条"
      }
-    ]
+    ],
+    "faction": "shared",
+    "sideIds": {
+     "pmc": "6abf29761d1afe6846fcfe01"
+    },
+    "modeMasks": {
+     "pmc": 3
+    }
    },
    {
     "id": "6a9dafb133264bea9f0f1501",
@@ -19366,7 +19611,17 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609221350472273.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609221350538640.webp"
-    ]
+    ],
+    "faction": "pmc",
+    "season": {
+     "pmc": "200欧元"
+    },
+    "seasonIds": {
+     "pmc": "6b32b68f8c79970d92eda101"
+    },
+    "seasonNames": {
+     "pmc": "UN 通往北方的路（载具撤离点）"
+    }
    },
    {
     "id": "6a9dafe67da83ed5f99eeb01",
@@ -19382,12 +19637,19 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609221346181511.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609221346236539.webp"
-    ]
+    ],
+    "faction": "shared",
+    "modeMasks": {
+     "pmc": 3
+    },
+    "sideIds": {
+     "scav": "6ab21648ebc9779502e77701"
+    }
    },
    {
     "id": "6a9db02250225ac4eb606c01",
     "kind": "extract",
-    "name": "通往海关的路",
+    "name": "UN 检查站",
     "position": {
      "x": -856.507,
      "y": -2.7,
@@ -19396,7 +19658,8 @@
     "wikiFloorLayer": "Ground_Level",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609221347583481.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6a9db054b8fff9ce99caea01",
@@ -19411,7 +19674,14 @@
     "description": "这个撤离点非常容易被码头转移点的俄军莫名其妙的打死，不推荐走这里，多走两步去海关的路撤离",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609221348335021.webp"
-    ]
+    ],
+    "faction": "pmc",
+    "season": {
+     "pmc": "单人开局10分钟后"
+    },
+    "seasonIds": {
+     "pmc": "6b32b6568547a2f3f2f71401"
+    }
    },
    {
     "id": "6a9db215070611b22a61c501",
@@ -19427,7 +19697,14 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609221345306510.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609221345345715.webp"
-    ]
+    ],
+    "faction": "pmc",
+    "season": {
+     "pmc": "开局10分钟后"
+    },
+    "seasonIds": {
+     "pmc": "6b32b79f41d18d7059ffba01"
+    }
    },
    {
     "id": "6a9db39d138df75ebb6cf001",
@@ -19506,7 +19783,8 @@
     "wikiFloorLayer": "Ground_Level",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609221350042375.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9db443f39a12cb74514501",
@@ -19520,12 +19798,13 @@
     "wikiFloorLayer": "Ground_Level",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609221349521662.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9db45d838dcbb202834801",
     "kind": "extract",
-    "name": "通往海关的路",
+    "name": "UN 检查站",
     "position": {
      "x": -879.132,
      "y": -2.7,
@@ -19534,7 +19813,8 @@
     "wikiFloorLayer": "Ground_Level",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609221350237503.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9db490911380277139fe01",
@@ -19549,7 +19829,8 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609221342356573.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609221342387457.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9db4d532eaf627439d5601",
@@ -19564,7 +19845,8 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609221341468842.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609221341517003.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9dbee480c11a813eda0e01",
@@ -23713,7 +23995,11 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609230630308478.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609230630351015.webp"
-    ]
+    ],
+    "faction": "shared",
+    "sideIds": {
+     "scav": "6ab307956c96d0b7e2ba0401"
+    }
    },
    {
     "id": "6a9e8f7079e73dbe8f563f01",
@@ -23729,7 +24015,11 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609230628487337.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609230628532156.webp"
-    ]
+    ],
+    "faction": "shared",
+    "sideIds": {
+     "scav": "6ab30140e7f623039d765001"
+    }
    },
    {
     "id": "6a9e8f9414ea7bc4c376bc01",
@@ -23744,7 +24034,11 @@
     "description": "撤离时不可以携带背包",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609230629595189.webp"
-    ]
+    ],
+    "faction": "shared",
+    "sideIds": {
+     "scav": "6a9e90eedd0117dc87e32801"
+    }
    },
    {
     "id": "6a9e8fb7789f461a6b84a601",
@@ -23760,7 +24054,8 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609230632222021.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609230632254551.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6a9e90135fd76a1f98840b01",
@@ -23776,7 +24071,11 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609230631312276.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609230631352095.webp"
-    ]
+    ],
+    "faction": "shared",
+    "sideIds": {
+     "scav": "6a9e90db1bdd614458792801"
+    }
    },
    {
     "id": "6a9e905a8b92bcff174b2c01",
@@ -23792,7 +24091,8 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609230620525640.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609230620553117.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6a9e90bbaa7d833c84e88701",
@@ -23807,7 +24107,8 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609230634314828.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609230634343181.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9e91745ff9f31c46e31a01",
@@ -23821,7 +24122,8 @@
     "wikiFloorLayer": "Ground_Level",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609230635439534.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9e919871e4de4c50495f01",
@@ -23835,7 +24137,8 @@
     "wikiFloorLayer": "Ground_Level",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609230635242548.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9e921d8c8a52ce2fca0a01",
@@ -23850,7 +24153,11 @@
     "description": "在时间还剩20到10分钟时到达，到达时鸣笛两次，停留7分钟\n发车前一分钟鸣笛一声,出发时鸣笛两声",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609230633068844.webp"
-    ]
+    ],
+    "faction": "shared",
+    "sideIds": {
+     "scav": "6ab30230a1ca3b395b4a7201"
+    }
    },
    {
     "id": "6a9e926e7166076b4793a801",
@@ -23865,7 +24172,8 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609230628022506.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609230628076528.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9e95ca8c0baa48113d3901",
@@ -28709,7 +29017,17 @@
     "wikiFloorLayer": "Ground_Level",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609221550561627.webp"
-    ]
+    ],
+    "faction": "shared",
+    "season": {
+     "pmc": "开局15分钟后"
+    },
+    "seasonIds": {
+     "pmc": "6b32b83de986a64828537401"
+    },
+    "sideIds": {
+     "scav": "6a9dcc6845f18fd17d451701"
+    }
    },
    {
     "id": "6a9dca95647a6bfd28516501",
@@ -28725,7 +29043,8 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609221548199477.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609221548235790.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6a9dcab155482557ae805301",
@@ -28741,16 +29060,17 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609221545599056.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609221546035614.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6a9dcad949e758a70a573301",
     "kind": "extract",
-    "name": "走私者隧道（暂不可用）",
+    "name": "走私者隧道",
     "position": {
-     "x": -139.186,
-     "y": 22.49,
-     "z": -179.589
+     "x": -138.53,
+     "y": 22.51,
+     "z": -175.11
     },
     "wikiFloorLayer": "Ground_Level",
     "description": "提示：此撤离点目前无法使用，捡到纸条不会提示你找到撤离点\n隐藏撤离点，需要有专属撤离纸条才能激活使用\n只能从这个面包车后备箱钻进去，然后一直往里靠左走到头\n注意这里面会概率刷新BOSS：Tagilla",
@@ -28764,12 +29084,19 @@
       "id": "6900a54ae85e475e590c96be",
       "name": "立交桥地下设施平面图"
      }
-    ]
+    ],
+    "faction": "shared",
+    "modeMasks": {
+     "pmc": 3
+    },
+    "sideIds": {
+     "scav": "6ab307607cb5fdf246e39f01"
+    }
    },
    {
     "id": "6a9dcb0c5f5b833c93066301",
     "kind": "extract",
-    "name": "Emercom 检查点",
+    "name": "UN 检查站",
     "position": {
      "x": -315.817,
      "y": 22.49,
@@ -28778,7 +29105,14 @@
     "wikiFloorLayer": "Ground_Level",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609221541354956.webp"
-    ]
+    ],
+    "faction": "shared",
+    "sideIds": {
+     "scav": "6a9dcc4dc081f80f5e7ad401"
+    },
+    "sideNames": {
+     "scav": "Emercom 检查点"
+    }
    },
    {
     "id": "6a9dcb20da10186b1bfa2201",
@@ -28794,7 +29128,17 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609221544374167.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609221544417788.webp"
-    ]
+    ],
+    "faction": "pmc",
+    "season": {
+     "pmc": "150欧元"
+    },
+    "seasonIds": {
+     "pmc": "6b32b8969659c8e67853f801"
+    },
+    "seasonNames": {
+     "pmc": "UN 发电站载具撤离点"
+    }
    },
    {
     "id": "6a9dcb4096f2d50d80728901",
@@ -28809,7 +29153,14 @@
     "description": "合作撤离点需要 PMC + SCAV 一起撤离\n在红超地下负二层",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609221543299358.webp"
-    ]
+    ],
+    "faction": "shared",
+    "modeMasks": {
+     "pmc": 3
+    },
+    "sideIds": {
+     "scav": "6ab231db7c7cca157f8b0901"
+    }
    },
    {
     "id": "6a9dcb913783597da5967f01",
@@ -32245,6 +32596,49 @@
       "name": "Jaeger 玩偶"
      }
     ]
+   },
+   {
+    "id": "6b328377a0d26390b7b22501",
+    "kind": "extract",
+    "name": "路边管道",
+    "position": {
+     "x": -47.842,
+     "y": 22.49,
+     "z": -424.579
+    },
+    "wikiFloorLayer": "Ground_Level",
+    "description": "单人撤离点，撤离时不可以携带背包",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612282342383137.webp"
+    ],
+    "faction": "pmc",
+    "season": {
+     "pmc": "单人且不背包"
+    },
+    "modeMasks": {
+     "pmc": 4
+    }
+   },
+   {
+    "id": "6b3283a72a21ad6902176501",
+    "kind": "extract",
+    "name": "铁路出口",
+    "position": {
+     "x": 433.426,
+     "y": 22.49,
+     "z": 389.967
+    },
+    "wikiFloorLayer": "Ground_Level",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612282343326253.webp"
+    ],
+    "faction": "pmc",
+    "season": {
+     "pmc": "力量7级"
+    },
+    "modeMasks": {
+     "pmc": 4
+    }
    }
   ],
   "5714dc692459777137212e12": [
@@ -32366,7 +32760,7 @@
    {
     "id": "6a9eb1a30a8827dc7c355a01",
     "kind": "extract",
-    "name": "展览馆检查站",
+    "name": "UN 展览馆检查站",
     "position": {
      "x": 226.447,
      "y": 0,
@@ -32376,7 +32770,8 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609240701333472.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609240701366009.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6a9eb1fde0bdda1af96bdc01",
@@ -32397,7 +32792,14 @@
       "id": "675aaae1dcf102478202c537",
       "name": "写有暗号“Onyx”的纸条"
      }
-    ]
+    ],
+    "faction": "shared",
+    "modeMasks": {
+     "pmc": 3
+    },
+    "sideIds": {
+     "scav": "6ab45aa23dae5301b150d101"
+    }
    },
    {
     "id": "6a9eb21aa8fa9131f67ba801",
@@ -32411,7 +32813,14 @@
     "wikiFloorLayer": "Ground_Level",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609240700008943.webp"
-    ]
+    ],
+    "faction": "pmc",
+    "season": {
+     "pmc": "感知15级"
+    },
+    "seasonIds": {
+     "pmc": "6b32bcafe7225180edf16801"
+    }
    },
    {
     "id": "6a9eb236b867c7aa2984ec01",
@@ -32425,7 +32834,14 @@
     "wikiFloorLayer": "Ground_Level",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609240701012062.webp"
-    ]
+    ],
+    "faction": "pmc",
+    "season": {
+     "pmc": "开局15分钟后"
+    },
+    "seasonIds": {
+     "pmc": "6b32be07dda0b002682fd001"
+    }
    },
    {
     "id": "6a9eb2e31d2ed528c2219001",
@@ -32442,7 +32858,14 @@
      "https://www.eftarkov.com/uploads/infoImg/202609240709509516.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609240709532753.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609240709575950.webp"
-    ]
+    ],
+    "faction": "pmc",
+    "season": {
+     "pmc": "单人开局15分钟后"
+    },
+    "seasonIds": {
+     "pmc": "6b32bd3cbfb6149a74b5b201"
+    }
    },
    {
     "id": "6a9eb348cdc5d5ba71af2101",
@@ -32458,7 +32881,17 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609240659075880.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609240659112683.webp"
-    ]
+    ],
+    "faction": "pmc",
+    "season": {
+     "pmc": "200欧元"
+    },
+    "seasonIds": {
+     "pmc": "6b32bcd91d534fffab73e901"
+    },
+    "seasonNames": {
+     "pmc": "UN Primorsky 大道载具撤离点"
+    }
    },
    {
     "id": "6a9eb3684030275562755a01",
@@ -32474,7 +32907,11 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609240703136523.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609240703183107.webp"
-    ]
+    ],
+    "faction": "pmc",
+    "modeMasks": {
+     "pmc": 3
+    }
    },
    {
     "id": "6a9eb3911b3b07d5a6dde501",
@@ -32489,7 +32926,14 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609240700433213.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609240700477344.webp"
-    ]
+    ],
+    "faction": "pmc",
+    "season": {
+     "pmc": "单人开局15分钟后"
+    },
+    "seasonIds": {
+     "pmc": "6b32bdb6197dcea59bd7da01"
+    }
    },
    {
     "id": "6a9eb3c04711679e6b4ea001",
@@ -32504,7 +32948,14 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609240657052449.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609240657096733.webp"
-    ]
+    ],
+    "faction": "pmc",
+    "season": {
+     "pmc": "不能背包"
+    },
+    "seasonIds": {
+     "pmc": "6b32bd69eb9f573fc41c1401"
+    }
    },
    {
     "id": "6a9eb3dc4be3ba6e5ecfa001",
@@ -32520,7 +32971,8 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609240658087173.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609240658131069.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6a9eb40aeaf0b01d751e4f01",
@@ -32536,7 +32988,14 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609240658343202.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609240658374221.webp"
-    ]
+    ],
+    "faction": "shared",
+    "modeMasks": {
+     "pmc": 3
+    },
+    "sideIds": {
+     "scav": "6ab459abb5236c0a32ae1201"
+    }
    },
    {
     "id": "6a9eb455e8a34a2a86a7c901",
@@ -32568,7 +33027,8 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609240704285493.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609240704335139.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9eb4fd7a8ce01336e80a01",
@@ -32582,7 +33042,8 @@
     "wikiFloorLayer": "Ground_Level",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609240705105501.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9eb541a6dca9cd5d116701",
@@ -32598,7 +33059,8 @@
      "https://www.eftarkov.com/uploads/infoImg/202609240704472411.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609240704538314.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609240704569245.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9eb57f19bcc6682ea2fb01",
@@ -32613,7 +33075,8 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609240705301536.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609240705343986.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9eb5b9b1a54c719fc7b001",
@@ -32627,7 +33090,8 @@
     "wikiFloorLayer": "Ground_Level",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609240706415679.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9eb602fa1150826ef1e401",
@@ -32642,7 +33106,8 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609240705559466.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609240705582739.webp"
-    ]
+    ],
+    "faction": "scav"
    },
    {
     "id": "6a9ebe1859dacbc4f2d1dc01",
@@ -38695,7 +39160,8 @@
     "description": "需要先在一层六号点拉闸后才能呼叫电梯撤离",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609240821092620.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6a9edb222b6fff97ceeb1901",
@@ -38710,7 +39176,8 @@
     "description": "需要先在同层左边拉闸后才能呼叫电梯撤离",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609240818104771.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6a9edb3ecafce4799816f701",
@@ -38726,7 +39193,8 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609240820084666.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609240820123770.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6a9edb71360b45a3623e3001",
@@ -38741,7 +39209,8 @@
     "description": "需要先在同层左边拉闸后才能等待排水后撤离",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609240819252323.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6a9edb8c2223252c9f4fd701",
@@ -38756,7 +39225,8 @@
     "description": "需要先在一层平台上拉闸后才能呼叫电梯撤离",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609240822105516.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6a9edbc63d0b761cd4502e01",
@@ -38771,7 +39241,8 @@
     "description": "需要先在负一层发电区拉闸后才能呼叫电梯撤离",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609240823105176.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6a9edc00d0bf278ab9043e01",
@@ -38786,7 +39257,8 @@
     "description": "需要先在同层左边拉闸后才能呼叫电梯撤离",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609240819033906.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6a9edc67abb4f96bac4fce01",
@@ -40268,7 +40740,17 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609211912296645.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609211912344492.webp"
-    ]
+    ],
+    "faction": "shared",
+    "season": {
+     "pmc": "开局15分钟后"
+    },
+    "seasonIds": {
+     "pmc": "6b32b01437d0ab1d56cbcc01"
+    },
+    "sideIds": {
+     "scav": "6a9ca9a37bc5958cc4119e01"
+    }
    },
    {
     "id": "6a9ca899eab4c8cb80224301",
@@ -40284,7 +40766,14 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609211911556842.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609211911582700.webp"
-    ]
+    ],
+    "faction": "shared",
+    "modeMasks": {
+     "pmc": 3
+    },
+    "sideIds": {
+     "scav": "6a9ca9e20faeef0220607b01"
+    }
    },
    {
     "id": "6a9ca8c4f93a810039779e01",
@@ -40301,7 +40790,8 @@
      "https://www.eftarkov.com/uploads/infoImg/202609211913345445.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609211913397012.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609211913431816.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6a9ca8fadffdb7895e083401",
@@ -40317,7 +40807,17 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609211910181112.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609211910244903.webp"
-    ]
+    ],
+    "faction": "pmc",
+    "season": {
+     "pmc": "100欧元"
+    },
+    "seasonIds": {
+     "pmc": "6b32afddcf1d3c4c11555e01"
+    },
+    "seasonNames": {
+     "pmc": "UN 警方封锁线（载具撤离点）"
+    }
    },
    {
     "id": "6a9ca92d6f71590ccfa66801",
@@ -40339,7 +40839,14 @@
       "id": "675aaae75a3ab8372d0b02a7",
       "name": "写有暗号“Adaptation”的纸条"
      }
-    ]
+    ],
+    "faction": "shared",
+    "modeMasks": {
+     "pmc": 3
+    },
+    "sideIds": {
+     "scav": "6ab303dde6d15c2e02798201"
+    }
    },
    {
     "id": "6a9ca955ad29bfa7174e5501",
@@ -40356,7 +40863,17 @@
      "https://www.eftarkov.com/uploads/infoImg/202609211904394509.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609211904444972.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609211904472003.webp"
-    ]
+    ],
+    "faction": "shared",
+    "season": {
+     "pmc": "耐力5级"
+    },
+    "seasonIds": {
+     "pmc": "6b32b0a212d3e6dc0e529501"
+    },
+    "sideIds": {
+     "scav": "6a9ca9c9d8c45342434ea101"
+    }
    },
    {
     "id": "6a9caa87ecd2f1325a11cd01",
@@ -42634,6 +43151,28 @@
      "z": 139.996
     },
     "wikiFloorLayer": "Third_Floor"
+   },
+   {
+    "id": "6b325d872f481c3a1176ce01",
+    "kind": "extract",
+    "name": "冻肉卡车舱盖",
+    "position": {
+     "x": 59.094,
+     "y": 13.5,
+     "z": 110.298
+    },
+    "wikiFloorLayer": "Underground_Level",
+    "description": "单人撤离点，撤离时不可以携带背包",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612282159289386.webp"
+    ],
+    "faction": "pmc",
+    "season": {
+     "pmc": "单人且不背包"
+    },
+    "modeMasks": {
+     "pmc": 4
+    }
    }
   ],
   "65cc8f81a9aac3e77d0cfd3e": [
@@ -42651,7 +43190,8 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609302219048774.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609302219048775.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6abd227b8a56a1e13b4e9701",
@@ -43152,7 +43692,8 @@
     "description": "战局开始15分钟后才开启此撤离点",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609080337185033.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6a9ef73fa4b21182e430b601",
@@ -43173,7 +43714,8 @@
       "id": "67e183377c6c2011970f3149",
       "name": "阿里阿德涅之线钥匙"
      }
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6a9f12fe7b0360bacdfd6d01",
@@ -45078,7 +45620,8 @@
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202609080041511893.webp",
      "https://www.eftarkov.com/uploads/infoImg/202609080042007567.webp"
-    ]
+    ],
+    "faction": "pmc"
    },
    {
     "id": "6a9eef1feddd71515a001701",

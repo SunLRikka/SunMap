@@ -36,7 +36,7 @@ test('立交桥暗色 HUD 的编号白字保留检查站和安全屋，缺少可
     faction: 'pmc', ocrBox: () => ({ lines: rows }) });
   const entries = await read(lines);
   assert.deepEqual(entries.map(e => [extracts.find(x => x.id === e.id).name, e.status]), [
-    ['安全屋撤离点', 'conditional'], ['EMERCOM 检查站', 'available'], ['河畔之路（信号弹）', 'conditional'],
+    ['安全屋撤离点', 'conditional'], ['UN 检查站', 'available'], ['河畔之路（信号弹）', 'conditional'],
   ]);
   assert.deepEqual(await read([lines[2]]), []);
   assert.deepEqual(await read([lines[0], { ...lines[2], confidence: .85 }]), []);
@@ -237,9 +237,9 @@ test('全图撤离与转移名称分表核对，包含中文译名和明确阵�
       assert.deepEqual(recognizeTransits([{ text: '转移点01' + t.description }], detail.transits), [t.id]);
     }
   }
-  for (const [map, alias, name] of [['海岸线','海关之路','通往海关的路'], ['灯塔','海岸线之路','通往海岸线的路'],
+  for (const [map, alias, name] of [['海岸线','海关之路','UN 检查站'], ['灯塔','海岸线之路','通往海岸线的路'],
     ['海关','走私者的地堡 (ZB-1012)','走私者地堡 (ZB-1012)'], ['实验室','医疗电梯','医疗区电梯'],
-    ['立交桥','Emercom 检查点','EMERCOM 检查站'], ['储备站','仓库密闭门','库房密闭门']]) {
+    ['立交桥','Emercom 检查点','UN 检查站'], ['储备站','仓库密闭门','库房密闭门']]) {
     const list = md.get().maps.find(m => m.name === map).detail.extracts;
     assert.equal(matchName(alias, nameIndex(list))?.extract.name, name);
   }
@@ -313,7 +313,7 @@ test('街区 UN 展览馆检查站和淡入时识别成 Ω 的序号只在出口
   const { matchName, nameIndex } = require('../src/raid-extracts');
   md.load(require.resolve('../data/maps-dump.json'));
   const names = nameIndex(md.getByKey('streets-of-tarkov').extracts, 'pmc');
-  assert.equal(matchName('撤离点D6UN展览馆检查站',names).extract.name, '展览馆检查站');
+  assert.equal(matchName('撤离点D6UN展览馆检查站',names).extract.name, 'UN 展览馆检查站');
   assert.match(matchName('撤离点Ω4 Klimov大街（信号弹）',names).extract.name, /Klimov/);
   assert.ok(!matchName('撤离点06 UN路障', names));
 });

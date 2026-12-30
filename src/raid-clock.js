@@ -1,6 +1,6 @@
 'use strict';
 const { travelSeconds } = require('../renderer/common/travel-time');
-const { preferredExits, raidExtractAllowed, factionKind, seasonCheck } = require('../renderer/common/extract-eligibility');
+const { preferredExits, raidExtractAllowed, factionKind, seasonCheck, extractsForMode, withSeasonRules } = require('../renderer/common/extract-eligibility');
 
 function readClock(lines = []) {
   for (const { text, box, confidence } of lines || []) {
@@ -22,15 +22,16 @@ function evacuationETA({ position, trail, raidExtracts, mapId, localRoute, raidR
   const route = localRoute?.mapId === mapId ? localRoute : null;
   const side = raidRole || route?.faction || faction;
   const all = (map.extracts || []).filter(e => e.position);
-  const candidates = all.filter(e => raidExtractAllowed(e, { mode: gameMode, raidRole, showPveCoopExtracts }));
+  const candidates = extractsForMode(all, gameMode)
+    .filter(e => raidExtractAllowed(e, { mode: gameMode, raidRole, showPveCoopExtracts }));
   const fixed = route?.fixedExit && route.points.at(-1);
   if (fixed) {
     const atEnd = all.filter(e => Math.hypot(e.position.x - fixed.x, e.position.z - fixed.z) < 3);
     // 手选只决定路程估算。阵营与 PVE 合作设置仍然生效，识别结果不替玩家改终点。
-    if (atEnd.some(e => candidates.includes(e)) || (!atEnd.length && !available && raidRole !== 'scav')) return travelSeconds(distance(fixed), speed);
+    if (atEnd.some(e => candidates.some(c => c.position === e.position)) || (!atEnd.length && !available && raidRole !== 'scav')) return travelSeconds(distance(fixed), speed);
   }
   const exits = preferredExits(candidates.filter(e => available || ['shared', side].includes(factionKind(e)))
-    .map(e => ({ ...e, seasonCheck: seasonCheck(map, gameMode), status: available ? available.find(r => r.id === e.id)?.status || 'absent' : null })),
+    .map(e => ({ ...withSeasonRules(e, gameMode, side), seasonCheck: seasonCheck(map, gameMode), status: available ? available.find(r => r.id === e.id)?.status || 'absent' : null })),
     extractPreferences);
   return travelSeconds(Math.min(...exits.map(e => distance(e.position))), speed);
 }

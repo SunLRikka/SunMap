@@ -1,6 +1,6 @@
 'use strict';
 
-// node tools/export-wiki-guides.js --cache=build/wiki-guides [--fetch] [--check|--write]
+// node tools/export-wiki-guides.js --cache=build/wiki-guides [--fetch] [--exits] [--check|--write]
 // Offline by default. Reuses map-<id>.html from build-task-spawn-images or
 // map-<id>.json from fetch-wiki-markers. Only --fetch contacts the Wiki.
 const fs = require('node:fs');
@@ -179,16 +179,69 @@ function inWorld(detail, point) {
   return [...detail.spawns, ...detail.extracts, ...detail.transits].some(p => distance(p.position, point) <= 10);
 }
 
+const isExit = m => /^撤离点 - /.test(m.category_path) && /^(PMC|SCAV)$/.test(m.category);
+const exitKey = m => JSON.stringify([m.category, m.floor_key, +m.x, +m.y]);
+
+// 普通页的 3 表示仅 PvP/PvE。赛季替代点有独立 ID，必须同阵营、同层、同坐标且名称吻合。
+// 赛季新点保留单独的坐标和 ID，不能拿最近的常规出口替代。
+function seasonMarkers(config, season) {
+  if (!season) return config.markers;
+  assert.equal(season.mapId, config.mapId, '赛季地图不匹配');
+  const normal = config.markers.filter(isExit);
+  const seasonal = season.markers.filter(isExit);
+  const shared = rows => rows.filter(m => Number(m.mode_mask) === 7).map(m => [m.id, exitKey(m), m.title]).sort();
+  assert.ok(normal.length && seasonal.length, '撤离点页面不完整');
+  assert.deepEqual(shared(normal), shared(seasonal), '两种模式的通用撤离点不一致，请核对缓存');
+  const replacements = new Map(), additions = [];
+  for (const m of seasonal) {
+    if (+m.mode_mask === 7) continue;
+    assert.equal(+m.mode_mask, 4, '赛季撤离点模式错误');
+    assert.ok(validId(m.id) && m.map_id === config.mapId, '赛季撤离点来源错误');
+    const match = clean(m.title).match(/^(.+?)[（(]([^（）()]+)[）)]$/);
+    const name = match ? match[1].trim() : clean(m.title);
+    const rule = match?.[2].trim();
+    // 街区的赛季载具名省略了「出租车」，仍须同层、同阵营和坐标完全一致。
+    const baseName = name.replace(/^UN /, '').replace(/^Primorsky 大道载具/, 'Primorsky大道出租车载具');
+    const base = normal.filter(n => n.category === m.category && +n.mode_mask === 3 &&
+      (n.title === name || n.title === baseName));
+    const variant = { season: rule, seasonId: m.id, seasonName: name };
+    if (!base.length) {
+      additions.push({ ...m, title: name, season: rule });
+      continue;
+    }
+    const candidates = base.filter(n => exitKey(n) === exitKey(m));
+    assert.equal(candidates.length, 1, '请核对赛季撤离点位置 ' + m.title);
+    const n = candidates[0];
+    assert.ok(!replacements.has(n.id), '重复的赛季撤离点 ' + m.title);
+    replacements.set(n.id, { ...n, ...variant, mode_mask: 7 });
+  }
+  return [...config.markers.map(m => replacements.get(m.id) || m), ...additions];
+}
+
 function mergeExits(rows) {
   const exits = new Map(), result = [];
   for (const { guide, marker } of rows) {
     if (guide.kind !== 'extract') { result.push(guide); continue; }
     const key = JSON.stringify([guide.name, marker.floor_key, +marker.x, +marker.y]);
     if (!exits.has(key)) exits.set(key, []);
-    exits.get(key).push({ guide, side: marker.category });
+    exits.get(key).push({ guide, side: marker.category, marker });
   }
   for (const group of exits.values()) {
+    // 赛季条件改变了 Wiki 标题排序。按阵营合并，避免共享出口因附注不同拆成两个点。
+    group.sort((a, b) => a.guide.id.localeCompare(b.guide.id));
     const guide = group[0].guide;
+    const sides = unique(group.map(g => g.side).filter(s => s === 'PMC' || s === 'SCAV'));
+    if (sides.length) guide.faction = sides.length === 2 ? 'shared' : sides[0].toLowerCase();
+    for (const { side, marker } of group) {
+      if (!isExit(marker)) continue;
+      const key = side.toLowerCase();
+      if (group.length > 1 && marker.id !== guide.id) (guide.sideIds ??= {})[key] = marker.id;
+      if (marker.sideName) (guide.sideNames ??= {})[key] = marker.sideName;
+      if (marker.season) (guide.season ??= {})[key] = marker.season;
+      if (marker.seasonId) (guide.seasonIds ??= {})[key] = marker.seasonId;
+      if (marker.seasonName && marker.seasonName !== guide.name) (guide.seasonNames ??= {})[key] = marker.seasonName;
+      if (marker.mode_mask != null && +marker.mode_mask !== 7) (guide.modeMasks ??= {})[key] = +marker.mode_mask;
+    }
     if (group.length > 1) {
       if (new Set(group.map(g => g.guide.description)).size > 1) {
         guide.description = group.filter(g => g.guide.description).map(g => `${g.side}：${g.guide.description}`).join('\n');
@@ -205,17 +258,33 @@ function mergeExits(rows) {
   return result;
 }
 
-function exportMap(detail, config, indexes) {
+function exportMap(detail, config, indexes, { exitsOnly = false, season } = {}) {
   const { transform, validation, height } = prepareProjection(detail, config);
   const stats = { map: detail.key, anchors: validation.length, maxError: Math.max(...validation.map(a => a.error)),
     regional: 0, shots: 0, exits: 0, areas: 0, skipped: [] };
   const floors = new Map(config.floors.map(f => [String(f.key), f]));
   const rows = [], seen = new Set();
-  for (const marker of config.markers) {
+  const markers = seasonMarkers(config, season);
+  for (let marker of markers) {
     if (!['point', 'area'].includes(marker.marker_type)) continue;
     const taskIds = unique([marker.task_id, ...(indexes.tasks.get(`${detail.id}:${marker.id}`) || [])].filter(Boolean));
     const kind = kindOf(marker, taskIds);
-    if (!kind) continue;
+    if (!kind || (exitsOnly && kind !== 'extract')) continue;
+    // 标题用于匹配游戏里的触发区。只拆掉赛季附注，保留信号弹、合作、地堡编号等名称部分。
+    if (kind === 'extract' && /^(PMC|SCAV)$/.test(marker.category)) {
+      const match = clean(marker.title).match(/^(.+?)[（(]赛季[：:]\s*(.+)[）)]$/);
+      if (match) marker = { ...marker, title: match[1].trim(), season: match[2].trim() };
+      // 仅对已核实的共用触发区归并异名。森林的 RUAF 大门和路障虽然图标重叠，仍是两处。
+      const scavName = { customs: '十字路口', interchange: 'Emercom 检查点' }[detail.key];
+      if (scavName && marker.category === 'SCAV' && marker.title === scavName &&
+          markers.some(m => m.category === 'PMC' && m.title === 'UN 检查站' &&
+            exitKey(m) === exitKey({ ...marker, category: 'PMC' }))) {
+        marker = { ...marker, title: 'UN 检查站', sideName: marker.title };
+      }
+      if (detail.key === 'interchange' && marker.title === '走私者隧道（暂不可用）') {
+        marker = { ...marker, title: '走私者隧道' };
+      }
+    }
     if (!validId(marker.id) || seen.has(marker.id) || marker.map_id !== detail.id || !taskIds.every(validId)) {
       throw new Error('Invalid or duplicate Wiki marker: ' + marker.id);
     }
@@ -305,10 +374,12 @@ function exportBossRanges(detail, config) {
   }).sort((a, b) => a.id.localeCompare(b.id));
 }
 
-async function readSource(cache, id, refresh) {
-  const html = path.join(cache, `map-${id}.html`);
+async function readSource(cache, id, refresh, mode = '') {
+  const base = 'map-' + id + (mode ? '-' + mode : '');
+  const html = path.join(cache, base + '.html');
   if (refresh) {
-    const response = await wikiFetch(`${origin}/map/${id}`, { timeoutMs: 30000 });
+    const response = await wikiFetch(origin + '/map/' + id + (mode ? '?mode=' + mode : ''),
+      { timeoutMs: 30000, ...(mode && { headers: { Cookie: 'tarkov_mode=' + mode } }) });
     if (!response.ok) throw new Error(`${id} HTTP ${response.status}`);
     const text = await response.text();
     const config = parseMapConfig(text);
@@ -318,7 +389,7 @@ async function readSource(cache, id, refresh) {
     return config;
   }
   if (fs.existsSync(html)) return parseMapConfig(fs.readFileSync(html, 'utf8'));
-  return JSON.parse(fs.readFileSync(path.join(cache, `map-${id}.json`), 'utf8').replace(/^\uFEFF/, ''));
+  return JSON.parse(fs.readFileSync(path.join(cache, base + '.json'), 'utf8').replace(/^\uFEFF/, ''));
 }
 
 async function main(args) {
@@ -326,7 +397,10 @@ async function main(args) {
   if (write && check) throw new Error('--check and --write are mutually exclusive');
   const cache = args.find(a => a.startsWith('--cache='))?.slice(8) || path.join(__dirname, '..', 'build', 'wiki-guides');
   const bosses = args.includes('--boss-ranges');
+  const exitsOnly = args.includes('--exits');
+  if (bosses && exitsOnly) throw new Error('--exits and --boss-ranges are mutually exclusive');
   const output = path.join(data, bosses ? 'wiki-boss-ranges.json' : 'wiki-guides.json');
+  const current = exitsOnly && JSON.parse(fs.readFileSync(output, 'utf8')).maps;
   const details = require('../data/maps-dump.json').maps.map(m => m.detail);
   const maps = {}, indexes = buildIndexes(), reports = [];
   for (const id of Object.keys(floorMappings).sort()) {
@@ -337,10 +411,15 @@ async function main(args) {
       console.log(detail.key, maps[id].length, 'markers,', maps[id].filter(g => g.areaPoints).length, 'polygons');
       continue;
     }
-    const { guides, stats } = exportMap(detail, config, indexes);
+    const separate = config.markers.some(m => isExit(m) && +m.mode_mask === 3);
+    const season = separate ? await readSource(cache, id, args.includes('--fetch'), 'season') : null;
+    const { guides, stats } = exportMap(detail, config, indexes, { exitsOnly, season });
+    assert.ok(config.markers.some(isExit), '缺少撤离点 ' + detail.key);
     assert.ok(guides.length, `Empty Wiki map: ${detail.key}`);
     if (write && stats.skipped.length) throw new Error(`${detail.key}: inspect ${stats.skipped.length} unverified markers before writing`);
-    maps[id] = guides;
+    maps[id] = exitsOnly
+      ? [...current[id].filter(g => g.kind !== 'extract'), ...guides].sort((a, b) => a.id.localeCompare(b.id))
+      : guides;
     reports.push(stats);
     console.log(detail.key, guides.length, JSON.stringify(stats.skipped));
   }

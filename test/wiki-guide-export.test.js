@@ -16,7 +16,8 @@ test('全图 Wiki 快照仅含已校准地图、有效楼层、安全图片和�
   assert.equal(new Set(all.map(g => g.id)).size, all.length);
   const kinds = Object.groupBy(all, g => g.kind);
   assert.deepEqual(Object.keys(kinds).sort(), ['cultist', 'doll', 'extract', 'key', 'other', 'sniperScav', 'task']);
-  for (const [key, min] of Object.entries({ sniperScav: 15, cultist: 7, extract: 151, key: 116, doll: 348, task: 695 })) {
+  // ZB-1011 的 PMC 和 Scav 标注现已同层同位置，合并攻略后要保留两方的撤离规则。
+  for (const [key, min] of Object.entries({ sniperScav: 15, cultist: 7, extract: 150, key: 116, doll: 348, task: 695 })) {
     assert.ok(kinds[key].length >= min, key);
   }
   for (const [id, rows] of Object.entries(snapshot.maps)) {
@@ -107,6 +108,35 @@ function fixture() {
     category_path: '出生点 - 邪教徒', x: 400, y: 550 };
   return { config, indexes, sample };
 }
+
+test('撤离专项导出剥离赛季后缀，保留普通括注和同位置两方各自的限制', () => {
+  const { config, indexes, sample } = fixture();
+  const marker = (category, id, rule) => ({ ...sample, id: id.repeat(24), marker_type: 'point',
+    category_path: '撤离点 - ' + category, category, title: '铁路（信号弹）' + rule });
+  config.markers.push(sample, marker('SCAV', 'b', ''), marker('PMC', 'c', '（赛季：单人开局25分钟后）'));
+  const { guides } = exportMap(center, config, indexes, { exitsOnly: true });
+  assert.equal(guides.length, 1);
+  assert.equal(guides[0].name, '铁路（信号弹）');
+  assert.equal(guides[0].faction, 'shared');
+  assert.deepEqual(guides[0].season, { pmc: '单人开局25分钟后' });
+  assert.match(config.markers.at(-1).title, /赛季/);
+});
+
+test('独立赛季页仅替换同坐标的指定阵营，不得混合过期页面或漂移点位', () => {
+  const { config, indexes, sample } = fixture();
+  const regular = { ...sample, id: 'c'.repeat(24), marker_type: 'point', title: '大桥载具撤离点',
+    category: 'PMC', category_path: '撤离点 - PMC', mode_mask: 3 };
+  const both = { ...regular, id: 'd'.repeat(24), title: '南门', mode_mask: 7 };
+  config.markers.push(regular, both);
+  const car = { ...regular, id: 'b'.repeat(24), title: 'UN 大桥载具撤离点（150欧元）', mode_mask: 4 };
+  const run = markers => exportMap(center, config, indexes, { exitsOnly: true, season: { ...config, markers } });
+  const g = run([both, car]).guides.find(g => g.id === regular.id);
+  assert.equal(g.seasonIds.pmc, car.id);
+  assert.equal(g.seasonNames.pmc, 'UN 大桥载具撤离点');
+  assert.equal(g.season.pmc, '150欧元');
+  assert.throws(() => run([car]), /通用撤离点/);
+  assert.throws(() => run([both, { ...car, x: +car.x + 5 }]), /位置/);
+});
 
 test('无可靠配准时拒绝导出，未知楼层、空坐标和越界点不回退到默认位置', () => {
   const { config, indexes, sample } = fixture();

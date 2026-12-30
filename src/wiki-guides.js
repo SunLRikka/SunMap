@@ -8,12 +8,13 @@ const normalize = s => String(s || '').normalize('NFKC').toLowerCase().replace(/
 // 部分别名只在这一张图上等价。仍须距离交叉验证，不能只凭最近的点绑定。
 const exitName = s => normalize(s).replace('合作撤离点', '合作撤离').replace('检查点', '检查站')
   .replace('走私者的地堡', '走私者地堡').replace('医疗区电梯', '医疗电梯').replace('仓库密闭门', '库房密闭门')
-  .replace('ruaf路障', 'ruaf大门').replace('zb1013', 'zb013').replace(/\?$/, '');
+  .replace('zb1013', 'zb013').replace(/\?$/, '');
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 function withWikiSource(guide, mapId) {
   const id = /^[a-f0-9]{24}$/i;
   if (guide.wikiZh || !id.test(mapId)) return guide;
-  const marker = id.test(guide.id) ? '?marker=' + guide.id : '';
+  const seasonal = guide.modeMasks?.[guide.faction] === 4;
+  const marker = id.test(guide.id) ? (seasonal ? '?mode=season&marker=' : '?marker=') + guide.id : '';
   return { ...guide, wikiZh: 'https://www.eftarkov.com/map/' + mapId + marker };
 }
 
@@ -29,8 +30,6 @@ function attachMapGuides(detail, guides) {
     locks.get(lock.key.id).push(lock);
   }
   const exits = [...(detail.extracts || []), ...(detail.transits || [])].filter(e => e.position);
-  const exitAlias = name => detail.key === 'customs' && name === '通往储备站的铁路'
-    ? '通往军事基地的铁路' : exitName(name);
   detail.wikiGuides = [];
   for (const guide of guides) {
     if (!validPoint(guide)) continue;
@@ -52,12 +51,26 @@ function attachMapGuides(detail, guides) {
       }
     }
     if (g.kind === 'extract') {
-      const candidates = exits.filter(e => distance(e.position, g.position) < 70 &&
-        exitAlias(e.name || e.description) === exitAlias(g.name));
+      // 海岸线的 UN 检查站共用游戏坐标，Wiki 却给两方各标了一张不同的图。
+      // Klimov 大街的攻略钉在发射信号弹的位置，长条形撤离区应同时核对边界。
+      const candidates = exits.filter(e => (distance(e.position, g.position) < 70 ||
+        e.outline?.some(point => distance(point, g.position) < 70)) &&
+        (!g.faction || g.faction === 'shared' || e.faction === g.faction || e.faction === 'shared') &&
+        [e.name || e.description, ...(e.aliases || [])].some(name => exitName(name) === exitName(g.name)));
       if (candidates.length) {
         for (const e of candidates) {
-          if (!e.wikiDetails || distance(e.position, g.position) < distance(e.position, e.wikiDetails.position)) e.wikiDetails = g;
+          if (!e.wikiDetails || distance(e.position, g.position) < distance(e.position, e.wikiDetails.position)) {
+            e.wikiDetails = g;
+            const names = [...Object.values(g.sideNames || {}), ...Object.values(g.seasonNames || {})];
+            if (names.length) e.aliases = [...new Set([...(e.aliases || []), ...names])];
+          }
         }
+        continue;
+      }
+      // 独立赛季出口只有经离线校准的 Wiki 点位，没有游戏触发区轮廓。
+      if (g.modeMasks?.[g.faction] === 4 && g.faction) {
+        (detail.extracts ??= []).push({ id: 'wiki:' + g.id, name: g.name, faction: g.faction,
+          position: g.position, wikiFloorLayer: g.wikiFloorLayer, wikiDetails: g });
         continue;
       }
     }

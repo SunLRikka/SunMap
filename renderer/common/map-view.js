@@ -31,7 +31,7 @@ import { routingPoint, viaEntrances, withEntrance } from './route-entrance.js';
 import { atlasId } from './atlas-math.js';
 import { atlasClient } from './atlas-client.js';
 import { drape, groundHeight } from './atlas-ground.js';
-import { mergeExtractFactions, isCooperativeExtract, raidExtractAllowed, forceRaidExtract, seasonCheck, seasonExitHint, seasonVehicle } from './extract-merge.js';
+import { mergeExtractFactions, isCooperativeExtract, raidExtractAllowed, forceRaidExtract, seasonCheck, seasonExitHint } from './extract-merge.js';
 import { drawRings } from './map-tools.js';
 import { clippedMiddle, distances } from './measure.js';
 import { conditionalExit, preferredExits } from './extract-merge.js';
@@ -1880,7 +1880,7 @@ export class MapView {
     const signature = JSON.stringify([raidRole, mode, showPveCoopExtracts, raidExtracts, extractPreferences]);
     if (signature === this.raidContextSignature) return;
     this.raidContextSignature = signature;
-    if (this.raidContext?.mode !== mode) this.markerCache = null;
+    if (this.raidContext?.mode !== mode || this.raidContext?.raidRole !== raidRole) this.markerCache = null;
     this.raidContext = { raidRole, mode, showPveCoopExtracts, extractPreferences };
     this.raidExtracts = raidExtracts;
     this.#renderOverlay();
@@ -4350,7 +4350,7 @@ export class MapView {
     // 同一扇门被上游按阵营拆成 pmc/scav 两条（id 相同、坐标差几米）：合并成一条共享撤离点，
     // 否则图上会出现两个几乎重叠的标记，且其中一条的 y 偏移常把它甩进别的楼层（见 extract-merge.js）
     const rawExtracts = (detail.extracts || []).filter(Boolean);
-    for (const e of mergeExtractFactions(rawExtracts)) {
+    for (const e of mergeExtractFactions(rawExtracts, this.raidContext)) {
       const faction = String(e.faction || '').toLowerCase();
       const group = faction === 'scav' ? 'extract_scav' : faction === 'shared' || faction === 'pmc/scav' ? 'extract_shared' : 'extract_pmc';
       // 撤离条件（储备站 D-2 拉闸这类）：短标签拼进地图文字一眼能看到，
@@ -4359,9 +4359,9 @@ export class MapView {
       // 会把 condition / conditionShort / isRandomExtract 写进每条 extract）——
       // 三层来源：上游 conditions 字符串 + data/extract-conditions.json 人工表 + switches/名字推导。
       const name = globalThis.AquaDisplayNames.locationName(detail.id, e.name, this.communityNames);
-      const shortLabel = name;
-      const rules = seasonExitHint(detail, this.raidContext?.mode, e.name);
-      const car = seasonVehicle(this.raidContext?.mode, e.name);
+      const scavName = !this.raidContext?.raidRole && e.wikiDetails?.sideNames?.scav;
+      const shortLabel = scavName && scavName !== name ? name + '（Scav ' + scavName + '）' : name;
+      const rules = seasonExitHint(detail, this.raidContext?.mode, e.name, e.seasonRule);
       // 「这个撤离点要拉哪个闸」：上游的 extracts[].switches 永远是空数组，只能查人工表
       // （见 renderer/common/extract-switch-links.js）。查到了就把闸的世界坐标挂在标记上，
       // 点这个撤离点时渲染层据此画一条黄色虚线过去。
@@ -4376,8 +4376,8 @@ export class MapView {
           cooperative: isCooperativeExtract(e), outline: e.outline, wikiDetails: e.conditionWiki ? { ...e.wikiDetails, wikiEn: e.conditionWiki } : e.wikiDetails,
           shortLabel,
           seasonHint: rules,
-          condition: car ? null : e.condition || null,              // 完整句子（信息卡里展示）
-          conditionShort: car ? '欧元' : e.conditionShort || null,    // 短标签（地图文字后面拼）
+          condition: e.condition || null,
+          conditionShort: e.conditionShort || null,
           isRandomExtract: e.isRandomExtract === true, // 不保证每局可用（信息卡挂红标签）
           extractIds: extractMarkerIds(e, rawExtracts),
           conditional: conditionalExit(e), available: e.available, exitPreference: e.exitPreference,

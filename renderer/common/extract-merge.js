@@ -22,18 +22,18 @@
  */
 
 import * as eligibility from './extract-eligibility.js';
-const { factionKind, recommendExtract, conditionalExit, isCooperativeExtract, raidExtractAllowed, forceRaidExtract, preferredExits, seasonCheck, seasonExitHint, seasonVehicle } = globalThis.SunMapExtractEligibility || eligibility.default;
-export { factionKind, recommendExtract, conditionalExit, isCooperativeExtract, raidExtractAllowed, forceRaidExtract, preferredExits, seasonCheck, seasonExitHint, seasonVehicle };
+const { factionKind, recommendExtract, conditionalExit, isCooperativeExtract, raidExtractAllowed, forceRaidExtract, preferredExits, seasonCheck, seasonExitHint, seasonVehicle, extractsForMode, extractName, withSeasonRules } = globalThis.SunMapExtractEligibility || eligibility.default;
+export { factionKind, recommendExtract, conditionalExit, isCooperativeExtract, raidExtractAllowed, forceRaidExtract, preferredExits, seasonCheck, seasonExitHint, seasonVehicle, extractName };
 
 const num = (v, dflt) => (Number.isFinite(Number(v)) ? Number(v) : dflt);
 
 /**
  * @param {Array} extracts detail.extracts
- * @param {{near?:number}} [opts]
+ * @param {{near?:number, raidRole?:string, mode?:string}} [opts]
  * @returns {Array} 合并后的新数组（不修改入参）
  */
 export function mergeExtractFactions(extracts, opts = {}) {
-  const arr = Array.isArray(extracts) ? extracts : [];
+  const arr = Array.isArray(extracts) ? extractsForMode(extracts, opts.mode) : [];
   const near = Number.isFinite(opts.near) ? opts.near : 15;
   const near2 = near * near;
   const used = new Set();
@@ -98,8 +98,9 @@ export function mergeExtractFactions(extracts, opts = {}) {
       // 两个阵营的额外要求不一致时，共用标记不能替任一方认定装备已满足。
       exitPreference: a.exitPreference === b.exitPreference ? a.exitPreference : undefined,
       conditionWiki: a.conditionWiki || b.conditionWiki,
-      wikiDetails: a.wikiDetails || b.wikiDetails,
+      wikiDetails: (factionKind(b) === (opts.raidRole || 'pmc') && b.wikiDetails) || a.wikiDetails || b.wikiDetails,
       mergedFactions: [factionKind(a), factionKind(b)],
+      mergedIds: [a.id, b.id],
     };
     // top / bottom 取包络（原来有值才写，避免 undefined -> Infinity）
     const tops = [a.top, b.top].filter((v) => Number.isFinite(Number(v))).map(Number);
@@ -108,5 +109,5 @@ export function mergeExtractFactions(extracts, opts = {}) {
     if (bottoms.length) merged.bottom = Math.min(...bottoms);
     out.push(merged);
   }
-  return out;
+  return out.map(e => withSeasonRules(e, opts.mode, opts.raidRole));
 }
