@@ -44,7 +44,11 @@ test('经济数据：PVPS（PVP 赛季）是独立的第三套价，不是 PVP �
   // 如果哪天上游改了路径、抓回来其实是常规价，这条会红 —— 那比界面显示错价强。
   assert.ok(eco.modes.includes('pvps'), `modes 里缺 pvps: ${JSON.stringify(eco.modes)}`);
   const withBoth = eco.items.filter((i) => i.p && i.p.regular && i.p.regular.last != null && i.p.pvps && i.p.pvps.last != null);
-  assert.ok(withBoth.length > 2000, `赛季有价的物品太少: ${withBoth.length}`);
+  // 12 月 30 日赛季服已恢复扫描，但多数记录只有挂单数。空价也要原样保留。
+  const scanned = eco.items.filter(i => i.p.pvps?.offers > 0 && Date.parse(i.p.pvps.scan));
+  assert.ok(scanned.length > 2000);
+  assert.ok(scanned.filter(i => i.p.pvps.scan !== i.p.regular.scan || i.p.pvps.offers !== i.p.regular.offers).length > 2000);
+  assert.ok(withBoth.length > 0);
   const diff = withBoth.filter((i) => i.p.pvps.last !== i.p.regular.last);
   assert.ok(diff.length / withBoth.length > 0.5, '赛季价与常规价几乎一样 —— 很可能抓的还是 regular');
 });
@@ -110,7 +114,10 @@ test('经济数据：48h 涨跌幅是百分数（不是被放大 100 倍的数�
 test('交换/制作/藏身处：数量与物品 id 命中率', () => {
   assert.ok(market.barters.length >= 1500, `交换配方太少: ${market.barters.length}`);
   assert.ok(market.crafts.length >= 400, `制作配方太少: ${market.crafts.length}`);
-  assert.strictEqual(market.hideout.modules.length, 26, '藏身处模块数应为 26');
+  // 活动期间上游会额外提供圣诞树，常驻设施仍应完整且不重复。
+  const modules = market.hideout.modules.map(m => m.normalizedName);
+  assert.equal(modules.filter(id => id !== 'christmas-tree').length, 26);
+  assert.equal(new Set(modules).size, modules.length);
 
   let total = 0;
   let known = 0;
@@ -161,14 +168,11 @@ test('价格索引：轻量、可算，且与 economy 一致', () => {
   // 少一组就是"切到 PVPS 之后需求物资全显示无价"（renderer/map.js 的 OFF 表）。
   const nine = ids.filter((id) => Array.isArray(idx.data[id]) && idx.data[id].length === 9);
   assert.strictEqual(nine.length, ids.length, `索引每行必须是 9 个数（不是 9 的有 ${ids.length - nine.length} 条）`);
-  let season = 0;
-  for (const it of eco.items.slice(0, 2000)) {
+  for (const it of eco.items) {
     const rec = idx.data[it.id];
-    const sp = it.p && it.p.pvps;
-    if (!rec || !sp || sp.last == null) continue;
-    if (rec[6] === sp.last) season++;
+    assert.equal(rec[6], it.p.pvps?.last ?? null, it.id + ' 的赛季最低挂单');
+    assert.equal(rec[7], it.p.pvps?.avg ?? null, it.id + ' 的赛季均价');
   }
-  assert.ok(season > 500, `价格索引第 7 位不是赛季价（命中 ${season} 条）`);
 });
 
 
