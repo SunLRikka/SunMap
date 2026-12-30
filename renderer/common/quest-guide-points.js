@@ -48,13 +48,25 @@ export function indexGuidePoints(rich, model) {
     if (link) {
       header = i;
       const id = link.getAttribute('data-marker');
-      const hit = id && points.find(({ point }) => point.markerId === id || point.id === id);
+      const map = link.getAttribute('data-map');
+      const title = text(block.textContent?.replace(link.textContent, ''));
+      let hit = id && points.find(({ point }) => point.map === map && (point.markerId === id || point.id === id));
+      // 「多鱼之漏」第二、三份文件的链接标记写反了。仅当标题和本段图片都唯一指向同一坐标时纠正。
+      if (hit && title && hit.entry.objective.type === 'findQuestItem' && text(hit.entry.objective.text) !== title) {
+        const exact = points.filter(({ entry, point }) => point.map === map && text(entry.objective.text) === title);
+        if (exact.length === 1 && exact[0].point.imageUrls?.length) {
+          for (let j = i + 1; j < blocks.length && !blocks[j].querySelector('a[data-map]'); j++) {
+            const shot = blocks[j].querySelector('img[data-shot]')?.getAttribute('data-shot');
+            if (!shot) continue;
+            if (exact[0].point.imageUrls.includes('app://data/task-shots/' + shot + '.webp')) hit = exact[0];
+            break;
+          }
+        }
+      }
       starts.set(i, hit || null);
       // 燃油危机有两个不同的「任选一辆」。快照里的判定区没有 Wiki 标记 ID，
       // 只在地图、目标原文和图文段数都吻合时，按该目标自己的顺序匹配。
       if (!hit) {
-        const map = link.getAttribute('data-map');
-        const title = text(block.textContent?.replace(link.textContent, ''));
         const entries = model.entries.filter(e => e.maps?.includes(map) && title && text(e.objective.text) === title);
         if (entries.length === 1) {
           const entry = entries[0];

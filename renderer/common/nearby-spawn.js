@@ -140,6 +140,10 @@ export function guideSpawnImage(...args) {
 
 export function guideSpawnImages(html, mapId, text, ordinal, count, markerId, task) {
   if (!html || (!markerId && !text)) return [];
+  // 同一目标的刷点顺序会随刷新包改变。没有坐标校准或 Wiki 标记时，编号相同也不能借图。
+  if (!markerId && task?.objectives?.some(o => o.text === text &&
+      (o.zones?.filter(p => p.map === mapId).length > 1 ||
+       (o.type === 'findQuestItem' && o.spots?.filter(p => p.map === mapId).length > 1)))) return [];
   const compact = value => value.replace(/<[^>]+>|&nbsp;|[\s\p{P}]/gu, '');
   const hits = [];
   const blocks = html.split(/(?=<p\b[^>]*>(?:(?!<\/p>)[\s\S])*?data-marker=")/i);

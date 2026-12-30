@@ -32,3 +32,43 @@ test('F3 只允许当前浮窗按结果跳转，任务聚焦主图，设施清�
   assert.equal(state.filters.hideoutStatus,'');
   assert.equal(state.sel.hideout,'workbench');
 });
+
+test('F3 价格报告等待详情异步挂载后展开定位，切换物品和普通跳转不抢位置', async () => {
+  const lib = fs.readFileSync(path.join(__dirname, '../renderer/library.js'), 'utf8');
+  const pending = [], scrolls = [];
+  const state = { mode: 'regular', tab: 'items', priceReasons: true, q: '上次搜索', sel: {}, pages: {},
+    data: { economy: { items: [{ id: 'saline' }], keys: [{ id: 'key' }] } } };
+  const panel = { open: false, scrollIntoView(opts) { scrolls.push([this.open, opts.block]); } };
+  const host = { dataset: {}, replaceChildren() {}, isConnected: true,
+    querySelector(selector) { assert.equal(selector, '.price-reason'); return panel; } };
+  const { applyGoto, updatePriceReason } = require('node:vm').runInNewContext(
+    lib.slice(lib.indexOf('function applyGoto('), lib.indexOf('function onGoto(')) +
+    lib.slice(lib.indexOf('let priceReasonSeq'), lib.indexOf('function hideDetail(')) +
+    '({ applyGoto, updatePriceReason })', {
+      state, TABS: [{ id: 'items' }, { id: 'keys' }], lsSet() {}, LS_MODE: 'mode', paintMode() {}, $: () => host,
+      api: { priceInsight: () => new Promise(resolve => pending.push(resolve)) },
+      escapeHtml: String, priceReasonHtml: r => r.summary,
+    });
+  const show = (id, mode, priceReport) => {
+    applyGoto({ tab: 'items', id, mode, priceReport });
+    assert.equal(state.q, '');
+    host.dataset = { priceItem: state.sel[state.tab], mode: state.mode };
+    return updatePriceReason();
+  };
+  const stale = show('key', 'regular', true);
+  const selected = show('saline', 'pve', true);
+  assert.equal(state.mode, 'pve');
+  assert.equal(state.sel.items, 'saline');
+  pending.shift()({ summary: '过期' });
+  await stale;
+  assert.equal(panel.open, false);
+  pending.shift()({ summary: '当前报告' });
+  await selected;
+  assert.deepEqual(scrolls, [[true, 'start']]);
+  panel.open = false;
+  const normal = show('saline', 'pve', false);
+  pending.shift()({ summary: '普通详情' });
+  await normal;
+  assert.equal(panel.open, false);
+  assert.equal(scrolls.length, 1);
+});

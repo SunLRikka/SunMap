@@ -51,6 +51,7 @@ const ONLY = arg('only', null); // 任务名包含就只抓它（冒烟）
 
 const { wikiFetch } = require('./lib/wiki-fetch');
 const { wikiObjectives, updateSquad } = require('./quest-squad');
+const { overlayObjectiveCount, overlayAnyMap } = require('../src/quest-overlay-fixes');
 
 function decode(s) {
   return String(s)
@@ -373,7 +374,7 @@ if (require.main === module) (async () => {
       const isItemObj = Boolean(item && item.id);
       const handover = /上交/.test(text);
       const type = handover ? 'giveItem' : /击杀|消灭/.test(text) ? 'shoot' : /撤离/.test(text) ? 'extract' : isItemObj ? 'plantItem' : 'visit';
-      const count = Number((text.match(/(\d+)\s*(?:名|个|只|次)\s*$/) || [])[1]) || 1;
+      const count = overlayObjectiveCount(text);
       objectives.push({
         id: `${d.row.id}-${idx}`,
         // 带物品的目标用 plantItem（放进图里的工具/货物），「本图要带」才会统计它；
@@ -382,7 +383,7 @@ if (require.main === module) (async () => {
         text,
         count,
         optional: false,
-        maps: handover ? [] : card && card.mapId ? [card.mapId] : namedMaps(text).length ? namedMaps(text) : mapIds,
+        maps: handover || overlayAnyMap(text) ? [] : card && card.mapId ? [card.mapId] : namedMaps(text).length ? namedMaps(text) : mapIds,
         item: null,
         requiredKeys: [],
         itemIds: pool || (item ? [item.id] : []),
@@ -405,8 +406,8 @@ if (require.main === module) (async () => {
           }
         }
         objectives.push({
-          id: `${d.row.id}-${idx}`, type: 'visit', text: c.name, count: 1, optional: false,
-          maps: c.mapId ? [c.mapId] : [], item: null, requiredKeys: [],
+          id: `${d.row.id}-${idx}`, type: 'visit', text: c.name, count: overlayObjectiveCount(c.name), optional: false,
+          maps: c.mapId && !overlayAnyMap(c.name) ? [c.mapId] : [], item: null, requiredKeys: [],
           itemIds: [], itemTotal: 0, zones, spots: [],
         });
         idx++;

@@ -73,6 +73,7 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
   const windows = new Map();
   let current = null;
   let provisional = null;
+  let latestPricing;
   let revision = 0;
   let gridRevision = 0;
   let gridClearedAt = -Infinity;
@@ -226,12 +227,50 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
     refresh(result.payload.display);
   }
 
-  function refresh(display = {}) {
+  function refresh(display = {}, pricing) {
+    // 改价时这一张截图可能仍在识别。最终结果到达后也要按最新策略估算。
+    if (pricing) latestPricing = pricing;
     if (!current) return;
+    const input = current.valuation;
+    if (!input || !latestPricing) return paint(display);
+    const prior = input.pricing;
+    const strategy = latestPricing.strategy ?? 'stable';
+    const { preferManual, manual, estimatePrices, playerStatusByMode } = latestPricing;
+    // 修改等级时背包可能仍在识别。最终估值也只读该截图所属模式的最新等级。
+    const status = playerStatusByMode && Object.hasOwn(playerStatusByMode, input.mode)
+      ? playerStatusByMode[input.mode] : prior?.status;
+    const traders = Object.hasOwn(latestPricing, 'traders') ? latestPricing.traders : prior?.traders;
+    const traderChanged = status !== prior?.status || traders !== prior?.traders;
+    if (!pricing && !traderChanged && strategy === (prior?.strategy ?? 'stable') &&
+        !!preferManual === !!prior?.preferManual && manual === prior?.manual) {
+      return paint(display);
+    }
+    // 稳定估值也使用商人等级，不能沿用升级前的结果。个人资料只留在主进程。
+    const next = { strategy, preferManual, manual, status, traders };
+    if (strategy === 'stable' && !traderChanged) next.stable = prior?.stable;
+    current = { ...current, valuation: { ...input, pricing: next } };
+    paint(display, true);
+    if (strategy === 'stable' && !next.stable && estimatePrices) {
+      const ids = input.occurrences.map(row => row.item?.id).filter(Boolean);
+      return fillStable(next, estimatePrices, input.mode, ids);
+    }
+  }
+
+  async function fillStable(pricing, estimatePrices, mode, ids) {
+    let stable;
+    try { stable = await estimatePrices(mode, ids); }
+    catch { return; } // 沿用首帧的同模式报价。
+    // 保护开关的变化应继续生效，换截图、换策略或关闭后的旧答复不能再上屏。
+    if (current?.valuation?.pricing !== pricing || !stable || !eligible(current.context)) return;
+    pricing.stable = stable;
+    paint(current.payload.display, true);
+  }
+
+  function paint(display = {}, reprice = false) {
     const { valuation } = current;
-    if (valuation && Object.keys(display).some(key =>
+    if (valuation && (reprice || Object.keys(display).some(key =>
       /^(?:backpackProtect|protectFir|protectNonFir|backpackWarnLow|backpackValueThreshold)/.test(key)
-      && display[key] !== valuation.policy?.[key])) {
+      && display[key] !== valuation.policy?.[key]))) {
       const { valueBackpackRows } = require('./backpack-value');
       const next = valueBackpackRows({ ...valuation, policy: display, threshold: display.backpackValueThreshold,
         getNeeds: id => valuation.needsById.get(id) });

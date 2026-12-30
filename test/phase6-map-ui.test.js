@@ -15,7 +15,8 @@ function deferred() {
 function captureHarness() {
   const calls = [], nodes = new Map(), storage = new Map();
   const $ = (selector) => {
-    if (!nodes.has(selector)) nodes.set(selector, { open: true, close() { this.open = false; } });
+    if (!nodes.has(selector)) nodes.set(selector, { open: true, close() { this.open = false; },
+      replaceChildren(...children) { this.children = children; } });
     return nodes.get(selector);
   };
   const questShot = {
@@ -34,12 +35,15 @@ function captureHarness() {
       async questShotStop() { calls.push('quest:stop'); },
     },
     hideoutMode: () => 'regular', qsEmptyChanges: () => ({}), qsRenderMode() {},
+    qsSetStatus(text) { $('#qs-status').textContent = text; }, canApplyTasks: () => false,
+    normMode: mode => mode || 'regular', mountTraderStatusScan: (_panel, options) => options,
     qsRenderGrid() {}, qsCollectHint() {}, renderShotKeyHints() {},
   });
   const start = source.indexOf('function qsRememberTaskMode(');
   const end = source.indexOf('/** 撤销：', start);
   assert.ok(start >= 0 && end > start);
-  vm.runInContext(source.slice(start, end), context);
+  vm.runInContext(source.slice(start, end) +
+    source.slice(source.indexOf('async function qsDispatch('), source.indexOf('function wireQuestShot(')), context);
   return { context, questShot, calls, storage, $ };
 }
 
@@ -97,7 +101,7 @@ test('截图一级 Tab：等待旧捕获停止，记忆任务模式，关闭仓�
   assert.equal($('#quest-shot-dialog').open, false);
 });
 
-test('仓库忙态拒绝 deactivate 时保持当前 Tab，任务 OCR 忙态或结果页阻止切换', async () => {
+test('仓库忙态拒绝 deactivate 时保持当前 Tab，任务 OCR 忙态或待核对时阻止切换', async () => {
   const { context, questShot, calls } = captureHarness();
   await context.qsSwitchTab('stash');
   questShot.stash.deactivate = async () => false;
@@ -111,10 +115,83 @@ test('仓库忙态拒绝 deactivate 时保持当前 Tab，任务 OCR 忙态或�
   await context.qsSwitchTab('hideout');
   await context.qsSwitchMode('trader');
   questShot.busy = false;
-  questShot.stage = 'applied';
+  questShot.stage = 'review';
   await context.qsSwitchTab('stash');
+  await context.qsSwitchMode('trader');
+  await context.qsDispatch('clear');
   assert.deepEqual(calls, before);
   assert.equal(questShot.tab, 'task');
+});
+
+test('已同步的六个入口可原页清空并重新收集，不回滚或清后台作业', async () => {
+  for (const tab of Object.keys(require('../renderer/common/recognition-shell').RECOGNITION_TABS)) {
+    const { context, questShot, calls, $ } = captureHarness();
+    const saved = { added:['a'] };
+    const tokens = ['first:1'];
+    Object.assign(questShot, { tab, stage:'applied', capturing:false, files:tokens, changes:saved,
+      taskMode:'trader', traderMode:'pve', review:{}, storyPreview:{ selected:new Set() }, hideoutPreview:new Map(),
+      jobs:{ get:() => null, clear:() => assert.fail('丢弃后台作业') } });
+    if (tab === 'stash') questShot.stash.activate = async () => {
+      calls.push('stash:start');
+      questShot.stashState = { capturing:true, files:0 };
+    };
+    if (tab === 'auto') questShot.mixed = { release:() => calls.push('restore') };
+    $('#qs-status').textContent = '旧批次';
+    $('#trader-shot-panel .player-status-review').replaceChildren('旧结果');
+    await context.qsDispatch('clear');
+    assert.equal(questShot.tab, tab);
+    assert.equal(questShot.stage, 'collecting', tab);
+    assert.equal(questShot.review, null);
+    assert.equal(questShot.storyPreview, null);
+    assert.equal(questShot.hideoutPreview, null);
+    assert.equal(questShot.files.length, 0);
+    assert.equal($('#quest-shot-dialog').open, true);
+    assert.equal($('#qs-status').textContent, '');
+    assert.equal($('#trader-shot-panel .player-status-review').children.length, 0);
+    assert.deepEqual(saved, { added:['a'] });
+    assert.deepEqual(tokens, ['first:1']);
+    assert.deepEqual(calls, tab === 'stash' ? ['stash:stop','stash:start'] :
+      tab === 'auto' ? ['stash:stop','restore','quest:start:auto'] : ['quest:start:' + (tab === 'task' ? 'trader' : tab)]);
+    if (tab === 'traders') assert.equal(questShot.scanTraderFile.mode, 'pve');
+  }
+});
+
+test('已应用结果可切任务来源或页签，切换期间旧撤销清单失效，关闭不触发撤销', async () => {
+  const { context, questShot, calls, $ } = captureHarness();
+  Object.assign(questShot, { stage:'applied', capturing:false, review:{}, changes:{ added:['a'] } });
+  await context.qsSwitchMode('trader');
+  assert.equal(questShot.taskMode, 'trader');
+  assert.equal(questShot.review, null);
+  assert.equal(questShot.stage, 'collecting');
+  Object.assign(questShot, { stage:'applied', capturing:false, review:{}, changes:{ added:['b'] } });
+  await context.qsSwitchTab('story');
+  assert.equal(questShot.tab, 'story');
+  assert.equal(questShot.stage, 'collecting');
+  Object.assign(questShot, { stage:'applied', capturing:false });
+  await context.qsDispatch('close');
+  assert.equal($('#quest-shot-dialog').open, false);
+  assert.deepEqual(calls, ['quest:start:trader','quest:start:story']);
+});
+
+test('混合结果先等仓库释放再归还面板，拒绝释放保留本批，连点不会并发开新批次', async () => {
+  const { context, questShot, calls } = captureHarness();
+  const mixed = { release() { calls.push('restore'); } };
+  Object.assign(questShot, { stage:'applied', capturing:false, tab:'auto', mixed });
+  questShot.stash.deactivate = async () => false;
+  await context.qsSwitchTab('task');
+  assert.equal(questShot.mixed, mixed);
+  assert.equal(questShot.stage, 'applied');
+  const gate = deferred();
+  questShot.stash.deactivate = () => gate.promise;
+  const switching = context.qsSwitchTab('task');
+  await Promise.resolve();
+  await context.qsDispatch('clear');
+  await context.qsDispatch('close');
+  assert.deepEqual(calls, []);
+  gate.resolve(true);
+  await switching;
+  assert.deepEqual(calls, ['restore', 'quest:start:character']);
+  assert.equal(questShot.mixed, null);
 });
 
 test('Wiki 卡片 URL 准入和安全 DOM，旧数据仍可打开', async () => {
@@ -289,7 +366,7 @@ async function objectiveHarness(guide = null) {
     view,
     ...await import('../renderer/common/wiki-guides.js'), ...await import('../renderer/common/quest-guide-points.js'), state, questObjectiveModel, objectiveMapGroups, resolveQuestPoint, groupGuideImages, createQuestMapResolver, guideNavigationTarget, wireLightboxImage,
     openReferenceImage() {}, currentMapId: () => state.map, focusWorld: (x, z) => calls.push(['focus', x, z]),
-    typeLabel: t => t, mapNameOf: id => id, questItemName: id => id, questOwnersOf: () => new Set(),
+    typeLabel: t => t, mapNameOf: id => id, questItemName: id => id, questOwnersOf: () => new Set(), peerPerspective: () => false,
     questCarryForTask: () => ({ empty: true }), questInventory: { create: () => { const panel = doc.createElement('div'); panel.className = 'test-inventory-panel'; return panel; } },
     guideOf: () => guide, questRewardsHtml, demandRowsHtml, zhWikiUrl: () => 'https://example.test/', escapeHtml: String,
     wireBringRows() {}, questBringHtml: () => '', questValueHtml: () => '', wireGuideContent(card, task, mapId, guide, focus) { card.guideFocus = focus; },

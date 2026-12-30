@@ -3,28 +3,16 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createDoublePress } = require('./raid-experience-state');
-const { readRaidPng } = require('./raid-screenshot-job');
-const { setTimeout: delay } = require('node:timers/promises');
+const { readCompleteRaidPng } = require('./raid-screenshot-job');
 const { inferRaidRole } = require('./raid-role');
 const { recognizeRaidExtracts } = require('./raid-extracts');
 const { RAID_EXTRACT_SIZE } = require('./ocr-frame');
 
-// The watcher can fire after the PNG header is present but before the game closes the file.
-async function readCompleteRaidPng(file) {
-  for (let tries = 0; tries < 4; tries++) {
-    const bytes = await readRaidPng(file).catch(() => null);
-    if (bytes?.toString('ascii', bytes.length - 8, bytes.length - 4) === 'IEND') return bytes;
-    if (tries < 3) await delay(45);
-  }
-  return null;
-}
-
 function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFaction, isForeground, ensureReady, request, decodeImage,
   tempRoot, publish, calibrate, retainFailure, log = () => {}, now = Date.now, read = readCompleteRaidPng,
   schedule = setTimeout, cancel = clearTimeout }) {
-  // 1.4 立交桥实测，OO 后 0.6 秒可能只出现倒计时。等列表展开再取帧，
-  // 保留原来的实时采集截止时间，游戏 PNG 仍按玩家设置的时限接收。
-  const liveDelayMs = 1100, liveWindowMs = 1500;
+  const fileWindow = job => job.opening ? 10000 : (job.shotWindowSec ?? 5) * 1000;
+  const dispatchGrace = 400;
   let active, lastOpening;
   const readsInFlight = new Map();
 
@@ -42,16 +30,23 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFac
     }
   }
 
-  function begin(clockOnly, opening = false) {
+  function begin(clockOnly, openedAt) {
     if (active) cancel(active.timer);
     const context = getContext();
     if (!context) return;
-    const job = { ...context, at: now(), clockOnly, opening, fileAttempts: 0 };
+    const job = { ...context, at: now(), clockOnly, opening: openedAt != null, openedAt, fileAttempts: 0 };
     active = job;
-    if (!clockOnly) job.timer = schedule(() => {
+    if (clockOnly) return;
+    // 进场的游戏截图约 2.2 秒才触发。过早取实时帧常常只有倒计时，还会占住 PNG 的 OCR 队列。
+    // 未启用主动截图或无局内日志时仍在 1.1 秒取帧，所有路径只给调度留 400ms。
+    const preferPng = job.auto && job.directory && !job.fallback;
+    const elapsed = job.opening ? Math.max(0, job.at - openedAt) : 0;
+    const delay = preferPng ? Math.max(1100, Math.min(3000 - elapsed, fileWindow(job) - dispatchGrace)) : 1100;
+    job.liveDeadline = job.at + delay + dispatchGrace;
+    job.timer = schedule(() => {
       job.liveDue = true;
       if (!job.filePending && !job.filePublished) void run(job, 'live');
-    }, liveDelayMs);
+    }, delay);
   }
   // 进场列表短暂出现，沿用 OO 的前台校验和裁剪。日志回放、重复事件不能抢占手动识别。
   function opening(at) {
@@ -63,17 +58,15 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFac
     if (lastOpening?.id === id && at <= lastOpening.at + 10000) return;
     if (active && current(active) && now() - active.at <= fileWindow(active)) return;
     lastOpening = { id, at };
-    begin(false, true);
+    begin(false, at);
     const job = active;
-    job.openedAt = at;
     log('进场 · map=' + job.mapId + ' · 日志延迟 ' + (job.at - at) + 'ms');
     return () => current(job) && !job.fileAttempts;
   }
   const hotkey = createDoublePress({ now, enabled: () => !!getContext(),
     firstPress: () => { if (calibrate) begin(true); }, trigger: () => begin(false) });
 
-  const fileWindow = job => job.opening ? 10000 : (job.shotWindowSec ?? 5) * 1000;
-  function queueScreenshot(info, automatic = false) {
+  function queueScreenshot(info, automatic = false, readInput = read) {
     const job = active;
     if (!job || (automatic && !job.opening) || !current(job) || job.filePublished || job.filePending || job.fileAttempts >= (job.clockOnly ? 1 : 2)
         || !job.directory || typeof info?.path !== 'string'
@@ -81,7 +74,7 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFac
         || !/\.png$/i.test(info.path) || info.at < job.at || now() - job.at > fileWindow(job)
         || (job.opening && info.fileCreatedAt && info.fileCreatedAt < job.openedAt)) return false;
     const file = info.path;
-    const input = Promise.resolve().then(() => read(file)).catch(() => null);
+    const input = Promise.resolve().then(() => readInput(file)).catch(() => null);
     job.filePending = true;
     job.fileAttempts++;
     readsInFlight.set(file, input);
@@ -100,7 +93,16 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFac
     if (live && job.liveStarted) return;
     if (live) job.liveStarted = true;
     const canPublish = () => current(job) && (!live || !job.filePublished);
-    const canDispatch = () => canPublish() && (!live || now() - job.at <= liveWindowMs);
+    let dispatched = false;
+    const canDispatch = () => {
+      if (!canPublish() || (live && now() > job.liveDeadline)) return false;
+      // 等待 OCR 执行权时 PNG 也可能到达。未实际取帧才允许坏图在截止前唤回兜底。
+      if (live && job.filePending) {
+        if (!dispatched) job.liveStarted = false;
+        return false;
+      }
+      return true;
+    };
     let bytes, scratch, file, inputFile, attempted = false;
     let attempts = 0;
     try {
@@ -133,6 +135,7 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFac
         capturedAt = now();
         const reply = JSON.parse(await request(JSON.stringify(args), 6000, () => {
           if (!canDispatch()) return false;
+          dispatched = true;
           capturedAt = now();
           return true;
         }));
@@ -218,7 +221,7 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFac
     }
   }
 
-  const consume = (info, automatic) => queueScreenshot(info, automatic) ? active.done : undefined;
+  const consume = (info, automatic, readInput) => queueScreenshot(info, automatic, readInput) ? active.done : undefined;
   return { hotkey, opening, invalidate, queueScreenshot, waitForRead, consume };
 }
 

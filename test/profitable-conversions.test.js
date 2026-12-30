@@ -27,6 +27,21 @@ test('F3 normalizes one input over its footprint and uses gross acquisition cost
   });
 });
 
+test('变现收益按当前商人回收价计算直售、禁售辅料、产物和剩余材料', () => {
+  const items = [noFlea('input', 10000), noFlea('cost', 5000), noFlea('reward', 25000)];
+  for (const item of items) item.p.regular.base = item.p.regular.sell[0].p * 2;
+  const options = fixture({ items, count: 3, traders: { vendor: { payRates: { regular: [50, 55] } } } });
+  const initial = bestConversionHint(options);
+  options.context.playerStatus.traders.vendor = { level: 2 };
+  const adjusted = bestConversionHint(options);
+  assert.equal(initial.batchGain, 25000);
+  assert.equal(adjusted.proceeds, 55000);
+  assert.equal(adjusted.otherCost, 5500);
+  assert.equal(adjusted.batchGain, 27500);
+  assert.equal(adjusted.perSlot, (55000 - 5500 + 11000) / 2);
+  assert.equal(adjusted.extraPerSlot, 27500 / 2);
+});
+
 test('backpack counts whole batches and values leftovers at direct sale, preserving baseline totals', () => {
   const options = fixture();
   const totals = { knownValue: 50000 };
@@ -63,6 +78,20 @@ test('charges the non-linear flea fee, with known Intelligence Center discount a
   const hint = bestConversionHint(options);
   assert.equal(hint.perSlot, 15500);
   assert.equal(hint.extraPerSlot, 10500);
+});
+
+test('配方产物按与仓库一致的管理技能折扣扣费，并采用更高的商人回收价', () => {
+  const reward = { ...flea('reward',40000,40000,36000), minFlea:15 };
+  const options = fixture({items:[noFlea('input',10000), noFlea('cost',1000), reward]});
+  options.context.hideoutLevels['intelligence-center'] = 3;
+  options.context.playerStatus.skills = { HideoutManagement:{level:50} };
+  const unit = require('../src/stash-assets').stashOffer(reward,'regular',{ intelligence:3,status:options.context.playerStatus });
+  assert.equal(unit.unitPrice,37800);
+  assert.equal(bestConversionHint(options).proceeds,unit.unitPrice * 2);
+  reward.p.regular.sell.push({t:'B',p:38000},{t:'C',p:99000,currency:'EUR'});
+  assert.equal(bestConversionHint(options).proceeds,76000);
+  reward.p.regular.offers = 0;
+  assert.equal(bestConversionHint(options).proceeds,76000);
 });
 
 test('current price mode only, with separate PVPS prices and regular recipe rules', () => {

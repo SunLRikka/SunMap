@@ -48,7 +48,7 @@ function correlation(a, b) {
   return dot / Math.sqrt(aEnergy * bEnergy);
 }
 
-function iconScore(image, slot, icon) {
+function iconScore(image, slot, icon, centerOnly = false) {
   if (!icon?.pixels || !Number.isInteger(icon.width) || !Number.isInteger(icon.height)
       || icon.width < 4 || icon.height < 4 || icon.pixels.length !== icon.width * icon.height * 4) return -1;
   const targetRatio = slot.w / slot.h;
@@ -62,6 +62,7 @@ function iconScore(image, slot, icon) {
     const reference = [], actual = [];
     // Exclude the top label, the lower-right badge, and the outer grid lines.
     for (let row = 4; row < 18; row++) for (let col = 2; col < 18; col++) {
+      if (centerOnly && (col < 5 || col >= 15 || row >= 16)) continue;
       const u = (col + .5) / 20, v = (row + .5) / 20;
       if (u > .70 && v > .70) continue;
       const [rx, ry] = rotate(u, v);
@@ -88,6 +89,13 @@ function iconScore(image, slot, icon) {
   return best;
 }
 
+function backpackIconItems(byText) {
+  // 亮色图案会盖住胶带的白字，口袋数字会挡住夹板首字母。只在核对过的候选间用图标复核。
+  const labels = ['管道胶带', '胶带', 'KEK', 'Inseq', 'Tigzresq'];
+  const items = labels.flatMap(label => (byText.get(label.toLowerCase()) || []).filter(item => item.short === label));
+  return [...new Map(items.map(item => [item.id, item])).values()];
+}
+
 // 竖放的单字物品常被 OCR 当作噪点。和生成缩略图索引使用同一组候选。
 function singleGlyphItems(byText) {
   const items = [];
@@ -98,7 +106,7 @@ function singleGlyphItems(byText) {
   return items;
 }
 
-async function matchStashItemIcon(image, slot, candidates, loadItemIcon = loadStashItemIcon, minimum = .61, margin = .08) {
+async function matchStashItemIcon(image, slot, candidates, loadItemIcon = loadStashItemIcon, minimum = .61, margin = .08, centerOnly = false) {
   if (typeof loadItemIcon !== 'function' || !candidates.length) return null;
   const equipped = slot.source === 'equipment';
   const shape = equipped && Math.abs(slot.w / slot.h - 1) < .2 ? 'icon' : 'grid';
@@ -107,8 +115,8 @@ async function matchStashItemIcon(image, slot, candidates, loadItemIcon = loadSt
   const ranked = await Promise.all(candidates.map(async item => {
     let icon;
     try { icon = await loadItemIcon(item, shape); } catch { return null; }
-    let score = iconScore(image, slot, icon);
-    if (pad) score = Math.max(score, iconScore(image, inner, icon));
+    let score = iconScore(image, slot, icon, centerOnly);
+    if (pad) score = Math.max(score, iconScore(image, inner, icon, centerOnly));
     return score === -1 ? null : { item, score };
   }));
   if (ranked.some(match => !match)) return null;
@@ -131,4 +139,4 @@ async function resolveFlashDrivePair(image, slot, candidates, loadItemIcon) {
     || candidates.find(item => item.id === SECURE_FLASH);
 }
 
-module.exports = { loadStashItemIcon, matchStashItemIcon, singleGlyphItems, iconScore, isFlashDrivePair, resolveFlashDrivePair };
+module.exports = { backpackIconItems, loadStashItemIcon, matchStashItemIcon, singleGlyphItems, iconScore, isFlashDrivePair, resolveFlashDrivePair };

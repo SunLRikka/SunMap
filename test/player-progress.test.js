@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { classifyShot } = require('../src/shot-classifier');
+const { classifyShot, classifyImage } = require('../src/shot-classifier');
 const { parsePlayerProgress } = require('../src/player-progress-ocr');
 const { languages,skills } = require('../renderer/common/progress-data');
 const state = require('../renderer/common/player-state');
@@ -10,6 +10,52 @@ globalThis.AquaTraderLevel = require('../renderer/common/trader-level');
 const line = (text,x,y) => ({ text,box:[[x,y],[x+20,y],[x+20,y+10],[x,y+10]] });
 const header = [line('当前经验值：',30,80),line('553,267',150,80),line('剩余经验值：24,711',450,80)];
 const parse = lines => parsePlayerProgress({ lines,width:1000,height:1000 });
+
+test('角色总览用经验分类统计识别，左上等级与左下 EXP 同行累计经验交叉核对', async () => {
+  const { recognizeTraderStatusCrops } = require('../src/trader-status-ocr');
+  const stats = [line('总览',460,60), line('击杀经验值',360,525), line('治疗经验值',360,590),
+    line('63',360,220), line('5',210,660)];
+  const badge = line('21',50,65), tag = line('EXP',132,840);
+  const fullText = stats.map(p => p.text).join(' ') + ' EXP 553 267';
+  assert.equal(classifyShot(fullText), 'traders');
+  const frame = { width:1280, height:720, pixels:Buffer.alloc(1280*720*4) };
+  assert.equal(await classifyImage(frame, box => box ? '角色 交易 藏身处' : fullText), 'traders');
+  assert.equal(classifyShot('总览 技能 角色 EXP 553 267'), null);
+  assert.equal(classifyShot('总览 任务列表 击杀经验值 击杀经验值'), 'character');
+  const expected = { pmcLevel:21, pmcXp:553267, skills:{}, traders:[] };
+  for (const exp of [[tag,line('553 267',155,838)], [line('EXP：553,267',132,840)],
+    [line('267',190,843),tag,line('553',155,838)]]) {
+    const lines = [...stats, badge, ...exp];
+    assert.deepEqual(parse(lines), expected);
+    const review = await recognizeTraderStatusCrops({ width:1000, height:1000, lines, fullText });
+    assert.deepEqual(review, { ...expected, text:fullText });
+  }
+  for (const bad of [[tag,line('553267',155,838)], [badge,line('553267',155,838)],
+    [badge,tag,line('553267',155,795)], [badge,tag,line('553267',740,840)],
+    [badge,tag,line('577978',155,838)], [badge,tag,line('505160',155,838)],
+    [badge,line('22',82,65),tag,line('553267',155,838)]]) {
+    assert.equal(parse([...stats, ...bad]), null);
+  }
+  let calls = 0;
+  const retry = await recognizeTraderStatusCrops({ width:1000, height:1000, lines:stats, fullText,
+    readBox: () => { calls++; return '商人 俄商 等级 3'; } });
+  assert.equal(calls, 0);
+  assert.deepEqual(retry, { pmcLevel:null, skills:{}, traders:[], text:fullText });
+});
+
+test('角色总览允许满级与满级后的累计经验，不接受不足、越级或超过存档上限的数值', () => {
+  const { levels } = require('../renderer/common/progress-data');
+  const cap = levels.length, required = levels.reduce((sum, n) => sum + n, 0);
+  const scan = (level, xp) => parse([line('总览',460,60), line('击杀经验值',360,525),
+    line('掠夺经验值',360,550), line(String(level),50,65), line('EXP ' + xp,132,840)]);
+  for (const xp of [required, required + 1, 1e9]) {
+    assert.deepEqual(scan(cap, xp), { pmcLevel:cap, pmcXp:xp, skills:{}, traders:[] });
+  }
+  assert.equal(scan(cap, required - 1), null);
+  assert.equal(scan(cap + 1, required), null);
+  assert.equal(scan(cap, 1e9 + 1), null);
+  assert.equal(scan(cap - 1, required), null);
+});
 
 test('角色经验须与等级表相符，技能只匹配同栏的进度和等级', async () => {
   assert.equal(classifyShot(header.map(x=>x.text).join(' ')),'traders');

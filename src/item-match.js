@@ -28,6 +28,12 @@
 
 const { foldText } = require('./search-fold.js');
 
+// 猎人出售页的 ₽92 000 被读成 P92 000，第一词 P92 会撞上 MP9 20/25 发弹匣。
+// 只认整行金额。P90、P226 等独立型号仍然参与匹配。
+function isOcrPriceLine(line) {
+  return /^(?:[PР₽]\s*(?:\d{4,}|\d{1,3}(?:[\s,.]+\d{3})+)|₽\s*\d+|\d[\d\s,.]*₽)$/i.test(line.trim());
+}
+
 /**
  * 汉字**异体 / 繁体 → 简体**归一表（`FROM` 与 `TO` 等长，逐字对应）。
  *
@@ -138,7 +144,7 @@ function queryKeys(index, words) {
 function matchItems(index, text) {
   if (!index || !text) return { items: [], phrase: '' };
   // 逐行拆开：第一行是"主名"，后面的是折行续写的部分（排在后面，优先级低）
-  const lines = String(text).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  const lines = String(text).split(/\r?\n/).map((s) => s.trim()).filter(s => s && !isOcrPriceLine(s));
   if (!lines.length) return { items: [], phrase: '' };
   const firstLine = lines[0];
   const whole = foldText(firstLine);
@@ -208,4 +214,4 @@ function findItemsByText(index, text) {
   return matchItems(index, text).items;
 }
 
-module.exports = { findItemsByText, matchItems, normalizeOcrConfusions };
+module.exports = { findItemsByText, matchItems, normalizeOcrConfusions, isOcrPriceLine };

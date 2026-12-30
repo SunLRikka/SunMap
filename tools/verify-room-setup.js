@@ -125,7 +125,7 @@ async function verifyMemberMark(a,b) {
   await type('q');
   await synced('Q');
   await a.ev("el('settings-close').click()");
-  await edit('.carry-member-name', "document.querySelector('.qcarry-self button')");
+  await edit('.carry-mark', "document.querySelector('.qcarry-self button')");
   assert.ok(await a.ev("el('set-member-mark').selectionStart===0 && el('set-member-mark').selectionEnd===1"),'已有队号未选中');
   await type('!');
   assert.ok(await a.ev("api.getConfig().then(c=>c.memberMark==='Q' && el('set-member-mark').getAttribute('aria-invalid')==='true')"),'无效编号覆盖已有队号');

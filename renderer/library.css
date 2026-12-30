@@ -1,3 +1,4 @@
+@import url('./common/carry-offers.css');
 /* ===========================================================================
  * 塔科夫资料库样式
  * 视觉与 renderer/map.css 保持一套：同一组 CSS 变量、同一种滚动条、同一种按钮。
@@ -244,6 +245,19 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
 .stat { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .stat-k, .market-facts span, .plot-axis, .plot-source, .range-caption, .market-price span { color: var(--muted); font-size: .91rem; }
 .stat-v { text-align: right; margin-left: auto; font-variant-numeric: tabular-nums; }
+#item-supply { margin-top: 10px; border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; }
+#item-supply > summary { cursor: pointer; font-weight: 600; }
+#item-supply > summary::marker, #item-supply .supply-task { color: var(--accent); }
+#item-supply .carry-report { margin-top: 6px; line-height: 1.55; overflow-wrap: anywhere; }
+#item-supply :is(.supply-offer, .supply-market) { background: var(--panel2); }
+#item-supply .supply-tier { background: var(--panel); color: var(--yellow); }
+#item-supply :is(.supply-status, .supply-amount, .supply-purchase, .supply-brief) { color: var(--muted); }
+#item-supply :is(.supply-status[data-status=locked], .supply-cost, .supply-have) { color: var(--yellow); }
+#item-supply :is(.supply-status[data-status=open], .supply-have.enough) { color: var(--green); }
+#item-supply .supply-stock { color: var(--text); }
+#item-supply .supply-materials { border-color: var(--line); }
+#item-supply .supply-material button { min-width: 0; text-align: left; white-space: normal; }
+#item-supply .trader-portrait { object-fit: cover; }
 .market-card, .sell-bars { font-variant-numeric: tabular-nums; }
 .market-price, .plot-axis, .range-caption { display: flex; justify-content: space-between; gap: 6px; align-items: baseline; }
 .market-price { align-items: center; flex-wrap: wrap; margin-bottom: 15px; }
@@ -263,9 +277,57 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
 .price-reason > :not(summary) { margin-top: 6px; font-size: .93rem; }
 .price-reason .price-reason-source { color: var(--muted); font-size: .86rem; }
 .price-reason > p { margin-block-end: 0; }
-.price-evidence { padding-inline-start: 1.5em; margin-bottom: 0; }
-.price-evidence li { padding-block: 6px; }
-.price-evidence li + li { border-top: 1px solid var(--line); }
+.price-reason { font-variant-numeric:tabular-nums; container-type:inline-size; }
+.price-reason .price-box, .price-evidence li {
+  background:var(--panel); padding:8px 10px; border:1px solid var(--line); border-radius:6px;
+}
+.price-reason small, .price-reason .price-fold p { display:block; color:var(--muted); font-size:.84rem; margin:4px 0; }
+.price-reason .price-pair, .price-reason .price-batch, .price-reason .price-channel {
+  display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;
+}
+.price-reason .price-channel { justify-content:flex-start; }
+.price-reason .price-channel b { white-space:normal; flex:1; }
+.price-reason .price-channel img { width:28px; height:28px; object-fit:contain; }
+.price-reason .price-batch { margin-top:5px; }
+.price-reason .loss { color:var(--red,#d95a47); }
+.price-brief { padding:9px 11px; background:var(--panel); border:1px solid var(--line); border-radius:7px; }
+.brief-quote, .brief-caption { display:flex; align-items:baseline; justify-content:space-between; gap:4px; flex-wrap:wrap; }
+.brief-quote b { font-size:1.12rem; color:var(--accent); }
+.brief-caption, .brief-quote > span + span, .price-brief small { color:var(--muted); font-size:.83rem; }
+.price-brief small { display:block; white-space:normal; line-height:1.45; }
+.brief-plot { display:block; width:100%; color:var(--muted); margin:5px 0 1px; }
+.brief-row { margin-top:6px; padding-top:6px; border-top:1px solid var(--line); display:grid; grid-template-columns:3.2em minmax(0,1fr); align-items:baseline; }
+.brief-row > span { color:var(--accent); font-size:.88rem; }
+.brief-row.brief-warning > span { color:var(--yellow); }
+.price-brief .brief-row button.price-item { max-width:100%; }
+.brief-row b { white-space:normal; font-weight:550; }
+.brief-sources { margin-top:7px; font-size:.86rem; }
+.brief-sources summary { color:var(--muted); }
+.price-chain { padding:5px 0; border-bottom:1px solid var(--line); }
+.price-chain > div { display:flex; flex-wrap:wrap; gap:4px; align-items:center; margin-top:3px; }
+.price-reason .price-chain .price-item { max-width:100%; }
+.price-reason button.price-item {
+  display:flex; gap:5px; align-items:center; min-width:0; padding:2px 0; border:0; background:none;
+  color:inherit; text-align:left; font:inherit; white-space:normal;
+}
+.price-reason .price-item span { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+.price-reason button.price-item:hover { color:var(--accent); text-decoration:underline; }
+.price-reason .price-item img { width:24px; height:24px; object-fit:contain; }
+.price-reason .price-material, .price-reason .medicine-row {
+  display:grid; grid-template-columns:minmax(0,1fr) 3em 6.8em; align-items:center; gap:4px; font-size:.86rem;
+}
+.price-reason .medicine-row { grid-template-columns:minmax(0,1fr) 6.5em 5.4em 5.9em; }
+.price-reason .medicine-row.own { color:var(--accent); font-weight:600; }
+.price-reason :is(.price-material,.medicine-row) > span:not(:first-child) { text-align:right; }
+.price-reason .price-material.product, .price-reason > details { border-top:1px solid var(--line); padding-top:5px; }
+.price-evidence { padding:0; margin:4px 0; display:grid; gap:6px; list-style:none; }
+@container (max-width: 22rem) {
+  .price-reason .medicine-row { grid-template-columns:minmax(0,1fr) 6em 5.6em; font-size:.8rem; }
+  .price-reason .medicine-row > :nth-child(3) { display:none; }
+  .price-reason .medicine-row .price-item img { display:none; }
+}
+
+
 .price-evidence-status, .price-evidence-ids { color: var(--muted); font-size: .88rem; }
 .price-evidence-links { display: flex; flex-wrap: wrap; gap: 4px; margin-block: 4px; }
 .price-evidence-links button { max-width: 100%; white-space: normal; padding: 2px 6px; font-size: .88rem; }
@@ -283,6 +345,13 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
 .recipe-row span:not(:first-child) { text-align: right; }
 .price-recipe small, .recipe-row:first-of-type, .recipe-row.locked { color: var(--muted); font-size: .86rem; }
 .recipe-row:not(:first-of-type, .locked) span:nth-child(2) { color: var(--accent); }
+.fee-ceiling {
+  display: grid; gap: 5px; margin-bottom: 6px; padding: 8px 10px; border-radius: 6px;
+  background: var(--panel); font-size: .94rem; overflow-wrap: anywhere;
+}
+.fee-ceiling > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 3px 8px; }
+.fee-ceiling strong { color: var(--accent); font-size: 1.2em; }
+.fee-ceiling small { color: var(--muted); line-height: 1.5; }
 .market-fee {
   margin-bottom: 12px; padding: 8px 10px; border-radius: 6px; background: var(--panel);
   font-size: .94rem; overflow-wrap: anywhere;

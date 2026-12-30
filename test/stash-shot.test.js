@@ -84,6 +84,16 @@ test('仓库赛季文件按中文短名和完整季号区分，不能用第一�
   assert.deepEqual(itemsForLabel(byText,'员工S20'), []);
 });
 
+test('仓库格内的非堆叠物品不会因 OCR 误读乘号而放大数量', async () => {
+  const image = gridImage();
+  const { byText } = buildEconIndex(require('../data/economy-dump.json'));
+  const taskItems = require('../data/requirements-dump.json').modes.regular;
+  const result = await recognizeStashImage({ ...image, byText, taskItems,
+    ocrBox: async box => mockOCR(image, box, { '2,0': '电源线×999999' }) });
+  assert.deepEqual(result.matched.map(r => [r.name,r.count]), [['电源线',1]]);
+  assert.equal(result.occurrences[0].count, 1);
+});
+
 test('同名弹药包按可信的分母选唯一包装，一包不能误记成一百发散弹', async () => {
   const image = gridImage();
   const candidates = ['a', 'b', 'c'].map((id, i) => ({ id, w: 1, h: 1,
@@ -97,6 +107,54 @@ test('同名弹药包按可信的分母选唯一包装，一包不能误记成�
     assert.equal(result.matched.length, 0);
     assert.equal(result.unresolved.length, 1);
   }
+});
+
+test('仓库耐久只读物品底栏的完整可信分数，弹药和弹匣容量不作耐久', () => {
+  const { readCondition, hasConditionCounter } = require('../src/stash-condition');
+  const line = (text, confidence = .99) => ({ text, confidence });
+  assert.deepEqual(readCondition([line('1476 / 1800')]), { current: 1476, max: 1800 });
+  assert.deepEqual(readCondition([line('0／40')]), { current: 0, max: 40 });
+  for (const bad of [[], [line('5/5', .5)], [line('1/8'), line('2/8')], [{ text:'1/8' }],
+    ...['9/8','0/0','8','+2/8','2/80x','1/8/8','1/100000'].map(text => [line(text)])]) {
+    assert.equal(readCondition(bad), undefined);
+  }
+  const image = { width: 40, pixels: Buffer.alloc(40 * 20 * 4) };
+  const crop = { x: 0, y: 0, w: 40, h: 20 };
+  assert.equal(hasConditionCounter(image, crop, {}), false);
+  image.pixels.fill(Buffer.from([0, 56, 234, 255]));
+  assert.equal(hasConditionCounter(image, crop, {}), true);
+  image.pixels.fill(0);
+  image.pixels.fill(218, 0, 24 * 4);
+  assert.equal(hasConditionCounter(image, crop, {}), false);
+  image.pixels.fill(218, 0, 130 * 4);
+  assert.equal(hasConditionCounter(image, crop, {}), true);
+  for (const item of [{ types:['ammo'] }, { types:['ammoBox'] }, { propsType:'ItemPropertiesMagazine' }]) {
+    assert.equal(hasConditionCounter(image, crop, item), false);
+  }
+});
+
+test('同名药品按瓶记耐久，核对仍为一行，缺少读数不继承邻格', async () => {
+  const image = gridImage();
+  const byText = new Map([['布洛芬', [{ ...a, name:'布洛芬', types:['meds'] }]]]);
+  const labels = { '0,0':'布洛芬', '1,0':'布洛芬', '3,0':'布洛芬', '0,1':'布洛芬' };
+  for (const col of [0, 1, 3]) {
+    const end = image.x + image.cell * (col + 1);
+    for (let y = image.y + 70; y < image.y + 77; y++) for (let x = end - 20; x < end - 4; x++) {
+      image.pixels.set([0, 55, 220, 255], (y * image.width + x) * 4);
+    }
+  }
+  const counters = [];
+  const result = await recognizeStashImage({ ...image, byText, taskItems:table, ocrBox: async (box, counter) => {
+    if (!counter) return mockOCR(image, box, labels);
+    assert.ok(box.y >= image.y + image.cell * .7 && box.y + box.h <= image.y + image.cell);
+    counters.push(Math.floor((box.x - image.x) / image.cell));
+    return [{ text:['1/8','2/8','8/8'][counters.length - 1], confidence:.99 }];
+  } });
+  assert.deepEqual(counters, [0, 1, 3]);
+  const { matched, views } = mergeStashResults([result]);
+  assert.deepEqual(matched.map(r => [r.itemId, r.count, 'condition' in r]), [['a', 4, false]]);
+  assert.deepEqual(views[0].slots.map(s => s.condition),
+    [{ current:1, max:8 }, { current:2, max:8 }, { current:8, max:8 }, undefined]);
 });
 
 test('容器第一排空格边线与物品边线交替时保留整行，仍须有外框', () => {
@@ -143,7 +201,7 @@ function fixture(t) {
   store.applyDelta({ mode: 'pve', itemId: 'a', delta: 1 });
   store.applyDelta({ mode: 'regular', itemId: 'b', delta: 10 });
   const context = vm.createContext({ ...require('../src/stash-review'), ...require('../src/stash-shot'), ...require('../src/stash-assets'), URL, mainWin: { isDestroyed: () => false, webContents: sender }, bigmapWin: null, INVENTORY_MODES: ['pve', 'pvps', 'regular'], currentGameMode: () => context.mode,
-    mode: 'pve', settings: { quests: {} }, ocrScanEntries: new Set(), questShot: null, appLog() {}, scanProgressReporter: () => () => {},
+    mode: 'pve', priceInsights:{ prices: async () => ({}) }, settings: { quests: {} }, ocrScanEntries: new Set(), questShot: null, appLog() {}, scanProgressReporter: () => () => {},
     detachQuestShot: () => { const shot = context.questShot; context.questShot = null; return { shot }; }, disposeScanCapture: async () => {}, dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: ['fixture.png'] }) }, ensureNeedsIndex() {}, ensureEconIndex: () => true, recipeMode,
     reqDump: { modes: { pve: table, regular: table } }, econByText: byText, econById: new Map([[a.id, a], [b.id, b], [c.id, c]]), hideoutNeedIndex: new Map(),
     fs: { ...fs, promises: { ...fs.promises, stat: async file => stat(file) } }, path, DATA_DIR: path.join(repo, 'data'), readScanImage: () => ({ isEmpty: () => false, getSize: () => ({ width: image.width, height: image.height }), toBitmap: () => image.pixels }),
@@ -156,12 +214,12 @@ function fixture(t) {
     questSlice: require('../src/game-mode').questSlice, inventoryDoneIds: () => [], inventoryCompletedObjectives: () => new Set(), ensureQuestTasks: () => [], effectiveHideoutLevels: () => ({}),
     taskNeedSummaryFor, stashNeedLookup, isStashContainer, filterHideoutNeeds, hideoutNeedsFor, loadStashItemIcon,
     paddleRequest: async () => JSON.stringify({ lines: [] }), allEffectiveLevels: () => ({ pve:{} }),
-    traderName: String, saveSettings() {},
+    traderName: String, econTraders: {}, saveSettings() {},
   });
   vm.runInContext(main.slice(main.indexOf('function inventorySubmittedCounts('), main.indexOf('function readQuestInventory(')), context);
   vm.runInContext(main.slice(main.indexOf('function demandExcludedIds('), main.indexOf('function inventoryCompletedObjectives(')), context);
   vm.runInContext(main.slice(main.indexOf('const stashPreviews = new Map();'), main.indexOf('function reconcileQuestInventoryProgress(')), context);
-  vm.runInContext(main.slice(main.indexOf('function stashPricing('), main.indexOf('function libraryCollectionState(')), context);
+  vm.runInContext(main.slice(main.indexOf('function stashPricing('), main.indexOf('async function libraryCollectionState(')), context);
   const preview = (request = {}) => context.previewStashShot(event, { mode: 'pve', ...request });
   const confirm = rows => context.confirmStashShot(event, { mode: 'pve', rows });
   const startSession = () => {
@@ -733,6 +791,28 @@ test('滚动重叠的同一格可补识别标签，冲突后不采信最后一�
   assert.equal(repeated.matched[0].count, 1);
   const conflict = mergeStashResults([frame('甲'), frame('乙'), frame('甲')]);
   assert.equal(conflict.views[0].slots[0].tag, undefined);
+  const medicine = current => {
+    const value = frame();
+    if (current != null) value.occurrences[0].condition = { current, max:8 };
+    return value;
+  };
+  const merged = mergeStashResults([medicine(), medicine(2), medicine(2)]);
+  assert.deepEqual(merged.views[0].slots[0].condition, { current:2, max:8 });
+  assert.equal(merged.matched[0].count, 1);
+  assert.ok(!('condition' in merged.matched[0]));
+  const inconsistent = mergeStashResults([medicine(2), medicine(1), medicine(2)]);
+  assert.ok(!('condition' in inconsistent.views[0].slots[0]));
+  const { mergeCondition } = require('../src/stash-condition');
+  const value = {current:2,max:8};
+  const rejected = mergeCondition(value, {current:1,max:8});
+  assert.equal(mergeCondition(value, undefined), value);
+  assert.equal(mergeCondition(undefined, value), value);
+  assert.equal(mergeCondition(value, rejected), null);
+  assert.equal(mergeCondition(rejected, value), null);
+  const alreadyMerged = medicine();
+  alreadyMerged.occurrences[0].condition = rejected;
+  const batch = mergeStashResults([medicine(2), alreadyMerged, medicine(2)]);
+  assert.ok(!('condition' in batch.views[0].slots[0]));
 });
 
 test('无法对齐时 FIR 与总数各取最大，并与容器累计', () => {
@@ -853,6 +933,7 @@ test('本地图标索引覆盖有素材的重名候选与竖放单字物品', ()
       if ([grid, icon, `${id}_grid.webp`, `${id}_icon.webp`, `${id}-grid.webp`, `${id}-icon.webp`].some(name => assets.has(name))) expected.add(id);
     }
   }
+  for (const item of require('../src/stash-shot-icons').backpackIconItems(byText)) expected.add(item.id);
   const index = require('../src/stash-shot-icon-index.json');
   assert.deepEqual(new Set(Object.keys(index)), expected, '更新物品快照后请运行 node tools/stash-shot-regression.js --write-icon-index');
   for (const id of expected) for (const shape of ['grid', 'icon']) {
@@ -983,6 +1064,27 @@ test('半面巾短名与 OCR 近形字在中性底色选普通款，迷彩冲突
   assert.equal(await resolveSlotItem(frame, slot, 64, fits, null), items[0]);
   frame.pixels.fill(Buffer.from([20, 32, 24, 255]));
   assert.equal(await resolveSlotItem(frame, slot, 64, fits, null), null);
+});
+
+test('斜纹遮罩下的半面巾按中心布料区分普通款和迷彩款，缺图或同分时不猜', async () => {
+  const { resolveSlotItem } = require('../src/stash-shot');
+  const { byText } = buildEconIndex(require('../data/economy-dump.json'));
+  const candidates = byText.get('半面巾');
+  assert.ok(candidates.length >= 4);
+  for (const item of candidates) {
+    const icon = loadStashItemIcon(item);
+    const frame = { ...icon, pixels: Buffer.from(icon.pixels) };
+    const slot = { x:0, y:0, w:frame.width, h:frame.height, cols:1, rows:1 };
+    for (let y = 0; y < slot.h; y++) for (let x = 0; x < slot.w; x++) {
+      if (x >= slot.w * .25 && x < slot.w * .75 && y < slot.h * .8) continue;
+      const v = (x + y) % 4 < 2 ? 60 : 100;
+      frame.pixels.set([v + 14, v + 4, v, 255], (y * slot.w + x) * 4);
+    }
+    const resolve = load => resolveSlotItem(frame, slot, slot.w, candidates, load);
+    assert.equal(await resolve(loadStashItemIcon), item);
+    assert.equal(await resolve(() => icon), null);
+    assert.equal(await resolve(other => other === item ? null : loadStashItemIcon(other)), null);
+  }
 });
 
 test('仓库重复标签只复用同尺寸的非空文字，不跨批次或缓存带坐标的结果', async () => {

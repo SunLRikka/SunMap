@@ -1,5 +1,7 @@
 'use strict';
 
+const { isOcrPriceLine } = require('./item-match');
+
 /**
  * OCR 查价宽度探测：自适应爬坡 + 方向翻转后二分（纯逻辑，可单测）。
  *
@@ -132,7 +134,8 @@ function createWidthProbe(opts) {
  * @returns {string} 截取后的文字片段
  */
 function sliceOcrText(text, w, availW) {
-  const s = String(text == null ? '' : text);
+  // 先移除整行价格。截短或拼行后，P92 和物品型号已无法区分。
+  const s = String(text ?? '').split('\n').filter(line => !isOcrPriceLine(line)).join('\n');
   if (!s) return '';
   const max = Number(availW) > 0 ? Number(availW) : MAX_W;
   if (Number(w) >= max) return s;
@@ -167,7 +170,7 @@ function sliceIsSpecific(slice) {
  */
 function ocrLineCandidates(text) {
   const lines = String(text == null ? '' : text).split(/\r?\n/)
-    .map((s) => s.trim()).filter(Boolean);
+    .map((s) => s.trim()).filter(s => s && !isOcrPriceLine(s));
   // **先单行、再两行、最后三行，且保持原始顺序**：
   // Python 侧已按文本框左上角 x 排好（最左在前），这里不能再按长度重排，
   // 否则右边那个长标签又会跑到 tooltip 前面。组合片段放后面，是因为把两行拼起来

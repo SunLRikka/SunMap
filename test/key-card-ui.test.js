@@ -30,8 +30,18 @@ test('钥匙锁卡片：有「在资料库中打开」按钮，点了落到钥�
     '点了没把名字一起交给资料库（只落页不填搜索框）');
   // 资料库那边靠 applyGoto 的 tab + id + q 落到详情并填搜索框
   const lib = read('renderer/library.js');
-  assert.ok(/function applyGoto\(o\)/.test(lib) && /if \(o\.id\) selectById\(o\.id\)/.test(lib),
-    'applyGoto 没处理 id');
+  const query = { value: '旧搜索' };
+  const key = { id: 'key-1', name: '工厂钥匙' };
+  const state = { tab: 'items', pages: {}, sel: {}, data: { economy: { keys: [key], items: [key] } } };
+  const applyGoto = require('node:vm').runInNewContext(
+    lib.slice(lib.indexOf('function applyGoto('), lib.indexOf('function onGoto(')) + '\napplyGoto',
+    { state, TABS: [{ id: 'keys' }, { id: 'items' }], $: sel => sel === '#q' ? query : null });
+  applyGoto({ tab: 'keys', id: key.id, q: key.name });
+  assert.equal(state.tab, 'keys');
+  assert.equal(state.sel.keys, key.id);
+  assert.equal(state.q, key.name);
+  assert.equal(query.value, key.name);
+  assert.equal(state.priceReportTarget, null);
   // 名字必须来自 keyInfo（economy 那份），否则和资料库列表的名字差一个引号就筛出 0 行
   const main = read('main.js');
   assert.match(main, /name: \(item && item\.name\) \|\| null,/, 'keyInfo 没返回钥匙名');

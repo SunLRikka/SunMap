@@ -1,5 +1,7 @@
 import { stashArtHtml, wireStashArt } from './stash-art.js';
 import { queryTokens, matchText } from './item-search.js';
+import * as flea from './flea-market.js';
+const { fleaProfit } = flea.default || globalThis.AquaFleaMarket;
 
 const position = s => '第 ' + (s.y + 1) + ' 行 ' + (s.x + 1) + ' 列';
 const key = (index, s) => [index, s.x, s.y].join(':');
@@ -110,8 +112,23 @@ function checkMark(badge) {
     <circle cx="8.5" cy="9" r="7.2" stroke-width="1.55"/><path d="M4 8.5 8.3 13 18 2" stroke-width="2.6"/></svg>`;
 }
 
-function details(row, views, time) {
-  const positions = row.spots.map(p => `<button data-spot="${p.key}">${esc(spotName(p))} · ${shot(views[p.index])} · ${position(p.s)} ×${p.s.count}${p.s.fir ? ' ✓' : ''}</button>`);
+function profitHtml(row) {
+  const params = row.fleaParams;
+  if (!params) return '';
+  const peak = fleaProfit(params.base, params.traderPrice, params.intelligence, params.management);
+  if (!peak) return '';
+  const gain = peak.gain == null ? '' : peak.gain === 0 ? '与商人回收持平' :
+    '比商人回收' + (peak.gain > 0 ? '多得 ' : '少得 ') + rub(Math.abs(peak.gain));
+  return `<section class="stash-profit">
+    <div><b>${row.conditionText ? '满耐久单件' : '单件'}理论最高到手</b><strong>${rub(peak.net)}</strong></div>
+    <div><span>对应挂价 ${rub(peak.price)}</span><span>手续费 ${rub(peak.fee)}（减免 ${number(peak.discount)}%）</span></div>
+    ${gain ? '<div>' + gain + '</div>' : ''}
+    <small>${params.blocked ? '<b>' + esc(params.blocked) + '。</b>' : ''}假设按此挂价成交，仅扣手续费，未含成本，不计入仓库估值。</small>
+  </section>`;
+}
+
+export function stashDetailsHtml(row, views, time) {
+  const positions = row.spots.map(p => `<button data-spot="${p.key}">${esc(spotName(p))} · ${shot(views[p.index])} · ${position(p.s)} ×${p.s.count}${p.s.condition ? ' · ' + esc(p.s.condition.current + '/' + p.s.condition.max) : ''}${p.s.fir ? ' ✓' : ''}</button>`);
   const mismatch = row.observed !== row.total && positions.length;
   const changed = row.spots.some(p => p.s.recorded !== row.total || p.s.uncertain);
   const keyInfo = row.keyDetails;
@@ -119,8 +136,10 @@ function details(row, views, time) {
     `<button data-door="${i}">定位 ${esc(lock.mapName)} · ${esc(keyInfo.building || lock.lockTypeText)} ${i+1} ↗</button>` +
     (lock.nearby.length ? '<small>门边 5 米内的高价值散物候选 · ' + esc(lock.nearby.join('、')) + '（未确认房间归属）</small>' : '')).join('');
   return `<form method="dialog"><button aria-label="关闭明细">关闭</button></form>
-    <h2>${esc(row.name)}</h2><p>库存 ${row.total}　战局中发现 ${row.fir}　单价 ${rub(row.unitPrice)}</p>
+    <h2>${esc(row.name)}</h2><p>库存 ${row.total}　战局中发现 ${row.fir}　${row.conditionText ? '折合均价' : '单价'} ${rub(row.unitPrice)}</p>
+    ${row.conditionText ? '<p>剩余耐久　'+esc(row.conditionText)+'</p>' : ''}
     <p>${esc(row.source)} · ${esc(row.saleNote)}</p>
+    ${profitHtml(row)}
     <p>${esc(row.reason)}${row.reserved ? ' · 需预留 ' + row.reserved + (row.reservedFir ? '（其中带√ ' + row.reservedFir + '）' : '') : ''}</p>
     ${row.keepDetails?.filter(d => d !== row.reason).map(d => '<div>' + esc(d) + '</div>').join('') || ''}
     ${row.activeNeeds?.length ? '<p>已接任务 · ' + esc(row.activeNeeds.join('、')) + '</p>' : ''}
@@ -191,10 +210,9 @@ export function createStashView({ host, notify, link, keep, copy, detail, setQue
     if (!visible.has(selected)) selected = pos = '';
     const tabs = filters.map(([id,name,list]) => `<button data-filter="${id}" aria-pressed="${id === filter}">${name} ${list.length}</button>`).join('');
     const card = r => {
-      const label = r.spots.length ? esc(spotName(r.spots[0])) + (r.spots.length > 1 ? ' 等 ' + r.spots.length + ' 处' : '') : '未定位';
       return `<button class="stash-card" data-item-id="${esc(r.id)}" title="单击定位 · 右键明细">
         ${stashArtHtml({ id:r.id, grid:r.icon, icon:r.icon })}
-        <span><strong data-name title="复制物品名">${esc(r.name)}</strong> ×${r.total}<small class="${r.canSell ? 'stash-sale' : ''}">${esc(reason(r))}　${label}</small></span>
+        <span><strong data-name title="复制物品名">${esc(r.name)}</strong> ×${r.total}<small class="${r.canSell ? 'stash-sale' : ''}">${esc(reason(r))}</small></span>
         <span title="${esc(r.saleNote)}">${r.unitPrice ? rub(unit ? r.unitPrice : r.subtotal) : '—'}</span></button>`;
     };
     const cards = filter === 'sell' ? groupedCards(matches,card,depth,folded) : matches.map(card).join('');
@@ -212,7 +230,8 @@ export function createStashView({ host, notify, link, keep, copy, detail, setQue
         const id = key(index,s), box = boxes.has(id);
         const dim = !visible.has(s.id) && id !== links[opened];
         const badge = slotBadge(r,s);
-        const hint = [r.name, s.fir && '战局带出或制作', badge === 'task' && '任务 · ' + r.activeNeeds.join('、'),
+        const durability = s.condition ? esc(s.condition.current + '/' + s.condition.max) : '';
+        const hint = [r.name, durability, s.fir && '战局带出或制作', badge === 'task' && '任务 · ' + r.activeNeeds.join('、'),
           r.canSell && '推荐卖出', r.customKeep && '自定义保留', box && '双击打开'].filter(Boolean).join('　');
         return `<button class="stash-slot${r.canSell ? ' sell' : ''}${dim ? ' dim' : ''}${id === links[opened] ? ' parent' : ''}"
           data-pos="${id}" data-item-id="${esc(s.id)}" title="${esc(hint)}"
@@ -220,7 +239,7 @@ export function createStashView({ host, notify, link, keep, copy, detail, setQue
           ${stashArtHtml(r,s)}<small data-item-label="${esc(r.id)}">${esc(r.short || r.name)}</small>
           ${s.tag ? `<em>${esc(s.tag)}</em>` : ''}
           ${r.canSell ? '<span class="stash-sell">卖</span>' : r.customKeep ? '<span class="stash-retain">留</span>' : ''}
-          ${checkMark(badge)}${s.uncertain || s.count > 1 ? '<b>' + (s.uncertain ? '?' : '×' + s.count) + '</b>' : ''}</button>`;
+          ${checkMark(badge)}${s.uncertain || s.count > 1 ? '<b>' + (s.uncertain ? '?' : '×' + s.count) + '</b>' : durability ? '<b class="stash-condition">' + durability + '</b>' : ''}</button>`;
       }).join('');
       return `<div class="stash-scroll" data-index="${index}"><div class="stash-grid" style="--cols:${v.cols};--rows:${v.rows}">${cells}</div></div>`;
     }
@@ -246,6 +265,7 @@ export function createStashView({ host, notify, link, keep, copy, detail, setQue
     const left = `<div class="stash-tabs">${tabs}</div>
       <div class="stash-sort">${controls}${restore ? '<button data-restore>还原筛选</button>' : ''}
       <label>价格 <select class="stash-price"><option value="total">总价</option><option value="unit" ${unit ? 'selected' : ''}>单价</option></select></label></div>
+      <div class="stash-info"></div>
       <div class="stash-cards">${cards || '<p class="empty">没有符合条件的物品</p>'}</div>`;
     // 右侧点到筛掉的物品只重建左边，外箱留在鼠标下才能接到第二击。
     if (revealHidden) {
@@ -260,7 +280,7 @@ export function createStashView({ host, notify, link, keep, copy, detail, setQue
       <div class="stash-right"><div class="stash-grid-tools">
       ${options ? `<select class="stash-view" aria-label="切换仓库或容器">${options}</select>
       <label>格子 <input type="range" min="36" max="96" step="2" value="${size}" aria-label="格子大小"></label>` : ''}
-      <div class="stash-info"></div></div>${grid(base)}</div></div>${caseWindow()}<dialog class="stash-details"></dialog></section>`;
+      </div>${grid(base)}</div></div>${caseWindow()}<dialog class="stash-details"></dialog></section>`;
     wireStashArt(host);
     const panel = host.querySelector('.stash-panel');
     const cardsBox = panel.querySelector('.stash-cards');
@@ -286,7 +306,6 @@ export function createStashView({ host, notify, link, keep, copy, detail, setQue
       const row = byId.get(selected);
       const info = panel.querySelector('.stash-info');
       info.innerHTML = row ? `<strong title="${esc(row.name)}">${esc(row.name)} ×${row.total}</strong>
-        ${!row.spots.length ? '<small>未定位</small>' : ''}
         <button data-keep aria-pressed="${!!row.customKeep}">${row.customKeep ? '取消自定义保留' : '自定义保留'}</button>
         <button data-copy title="Shift + 单击复制全名">复制搜索词</button>
         <button data-detail>明细</button>` : '<small>选中物品查看明细 · 双击容器打开</small>';
@@ -306,7 +325,7 @@ export function createStashView({ host, notify, link, keep, copy, detail, setQue
       card?.scrollIntoView({block:'nearest'});
     }
     function showDetails(row) {
-      modal.innerHTML = details(row,views,layout?.time) +
+      modal.innerHTML = stashDetailsHtml(row,views,layout?.time) +
         `<p><button data-library>物品资料 ↗</button> <button data-inspect-item="${esc(row.id)}">原版详情</button></p>`;
       modal.showModal();
     }

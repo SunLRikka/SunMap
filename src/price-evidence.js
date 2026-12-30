@@ -5,8 +5,8 @@ const rub = n => n.toLocaleString('zh-CN',{maximumFractionDigits:2})+' ₽';
 
 // 报告传给资料库的可展开明细。配方可能有多个来源，不能把产物 ID 当作配方 ID。
 // status 只解释个人进度，排序和估值一律在附加它之前完成。
-function evidence({title, detail, status = '', recipeId, itemId, taskIds = []}) {
-  return {title, detail, status, recipeId, itemId, taskIds:[taskIds].flat().filter(Boolean)};
+function evidence({taskIds = [], ...data}) {
+  return {...data,taskIds:[taskIds].flat().filter(Boolean)};
 }
 
 function gateFor(model, source, access, task = source.taskUnlock) {
@@ -40,13 +40,15 @@ function valuationEvidence(model,row,index,bounds,community,access,analysis) {
   };
   const addOffer = (id,offer) => append({
     title:offer.source+' · '+rub(offer.price),
-    detail:name(id)+' ×1', itemId:id, taskIds:offer.taskUnlock,
+    detail:name(id)+' ×1', itemId:id, taskIds:offer.taskUnlock, vendor:offer.vendor,
     status:gateFor(model,offer,access).status,
   });
   const addEdge = (edge,title,detail) => {
     const {group:g,signature} = edge;
     const inputs = edge.materials.map(([id,n])=>name(id)+' ×'+n).join(' + ');
     for (const {recipeId,taskUnlock} of g.offers.get(signature)) append({
+      kind:g.kind, vendor:g.vendor, level:g.level, units:g.units, materials:edge.materials,
+      product:name(g.output), names:Object.fromEntries(edge.materials.map(([id])=>[id,name(id)])),
       title:edge.label+' · '+title, detail:inputs+' → '+name(g.output)+' ×'+g.units+'。'+detail,
       status:gateFor(model,g,access,taskUnlock).status, recipeId, itemId:g.output, taskIds:taskUnlock,
     });
@@ -62,7 +64,7 @@ function valuationEvidence(model,row,index,bounds,community,access,analysis) {
       node.refs.forEach(trace);
     } else if (node.source !== '跳蚤') append({title:node.source+' · '+rub(node.price),detail:name(node.id)+' ×1',itemId:node.id});
   }
-  if (row.sell) append({title:'直接回收 · '+rub(floor),detail:
+  if (row.sell) append({vendor:row.buyer,title:'直接回收 · '+rub(floor),detail:
     traderName(row.buyer,model.economy.traders?.[row.buyer]?.name || '商人',community)+'出价最高',itemId:row.id});
   for (const offer of cashQuotes(row,model,community)) addOffer(row.id,offer);
   if (low?.edge) trace(low);

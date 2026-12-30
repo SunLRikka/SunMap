@@ -12,7 +12,7 @@
     earpiece: '耳机', headwear: '头部装备', faceCover: '面罩', armband: '袖标', armor: '护甲', eyewear: '眼镜', dogtag: '狗牌',
     primary: '主武器（吊索）', secondary: '主武器（背部）', holster: '枪套', scabbard: '刀鞘' };
   const advice = { keep: '建议保留', low: '低单格价', review: '待确认', value: '—' };
-  const priceSources = { flea: '跳蚤', trader: '商人', manual: '手动' };
+  const priceSources = { stable: '稳定估值', flea: '跳蚤', trader: '商人', manual: '手动' };
   const priceHeadings = [
     ['unitPrice', byId('unit-heading'), byId('sort-unit')],
     ['totalPrice', byId('total-heading'), byId('sort-total')],

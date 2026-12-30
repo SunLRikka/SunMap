@@ -65,7 +65,8 @@ test('公开图层只收录圣诞树，图例使用树形图标，旧记录不�
     assert.deepEqual(Object.keys(entry), ['fieldNotes']);
     assert.ok(entry.fieldNotes.every(n => n.kind === 'holiday' && !n.trail));
   }
-  for (const key of ['interchange','woods']) {
+  const landmarks = { interchange: /蓝色围墙/, woods: /浮桥.*红色集装箱/, customs: /宿舍楼.*滑梯.*长椅/ };
+  for (const [key, landmark] of Object.entries(landmarks)) {
     const {id,fieldNotes} = maps.getByKey(key);
     assert.equal(fieldNotes.length, 1);
     assert.doesNotMatch(fieldNotes[0].guide, /实测|提示|下水|落水/);
@@ -76,11 +77,14 @@ test('公开图层只收录圣诞树，图例使用树形图标，旧记录不�
     const [tree] = view.markersOfGroup('fieldHoliday');
     const {x,y,z}=tree;
     assert.deepEqual({x,y,z},require('../data/field-notes.json').maps[id].fieldNotes[0].position);
+    if (key === 'customs') assert.deepEqual({ x, y, z }, { x: 196.2, y: 0.7, z: 155.3 });
+    assert.equal(tree.label, '圣诞树');
+    assert.equal(tree.searchRadius, undefined);
     assert.equal(tree.fieldSource,'用户实测');
-    assert.match(tree.fieldGuide, key === 'woods' ? /浮桥.*红色集装箱/ : /蓝色围墙/);
+    assert.match(tree.fieldGuide, landmark);
     assert.ok(require('node:fs').existsSync(require('node:path').join(root,'icons',group.items[0].icon)));
   }
-  for (const key of ['customs', 'shoreline', 'reserve']) {
+  for (const key of ['shoreline', 'reserve']) {
     const [area] = maps.getByKey(key).fieldNotes;
     assert.match(area.name, /搜索区/);
     assert.match(area.guide, /待实测/);

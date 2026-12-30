@@ -60,6 +60,11 @@ test('F3 默认均价优先，独立显示和等级警告，任务与藏身处�
   popup.emit({ ...p, display:{ primary:'bag', avg24:false }, bagPrice:56 });
   assert.match(popup.rows(), /背包估值.*₽ 56/);
   assert.doesNotMatch(popup.rows(), /₽ 42/);
+  popup.emit({ ...p, display:{ primary:'stable' }, priceReasons:false, stablePrice:48 });
+  assert.match(popup.rows(), /稳定估值.*₽ 48.*₽ 30/);
+  popup.emit({ ...p, display:{ primary:'stable' } });
+  assert.doesNotMatch(popup.rows(), /稳定估值/);
+  assert.ok(popup.rows().indexOf('₽ 42') < popup.rows().indexOf('₽ 30'));
 });
 
 test('F3 带√需求不显示自留，超出三项默认折叠并保留跳转索引', () => {
@@ -86,7 +91,7 @@ function loadPopup(api = {}) {
     if (!els[id]) {
       els[id] = {
         id, innerHTML: '', textContent: '', disabled: false, style: {}, querySelectorAll() { return []; },
-        addEventListener() {}, getBoundingClientRect: () => ({ height: 120 }),
+        addEventListener(type, fn) { this['on' + type] = fn; }, getBoundingClientRect: () => ({ height: 120 }),
       };
     }
     return els[id];
@@ -131,6 +136,34 @@ test('F3 复用窗口时按最新设置决定显示、解释开关与首帧高�
   assert.ok(ctx.height > compactHeight);
 });
 
+test('F3 背包价首帧和后台估值使用同一模式的商人收购价，低估值不能覆盖高等级报价', async () => {
+  const { jaeger } = require('../renderer/common/player-state').TRADER_IDS;
+  const quote = { base: 200000, offers: 2, last: 80000, sell: [{ t: jaeger, p: 88000 }] };
+  const item = { id: 'a', p: { pve: quote, regular: quote } };
+  const source = main.slice(main.indexOf('function ocrPriceHeight'), main.indexOf('function ocrPriceHtml'));
+  const sent = [];
+  let estimate = 90000;
+  const ctx = {
+    settings: { f3Display: { primary: 'bag' }, playerStatusByMode: { pve: { traders: { [jaeger]: { level: 2 } } } } },
+    ocrRunSeq: 1, ocrPricePayload: null, econById: new Map([[item.id, item]]), econTraders: {},
+    cancelOverlayIdle() {}, pendingStoryUses: () => [], bestBackpackPrice: require('../src/backpack-value').bestBackpackPrice,
+    priceInsights: { prices: async () => ({ a: estimate }) },
+    ocrPriceWin: { isDestroyed: () => false, setSize() {}, webContents: { send: (_, p) => sent.push(p.bagPrice) } },
+  };
+  const show = require('node:vm').runInNewContext(source + '\nshowOcrPriceWin', ctx);
+  async function prices(mode) {
+    show({ itemId: 'a', name: '样品', mode, match: {} });
+    await new Promise(resolve => setImmediate(resolve));
+    return sent.splice(0);
+  }
+  assert.deepStrictEqual(await prices('pve'), [92000]);
+  assert.deepStrictEqual(await prices('regular'), [88000, 90000]);
+  estimate = 95000;
+  assert.deepStrictEqual(await prices('pve'), [92000, 95000]);
+  ctx.econTraders[jaeger] = { payRates: { pve: [44, 48, 49, 50] } };
+  assert.deepStrictEqual(await prices('pve'), [96000]);
+});
+
 test('F3 默认精简，同一次查价调整库存保留展开，新查价和模式切换收起', () => {
   const heights = [];
   const { emit, el } = loadPopup({ ocrResize: h => heights.push(h) });
@@ -157,6 +190,33 @@ test('F3 默认精简，同一次查价调整库存保留展开，新查价和�
   emit({ text: '<b>无法匹配</b>' });
   assert.ok(toggle.hidden);
   assert.match(el('rows').innerHTML, /&lt;b&gt;无法匹配/);
+});
+
+test('F3 一键报告按识别物品跳转，保留原文搜索，复用浮窗不沿用上次物品和模式', () => {
+  const opened = [];
+  const { emit, el } = loadPopup({ openLibrary: args => opened.push(args) });
+  const target = { name: '盐水溶液', itemId: 'saline', text: '盐水容液', mode: 'pve',
+    display: { compact: true, brief: { reason: false } } };
+  emit(target);
+  const report = el('price-report');
+  assert.equal(report.hidden, false);
+  assert.equal(report.disabled, false);
+  report.onclick();
+  el('lib').onclick();
+  emit({ ...target, itemId: 'key', isKey: true, mode: 'regular' });
+  report.onclick();
+  el('lib').onclick();
+  assert.deepEqual(opened, [
+    { tab: 'items', id: 'saline', mode: 'pve', priceReport: true },
+    { q: '盐水容液', mode: 'pve' },
+    { tab: 'keys', id: 'key', mode: 'regular', priceReport: true },
+    { tab: 'keys', id: 'key', q: '盐水容液', mode: 'regular' },
+  ]);
+  for (const invalid of [{ priceReasons: false }, { notice: '暂停' }, { itemId: null }, { name: '' }, { mode: '' }]) {
+    emit({ ...target, ...invalid });
+    assert.equal(report.hidden, true);
+    assert.equal(report.onclick, null);
+  }
 });
 
 test('F3 说明随模式和物品取数，迟到、关闭、提示和未命中不回填旧文案', async () => {
@@ -193,17 +253,77 @@ test('F3 说明随模式和物品取数，迟到、关闭、提示和未命中�
   assert.ok(reason.hidden);
 });
 
-function loadPriceSummary() {
+function loadPriceSummary(playerStatusByMode = {}, levels = {}, f3Display = {}) {
   const market = require('../renderer/common/flea-market');
   const purchase = require('../src/backpack-purchase');
   const economy = require('../data/economy-dump.json');
   return new Function('require', 'market', 'purchase', 'econFetchedAt', 'ritualValue', 'traderName', 'ensureQuestCatalog',
-    'const {blockedOnFlea, fleaQuote}=market, {cashOffers,purchaseConditions}=purchase;' +
+    'settings', 'econTraders', 'traderOffers', 'allEffectiveLevels', 'appLog',
+    'const {blockedOnFlea, fleaQuote, fleaDisplayPrice, fleaProfit}=market, {cashOffers,purchaseConditions}=purchase;' +
+    main.slice(main.indexOf('function stashPricing(mode)'), main.indexOf('async function libraryCollectionState')) +
     priceSummaryBody() + '\nreturn priceSummary;')(
       () => require('../data/cash-offer-unlocks.json'), market, purchase, economy.fetchedAt,
       require('../renderer/common/ritual-plan').ritualValue,
-      id => economy.traders[id]?.name || id, () => ({ find: () => ({ name: '任务<一>' }) }));
+      id => economy.traders[id]?.name || id, () => ({ find: () => ({ name: '任务<一>' }) }),
+      { playerStatusByMode, f3Display }, economy.traders, require('../renderer/common/trader-payout').traderOffers, () => levels, () => {});
 }
+
+test('F3 最高到手仅扣单件手续费，随本模式设施和技能变化，缺挂单也不替代主价', () => {
+  const { fleaProfit } = require('../renderer/common/flea-market');
+  const levels = { pve:{'intelligence-center':2}, regular:{'5d484fdf654e7600691aadf8':3} };
+  const status = { pve:{ skills:{HideoutManagement:{level:10}} } };
+  const display = {}, summary = loadPriceSummary(status, levels, display);
+  const p = { base:17000, offers:0 }, item = { id:'example', p:{pve:p, regular:p, pvps:p} };
+  assert.equal(summary(item,'pve').fleaProfit.discount,0);
+  assert.equal(summary(item,'regular').fleaProfit.discount,30);
+  levels.pve['intelligence-center'] = 3;
+  const match = summary(item,'pve'), expected = fleaProfit(p.base, null, 3, 10);
+  assert.deepEqual(match.fleaProfit,expected);
+  assert.equal(match.flea,null);
+  assert.equal(match.referenceSell,null);
+  const popup = loadPopup(), payload = {name:'物资',match,mode:'pve',display,count:5};
+  popup.emit(payload);
+  assert.match(popup.rows(), /单件理论最高到手（仅扣手续费）.*对应挂价（非建议价）.*手续费（减免 33%）/);
+  for (const n of [expected.price,expected.fee,expected.net]) assert.ok(popup.rows().includes('₽ '+n.toLocaleString('en-US')));
+  assert.equal(summary(item,'pvps').fleaProfit,undefined);
+  assert.equal(summary({...item,types:['noFlea']},'pve').fleaProfit,undefined);
+  for (const extra of [{currency:'EUR'},{currency:'USD'},{base:null},{base:0}]) {
+    assert.equal(summary({...item,p:{pve:{...p,...extra}}},'pve').fleaProfit,undefined);
+  }
+  status.pve.skills.HideoutManagement.level = 0;
+  assert.equal(summary(item,'pve').fleaProfit.discount,30);
+  display.fleaProfit = false;
+  assert.equal(summary(item,'pve').fleaProfit,undefined);
+  popup.emit(payload);
+  assert.doesNotMatch(popup.rows(), /理论最高到手|对应挂价/);
+});
+
+test('F3 设施存档无法读取时仍保留跳蚤行情', () => {
+  const summary = loadPriceSummary({}, {get pve() {throw Error('Invalid hideout level store');}});
+  const match = summary({id:'item',p:{pve:{base:17000,last:30000,offers:5}}},'pve');
+  assert.equal(match.flea,30000);
+  assert.equal(match.fleaProfit,undefined);
+});
+
+test('F3 收购价按当前模式和商人等级重排，未设置等级保留基础报价', () => {
+  const { items } = require('../data/economy-dump.json');
+  const { jaeger, skier, prapor } = require('../renderer/common/player-state').TRADER_IDS;
+  const liquor = items.find(i => i.short === '私酒'), fruit = items.find(i => i.name === '橘子');
+  const levels = { pve: { traders: { [jaeger]: { level: 2 }, [skier]: { level: 2 } } },
+    regular: { traders: { [jaeger]: { level: 1 } } } };
+  const summary = loadPriceSummary(levels), popup = loadPopup();
+  function render(item, mode) {
+    popup.emit({ name: item.name, mode, match: summary(item, mode) });
+    return popup.rows();
+  }
+  assert.match(render(liquor, 'pve'), /收购价 · 猎人 · 2 级 · 46%.*92,000/);
+  assert.match(render(fruit, 'pve'), /收购价 · 滑雪者 · 2 级 · 46%.*58,474/);
+  assert.match(render(liquor, 'regular'), /收购价 · 猎人 · 1 级 · 44%.*88,000/);
+  assert.match(render(liquor, 'pvps'), /收购价 · 猎人 · 基础报价.*88,000/);
+  levels.pve = { traders: { [prapor]: { level: 4 } } };
+  assert.match(render(liquor, 'pve'), /收购价 · 俄商 · 4 级 · 47%.*94,000/);
+  assert.equal(liquor.p.pve.sell.find(s => s.t === jaeger).p, 88000);
+});
 
 test('F3 在跳蚤价上提示少量挂单和过时扫描，资料更新时间不替代扫描时间', () => {
   const summary = loadPriceSummary();
@@ -231,7 +351,7 @@ test('F3 按当前模式单列仪式圈基准价，不受购买限制影响，�
     popup.emit({ name: data.name, match: summary(data, mode), mode, display });
     return popup.rows();
   };
-  const regular = emit('regular');
+  const regular = emit('regular', { ritual: true, fleaProfit: false });
   assert.match(regular, /跳蚤价<.*?>无<.*仪式圈基准价<.*₽ 51,000/);
   assert.equal(regular.match(/₽/g).length, 1);
   const primary = emit('pve', { ritual: true, primary: 'ritual' });
@@ -288,13 +408,19 @@ test('F3 参考价、零报价和普通需求不显示带√数量', () => {
   assert.equal(popup.el('inventory-fir').textContent, '');
 });
 
-test('价格口径：跳蚤价只认 last / avg，不再用基准价兜底', () => {
-  const body = priceSummaryBody();
-  assert.match(body, /if \(p\.last != null\) out\.flea = p\.last;/, '跳蚤价没用 last');
-  assert.match(body, /else if \(p\.avg != null\) out\.flea = p\.avg;/, '跳蚤价没用 24h 均价兜底');
-  assert.ok(!/out\.flea\s*=\s*p\.base/.test(body),
-    '还在拿基准价（p.base）当跳蚤价 —— 手册价不是成交价，会骗人');
-  assert.match(body, /if \(p\.avg != null\) out\.avg24 = p\.avg;/, '24h 均价没取 avg');
+test('价格口径：只用有效最低价或均价，禁售和零挂单不能拿残留报价兜底', () => {
+  const summary = loadPriceSummary();
+  const price = (p, extra = {}) => summary({ id:'item', p:{ pve:p }, ...extra }, 'pve');
+  const q = { last:9000, avg:8000, base:3000 };
+  assert.equal(price(q).flea, 9000);
+  assert.equal(price({ ...q, last:-5 }).flea, 8000);
+  assert.equal(price({ base:3000 }).flea, null);
+  assert.equal(price({ ...q, offers:0 }).flea, null);
+  assert.equal(price({ ...q, offers:0 }).avg24, 8000);
+  assert.equal(price(q, { types:['noFlea'] }).flea, null);
+  assert.equal(price(q, { types:['noFlea'] }).avg24, null);
+  assert.equal(price(q, { types:['ammo','noFlea'], minFlea:25 }).flea, 9000);
+  assert.equal(price({ ...q, currency:'USD' }).flea, null);
 });
 
 test('浮窗真跑：没有跳蚤报价和仪式圈数据时显示「无」，不出现任何 ₽ 数字', () => {

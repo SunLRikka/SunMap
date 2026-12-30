@@ -285,7 +285,7 @@
       if (row.stackCount != null) description.append(make('small', '', '识别堆叠总数 ' + row.stackCount));
       if (row.quantityUncertain) description.append(make('small', 'stash-shot-quantity-note', '有堆叠按 1 计入，请核对并修改同步总数'));
       const estimate = make('small');
-      const showEstimate = () => { estimate.textContent = '物资小计 ₽ ' + ((Number(row.unitPrice) || 0) * (Number(input.value) || 0)).toLocaleString(); };
+      const showEstimate = () => { estimate.textContent = '物资小计 ₽ ' + (row.subtotal != null && Number(input.value) === row.count ? row.subtotal : (Number(row.fullUnitPrice ?? row.unitPrice) || 0) * (Number(input.value) || 0)).toLocaleString() + (row.conditionText && Number(input.value) === row.count ? ' · ' + row.conditionText : ''); };
       input.addEventListener('input', showEstimate);
       showEstimate();
       if (row.unitPrice != null) description.append(estimate);

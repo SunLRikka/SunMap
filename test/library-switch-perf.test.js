@@ -134,6 +134,7 @@ test('行情列表跟随查询、排序、页码、模式、筛选、钥匙地�
   check('gear', () => state.sorts.gear.dir = 'desc');
   check('gear', () => state.pages.gear++);
   check('items', () => state.mode = 'regular');
+  check('items', () => state.playerContexts.set('regular', { playerStatus: { traders: { jaeger: { level: 2 } } } }));
   check('items', () => state.data.economy = {});
   check('keys', () => state.keyMaps = {});
   check('craft', () => state.data.market = {});

@@ -26,7 +26,15 @@ function checkCoverage(result, saved) {
   return { missing, moved };
 }
 
+// 物价源曾给每类名称附上两次赛季后缀。点位刷新不应把已核对的地图用词也改掉。
+function passTypeName(item, type, saved) {
+  const known = saved?.season === 2 && saved.types?.[item.id];
+  if (known?.type === type && known.itemId === item.id && known.name?.endsWith('（第二赛季）')) return known.name;
+  return item.name.replace(/(?:（第\s*2\s*赛季）|（第二赛季）)+$/, '（第二赛季）');
+}
+
 async function collect() {
+  const saved = fs.existsSync(output) ? JSON.parse(fs.readFileSync(output)) : null;
   const result = { season: 2, source, fetchedAt: new Date().toISOString(), types: {}, maps: {}, total: 0 };
   const seen = new Set();
   // 码头无通行证点位接口，活动地图不与主图共用数据。
@@ -46,15 +54,15 @@ async function collect() {
       if (!uuid || seen.has(uuid) || !sameMap || entry.season !== 2 || !ref || matches.length !== 1 ||
           ![x,y,z].every(Number.isFinite) || (a-x)*(c-x) > 0 || (b-z)*(e-z) > 0) throw Error('点位待核实 ' + d.key + ' ' + uuid);
       seen.add(uuid);
-      const { id, name } = matches[0];
+      const { id } = matches[0];
       const { type, icon, color } = ref;
+      const name = passTypeName(matches[0], type, saved);
       result.types[id] = { itemId: id, type, name, shortName: type === 'employee' ? '用户' : ref.shortName, icon, color };
       points.push({ uuid, itemId: id, type, x, y, z, note: String(entry.locationNote || '').trim() });
     }
     if (points.length) result.maps[d.id] = { key: d.key, name: d.name, points };
   }
   result.total = seen.size;
-  const saved = fs.existsSync(output) ? JSON.parse(fs.readFileSync(output)) : null;
   const { missing, moved } = checkCoverage(result, saved);
   if (missing.length || moved.length) console.log('撤下', missing.length, '更正地图', moved.length);
   if (process.argv.includes('--check')) {
@@ -65,5 +73,5 @@ async function collect() {
   console.log('第二赛季', Object.keys(result.maps).length, '张地图', result.total, '个点位');
 }
 
-module.exports = { checkCoverage };
+module.exports = { checkCoverage, passTypeName };
 if (require.main === module) collect().catch(error => { console.error(error.message); process.exitCode = 1; });

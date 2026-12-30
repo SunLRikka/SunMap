@@ -1,3 +1,5 @@
+import { pointInPolygon } from './point-in-polygon.js';
+export { pointInPolygon };
 import { addTacticalMarkers, drawPatrolSegments, tacticalGroups } from './tactical-overlay.js';
 import { keyMatches } from './wiki-guides.js';
 import { bossCostume, bossKey } from './boss-costume.js';
@@ -22,6 +24,8 @@ import { calloutFloor, mapLandmarkKey } from './map-callouts.js';
  */
 import { peerInitial, peerLabel, relTime, staleLevel, peerLegendLabel } from './room.js';
 import { roomMemberBadges } from './quest-members.js';
+import { drawMemberMark } from './map-member-marks.js';
+import { carryMarkText } from './carry-members.js';
 import { effectiveMemberColor, extractHighlight, extractMarkerIds, memberColorValue, raidExtractStatuses, SELF_MEMBER_COLOR, TEAM_EXTRACT_COLOR } from './phase6-map-ui.js';
 import { floorLabelAtPoint, floorAtPoint, markerOnFloor } from './floor-names.js';
 import { aligned } from './atlas-offset.js';
@@ -202,8 +206,8 @@ export function markerFontSize(view, group, sf, groupScale = 1) {
   const scale = view.markerLabelScale || 1;
   if (!view.mini && (group.startsWith('extract_') || group === 'transit')) return 10 * sf * scale * groupScale;
   // 默认图标上限 13px 会把文字限制在 7.8px，放大地图也过不了 9px 的避让门槛。
-  // Boss 与通行证文件使用独立字号，仍由网格避让重叠的名字。
-  if (PASS_GROUPS.includes(group) || (!view.mini && isBossGroup(group))) {
+  // 主图钥匙刷点也需要独立字号，否则开着 Aa 仍永远只有图标。
+  if (PASS_GROUPS.includes(group) || (!view.mini && (isBossGroup(group) || group === 'wikiKey' || group === 'passReference'))) {
     return Math.max(9, 12 * sf * scale * groupScale);
   }
   const raw = (view.mini ? 10 : 12) * sf * scale;
@@ -1885,6 +1889,12 @@ export class MapView {
     this.selfBadge = this.memberBadges.get(options.selfId);
     if (Object.hasOwn(options, 'raidExtracts')) this.raidExtracts = options.raidExtracts;
     if (Object.hasOwn(options, 'memberColor')) this.memberColor = memberColorValue(options.memberColor);
+    // 房间顺序和颜色在队友箭头、任务名、主图与雷达导航间共用，局部隐藏不能重排。
+    this.mapMembers = [...this.memberBadges].map(([id, mark]) => ({
+      id, mark, mine: id === options.selfId,
+      color: id === options.selfId ? this.memberColor || SELF_MEMBER_COLOR
+        : effectiveMemberColor(this.peers.find(p => p.id === id)),
+    }));
     this.#renderOverlay();
   }
 
@@ -2228,30 +2238,22 @@ export class MapView {
         g.appendChild(chevron);
       }
 
-      const circle = document.createElementNS(ns(), 'circle');
-      circle.setAttribute('r', String(r));
-      circle.setAttribute('fill', 'rgba(9,12,18,0.85)');
-      circle.setAttribute('stroke', color);
-      circle.setAttribute('stroke-width', clamped ? '1.25' : '1.6');
-      if (clamped) circle.setAttribute('stroke-dasharray', '4 3'); // 虚线 = 位置被钳到边缘了
-      g.appendChild(circle);
-
-      const text = document.createElementNS(ns(), 'text');
-      text.setAttribute('text-anchor', 'middle');
-      text.setAttribute('y', String(r * 0.42));
-      text.setAttribute('font-size', String(r * 1.3));
-      text.setAttribute('font-weight', '700');
-      text.setAttribute('font-family', '"Microsoft YaHei", "Segoe UI", sans-serif');
-      text.setAttribute('fill', color);
-      text.textContent = peerInitial(peer.nick);
-      g.appendChild(text);
+      drawMemberMark(g, { id: peer.id, initial: peerInitial(peer.nick), color }, r, clamped);
 
       // 名字 + "多久以前"（雷达上不放，太挤；图例里「队友位置」关掉文字也不放）
       if (!this.mini && !this.#textOff(`peer:pos:${peer.id}`)) {
         const when = relTime(peer.at || peer.pos.ts, now);
-        const name = (this.memberBadges?.get(peer.id) || '') + peerLabel(peer, this.peers);
-        const caption = when ? `${name} · ${when}` : name;
-        g.appendChild(labelPill(shortText(caption, 16), r * 2, 9.5, true));
+        const name = peerLabel(peer, this.peers);
+        const caption = shortText(when ? `${name} · ${when}` : name, 16);
+        const member = this.mapMembers?.find(m => m.id === peer.id);
+        if (member) {
+          const badge = document.createElementNS(NS, 'g');
+          badge.setAttribute('class', 'peer-member-mark');
+          badge.setAttribute('transform', `translate(${-textWidth(caption, 9.5) / 2 - 11} ${r + 7.75})`);
+          drawMemberMark(badge, member, 6.2);
+          g.appendChild(badge);
+        }
+        g.appendChild(labelPill(caption, r * 2, 9.5, true));
       }
       const dist = this.player ? Math.round(Math.hypot(peer.pos.x - this.player.x, peer.pos.z - this.player.z)) : null;
       const bits = [peerLabel(peer, this.peers), relTime(peer.at || peer.pos.ts, now) || '刚刚'];
@@ -2600,10 +2602,8 @@ export class MapView {
       if (showMine) who.unshift((this.selfBadge || '') + '你');
       const ownerTip = item.ownersText ? `（${who.join(' + ')} 参与）` : '';
       // 先按实际可见的子目标过滤，再用房间队号标人。与 #任务编号分开，地图和雷达共用。
-      const marks = visiblePeers.map(id => this.memberBadges?.get(id));
-      if (showMine && this.selfBadge) marks.push(this.selfBadge);
-      const prefix = marks.filter(Boolean).sort().join('') || (!showMine ? '队友' : '');
-      const taskLabel = prefix && item.label ? prefix + ' ' + item.label : item.label;
+      const owners = (this.mapMembers || []).filter(m => m.mine ? showMine : visiblePeers.includes(m.id));
+      const taskLabel = !owners.length && !showMine ? '队友 ' + item.label : item.label;
       for (const rawZone of showZones || item === this.questPreview ? item.zones || [] : []) {
         const z=this.scene ? aligned(this.detail.id,rawZone,this.atlasPreview) : rawZone;
         const offFloor = offLayer(z);
@@ -2672,7 +2672,7 @@ export class MapView {
         });
         markFrag.appendChild(box);
         // 任务名称：先收集，循环完按距离去重再画（同一任务多个刷点挤在一起时只标最下面那个）
-        if (showNames && item.label) namePts.push({ x: sc.x, y: sc.y, label: taskLabel, offFloor, pin: zonePin, optional: z.optional });
+        if (showNames && item.label) namePts.push({ x: sc.x, y: sc.y, label: taskLabel, owners, offFloor, pin: zonePin, optional: z.optional });
       }
       for (const sp of showSpots || item === this.questPreview ? item.spots || [] : []) {
         const pos = this.scene ? aligned(this.detail.id,sp,this.atlasPreview) : sp;
@@ -2708,7 +2708,7 @@ export class MapView {
           if (this.onQuestClick) this.onQuestClick(item, sp);
         });
         markFrag.appendChild(c);
-        if (showNames && item.label) namePts.push({ x: s.x, y: s.y, label: taskLabel, offFloor, pin: spotPin, optional: sp.optional });
+        if (showNames && item.label) namePts.push({ x: s.x, y: s.y, label: taskLabel, owners, offFloor, pin: spotPin, optional: sp.optional });
       }
     }
     // ---- 任务名称（用户 2026-11-26）----
@@ -2723,12 +2723,16 @@ export class MapView {
         picked.push(p);
       }
       for (const p of picked) {
+        const radius = this.mini ? 5.5 : 7;
+        const step = radius * 2 + 3;
+        const marksWidth = p.owners.length * step;
         const t = document.createElementNS(ns(), 'text');
-        t.setAttribute('x', String(p.x));
-        t.setAttribute('y', String(p.y + (this.mini ? 11 : 16)));   // 图标正下方
+        const group = marksWidth ? document.createElementNS(NS, 'g') : t;
+        group.setAttribute('class', 'quest-name');
+        group.setAttribute('pointer-events', 'none');
+        if (p.offFloor) group.setAttribute('opacity', '0.35');
+        t.setAttribute('x', String(p.x + marksWidth / 2));
         t.setAttribute('text-anchor', 'middle');
-        t.setAttribute('class', 'quest-name');
-        if (p.offFloor) t.setAttribute('opacity', '0.35');
         t.setAttribute('font-size', this.mini ? '9' : '11.5');
         t.setAttribute('fill', p.optional ? '#e0c5ff' : '#fde68a');
         // 描边 + paint-order：文字压在任务图标或深色地图上都看得清
@@ -2736,17 +2740,29 @@ export class MapView {
         t.setAttribute('stroke-width', this.mini ? '2' : '2.6');
         t.setAttribute('stroke-linejoin', 'round');
         t.setAttribute('paint-order', 'stroke');
-        t.setAttribute('pointer-events', 'none');   // 不吃鼠标，地图照常拖
         // item.label 是「任务名 · 商人名」，这里只写任务名（商人名留在 tooltip 里）
         const label = String(p.label).split(' · ')[0];
         t.textContent = label.length > 14 ? label.slice(0, 13) + '…' : label;
         if (p.optional) t.textContent = '◇ ' + t.textContent;
-        const labelW = textWidth(t.textContent, 12) + 10;
-        if (!this.labelGrid || this.labelGrid.reserve(p.x, p.y + 12, labelW, 18, false, p.pin)) markFrag.appendChild(t);
-        else if (p.optional && this.labelGrid.reserve(p.x, p.y - 17, labelW, 18, false, p.pin)) {
-          t.setAttribute('y', String(p.y - 13));
-          markFrag.appendChild(t);
+        const textW = textWidth(t.textContent, this.mini ? 9 : 12);
+        const labelW = textW + marksWidth + 10;
+        let y = p.y + (this.mini ? 8 : 12);
+        if (this.labelGrid && !this.labelGrid.reserve(p.x, y, labelW, 18, false, p.pin)) {
+          y = p.y - 17;
+          if (!p.optional || !this.labelGrid.reserve(p.x, y, labelW, 18, false, p.pin)) continue;
         }
+        t.setAttribute('y', String(y + (this.mini ? 3 : 4)));
+        if (marksWidth) {
+          p.owners.forEach((member, index) => {
+            const badge = document.createElementNS(NS, 'g');
+            badge.setAttribute('class', 'quest-member-mark');
+            badge.setAttribute('transform', `translate(${p.x - (textW + marksWidth) / 2 + radius + index * step} ${y})`);
+            drawMemberMark(badge, member, radius);
+            group.appendChild(badge);
+          });
+          group.appendChild(t);
+        }
+        markFrag.appendChild(group);
       }
     }
     this.questLayer.appendChild(frag);
@@ -2996,7 +3012,7 @@ export class MapView {
     if (m.group === 'loose' || isLabelGroup(m.group) || m.group.startsWith('spawn')) return false;
     const always = ['extract_pmc', 'extract_scav', 'extract_shared', 'transit'];
     if (always.includes(m.group) || isBossGroup(m.group)) return true;
-    if (m.passType || m.group === 'btrStop') return true;
+    if (m.passType || m.group === 'btrStop' || m.group === 'wikiKey') return true;
     // 物资/锁/开关/危险/武器等：放大到参考缩放的 0.6 倍后显示标签，避免密集区域重叠
     const ref = this.refScale || this.view.scale;
     return this.view.scale >= ref * 0.6;
@@ -3283,6 +3299,7 @@ export class MapView {
         return this.#worldToScreen(pos.x, pos.y, p.y);
       });
     }
+    const keyIcons = [], nearbyLabels = [];
     let questsRendered = false;
     for (const m of markers) {
       const focusedKey = m === this.libraryKey || (clean && sameMarker(m,focus));
@@ -3318,13 +3335,19 @@ export class MapView {
       const iconSize = this.mini ? radarIconSize(m.group, uiScale * gScale)
         : baseline * dampedMarkerZoom(this.view.scale / (ref * DEFAULT_ZOOM_FACTOR), MAP_MARKER_ZOOM.icon) * gScale *
           (m.tactical?.kind === 'tree' ? .72 : 1);
+      // 海关 17 号仓：项目、财务文件离 110 钥匙只有两三米。先留各自的真实位置，再为名字找空位。
+      const normal = grid && !this.mini && !this.scene && !m.offFloor && !pin;
+      const keyIcon = normal && m.group === 'wikiKey';
+      const nearKey = normal && (m.passType || m.group === 'passReference') &&
+        keyIcons.find(k => Math.abs(k.x - s.x) < k.width && Math.abs(k.y - s.y) < k.height);
       if (grid && !focusedKey && !isLabelGroup(m.group)) {
         // Keep every exit and any specifically selected key. Thin secondary icons only
         // in overview, so adjacent points can be inspected individually at close zoom.
         const required = !!m.tactical || mapPriority(m) <= 1 || this.view.scale >= ref * 2.5 ||
           (m.group === 'wikiKey' && this.keyFilter?.size) || (m.group === 'wikiDoll' && this.dollCategories?.size);
         const side = icon ? iconSize + 2 : 12;
-        if (!grid.reserve(s.x, s.y, side, side, required, pin) && !m.group.startsWith('extract_')) continue;
+        const touchesKey = nearKey && Math.max(Math.abs(nearKey.x - s.x), Math.abs(nearKey.y - s.y)) < (nearKey.side + side) / 2;
+        if (!grid.reserve(s.x, s.y, side, side, required || touchesKey, pin) && !m.group.startsWith('extract_')) continue;
       }
       const el = document.createElementNS('http://www.w3.org/2000/svg', 'g');
       el.setAttribute('transform', `translate(${s.x} ${s.y})`);
@@ -3381,11 +3404,18 @@ export class MapView {
       const isExtract = m.group.startsWith('extract_') || m.group === 'transit';
       const secondary = m.group === 'wikiDoll' || m.group === 'loose' || m.group.startsWith('loot:');
       if (overview && (secondary || m.tactical?.kind === 'tree') && !pin) label = null;
-      if (grid && label && icon && !forcedExtractLabel) {
+      // 不会绘制的字不能占避让网格，否则连后画的文件图标也会消失。
+      if (grid && icon && !isExtract && !pin && fs < 9) label = null;
+      if (keyIcon && icon) keyIcons.push({ x:s.x, y:s.y, side:iconSize + 2,
+        width:iconSize + textWidth(m.shortLabel || m.label, fs), height:iconSize + fs * 2 });
+      if (label && icon && (keyIcon || nearKey)) {
+        nearbyLabels.push({ el, s, label, iconSize, fs, direction:nearKey ? Math.sign(s.x - nearKey.x) : 0 });
+        label = null;
+      } else if (grid && label && icon && !forcedExtractLabel) {
         const width = textWidth(label, fs) + (isExtract ? 8 : 14);
         const height = fs + (isExtract ? 4 : 6);
         const fits = grid.reserve(s.x, s.y + iconSize / 2 + 1 + height / 2, width, height, m.group === 'transit', pin);
-        if (!fits || (!isExtract && !pin && fs < 9)) label = null;
+        if (!fits) label = null;
       }
       if (icon) {
         const img = document.createElementNS(ns(), 'image');
@@ -3519,6 +3549,7 @@ export class MapView {
       this.markerEls.push(el);
       m._el = el;
     }
+    for (const item of nearbyLabels) placeKeyOrDocumentLabel(grid, item);
     if (!questsRendered) this.#renderQuests(areas,clean,focus);
     this.scene?.zones(areas);
     const old = this.overlaySvg.querySelectorAll('.map-marker, .boss-area, .tactical-segment');
@@ -4442,7 +4473,7 @@ export class MapView {
     const bossSpawns = detail.bosses?.length || detail.wikiBossRanges?.length ? resolveBossSpawns(detail) : [];
     const bossGuides = new Set(bossSpawns.map(spawn => spawn.guide).filter(Boolean));
     for (const g of detail.wikiGuides || []) {
-      if (bossGuides.has(g)) continue;
+      if (bossGuides.has(g) || g.hiddenModes?.includes(this.raidContext?.mode)) continue;
       const group = g.kind === 'task' ? 'wikiTask' : ['cultist', 'sniperScav'].includes(g.kind) ? g.kind : 'wikiOther';
       const q = g.position;
       const name = globalThis.AquaDisplayNames.locationName(detail.id, g.name, this.communityNames);
@@ -4662,21 +4693,23 @@ export class MapView {
     const questItems = [
       { id: 'quest:zone', label: '任务区域' + (this.questPreview?.zones.length ? ' · 临时定位' : ''), count: questZones, swatch: 'zone', color: '#f59e0b' },
       { id: 'quest:spot', label: '任务物品刷新点' + (this.questPreview?.spots.length ? ' · 临时定位' : ''), count: questSpots, swatch: 'spot', color: '#f59e0b' },
-      { id: 'quest:mine', label: (this.selfBadge || '') + '我参与的任务', swatch: 'zone', color: this.memberColor || SELF_MEMBER_COLOR,
+      { id: 'quest:mine', label: '我参与的任务', swatch: this.selfBadge ? 'peer' : 'zone',
+        initial: this.selfBadge && carryMarkText(this.selfBadge), color: this.memberColor || SELF_MEMBER_COLOR,
         count: new Set(drawn.filter(it => this.#myQuestVisible(it)).map(it => it.id)).size },
     ];
     // 队友勾选的任务：每人一项「XX勾选的任务」（同一个任务两人都勾了只画一次，计数按任务数）。
     // 计数只算**真的会画出来**的那些（关掉他那项以后，只被他勾的任务不画了，计数就要跟着掉）
     for (const [pid] of this.questPeers || []) {
       const peer = (this.peers || []).find((p) => p && p.id === pid) || null;
-      const name = peer ? (this.memberBadges?.get(pid) || '') + peerLegendLabel(peer, this.peers) : pid;
+      const name = peer ? peerLegendLabel(peer, this.peers) : pid;
+      const mark = this.memberBadges?.get(pid);
       const count = this.#off('quest:peer:' + pid) ? 0 :
         new Set(drawn.filter(it => it.peers?.includes(pid)).map(it => it.id)).size;
       questItems.push({
         id: `quest:peer:${pid}`,
         label: `${name}勾选的任务`,
         count,
-        swatch: 'zone',
+        swatch: mark ? 'peer' : 'zone', initial: mark && carryMarkText(mark),
         color: effectiveMemberColor(peer || { id: pid }),
       });
     }
@@ -5062,19 +5095,6 @@ export function polylineHitDistance(points, x, y, closed = false) {
   return best;
 }
 
-/** 点是否在多边形内（射线法；椭圆/矩形的"内部也算命中"用） */
-export function pointInPolygon(points, x, y) {
-  let inside = false;
-  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
-    const xi = points[i].x;
-    const yi = points[i].y;
-    const xj = points[j].x;
-    const yj = points[j].y;
-    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
-
 /**
  * `meters` 米的世界距离在 scale=1 时对应多少屏幕像素（用于"半径 N 米铺满视口"的换算）。
  * 必须用屏幕距离（hypot）而不是单看 x/y 分量：像工厂这种 coordinateRotation=90° 的地图，
@@ -5146,6 +5166,23 @@ function textWidth(text, fs) {
   let w = 0;
   for (const ch of String(text)) w += ch.charCodeAt(0) > 255 ? fs : fs * 0.55;
   return Math.max(fs, w);
+}
+
+function placeKeyOrDocumentLabel(grid, { el, s, label, iconSize, fs, direction }) {
+  const width = textWidth(label, fs) + 14, height = fs + 6;
+  const dx = (iconSize + width) / 2 + 2, dy = (iconSize + height) / 2 + 2;
+  const options = [[0, dy], [0, -dy], [0, dy + fs / 2], [0, -dy - fs / 2]];
+  if (direction) {
+    options.unshift([direction * dx, 0]);
+    options.push([direction * dx, dy], [direction * dx, -dy], [-direction * dx, 0]);
+  } else options.push([dx, 0], [-dx, 0]);
+  for (const [x, y] of options) {
+    if (!grid.reserve(s.x + x, s.y + y, width, height)) continue;
+    const pill = labelPill(label, iconSize, fs);
+    pill.setAttribute('transform', `translate(${x} ${y - dy + 1})`);
+    el.appendChild(pill);
+    break;
+  }
 }
 
 /** 图标下方的中文名标签（深色药丸） */

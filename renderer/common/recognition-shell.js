@@ -3,7 +3,7 @@ export const RECOGNITION_TABS = Object.freeze({
     guide: ['混合收集任务、剧情、技能、商人、仓库和藏身处。按游戏截图键或导入截图。', '按界面文字分组，无法判断的截图会跳过。请逐组核对，仓库确认后全量覆盖。'] },
   task: { label: '任务', panel: 'qs-capture-panel', queue: 'task', undo: true, apply: '确认同步',
     guide: ['打开角色 → 任务，露出完整任务名。按游戏截图键或导入截图。', '长列表可分次截图。角色页只识别进行中的任务，核对后同步任务线。'],
-    operationGuide: '打开商人 → 任务。日常、周常请接取后逐个选中，保留倒计时和目标。',
+    operationGuide: '日常、周常可在角色 → 任务 → 行动任务逐个展开，或在商人 → 任务逐个选中。请截全任务名、倒计时、目标和奖励标题。',
     traderGuide: ['打开商人 → 任务，选中要同步的任务，截全左侧列表和右侧目标进度。', '棕色进行中，蓝色完成，纯黑失败，暗红带锁跳过，白色看右上角。核对后只补记更高的进度。'] },
   story: { label: '剧情进度', panel: 'qs-capture-panel', queue: 'task', undo: true, apply: '确认补记',
     guide: ['打开角色 → 任务 → 剧情，让章节与目标同屏。按游戏截图键或导入截图。', '可连续截取不同章节。仅截未完成目标时可反推前置步骤，核对后补记。'] },
@@ -24,7 +24,10 @@ export function recognitionState({ stage, pending, capturing }) {
 
 export function leaveGuard(state, intent, { busy, switching, files = 0 } = {}) {
   if (busy || switching) return 'block';
-  if (intent !== 'close' && ['review', 'applied'].includes(state)) return 'block';
+  if (intent === 'clear') return state === 'applied' ? 'allow' : 'block';
+  // 完成后可主动切换，后台作业仍不能抢走尚可撤销的结果。
+  if (state === 'applied' && intent === 'background') return 'block';
+  if (state === 'review' && intent !== 'close') return 'block';
   if (state === 'collecting' && files) return intent === 'background' ? 'block' : 'confirm';
   return 'allow';
 }
@@ -44,7 +47,7 @@ export function footerActions(tab, state, { busy, files, canApply = true, canLoc
     case 'review':
       if (tab === 'story' && !count) return [close];
       return [button('close', '取消'), button('apply', meta.apply + (tab === 'story' ? ' ' + count + ' 步' : ''), !canApply && !(tab === 'auto' && canLocate))];
-    case 'applied': return meta.undo ? [button('undo', '撤销'), button('close', '完成')] : [close];
+    case 'applied': return [...(meta.undo ? [button('undo', '撤销')] : []), button('clear', '清空结果'), button('close', '完成')];
     default: throw new Error('未知截图识别状态');
   }
 }
@@ -86,7 +89,7 @@ export function mountRecognitionShell(dialog, jobs, wireStatus, onReview, dispat
     if (previousGuide !== lines || previousOperations !== options.showOperations) {
       previousOperations = options.showOperations;
       previousGuide = lines;
-      guide.textContent = (lines === meta.traderGuide && options.showOperations ? [meta.operationGuide, lines[1]] : lines).join('\n');
+      guide.textContent = (meta.operationGuide && options.showOperations ? [lines[0], meta.operationGuide] : lines).join('\n');
       for (const panel of dialog.querySelectorAll('[role=tabpanel]')) panel.hidden = panel.id !== meta.panel;
       dialog.querySelector('#' + meta.panel).setAttribute('aria-labelledby', 'qs-tab-' + tab);
     }
@@ -101,6 +104,7 @@ export function mountRecognitionShell(dialog, jobs, wireStatus, onReview, dispat
       button.type = 'button';
       button.dataset.action = id;
       if (id === 'import') button.className = 'qs-import';
+      if (id === 'clear') button.title = '保留已同步的数据和截图原件，在当前页开始新一批收集';
       button.textContent = label;
       button.disabled = disabled;
       return button;

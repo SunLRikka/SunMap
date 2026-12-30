@@ -536,15 +536,17 @@ function makePeer(url) {
       select(route, '我');
       route.hidePopover();
       const status = $('#route-status').textContent;
+      const routeMark = $('#route-status .route-member-mark');
+      const markedPeer = routeMark?.getAttribute('data-member') === ${JSON.stringify(PEER_PID)} && !!routeMark.querySelector('circle');
       const badge = [...route.children].find(l => l.textContent === ${JSON.stringify(PEER_NICK)})?.dataset.member;
       const safe = $('#route-complete').hidden && picker.textContent.trim() === '1 ▾'
         && $('#qcarry-member').textContent.includes(${JSON.stringify(PEER_NICK)});
       $('#route-clear').click();
       const season = window.__view.getLegend().find(g => g.id === 'g-season');
-      return { chosen, enabled, status, safe, badge, season:!!season || window.__view.markerCache.some(m=>m.group.startsWith("season:")) };
+      return { chosen, enabled, status, safe, badge, markedPeer, season:!!season || window.__view.markerCache.some(m=>m.group.startsWith("season:")) };
     })()`);
     check('队友已接下个人状态按钮变灰、禁用并可恢复', squad?.chosen && squad?.enabled, JSON.stringify(squad));
-    check('指定队友的顺路路线标注房间队号并禁止代完成', squad?.safe && squad.badge && squad.status.includes(squad.badge), squad?.status);
+    check('指定队友的顺路路线标注圆形队号并禁止代完成', squad?.safe && squad.badge && squad.markedPeer, squad?.status);
     check('已结束的第二赛季不再显示图例和旧点位', squad?.season === false, squad?.season);
     const carry = await ev(`(async () => {
       const $ = sel => document.querySelector(sel);
@@ -571,14 +573,15 @@ function makePeer(url) {
       const before = keys();
       const mine = [...menu.children].find(l => l.textContent === '我')?.dataset.member;
       const owners = [...document.querySelectorAll('#qcarry-body .qcarry-chip')].find(c => c.dataset.tasks?.includes(task.name))
-        ?.querySelector('.carry-needed')?.textContent;
+        ?.querySelector('.carry-needed .carry-members:not(.carry-held)')?.textContent;
       const include = find().querySelector('.quest-task-skip');
       if (include.checked) include.click();
       const after = keys();
       include.click();
       return {both, before, after, restored: keys(), mine, owners};
     })()`);
-    check('仅看自己时钥匙只标本人队号', carry?.mine && carry.mine !== squad?.badge && carry.owners === '需' + carry.mine, JSON.stringify(carry));
+    check('仅看自己时钥匙只标本人队号', carry?.mine && carry.mine !== squad?.badge &&
+      carry.owners === carry.mine.normalize('NFKC').replace(/^\[(\d+)\]$/, '$1'), JSON.stringify(carry));
     check('本图要带切换多人和本人，本局退出后去除钥匙并可恢复',
       carry?.both && carry.before > 0 && !carry.after && carry.restored === carry.before, JSON.stringify(carry));
     const chemical = await ev("window.__quest.dump.tasks.find(t=>t.name==='化学实验')?.id");
@@ -597,7 +600,9 @@ function makePeer(url) {
       };
       const send = assist();
       if (!send) return null;
-      send.click();
+      const tile = hose().querySelector('.qcarry-chip');
+      if (!tile.getAttribute('aria-description').includes('中键代带')) return null;
+      tile.dispatchEvent(new MouseEvent('auxclick',{button:1,bubbles:true,cancelable:true}));
       await new Promise(resolve=>setTimeout(resolve,400));
       const undo=assist();
       const yes = hose()?.dataset.carried === 'true' && undo?.parentElement.textContent.includes('我 代带');
@@ -605,7 +610,7 @@ function makePeer(url) {
       undo?.click();
       return {yes, cleared:hose()?.dataset.carried === 'false', record};
     })()`);
-    check('为队友代带化学实验波纹软管并撤销', assisted?.yes && assisted.cleared &&
+    check('中键为队友代带化学实验波纹软管并从右键详情撤销', assisted?.yes && assisted.cleared &&
       assisted.record?.startsWith('i:help|' + PEER_PID + '|' + chemical + '|'), JSON.stringify(assisted));
     await sleep(450);
     const frames = peer.questFrames().slice(startFrame);

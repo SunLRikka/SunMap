@@ -226,6 +226,82 @@ test('同图代带按接收人、任务和物品隔离，重连和迟加入回�
   assert.equal(ctx(),null);
 });
 
+test('中键代带与进图核对按同一顺序扣除队友自带和其他人代带，再按只撤本人的记录', async () => {
+  const { carryHelpContext, carryHelp, carryAssistToggle, carryAssistChoices, setCarriedCount } =
+    await import('../renderer/common/quest-carry-view.js');
+  const item = { id:'hose', name:'软管', count:6, taskCounts:new Map([['a',3],['b',3]]) };
+  const mine = new Set(['i:hose|1']);
+  const room = { status:'online', caps:['quest-plan','quest-assist'], self:{id:'helper'}, peers:[
+    { id:'mate', plan:{map:'m', carried:['i:hose|1']} },
+    { id:'other', plan:{map:'m', carried:['i:help|mate|a|hose|0|1']} },
+  ] };
+  const ctx = () => carryHelpContext(room, 'm', mine, true, id => id);
+  const member = { id:'peer:mate', peerId:'mate', name:'队友', bring:{items:[item]} };
+  const help = () => carryHelp(item, member.id, ctx());
+  const edits = carryAssistToggle(help(), 1);
+  assert.deepEqual(edits.map(e => e.count), [1,3]);
+  assert.deepEqual(carryAssistChoices([member], ctx()).map(({member,item,localOnly,...e}) => e), edits);
+  assert.deepEqual(carryAssistToggle(help(), 5), []);
+  for (const edit of edits) setCarriedCount(mine, edit.key, edit.count);
+  assert.equal(help().assigned, 5);
+  for (const edit of carryAssistToggle(help(), 1)) setCarriedCount(mine, edit.key, edit.count);
+  assert.deepEqual([...mine], ['i:hose|1']);
+  assert.equal(help().assigned, 1);
+  room.status = 'offline';
+  assert.deepEqual(carryAssistToggle(help(), 1), []);
+  assert.deepEqual(carryAssistToggle(null, 0), []);
+});
+
+test('队友消耗品中键一次提交整格，满额时不部分写入，右键不会触发代带', async t => {
+  const view = await import('../renderer/common/quest-carry-view.js');
+  const { carryTile } = await import('../renderer/common/carry-grid.js');
+  const js = require('node:fs').readFileSync(require.resolve('../renderer/map.js'),'utf8');
+  const node = () => ({ childNodes:[], dataset:{}, classList:{toggle(){}}, addEventListener(){},
+    append(...items){this.childNodes.push(...items);}, prepend(...items){this.childNodes.unshift(...items);},
+    setAttribute(k,v){this[k]=v;} });
+  global.document = {createElement:node};
+  t.after(() => {delete global.document;});
+  const room = {status:'online', caps:['quest-plan','quest-assist'], self:{id:'me'}, peers:[{id:'mate'}]};
+  const item = {id:'hose', ids:['hose'], names:['软管'], taskCounts:new Map([['a',1],['b',1]])};
+  const quest = {tasksById:new Map(), carried:new Set()};
+  let published = 0, rendered = 0;
+  const notes = [];
+  const control = require('node:vm').runInNewContext(
+    js.slice(js.indexOf('function carryControl('), js.indexOf('function personalCarryNote(')) + '\ncarryControl',
+    {...view, carryTile, document, quest, searchKeys:new Set(), peerNameOf:id=>id, carryHint(){},
+      jumpCarryTask(){}, traderPortrait(){}, storyToast:s=>notes.push(s), showQuestNotice:s=>notes.push(s),
+      publishQuestPlan(){published++;}, renderQuestCarry(){rendered++;} });
+  const tile = () => {
+    const ctx = view.carryHelpContext(room,'m',quest.carried,true,id=>id);
+    const help = view.carryHelp(item,'peer:mate',ctx);
+    return control(item,'i:hose','m',new Map(),'peer:mate',2,help).childNodes.find(n=>n.className==='qcarry-chip');
+  };
+  const press = button => ({button, preventDefault(){this.prevented=true;}, stopPropagation(){this.stopped=true;}});
+  const first = tile();
+  assert.match(first['aria-description'],/中键代带/);
+  const middle = press(1);
+  first.onmousedown(middle);
+  assert.ok(middle.prevented);
+  first.onauxclick(press(2));
+  assert.equal(published,0);
+  first.onauxclick(middle);
+  assert.ok(middle.stopped);
+  assert.deepEqual([...quest.carried],['i:help|mate|a|hose|0|1','i:help|mate|b|hose|0|1']);
+  const undo = tile();
+  assert.match(undo['aria-description'],/中键撤销代带/);
+  undo.onauxclick(press(1));
+  assert.equal(quest.carried.size,0);
+  quest.carried = new Set(Array.from({length:95},(_,i)=>'i:other'+i+'|1'));
+  tile().onauxclick(press(1));
+  assert.equal(quest.carried.size,95);
+  assert.match(notes.pop(),/已满/);
+  room.status = 'offline';
+  tile().onauxclick(press(1));
+  assert.match(notes.pop(),/共享设置/);
+  assert.equal(published,2);
+  assert.equal(rendered,2);
+});
+
 test('本机跳过队友目标保留兄弟目标和原始编号，不吞本人同目标，撤销不改队友快照', async () => {
   const {peerObjectiveMask, routeOwners} = await import('../renderer/common/quest-members.js');
   const {questObjectiveModel} = await import('../renderer/common/phase6-map-ui.js');

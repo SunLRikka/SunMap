@@ -445,7 +445,7 @@ test('地图下拉：每张地图后面跟"已勾选任务数"', async () => {
 test('地图下拉的渲染：名字后面拼数量、只在勾选变化时重建', () => {
   const js = fs.readFileSync(path.join(ROOT, 'renderer', 'map.js'), 'utf-8');
   assert.match(js, /function renderMapSelect\(/, '没有 renderMapSelect');
-  assert.match(js, /const tail = n \? `（\$\{n\}）` : ''/, '数量没有拼在地图名后面');
+  assert.match(js, /const tail = row\?\.unique \? '（' \+ countLabel\(row\) \+ '）' : ''/, '地图名后需按本人和队友显示已接数');
   assert.match(js, /if \(sel\.dataset\.sig === html\) return/, '内容没变也重建会把展开的下拉框关掉');
   // 勾选/筛选变化后要跟着刷新。锚点别用 `const drawn = syncQuestLayer();`：
   // refreshQuests 现在分了 listOnly 分支，那行已经不在函数开头了（见下面的断言）

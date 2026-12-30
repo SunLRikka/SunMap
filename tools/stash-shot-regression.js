@@ -106,6 +106,7 @@ function generateIconIndex() {
     for (const item of candidates) items.set(item.id, item);
   }
   for (const item of require('../src/stash-shot-icons').singleGlyphItems(byText)) items.set(item.id, item);
+  for (const item of require('../src/stash-shot-icons').backpackIconItems(byText)) items.set(item.id, item);
   const lists = [...items].sort(([a], [b]) => a.localeCompare(b)).map(([id, item]) => {
     const files = shape => [item[shape], `${id}_${shape}.webp`, `${id}-${shape}.webp`]
       .filter(name => typeof name === 'string' && /^[\w-]+\.webp$/i.test(name));

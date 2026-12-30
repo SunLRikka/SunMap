@@ -11,6 +11,7 @@ import { questLocationGroups, questsFingerprint, tasksForMode } from './common/q
 import { checkedOf, progressOf, suppressedObjectives } from './common/quest-progress.js';
 import { blockedQuestObjectives } from './common/quest-item-dependencies.mjs';
 import { peerObjectiveMask } from './common/quest-members.js';
+import { renderRouteMarks } from './common/map-member-marks.js';
 import { pruneRoomToOnline } from './common/room.js';
 import { createScaleStore } from './common/map-scale-store.js';
 import { isRoutePoint } from './common/route-planner-contract.js';
@@ -50,7 +51,8 @@ function updateTelemetry() {
   const target = navNext || nearest;
   const vertical = navNext?.vertical > 0 ? '↑' : navNext?.vertical < 0 ? '↓' : '';
   // 有顺路任务时距离指向下一站，不能让玩家误以为这是到撤离点的距离。
-  const destination = navNext ? (navNext.exit ? '撤离 ' : '下一站 ') + compactRouteLabel(navNext.point.label || '路线点', 14)
+  const brief = navNext && compactRouteLabel(navNext.point.label || '路线点', 14);
+  const destination = navNext ? (navNext.exit ? '撤离 ' : '下一站 ') + brief
     : compactRouteLabel(nearest?.label, 14);
   const leg = navNext && activeRadarPath(navState, radarPath);
   const guide = leg?.guide;
@@ -60,7 +62,9 @@ function updateTelemetry() {
   const floors = floorTravel(detail, navState.position, navNext || { point: nearest }).replace(/^当前(.+) → 目标/, '$1→');
   const first = [target && Math.round(meters) + 'm', vertical + (guide?.label || floors), destination].filter(Boolean).join(' · ');
   const second = [place && '当前 ' + compactRouteLabel(place, 10), travelText(speed, meters, null, true)].filter(Boolean).join(' · ');
-  document.getElementById('mini-nav-info').textContent = first;
+  const info = document.getElementById('mini-nav-info');
+  info.textContent = first;
+  if (view.mapMembers?.length && navNext && !navNext.exit) renderRouteMarks(info, view.mapMembers, brief);
   document.getElementById('mini-nav-stats').textContent = second;
   navCaption.title = [target?.point?.label || nearest?.label, first, second].filter(Boolean).join(' · ');
 }
@@ -526,7 +530,6 @@ async function applyState(s, superseded) {
   // 它和「定位与显示」里的「自动切换地图图层」重复）。
   view.setFloor('auto');
   updateRaidClock(s, view);
-  syncRadarRoute(s);
   void maybeSyncQuests(detail.id);
   // 房间成员：雷达上也画队友（离得近的时候比主窗口更有用）
   const myId = room && room.self ? room.self.id : null;
@@ -534,6 +537,7 @@ async function applyState(s, superseded) {
     ? room.annos[detail.id].filter((a) => a && a.owner !== myId)
     : [];
   view.setPeers(room?.peers?.filter(peer => peer.id !== myId), { memberColor: s.config?.memberColor, raidExtracts: s.raidExtracts, selfId: myId, selfMark: room?.self?.memberMark });
+  syncRadarRoute(s);
 
   view.setPeerAnnos(filterAnnosForMini('all', [], peerAnnos).peers);
   loadMyAnnotations(detail.id, s.annosAt);

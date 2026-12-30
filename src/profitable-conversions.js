@@ -1,9 +1,10 @@
 'use strict';
 
-const { blockedOnFlea, fleaQuote, fleaListingFee } = require('../renderer/common/flea-market');
+const { blockedOnFlea, hasFleaQuote, fleaQuote, fleaDiscount, fleaListingFee } = require('../renderer/common/flea-market');
 const { fleaAccess } = require('./item-demand');
 const { isMode, recipeMode } = require('./game-mode');
 const { formatTraderLevel } = require('../renderer/common/trader-level');
+const { bestTraderOffer } = require('../renderer/common/trader-payout');
 const { missingUnlocks, hasKnownTaskUnlock } = require('../renderer/common/player-state');
 
 const MIN_GAIN = 5000;
@@ -12,22 +13,23 @@ const positiveInt = value => Number.isSafeInteger(value) && value > 0;
 const validId = value => typeof value === 'string' && value.length > 0;
 
 // 低等级时也要计入材料解锁后可卖的价值，否则会把暂时只能卖商人的差额误报成利润。
-function netSale(item, mode, count, intelligenceLevel, pmcLevel, input) {
+function netSale(item, mode, count, discount, status, traders, input) {
   const record = item?.p?.[mode];
   if (!record) return null;
-  const vendor = (Array.isArray(record.sell) ? record.sell : []).reduce((best, row) =>
-    positiveInt(row?.p) ? Math.max(best, row.p) : best, 0) * count;
-  if (blockedOnFlea(item)) return positiveInt(vendor) ? vendor : null;
-  const { offers, referenceSell } = fleaQuote(record);
+  const vendor = (bestTraderOffer(record, status, mode, traders)?.p || 0) * count;
+  const fallback = positiveInt(vendor) ? vendor : null;
+  if (blockedOnFlea(item) || !hasFleaQuote(record) || mode === 'pvps') return fallback;
+  const pmcLevel = status?.pmcLevel;
+  const { referenceSell } = fleaQuote(record);
   const level = fleaAccess(item, pmcLevel, false, mode).list;
-  if (offers === 0 || !positiveInt(referenceSell) || (level && !positiveInt(pmcLevel))) return null;
-  if (!input && level && pmcLevel < level) return null;
+  if (!positiveInt(referenceSell) || (level && !positiveInt(pmcLevel))) return null;
+  if (!input && (!positiveInt(record.last) || (level && pmcLevel < level))) return fallback;
   // 产物按当前能成交的较低价估算，不把历史高价当作可兑现收入。
-  const price = !input && positiveInt(record.last) ? Math.min(record.last, referenceSell) : referenceSell;
-  const fee = fleaListingFee(record.base, price, count, intelligenceLevel);
+  const price = input ? referenceSell : Math.min(record.last, referenceSell);
+  const fee = fleaListingFee(record.base, price, count, discount.level, discount.extra);
   if (fee === null) return null;
   const net = price * count - fee;
-  const total = input ? Math.max(net, vendor) : net;
+  const total = Math.max(net, vendor);
   return positiveInt(total) ? total : null;
 }
 
@@ -74,7 +76,7 @@ function buildConversionIndex({ barters = [], crafts = [], hideout } = {}) {
  * F3 uses one occupied item footprint as a normalized reference when count is
  * null. Backpack rows pass confirmed counts and only credit whole batches.
  */
-function bestConversionHint({ index, itemsById, itemId, mode, context, count = null, slots,
+function bestConversionHint({ index, itemsById, itemId, mode, context, traders, count = null, slots,
   nameTrader = () => '', nameStation = () => '', enabled = true } = {}) {
   if (enabled === false || !isMode(mode) || !context || !positiveInt(slots)) return null;
   if (count !== null && !positiveInt(count)) return null;
@@ -84,8 +86,9 @@ function bestConversionHint({ index, itemsById, itemId, mode, context, count = n
   if (!item) return null;
   const levels = context.hideoutLevels || {};
   const intelligenceLevel = levels['intelligence-center'] ?? levels['5d484fdf654e7600691aadf8'] ?? 0;
+  const discount = fleaDiscount(intelligenceLevel, context.playerStatus?.skills?.HideoutManagement?.level);
   const pmcLevel = context.playerStatus?.pmcLevel;
-  const sell = (entry, units) => netSale(entry, mode, units, intelligenceLevel, pmcLevel, entry === item);
+  const sell = (entry, units) => netSale(entry, mode, units, discount, context.playerStatus, traders, entry === item);
   let best = null;
   for (const { kind, recipe, hasSeason, inputs, outputs, stationKey } of candidates) {
     if (recipe.mode !== recipeMode(mode, hasSeason) || outputs.has(itemId)) continue;
@@ -103,10 +106,10 @@ function bestConversionHint({ index, itemsById, itemId, mode, context, count = n
       const material = itemsById.get(id);
       const noFlea = blockedOnFlea(material);
       const listing = material?.p?.[mode];
-      const { offers, referenceBuy } = fleaQuote(listing);
+      const { referenceBuy } = fleaQuote(listing);
       const level = fleaAccess(material, pmcLevel).buy;
       // 缺少可买报价时不推配方。辅料不能按低于当前采购价的历史价格入账。
-      const price = noFlea ? sell(material, 1) : offers === 0 || (level && !(pmcLevel >= level))
+      const price = noFlea ? sell(material, 1) : !hasFleaQuote(listing) || (level && !(pmcLevel >= level))
         ? null : Math.max(referenceBuy || 0, positiveInt(listing?.last) ? listing.last : 0);
       if (!positiveInt(price)) { otherCost = NaN; break; }
       otherCost += price * units;

@@ -1,0 +1,99 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { applyQuestsOverlay } = require('../src/quests-data');
+const { orderGuideSpots } = require('../renderer/common/quest-guide-points');
+const { applyTaskWikiData } = require('../renderer/common/task-wiki-data');
+const { auditQuestSpots } = require('../tools/audit-quest-spots');
+const { guides } = require('../data/task-guides.json');
+const data = path.resolve(__dirname, '../data');
+const raw = name => structuredClone(require('../data/quests-dump.json').tasks.find(t => t.name === name));
+const src = fs.readFileSync(require.resolve('../renderer/map.js'), 'utf8');
+const part = (a,b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)));
+
+function route(task) {
+  const dump = { tasks:[task] };
+  applyQuestsOverlay(dump, data);
+  applyTaskWikiData(dump, require('../data/task-spawn-images.json'));
+  orderGuideSpots(dump.tasks, guides);
+  const spot = task.objectives.find(o => o.spots?.length).spots[0], map = spot.map;
+  const ctx = { ...require('../renderer/common/nearby-spawn'), ...require('../renderer/common/quest-filter'),
+    ...require('../renderer/common/fieldfix-contract'), ...require('../renderer/common/quest-members'),
+    ...require('../renderer/common/route-planner-contract'), ...require('../renderer/common/atlas-offset'),
+    state:{ cfg:{miniSpawnGuide:true}, questEpoch:2, detail:{id:map} }, view:{}, guideOf:id=>guides[id],
+    currentMapId:()=>map, selectedQuestTarget:null, routeFloorKey:()=>0, questLine:{done:new Set()},
+    quest:{dump, ui:{}, pickRoute:members=>members, progressMode:'pve', byMode:{pve:{}}},
+    questMembers:()=>[{id:'self',options:{checked:new Set([task.id]),hiddenObjectives:new Set()}}],
+    api:{routeNotice(text,id){ ctx.undoId = id; }} };
+  vm.runInNewContext(part('let quickBusy =', 'function markerDestination(') +
+    part('function handleRouteStop(', 'async function completeRouteObjective(') +
+    part('function remainingRouteTaskPoints(', 'function toggleTaskRoute(') +
+    part('function routePoint(', 'function startTaskRoute(') +
+    'routeActive=true; function renderTaskRoute(){ quickStops=remainingRouteTaskPoints(currentMapId()); }' +
+    'this.stops=()=>remainingRouteTaskPoints(currentMapId()).filter(p=>p.isSpawn);' +
+    'this.next=p=>{ quickStops=[p]; }; this.decisions=routeStopDecisions;',ctx);
+  return ctx;
+}
+
+test('钱包的总览不占刷点，数据重排后地板、桌面、桌下和电视仍按坐标对应编号', () => {
+  const task = raw('私人俱乐部');
+  const spots = task.objectives.find(o=>o.spots?.length).spots;
+  spots.push(spots.shift());
+  const ctx = route(task), stops = ctx.stops();
+  const html = guides[task.id].guideHtml;
+  const shots = [...html.matchAll(/刷新点#\d+[^<]+<\/p><p><img data-shot="([\w-]+)"/g)].map(m=>m[1]);
+  assert.equal(shots.length,4);
+  assert.deepEqual(Array.from(stops,p=>[p.x,p.y,p.z]),
+    [[44.59,4.44,-58.4],[46.58,5.28,-57.78],[46.78,4.46,-58.13],[50.02,5.24,-57.85]]);
+  const radar = ctx.createRadarGuide();
+  for (const [i,stop] of stops.entries()) {
+    radar.update({position:stop, detail:ctx.state.detail, points:stops, next:stop});
+    assert.equal(radar.preview(2).src,'app://data/task-shots/'+shots[i]+'.webp');
+    assert.ok(radar.preview(2).label.endsWith('点位'+(i+1)));
+  }
+});
+
+test('多点拾取拒绝跨地图、跨高度、不同物品或冲突标记，不能退回按序号猜图', () => {
+  for (const change of [(o,p)=>p.map='other',(o,p)=>p.y+=0.01,(o)=>o.item='other',(o,p)=>p.markerId='other']) {
+    const task = raw('私人俱乐部'), o = task.objectives.find(o=>o.spots?.length), point = o.spots[1];
+    change(o,point);
+    applyQuestsOverlay({tasks:[task]},data);
+    assert.ok(!point.imageUrls);
+  }
+  const task = raw('挖矿'), o = task.objectives.find(o=>o.spots?.length);
+  o.spots[0].y += 0.1;
+  assert.equal(route(task).stops().filter(p=>!p.images.length).length,1);
+});
+
+test('同坐标不同标记独立排查和撤销，旧版跳过键仍生效，普通坐标的键不变', async () => {
+  const ctx = route(raw('城市的解药'));
+  const stops = ctx.stops(), [first,a,,,b] = stops;
+  assert.equal(stops.length,10);
+  assert.deepEqual([a.x,a.y,a.z],[b.x,b.y,b.z]);
+  assert.notEqual(a.spawnKey,b.spawnKey);
+  assert.notEqual(a.imageUrl,b.imageUrl);
+  const oldKey = p=>ctx.taskSpawnKey(p.mapId,p.taskId,p.objectiveId,p);
+  assert.equal(first.spawnKey,oldKey(first));
+  ctx.next(a);
+  await ctx.routeCommand('inspect');
+  assert.ok(!ctx.stops().some(p=>p.spawnKey===a.spawnKey));
+  assert.ok(ctx.stops().some(p=>p.spawnKey===b.spawnKey));
+  await ctx.routeCommand('undo',ctx.undoId);
+  assert.equal(ctx.stops().length,10);
+  ctx.decisions.set(oldKey(a),'skip');
+  assert.equal(ctx.stops().length,8);
+});
+
+test('全库核对攻略照片与雷达，单目标错链按标题和照片交叉确认，缺图不跨图补齐', () => {
+  const { rows, all } = auditQuestSpots();
+  assert.equal(all.differs,0);
+  assert.ok(all.covered>=311);
+  assert.deepEqual([...new Set(rows.filter(r=>!r.ids.length).map(r=>r.name))].sort(),['平易近人','维他命'].sort());
+  for (const r of rows) for (const id of r.ids) assert.ok(fs.existsSync(path.join(data,'task-shots',id+'.webp')),r.name);
+  const files = rows.filter(r=>r.name==='多鱼之漏');
+  assert.equal(files.length,3);
+  for(const r of files) assert.deepEqual(r.card,r.ids);
+});

@@ -73,7 +73,7 @@ export function mixedReview(container, update, shots = []) {
   const doc = container.ownerDocument;
   const files = new Map(shots.map(({ name, thumb }, i) => [name, { thumb, index: i + 1 }]));
   const groups = [], restore = [];
-  const selected = () => groups.filter(group => group.check.checked && !group.done);
+  const selected = () => groups.filter(group => group.check.checked && !group.check.disabled && !group.done);
   let highlighted;
   function clear() {
     if (!highlighted) return;
@@ -97,8 +97,9 @@ export function mixedReview(container, update, shots = []) {
     return true;
   }
   function add(title, names, panel) {
-    const section = doc.createElement('section');
+    const section = doc.createElement('details');
     section.className = 'mixed-group';
+    section.open = true;
     const label = doc.createElement('label');
     const check = doc.createElement('input');
     check.type = 'checkbox';
@@ -107,11 +108,19 @@ export function mixedReview(container, update, shots = []) {
     alert.className = 'mixed-alert';
     alert.setAttribute('role', 'alert');
     alert.hidden = true;
-    const header = doc.createElement('div');
+    const header = doc.createElement('summary');
     header.className = 'mixed-header';
-    header.append(label, alert);
+    const status = doc.createElement('span');
+    status.className = 'mixed-count';
+    header.append(label, status, alert);
     section.append(header);
-    const labels = sourceList(section, names, files);
+    const sources = doc.createElement('details');
+    sources.className = 'mixed-sources';
+    const caption = doc.createElement('summary');
+    caption.textContent = '原始截图 · ' + names.length + ' 张';
+    sources.append(caption);
+    section.append(sources);
+    const labels = sourceList(sources, names, files);
     const body = doc.createElement('div');
     section.append(body);
     container.append(section);
@@ -123,7 +132,13 @@ export function mixedReview(container, update, shots = []) {
       restore.push(() => { panel.hidden = true; placeholder.replaceWith(panel); });
     }
     check.addEventListener('change', update);
-    const group = { check, body, title, alert, labels, valid: () => true };
+    const group = { check, body, title, alert, labels, valid: () => true,
+      selection(count, hint, edited = false) {
+        status.textContent = count ? '已选 ' + count + ' 步' : hint;
+        check.disabled = !count;
+        if (!count || edited) check.checked = !!count;
+        if (!count && !edited) section.open = false;
+      } };
     groups.push(group);
     return group;
   }
@@ -153,9 +168,11 @@ export function mixedReview(container, update, shots = []) {
     add, options, reason: () => issue()?.message || '', canApply: () => !issue(),
     revealIssue: () => reveal(issue()),
     skipped(names, reason) {
-      const section = doc.createElement('section');
+      const section = doc.createElement('details');
       section.className = 'mixed-skipped';
-      section.append('已跳过 ' + names.length + ' 张 · ' + reason);
+      const caption = doc.createElement('summary');
+      caption.textContent = '已跳过 ' + names.length + ' 张 · ' + reason;
+      section.append(caption);
       sourceList(section, names, files);
       container.append(section);
     },

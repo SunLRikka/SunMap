@@ -173,30 +173,32 @@ const check = report.check;
 
   const board = await ev(`(async () => {
     const original = (await window.api.getConfig()).showOperations;
-    const root = document.querySelector('#quest-operations');
-    const wasOpen = root.open;
     try {
       await window.api.setConfig({showOperations:true});
-      root.open = true;
-      root.querySelector('button').click();
+      const selector = '#quest-list #quest-operations:not([hidden])';
+      for (let i = 0; i < 40 && !document.querySelector(selector + ' .op-add'); i++) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      const root = document.querySelector(selector);
+      if (!root) throw Error('行动任务未挂载到统一任务列表');
+      root.querySelector('.op-add').click();
       await new Promise(resolve => setTimeout(resolve, 600));
       const ready = document.querySelector('#quest-shot-dialog').open &&
         document.querySelector('.qs-mode.active')?.dataset.qsMode === 'trader';
       const guide = document.querySelector('.qs-lead').textContent;
       document.querySelector('.qs-actions [data-action=close]').click();
-      return { ready, guide: /日常.*周常/.test(guide), count: root.querySelector('summary').textContent };
+      return { ready, guide: /日常.*周常/.test(guide), title: root.querySelector('.op-head').textContent };
     } finally {
-      root.open = wasOpen;
       await window.api.setConfig({showOperations:original});
       if ((await window.api.getConfig()).showOperations !== original) throw Error('行动任务设置未恢复');
     }
   })()`);
-  check('行动任务单独列出日常和周常，截图入口直达商人模式',
-    board.ready && board.guide && /日常.*周常/.test(board.count), JSON.stringify(board));
+  check('日常和周常随任务列表滚动，截图入口直达商人模式',
+    board.ready && board.guide && /日常.*周常/.test(board.title), JSON.stringify(board));
 
   const demo = await ev(`(async () => {
     const { mountOperations, operationReview } = await import('./common/operation-tasks.js');
-    const container = document.createElement('details'), review = document.createElement('div');
+    const container = document.createElement('div'), review = document.createElement('div');
     review.hidden = true;
     document.body.append(review);
     const nonce = 'verify-' + crypto.randomUUID();

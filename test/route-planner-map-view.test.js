@@ -739,18 +739,75 @@ test('地图任务点依图例显示共同参与人的队号，隐藏或重连�
   view.setPeers(peers, { selfId: 'm' });
   view.setQuests([{ id: 'q', label: '#4 查找', mine: true, peers: ['z','a'], ownersText: '你和队友',
     zones: [{ x: 0, z: 0, bottom: -1, top: 1 }] }]);
-  const label = () => { flush(); return view.questMarkLayer.querySelector('.quest-name')?.textContent; };
-  assert.equal(label(), '①②③ #4 查找');
+  const label = () => {
+    flush();
+    const group = view.questMarkLayer.querySelector('.quest-name');
+    if (!group) return;
+    assert.equal(group.children.at(-1).textContent, '#4 查找');
+    assert.equal(group.getAttribute('pointer-events'), 'none');
+    const marks = group.querySelectorAll('.quest-member-mark');
+    for (const mark of marks) assert.equal(mark.querySelector('circle').getAttribute('stroke'),mark.querySelector('text').getAttribute('fill'));
+    return marks.map(mark=>[mark.getAttribute('data-member'),mark.querySelector('text').textContent]);
+  };
+  assert.deepEqual(label(), [['a','1'],['m','2'],['z','3']]);
   view.setMarkerToggles({ 'quest:mine': false, 'quest:peer:a': false });
-  assert.equal(label(), '③ #4 查找');
+  assert.deepEqual(label(), [['z','3']]);
   view.setPeers([...peers].reverse(), { selfId: 'm' });
-  assert.equal(label(), '③ #4 查找');
+  assert.deepEqual(label(), [['z','3']]);
   view.setMarkerToggles({ 'quest:mine': false, 'quest:peer:a': false, 'quest:peer:z': false });
   assert.equal(label(), undefined);
   view.setMarkerToggles({ 'quest:mine': true, 'quest:peer:a': true, 'quest:peer:z': true });
   view.setLabelToggles({ 'g-quest': false });
   assert.equal(label(), undefined);
   assert.ok(view.questMarkLayer.querySelector('.quest-dot'));
+});
+
+test('主图和雷达的任务刷新点沿用本人和队友的彩色圆标，箭头仍用昵称首字', async t => {
+  const { view, flush, steps } = await fixture(t);
+  const peer = {id:'b', nick:'测试乙', memberColor:'#ff9d52', memberMark:'A', pos:{x:20,z:20,y:1}};
+  view.setPeers([peer],{selfId:'a', selfMark:'林',memberColor:'#22d3ee'});
+  view.setQuests([{ id:'task', label:'#1 寻找物品', mine:true, peers:['b'], spots:[{x:0,y:0,z:0}] }]);
+  view.setRoute({points:[{x:10,z:10},{x:20,z:20}]});
+  const legend = view.getLegend().find(group=>group.id==='g-quest').items;
+  assert.deepEqual(legend.filter(it=>it.swatch==='peer').map(it=>[it.id,it.initial,it.color]),
+    [['quest:mine','林','#22d3ee'],['quest:peer:b','A','#ff9d52']]);
+  for (const mini of [false,true]) {
+    view.mini = mini;
+    view.setViewport({cx:0,cy:0,scale:1,rot:0});
+    flush();
+    const marks = view.questMarkLayer.querySelectorAll('.quest-member-mark');
+    assert.deepEqual(marks.map(mark=>[mark.querySelector('text').textContent,mark.querySelector('circle').getAttribute('stroke')]),
+      [['林','#22d3ee'],['A','#ff9d52']]);
+    assert.equal(view.questMarkLayer.querySelector('.quest-name').children.at(-1).textContent,'#1 寻找物品');
+    assert.deepEqual(steps(),['1','2']);
+    const arrow = view.peerLayer.querySelector('.peer-mark');
+    assert.equal(arrow.querySelector('text').textContent,'测');
+    assert.equal(arrow.querySelector('.peer-member-mark')?.querySelector('text').textContent,mini ? undefined : 'A');
+  }
+  view.setPeers([],{selfId:'a'});
+  flush();
+  assert.equal(view.questMarkLayer.querySelectorAll('.quest-member-mark').length,0);
+  assert.equal(view.questMarkLayer.querySelector('.quest-name').textContent,'#1 寻找物品');
+});
+
+test('路线摘要和雷达导航只为已有队号画圆，不改变任务编号、距离、楼层和站序', async t => {
+  const { view } = await fixture(t);
+  const { renderRouteMarks } = await import('../renderer/common/map-member-marks.js');
+  view.setPeers([{id:'b',memberMark:'A'},{id:'c'}],{selfId:'a',selfMark:'林'});
+  const render = (prefix,label,leader) => {
+    const el = {textContent:prefix+label,replaceChildren(...nodes){ this.nodes=nodes; }};
+    renderRouteMarks(el, view.mapMembers, label, leader);
+    return (el.nodes || [el.textContent]).map(value=>typeof value==='string' ? value :
+      '['+value.getAttribute('data-member')+':'+value.querySelector('text').textContent+']').join('');
+  };
+  assert.equal(render('跟随 A → ','〔①林〕 #1 3 层 · 跟A、林开门','b'),'跟随 [b:A] → [c:1][a:林] #1 3 层 · 跟[b:A]、[a:林]开门');
+  assert.equal(render('下一站 ','① #2 查找物品'),'下一站 [c:1] #2 查找物品');
+  assert.equal(render('120m · ↑2层 · 下一站 ','搜钥匙 · 需A①'),'120m · ↑2层 · 下一站 搜钥匙 · 需[b:A][c:1]');
+  view.setPeers([{id:'b',memberMark:'A'},{id:'c',memberMark:'1'}],{selfId:'a',selfMark:'林'});
+  assert.equal(render('下一站 ','〔1〕 1 号门'),'下一站 [c:1] 1 号门');
+  for (const label of ['#1 查找 ①','A区 1 层','A 区域','〔林Z〕 任务','1 号门','林区','钥匙 · 需Z']) {
+    assert.equal(render('下一站 ',label),'下一站 '+label);
+  }
 });
 
 test('已完成目标仅在定位时临时显示对应区域与图例，不改存储的开关', async t => {
@@ -828,4 +885,44 @@ test('SPT 实际点位在同一覆盖层独立过滤，默认无巡逻线、关�
   view.setMarkerToggles({guardPost:false,patrol:false});
   flush();
   assert.equal(lines().length+group('guardPost').length+group('patrol').length,0);
+});
+
+test('海关 17 号仓：默认 13px 上限下，钥匙 Aa 与两份相邻文件独立显示，文字避让不移动图标', async t => {
+  const { view, flush } = await fixture(t, []);
+  const maps = require('../src/maps-data');
+  const { passPoints } = require('../renderer/common/pass-documents');
+  maps.load(require.resolve('../data/maps-dump.json'));
+  const detail = maps.getByKey('customs');
+  const key = detail.lootLoose.find(p => p.name === '宿舍110房间钥匙刷点');
+  const { x, z } = key.position;
+  const docs = passPoints(require('../data/season-2.json'), detail).filter(p => Math.hypot(p.x - x, p.z - z) < 5);
+  const { id, svgLayer, layers, bounds, transform } = detail;
+  view.iconSet = new Set(Object.keys(require('../data/icons/manifest.json').files));
+  await view.setMap({ id, key: detail.key, svgLayer, layers, bounds, transform, lootLoose: [key],
+    passDocuments: docs, labels: detail.labels.filter(l => l.text === '17号仓') }, null);
+  view.markerMaxSize = 13;
+  view.refScale = 5;
+  view.setMarkerToggles({ wikiKey: true, 'season2:project': true, 'season2:finances': true });
+  const center = view.proj.project(x, z);
+  const texts = (keys, files) => {
+    view.setLabelToggles({ 'g-wiki-key': keys, 'g-pass': files });
+    flush();
+    const markers = view.markerEls.filter(el => el.aquaMarker.group !== 'label');
+    assert.equal(markers.length, 3);
+    for (const el of markers) {
+      assert.ok(el.querySelector('image'));
+      const m = el.aquaMarker;
+      const enabled = m.group === 'wikiKey' ? keys : files;
+      const label = el.querySelector('text');
+      assert.equal(label?.textContent, enabled ? m.shortLabel : undefined, m.group);
+      if (enabled) assert.ok(Number(label.getAttribute('font-size')) >= 9);
+    }
+    return markers.map(el => [el.aquaMarker.group, el.getAttribute('transform')]);
+  };
+  for (const scale of [10, 35]) {
+    view.setViewport({ cx: center.x, cy: center.y, scale, rot: 0 });
+    const original = texts(true, true);
+    assert.deepEqual(texts(false, true), original);
+    assert.deepEqual(texts(true, false), original);
+  }
 });

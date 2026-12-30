@@ -17,6 +17,7 @@
 const fs = require('fs');
 const path = require('path');
 const { StringDecoder } = require('string_decoder');
+const { createHash } = require('node:crypto');
 const { listSessionDirs } = require('./log-watcher');
 const { modeFromSessionToken, modeFromGatewayHost } = require('./game-mode');
 
@@ -311,6 +312,40 @@ function parseQuestEvents(text, opts = {}) {
   return out;
 }
 
+const eventMillis = ev => ev.dt < 1e12 ? ev.dt * 1000 : Number(ev.dt);
+const operationStamp = text => createHash('sha256').update(text).digest('hex').slice(0, 24);
+
+// 行动通知复用模板，同一个模板甚至会在不同商人间轮换。必须在按任务 ID 合并之前逐次配对。
+// 实测许多会话只有完成通知。这类记录保留给玩家核对，不能据此猜接取时刻。
+function operationNotices(events, catalog, now) {
+  const notices = [], starts = new Map(), seen = new Set();
+  for (const ev of events) {
+    const at = eventMillis(ev), traderId = ev.traderId?.toLowerCase();
+    if (!(at > now - 7 * 86400000 && at <= now) || !/^[a-f0-9]{24}$/.test(traderId) ||
+        !ev.questId || catalog.find(ev.questId)) continue;
+    const key = ev.questId + ':' + traderId;
+    const instance = [key, ev.type, at, ev.messageId || ''].join(':');
+    if (seen.has(instance)) continue;
+    seen.add(instance);
+    const prior = starts.get(key);
+    starts.delete(key);
+    if (ev.type === 10 && ev.status === 'started') {
+      const parts = ev.templateId?.match(/^([a-f0-9]{24})\s+description(?:\s+([a-f0-9]{24})\s+0)?$/i);
+      // 同一商人连续接到两个同模板任务时，不能假定先完成的是最近接取的。
+      const valid = parts && parts[1].toLowerCase() === ev.questId && (!parts[2] || parts[2].toLowerCase() === traderId);
+      starts.set(key, valid && prior === undefined ? at : null);
+      continue;
+    }
+    if (ev.type !== 12 || ev.status !== 'completed') continue;
+    const parts = ev.templateId?.match(/^([a-f0-9]{24})\s+successMessageText\s+([a-f0-9]{24})\s+0$/i);
+    if (!parts || parts[1].toLowerCase() !== ev.questId || parts[2].toLowerCase() !== traderId) continue;
+    // 前缀兼容旧版凭据，后缀区分本次通知。原始消息和任务 ID 均不发给渲染层。
+    const id = operationStamp(ev.questId) + '.' + operationStamp(instance);
+    notices.push({ id, traderId, at, ...(Number.isFinite(prior) && prior < at && { startedAt:prior }) });
+  }
+  return notices;
+}
+
 /**
  * 合并事件为当前状态。
  * 同一任务按事件顺序（dt 优先，缺失按输入顺序）应用：
@@ -319,15 +354,16 @@ function parseQuestEvents(text, opts = {}) {
  *   failed -> failed，并从 checked 移除
  *
  * @param {Array<object>} events
- * @returns {{checked:Set<string>, done:Set<string>, failed:Set<string>, lastAt:number, byId:Map<string,object>}}
+ * @param {{catalog?:object, now?:number}} [options] 模式和转生切点由调用方先过滤。
+ * @returns {{checked:Set<string>, done:Set<string>, failed:Set<string>, lastAt:number, byId:Map<string,object>, operationCompletions:Array}}
  */
-function mergeQuestProgress(events) {
+function mergeQuestProgress(events, { catalog, now = Date.now() } = {}) {
   const checked = new Set();
   const done = new Set();
   const failed = new Set();
   const byId = new Map();
   let lastAt = 0;
-  const sorted = [...(events || [])].sort((a, b) => (Number(a.dt) || 0) - (Number(b.dt) || 0));
+  const sorted = [...(events || [])].sort((a, b) => (eventMillis(a) || 0) - (eventMillis(b) || 0));
   for (const ev of sorted) {
     const id = ev && ev.questId;
     if (!id) continue;
@@ -344,7 +380,8 @@ function mergeQuestProgress(events) {
     }
     byId.set(id, ev);
   }
-  return { checked, done, failed, lastAt, byId };
+  const operationCompletions = catalog ? operationNotices(sorted, catalog, now) : [];
+  return { checked, done, failed, lastAt, byId, operationCompletions };
 }
 
 /** 同一通知在历史、轮转文件和实时读取中的稳定标识。 */

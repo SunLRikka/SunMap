@@ -98,11 +98,13 @@ if (files.length) {
   const unpacked = fs.existsSync(p.replace(/app\.asar$/, 'app.asar.unpacked/tools/fetch-economy.js'));
   ok(unpacked, 'tools 解包在 app.asar.unpacked（node 子进程能执行）');
   for (const entry of ['src/price-model-worker.js', 'src/price-model.js', 'src/hideout-names.js',
+    'src/stable-price.js', 'src/season-price.js', 'src/task-materials.js', 'src/price-brief.js', 'src/painkillers.json', 'renderer/common/trader-payout.js',
     'src/price-report.js', 'src/price-constraints.js', 'src/price-evidence.js', 'src/price-ritual.js',
     'renderer/common/display-names.js', 'renderer/common/flea-market.js',
     'renderer/common/market-demand.js', 'renderer/common/ritual-plan.js', 'renderer/common/ritual-exclusions.js']) {
     ok(fs.existsSync(path.join(unpackedDir, entry)), '估价线程可加载 ' + entry);
   }
+  ok(hasFile('data/market-supply.json'), '清单含物资产出权重');
   ok(hasFile('data/market-task-supplement.json'), '清单含任务放置需求');
 }
 

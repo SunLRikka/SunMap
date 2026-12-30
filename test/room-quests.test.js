@@ -250,7 +250,7 @@ test('接线：服务端 / 客户端 / 渲染层三处都要接上（任何一�
   assert.ok(mj.includes('questShortName') || mj.includes('peerShortName'), '角标名字要截断（长昵称不能撑爆布局）');
   assert.ok(mj.includes("mine.textContent = '已接 你'") && mj.includes('name.append(\' \', mine)'), '本人接取合并到标题行');
   assert.ok(mj.includes('questOwnersText(owners)'), '明细要写具体是谁');
-  assert.ok(mj.includes('队友已接 ${peerIdx.ids.size}'), '统计行要能看出队友勾了多少');
+  assert.ok(mj.includes('countLabel(here)') && mj.includes('countHint(here)'), '统计行和悬浮详情需合并所选队友的任务数');
   assert.ok(mj.includes('尚未收到队友已接任务'), '没联机时开启该筛选要给解释');
   assert.ok(css.includes('.qbadge.mine') && css.includes('.qbadge.peer'), '两种角标的样式都要有');
   const mm = read('renderer/minimap.js');
@@ -280,6 +280,30 @@ test('队友只更新计划也要广播，旧服务端仅发送任务，清空�
   assert.equal(client.snapshot().peers[0].plan, undefined);
 });
 
+test('房间与本图要带采用同一需求格式，无任务仅共享有效需求与认领，编号去重且总数受限', async () => {
+  const { carryRequestRecord, carryRequests } = await import('../renderer/common/carry-request.js');
+  const task = carryRequestRecord({ source: 'task', itemId: T1, token: 'aabbcc001122', count: 1 });
+  const hideout = carryRequestRecord({ source: 'hideout', itemId: T2, token: 'aabbcc001123', count: 9999 });
+  const bad = [
+    'i:request', task.replace('task', 'unknown'), task.replace(T1, T1.slice(1)), task.replace(T1, T1.toUpperCase()),
+    task.replace('aabbcc001122', 'bad'), task + '|1', ...['0', '02', '10000', '-1'].map(n => task.slice(0, -1) + n),
+  ];
+  const map = 'customs';
+  for (const ids of [[], [T1]]) {
+    assert.equal(P.sharedQuestPlan(ids, { map, carried: bad }), null);
+    assert.equal(P.sharedQuestPlan(ids, { carried: [task] }), null);
+  }
+  const claim = 'i:help|friend|request-aabbcc001122|' + T1 + '|0|1';
+  const carried = [...bad, task, task, task.replace(T1, T3), hideout, claim, 'k:mine', 'i:mine|3'];
+  const plan = { map, carried, hidden: ['personal'] };
+  assert.deepEqual(P.sharedQuestPlan([], plan), { map, hidden: [], carried: [claim, hideout, task] });
+  assert.deepEqual(P.sharedQuestPlan([T1], plan), { ...plan, carried: [claim, 'i:mine|3', hideout, task, 'k:mine'] });
+  assert.deepEqual(carryRequests(P.sanitizeQuestPlan(plan).carried), carryRequests([hideout, task]));
+  const many = Array.from({ length: 100 }, (_, i) => task.replace('aabbcc001122', String(i).padStart(12, '0')));
+  const capped = P.sharedQuestPlan([], { map, carried: [...Array(96).fill('k:mine'), ...many] });
+  assert.deepEqual(capped.carried, many.slice(0, 96));
+});
+
 test('本人未接任务可单独同步代带，关闭共享不在握手中泄露', () => {
   const { RoomClient } = require('../src/room-client');
   const client = new RoomClient({ WebSocketImpl: class {}, onLog() {} });
@@ -296,6 +320,20 @@ test('本人未接任务可单独同步代带，关闭共享不在握手中泄�
   client.cfg.shareQuests = false;
   client.onOpen();
   assert.equal(sent.at(-1).plan, undefined);
+});
+
+test('旧房间有共享任务时仍随计划发送需求，没有计划能力时只发任务', () => {
+  const client = new RC.RoomClient({ WebSocketImpl: class {}, onLog() {} });
+  const sent = [];
+  client.ws = { readyState: 1, send: data => sent.push(JSON.parse(data)) };
+  client.cfg = { shareQuests: true };
+  const plan = { map: 'customs', hidden: [], carried: ['i:request|task|' + T1 + '|aabbcc001122|3'] };
+  client.state.caps = ['quests', 'quest-plan'];
+  client.sendQuests([T1], plan);
+  assert.deepEqual(sent.at(-1).plan, plan);
+  client.state.caps = ['quests'];
+  client.sendQuests([T2], plan);
+  assert.deepEqual(sent.at(-1), { t: 'quests', ids: [T2] });
 });
 
 test('同一任务逐目标合并，取消仅隐藏本人地点，宽度受视口限制', async () => {

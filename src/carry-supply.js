@@ -106,7 +106,7 @@ function carrySupply({ ids, items, mode, recipeMode, stock, needs, context, bart
         + (batch.scaled ? ' · 按比例折算，批次以游戏为准' : ''));
       obtainable ||= canFill;
     }
-    return [id, { ...balance(id), offers, sources, obtainable, building: buildings[id] || '' }];
+    return [id, { ...balance(id), name:items.get(id)?.name || items.get(id)?.short, offers, sources, obtainable, building: buildings[id] || '' }];
   }));
 }
 module.exports = { carrySupply };

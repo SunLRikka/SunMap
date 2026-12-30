@@ -1,3 +1,4 @@
+import { bindF3Preview } from './f3-preview.js';
 import { drawRings, ringDistances } from './map-tools.js';
 import { fieldOf, readLiveValue } from './settings-live.js';
 import { mapLabelFontSize, markerFontSize, selfMarkerSize } from './map-view.js';
@@ -31,7 +32,7 @@ export function radarSample(read, zoom, fitted, width, height) {
 const hudColumns = [['icon', ''], ['', '物品'], ['slots', '占格'], ['unit', '单价'], ['total', '总价'],
   ['cell', '单格价'], ['advice', '建议'], ['source', '来源'], ['needs', '需求']];
 const advice = { keep: '建议保留', low: '低单格价', review: '待确认', value: '—' };
-const prices = { flea: '跳蚤', trader: '商人', manual: '手动' };
+const prices = { stable: '稳定估值', flea: '跳蚤', trader: '商人', manual: '手动' };
 const price = n => Number.isFinite(n) ? '₽' + Math.round(n).toLocaleString('zh-CN') : '—';
 
 export function orderPreviewRows(rows, sort) {
@@ -48,6 +49,7 @@ export function orderPreviewRows(rows, sort) {
 }
 
 export function bindSettingsPreview(dialog, getAvatar) {
+  const previewF3 = bindF3Preview(dialog);
   const $ = sel => dialog.querySelector(sel);
   const read = key => {
     const sel = '#set-' + key;
@@ -215,6 +217,7 @@ export function bindSettingsPreview(dialog, getAvatar) {
 
   function paint(nextPage) {
     if (nextPage) page = nextPage;
+    if (nextPage) previewF3(page);
     if (page === 'general') return paintHealth();
     if (page === 'value') return paintHud();
     if (page !== 'map') return;

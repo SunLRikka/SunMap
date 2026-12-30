@@ -1,4 +1,5 @@
 import { isRoutePoint } from './route-planner-contract.js';
+import { customsCameraPassage } from './customs-camera-route.js';
 
 // 中心区「塔科夫屠夫」：地面恰好叠在容器上。只用往返定位均能核实的银行楼梯和车库通道。
 // 这里只记通行节点，不记录玩家轨迹。其他建筑、车库另一端及手选入口不套用这段路线。
@@ -13,7 +14,9 @@ const onStreet = p => p.y >= 23 && p.y <= 26 && Math.hypot(p.x-bankStairs.x, p.z
 const inStairwell = p => nearStairs(p) && p.y > 17.5 && p.y < 23;
 
 export function floorPassage(mapId, from, to) {
-  if (mapId !== '653e6760052c01c1c805532f' || from.entrancePoint || to.entrancePoint) return null;
+  if (from.entrancePoint || to.entrancePoint) return null;
+  if (mapId === '56f40101d2720b2a4d8b45d6') return customsCameraPassage(from, to);
+  if (mapId !== '653e6760052c01c1c805532f') return null;
   if (inHall(to) && (onStreet(from) || inStairwell(from))) {
     const here = nearStairs(from);
     return { label: here ? '沿楼梯下到车库' : '先到银行楼梯下车库',

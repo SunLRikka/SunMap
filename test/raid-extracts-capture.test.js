@@ -368,6 +368,84 @@ test('进场自动截图可补录撤离列表，手动 OO 优先且不接收迟�
   assert.deepEqual(f.published, [gate, gate]);
 });
 
+test('主动截图进场与 OO 等游戏 PNG，读图期间到点也只执行一次文件 OCR', async t => {
+  let timer, resume;
+  const f = await fixture(t, {
+    schedule(fn, ms) { timer = { fn, ms }; return fn; },
+    read: () => new Promise(resolve => { resume = resolve; }),
+  });
+  f.setAuto(true);
+  const info = { dir:f.directory, path:path.join(f.directory,'game.png'), at:99999 };
+  for (const opening of [true, false]) {
+    if (opening) f.controller.opening(1000);
+    else f.press();
+    assert.ok(timer.ms > 2700 && timer.ms <= 3200);
+    f.advance(2700);
+    resume = null;
+    const done = f.controller.consume(info, opening);
+    await until(() => resume);
+    f.advance(timer.ms - 2700);
+    timer.fn();
+    resume(shotPng);
+    await done;
+    timer.fn();
+  }
+  assert.deepEqual(f.published, [gate, gate]);
+  assert.deepEqual(f.commands.map(cmd => !!cmd.file), [true, true]);
+});
+
+test('主动截图缺失时按时兜底，超过调度时限或短窗口不延长采集', async t => {
+  let timer;
+  const f = await fixture(t, { schedule(fn, ms) { timer = { fn, ms }; return fn; } });
+  f.setAuto(true);
+  f.advance(500);
+  f.controller.opening(1000);
+  assert.equal(timer.ms, 2500);
+  f.advance(timer.ms);
+  timer.fn();
+  await until(() => f.published.length);
+  assert.equal(f.commands[0].file, undefined);
+  f.press();
+  f.advance(timer.ms + 401);
+  timer.fn();
+  await delay(15);
+  assert.equal(f.commands.length, 1);
+  f.setShotWindow(2);
+  f.press();
+  assert.ok(timer.ms + 400 <= 2000);
+});
+
+test('实时帧排队时 PNG 抢先，坏图在有效期内仍可回退一次', async t => {
+  let queued, release, calls = 0;
+  const f = await fixture(t, {
+    read: () => new Promise(resolve => { release = resolve; }),
+    async request(wire, timeout, valid) {
+      if (!queued) await new Promise(resolve => { queued = resolve; });
+      if (!valid()) return null;
+      calls++;
+      const cmd = JSON.parse(wire);
+      assert.equal(cmd.file, undefined);
+      await fs.writeFile(cmd.captureFile, 'crop');
+      return JSON.stringify({ lines: [row('撤离点01 3号门 已开放', 10)] });
+    },
+  });
+  f.setAuto(true);
+  f.press();
+  f.advance(3000);
+  f.live();
+  await until(() => queued);
+  const done = f.controller.consume({ dir:f.directory, path:path.join(f.directory,'bad.png'), at:4100 });
+  await until(() => release);
+  queued();
+  await until(async () => (await fs.readdir(f.tempRoot)).length === 0);
+  assert.equal(calls, 0);
+  release(null);
+  await done;
+  await until(() => f.published.length);
+  assert.equal(calls, 1);
+  assert.deepEqual(f.published, [gate]);
+});
+
 test('开局实时帧只读到一行后仍可用自动截图补全，不丢转移点或回退状态', async t => {
   const f = await fixture(t, {
     getExtracts: () => [{id:'gate',name:'3号门'},{id:'exit',name:'郊区'}],

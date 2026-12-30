@@ -221,18 +221,128 @@ test('列表用小图，详情找本地大图，丢失时依次退回缩略图�
   assert.match(img.src, /item-placeholder.svg/);
 });
 
+test('异步任务用料路径优先本地图标，缺图用大图或公共占位，保留点击目标', async () => {
+  const { priceReasonHtml } = await import('../renderer/common/price-reason.js');
+  const item = {id:'0123456789abcdef01234567', icon:'small.webp', grid:'large.webp'};
+  const { priceReasonContext, fallbackPathImage, placeholder } = vm.runInNewContext(
+    helpers('const LIBRARY_PLACEHOLDER', 'function storyBadge(') +
+    helpers('function priceReasonContext(', 'async function updatePriceReason(') +
+    helpers('function fallbackImage(', 'function statGrid(') +
+    '({priceReasonContext,fallbackPathImage,placeholder:LIBRARY_PLACEHOLDER})', {itemById:id=>id===item.id?item:null});
+  const names = priceReasonContext('pve');
+  const paths = [{task:'安放',steps:[{id:item.id,label:'刀',count:3}]}];
+  const html = priceReasonHtml({report:{headline:'参考',paths}},escapeHtml,false,names);
+  assert.match(html,/price-chain.*price-item.*data-id="0123456789abcdef01234567".*small\.webp.*刀 ×3/);
+  const step = {dataset:{id:item.id}};
+  const img = {tagName:'IMG', src:names.image(item.id),dataset:{},getAttribute(k){return this[k];},
+    closest:s=>s==='.price-chain .price-item'?step:null};
+  const fire = target=>fallbackPathImage({target});
+  assert.match(src,/addEventListener\('error', fallbackPathImage, true\)/);
+  fire(img);
+  assert.equal(img.src,'app://data/item-icons/large.webp');
+  fire(img);
+  fire(img);
+  assert.equal(img.src,placeholder);
+  assert.equal(step.dataset.id,item.id);
+  delete item.icon;
+  assert.equal(names.image(item.id),'app://data/item-icons/large.webp');
+  const unrelated = {...img,src:'other.webp',closest:()=>null};
+  fire(unrelated);
+  assert.equal(unrelated.src,'other.webp');
+});
+
 async function feeTools(state) {
-  const { comparisonRows } = await import('../renderer/common/price-analysis.js');
+  const { comparisonRows, priceAnalysis, chartHtml } = await import('../renderer/common/price-analysis.js');
+  const { traderOffers } = require('../renderer/common/trader-payout.js');
   return vm.runInNewContext(
     helpers('function toNum(', 'function offersCell(') +
+    helpers('function priceRec(', '// 统一"用哪个价"') +
+    helpers('function bestSell(', 'const traderSlugsById') +
+    helpers('const ITEM_ROW_CACHE =', 'const ITEM_COLUMNS =') +
     helpers('function intelligenceLevel(', 'const LIBRARY_PLACEHOLDER') +
     helpers('let chartWindow', "$('#detail').addEventListener") +
-    '({ fleaBlockHtml, sellTableHtml, wireFeeCalculator })', {
-      ...require('../renderer/common/flea-market'), state, escapeHtml, comparisonRows, traderName: String,
-      cannotBuyOnFlea: item => item.blocked, priceAnalysis: () => null, chartHtml: () => '',
+    '({ fleaBlockHtml, sellTableHtml, wireFeeCalculator, itemRow, sellCell })', {
+      ...require('../renderer/common/flea-market'), state, escapeHtml, comparisonRows, traderOffers,
+      traderName: id => state.data?.economy?.traders[id]?.name || id,
+      cannotBuyOnFlea: item => item.blocked, priceAnalysis, chartHtml,
       fmtTime: () => '', changeHtml: () => '',
     });
 }
+
+test('资料库收购价列表和详情跟随本模式商人等级，切换模式或更新进度后不复用旧报价', async () => {
+  const economy = require('../data/economy-dump.json');
+  const { jaeger, skier } = require('../renderer/common/player-state').TRADER_IDS;
+  const state = { mode: 'pve', data: { economy }, playerContexts: new Map() };
+  const { itemRow, sellCell, sellTableHtml } = await feeTools(state);
+  const liquor = economy.items.find(i => i.short === '私酒'), fruit = economy.items.find(i => i.name === '橘子');
+  assert.equal(itemRow(liquor).best, 88000);
+  assert.match(sellCell(itemRow(liquor)), /88,000.*猎人 · 基础报价/);
+  const traders = { [jaeger]: { level: 2 }, [skier]: { level: 2 } };
+  state.playerContexts.set('pve', { playerStatus: { traders } });
+  assert.equal(itemRow(liquor).best, 92000);
+  assert.equal(itemRow(fruit).best, 58474);
+  assert.match(sellCell(itemRow(liquor)), /92,000.*猎人 · 2 级 · 46%/);
+  assert.match(sellTableHtml(liquor), /猎人 · 2 级 · 46%.*92,000/);
+  assert.match(sellTableHtml(fruit), /滑雪者 · 2 级 · 46%.*58,474/);
+  assert.equal(itemRow({ p: { regular: liquor.p.regular } }).best, null);
+  state.mode = 'regular';
+  assert.equal(itemRow(liquor).best, 88000);
+  assert.match(sellTableHtml(liquor), /猎人 · 基础报价.*88,000/);
+  assert.equal(liquor.p.pve.sell.find(s => s.t === jaeger).p, 88000);
+});
+
+test('资料库倒卖按上架等级筛选，只保留扣费后盈利的商品，费用与详情一致', async () => {
+  const quote = { base:10000, last:10000, offers:5 };
+  const item = { id:'test', minFlea:15, minFleaSell:25, p:{ regular:quote, pvps:quote } };
+  const context = { hideoutLevels:{ 'intelligence-center':3 }, playerStatus:{ pmcLevel:24, skills:{ HideoutManagement:{level:50} } } };
+  const state = { mode:'regular', data:{economy:{items:[item]}}, playerContexts:new Map([['regular',context]]),
+    onlyUnlocked:true, offerContext:context };
+  const { sellTableHtml, fleaBlockHtml, itemRow } = await feeTools(state);
+  let result;
+  const render = vm.runInNewContext(helpers('function intelligenceLevel(', 'function feeLossLabel(') +
+    helpers('function renderResale(', 'function renderBoss(') + 'renderResale', {
+      ...require('../renderer/common/flea-market'), state, queryTokens:()=>[], matchFields:()=>true,
+      cashOfferSnapshotFor:()=>null, cashOffersFor:()=>[], cannotBuyOnFlea:()=>false,
+      selectCashOffer:()=>({offer:{t:'merchant',p:9400},missing:[]}), traderName:String, UNLOCK_COLUMN:{},
+      num:String, offerTools:()=>'', modeLabel:()=>state.mode, escapeHtml, hideDetail:()=>{}, renderList:value=>{result=value;},
+    });
+  render();
+  assert.equal(result.rows.length,0);
+  context.playerStatus.pmcLevel = 25;
+  render();
+  assert.equal(result.rows[0].profit,50);
+  assert.match(result.summary,/利润已扣跳蚤手续费/);
+  assert.match(sellTableHtml(item),/跳蚤净卖价.*9,450.*手续费 550.*藏身处管理/);
+  assert.match(fleaBlockHtml(item),/data-fee-discount[^>]*value="15"/);
+  context.playerStatus.skills.HideoutManagement.level = 0;
+  render();
+  assert.equal(result.rows.length,0);
+  context.playerStatus.skills.HideoutManagement.level = 50;
+  for (const patch of [{offers:0}, {currency:'USD'}, {wikiFlea:{offers:0}}]) {
+    const hidden = { ...item, p:{ regular:{...quote,...patch} } };
+    state.data.economy.items = [hidden];
+    render();
+    assert.equal(result.rows.length,0);
+    assert.equal(itemRow(hidden).flea,null);
+    assert.doesNotMatch(sellTableHtml(hidden),/跳蚤净卖价/);
+  }
+  state.data.economy.items = [item];
+  state.mode = 'pvps';
+  render();
+  assert.equal(result.rows.length,0);
+  assert.match(result.emptyText,/欧元/);
+});
+
+test('行情图的接近回收价提示随商人等级更新，保留原跳蚤区间', async () => {
+  const { jaeger } = require('../renderer/common/player-state').TRADER_IDS;
+  const state = { mode: 'pve', playerContexts: new Map() };
+  const { fleaBlockHtml } = await feeTools(state);
+  const item = { id: 'sample', p: { pve: { last: 97000, low24: 80000, high24: 110000,
+    offers: 2, base: 200000, sell: [{ t: jaeger, p: 88000 }] } } };
+  assert.match(fleaBlockHtml(item), /处于区间中段/);
+  state.playerContexts.set('pve', { playerStatus: { traders: { [jaeger]: { level: 2 } } } });
+  assert.match(fleaBlockHtml(item), /接近商人回收价.*80,000.*110,000/);
+});
 
 test('阿波罗香烟高挂费大于售价，情报中心减免改变净到手，赛季和禁售物品隐藏卢布试算', async () => {
   const levels = {};
@@ -260,10 +370,35 @@ test('阿波罗香烟高挂费大于售价，情报中心减免改变净到手�
   }
 });
 
+test('单件理论最高到手在试算外按当前模式等级显示，缺挂单仍能计算，禁售和外币不展示', async () => {
+  const context = { hideoutLevels: { 'intelligence-center': 3 },
+    playerStatus: { skills: { HideoutManagement: { level: 10 } } } };
+  const state = { mode: 'pve', playerContexts: new Map([['pve', context]]) };
+  const { fleaBlockHtml } = await feeTools(state);
+  const q = { base: 2500, offers: 0 };
+  const item = { id: 'test', p: { regular: q, pve: q, pvps: q } };
+  const full = fleaBlockHtml(item);
+  const visible = full.slice(0, full.indexOf('<details class="market-fee"'));
+  assert.match(visible, /单件理论最高到手.*93,637.*对应挂价 230,093.*手续费 136,456.*减免 33%/);
+  assert.match(visible, /假设单件按此价成交，未计成本和流拍损失/);
+  assert.doesNotMatch(visible, /建议价|建议挂价/);
+  assert.match(full, /data-fee-discount[^>]*value="3"/);
+  context.playerStatus.skills.HideoutManagement.level = 11;
+  assert.match(fleaBlockHtml(item), /94,251.*减免 33\.3%/);
+  state.mode = 'regular';
+  assert.match(fleaBlockHtml(item), /单件理论最高到手.*52,070.*对应挂价 128,818.*减免 0%/);
+  for (const [mode, blocked, patch] of [['pvps', false, {}], ['regular', true, {}],
+    ['pve', false, { currency: 'EUR' }], ['regular', false, { base: 0 }]]) {
+    state.mode = mode;
+    const html = fleaBlockHtml({ ...item, blocked, p: { [mode]: { ...q, ...patch } } });
+    assert.doesNotMatch(html, /理论最高到手|手续费试算/);
+  }
+});
+
 test('单件手续费试算可填入最高净到手挂价，额外减免按百分比输入，异常输入不沿用旧结果', async () => {
   const { wireFeeCalculator } = await feeTools({});
   const price = { defaultValue: '400000', value: '400000', get valueAsNumber() { return Number(this.value); } };
-  const discount = { valueAsNumber: 0 };
+  const discount = { defaultValue: '0', valueAsNumber: 0 };
   const output = {};
   const loss = {};
   const button = new EventTarget();
@@ -274,7 +409,8 @@ test('单件手续费试算可填入最高净到手挂价，额外减免按百�
   });
   wireFeeCalculator(box);
   box.dispatchEvent(new Event('toggle'));
-  assert.match(output.innerHTML, /518,392.*-118,392.*亏损.*128,818.*52,070/);
+  assert.match(output.innerHTML, /518,392.*-118,392.*亏损/);
+  assert.doesNotMatch(output.innerHTML, /fee-peak/);
   assert.match(loss.textContent, /亏 118,392/);
   discount.valueAsNumber = 30;
   box.dispatchEvent(new Event('input'));
@@ -282,7 +418,7 @@ test('单件手续费试算可填入最高净到手挂价，额外减免按百�
   assert.equal(loss.textContent, '');
   discount.valueAsNumber = 10;
   box.dispatchEvent(new Event('input'));
-  assert.match(output.innerHTML, /466,553.*-66,553.*150,136.*60,803/);
+  assert.match(output.innerHTML, /466,553.*-66,553.*按试算减免.*150,136.*60,803/);
   button.dispatchEvent(new Event('click'));
   assert.equal(price.value, '150136');
   assert.match(loss.textContent, /按最低价成交仍亏 66,553/);
@@ -297,6 +433,37 @@ test('单件手续费试算可填入最高净到手挂价，额外减免按百�
   assert.equal(button.disabled, true);
   assert.match(output.textContent, /减免百分比/);
   assert.equal(loss.textContent, '');
+});
+
+test('跳蚤账本原位刷新当前商人报价，其他模式和迟到的旧等级不覆盖当前说明', async () => {
+  const { createLedger } = await import('../renderer/common/market-insights-ui.js');
+  const pending = [];
+  const ledger = createLedger(async () => null, req => new Promise(resolve => pending.push({ req, resolve })));
+  ledger.reset('liquor');
+  const reason = { replaceChildren() { this.innerHTML = ''; } };
+  const host = { firstElementChild: { dataset: { mode: 'pve' }, querySelector: () => reason, scrollTop: 150 } };
+  const state = { tab: 'ledger', mode: 'pve', playerContexts: new Map(), priceReasons: true };
+  const invalidate = vm.runInNewContext(
+    helpers('const OFFER_TABS', 'function collectionTab()') +
+    helpers('function invalidateCollection(', 'function collectionTools(') + 'invalidateCollection', {
+      state, ledger, escapeHtml, priceReasonContext: () => ({}), collectionTab: () => false, $: () => host,
+    });
+  invalidate('regular');
+  assert.equal(pending.length, 0);
+  invalidate();
+  invalidate('pve');
+  assert.equal(pending.length, 2);
+  assert.deepEqual(pending[1].req, { mode: 'pve', itemId: 'liquor' });
+  const quote = sell => ({ summary: '回收价', vendor: { sell, parity: 120000, difference: 0 } });
+  pending[1].resolve(quote(92000));
+  await new Promise(resolve => setImmediate(resolve));
+  pending[0].resolve(quote(88000));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(reason.innerHTML, /商人回收 92,000/);
+  assert.equal(host.firstElementChild.scrollTop, 150);
+  state.priceReasons = false;
+  invalidate();
+  assert.equal(pending.length, 2);
 });
 
 test('角色进度作废时，四个行情页都重新取进度，保留当前列表和详情滚动位置', async () => {

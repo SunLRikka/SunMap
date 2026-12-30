@@ -130,7 +130,7 @@ test('连线图：节点带商人顺序，独立的线按商人顺序自上而�
 
 test('任务栏商人分组标题吸顶（sticky），且底色不透明', () => {
   const css = fs.readFileSync(path.join(ROOT, 'renderer', 'map.css'), 'utf-8');
-  const at = css.indexOf('.quest-trader-head {');
+  const at = css.search(/^\.quest-trader-head \{/m);
   assert.ok(at > 0, '找不到 .quest-trader-head');
   const block = css.slice(at, css.indexOf('}', at));
   assert.match(block, /position:\s*sticky/, '没有吸顶');
@@ -158,7 +158,7 @@ test('勾选任务不再整表重建（任务栏不跳）', () => {
     const box = { checked:true, addEventListener:(_, fn) => fn() };
     const context = {
       lastQuestListRender:{ mapId:'customs', mode:'pve', signature:'before', rowSignature:'before', rows:new Map() },
-      box, task:{id:'task'}, quest:{ui:key ? {[key]:true} : {}}, prestigeDone:new Set(),
+      box, asPeer:false, task:{id:'task'}, quest:{ui:key ? {[key]:true} : {}}, prestigeDone:new Set(),
       row:{classList:{toggle:noop}, querySelector:()=>null}, mine:{}, $:()=>null,
       setQuestChecked:noop, syncTaskControl:noop, syncQuestLayer:noop, renderQuestCarry:noop,
       renderLegend:noop, renderMapSelect:noop, saveQuestCfg:async()=>{}, qlScheduleSync:noop,
@@ -185,7 +185,7 @@ test('商人标题 hover 不透明、任务栏顶部不留缝', () => {
   const listBlock = css.slice(listAt, css.indexOf('}', listAt));
   assert.ok(listBlock.includes('padding: 0 6px 10px'), '任务栏 padding-top 必须是 0，否则吸顶标题上方会漏一条缝');
 
-  const headAt = css.indexOf('.quest-trader-head {');
+  const headAt = css.search(/^\.quest-trader-head \{/m);
   const head = css.slice(headAt, css.indexOf('}', headAt));
   assert.ok(head.includes('border-radius: 0 0 6px 6px'), '吸顶标题上边不能留圆角（圆角缺口会透出内容）');
 });

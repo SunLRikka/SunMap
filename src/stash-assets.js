@@ -1,7 +1,9 @@
 'use strict';
 
+const { validCondition } = require('./stash-condition');
 const { fleaAccess } = require('./item-demand');
-const { listingOutcome, fleaQuote } = require('../renderer/common/flea-market');
+const { blockedOnFlea, hasFleaQuote, listingOutcome, fleaQuote, fleaDiscount } = require('../renderer/common/flea-market');
+const { bestTraderOffer } = require('../renderer/common/trader-payout');
 const CURRENCIES = { '₽': 'rub', '$': 'usd', '€': 'eur' };
 
 function parseStashBalances(reply) {
@@ -38,36 +40,49 @@ function validStashBalances(snapshot) {
     Number.isSafeInteger(snapshot[key]) && snapshot[key] >= 0));
 }
 
-function stashUnitValue(item, mode) {
-  const prices = item?.p?.[mode] || item?.p?.regular;
+function stashUnitValue(item, mode, { status, traders } = {}) {
+  const prices = item?.p?.[mode];
   if (!prices) return 0;
-  return Math.max(0, Number(prices.last) || 0, ...Object.values(prices.sell || {}).map(entry => Number(entry?.p ?? entry?.price ?? entry) || 0));
+  const sell = Array.isArray(prices.sell) ? prices.sell : Object.entries(prices.sell || {}).map(([t, entry]) =>
+    ({t, p: entry?.p ?? entry?.price ?? entry, currency: entry?.currency}));
+  const vendor = bestTraderOffer({ ...prices, sell }, status, mode, traders);
+  const last = !blockedOnFlea(item) && hasFleaQuote(prices) && Number.isSafeInteger(prices.last) ? prices.last : 0;
+  return Math.max(0, last, vendor?.p || 0);
 }
 
 // 任务是否需要和能以什么价格出手是两个判断。跳蚤出售按上架等级并扣手续费，
 // 未录等级、禁售、没有有效报价的物品不把挂单价当现金。
-function stashOffer(item, mode, { pmcLevel, intelligence, management, traderName = String, priceOnly = false } = {}) {
+function stashOffer(item, mode, { status, pmcLevel = status?.pmcLevel, intelligence, management = status?.skills?.HideoutManagement?.level,
+  traderName = String, priceOnly = false, stable, traders } = {}) {
   const prices = item?.p?.[mode];
-  const best = (Array.isArray(prices?.sell) ? prices.sell : []).reduce((prev, row) =>
-    row?.t && Number.isSafeInteger(row.p) && row.p > (prev?.p || 0) ? row : prev, null);
+  const best = bestTraderOffer(prices, status, mode, traders);
   const access = fleaAccess(item, pmcLevel, false, mode);
   const level = access.list;
-  const { referenceSell, offers } = fleaQuote(prices);
-  const ask = Math.min(prices?.last || 0, referenceSell || 0);
+  const { referenceSell } = fleaQuote(prices);
+  const ask = Number.isSafeInteger(prices?.last) ? Math.min(prices.last, referenceSell || 0) : 0;
   const blocked = access.blocked ? '跳蚤禁售' : access.season ? '赛季交易待核对'
     : !level || !pmcLevel ? '上架等级待核对' : pmcLevel < level ? '跳蚤上架需 ' + level + ' 级'
-    : !(offers > 0 && ask > 0) ? '跳蚤暂无挂单' : '';
-  const discount = intelligence >= 3 && management > 0 ? .003 * management : 0;
-  const listing = blocked ? null : listingOutcome(prices.base, ask, intelligence, discount);
+    : !hasFleaQuote(prices, true) || ask <= 0 ? '跳蚤暂无挂单' : '';
+  const discount = fleaDiscount(intelligence, management);
+  const listing = blocked ? null : listingOutcome(prices.base, ask, discount.level, discount.extra);
   const fee = listing?.fee;
-  const market = listing && listing.net > (best?.p || 0);
-  const unitPrice = market ? listing.net : best?.p || 0;
+  const reference = listing && stable?.[item.id];
+  const estimated = reference && listingOutcome(prices.base, reference, discount.level, discount.extra);
+  const net = estimated || listing;
+  const market = net && net.net > (best?.p || 0);
+  const unitPrice = market ? net.net : best?.p || 0;
   if (priceOnly) return { unitPrice };
   const trader = best ? traderName(best.t) : '';
-  return { unitPrice, source: market ? '跳蚤净价' : trader || '无报价', traderId: !market && best ? best.t : null,
-    saleNote: [blocked || (fee != null ? '跳蚤挂价 ' + ask.toLocaleString('zh-CN') + ' ₽，每件扣费约 ' +
+  // 只在打开单件明细时搜索理论峰值，避免刷新仓库时逐件求解。估值和卖出建议始终用上面的报价。
+  const fleaParams = !access.blocked && !access.season && Number.isSafeInteger(prices?.base) && prices.base > 0 &&
+    (prices.currency == null || prices.currency === 'RUB')
+    ? { base:prices.base, traderPrice:best?.p, intelligence, management, blocked } : null;
+  return { unitPrice, source: market ? (estimated ? '稳定估值扣费后' : '跳蚤净价') : trader || '无报价', traderId: !market && best ? best.t : null,
+    fleaParams,
+    saleNote: [estimated ? '参考挂价 '+reference.toLocaleString('zh-CN')+' ₽，扣费后 '+estimated.net.toLocaleString('zh-CN')+' ₽' : '',
+      blocked || (fee != null ? '跳蚤挂价 ' + ask.toLocaleString('zh-CN') + ' ₽，每件扣费约 ' +
       fee.toLocaleString('zh-CN') + ' ₽' : '跳蚤手续费待核对'),
-      best ? trader + ' 回收 ' + best.p.toLocaleString('zh-CN') + ' ₽' : '暂无商人回收价'].join(' · ') };
+      best ? trader + ' 回收 ' + best.p.toLocaleString('zh-CN') + ' ₽' : '暂无商人回收价'].filter(Boolean).join(' · ') };
 }
 
 function stashAdvice(need, offer) {
@@ -79,4 +94,35 @@ function stashSubtotal(unitPrice, stackCount) {
   return unitPrice * stackCount;
 }
 
-module.exports = { parseStashBalances, validStashBalances, stashUnitValue, stashOffer, stashAdvice, stashSubtotal };
+// 重叠截图或手动改数后无法知道消耗了哪一件，不能拿旧格位去摊新的库存。
+function conditionIndex(views) {
+  const index = new Map();
+  for (const v of views || []) for (const slot of v.slots || []) {
+    if (!index.has(slot.id)) index.set(slot.id, []);
+    index.get(slot.id).push(slot);
+  }
+  return index;
+}
+
+function stashEstimate(offer,total,slots) {
+  const full = { ...offer, subtotal:stashSubtotal(offer.unitPrice,total) };
+  if (!slots || slots.length !== total || slots.some(s=>s.count !== 1 || s.uncertain ||
+    s.recorded != null && s.recorded !== total)) return full;
+  const known = slots.filter(s => validCondition(s.condition));
+  if (!known.length) return full;
+  const groups = new Map();
+  let equivalent = total-known.length;
+  for (const {condition:{current,max}} of known) {
+    equivalent += current/max;
+    const label = current+'/'+max;
+    groups.set(label,(groups.get(label)||0)+1);
+  }
+  if (known.length < total) groups.set('未识别',total-known.length);
+  const subtotal = Math.round(equivalent * offer.unitPrice);
+  return {...offer,subtotal,fullUnitPrice:offer.unitPrice,unitPrice:Math.round(subtotal/total),
+    conditionText:[...groups].map(([label,n])=>label+' ×'+n).join('　'),
+    saleNote:offer.saleNote+' · 满耐久单价，按余量比例估算，实际售价以游戏为准'+
+      (known.length < total ? '。未识别的按整件估算' : '')};
+}
+
+module.exports = { conditionIndex, stashEstimate, parseStashBalances, validStashBalances, stashUnitValue, stashOffer, stashAdvice, stashSubtotal };

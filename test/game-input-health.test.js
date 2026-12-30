@@ -226,7 +226,8 @@ test('退局与主菜单在重连过滤前撤销定时器，旧日志不影响�
   for (const text of ['GameEnded', 'CompleteSelectedProfile', 'MainMenuShown', 'GameState: MainMenu', 'LeaveRaid']) {
     const ev = parseLogLine('2026-12-24 10:30:00.000|version|Info|application|' + text);
     let cancelled = 0, stopped = 0;
-    const ctx = { leavesRaid, squadPreview: { boundary() {} }, raidSeen: false, screenshotConfirmedRaid: ev.ts - 5000, raidContinuity: { feed: () => [] } };
+    const ctx = { leavesRaid, squadPreview: { boundary() {} }, raidSeen: false, questNoticeEpoch: 0,
+      screenshotConfirmedRaid: ev.ts - 5000, raidContinuity: { feed: () => [] } };
     ctx.screenshotTrigger = createScreenshotTrigger({
       getContext: () => ctx.screenshotConfirmedRaid && { key: 'F8' },
       makeWorker: () => ({ stop: () => stopped++ }), schedule: () => 1, cancel: () => cancelled++ });
@@ -234,11 +235,13 @@ test('退局与主菜单在重连过滤前撤销定时器，旧日志不影响�
     ctx.screenshotTrigger.sync();
     ctx.applyLogEvent({ ...ev, ts: ev.ts - 6000 });
     assert.equal(stopped, 0);
+    assert.equal(ctx.questNoticeEpoch, 0);
     ctx.applyLogEvent(ev);
     ctx.screenshotTrigger.sync();
     assert.equal(cancelled, 1);
     assert.equal(stopped, 1);
     assert.equal(ctx.screenshotConfirmedRaid, null);
+    assert.equal(ctx.questNoticeEpoch, 1);
   }
 });
 

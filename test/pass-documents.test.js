@@ -52,6 +52,15 @@ test('错误季号、旧物品、无效坐标和重复记录不会混入当前�
   assert.deepEqual(passPoints({ ...pass, maps: { [d.id]: { key: d.key, points } } }, d).map(x => x.uuid), [p.uuid]);
 });
 
+test('更新点位按当前季的物品和分类沿用地图译名，不重复附加赛季号', () => {
+  const { passTypeName } = require('../tools/fetch-current-season');
+  const { itemId:id, type, name } = Object.values(pass.types).find(t => t.type === 'employee');
+  const item = { id, name:'员工文档（第 2 赛季）（第二赛季）' };
+  assert.equal(passTypeName(item,type,pass),name);
+  assert.equal(passTypeName(item,type,{ ...pass,season:1 }),'员工文档（第二赛季）');
+  assert.equal(passTypeName(item,'other',pass),'员工文档（第二赛季）');
+});
+
 test('刷新按全局 UUID 区分迁图和撤下，其他地图新增也不能掩盖整图丢失', () => {
   const { checkCoverage } = require('../tools/fetch-current-season');
   const prev = { maps: { a: { points: [{ uuid: 'move' }, { uuid: 'remove' }] } } };

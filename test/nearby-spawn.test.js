@@ -29,6 +29,86 @@ test('森林介绍：队友只剩取信目标时也有营地三图，拒绝跨�
 const p = (spawnKey, x, y) => ({ spawnKey, x, y, z: 0, label: spawnKey });
 const detail = { svgLayer: 'Ground', layers: [{ name: 'Second Level', svgLayer: 'Upper', extents: [{ height: [4, 8] }] }] };
 
+test('省吃俭用按地堡共享两张实图，口粮和水可独立完成，普通判定区不进雷达', async () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const task = structuredClone(require('../data/quests-dump.json').tasks.find(t => t.name === '生存者之路 - 省吃俭用'));
+  const map = task.maps[0], dump = { tasks: [task] };
+  require('../src/quests-data').applyQuestsOverlay(dump, path.resolve(__dirname, '../data'));
+  const { applyTaskWikiData } = await import('../renderer/common/task-wiki-data.js');
+  applyTaskWikiData(dump, require('../data/task-spawn-images.json'));
+  const src = fs.readFileSync(require.resolve('../renderer/map.js'), 'utf8');
+  const part = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)));
+  const hidden = new Set(), cfg = { miniSpawnGuide: true };
+  let preview, nearbyPoints;
+  const ctx = { ...await nearby, ...await import('../renderer/common/quest-filter.js'),
+    ...await import('../renderer/common/fieldfix-contract.js'), ...await import('../renderer/common/quest-members.js'),
+    ...await import('../renderer/common/route-planner-contract.js'), ...await import('../renderer/common/radar-navigation.js'),
+    ...await import('../renderer/common/atlas-offset.js'), state: { cfg, detail }, view: {},
+    guideOf: id => require('../data/task-guides.json').guides[id], api: { setMiniGuide: g => { preview = g; } },
+    currentMapId: () => map, quest: { dump, ui: {}, pickRoute: members => members }, questLine: { done: new Set() },
+    questMembers: () => [{ id: 'self', options: { checked: new Set([task.id]), hiddenObjectives: hidden } }],
+    card: { update: points => { nearbyPoints = points; } },
+    routeActive: false, nearbyTimer: null, selectedQuestTarget: null };
+  require('node:vm').runInNewContext(part('const spawnGuideCache =', 'function markerDestination(') +
+    part('function remainingRouteTaskPoints(', 'function toggleTaskRoute(') +
+    part('function routePoint(', 'function startTaskRoute(') +
+    part('const radarGuide =', 'async function routeCommand(') +
+    part('function renderTaskRoute(', 'function refreshRouteOptions()') + '\nnearbySpawnCard = card;', ctx);
+  const images = new Set();
+  for (const bunker of ['ZB-014', 'ZB-016']) {
+    const objectives = task.objectives.filter(o => o.text.includes(bunker));
+    const food = objectives.find(o => o.text.includes('Iskra')), water = objectives.find(o => o.text.includes('瓶装水'));
+    const markers = require('../data/wiki-guides.json').maps[map].filter(g =>
+      g.kind === 'task' && g.taskIds.includes(task.id) && g.description.includes(bunker));
+    assert.deepEqual(markers.map(g => g.id), [food.zones[0].plantGuideMarker]);
+    ctx.view.player = food.zones[0];
+    const stops = ctx.remainingRouteTaskPoints(map).filter(p => p.label.includes(bunker));
+    assert.equal(stops.length, 2);
+    assert.notEqual(stops[0].spawnKey, stops[1].spawnKey);
+    assert.deepEqual(stops[0].images, stops[1].images);
+    assert.equal(stops[0].images.length, 2);
+    for (const url of stops[0].images) {
+      assert.ok(fs.existsSync(path.resolve(__dirname, '..', url.slice(6))));
+      assert.ok(!images.has(url));
+      images.add(url);
+    }
+    hidden.add(food.id);
+    ctx.renderTaskRoute();
+    assert.equal(preview.label, water.text);
+    assert.equal(preview.src, stops[1].images[0]);
+    assert.equal(preview.count, 2);
+    cfg.miniSpawnGuide = false;
+    ctx.renderTaskRoute();
+    assert.equal(preview, null);
+    assert.equal(nearbyPoints.length, 1);
+    assert.deepEqual(nearbyPoints[0].images, stops[1].images);
+    cfg.miniSpawnGuide = true;
+    hidden.add(water.id);
+    ctx.renderTaskRoute();
+    assert.equal(preview, null);
+    assert.equal(nearbyPoints.length, 0);
+  }
+  const [first] = task.objectives;
+  hidden.delete(first.id);
+  ctx.view.player = first.zones[0];
+  delete first.zones[0].plantGuideMarker;
+  first.zones[0].imageUrl = 'unbound';
+  ctx.renderTaskRoute();
+  assert.equal(preview, null);
+  assert.equal(nearbyPoints.length, 0);
+});
+
+test('安放图拒绝错图、标记冲突、多个判定区和非安放目标', () => {
+  const task = structuredClone(require('../data/quests-dump.json').tasks.find(t => t.name === '生存者之路 - 省吃俭用'));
+  const [wrong, conflict, multiple, visit] = task.objectives;
+  wrong.zones[0].map = 'other';
+  conflict.zones[0].markerId = 'other';
+  multiple.zones.push({ ...multiple.zones[0], x: 0 });
+  visit.type = 'visit';
+  require('../src/quests-data').applyQuestsOverlay({ tasks: [task] }, require('node:path').resolve(__dirname, '../data'));
+  assert.ok(task.objectives.every(o => o.zones.every(z => !z.plantGuideMarker)));
+});
+
 test('雷达刷点默认 50 米，原地修改距离可立即显示或清空边界点', async () => {
   const { createRadarGuide } = await nearby;
   const guide = createRadarGuide();

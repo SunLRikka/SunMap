@@ -4,6 +4,8 @@ const { storyCheckboxes, storyHeaderBox, storyHeadingBox } = require('./story-sh
 const { detectStashRegions } = require('./stash-shot-roi');
 const { observation } = require('./field-events');
 const { questListBox } = require('./quest-shot');
+const { operationTabSelected, confirmOperationTab } = require('./operation-shot');
+const { isPlayerOverview } = require('./player-progress-ocr');
 
 // 只有实测过的 1.4.0 原始尺寸才走捷径。沿用 tools/raid-stamina.py 的两条色带，
 // NativeImage.toBitmap() 是 BGRA。单个杂色、耗尽后全黑的腿条均交给正常识别。
@@ -42,7 +44,7 @@ function classifyShot(text, grid = false) {
   if (/主要目标|主线目标|mainobjectives|可选目标/.test(s) && /章节|剧情|chapter|storyline/.test(s)) return 'story';
   // 交易页上方也会有一整排商人头像，先判断商人任务的专有控件。
   if (/显示已完成|显示未解锁/.test(s) && /行动任务|核心任务|准备就绪|进行中/.test(s)) return 'trader';
-  if (/当前经验值|currentexp/.test(s) && /剩余经验值|remainingexp/.test(s)) return 'traders';
+  if (isPlayerOverview(s) || /当前经验值|currentexp/.test(s) && /剩余经验值|remainingexp/.test(s)) return 'traders';
   if (/商人总览|traderoverview/.test(s) || traders.filter(re => re.test(s)).length >= 3 &&
       /声望|忠诚|信誉|standing|loyalty|商人|traders|[+-]?\d[.,]\d\d/.test(s)) return 'traders';
   // 滚动到底栏右侧后，发电机、工作台等早期设施可能全部在屏外。
@@ -69,6 +71,10 @@ async function classifyImage({ width, height, pixels }, read, hints = {}) {
     // 小图低于仓库网格检测的最低分辨率，不能只凭导航文字写入仓库。
     const type = await full();
     return type === 'stash' ? null : type;
+  }
+  if (operationTabSelected({ width, height, pixels }) && await confirmOperationTab(width, height, read)) {
+    hints.operationTab = true;
+    return 'character';
   }
   const bands = detectRows(pixels, width, height, traderListBox(width, height));
   if (bands.some(b => b.cls === CLASS.selected) &&

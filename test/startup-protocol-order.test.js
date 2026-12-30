@@ -23,6 +23,23 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf-8');
 
+test('启动时清扫子进程日志之前，诊断归档标志已初始化，重复钩子只归档一次', () => {
+  const main = read('main.js');
+  const startup = main.slice(main.indexOf('const childLogMsgs = []'), main.indexOf('// Chromium 内部日志落盘'));
+  let archived = 0;
+  require('node:vm').runInNewContext(startup, {
+    __dirname: ROOT, USER_DATA_DIR: ROOT, app: {}, path, process: { argv: [], env: {}, versions: {} },
+    require: name => name === './src/child-log-dir' ? { pickChildLogDir: () => '' } :
+      { collectEnv: () => ({}), archiveRunEvidence: () => ++archived },
+    isolateChildCwd({ beforeSweep }) {
+      beforeSweep();
+      beforeSweep();
+      assert.strictEqual(archived, 1);
+    },
+  });
+  assert.strictEqual(archived, 1);
+});
+
 // 等待重启确认使回调变成 async；不变量是注册顺序，不是是否写了 async。
 const WHEN_READY = /app\.whenReady\(\)\.then\((?:async\s+)?\(\) => \{/;
 

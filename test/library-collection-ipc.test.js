@@ -23,7 +23,8 @@ function fixture() {
   const playerStatusByMode = { pve: { pmcLevel: 20, traders: { [TRADER_IDS.mechanic]: { level: 2, standing: 0.2 } } } };
   const saves = [];
   const settings = { quests, playerStatusByMode };
-  const ctx = vm.createContext({ library, settings, ensureEconIndex() {}, econById: null,
+  const ctx = vm.createContext({ library, settings, ensureEconIndex() {}, econById: null, econTraders: {}, ocrPricePayload: null,
+    stashLayouts: { get: () => null }, priceInsights: { prices: async () => ({}) },
     ...require('../src/stash-assets'), traderName: String, isCurrency: require('../src/stash-shot').isCurrency,
     ...require('../src/quest-profile'), ...require('../src/quest-planning'),
     needsStackQuantity: require('../src/stash-shot').needsStackQuantity, currentGameMode: () => 'pve',
@@ -45,15 +46,15 @@ function fixture() {
   return { ctx, event, mapEvent, inventory, hideoutLevels, quests, messages, mapChanges, adjust, notify, saves, settings };
 }
 
-test('资料库只读快照使用当前模式的库存版本、OCR 等级与任务进度', () => {
-  const f = fixture(), snapshot = f.ctx.libraryCollectionState(f.event);
+test('资料库只读快照使用当前模式的库存版本、OCR 等级与任务进度', async () => {
+  const f = fixture(), snapshot = await f.ctx.libraryCollectionState(f.event);
   assert.equal(snapshot.mode, 'pve');
   assert.equal(snapshot.pmcLevel, 20);
   assert.equal(snapshot.inventory, f.inventory);
   assert.equal(snapshot.hideoutLevels, f.hideoutLevels);
   assert.equal(snapshot.quests, f.quests);
   assert.ok(Array.isArray(snapshot.taskNeeds.a));
-  assert.throws(() => f.ctx.libraryCollectionState({ ...f.event, senderFrame: {} }), /Invalid library sender/);
+  await assert.rejects(() => f.ctx.libraryCollectionState({ ...f.event, senderFrame: {} }), /Invalid library sender/);
 });
 
 test('资料库调数校验当前模式、任务/藏身处物品和参数，复用库存通知', () => {
@@ -86,6 +87,12 @@ test('资料库快捷识图打开仓库、藏身处和所选模式的商人总�
 
 test('商人总览只接收地图主框架，按模式合并勾选项并保留同一商人的空白字段', () => {
   const f = fixture(), { mechanic } = TRADER_IDS;
+  let refreshes = 0;
+  const prices = [];
+  f.ctx.backpackHud = { refresh: (_, policy) => prices.push(policy) };
+  f.ctx.backpackDisplaySettings = () => ({});
+  f.ctx.ocrPricePayload = { mode: 'pve', itemId: 'a' };
+  f.ctx.refreshOcrConversion = () => refreshes++;
   const original = f.settings.playerStatusByMode.pve;
   const rows = [{ traderId: mechanic, level: 3, standing: null }];
   assert.throws(() => f.ctx.applyTraderStatusScan(f.event, 'pve', rows), /Invalid trader status sender/);
@@ -93,12 +100,41 @@ test('商人总览只接收地图主框架，按模式合并勾选项并保留�
     /Invalid trader status sender/);
   assert.throws(() => f.ctx.applyTraderStatusScan(f.mapEvent, 'pve', [...rows, { traderId: mechanic, level: 2 }]), /冲突/);
   assert.equal(f.settings.playerStatusByMode.pve, original);
+  assert.equal(refreshes, 0);
   assert.deepEqual(f.ctx.applyTraderStatusScan(f.mapEvent, 'pve', rows),
     { pmcLevel: 20, traders: { [mechanic]: { level: 3, standing: 0.2 } } });
   assert.deepEqual(Object.keys(f.saves[0]), ['pve']);
   assert.deepEqual(f.messages, [['library:collection-changed', 'pve']]);
   assert.deepEqual(f.mapChanges, [['library:collection-changed', 'pve']]);
+  assert.equal(refreshes, 1);
+  assert.equal(prices.length, 1);
+  assert.equal(prices[0].playerStatusByMode.pve.traders[mechanic].level, 3);
+  assert.equal(prices[0].traders, f.ctx.econTraders);
+  f.ctx.applyTraderStatusScan(f.mapEvent, 'regular', rows);
+  assert.equal(refreshes, 1);
   assert.match(preload, /applyTraderStatusScan:.*player-progress:apply-scan/);
+});
+
+test('资料库和地图编辑商人等级后只刷新同模式 F3', () => {
+  const f = fixture(), { jaeger } = TRADER_IDS;
+  const calls = [], updates = [];
+  Object.assign(f.ctx, {
+    backpackHud: { refresh: (_, policy) => updates.push(policy.playerStatusByMode) }, backpackDisplaySettings: () => ({}),
+    normalizePlayerStatus: require('../renderer/common/player-state').normalizePlayerStatus,
+    playerProgressContext: mode => f.settings.playerStatusByMode[mode],
+    ocrPricePayload: { mode: 'pve', itemId: 'a' },
+    refreshOcrConversion: () => calls.push(f.settings.playerStatusByMode.pve.traders[jaeger]?.level),
+    ipcMain: { handle: (_, save) => { f.ctx.save = save; } },
+  });
+  vm.runInContext(main.slice(main.indexOf("ipcMain.handle('player-progress:set'"),
+    main.indexOf("ipcMain.handle('library:collection-state'")), f.ctx);
+  f.ctx.save(f.event, 'pve', { traders: { [jaeger]: { level: 2 } } });
+  f.ctx.save(f.mapEvent, 'regular', { traders: { [jaeger]: { level: 3 } } });
+  assert.deepEqual(calls, [2]);
+  f.ctx.save(f.mapEvent, 'pve', { traders: {} });
+  assert.deepEqual(calls, [2, undefined]);
+  assert.deepEqual(updates.map(s => s.pve.traders[jaeger]?.level), [2, 2, undefined]);
+  assert.equal(updates.at(-1).regular.traders[jaeger].level, 3);
 });
 
 test('自定义保留仅允许仓库主框修改当前角色已有物品，保留其他模式', () => {
@@ -123,4 +159,43 @@ test('自定义保留仅允许仓库主框修改当前角色已有物品，保�
   assert.deepEqual([...f.settings.stashKeepByMode.pve],[]);
   assert.deepEqual(f.settings.stashKeepByMode.regular,['b']);
   assert.equal(f.inventory.byMode.pve.a.total,3);
+});
+
+test('获取渠道允许资料库主框按临时市场查单件，地图仍受本局模式限制', async () => {
+  const { ctx, event, mapEvent, inventory } = fixture();
+  const seen = [];
+  inventory.byMode.regular = { a: { total: 7, fir: 1 } };
+  Object.assign(ctx, {
+    URL, ipcMain: { handle: (name, query) => { ctx.query = query; } },
+    waitForEconIndex: async () => {}, econById: new Map(), hasSeasonBarters: false, barterByReward: new Map(),
+    stashRecommendations() {}, playerProgressContext: mode => ({ mode }),
+    carrySupply({ ids, mode, stock, context }) { seen.push([ids, mode, stock.a.total, context.mode]); },
+  });
+  vm.runInContext(main.slice(main.indexOf('function inventoryRequest('), main.indexOf('function readQuestInventory(')) +
+    main.slice(main.indexOf("ipcMain.handle('carry:supply'"), main.indexOf("ipcMain.handle('stash:totals'")), ctx);
+  await ctx.query(event, 'regular', ['a']);
+  await ctx.query(mapEvent, 'pve', ['a', 'b']);
+  await ctx.query(event, 'regular', ['a', 'b']);
+  await ctx.query(event, 'other', ['a']);
+  await assert.rejects(ctx.query(mapEvent, 'regular', ['a']), /Inventory mode/);
+  await assert.rejects(ctx.query({ ...event, senderFrame: { ...event.senderFrame } }, 'pve', ['a']), /library sender/);
+  await assert.rejects(ctx.query({ ...event, sender: { ...event.sender } }, 'pve', ['a']), /inventory sender/);
+  event.senderFrame.url = 'app://renderer/stash.html';
+  await assert.rejects(ctx.query(event, 'pve', ['a']), /library sender/);
+  assert.deepEqual(seen, [[['a'], 'regular', 7, 'regular'], [['a', 'b'], 'pve', 3, 'pve']]);
+});
+
+test('收集清单的资产统计复用仓库稳定价及单件余量，不携带仓库位置', async () => {
+  const {ctx,event,inventory} = fixture();
+  const ids = [];
+  ctx.priceInsights.prices = async (mode, keys) => { ids.push(mode,...keys); return {a:40000}; };
+  inventory.byMode.pve.a = {total:1,fir:0};
+  ctx.stashLayouts.get = () => ({ views:[{slots:[{id:'a',x:1,y:0,count:1,condition:{current:1,max:8}}]}] });
+  ctx.stashOffer = (_item,_mode,pricing) => ({unitPrice:pricing.stable.a});
+  const snapshot = await ctx.libraryCollectionState(event);
+  assert.deepEqual(ids,['pve','a']);
+  assert.equal(snapshot.stashRows[0].subtotal,5000);
+  assert.equal(Object.hasOwn(snapshot,'layout'),false);
+  ctx.priceInsights.prices = async () => { ctx.currentGameMode=()=>'regular'; return {}; };
+  await assert.rejects(ctx.libraryCollectionState(event),/切换/);
 });

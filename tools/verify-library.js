@@ -470,6 +470,7 @@ const clickByText = (text) => `(function(){
       const summary = reason?.querySelector('summary');
       const closed = reason && !reason.open;
       summary?.click();
+      reason?.querySelector('.price-sources > summary')?.click();
       const model = reason && await window.api.priceInsight({ mode:slot.dataset.mode, itemId:slot.dataset.priceItem });
       const report = model?.report;
       const entries = [...slot.querySelectorAll('.price-evidence > li')];
@@ -479,7 +480,8 @@ const clickByText = (text) => `(function(){
         const taskIds = row.taskIds || [];
         const hasIds = [row.recipeId,row.itemId,...taskIds].filter(Boolean);
         return el.querySelector('b')?.textContent === row.title && (!row.detail || el.textContent.includes(row.detail)) &&
-          (!row.status || el.querySelector('.price-evidence-status')?.textContent.includes(row.status)) &&
+          (row.kind ? el.querySelectorAll('.price-material').length > 1 && !!el.querySelector('.price-material.product') :
+            !row.status || el.querySelector('.price-evidence-status')?.textContent.includes(row.status)) &&
           hasIds.every(id => ids?.textContent.includes(id)) &&
           (!row.recipeId || !ids.open);
       });
@@ -487,6 +489,7 @@ const clickByText = (text) => `(function(){
       const ids = entries[recipeIndex]?.querySelector('.price-evidence-ids');
       ids?.querySelector('summary')?.click();
       const trial = reason?.querySelector('.price-recipe');
+      trial?.closest('details')?.querySelector('summary')?.click();
       const selector = trial?.querySelector('[data-recipe-route]');
       const price = trial?.querySelector('[data-recipe-price]');
       const output = trial?.querySelector('[data-recipe-market]');
@@ -499,12 +502,13 @@ const clickByText = (text) => `(function(){
       }
       const audit = reason?.querySelector('.price-audit');
       audit?.querySelector('summary')?.click();
+      audit?.querySelector('.price-history > summary')?.click();
       const quote = report?.routes?.[1] && window.AquaFleaMarket.recipeValue(report.routes[1], 35000, 280000);
       return {
         images: row.width >= 44 && big.width >= 82 && row.src.endsWith(${JSON.stringify(drink.icon)}) &&
           big.src.endsWith(${JSON.stringify(drink.grid)}),
         reason: ${reasonsEnabled} ? closed && reason.open && audit?.open && /THICC/i.test(reason.innerText) &&
-          summary?.innerText.trim() === report?.headline && /同类参考.*₽/.test(audit.innerText) &&
+          summary?.innerText.trim() === report?.headline && (report.stable ? /参考区间.*₽/s.test(reason.innerText) : /同类参考.*₽/.test(audit.innerText)) &&
           /商人回收.*₽.*首次追平/.test(reason.querySelector('.price-reason-vendor')?.innerText) &&
           /交换物挂价指数/.test(reason.innerText) && /Scav 宝箱每次可用私酒 ×1/.test(reason.innerText) &&
           /Scav宝箱.*×3.*战局中找到/.test(reason.innerText) : !reason,

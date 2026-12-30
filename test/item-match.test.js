@@ -49,6 +49,24 @@ const idx = hasData ? buildIndex() : null;
 const names = (text) => findItemsByText(idx, text).map((i) => i.name);
 const opts = { skip: !hasData ? '没有 data/economy-dump.json' : false };
 
+test('出售页卢布价独占一行时不参与标题匹配，保留真正的 P90、P226 型号', opts, () => {
+  const { sliceOcrText, ocrLineCandidates } = require('../src/ocr-width-scan');
+  const title = '凶狠跑刀崽"私酒';
+  for (const price of ['P92 000','₽ 92 000','Р92\u202f000','P92000','₽92,000','92 000 ₽']) {
+    const text = price + '\r\n' + title;
+    assert.deepStrictEqual(names(text), ['“凶狠跑刀崽”私酒']);
+    assert.deepStrictEqual(names(price), []);
+    assert.deepStrictEqual(ocrLineCandidates(text), [title]);
+    assert.strictEqual(sliceOcrText(text, 60, 450), title);
+    assert.strictEqual(sliceOcrText(price, 60, 450), '');
+  }
+  for (const model of ['P90','P226']) {
+    assert.ok(names(model).length);
+    assert.deepStrictEqual(ocrLineCandidates(model), [model]);
+    assert.strictEqual(sliceOcrText(model, 60, 450), model);
+  }
+});
+
 test('用户报的 RSP-30：加词后必须收敛到正确颜色', opts, () => {
   // 光第一个词会命中 6 件，而且第一件是绿色 —— 这就是"报错颜色"的根因
   const onlyBrand = names('RSP-30');

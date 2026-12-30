@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { buildPriceModel, describePrice } = require('../src/price-model');
 const { blockedOnFlea } = require('../renderer/common/flea-market');
 const data = {
-  economy: require('../data/economy-dump.json'), market: require('../data/market-dump.json'),
+  supply:require('../data/market-supply.json'), economy: require('../data/economy-dump.json'), market: require('../data/market-dump.json'),
   requirements: require('../src/market-task-needs').marketTaskNeeds(require('../data/requirements-dump.json')), baseline: require('../data/market-baseline.json'),
 };
 
@@ -62,7 +62,7 @@ function audit(mode) {
     // 开发时预留末字节能被 4 整除的物品。相同商品、相同快照，比较三种估计方法。
     if (parseInt(id.slice(-2),16) % 4 === 0) {
       const estimate = model.baselineFor(row);
-      if (estimate.recent) {
+      if (estimate?.recent) {
         holdout.peer.push(Math.abs(estimate.peerMid/q.last-1));
         holdout.prior.push(Math.abs(estimate.recent/q.last-1));
         holdout.combined.push(error);

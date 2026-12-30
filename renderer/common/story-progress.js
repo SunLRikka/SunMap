@@ -59,6 +59,20 @@ function storyShotText(text) {
     .replace(/\s*\(?\d+\s*\/\s*\d+\)?\s*$/, '').replace(/[^\p{L}\p{N}]/gu, '');
 }
 
+function visibleBoundary(sl, steps, choices) {
+  const variants = sl.variants || [];
+  const pending = variants.filter(v => Object.entries(v.when || {}).every(([k, value]) =>
+    !choices[k] || choices[k] === value) && Object.keys(v.when || {}).some(k => !choices[k]));
+  for (const [index,step] of steps.entries()) {
+    const choice = choices[(step.sourceStoryId || sl.id) + ':' + step.objId];
+    if (step.kind === 'choice' && (!variants.length || !step.options?.some(o => o.value === choice)))
+      return { index, reason:'请先在剧情页确认分支，再识别后续目标。' };
+    if (pending.some(v => v.steps[index]?.objId !== step.objId))
+      return { index, reason:'前置路线尚未确定，请先核对关联章节的选择。' };
+  }
+  return { index:steps.length };
+}
+
 function storyShotChapter(group, sl, steps, checked, choices) {
   const positions = text => steps.flatMap((s, i) => goalSignature(s.title) === goalSignature(text) ? [i] : []);
   const hits = group.main.map(positions);
@@ -72,17 +86,8 @@ function storyShotChapter(group, sl, steps, checked, choices) {
   const variants = sl.variants || [];
   if (group.main.some((text, i) => !hits[i].length && variants.some(v =>
     v.steps.some(s => storyShotText(s.title) === storyShotText(text))))) return '目标与当前路线冲突，请核对分支。';
-  // 部分路线还依赖其他章节的选择，例如「门票」。只要还有兼容但未确定的分支，就不跨过分岔点。
-  const pending = variants.filter(v => Object.entries(v.when || {}).every(([k, value]) =>
-    !choices[k] || choices[k] === value) && Object.keys(v.when || {}).some(k => !choices[k]));
-  for (let i = 0; i <= boundary; i++) {
-    const step = steps[i];
-    const choice = choices[`${step.sourceStoryId || sl.id}:${step.objId}`];
-    if (step.kind === 'choice' && (!variants.length || !step.options?.some(o => o.value === choice))) {
-      return '请先在剧情页确认分支，再识别后续目标。';
-    }
-    if (pending.some(v => v.steps[i]?.objId !== step.objId)) return '前置路线尚未确定，请先核对关联章节的选择。';
-  }
+  const limit = visibleBoundary(sl, steps, choices);
+  if (boundary >= limit.index) return limit.reason;
   if (steps.slice(boundary).some(s => checked.has(`${sl.id}:${s.objId}`))) {
     return '已有进度达到或超过截图目标，保留现状。';
   }
@@ -158,6 +163,7 @@ export function buildStoryShotPlan(shots, { storylines, visibleSteps, checked, c
   }
   for (const [sl, group] of chapters) {
     const steps = visibleSteps(sl);
+    const limit = visibleBoundary(sl, steps, choices);
     const mainRows = group.rows?.filter(row => row.type === 'main');
     if (mainRows?.length && mainRows.every(row => row.status === 'unchecked' && row.text)) {
       // 只有当前未完成项时，沿用 Wiki 可见路线的分支检查和最早目标边界。
@@ -167,6 +173,24 @@ export function buildStoryShotPlan(shots, { storylines, visibleSteps, checked, c
     } else {
       group.reason = group.rows ? explicitStoryShotChapter(group, sl, steps, checked)
         : storyShotChapter(group, sl, steps, checked, choices);
+    }
+    if (group.candidates.some(c => c.number > limit.index)) {
+      group.candidates = group.candidates.filter(c => c.number <= limit.index);
+      if (!group.candidates.length) group.reason = limit.reason;
+    }
+    // 手动补记只列当前可见路线的有效步骤。截图不替玩家做剧情选择，也不自动补齐整章。
+    group.icon = sl.icon;
+    group.total = steps.length;
+    group.completed = steps.filter(s => checked.has(sl.id + ':' + s.objId) ||
+      (s.kind === 'choice' && choices[(s.sourceStoryId || sl.id) + ':' + s.objId])).length;
+    group.manual = [];
+    const suggested = new Set(group.candidates.map(c => c.key));
+    for (const [index, step] of steps.entries()) {
+      if (index >= limit.index) break;
+      if (step.kind === 'choice') continue;
+      const key = sl.id + ':' + step.objId;
+      if (checked.has(key) || suggested.has(key) || !/^[a-f0-9]{24}$/i.test(step.objId)) continue;
+      group.manual.push({ key, number:index + 1, title:step.title, manual:true, optional:step.optional || step.kind === 'optional' });
     }
   }
   return { mode, groups: [...chapters.values()], skipped, choices: { ...choices }, checked: new Set(checked) };
@@ -180,6 +204,14 @@ function checkStorySnapshot(plan, { progressMode, checked, choices }) {
       Object.keys(plan.choices).some(k => plan.choices[k] !== choices[k])) {
     throw new Error('剧情进度或分支已变化，请取消后重新识别');
   }
+}
+
+// 手动候选必须经过本章复选框明确选择；把未知 key 塞进 selected 不会扩大 OCR 的写入范围。
+export function setManualStoryStep(group, step, on) {
+  if (!group.manual.includes(step)) return;
+  const index = group.candidates.indexOf(step);
+  if (on && index < 0) group.candidates.push(step);
+  if (!on && index >= 0) group.candidates.splice(index, 1);
 }
 
 export function storyShotAdditions(plan, selected, state) {

@@ -14,6 +14,9 @@ async function dispatchShot(context, consumers, remove) {
     if (isCursorShowing === true) targets.push('backpack');
     if (isCursorShowing === false) targets.push('hud', 'health');
   }
+  if (consumers.notice && isInRaid && !popup && context.hasPosition && foreground === true && isCursorShowing === false) {
+    targets.push('notice');
+  }
   const results = await Promise.allSettled(targets.map(key => Promise.resolve().then(() => consumers[key](context))));
   // 弹窗复制失败、局外普通截图和无坐标的未知文件都保留。
   if (popup ? results[0]?.value === true : isInRaid && context.hasPosition) await remove();

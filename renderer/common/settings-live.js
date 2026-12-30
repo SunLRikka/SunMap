@@ -102,6 +102,8 @@ export const LIVE_FIELDS = [
   { sel: '#set-game-ime-raid-only', path: 'gameImeRaidOnly', kind: 'bool' },
   { sel: '#set-auto-delete', path: 'autoDeleteScreenshots', kind: 'bool' },
   { sel: '#set-operations', path: 'showOperations', kind: 'bool' },
+  { sel: '#set-hide-quest-accept', path: 'quests.hideAcceptOnLog', kind: 'bool' },
+  { sel: '#set-quest-notice', path: 'quests.noticeCompletion', kind: 'bool' },
   { sel: '#set-quest-optional', path: 'quests.showOptional', kind: 'bool' },
   { sel: '#set-track-story', path: 'trackStoryQuests', kind: 'bool' },
   { sel: '#set-shot-reset', path: 'resetAutoShot', kind: 'bool' },
@@ -229,6 +231,7 @@ export const LIVE_FIELDS = [
 
 /** 设置页里"只做事、不写配置"的控件（选了目录、打开文件夹、按下按键捕获…） */
 export const LIVE_ACTIONS = [
+  '#f3-preview-toggle',
   '#atlas-clear', '#toolbar-reset',
   '#raid-minutes-reset',
   '#set-library-font-size', '#set-library-theme', // 和资料库共用即时预览与保存逻辑。

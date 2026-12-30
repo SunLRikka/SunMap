@@ -20,11 +20,12 @@ function backpackPreview(items, mode, manual, options = {}) {
   });
   const policy = options.policy || {};
   const payload = valueBackpackRows({ policy, occurrences, mode, threshold: options.threshold,
-    pricing: { manual, strategy: options.strategy, preferManual: options.preferManual },
+    pricing: { manual, stable:options.stable, strategy: options.strategy, preferManual: options.preferManual,
+      status: options.status, traders: options.traders },
     protectFirNeeds: options.protectFir,
     getNeeds: id => ({ rows: id === SALEWA ? [{ kind: 'task', fir: true, count: 3, text: '短缺' }] : [] }),
   });
   return { ...visibleInventory(payload, { ...policy, backpackFilters: options.filters }), mode };
 }
 
-module.exports = { backpackPreview };
+module.exports = { backpackPreview, previewIds:CASES.map(([id])=>id) };

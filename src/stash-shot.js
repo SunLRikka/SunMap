@@ -2,6 +2,7 @@
 const { foldText } = require('./search-fold');
 const { stashScrollEvidence, mergeStashResults } = require('./stash-shot-scroll');
 const { readContainerTag } = require('./stash-shot-tags');
+const { readCondition, hasConditionCounter } = require('./stash-condition');
 const { matchStashItemIcon, isFlashDrivePair, resolveFlashDrivePair } = require('./stash-shot-icons');
 
 const CURRENCY = new Set(['Roubles', 'Dollars', 'Euros']);
@@ -159,6 +160,9 @@ async function resolveSlotItem(image, slot, cell, fits, loadItemIcon, readStack)
   const visual = beefCan(image, slot, fits) || await matchStashItemIcon(image, slot, fits, loadItemIcon,
     masked ? .54 : undefined, masked ? .25 : undefined);
   if (visual) return visual;
+  // 仓库斜纹覆盖了半面巾两侧的空白，三条普通款整图仅 0.51～0.52。
+  // 仅对这组同名物品复核中央布料的纹理，缩小取样范围后要求更大的领先幅度。
+  if (masked) return matchStashItemIcon(image, slot, fits, loadItemIcon, .56, .35, true);
   const stacks = fits.filter(needsStackQuantity);
   if (stacks.length && stacks.length < fits.length && await readStack() > 1) {
     return stacks.length === 1 ? stacks[0] : matchStashItemIcon(image, slot, stacks, loadItemIcon);
@@ -166,7 +170,7 @@ async function resolveSlotItem(image, slot, cell, fits, loadItemIcon, readStack)
   return null;
 }
 
-/** Read only the label strip of each verified item rectangle. OCR receives
+/** Read the label and, when needed, counter of each verified rectangle. OCR receives
  * integer coordinates in the original screenshot. It may return plain text or
  * positioned lines, but the crop itself establishes which item owns the label.
  * Optional loadItemIcon(item) decodes local art to {width,height,pixels: BGRA}.
@@ -229,13 +233,16 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
       }
       const fits = candidates.filter(item => !isQuestItem(item) && Number.isInteger(item.w) && Number.isInteger(item.h)
         && ((item.w === slot.cols && item.h === slot.rows) || (item.h === slot.cols && item.w === slot.rows)));
-      let stackCount, packageSize;
+      const h = Math.round(region.cell * .22);
+      // 宽物品左下的 SPEC 标识会和维修套件耐久一起被 OCR 读出，只取右对齐数字栏。
+      const w = Math.min(slot.w - inset * 2, Math.round(region.cell * 1.5));
+      const crop = { x: slot.x + slot.w - inset - w, y: slot.y + slot.h - h - inset, w, h };
+      let stackCount, packageSize, counter;
+      const readCounter = () => counter ??= ocrBox(crop, true);
       const readStack = async () => {
         if (explicitCount) return count;
         if (stackCount !== undefined) return stackCount;
-        const h = Math.round(region.cell * .22);
-        const crop = { x: slot.x + inset, y: slot.y + slot.h - h - inset, w: slot.w - inset * 2, h };
-        const result = await ocrBox(crop, true);
+        const result = await readCounter();
         const text = Array.isArray(result) ? result.filter(line => line.confidence >= .86).map(line => line.text).join(' ')
           : String(result || '').trim();
         stackCount = /^[1-9]\d{0,8}$/.test(text) ? Number(text) : null;
@@ -273,13 +280,17 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
           count = 1;
           notes(text, '堆叠数量未确认', slot);
         }
-      } else if (item.types?.includes('ammoBox')) {
+      } else if (Array.isArray(item.types)) {
+        // 分格识别中已知不可堆叠的物品只占一个位置。弹药包的发数、型号后缀都不是件数。
+        // 纯文本汇总和旧版缺类型的条目仍按明确标注的数量处理。
         count = 1;
       }
       const iconUrl = typeof item.icon === 'string' && /^[a-zA-Z0-9_-]+\.webp$/.test(item.icon)
         ? 'app://data/item-icons/' + item.icon : undefined;
       const entry = matched.get(item.id) || { itemId: item.id, name: item.name || item.id, count: 0, foundInRaidCount: 0, labels: [], iconUrl, ...(stack ? { stackCount: count, quantityUncertain } : {}) };
       const foundInRaid = !slot.needsContainerTag && detectFoundInRaid(image, slot, region.cell);
+      const condition = count === 1 && !tagged && hasConditionCounter(image, crop, item)
+        ? readCondition(await readCounter()) : undefined;
       if (quantityUncertain) entry.quantityUncertain = true;
       entry.count += count;
       if (stack) entry.stackCount = entry.count;
@@ -287,7 +298,7 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
       entry.labels.push(text);
       matched.set(item.id, entry);
       occurrences.push({ itemId: item.id, name: entry.name, count, foundInRaid, labels: [text], iconUrl, ...(stack ? { stackCount: count, quantityUncertain } : {}),
-        ...(tagged ? { tag: tagged.tag } : {}), box: { ...slot } });
+        ...(tagged ? { tag: tagged.tag } : {}), ...(condition ? { condition } : {}), box: { ...slot } });
     }
   }
   // The one-character medication label can be lost by PaddleOCR. A tile

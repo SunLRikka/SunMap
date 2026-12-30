@@ -102,11 +102,30 @@ export function carryPopupPosition(x, y, width, height, vw, vh) {
   return { left: axis(x, width, vw), top: axis(y, height, vh) };
 }
 
+export function carryGestures(toggleLabel) {
+  const gestures = document.createElement('div');
+  gestures.className = 'carry-gestures';
+  for (const [button, key, action] of [['left', '左键', '复制'], ['middle', '中键', toggleLabel], ['right', '右键', '详情']]) {
+    if (!action) continue;
+    const press = document.createElement('span');
+    const fill = part => part === button ? 'currentColor' : '#435862';
+    press.innerHTML = `<svg viewBox="0 0 20 28" width="16" height="22" role="img" aria-label="鼠标${key}" data-button="${button}">
+      <rect x="1" y="1" width="18" height="26" rx="9" fill="#14242c" stroke="#adc4ca" stroke-width="1.4"/>
+      <path fill="${fill('left')}" d="M2 13V10a8 8 0 0 1 7-8v11Z"/>
+      <path fill="${fill('right')}" d="M18 13V10a8 8 0 0 0-7-8v11Z"/>
+      <rect x="7.5" y="4.5" width="5" height="9" rx="2.5" fill="${fill('middle')}" stroke="#14242c" stroke-width="1.2"/>
+    </svg>`;
+    press.append(action);
+    gestures.append(press);
+  }
+  return gestures;
+}
+
 export function carryTile(row, data, actions) {
   const { names, ids, required, taskIds } = data;
   const text = carryGridText(data);
   const terms = names.map(name => fleaSearchTerm({ name }));
-  const alternatives = [];
+  const alternatives = [], libraryButtons = [];
   const button = (text, label, handler) => {
     const b = document.createElement('button');
     b.type = 'button';
@@ -126,7 +145,7 @@ export function carryTile(row, data, actions) {
   choices.append(...row.childNodes);
   const report = document.createElement('div');
   report.className = 'carry-report';
-  controls.append(report, choices);
+  controls.append(choices);
   let offers;
   // 报价先供格子判断获取状态。真正打开时才创建商人、材料图标及跳转按钮。
   const showOffers = () => {
@@ -137,14 +156,6 @@ export function carryTile(row, data, actions) {
       task(id) { closeCarryPopup(); actions.task(id); },
     }, button);
   };
-  if (actions.skip) {
-    const skip = button('本局不参与', '本局跳过我需要此物品的目标，保留已接和任务进度', () => {
-      closeCarryPopup();
-      actions.skip();
-    });
-    skip.className = 'carry-skip';
-    choices.append(skip);
-  }
   const heading = text => {
     const title = document.createElement('strong');
     title.textContent = text;
@@ -178,9 +189,20 @@ export function carryTile(row, data, actions) {
       locate.className = 'carry-lock';
       group.append(locate);
     }
+    const change = actions.participation?.(id);
+    if (change) for (const [action, text] of [['skip', '本局不参与'], ['pause', '暂停多局']]) {
+      const control = button(text, task + ' · ' + text + '，仅影响本人需要此物品的目标', () => {
+        closeCarryPopup();
+        change(action);
+      });
+      control.className = 'carry-' + action;
+      group.append(control);
+    }
   }
+  controls.append(report);
   for (let i = 0; i < ids.length; i++) {
     const library = button('资料库 · ' + names[i], names[i] + '资料库', () => { closeCarryPopup(); actions.item(ids[i]); });
+    libraryButtons.push(library);
     library.className = 'carry-library';
     controls.append(library);
     if (i) {
@@ -193,8 +215,9 @@ export function carryTile(row, data, actions) {
   let pinned = false, anchor;
   const hint = () => {
     info.textContent = text.title;
+    if (data.request) info.append(' · ' + text.tasks);
     if (pinned) {
-      if (data.neededMembers?.length) info.append(carryMembers(data.neededMembers,true));
+      if (data.neededMembers?.length) info.append(carryMembers(data.neededMembers, false, true));
       else if (data.who?.length) {
         const people = document.createElement('span');
         people.textContent = data.who.join('、');
@@ -205,15 +228,7 @@ export function carryTile(row, data, actions) {
       for (const update of refreshBadges) update();
       return;
     }
-    const gestures = document.createElement('div');
-    gestures.className = 'carry-gestures';
-    for (const [key, action] of [['左', '复制'], ['中', actions.toggle && '已带'], ['右', '详情']]) {
-      if (!action) continue;
-      const press = document.createElement('kbd');
-      press.textContent = key;
-      gestures.append(press, action);
-    }
-    info.append(gestures);
+    info.append(carryGestures(actions.toggle && (actions.toggleLabel || '已带')));
   };
   function position(event) {
     if (event?.clientX || event?.clientY) anchor = { x: event.clientX, y: event.clientY };
@@ -244,6 +259,8 @@ export function carryTile(row, data, actions) {
       document.addEventListener('keydown', e => { if (e.key === 'Escape') closeCarryPopup(); }, opts);
       window.addEventListener('resize', closeCarryPopup, opts);
       document.addEventListener('scroll', e => { if (!popup.contains(e.target)) closeCarryPopup(); }, opts);
+      // 右下角的详情向上展开时，需要按新高度重新锚定。details 的 toggle 不冒泡。
+      report.addEventListener('toggle', () => position(), opts);
       document.body.append(popup);
     }
     pinned = menu;
@@ -270,6 +287,12 @@ export function carryTile(row, data, actions) {
   const meta = document.createElement('span');
   meta.className = 'carry-meta';
   meta.append(count);
+  if (data.request?.fir) {
+    const fir = document.createElement('span');
+    fir.className = 'carry-fir';
+    fir.textContent = '金勾';
+    meta.prepend(fir);
+  }
   const caption = document.createElement('span');
   caption.className = 'carry-caption';
   caption.textContent = captions.get(ids[0]) || carryCaption(names[0]);
@@ -291,7 +314,8 @@ export function carryTile(row, data, actions) {
   }
   tile.append(meta);
   row.append(tile);
-  tile.setAttribute('aria-description', '左键复制，Shift + 左键复制全名，右键详情' + (actions.toggle ? '，中键切换已带' : ''));
+  tile.setAttribute('aria-description', '左键复制，Shift + 左键复制全名，右键详情' +
+    (actions.toggle ? '，中键' + (actions.toggleLabel || '切换已带') : ''));
   tile.setAttribute('aria-haspopup', 'true');
   // 按下就阻止 Chromium 自动滚动，松开只处理一次。
   tile.onmousedown = e => { if (e.button === 1) e.preventDefault(); };
@@ -301,7 +325,7 @@ export function carryTile(row, data, actions) {
     e.stopPropagation();
     closeCarryPopup();
     if (actions.toggle) actions.toggle();
-    else actions.toast('队友的清单 · 右键可查看代带选项');
+    else actions.toast(actions.disabledReason || '当前无法为队友代带，请检查房间和任务共享设置');
   };
   row.onpointerenter = event => { if (!document.querySelector('.carry-pop.interactive')) show(false, event); };
   row.onpointermove = event => { if (!pinned && popup.isConnected) position(event); };
@@ -322,7 +346,15 @@ export function carryTile(row, data, actions) {
   actions.hint(tile, ids, (_text, _locked, shorts, entries) => {
     for (const node of supplyControls.splice(0)) node.remove();
     shorts.forEach((short, i) => {
-      if (!short) return;
+      if (names[i].startsWith('未收录物品(') && (entries[i]?.name || short)) {
+        names[i] = entries[i].name || short;
+        text.title = carryGridText(data).title;
+        libraryButtons[i].textContent = '资料库 · ' + names[i];
+        libraryButtons[i].title = names[i] + '资料库';
+        libraryButtons[i].setAttribute('aria-label', libraryButtons[i].title);
+        if (!i) tile.setAttribute('aria-label', '复制 ' + text.title);
+      }
+      if (!short && !entries[i]?.name) return;
       terms[i] = fleaSearchTerm({ name: names[i], short });
       if (i) {
         alternatives[i].title = fleaCopyHint(terms[i]);
@@ -333,7 +365,7 @@ export function carryTile(row, data, actions) {
     const { stock } = carrySupplyReport(options, required);
     offers = options;
     if (pinned) showOffers();
-    if (entries[0].building || shorts[0]) {
+    if (entries[0].building || shorts[0] || entries[0].name) {
       const next = carryCaption(names[0], entries[0].building, shorts[0]);
       captions.set(ids[0], next);
       if (caption.textContent !== next) caption.textContent = next;

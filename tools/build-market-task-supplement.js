@@ -29,15 +29,57 @@ function confirmedItem(condition, objective, itemIds) {
   return { item: target[0], foundInRaid: !!(fir ?? condition.onlyFoundInRaid), placement: type !== 'giveItem' };
 }
 
+// 新任务可能还没有 SPT 模板，补录目标的 ID 也可能由地图页生成。只有明确消耗单种物品的
+// 安放/标记才能从合并任务补足。旧补录曾把「上交」「寻找」「修复」也标成 plantItem。
+function mergedPlacements(task, template, itemIds) {
+  if (task.edition || task.faction || task.prestigeStage || (template && !task._eftarkov)) return [];
+  const goals = task.objectives || [];
+  const conditions = template?.conditions?.AvailableForFinish || [];
+  const byItem = new Map();
+  for (const o of goals) {
+    if (!['plantItem', 'mark'].includes(o.type) || o.optional || o.anyItem || o.itemIds?.length !== 1) continue;
+    const item = o.itemIds[0];
+    if (!itemIds.has(item) || (o.item && o.item !== item) || !o.id || goals.filter(g => g.id === o.id).length !== 1 ||
+        !Number.isSafeInteger(o.count) || o.count <= 0 || !/安放|放置|藏匿|埋藏|藏在|安装|标记/.test(o.text) ||
+        /任意|任选|上交/.test(o.text)) continue;
+    if (!byItem.has(item)) byItem.set(item, []);
+    byItem.get(item).push(o);
+  }
+  const result = [];
+  for (const [item, group] of byItem) {
+    const total = group.reduce((sum, o) => sum + o.count, 0);
+    if (!Number.isSafeInteger(total) || group.some(o => o.itemTotal != null && o.itemTotal !== total && o.itemTotal !== o.count)) continue;
+    const fir = new Set(group.map(o => o.foundInRaid ?? o.fir ?? /战局[中内](?:找到|带出)|found in raid/i.test(o.text)));
+    if (fir.size !== 1) continue;
+    const [foundInRaid] = fir;
+    if (template) {
+      // 有模板时仍须逐项核准数量与资格，不能拿同一条模板记录匹配多个埋点。
+      const matches = conditions.filter(c => ['LeaveItemAtLocation', 'PlaceBeacon'].includes(c.conditionType) &&
+        c.target?.length === 1 && c.target[0] === item);
+      if (matches.length !== group.length || matches.some(c => c.parentId || c.optional ||
+          (c.onlyFoundInRaid != null && c.onlyFoundInRaid !== foundInRaid))) continue;
+      const amounts = matches.map(c => c.value).sort();
+      if (group.map(o => o.count).sort().some((n,i) => n !== amounts[i])) continue;
+    }
+    result.push({ item, foundInRaid, group });
+  }
+  return result;
+}
+
 function buildSupplement({ quests, templates, itemIds, requirements, conflicts }) {
   const traders = new Map(quests.traders.map(t => [t.id, t.nickname]));
   const result = [];
   for (const task of quests.tasks) {
     const template = templates[task.id];
     const traderName = traders.get(task.trader);
-    if (!task.id || !traderName || !task.name || template?._id !== task.id || template.traderId !== task.trader) continue;
+    if (!task.id || !traderName || !task.name || (template && (template._id !== task.id || template.traderId !== task.trader))) continue;
     if (conflicts[task.id]?.length) continue;
-    const conditions = template.conditions?.AvailableForFinish || [];
+    const conditions = template?.conditions?.AvailableForFinish || [];
+    const missingModes = item => ['regular', 'pve'].filter(mode => {
+      const items = requirements.modes[mode];
+      return items && (!task.modes?.length || task.modes.includes(mode))
+        && !hasTaskNeed(items[item], task.id, task.name);
+    });
     const byItem = new Map();
     for (const c of conditions) {
       if (!c.id || !TYPES.has(c.conditionType)) continue;
@@ -47,11 +89,7 @@ function buildSupplement({ quests, templates, itemIds, requirements, conflicts }
       if (!need) continue;
       const { item, foundInRaid, placement } = need;
       if (!byItem.has(item)) {
-        const modes = ['regular', 'pve'].filter(mode => {
-          const items = requirements.modes[mode];
-          return items && (!task.modes?.length || task.modes.includes(mode))
-            && !hasTaskNeed(items[item], task.id, task.name);
-        });
+        const modes = missingModes(item);
         if (!modes.length) continue;
         byItem.set(item, { questId: task.id, name: task.name, traderName, modes, ...need, count: 0, objectives: [] });
       }
@@ -65,6 +103,20 @@ function buildSupplement({ quests, templates, itemIds, requirements, conflicts }
       row.count += c.value;
     }
     for (const row of byItem.values()) if (row) result.push(row);
+    for (const { item, foundInRaid, group } of mergedPlacements(task, template, itemIds)) {
+      if (byItem.has(item)) continue;
+      const variants = new Map();
+      for (const mode of missingModes(item)) {
+        const applicable = group.filter(o => !task.omitObjectivesByMode?.[mode]?.includes(o.id));
+        if (!applicable.length) continue;
+        const objectives = applicable.map(o => o.id);
+        const key = JSON.stringify(objectives);
+        if (!variants.has(key)) variants.set(key, { questId:task.id, name:task.name, traderName, modes:[], item,
+          foundInRaid, placement:true, count:applicable.reduce((n,o) => n + o.count, 0), objectives });
+        variants.get(key).modes.push(mode);
+      }
+      result.push(...variants.values());
+    }
   }
   return result;
 }

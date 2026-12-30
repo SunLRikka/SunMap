@@ -61,6 +61,20 @@ function taskAllowed(task, { mode, faction, edition, prestigeLevel }) {
   return !edition || !version || version === edition;
 }
 
+// 任选组扣整组库存。库存缺行表示没有该物品，缺少候选清单或未能读取库存则无法确认。
+function poolRemaining(o, count, fir, stock) {
+  const ids = new Set(o.itemIds);
+  if (!stock || ids.size < 2 || !Number.isSafeInteger(count)) return null;
+  for (const id of ids) {
+    if (!id) return null;
+    if (!Object.hasOwn(stock, id)) continue;
+    const held = stock[id]?.[fir ? 'fir' : 'total'];
+    if (!Number.isSafeInteger(held) || held < 0) return null;
+    count -= held;
+  }
+  return Math.max(0, count);
+}
+
 function taskDemands(tasks, itemId, summaryRows, options) {
   const { done, completed, submitted } = options;
   const { byItem, byId, byName } = demandIndex(tasks);
@@ -93,7 +107,7 @@ function taskDemands(tasks, itemId, summaryRows, options) {
   }
   for (const entries of groups.values()) {
     const task = entries[0].task;
-    const totals = {}, doors = [];
+    const totals = {}, doors = [], pools = [];
     const handIns = entries.filter(e => e.o.type === 'giveItem' && e.type !== 'key');
     // 「纺织业」只在找到目标写带√，即使已找到，上交仍要带√。同名任务不能靠旧快照分配条件。
     const pairedFir = handIns.length === 1 && handIns[0].type === 'plain'
@@ -112,10 +126,21 @@ function taskDemands(tasks, itemId, summaryRows, options) {
       totals[type] = type === 'key' ? 1 : (totals[type] || 0) + count;
       const old = rows.get(task.id);
       put(task, type, Math.max(old?.category === type ? old.count : 0, totals[type]), !!fir, group);
+      if (type === 'pool' && o.type === 'giveItem' && !o.optional) {
+        pools.push({ fir: !!fir, poolRemaining: poolRemaining(o, count, fir, options.stock) });
+      }
     }
     // 例如「化学品 - 1」的 220 钥匙同时用于开门和上交。每任务只占一行，
     // 但上交优先级较高时仍需保留未完成的开门用途，供查价筛选回退。
     const row = rows.get(task.id);
+    // 同一任务仍只显示一行，背包保护需逐组核对，避免后一组已满把先前的金勾缺口覆盖。
+    if (row?.category === 'pool') {
+      const positive = pools.reduce((n, p) => n + (p.poolRemaining || 0), 0);
+      row.poolRemaining = positive || (pools.some(p => p.poolRemaining === null) ? null : 0);
+    }
+    if (row && pools.length && (pools.length > 1 || row.category !== 'pool' || row.fir !== pools[0].fir)) {
+      row.poolGroups = pools;
+    }
     if (row && doors.length) {
       if (row.category !== 'key') row.opensDoor = true;
       if (options.stock !== undefined) row.doorStatus = doorStatus(itemId, doors, options.stock);

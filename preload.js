@@ -233,8 +233,14 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('quest:log-diagnostic', h);
     return () => ipcRenderer.removeListener('quest:log-diagnostic', h);
   },
+  onQuestNotice: cb => {
+    const h = (_event, notice) => cb(notice);
+    ipcRenderer.on('quest:notice', h);
+    return () => ipcRenderer.removeListener('quest:notice', h);
+  },
   // 沙盒 preload 只加载 electron。通道字面量与共享契约由无界面测试校对。
   questInventoryQuest: ({ mode, questId }) => ipcRenderer.invoke('quest-inventory:quest', { mode, questId }),
+  carryRequestNeeds: () => ipcRenderer.invoke('quest-inventory:carry-request-needs'),
   ocrInventoryAdjust: ({ mode, itemId, action, basis }) => ipcRenderer.invoke('ocr:inventory-adjust', { mode, itemId, action, ...(basis !== undefined ? { basis } : {}) }),
   questInventoryStashPreview: ({ mode, roiMode, screenshotIds, requestId, captureId }) => ipcRenderer.invoke('quest-inventory:stash-preview', { mode, roiMode, screenshotIds, requestId, captureId }),
   stashShotStart: () => ipcRenderer.invoke('stash-shot:start'),

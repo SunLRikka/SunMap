@@ -219,7 +219,9 @@ test('核对页区分未勾选、未匹配和同名步骤，实验室路线只�
   async function preview(shot) {
     const target = createElement('div');
     await render({ mode: 'pve', result: { gameMode: 'pve', shots: [shot] } }, target);
-    return target.children[0].children[0].children.filter(el => el.tag === 'div').map(el => el.textContent);
+    const section = target.children[0].children[0];
+    assert.equal(section.className, 'scan-task story-scan-task');
+    return section.children.find(el => el.className === 'scan-evidence').children.filter(el => el.tag === 'div').map(el => el.textContent);
   }
   const shot = evidence(['确认前往实验室的路线', goal(23)], [
     '找到从工厂进入设施的通道', '在塔科夫街区找到进入秘密设施的入口', '获得相应的钥匙卡或密码以进入设施',
@@ -234,6 +236,30 @@ test('核对页区分未勾选、未匹配和同名步骤，实验室路线只�
   assert.match(duplicate, /匹配多步 · 第 7、13 步/);
   assert.doesNotMatch(duplicate, /未勾选/);
   assert.equal(questShot.storyPreview.selected.size, 0);
+});
+
+test('无自动新增可逐项手动补记，不能写入重复、未勾或分支未定的目标', async () => {
+  const { buildStoryShotPlan, setManualStoryStep, storyShotAdditions } = await logic;
+  const ctx = context({ checked:new Set([key(1)]) });
+  const state = { ...ctx, progressMode:ctx.mode };
+  const plan = buildStoryShotPlan([evidence([goal(2)])], ctx);
+  const g = plan.groups[0];
+  assert.equal(g.candidates.length, 0);
+  assert.ok(g.manual.every(c=>c.key !== key(1)));
+  const step = g.manual[0], selected = new Set([step.key,key(26)]);
+  setManualStoryStep(g, {...step}, true);
+  assert.deepEqual(storyShotAdditions(plan, selected, state), []);
+  setManualStoryStep(g, step, true);
+  assert.deepEqual(storyShotAdditions(plan, selected, state), [step.key]);
+  setManualStoryStep(g, step, false);
+  assert.deepEqual(storyShotAdditions(plan, selected, state), []);
+  const original = storylines.find(s => s.name === '神秘蓝焰');
+  const sl = { ...original, variants:variants[original.id] };
+  const route = sl.variants.find(v => Object.keys(v.when).length);
+  const shot = { ...evidence([],[],[sl.name]), rows:[{type:'main',status:'checked',text:route.steps[3].title}] };
+  const result = buildStoryShotPlan([shot],context({storylines:[sl],visibleSteps:()=>route.steps})).groups[0];
+  assert.equal(result.candidates.length,0);
+  assert.ok(!result.manual.some(c => c.number >= 4));
 });
 
 test('切换剧情重置滚动，同章更新保留阅读位置', () => {

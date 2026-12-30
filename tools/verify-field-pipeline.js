@@ -105,6 +105,9 @@ async function run() {
     push(selection);
     await ready(visible, '未显示组队预告');
     await ready("document.querySelector('#squad-preview ul li')?.textContent?.trim()", '未显示预选地图携带清单');
+    await ready("Array.from(document.querySelectorAll('#squad-preview li')).every(li => " +
+      "Array.from(li.querySelectorAll('.carry-art img')).some(img => img.complete && img.naturalWidth > 0 && !img.src.includes('placeholder')))",
+      '组队预选清单未加载真实物品图');
     assert.equal(await main("document.querySelector('#squad-preview').dataset.mapId"), idOf('shoreline'));
     assert.match(await main("document.querySelector('#squad-preview strong').textContent"), /海岸线/);
     assert.ok(await main(unchanged), '组队预告误切换主图');

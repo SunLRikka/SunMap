@@ -109,7 +109,8 @@ test('伏特加与燃料桶按渠道比较，发电后空桶单独核算制作�
   assert.equal(report.floor,11000);
   assert.equal(report.ceiling,null);
   assert.equal(report.useMax,47818);
-  assert.match(report.headline,/最低价值 11,000.*已知用途最高 47,818/);
+  assert.doesNotMatch(report.headline,/最低价值|待定/);
+  assert.equal(report.cash,'商人回收 11,000 ₽');
   assert.match(report.ritual,/25,000.*基准价/);
   const barrelUse = report.evidence.find(e => e.itemId===barrel && e.title.includes('39,824'));
   assert.match(barrelUse.detail,/238,944.*÷ 6/);

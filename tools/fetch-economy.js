@@ -7,7 +7,7 @@
  *   - items_zh   中文名/短名/说明
  *   - traders(_zh) 商人昵称（sellFor 里只有商人 id）
  * 默认先读 build/upstream/<mode>-<name>.json 缓存（tools/fetch-upstream 下载），
- * 缓存没有再联网；--refresh 强制联网刷新缓存。
+ * 缓存没有再联网；--refresh 强制联网刷新缓存，--from-cache 仅离线重建。
  *
  * 输出: data/economy-dump.json
  *   { fetchedAt, source, attribution, modes, categories[], items[], ammo[], gear[], traders{} }
@@ -15,7 +15,7 @@
  *   （PVP = regular；PVPS = PVP 赛季，上游路径是 pvp-season，见 src/game-mode.js）
  *
  * 用法:
- *   node tools/fetch-economy.js [--refresh] [--cache=build/upstream]
+ *   node tools/fetch-economy.js [--refresh | --from-cache]
  */
 const fs = require('fs');
 const path = require('path');
@@ -32,7 +32,9 @@ const arg = (name, dflt) => {
   const a = process.argv.find((x) => x.startsWith(`--${name}`));
   return a && a.includes('=') ? a.split('=')[1] : dflt;
 };
-const REFRESH = process.argv.includes('--refresh');
+const FROM_CACHE = process.argv.includes('--from-cache');
+const REFRESH = !FROM_CACHE && process.argv.includes('--refresh');
+const cachedTraderModes = new Set();
 // 打包后 resources 目录不一定可写（主进程会传 TARKOV_NO_CACHE=1）：缓存只是省流量，
 // 写不进去绝不能让抓取失败。
 const NO_CACHE = process.env.TARKOV_NO_CACHE === '1';
@@ -67,8 +69,10 @@ async function get(mode, name) {
   if (!REFRESH && fs.existsSync(file) && fs.statSync(file).size > 1024) {
     const cached = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (primary) economyFetchedAt = cached.sunmapFetchedAt || null;
+    if (name === 'traders') cachedTraderModes.add(mode);
     return cached.data;
   }
+  if (FROM_CACHE) throw new Error(`离线构建缺少有效缓存：${mode}-${name}.json`);
   // 内部模式键和上游路径名不是一回事：PVPS 在 json.tarkov.dev 上叫 pvp-season
   const upstream = UPSTREAM_MODE[mode] || mode;
   const url = `${BASE}/${upstream}/${name}`;
@@ -111,7 +115,10 @@ function documentName(zh, en) {
   const match = /^(.*) \(Season 2\)$/i.exec(en || '');
   if (!match) return zh;
   const name = zh && zh !== en && /[\u4e00-\u9fff]/.test(zh) ? zh : season2Names.get(match[1]);
-  return !name ? zh : /第二赛季|赛季\s*2|Season 2/i.test(name) ? name : name + '（第二赛季）';
+  if (!name) return zh;
+  // 中文表后来补上了「（第 2 赛季）」。已有后缀和旧快照叠加的后缀都统一一次，保留原译名。
+  const base = name.trimEnd().replace(/(?:\s*[（(]\s*(?:第\s*[二2]\s*赛季|赛季\s*2|Season\s+2)\s*[）)])+$/i, '');
+  return /第\s*[二2]\s*赛季|赛季\s*2|Season\s+2/i.test(base) ? base : base + '（第二赛季）';
 }
 
 const AMMO_KEYS = ['caliber', 'damage', 'armorDamage', 'fragmentationChance', 'ricochetChance',
@@ -151,7 +158,7 @@ function priceOf(it) {
 }
 
 (async () => {
-  const [itemsR, itemsP, itemsS, zhR, enR, tradersR, tradersZh] = await Promise.all([
+  const [itemsR, itemsP, itemsS, zhR, enR, tradersR, tradersZh, tradersP, tradersS] = await Promise.all([
     get('regular', 'items'),
     get('pve', 'items'),
     // 赛季价：上游单独一份（pvp-season）。抓不到就退回 PVP 那套，别让整份快照失败
@@ -163,6 +170,8 @@ function priceOf(it) {
     get('regular', 'items_en').catch(() => ({})),
     get('regular', 'traders'),
     get('regular', 'traders_zh'),
+    get('pve', 'traders').catch(() => null),
+    get('pvps', 'traders').catch(() => null),
   ]);
 
   const listR = Object.values(itemsR.items || itemsR);
@@ -189,6 +198,18 @@ function priceOf(it) {
       slug: t.normalizedName || null,
       name: TRADER_ZH[t.normalizedName] || tradersZh[`${t.id} Nickname`] || t.normalizedName || t.id,
     };
+  }
+
+  // sellFor 只有一档。刷新时把各模式忠诚度对应的回收百分数一起带回，旧包仍可离线使用。
+  for (const [mode, source] of Object.entries({ regular:tradersR, pve:tradersP, pvps:tradersS })) {
+    for (const t of Object.values(source?.traders || source || {})) {
+      if (!traders[t?.id] || !Array.isArray(t.levels)) continue;
+      const rates = [1,2,3,4].map(level => t.levels.find(l => l?.level === level)?.payRate);
+      if (rates.some(r => !(r > 0 && r <= 1) || Math.abs(r * 100 - Math.round(r * 100)) > 1e-6)) continue;
+      // 旧缓存把同一档重复四次（如猎人全是 48%），会压过离线内置的分级比例。允许相邻等级同价。
+      if (cachedTraderModes.has(mode) && rates.every(r => r === rates[0])) continue;
+      (traders[t.id].payRates ||= {})[mode] = rates.map(r => Math.round(r * 100));
+    }
   }
 
   // 分类（itemCategories 是"槽位/类型"树，handbookCategories 是图鉴分类）
@@ -240,6 +261,10 @@ function priceOf(it) {
       // priceRec 的 `item.p[mode] || item.p.regular` 才会退回 PVP，而不是满屏"无跳蚤价"
       p: { regular: priceOf(it), pve: priceOf(other), pvps: byS.size ? priceOf(season) : null },
     };
+    if (propsType === 'ItemPropertiesPainkiller' && props.cures?.includes('Pain') && props.uses > 0 && props.painkillerDuration > 0) {
+      rec.painkiller = { uses:props.uses, seconds:props.painkillerDuration, energy:props.energyImpact,
+        water:props.hydrationImpact, delay:props.useTime };
+    }
     items.push(rec);
 
     if (propsType === 'ItemPropertiesAmmo') {
@@ -254,7 +279,7 @@ function priceOf(it) {
   }
 
   // --wiki-mode=pve --wiki-ids=id1,id2 可定向刷新。离线构建不发额外请求。
-  const ids = process.argv.includes('--background') || process.argv.includes('--from-cache') ? '' : arg('wiki-ids', '');
+  const ids = process.argv.includes('--background') || FROM_CACHE ? '' : arg('wiki-ids', '');
   let previous;
   try { previous = JSON.parse(fs.readFileSync(OUT, 'utf8')); } catch {}
   const updated = await syncWikiFlea(items, previous, {
@@ -303,12 +328,14 @@ function priceOf(it) {
   }));
   console.log(`[out] ${IDX} ${(fs.statSync(IDX).size / 1024).toFixed(0)} KB（${Object.keys(idx).length} 件）`);
   // 缺图不能使已经落盘的价格快照被报告为刷新失败。
-  try {
-    const bundled = process.env.TARKOV_REFRESH_DIR ? await require('../src/refresh-data').readRefreshInput() : [];
-    await require('./fetch-item-icons').syncItemIcons(items, {
-      dir: path.join(DATA, 'item-icons'), bundled, background: process.argv.includes('--background'),
-    });
-  } catch (error) { console.warn('[warn] 物品图标补拉失败：' + error.message); }
+  if (!FROM_CACHE) {
+    try {
+      const bundled = process.env.TARKOV_REFRESH_DIR ? await require('../src/refresh-data').readRefreshInput() : [];
+      await require('./fetch-item-icons').syncItemIcons(items, {
+        dir: path.join(DATA, 'item-icons'), bundled, background: process.argv.includes('--background'),
+      });
+    } catch (error) { console.warn('[warn] 物品图标补拉失败：' + error.message); }
+  }
   const withPrice = items.filter((i) => i.p.regular.last || i.p.regular.avg).length;
   console.log(`[out] ${OUT} ${(fs.statSync(OUT).size / 1048576).toFixed(2)} MB`);
   console.log(`[out] 物品 ${items.length}（有价 ${withPrice}）分类 ${payload.categories.length} 弹药 ${ammo.length} 防具 ${gear.length} 钥匙 ${keys.length}`);

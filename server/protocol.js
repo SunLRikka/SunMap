@@ -21,7 +21,7 @@ const PROTO = 2; // 协议大版本：不一致直接拒（客户端会提示"�
  * 新客户端连老服务端 = 该功能静默关闭，老客户端连新服务端 = 忽略不认识的字段。
  * quests = 允许客户端共享"我勾选的任务"（整份任务 id 列表，服务端只做校验与转发）。
  */
-const CAPS = ['quests', 'raid-context', 'callouts', 'quest-plan', 'quest-assist', 'route-leader', 'hideout-needs', 'room-leader', 'share-status', 'member-mark', 'leader-request'];
+const CAPS = ['quests', 'raid-context', 'callouts', 'quest-plan', 'quest-assist', 'carry-request', 'route-leader', 'hideout-needs', 'room-leader', 'share-status', 'member-mark', 'leader-request'];
 // 申请人身份来自连接。队长同意走原 transfer；仅在线的小队成员可在 welcome/room-route 看到申请。
 const LEADER_OPS = Object.freeze(['request', 'cancel', 'decline']);
 function leadershipState(frame) {
@@ -266,22 +266,38 @@ function sanitizeAnno(msg) {
  */
 // Full snapshots keep unchecking and late joins idempotent. Only opaque IDs go on the wire.
 // With 200 task IDs the maximum serialized frame stays below FRAME_MAX (64 KiB).
-function sanitizeQuestPlan(plan) {
+// 与 renderer/common/carry-request.js 同步。编号决定认领归属，重复编号只认第一条。
+const CARRY_REQUEST_RE = /^i:request\|(?:task|hideout)\|[a-f0-9]{24}\|([a-f0-9]{12})\|[1-9]\d{0,3}(?:\|fir)?$/;
+const CARRY_HELP_RE = /^i:help\|(?:[\w-]{1,48}\|){3}\d+\|[1-9]\d*$/;
+
+function sanitizeCarried(values, teamOnly) {
+  if (!Array.isArray(values)) return [];
+  const records = new Set(), tokens = new Set();
+  for (const value of values) {
+    if (typeof value !== 'string' || !/^(?:k|i):[\w|-]{1,180}$/.test(value)) continue;
+    if (value === 'i:request' || value.startsWith('i:request|')) {
+      const match = CARRY_REQUEST_RE.exec(value);
+      if (!match || tokens.has(match[1])) continue;
+      tokens.add(match[1]);
+    } else if (teamOnly && !CARRY_HELP_RE.test(value)) continue;
+    records.add(value);
+    if (records.size === 96) break;
+  }
+  return [...records].sort();
+}
+
+function sanitizeQuestPlan(plan, teamOnly = false) {
   if (!plan || typeof plan !== 'object') return null;
-  const unique = (values, max, re) => Array.isArray(values)
-    ? [...new Set(values.slice(0, max).filter(id => typeof id === 'string' && re.test(id)))].sort() : [];
   const map = normMap(plan.map);
-  const hidden = unique(plan.hidden, 640, /^[\w-]{1,48}$/);
-  const carried = map ? unique(plan.carried, 96, /^(?:k|i):[\w|-]{1,180}$/) : [];
+  const hidden = !teamOnly && Array.isArray(plan.hidden)
+    ? [...new Set(plan.hidden.slice(0, 640).filter(id => typeof id === 'string' && /^[\w-]{1,48}$/.test(id)))].sort() : [];
+  const carried = map ? sanitizeCarried(plan.carried, teamOnly) : [];
   return hidden.length || carried.length ? { map, hidden, carried } : null;
 }
 
-// 没有共享任务的成员仍可为队友代带，只透传代带记录，不泄露本人的进度与携带清单。
+// 没有共享任务时只透传主动提出的需求和代带认领，不泄露本人的进度与携带清单。
 function sharedQuestPlan(ids, raw) {
-  const plan = sanitizeQuestPlan(raw);
-  if (!plan || ids.length) return plan;
-  const carried = plan.carried.filter(value => /^i:help\|(?:[\w-]{1,48}\|){3}\d+\|[1-9]\d*$/.test(value));
-  return carried.length ? { map: plan.map, hidden: [], carried } : null;
+  return sanitizeQuestPlan(raw, !ids.length);
 }
 
 function sanitizeQuests(msg) {

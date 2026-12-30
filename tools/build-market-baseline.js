@@ -59,9 +59,15 @@ function compareRecipes(a, b, mode, names) {
   return { uses, changes };
 }
 
-async function build() {
-  const a = snapshot('07bdb0f1'), b = snapshot('70fb003a');
-  const early = snapshot('bf37e07f');
+// 上季、季初和本季校准样本按时间分开。新赛季通过参数生成候选，历史版本仍由原快照重建。
+function build({previous='07bdb0f1', opening='bf37e07f', current='70fb003a', season=2} = {}) {
+  if (!Number.isInteger(season) || season < 2 || ![previous,opening,current].every(id => /^[a-f0-9]{7,40}$/.test(id))) {
+    throw Error('请指定有效赛季号和 Git 快照');
+  }
+  const a = snapshot(previous), b = snapshot(current), early = snapshot(opening);
+  if (!(a.meta.economyAt < early.meta.economyAt && early.meta.economyAt < b.meta.economyAt &&
+        a.meta.marketAt < b.meta.marketAt)) throw Error('上季、季初和校准快照必须按时间排列');
+  const reference = {};
   const prices = {}, recipes = {}, basket = {}, history = {};
   // 保留时点与基准价，不能用本期最低挂单反推本期。只收录同模式且确有扫描的记录。
   for (const mode of modes) {
@@ -71,6 +77,12 @@ async function build() {
       if (i.types?.includes('barter') && p?.offers >= 5 && p.base > 0 && snapshotOffer(i,mode,a.meta.economyAt)) {
         basket[mode][i.id] = p.base;
       }
+    }
+    // 参照品在同一时点定价。不能让其中一件商品的新挂单牵动整条配方链。
+    reference[mode] = {};
+    for (const item of b.economy.items) {
+      const price = snapshotOffer(item,mode,b.meta.economyAt), q = item.p?.[mode];
+      if (price && q.base > 0) reference[mode][item.id] = [price,q.base];
     }
     history[mode] = {};
     for (const i of early.economy.items) {
@@ -98,10 +110,17 @@ async function build() {
     inputs[mode] = [...rows].sort().map(line => JSON.parse(line));
   }
   return { schema: 1, source: 'json.tarkov.dev', s1: a.meta, s2: b.meta, prices, recipes, inputs,
-    basket, early:early.meta, history };
+    basket, early:early.meta, history, season, reference };
 }
 
-if (require.main === module) build().then(result => {
+if (require.main === module) Promise.resolve().then(() => {
+  const arg = key => process.argv.find(s => s.startsWith('--' + key + '='))?.slice(key.length + 3);
+  const opts = { previous:arg('previous'), opening:arg('opening'), current:arg('current') };
+  if (arg('season')) opts.season = Number(arg('season'));
+  if (Object.values(opts).some(x => x != null) && (!opts.season || !opts.previous || !opts.opening || !opts.current)) {
+    throw Error('新赛季需同时指定 --season、--previous、--opening、--current');
+  }
+  const result = build(opts);
   const bytes = JSON.stringify(result) + '\n';
   if (process.argv.includes('--check')) {
     if (fs.readFileSync(out, 'utf8') !== bytes) throw Error('历史对照索引与指定快照不一致');
@@ -114,4 +133,4 @@ if (require.main === module) build().then(result => {
   }
 }).catch(error => { console.error(error); process.exitCode = 1; });
 
-module.exports = { compareRecipes };
+module.exports = { compareRecipes, build };

@@ -257,3 +257,141 @@ test('切换保护策略后已有估值行直接重算，刷新保留附加报�
   hud.refresh({backpackProtectMoney:true});
   assert.equal(windows[0].sent.at(-1)[1].rows[0].advice,'keep');
 });
+
+function priceFixture() {
+  const { hud, windows } = fixture();
+  const { valueBackpackRows } = require('../src/backpack-value');
+  const policy = { backpackValueThreshold: 10000 };
+  const item = { id: 'x', p: { pve: { base: 12500, last: 30000, avg: 20000, low24: 9000, offers: 2, sell: [{ t: 'trader', p: 5000 }] },
+    regular: { base: 12500, last: 70000, offers: 1, sell: [{ t: 'trader', p: 5000 }] } } };
+  function publish(pricing, mode = 'pve') {
+    const valuation = { occurrences: [{ item, box: { cols: 1, rows: 1 }, count: 2 }],
+      mode, pricing, policy, needsById: new Map([['x', { rows: [] }]]) };
+    const payload = valueBackpackRows({ ...valuation, getNeeds: id => valuation.needsById.get(id) });
+    payload.rows[0].purchaseQuotes = [15];
+    payload.rows[0].conversionHint = '提示';
+    hud.show({ payload: { ...payload, display: policy }, context: { revision: hud.revision() }, valuation });
+    if (!windows[0].visible) windows[0].webContents.emit('did-finish-load');
+  }
+  return { hud, publish, policy, latest: () => windows[0].sent.at(-1)[1] };
+}
+
+test('背包切换估价策略保留本次截图所属模式的商人等级和分档回收率', () => {
+  const { hud, publish, latest, policy } = priceFixture();
+  publish({ strategy: 'latest', status: { traders: { trader: { level: 3 } } },
+    traders: { trader: { payRates: { regular: [40, 50, 60], pve: [40, 44, 48] } } } });
+  hud.refresh(policy, { strategy: 'trader' });
+  assert.equal(latest().rows[0].unitPrice, 6000);
+  assert.equal(latest().totals.knownValue, 12000);
+  assert.ok(!('pricing' in latest()) && !('traders' in latest().display));
+});
+
+test('已打开背包和识别中截图按各自模式更新商人等级与分档回收率，重置后撤销加成', () => {
+  const { hud, publish, latest, policy } = priceFixture();
+  const status = level => ({ traders: { trader: { level } } });
+  const traders = { trader: { payRates: { regular: [40, 50, 60], pve: [40, 44, 48] } } };
+  const before = { strategy: 'trader', status: status(1), traders };
+  const current = { strategy: 'trader', traders, playerStatusByMode: { pve: status(3), regular: status(2) } };
+  publish(before);
+  assert.equal(latest().rows[0].unitPrice, 5000);
+  hud.refresh(policy, current);
+  assert.equal(latest().rows[0].unitPrice, 6000);
+  assert.equal(latest().totals.knownValue, 12000);
+  hud.refresh(policy, { ...current, playerStatusByMode: { ...current.playerStatusByMode, regular: status(3) } });
+  assert.equal(latest().rows[0].unitPrice, 6000);
+  publish(before, 'regular');
+  assert.equal(latest().rows[0].unitPrice, 7500);
+  publish(before);
+  assert.equal(latest().rows[0].unitPrice, 6000);
+  hud.refresh(policy, { ...current, traders: { trader: { payRates: { pve: [40, 46, 50] } } } });
+  assert.equal(latest().rows[0].unitPrice, 6250);
+  hud.refresh(policy, { ...current, playerStatusByMode: { pve: null, regular: status(3) } });
+  assert.equal(latest().rows[0].unitPrice, 5000);
+  assert.doesNotMatch(JSON.stringify(latest()), /playerStatusByMode|payRates|"traders"/);
+});
+
+test('商人等级变动会使旧稳定估值失效，其他模式变更保留当前报价，迟到的旧等级询价丢弃', async () => {
+  const { hud, publish, latest, policy } = priceFixture();
+  const status = level => ({ traders: { trader: { level } } });
+  const traders = { trader: { payRates: { pve: [40, 44, 48] } } };
+  const pve = status(1);
+  publish({ strategy: 'stable', status:pve, traders, stable: { x: 49000 } });
+  const seen = [];
+  const refresh = (profile, quote) => hud.refresh(policy, { strategy: 'stable', traders,
+    playerStatusByMode: { pve:profile, regular:status(3) },
+    estimatePrices: (mode, ids) => { seen.push([mode,ids]); return quote; } });
+  await refresh(pve, {x: 100000});
+  assert.deepEqual(seen, []);
+  assert.equal(latest().rows[0].unitPrice, 49000);
+  let reply;
+  const prior = refresh(status(2), new Promise(resolve => { reply = resolve; }));
+  assert.equal(latest().rows[0].unitPrice, 30000);
+  await refresh(status(3), {x: 36000});
+  reply({x: 42000});
+  await prior;
+  assert.deepEqual(seen, [['pve',['x']], ['pve',['x']]]);
+  assert.equal(latest().rows[0].unitPrice, 36000);
+  assert.equal(latest().totals.knownValue, 72000);
+});
+
+test('已显示的估值切换单价依据和手动方案后重算总价，保留附加提示，不转发手动价格表', () => {
+  const { hud, publish, latest, policy } = priceFixture();
+  publish({ strategy: 'stable', stable: { x: 49000 } });
+  assert.equal(latest().rows[0].unitPrice, 49000);
+  const manual = { regular: { x: 99999 }, pve: { x: 12345 } };
+  for (const [strategy, expected] of Object.entries({ latest: 30000, average: 20000, lower: 20000, low24: 9000, trader: 5000 })) {
+    hud.refresh(policy, { strategy, manual, preferManual: false });
+    const { rows, totals } = latest();
+    assert.equal(rows[0].unitPrice, expected);
+    assert.equal(totals.knownValue, expected * 2);
+    assert.deepEqual(rows[0].purchaseQuotes, [15]);
+    assert.equal(rows[0].conversionHint, '提示');
+  }
+  hud.refresh(policy, { strategy: 'latest', manual, preferManual: true });
+  assert.equal(latest().rows[0].priceSource, 'manual');
+  assert.equal(latest().rows[0].unitPrice, 12345);
+  hud.refresh(policy, { strategy: 'latest', manual: { pve: { x: 22222 } }, preferManual: true });
+  assert.equal(latest().rows[0].unitPrice, 22222);
+  assert.ok(!('pricing' in latest()) && !('manual' in latest().display));
+});
+
+test('切回稳定价补取当前模式报价，期间的阈值调整仍生效，询价失败保留同模式报价', async () => {
+  const { hud, publish, latest, policy } = priceFixture();
+  publish({ strategy: 'latest' });
+  let reply, request;
+  const pending = hud.refresh(policy, { strategy: 'stable', estimatePrices: (mode, ids) => {
+    request = [mode, ids];
+    return new Promise(resolve => { reply = resolve; });
+  } });
+  assert.deepEqual(request, ['pve', ['x']]);
+  assert.equal(latest().rows[0].unitPrice, 30000);
+  hud.refresh({ backpackValueThreshold: 100000 });
+  reply({ x: 49000 });
+  await pending;
+  assert.equal(latest().rows[0].priceSource, 'stable');
+  assert.equal(latest().totals.knownValue, 98000);
+  assert.equal(latest().rows[0].advice, 'low');
+  hud.refresh(policy, { strategy: 'trader' });
+  await hud.refresh(policy, { strategy: 'stable', estimatePrices: async () => { throw Error('worker stopped'); } });
+  assert.equal(latest().rows[0].unitPrice, 30000);
+});
+
+test('识别期间的改价优先于截图旧值，迟到的稳定估值不能覆盖新策略、新截图或已关闭浮窗', async () => {
+  const { hud, publish, latest, policy } = priceFixture();
+  hud.refresh(policy, { strategy: 'trader' });
+  publish({ strategy: 'stable', stable: { x: 49000 } });
+  assert.equal(latest().rows[0].unitPrice, 5000);
+  for (const change of ['strategy', 'shot', 'close']) {
+    hud.refresh(policy, { strategy: 'latest' });
+    let reply;
+    const pending = hud.refresh(policy, { strategy: 'stable', estimatePrices: () => new Promise(resolve => { reply = resolve; }) });
+    if (change === 'strategy') hud.refresh(policy, { strategy: 'average' });
+    if (change === 'shot') publish({ strategy: 'stable', stable: { x: 13000 } });
+    if (change === 'close') hud.close();
+    const before = latest();
+    reply({ x: 49000 });
+    await pending;
+    assert.equal(latest(), before);
+    assert.equal(latest().rows[0].unitPrice, { strategy: 20000, shot: 13000, close: 30000 }[change]);
+  }
+});

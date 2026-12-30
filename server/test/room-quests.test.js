@@ -125,17 +125,20 @@ test('four online teammates retain independent quest snapshots through map chang
   }
 });
 
-test('没有本人任务时只透传代带，支持迟加入、撤销和重连，停共享即清空', async () => {
+test('没有本人任务时只透传需求与代带，支持迟加入、撤销和重连，停共享即清空', async () => {
   const { srv, url } = await start();
   const help = 'i:help|peerBBBB|chemical|hose|0|1';
-  const plan = { map: 'customs', hidden: ['private'], carried: [help, 'k:mine', 'i:help|bad'] };
-  const expected = { map: 'customs', hidden: [], carried: [help] };
+  const request = 'i:request|hideout|' + T1 + '|abc123abc123|2';
+  const fir = 'i:request|task|' + T1 + '|abc123abc124|1|fir';
+  const plan = { map: 'customs', hidden: ['private'], carried: [request, help, 'k:mine', 'i:help|bad', request + '|bad', fir] };
+  const expected = { map: 'customs', hidden: [], carried: [help, request, fir] };
   let a, b;
   try {
     a = (await join(url, { pid: 'peerAAAA', initial: { plan } })).p;
     const late = await join(url, { pid: 'peerBBBB' });
     b = late.p;
     assert.ok(late.w.caps.includes('quest-assist'));
+    assert.ok(late.w.caps.includes('carry-request'));
     assert.deepEqual(late.w.peers[0].plan, expected);
     assert.equal(late.w.quests.peerAAAA, undefined);
     for (const [raw, wanted] of [[{...plan, carried:['k:mine']}, undefined], [plan, expected], [null, undefined]]) {
@@ -146,6 +149,10 @@ test('没有本人任务时只透传代带，支持迟加入、撤销和重连�
     await b.next('peer-left');
     a = (await join(url, { pid: 'peerAAAA', initial: { plan } })).p;
     assert.deepEqual((await b.next('peer-join')).peer.plan, expected);
+    a.send({ t: 'share-status', sharing: { position: true, tasks: false } });
+    assert.equal((await b.next('peer-quests')).plan, undefined);
+    const { w } = await join(url, { pid: 'peerCCCC' });
+    assert.equal(w.peers.find(p => p.id === 'peerAAAA').plan, undefined);
   } finally {
     a?.close(); b?.close();
     await new Promise(r => srv.close(r));

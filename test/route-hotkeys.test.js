@@ -39,7 +39,7 @@ test('路线热键分别响应自定义改绑并持久保留各自开关', () =>
 test('完成和撤销经进度队列只改当前目标，恢复部分数量，过期令牌无效', async () => {
   const src = read('renderer/map.js');
   const { saveObjectiveCount, objectiveCount } = await import('../renderer/common/quest-progress.js');
-  const { quickObjective, completionBlocker } = await import('../renderer/common/route-planner.js');
+  const { quickObjective, completionBlocker, routeCompletionLabel } = await import('../renderer/common/route-planner.js');
   const progress = { completedObjectives: new Set(), objectiveSubmittedCounts: new Map([['o', 2]]) };
   const point = { taskId:'q', objectiveId:'o', mapId:'map', label:'任务点', x:0, z:0 };
   const notices = [];
@@ -50,7 +50,7 @@ test('完成和撤销经进度队列只改当前目标，恢复部分数量，�
     state: { questEpoch:1 }, questLine:{done:new Set()}, view:{player:null},
     api:{routeNotice:(message, id) => notices.push([message,id])}, currentMapId:()=>'map',
     createRadarGuide: (await import('../renderer/common/nearby-spawn.js')).createRadarGuide,
-    document:{querySelectorAll:()=>[]}, saveObjectiveCount, objectiveCount, quickObjective, completionBlocker, routeFloorKey:()=>0,
+    document:{querySelectorAll:()=>[]}, saveObjectiveCount, objectiveCount, quickObjective, completionBlocker, routeCompletionLabel, routeFloorKey:()=>0,
     blockPrestigeTask:()=>false, refreshQuests() {}, saveQuestCfg() {}, renderTaskRoute(){ revisions++; },
     pendingQuestItemPickups:()=>[{id:'other'}], point,
   });
@@ -137,6 +137,175 @@ test('未开顺路时 F8 只完成本人最近的已接目标，稳定信号五�
   await ctx.routeCommand('undo', notices.at(-1).id);
   assert.equal(ctx.view.items[0].mine,true);
   assert.equal(ctx.view.items[0].zones.length,5);
+});
+
+async function customsHotkeyFixture(active, player, action = 'inspect') {
+  const source = read('renderer/map.js');
+  const part = (a,b) => source.slice(source.indexOf(a), source.indexOf(b, source.indexOf(a)));
+  const dump = {tasks:structuredClone(require('../data/quests-dump.json').tasks.filter(t => ['猎人必修课', '收视灵药'].includes(t.name)))};
+  require('../src/quests-data').applyQuestsOverlay(dump, require('node:path').resolve(__dirname,'../data'));
+  const tasks = require('../src/quests-data').createQuestCatalog(dump.tasks).forMode('pve', {})
+    .filter(t => ['猎人必修课', '收视灵药'].includes(t.name));
+  const visit = tasks.find(t => t.name === '猎人必修课').objectives.find(o => o.text.includes('海关'));
+  const camera = tasks.find(t => t.name === '收视灵药').objectives.find(o => o.text.includes('第三个'));
+  const map = visit.zones[0].map;
+  const detail = require('../data/maps-dump.json').maps.find(m => m.detail.id === map).detail;
+  const progress = { checked:new Set(tasks.map(t => t.id)), done:new Set(), completedObjectives:new Set(),
+    pausedObjectives:new Set(), objectiveSubmittedCounts:new Map() };
+  const quest = { ...progress, byMode:{pve:progress}, progressMode:'pve', hiddenObjectives:new Set(),
+    tasksById:new Map(tasks.map(t => [t.id,t])), dump:{tasks}, ui:{showKill:false}, pickRoute:ms=>ms };
+  const notices = [];
+  const ctx = vm.createContext({
+    ...await import('../renderer/common/quest-progress.js'), ...await import('../renderer/common/quest-filter.js'),
+    ...await import('../renderer/common/quest-members.js'), ...await import('../renderer/common/quest-item-dependencies.mjs'),
+    ...await import('../renderer/common/fieldfix-contract.js'), ...await import('../renderer/common/route-planner.js'),
+    ...await import('../renderer/common/atlas-offset.js'), ...await import('../renderer/common/route-planner-contract.js'),
+    ...await import('../renderer/common/nearby-spawn.js'), ...await import('../renderer/common/radar-navigation.js'),
+    ...await import('../renderer/common/quest-notice-target.js'), ...await import('../renderer/common/customs-camera-route.js'),
+    lastPosAt:Date.now(),
+    state:{ questEpoch:1, detail, cfg:{} }, quest, view:{player}, selectedQuestTarget:null, active,
+    $:key=>key === '#route-exit-only' ? {checked:false} : null,
+    questLine:{done:new Set()}, currentMapId:()=>map, sortPeers:p=>p, memberColorValue:()=>null, SELF_MEMBER_COLOR:'#fff',
+    api:{routeNotice:(message,id)=>notices.push({message,id})}, document:{querySelectorAll:()=>[]},
+    blockPrestigeTask:()=>false, saveQuestCfg(){}, refreshQuests(){}, renderTaskRoute(){}, spawnGuide:()=>[],
+  });
+  vm.runInContext(part('let questItemSubmission', 'function updateTravelStatus(') +
+    part('let quickBusy', 'function setTaskRouteVisible(') + part('function routePoint(', 'function startTaskRoute('), ctx);
+  const stops = ctx.remainingRouteTaskPoints(map);
+  const hunter = stops.find(p => p.objectiveId === visit.id);
+  ctx.first = stops.find(p => p.objectiveId === camera.id);
+  ctx.handleRouteStop(hunter, action);
+  vm.runInContext('routeActive = active; quickStops = active ? [first] : [];', ctx);
+  const hasVisit = (self, manual) => ctx.remainingRouteTaskPoints(map, self, manual).some(p => p.objectiveId === visit.id);
+  const notify = () => ctx.applyQuestNotice({title:'收视灵药', kind:'objective', mode:'pve', mapId:map, at:ctx.lastPosAt, ...ctx.view.player});
+  return { ctx, quest, notices, visit, hunter, hasVisit, notify };
+}
+
+test('海关楼梯间手动 F8 保留已排查的猎人必修课，顺路首站 219 米外的收视灵药不受影响', async () => {
+  // 两次实测定位都在到访区内，刚好跨过二层 2.70 米分界。
+  for (const active of [true, false]) for (const player of [
+    {x:170.44, y:2.72, z:159.21}, {x:170.51, y:2.69, z:159.57},
+  ]) {
+    const { ctx, quest, notices, visit, hunter, hasVisit } = await customsHotkeyFixture(active, player);
+    const floor = p => ctx.routeFloorKey(ctx.state.detail, p);
+    assert.equal(floor(player) === floor(hunter), player.y < 2.7);
+    assert.equal(Math.round(Math.hypot(player.x - ctx.first.x, player.z - ctx.first.z)), 219);
+    assert.equal(hasVisit(false, false), false);
+    assert.equal(hasVisit(true, false), false, '截图自动识别仍排除已排查点');
+    assert.equal(hasVisit(true, true), true);
+    await ctx.routeCommand('complete');
+    assert.equal(notices.at(-1).message, '猎人必修课 · 第 2 项已完成 1/2');
+    assert.deepEqual([...quest.completedObjectives], [visit.id]);
+    assert.equal(hasVisit(true, true), false);
+    await ctx.routeCommand('undo', notices.at(-1).id);
+    assert.equal(quest.completedObjectives.size, 0);
+    assert.equal(hasVisit(false, false), false, '撤销完成仍保留原排查记录');
+  }
+});
+
+test('收视灵药按原机位编号提示安放进度，先 4 后 1，截图和撤销都保留分项语义', async () => {
+  const { ctx, quest, notices } = await customsHotkeyFixture(true, {x:279.50, y:2.86, z:-51.50});
+  const task = quest.tasksById.get(ctx.first.taskId);
+  const [one,,,four] = task.objectives.filter(o => o.type === 'plantItem');
+  const stop = obj => ctx.remainingRouteTaskPoints(ctx.currentMapId()).find(p => p.objectiveId === obj.id);
+  ctx.first = stop(four);
+  vm.runInContext('quickStops = [first]',ctx);
+  await ctx.routeCommand('complete');
+  assert.equal(notices.at(-1).message, '收视灵药 · 4 号机位已安放 1/4');
+  assert.deepEqual([...quest.completedObjectives], [four.id]);
+  ctx.view.player = {x:257.21, y:14.13, z:-75.98};
+  await ctx.routeCommand('complete', null, stop(one));
+  assert.equal(notices.at(-1).message, '截图识别 · 收视灵药 · 1 号机位已安放 2/4');
+  assert.deepEqual([...quest.completedObjectives], [four.id, one.id]);
+  await ctx.routeCommand('undo', notices.at(-1).id);
+  assert.deepEqual([...quest.completedObjectives], [four.id]);
+  const regular = require('../data/quests-dump.json').tasks.find(t => t.id === task.id);
+  const done = new Set([four.id, regular.objectives.find(o => o.type === 'shoot').id]);
+  assert.equal(ctx.routeCompletionLabel({...task, objectives:[...task.objectives].reverse()}, four, done),
+    '收视灵药 · 4 号机位已安放 1/4');
+});
+
+test('收视灵药 F8 与截图按真实机位和高度匹配，复按不会勾选上下层或远处机位', async () => {
+  for (const [camera, player] of [
+    [4, {x:279.53,y:2.71,z:-51.53}], [1, {x:257.66,y:14.07,z:-76.10}],
+    [2, {x:254.7,y:2.54,z:-75.2}], [3, {x:264.03,y:7.03,z:-38.9}],
+  ]) for (const active of [true,false]) {
+    const {ctx,quest,notices,notify} = await customsHotkeyFixture(active,player);
+    const task = quest.tasksById.get(ctx.first.taskId);
+    const obj = task.objectives.find(o=>o.zones.some(z=>z.camera === camera));
+    const stop = ctx.remainingRouteTaskPoints(ctx.currentMapId()).find(p=>p.objectiveId === obj.id);
+    assert.equal(stop.camera,camera);
+    quest.ui.noticeCompletion = true;
+    if (active) await ctx.routeCommand('complete');
+    else await notify();
+    assert.deepEqual([...quest.completedObjectives],[obj.id]);
+    assert.equal(notices.at(-1).message,(active?'':'截图识别 · ')+'收视灵药 · '+camera+' 号机位已安放 1/4');
+    // 模拟重排后选择下一站，并跳过自动识别后两秒的按键保护。
+    vm.runInContext('quickUndo = null; quickStops = active ? remainingRouteTaskPoints(currentMapId()) : [];',ctx);
+    await ctx.routeCommand('complete');
+    assert.deepEqual([...quest.completedObjectives],[obj.id]);
+  }
+});
+
+test('收视灵药同层路过和错层不报完成，地图偏移只改变导航位置', async () => {
+  for (const player of [
+    {x:271.86,y:7.29,z:-39.92}, {x:264.61,y:2.98,z:-35.21}, {x:267.98,y:3.01,z:-56.91},
+    {x:260.11,y:7.48,z:-72.57}, {x:264.03,y:2.98,z:-38.9},
+  ]) for (const active of [true,false]) {
+    const {ctx,quest,notify} = await customsHotkeyFixture(active,player);
+    quest.ui.noticeCompletion = true;
+    await notify();
+    await ctx.routeCommand('complete');
+    assert.equal(quest.completedObjectives.size,0);
+  }
+  const {completionBlocker,quickObjective} = await import('../renderer/common/route-planner.js');
+  const original = {x:278.25,y:2.71,z:-51.58};
+  const shifted = {x:300,y:8,z:-50,camera:4,original,taskId:'t',objectiveId:'a'};
+  const floor = () => null;
+  assert.equal(completionBlocker(shifted,original,floor),'');
+  assert.match(completionBlocker(shifted,{...original,y:7},floor),/楼层/);
+  assert.match(completionBlocker(shifted,{...original,y:undefined},floor),/楼层/);
+  assert.match(completionBlocker(shifted,shifted,floor),/靠近/);
+  assert.equal(quickObjective([shifted,{...shifted,camera:3,objectiveId:'b'}],original,floor),null);
+});
+
+test('目标文案仅借摄像头描述地点不计为机位，单目标多刷新点沿用完成提示', async () => {
+  const { routeCompletionLabel } = await import('../renderer/common/route-planner.js');
+  const tasks = require('../data/quests-dump.json').tasks;
+  const stash = tasks.find(t => t.name === '一报还一报');
+  const single = tasks.find(t => t.name === '稳定信号');
+  const label = task => routeCompletionLabel(task, task.objectives[0], new Set([task.objectives[0].id]));
+  assert.equal(label(stash), '一报还一报 · 第 1 项已安放 1/3');
+  assert.equal(label(single), '已完成 · 稳定信号');
+});
+
+test('海关楼上不能隔层完成，手动确认也不恢复跳过、暂停和本局不参与的目标', async () => {
+  for (const active of [true, false]) {
+    const upstairs = await customsHotkeyFixture(active, {x:173.38, y:4.37, z:159.61});
+    await upstairs.ctx.routeCommand('complete');
+    assert.equal(upstairs.quest.completedObjectives.size, 0);
+    assert.match(upstairs.notices.at(-1).message, /猎人必修课.*楼层/);
+    for (const reason of ['skip', 'pausedObjectives', 'hiddenObjectives']) {
+      const { ctx, quest, visit, hasVisit, notices } = await customsHotkeyFixture(active,
+        {x:170.51, y:2.69, z:159.57}, reason === 'skip' ? 'skip' : 'inspect');
+      if (reason !== 'skip') quest[reason].add(visit.id);
+      assert.equal(hasVisit(true, true), false, reason);
+      await ctx.routeCommand('complete');
+      assert.equal(quest.completedObjectives.size, 0);
+      assert.match(notices.at(-1).message, /收视灵药.*靠近/);
+    }
+  }
+});
+
+test('顺路首站过远时，F8 只允许改选脚边 10 米内本人的目标', async () => {
+  const { ctx, quest, hunter, visit, notices } = await customsHotkeyFixture(true, {x:0,y:0,z:0});
+  ctx.view.player = {x:hunter.x - 10.1, y:hunter.y, z:hunter.z};
+  await ctx.routeCommand('complete');
+  assert.equal(quest.completedObjectives.size, 0);
+  assert.match(notices.at(-1).message, /收视灵药.*靠近/);
+  ctx.view.player.x = hunter.x - 10;
+  await ctx.routeCommand('complete');
+  assert.deepEqual([...quest.completedObjectives], [visit.id]);
 });
 
 test('独立大地图跟随主窗口进度和撤销，自己的回写保留原有集合', async () => {
@@ -288,4 +457,81 @@ test('攻略图显隐与 A/B 独立切换，恢复原预设，不夺取用户已
   settings.ocrHotkey = 'Shift+F6';
   migrateMapHotkeys(settings);
   assert.equal(isHotkeyEnabled(settings,'guidePresetHotkey'),false);
+});
+
+test('两人同在 ZB-014，水和口粮各按一次 F8。只推定同目标的近处队友，撤销只恢复末次', async () => {
+  const source = read('renderer/map.js');
+  const part = (a,b) => source.slice(source.indexOf(a), source.indexOf(b, source.indexOf(a)));
+  const task = require('../data/quests-dump.json').tasks.find(t => t.name.includes('省吃俭用'));
+  const goals = task.objectives.filter(o => o.text.includes('ZB-014'));
+  const player = goals[0].zones[0];
+  const map = player.map, now = Date.now();
+  const friend = { id:'friend', pos:{ ...player, ts:now }, plan:{hidden:[]} };
+  const room = {status:'online', self:{id:'me'}, quests:{friend:[task.id]}, peers:[friend]};
+  const progress = { checked:new Set([task.id]), completedObjectives:new Set(), objectiveSubmittedCounts:new Map() };
+  const quest = { byMode:{pve:progress}, progressMode:'pve', ...progress, hiddenObjectives:new Set(),
+    peerSkipped:new Set(), tasksById:new Map([[task.id,task]]), dump:{tasks:[task]}, ui:{}, pickRoute:ms=>ms };
+  const messages = [];
+  const ctx = vm.createContext({
+    ...await import('../renderer/common/quest-progress.js'), ...await import('../renderer/common/quest-filter.js'),
+    ...await import('../renderer/common/quest-members.js'), ...await import('../renderer/common/quest-item-dependencies.mjs'),
+    ...await import('../renderer/common/fieldfix-contract.js'), ...await import('../renderer/common/route-planner.js'),
+    ...await import('../renderer/common/atlas-offset.js'), ...await import('../renderer/common/route-planner-contract.js'),
+    ...await import('../renderer/common/nearby-spawn.js'), ...await import('../renderer/common/map-member-marks.js'),
+    state:{room, questEpoch:1, detail:{id:map},cfg:{}}, quest, view:{player}, lastPosAt:now, selectedQuestTarget:null,
+    $:key=>key === '#route-exit-only' ? {checked:false} : null,
+    questLine:{done:new Set()}, currentMapId:()=>map, peerNameOf:id=>id, sortPeers:p=>p, effectiveMemberColor:()=>'#fff',
+    memberColorValue:()=>null, SELF_MEMBER_COLOR:'#fff', routeFloorKey:()=>0, spawnGuide:()=>[],
+    api:{routeNotice:(m,id)=>messages.push([m,id])}, document:{querySelectorAll:()=>[]},
+    blockPrestigeTask:()=>false, saveQuestCfg(){}, refreshQuests(){},
+  });
+  vm.runInContext(part('let questItemSubmission', 'function updateTravelStatus(') +
+    part('let quickBusy', 'function setTaskRouteVisible(') + part('function routePoint(', 'function startTaskRoute(') +
+    'routeActive=true; function renderTaskRoute(){ quickStops = remainingRouteTaskPoints(currentMapId()).filter(p=>p.x===view.player.x) } renderTaskRoute();',ctx);
+  const stops = () => vm.runInContext('quickStops',ctx);
+  assert.equal(stops().length,2);
+  const first = stops()[0].objectiveId;
+  await ctx.routeCommand('complete');
+  assert.match(messages.at(-1)[0],/省吃俭用 · 第 3 项已安放 1\/4 · 本机同步 1 名附近队友/);
+  assert.equal(stops().length,1);
+  const second = stops()[0].objectiveId;
+  assert.notEqual(first,second);
+  await ctx.routeCommand('complete');
+  assert.match(messages.at(-1)[0],/省吃俭用 · 第 4 项已安放 2\/4 · 本机同步 1 名附近队友/);
+  assert.equal(stops().length,0);
+  assert.equal(progress.completedObjectives.size,2);
+  assert.equal(quest.peerSkipped.size,2);
+  assert.deepEqual(friend.plan.hidden,[]);
+  await ctx.routeCommand('undo',messages.at(-1)[1]);
+  assert.deepEqual([...progress.completedObjectives],[first]);
+  assert.deepEqual([...ctx.peerObjectiveMask(friend,quest.peerSkipped)],[first]);
+  assert.equal(stops()[0].objectiveId,second);
+  const other = {id:'other',pos:{ ...friend.pos,x:player.x+40 }};
+  room.peers.push(other);
+  room.quests.other=[task.id];
+  ctx.renderTaskRoute();
+  assert.equal(stops().length,2);
+  assert.equal(stops().find(p=>p.objectiveId===first).peerOnly,true);
+  assert.equal(ctx.peerObjectiveMask(other,quest.peerSkipped).size,0);
+  quest.pickRoute = ms=>ms.filter(m=>m.id==='self');
+  assert.equal(ctx.nearbyCompletionKeys(stops().find(p=>p.objectiveId===second)).length,0);
+  quest.pickRoute = ms=>ms;
+  ctx.saveQuestCfg = async()=>{ throw Error('写入失败'); };
+  ctx.renderTaskRoute();
+  vm.runInContext('quickStops=quickStops.filter(p=>!p.peerOnly)',ctx);
+  await ctx.routeCommand('complete');
+  assert.match(messages.at(-1)[0],/保存失败/);
+  assert.equal(quest.peerSkipped.size,1);
+});
+
+test('F8 同行判定要求同图同层、彼此和目标均在 30 米内、双方定位新鲜且仍在共享', async () => {
+  const {atSharedObjective} = await import('../renderer/common/route-planner.js');
+  const now=100000, point={x:0,y:1,z:0,mapId:'m',floor:1}, player={...point,x:-15};
+  const peer={id:'p', map:'m', pos:{...point,map:'m',ts:now,x:15}};
+  const near = (patch={}, pos={}, at=now) => atSharedObjective(point, player, at, {...peer,...patch,pos:{...peer.pos,...pos}}, p=>p.floor, now);
+  assert.equal(near(),true);
+  for (const pos of [{map:'n'},{x:16},{x:-31},{floor:2},{y:7},{ts:now-30001},{ts:NaN},{ts:now+10000},{y:null}])
+    assert.equal(near({},pos),false,JSON.stringify(pos));
+  for (const patch of [{map:'n'},{sharing:{position:false}},{sharing:{tasks:false}}]) assert.equal(near(patch),false);
+  assert.equal(near({}, {},now-30001),false);
 });

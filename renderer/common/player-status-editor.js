@@ -8,7 +8,7 @@ import './trader-level.js';
 
 const { formatTraderLevel } = globalThis.AquaTraderLevel;
 
-const { TRADER_IDS, normalizePlayerStatus, mergePlayerStatusReview } = globalThis.AquaPlayerState;
+const { TRADER_IDS, normalizePlayerStatus, mergePlayerStatusReview, skillXpTarget } = globalThis.AquaPlayerState;
 const traderIds = Object.values(TRADER_IDS);
 const labels = { regular: 'PVP', pve: 'PVE', pvps: 'PVPS' };
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -58,6 +58,14 @@ export function collectProfileRows(screenshots) {
 
 const orderedSkills = [...new Set([...startingSkills, ...Object.keys(skills)])];
 const conflictLabel = row => row.conflict ? '<span class="skill-conflict">图 ' + row.sources.join('、') + ' · 冲突</span>' : '';
+function progressTracks(name, review) {
+  const current = '<div class="skill-progress" hidden><progress aria-label="' + name + '经验"></progress><span></span></div>';
+  if (!review) return current;
+  return '<div class="profile-progress">' + current +
+    '<div class="skill-progress previous-progress" hidden><progress aria-label="' + name + '原有经验"></progress><span></span></div>' +
+    '<output class="progress-delta"></output></div>';
+}
+
 export function playerBar(status, traderName, review = false) {
   const check = review ? '<input type="checkbox" name="apply" aria-label="采用结果">' : '';
   const proposals = review && (status.pmcs ? status : collectProfileRows([status]));
@@ -65,11 +73,11 @@ export function playerBar(status, traderName, review = false) {
   const head = (review ? proposals.pmcs : [status]).map(row => {
     const initial = !review && row.pmcLevel == null && row.pmcXp == null;
     const pmc = '<label>' + profileIcon('pmc') + 'PMC 等级' + numberInput('pmc', 'PMC 等级', row.pmcLevel, false, initial ? 1 : null) + '</label>';
-    const experience = review && row.pmcXp == null ? '' : '<label>' + profileIcon('experience') +
+    const experience = '<label>' + profileIcon('experience') +
       '累计经验<input name="pmcXp" type="number" min="0" max="1000000000" ' +
       displayValue(row.pmcXp, initial ? 0 : null) + '></label>';
     return '<div class="player-pmc pmc-progress"' + (review ? ' data-proposal="pmc"' : '') + '>' +
-      check + pmc + experience + conflictLabel(row) + (review ? '' : '<output data-experience></output>') + '</div>';
+      check + pmc + experience + conflictLabel(row) + (review ? progressTracks('PMC', true) : '<output data-experience></output>') + '</div>';
   }).join('');
   const renderSkill = row => {
     const { skillId:id, level, xp } = row;
@@ -85,7 +93,7 @@ export function playerBar(status, traderName, review = false) {
       '<label>等级<input type="number" aria-label="' + name + '等级" name="skillLevel" min="0" max="51" ' +
       displayValue(level, start) + '></label><label>经验<input type="number" aria-label="' + name + '经验" name="skillXp" min="0" max="100" step="any" ' +
       displayValue(xp, start) + '></label>' +
-      '<div class="skill-progress" hidden><progress aria-label="' + name + '经验"></progress><span></span></div>' +
+      progressTracks(name, review) +
       conflictLabel(row) + (showTraining && info.training ? '<small>' + escapeHtml(info.training) + '</small>' : '') + '</div>';
   };
   const grid = list => list.length ? '<div class="skill-rows">' + list.map(renderSkill).join('') + '</div>' : '';
@@ -107,7 +115,7 @@ export function playerBar(status, traderName, review = false) {
       folded('其他技能条目', other, '标准档案未列出这些技能，暂无可核实的解锁条件。可按游戏实际显示补录。') +
       '</div></details>';
   }
-  return head + skillRows + (review && !rows.length ? '' : '<div class="trader-strip">' + rows.map(row => {
+  const traders = rows.length ? '<div class="trader-strip">' + rows.map(row => {
     const { traderId, level, standing } = row;
     const id = portrait.has(traderId) ? traderId : '';
     const name = id ? escapeHtml(traderName(id)) : '选择商人';
@@ -125,7 +133,12 @@ export function playerBar(status, traderName, review = false) {
       <small>${profileIcon('locked')}未解锁 / 未知</small>
       <label>${profileIcon('standing')}声望 ${numberInput(prefix + 'standing', name + ' 声望', standing, true)}</label>
     </div>`;
-  }).join('') + '</div>');
+  }).join('') + '</div>' : '';
+  if (!review) return head + skillRows + traders;
+  const group = (title, count, body) => count ? '<details class="profile-review-group" open><summary>' +
+    title + ' · ' + count + '</summary>' + body + '</details>' : '';
+  return group('PMC 等级与经验', proposals.pmcs.length, head) + group('技能', proposals.skillRows.length, skillRows) +
+    group('商人', rows.length, traders);
 }
 
 export function levelProgress(level,xp) {
@@ -133,6 +146,50 @@ export function levelProgress(level,xp) {
   const start = levels.slice(0,level).reduce((a,b) => a+b,0);
   if (xp < start || xp >= start + levels[level]) return null;
   return { current:xp-start, required:levels[level] || 0, left:levels[level] ? start+levels[level]-xp : 0 };
+}
+
+// 技能经验每次升级都会重新起算。两条进度各用自己的升级门槛，差值计入跨过的整级。
+function progressTrack(pmc, level, xp) {
+  const p = pmc ? levelProgress(level, xp) : skillProgress(level, xp);
+  if (!p) return null;
+  const full = pmc ? !p.required : p.elite;
+  let total = pmc ? xp : full ? 0 : p.current;
+  if (!pmc) for (let i = 0; i < level; i++) total += skillXpTarget(i);
+  return { level, total, full, current:full ? 1 : p.current, max:full ? 1 : (p.required || p.target), left:p.left };
+}
+
+const formatXp = value => value.toLocaleString('zh-CN', { maximumFractionDigits:4 });
+function paintReviewProgress(row, previous, pmc) {
+  const level = row.querySelector(pmc ? '[name=pmc]' : '[name=skillLevel]').valueAsNumber;
+  const xp = row.querySelector(pmc ? '[name=pmcXp]' : '[name=skillXp]')?.valueAsNumber;
+  const before = pmc ? progressTrack(true, previous.pmcLevel, previous.pmcXp) :
+    progressTrack(false, previous?.level, previous?.xp);
+  const after = progressTrack(pmc, level, xp);
+  function paint(track, p, label) {
+    track.hidden = !p;
+    if (!p) return;
+    const bar = track.querySelector('progress');
+    bar.max = p.max;
+    bar.value = p.current;
+    const value = p.full ? (pmc ? '资料库最高等级' : '精英') : formatXp(p.current) + ' / ' + formatXp(p.max);
+    bar.nextElementSibling.textContent = label + ' ' + p.level + ' 级 · ' + value;
+  }
+  paint(row.querySelector('.previous-progress'), before, '原');
+  paint(row.querySelector('.skill-progress'), after, '现');
+  const output = row.querySelector('.progress-delta');
+  output.textContent = '';
+  if (!after) {
+    if (Number.isFinite(level) && Number.isFinite(xp)) output.textContent = pmc ? '请核对等级与累计经验' : '请核对技能等级与经验';
+    return;
+  }
+  const parts = [];
+  if (before) {
+    const diff = Number((after.total - before.total).toFixed(4));
+    row.dataset.change = changeKind(0, diff);
+    parts.push(diff ? '经验 ' + (diff > 0 ? '+' : '') + formatXp(diff) : '经验无变化');
+  }
+  if (!after.full) parts.push('升级还差 ' + formatXp(after.left));
+  output.textContent = parts.join(' · ');
 }
 function skillValue(row) {
   return { level:valueOf(row.querySelector('[name=skillLevel]')), xp:valueOf(row.querySelector('[name=skillXp]')) };
@@ -149,6 +206,7 @@ function bindPlayerBar(root, { mode, api, message, review = false }) {
         message.textContent = '打开技能资料失败。' + (error?.message || '');
       }
     };
+    if (review) continue;
     const level = row.querySelector('[name=skillLevel]'), xp = row.querySelector('[name=skillXp]');
     const progress = row.querySelector('.skill-progress');
     const bar = row.querySelector('progress');
@@ -469,16 +527,14 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
         }
         const changes = new Set(kinds.filter(k => k !== 'same'));
         row.dataset.change = changes.size > 1 ? 'mixed' : [...changes][0] || (kinds.length ? 'same' : 'skip');
+        if (pmc || row.dataset.skill) paintReviewProgress(row, pmc ? old : skill, pmc);
       }
       for (const row of rows) {
         classify(row);
-        row.addEventListener('change', event => {
-          if (event.target.name === 'apply') return;
-          classify(row);
-
-        });
+        const refresh = event => { if (event.target.name !== 'apply') classify(row); };
+        row.addEventListener('input', refresh);
+        row.addEventListener('change', refresh);
       }
-
     }
     review.querySelector('form').addEventListener('submit', event => {
       event.preventDefault();
@@ -511,7 +567,7 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
         const level = row.querySelector('[name=level]');
         if (!number.value && !level?.value && !xp?.value) return { issue: { target: number,
           message: pmc ? '请填写 PMC 等级或取消勾选' : '请选择信任度或填写声望，也可以取消勾选' } };
-        rows.push(pmc ? { pmcLevel: valueOf(pmc), ...(xp ? {pmcXp:valueOf(xp)} : {}) } : {
+        rows.push(pmc ? { pmcLevel: valueOf(pmc), ...(xp?.value ? {pmcXp:valueOf(xp)} : {}) } : {
           traderId: trader.value, level: valueOf(level), standing: valueOf(standing),
         });
       }
@@ -532,6 +588,8 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
       const { rows, issue } = recognize.readReview();
       if (issue) {
         message.textContent = issue.message;
+        const group = issue.target?.closest?.('.profile-review-group');
+        if (group) group.open = true;
         issue.target?.focus();
         return;
       }

@@ -122,7 +122,7 @@ test('自动分类截图按时间缩写坐标名，导入的自定义名称保�
   assert.equal(shortShotName('仓库第一层.png'), '仓库第一层.png');
 });
 
-test('混合核对整批预检，部分失败后不重复应用已成功的组', async () => {
+function mockMixedReview() {
   const { mixedReview } = require('../renderer/common/mixed-review.js');
   const doc = { createElement() {
     return { ownerDocument: doc, addEventListener() {}, setAttribute() {}, focus() {}, scrollIntoView() {},
@@ -130,7 +130,43 @@ test('混合核对整批预检，部分失败后不重复应用已成功的组',
       for (const n of nodes) if (typeof n === 'object') n.parentElement = this;
     } };
   } };
-  const review = mixedReview(doc.createElement(), () => {});
+  return mixedReview(doc.createElement(), () => {});
+}
+
+test('剧情没有新增时折叠且不阻塞其他组，手动补记可选，清除后不再写入', async () => {
+  const review = mockMixedReview();
+  const xp = review.add('角色', ['1']), story = review.add('剧情', ['2']);
+  xp.check.checked = true;
+  const calls = [];
+  xp.apply = () => calls.push('角色');
+  story.apply = () => calls.push('剧情');
+  story.check.checked = true;
+  story.selection(0, '无变化');
+  const section = story.body.parentElement;
+  assert.equal(section.open, false);
+  assert.equal(story.check.disabled, true);
+  assert.equal(story.check.checked, false);
+  assert.equal(review.canApply(), true);
+  xp.check.checked = false;
+  assert.equal(review.canApply(), false);
+  section.open = true;
+  story.selection(1, '', true);
+  assert.equal(story.check.checked, true);
+  assert.equal(story.check.disabled, false);
+  assert.equal(review.canApply(), true);
+  section.open = false;
+  assert.equal(review.canApply(), true);
+  section.open = true;
+  story.selection(0, '无变化', true);
+  assert.equal(section.open, true);
+  assert.equal(review.canApply(), false);
+  xp.check.checked = true;
+  await review.apply(() => {});
+  assert.deepEqual(calls, ['角色']);
+});
+
+test('混合核对整批预检，部分失败后不重复应用已成功的组', async () => {
+  const review = mockMixedReview();
   const first = review.add('任务', ['1']), retry = review.add('仓库', ['2']), skip = review.add('剧情', ['3']);
   let calls = 0;
   first.apply = () => { calls++; };

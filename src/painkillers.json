@@ -1,0 +1,37 @@
+{
+  "544fb37f4bdc2dee738b4567": {
+    "uses": 4,
+    "seconds": 80,
+    "energy": 0,
+    "water": 0,
+    "delay": 3
+  },
+  "5751a89d24597722aa0e8db0": {
+    "uses": 5,
+    "seconds": 350,
+    "energy": -19,
+    "water": 0,
+    "delay": 7
+  },
+  "5755383e24597772cb798966": {
+    "uses": 3,
+    "seconds": 300,
+    "energy": -9,
+    "water": -9,
+    "delay": 6
+  },
+  "590c695186f7741e566b64a2": {
+    "uses": 1,
+    "seconds": 150,
+    "energy": 5,
+    "water": -5,
+    "delay": 5
+  },
+  "5af0548586f7743a532b7e99": {
+    "uses": 8,
+    "seconds": 280,
+    "energy": 0,
+    "water": -17,
+    "delay": 5
+  }
+}

@@ -14,6 +14,37 @@ const path = require('node:path');
 
 const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf-8');
 
+test('首次刷新异步探测，重叠和后续刷新复用同一批候选，系统 Node 不可用仍有兜底', async () => {
+  const source = main.slice(main.indexOf('let nodeBinProbe'), main.indexOf('/** 单次尝试：用指定解释器'));
+  assert.doesNotMatch(source, /execFileSync|existsSync/);
+  assert.match(main, /const cands = await resolveNodeBin\(\)/);
+  const calls = [], logs = [];
+  const process = { env: { PROGRAMFILES: 'C:\\Program Files' }, execPath: 'SunMap.exe' };
+  const resolve = require('node:vm').runInNewContext(source + '\nresolveNodeBin', {
+    path: path.win32, process, promisify: require('node:util').promisify,
+    appLog: line => logs.push(line),
+    execFile(bin, args, opts, done) { calls.push({ bin, args, opts, done }); },
+  });
+  const first = resolve();
+  assert.strictEqual(resolve(), first);
+  assert.strictEqual(calls.length, 1);
+  assert.strictEqual(calls[0].bin, 'node');
+  calls[0].done(new Error('ENOENT'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.strictEqual(calls.length, 2);
+  assert.strictEqual(calls[1].bin, path.win32.join(process.env.PROGRAMFILES, 'nodejs', 'node.exe'));
+  for (const { args, opts } of calls) {
+    assert.deepStrictEqual(Array.from(args), ['--version']);
+    assert.ok(opts.windowsHide && opts.timeout > 0);
+  }
+  calls[1].done(null, 'v22');
+  const candidates = await first;
+  assert.deepStrictEqual(Array.from(candidates, c => c.node), [calls[1].bin, process.execPath]);
+  assert.strictEqual(await resolve(), candidates);
+  assert.strictEqual(logs.length, 1);
+  assert.strictEqual(calls.length, 2);
+});
+
 test('解释器探测：PATH + 常见安装路径 + Electron 兜底，不是一个 node 走到底', () => {
   const fn = main.slice(main.indexOf('function resolveNodeBin()'), main.indexOf('function resolveNodeBin()') + 1400);
   assert.match(fn, /PROGRAMFILES/, '没探测 Program Files 下的 node');

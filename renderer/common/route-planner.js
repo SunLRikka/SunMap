@@ -1,3 +1,4 @@
+import { pointInPolygon } from './point-in-polygon.js';
 import { factionKind, preferredExits } from './extract-merge.js';
 import { EXACT_ROUTE_LIMIT, isRoutePoint } from './route-planner-contract.js';
 import { floorPassage } from './route-entrance.js';
@@ -30,22 +31,71 @@ export function extractForFaction(point, faction) {
 export function quickObjective(points, player, floor) {
   const stops = points.filter(p => p.taskId && p.objectiveId && !p.exitKey);
   if (!isRoutePoint(player)) return stops[0];
-  const level = floor(player);
-  const same = level == null ? [] : stops.filter(p => floor(p) === level);
-  return closestPoint(player, same.length ? same : stops).point;
+  // 先选能完成的点。若都不可达，解释脚边目标被拦截的原因，避免提示几百米外的同层任务。
+  const valid = stops.filter(p => !completionBlocker(p, player, floor));
+  const cameras = valid.filter(p => p.camera);
+  if (cameras.length) return cameras.every(p => p.objectiveId === cameras[0].objectiveId) ? cameras[0] : null;
+  return closestPoint(player, valid.length ? valid : stops).point;
+}
+
+// 机位编号优先取已核对的标注。顺路每提交一次就重排，不能从剩余站点反推第几处。
+// 「一报还一报」也会提到摄像头，实际藏匿的是金鸡，按物品 ID 区分。
+const cameraId = '5b4391a586f7745321235ab2';
+const cameraObjective = o => o.type === 'plantItem' &&
+  (o.item === cameraId || (o.itemIds?.length === 1 && o.itemIds[0] === cameraId));
+
+export function routeCompletionLabel(task, objective, completed) {
+  const name = [...(task.name || '')];
+  const short = name.length > 12 ? name.slice(0, 11).join('') + '…' : task.name;
+  const goals = task.objectives || [];
+  if (goals.length <= 1) return short ? '已完成 · ' + short : '已完成';
+  const camera = cameraObjective(objective);
+  const plant = objective.type === 'plantItem' || objective.type === 'plantQuestItem';
+  // 「收视灵药」的击杀目标不占机位，也不影响安放进度。
+  const placements = plant ? goals.filter(o => o.type === objective.type && cameraObjective(o) === camera) : [];
+  const group = placements.length > 1 ? placements : goals;
+  const number = objective.zones?.find(p => p.camera)?.camera ?? group.findIndex(o => o.id === objective.id) + 1;
+  const count = group.filter(o => completed.has(o.id)).length;
+  const action = camera && placements.length > 1 ? number + ' 号机位已安放'
+    : '第 ' + number + ' 项' + (plant ? '已安放' : '已完成');
+  return (short ? short + ' · ' : '') + action + ' ' + count + '/' + group.length;
 }
 
 // F8 是盲操作。手选的顺路起点、路线的下一站都不能用作玩家所在位置。
 export function completionBlocker(point, player, floor) {
   if (!isRoutePoint(player)) return '请先截图定位，再完成附近目标';
+  // 厂房 1、2 号机位平面距离仅 2.3 米。导航偏移或楼层缺失时仍用真实安放点和截图高度。
+  const camera = point?.camera;
+  if (camera && point.original) point = point.original;
   if (!isRoutePoint(point)) return '目标位置不明，请在详情中确认';
   const meters = distance(player, point);
-  if (meters > 30) return '距目标 ' + Math.round(meters) + ' 米，靠近至 30 米内再完成';
+  const radius = camera ? 3 : 30;
+  if (meters > radius) return '距目标 ' + Math.round(meters) + ' 米，靠近至 ' + radius + ' 米内再完成';
+  if (camera && (!Number.isFinite(player.y) || !Number.isFinite(point.y) || Math.abs(player.y - point.y) > 1.5))
+    return '机位与定位高度不符，请确认所在楼层';
+  // 海关宿舍楼梯间的触发区上沿 2.49，截图定位 2.72 已切到二层。
+  // 只给手动确认的探索区域留 30 厘米误差。隔墙、隔层、队友和自动识别仍按原规则检查。
+  const zone = point.visitArea;
+  if (zone?.outline?.length >= 3 && Number.isFinite(player.y) && Math.abs(player.y - point.y) <= 2 &&
+      player.y >= zone.bottom - 0.3 && player.y <= zone.top + 0.3 &&
+      pointInPolygon(zone.outline.map(([x, y]) => ({ x, y })), player.x, player.z)) return '';
   const here = floor(player), there = floor(point);
   if ((here != null && there != null && here !== there) ||
       (Number.isFinite(player.y) && Number.isFinite(point.y) && Math.abs(player.y - point.y) > 5))
     return '目标与定位高度不符，请确认所在楼层';
   return '';
+}
+
+// 联机位置可能来自重连快照。只认双方最近的定位，不能用收到心跳的时间代替截图时间。
+export function atSharedObjective(point, player, playerAt, peer, floor, now = Date.now()) {
+  const pos = peer?.pos;
+  const recent = ts => Number.isFinite(ts) && ts > 0 && ts <= now + 5000 && now - ts <= 30000;
+  if (!point?.mapId || pos?.map !== point.mapId || (peer.map && peer.map !== point.mapId) ||
+      peer.sharing?.position === false || peer.sharing?.tasks === false ||
+      !recent(pos.ts) || !recent(playerAt) || !Number.isFinite(pos.y) || !Number.isFinite(player?.y)) return false;
+  const target = point.visitArea ? { ...point, visitArea: null } : point;
+  return !completionBlocker(target, player, floor) && !completionBlocker(target, pos, floor) &&
+    !completionBlocker(player, pos, floor);
 }
 
 function closestPoint(from, points) {

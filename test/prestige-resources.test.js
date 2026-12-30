@@ -35,7 +35,7 @@ test('转生快捷重置按选项清除当前档案，保留 Stash、另一档�
   const ctx = vm.createContext({ settings, isMode: mode => ['regular', 'pve'].includes(mode), TRADER_IDS,
     currentGameMode: () => 'pve', updatePrestige, resetPrestigeProgress, state: { prestigeEpochs: {} },
     notifyInventoryChanged() {}, resetQuestPlan() {}, scanQuestLogHistory() {}, rebuildQuestLogProgress() {},
-    randomUUID: () => 'collection-reset', saveSettings() {}, broadcast() {}, notifyLibraryCollectionChanged() {},
+    randomUUID: () => 'collection-reset', saveSettings() {}, broadcast() {}, notifyLibraryCollectionChanged() {}, refreshBackpackPrices() {},
     mainWin: { webContents: sender }, bigmapWin: null, questInventoryStore: inventory, hideoutLevelStore: hideout,
     stashLayouts: { set(mode, layout) { assert.equal(mode, 'pve'); assert.equal(layout, null); } },
     stashPreviews: new Map([['auto', { mode: 'pve' }], ['stash', { mode: 'pve' }]]), stashResetEpochs: {}, ocrPricePayload: null,

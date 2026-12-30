@@ -40,7 +40,7 @@ function el(tag) {
     append(...nodes){ this.children.push(...nodes); }, setAttribute(k,v){ this[k]=v; } };
 }
 
-test('四人共享钥匙标题和格子使用同一套队色圆标，只有图例带昵称', t => {
+test('四人共享钥匙标题和格子只显示同一套队色圆标，悬停和详情可查昵称', t => {
   global.document = { createElement:el };
   t.after(() => { delete global.document; });
   const group = compactCarryGroup('共享钥匙',[el('div')],null,'keys',new Map(),people);
@@ -51,9 +51,11 @@ test('四人共享钥匙标题和格子使用同一套队色圆标，只有图�
   for (const list of [legend,cells]) {
     assert.deepEqual(list.children.map(node => node.style.color), people.map(person => person.color));
     assert.deepEqual(list.children.map(node => node.children[0].textContent), ['1','2','C','林']);
+    assert.ok(list.children.every(node => node.children.length === 1));
+    assert.deepEqual(list.children.map(node => node.title), people.map(person => person.name));
   }
-  assert.ok(cells.children.every(node => node.children.length === 1));
-  assert.deepEqual(legend.children.map(node => node.children[1].textContent), people.map(person => person.name));
+  const details = carryMembers(people, false, true);
+  assert.deepEqual(details.children.map(node => node.children[1].textContent), people.map(person => person.name));
 });
 
 test('只有本人的标题队号能打开编号设置，同名队友和钥匙格保持只读', t => {
@@ -66,7 +68,7 @@ test('只有本人的标题队号能打开编号设置，同名队友和钥匙�
   assert.equal(edit.type,'button');
   assert.equal(edit.dataset.settingsTarget,'set-member-mark');
   assert.match(edit['aria-label'],/修改我的队号.*C/);
-  assert.deepEqual(edit.children.map(c=>c.textContent),['C','我']);
+  assert.deepEqual(edit.children.map(c=>c.textContent),['C']);
   assert.ok(carryMembers(team).children.every(p=>p.tag==='span'));
 });
 
@@ -74,14 +76,15 @@ test('只有消耗品时，分组和已带分组沿用彩色可编辑队号，�
   global.document = { createElement:el };
   t.after(() => { delete global.document; });
   const title = (key, owner) => compactCarryGroup('消耗品',[el('div')],owner.color,key,new Map(),[],owner).children[0];
-  const self = { id:'self', name:'我', badge:'A', color:'#22d3ee' };
+  const self = { id:'self', name:'我', fullName:'林瞳阳', badge:'A', color:'#22d3ee' };
   for (const key of ['self','packed:self']) {
     const [list, text] = title(key,self).children;
     const button = list.children[0];
-    assert.equal(text,'的消耗品 · 1');
+    assert.equal(text,'消耗品 · 1');
     assert.equal(button.dataset.settingsTarget,'set-member-mark');
     assert.equal(button.style.color,self.color);
-    assert.deepEqual(button.children.map(c=>c.textContent),['A','我']);
+    assert.match(button.title,/林瞳阳/);
+    assert.deepEqual(button.children.map(c=>c.textContent),['A']);
   }
   assert.equal(title('peer:b',{...self,id:'peer:b'}).children[0].children[0].tag,'span');
   assert.deepEqual(title('self',{...self,badge:null}).children,['我','的消耗品 · 1']);

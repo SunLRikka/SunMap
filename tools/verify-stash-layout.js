@@ -75,6 +75,7 @@ async function run() {
     await ready('el(".stash-case .case-title")?.textContent.includes("素材+任务") && !!el(".stash-slot.parent")','双击未打开自动关联的容器');
     assert.ok(await stash('!!el(".stash-case .stash-slot .stash-check.task")'), '已接开锁任务没有金勾');
     await stash('el(".stash-case .stash-slot").click();el("[data-detail]").click()');
+    assert.ok(await stash('!!el(".stash-left .stash-info [data-detail]") && all(".stash-left .stash-info button").length===3 && !el(".stash-card[aria-pressed=true]").innerText.includes("第 11 行")'));
     assert.ok(await stash('el(".stash-details[open]").textContent.includes("第 11 行") && !el(".stash-info").textContent.includes("行")'));
     assert.ok(await stash('el(".stash-details [data-door]")?.textContent.includes("塔科夫街区")'));
     await stash('el("[data-inspect-item]").click()');
@@ -104,7 +105,7 @@ async function run() {
     await stash('window.el=s=>document.querySelector(s);el("[data-filter=custom]").click();el(".stash-card").click();el("[data-keep]").click()');
     await ready('el("[data-filter=custom]").textContent.includes("0")','未取消自定义保留');
     await ev('api.openStash({id:'+JSON.stringify(manual.id)+'})');
-    await ready('el(".stash-info").textContent.includes("未定位") && !!el(".stash-card[aria-pressed=true]")','旧版无截图库存跳转失效');
+    await ready('!el(".stash-info").textContent.includes("未定位") && !!el(".stash-card[aria-pressed=true]") && el(".stash-info strong").textContent.includes('+JSON.stringify(manual.name)+')','旧版无截图库存跳转失效');
     const streets = require('../data/maps-dump.json').maps.find(m=>m.detail.key==='streets-of-tarkov').detail.id;
     await ev('api.gotoMap({id:'+JSON.stringify(streets)+'})');
     assert.ok(await waitFor(()=>ev('!!document.querySelector(".carry-stash")'),8000),'地图未标出仓库已有钥匙');

@@ -68,7 +68,7 @@ test('只认选中行时限，排除奖励、图标碎片和错误时钟', async
   assert.equal(result.expiresAt, now + (86400 - 233) * 1000);
 });
 
-test('同名日常和周常分列，重拍更新进度并保留周期和完成勾选', async () => {
+test('同名日常和周常分列，第六天重拍清理已过期日常，保留周常周期和完成勾选', async () => {
   const { mergeOperations, canApplyTasks } = await board;
   const daily = parseOperation(detail);
   const weekly = parseOperation({ ...detail, clock: '6天 23:55:00', objective: '上交香烟\n0/11' });
@@ -78,10 +78,10 @@ test('同名日常和周常分列，重拍更新进度并保留周期和完成�
   rows[1].done = true;
   const retaken = { ...weekly, goal: '上交香烟 2/11', takenAt: now + 6 * 86400000, kind: 'daily' };
   const after = mergeOperations(rows, [retaken], retaken.takenAt);
-  assert.equal(after.length, 2);
-  assert.equal(after[1].goal, '上交香烟 2/11');
-  assert.equal(after[1].kind, 'weekly');
-  assert.equal(after[1].done, true);
+  assert.equal(after.length, 1);
+  assert.equal(after[0].goal, '上交香烟 2/11');
+  assert.equal(after[0].kind, 'weekly');
+  assert.equal(after[0].done, true);
   assert.equal(rows[1].goal, '上交香烟 0/11');
   assert.equal(canApplyTasks({ operations: [{ ...weekly, skip: true }] }), false);
   assert.equal(canApplyTasks({ operations: [daily] }), true);

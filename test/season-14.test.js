@@ -98,8 +98,11 @@ test('第二赛季文件可按中文搜索，ID 与第一赛季归档隔离', ()
   const docs = require('../data/economy-dump.json').items.filter(item => item.nameEn?.endsWith('(Season 2)'));
   assert.equal(archive.season, 1);
   assert.ok(docs.length >= 9);
+  const missing = new Map(require('../data/item-icons/manifest.json').missingItems.map(i => [i.id, i.name]));
   for (const item of docs) {
-    assert.match(item.name, /第二赛季|赛季\s*2/);
+    assert.ok(item.name.endsWith('（第二赛季）'));
+    assert.equal(item.name.match(/第\s*[二2]\s*赛季|赛季\s*2|Season\s+2/gi).length, 1);
+    if (missing.has(item.id)) assert.equal(missing.get(item.id), item.name);
     assert.equal(archive.types[item.id], undefined);
   }
 });

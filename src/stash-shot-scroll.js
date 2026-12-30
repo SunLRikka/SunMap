@@ -1,4 +1,5 @@
 'use strict';
+const { validCondition, mergeCondition } = require('./stash-condition');
 
 // Keep a small, local visual signature of each stash viewport. Matching the
 // overlapping pixels (not just item names) distinguishes a repeated physical
@@ -131,7 +132,8 @@ function gridViews(part) {
   const views = [];
   const slot = (item, x, y, cell) => ({ id: item.itemId, x, y,
     w: item.box.cols || Math.round(item.box.w / cell), h: item.box.rows || Math.round(item.box.h / cell),
-    count: item.count, fir: !!item.foundInRaid, uncertain: !!item.quantityUncertain, ...(item.tag ? { tag: item.tag } : {}) });
+    count: item.count, fir: !!item.foundInRaid, uncertain: !!item.quantityUncertain, ...(item.tag ? { tag: item.tag } : {}),
+    ...(item.count === 1 && validCondition(item.condition) ? { condition: item.condition } : {}) });
   if (part.kind === 'stash' && part.grids.length) {
     const { region, frame } = part.grids[0];
     const top = Math.min(...part.grids.map(g => g.top));
@@ -181,11 +183,17 @@ function confirmedContainers(views) {
       latest.frames = group.map(v => v.frame);
       for (const view of group.slice(0,-1)) {
         duplicates.add(view);
-        for (const s of view.slots) if (s.fir && slots.has(key(s))) slots.get(key(s)).fir = true;
+        for (const s of view.slots) {
+          const target = slots.get(key(s));
+          if (!target) continue;
+          if (s.fir) target.fir = true;
+          if (s.condition) target.condition = mergeCondition(target.condition, s.condition);
+        }
       }
     }
     // 不同的已确认外箱可以各放一份同种物品，按箱相加。未定位的帧仅提供总数下界。
     for (const s of slots.values()) {
+      if (s.condition === null) delete s.condition;
       const entry = totals.get(s.id) || { count: 0, fir: 0 };
       entry.count += s.count;
       if (s.fir) entry.fir += s.count;
@@ -209,6 +217,7 @@ function mergeStashResults(results) {
     delete row.box;
     delete row.foundInRaid;
     delete row.tag;
+    delete row.condition;
     map.set(row.itemId, row);
   }
   function alignedBox(box, scroll, offset) {
@@ -289,7 +298,8 @@ function mergeStashResults(results) {
         // 同一物理格的多张截图只算一处。标签或物品名冲突时整格留给手动关联。
         if (prior && !prior.tagConflict) {
           prior.tagConflict = prior.item.itemId !== item.itemId || !!(item.tag && prior.item.tag && item.tag !== prior.item.tag);
-          prior.item = { ...prior.item, tag: prior.tagConflict ? undefined : prior.item.tag || item.tag };
+          prior.item = { ...prior.item, tag: prior.tagConflict ? undefined : prior.item.tag || item.tag,
+            condition: prior.tagConflict ? null : mergeCondition(prior.item.condition, item.condition) };
         }
       }
     } else {

@@ -18,11 +18,24 @@
     return level === 0 ? 15 : positive(level) ? level : null;
   }
 
+  // 旧快照可能没记挂单数。任一来源明确为零时，都不能用另一份历史报价恢复挂单。
+  function hasFleaQuote(record, requireCount = false) {
+    if (!record || (record.currency != null && record.currency !== 'RUB')) return false;
+    const count = record.offers;
+    const wiki = record.wikiFlea?.offers;
+    return (count == null || positive(count)) && (wiki == null || positive(wiki)) &&
+      (!requireCount || count != null || wiki != null);
+  }
+
+  function fleaDisplayPrice(record) {
+    return hasFleaQuote(record) ? [record.last, record.avg].find(positive) ?? null : null;
+  }
+
   // 账本、历史索引与需求模型共用同一批可信挂单。资料更新时间不能代替市场扫描时间。
   function snapshotOffer(item, mode, fetchedAt, blocked = blockedOnFlea(item)) {
     if (blocked || !['regular', 'pve'].includes(mode)) return null;
     const q = item?.p?.[mode];
-    if (!positive(q?.last) || !positive(q.offers) || q.currency && q.currency !== 'RUB') return null;
+    if (!positive(q?.last) || !positive(q.offers) || !hasFleaQuote(q)) return null;
     const age = Date.parse(fetchedAt) - Date.parse(q.scan);
     if (!(age >= 0 && age <= MAX_SCAN_AGE)) return null;
     if (mode === 'pve' && item.p.regular) {
@@ -36,14 +49,14 @@
   function fleaQuote(record, { withCaution = false } = {}) {
     const wiki = record?.wikiFlea;
     const fallback = [record?.avg, record?.last].find(positive) ?? null;
-    const offers = wiki?.offers ?? record?.offers;
+    const offers = record?.offers === 0 ? 0 : wiki?.offers ?? record?.offers;
     const quote = {
       offers: Number.isSafeInteger(offers) && offers >= 0 ? offers : null,
       referenceBuy: positive(wiki?.buy) ? wiki.buy : fallback,
       referenceSell: positive(wiki?.sell) ? wiki.sell : fallback,
     };
     // 仅详情与 F3 需要提示。表格批量排序不解析时间，也不把资料更新时间当成市场扫描。
-    if (withCaution && positive(record?.last) && quote.offers !== 0) {
+    if (withCaution && positive(record?.last) && hasFleaQuote(record)) {
       const notes = [];
       if (positive(quote.offers) && quote.offers <= 3) notes.push('仅 ' + quote.offers + ' 个挂单，最低价易波动');
       const age = Date.now() - Date.parse(record.scan);
@@ -53,6 +66,13 @@
     }
     return quote;
   }
+  // 管理技能只放大已生效的三级情报中心减免，额外减免以比例传给手续费计算。
+  function fleaDiscount(intelligence, management) {
+    const level = intelligence >= 3 ? 3 : 0;
+    const extra = level && Number.isInteger(management) && management > 0 && management <= 51 ? .3 * management / 100 : 0;
+    return { level, extra };
+  }
+
   // 2026-12-30 中文 Wiki 物品页计算器。两项费率均为 5%，合计折扣后取整。
   // 手动试算允许覆盖管理技能带来的额外减免。
   function rawFee(base, quote, intelligenceLevel, extraDiscount) {
@@ -87,6 +107,14 @@
     let peak = lo;
     for (let p=lo+1; p<=hi; p++) if (net(p)>net(peak)) peak = p;
     return listingOutcome(base, peak, intelligenceLevel, extraDiscount);
+  }
+
+  // 只优化单件挂价减手续费。回收价仅用于比较，不能作为成本或需求预测传回估值模型。
+  function fleaProfit(base, traderPrice, intelligence, management) {
+    const {level,extra} = fleaDiscount(intelligence,management);
+    const peak = bestFleaListing(base,level,extra);
+    return peak && {...peak, gain:positive(traderPrice) ? peak.net-traderPrice : null,
+      discount:+((level === 3 ? 30 : 0)+extra*100).toFixed(2)};
   }
 
   // 卖给商人是可放弃的机会。只在净收入上升段反求首次追平回收价的整数挂价。
@@ -141,7 +169,7 @@
     return { materialCost, options, theoreticalBest:options[0], best:options.find(o => !o.locked) };
   }
 
-  const api = { recipeValue, blockedOnFlea, fleaBuyLevel, trustedSource, snapshotOffer, fleaQuote, fleaListingFee, listingOutcome, bestFleaListing, vendorParity, priorScans };
+  const api = { recipeValue, blockedOnFlea, fleaBuyLevel, trustedSource, snapshotOffer, hasFleaQuote, fleaDisplayPrice, fleaQuote, fleaDiscount, fleaProfit, fleaListingFee, listingOutcome, bestFleaListing, vendorParity, priorScans };
   if (typeof module !== 'undefined') module.exports = api;
   else globalThis.AquaFleaMarket = api;
 })();

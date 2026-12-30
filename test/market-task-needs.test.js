@@ -73,7 +73,62 @@ test('核对补充表的任务、目标、数量、物品和模式，保留信�
   assert.equal(byName('愿者上钩').count, 6);
   assert.equal(byName('这是什么梗？').count, 27);
   assert.deepEqual(byName('声东击西 - 1（PVE）').modes, ['pve']);
+  assert.deepEqual(byName('声东击西 - 1（PVP）').modes, ['regular']);
+  assert.equal(byName('逐光而行 - 斩断羽翼').count, 4);
+  assert.equal(byName('没人能全身而退').count, 2);
+  assert.ok(!byName('买票上船！'));
+  const device = require('../data/economy-dump.json').items.find(i => i.name === '本地网络黑客入侵装置');
+  assert.deepEqual(supplement.filter(r => r.name === '窃听风暴').map(r => r.item), [device.id]);
   assert.ok(!byName('卫生标准'));
+});
+
+test('引路之手的三处埋刀各消耗一把杀手锋刃，两模式都只统计一次，不要求带勾', () => {
+  const { tasks } = require('../src/quests-data').load(path.resolve(__dirname, '../data/quests-dump.json'));
+  const task = tasks.find(t => t.nameEn === 'The Guiding Hand - The Mark');
+  const knife = require('../data/economy-dump.json').items.find(i => i.name === '杀手锋刃');
+  const goals = task.objectives.filter(o => o.type === 'plantItem');
+  assert.equal(new Set(goals.flatMap(o => o.maps)).size, 3);
+  assert.ok(goals.every(o => o.count === 1 && o.itemIds.length === 1 && o.itemIds[0] === knife.id));
+  const supplementRow = supplement.find(r => r.questId === task.id && r.item === knife.id);
+  assert.deepEqual(supplementRow.objectives, goals.map(o => o.id));
+  const view = marketTaskNeeds(requirements);
+  for (const mode of ['regular','pve']) {
+    const rows = view.modes[mode][knife.id].filter(row => row.questId === task.id);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].count, 3);
+    assert.equal(rows[0].placement, true);
+    assert.equal(rows[0].foundInRaid, false);
+  }
+});
+
+test('补录目标按实际模式和数量合并，排除资格冲突和伪装成安放的交付', () => {
+  const input = fixture();
+  const task = input.quests.tasks[0];
+  delete input.templates.task;
+  task.modes = ['regular','pve'];
+  task.omitObjectivesByMode = { pve:['b'] };
+  const a = { id:'a', type:'plantItem', text:'安放物品', itemIds:['item'],count:2,foundInRaid:true };
+  const b = { ...a, id:'b', count:1 };
+  task.objectives = [a,b];
+  const result = buildSupplement(input);
+  assert.deepEqual(result.map(r=>[r.modes,r.count,r.foundInRaid,r.objectives]),
+    [[['regular'],3,true,['a','b']],[['pve'],2,true,['a']]]);
+  task.objectives = [a,{...b,foundInRaid:false}];
+  assert.deepEqual(buildSupplement(input), []);
+  for (const patch of [{optional:true}, {anyItem:true}, {itemIds:['item','other']}, {item:'other'},
+    {count:0}, {itemTotal:3}, {text:'上交物品'}, {text:'在战局中找到物品'}, {text:'修复设备'}]) {
+    task.objectives = [{...a,...patch}];
+    assert.deepEqual(buildSupplement(input), []);
+  }
+  task.objectives = [a];
+  task._eftarkov = {};
+  const condition = { id:'template', conditionType:'LeaveItemAtLocation', target:['item'], value:2, onlyFoundInRaid:true };
+  input.templates.task = { _id:task.id, traderId:task.trader, conditions:{AvailableForFinish:[condition]} };
+  assert.deepEqual(buildSupplement(input)[0].modes, ['regular','pve']);
+  for (const patch of [{value:3}, {onlyFoundInRaid:false}, {parentId:'blocked'}, {optional:true}]) {
+    input.templates.task.conditions.AvailableForFinish = [{...condition,...patch}];
+    assert.deepEqual(buildSupplement(input), []);
+  }
 });
 
 function fixture() {

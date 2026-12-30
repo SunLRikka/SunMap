@@ -60,8 +60,10 @@
         <button type="button" id="rm-3d" title="加载 Tarkov Loot Map 整张立体模型">3D</button>
       </span>
       <label>地图
-        <select id="map-select" title="切换地图"></select>
+        <select id="map-select" title="切换地图" aria-controls="map-choice-list" aria-haspopup="listbox" aria-expanded="false"></select>
       </label>
+      <div id="map-choice-list" class="map-choice-list" role="listbox" aria-label="选择地图" hidden></div>
+      <div id="map-choice-hint" class="map-choice-hint" role="tooltip" hidden></div>
       <label id="floor-picker" class="hidden">楼层
         <select id="floor-select" title="切换楼层"></select>
       </label>
@@ -259,7 +261,8 @@
           <button class="chip" id="qc-squad" title="查看含小队共享目标的任务，无需组队或接取，也包含已完成的任务">小队共享</button>
           <button type="button" class="chip active" id="qc-restore" title="本次跳转临时调整了筛选，点击恢复跳转前的条件" hidden>↶ 恢复筛选</button>
           <button class="chip" id="qc-optional" title="让可选目标参与本图筛选、地图标记和顺路规划">可选点位</button>
-          <button class="chip" id="qc-checked" title="只看我已接的任务">我已接</button>
+          <button class="chip" id="qc-checked" title="只看我已接的任务，在「队友已接」开启时点此查看共同已接">我已接</button>
+          <button class="chip" id="qc-either" title="本人或已选队友有人接取就显示，共同任务只列一次">我或队友已接</button>
           <span class="quest-peer-filter" role="group" aria-label="队友已接任务">
             <button class="chip" id="qc-peer" title="与「我已接」同时开启时，只看共同接取的任务">队友已接</button>
             <button type="button" id="quest-peers" data-show-count="true" aria-label="查看已选队友" hidden></button>
@@ -287,7 +290,7 @@
           <button id="quest-restore" type="button" hidden>本局全部参与</button>
         </div>
       </div>
-      <details id="quest-operations" class="quest-operations" hidden></details>
+      <div id="quest-operations" class="quest-operations" hidden></div>
       <div class="quest-content">
       <div id="quest-list" class="quest-list"></div>
       <div class="mascot-space" aria-hidden="true"><img src="./mascots/nap.png" alt="" draggable="false"><img src="./mascots/peek.png" alt="" draggable="false"></div>
@@ -297,6 +300,7 @@
           <span class="qcarry-title"><img class="guide-avatar" src="./guides/pack.png" alt="" draggable="false">本图要带</span>
           <span id="qcarry-count" class="qcarry-count"></span>
           <button id="qcarry-member" type="button" aria-label="本图要带视角" hidden>全队</button>
+          <button id="qcarry-request" type="button" title="请队友帮忙带入藏身处或当前任务缺少的物品">提出需求</button>
           <button id="qcarry-reset" title="清除我本局已带、局里搜和代带的记录" type="button" hidden>重置我已带</button>
           <button id="qcarry-only" title="切换清单和完整任务栏" type="button" aria-controls="quest-list" aria-expanded="true">仅看本图要带</button>
           <span id="qcarry-caret" class="qcarry-caret">▾</span>
@@ -545,6 +549,8 @@
             <h3>任务与剧情</h3>
             <label class="row"><input type="checkbox" id="set-track-story"> 跟踪剧情当前阶段（任务栏、地图和本图要带）</label>
             <label class="row"><input type="checkbox" id="set-operations"> 显示并识别日常、周常任务（实验性）</label>
+            <label class="row"><input type="checkbox" id="set-hide-quest-accept"> 日志正常时隐藏支线任务的手动接取勾选</label>
+            <label class="row"><input type="checkbox" id="set-quest-notice"> 截图自动确认附近任务（需开启 OCR，仅限 10 米内唯一匹配的单次目标，其他情况仍用 F8）</label>
             <label class="row"><input type="checkbox" id="set-quest-optional"> 可选目标参与地图和顺路规划</label>
             <div class="ql-ctl">
               <label class="row"><input type="checkbox" id="show-trader" /> 任务详情显示商人头像</label>
@@ -938,7 +944,7 @@
             <label class="row"><input type="checkbox" id="set-stash-sell-first" /> 核对时将可卖物品单独置顶</label>
             <div class="hint">下次识别时按当前模式全部未完成任务和藏身处后续升级判断，不受 F3 显示条数限制。自用、制作和交换请自行留足。</div>
             <label class="row">单价依据 <select id="set-backpack-strategy">
-              <option value="latest">最新报价</option><option value="average">市场均价</option>
+              <option value="stable">稳定估值</option><option value="latest">最新报价</option><option value="average">市场均价</option>
               <option value="lower">最新与均价取低</option><option value="low24">24 小时低价</option>
               <option value="trader">仅商人收购价</option></select></label>
             <label class="row"><input type="checkbox" id="set-prefer-manual">优先使用本模式手动单价</label>
@@ -1001,16 +1007,6 @@
             <label class="row"><input type="checkbox" id="set-backpack-protect-fir" /> 保护尚有任务或藏身处缺口的带√物品</label>
             <label class="row"><input type="checkbox" id="set-backpack-protect-non-fir" /> 同时保护接受不带√物品的缺口</label>
             <label class="row"><input type="checkbox" id="set-profitable-conversion-hints" /> 显示有利可图的转换提示</label>
-            <details><summary>F3 查价显示</summary>
-              <label class="row"><input id="f3-compact" type="checkbox" /> 精简显示，优先看主价和需求</label>
-              <div class="hint">价格说明可在「战局与交易」中统一关闭。</div>
-              <label class="row">主价 <select id="f3-primary"><option value="avg24">24h 均价</option><option value="flea">最新跳蚤价</option><option value="bag">跟随背包估值</option><option value="ritual">仪式圈基准价</option></select></label>
-              <label class="row">需求排序 <select id="f3-order"><option value="default">默认</option><option value="fir">带√优先</option><option value="count">数量多优先</option><option value="hideout">藏身处优先</option><option value="task">任务优先</option></select></label>
-              <div id="f3-fields"></div>
-              <div class="hint">队友在房间设置中开启共享后，F3 可查看同模式下的设施材料。已录入库存的物品显示缺口，未录入的显示升级所需数量。</div>
-              <label class="row">需求版本 <select id="demand-edition"><option value="">全部</option><option value="eod">黑边</option><option value="standard">非黑边</option></select></label>
-              <label class="row">需求阵营 <select id="demand-side"><option value="">全部</option><option>BEAR</option><option>USEC</option></select></label>
-            </details>
           </section>
           <section class="settings-card">
             <h3>悬浮窗显示</h3>
@@ -1036,6 +1032,32 @@
             <label class="row"><input type="checkbox" id="set-backpack-total" /> 物品总价</label>
             <label class="row"><input type="checkbox" id="set-backpack-source" /> 价格来源</label>
             <label class="row"><input type="checkbox" id="set-backpack-needs" /> 任务与藏身处需求</label>
+          </section>
+          <section class="settings-card" id="f3-settings">
+            <h3>F3 查价显示</h3>
+            <div class="f3-layout">
+              <div class="f3-options">
+                <label class="row"><input id="f3-compact" type="checkbox" /> 默认精简显示</label>
+                <label class="row">主价 <select id="f3-primary"><option value="stable">稳定估值</option><option value="avg24">24h 均价</option><option value="flea">最新跳蚤价</option><option value="bag">跟随背包估值</option><option value="ritual">仪式圈基准价</option></select></label>
+                <label class="row">需求排序 <select id="f3-order"><option value="default">默认</option><option value="fir">带√优先</option><option value="count">数量多优先</option><option value="hideout">藏身处优先</option><option value="task">任务优先</option></select></label>
+                <fieldset id="f3-brief">
+                  <legend>精简时显示</legend>
+                  <label class="row">需求条数 <select id="f3-need-limit"><option value="0">隐藏</option><option value="1">1 条</option><option value="2">2 条</option><option value="3">3 条</option></select></label>
+                  <div id="f3-brief-fields"></div>
+                  <div class="hint">保留主价和交易限制。点浮窗「详情」可查看其他已启用的内容。</div>
+                </fieldset>
+                <h4>可用信息与需求筛选</h4>
+                <div id="f3-fields"></div>
+                <label class="row">需求版本 <select id="demand-edition"><option value="">全部</option><option value="eod">黑边</option><option value="standard">非黑边</option></select></label>
+                <label class="row">需求阵营 <select id="demand-side"><option value="">全部</option><option>BEAR</option><option>USEC</option></select></label>
+                <div class="hint">队友开启共享后可查看同模式下的需求。价格说明可在「战局与交易」中开关。</div>
+              </div>
+              <figure class="sp-inline" id="f3-preview">
+                <div class="sp-tools"><strong>查价预览</strong><button id="f3-preview-toggle" type="button" aria-expanded="true">收起</button></div>
+                <iframe title="F3 查价示例" sandbox="allow-scripts"></iframe>
+                <figcaption>示例数据 · 可点卡片查看详情，不影响库存</figcaption>
+              </figure>
+            </div>
           </section>
           <section class="settings-card" data-collapsed>
             <h3>不检查的装备槽</h3>
@@ -1494,6 +1516,15 @@
   <script src="common/stash-shot-ui.js"></script>
   <script type="module" src="map.js"></script>
   <aside id="squad-preview" hidden aria-live="polite" aria-label="组队预选地图携带清单"></aside>
+  <dialog id="carry-request" aria-labelledby="cr-title">
+    <header><strong id="cr-title">提出需求</strong><button id="cr-close" aria-label="关闭">×</button></header>
+    <nav><button data-source="hideout">藏身处</button><button data-source="task">已接任务</button>
+      <input type="search" id="cr-search" placeholder="搜物品、设施或任务" aria-label="搜索当前需求"></nav>
+    <div id="cr-items"></div>
+    <div id="cr-pending"></div>
+    <footer><span id="cr-status" role="status"></span><label>数量 <input id="cr-count" type="number" min="1" step="1" required></label>
+      <button id="cr-send" disabled>提出需求</button></footer>
+  </dialog>
   <dialog id="carry-check" aria-labelledby="carry-check-title">
     <h3 id="carry-check-title">进图前核对</h3>
     <p>勾选表示本局继续跟踪，取消勾选只跳过相应目标。代带需单独勾选，确认后生效。</p>

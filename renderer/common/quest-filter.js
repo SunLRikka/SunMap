@@ -305,6 +305,14 @@ export function mapBringList(tasks, mapId, opts = {}) {
     // 这个任务已经算过哪些物品（"带入战局"类目标只在没算过时补一次，
     // 否则"将一个 MS2000 标记器带入战局"和"使用 MS2000 标记区域"会被加成 2 个）
     const taskIds = new Set();
+    // 同一把钥匙可能服务多个任务。弹窗只处理所点来源在本图的目标，不能用整格的合并列表。
+    const addSource = (entry, o) => {
+      if (!opts.includeObjectives || !o.id) return;
+      (entry.objectiveIds ||= []).push(o.id);
+      const byTask = entry.taskObjectives ||= new Map();
+      if (!byTask.has(task.id)) byTask.set(task.id, []);
+      byTask.get(task.id).push(o.id);
+    };
 
     /** 一个目标能带出什么。onlyBring=true 时只认"带入战局"类目标且不重复计数。 */
     const handle = (o, onlyBring) => {
@@ -338,7 +346,7 @@ export function mapBringList(tasks, mapId, opts = {}) {
         if (!keyMap.has(sig)) keyMap.set(sig, { ids, names, tasks: [], taskIds: [] });
         const e = keyMap.get(sig);
         if (o.keyPickup && !hidden?.has(o.keyPickup.visitId)) e.keyPickup = o.keyPickup;
-        if (opts.includeObjectives && o.id) (e.objectiveIds ||= []).push(o.id);
+        addSource(e, o);
         if (task.name && !e.tasks.includes(task.name)) e.tasks.push(task.name);
         if (!e.taskIds.includes(task.id)) e.taskIds.push(task.id);
       }
@@ -361,12 +369,7 @@ export function mapBringList(tasks, mapId, opts = {}) {
         }
         const item = itemMap.get(k);
         item.taskCounts.set(task.id, (item.taskCounts.get(task.id) || 0) + count);
-        if (opts.includeObjectives && o.id) {
-          (item.objectiveIds ||= []).push(o.id);
-          const byTask = item.taskObjectives ||= new Map();
-          if (!byTask.has(task.id)) byTask.set(task.id, []);
-          byTask.get(task.id).push(o.id);
-        }
+        addSource(item, o);
       };
 
       if (BRING_TYPES.has(o.type)) {
@@ -572,9 +575,13 @@ export function peerQuestIndex(quests) {
   return { ids, byTask, byPeer };
 }
 
-// 「小队共享」描述游戏目标本身。旧配置可能还同时勾着「我已接」和「队友已接」。
-// 按最后主动选择的入口切换，保留地图、商人和搜索词等独立筛选。
-const progressFilters = ['checkedOnly', 'peerCheckedOnly', 'inactiveOnly', 'showDone', 'showIgnored', 'showFailed'];
+export function hideQuestAccept(ui, diagnostic) {
+  return ui?.hideAcceptOnLog !== false && ui?.logSync !== false &&
+    ['watching', 'recovered'].includes(diagnostic?.state) && diagnostic.lastReadAt > 0 && !diagnostic.lastError;
+}
+
+const progressFilters = ['eitherCheckedOnly', 'checkedOnly', 'peerCheckedOnly', 'inactiveOnly', 'showDone', 'showIgnored', 'showFailed'];
+// 「小队共享」按游戏任务类型筛选，与任何人的接取进度分开。
 export function squadFilterReset(ui, selected = 'squadOnly') {
   if (!ui.squadOnly || !ui[selected]) return [];
   if (selected === 'squadOnly') return progressFilters.filter(key => ui[key]);
@@ -586,7 +593,7 @@ export function squadFilterReset(ui, selected = 'squadOnly') {
  * opts: { query, traderId, mapId, mapOnly, locationOnly, checkedOnly, checked,
  *         peerCheckedOnly, peerChecked, showKill, levelMax, doneIds, showDone,
  *         ignoredIds, showIgnored, failedIds, showFailed }
- * 我已接和队友已接取交集。归档状态多选取并集，未选时默认隐藏这三类。
+ * 我已接和队友已接同时开启取交集，「我或队友已接」取并集。归档状态多选取并集，未选时默认隐藏这三类。
  * 小队共享只看任务类型，不使用任何人的接取、完成或暂停进度。
  */
 export function filterTasks(tasks, tradersById, opts = {}) {
@@ -608,11 +615,18 @@ export function filterTasks(tasks, tradersById, opts = {}) {
     if (squadOnly) {
       if (!task.squadShared) continue;
     } else {
-      if (checkedOnly && !checked?.has(task.id)) continue;
+      const shared = opts.eitherCheckedOnly && peerChecked?.has(task.id);
+      if (!shared && (checkedOnly || opts.eitherCheckedOnly) && !checked?.has(task.id)) continue;
       // 队友发来的是他仍在进行的任务，本人的归档与前置进度不能将它排除。
-      if (peerCheckedOnly) {
+      if (peerCheckedOnly || shared) {
         if (!peerChecked?.has(task.id)) continue;
         blocked = opts.peerHidden?.get(task.id);
+        // 同一地点只要有一人仍需前往就保留。归档记录不再贡献本人的目标。
+        if (blocked?.size && shared && checked?.has(task.id) && !doneIds?.has(task.id)
+            && !ignoredIds?.has(task.id) && !failedIds?.has(task.id)) {
+          blocked = new Set([...blocked].filter(id => blockedObjectives?.has(id) || completedObjectives?.has(id) ||
+            opts.hiddenObjectives?.has(id) || opts.pausedObjectives?.has(id)));
+        }
       } else {
         const isDone = doneIds?.has(task.id);
         const isIgnored = ignoredIds?.has(task.id);
@@ -704,6 +718,11 @@ export function tasksForMode(tasks, mode, settings = {}) {
   const visible = tasks.filter(t => !hidden.has(t.id));
   return visible.map(t => {
     const requires = t.requiresByMode?.[mode] || t.requires || [];
+    const omit = t.omitObjectivesByMode?.[mode];
+    if (omit?.length) {
+      const objectives = t.objectives.filter(o => !omit.includes(o.id));
+      return { ...t, requires:requires.filter(id => !hidden.has(id)), objectives, squadShared:objectives.some(o => o.squadShared) };
+    }
     if (requires === t.requires && !requires.some(id => hidden.has(id))) return t;
     return { ...t, requires: requires.filter(id => !hidden.has(id)) };
   });

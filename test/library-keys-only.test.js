@@ -104,10 +104,26 @@ test('OCR 浮窗：认到钥匙就带 { tab: "keys", id } 跳过去', () => {
     '浮窗没记下"这是不是钥匙"（或者又把物品全名塞回 curItem 了）');
   // 2026-11-17：点「搜」还要带上**这次查价用的模式**（pve / regular / pvps），
   // 否则资料库用它自己上次记的模式，浮窗 PVE、进去全是 PVP 价。
-  assert.match(src, /if \(curItem\) \{ window\.api\.openLibrary\(\{ tab: 'keys', id: curItem\.id, q: lastText, mode: curMode \}\); return; \}/,
-    '点「搜」没有走钥匙页，或者搜索框没填检测出的字（lastText）/ 没带模式');
-  assert.match(src, /window\.api\.openLibrary\(\{ q: lastText, mode: curMode \}\)/,
-    '物品页的「搜」没带模式');
+  // 同一段点击逻辑也用于设置预览，预览不能调用真实窗口。
+  const bridge = src.slice(src.indexOf('var preview = window.parent'), src.indexOf("var lastText = '';"));
+  const search = src.slice(src.indexOf("document.getElementById('lib').addEventListener('click'"), src.indexOf('popupApi.onOcrResult('));
+  for (const preview of [false, true]) {
+    const calls = [];
+    const window = { api: { openLibrary: opts => calls.push({ ...opts }) } };
+    window.parent = preview ? {} : window;
+    let click;
+    const ctx = { window, lastText: '办公室钥匙', curMode: 'pve', curItem: { id: 'key' },
+      document: { getElementById: () => ({ addEventListener: (_, fn) => { click = fn; } }) } };
+    require('node:vm').runInNewContext(bridge + search, ctx);
+    click();
+    ctx.lastText = '扳手';
+    ctx.curItem = null;
+    click();
+    assert.deepStrictEqual(calls, preview ? [] : [
+      { tab: 'keys', id: 'key', q: '办公室钥匙', mode: 'pve' },
+      { q: '扳手', mode: 'pve' },
+    ]);
+  }
   assert.doesNotMatch(src, /q: curItem\.q/,
     '搜索框又用回 curItem.q 了 —— 那就是物品全名，不是检测出的字');
   assert.doesNotMatch(src, /q: p\.name/,

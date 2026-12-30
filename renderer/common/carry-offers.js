@@ -4,8 +4,8 @@ import { carryArt } from './item-art.js';
 
 const { formatTraderLevel } = globalThis.AquaTraderLevel || levels.default;
 const rub = price => price.toLocaleString('zh-CN') + ' ₽';
-function line(kind, text) {
-  const node = document.createElement('div');
+function line(kind, text, tag = 'div') {
+  const node = document.createElement(tag);
   node.className = 'supply-' + kind;
   if (text) node.textContent = text;
   return node;
@@ -29,12 +29,25 @@ function market(entry, quote) {
   return row;
 }
 
+function recipeSummary(offer) {
+  if (offer.unknownBatch) return '兑换比例待核对';
+  const materials = offer.materials || [];
+  if (!materials.length) return '材料待核对';
+  const missing = materials.filter(item => item.lacking);
+  if (!missing.length) return materials.length + ' 种材料已齐';
+  const parts = [materials.length + ' 种材料', '缺 ' + missing.length + ' 种'];
+  if (offer.cost) parts.push((missing.some(item => !item.source) ? '已知补购约 ' : '补购约 ') + rub(offer.cost));
+  else parts.push('需收集');
+  return parts.join(' · ');
+}
+
 function offerCard(offer, actions, button) {
-  const card = line('offer');
+  const recipe = offer.kind === 'barter' || offer.kind === 'craft';
+  const card = line('offer', '', recipe ? 'details' : 'div');
   const head = line('head');
   if (offer.slug) head.append(actions.portrait(offer));
   head.append(line('name',offer.name));
-  const tier = formatTraderLevel(offer.level);
+  const tier = offer.kind === 'craft' ? '' : formatTraderLevel(offer.level);
   if (tier) {
     const badge = line('tier');
     badge.innerHTML = profileIcon('loyalty');
@@ -43,10 +56,15 @@ function offerCard(offer, actions, button) {
     badge.setAttribute('aria-label', badge.title);
     head.append(badge);
   }
-  head.append(line('kind', offer.kind === 'buy' ? '直购' : offer.reward > 1 ? '兑换 ×' + offer.reward : '兑换'));
+  const kind = offer.kind === 'craft' ? '制作' : recipe ? '兑换' : '直购';
+  head.append(line('kind', kind + (offer.reward > 1 ? ' ×' + offer.reward : '')));
   head.append(status(offer.known ? offer.ready : null));
-  card.append(head);
-  for (const task of offer.tasks) {
+  if (recipe) {
+    const summary = line('summary', '', 'summary');
+    summary.append(head, line('brief', recipeSummary(offer)));
+    card.append(summary);
+  } else card.append(head);
+  for (const task of offer.tasks || []) {
     const open = button((task.done ? '已完成' : '需完成') + '「' + task.name + '」', '查看解锁任务 · ' + task.name, () => actions.task(task.id));
     open.className = 'supply-task';
     card.append(open);
@@ -72,10 +90,6 @@ function offerCard(offer, actions, button) {
     list.append(row);
   }
   card.append(list);
-  if (offer.cost) {
-    const partial = offer.materials.some(m => m.lacking && !m.source);
-    card.append(line('cost', (partial ? '已知补购约 ' : '补购约 ') + rub(offer.cost)));
-  }
   if (offer.scaled) card.append(line('note','按比例折算，批次以游戏为准'));
   return card;
 }

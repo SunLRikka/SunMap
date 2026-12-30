@@ -107,7 +107,7 @@ test('重复、缺失、模糊或箱种冲突不猜测，标签不沿用物品�
   assert.deepEqual(links(), { 1: '0:2:1' });
 });
 
-test('仓库截图隔着弹窗，用滚动条、标签和格位校验同一外箱，重复内箱只留一份', async () => {
+test('仓库截图隔着弹窗，用滚动条、标签和格位校验同一外箱，重复内箱只留一份', async t => {
   const { stashModel } = await import('../renderer/common/library-stash.js');
   const cell = 20;
   const stash = (shift, other, tag = '日常医疗') => ({
@@ -127,6 +127,22 @@ test('仓库截图隔着弹窗，用滚动条、标签和格位校验同一外�
   assert.deepEqual(batch.views.map(v => v.frames), [[1,3],[2,4]]);
   assert.deepEqual(batch.matched.map(m => [m.itemId,m.count,m.foundInRaidCount]), [['box',1,0],['pill',1,1]]);
   const stock = batch.matched.map(m => ({itemId:m.itemId,total:m.count}));
+  const withUses = current => {
+    const frame = popup('日常医疗');
+    frame.occurrences[0].condition = { current, max:8 };
+    return frame;
+  };
+  const repeated = mergeStashResults([stash(0), withUses(2), popup('日常医疗')]);
+  const dir = fs.mkdtempSync(require('path').join(require('os').tmpdir(), 'stash-condition-'));
+  t.after(() => fs.rmSync(dir, { recursive:true, force:true }));
+  const store = createStashLayouts(dir, assert.fail);
+  store.set('pve', snapshotLayout(repeated.views, stock, 42));
+  store.flush();
+  const restored = createStashLayouts(dir, assert.fail).get('pve', { box:{ total:1 }, pill:{ total:1 } });
+  assert.deepEqual(restored.views[1].slots[0].condition, { current:2, max:8 });
+  assert.equal(restored.views[1].slots.length, 1);
+  const inconsistent = mergeStashResults([stash(0), withUses(2), withUses(1), withUses(1)]);
+  assert.ok(!('condition' in inconsistent.views[1].slots[0]));
   const layout = snapshotLayout(batch.views,stock,42);
   assert.deepEqual(layout.links, {1:'0:0:4'});
   const view = stashModel({layout,stashRows:[{id:'box',container:true,name:'医疗箱',subtotal:1},{id:'pill',name:'布洛芬',subtotal:1}]},'',()=>null);

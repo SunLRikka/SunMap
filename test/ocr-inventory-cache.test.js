@@ -77,6 +77,25 @@ function fixture(withHideout = false) {
     adjust: delta => ctx.adjustQuestInventory(event, { mode: ctx.state.gameMode, itemId: 'a', delta, basis: 'fir' }) };
 }
 
+test('F3 出售页跳过价格行，保留折行弹药包标题，查价与搜索指向同一件物品', async () => {
+  const { foldText } = require('../src/search-fold');
+  const { matchItems } = require('../src/item-match');
+  const { byText:index } = require('../src/econ-index').buildEconIndex(require('../data/economy-dump.json'));
+  for (const [text,expected] of [
+    ['P92 000\n凶狠跑刀崽"私酒','“凶狠跑刀崽”私酒'],
+    ['7.62x51mm\nBPZFMJ\n弹药包\n（20发装）','7.62x51mm BPZ FMJ 弹药包（20发装）'],
+  ]) {
+    const {ctx,shown,calls,trigger,deferNext} = fixture();
+    Object.assign(ctx, require('../src/ocr-width-scan'), { foldText, findItemsByText:s=>matchItems(index,s) });
+    deferNext(Promise.resolve(text));
+    await trigger();
+    assert.equal(calls.length,1);
+    assert.equal(shown[0].name,expected);
+    assert.equal(shown[0].search,expected);
+    assert.equal(shown[0].count,1);
+  }
+});
+
 test('F3 在关闭非 FIR 囤货时仍提示已接任务的指定物品，取消接取后不预囤', () => {
   const {ctx} = fixture();
   ctx.ensureQuestTasks().push({id:'before'});

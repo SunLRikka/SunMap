@@ -76,8 +76,19 @@ export function bindMemberPickers(doc, onChange) {
 }
 
 // 同一子目标可由多人共享。本机跳过只影响队友在这台设备上的可见性，不改房间快照和本人进度。
+export function peerCompletionKey(peerId, objectiveId) {
+  return '@' + peerId + ':' + objectiveId;
+}
+
 export function peerObjectiveMask(peer, skipped) {
-  return new Set([...(peer.plan?.hidden || []), ...(skipped || [])]);
+  const mask = new Set(peer.plan?.hidden);
+  // 旧的手动跳过只存目标 ID，仍对全队有效。附近共同完成只作用于当时在场的成员。
+  const prefix = peerCompletionKey(peer.id, '');
+  for (const key of skipped || []) {
+    if (!key.startsWith('@')) mask.add(key);
+    else if (key.startsWith(prefix)) mask.add(key.slice(prefix.length));
+  }
+  return mask;
 }
 
 export function routeOwners(members, taskId, objectiveId) {

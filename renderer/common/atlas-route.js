@@ -11,6 +11,11 @@ export function terrainRoute(grid,hazards,points) {
   const uncertain={};
   const legs=points.slice(1).map((to,i)=>{
     const chain=viaEntrances(points[i],to);
+    // 海关厂房的折返梯每段只升约 1.35 米。单层栅格会把重叠的各段吸到同一层。
+    if(to.passage?.source==='customs-camera') {
+      uncertain[i]=chain;
+      return null;
+    }
     if(chain.length<=2) return terrainLeg(g,points[i],to);
     // 单层栅格无法证明上下楼可通行，保留实测转折点并标灰。
     let complete=!to.passage;

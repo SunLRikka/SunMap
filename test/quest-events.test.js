@@ -42,6 +42,78 @@ test('三种任务状态按 type + templateId 后缀识别', () => {
   assert.strictEqual(questEventFromNotification(notification(10, ID1, 'successMessageText', 'e4')), null);
 });
 
+test('仅为最近一周模板商人与会话一致的未知任务提供脱敏完成候选，重复回扫不增加候选', () => {
+  const trader = notification().dialogId;
+  const candidate = (id, suffix='successMessageText ' + trader + ' 0') =>
+    questEventFromNotification(notification(12, id, suffix, 'private-event'));
+  const valid = candidate(ID1);
+  const now = valid.dt * 1000 + 1000;
+  const options = { now, catalog: { find:id=>id===ID2 } };
+  const read = events=>mergeQuestProgress(events, options).operationCompletions;
+  const list = read([valid, { ...valid, eventId:'other-file', items:{ raw:'private' } }, candidate(ID2)]);
+  assert.strictEqual(list.length,1);
+  assert.deepStrictEqual(Object.keys(list[0]).sort(),['at','id','traderId']);
+  assert.strictEqual(list[0].traderId,trader);
+  assert.strictEqual(list[0].at,now-1000);
+  assert.ok(!JSON.stringify(list).includes(ID1));
+  assert.deepStrictEqual(read([{...valid,dt:valid.dt*1000}]),list);
+  for (const bad of [candidate(ID3,'successMessageText'),candidate(ID3,'successMessageText '+trader+' 1'),
+      {...valid, traderId:ID3}, {...valid, dt:now-7*86400000}, {...valid, dt:now+1},
+      {...valid, status:'failed'}, {...valid, type:10}, {...valid, questId:ID3}]) {
+    assert.deepStrictEqual(read([bad]),[]);
+  }
+});
+
+test('行动任务按每次通知去重，模板跨商人和跨轮复用都保留，只有接取与完成配对才给出接取时间', () => {
+  const now = Date.now(), trader = notification().dialogId;
+  const event = (type, seconds, who=trader) => {
+    const suffix = type===10 ? 'description' : type===11 ? 'failMessageText' : 'successMessageText '+who+' 0';
+    const obj = notification(type,ID1,suffix,'private-'+seconds);
+    obj.dialogId = who;
+    obj.message.dt = now - seconds*1000;
+    obj.message._id = 'private-message-'+seconds;
+    return questEventFromNotification(obj);
+  };
+  const read = events=>mergeQuestProgress(events,{now,catalog:{find:()=>null}}).operationCompletions;
+  const first = event(12,50), second = event(12,45,ID2), third = event(12,20);
+  const inputs = [third, event(10,30), first, second, event(10,60), {...first,eventId:'other-log'}];
+  const list = read(inputs);
+  assert.deepEqual(list.map(e=>[e.traderId,e.at,e.startedAt]),[
+    [trader,first.dt,now-60000],[ID2,second.dt,undefined],[trader,third.dt,now-30000],
+  ]);
+  assert.equal(new Set(list.map(e=>e.id)).size,3);
+  assert.deepEqual(read(inputs.reverse()),list);
+  assert.deepEqual(read([third]).map(e=>e.id),[list[2].id]);
+  assert.ok(!JSON.stringify(list).includes('private'));
+  assert.ok(!JSON.stringify(list).includes(ID1));
+  for(const prior of [[event(10,60,ID2)],[event(10,60),event(11,55)],[event(10,60),event(10,55)],
+      [event(10,50)],[event(10,40)],[{...event(10,60),templateId:ID1+' description '+ID2+' 0'}]]) {
+    assert.equal(read([...prior,first])[0].startedAt,undefined);
+  }
+});
+
+test('主进程按游戏模式和转生边界回放行动通知，关闭日志或未知模式不提供候选', () => {
+  const source = fs.readFileSync(path.join(__dirname,'../main.js'),'utf8');
+  const now = Date.now(), cutoff = now - 60000;
+  const event = (id, mode, dt) => ({
+    ...questEventFromNotification(notification(12,id,'successMessageText '+notification().dialogId+' 0',id)), mode, dt,
+  });
+  const ctx = {settings:{quests:{logSync:true}, prestigeByMode:{pve:{cutoffTime:cutoff}}},
+    questLogEvents:[event(ID1,'pve',cutoff-1),event(ID2,'pve',cutoff),event(ID3,'regular',cutoff-1),event(ID3,'unknown',cutoff)],
+    ensureQuestCatalog:()=>({eventMode:ev=>ev.mode,find:()=>null}), detectPrestige:()=>null, questNameOf:()=>null,
+    STARTER_QUESTS:[], appLog(){}, mergeQuestProgress, questLogProgress:null, broadcast(){}};
+  const rebuild = require('node:vm').runInNewContext(source.slice(source.indexOf('function rebuildQuestLogProgress('),
+    source.indexOf('const QUEST_LOG_MAX_EVENTS')) + '\nrebuildQuestLogProgress',ctx);
+  rebuild();
+  const { modes } = ctx.questLogProgress;
+  assert.deepStrictEqual(modes.pve.operationCompletions.map(e=>e.at),[cutoff]);
+  assert.deepStrictEqual(modes.regular.operationCompletions.map(e=>e.at),[cutoff-1]);
+  assert.deepStrictEqual(modes.unknown.operationCompletions,[]);
+  ctx.settings.quests.logSync=false;
+  rebuild();
+  assert.deepStrictEqual(ctx.questLogProgress.modes.pve.operationCompletions,[]);
+});
+
 test('同一会话里按事件时间切模式，不拿最后一条 Session mode 代表整段', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quest-mode-'));
   try {

@@ -5,7 +5,9 @@ const { detectBackpackRegions, isInsuredSlot } = require('./backpack-value-roi')
 const { detectStashSlots, detectFoundInRaid } = require('./stash-shot-roi');
 const { itemsForLabel, resolveSlotItem, needsStackQuantity } = require('./stash-shot');
 const { buildEconIndex } = require('./econ-index');
-const { singleGlyphItems, matchStashItemIcon } = require('./stash-shot-icons');
+const { bestTraderOffer } = require('../renderer/common/trader-payout');
+const { blockedOnFlea, hasFleaQuote } = require('../renderer/common/flea-market');
+const { backpackIconItems, singleGlyphItems, matchStashItemIcon } = require('./stash-shot-icons');
 
 const yieldToRenderer = () => new Promise(resolve => setImmediate(resolve));
 
@@ -21,17 +23,19 @@ function bestBackpackPrice(item, mode, pricing = {}) {
     return { unitPrice: manual, priceSource: 'manual', traderId: null, priceComplete: true };
   }
   const record = item.p?.[mode];
-  const fleaUnavailable = item.types?.includes('noFlea') || item.fleaAllowed === false;
-  // 缺少报价数的旧快照仍可用；明确没有报价时，不能用残留最低价或历史均价估算。
-  const hasFleaQuote = !fleaUnavailable && (record?.offers == null || goodCount(record.offers));
+  const fleaUnavailable = blockedOnFlea(item);
+  const canEstimate = !fleaUnavailable && hasFleaQuote(record);
   const quotes = [record?.last, record?.avg].filter(goodCount);
   if (pricing.strategy === 'average') quotes.reverse();
   if (pricing.strategy === 'lower') quotes.sort((a, b) => a - b);
   if (pricing.strategy === 'low24' && goodCount(record?.low24)) quotes.unshift(record.low24);
-  const flea = hasFleaQuote && pricing.strategy !== 'trader' ? quotes[0] ?? null : null;
+  const flea = canEstimate && pricing.strategy !== 'trader' ? quotes[0] ?? null : null;
   // sell 由 sellFor 归一化而来，是商人付给玩家的卢布价。buy 是相反方向。
-  const sell = (Array.isArray(record?.sell) ? record.sell : []).reduce((best, offer) =>
-    goodCount(offer?.p) && (!best || offer.p > best.p) ? offer : best, null);
+  const sell = bestTraderOffer(record, pricing.status, mode, pricing.traders);
+  const estimate = pricing.stable?.[item.id];
+  if (canEstimate && (pricing.strategy ?? 'stable') === 'stable' && goodCount(estimate) && (!sell || estimate >= sell.p)) {
+    return {unitPrice:estimate, priceSource:'stable', traderId:null, priceComplete:true};
+  }
   const useFlea = flea !== null && (!sell || flea >= sell.p);
   return {
     unitPrice: useFlea ? flea : sell?.p ?? null,
@@ -41,9 +45,20 @@ function bestBackpackPrice(item, mode, pricing = {}) {
   };
 }
 
+function* protectionRows(rows) {
+  for (const row of rows) {
+    if (!row.poolGroups?.length) { yield row; continue; }
+    if (row.category !== 'pool') yield row;
+    for (const group of row.poolGroups) {
+      yield { kind: row.kind, text: row.text, category: 'pool', ...group };
+    }
+  }
+}
+
 function protectionFor(context, getNeeds, protect, { protectFirNeeds, protectNonFirNeeds, policy }) {
   const reasons = new Set();
   const { itemId, item, mode, fir } = context;
+  if (context.wishlist) reasons.add('游戏愿望清单');
   if (policy.backpackProtectTaskItems !== false && isTaskItem(item)) reasons.add('任务物品');
   if (policy.backpackProtectMoney !== false && isMoney(item)) reasons.add('货币');
   let verified = false;
@@ -54,11 +69,12 @@ function protectionFor(context, getNeeds, protect, { protectFirNeeds, protectNon
       const needs = getNeeds(itemId, mode);
       if (!Array.isArray(needs?.rows)) throw new Error('Invalid needs');
       verified = !needs.inventoryUnavailable;
+      if (needs.customKeep) reasons.add('仓库自定义保留');
       if (policy.backpackProtectFlea !== false && needs.flea?.protect) reasons.add('未解锁跳蚤购买，建议自留');
-      const noGap = verified && needs.inventory?.remaining === 0 && !(needs.inventory?.firRemaining > 0);
+      const noGap = verified && needs.inventory?.remaining === 0 && needs.inventory?.firRemaining === 0;
       const { remaining, firRemaining } = needs.inventory || {};
       const knowGapKinds = verified && Number.isSafeInteger(remaining) && Number.isSafeInteger(firRemaining);
-      for (const row of needs.rows) {
+      for (const row of protectionRows(needs.rows)) {
         // 仓库已有可开同一扇门的钥匙时只提示位置用途。交付缺口仍按下方的正常库存规则处理。
         const door = row.kind === 'task' && (row.category === 'key' || row.opensDoor);
         if (door && policy.backpackProtectKeys !== false) {
@@ -69,13 +85,17 @@ function protectionFor(context, getNeeds, protect, { protectFirNeeds, protectNon
             requirements.push({ kind: 'task', text: row.text + ' · 开门', count: 1, fir: false });
           }
         }
-        if (noGap || row.category === 'pool' || row.category === 'key') continue;
+        // 单品库存凑齐不代表「任意食物」等整组已够。只保护确实能填补缺口的候选。
+        const pool = row.category === 'pool';
+        if (row.category === 'key' || (pool ? row.poolRemaining === 0 : noGap)) continue;
         if (row?.kind !== 'task' && row?.kind !== 'hideout') { verified = false; continue; }
         if (row.kind === 'task' ? policy.backpackProtectTasks === false : policy.backpackProtectHideout === false) continue;
-        if (knowGapKinds && (row.fir ? firRemaining === 0 : remaining === firRemaining)) continue;
+        if (!pool && knowGapKinds && (row.fir ? firRemaining === 0 : remaining === firRemaining)) continue;
         if (row.fir ? !protectFirNeeds || fir === 'absent' : !protectNonFirNeeds) continue;
+        if (pool && !goodCount(row.poolRemaining)) { reasons.add('需求未确认'); continue; }
         reasons.add(row.kind === 'task' ? '任务缺口' : '藏身处缺口');
-        requirements.push({ kind: row.kind, text: row.text, count: row.count, fir: Boolean(row.fir) });
+        requirements.push({ kind: row.kind, text: pool ? row.text + ' · 任选合计还缺' : row.text,
+          count: pool ? row.poolRemaining : row.count, fir: Boolean(row.fir) });
         if (row.fir && fir === 'pending') firPending = true;
         if (row.fir && fir === 'unknown') reasons.add('需要战局中获取（√未确认）');
       }
@@ -135,7 +155,8 @@ function valueBackpackRows({ pricing, occurrences = [], mode = 'regular', thresh
     const totalPrice = price.unitPrice !== null && quantity !== null && Number.isSafeInteger(gross) ? gross : null;
     const slots = goodCount(width) && goodCount(height) ? width * height : 0;
     const perSlot = totalPrice !== null && slots > 0 ? totalPrice / slots : null;
-    const { reasons, requirements, firPending } = protectionFor({ itemId, item, mode, fir, source, count: quantity },
+    const { reasons, requirements, firPending } = protectionFor({ itemId, item, mode, fir, source, count: quantity,
+      wishlist: occurrence.wishlist === true },
       getNeeds, protect, { protectFirNeeds, protectNonFirNeeds, policy });
     const protectedItem = reasons.some(entry => entry !== '需求未确认');
     if (reason) reasons.push(reason);
@@ -166,6 +187,27 @@ function labelCrop(slot, cell, retry = false) {
   return { x: slot.x + inset, y: slot.y + inset, w: slot.w - inset * 2, h: Math.round(cell * (retry ? .29 : .20)) };
 }
 
+// 愿望标从左上角向两边渐隐，顶边与左边都要有连续青色高亮。只看一边会把相邻格的蓝框或物品本身当成愿望标。
+function hasWishlistBorder({ width, height, pixels }, slot, cell) {
+  const inset = Math.ceil(cell * .056);
+  const edge = vertical => {
+    for (let i = 1; i <= inset; i++) {
+      let bright = 0;
+      for (let j = 1; j <= 8; j++) {
+        const x = slot.x + (vertical ? i : Math.floor(slot.w * j / 17));
+        const y = slot.y + (vertical ? Math.floor(slot.h * j / 17) : i);
+        if (x < 0 || x >= width || y < 0 || y >= height) continue;
+        const at = (y * width + x) * 4;
+        const b = pixels[at], g = pixels[at + 1], r = pixels[at + 2];
+        if (g >= 115 && g - r >= 39 && b >= g && b - g <= 27) bright++;
+      }
+      if (bright >= 6) return true;
+    }
+    return false;
+  };
+  return edge(true) && edge(false);
+}
+
 function showsLabel({ width, pixels }, { x, y, w, h }) {
   // The empty grid often shows the world behind it. Only the much brighter
   // right-aligned label strip is a reason to schedule an OCR request.
@@ -181,6 +223,27 @@ async function readText(ocrBox, box) {
   const result = await ocrBox(box);
   return (Array.isArray(result) ? result.map(row => row?.text) : String(result ?? '').split(/\r?\n/))
     .map(text => String(text ?? '').trim()).filter(Boolean).join(' ');
+}
+
+// 只有格子尺寸和图像证据同时吻合才恢复短名。海报画面里的印刷字会被拼到标签前面，
+// 夹板的首字母会被口袋快捷键盖住，白色胶带常常整行无字。
+async function recoverBackpackLabel(index, image, slot, texts, loadItemIcon) {
+  const { cols, rows } = slot;
+  if (cols === 2 && rows === 2 && texts.some(t => /(?:^|\s)海报$/.test(t))) {
+    const posters = itemsForLabel(index, '海报').filter(i => i.w === cols && i.h === rows && i.short === '海报');
+    return matchStashItemIcon(image, slot, posters, loadItemIcon, .69, .12);
+  }
+  const tools = backpackIconItems(index).filter(i => i.w === cols && i.h === rows);
+  if (cols === 1 && rows === 2 && texts.some(t => /^inse[ao0]$/i.test(t)))
+    return matchStashItemIcon(image, slot, tools.filter(i => i.short === 'Inseq'), loadItemIcon, .66);
+  if (cols !== 1 || rows !== 1) return null;
+  if (slot.source === 'pockets' && texts.some(t => /^(?:[5-8]\s*)?t?i?gzres[ao0q]$/i.test(t)))
+    return matchStashItemIcon(image, slot, tools.filter(i => i.short === 'Tigzresq'), loadItemIcon, .54);
+  if (texts.every(t => !t || /^(?:管?道)?胶带$/.test(t))) {
+    const tapes = tools.filter(i => ['管道胶带', '胶带', 'KEK'].includes(i.short));
+    return matchStashItemIcon(image, slot, tapes, loadItemIcon, .82, .16);
+  }
+  return null;
 }
 
 async function parseLabel(byText, text, slot, image, cell, equipmentTypes, loadItemIcon, readStack) {
@@ -208,7 +271,8 @@ async function parseLabel(byText, text, slot, image, cell, equipmentTypes, loadI
     ? equipmentTypes.some(type => type === item.cat || type === item.category || item.types?.includes(type))
     : ((item.w === slot.cols && item.h === slot.rows) || (item.h === slot.cols && item.w === slot.rows)));
   const item = await resolveSlotItem(image, slot, cell, fits, loadItemIcon, () => count ?? readStack());
-  if (item) return { item, count };
+  // OCR 有时会把型号或格内其他数字拼成「×999999」。只有散装弹药和货币按堆叠数量计价。
+  if (item) return { item, count: needsStackQuantity(item) || isMoney(item) ? count : 1 };
   // Prestige variants of a dogtag share their faction text. A helmet label also
   // omits the Ronin paint variant. Preserve the identified family for review.
   if (fits.length > 1 && slot.container === 'dogtag' && /^(?:USEC|BEAR)$/i.test(text)) {
@@ -229,7 +293,7 @@ async function parseLabel(byText, text, slot, image, cell, equipmentTypes, loadI
  * The absence of a matching FIR badge is unknown. Both callbacks are synchronous.
  */
 async function analyzeBackpackImage({ width, height, pixels, detection, economyItems, byText,
-  mode = 'regular', pricing, threshold, policy, ocrBox, getNeeds, protect, protectFirNeeds, protectNonFirNeeds,
+  mode = 'regular', pricing, estimatePrices, threshold, policy, ocrBox, getNeeds, protect, protectFirNeeds, protectNonFirNeeds,
   includeEquipment = true, excludedEquipment, backpackIgnoreInsured, onValuation, onProvisional, loadItemIcon, signal }) {
   const image = { width, height, pixels };
   const { status, regions } = detection ?? detectBackpackRegions(image, { includeEquipment, excludedEquipment });
@@ -247,7 +311,8 @@ async function analyzeBackpackImage({ width, height, pixels, detection, economyI
       const extended = labelCrop(labelBox, region.cell, true);
       if (!showsLabel(image, extended)) continue;
       const position = { source: region.source, container: region.container, box, cell: region.cell,
-        insured: isInsuredSlot(image, box, region.cell) };
+        insured: isInsuredSlot(image, box, region.cell),
+        wishlist: !region.equipmentTypes && hasWishlistBorder(image, box, region.cell) };
       let label, count;
       try {
         const slot = { ...box, source: region.source };
@@ -290,6 +355,10 @@ async function analyzeBackpackImage({ width, height, pixels, detection, economyI
             const lead = retryText.match(/^([\p{L}\d-]{3,})\s+\S/u)?.[1];
             if (lead) retry = await parse(lead);
           }
+          if (!retry.item && !region.equipmentTypes && label.reason === '物品未识别' && retry.reason === '物品未识别') {
+            const recovered = await recoverBackpackLabel(index, image, slot, [text, retryText], loadItemIcon);
+            if (recovered) retry = { item: recovered, count: null };
+          }
           if (retry.item || label.reason === '物品未识别') label = retry;
         }
         count = label.count;
@@ -323,6 +392,11 @@ async function analyzeBackpackImage({ width, height, pixels, detection, economyI
     const visibleBadgeArea = box.w >= cell * .5 && box.h >= cell * .5
       && box.x >= 0 && box.y >= 0 && box.x + box.w <= width && box.y + box.h <= height;
     row.fir = detectFoundInRaid(image, box, cell) ? 'confirmed' : visibleBadgeArea ? 'absent' : 'unknown';
+  }
+  if (estimatePrices && (pricing?.strategy ?? 'stable') === 'stable') {
+    const ids = occurrences.map(row => row.item?.id).filter(Boolean);
+    pricing = {...pricing, stable:await estimatePrices(mode,ids)};
+    signal?.throwIfAborted();
   }
   const result = { ...payloadFor(), phase: 'final' };
   // 仅保留格子识别结果和需求快照用于现场重算，不保留原始截图及 OCR 闭包。

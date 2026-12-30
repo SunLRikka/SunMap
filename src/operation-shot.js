@@ -1,5 +1,8 @@
 'use strict';
 
+const { objectiveLines } = require('./quest-shot-submissions');
+const portraits = require('./operation-portraits.json');
+
 // 行动任务没有可复用的剧情任务 ID。只把选中行的时限和右侧详情配对，
 // 否则同一商人两条「寻物上交」会被当成同一条。
 // 常见标题可以省一次 OCR，也兼容分组标题已滚出屏幕的截图。目标不按标题套模板。
@@ -14,6 +17,7 @@ function remainingSeconds(raw) {
 }
 
 const rewardHeading = /^(?:(?:任务)?奖励(?:$|[\s:])|(?:经验(?:值)?|EXP|声望)(?:$|[:+]|\s+\+?\d))/i;
+const progressEnd = /(?:^|\s)\d+\/\d+$/;
 function readObjective(text) {
   // OCR 的标题、奖励和图标残片不能变成行动目标。无计数的单次目标不补猜数量。
   const lines = String(text || '').normalize('NFKC').split(/\r?\n/);
@@ -27,12 +31,14 @@ function readObjective(text) {
     // 选中行的图标偶尔被读成一串单字符。只在正文开头清掉这些残片，
     // 后面的「50」「米」「近战」「头部」等短行都可能是独立的限制条件。
     if (/^(上交|以幸存|消灭|击杀)/.test(line) && result.every(s => s.length === 1)) result.length = 0;
+    // 黑商歼灭的准星会被排到 0/3 后面，单独成为第二条「Q」。保留正文和型号中的字母。
+    if (/^[Q〇○]$/.test(line) && progressEnd.test(result.at(-1))) continue;
     if (line && !/^[?？□]+$/.test(line)) result.push(line);
   }
   // 同一张图可有多条要求。保留计数行末尾的边界，方便重拍时只比较要求。
   return result.map((line, i) => {
     if (!i) return line;
-    return (/(^|\s)\d+\/\d+$/.test(result[i - 1]) ? '\n' : ' ') + line;
+    return (progressEnd.test(result[i - 1]) ? '\n' : ' ') + line;
   }).join('').replace(/((?:消灭|击杀)[^:\n]*:\s*)[Q〇○]\s*(?=从(?:高于|低于)\s*\d+\s*米)/g, '$1');
 }
 
@@ -42,7 +48,8 @@ function parseOperation({ title, badge, clock, objective, trader, takenAt, secti
   const status = compact(badge);
   if (!/进行中|已接受/.test(status)) return { skip: true };
   const seconds = remainingSeconds(clock);
-  const goal = readObjective(objective);
+  // 角色页的单件目标没有分数，按 OCR 基线分开的各行仍须独立核对。
+  const goal = Array.isArray(objective) ? objective.map(readObjective).filter(Boolean).join('\n') : readObjective(objective);
   if (!seconds || !/[\p{Script=Han}A-Za-z]{2}/u.test(compact(goal)) || !(takenAt > 0)) return { incomplete: true };
   const location = status.split(/进行中|已接受/)[0].replace(/[!！:：·]+$/g, '').slice(0, 25);
   return {
@@ -52,7 +59,9 @@ function parseOperation({ title, badge, clock, objective, trader, takenAt, secti
   };
 }
 
-const traders = ['俄商', '医生', '黑商', '滑雪者', '维和者', '机械师', '拉格曼', '猎人', '竞技场裁判'];
+const traderNames = { prapor: '俄商', therapist: '医生', fence: '黑商', skier: '滑雪者', peacekeeper: '维和者',
+  mechanic: '机械师', ragman: '拉格曼', jaeger: '猎人', ref: '竞技场裁判' };
+const traders = Object.values(traderNames);
 function selectedTrader(pixels, w, h) {
   // 商人头像下方的浅色选中条。比例或位置不匹配时留给玩家核对。
   if (Math.abs(w / h - 16 / 9) > 0.035) return '';
@@ -101,4 +110,83 @@ async function recognizeOperation({ pixels, width, height, selected, badge, take
   return parseOperation({ title, badge, clock, objective, takenAt, section, trader: selectedTrader(pixels, width, height) });
 }
 
-module.exports = { remainingSeconds, readObjective, parseOperation, recognizeOperation };
+// 「支线任务」也露出「行动任务」字样。先看页签横条是否选中，随后还要核对标题和表格。
+function operationTabSelected({ width, height, pixels }) {
+  if (!pixels || pixels.length !== width * height * 4) return false;
+  const green = (x, y) => pixels[4 * (Math.floor(y * height / 1440) * width + Math.floor(x * width / 2560)) + 1];
+  let hits = 0;
+  for (let x = 450; x <= 600; x += 25) {
+    if (green(x, 75) > 145 && green(x, 75) - green(x, 118) > 65) hits++;
+  }
+  return hits >= 6 && green(390, 75) < 125 && green(665, 75) < 125;
+}
+
+function operationListBox(width, height) {
+  return [65, 55, 1610, 1320].map((v, i) => Math.round(v * (i % 2 ? height / 1440 : width / 2560)));
+}
+
+async function confirmOperationTab(width, height, read) {
+  const title = await read({ x: Math.round(width * .163), y: Math.round(height * .041),
+    w: Math.round(width * .096), h: Math.round(height * .041) });
+  return compact(title) === '行动任务';
+}
+
+// 头像会受选中底色影响，比较去除亮度偏移后的相关性。奖励里并不总有商人名。
+function normalized(values) {
+  const mean = values.reduce((a, b) => a + b, 0) / values.length;
+  const centered = values.map(v => v - mean);
+  const length = Math.hypot(...centered) || 1;
+  return centered.map(v => v / length);
+}
+const samples = Object.entries(portraits).map(([slug, values]) => [traderNames[slug], normalized(values)]);
+function rowTrader({ pixels, width, height }, y) {
+  if (!pixels || pixels.length !== width * height * 4) return '';
+  const cells = [];
+  for (let row = 0; row < 8; row++) for (let col = 0; col < 8; col++) {
+    let sum = 0;
+    for (let j = 2; j < 15; j += 5) for (let i = 2; i < 15; i += 5) {
+      const x0 = Math.round((66 + col * 15 + i) * width / 2560);
+      const y0 = Math.round((y - 60 + row * 15 + j) * height / 1440);
+      const offset = (y0 * width + x0) * 4;
+      sum += pixels[offset] + 6 * pixels[offset + 1] + 3 * pixels[offset + 2];
+    }
+    cells.push(sum);
+  }
+  const image = normalized(cells);
+  const scores = samples.map(([name, values]) => ({
+    name, score: values.reduce((total, value, i) => total + value * image[i], 0),
+  })).sort((a, b) => b.score - a.score);
+  return scores[0].score > .8 && scores[0].score - scores[1].score > .12 ? scores[0].name : '';
+}
+
+function parseCharacterOperation({ lines, width, height, pixels, takenAt }) {
+  // SunMapOcr 的裁框结果仍然使用原图坐标。展开说明高度固定，哪怕列表滚动后高亮消失，
+  // 也只读「目标」上方对应的那一行，绝不能借用相邻同名任务的倒计时。
+  const parts = [];
+  for (const line of lines || []) {
+    if (!line?.text || !Number.isFinite(line.confidence) || line.confidence < .72 || line.box?.length !== 4) continue;
+    const x = line.box.reduce((n, p) => n + p[0], 0) * 640 / width;
+    const y = line.box.reduce((n, p) => n + p[1], 0) * 360 / height;
+    parts.push({ x, y, text: compact(line.text), line });
+  }
+  if (!parts.some(p => p.y < 115 && p.x > 420 && p.x < 645 && p.text === '行动任务')) return null;
+  const heading = parts.find(p => p.x < 240 && p.y > 360 && p.text === '目标');
+  if (!heading) return { incomplete: true };
+  const footer = parts.find(p => p.x < 240 && p.y > heading.y && rewardHeading.test(p.text));
+  if (!footer) return { incomplete: true };
+  const rowY = heading.y - 352;
+  const field = (left, right, dy) => {
+    const matches = parts.filter(p => p.x >= left && p.x < right && Math.abs(p.y - rowY - dy) < 17);
+    return matches.length === 1 ? matches[0].text : '';
+  };
+  const title = field(340, 840, 0), location = field(945, 1225, 0);
+  const badge = field(1230, 1410, -21), clock = field(1230, 1410, 23);
+  if (!title || !badge || !clock) return { incomplete: true };
+  const body = parts.filter(p => p.y > heading.y + 14 && p.y < footer.y - 14 && p.x > 240);
+  const objective = objectiveLines(body.map(p => p.line)).map(r => r.text);
+  return parseOperation({ title, badge: location + badge, clock, objective, takenAt, section: '行动任务',
+    trader: rowTrader({ width, height, pixels }, rowY) });
+}
+
+module.exports = { remainingSeconds, readObjective, parseOperation, recognizeOperation,
+  operationTabSelected, confirmOperationTab, operationListBox, parseCharacterOperation };

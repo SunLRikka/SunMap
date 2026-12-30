@@ -78,3 +78,21 @@ test('背包预览复用当前模式估值、真实占格、任务保护和类�
   assert.equal(none.rows.length, 0);
   assert.equal(none.inventoryValue, all.totals.knownValue);
 });
+
+test('F3 预览同步主价、版本、阵营和本人、队友需求，样例不取用存档', async () => {
+  const { f3Sample } = await import('../renderer/common/f3-preview.js');
+  const display = { primary:'bag', brief:{needs:2}, peers:true, peerHideout:true, conversion:false, inventory:false };
+  const result = f3Sample(display, { strategy:'trader', side:'BEAR', edition:'eod' });
+  assert.equal(result.bagPrice,result.match.sell[0].p);
+  assert.equal(result.display.brief.needs,2);
+  assert.deepEqual(result.match.fleaProfit,require('../renderer/common/flea-market').fleaProfit(17000,8882,3,10));
+  assert.equal(f3Sample({fleaProfit:false}).match.fleaProfit,null);
+  assert.equal(result.conversionHint,null);
+  assert.equal(result.needs.inventory,null);
+  assert.equal(result.needs.rows.filter(r=>r.peer).length,2);
+  assert.ok(result.needs.rows.some(r=>r.text.includes('黑边')));
+  assert.ok(result.needs.rows.some(r=>r.text.includes('BEAR')));
+  const personal = f3Sample({ personal:false, hideout:false });
+  assert.deepEqual(personal.needs.rows,[]);
+  assert.ok(personal.conversionHint.extraPerSlot>0);
+});

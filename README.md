@@ -144,7 +144,7 @@ v3.6.3 后由 SunLRikka 持有版权的新增内容和修改部分适用 MITNC-1
 
 地图和资料快照来自 [tarkov.dev](https://tarkov.dev) 与[逃离塔科夫中文 Wiki](https://www.eftarkov.com)。点位、名称与价格可能随游戏更新变化。游戏素材归 Battlestate Games 所有，攻略与截图归相应权利人所有。本工具与 Battlestate Games 无隶属关系。
 
-海关、海岸线、储备站的圣诞树搜索区参考 [Destructoid 赛季攻略](https://www.destructoid.com/all-christmas-tree-locations-in-escape-from-tarkov-season-2/) 和地图地标估算。虚线圈方便搜索，实际位置仍待局内确认。
+海关圣诞树已按局内实测标在两栋宿舍楼之间的游乐场。海岸线、储备站的圣诞树搜索区参考 [Destructoid 赛季攻略](https://www.destructoid.com/all-christmas-tree-locations-in-escape-from-tarkov-season-2/) 和地图地标估算。虚线圈方便搜索，实际位置仍待局内确认。
 
 3D 模型、材质、高清卫星图与补充容器数据按需读取自 [Tarkov Loot Map](https://tarkovlootmap.com/)。SunMap 自行实现渲染和缓存，安装包不包含这些远程资源。详见 [Redpred/tarkov-loot-map](https://github.com/Redpred/tarkov-loot-map) 的 [NOTICE](https://github.com/Redpred/tarkov-loot-map/blob/main/NOTICE)。上游 MIT 许可仅适用于其原创代码与文档。游戏模型、纹理和图像归 Battlestate Games 及相应权利人所有。容器参考数据涉及 Archangel / [SP-Tushonka](https://github.com/SP-Tushonka/server-csharp) 的 SPT 数据，沿用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 条款。
 

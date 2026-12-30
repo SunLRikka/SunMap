@@ -193,11 +193,20 @@ async function verifyCustomsSupply(base) {
     await openKey();
     await ready(`el('.carry-pop .trader-portrait[data-slug=jaeger]')?.naturalWidth>0 &&
       el('.supply-tier')?.textContent==='III' && el('.supply-head .supply-status')?.dataset.status==='locked' &&
-      el('.supply-materials')?.children.length===3`);
+      el('.supply-summary .supply-brief')?.innerText.includes('3 种材料')`);
+    assert.ok(await ev(`(() => {
+      const report=el('.carry-report'), cards=[...report.querySelectorAll('details.supply-offer')];
+      return cards.length && cards.every(card=>!card.open) &&
+        ['.carry-choices','.carry-source'].every(sel=>el(sel).getBoundingClientRect().bottom<=report.getBoundingClientRect().top);
+    })()`), '配方应默认收起，勾选和来源任务应在报价上方');
+    await ev("el('.supply-summary').click()");
+    await ready(`el('details.supply-offer[open] .supply-materials')?.children.length===3 &&
+      el('.carry-pop.interactive').getBoundingClientRect().bottom<=innerHeight`);
     assert.ok(await ev(`(() => {
       const menu=el('.carry-pop.interactive'), rect=menu.getBoundingClientRect();
-      const parts=[...menu.querySelectorAll('.supply-material')];
-      return rect.left>=0 && rect.right<=innerWidth && rect.top>=0 && rect.bottom<=innerHeight &&
+      const parts=[...menu.querySelectorAll('details.supply-offer[open] .supply-material')];
+      return menu.querySelectorAll('details.supply-offer[open]').length===1 && parts.length===3 &&
+        rect.left>=0 && rect.right<=innerWidth && rect.top>=0 && rect.bottom<=innerHeight &&
         menu.scrollWidth<=menu.clientWidth+1 && parts.every(row=>row.scrollWidth<=row.clientWidth+1 &&
           row.querySelector('.supply-have').offsetLeft===parts[0].querySelector('.supply-have').offsetLeft);
     })()`), '右下角浮窗或材料列越界');
@@ -213,8 +222,10 @@ async function verifyCustomsSupply(base) {
     assert.ok(await waitFor(()=>lib(`!!document.querySelector('#detail [data-key-id="${oli}"]')`),10000),
       '资料库未选中 OLI 物流钥匙');
     await openKey();
+    await ready("!!el('.carry-pop details.supply-offer:not([open]) .supply-summary')");
+    await ev("el('.carry-pop .supply-summary').click()");
     const material = await ev(`(() => {
-      const button=el('.carry-pop .supply-material button'), name=button.querySelector('img').alt;
+      const button=el('.carry-pop details[open] .supply-material button'), name=button.querySelector('img').alt;
       button.click();
       return name;
     })()`);

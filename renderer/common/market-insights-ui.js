@@ -8,14 +8,16 @@ const slotName = i => [i, i + 1].map(n => String(n * 4).padStart(2, '0')).join('
 const option = (value, selected, label) => '<option value="' + value + '"' + (value === selected ? ' selected' : '') + '>' + label + '</option>';
 
 // 复用同一台机器的成交快照。切页、切模式及关闭开关时让未完成请求失效。
-export function createLedger(load) {
+export function createLedger(load, priceInsight = globalThis.api?.priceInsight) {
   let active, pending, selected, slot, currency, page = 0, soonOnly = false, loadedAt = 0;
+  let reasonSeq = 0;
   function request(mode, refresh = false) {
     loadedAt = Date.now();
     pending = load({ mode, section: 'sales', refresh }).catch(() => null);
     return pending;
   }
   function reset(itemId) {
+    reasonSeq++;
     pending = null;
     selected = itemId;
     currency = slot = undefined;
@@ -27,6 +29,19 @@ export function createLedger(load) {
     if (!enabled) { pending = null; return null; }
     if (!pending || Date.now() - loadedAt >= 60000) return request(mode);
     return pending;
+  }
+  // 商人升级也会改变正在看的回收价。原位更新说明，保留成交记录、筛选及双层滚动位置。
+  async function refreshReason(host, { mode, escapeHtml, priceReasons, priceContext }) {
+    const root = host.firstElementChild;
+    const reason = root?.querySelector?.('[data-demand-model]');
+    if (!selected || !reason || root.dataset.mode !== mode || priceReasons === false || !priceInsight) return;
+    const seq = ++reasonSeq;
+    reason.replaceChildren();
+    try {
+      const info = await priceInsight({ mode, itemId: selected });
+      if (seq !== reasonSeq || host.firstElementChild !== root || !info) return;
+      reason.innerHTML = priceReasonHtml(info, escapeHtml, false, priceContext);
+    } catch {}
   }
   function draw(host, context) {
     const {mode, modeLabel, notes, enabled, economy, query, itemById, escapeHtml, fmtTime, refresh} = context;
@@ -91,13 +106,7 @@ export function createLedger(load) {
       : '<p class="ledger-empty">没有匹配物品，请调整顶部搜索词。</p>';
     host.innerHTML = '<div class="ledger" data-mode="' + mode + '">' + ledger + '<section class="ledger-insight">' + body + '</section></div>';
     const root = host.firstElementChild;
-    const reason = root.querySelector?.('[data-demand-model]');
-    if (item && reason && context.priceReasons !== false && globalThis.api?.priceInsight) {
-      globalThis.api.priceInsight({ mode, itemId: item.id }).then(info => {
-        if (host.firstElementChild !== root || !info) return;
-        reason.innerHTML = priceReasonHtml(info, escapeHtml);
-      }).catch(() => {});
-    }
+    void refreshReason(host, context);
     // 单栏时行情在成交表下方。换币种、时段或物品后保留两层滚动位置，翻页和筛选才回到表首。
     function repaint(el) {
       const table = root.querySelector('.ledger-table');
@@ -138,7 +147,7 @@ export function createLedger(load) {
       draw(host, context);
     };
   }
-  return { read, reset, draw };
+  return { read, reset, draw, refreshReason };
 }
 
 function trend(points, unit, label, fmtTime) {

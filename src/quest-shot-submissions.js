@@ -130,4 +130,4 @@ function mergeSubmissions(matched, candidates) {
   return [...byGoal.values()];
 }
 
-module.exports = { parseSubmissions, traderSubmissions, mergeSubmissions };
+module.exports = { objectiveLines, parseSubmissions, traderSubmissions, mergeSubmissions };

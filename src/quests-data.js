@@ -96,6 +96,7 @@ function summary() {
  */
 const { anyItemGroup } = require('./item-demand');
 const { currentQuest, sameRaidRule } = require('./quest-corrections');
+const { correctQuestObjectives } = require('./quest-overlay-fixes');
 const { restrictions, profileKey, allowed } = require('./quest-profile');
 
 function applyQuestsOverlay(dump, dataDir) {
@@ -180,6 +181,7 @@ function applyQuestWikiMetadata(dump, dataDir) {
   if (Array.isArray(dump.tasks)) dump.tasks = dump.tasks.filter(currentQuest);
   const briefs = fs.existsSync(path.join(dataDir, 'task-briefs.json')) ? require('../data/task-briefs.json') : {};
   for (const task of dump.tasks || []) {
+    correctQuestObjectives(task);
     // 同一任务的 Wiki 详情优先，包括已核对且没有共享目标的空列表。
     const wikiShared = squad.wiki[task.id];
     const sharedIds = wikiShared ?? squad.templates[task.id];
@@ -206,10 +208,19 @@ function applyQuestWikiMetadata(dump, dataDir) {
       }
       task.wikiBrief = brief;
     }
+    const spotGuides = briefs.spotGuides?.[task.id];
+    if (spotGuides) applySpotGuides(task, spotGuides);
     const options = briefs.keyOptions?.[task.id];
-    if (brief || options) for (const objective of task.objectives || []) {
+    const plantMarkers = briefs.plantMarkers?.[task.id];
+    if (brief || options || plantMarkers) for (const objective of task.objectives || []) {
       const keys = objective.maps?.length === 1 && options?.[objective.maps[0]];
       if (keys?.length && !objective.requiredKeys?.length) objective.requiredKeys = [keys];
+      // Wiki 把同一地堡的水和口粮合写为一段。只共享图文定位，保留游戏的独立判定区和进度。
+      const marker = plantMarkers?.objectives?.[objective.id];
+      if (marker && objective.type === 'plantItem' && objective.zones?.length === 1) {
+        const zone = objective.zones[0];
+        if (zone.map === plantMarkers.map && (!zone.markerId || zone.markerId === marker)) zone.plantGuideMarker = marker;
+      }
       const photo = brief?.points?.[objective.id];
       if (!photo) continue;
       const points = [...objective.zones || [], ...objective.spots || []].filter(p => p.map === photo.map);
@@ -218,6 +229,7 @@ function applyQuestWikiMetadata(dump, dataDir) {
       }
     }
     Object.assign(task, restrictions[task.id]);
+    const zoneMarkers = briefs.zoneMarkers?.[task.id];
     const rule = sameRaidRule(task);
     if (rule) task.sameRaid = rule;
     for (const objective of task.objectives || []) {
@@ -243,10 +255,33 @@ function applyQuestWikiMetadata(dump, dataDir) {
           return true;
         });
       }
+      // 同一目标的多处标记区与攻略段落顺序可能不同。按核对过的地图、位置和高度绑定，刷新换点后失效。
+      if (zoneMarkers) for (const zone of objective.zones || []) {
+        const key = [objective.id, objective.type, zone.map, zone.x, zone.y, zone.z].join('|');
+        const binding = zoneMarkers[key];
+        if (!binding || zone.imageUrl || zone.imageUrls?.length || zone.plantGuideMarker) continue;
+        const marker = typeof binding === 'string' ? binding : binding.markerId;
+        if (!marker || (zone.markerId && zone.markerId !== marker) || (zone.zoneGuideMarker && zone.zoneGuideMarker !== marker)) continue;
+        zone.zoneGuideMarker = marker;
+        if (binding.camera) {
+          zone.camera = binding.camera;
+          zone.landmark = binding.landmark;
+        }
+        // 少数攻略段落的链接已经失效，仍能从离线原图核实同一地点。
+        if (binding.shots?.length) zone.imageUrls = binding.shots.map(id => 'app://data/task-shots/' + id + '.webp');
+      }
       const group = anyItemGroup(objective);
       if (group) objective.anyItem = group;
       objective.optional = objective.optional === true || /[（(]可选项[）)]/.test(objective.text);
       objective.squadShared = sharedIds?.includes(objective.id) === true || (!wikiShared && objective.squadShared === true);
+    }
+    // PvE 的实拍任务页在四处机位之后直接显示初始装备，两个机位对应 50%。
+    // 仅排除当前快照中多出的击杀项，不用 PvE 的观察覆盖常规或赛季档。
+    if (task.id === '675c15fbf7da9792a4059871' &&
+        task.objectives?.filter(o => o.zones?.some(p => p.camera)).length === 4) {
+      task.cameraGuide = true;
+      const extra = task.objectives.find(o => o.id === '675c1c980fd114390c638b89' && o.type === 'shoot' && o.count === 15);
+      if (extra) task.omitObjectivesByMode = { pve:[extra.id] };
     }
     task.squadShared = task.objectives?.some(o => o.squadShared) === true || (!wikiShared && task.squadShared === true);
     // 「事倍功半」只要求海关秘密撤离。同步裁掉目标上的地图，避免坐标归一化时又加回来。
@@ -299,6 +334,11 @@ function createQuestCatalog(tasks) {
       const view = visible.map(task => {
         const requires = task.requiresByMode?.[mode] || task.requires || [];
         const scoped = requires.filter(id => !hidden.has(id) && (!byId.get(id)?.modes?.length || byId.get(id).modes.includes(mode)));
+        const omit = task.omitObjectivesByMode?.[mode];
+        if (omit?.length) {
+          const objectives = task.objectives.filter(o => !omit.includes(o.id));
+          return { ...task, requires:scoped, objectives, squadShared:objectives.some(o => o.squadShared) };
+        }
         return requires === task.requires && scoped.length === requires.length ? task : { ...task, requires: scoped };
       });
       // 无 ID 的旧物品需求也要排除，不能把所有无法匹配的历史任务一起丢掉。
@@ -315,6 +355,30 @@ function createQuestCatalog(tasks) {
     return modes?.length === 1 ? modes[0] : 'unknown';
   }
   return { find, forMode, eventMode };
+}
+
+// 任务刷新会重排 spots。「私人俱乐部」桌面和桌下挨得很近，高度必须一起核对。
+function applySpotGuides(task, guides) {
+  for (const o of task.objectives || []) {
+    const group = guides[o.id];
+    if (!group || o.type !== 'findQuestItem' || o.item !== group.item || !o.spots?.length) continue;
+    const ordered = new Map();
+    for (const point of o.spots) {
+      if (point.map !== group.map || point.imageUrl || point.imageUrls?.length) continue;
+      const xyz = [point.x, point.y, point.z];
+      if (!xyz.every(Number.isFinite)) continue;
+      const source = group.points[xyz.join(',')];
+      if (!source || (point.markerId && point.markerId !== source.marker)) continue;
+      if (source.marker) point.markerId = source.marker;
+      point.imageUrls = source.shots.map(id => 'app://data/task-shots/' + id + '.webp');
+      point.imageUrl = point.imageUrls[0];
+      if (source.number) ordered.set(source.number, point);
+    }
+    // 「货运追踪」四张图共用一个总览链接。无独立标记时，只在整组坐标都吻合时校正编号。
+    if (ordered.size === o.spots.length && o.spots.every((_, i) => ordered.has(i + 1))) {
+      o.spots = o.spots.map((_, i) => ordered.get(i + 1));
+    }
+  }
 }
 
 module.exports = { load, get, isLoaded, summary, applyQuestsOverlay, createQuestCatalog };

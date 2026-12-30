@@ -11,23 +11,25 @@ export function carryMemberRoles(people, needed, holders) {
 }
 
 // 没有共享钥匙时，也能从个人摘要或消耗品分组改号。
-export function carryOwner({ id, badge, name, color }) {
+export function carryOwner({ id, badge, name, fullName, color }) {
   if (!badge) return name;
-  return carryMembers([{ mark:badge, name, color, editMark:id === 'self' }], true);
+  return carryMembers([{ mark:badge, name, fullName, color, editMark:id === 'self' }], true);
 }
 
-export function carryMembers(members, showNames = false) {
+export function carryMembers(members, editable = false, showNames = false) {
   const list = document.createElement('span');
   list.className = 'carry-members';
-  for (const { mark, name, color, editMark } of members || []) {
-    const edit = showNames && editMark;
+  for (const { mark, name, color, editMark, fullName } of members || []) {
+    const edit = editable && editMark;
     const person = document.createElement(edit ? 'button' : 'span');
     person.className = 'carry-member';
-    person.title = edit ? '修改我的队号' : name;
+    const nick = fullName || name;
+    person.title = edit ? nick + ' · 修改我的队号' : nick;
+    person.setAttribute('aria-label', carryMarkText(mark) + ' · ' + nick);
     if (edit) {
       person.type = 'button';
       person.dataset.settingsTarget = 'set-member-mark';
-      person.setAttribute('aria-label', '修改我的队号，当前为 ' + carryMarkText(mark));
+      person.setAttribute('aria-label', '修改我的队号，当前为 ' + carryMarkText(mark) + ' · ' + nick);
     }
     person.style.color = color || '';
     const badge = document.createElement('span');

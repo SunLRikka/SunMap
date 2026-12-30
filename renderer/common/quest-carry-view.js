@@ -76,7 +76,21 @@ export function carryShortage(item, key, mine, context) {
   return { left, taskIds, objectiveIds: left ? objectiveIds : [] };
 }
 
-// 队友的自带数量只分配一次。各任务的他人代带已由 carryHelp 按目标抵扣。
+// 队友自带的数量在各任务中只分配一次。中键和进图前核对必须按相同顺序抵扣。
+function assistRows(help, packed) {
+  return help.edits.map(edit => {
+    const covered = Math.min(packed, edit.left);
+    packed -= covered;
+    return { ...edit, count: edit.mine || edit.left - covered };
+  }).filter(row => row.count);
+}
+
+export function carryAssistToggle(help, packed) {
+  if (!help?.edits.length) return [];
+  const mine = help.edits.filter(edit => edit.mine);
+  return mine.length ? mine.map(edit => ({ ...edit, count: 0 })) : assistRows(help, packed);
+}
+
 export function carryAssistChoices(members, context) {
   const rows = [];
   if (!context) return rows;
@@ -86,12 +100,9 @@ export function carryAssistChoices(members, context) {
     if (!records) continue;
     for (const item of member.bring.items) {
       const help = carryHelp(item, member.id, context);
-      let packed = carriedCount(records, 'i:' + item.id, item.count);
-      for (const edit of help.edits) {
-        const covered = Math.min(packed, edit.left);
-        packed -= covered;
-        const count = edit.mine || edit.left - covered;
-        if (count) rows.push({ ...edit, count, member: member.name, item: item.name, localOnly: help.localOnly });
+      const packed = carriedCount(records, 'i:' + item.id, item.count);
+      for (const edit of assistRows(help, packed)) {
+        rows.push({ ...edit, member: member.name, item: item.name, localOnly: help.localOnly });
       }
     }
   }
@@ -225,7 +236,7 @@ export function compactCarryGroup(label, rows, color, key, previous, legend = []
   const title = document.createElement('summary');
   title.className = 'qcarry-label';
   const countLabel = label + ' · ' + rows.length;
-  if (owner) title.append(carryOwner(owner), '的' + countLabel);
+  if (owner) title.append(carryOwner(owner), (owner.badge ? '' : '的') + countLabel);
   else title.textContent = countLabel;
   if (legend.length) {
     const names = carryMembers(legend, true);

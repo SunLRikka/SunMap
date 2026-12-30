@@ -28,7 +28,7 @@ for (const [method, key] of [['renderCraft', 'crafts'], ['renderBarter', 'barter
   test(key + ' 产物和所有材料均可打开、复制，过滤只检查材料并包含工具', async () => {
     const items = { part: sample, tool: { ...sample, id: 'tool', minFlea: 30 },
       product: { ...sample, id: 'product', types: ['noFlea'] } };
-    const recipe = { id: 'r', traderId: 't', stationId: 's', require: [
+    const recipe = { id: 'r', traderId: 't', stationId: 's', targetSellerPrice: 999999, require: [
       { item: 'part', count: 2 }, { item: 'tool', count: 1, tool: true }], reward: [{ item: 'product', count: 1 }] };
     const state = { data: { market: { [key]: [recipe] } }, filters: {}, mode: 'regular',
       offerContext: { playerStatus: { pmcLevel: 25 } } };
@@ -40,6 +40,7 @@ for (const [method, key] of [['renderCraft', 'crafts'], ['renderBarter', 'barter
       hideDetail() {}, renderList: cfg => { result = cfg; } });
     vm.runInContext(section('function recipeMode(', '// 搜索一律走') + format + section('function pmcLabel(', '/* ---------- 7.8') + method + '()', ctx);
     assert.equal(result.rows[0].cost, 40);
+    assert.equal(result.rows[0].seller, undefined, '制作交换表不可沿用抓取时的固定收购价');
     assert.match(result.tools, /only-flea-materials/);
     const cell = key => result.columns.find(c => c.key === key).cell(result.rows[0]);
     for (const [column, count] of [['reward', 1], ['mats', 2]]) {

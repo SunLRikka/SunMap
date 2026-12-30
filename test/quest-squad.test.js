@@ -106,3 +106,30 @@ test('卫生标准只有一条，旧快照不会重新引入第二份上交，�
     assert.equal(taskNeedSummaryFor({ ...opts, doneIds:[sanitary.id] }).totalRequired, 0);
   }
 });
+
+test('我或队友已接取并集，队友进度独立，本人和队友同时启用仍取交集', async () => {
+  const {filterTasks} = await filters;
+  const tasks = ['self','peer','common','other'].map(id => ({id,name:id,
+    objectives:[{id:id+'-o',type:'visit',zones:[{map:'customs',x:1,z:2}]}]}));
+  const options = { checked:new Set(['self','common']),peerChecked:new Set(['peer','common']),
+    doneIds:new Set(['peer']), mapOnly:true, mapId:'customs', locationOnly:true };
+  const ids = patch => filterTasks(tasks,new Map(),{...options,...patch}).map(t=>t.id);
+  assert.deepEqual(ids({peerCheckedOnly:true}),['peer','common']);
+  assert.deepEqual(ids({checkedOnly:true,peerCheckedOnly:true}),['common']);
+  assert.deepEqual(ids({eitherCheckedOnly:true}),['self','peer','common']);
+  assert.deepEqual(ids({eitherCheckedOnly:true,peerChecked:new Set()}),['self','common']);
+  const peerHidden = new Map([['common',new Set(['common-o'])]]);
+  assert.deepEqual(ids({peerCheckedOnly:true,peerHidden}),['peer']);
+  assert.deepEqual(ids({eitherCheckedOnly:true,peerHidden}),['self','peer','common']);
+  assert.deepEqual(ids({eitherCheckedOnly:true,peerHidden,completedObjectives:new Set(['common-o'])}),['self','peer']);
+});
+
+test('日志稳定读取时隐藏手动接取，异常、关闭同步、强制显示时恢复', async () => {
+  const {hideQuestAccept} = await filters;
+  const ok = {state:'watching',lastReadAt:123};
+  assert.equal(hideQuestAccept({},ok),true);
+  assert.equal(hideQuestAccept({},{...ok,state:'recovered'}),true);
+  for (const config of [{hideAcceptOnLog:false},{logSync:false}]) assert.equal(hideQuestAccept(config,ok),false);
+  for (const state of [null,{}, {...ok,state:'blocked'}, {...ok,lastReadAt:0}, {...ok,lastError:'权限'}])
+    assert.equal(hideQuestAccept({},state),false);
+});

@@ -263,6 +263,20 @@ test('背包短标签结合占格、特殊槽、口袋热键和本地图标，�
   assert.deepEqual(rows.slice(4).map(row=>row.advice), ['review','review']);
 });
 
+test('单格 OCR 误读乘号不会放大非堆叠物品价值，弹药和货币仍按实际数量估值', async () => {
+  const { image, label } = gameFrame();
+  const { byText } = require('../src/econ-index').buildEconIndex(require('../data/economy-dump.json'));
+  byText.set('子弹', [{ ...plainItem, id:'ammo', name:'子弹', w:1, h:1, types:['ammo'] }]);
+  const regions = [100,200,300].map(x => ({source:'backpack', x,y:100, cell:84, cols:1,rows:1,w:84,h:84}));
+  for (const r of regions) label(r.x,r.y);
+  const {rows} = await analyzeBackpackImage({ ...image, byText, mode:'pve', getNeeds:emptyNeeds,
+    detection:{status:'inventory', regions, slots:regions.map(r=>[r])},
+    ocrBox:({x}) => ['军用绷带×999999', '子弹×35', '卢布×999999'][Math.floor(x/100)-1] });
+  assert.deepEqual(rows.map(row => row.count), [1,35,999999]);
+  assert.ok(rows[0].unitPrice > 0);
+  assert.equal(rows[0].totalPrice, rows[0].unitPrice);
+});
+
 test('同简称 M856A1 两格散装各读取一次数量，包装按件估值，耐久数字不冒充堆叠', async () => {
   const { image, pockets, rect, pixel, label } = gameFrame();
   pockets(875, 645);

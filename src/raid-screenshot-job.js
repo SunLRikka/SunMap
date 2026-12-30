@@ -2,15 +2,17 @@
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
 
 const MAX_BYTES = 32 * 1024 * 1024;
 const MAX_PIXELS = 18_000_000;
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
-async function readRaidPng(file) {
+async function readRaidPng(file, createdAt) {
   const handle = await fs.open(file, 'r');
   try {
-    const { size } = await handle.stat();
+    const { size, birthtimeMs, mtimeMs } = await handle.stat();
+    if (createdAt != null && (birthtimeMs || mtimeMs) !== createdAt) return null;
     if (size < 33 || size > MAX_BYTES) return null;
     const bytes = Buffer.allocUnsafe(size);
     const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
@@ -22,11 +24,21 @@ async function readRaidPng(file) {
   }
 }
 
+// 监听器可能在 PNG 只写完文件头时就收到通知。几个消费者复用同一份完整截图。
+async function readCompleteRaidPng(file, createdAt) {
+  for (let tries = 0; tries < 4; tries++) {
+    const bytes = await readRaidPng(file, createdAt).catch(() => null);
+    if (bytes?.toString('ascii', bytes.length - 8, bytes.length - 4) === 'IEND') return bytes;
+    if (tries < 3) await delay(45);
+  }
+  return null;
+}
+
 /** enqueue 保留布尔接口，consume 等到分析和失败留样都结束。 */
 function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publish, onNonBackpack, onNoItems, retainFailure, log }) {
   let job = null;
   let pending = null;
-  function enqueue(dir, name, context, finish) {
+  function enqueue(dir, name, context, finish, readInput = read) {
     if (typeof name !== 'string' || !/\.png$/i.test(name) || path.basename(name) !== name) return false;
     const start = performance.now();
     function report(message) {
@@ -35,7 +47,7 @@ function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publis
     if (!eligible(context)) { report('跳过：当前不可估值'); return false; }
     if (job && !onNonBackpack) { report('跳过：上张截图仍在分析'); return false; }
     const file = path.join(dir, name);
-    const readPromise = Promise.resolve().then(() => read(file)).catch(() => {
+    const readPromise = Promise.resolve().then(() => readInput(file)).catch(() => {
       report('跳过：读取截图失败');
       return undefined;
     });
@@ -87,12 +99,12 @@ function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publis
       if (next) run(next);
     });
   }
-  function consume(dir, name, context) {
+  function consume(dir, name, context, readInput) {
     return new Promise(resolve => {
-      if (!enqueue(dir, name, context, resolve)) resolve();
+      if (!enqueue(dir, name, context, resolve, readInput)) resolve();
     });
   }
   return { enqueue, consume };
 }
 
-module.exports = { createRaidScreenshotJob, readRaidPng };
+module.exports = { createRaidScreenshotJob, readRaidPng, readCompleteRaidPng };

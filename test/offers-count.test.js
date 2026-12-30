@@ -94,7 +94,7 @@ test('详情：跳蚤那一块也写「在卖（挂单数）」，且买不到�
   const body = src.slice(at, src.indexOf('\n}',at)+2);
   const render = require('node:vm').runInNewContext('(' + body + ')', {
     state:{mode:'pve'}, chartWindow:24, cannotBuyOnFlea: item => item.blocked,
-    fleaQuote:require('../renderer/common/flea-market').fleaQuote,
+    ...require('../renderer/common/flea-market'), sellOffers:require('../renderer/common/trader-payout').traderOffers,
     chartHtml:()=>'', priceAnalysis:()=>null, changeHtml:()=>'', fmtTime:()=>'', escapeHtml:String, num:String, rub:String,
   });
   const p = {pve:{offers:128,last:50000}};

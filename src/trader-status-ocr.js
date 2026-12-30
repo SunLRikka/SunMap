@@ -1,6 +1,7 @@
 'use strict';
 
 const { TRADER_IDS } = require('../renderer/common/player-state');
+const { isPlayerOverview, parsePlayerProgress } = require('./player-progress-ocr');
 
 const ALIASES = {
   prapor: /\bprapor\b|俄商|帕拉波尔|普拉波尔|帕普尔|普拉帕/,
@@ -307,8 +308,10 @@ async function readFixedPortrait(fixed, whole, readBox, frame) {
 }
 
 async function recognizeTraderStatusCrops({ width, height, pixels, readBox, fullText, lines }) {
-  const progress = require('./player-progress-ocr').parsePlayerProgress({ lines,width,height });
+  const progress = parsePlayerProgress({ lines,width,height });
   if (progress) return { ...progress, text:String(fullText || '').slice(0,9000) };
+  // 缩放后若徽章或经验缺字，留给原图复读，不能把战绩栏数字当作商人等级。
+  if (isPlayerOverview(fullText)) return { pmcLevel:null, skills:{}, traders:[], text:String(fullText).slice(0,9000) };
   const whole = parseTraderStatusOcr(fullText);
   const spatial = readPortraitLayout({ width, height, lines });
   if (spatial.fixed) return readFixedPortrait(spatial.fixed, whole, readBox, { width, height, pixels });

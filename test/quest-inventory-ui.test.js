@@ -241,11 +241,9 @@ test('map wiring mounts inventory in both existing task entry points', () => {
   const map = fs.readFileSync(path.join(root, 'renderer/map.js'), 'utf8');
   const card = map.slice(map.indexOf('function showQuestCard('), map.indexOf('function openReferenceImage('));
   const detail = map.slice(map.indexOf('function questDetail('));
-  for (const entry of [card, detail]) {
-    assert.match(entry, /const inventoryPanel = questInventory\.create\(task\.id,\s*\{\s*onRows/);
-  }
+  assert.match(card, /const inventoryPanel = asPeer \? document\.createComment\([^)]+\) : questInventory\.create\(task\.id,\s*\{\s*onRows/);
+  assert.match(detail, /if \(!peerPerspective\(task\.id\)\) \{[^}]*wrap\.append\(questInventory\.create\(task\.id,\s*\{\s*onRows/);
   assert.match(card, /(?:inventoryAnchor\.before|focus\.container\.after)\(inventoryPanel\)/);
-  assert.match(detail, /wrap\.append(?:Child)?\([^;]*\binventoryPanel\)/);
   assert.match(map, /async function applyMainState\(s\)[\s\S]*?if \(s\.gameMode !== undefined\) questInventory\.setMode\(s\.gameMode\)/);
 });
 

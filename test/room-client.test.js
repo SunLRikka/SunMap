@@ -1094,4 +1094,25 @@ test('真实房间的任务、钥匙及共享状态随迟加入、隐私开关�
   a.applyConfig(config);
   send();
   await wait(received,'重新开启后没有同步');
+
+  const request = 'i:request|hideout|5a68760f86f7743cc55d8709|ab1234ab1234|3';
+  const onlyRequest = (p, s) => p.sharing?.tasks && !s.quests[p.id]?.length &&
+    p.plan?.carried.length === 1 && p.plan.carried[0] === request && !p.plan.hidden.length;
+  assert.ok(b.snapshot().caps.includes('carry-request'));
+  a.sendQuests([], { map: 'streets', hidden: ['mine'], carried: [request, 'k:door'] });
+  await wait(onlyRequest, '取消任务后应只保留主动提出的需求');
+  a.applyConfig({ ...config, shareQuests: false });
+  await wait(hidden, '停共享后仍有需求');
+  a.applyConfig(config);
+  await wait(onlyRequest, '重开共享后需求未恢复');
+  a.connect();
+  for (let i = 0; i < 100 && a.snapshot().status !== 'online'; i++) await sleep(30);
+  assert.equal(a.snapshot().status, 'online');
+  await wait(onlyRequest, '重连后丢失需求');
+  const c = await onlineClient(port, roomId, '迟加入');
+  clients.push(c);
+  const late = c.snapshot();
+  assert.ok(onlyRequest(late.peers.find(p => p.id === a.snapshot().self.id), late));
+  a.sendQuests([], null);
+  await wait(p => !p.plan, '撤回需求后仍有残留');
 });

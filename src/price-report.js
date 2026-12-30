@@ -3,6 +3,7 @@
 const { blockedOnFlea, listingOutcome, trustedSource, fleaBuyLevel, recipeValue } = require('../renderer/common/flea-market');
 const { priceConstraints, cashQuotes, valueBounds } = require('./price-constraints');
 const { valuationEvidence, edgeGate } = require('./price-evidence');
+const { priceBrief } = require('./price-brief');
 const { ritualInsight } = require('./price-ritual');
 const valid = x => Number.isSafeInteger(x) && x > 0;
 const rub = x => Math.round(x).toLocaleString('zh-CN') + ' ₽';
@@ -74,7 +75,7 @@ function evaluateUses(model,index,row,community,access) {
     details.set(edge,best ? '按当前最低替代成本 '+rub(best.total)+'（'+best.source+'），扣除其余材料 '+rub(rest)+
       '，每件最多投入 '+rub(best.ceiling) : '产物无独立替代报价，未估算');
     if (other && best?.source === other.source) details.set(other.edge,'替代方案，按 '+g.units+' 件产物共 '+rub(other.price));
-    routes.push({ ...route, ceiling:best?.ceiling, channel:best?.source });
+    routes.push({ ...route, outputId:g.output,label,total:best?.total,empty, ceiling:best?.ceiling, channel:best?.source });
   }
   // 反复消耗的产物优先于高单价、低频率的装备。每个方案的上限独立可查。
   routes.sort((a,b) => Number(b.recurring)-Number(a.recurring) ||
@@ -102,11 +103,14 @@ function priceReport(model, row, estimate, community = true, intelligence, extra
   const budget = [], parts = [];
   // 无条件双边界只取商人和配方。材料挂价与本品历史仅用于有条件的今日估值。
   const useMax = uses[0]?.price;
+  const stable = model.stableFor?.(row);
+  const cash = row.sell ? '商人回收 '+rub(row.sell) : floor ? '兑换回收 '+rub(floor) : '';
+  const range = stable && stable.low !== stable.high ? rub(stable.low)+' – '+rub(stable.high) : '';
   const headline = !market ? (mode === 'pvps' ? '赛季交易使用欧元，暂无可靠估价' : '缺少可靠报价') :
-    (floor ? (row.sell ? '最低价值 ' : '兑换回收 ') + rub(floor) : '最低价值待定') + ' · ' +
-    (ceiling ? '最高价值 '+rub(ceiling) : useMax ? '已知用途最高 '+rub(useMax) : '最高价值待定') +
-    (conflict ? ' · 价格倒挂' : '');
-  if (floor && row.sell) budget.push('直接卖给商人最高可得 '+rub(floor));
+    (stable ? ['参考 '+rub(stable.mid),range].filter(Boolean).join(' · ') :
+      [cash,ceiling ? '固定采购 '+rub(ceiling) : useMax ? '已知用途最高 '+rub(useMax) : '',
+        conflict ? '价格倒挂' : ''].filter(Boolean).join(' · ') || '缺少可比样本');
+  if (row.sell) budget.push('直接卖给商人最高可得 '+rub(row.sell));
   if (low?.edge) budget.push(low.source + '，按整批每件折合 '+rub(low.price)+'，受兑换条件限制');
   if (ceiling) budget.push(high.source + '每件 ' + rub(ceiling));
   else if (useMax) budget.push('没有固定采购价。按已知固定报价，用于'+
@@ -130,6 +134,7 @@ function priceReport(model, row, estimate, community = true, intelligence, extra
       budget.push('当前材料成本低于回收折算价，限购、工时和剩余耐久会影响实际收益');
     }
   }
+  if (stable) fair = stable.mid;
   if (fair && price) {
     const diff = Math.round(100*(price/fair-1));
     budget.push('参考单价 ' + rub(fair) + (diff ? '，当前挂价' + (diff>0?'高 ':'低 ') + Math.abs(diff)+'%' : '，接近当前挂价'));
@@ -159,7 +164,7 @@ function priceReport(model, row, estimate, community = true, intelligence, extra
   else if (/热成像/.test(row.item.name)) parts.push('主要用于热成像观测，未解锁时可能需要为直接购入支付溢价');
   if (row.actions[0]?.change) {
     const a = row.actions[0];
-    parts.push('「'+short(a.group.output)+'」单次从 '+a.a+' 件变为 '+a.b+' 件，'+(a.change<0?'这部分需求下降':'新增了材料需求'));
+    parts.push('「'+short(a.group.output)+'」单次从 '+a.a+' 件变为 '+a.b+' 件，'+(a.change<0?'本期配方用量较少':'本期配方用量较多'));
   }
   if (direct) parts.push('任务和设施合计可用购买品 '+direct+' 件');
   if (fir) parts.push('另有 '+fir+' 件要求带勾，无法靠跳蚤补齐');
@@ -167,7 +172,10 @@ function priceReport(model, row, estimate, community = true, intelligence, extra
   const net = tradable && row.q && listingOutcome(row.q.base,price,intelligence,extraDiscount);
   const sale = net ? '按当前挂价成交，扣费后到手 ' + rub(net.net) + (row.sell ?
     net.net === row.sell ? '，与商人回收相同' : (net.net < row.sell ? '，卖商人多得 ' : '，比商人回收多得 ') + rub(Math.abs(net.net-row.sell)) : '') + '。' : '';
-  return { headline,floor,ceiling,fair:fair || null,assessed,candidates,routes,
+  return { headline,stable,cash,net:net?.net,ask:price,floor,ceiling,fair:fair || null,assessed,candidates,routes,
+    brief:market ? priceBrief(model,row,routes,stable,community) : null,
+    paths:(row.taskPaths || []).map(p => ({task:p.task,placement:p.placement,
+      steps:p.steps.map((step,i)=>({...step,label:i === p.steps.length-1 ? model.name(step.id) : short(step.id)}))})),
     useMax:useMax || null, ritual:market ? ritualInsight(model,row) : '',
     evidence:index ? valuationEvidence(model,row,index,bounds,community,access,analysis) : [],
     rangeNote:market ? '全服估值按全部解锁、整批折算。个人进度、库存和限购不改变理论价格。未计工时及燃料。' +

@@ -37,6 +37,14 @@ test('注册表生成全部面板入口，仅挂载一次浮条，底栏无遗�
   });
   assert.equal(bars, 1);
   dialog.open = true;
+  for (const mode of ['character', 'trader']) {
+    render('task', mode, 'collecting', { showOperations:true });
+    const lines = nodes.get('.qs-lead').textContent.split('\n');
+    assert.equal(lines.length, 2);
+    assert.match(lines[1], /行动任务.*逐个展开.*商人.*倒计时/);
+    render('task', mode, 'collecting', { showOperations:false });
+    assert.doesNotMatch(nodes.get('.qs-lead').textContent, /日常、周常/);
+  }
   render('auto', 'auto', 'collecting', { files: 2, live: true });
   assert.equal(nodes.get('#qs-live-option').hidden, false);
   assert.equal(nodes.get('.qs-actions').children.at(-1).textContent, '结束收集并核对');
@@ -65,6 +73,8 @@ test('注册表生成全部面板入口，仅挂载一次浮条，底栏无遗�
     assert.deepEqual(nodes.get('.qs-actions').children.map(n => n.dataset.action), ['close', 'apply']);
     render(tab, tab, 'applied', {});
     assert.equal(deferred, true);
+    assert.deepEqual(nodes.get('.qs-actions').children.map(n => n.textContent),
+      RECOGNITION_TABS[tab].undo ? ['撤销', '清空结果', '完成'] : ['清空结果', '完成']);
     dialog.open = false;
     render(tab, tab, 'idle', {});
     assert.equal(deferred, false);
@@ -80,17 +90,18 @@ for (const [tab, meta] of Object.entries(RECOGNITION_TABS)) {
     assert.match(meta.guide[0], /游戏截图键.*导入截图/);
     const states = {
       idle: ['close', 'start'], collecting: ['import', 'close', 'scan'], recognizing: ['close'],
-      review: ['close', 'apply'], applied: meta.undo ? ['undo', 'close'] : ['close'],
+      review: ['close', 'apply'], applied: meta.undo ? ['undo', 'clear', 'close'] : ['clear', 'close'],
     };
     for (const [stage, ids] of Object.entries(states)) {
       const actions = footerActions(tab, stage, { count: 2 });
       assert.deepEqual(actions.map(a => a.id), ids);
       assert.equal(new Set(actions.map(a => a.label)).size, actions.length);
       assert.ok(footerActions(tab, stage, { busy: true }).every(a => a.disabled));
-      for (const intent of ['switch', 'close', 'background']) {
+      for (const intent of ['switch', 'close', 'background', 'clear']) {
         assert.equal(leaveGuard(stage, intent, { busy: true }), 'block');
         assert.equal(leaveGuard(stage, intent, { switching: true }), 'block');
-        const blocked = intent !== 'close' && ['review', 'applied'].includes(stage);
+        const blocked = intent === 'clear' ? stage !== 'applied' :
+          (stage === 'review' && intent !== 'close') || (stage === 'applied' && intent === 'background');
         assert.equal(leaveGuard(stage, intent), blocked ? 'block' : 'allow');
       }
     }
