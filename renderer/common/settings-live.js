@@ -85,6 +85,7 @@ export const LIVE_FIELDS = [
   { sel: '#set-game-ime-raid-only', path: 'gameImeRaidOnly', kind: 'bool' },
   { sel: '#set-auto-delete', path: 'autoDeleteScreenshots', kind: 'bool' },
   { sel: '#set-operations', path: 'showOperations', kind: 'bool' },
+  { sel: '#set-track-story', path: 'trackStoryQuests', kind: 'bool' },
   { sel: '#set-shot-reset', path: 'resetAutoShot', kind: 'bool' },
   { sel: '#set-health-position', path: 'healthPosition', kind: 'str' },
   { sel: '#set-keep-trail', path: 'keepRaidTrail', kind: 'bool' },

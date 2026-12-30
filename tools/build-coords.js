@@ -8,7 +8,7 @@
  * 海岸线 1700×1100、破冰船 3000×5400、森林 2800×2800），而且底图留白跟我们的 SVG 不一样，
  * 直接用「像素 ÷ 画布宽 × 我们的像素框」算出来会偏几十米（实测灯塔偏 57m）。
  *
- * 标定方法（每张图独立）：
+ * 钥匙标定方法（每张图独立）：
  *   拿**钥匙锁点**当锚点 —— 上游 maps-dump 的 `locks` 是游戏世界坐标（精确），
  *   eftarkov 地图页的 `key_item_id` 标记是同一把钥匙的像素点。同一把钥匙配成一对，
  *   拟合一个仿射变换 `world = A·pixel + b`（带旋转，能吃掉底图的翻转/留白）。
@@ -16,7 +16,7 @@
  *   灯塔那一条用用户给的 Paradigm 航运文件锚点验证：偏差 2.2m。
  *
  * 产出两份数据（都是生成物，但**不覆盖**上游抓的 storylines.json / 手工修正）：
- *   1. data/story-point-fixes.json —— 每条剧情步骤的 worldX/worldZ（渲染层已在用）；
+ *   1. data/story-point-fixes.json —— 剧情各分支的世界坐标及楼层（单独更新用 node tools/calibrate-story-points.js --write）；
  *   2. data/key-locations.json 里的 `world` 字段 —— 上游没有锁点、只有 wiki 标记的钥匙，
  *      补上坐标后资料库才会出现「定位」按钮（例：检查哨站钥匙）。
  *
@@ -160,45 +160,8 @@ function main() {
     process.exit(1);
   }
 
-  // ---- 1) 剧情点 ----
-  const storyFile = path.join(DATA, 'storylines.json');
-  const fixFile = path.join(DATA, 'story-point-fixes.json');
-  const stories = readJson(storyFile);
-  const oldFixes = fs.existsSync(fixFile) ? readJson(fixFile) : {};
-  const fixes = { _note: '剧情点世界坐标（tools/build-coords.js 生成）。worldX/worldZ 由 eftarkov 像素坐标经每图独立标定换算，残差 1~3 米。手工改动会被下次生成覆盖，要固定某个点请改 _manual。' };
-  let converted = 0, skipped = [];
-  for (const sl of stories.storylines || []) {
-    for (const st of sl.steps || []) {
-      for (const m of st.maps || []) {
-        const c = calib.get(m.mapId);
-        if (!c) { skipped.push(`${sl.name} / ${st.title}（${m.mapName || m.mapId} 无标定）`); continue; }
-        if (!Number.isFinite(Number(m.x)) || !Number.isFinite(Number(m.y))) continue;
-        const px = Number(m.x), py = Number(m.y);
-        if (!fixes[st.objId]) fixes[st.objId] = {};
-        fixes[st.objId][m.markerId] = {
-          worldX: +applyX(c.fx, px, py).toFixed(1),
-          worldZ: +applyX(c.fz, px, py).toFixed(1),
-        };
-        converted++;
-      }
-    }
-  }
-  // 人工锚点：永远以手工值为准（用户实测的 Paradigm 航运文件）。
-  // **只认 `_manual`**，不要从顶层条目里"捡" —— 顶层全是本工具生成的，
-  // 捡回来当手工值会让每次重跑都冻结上一轮的旧结果，永远算不出新标定。
-  const manual = oldFixes._manual || {};
-  let manualCount = 0;
-  for (const [objId, byMarker] of Object.entries(manual)) {
-    if (!byMarker || typeof byMarker !== 'object') continue;
-    fixes[objId] = fixes[objId] || {};
-    for (const [mid, v] of Object.entries(byMarker)) { fixes[objId][mid] = v; manualCount++; }
-  }
-  fixes._manual = manual;
-  // 全局偏移不再需要：每个点都是单独换算过的，再加偏移就是二次修正
-  fixes._offset = { x: 0, z: 0 };
-  fs.writeFileSync(fixFile, JSON.stringify(fixes, null, 1) + '\n');
-  console.log(`[coords] 剧情点：换算 ${converted} 个（手工锚点 ${manualCount} 个）` + (skipped.length ? `，跳过 ${skipped.length}` : ''));
-  for (const s of skipped.slice(0, 8)) console.log('  跳过 ' + s);
+  // 剧情主线和分支都复用已标定的 Wiki 快照，避免重跑钥匙标定时丢失分支和楼层。
+  require('./calibrate-story-points').writeStoryFixes();
 
   // ---- 2) 钥匙：上游没锁点、只有 wiki 标记的，补 world 坐标 ----
   const keyFile = path.join(DATA, 'key-locations.json');
@@ -247,11 +210,12 @@ function main() {
   console.log(`[coords] 钥匙：补坐标 ${keyAdded} 处`);
 }
 
+// Wiki 标定也复用这些函数，需要在执行生成入口前导出。
+module.exports = { affineFit, applyX, projection };
+
 if (require.main === module) try {
   main();
 } catch (e) {
   console.error('[coords] 失败：', (e && e.stack) || e);
   process.exit(1);
 }
-
-module.exports = { affineFit, applyX, projection };

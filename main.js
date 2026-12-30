@@ -3490,6 +3490,7 @@ function settingsDefaults() {
     nameSchemes: { active: 'default', schemes: [] },
     showHostCallouts: true,
     showOperations: false,
+    trackStoryQuests: false,
     f3Display: { primary: 'avg24', easyFir: true, key: true, peers: false, peerHideout: false, ritual: false }, questEdition: '', questFaction: '',
     profitableConversionHints: true,
     gameModeDefaultRev: 0,      // 老存档一次性迁移标记（见 loadSettings），别删

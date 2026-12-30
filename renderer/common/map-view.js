@@ -3523,6 +3523,14 @@ export class MapView {
     this.setStoryPin(null);
   }
 
+  setTrackedStoryPins(pins) {
+    const key = JSON.stringify(pins);
+    if (key === this.trackedStoryKey) return;
+    this.trackedStoryKey = key;
+    this.trackedStoryPins = pins;
+    if (this.detail) this.#renderOverlay();
+  }
+
   /** 剧情图钉永远画在最上层（压过任务区域与所有标记） */
   #renderStoryPin() {
     if (!this.storyPinLayer) {
@@ -3531,9 +3539,23 @@ export class MapView {
     }
     // appendChild 对已挂载的节点只是挪到末尾（保持最上层），不动子节点、不重置动画
     this.overlaySvg.appendChild(this.storyPinLayer);
-    const pins = this.storyPins || [];
+    const manual = this.storyPins || [];
+    const tracked = this.trackedStoryPins || [];
+    const pins = [];
+    if (manual.length || tracked.length) {
+      const floor = this.#resolveFloorLayer();
+      const shown = new Set();
+      for (const p of [...manual, ...tracked]) {
+        const layer = this.questFloorSelection(p);
+        if (layer && floor && layer !== floor) continue;
+        const location = p.x + '|' + p.z + '|' + layer;
+        if (shown.has(location)) continue;
+        shown.add(location);
+        pins.push(p);
+      }
+    }
     const key = pins.length && this.proj
-      ? pins.map((p) => `${p.x}|${p.z}|${p.label || ''}`).join(';')
+      ? JSON.stringify(pins)
       : null;
     if (key !== this.storyPinKey) {
       this.storyPinKey = key;
@@ -3583,10 +3605,11 @@ export class MapView {
     }
     // 点图钉自己就能取消（不然它只能等下次换图才消失，看着像卡住了）
     g.style.cursor = 'pointer';
-    this.#tip(g, `${pin.label || '剧情点位'}（点击取消标记）`);
+    this.#tip(g, (pin.label || '剧情点位') + (pin.storyId ? '（查看剧情阶段）' : '（点击取消标记）'));
     g.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.setStoryPin(null);
+      if (pin.storyId) this.onStoryClick?.(pin);
+      else this.setStoryPin(null);
     });
     return g;
   }

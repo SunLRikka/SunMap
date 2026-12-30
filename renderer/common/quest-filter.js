@@ -393,6 +393,26 @@ export function mapBringList(tasks, mapId, opts = {}) {
     for (const o of objectives) handle(o, true);
   }
 
+  // 剧情使用独立进度和物品名，合并到个人清单时保留来源，不加入已接任务或队友列表。
+  for (const stage of opts.localGear || []) {
+    for (const group of stage.keys) {
+      const sig = [...group.ids].sort().join('|');
+      if (!keyMap.has(sig)) keyMap.set(sig, { ...group, tasks: [], taskIds: [] });
+      const key = keyMap.get(sig);
+      key.tasks.push(stage.name);
+      key.taskIds.push(stage.id);
+    }
+    for (const it of stage.items) {
+      const sig = it.id + '|0';
+      if (!itemMap.has(sig)) itemMap.set(sig, { id: it.id, name: it.name, count: 0, alt: 0, taskCounts: new Map(), tasks: [], taskIds: [] });
+      const entry = itemMap.get(sig);
+      // 实验室白卡等入场物品可同时满足多个剧情，独立放置的消耗品仍需相加。
+      entry.count = it.uniqueUse ? Math.max(entry.count, it.count) : entry.count + it.count;
+      entry.tasks.push(stage.name);
+      entry.taskIds.push(stage.id);
+      entry.taskCounts.set(stage.id, it.count);
+    }
+  }
   const keys = [...keyMap.values()].sort((a, b) => a.names[0].localeCompare(b.names[0], 'zh'));
   const items = [...itemMap.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh'));
   return { keys, items, unknown, empty: keys.length === 0 && items.length === 0 };

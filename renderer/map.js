@@ -6,7 +6,9 @@ import { keyRouteStep } from './common/key-route.js';
 import { compactCarryGroup, carryPreview, carryHelpContext, carryHelp, carryAssistChoices, carryShortage, personalCarryStatus, keyNeededBy, carriedCount, setCarriedCount, carrySatisfied, selectedCarry, hasKeyChoice, teamEntrance, setCarryOnly, keyFleaHint, carryTaskLabel, carryFleaLabel } from './common/quest-carry-view.js';
 import { updateRaidClock } from './common/raid-clock.js';
 import { jsonTransfer } from './common/json-transfer.mjs';
-import { storyQuestRows } from './common/story-quests.js';
+import { prepareStorylines, storyQuestRows, currentStoryStages, storyCarryForMap, storyStageId, storyCarryLimit } from './common/story-quests.js';
+import { stageMaps } from './common/story-stage-maps.js';
+import { storyGearForStep, storyGearMapIds } from './common/story-gear.js';
 import { roomQuestRenderSignature, questListRenderSignature, canReuseQuestRows, rememberObjectiveGroups } from './common/quest-render-state.js';
 import { directoryError } from './common/tutorials.js';
 import { initGameInputUI } from './common/game-input-ui.js';
@@ -700,6 +702,7 @@ async function init() {
   });
   // 点地图上的任务区域中心点/刷新点 -> 任务详情卡
   view.onQuestClick = (item, zone) => showQuestCard(item, zone);
+  view.onStoryClick = pin => openStoryStage(pin.storyId, pin.objId);
   bindShotViewer();
   initQuests();
   initStories();
@@ -1632,6 +1635,7 @@ function openSettings() {
   void refreshImeGuard();
   $('#set-auto-delete').checked = !!c.autoDeleteScreenshots;
   $('#set-operations').checked = c.showOperations === true;
+  $('#set-track-story').checked = c.trackStoryQuests === true;
   $('#set-shot-reset').checked = c.resetAutoShot !== false;
   $('#set-health-position').value = c.healthPosition || 'radar';
   $('#set-keep-trail').checked = !!c.keepRaidTrail;
@@ -2049,6 +2053,7 @@ function applyPatchToViews(patch) {
     if (routeActive || state.leaderRoute) renderTaskRoute();
   }
   if (['rulerMode','rangeRings','rangeStep','rangeMax'].some(k => k in patch)) syncMapTools();
+  if ('trackStoryQuests' in patch) refreshStoryTracking();
   if ('showOperations' in patch) $('#quest-operations').hidden = patch.showOperations !== true;
   if ('extractPreferences' in patch) paintExtractPreferences(document, state.cfg);
   if ('showPveCoopExtracts' in patch) $('#set-pve-coop-extracts').checked = patch.showPveCoopExtracts === true;
@@ -2983,7 +2988,7 @@ async function applyMainState(s) {
   // F8 在主窗口执行。已打开的独立大地图也要更新进度，不能等下一次切档。
   const progressChanged = BIGMAP && hasConfig && currentSnapshot() && syncBigMapProgress(s.config?.quests, s.gameMode);
   // 两个窗口都能打开剧情步骤。一端勾选后，另一端只需同步剧情分组，避免回写旧进度。
-  if (s.config?.story?.byMode && story.byMode && currentSnapshot()) {
+  if (s.config?.story?.byMode && story.byMode && !story.saving && currentSnapshot()) {
     const incoming = JSON.stringify(s.config.story.byMode);
     if (incoming !== JSON.stringify(lastMainState?.config?.story?.byMode) &&
         incoming !== JSON.stringify(serializeStoryByMode(story.byMode))) {
@@ -3007,6 +3012,11 @@ async function applyMainState(s) {
   lastMainState = s;
   gameInputUI?.update(s.gameInputHealth, s);
   if (s.config) {
+    if (hasConfig && Object.hasOwn(s.config, 'trackStoryQuests') && s.config.trackStoryQuests !== state.cfg.trackStoryQuests) {
+      state.cfg.trackStoryQuests = s.config.trackStoryQuests;
+      $('#set-track-story').checked = s.config.trackStoryQuests === true;
+      refreshStoryTracking();
+    }
     if (Object.hasOwn(s.config, 'showOperations')) {
       state.cfg.showOperations = s.config.showOperations;
       $('#quest-operations').hidden = s.config.showOperations !== true;
@@ -3295,8 +3305,7 @@ async function applyMainState(s) {
   }
   // 1b) 资料库跳转过来的目标点：图装好了才聚焦（否则 focusWorld 拿不到投影）
   applyPendingFocus();
-  // 1c) 剧情步骤的落点：同上，图装好了才能 unproject
-  applyPendingStoryPin();
+
 
   // 2) 玩家位置（切图期间也能更新）
   if (isRoutePoint(s.position) && view.detail) {
@@ -3371,6 +3380,7 @@ async function applyMainState(s) {
   // 3) 楼层（默认"自动"：按玩家高度自己切；手动选过就一直是那个层，直到你说自动）
   if (s.floor && state.cfg.autoFloor !== false) view.setFloor(s.floor);
   applyPendingQuestTarget();
+  applyPendingStoryPin(); // 在楼层广播后选剧情目标层，避免刚聚焦又被旧楼层覆盖
   syncFloorPicker();
   renderFloorStatus();
 
@@ -3530,7 +3540,10 @@ async function loadMapDetail(entry, mapKey, switching = 0) {
     // 回调刷新，所以提示永远不出现。
     renderFloorPicker();
     // 换图就把上一张图的剧情图钉清掉：它存的是世界坐标，留在新图上会指到莫名其妙的地方
-    if (!previous) view.clearStoryPin();
+    if (!previous) {
+      view.clearStoryPin();
+      view.setTrackedStoryPins([]);
+    }
     // 换图后上一次手动选的层未必存在（海关的 3 层到灯塔就没有）—— 没有就回"自动"
     if (view.floor !== 'auto' && !(view.floors || []).some((l) => l.key === view.floor)) view.setFloor('auto');
     // 手动标注也按地图分开注入（换图不会串味）
@@ -5234,12 +5247,18 @@ function initQuests() {
     };
   }
   $('#quest-skip-all').addEventListener('click', () => {
+    for (const { sl, step } of trackedStoryStages()) {
+      if (stageMaps(step).some(m => m.mapId === currentMapId())) storyRaid().hidden.add(storyStageId(sl, step));
+    }
     skipRaidObjectives(quest.checked, quest.tasksById, quest.completedObjectives, quest.hiddenObjectives, quest.pausedObjectives);
     clearQuestLocation();
+    if (!quest.hiddenObjectives.size) return refreshStoryTracking();
     publishQuestPlan(); refreshQuests(); refreshQuestCardForMap(true);
   });
   $('#quest-restore').title = '恢复本局跳过的目标，暂停多局的目标请到「本局不参与」中恢复';
   $('#quest-restore').addEventListener('click', () => {
+    storyRaid().hidden.clear();
+    if (!quest.hiddenObjectives.size) return refreshStoryTracking();
     quest.hiddenObjectives.clear(); publishQuestPlan(); refreshQuests(); refreshQuestCardForMap(true);
   });
   const hideMet = $('#qcarry-hide-met');
@@ -5255,6 +5274,7 @@ function initQuests() {
     searchKeys.clear();
     foundKeys.clear();
     syncKeySearch();
+    storyRaid().carried.clear();
     quest.carried.clear();
     publishQuestPlan();
     renderQuestCarry();
@@ -8337,6 +8357,7 @@ const STORY_KIND = { goal: '完成目标', item: '物品收集', key: '钥匙需
 const story = {
   data: null,
   loading: null,
+  saving: 0, // 连续两次勾选时，第一次写入触发的广播不应覆盖仍在途的第二次。
   // 剧情进度**按模式分开存**（用户 2026-11-21：「剧情也是 PVE/PVP/PVPS 分开的吧？不是的话应该分开」）。
   // checked/choices 永远是"当前模式"那一份的**同一个引用**（切模式见 applyStoryProgress），
   // 所以下面所有增删都直接落在该模式的存档上，别整体重设这两个变量。
@@ -8385,16 +8406,104 @@ function storyStepDone(sl, s) {
   return s.kind === 'choice' ? Boolean(story.choices[storyChoiceKey(sl, s)]) : story.checked.has(storyKey(sl, s));
 }
 
-let storiesExpanded = false;
+// 剧情本局跳过和个人携带数量只保存在当前窗口，不进入 questPlan 的房间共享数组。
+function storyRaid() {
+  const scope = [story.progressMode, state.questEpoch, currentMapId()].join(':');
+  if (story.raid?.scope !== scope) story.raid = { scope, hidden: new Set(), carried: new Map() };
+  return story.raid;
+}
+
+function personalCarried() {
+  const local = storyRaid().carried;
+  if (!state.cfg.trackStoryQuests || !local.size) return quest.carried;
+  const combined = new Set(quest.carried);
+  for (const [key, count] of local) setCarriedCount(combined, key, count);
+  return combined;
+}
+
+function carrySourceName(id) {
+  if (!id.startsWith('story:')) return quest.tasksById.get(id)?.name;
+  const storyId = id.split(':')[1];
+  const name = story.data?.storylines.find(sl => sl.id === storyId)?.name;
+  return name ? '剧情 · ' + name : '剧情任务';
+}
+
+function trackedStoryStages() {
+  if (!state.cfg?.trackStoryQuests || !story.data) return [];
+  const { hidden } = storyRaid();
+  return currentStoryStages(story.data.storylines, storyVisibleSteps, storyStepDone)
+    .filter(({ sl, step }) => !hidden.has(storyStageId(sl, step)));
+}
+
+function syncStoryPins() {
+  const mapId = currentMapId();
+  const pins = [];
+  if (mapId && view.detail?.id === mapId && state.raidRole !== 'scav') {
+    for (const { sl, step } of trackedStoryStages()) {
+      const points = stageMaps(step).filter(p => p.mapId === mapId && !p.mapOnly);
+      if (!points.length) continue;
+      for (const point of storyWorldPoints(points, step.title)) {
+        pins.push({ ...point, storyId: sl.id, objId: step.objId });
+      }
+    }
+  }
+  view.setTrackedStoryPins(pins);
+}
+
+function refreshStoryTracking() {
+  if (!story.data || !quest.dump) return;
+  renderStoryQuests();
+  syncStoryPins();
+  renderQuestCarry();
+  if (lastMainState?.preflight) syncPreflight(lastMainState);
+}
+
+async function openStoryStage(storyId, objId) {
+  await storyOpen();
+  const sl = story.data?.storylines.find(s => s.id === storyId);
+  if (!sl) return;
+  openStory(sl.id);
+  const index = storyVisibleSteps(sl).findIndex(s => s.objId === objId);
+  $('#story-steps').querySelector('[data-pos="' + index + '"]')?.scrollIntoView({ block: 'center' });
+}
+
+function setStoryStep(sl, visibleSteps, pos, on) {
+  for (const index of [pos, ...storyCascadeTargets(visibleSteps.length, pos, on)]) {
+    const step = visibleSteps[index];
+    if (!step || step.kind === 'choice') continue;
+    const key = storyKey(sl, step);
+    if (on) story.checked.add(key); else story.checked.delete(key);
+  }
+}
+
+function storyBringHtml(step, steps) {
+  return storyGearMapIds(step).map(id => {
+    const gear = storyGearForStep(step, id, steps);
+    const name = stageMaps(step).find(m => m.mapId === id)?.mapName || mapNameOf(id);
+    return questBringHtml(gear, name + (gear.keys.length || gear.items.length ? ' · 进图要带' : ' · 提示'));
+  }).join('');
+}
+
+function wireStoryActions(box) {
+  for (const b of box.querySelectorAll('.story-jump')) {
+    b.onclick = () => jumpToStoryMap(JSON.parse(b.dataset.jump));
+  }
+  for (const b of box.querySelectorAll('[data-quest-item]')) {
+    b.onclick = () => openQuestCatalogItem(b.dataset.questItem);
+  }
+}
+
+let storiesExpanded = true;
 function renderStoryQuests() {
   const list = $('#quest-list');
   if (!story.data || !quest.dump || !list) return;
   const previous = list.querySelector('#quest-stories');
   const search = quest.ui.query.trim();
-  const rows = storyQuestRows(story.data.storylines, storyVisibleSteps, storyStepDone,
-    quest.ui, currentMapId(), $('#quest-search-all').checked && !!search, quest.requirementTier);
+  const tracking = state.cfg.trackStoryQuests === true;
+  const rows = tracking || search ? storyQuestRows(story.data.storylines, storyVisibleSteps, storyStepDone,
+    quest.ui, currentMapId(), $('#quest-search-all').checked && !!search, quest.requirementTier, storyRaid().hidden) : [];
   const empty = list.querySelector(':scope > .quest-empty');
-  if (empty) empty.hidden = !!rows.length && !!search;
+  if (empty) empty.hidden = !!rows.length;
   if (!rows.length) { previous?.remove(); return; }
   const group = document.createElement('details');
   group.id = 'quest-stories';
@@ -8404,22 +8513,41 @@ function renderStoryQuests() {
   head.textContent = '剧情任务（' + rows.length + '）';
   group.append(head);
   group.ontoggle = () => { if (group.isConnected && !search) storiesExpanded = group.open; };
-  for (const { sl, steps, step, index, done } of rows) {
-    const row = document.createElement('button');
+  for (const { sl, steps, step, index, done, current, skipped } of rows) {
+    const row = document.createElement('div');
     row.className = 'quest-story-row';
     row.dataset.storyId = sl.id;
-    const maps = [...new Set((step.maps || []).map(m => m.mapName).filter(Boolean))].join(' / ');
+    row.dataset.objId = step.objId;
     const items = (step.items || []).map(i => i.name + (i.count ? ' × ' + i.count : '')).join('、');
-    row.innerHTML = '<span class="quest-row-name">' + escapeHtml(sl.name) + '</span><b>' + done + ' / ' + steps.length + '</b>' +
-      '<span>' + escapeHtml([maps, (index + 1) + '. ' + step.title].filter(Boolean).join(' · ')) + '</span>' +
-      (items ? '<span class="story-required">剧情所需 · ' + escapeHtml(items) + '</span>' : '');
-    row.onclick = async () => {
-      await storyOpen();
-      openStory(sl.id);
-      $('#story-steps').querySelector('[data-pos="' + index + '"]')?.scrollIntoView({ block: 'center' });
+    const canCheck = current && tracking && !skipped && step.kind !== 'choice';
+    const action = step.kind === 'choice' ? '选择路线' : '查看攻略';
+    const status = skipped ? '本局已跳过 · ' : current ? '' : storyStepDone(sl, step) ? '已完成 · ' : '后续阶段 · ';
+    row.innerHTML = '<span class="quest-row-name">' +
+      (canCheck ? '<input type="checkbox" title="完成当前剧情阶段" aria-label="完成当前剧情阶段">' : '') +
+      escapeHtml(sl.name) + '</span><b>' + done + ' / ' + steps.length + '</b>' +
+      '<span>' + status + (index + 1) + '. ' + escapeHtml(step.title) + '</span>' +
+      (items ? '<span>相关物品 · ' + escapeHtml(items) + '</span>' : '') +
+      storyBringHtml(step, steps) +
+      '<div class="story-actions">' + storyJumps(step) + '<button type="button" class="story-details">' + action + '</button></div>';
+    row.querySelector('.story-details').onclick = () => openStoryStage(sl.id, step.objId);
+    if (tracking && current && stageMaps(step).some(m => m.mapId === currentMapId())) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = skipped ? '恢复跟踪' : '本局跳过';
+      button.onclick = () => {
+        const key = storyStageId(sl, step);
+        if (skipped) storyRaid().hidden.delete(key); else storyRaid().hidden.add(key);
+        refreshStoryTracking();
+      };
+      row.querySelector('.story-actions').append(button);
+    }
+    if (canCheck) row.querySelector('input').onchange = () => {
+      setStoryStep(sl, steps, index, true);
+      saveStoryCfg();
     };
     group.append(row);
   }
+  wireStoryActions(group);
   if (previous) previous.replaceWith(group);
   else list.prepend(group);
 }
@@ -8441,52 +8569,31 @@ function loadStorylines() {
   if (story.loading) return story.loading;
   story.loading = (async () => {
     try {
-      const res = await fetch('app://data/storylines.json');
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      story.data = await res.json();
-      // 上游标记点是 SVG 像素，个别点和实际游戏坐标偏差很大（用户报的 Paradigm 航运文件
-      // 偏了约 55m）。人工修正放独立文件，重新抓 storylines.json 不会把它覆盖。
-      try {
-        const fixRes = await fetch('app://data/story-point-fixes.json');
-        if (fixRes.ok) {
-          const fixes = await fixRes.json();
-          const off = fixes && fixes._offset;
-          if (off && Number.isFinite(Number(off.x)) && Number.isFinite(Number(off.z))) {
-            story.worldOffset = { x: Number(off.x), z: Number(off.z) };
-          }
-          for (const sl of story.data.storylines || []) {
-            for (const st of sl.steps || []) {
-              const byMarker = fixes && fixes[st.objId];
-              if (!byMarker) continue;
-              for (const m of st.maps || []) {
-                const f = byMarker[m.markerId];
-                if (f) Object.assign(m, f);
-              }
-            }
-          }
-        }
-      } catch { /* 修正文件缺失不影响剧情主数据 */ }
-      // 路线分支：独立文件，避免覆盖上游抓的 storylines.json；缺失就退回默认页。
-      try {
-        const brRes = await fetch('app://data/storylines-branches.json');
-        if (brRes.ok) {
-          const br = await brRes.json();
-          for (const sl of story.data.storylines || []) {
-            if (br && br.variants && Array.isArray(br.variants[sl.id])) sl.variants = br.variants[sl.id];
-          }
-        }
-      } catch { /* 分支文件缺失不影响默认剧情 */ }
+      const read = async request => {
+        const res = await request;
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      };
+      // 快照单独更新，缺少修正表或变体时仍能浏览原始主线。
+      const [data, branches, fixes] = await Promise.all([
+        read(fetch('app://data/storylines.json')), read(fetch('app://data/storylines-branches.json')).catch(() => null),
+        read(fetch('app://data/story-point-fixes.json')).catch(() => null),
+      ]);
+      const off = fixes && fixes._offset;
+      if (off && Number.isFinite(Number(off.x)) && Number.isFinite(Number(off.z))) {
+        story.worldOffset = { x: Number(off.x), z: Number(off.z) };
+      }
+      story.data = prepareStorylines(data, branches, fixes);
       // 数据齐了才能建 objId -> 步骤 的索引（日志同步靠它）
       buildStoryIndex();
-      applyStoryLogProgress(state.questLogProgress);
-      renderStoryQuests();
+      if (!applyStoryLogProgress(state.questLogProgress)) refreshStoryTracking();
     } catch (e) {
       console.warn('剧情数据缺失', e);
       story.data = null;
       story.index = null;
     }
     return story.data;
-  })();
+  })().finally(() => { story.loading = null; });
   return story.loading;
 }
 
@@ -8528,8 +8635,8 @@ function applyStoryProgress(mode) {
   return m;
 }
 
-function refreshStoryProgressView() {
-  renderStoryQuests();
+function refreshStoryProgressView(updated = false) {
+  if (!updated) refreshStoryTracking();
   if (!story.data || !$('#story-dialog')?.open) return;
   const active = story.data.storylines.find(line => line.id === story.current);
   if (active) renderStorySteps(active);
@@ -8557,7 +8664,7 @@ function applyStoryLogProgress(snapshot) {
   }
   if (changed) {
     saveStoryCfg();
-    refreshStoryProgressView();
+    refreshStoryProgressView(true);
   }
   return changed;
 }
@@ -8581,8 +8688,11 @@ function serializeStoryByMode(byMode) {
 function buildStoryIndex() {
   const index = new Map();
   for (const sl of (story.data && story.data.storylines) || []) {
-    for (const step of sl.steps || []) {
+    const seen = new Set();
+    for (const step of [sl, ...(sl.variants || [])].flatMap(v => v.steps || [])) {
       const id = String(step.objId || '');
+      if (seen.has(id)) continue;
+      seen.add(id);
       if (!/^[0-9a-f]{24}$/i.test(id)) continue;
       if (!index.has(id)) index.set(id, []);
       index.get(id).push({ story: sl, step, key: storyKey(sl, step) });
@@ -8593,7 +8703,8 @@ function buildStoryIndex() {
 }
 
 function saveStoryCfg(immediate = false) {
-  if (story.data) renderStoryQuests();
+  if (story.data) refreshStoryTracking();
+  story.saving++;
   const persist = () => api.setConfig({
     prestigeEpochs,
     story: {
@@ -8602,7 +8713,7 @@ function saveStoryCfg(immediate = false) {
       checked: [...story.checked],
       choices: { ...story.choices },
     },
-  });
+  }).finally(() => { story.saving--; });
   if (immediate) return persist();
   // 窗口关闭会取消渲染层定时器。进度立即交给主进程合并落盘。
   persist().catch(() => {});
@@ -8678,6 +8789,23 @@ function renderStoryList() {
   }
 }
 
+function storyJumps(s) {
+  const maps = stageMaps(s);
+  const mapGroups = storyPointGroups(maps);
+  return mapGroups.map(([mapId, group]) => {
+    const points = group.filter(m => !m.mapOnly).map(m => ({
+      x: m.x, y: m.y, w: m.w, h: m.h, floor: m.floor, wikiFloorLayer: m.wikiFloorLayer,
+      worldX: m.worldX, worldY: m.worldY, worldZ: m.worldZ,
+    }));
+    const payload = { mapId, name: group[0].mapName, title: s.title, points };
+    const place = (points.length ? '定位 · ' : '查看地图 · ') + (group[0].mapName || mapNameOf(mapId));
+    const label = points.length > 1 ? `${place}（${points.length} 处）` : place;
+    const floors = [...new Set(points.map(m => m.floor).filter(Boolean))].join('、');
+    const tip = points.length ? [place, floors].filter(Boolean).join(' · ') : '仅确认了地图，暂无精确点位';
+    return `<button type="button" class="story-jump" data-jump='${storyAttrJson(payload)}' title="${escapeHtml(tip)}">${escapeHtml(label)}</button>`;
+  }).join('');
+}
+
 function renderStorySteps(sl) {
   const box = $('#story-steps');
   const prog = $('#story-detail-progress');
@@ -8687,7 +8815,7 @@ function renderStorySteps(sl) {
 
   const visibleSteps = storyVisibleSteps(sl);
   box.innerHTML = visibleSteps.map((s, visibleIndex) => {
-    const on = story.checked.has(storyKey(sl, s));
+    const on = storyStepDone(sl, s);
     const badge = STORY_KIND[s.kind] || '';
     const items = (s.items || []).length
       ? `<div class="story-items">${s.items.map((i) => `<button type="button" class="story-item" data-item="${escapeHtml(i.id || '')}" title="查看资料库">${escapeHtml(i.name)}${i.count ? ` × ${escapeHtml(String(i.count))}` : ''}</button>`).join('')}</div>`
@@ -8704,32 +8832,15 @@ function renderStorySteps(sl) {
     const guide = s.guideHtml
       ? `<div class="story-guide rich">${s.guideHtml.replace(/<img src="([^"]+)"/g, (m, p) => `<img src="${storyAsset(p)}" alt="" loading="lazy" data-shot="${escapeHtml(p)}"`)}</div>`
       : (s.guide ? `<div class="story-guide">${escapeHtml(s.guide)}</div>` : '');
-    // 地图按钮：坐标是上游标记点的像素坐标 + 图幅像素，除一下就是归一化坐标 ——
-    // 渲染层再 unproject 成世界坐标，就能精确落到我们的底图上（实测误差 ~1.4% 图宽）。
-    const maps = (s.maps && s.maps.length) ? s.maps : (s.map ? [s.map] : []);
-    // 同一步骤可能有多个刷新点（同一件物品刷在好几处，最多 7 个），也可能跨好几张图。
-    // 用户 2026-11-20："直接显示全部的刷新点，而不是一个点一个定位" ——
-    // 所以**按地图分组**：一张图一个按钮，点一次把这图上的点全画出来。
-    const mapGroups = storyPointGroups(maps);
-    const jump = mapGroups.map(([mapId, group], gi) => {
-      const points = group.map((m) => ({
-        x: m.x, y: m.y, w: m.w, h: m.h, floor: m.floor,
-        worldX: m.worldX, worldY: m.worldY, worldZ: m.worldZ,
-      }));
-      const payload = { mapId, name: group[0].mapName, title: s.title, points };
-      const place = mapGroups.length > 1 ? `在地图上找 ${gi + 1}` : '在地图上找';
-      const label = points.length > 1 ? `${place}（${points.length} 处）` : place;
-      const floors = [...new Set(group.map((m) => m.floor).filter(Boolean))].join('、');
-      const tip = `${group[0].mapName || ''}${floors ? ` · ${floors}` : ''}${points.length > 1 ? ` · 共 ${points.length} 处` : ''}`;
-      return `<button type="button" class="story-jump" data-jump='${storyAttrJson(payload)}' title="${escapeHtml(tip || '在地图上找')}">${label}</button>`;
-    }).join('');
+    const jump = storyJumps(s);
     return `<div class="story-step${on ? ' done' : ''}${s.kind === 'choice' ? ' choice' : ''}" data-pos="${visibleIndex}" data-shots='${storyAttrJson(shots)}'>
-      <label class="story-check" title="勾选=已完成">
-        <input type="checkbox" data-obj="${escapeHtml(storyKey(sl, s))}"${on ? ' checked' : ''}>
+      <label class="story-check" title="${s.kind === 'choice' ? '请用路线选项确认' : '勾选=已完成'}">
+        <input type="checkbox" data-obj="${escapeHtml(storyKey(sl, s))}"${s.kind === 'choice' ? ' disabled' : ''}${on ? ' checked' : ''}>
         <span>${visibleIndex + 1}</span>
       </label>
       <div class="story-body">
         <div class="story-step-title">${escapeHtml(s.title)}${badge ? `<span class="story-kind">${badge}</span>` : ''}${jump}</div>
+        ${storyBringHtml(s, visibleSteps)}
         ${guide}
         ${items}${opts}
       </div>
@@ -8737,27 +8848,14 @@ function renderStorySteps(sl) {
   }).join('');
 
   for (const item of box.querySelectorAll('.story-item')) {
-    item.onclick = () => api.openLibrary({ tab: 'items', id: item.dataset.item, q: item.textContent.split(' × ')[0] });
+    item.onclick = () => item.dataset.item ? openQuestCatalogItem(item.dataset.item)
+      : api.openLibrary({ tab: 'items', q: item.textContent.split(' × ')[0] });
   }
 
   /**
-   * 勾选/取消勾选后的**级联**（用户 2026-11-20）：
-   *   「序号高的点击了完成，那么前面的也要自动完成；前面的取消完成，那么后面的也要取消」。
-   * 举例：塔科夫之旅的「使用对讲机联系港口守军」(18) 勾上，
-   *       「想办法与港口终点站的守军联系」(17)、「找到港口终点站的入口」(16) 一起勾上；
-   *       反过来取消 17，18 也跟着取消。
-   *
-   * 顺序按**界面上看到的顺序**（visibleSteps，含分支变体），不是原始 index ——
-   * 分支会把某些步骤藏起来，拿 index 比大小会跳过用户眼前那几行。
-   * 路线选择步骤的完成态由选项决定（见 storyProgress），这里照样跟着勾/取消，
-   * 只是进度分子仍按选项算 —— 和用户手点那个勾选框的既有行为一致。
+   * 勾选时补前置，取消时清后续。只处理当前路线的普通步骤，抉择仍由选项决定。
    */
-  const applyCascade = (pos, on) => {
-    for (const i of storyCascadeTargets(visibleSteps.length, pos, on)) {
-      const k = storyKey(sl, visibleSteps[i]);
-      if (on) story.checked.add(k); else story.checked.delete(k);
-    }
-  };
+  const applyCascade = (pos, on) => setStoryStep(sl, visibleSteps, pos, on);
 
   /** 把 story.checked 的结果刷回每一行（级联会一次改好几行，别只改被点的那一行） */
   const repaintSteps = () => {
@@ -8765,7 +8863,7 @@ function renderStorySteps(sl) {
       const pos = Number(row.getAttribute('data-pos'));
       const step = visibleSteps[pos];
       if (!step) continue;
-      const isOn = story.checked.has(storyKey(sl, step));
+      const isOn = storyStepDone(sl, step);
       const input = row.querySelector('input[data-obj]');
       if (input) input.checked = isOn;
       row.classList.toggle('done', isOn);
@@ -8776,9 +8874,7 @@ function renderStorySteps(sl) {
 
   for (const cb of box.querySelectorAll('input[data-obj]')) {
     cb.addEventListener('change', () => {
-      const key = cb.getAttribute('data-obj');
       const pos = Number(cb.closest('.story-step')?.getAttribute('data-pos'));
-      if (cb.checked) story.checked.add(key); else story.checked.delete(key);
       applyCascade(pos, cb.checked);
       repaintSteps();
       saveStoryCfg();
@@ -8803,13 +8899,7 @@ function renderStorySteps(sl) {
       renderStorySteps(sl);
     });
   }
-  for (const b of box.querySelectorAll('.story-jump')) {
-    b.addEventListener('click', () => {
-      let ds = null;
-      try { ds = JSON.parse(b.getAttribute('data-jump') || 'null'); } catch { ds = null; }
-      if (ds) jumpToStoryMap(ds);
-    });
-  }
+  wireStoryActions(box);
   // 攻略截图：点一下放大（图都在本机 data/ 下，离线也能看）
   for (const img of box.querySelectorAll('.story-guide img')) {
     img.addEventListener('click', () => {
@@ -8894,73 +8984,49 @@ function storyClose() {
 /**
  * 跳到剧情步骤对应的地图**并精确落点**。
  *
- * 坐标怎么来的：上游 eftarkov 的标记点给了 `data-marker-x/y` 和 `data-map-width/height`，
- * x/w、y/h 就是归一化坐标（0~1）。这不是猜的 —— 拿两边 36 个相同任务的点位比过，
- * 归一化空间基本重合（平均偏差 1.4% 图宽，最大偏差来自两边取点方式不同）。
- * 所以流程是：归一化 -> 我们的地图像素 -> unproject 成世界坐标 -> focusWorld + 图钉。
- *
- * 切图是异步的（主进程广播 -> 渲染层 loadMapDetail），所以先把落点存进
- * pendingStoryPin，等 state.detail 换成目标图后再应用；同图跳转则立刻应用。
+ * 新快照优先采用标定后的世界坐标。仅在找不到修正的旧快照中退回图幅比例换算。
+ * 切图是异步的，等底图、投影和楼层都就绪后再聚焦。
  */
 let pendingStoryPin = null;
 
 function jumpToStoryMap(ds) {
-  if (!ds || !ds.mapId) return;
-  // 一个按钮可能带好几个点（同一件物品的多个刷新点）—— 全部收集起来一次画完
-  const raw = Array.isArray(ds.points) && ds.points.length ? ds.points : [ds];
-  const points = [];
-  for (const p of raw) {
-    const w = Number(p.w);
-    const h = Number(p.h);
-    const x = Number(p.x);
-    const y = Number(p.y);
-    const hasWorld = Number.isFinite(Number(p.worldX)) && Number.isFinite(Number(p.worldZ));
-    const ok = Number.isFinite(x) && Number.isFinite(y) && w > 0 && h > 0;
-    if (!hasWorld && !ok) continue;
-    points.push({
-      u: ok ? x / w : null,
-      v: ok ? y / h : null,
-      floor: p.floor || null,
-      worldX: p.worldX, worldY: p.worldY, worldZ: p.worldZ,
-    });
-  }
+  if (!ds?.mapId) return;
+  const points = Array.isArray(ds.points) ? ds.points : [ds];
   storyClose();
+  view.clearStoryPin();
   pendingStoryPin = points.length ? { mapId: ds.mapId, label: ds.title || '', points } : null;
   api.selectMap({ id: ds.mapId });
-  // 同一张图不会重新加载 -> 直接应用；跨图则由 applyPendingStoryPin 在图装好后接手
   applyPendingStoryPin();
-  if (!points.length) storyToast('这条步骤没有精确点位，已切到地图');
+  if (!points.length) storyToast('此阶段只确认了地图，暂无精确点位');
 }
 
-/** 图装好了才落点（否则拿不到投影/像素范围，会算出一个荒唐的坐标） */
-function applyPendingStoryPin() {
-  if (!pendingStoryPin) return;
-  const pin = pendingStoryPin;
-  if (!state.detail || state.detail.id !== pin.mapId) return;
+function storyWorldPoints(points, label) {
   const pb = view.px;
-  if (!pb || !(pb.width > 0) || !(pb.height > 0)) {
-    // 窗口刚还原 / 图还在解码：下一帧再试，别把落点丢了
-    pin.tries = (pin.tries || 0) + 1;
-    if (pin.tries <= 20) requestAnimationFrame(applyPendingStoryPin);
-    else pendingStoryPin = null;
-    return;
-  }
-  const proj = makeProjection(state.detail);
   const out = [];
-  for (const p of pin.points || []) {
-    // 人工修正过 / 已换算过的世界坐标直接用，别再走 SVG 像素反投影（上游标记点本身偏了）
-    if (Number.isFinite(Number(p.worldX)) && Number.isFinite(Number(p.worldZ))) {
-      out.push({ x: Number(p.worldX), z: Number(p.worldZ), label: pin.label });
-      continue;
+  for (const p of points) {
+    const meta = { label, wikiFloorLayer: p.wikiFloorLayer, y: p.worldY };
+    if (p.worldX != null && p.worldZ != null &&
+        Number.isFinite(Number(p.worldX)) && Number.isFinite(Number(p.worldZ))) {
+      out.push({ ...meta, x: Number(p.worldX), z: Number(p.worldZ) });
+    } else if (pb && p.w > 0 && p.h > 0 && Number.isFinite(p.x) && Number.isFinite(p.y)) {
+      const proj = makeProjection(state.detail);
+      const world = proj.unproject(pb.minX + p.x / p.w * pb.width, pb.minY + p.y / p.h * pb.height);
+      if (Number.isFinite(world.x) && Number.isFinite(world.z)) {
+        out.push({ ...meta, x: world.x + story.worldOffset.x, z: world.z + story.worldOffset.z });
+      }
     }
-    if (!Number.isFinite(p.u) || !Number.isFinite(p.v)) continue;
-    const world = proj.unproject(pb.minX + p.u * pb.width, pb.minY + p.v * pb.height);
-    if (!Number.isFinite(world.x) || !Number.isFinite(world.z)) continue;
-    // 没换算过的点仍按老规矩加全局偏移（story-point-fixes 的 _offset，现在通常是 0）
-    out.push({ x: world.x + story.worldOffset.x, z: world.z + story.worldOffset.z, label: pin.label });
   }
+  return out;
+}
+
+function applyPendingStoryPin() {
+  const pin = pendingStoryPin;
+  if (!pin || !mapLoaded(pin.mapId)) return;
   pendingStoryPin = null;
-  if (!out.length) return;
+  const out = storyWorldPoints(pin.points, pin.label);
+  if (!out.length) { storyToast('此阶段暂无可定位坐标'); return; }
+  const floor = view.markerFloorSelection(out[0]);
+  if (floor && view.floors.length > 1) pickFloor(floor);
   view.setStoryPin(out);
   // 多个点时聚焦到它们的中心，并按包围盒放大视野 —— 否则几个点全在屏幕外
   const cx = out.reduce((s, p) => s + p.x, 0) / out.length;
@@ -8971,8 +9037,9 @@ function applyPendingStoryPin() {
     span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) * 1.8 + 60;
   }
   focusWorld(cx, cz, span || undefined);
+  const levels = new Set(out.map(p => view.questFloorSelection(p)).filter(Boolean));
   storyToast(out.length > 1
-    ? `已在地图上标出 ${out.length} 处：${pin.label}`
+    ? `已标出 ${out.length} 处${levels.size > 1 ? '，分布在 ' + levels.size + ' 层，可切换楼层查看' : ''} · ${pin.label}`
     : `已在地图上标出：${pin.label}`);
 }
 
@@ -10027,6 +10094,7 @@ const QUEST_TASK_COLORS = [
 ];
 
 function syncQuestLayer() {
+  syncStoryPins();
   scheduleDollTracking();
   const mapId = currentMapId();
   const sharedNumbers = roomQuestNumbers(state.room, quest.tasksById, mapId);
@@ -11542,7 +11610,7 @@ function questCarryForTask(task, mapId, hiddenObjectives = questSuppressedObject
   });
 }
 
-function questBringHtml(bring) {
+function questBringHtml(bring, title = '进图要带') {
   if (!bring || bring.empty) return '';
   const rows = [];
   function row(kind, tag, id, name, amount = '') {
@@ -11550,14 +11618,15 @@ function questBringHtml(bring) {
       <span class="qb-name">${questItemLink(id, name)}${amount}</span></div>`);
   }
   for (const group of bring.keys) {
-    group.ids.forEach((id, i) => row('keys', i ? '或' : '钥匙', id, questItemName(id)));
+    group.ids.forEach((id, i) => row('keys', i ? '或' : '钥匙', id, group.names?.[i] || questItemName(id)));
   }
   for (const it of bring.items) {
     const split = bring.mapId && it.count !== it.total;
     const amount = split ? `本图 ×${it.count} · 全任务 ×${it.total}` : `×${it.total}`;
     row('items', '物品', it.id, it.name, ` <b>${amount}</b>`);
   }
-  return `<div class="quest-bring"><div class="qb-title">进图要带</div>${rows.join('')}</div>`;
+  for (const note of bring.notes || []) rows.push('<div class="qb-note">' + escapeHtml(note) + '</div>');
+  return '<div class="quest-bring"><div class="qb-title">' + escapeHtml(title) + '</div>' + rows.join('') + '</div>';
 }
 
 // 同一次展开可能同时生成侧栏、攻略和底栏。按物品 ID 合并查询，避免每行一次 IPC。
@@ -11639,6 +11708,10 @@ function questBringBox(bring) {
  * 所以每次 refreshQuests 都要重算——勾选、取消勾选、切图、改筛选都走同一条路。
  */
 function jumpCarryTask(id) {
+  if (id?.startsWith('story:')) {
+    const [, storyId, objId] = id.split(':');
+    return openStoryStage(storyId, objId);
+  }
   if (quest.ui.carryOnly && !$('#qcarry-only').hidden) $('#qcarry-only').click();
   focusQuest(id, { fromLine: true });
 }
@@ -11696,17 +11769,18 @@ function syncPreflight(s) {
   const updating = shownPreflight === request.id;
   if (updating && !dialog.open) return;
   // 匹配时队友的计划可能晚到。只在清单变化时重算，并保留尚未确认的勾选。
-  const signature = JSON.stringify([request.id, state.roomQuestsSig, state.roomMembersSig, state.cfg.privateQuests,
-    state.cfg.room?.shareQuests, [...questLine.done], [...quest.checked], [...quest.carried],
+  const localGear = storyCarryForMap(trackedStoryStages(), request.mapId);
+  const signature = JSON.stringify([request.id, localGear, state.roomQuestsSig, state.roomMembersSig, state.cfg.privateQuests,
+    state.cfg.room?.shareQuests, [...questLine.done], [...quest.checked], [...personalCarried()],
     [...quest.hiddenObjectives], [...(quest.pausedObjectives || [])], [...quest.completedObjectives], quest.pickCarry.selection(), [...searchKeys]]);
   if (signature === preflightSignature) return;
   preflightSignature = signature;
-  const bring = mapBringList(quest.dump.tasks, request.mapId, { checked: quest.checked, doneIds: questLine.done,
+  const bring = mapBringList(quest.dump.tasks, request.mapId, { localGear, checked: quest.checked, doneIds: questLine.done,
     hiddenObjectives: questSuppressedObjectives(), itemName: questItemName, includeObjectives: true });
   const missing = [], local = [], shared = [];
   const room = carryRoom();
-  const carried = selectedCarry(room, request.mapId, questMembers(), quest.carried);
-  const shortage = (item, key) => carryShortage(item, key, quest.carried, currentCarryHelp(request.mapId));
+  const carried = selectedCarry(room, request.mapId, questMembers(), personalCarried());
+  const shortage = (item, key) => carryShortage(item, key, personalCarried(), currentCarryHelp(request.mapId));
   for (const item of [...bring.keys, ...bring.items]) {
     const key = item.ids ? 'k:' + [...item.ids].sort().join('|') : 'i:' + item.id;
     if (searchKeys.has(key) || (item.keyPickup && !declinedPickups.has(key)) || !shortage(item, key).left) continue;
@@ -11754,12 +11828,13 @@ function syncPreflight(s) {
         if (!pending.left) return;
         if (!input.checked) {
           for (const id of pending.objectiveIds) quest.hiddenObjectives.add(id);
+          for (const id of pending.taskIds) if (id.startsWith('story:')) storyRaid().hidden.add(id);
         }
         if (search && input.checked && search.checked) searchKeys.add(key);
         else if (search || !input.checked) searchKeys.delete(key);
       });
       const { left, taskIds } = shortage(item, key);
-      const names = taskIds.map(id => quest.tasksById.get(id)?.name).filter(Boolean);
+      const names = taskIds.map(carrySourceName).filter(Boolean);
       const need = left < (item.count || 1) ? `还缺 ×${left} / 共需 ${item.count}` : `×${left}`;
       label.append(`${item.names?.join(' 或 ') || item.name} ${need}（${(names.length ? names : item.tasks).map(name => `《${name}》`).join('、')}）` +
         (peers?.length ? `（${peers.map(p => peerNameOf(p.id)).join('、')}）` : ''));
@@ -11807,6 +11882,7 @@ function syncPreflight(s) {
       }
       quest.carried = next;
       for (const apply of actions) apply();
+      if (storyRaid().hidden.size) refreshStoryTracking();
       syncKeySearch();
       publishQuestPlan();
       refreshQuests();
@@ -11829,12 +11905,14 @@ function currentCarryHelp(mapId) {
     !state.cfg.privateQuests && state.cfg.room?.shareQuests !== false, peerNameOf);
 }
 
-function updateCarried(key, count) {
+function updateCarried(key, count, limit = Infinity) {
   if (count && quest.carried.size >= 96 && !carriedCount(quest.carried, key)) {
     showQuestNotice('已达到本局携带记录上限，请先取消部分记录');
     return;
   }
-  setCarriedCount(quest.carried, key, count);
+  if (count > limit) storyRaid().carried.set(key, count);
+  else storyRaid().carried.delete(key);
+  setCarriedCount(quest.carried, key, Math.min(count, limit));
   if (count && searchKeys.delete(key)) {
     foundKeys.add(key);
     syncKeySearch();
@@ -11869,12 +11947,13 @@ function carryControl(data, key, mapId, carriedBy, memberId = 'self', required =
   const check = document.createElement('input');
   check.type = 'checkbox';
   const own = memberId === 'self';
+  const setQuantity = n => updateCarried(key, n, storyCarryLimit(data));
   const quantity = carriedCount(carriedBy.get(memberId), key, required);
   check.checked = quantity >= required;
   check.indeterminate = quantity > 0 && quantity < required;
   check.disabled = !own;
   check.setAttribute('aria-label', `${own ? '我' : peerNameOf(memberId.slice(5))}已带 ${data.names.join(' 或 ')}`);
-  check.addEventListener('change', () => updateCarried(key, check.checked ? required : 0));
+  check.addEventListener('change', () => setQuantity(check.checked ? required : 0));
   const searching = searchKeys.has(key);
   label.append(check, own ? searching ? '已找到钥匙' : '我已带齐' : '队友已带齐');
   if (own && required > 1) {
@@ -11885,7 +11964,7 @@ function carryControl(data, key, mapId, carriedBy, memberId = 'self', required =
     number.value = String(quantity);
     number.title = '实际已带数量';
     number.setAttribute('aria-label', number.title);
-    number.onchange = () => updateCarried(key, Math.max(0, Math.min(required, Math.trunc(number.valueAsNumber || 0))));
+    number.onchange = () => setQuantity(Math.max(0, Math.min(required, Math.trunc(number.valueAsNumber || 0))));
     const amount = document.createElement('label');
     amount.append('已带数量 ', number);
     row.append(amount);
@@ -11942,6 +12021,7 @@ function carryControl(data, key, mapId, carriedBy, memberId = 'self', required =
           declinedPickups.delete(key);
           searchKeys.add(key);
           foundKeys.delete(key);
+          storyRaid().carried.delete(key);
           quest.carried.delete(key);
         } else {
           if (data.keyPickup) declinedPickups.add(key);
@@ -11979,7 +12059,7 @@ function carryControl(data, key, mapId, carriedBy, memberId = 'self', required =
   });
   return carryTile(row, { ...data, required, stock }, {
     stash: id => api.openStash({ id }),
-    toast: storyToast, toggle: own ? () => updateCarried(key, quantity >= required ? 0 : required) : null,
+    toast: storyToast, toggle: own ? () => setQuantity(quantity >= required ? 0 : required) : null,
     skip: own && data.objectiveIds?.length ? () => {
       const ids = [...new Set(data.objectiveIds)];
       const tasks = data.taskIds.map(id => quest.tasksById.get(id)).filter(t => t && quest.checked.has(t.id));
@@ -11989,7 +12069,7 @@ function carryControl(data, key, mapId, carriedBy, memberId = 'self', required =
     } : null,
     hint: carryHint, item: id => api.openLibrary({ tab: 'items', id }), task: jumpCarryTask,
     taskStyle: id => ({ color: quest.taskColors?.get(id), number: quest.taskNumbers?.get(id) }),
-    taskName: id => carryTaskLabel(quest.tasksById.get(id)?.name || id, id, data.taskCounts),
+    taskName: id => carryTaskLabel(carrySourceName(id) || id, id, data.taskCounts),
   });
 }
 
@@ -12031,16 +12111,19 @@ function renderQuestCarry() {
   }
 
   const mapId = currentMapId();
-  $('#quest-restore').hidden = !quest.hiddenObjectives.size;
-  $('#quest-skip-all').hidden = ![...quest.checked].some(id => quest.tasksById.get(id)?.objectives?.some(
+  $('#quest-restore').hidden = !quest.hiddenObjectives.size && !(state.cfg.trackStoryQuests && storyRaid().hidden.size);
+  const stages = trackedStoryStages();
+  $('#quest-skip-all').hidden = !stages.some(({ step }) => stageMaps(step).some(m => m.mapId === mapId)) && ![...quest.checked].some(id => quest.tasksById.get(id)?.objectives?.some(
     o => o.id && !quest.completedObjectives.has(o.id) && !quest.hiddenObjectives.has(o.id) && !quest.pausedObjectives.has(o.id)));
   const members = questMembers();
   const team = members.length > 1;
   const visible = quest.pickCarry(members);
   const scoped = visible.length < members.length;
+  const self = visible.find(member => member.id === 'self');
+  if (self) self.options.localGear = storyCarryForMap(stages, mapId);
   const bring = memberCarryForMap(mapId ? quest.dump?.tasks || [] : [], mapId, visible, { itemName: questItemName, includeObjectives: true });
   const helpContext = currentCarryHelp(mapId);
-  const carriedBy = selectedCarry(state.room, mapId, visible, quest.carried);
+  const carriedBy = selectedCarry(state.room, mapId, visible, personalCarried());
   quest.keyRoutes = [];
   const activeKeys = new Set();
   let changedSearch = false;
@@ -12064,7 +12147,7 @@ function renderQuestCarry() {
   for (const key of searchKeys) if (!activeKeys.has(key)) { searchKeys.delete(key); changedSearch = true; }
   for (const key of foundKeys) if (!activeKeys.has(key)) foundKeys.delete(key);
   if (changedSearch) syncKeySearch();
-  $('#qcarry-reset').hidden = !quest.carried.size && !searchKeys.size && !declinedPickups.size;
+  $('#qcarry-reset').hidden = !personalCarried().size && !searchKeys.size && !declinedPickups.size;
   const signature = JSON.stringify([mapId,state.room?.leaderId,quest.keyRoutes,[...carriedBy].map(([id,set])=>
     [id,[...set].filter(k=>k.startsWith('k:')).sort()])]);
   if (signature !== routeCarrySignature) {
@@ -12116,7 +12199,7 @@ function renderQuestCarry() {
       if (who.length > 1) sharedKey = true;
       const key = 'k:' + [...k.ids].sort().join('|');
       const mine = ownKeys.find(item => 'k:' + [...item.ids].sort().join('|') === key);
-      return carryControl({ ...k, objectiveIds: mine?.objectiveIds, names: k.ids.map(questItemName), who }, key, mapId, carriedBy);
+      return carryControl({ ...k, objectiveIds: mine?.objectiveIds, names: k.ids.map((id, i) => k.names[i] || questItemName(id)), who }, key, mapId, carriedBy);
     });
     appendGroup(sharedKey || team ? '共享钥匙' : '钥匙', chips, 'keys');
   }

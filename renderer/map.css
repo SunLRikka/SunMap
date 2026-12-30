@@ -2457,10 +2457,15 @@ svg.clean-flight > :not(.marker-layer,.quest-mark-layer) { display:none; }
 #quest-stories > summary { padding: 6px 8px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--accent); }
 .quest-story-row {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; width: 100%; gap: 4px; padding: 8px;
+  border-bottom: 1px solid var(--border); box-sizing: border-box;
   text-align: left; font-size: 12px; white-space: normal; line-height: 1.45; color: var(--muted);
 }
-.quest-story-row > span:not(:first-child) { grid-column: 1 / -1; }
-.quest-story-row b, .quest-story-row .story-required { color: var(--accent); }
+.quest-story-row > span:not(:first-child), .quest-story-row > div { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.quest-story-row > b { color: var(--accent); }
+.quest-story-row input { vertical-align: middle; margin: 0 6px 0 0; }
+.story-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.story-actions button { margin: 0; font-size: 11px; padding: 2px 8px; }
+.quest-bring .qb-note { padding: 4px; font-size: 12px; color: var(--muted); }
 #quest-list > .quest-empty[hidden] { display: none; }
 .quest-map-head { background: #18283a; color: var(--text); font-weight: 600; padding: 7px 6px; cursor: pointer; border-radius: 4px; }
 .quest-map-head > span { vertical-align: middle; }

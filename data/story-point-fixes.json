@@ -1,500 +1,800 @@
 {
- "_note": "剧情点世界坐标（tools/build-coords.js 生成）。worldX/worldZ 由 eftarkov 像素坐标经每图独立标定换算，残差 1~3 米。手工改动会被下次生成覆盖，要固定某个点请改 _manual。",
+ "_note": "剧情主线和分支复用 Wiki 地图标定。人工实测值写入 _manual，运行 node tools/calibrate-story-points.js --write 更新。",
  "6ab60f8d086f8ac2bb4db30f": {
   "6ab62a04ff52befea3865101": {
-   "worldX": -885.9,
-   "worldZ": 349.4
+   "worldX": -883.499,
+   "worldZ": 350.776,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab60f8d7e36d949c1f67610": {
   "6ab62a8f6ea6ae6b16f86401": {
-   "worldX": -916.1,
-   "worldZ": 265.6
+   "worldX": -913.919,
+   "worldZ": 266.801,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab60f8d3d052f84b9885011": {
   "6ab62a8f6ea6ae6b16f86401": {
-   "worldX": -916.1,
-   "worldZ": 265.6
+   "worldX": -913.919,
+   "worldZ": 266.801,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab60f8d57a1e9da28e85218": {
   "6ab62d8b1079fe6be65a7c01": {
-   "worldX": -130.4,
-   "worldZ": -262.7
+   "worldX": -129.803,
+   "worldZ": -264.622,
+   "wikiFloorLayer": "Technical"
   }
  },
  "6ab6295c4798e6539452ad01": {
   "6ab62dafa1814943266fd501": {
-   "worldX": -125.8,
-   "worldZ": -308
+   "worldX": -125.307,
+   "worldZ": -309.303,
+   "wikiFloorLayer": "__base__"
   }
  },
  "6ab60f8dde6b106c9704c519": {
   "6ab62dd2902aaf0890d67001": {
-   "worldX": -179,
-   "worldZ": -342.5
+   "worldX": -178.841,
+   "worldZ": -343.237,
+   "wikiFloorLayer": "Second Level"
   }
  },
  "6ab719d971b30671e7b58701": {
   "6ab740e97cdaa3d9598d5801": {
-   "worldX": -252.4,
-   "worldZ": -28.7
+   "worldX": -252.91,
+   "worldZ": -27.283,
+   "wikiFloorLayer": "__base__"
   }
  },
  "6ab719d9870f6e5e987e3804": {
   "6ab7454779ca136e2a721701": {
-   "worldX": 326.7,
-   "worldZ": 314.1
+   "worldX": 327.472,
+   "worldZ": 314.587,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab719d9436e8cc35bacaf07": {
   "6ab745e8df2ff34365584d01": {
-   "worldX": -253.2,
-   "worldZ": -33.2
+   "worldX": -253.746,
+   "worldZ": -31.764,
+   "wikiFloorLayer": "__base__"
   }
  },
  "6ab719d91ce69c31b166cf08": {
   "6ab746d9f0ed4e849745bf01": {
-   "worldX": 248.8,
-   "worldZ": 436.4
+   "worldX": 250.108,
+   "worldZ": 437.251,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab719d917ac6e0eba11570e": {
   "6ab7488fc55c2189ee691501": {
-   "worldX": 409.3,
-   "worldZ": -36.4
+   "worldX": 408.643,
+   "worldZ": -36.75,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab719d9145b0391537d350f": {
   "6ab749400aefcfe6185b6201": {
-   "worldX": 410.8,
-   "worldZ": -37.9
+   "worldX": 410.14,
+   "worldZ": -38.239,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab719d9c2265474ff91a713": {
   "6ab74c3aef483aef939fc001": {
-   "worldX": -247.2,
-   "worldZ": -24
+   "worldX": -247.768,
+   "worldZ": -22.566,
+   "wikiFloorLayer": "__base__"
   }
  },
  "6ab76409697273bc82a91301": {
   "6ab78513e437c24549fa1c01": {
-   "worldX": -157.2,
-   "worldZ": -376.4
+   "worldX": -157.044,
+   "worldZ": -376.648,
+   "wikiFloorLayer": "__base__"
   },
   "6ab784d75a9189818e926c01": {
-   "worldX": -152,
-   "worldZ": -411.8
+   "worldX": -151.864,
+   "worldZ": -411.587,
+   "wikiFloorLayer": "Second Level"
   }
  },
  "6ab78fa5d7629e167cf38c01": {
   "6ab7911d644a4876bf074f01": {
-   "worldX": -5.1,
-   "worldZ": -16
+   "worldX": -5.894,
+   "worldZ": -15.967,
+   "wikiFloorLayer": "Ground_Floor"
   }
  },
  "6ab78fa57e00e39f80251d02": {
   "6ab791b160d78a79da979701": {
-   "worldX": 20.6,
-   "worldZ": 353.1
+   "worldX": 21.257,
+   "worldZ": 353.071,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab78fa54d57c01e02ecb804": {
   "6ab79315cc3bc2e524398501": {
-   "worldX": -20.3,
-   "worldZ": 48.8
+   "worldX": -20.172,
+   "worldZ": 47.877,
+   "wikiFloorLayer": "Basement"
   },
   "6ab792f6e446cbdbee9c5301": {
-   "worldX": -22.7,
-   "worldZ": 44.6
+   "worldX": -22.719,
+   "worldZ": 43.759,
+   "wikiFloorLayer": "Basement"
   }
  },
  "6ab78fa591bc873c6e978a05": {
   "6ab7937a3266eb121d3fc701": {
-   "worldX": -261.9,
-   "worldZ": -371.1
+   "worldX": -262.246,
+   "worldZ": -371.46,
+   "wikiFloorLayer": "Second Level"
   }
  },
  "6ab78fa54dde9d2663120506": {
   "6ab7941e112e9d5d1ded3201": {
-   "worldX": -214.1,
-   "worldZ": -309.1
+   "worldX": -214.005,
+   "worldZ": -310.326,
+   "wikiFloorLayer": "__base__"
   }
  },
  "6ab78fa5e68f7f1633c8f307": {
   "6ab7945a5fb60a431abe2501": {
-   "worldX": -210.5,
-   "worldZ": -305.9
+   "worldX": -210.391,
+   "worldZ": -307.242,
+   "wikiFloorLayer": "__base__"
   }
  },
  "6ab78fa59cde102948f6da08": {
   "6ab794af2b1f600d31f96601": {
-   "worldX": -280.8,
-   "worldZ": -91
+   "worldX": -280.816,
+   "worldZ": -90.952,
+   "wikiFloorLayer": "Third_Floor"
   }
  },
  "6ab78fa5fc84db541ca59c10": {
   "6ab799732988470558791d01": {
-   "worldX": 140.1,
-   "worldZ": -24.9
+   "worldX": 139.134,
+   "worldZ": -24.845,
+   "wikiFloorLayer": "Second_Floor"
   }
  },
  "6ab8263996b4a9d781e80902": {
   "6ab82e732afc896de2945101": {
-   "worldX": 190.1,
-   "worldZ": 228
+   "worldX": 190.081,
+   "worldZ": 228.083,
+   "wikiFloorLayer": "Ground_Level"
   },
   "6ab82ece1af4826f40cf8b01": {
-   "worldX": 66.7,
-   "worldZ": 319.6
+   "worldX": 67.187,
+   "worldZ": 319.553,
+   "wikiFloorLayer": "Second_Floor"
   }
  },
  "6ab82745cd01a68c334d3801": {
   "6ab827ac5eec4a5c5c8d7201": {
-   "worldX": -125,
-   "worldZ": -286.9
+   "worldX": -124.443,
+   "worldZ": -288.479,
+   "wikiFloorLayer": "__base__"
   }
  },
  "6ab8281682f2e1ffa6409702": {
   "6ab8293f889637eee600be01": {
-   "worldX": 0.2,
-   "worldZ": 62.3
+   "worldX": -19.086,
+   "worldZ": 46.461,
+   "wikiFloorLayer": "Second_Floor"
   },
   "6ab829f47b8f4ee9e081c401": {
-   "worldX": -81,
-   "worldZ": -77.3
+   "worldX": -81.856,
+   "worldZ": -77.791,
+   "wikiFloorLayer": "__base__"
   },
   "6ab84610a12689cd0039e101": {
-   "worldX": -196.5,
-   "worldZ": -401.8
+   "worldX": -196.622,
+   "worldZ": -401.763,
+   "wikiFloorLayer": "Second Level"
   }
  },
  "6ab82ae066cd03d6031a8601": {
-  "6ab82b5bdc49343f6ffe3401": {
-   "worldX": 42.4,
-   "worldZ": 124.9
-  },
   "6ab82b4ab5532042f6524501": {
-   "worldX": 40.5,
-   "worldZ": 116
+   "worldX": 40.211,
+   "worldZ": 115.991,
+   "wikiFloorLayer": "Ground_Level"
   },
   "6ab82bc100e69be328fbe901": {
-   "worldX": 51.6,
-   "worldZ": 113.6
+   "worldX": 51.309,
+   "worldZ": 113.626,
+   "wikiFloorLayer": "Ground_Level"
+  },
+  "6ab82b5bdc49343f6ffe3401": {
+   "worldX": 42.156,
+   "worldZ": 124.836,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab82ae0baf8e913e3c8f702": {
   "6ab82caa5e826bbd68046c01": {
-   "worldX": 22.3,
-   "worldZ": 115.5
+   "worldX": 22.022,
+   "worldZ": 115.503,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab8324d0a5297ec69539b02": {
   "6ab855dcf23fc70d6dfd6501": {
-   "worldX": 184,
-   "worldZ": 183.6
+   "worldX": 183.958,
+   "worldZ": 183.472,
+   "wikiFloorLayer": "Third_Floor"
   },
   "6ab8559bd19e0026d5e7cb01": {
-   "worldX": -86.7,
-   "worldZ": -708.5
+   "worldX": -85.901,
+   "worldZ": -714.053,
+   "wikiFloorLayer": "__base__"
   },
   "6ab8555e1e66ed5755c0a601": {
-   "worldX": 244.6,
-   "worldZ": 434.5
+   "worldX": 245.913,
+   "worldZ": 435.345,
+   "wikiFloorLayer": "Ground_Level"
   },
   "6ab8569a5545b52637fb0c01": {
-   "worldX": -123.9,
-   "worldZ": 30.8
+   "worldX": -123.903,
+   "worldZ": 30.764,
+   "wikiFloorLayer": "Bunkers"
   },
   "6ab856656022441843411201": {
-   "worldX": -155.1,
-   "worldZ": 71.8
+   "worldX": -154.922,
+   "worldZ": 71.874,
+   "wikiFloorLayer": "Bunkers"
   },
   "6ab8563db38308a3520fae01": {
-   "worldX": 192.1,
-   "worldZ": -225.6
+   "worldX": 191.054,
+   "worldZ": -226.298,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab8324d67dd2b7d57472903": {
   "6ab859330d6125a6177f7b01": {
-   "worldX": -304.1,
-   "worldZ": -317.2
+   "worldX": -304.35,
+   "worldZ": -317.972,
+   "wikiFloorLayer": "__base__"
   }
  },
  "6ab8324d7e11fd987cd75905": {
   "6ab85a45d4c93ddec04baf01": {
-   "worldX": -58.3,
-   "worldZ": -145.3
+   "worldX": -59.537,
+   "worldZ": -145.407,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab8324d1a6630e431226909": {
   "6ab85c67556898c605c46d01": {
-   "worldX": 184,
-   "worldZ": 183.6
+   "worldX": 183.958,
+   "worldZ": 183.472,
+   "wikiFloorLayer": "Third_Floor"
   },
   "6ab85d91b0cd84d0fe951e01": {
-   "worldX": -155.9,
-   "worldZ": 77.1
+   "worldX": -155.744,
+   "worldZ": 77.138,
+   "wikiFloorLayer": "Bunkers"
   },
   "6ab85dd4ac9d74b507da3501": {
-   "worldX": -121.8,
-   "worldZ": 27.3
+   "worldX": -121.894,
+   "worldZ": 27.176,
+   "wikiFloorLayer": "Bunkers"
   },
   "6ab85d691a80f48ba4ee1c01": {
-   "worldX": 190.5,
-   "worldZ": -225.6
+   "worldX": 189.454,
+   "worldZ": -226.309,
+   "wikiFloorLayer": "Ground_Level"
   },
   "6ab85cf5051ff79014aba001": {
-   "worldX": -132.4,
-   "worldZ": 270.2
+   "worldX": -131.837,
+   "worldZ": 270.07,
+   "wikiFloorLayer": "Third_Floor"
   }
  },
  "6ab8324d14472450b8c4b70a": {
   "6ab86283542ec83a28cf4301": {
-   "worldX": -710.1,
-   "worldZ": 99
+   "worldX": -708.812,
+   "worldZ": 99.693,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab8324d313969d71433960d": {
   "6ab863251cadc301dc934601": {
-   "worldX": -136.2,
-   "worldZ": -682.2
+   "worldX": -135.575,
+   "worldZ": -687.256,
+   "wikiFloorLayer": "__base__"
   }
  },
  "6ab864062dedb687c5e59901": {
   "6ab864498919251cc6335001": {
-   "worldX": -74.6,
-   "worldZ": -68.1
+   "worldX": -75.45,
+   "worldZ": -68.59,
+   "wikiFloorLayer": "__base__"
   }
  },
  "6ab8324d647fe062a361f810": {
   "6ab864e638840e4bc5ae0701": {
-   "worldX": -93.3,
-   "worldZ": -14.6
+   "worldX": -94.245,
+   "worldZ": -15.287,
+   "wikiFloorLayer": "__base__"
   }
  },
  "6ab8324dd1ab1e914305ee13": {
   "6ab866e0944d1cfe762c4301": {
-   "worldX": -201.4,
-   "worldZ": -356.9
+   "worldX": -199.344,
+   "worldZ": -359.298,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab86f5302cf8a3f0bd24901": {
   "6ab871b9e3d13ed232341601": {
-   "worldX": 228.1,
-   "worldZ": 161.3
+   "worldX": 228.307,
+   "worldZ": 163.27,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab86f5332a3d10ff98ee104": {
   "6ab872efefc81068ae27f401": {
-   "worldX": 99.2,
-   "worldZ": 131.2
+   "worldX": 98.845,
+   "worldZ": 131.25,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab86f53ac22c5bcfbf37209": {
   "6ab873ace78fc1cfc7185e01": {
-   "worldX": 218.6,
-   "worldZ": 230
+   "worldX": 218.525,
+   "worldZ": 230.032,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab86f537c0182252db26c0c": {
   "6ab87b970ed85041e401de01": {
-   "worldX": 279.7,
-   "worldZ": 133.3
+   "worldX": 279.92,
+   "worldZ": 133.31,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab86f530c37fe587e65e30f": {
   "6ab87f5eacc2d3b1dfd37a01": {
-   "worldX": 85.7,
-   "worldZ": -105.2
+   "worldX": 85.483,
+   "worldZ": -104.151,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab86f53fb9897482205a411": {
   "6ab87e3e914e7a54d747d301": {
-   "worldX": 295,
-   "worldZ": 117.2
+   "worldX": 295.073,
+   "worldZ": 117.303,
+   "wikiFloorLayer": "Ground_Level"
+  }
+ },
+ "6ab88f0ed83887a5a18abc05": {
+  "6ab891f78dd67247e6459b01": {
+   "worldX": -12.018,
+   "worldZ": -24.007,
+   "wikiFloorLayer": "__base__"
+  }
+ },
+ "6ab88f0efcd069bedb125606": {
+  "6ab8921f3b50452770ded901": {
+   "worldX": -7.515,
+   "worldZ": 30.633,
+   "wikiFloorLayer": "__base__"
+  }
+ },
+ "6ab88f0ef3a28e8e056bd907": {
+  "6ab8924f776830f5c88cd301": {
+   "worldX": 17.374,
+   "worldZ": 4.105,
+   "wikiFloorLayer": "__base__"
+  }
+ },
+ "6ab88f0efe034d2473ae1f09": {
+  "6ab893fc2b09e011c19b4601": {
+   "worldX": -20.014,
+   "worldZ": 25.953,
+   "wikiFloorLayer": "__base__"
+  },
+  "6ab893bf4a24d6e31618a901": {
+   "worldX": -4.46,
+   "worldZ": 10.604,
+   "wikiFloorLayer": "__base__"
+  },
+  "6ab893ebb9f0f51fbc04dc01": {
+   "worldX": -6.785,
+   "worldZ": 31.122,
+   "wikiFloorLayer": "__base__"
+  },
+  "6ab89411d03046c9e1bccc01": {
+   "worldX": -14.163,
+   "worldZ": 50.765,
+   "wikiFloorLayer": "__base__"
+  },
+  "6ab893b0372417c0be4a5601": {
+   "worldX": -1.357,
+   "worldZ": -1.803,
+   "wikiFloorLayer": "__base__"
+  },
+  "6ab893de0b1d694532593701": {
+   "worldX": 11.903,
+   "worldZ": 32.315,
+   "wikiFloorLayer": "__base__"
+  }
+ },
+ "6ab88f0e39ce25826cc0be0b": {
+  "6ab89ba88048056c9bba8901": {
+   "worldX": 9.717,
+   "worldZ": 4.306,
+   "wikiFloorLayer": "__base__"
   }
  },
  "6ab88f0edf068bad7913a50e": {
   "6ab89c4010265e3ba86d1d01": {
-   "worldX": -274.3,
-   "worldZ": 477.5
+   "worldX": -272.231,
+   "worldZ": 478.692,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab8a9c4fdddc708c7cdb101": {
   "6ab8ae88be6a12464f5b1401": {
-   "worldX": 499.9,
-   "worldZ": 88.7
+   "worldX": 500.837,
+   "worldZ": 88.875,
+   "wikiFloorLayer": "Ground_Level"
   },
   "6ab8aeb62da6140d305c5b01": {
-   "worldX": 191.5,
-   "worldZ": -580.8
+   "worldX": 192.739,
+   "worldZ": -586.61,
+   "wikiFloorLayer": "__base__"
   },
   "6ab8af4ccab31156e27d4001": {
-   "worldX": -53.9,
-   "worldZ": 454.2
+   "worldX": -55.803,
+   "worldZ": 452.486,
+   "wikiFloorLayer": "__base__"
   },
   "6ab8afb1cd438e276548b701": {
-   "worldX": -63.3,
-   "worldZ": 10.6
+   "worldX": -63.34,
+   "worldZ": 10.531,
+   "wikiFloorLayer": "Fourth_Floor"
   }
  },
  "6ab8b03a0339a32a6c98bd02": {
   "6ab8b038e6f389192b09c201": {
-   "worldX": -349.5,
-   "worldZ": -43.3
+   "worldX": -349.725,
+   "worldZ": -45.457,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab8b1933086c0daba301a03": {
   "6ab8b55e2bd34380f82c6501": {
-   "worldX": 20.2,
-   "worldZ": -292.6
+   "worldX": 20.645,
+   "worldZ": -294.953,
+   "wikiFloorLayer": "__base__"
   }
  },
  "6ab8b193a038d3aa808cd505": {
   "6ab8b8be2c083d9872b20301": {
-   "worldX": -441.3,
-   "worldZ": -37.4
+   "worldX": -442.306,
+   "worldZ": -35.082,
+   "wikiFloorLayer": "__base__"
   }
  },
  "6ab8b193f6a955f4260db207": {
   "6ab8b90b386285c3de489901": {
-   "worldX": 60.3,
-   "worldZ": -290.3
+   "worldX": 63.248,
+   "worldZ": -292.207,
+   "wikiFloorLayer": "First_Floor"
   }
  },
  "6ab8b193a69cce946d72231e": {
   "6ab8bba8f5a22aa1a1becb01": {
-   "worldX": -53.9,
-   "worldZ": 454.2
+   "worldX": -55.803,
+   "worldZ": 452.486,
+   "wikiFloorLayer": "__base__"
   }
  },
  "6ab8b19372d2469a1e202020": {
   "6ab8bd0907609ea96598c501": {
-   "worldX": 194.3,
-   "worldZ": -8.3
+   "worldX": 194.67,
+   "worldZ": -9.012,
+   "wikiFloorLayer": "__base__"
   },
   "6ab8bcc8ab14ea05bdace601": {
-   "worldX": 244.9,
-   "worldZ": 435.3
+   "worldX": 246.203,
+   "worldZ": 436.091,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab8c58ecbb0946790f09f03": {
   "6ab8d705b4badabee3d27401": {
-   "worldX": 231.7,
-   "worldZ": -706.3
+   "worldX": 233.188,
+   "worldZ": -713.477,
+   "wikiFloorLayer": "__base__"
   }
  },
  "6ab8c58e3b2a387d2b35fd05": {
   "6ab8d738f8b26407a6927201": {
    "worldX": 34.2,
-   "worldY": 13.3,
-   "worldZ": -849.8
+   "worldZ": -849.8,
+   "wikiFloorLayer": "__base__",
+   "worldY": 13.3
   }
  },
  "6ab8c6a563b6a06cdb644c02": {
   "6ab8de7875e7d9e7ad838901": {
-   "worldX": 211.5,
-   "worldZ": -222.6
+   "worldX": 210.515,
+   "worldZ": -223.271,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab8c6a5a8c508edcde72c03": {
   "6ab8e06161b511eae590cc01": {
-   "worldX": -132.8,
-   "worldZ": -29.8
+   "worldX": -133.255,
+   "worldZ": -30.09,
+   "wikiFloorLayer": "Bunkers"
   },
   "6ab8e004a47599b693a31101": {
-   "worldX": -165,
-   "worldZ": 56.6
+   "worldX": -164.987,
+   "worldZ": 56.557,
+   "wikiFloorLayer": "Bunkers"
   },
   "6ab8e04b3a2ed402dd884101": {
-   "worldX": -136.9,
-   "worldZ": -22.7
+   "worldX": -137.254,
+   "worldZ": -22.989,
+   "wikiFloorLayer": "Bunkers"
   },
   "6ab8e0201974c7840fe7d501": {
-   "worldX": -163.9,
-   "worldZ": -15.1
+   "worldX": -164.322,
+   "worldZ": -15.353,
+   "wikiFloorLayer": "Bunkers"
   },
   "6ab8dfbf033a68ea60134b01": {
-   "worldX": -123.8,
-   "worldZ": 37.5
+   "worldX": -123.835,
+   "worldZ": 37.492,
+   "wikiFloorLayer": "Ground_Level"
   },
   "6ab8dfa6087ee9aaf2745d01": {
-   "worldX": -115,
-   "worldZ": 51.6
+   "worldX": -114.925,
+   "worldZ": 51.602,
+   "wikiFloorLayer": "Ground_Level"
   },
   "6ab8dfdb0803961f13677601": {
-   "worldX": -126.7,
-   "worldZ": 30.3
+   "worldX": -126.76,
+   "worldZ": 30.201,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab8c6a5efb57b2f51260807": {
   "6ab8e1192f15e4be1d124201": {
-   "worldX": 127.1,
-   "worldZ": -156.9
+   "worldX": 126.975,
+   "worldZ": -155.698,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab8c6a5671fc60473ffa708": {
   "6ab8e15e53f5fc44ee467901": {
-   "worldX": 205,
-   "worldZ": -127.9
+   "worldX": 205.169,
+   "worldZ": -126.783,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab8c6a54c750025a9b92009": {
   "6ab8e2c9875e3507adaeaf01": {
-   "worldX": -598.8,
-   "worldZ": -166.9
+   "worldX": -598.687,
+   "worldZ": -166.919,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab8c6a50d5ea40142cab80a": {
   "6ab8e2de55cd9ed0ed039001": {
-   "worldX": -598.8,
-   "worldZ": -166.9
+   "worldX": -598.687,
+   "worldZ": -166.919,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab8c6a5c2498a7f4c332a0d": {
   "6ab8e38407bc3278d89a4901": {
-   "worldX": -319,
-   "worldZ": 519.7
+   "worldX": -316.681,
+   "worldZ": 521.042,
+   "wikiFloorLayer": "Ground_Level"
   }
  },
  "6ab8c6a53f419611d2d35e0f": {
   "6ab8e61157f8c53ae7e4d201": {
-   "worldX": 12.1,
-   "worldZ": 31.8
+   "worldX": 12.064,
+   "worldZ": 41.486,
+   "wikiFloorLayer": "Infirmary"
   }
  },
  "6ab8c6a5c521a4bfe1ceac10": {
   "6ab8e6f920b24eaab7ba5a01": {
-   "worldX": 6.8,
-   "worldZ": 23.7
+   "worldX": 6.882,
+   "worldZ": 21.727,
+   "wikiFloorLayer": "Storage/Security"
   }
  },
  "6ab8c6a5d7dc301a6776da11": {
   "6ab8e872ddb3d302b5330401": {
-   "worldX": -10.9,
-   "worldZ": 19.9
+   "worldX": -10.789,
+   "worldZ": 17.643,
+   "wikiFloorLayer": "Gym/Canteen"
   }
  },
  "6ab8c7bc34ae73b018150308": {
   "6ab8ea734873bcc9f3039801": {
-   "worldX": -125,
-   "worldZ": -286.9
+   "worldX": -124.443,
+   "worldZ": -288.479,
+   "wikiFloorLayer": "__base__"
   }
  },
  "6ab9a0c35b1e8f639d76a603": {
-  "6ab9a0f784d8eeb4aff97201": {
-   "worldX": -213.9,
-   "worldZ": -304.7
-  },
   "6ab9a11e25b3af5d2e7d9a01": {
-   "worldX": -101.9,
-   "worldZ": -431.3
+   "worldX": -101.586,
+   "worldZ": -430.776,
+   "wikiFloorLayer": "__base__"
+  },
+  "6ab9a0f784d8eeb4aff97201": {
+   "worldX": -213.86,
+   "worldZ": -306.076,
+   "wikiFloorLayer": "__base__"
   },
   "6ab9a0c0f95170ad9c261a01": {
-   "worldX": -232.3,
-   "worldZ": -340.5
+   "worldX": -232.397,
+   "worldZ": -341.316,
+   "wikiFloorLayer": "Second Level"
+  }
+ },
+ "6aba06ceea65fd1474203f02": {
+  "6aba0707735d3d7362636001": {
+   "worldX": -265.056,
+   "worldZ": -375.233,
+   "wikiFloorLayer": "Second Level"
+  }
+ },
+ "6aba07dcc0e63a7021082c01": {
+  "6aba08339dfbb6a3f956f201": {
+   "worldX": 226.621,
+   "worldZ": 59.181,
+   "wikiFloorLayer": "Ground_Level"
+  }
+ },
+ "6aba1844df2180b49568850b": {
+  "6aba188a7b9549499b886601": {
+   "worldX": -97.8,
+   "worldZ": 16.189,
+   "wikiFloorLayer": "Bunkers"
+  }
+ },
+ "6aba365a20599eb74845c101": {
+  "6aba376b6e4bde277ccbe801": {
+   "worldX": -113.19,
+   "worldZ": 96.79,
+   "wikiFloorLayer": "Underground_Level"
+  },
+  "6aba373e9b292905ec644a01": {
+   "worldX": -118.047,
+   "worldZ": 106.187,
+   "wikiFloorLayer": "__base__"
+  },
+  "6aba37aef9304cc1cfba6701": {
+   "worldX": -80.07,
+   "worldZ": -57.175,
+   "wikiFloorLayer": "__base__"
+  },
+  "6aba378bee4e7d1ef2a7d101": {
+   "worldX": -83.928,
+   "worldZ": -72.174,
+   "wikiFloorLayer": "__base__"
+  }
+ },
+ "6aba365a8ef4a27b790a2502": {
+  "6aba3829a6fa1887fcd7d101": {
+   "worldX": 54.884,
+   "worldZ": -47.958,
+   "wikiFloorLayer": "__base__"
+  },
+  "6aba3888633031c60795f601": {
+   "worldX": 292.157,
+   "worldZ": -437.242,
+   "wikiFloorLayer": "__base__"
+  },
+  "6aba384e321c3b2336b32801": {
+   "worldX": 232.242,
+   "worldZ": -69.785,
+   "wikiFloorLayer": "__base__"
+  }
+ },
+ "6aba365aafc837f32b7b8e03": {
+  "6aba3949c601539d0ed1bf01": {
+   "worldX": 92.815,
+   "worldZ": -60.222,
+   "wikiFloorLayer": "Second_Floor"
+  },
+  "6aba393664584cf855305201": {
+   "worldX": 92.775,
+   "worldZ": -62.559,
+   "wikiFloorLayer": "Second_Floor"
+  },
+  "6aba395a561fdac4a54f1d01": {
+   "worldX": 93.291,
+   "worldZ": -57.511,
+   "wikiFloorLayer": "Second_Floor"
+  }
+ },
+ "6aba365aa755905baccddd04": {
+  "6aba39fc0074d82ddb670801": {
+   "worldX": -13.022,
+   "worldZ": 55.959,
+   "wikiFloorLayer": "Second_Floor"
+  },
+  "6aba3a235ac4bdf4e97e6c01": {
+   "worldX": -10.516,
+   "worldZ": 40.731,
+   "wikiFloorLayer": "Second_Floor"
+  },
+  "6aba3a0ebde8b15c0762c601": {
+   "worldX": -6.837,
+   "worldZ": 55.866,
+   "wikiFloorLayer": "Second_Floor"
+  },
+  "6aba3a3690785dd4957b7201": {
+   "worldX": -18.977,
+   "worldZ": 41.912,
+   "wikiFloorLayer": "Second_Floor"
+  }
+ },
+ "6aba3f565c68017c8ee07601": {
+  "6aba43f9ec9bdff677490d01": {
+   "worldX": 191.133,
+   "worldZ": -225.444,
+   "wikiFloorLayer": "Ground_Level"
+  }
+ },
+ "6aba3f568bfeba029b95f202": {
+  "6aba44295ef6f6e3d4c22a01": {
+   "worldX": -123.213,
+   "worldZ": 29.282,
+   "wikiFloorLayer": "Bunkers"
+  }
+ },
+ "6aba3f561138111ee0b40403": {
+  "6aba444d9bc389f97638e701": {
+   "worldX": -154.655,
+   "worldZ": 74.447,
+   "wikiFloorLayer": "Bunkers"
+  }
+ },
+ "6aba3f56f65bbde72420f104": {
+  "6aba448ce9cdcbbeffdc1a01": {
+   "worldX": -130.607,
+   "worldZ": 269.342,
+   "wikiFloorLayer": "Third_Floor"
+  }
+ },
+ "6aba3f562a854bb391899d05": {
+  "6aba44cac980a2231d56b301": {
+   "worldX": 188.389,
+   "worldZ": 225.416,
+   "wikiFloorLayer": "Ground_Level"
+  }
+ },
+ "6aba3f568d1c5710b5ca9706": {
+  "6aba450b3cecaaf96cadb701": {
+   "worldX": 184.321,
+   "worldZ": 183.872,
+   "wikiFloorLayer": "Third_Floor"
+  }
+ },
+ "6aba3f56fe14e6b936c46e0c": {
+  "6aba46f73153ff7c91512401": {
+   "worldX": 324.968,
+   "worldZ": 485.817,
+   "wikiFloorLayer": "__base__"
   }
  },
  "_manual": {
