@@ -124,9 +124,10 @@ test('更新器启动失败时不退出或泄露路径，再次启动成功后�
   const calls = [];
   mock.flushAnnotations = () => calls.push('annotations');
   mock.flushSettingsSync = () => calls.push('settings');
+  mock.roomQuestHistory = { flush: () => calls.push('room-quests') };
   mock.app.exit = () => calls.push('exit');
   mock.exitTimer();
-  assert.deepEqual(calls, ['annotations', 'settings', 'exit']);
+  assert.deepEqual(calls, ['annotations', 'settings', 'room-quests', 'exit']);
 });
 
 test('安装前签名校验失败会删除候选包并阻止解压', async () => {
