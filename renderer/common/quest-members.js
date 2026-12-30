@@ -1,12 +1,50 @@
+function eligiblePeers(room) {
+  return (room?.peers || []).filter(p => p.id !== room.self?.id && p.sharing?.tasks !== false);
+}
+
 // 旧房间协议用空列表撤回共享，不能仅凭在线状态把队友列为可选成员。
 export function sharingPeers(room) {
-  return (room?.peers || []).filter(p => Array.isArray(room.quests?.[p.id]) && room.quests[p.id].length);
+  return eligiblePeers(room).filter(p => Array.isArray(room.quests?.[p.id]) && room.quests[p.id].length);
 }
 
 export function selectedMembers(members, ids) {
   if (!ids) return members;
   const selected = members.filter(m => ids.has(m.id));
   return selected.length ? selected : members.filter(m => m.id === 'self');
+}
+
+// 没有已接任务也可以代带。全队核对时保留这种贡献，但不把它当成一项可选任务。
+export function selectedCarryPeers(room, selection) {
+  const ids = selection && new Set(selection);
+  return eligiblePeers(room).filter(p => !ids || ids.has('peer:' + p.id));
+}
+
+// 队友筛选中不显示本人。单独操作该入口时，不能偷偷把本人加回路线。
+export function nextSelection(ids, members, id, checked, peersOnly) {
+  if (id === null) {
+    if (!checked) return new Set(['self']);
+    if (!peersOnly || !ids || ids.has('self')) return null;
+    return new Set(members.map(m => m.id));
+  }
+  const next = new Set(ids || members.map(m => m.id));
+  if (peersOnly && !ids) next.add('self');
+  if (checked) next.add(id);
+  else next.delete(id);
+  return next.size ? next : new Set(['self']);
+}
+
+export function bindMemberPickers(doc, onChange) {
+  const tracking = { ids: null };
+  const entries = [
+    ['pickCarry', 'qcarry-member', '本图要带', '全队'],
+    ['pickRoute', 'route-members', '顺路跟踪', '全队'],
+    ['pickPeers', 'quest-peers', '队友已接', '全部队友'],
+  ];
+  return Object.fromEntries(entries.map(([key, id, label, all]) => {
+    const peersOnly = key === 'pickPeers';
+    const pick = memberPicker(doc.getElementById(id), label, all, () => onChange(peersOnly), key === 'pickRoute', tracking, peersOnly);
+    return [key, pick];
+  }));
 }
 
 // 同一子目标可由多人共享。本机跳过只影响队友在这台设备上的可见性，不改房间快照和本人进度。
@@ -20,7 +58,7 @@ export function routeOwners(members, taskId, objectiveId) {
 }
 
 // 三处入口共享同一组稳定 ID。null 包括以后加入的队友，暂时离线时保留手选 ID。
-export function memberPicker(button, label, all, onChange, mine = false, tracking = { ids: mine ? new Set(['self']) : null }) {
+export function memberPicker(button, label, all, onChange, mine = false, tracking = { ids: mine ? new Set(['self']) : null }, peersOnly = false) {
   const showCount = button.dataset?.showCount === 'true';
   let signature;
   const menu = document.createElement('div');
@@ -50,13 +88,13 @@ export function memberPicker(button, label, all, onChange, mine = false, trackin
       signature = next;
       if (button.hidden && menu.matches(':popover-open')) menu.hidePopover();
       menu.replaceChildren();
-      function row(name, checked, change) {
+      function row(name, checked, id) {
         const line = document.createElement('label');
         const input = document.createElement('input');
         input.type = 'checkbox';
         input.checked = checked;
         input.addEventListener('change', () => {
-          change(input.checked);
+          tracking.ids = nextSelection(tracking.ids, members, id, input.checked, peersOnly);
           signature = null;
           update(members);
           menu.querySelectorAll('input')[index]?.focus();
@@ -66,18 +104,8 @@ export function memberPicker(button, label, all, onChange, mine = false, trackin
         line.append(input, name);
         menu.append(line);
       }
-      row(all, !ids, checked => {
-        // 只操作「队友已接」时，不改变本人是否参与规划。
-        if (!checked) tracking.ids = new Set(['self']);
-        else tracking.ids = showCount && ids && !ids.has('self') ? new Set(members.map(m => m.id)) : null;
-      });
-      for (const m of members) row(m.name, chosen.includes(m), checked => {
-        const active = new Set(ids || members.map(p => p.id));
-        if (showCount && !ids) active.add('self');
-        if (checked) active.add(m.id);
-        else active.delete(m.id);
-        tracking.ids = active.size ? active : new Set(['self']);
-      });
+      row(all, !ids || (peersOnly && chosen.length === members.length && !ids.has('self')), null);
+      for (const m of members) row(m.name, chosen.includes(m), m.id);
       if (showCount) {
         button.textContent = chosen.length + ' ▾';
         button.setAttribute('aria-label', '已选 ' + chosen.length + ' 名队友，查看或修改');

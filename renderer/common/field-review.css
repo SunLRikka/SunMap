@@ -1,0 +1,29 @@
+#field-review { width: min(720px, 94vw); padding: 0; overflow: hidden; }
+#field-review[open] { display: flex; flex-direction: column; }
+#field-review header, #field-review footer, #field-review .fr-row, #field-review .fr-picker {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+#field-review header, #field-review footer { padding: 12px 18px; background: var(--panel2); }
+#field-review header { border-bottom: 1px solid var(--line); }
+#field-review header strong { font-size: 17px; }
+#field-review .fr-mode { color: var(--accent); margin-right: auto; }
+#field-review footer { border-top: 1px solid var(--line); font-size: 12px; }
+#field-review main { overflow: auto; padding: 16px 18px; min-height: 0; }
+#field-review .fr-picker[hidden], #btn-field-review[hidden] { display: none; }
+#field-review .fr-picker select { max-width: 100%; }
+#field-review .fr-picker .fr-raid { flex: 1 1 250px; min-width: 0; }
+#field-review h3 { margin: 15px 0 5px; font-size: 14px; }
+#field-review small, #field-review .fr-muted { display: block; color: var(--muted); font-size: 12px; }
+#field-review .fr-network { color: var(--accent); font-variant-numeric: tabular-nums; }
+#field-review .fr-row { justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--line); }
+#field-review .fr-row:last-child { padding-bottom: 2px; }
+#field-review .fr-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+#field-review button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+#field-review button:disabled { opacity: .45; cursor: default; }
+#field-review details { margin-top: 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; }
+#field-review summary { cursor: pointer; color: var(--accent); }
+#field-review details select { margin: 8px 5px 8px 0; max-width: 100%; }
+#field-review .fr-batch textarea { display: block; box-sizing: border-box; width: 100%; margin: 10px 0 6px; resize: vertical;
+  padding: 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel2); color: inherit; }
+#field-review .fr-evidence { max-height: 220px; overflow: auto; margin-top: 8px; font-size: 12px; }
+#field-review .fr-evidence b { color: var(--accent); }

@@ -23,15 +23,18 @@ import { appendBossDetails, bossWikiMediaUrl, findBossDetails, loadBossDetails }
 'use strict';
 
 import { loadMapsWithPass, PASS_GROUPS, passVideo } from './common/pass-documents.js';
+import { mountSquadPreview } from './common/squad-preview.js';
+import { mountFieldReview } from './common/field-review.js';
 import { MapView, MARKER_GROUPS, makeProjection, isNewLocation, rightPinSignature, bossGroupKey } from './common/map-view.js';
 import { bindSettingsPreview } from './common/settings-preview.js';
+import { bindSettingsDiscovery } from './common/settings-discovery.js';
 import { participationState, optionalObjective, requiredMaps, questNumbers, roomQuestNumbers, roomQuestNumberQuery, compactObjectiveModel, questLocationGroups, questPanelWidth, filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, formatBringKeys, peerQuestIndex, checkedCountByMap as questCountsByMap } from './common/quest-filter.js';
 import { peersSignature, peerInitial, sortPeers, peerLabel, roomHint as roomHintFor, pruneRoomToOnline } from './common/room.js';
 import { inviteText, parseInvite, diagnose, memberSharing } from './common/room-setup.js';
 import { mountToolbar, renderRoster } from './common/map-controls.js';
 let paintToolbar;
 import { editMapGuide } from './common/guide-editor.js';
-import { saveHotkey, LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf, paintBackpackSettings, paintExtractPreferences, showSettingsPage } from './common/settings-live.js';
+import { saveHotkey, LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf, paintBackpackSettings, paintExtractPreferences, paintFieldSettings, showSettingsPage } from './common/settings-live.js';
 import { floorLabel, currentFloor } from './common/floor-names.js';
 import { planRoute, extractForFaction, quickObjective } from './common/route-planner.js';
 import { isRoutePoint } from './common/route-planner-contract.js';
@@ -76,7 +79,7 @@ import { storyCascadeTargets, storyPointGroups, buildStoryShotPlan, applyStorySh
 import { isEditableKeyEvent, wireLocalHotkeys, beginKeyCapture } from './common/keyboard-input.js';
 import { appendWikiDetails, groupTasksByMap, questObjectiveModel, wireLightboxImage, bindReferenceViewer, groupGuideImages, objectiveMapGroups, resolveQuestPoint, createQuestMapResolver, normalizeQuestMaps, guideNavigationTarget, taskCarryForMap, effectiveMemberColor, memberColorValue, memberCarryForMap, extractMarkerIds, raidExtractStatuses, raidExtractStatus, SELF_MEMBER_COLOR } from './common/phase6-map-ui.js';
 
-import { memberPicker, peerObjectiveMask, routeOwners, sharingPeers } from './common/quest-members.js';
+import { bindMemberPickers, peerObjectiveMask, routeOwners, sharingPeers, selectedMembers, selectedCarryPeers } from './common/quest-members.js';
 const $ = (sel) => document.querySelector(sel);
 wireLocalHotkeys(window, key => window.api.localHotkey(key));
 // 大地图（用户 2026-11-23）：同一个页面，只是把外围界面藏起来。
@@ -85,6 +88,12 @@ const BIGMAP = new URLSearchParams(location.search).has('bigmap');
 if (BIGMAP) document.body.classList.add('bigmap');
 
 const api = window.api;
+const updateSquadPreview = BIGMAP ? () => {} : mountSquadPreview(document.getElementById('squad-preview'), mapId => {
+  if (!quest.dump || !quest.pickCarry || !quest.tasksById) return null;
+  const ids = quest.pickCarry.selection();
+  return carryForMembers(mapId, selectedMembers(questMembers(), ids && new Set(ids)), trackedStoryStages());
+});
+const fieldReview = !BIGMAP && mountFieldReview({ api, loadMapsDump, modeLabel });
 document.body.classList.toggle('has-window-strip', api.windowStrip === true);
 const questInventory = createQuestInventory(document, api, {
   canSubmit: questId => quest.checked.has(questId) && !questLine.done.has(questId),
@@ -263,6 +272,7 @@ let gameInputUI;
 async function init() {
   state.maps = await api.listMaps();
   state.cfg = await api.getConfig();
+  view.setLegacyPassPoints(state.cfg.legacyPassPoints);
   paintToolbar = mountToolbar($('#toolbar-options'), state.cfg.hiddenToolbarButtons, hiddenToolbarButtons => {
     state.cfg.hiddenToolbarButtons = hiddenToolbarButtons;
     api.setConfig({ hiddenToolbarButtons }).catch(() => storyToast('工具栏设置保存失败'));
@@ -375,6 +385,10 @@ async function init() {
   });
   const settingsDialog = $('#settings-dialog');
   bindSettingsPreview(settingsDialog, () => state.cfg.playerAvatar);
+  bindSettingsDiscovery(settingsDialog, {
+    ledger: () => api.openLibrary({ tab: 'ledger' }),
+    review: BIGMAP ? null : () => window.dispatchEvent(new Event('sunmap-open-review')),
+  });
   $('#settings-profile-link').addEventListener('click', () => showSettingsPage(settingsDialog, 'levels'));
   for (const button of settingsDialog.querySelectorAll('[data-settings-page]')) {
     button.addEventListener('click', () => showSettingsPage(settingsDialog, button.dataset.settingsPage));
@@ -1637,6 +1651,7 @@ function openSettings() {
   $('#set-auto-delete').checked = !!c.autoDeleteScreenshots;
   $('#set-operations').checked = c.showOperations === true;
   $('#set-track-story').checked = c.trackStoryQuests === true;
+  paintFieldSettings(document, c);
   $('#set-shot-reset').checked = c.resetAutoShot !== false;
   $('#set-health-position').value = c.healthPosition || 'radar';
   $('#set-keep-trail').checked = !!c.keepRaidTrail;
@@ -3011,8 +3026,13 @@ async function applyMainState(s) {
   }
   const recentChanged = s.recentBackpack && JSON.stringify(lastMainState?.recentBackpack) !== JSON.stringify(s.recentBackpack);
   lastMainState = s;
+  if (hasConfig || s.gameMode !== undefined) {
+    if (fieldReview) fieldReview.update(s.config, s.gameMode ?? state.gameMode);
+    if (hasConfig && view.setLegacyPassPoints(s.config?.legacyPassPoints) && view.detail) renderLegend();
+  }
   gameInputUI?.update(s.gameInputHealth, s);
   if (s.config) {
+    if (hasConfig) paintFieldSettings(document, s.config, state.cfg);
     if (hasConfig && Object.hasOwn(s.config, 'trackStoryQuests') && s.config.trackStoryQuests !== state.cfg.trackStoryQuests) {
       state.cfg.trackStoryQuests = s.config.trackStoryQuests;
       $('#set-track-story').checked = s.config.trackStoryQuests === true;
@@ -3425,6 +3445,7 @@ async function applyMainState(s) {
     if (!BIGMAP) publishQuestPlan();
   }
   syncPreflight(s);
+  if (s === lastMainState) updateSquadPreview(s);
   if (raidRoleChanged) renderQuestCarry();
   if (hasConfig || modeChanged) refreshQuestRequirementPanels();
   // 设置页开着时，「当前生效」那行要跟着变（点模式按钮 / 日志判定变了都立刻看得到）。
@@ -3834,6 +3855,20 @@ function showInfoCard(m) {
     });
   }
   if (!m.keyId) appendWikiDetails(card, m.wikiDetails, (url) => api.openExternal(url), openReferenceImage, openQuestCatalogItem);
+  if (m.legacyImage) {
+    const caption = m.passType ? '附近的 S1 实拍视角 · 仅供辨认位置' : 'S1 实拍视角 · S2 刷新待核实';
+    const figure = document.createElement('figure');
+    const label = document.createElement('figcaption');
+    label.textContent = caption;
+    const image = document.createElement('img');
+    image.className = 'wiki-details-image';
+    image.alt = caption;
+    image.onerror = () => figure.remove();
+    wireLightboxImage(image, openReferenceImage, caption);
+    image.src = m.legacyImage;
+    figure.append(label,image);
+    card.append(figure);
+  }
   card.classList.remove('hidden');
   card.querySelector('#info-close').addEventListener('click', () => {
     selectAtlasMarker(view,null);
@@ -5291,7 +5326,6 @@ function initQuests() {
     publishQuestPlan();
     renderQuestCarry();
   });
-  const tracking = { ids: null };
   function changedTracking(fromSidebar = false) {
     routeStopDecisions.clear();
     skippedRouteTasks.clear();
@@ -5315,9 +5349,7 @@ function initQuests() {
     if (lastMainState?.preflight) syncPreflight(lastMainState);
     renderTaskRoute(true);
   }
-  quest.pickCarry = memberPicker($('#qcarry-member'), '本图要带', '全队', changedTracking, false, tracking);
-  quest.pickRoute = memberPicker($('#route-members'), '顺路跟踪', '全队', changedTracking, true, tracking);
-  quest.pickPeers = memberPicker($('#quest-peers'), '队友已接', '全部队友', () => changedTracking(true), false, tracking);
+  Object.assign(quest, bindMemberPickers(document, changedTracking));
   const carryOnly = $('#qcarry-only');
   const applyCarryOnly = () => setCarryOnly(panel, carryOnly, quest.ui.carryOnly === true);
   applyCarryOnly();
@@ -9393,8 +9425,18 @@ function updateTravelStatus(s) {
     : near?.marker?.exitPreference ? '优先撤离' : '最近撤离';
   const text = near ? kind + ' ' + near.label + ' · ' + Math.round(near.meters) + '米' : '最近撤离: -';
   const check = seasonCheck(state.detail, s.gameMode ?? state.gameMode);
-  $('#st-exfil').title = seasonExitHint(state.detail, s.gameMode ?? state.gameMode);
-  $('#st-exfil').textContent = check && !near ? '赛季撤离 · 请先识别本局出口' : text + ' · ' + travelText(view.speed, near?.meters);
+  const profile = currentTravelProfile(s);
+  const hint = profile ? '按个人 ' + profile.games + ' 局 ' + profile.samples + ' 段赶路速度估算，未计绕路或停留。'
+    : state.raidRole === 'scav' || state.cfg?.personalEta === false || $('#route-faction').value === 'scav' ? ''
+    : '个人估时需至少 2 局 PMC、5 段连续 60 秒的赶路记录。当前采用通用估时。';
+  $('#st-exfil').title = [seasonExitHint(state.detail, s.gameMode ?? state.gameMode), hint].filter(Boolean).join('\n');
+  $('#st-exfil').textContent = check && !near ? '赛季撤离 · 请先识别本局出口' : text + ' · ' + travelText(view.speed, near?.meters, profile);
+}
+
+function currentTravelProfile(s) {
+  if (!s?.travelProfile || s.travelProfile.mode !== (s.gameMode ?? state.gameMode) ||
+      state.cfg?.personalEta === false || state.raidRole === 'scav' || $('#route-faction').value === 'scav') return null;
+  return s.travelProfile;
 }
 
 let quickBusy = false, quickUndo, quickId = 0;
@@ -10053,7 +10095,7 @@ function drawRoutePlan(plan, mapId, exhausted = []) {
   const metrics = $('#route-metrics');
   const measure = (distance, total, terrain = false) => {
     const segment = (terrain ? '约 ' : '直线 ') + Math.round(distance) + ' 米';
-    const eta = travelText(view.speed, distance);
+    const eta = travelText(view.speed, distance, currentTravelProfile(lastMainState));
     metrics.textContent = [segment, total + ' 米', ...(eta.endsWith('ETA --') ? [] : [eta])].join(' · ');
   };
   metrics.hidden = !next;
@@ -11908,8 +11950,7 @@ function syncPreflight(s) {
 // 按成员过滤代带人和持钥人，不能让未选中的队友抵扣缺口。切换视角不删除已有代带记录。
 function carryRoom() {
   const room = state.room;
-  const ids = quest.pickCarry.selection();
-  return ids && room ? { ...room, peers: (room.peers || []).filter(p => ids.includes('peer:' + p.id)) } : room;
+  return room && { ...room, peers: selectedCarryPeers(room, quest.pickCarry.selection()) };
 }
 function currentCarryHelp(mapId) {
   return carryHelpContext(carryRoom(), mapId, quest.carried,
@@ -12105,7 +12146,14 @@ function personalCarryNote(member, mapId, carriedBy, context) {
 }
 
 let routeCarrySignature = '';
+function carryForMembers(mapId, visible, stages) {
+  const self = visible.find(member => member.id === 'self');
+  if (self) self.options.localGear = storyCarryForMap(stages, mapId);
+  return memberCarryForMap(mapId ? quest.dump?.tasks || [] : [], mapId, visible, { itemName: questItemName, includeObjectives: true });
+}
+
 function renderQuestCarry() {
+  if (lastMainState?.squadPreview) updateSquadPreview(lastMainState, true);
   const box = $('#quest-carry');
   const body = $('#qcarry-body');
   const count = $('#qcarry-count');
@@ -12130,9 +12178,7 @@ function renderQuestCarry() {
   const team = members.length > 1;
   const visible = quest.pickCarry(members);
   const scoped = visible.length < members.length;
-  const self = visible.find(member => member.id === 'self');
-  if (self) self.options.localGear = storyCarryForMap(stages, mapId);
-  const bring = memberCarryForMap(mapId ? quest.dump?.tasks || [] : [], mapId, visible, { itemName: questItemName, includeObjectives: true });
+  const bring = carryForMembers(mapId, visible, stages);
   const helpContext = currentCarryHelp(mapId);
   const carriedBy = selectedCarry(state.room, mapId, visible, personalCarried());
   quest.keyRoutes = [];

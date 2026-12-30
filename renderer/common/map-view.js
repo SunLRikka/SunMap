@@ -130,6 +130,7 @@ export const MARKER_GROUPS = {
   atlasContainer: { label: 'Tarkov Loot Map · 容器', color: '#6dd6b8' },
   ...tacticalGroups,
   fieldHoliday: { label: '节日 · 圣诞树', color: '#fda4af' },
+  passReference: { label: 'S1 参考点 · S2 待核实', color: '#a0b4c8' },
   loose: { label: '散落物资', color: '#facc15' },
   wikiDoll: { label: '玩偶刷点', color: '#f0abfc' },
   sniperScav: { label: '狙击手 Scav', color: '#fda4af' },
@@ -264,7 +265,7 @@ export function legendGroupIdOf(groupKey) {
   if (k === 'lock' || k === 'switch') return 'g-access';
   if (k === 'hazard' || k === 'weapon') return 'g-hazard';
   if (fieldKeys.includes(k)) return 'g-field';
-  if (PASS_GROUPS.includes(k)) return 'g-pass';
+  if (PASS_GROUPS.includes(k) || k === 'passReference') return 'g-pass';
   if (k.startsWith('loot:') || k === 'loose' || k === 'atlasContainer') return 'g-loot';
   if (k === 'sniperScav' || k === 'cultist' || Object.hasOwn(tacticalGroups, k)) return 'g-threat';
   if (k === 'wikiTask' || k === 'wikiOther') return 'g-wiki-guides';
@@ -348,7 +349,7 @@ const MINI_LABEL_MAX = 6;
 export function miniMarkerRank(group) {
   const g = String(group || '');
   if (g.startsWith('extract')) return 1;
-  if (PASS_GROUPS.includes(g)) return 2;
+  if (PASS_GROUPS.includes(g) || g === 'passReference') return 2;
   if (isBossGroup(g)) return 2;
   if (g === 'btrStop') return 3;
   if (g === 'transit') return 4;
@@ -380,7 +381,7 @@ export function trimMiniMarkers(picks, cap) {
 function miniLabelWorthy(group) {
   const g = String(group || '');
   return g.startsWith('extract') || isBossGroup(g) || g === 'btrStop' || g === 'transit'
-    || fieldKeys.includes(g) || PASS_GROUPS.includes(g);
+    || fieldKeys.includes(g) || PASS_GROUPS.includes(g) || g === 'passReference';
 }
 
 /**
@@ -2394,10 +2395,15 @@ export class MapView {
     return peers.some((id) => !this.#off(`quest:peer:${id}`));
   }
 
-  /**
-   * 注入"地图 id -> 中文名"字典（转移点文字要用：数据里 description 只写"前往"时靠它补地名）
-   * @param {Map<string,string>} map
-   */
+  setLegacyPassPoints(enabled) {
+    const show = enabled !== false;
+    if ((this.legacyPassPoints !== false) === show) return false;
+    this.legacyPassPoints = show;
+    this.markerCache = null;
+    if (this.detail) this.#renderOverlay();
+    return true;
+  }
+
   setCommunityNames(enabled) {
     const next = enabled !== false;
     if (this.communityNames === next) return;
@@ -2415,6 +2421,7 @@ export class MapView {
     this.#renderOverlay();
   }
 
+  /** 注入地图名索引供转移点使用。 */
   setMapNames(map) {
     this.mapNames = map instanceof Map ? map : null;
     this.#renderOverlay();
@@ -4524,11 +4531,18 @@ export class MapView {
         dollCategories: group === 'wikiDoll' ? dollCategoriesForPoint(lc) : undefined });
     }
     for (const w of detail.stationaryWeapons || []) push('weapon', w.position.x, w.position.z, w.position.y, `固定武器: ${w.stationaryWeapon?.name}`, { shortLabel: w.stationaryWeapon?.name });
+    if (this.legacyPassPoints !== false) for (const doc of detail.passReferences || []) {
+      push('passReference', doc.x, doc.z, doc.y, 'S1 文件参考点', {
+        sourceId: doc.uuid, shortLabel: 'S1 参考', floorText: this.#floorText(doc), legacyImage: doc.image,
+        fieldSource: 'kaedeori 第一赛季记录 · 第二赛季能否刷新及文件类型待核实',
+      });
+    }
     for (const doc of detail.passDocuments || []) {
       const { kind, x, y, z, uuid, note } = doc;
       push('season2:' + kind.type, x, z, y, kind.name, {
         sourceId: uuid, shortLabel: kind.shortName, color: kind.color, floorText: this.#floorText(doc),
         passType: kind, passNote: note, fieldSource: 'S2 刷点 · kaedeori',
+        legacyImage: this.legacyPassPoints !== false && doc.referenceImage,
       });
     }
     // BTR 站点（1.1.5.0 灯塔/森林/街区新增；字段为扁平的 x/y/z）
@@ -4753,6 +4767,7 @@ export class MapView {
       const icons = this.#legendIcons(id);
       return { id, label: kind.name.replace('（第二赛季）', ''), count: counts[id], color: kind.color, icon: icons[0], icons };
     });
+    if (counts.passReference) pass.push(entry('passReference'));
     if (pass.length) groups.push({ id: 'g-pass', label: 'S2 通行证文件', items: pass });
 
     // 6) 物资箱 · 散落物资

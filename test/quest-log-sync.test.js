@@ -42,20 +42,21 @@ test('默认 logSync=true，按钮可暂停，主进程广播按模式快照', (
  * 为什么要有：换日志目录的时候顺手就能开/关、重读、标记转生，
  * 不用再跑回任务栏那个小按钮上找。两处开关必须共用同一份状态，否则会显示打架。
  */
-test('设置页「目录」卡片提供日志开关、重新读取和转生管理', () => {
+test('设置页按目录、任务与剧情、角色档案分组提供日志识别和转生管理', () => {
   const html = read('renderer/map.html');
-  const start = html.indexOf('<h3>目录</h3>');
-  assert.ok(start > 0, '找不到目录卡片');
+  const dirs = html.indexOf('<h3>目录</h3>');
+  const start = html.indexOf('<h3>任务与剧情</h3>');
+  assert.ok(dirs > 0 && dirs < start, '先配置游戏目录，再开启任务同步');
+  const paths = html.slice(dirs, html.indexOf('</section>', dirs));
+  assert.match(paths, /id="set-logs"/);
+  assert.match(paths, /id="set-shots"/);
   const card = html.slice(start, html.indexOf('</section>', start));
-
-  assert.match(card, /<hr class="sec-split" \/>/, '目录卡片里没有分隔线');
   assert.match(card, /id="set-log-sync"[^>]*class="ql-sync active"[^>]*>日志识别任务：开</, '没有日志识别开关（或默认没开）');
   assert.match(card, /id="set-log-refresh"[^>]*>重新读取</, '没有「重新读取」按钮');
   assert.match(card, /id="settings-profile-link"[^>]*>前往角色与档案设置/);
   assert.match(html, /data-settings-panel="levels"[^]*?id="set-log-prestige"[^>]*>转生管理</);
   assert.match(card, /id="set-log-state"/, '没有状态行（读没读到日志得能看见）');
-  // 控件必须排在目录输入之后：先填目录，再开关识别
-  assert.ok(card.indexOf('id="set-logs"') < card.indexOf('id="set-log-sync"'), '开关应该在目录输入框下面');
+  assert.equal(html.match(/id="set-log-sync"/g).length, 1);
 });
 
 test('仅设置页提供日志识别任务开关', () => {

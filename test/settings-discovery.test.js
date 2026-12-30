@@ -1,0 +1,44 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const defaults = require('../renderer/common/field-contract');
+const { FIELD_SETTINGS, LIVE_FIELDS, paintFieldSettings, patchFor } = require('../renderer/common/settings-live.js');
+const { findSettings } = require('../renderer/common/settings-discovery.js');
+const html = fs.readFileSync(path.join(__dirname, '../renderer/map.html'), 'utf8');
+
+test('设置分区一一对应，战局功能与共享契约、表单、即时保存和其他窗口回填一致', () => {
+  const ids = type => [...html.matchAll(new RegExp('data-settings-' + type + '="([^"]+)"', 'g'))].map(m => m[1]);
+  assert.deepEqual(ids('page'), ids('panel'));
+  assert.equal(new Set(ids('panel')).size, ids('panel').length);
+  assert.deepEqual(FIELD_SETTINGS.map(f => f.path).sort(), Object.keys(defaults).sort());
+  const inputs = new Map(FIELD_SETTINGS.map(f => [f.sel, {}]));
+  const doc = { querySelector: sel => inputs.get(sel) };
+  paintFieldSettings(doc, {});
+  const current = { ...defaults };
+  for (const f of FIELD_SETTINGS) {
+    assert.equal(LIVE_FIELDS.filter(v => v.path === f.path).length, 1);
+    assert.equal(html.split('id="' + f.sel.slice(1) + '"').length, 2);
+    assert.equal(inputs.get(f.sel).checked, defaults[f.path]);
+    const patch = patchFor(f, { checked: false });
+    assert.deepEqual(patch, { [f.path]: false });
+    paintFieldSettings(doc, patch, current);
+    assert.equal(current[f.path], false);
+    assert.equal(inputs.get(f.sel).checked, false);
+  }
+  assert.ok([...inputs.values()].every(el => !el.checked), '局部广播不能回开其他功能');
+});
+
+test('设置搜索支持分区、别名、多个条件和全角，不检索输入内容', () => {
+  const list = [
+    { name: '战局回顾', pageName: '战局与交易', id: 'set-raid-review' },
+    { name: '地图候选点', pageName: '战局与交易', id: 'set-legacy-pass-points' },
+    { name: '共享我勾选的任务', pageName: '房间联机', id: 'set-room-quests', value: '不供搜索' },
+  ];
+  assert.deepEqual(findSettings(list, '复盘'), [list[0]]);
+  assert.deepEqual(findSettings(list, 'ｓ１  战局'), [list[1]]);
+  assert.deepEqual(findSettings(list, '房间 队员'), [list[2]]);
+  assert.deepEqual(findSettings(list, '不供搜索'), []);
+  assert.deepEqual(findSettings(list, '  '), []);
+});

@@ -199,7 +199,7 @@ async function run() {
         await ev(`if (!el('#quest-search-all').checked) el('#quest-search-all').click();
           el('#quest-q').value = '飞行记录仪'; el('#quest-q').dispatchEvent(new Event('input'))`);
         await ready("el('#quest-stories[open] .quest-story-row')?.textContent.includes('陨落星辰')", '剧情任务未按物品筛选');
-        await ev("el('.quest-story-row').click()");
+        await ev("el('#quest-stories .quest-story-row .story-details').click()");
         await ready("el('#story-dialog').open && el('#story-detail-title').textContent==='陨落星辰'", '未打开对应章节');
         await ev(`all('#story-steps .story-step').find(s=>s.textContent.includes('从飞机上回收飞行记录仪')).querySelector('input').click();
           el('#story-close').click()`);

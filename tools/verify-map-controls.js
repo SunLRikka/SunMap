@@ -10,15 +10,27 @@ const { makeProfile } = require('./lib/suite');
 const { nextFreePort } = require('./verify-all');
 
 async function run() {
+  // 「急诊室的故事」在三处物品坐标之外还补入了五处地标。按同一任务的快照逐点验，不能依赖表顺序。
+  const taskId = '64f3176921045e77405d63b5';
+  const expected = require('../data/atlas-deltas.json').records
+    .filter(r=>r.taskId===taskId && r.kind==='spot' && r.confidence==='high')
+    .map(({objectiveId,markerId,original,delta,precision,approach})=>({objectiveId,markerId,original,delta,precision,approach}));
+  assert.ok(expected.filter(p=>p.precision==='item').length>=3, '物品校正点缺失');
+  assert.ok(expected.filter(p=>p.precision==='landmark').length>=5, '地标校正点缺失');
+  assert.equal(new Set(expected.map(p=>p.markerId)).size,expected.length,'校正标记重复');
+  assert.equal(new Set(expected.map(p=>p.objectiveId)).size,1,'任务校正覆盖了多个目标，请分别核对');
+  // 导航停在救护车旁的可达点，车内的校正标记不能代替落脚点。
+  for (const {original,delta,approach} of expected) {
+    assert.ok(Math.hypot(...['x','y','z'].map(k=>approach[k]-original[k]-delta['d'+k]))<6,'导航落脚点偏离校正标记');
+  }
   const server = createRoomServer({host:'127.0.0.1',port:0,logLevel:'error',persist:false});
   const port = await new Promise(resolve => server.start(resolve));
   const peer = new RoomClient();
   const room = { enabled:true, nick:'玩家甲', url:'127.0.0.1', port, roomId:'controls' };
-  const source = require('../data/atlas-deltas.json').records;
   const profile = makeProfile('map-controls-', {
     gameMode:'pve', room, goonAlert:false, gameInputSetupDone:true, gameImeGuard:false,
     autoUpdateCheck:false, autoShowMap:false, carryReminder:false, minimizeToTray:false,
-    quests:{carryOpen:true,checkedOnly:true,byMode:{pve:{checked:[source[0].taskId,'6391372c8ba6894d155e77d7']}}},
+    quests:{carryOpen:true,checkedOnly:true,byMode:{pve:{checked:[taskId,'6391372c8ba6894d155e77d7']}}},
   });
   let app,ev;
   const ready = async expr => assert.ok(await waitFor(() => ev(expr),12000,150),expr);
@@ -30,7 +42,8 @@ async function run() {
     ev=expr=>evaluate(result.target.webSocketDebuggerUrl,expr);
     await ready('window.__quest?.dump && window.__view && !!window.__settings');
     await ev(`window.el=s=>document.querySelector(s);window.all=s=>[...document.querySelectorAll(s)];
-      window.v=__view;window.spots=__quest.tasksById.get('${source[0].taskId}').objectives[0].spots;
+      window.v=__view;window.expected=${JSON.stringify(expected)};
+      window.spots=__quest.tasksById.get('${taskId}').objectives.find(o=>o.id===expected[0].objectiveId).spots;
       window.scan=scope=>{
         const nodes=all(scope+' *').filter(n=>n.checkVisibility() && [...n.childNodes].some(t=>t.nodeType===3 && t.textContent.trim()));
         const tag=n=>n.id || n.className?.baseVal || n.className || n.tagName;
@@ -61,9 +74,13 @@ async function run() {
       v.setRoute=(plan,opts)=>{plans.push(plan);return setRoute(plan,opts)};
       v.player={...spots[0]};el('#btn-route').click();
       window.calibrated=()=>spots.filter(p=>p.atlasDelta);
-      window.matchRoute=enabled=>calibrated().every(p=>plans.at(-1)?.points.some(q=>q.spawnKey===p.deltaKey&&
-        ['x','y','z'].every(k=>Math.abs(q[k]-(p[k]+(enabled?p.atlasDelta.delta['d'+k]:0)))<1e-6)))`);
-    await ready('calibrated().length===3 && matchRoute(false)');
+      window.matchRoute=enabled=>calibrated().length===expected.length && expected.every(({markerId,original,delta,approach})=>{
+        const p=calibrated().find(s=>s.markerId===markerId);
+        return p?.deltaKey && plans.at(-1)?.points.some(q=>q.spawnKey===p.deltaKey &&
+          ['x','y','z'].every(k=>p[k]===original[k] && p.atlasDelta.delta['d'+k]===delta['d'+k] &&
+            (!enabled || q.original?.[k]===original[k]) && Math.abs(q[k]-(enabled?approach[k]:original[k]))<1e-6));
+      })`);
+    await ready('matchRoute(false)');
     await ev("el('#btn-settings').click();el('[data-settings-page=map]').click()");
     await ready("el('#settings-dialog').open");
     await ev(`window.box=el('#toolbar-options input[value="btn-measure"]');
@@ -74,7 +91,7 @@ async function run() {
     await ev(`el('#toolbar-reset').click();el('#set-route-delta').click()`);
     await ready('matchRoute(false)&&el("#btn-measure").checkVisibility()&&el("#btn-settings").checkVisibility()');
     await ready('api.getConfig().then(c=>c.hiddenToolbarButtons.length===0 && !c.routeUseDelta)');
-    console.log('PASS 三处任务点可选反哺、还原和工具栏即时隐藏恢复');
+    console.log('PASS',expected.length,'处任务点可选反哺、还原和工具栏即时隐藏恢复');
     peer.applyConfig({...room, nick:'玩家乙',peerId:'peerB'});
     await ev("el('[data-settings-page=room]').click()");
     await ready("all('#room-roster > div').length===2 && !!el('#room-roster button')");

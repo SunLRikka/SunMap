@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="common/drop-mark.css" />
   <link rel="stylesheet" href="map.css" />
   <link rel="stylesheet" href="common/radar-guide.css" />
+  <link rel="stylesheet" href="common/field-review.css" />
   <link rel="stylesheet" href="common/settings-preview.css" />
   <script src="common/guide-layout.js"></script>
   <link rel="stylesheet" href="common/guide-editor.css" />
@@ -65,6 +66,7 @@
     </div>
     <div class="controls">
       <button id="btn-goon" title="三狗追踪：eftarkov 玩家最新上报（本地 / 线上）">三狗报告</button>
+      <button type="button" id="btn-field-review" hidden aria-haspopup="dialog">战局回顾</button>
       <button id="btn-mini" class="toggle" title="显示/隐藏圆形小地图">小地图雷达</button>
       <button id="btn-legend" class="toggle active" title="标记点图例，可配置图钉显示">图例</button>
       <button id="btn-quests" class="toggle active" title="查看日志同步的任务、搜索目标或手动补记">任务栏</button>
@@ -424,9 +426,16 @@
           <button type="button" id="settings-about" title="查看版本、检查更新与反馈问题">关于</button>
           <button value="close" id="settings-close" title="关闭设置，更改已即时保存">关闭</button>
         </span></h2>
-        <p class="settings-live">更改即时生效并自动保存。输入文字后按回车或移开焦点。</p>
+        <div class="settings-tools">
+          <div class="settings-find">
+            <input type="search" id="settings-search" role="combobox" aria-label="搜索全部设置" aria-controls="settings-hits" aria-expanded="false" aria-autocomplete="list" placeholder="搜索设置，如截图、快捷键、队友" autocomplete="off" spellcheck="false" />
+            <div id="settings-hits" role="listbox" aria-label="匹配的设置" hidden></div>
+          </div>
+          <p class="settings-live">更改自动保存，文字输入后按回车或移开焦点。</p>
+        </div>
         <nav class="settings-nav" aria-label="设置分区">
-          <button type="button" data-settings-page="general" title="地图显示、任务与房间联机等设置" aria-pressed="true">常用</button>
+          <button type="button" data-settings-page="general" title="游戏模式、目录、截图和任务" aria-pressed="true">常用</button>
+          <button type="button" data-settings-page="field" aria-pressed="false">战局与交易</button>
           <button type="button" data-settings-page="hotkeys" title="查看和修改快捷键" aria-pressed="false">快捷键</button>
           <button type="button" data-settings-page="levels" aria-pressed="false">角色与档案</button>
           <button type="button" data-settings-page="appearance" aria-pressed="false">外观与资料库</button>
@@ -438,6 +447,10 @@
       </header>
 
       <div class="settings-panel" data-settings-panel="general">
+        <div class="settings-guide">
+          <span>从选图到撤离，查看要带的物品、战局回顾和个人成交记录。</span>
+          <button type="button" data-settings-link="field">设置战局与交易 →</button>
+        </div>
         <div class="settings-row2">
           <section class="settings-mode" id="set-mode-bar">
             <div class="settings-mode-head">
@@ -493,6 +506,9 @@
             </div>
             <label class="row" title="按 O 后在此时间内收到的游戏截图可用于校时，双击 O 还会识别撤离点">O / OO 截图接收时限（秒） <input id="set-raid-shot-window" type="number" min="1" max="10" step="1" /></label>
             <div class="hint" id="set-game-input-status" role="status"></div>
+          </section>
+          <section class="settings-card">
+            <h3>截图识别与清理</h3>
             <details class="settings-fold">
               <summary>高级 · 实验性自动截图</summary>
               <label class="row"><input id="set-experimental-shot" type="checkbox" /> 启用自动截图</label>
@@ -506,7 +522,11 @@
             <label class="row"><input type="checkbox" id="set-remember-recognition-tab" /> 截图识别记住上次打开的页签</label>
             <div class="hint">关闭时默认打开「自动分类」。从剧情、藏身处等专用入口打开时，直接进入对应页签。</div>
             <label class="row"><input type="checkbox" id="set-auto-delete" /> 自动删除已处理的截图</label>
+            <div class="hint">清理已处理的坐标截图和已复制的弹窗截图。手动导入的原件始终保留。</div>
             <label class="row"><input type="checkbox" id="set-shot-reset" /> 手动截图后重置自动截图计时器</label>
+          </section>
+          <section class="settings-card">
+            <h3>战局时长与状态</h3>
             <label class="row">健康提示位置 <select id="set-health-position"><option value="radar">雷达旁边</option><option value="top">左上角</option><option value="bottom">左下角</option></select></label>
             <figure class="sp-inline" id="health-preview">
               <div class="sp-screen" aria-hidden="true">
@@ -518,8 +538,11 @@
             <label class="row">快撤不掉预警 <select id="set-raid-warning"><option value="dynamic">动态（直线预计用时 + 90 秒）</option><option value="fixed">固定（低于 5 分钟）</option><option value="off">关闭</option></select></label>
             <label class="row"><input type="checkbox" id="set-keep-trail" /> 保留上一局轨迹复盘</label>
             <details class="raid-minutes-settings"><summary>各图战局时长（分钟，下局生效）</summary><div id="raid-minutes"></div><button type="button" id="raid-minutes-reset">恢复默认时长</button></details>
-            <div class="hint">开启自动删除后，含坐标的局内截图处理后会清理。弹窗收集的游戏截图复制成功后也会清理，手动导入的原件始终保留。</div>
-            <hr class="sec-split" />
+          </section>
+          <section class="settings-card">
+            <h3>任务与剧情</h3>
+            <label class="row"><input type="checkbox" id="set-track-story"> 跟踪剧情当前阶段（任务栏、地图和本图要带）</label>
+            <label class="row"><input type="checkbox" id="set-operations"> 显示并识别日常、周常任务（实验性）</label>
             <div class="ql-ctl">
               <label class="row"><input type="checkbox" id="show-trader" /> 任务详情显示商人头像</label>
               <button type="button" id="set-log-sync" class="ql-sync active" title="日志识别任务：自动读游戏日志里的任务通知来同步任务栏和任务线。点一下可暂停/恢复">日志识别任务：开</button>
@@ -529,7 +552,7 @@
             <div class="hint" id="set-log-state" role="status" aria-live="polite">等待任务日志…</div>
           </section>
           <section class="settings-card">
-            <h3>提示与行为</h3>
+            <h3>输入法助手</h3>
             <label class="row"><input type="checkbox" id="set-game-ime-guard" disabled /> 临时修复游戏中误触中文输入法（Windows）</label>
             <label class="row"><input type="checkbox" id="set-game-ime-raid-only" /> 仅在战局内屏蔽中文输入法</label>
             <div class="hint">开启上方助手后生效。离局自动停止干预，藏身处和仓库可自行切换中文输入。</div>
@@ -538,14 +561,52 @@
               <a id="ime-source" href="https://github.com/SunLRikka/TarkovImeGuard/releases/tag/v1.0.0">源码与发布包 ↗</a></div>
             <div class="hint" id="ime-status" role="status">助手为可选下载，校验通过后可手动开启。</div>
             <div class="hint">仅在塔科夫位于前台且鼠标指针隐藏时，尝试关闭游戏窗口的中文输入法。需要在此状态下打中文时请取消勾选。</div>
-            <label class="row"><input type="checkbox" id="set-track-story"> 跟踪剧情当前阶段（任务栏、地图和本图要带）</label>
-            <label class="row"><input type="checkbox" id="set-operations"> 显示并识别日常、周常任务（实验性）</label>
+          </section>
+          <section class="settings-card">
+            <h3>提示与行为</h3>
             <label class="row"><input type="checkbox" id="set-sound" /> 匹配与进图提示音</label>
             <label class="row"><input type="checkbox" id="set-raid-stall-alerts" /> 日志检测匹配/加载卡死提示</label>
             <p class="hint">截图定位、队友位置、换图都不会响。</p>
             <label class="row">进图前 <input type="number" id="set-alert-lead" min="1" max="10" step="1" style="width:70px" /> 秒提醒</label>
             <label class="row"><input type="checkbox" id="set-goon-alert" /> PVE 三狗提醒（按最新上报）</label>
             <label class="row"><input type="checkbox" id="set-minimize-to-tray" /> 关闭窗口时最小化到系统托盘</label>
+          </section>
+        </div>
+      </div>
+
+      <div class="settings-panel" data-settings-panel="field" hidden>
+        <div class="settings-guide">
+          <span>仅在本机读取游戏日志和已有截图。以下功能不会主动截图或上传记录。</span>
+          <button type="button" data-settings-target="set-logs">检查目录 →</button>
+        </div>
+        <div class="settings-grid">
+          <section class="settings-card">
+            <h3>选图与进局</h3>
+            <label class="row"><input type="checkbox" id="set-squad-preview" /> 组队选图时提前提示要带什么</label>
+            <p class="hint">组队预选 PMC 地图时按「本图要带」预览。开启携带免打扰后不提示。</p>
+            <label class="row"><input type="checkbox" id="set-raid-shot-routing" /> 按局内、局外分流截图</label>
+            <p class="hint">自动分类会跳过能确认的 2560×1440 局内体力条画面。手动导入仍会识别。</p>
+          </section>
+          <section class="settings-card">
+            <h3>地图与撤离</h3>
+            <label class="row"><input type="checkbox" id="set-personal-eta" /> 按个人移动速度估算撤离用时</label>
+            <p class="hint">至少需要 2 局 PMC、5 段连续一分钟的定位记录。样本不足时沿用通用估时。</p>
+            <label class="row"><input type="checkbox" id="set-legacy-pass-points" /> 显示 S1 通行证候选点</label>
+            <p class="hint">旧赛季点位仅供搜索参考，当前赛季不保证刷新。</p>
+          </section>
+          <section class="settings-card">
+            <h3>战局回顾</h3>
+            <label class="row"><input type="checkbox" id="set-raid-review" /> 回顾已结束的战局</label>
+            <p class="hint">用截图站位核对附近的文件和容器。可手动导出脱敏反馈和合并朋友的记录。</p>
+            <label class="row"><input type="checkbox" id="set-raid-network" /> 在回顾中显示网络统计</label>
+            <p class="hint">有记录时显示该局延迟、丢包等信息。</p>
+            <button type="button" id="settings-open-review">打开战局回顾 →</button>
+          </section>
+          <section class="settings-card">
+            <h3>跳蚤市场</h3>
+            <label class="row"><input type="checkbox" id="set-flea-ledger" /> 个人交易账本与价格预测</label>
+            <p class="hint">按收款邮件估算同一时段的个人成交单价。收款状态请在游戏中核对。</p>
+            <button type="button" id="settings-open-ledger">打开交易账本 →</button>
           </section>
         </div>
       </div>
@@ -1021,6 +1082,7 @@
             <label class="row"><input type="checkbox" id="set-room-pos" /> 共享我的位置与轨迹（手动截图时更新）</label>
             <label class="row"><input type="checkbox" id="set-room-anno" /> 共享我画的标注</label>
             <label class="row"><input type="checkbox" id="set-room-quests" /> 共享我勾选的任务</label>
+            <div class="hint">在「队友已接」「本图要带」或「顺路」中选择队友，三处同步。只有已共享任务的队友可选。</div>
             <div class="hint">队长同时开启位置和任务共享后可共享路线，队员可暂停跟随。</div>
             <label class="row"><input type="checkbox" id="set-room-hideout" /> 共享我的藏身处材料需求给队友（F3）</label>
             <div class="hint">仅共享当前模式下还需要的物品、数量和对应设施，不发送仓库清单或截图。</div>
@@ -1202,7 +1264,7 @@
           <li>PVPS 的海关、中心区、立交桥、森林、海岸线、灯塔和街区有新的撤离限制。连按两次 O 识别本局出口，再核对单人、装备、技能、时间和联合国关系要求。载具撤离改用欧元。</li>
           <li>维和者全局任务完成后开放赛季跳蚤市场，结算使用欧元。卢布报价仅供估值。</li>
           <li>End of the Line 是多层地下设施。解锁任务线 The Guiding Hand 需在 Tour 章节通过对讲机联系港口驻军，并达到猎人忠诚度 2 级。新地图底图、楼层和 Boss 点位待核实。</li>
-          <li>图例「S2 通行证文件」可按文件类型控制主图和雷达的刷点。点击图标查看位置说明和导航，部分地图附找点视频。第一赛季存档点位不会显示为新刷点。通行证进度跨模式共享，地图内任务、剧情和库存仍按模式分开保存。</li>
+          <li>图例「S2 通行证文件」可按文件类型控制主图和雷达的刷点。点击图标查看位置说明和导航，部分地图附找点视频。S1 旧点单列为参考，可关闭，S2 是否刷新和文件类型仍需确认。通行证进度跨模式共享，地图内任务、剧情和库存仍按模式分开保存。</li>
         </ul>
         <h4>第三方数据与素材说明</h4>
         <ul class="about-feats" id="third-party-sources">
@@ -1400,6 +1462,7 @@
   <script src="common/shot-recognition-panel.js"></script>
   <script src="common/stash-shot-ui.js"></script>
   <script type="module" src="map.js"></script>
+  <aside id="squad-preview" hidden aria-live="polite" aria-label="组队预选地图携带清单"></aside>
   <dialog id="carry-check" aria-labelledby="carry-check-title">
     <h3 id="carry-check-title">进图前核对</h3>
     <p>勾选表示本局继续跟踪，取消勾选只跳过相应目标。代带需单独勾选，确认后生效。</p>

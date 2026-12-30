@@ -17,7 +17,24 @@
 /** 取值方式：bool 勾选 | num 数值 | int 整数 | str 去空白文本 | raw 原样文本（口令） */
 export const LIVE_KINDS = ['bool', 'num', 'int', 'str', 'raw'];
 
+// 所有客户端均用此表回填开关，避免大地图关掉一项后主窗口还显示旧状态。
+export const FIELD_SETTINGS = [
+  ['raidShotRouting', 'raid-shot-routing'], ['raidReview', 'raid-review'], ['squadPreview', 'squad-preview'],
+  ['fleaLedger', 'flea-ledger'], ['personalEta', 'personal-eta'], ['raidNetwork', 'raid-network'],
+  ['legacyPassPoints', 'legacy-pass-points'],
+].map(([path, id]) => ({ sel: '#set-' + id, path, kind: 'bool' }));
+
+export function paintFieldSettings(doc, config, target) {
+  for (const { sel, path } of FIELD_SETTINGS) {
+    if (target && !Object.hasOwn(config, path)) continue;
+    const enabled = config[path] !== false;
+    if (target) target[path] = enabled;
+    doc.querySelector(sel).checked = enabled;
+  }
+}
+
 export const LIVE_FIELDS = [
+  ...FIELD_SETTINGS,
   { sel: '#set-update-proxy', path: 'updateProxyMode', kind: 'str' },
   { sel: '#set-update-address', path: 'updateProxyAddress', kind: 'str' },
   { sel: '#set-update-acceleration', path: 'updateAcceleration', kind: 'bool' },
@@ -224,6 +241,7 @@ export const LIVE_ACTIONS = [
   '#set-route-inspect-capture', '#set-route-inactive-capture',
   '#settings-about', '#price-clear', '#price-search', '#price-filter', '#price-mode', '#price-plan', '#price-plan-name', '#price-copy', '#price-delete', '#price-add', '#price-value', '#price-save', '#show-trader',
   '#settings-player-status', '#settings-hideout-scan', '#settings-hideout-reset', '#settings-close',
+  '#settings-open-review', '#settings-open-ledger',
   '#room-join-mode', '#room-create-mode', '#set-room-adapter', '#set-room-invite', '#room-copy', '#room-create',
   '#room-test', '#room-connect', '#room-disconnect',
   // 成员颜色与动态队友列表共用 map.js 的校验和即时预览。

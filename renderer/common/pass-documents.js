@@ -31,11 +31,52 @@ export function passPoints(data, detail) {
   return points;
 }
 
+// 文件类型会跨季变更，旧点只保留位置。按三维邻近去重，以免上下层被压成一个点。
+export function legacyPassPoints(archive, detail, current, images = new Map()) {
+  const map = archive?.maps?.[detail.id];
+  if (archive?.season !== 1 || !current?.length || map?.key !== detail.key || !Array.isArray(map.points)) return [];
+  const [[a,b],[c,d]] = detail.bounds;
+  const points = [];
+  const pairs = [];
+  const nearby = (p, q) => Math.abs(p.y - q.y) <= 1.5 && Math.hypot(p.x - q.x, p.z - q.z) <= 1.5;
+  for (const p of map.points) {
+    const type = archive.types?.[p?.itemId];
+    if (!type || type.type !== p.type || !p.uuid || ![p.x,p.y,p.z].every(Number.isFinite) ||
+        (a-p.x)*(c-p.x) > 0 || (b-p.z)*(d-p.z) > 0) continue;
+    // 仅引用归档中的本地原图，不能拿社区提供的任意 URL 填图。
+    const image = /^[a-f\d]{32}$/.test(p.uuid) && p.imageLocal === 'season-images/' + p.uuid + '.webp'
+      ? 'app://data/' + p.imageLocal : null;
+    const matches = current.filter(q => nearby(p,q));
+    if (matches.length) {
+      if (image) for (const q of matches) {
+        const distance = Math.hypot(p.x-q.x,p.y-q.y,p.z-q.z);
+        if (distance <= 1) pairs.push({ p, q, image, distance });
+      }
+      continue;
+    }
+    if (!points.some(q => q.uuid === p.uuid || nearby(p,q))) {
+      points.push({ x:p.x, y:p.y, z:p.z, uuid:p.uuid, ...(image && { image }) });
+    }
+  }
+  // 一张旧图只给互为唯一最近邻的 S2 点看。类型跨季可能变化，图上物资不能作为本季依据。
+  for (const pair of pairs) {
+    if (pairs.some(o => o !== pair && (o.p === pair.p || o.q === pair.q) && o.distance <= pair.distance)) continue;
+    images.set(pair.q.uuid, pair.image);
+  }
+  return points;
+}
+
 export async function loadMapsWithPass() {
-  const [maps, pass] = await Promise.all([
+  const [maps, pass, archive] = await Promise.all([
     fetch('app://data/maps-dump.json').then(r => r.json()),
     fetch('app://data/season-2.json').then(r => r.json()).catch(() => null),
+    fetch('app://data/season-documents.json').then(r => r.json()).catch(() => null),
   ]);
-  for (const { detail } of maps.maps) detail.passDocuments = passPoints(pass, detail);
+  for (const { detail } of maps.maps) {
+    const images = new Map();
+    detail.passDocuments = passPoints(pass, detail);
+    detail.passReferences = legacyPassPoints(archive, detail, detail.passDocuments, images);
+    for (const doc of detail.passDocuments) if (images.has(doc.uuid)) doc.referenceImage = images.get(doc.uuid);
+  }
   return maps;
 }

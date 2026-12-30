@@ -76,8 +76,11 @@ async function run() {
     const ready = async expr => assert.ok(await waitFor(async () => (await ev(expr)) === true, 12000), expr);
     await ready('!!window.__settings');
     assert.equal(await ev('api.getConfig().then(c=>c.logsPath)'), profile.logs);
+    // 滑块松手会触发 change，立即提交最后一个值。只发 input 时，先前的配置广播可能在节流期把 320 写回 220。
     await ev("window.el = selector => document.querySelector(selector); window.setSample = (id,v) => {" +
-      " const input = el('#set-'+id); input.value = v; input.dispatchEvent(new Event('input',{bubbles:true})); }; " +
+      " const input = el('#set-'+id); if(input.type==='range') input.focus({preventScroll:true});" +
+      " input.value = v; input.dispatchEvent(new Event('input',{bubbles:true}));" +
+      " if(input.type==='range') input.dispatchEvent(new Event('change',{bubbles:true})); }; " +
       "window.page = name => el('[data-settings-page='+name+']').click(); el('#btn-settings').click()");
     await ready("el('#settings-dialog').open");
     assert.equal(await ev("getComputedStyle(el('#ime-source')).color === 'rgb(34, 211, 238)' && el('#ime-source').href.endsWith('/releases/tag/v1.0.0') && !!el('#set-ime-local')"),true);
@@ -123,9 +126,11 @@ async function run() {
     await ev("setSample('nearby-guide-x',30);setSample('nearby-guide-y',-10)");
     await ready("(()=>{const p=el('.sp-nearby-stage'),c=p.querySelector('.nearby-spawn-card');return Math.abs(c.offsetLeft+(c.offsetWidth-p.offsetWidth)/2-30)<2 && Math.abs(c.offsetTop+(c.offsetHeight-p.offsetHeight)/2+10)<2})()");
     await ev("setSample('mini-size',320);setSample('mini-guide-size',225);setSample('mini-guide-x',80);setSample('mini-guide-y',-17)");
+    await ready("api.getConfig().then(c=>c.miniSize===320 && el('#set-mini-size').value==='320')");
     await ready("(()=>{const a=el('.sp-radar'),b=el('#mini-guide');return b.offsetWidth===720&&b.offsetLeft===-120&&Math.abs(b.offsetTop+(b.offsetHeight-a.offsetHeight)/2+17)<1})()");
     await ev("setSample('mini-guide-x',0);setSample('mini-guide-y',0)");
     await ev("setSample('mini-size',400);setSample('mini-guide-size',85)");
+    await ready("api.getConfig().then(c=>c.miniSize===400 && el('#set-mini-size').value==='400')");
     await ready("el('#mini-guide-image').naturalWidth > 0 && el('.sp-radar').getBoundingClientRect().width > 0");
     for (const pos of ['top','bottom','left','right','center']) {
       const sample = await ev("setSample('mini-guide-position','" + pos + "');(() => {" +
