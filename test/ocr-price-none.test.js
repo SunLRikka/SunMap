@@ -72,7 +72,7 @@ test('F3 带√需求不显示自留，超出三项默认折叠并保留跳转�
   assert.doesNotMatch(popup.rows(), />自留</);
 });
 
-function loadPopup() {
+function loadPopup(api = {}) {
   const at = main.indexOf('function ocrPriceHtml');
   assert.ok(at > 0, '找不到 ocrPriceHtml（浮窗模板）');
   const src = main.slice(at);
@@ -93,12 +93,12 @@ function loadPopup() {
   };
   const document = {
     getElementById: el,
-    querySelector: () => ({ getBoundingClientRect: () => ({ height: 120 }) }),
+    querySelector: () => el('card'),
   };
   let onResult = null;
   const jumps = [];
   const window = {
-    api: { ocrJump: i => jumps.push(i), ocrResize() {}, openLibrary() {}, onOcrResult(fn) { onResult = fn; } },
+    api: { ocrJump: i => jumps.push(i), ocrResize() {}, openLibrary() {}, onOcrResult(fn) { onResult = fn; }, ...api },
   };
   // new Function 只编译不执行顶层副作用以外的代码；这里真跑一遍，语法错会直接抛
   const factory = new Function('document', 'window', `${code}\nreturn { render: render };`);
@@ -106,6 +106,92 @@ function loadPopup() {
   assert.ok(onResult, '浮窗没注册 onOcrResult（主进程推过来的结果没人接）');
   return { jumps, rows: () => el('rows').innerHTML, emit: (p) => onResult(p), el };
 }
+
+test('F3 复用窗口时按最新设置决定显示、解释开关与首帧高度', () => {
+  const source = main.slice(main.indexOf('function ocrPriceHeight'), main.indexOf('function ocrPriceHtml'));
+  const ctx = {
+    settings: {}, ocrRunSeq: 1, ocrPricePayload: null, econById: null,
+    cancelOverlayIdle() {}, pendingStoryUses: () => [],
+    ocrPriceWin: { isDestroyed: () => false, setSize: (_, h) => { ctx.height = h; },
+      webContents: { send: (_, p) => { ctx.sent = p; } } },
+  };
+  const show = require('node:vm').runInNewContext(source + '\nshowOcrPriceWin', ctx);
+  show({ name: '物品', itemId: 'a', mode: 'pve', match: { avg24: 100, sell: [{}], buy: [{}], offers: 1 } });
+  assert.ok(ctx.sent.display.compact && ctx.sent.priceReasons);
+  const compactHeight = ctx.height;
+  ctx.height = 440;
+  show(ctx.sent);
+  assert.equal(ctx.height, 440, '同一轮更新库存时保留展开后的高度');
+  ctx.ocrRunSeq++;
+  ctx.settings = { f3Display: { compact: false }, priceReasons: false };
+  show(ctx.sent);
+  assert.equal(ctx.sent.ocrRun, 2);
+  assert.equal(ctx.sent.display.compact, false);
+  assert.equal(ctx.sent.priceReasons, false);
+  assert.ok(ctx.height > compactHeight);
+});
+
+test('F3 默认精简，同一次查价调整库存保留展开，新查价和模式切换收起', () => {
+  const heights = [];
+  const { emit, el } = loadPopup({ ocrResize: h => heights.push(h) });
+  const data = { name: '零件', itemId: 'a', mode: 'pve', ocrRun: 1,
+    needs: { inventory: { total: 2, totalRequired: 4, remaining: 2 } } };
+  const toggle = el('price-details'), controls = el('inventory-controls');
+  emit(data);
+  assert.equal(el('card').className, 'card compact');
+  assert.equal(controls.style.display, 'none');
+  toggle.onclick();
+  assert.equal(el('card').className, 'card');
+  assert.equal(controls.style.display, 'flex');
+  assert.equal(heights.length, 2);
+  emit(data);
+  assert.equal(toggle.textContent, '收起');
+  emit({ ...data, ocrRun: 2 });
+  assert.equal(toggle.textContent, '详情');
+  toggle.onclick();
+  emit({ ...data, ocrRun: 2, mode: 'regular' });
+  assert.equal(toggle.textContent, '详情');
+  emit({ ...data, display: { compact: false } });
+  assert.ok(toggle.hidden);
+  assert.equal(controls.style.display, 'flex');
+  emit({ text: '<b>无法匹配</b>' });
+  assert.ok(toggle.hidden);
+  assert.match(el('rows').innerHTML, /&lt;b&gt;无法匹配/);
+});
+
+test('F3 说明随模式和物品取数，迟到、关闭、提示和未命中不回填旧文案', async () => {
+  const pending = [], heights = [];
+  const { emit, el } = loadPopup({
+    priceInsight: args => new Promise(resolve => pending.push({ args, resolve })),
+    ocrResize: h => heights.push(h),
+  });
+  const item = { name: '电线', itemId: 'a', mode: 'regular' };
+  const reason = el('price-reason');
+  emit(item);
+  emit({ ...item, mode: 'pve' });
+  assert.deepEqual(pending.map(x => x.args), [{ mode: 'regular', itemId: 'a' }, { mode: 'pve', itemId: 'a' }]);
+  pending[1].resolve({ summary: '<维修> 需要电线' });
+  pending[0].resolve({ summary: '旧模式' });
+  await Promise.resolve();
+  assert.equal(reason.textContent, '<维修> 需要电线');
+  assert.equal(reason.innerHTML, '');
+  assert.equal(reason.hidden, false);
+  assert.equal(heights.length, 3);
+  for (const next of [{ ...item, priceReasons: false }, { notice: '识别中' }, { text: '无匹配' }]) {
+    emit(item);
+    const count = pending.length;
+    emit(next);
+    assert.equal(pending.length, count);
+    pending.at(-1).resolve({ summary: '旧请求' });
+    await Promise.resolve();
+    assert.ok(reason.hidden);
+    assert.equal(reason.textContent, '');
+  }
+  emit(item);
+  pending.at(-1).resolve(null);
+  await Promise.resolve();
+  assert.ok(reason.hidden);
+});
 
 function loadPriceSummary() {
   const market = require('../renderer/common/flea-market');

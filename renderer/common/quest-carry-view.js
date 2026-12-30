@@ -158,10 +158,13 @@ export function personalCarryStatus(member, carriedBy, context, suppressed = {},
   return '已接任务在本图暂无已知携带需求';
 }
 
-export function keyNeededBy(members, ids) {
+export function keyUsers(members, ids) {
   const id = [...ids].sort().join('|');
-  return members.filter(member => member.bring.keys.some(item => [...item.ids].sort().join('|') === id))
-    .map(member => member.name);
+  return members.filter(member => member.bring.keys.some(item => [...item.ids].sort().join('|') === id));
+}
+
+export function keyNeededBy(members, ids) {
+  return keyUsers(members, ids).map(member => member.name);
 }
 
 export function carryDetailGroups(bring, carriedBy, hideMet = false, context = null) {

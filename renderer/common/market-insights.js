@@ -1,20 +1,12 @@
 import { priceAnalysis } from './price-analysis.js';
+import * as flea from './flea-market.js';
 
 const DAY = 86400000;
 const positive = n => Number.isSafeInteger(n) && n > 0;
 export const currencies = { RUB: '₽', EUR: '€', USD: '$' };
 export const timeSlot = at => Math.floor(new Date(at).getHours() / 4);
 
-// 只取原模式的最低挂单。updated 会随物品资料变化，未必代表交易所刚刚扫描过。
-export function snapshotOffer(item, mode, fetchedAt, blocked) {
-  if (blocked || !['regular', 'pve'].includes(mode)) return null;
-  const q = item?.p?.[mode];
-  if (!positive(q?.last) || !positive(q.offers) || q.currency && q.currency !== 'RUB') return null;
-  const age = Date.parse(fetchedAt) - Date.parse(q.scan);
-  if (!(age >= 0 && age <= 2 * DAY)) return null;
-  if (mode === 'pve' && JSON.stringify(q) === JSON.stringify(item.p.regular)) return null;
-  return q.last;
-}
+export const snapshotOffer = (flea.default || globalThis.AquaFleaMarket).snapshotOffer;
 
 export function seasonComparison({ item, mode, baseline, economy, blocked, currency }) {
   if (baseline?.schema !== 1 || !['regular','pve'].includes(mode)) return null;

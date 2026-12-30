@@ -149,7 +149,7 @@ test('历史索引保留 S1 制作消耗和工具区别，不把 S2 未收录说
   assert.match(host.innerHTML,/S1 最低挂单 44,444 ₽.*70,000 ₽/);
   assert.match(host.innerHTML,/制作消耗 5 → 4 项/);
   assert.match(host.innerHTML,/S2 快照未收录此用途/);
-  assert.match(host.innerHTML,/json.tarkov.dev.*2026-12-01.*2026-12-26/);
+  assert.match(host.innerHTML,/json.tarkov.dev.*2026-12-01.*2026-12-30/);
   assert.doesNotMatch(host.innerHTML,/已移除|已删除/);
   ledger.draw(host,{...view,mode:'pvps'});
   assert.match(host.innerHTML,/S1 缺少赛季服配方/);

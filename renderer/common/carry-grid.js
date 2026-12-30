@@ -137,10 +137,20 @@ export function carryTile(row, data, actions) {
   icon.src = base + '-grid.webp';
   const count = document.createElement('b');
   count.textContent = '×' + required;
+  const meta = document.createElement('span');
+  meta.className = 'carry-meta';
+  meta.append(count);
+  if (data.neededBy) {
+    const owners = document.createElement('span');
+    owners.className = 'carry-needed';
+    owners.textContent = '需' + data.neededBy;
+    meta.append(owners);
+    tile.setAttribute('aria-label', '复制 ' + names[0] + ' ×' + required + '，需要 ' + data.who.join('、'));
+  }
   const caption = document.createElement('span');
   caption.className = 'carry-caption';
   caption.textContent = names[0];
-  tile.append(icon, count, caption);
+  tile.append(icon, caption, meta);
   row.append(tile);
   if (stock.length) {
     const first = stock[0];

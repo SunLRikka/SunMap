@@ -200,7 +200,7 @@ test('F3 浮窗脚本注入真实识别负载，任务已齐样式与藏身处�
   vm.runInContext(segment('function ocrPriceHtml()', '// 触发 OCR 查价（F3）'), htmlCtx);
   const page = htmlCtx.ocrPriceHtml();
   const script = /<script>([\s\S]+?)<\/script>/.exec(page)[1];
-  const elements = new Map(['t', 'lib', 'rows', 'inventory-controls', 'inventory-held', 'inventory-fir'].map(id => [id, { style: {}, addEventListener() {}, querySelectorAll() { return []; } }]));
+  const elements = new Map(['t', 'lib', 'rows', 'price-details', 'price-reason', 'inventory-controls', 'inventory-held', 'inventory-fir'].map(id => [id, { style: {}, addEventListener() {}, querySelectorAll() { return []; } }]));
   let render;
   const renderer = vm.createContext({
     document: { getElementById: id => elements.get(id), querySelector: () => null },

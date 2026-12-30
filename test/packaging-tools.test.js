@@ -35,6 +35,7 @@ test('只解包五个更新工具、价格 worker 及纯 Node 需要的实际依
   }
   for (const script of scripts) verify(`tools/${script}.js`);
   verify('src/econ-worker.js');
+  verify('src/price-model-worker.js');
 
   const deps = new Set(['socket.io-client']);
   for (const name of deps) {

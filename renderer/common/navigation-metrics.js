@@ -18,14 +18,24 @@ export function speedSampler() {
 }
 
 const clock = seconds => Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
-export function travelText(speed, meters, profile) {
+export function travelText(speed, meters, profile, compact = false) {
   const seconds = travelSeconds(meters, speed, profile);
   const eta = Number.isFinite(seconds) ? clock(Math.ceil(seconds)) : '--';
-  const label = (speed == null ? '--' : speed.toFixed(1)) + 'm/s · ';
-  if (!profile || !Number.isFinite(seconds) || profile.samples < 5) return label + 'ETA ' + eta;
+  const personalized = profile?.samples >= 5 && Number.isFinite(seconds);
   const bound = v => clock(Math.ceil(travelSeconds(meters, speed, { ...profile, speed:v })));
-  const low = bound(profile.fast), high = bound(profile.slow);
-  return label + '个人 ETA ' + (low === high ? eta : low + '–' + high);
+  const low = personalized ? bound(profile.fast) : eta, high = personalized ? bound(profile.slow) : eta;
+  const duration = low === high ? eta : low + '–' + high;
+  const pace = (speed == null ? '--' : speed.toFixed(1)) + 'm/s';
+  if (compact) return [speed != null && pace, eta !== '--' && '约' + duration].filter(Boolean).join(' · ');
+  return pace + (personalized ? ' · 个人 ETA ' : ' · ETA ') + duration;
+}
+
+// 仅压缩屏显。保留开头的队号、动作和结尾的房号、点位、开门人，完整文本仍用于悬停与路线同步。
+export function compactRouteLabel(label, limit = 24) {
+  const chars = Array.from(String(label || '').replace(/\s+/g, ' ').trim());
+  if (chars.length <= limit) return chars.join('');
+  const tail = Math.floor(limit * 0.4);
+  return chars.slice(0, limit - 1 - tail).join('') + '…' + chars.slice(-tail).join('');
 }
 
 export function hideScreenshotImport(config, shots) {

@@ -25,8 +25,7 @@ const arg = (n, d) => {
 const PORT = Number(arg('port', 9222));
 const ART = path.join(__dirname, '..', 'test-artifacts');
 
-/** 页面上所有可点元素的文字（页签/按钮都靠它对上，不依赖具体 class 名） */
-const TEXTS = `[...document.querySelectorAll('button,a,[role="tab"],li')].map(e => (e.textContent || '').trim()).filter(Boolean)`;
+const TABS = `[...document.querySelectorAll('#tabs [data-tab]')].map(e => e.textContent.trim())`;
 const ROWS = `document.querySelectorAll('table tbody tr').length`;
 const BAD = `(function(){const t=document.body.innerText||'';const hits=[];for(const p of ['undefined','NaN','[object Object]','null ₽','Infinity']) if(t.includes(p)) hits.push(p);return hits;})()`;
 
@@ -63,11 +62,11 @@ const clickByText = (text) => `(function(){
   }, 30000);
   rep.check('物品页表格有数据', rows > 0, `${rows} 行`);
 
-  const texts = await evaluate(ws, TEXTS).catch(() => []);
-  const joined = (texts || []).join('|');
-  const wants = ['物品', '弹药', '防具', '钥匙', '藏身处', '制作', '交换', '倒卖', '角色状态', 'BOSS', 'BTR', '仓库', '收集', '仪式圈', '特质', '来源'];
-  const missing = wants.filter((w) => !joined.includes(w));
-  rep.check(`${wants.length} 个页签都在`, missing.length === 0, missing.length ? '缺少: ' + missing.join(',') : wants.join('/'));
+  const tabs = await evaluate(ws, TABS).catch(() => []);
+  const wants = ['物品', '弹药', '防具', '钥匙', '收集', '藏身处', '制作', '交换', '倒卖', '跳蚤账本', '角色状态', '仪式圈', '特质', 'BOSS', 'BTR', '来源'];
+  const missing = wants.filter(w => !tabs.includes(w));
+  rep.check(`${wants.length} 个页签都在`, !missing.length && tabs.length === wants.length,
+    missing.length ? '缺少: ' + missing.join(',') : tabs.join('/'));
 
   const bad = await evaluate(ws, BAD).catch(() => []);
   rep.check('页面无坏值', Array.isArray(bad) && bad.length === 0, (bad || []).join(','));
@@ -130,8 +129,11 @@ const clickByText = (text) => `(function(){
     const ok = await evaluate(ws, clickByText(w)).catch(() => false);
     // 「来源」页是版权说明 + 外链；「仪式圈」正常渲染也就是一句话汇总 + 一张小表。
     // 文案精简后这两个页签天然比别的短，单独放宽；其余页签仍要求真实数据量（不靠废话凑字数）。
-    const minLen = w === '仓库' ? 100 : w === '来源' ? 150 : (w === '仪式圈' ? 120 : 400);
+    const minLen = w === '来源' ? 150 : (w === '仪式圈' ? 120 : 400);
     const readTab = `(function(){
+      if (document.querySelector('#tabs .active')?.textContent.trim() !== ${JSON.stringify(w)}) return null;
+      if (${w === '跳蚤账本'} && !document.querySelector('.ledger [data-ledger="item"] option')) return null;
+      if (${w === '收集'} && !document.querySelector('.library-stash-assets')) return null;
       const t = document.body.innerText || '';
       return { len: t.length, rows: document.querySelectorAll('table tbody tr').length };
     })()`;
@@ -143,6 +145,23 @@ const clickByText = (text) => `(function(){
       return i && i.len > minLen ? i : null;
     }, w === '仪式圈' ? 8000 : 5000);
     const info = await evaluate(ws, readTab).catch(() => null);
+    if (w === '收集') {
+      rep.check('收集页可识别仓库截图，展开总资产可核对库存估值和三种货币余额', await evaluate(ws, `(() => {
+        const shot = document.querySelector('.collection-tools [data-act="collection-shot"][data-tab="stash"]');
+        const box = document.querySelector('.library-stash-assets');
+        const summary = box?.querySelector('summary');
+        if (!shot || shot.disabled || !shot.textContent.includes('仓库截图识别') || !summary) return false;
+        const wasOpen = box.open;
+        try {
+          if (!wasOpen) summary.click();
+          return box.open && /仓库总资产.*物资估值/.test(summary.textContent) &&
+            ['rub', 'usd', 'eur'].every(code => box.querySelector('input[name="' + code + '"]')?.offsetWidth > 0) &&
+            [...box.querySelectorAll('th')].map(th => th.textContent).join('/') === '库存物资/数量/单价/小计';
+        } finally {
+          if (box.open !== wasOpen) summary.click();
+        }
+      })()`));
+    }
     if (w === '藏身处') {
       rep.check('圣诞树使用设施图标', !!await waitFor(() => evaluate(ws,
         'document.querySelector(".library-facilities [data-hideout=christmas-tree] img")?.naturalWidth === 44'), 5000));
@@ -202,29 +221,41 @@ const clickByText = (text) => `(function(){
     const h = await evaluate(ws,
       `[...document.querySelectorAll('#detail .detail-body h4')].map(function (e) { return (e.textContent || '').trim(); })`,
     ).catch(() => null);
-    return Array.isArray(h) && h.length ? h : null;
+    // 价格先画出来，获取和任务要等 keyInfo 返回。
+    return h?.some(title => title.startsWith('获取方式')) ? h : null;
   }, 8000, 300);
   rep.check('钥匙页能点开详情（详情里有小标题）', !!keysTab && !!opened && !!heads,
     heads ? heads.join(' → ') : '没等到 #detail 里的 h4');
   const iGet = (heads || []).findIndex((h) => h.startsWith('获取方式'));
   const iUse = (heads || []).findIndex((h) => h.startsWith('使用位置'));
-  const iNeed = (heads || []).findIndex((h) => h.startsWith('商人需求'));
-  rep.check('钥匙详情顺序：获取方式 → 使用位置 → 商人需求',
-    iGet >= 0 && iUse > iGet && iNeed > iUse, `获取 ${iGet} / 用途 ${iUse} / 商人需求 ${iNeed}`);
-  const iFlea = (heads || []).findIndex((h) => h.startsWith('跳蚤市场'));
-  const iSell = (heads || []).findIndex((h) => h.startsWith('各商人收购价'));
-  rep.check('价格排在最后（跳蚤市场 / 各商人收购价都在上面三块之后）',
-    iFlea > iNeed && iSell > iFlea, `跳蚤 ${iFlea} / 收购 ${iSell}`);
-
-  // 第一把钥匙会随快照变化。按实际数据核对固定刷点，避免把随机战利品计作固定位置。
-  const spawn = await evaluate(ws, `(async () => {
+  // 首行随快照变化。单纯开门的钥匙只有「任务开锁」，上交或设施所需的钥匙另列「商人需求」。
+  const keyData = await evaluate(ws, `(async () => {
     const id = document.querySelector('#detail [data-key-id]').dataset.keyId;
-    const info = await window.api.keyInfo(id);
+    const mode = document.querySelector('#mode-switch .active').dataset.mode;
+    const info = await window.api.keyInfo(id, mode);
+    const links = [...document.querySelectorAll('#key-extra [data-act="map-detail"][data-kind="task"]')];
     const counts = new Map(info.spawns.map(g => [g.mapId, g.points.length]));
     for (const loc of info.spawnLocations) if (!counts.has(loc.mapId)) counts.set(loc.mapId, loc.count || 1);
-    return [...counts.values()].reduce((a, b) => a + b, 0);
+    return {
+      spawn: [...counts.values()].reduce((a, b) => a + b, 0),
+      tasks: info.doors.length,
+      linksMatch: links.length === info.doors.length && info.doors.every(task =>
+        links.some(link => link.dataset.id === task.questId && link.textContent.includes(task.name))),
+      needs: info.tasks.length + info.hideout.length,
+    };
   })()`);
-  const fixed = heads.find(h => h.startsWith('固定位置刷新'));
+  const iDoors = (heads || []).indexOf('任务开锁');
+  const iNeed = (heads || []).indexOf('商人需求');
+  const showNeed = keyData.needs > 0 || !keyData.tasks;
+  rep.check('钥匙详情先列获取和使用位置，再按实际需求显示任务开锁链接和商人需求',
+    iGet >= 0 && iUse > iGet && keyData.linksMatch && (keyData.tasks ? iDoors > iUse : iDoors < 0) &&
+      (showNeed ? iNeed > Math.max(iDoors, iUse) : iNeed < 0), heads?.join(' → '));
+  const iFlea = (heads || []).findIndex((h) => h.startsWith('跳蚤市场'));
+  const iSell = (heads || []).findIndex((h) => h.startsWith('各商人收购价'));
+  rep.check('跳蚤市场和商人收购价排在钥匙用途之后',
+    iFlea > Math.max(iNeed, iDoors, iUse) && iSell > iFlea, `跳蚤 ${iFlea} / 收购 ${iSell}`);
+  const { spawn } = keyData;
+  const fixed = heads?.find(h => h.startsWith('固定位置刷新'));
   rep.check('钥匙固定刷新点数与地图数据相符', spawn > 0 ? fixed === '固定位置刷新（' + spawn + ' 处）' : !fixed,
     JSON.stringify({ spawn, fixed }));
 
@@ -346,6 +377,28 @@ const clickByText = (text) => `(function(){
     }
   }
 
+  // 即使首行只有开门用途，也要用实际存在上交需求的钥匙验「商人需求」表及任务名称。
+  const requirements = require('../data/requirements-dump.json').modes.regular;
+  const keyIds = dump.keys.filter(key => requirements[key.id]?.length).map(key => key.id);
+  const handIn = await evaluate(ws, `(async () => {
+    for (const id of ${JSON.stringify(keyIds)}) {
+      const info = await window.api.keyInfo(id, 'regular');
+      if (info?.tasks.length) {
+        await window.api.openLibrary({ tab: 'keys', id, mode: 'regular' });
+        return { id, task: info.tasks[0].name };
+      }
+    }
+  })()`);
+  rep.check('有上交任务的钥匙显示商人需求表，任务名与主进程一致', !!handIn && !!await waitFor(() => evaluate(ws, `(() => {
+    if (document.querySelector('#detail [data-key-id]')?.dataset.keyId !== ${JSON.stringify(handIn.id)}) return false;
+    const sections = [...document.querySelectorAll('#detail .detail-body h4')];
+    const need = sections.findIndex(h => h.textContent === '商人需求');
+    const use = sections.findIndex(h => h.textContent.startsWith('使用位置'));
+    const flea = sections.findIndex(h => h.textContent.startsWith('跳蚤市场'));
+    return use >= 0 && need > use && flea > need &&
+      sections[need].nextElementSibling?.querySelector('tbody')?.innerText.includes(${JSON.stringify(handIn.task)});
+  })()`)));
+
   // ---- 在卖（跳蚤挂单数）：用户要求"能不能查询跳蚤内有几个在卖？放资料库里就好，
   //      不能买的不显示数量" —— 数据本来就有（p.<mode>.offers），这里验它真显示出来了。
   const readOffersCol = (limit) => `(function(){
@@ -379,6 +432,101 @@ const clickByText = (text) => `(function(){
     () => {},
     () => {},
   );
+
+  // 行情解读请求晚于选行返回。等到当前物品的图和说明都到齐，再检查展开前后的内容。
+  const drink = dump.items.find(item => item.short === '私酒');
+  rep.check('物品页含私酒样本', !!drink);
+  if (drink) {
+    const reasonsEnabled = await evaluate(ws, '(async () => (await window.api.getState()).config.priceReasons !== false)()');
+    await evaluate(ws, setQuery(drink.id));
+    const picked = await waitFor(() => evaluate(ws, `(() => {
+      const row = document.querySelector('#list-host tr[data-idx]');
+      if (row?.querySelector('.cell-sub')?.textContent !== '私酒') return false;
+      row.click();
+      return true;
+    })()`));
+    const info = picked && await waitFor(() => evaluate(ws, `(() => {
+      const row = document.querySelector('#list-host tr.selected .thumb');
+      const big = document.querySelector('#detail .thumb.big');
+      const slot = document.querySelector('#detail [data-price-item]');
+      if (!row?.naturalWidth || !big?.naturalWidth || slot?.dataset.priceItem !== ${JSON.stringify(drink.id)}) return null;
+      const reason = slot.querySelector('.price-reason');
+      if (${reasonsEnabled} && !reason) return null;
+      const summary = reason?.querySelector('summary');
+      const closed = reason && !reason.open;
+      summary?.click();
+      return {
+        images: row.width >= 44 && big.width >= 82 && row.src.endsWith(${JSON.stringify(drink.icon)}) &&
+          big.src.endsWith(${JSON.stringify(drink.grid)}),
+        reason: ${reasonsEnabled} ? closed && reason.open && /THICC/i.test(reason.innerText) &&
+          !!summary?.innerText.trim() && /需求基线.*₽/.test(reason.querySelector('.price-reason-range')?.innerText) : !reason,
+        fits: slot.scrollWidth <= slot.clientWidth + 1,
+      };
+    })()`));
+    rep.check('私酒列表保留缩略图，详情使用本地大图', !!info?.images);
+    rep.check('私酒说明遵循开关，开启时可展开核对 THICC 需求和估价区间', !!info?.reason && info.fits);
+    await evaluate(ws, 'document.querySelector("#detail .detail-close")?.click()');
+  }
+
+  // 阿波罗香烟的少数高挂单会倒贴手续费。明确输入高价，避免快照更新后失去亏损覆盖。
+  const apollo = dump.items.find(item => item.short === '阿波罗' && item.name.includes('香烟'));
+  rep.check('物品页含阿波罗香烟样本', !!apollo);
+  if (apollo) {
+    await evaluate(ws, setQuery(apollo.id));
+    const opened = await waitFor(() => evaluate(ws, `(() => {
+      const row = document.querySelector('#list-host tr[data-idx]');
+      if (row?.querySelector('.cell-name')?.textContent !== ${JSON.stringify(apollo.name)}) return false;
+      row.click();
+      return true;
+    })()`));
+    const calc = opened && await evaluate(ws, `(() => {
+      const box = document.querySelector('#detail .market-fee');
+      if (!box || box.open) return null;
+      box.querySelector('summary').click();
+      const price = box.querySelector('[data-fee-price]');
+      const extra = box.querySelector('[data-fee-discount]');
+      const enter = (input, value) => {
+        input.value = value;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      const values = () => [...box.querySelectorAll('.fee-totals strong')].map(node =>
+        Number(node.textContent.replace(/[^0-9-]/g, '')));
+      enter(price, '1000000');
+      const high = values();
+      const warned = !!box.querySelector('[data-fee-result] .fee-loss');
+      const header = () => box.querySelector('summary .fee-loss').textContent;
+      const lossBefore = header();
+      enter(extra, '30');
+      const lossAfter = header();
+      enter(extra, '10');
+      const reduced = values();
+      box.querySelector('[data-fee-best]').click();
+      return { level: Number(box.dataset.level), high, warned, reduced, best: values(), price: price.valueAsNumber,
+        lossBefore, lossAfter };
+    })()`);
+    const { listingOutcome, bestFleaListing } = require('../renderer/common/flea-market');
+    const expected = listingOutcome(apollo.p.regular.base, 1000000, calc?.level);
+    const reduced = listingOutcome(apollo.p.regular.base, 1000000, calc?.level, .1);
+    const best = bestFleaListing(apollo.p.regular.base, calc?.level, .1);
+    const matches = (values, outcome) => values?.[0] === outcome?.fee && values?.[1] === outcome?.net;
+    rep.check('手续费试算默认折叠，香烟高挂显示手续费与到手亏损',
+      !!calc?.warned && expected.net < 0 && matches(calc.high, expected));
+    const loss = extra => listingOutcome(apollo.p.regular.base, apollo.p.regular.last, calc?.level, extra)?.net < 0;
+    rep.check('试算标题的最低价亏损提示跟随额外减免',
+      !!calc && !!calc.lossBefore === loss(0) && !!calc.lossAfter === loss(.3));
+    rep.check('额外减免生效，最高净到手按钮填入试算挂价', !!calc && matches(calc.reduced, reduced) &&
+      calc.price === best.price && matches(calc.best, best), JSON.stringify(calc));
+    try {
+      await evaluate(ws, clickByText('PVPS'));
+      rep.check('PVPS 不使用卢布挂价试算或扣费比较', !!await waitFor(() => evaluate(ws,
+        '!!document.querySelector("#detail [data-price-item][data-mode=pvps]") && !document.querySelector("#detail .market-fee")' +
+        ' && !document.querySelector("#detail").innerText.includes("跳蚤净卖价")')));
+    } finally {
+      await evaluate(ws, clickByText('PVP'));
+      await waitFor(() => evaluate(ws, '!!document.querySelector("#detail [data-price-item][data-mode=regular]")'));
+      await evaluate(ws, 'document.querySelector("#detail .detail-close")?.click()');
+    }
+  }
 
   // 买不到的（noFlea）一件都不许显示数字。两个样本：
   //   卢布                     —— 压根没有挂单数据

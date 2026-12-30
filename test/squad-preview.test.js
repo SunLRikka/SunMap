@@ -74,4 +74,6 @@ test('预告的共用钥匙只列一次，消耗品按队员分开',async()=>{
   const member=(name,count)=>({name,bring:{items:[{name:'信标',count}]}});
   assert.deepEqual(previewLines({keys:[{names:['甲','乙']}],members:[member('我',2),member('<队友>',3)]}),
     ['共用钥匙 · 甲 或 乙','我 · 信标 ×2','<队友> · 信标 ×3']);
+  assert.deepEqual(previewLines({keys:[{names:['甲','乙'],neededBy:'②'}],members:[{...member('队友',3),badge:'②'}]}),
+    ['共用钥匙 · 甲 或 乙 · 需②','②队友 · 信标 ×3']);
 });

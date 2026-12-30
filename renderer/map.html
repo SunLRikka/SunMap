@@ -73,7 +73,7 @@
       <button id="btn-measure" class="toggle" title="尺子 · 从玩家测距，未定位时手选两点。右键落定，Esc 清除">尺子</button>
       <select id="ruler-mode" aria-label="测距起点" title="尺子起点"><option value="player">从我</option><option value="manual">两点</option></select>
       <button id="btn-draw" title="展开或收起地图标注工具" class="toggle" type="button" aria-expanded="false" aria-controls="anno-bar">画板</button>
-      <button id="btn-route" class="toggle" aria-pressed="false" title="按直线距离排序本图任务点">规划顺路路线</button>
+      <button id="btn-route" class="toggle" aria-pressed="false" title="按直线距离排序本图任务点">顺路</button>
       <select id="route-leader" aria-label="顺路路线队长与跟随设置" hidden></select>
       <button id="btn-import" title="从本地截图文件导入位置">导入截图</button>
       <button id="btn-map-callout" type="button" aria-pressed="false" title="点此后左键选位置或已有地名，右键取消">自定义地名</button>
@@ -182,7 +182,7 @@
       </div>
       <div id="info-card" class="info-card hidden"></div>
       <div class="quest-focus-actions" id="quest-focus-actions" hidden>
-        <button type="button" id="quest-focus-route">规划顺路路线</button>
+        <button type="button" id="quest-focus-route">规划顺路</button>
         <button type="button" id="quest-focus-clear" class="quest-focus-clear" hidden title="按 Esc 清除任务定位">清除定位 ×</button>
       </div>
       <div class="route-summary" id="route-summary" hidden>
@@ -198,7 +198,7 @@
           <select id="route-mode" title="切换避障折线与仅提供方向" aria-label="顺路路线显示模式"></select>
           <button type="button" id="route-members" aria-label="顺路路线跟踪成员" hidden>我</button>
           <select id="route-faction" aria-label="撤离点阵营"><option value="pmc">PMC</option><option value="scav">Scav</option></select>
-          <select id="route-end" aria-label="撤离点终点" title="也可点击地图上的撤离点指定终点"><option value="auto">自动选择撤离点</option><option value="none">仅规划任务</option></select>
+          <select id="route-end" aria-label="撤离点终点" title="也可点击地图上的撤离点指定终点"><option value="auto">自动选出口</option><option value="none">仅任务</option></select>
           <label title="不跟踪任务，只规划到自动或手动选择的撤离点"><input type="checkbox" id="route-exit-only">仅撤离</label>
         </div>
         <div id="route-markers" hidden></div>
@@ -289,7 +289,7 @@
       <div class="quest-content">
       <div id="quest-list" class="quest-list"></div>
       <div class="mascot-space" aria-hidden="true"><img src="./mascots/nap.png" alt="" draggable="false"><img src="./mascots/peek.png" alt="" draggable="false"></div>
-      <!-- 本图要带：把当前地图上已勾选任务要带的钥匙/物品汇总在面板最底端（常驻，不随列表滚动） -->
+      <!-- 本图要带共用一个节点，syncRaidLayout 根据偏好移到地图上方或任务栏底部。 -->
       <div id="quest-carry" class="quest-carry hidden">
         <div class="qcarry-head" id="qcarry-head" title="点一下收起/展开">
           <span class="qcarry-title"><img class="guide-avatar" src="./guides/pack.png" alt="" draggable="false">本图要带</span>
@@ -604,7 +604,9 @@
           </section>
           <section class="settings-card">
             <h3>跳蚤市场</h3>
-            <label class="row"><input type="checkbox" id="set-flea-ledger" /> 个人交易账本与价格预测</label>
+            <label class="row"><input type="checkbox" id="set-price-reasons" /> 在资料库和 F3 查价中解释物品价格</label>
+            <p class="hint">用商人交换、制作和交付需求解释涨跌。展开资料库中的说明可查看估算区间。</p>
+            <label class="row"><input type="checkbox" id="set-flea-ledger" /> 个人交易账本与分时估价</label>
             <p class="hint">按收款邮件估算同一时段的个人成交单价。收款状态请在游戏中核对。</p>
             <button type="button" id="settings-open-ledger">打开交易账本 →</button>
           </section>
@@ -982,6 +984,8 @@
             <label class="row"><input type="checkbox" id="set-backpack-protect-non-fir" /> 同时保护接受不带√物品的缺口</label>
             <label class="row"><input type="checkbox" id="set-profitable-conversion-hints" /> 显示有利可图的转换提示</label>
             <details><summary>F3 查价显示</summary>
+              <label class="row"><input id="f3-compact" type="checkbox" /> 精简显示，优先看主价和需求</label>
+              <div class="hint">价格说明可在「战局与交易」中统一关闭。</div>
               <label class="row">主价 <select id="f3-primary"><option value="avg24">24h 均价</option><option value="flea">最新跳蚤价</option><option value="bag">跟随背包估值</option><option value="ritual">仪式圈基准价</option></select></label>
               <label class="row">需求排序 <select id="f3-order"><option value="default">默认</option><option value="fir">带√优先</option><option value="count">数量多优先</option><option value="hideout">藏身处优先</option><option value="task">任务优先</option></select></label>
               <div id="f3-fields"></div>

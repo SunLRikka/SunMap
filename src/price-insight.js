@@ -1,0 +1,62 @@
+'use strict';
+const { Worker } = require('node:worker_threads');
+const fs = require('node:fs');
+
+// F3 与资料库常在同一秒查同一件。首次查询才读盘，刷新时整代作废，迟到的答复不能重画旧价。
+function createPriceInsights({workerPath, fileFor, onError = () => {}, idleMs = 120000}) {
+  let active, nextId = 0, timer;
+  function reset() {
+    clearTimeout(timer);
+    const old = active;
+    active = null;
+    if (!old) return;
+    for (const done of old.pending.values()) done(null);
+    old.pending.clear();
+    old.worker?.terminate().catch(() => {});
+  }
+  function fail(state, error) {
+    if (state !== active) return;
+    reset();
+    onError(error);
+  }
+  async function start(state) {
+    const names = { economy:'economy-dump.json', market:'market-dump.json', requirements:'requirements-dump.json', baseline:'market-baseline.json' };
+    const files = await Promise.all(Object.entries(names).map(async ([key, file]) =>
+      [key, await fs.promises.readFile(fileFor(file))]));
+    if (state !== active) return;
+    const worker = state.worker = new Worker(workerPath, { workerData:Object.fromEntries(files),
+      transferList:files.map(([,b]) => b.buffer) });
+    worker.on('error', err => fail(state,err));
+    worker.on('exit', code => fail(state,new Error('价格工作线程退出 ' + code)));
+    worker.on('message', ({id,result}) => {
+      state.pending.get(id)?.(result);
+      state.pending.delete(id);
+      if (!state.pending.size) worker.unref();
+    });
+    // 读完最后一条答复后允许进程正常退出。
+    if (!state.pending.size) worker.unref();
+  }
+  async function query({itemId,mode,community = true,intelligence = 0} = {}) {
+    if (!['regular','pve','pvps'].includes(mode) || typeof itemId !== 'string' || !/^[\w-]{1,80}$/.test(itemId)) return null;
+    clearTimeout(timer);
+    timer = setTimeout(reset,idleMs);
+    timer.unref?.();
+    if (!active) {
+      const state = active = { pending:new Map() };
+      state.ready = start(state).catch(e => fail(state,e));
+    }
+    const state = active;
+    await state.ready;
+    if (active !== state) return null;
+    return new Promise(resolve => {
+      const id = ++nextId;
+      state.pending.set(id,resolve);
+      state.worker.ref();
+      try { state.worker.postMessage({id,mode,itemId,community,intelligence}); }
+      catch (e) { fail(state,e); }
+    });
+  }
+  return { query, reset };
+}
+
+module.exports = { createPriceInsights };

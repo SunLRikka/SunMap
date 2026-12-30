@@ -8,6 +8,8 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 :root {
   font-size: var(--library-font-size, 14px);
+  --item-thumb: clamp(44px, 3.3rem, 64px);
+  --detail-thumb: clamp(82px, 6.5rem, 128px);
 }
 html, body { height: 100%; }
 .library-title-strip {
@@ -22,10 +24,9 @@ html, body { height: 100%; }
   -webkit-app-region: drag;
   width: env(titlebar-area-width, 100%);
 }
-/* 当前快照按 Segoe UI / 微软雅黑测得最长名称在 14px 约 453px。 */
-.lib-table .cell-name { max-width: 456px; overflow-wrap: anywhere; }
+.lib-table .cell-name { max-width: 33rem; overflow-wrap: anywhere; font-weight: 500; }
 .lib-table .library-item > span { min-width: 0; overflow-wrap: anywhere; }
-.library-item { display: flex; align-items: center; gap: 6px; }
+.library-item { display: flex; align-items: center; gap: .65rem; }
 .library-item .thumb, .tag .thumb { flex: none; }
 .tag .thumb { vertical-align: middle; width: 36px; height: 36px; margin-inline-end: 4px; }
 .missing-unlocks li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -55,7 +56,7 @@ body {
 button {
   background: var(--panel2); color: var(--text);
   border: 1px solid var(--line); border-radius: 6px;
-  padding: 4px 9px; font-size: 0.857rem; cursor: pointer; white-space: nowrap;
+  padding: 4px 9px; font: inherit; font-size: .93rem; cursor: pointer; white-space: nowrap;
 }
 button:hover { border-color: var(--accent); color: var(--accent); }
 button:disabled { opacity: .4; cursor: default; }
@@ -63,7 +64,7 @@ button:disabled:hover { border-color: var(--line); color: var(--text); }
 select, input[type=search], input[type=number], input[type=text] {
   background: var(--panel2); color: var(--text);
   border: 1px solid var(--line); border-radius: 6px;
-  padding: 4px 7px; font-size: 0.857rem; outline: none;
+  padding: 4px 7px; font: inherit; font-size: .93rem; outline: none;
 }
 select:focus, input[type=search]:focus { border-color: var(--accent); }
 code { background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; color: var(--accent); }
@@ -78,21 +79,21 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
 .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
 .brand h1 { font-size: 1rem; font-weight: 600; white-space: nowrap; }
 .tabs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-.tab { padding: 3px 10px; }
+.tab { padding: 4px 9px; font-size: 1rem; }
 .tab.active { background: var(--selected); border-color: var(--accent); color: var(--accent); }
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 auto; justify-content: flex-end; min-width: 0; }
-#q { width: 220px; min-width: 120px; }
+#q { width: clamp(220px, 24vw, 390px); min-width: 120px; font-size: 1rem; }
 .mode-switch { display: flex; }
 .mode-switch button { border-radius: 0; }
 .mode-switch button:first-child { border-radius: 6px 0 0 6px; }
 .mode-switch button:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
 .mode-switch button.active { background: var(--selected); border-color: var(--accent); color: var(--accent); }
-.data-time { font-size: 0.786rem; color: var(--muted); white-space: nowrap; }
+.data-time { font-size: .86rem; color: var(--muted); white-space: nowrap; }
 /* 手动刷新：跟数据时间贴在一起（"这价是几点的 / 现在刷一下"是同一件事）。
    min-width 是给按钮文字变化留的位置：刷新 → 刷新中 → 已更新 → 刷新失败，
    宽度一变顶栏右边的搜索框就会跟着抖。 */
 .data-refresh {
-  font-size: 0.786rem; padding: 2px 8px; line-height: 1.143rem;
+  font-size: .86rem; padding: 4px 8px; line-height: 1.143rem;
   min-width: 58px; text-align: center; white-space: nowrap;
   color: var(--muted); background: transparent; border-color: var(--line);
 }
@@ -113,16 +114,16 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
 .lib-body { flex: 1; display: flex; min-height: 0; }
 .lib-list { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; padding: 8px 10px; gap: 6px; }
 .list-host { flex: 1; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
-.list-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.857rem; color: var(--muted); }
+.list-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: .93rem; color: var(--muted); }
 .list-tools label { display: flex; align-items: center; gap: 5px; }
-.list-summary { font-size: 0.857rem; color: var(--muted); }
+.list-summary { font-size: .93rem; color: var(--muted); }
 .table-wrap { flex: 1; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); min-height: 0; }
 
-.lib-table { border-collapse: collapse; width: 100%; font-size: 1rem; }
+.lib-table { border-collapse: collapse; width: 100%; font-size: 1.071rem; }
 .lib-table thead th {
   position: sticky; top: 0; z-index: 1;
   background: var(--panel2); color: var(--muted); font-weight: 600;
-  text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line);
+  text-align: left; font-size: .95rem; padding: 8px; border-bottom: 1px solid var(--line);
   /* 表头不再强制不换行（用户 2026-11-15：藏身处「设施等级」那几列空间明明够，
      却因为表头撑宽而出现横向滚动）—— 允许折行后列宽能被压缩，整表收进可视区。 */
   white-space: normal; word-break: break-word; user-select: none;
@@ -131,20 +132,21 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
 .lib-table thead th.sortable:hover { color: var(--text); }
 .lib-table thead th.active { color: var(--accent); }
 .lib-table th.num, .lib-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
-.lib-table tbody td { padding: 5px 8px; border-bottom: 1px solid rgba(42, 52, 68, .55); vertical-align: middle; }
+.lib-table tbody td { padding: 4px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .lib-table tbody tr[tabindex] { cursor: pointer; }
-.lib-table tbody tr[tabindex]:hover { background: rgba(34, 211, 238, .06); }
-.lib-table tbody tr.selected { background: rgba(34, 211, 238, .13); }
+.lib-table tbody tr[tabindex]:hover { background: var(--panel2); }
+.lib-table tbody tr.selected, .lib-table tbody tr.selected:hover { background: var(--selected); }
+.lib-table tbody tr.selected td:first-child { box-shadow: inset 3px 0 var(--accent); }
 .lib-table tbody tr:focus { outline: 1px solid var(--accent); outline-offset: -1px; }
 .empty-row td { text-align: center; color: var(--muted); padding: 26px 8px; }
 
 .cell-name { display: block; color: var(--text); }
-.cell-sub { display: block; color: var(--muted); font-size: 0.786rem; }
+.cell-sub { display: block; color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
 .thumb {
-  width: 40px; height: 40px; object-fit: contain; display: inline-block;
-  vertical-align: middle; background: var(--panel2); border-radius: 4px;
+  width: var(--item-thumb); height: var(--item-thumb); object-fit: contain; display: inline-block;
+  vertical-align: middle; background: var(--panel2); border-radius: 6px;
 }
-.thumb.big { width: 64px; height: 64px; }
+.thumb.big { width: var(--detail-thumb); height: var(--detail-thumb); flex: none; border-radius: 9px; }
 .boss-cell { display: flex; align-items: center; gap: 8px; }
 .boss-chance { color: var(--green); font-weight: 600; }
 .tag {
@@ -186,37 +188,63 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
 
 /* ---------- 详情面板 ---------- */
 .lib-detail {
-  width: 460px; flex: 0 0 auto; border-left: 1px solid var(--line);
+  width: clamp(420px, 35vw, 560px); flex: 0 0 auto; border-left: 1px solid var(--line);
   background: var(--panel); display: flex; flex-direction: column; min-height: 0;
 }
 .lib-detail.hidden { display: none; }
 .detail-head {
   display: flex; align-items: center; justify-content: space-between;
-  padding: 7px 10px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 0.857rem;
+  padding: 7px 14px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: .93rem;
 }
-.detail-close { padding: 1px 8px; }
+.detail-close { padding: 0 8px; font-size: 1.2rem; }
 .detail-body { flex: 1; overflow: auto; padding: 12px 14px 18px; container-type: inline-size; }
-.detail-title { display: flex; gap: 12px; align-items: center; padding-block: 4px 12px; }
-.detail-name { font-size: 1.214rem; font-weight: 600; }
-.detail-sub { color: var(--muted); font-size: 0.786rem; }
+.detail-title { display: flex; gap: 14px; align-items: center; padding-block: 4px 6px; overflow-wrap: anywhere; }
+.detail-name { font-size: 1.32rem; line-height: 1.4; font-weight: 600; }
+.detail-sub { color: var(--muted); font-size: .93rem; margin-top: 4px; }
 .mono { font-family: Consolas, "Courier New", monospace; }
 .detail-body h4 {
-  margin: 17px 0 8px; font-size: .9rem; font-weight: 600; color: var(--text);
+  margin: 17px 0 8px; font-size: 1.04rem; font-weight: 600; color: var(--text);
 }
 .stat-grid, .sell-bars, .market-card { padding: 12px; background: var(--panel2); border-radius: 12px; }
-.stat-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(155px,100%),1fr)); gap: 10px 16px; font-size: .86rem; }
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(11rem,100%),1fr)); gap: 10px 16px; font-size: .96rem; }
 .stat { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
-.stat-k, .market-facts span, .plot-axis, .plot-source, .range-caption, .market-price span { color: var(--muted); font-size: .79rem; }
+.stat-k, .market-facts span, .plot-axis, .plot-source, .range-caption, .market-price span { color: var(--muted); font-size: .91rem; }
 .stat-v { text-align: right; margin-left: auto; font-variant-numeric: tabular-nums; }
 .market-card, .sell-bars { font-variant-numeric: tabular-nums; }
 .market-price, .plot-axis, .range-caption { display: flex; justify-content: space-between; gap: 6px; align-items: baseline; }
 .market-price { align-items: center; flex-wrap: wrap; margin-bottom: 15px; }
 .market-price b { display: block; color: var(--text); font-size: .95rem; margin-top: 3px; }
-.market-price span:first-child b { font-size: clamp(18px,6.3cqw,28px); letter-spacing: -.025em; }
-.market-card b, .market-facts strong, .sell-row b { white-space: nowrap; }
+.market-price span:first-child b { font-size: clamp(1.4rem,6.3cqw,2rem); letter-spacing: -.025em; }
+.market-card b, .sell-row b { white-space: nowrap; }
+.price-reason {
+  margin-block: 0 12px; padding: 8px 10px; border-inline-start: 3px solid var(--accent);
+  background: var(--selected); color: var(--text); border-radius: 0 6px 6px 0;
+  font-size: 1rem; line-height: 1.55; overflow-wrap: anywhere;
+}
+.price-reason summary { cursor: pointer; font-weight: 500; }
+.price-reason-caution { color: var(--yellow); }
+.price-reason summary::marker, .price-reason strong { color: var(--accent); }
+.price-reason ul { padding-inline-start: 1.2em; }
+.price-reason > :not(summary) { margin-top: 6px; font-size: .93rem; }
+.price-reason .price-reason-source { color: var(--muted); font-size: .86rem; }
+.market-fee {
+  margin-bottom: 12px; padding: 8px 10px; border-radius: 6px; background: var(--panel);
+  font-size: .94rem; overflow-wrap: anywhere;
+}
+.market-fee summary { cursor: pointer; color: var(--accent); font-weight: 500; }
+.market-fee summary span { margin-inline-start: .8em; }
+.market-fee .fee-loss { color: var(--red); }
+.fee-inputs, .fee-totals {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(10em, 100%), 1fr)); gap: 8px; margin-top: 10px;
+}
+.fee-inputs input { display: block; min-width: 0; width: 100%; margin-top: 3px; }
+.fee-totals strong { display: block; font-size: 1.08rem; }
+.market-fee [data-fee-result] { margin-block: 10px; }
+.market-fee .fee-peak { margin-top: 6px; }
+.market-fee button { white-space: normal; }
 .market-windows { float: right; display: flex; gap: 2px; background: var(--panel); padding: 2px; border-radius: 8px; }
-.market-windows button { border: none; font-size: .78rem; background: transparent; border-radius: 6px; color: var(--muted); padding: 3px 9px; }
-.market-windows button[aria-pressed="true"] { background: var(--accent); color: #101d26; }
+.market-windows button { border: none; font-size: .86rem; background: transparent; border-radius: 6px; color: var(--muted); padding: 3px 9px; }
+.market-windows button[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
 .plot-source { line-height: 26px; }
 .price-plot { display: block; clear: both; width: 100%; color: var(--accent); }
 .price-current { fill: #fbbb50; stroke: var(--panel); stroke-width: 2; }
@@ -225,17 +253,17 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
 .range-track { position: relative; border-radius: 4px; margin: 9px 4px; height: 6px; background: linear-gradient(90deg,#36bfa9,#cfbd68,#ec8076); }
 .range-track i { position: absolute; top: 50%; width: 9px; height: 9px; border: 2px solid var(--text); background: var(--panel); border-radius: 50%; transform: translate(-50%,-50%); }
 .market-facts { clear: both; display: grid; gap: 8px 14px; grid-template-columns: auto auto; padding-top: 14px; }
-.market-facts strong { display: block; margin-top: 2px; font-size: .87rem; font-weight: 500; }
+.market-facts strong { display: block; margin-top: 2px; font-size: 1rem; font-weight: 500; }
 .sell-bars { display: grid; grid-template-columns: minmax(76px,auto) minmax(20px,1fr) minmax(100px,auto); column-gap: 8px; }
 .sell-bars > * { grid-column: 1 / -1; }
-.sell-row { display: grid; align-items: center; grid-template-columns: subgrid; font-size: .85rem; }
+.sell-row { display: grid; align-items: center; grid-template-columns: subgrid; font-size: .96rem; }
 .sell-row + .sell-row { margin-top: 9px; }
 .sell-row b { text-align: right; font-weight: 500; }
 .sell-track, .sell-track i { display: block; height: 6px; border-radius: 3px; background: var(--line); }
 .sell-track i { background: #8298b3; }
 .sell-row.best { color: var(--accent); }
 .sell-row.best i { background: var(--accent); }
-@container (width < 345px) {
+@container (width < 26rem) {
   .market-facts { grid-template-columns: 1fr; }
   .market-facts > div { display:flex; justify-content: space-between; flex-wrap: wrap; }
   .sell-row { grid-template-columns: 1fr auto; }
@@ -254,7 +282,7 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
 }
 .key-jump:hover { background: rgba(34, 211, 238, .22); border-color: var(--accent); }
 .key-jump:active { transform: translateY(1px); }
-.detail-note { margin-top: 6px; color: var(--muted); font-size: 0.786rem; line-height: 1.7; }
+.detail-note { margin-top: 6px; color: var(--muted); font-size: .89rem; line-height: 1.6; }
 .detail-actions { margin-top: 14px; display: flex; gap: 8px; flex-wrap: wrap; }
 .link-btn { color: var(--accent); }
 .chg.up { color: var(--green); }

@@ -194,6 +194,10 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('library:goto', h);
   },
   // 查价浮窗按真实内容高度自适应（渲染层量完回报，主进程 setSize 并重新夹位置）
+  // 共用同一份离线需求解释。关闭时返回 null。详情用于资料库，浮窗只取 summary。
+  // {mode, itemId} → Promise<{summary:string, details:string[], low:number|null, mid:number|null,
+  // high:number|null, currency:'RUB'|null, date:string, basis:string}|null>。价格区间只在有可靠样本时提供。
+  priceInsight: ({ mode, itemId }) => ipcRenderer.invoke('price:insight', { mode, itemId }),
   ocrJump: index => ipcRenderer.invoke('ocr:jump', index),
   ocrResize: (h) => ipcRenderer.send('ocr:resize', h),
   // 跳蚤价格后台刷新完成（每 10 分钟一轮）：资料库原地重读 economy/market，

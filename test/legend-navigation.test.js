@@ -66,6 +66,7 @@ test('直接导航只连目标，转顺路与已选任务和撤离点一起重�
     ...await import('../renderer/common/legend-navigation.js'),
     ...await import('../renderer/common/route-planner.js'),
     ...await import('../renderer/common/route-planner-contract.js'),
+    ...await import('../renderer/common/navigation-metrics.js'),
     document:{createElement:()=>({})}, routeFloorKey:()=>null, lastMainState: {}, currentTravelProfile: () => null, storyToast(){}, travelText:()=>'',
     api:{}, quest:{pickRoute(){}}, questMembers:()=>[], remainingRouteTaskPoints:()=>[task],
     refreshRouteOptions:()=>({extracts:[exit],faction:'pmc'}), clearTaskRoute(){}, publishLocalRoute:r=>routes.push(r),

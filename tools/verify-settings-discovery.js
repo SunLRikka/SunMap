@@ -56,7 +56,11 @@ async function run() {
       searchKey('Escape');
       return !!first && next !== first && el('#settings-dialog').open && el('#settings-hits').hidden;
     })()`), true);
-    await ev("findSetting('S1'); searchKey('Enter'); el('#set-legacy-pass-points').click()");
+    await ev("findSetting('价格原因'); searchKey('Enter'); el('#set-price-reasons').click()");
+    assert.ok(await ready("api.getConfig().then(c=>c.priceReasons === false)"));
+    await ev("el('#set-price-reasons').click(); el('#f3-compact').click()");
+    assert.ok(await ready("api.getConfig().then(c=>c.priceReasons && c.f3Display.compact === false)"));
+    await ev("el('#f3-compact').click(); findSetting('S1'); searchKey('Enter'); el('#set-legacy-pass-points').click()");
     assert.ok(await ready('api.getConfig().then(c=>c.legacyPassPoints === false)'));
     assert.equal(await ev(`(() => {
       el('#settings-dialog').close(); el('#btn-settings').click();

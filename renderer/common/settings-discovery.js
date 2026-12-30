@@ -6,6 +6,8 @@ const aliases = {
   'set-raid-shot-routing': '截图分流 自动分类',
   'set-raid-review': '战后 复盘 回放 定位点',
   'set-raid-network': '网络统计 延迟 丢包 RTT',
+  'set-price-reasons': '价格原因 估价 基线 波动 交易 资料库 查价 F3 商人 兑换 需求 价格说明',
+  'f3-compact': '简洁 精简 显示 浮窗 查价 F3',
   'set-flea-ledger': '跳蚤市场 成交 收款 账单 账本 预测 价格',
   'set-personal-eta': 'ETA 撤离时间 跑速',
   'set-legacy-pass-points': 'S1 第一赛季 旧赛季 文件 刷点',

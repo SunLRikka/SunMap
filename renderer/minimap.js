@@ -14,7 +14,7 @@ import { peerObjectiveMask } from './common/quest-members.js';
 import { pruneRoomToOnline } from './common/room.js';
 import { createScaleStore } from './common/map-scale-store.js';
 import { isRoutePoint } from './common/route-planner-contract.js';
-import { speedSampler, travelText, floorTravel, localPlace } from './common/navigation-metrics.js';
+import { speedSampler, travelText, compactRouteLabel, floorTravel, localPlace } from './common/navigation-metrics.js';
 const sampleSpeed = speedSampler();
 import { createRadarRouteTracker, createRadarStateReceiver, radarEdge, radarLine, radarScreenPoint, radarZoomMultiplier,
   activeRadarPath, listenRadarPaths } from './common/radar-navigation.js';
@@ -50,7 +50,8 @@ function updateTelemetry() {
   const target = navNext || nearest;
   const vertical = navNext?.vertical > 0 ? '↑' : navNext?.vertical < 0 ? '↓' : '';
   // 有顺路任务时距离指向下一站，不能让玩家误以为这是到撤离点的距离。
-  const destination = navNext ? (navNext.exit ? '撤离 ' : '下一站 ') + (navNext.point.label || '路线点') : nearest?.label;
+  const destination = navNext ? (navNext.exit ? '撤离 ' : '下一站 ') + compactRouteLabel(navNext.point.label || '路线点', 14)
+    : compactRouteLabel(nearest?.label, 14);
   const leg = navNext && activeRadarPath(navState, radarPath);
   const guide = leg?.guide;
   const meters = guide ? Math.hypot(guide.point.x-navState.position.x, guide.point.z-navState.position.z)
@@ -58,7 +59,7 @@ function updateTelemetry() {
     sum + Math.hypot(p.x - leg.path[i].x, p.z - leg.path[i].z), 0) : target?.meters;
   const floors = floorTravel(detail, navState.position, navNext || { point: nearest }).replace(/^当前(.+) → 目标/, '$1→');
   const first = [target && Math.round(meters) + 'm', vertical + (guide?.label || floors), destination].filter(Boolean).join(' · ');
-  const second = [travelText(speed, meters), place && '当前 ' + place].filter(Boolean).join(' · ');
+  const second = [place && '当前 ' + compactRouteLabel(place, 10), travelText(speed, meters, null, true)].filter(Boolean).join(' · ');
   document.getElementById('mini-nav-info').textContent = first;
   document.getElementById('mini-nav-stats').textContent = second;
   navCaption.title = [target?.point?.label || nearest?.label, first, second].filter(Boolean).join(' · ');
@@ -532,7 +533,7 @@ async function applyState(s, superseded) {
   const peerAnnos = room && Array.isArray((room.annos || {})[detail.id])
     ? room.annos[detail.id].filter((a) => a && a.owner !== myId)
     : [];
-  view.setPeers(room?.peers?.filter(peer => peer.id !== myId), { memberColor: s.config?.memberColor, raidExtracts: s.raidExtracts });
+  view.setPeers(room?.peers?.filter(peer => peer.id !== myId), { memberColor: s.config?.memberColor, raidExtracts: s.raidExtracts, selfId: myId });
 
   view.setPeerAnnos(filterAnnosForMini('all', [], peerAnnos).peers);
   loadMyAnnotations(detail.id, s.annosAt);

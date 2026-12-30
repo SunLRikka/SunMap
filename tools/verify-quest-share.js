@@ -536,14 +536,15 @@ function makePeer(url) {
       select(route, '我');
       route.hidePopover();
       const status = $('#route-status').textContent;
+      const badge = [...route.children].find(l => l.textContent === ${JSON.stringify(PEER_NICK)})?.dataset.member;
       const safe = $('#route-complete').hidden && picker.textContent.trim() === '1 ▾'
         && $('#qcarry-member').textContent.includes(${JSON.stringify(PEER_NICK)});
       $('#route-clear').click();
       const season = window.__view.getLegend().find(g => g.id === 'g-season');
-      return { chosen, enabled, status, safe, season:!!season || window.__view.markerCache.some(m=>m.group.startsWith("season:")) };
+      return { chosen, enabled, status, safe, badge, season:!!season || window.__view.markerCache.some(m=>m.group.startsWith("season:")) };
     })()`);
     check('队友已接下个人状态按钮变灰、禁用并可恢复', squad?.chosen && squad?.enabled, JSON.stringify(squad));
-    check('指定队友的顺路路线标注姓名并禁止代完成', squad?.safe && squad.status.includes(PEER_NICK), squad?.status);
+    check('指定队友的顺路路线标注房间队号并禁止代完成', squad?.safe && squad.badge && squad.status.includes(squad.badge), squad?.status);
     check('已结束的第二赛季不再显示图例和旧点位', squad?.season === false, squad?.season);
     const carry = await ev(`(async () => {
       const $ = sel => document.querySelector(sel);
@@ -568,12 +569,16 @@ function makePeer(url) {
       menu.hidePopover();
       const keys = () => [...document.querySelectorAll('#qcarry-body .qcarry-chip')].filter(c => c.dataset.tasks?.includes(task.name)).length;
       const before = keys();
+      const mine = [...menu.children].find(l => l.textContent === '我')?.dataset.member;
+      const owners = [...document.querySelectorAll('#qcarry-body .qcarry-chip')].find(c => c.dataset.tasks?.includes(task.name))
+        ?.querySelector('.carry-needed')?.textContent;
       const include = find().querySelector('.quest-task-skip');
       if (include.checked) include.click();
       const after = keys();
       include.click();
-      return {both, before, after, restored: keys()};
+      return {both, before, after, restored: keys(), mine, owners};
     })()`);
+    check('仅看自己时钥匙只标本人队号', carry?.mine && carry.mine !== squad?.badge && carry.owners === '需' + carry.mine, JSON.stringify(carry));
     check('本图要带切换多人和本人，本局退出后去除钥匙并可恢复',
       carry?.both && carry.before > 0 && !carry.after && carry.restored === carry.before, JSON.stringify(carry));
     const chemical = await ev("window.__quest.dump.tasks.find(t=>t.name==='化学实验')?.id");

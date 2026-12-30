@@ -314,7 +314,9 @@ test('雷达参考图旧默认宽度只升级一次，自选宽度保留，前�
   assert.equal(app.settings.gameImeGuard, false);
   assert.equal(app.settings.gameImeRaidOnly, true);
   assert.equal(app.settings.raidImmersive, false);
-  assert.equal(app.settings.carryPosition, 'sidebar');
+  assert.equal(app.settings.carryPosition, 'top');
+  assert.equal(app.settings.priceReasons, true);
+  assert.equal(app.settings.f3Display.compact, true);
   assert.equal(app.settings.rememberRecognitionTab, false);
   app.apply({ miniGuideSize: 54, gameOnlyHotkeys: false, rememberRecognitionTab: true });
   await app.writer.pump();

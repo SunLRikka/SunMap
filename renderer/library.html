@@ -19,7 +19,7 @@
     <nav id="tabs" class="tabs" aria-label="资料库页签"></nav>
     <div class="controls">
       <select id="library-theme" aria-label="资料库主题"><option value="dark">深色主题</option><option value="wiki">Wiki 浅色主题</option></select>
-      <input id="q" type="search" placeholder="搜索物品" autocomplete="off" />
+      <input id="q" type="search" aria-label="搜索当前页签" placeholder="搜索物品" autocomplete="off" />
       <!-- 模式切换：PVP = 常规服，PVE = 离线版，PVPS = PVP 赛季（赛季角色有独立跳蚤市场）；
            价格是三套，切换后所有价格重算。配方/交换/任务需求只有 PVP/PVE 两套，PVPS 按常规那套查 -->
       <div class="mode-switch" id="mode-switch" role="group" aria-label="游戏模式">
@@ -39,7 +39,7 @@
     <section class="lib-list" id="list-pane">
       <div id="list-host" class="list-host"><div class="placeholder">正在加载数据…</div></div>
     </section>
-    <aside id="detail" class="lib-detail hidden" aria-live="polite"></aside>
+    <aside id="detail" class="lib-detail hidden" aria-label="资料详情" aria-live="polite"></aside>
   </main>
 
   <dialog id="shot-viewer" class="shot-viewer hidden" aria-label="参考配图查看器">

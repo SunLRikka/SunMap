@@ -10,6 +10,14 @@ const tasks = [{ x:1, z:0, objectiveId:'office' }, { x:2, z:0, objectiveId:'othe
 const spawns = [90, 20, 60].map(x => ({ x, z:1, keyItems:[{id:'a'}] }));
 const base = { plans:[key], tasks, start, mapId:'a', spawns, locks:[{x:6,z:0,keyId:'a'}], decisions:new Map() };
 
+test('共享钥匙由搜钥匙转为开门仍保留需求队号，队号变化不影响排查记录', () => {
+  for (const found of [false, true]) {
+    const first = neededBy => keyRouteStep({ ...base, plans:[{...key, found, neededBy}] }).first;
+    assert.equal(first('②③').label, first('').label + ' · 需②③');
+    assert.equal(first('②③').spawnKey, first('①').spawnKey);
+  }
+});
+
 test('先搜指定钥匙，逐个排查后提示重置，不进入锁门目标，排查记录按图隔离', () => {
   const decisions = new Map();
   for (const x of [20,60,90]) {

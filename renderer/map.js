@@ -3,7 +3,7 @@ import { teamLayers, teamSection } from './common/team-layers.js';
 import { carryTile, closeCarryPopup } from './common/carry-grid.js';
 import { fleaSearchTerm, fleaCopyHint } from './common/flea-search.js';
 import { keyRouteStep } from './common/key-route.js';
-import { compactCarryGroup, carryPreview, carryHelpContext, carryHelp, carryAssistChoices, carryShortage, personalCarryStatus, keyNeededBy, carriedCount, setCarriedCount, carrySatisfied, selectedCarry, hasKeyChoice, teamEntrance, setCarryOnly, keyFleaHint, carryTaskLabel, carryFleaLabel } from './common/quest-carry-view.js';
+import { compactCarryGroup, carryPreview, carryHelpContext, carryHelp, carryAssistChoices, carryShortage, personalCarryStatus, keyUsers, carriedCount, setCarriedCount, carrySatisfied, selectedCarry, hasKeyChoice, teamEntrance, setCarryOnly, keyFleaHint, carryTaskLabel, carryFleaLabel } from './common/quest-carry-view.js';
 import { updateRaidClock } from './common/raid-clock.js';
 import { jsonTransfer } from './common/json-transfer.mjs';
 import { prepareStorylines, storyQuestRows, currentStoryStages, storyCarryForMap, storyStageId, storyCarryLimit } from './common/story-quests.js';
@@ -53,7 +53,7 @@ import { bossCostume } from './common/boss-costume.js';
 import { skipRaidObjectives, setParticipation, matchesTaskMap } from './common/quest-filter.js';
 import { bindNearbyLayout, createNearbySpawnCard, nearbyTaskSpawns, guideSpawnImages, createRadarGuide } from './common/nearby-spawn.js';
 import { routeFloorKey, publishRadarPaths } from './common/radar-navigation.js';
-import { speedSampler, travelText, hideScreenshotImport } from './common/navigation-metrics.js';
+import { speedSampler, travelText, compactRouteLabel, hideScreenshotImport } from './common/navigation-metrics.js';
 const sampleSpeed = speedSampler();
 import { mergeExtractFactions, isCooperativeExtract, raidExtractAllowed, preferredExits, conditionalExit, seasonCheck, seasonExitHint, extractName } from './common/extract-merge.js';
 import { createScaleStore } from './common/map-scale-store.js';
@@ -79,7 +79,7 @@ import { storyCascadeTargets, storyPointGroups, buildStoryShotPlan, applyStorySh
 import { isEditableKeyEvent, wireLocalHotkeys, beginKeyCapture } from './common/keyboard-input.js';
 import { appendWikiDetails, groupTasksByMap, questObjectiveModel, wireLightboxImage, bindReferenceViewer, groupGuideImages, objectiveMapGroups, resolveQuestPoint, createQuestMapResolver, normalizeQuestMaps, guideNavigationTarget, taskCarryForMap, effectiveMemberColor, memberColorValue, memberCarryForMap, extractMarkerIds, raidExtractStatuses, raidExtractStatus, SELF_MEMBER_COLOR } from './common/phase6-map-ui.js';
 
-import { bindMemberPickers, peerObjectiveMask, routeOwners, sharingPeers, selectedMembers, selectedCarryPeers } from './common/quest-members.js';
+import { bindMemberPickers, peerObjectiveMask, routeOwners, sharingPeers, selectedMembers, selectedCarryPeers, roomMemberBadges, memberMarks } from './common/quest-members.js';
 const $ = (sel) => document.querySelector(sel);
 wireLocalHotkeys(window, key => window.api.localHotkey(key));
 // 大地图（用户 2026-11-23）：同一个页面，只是把外围界面藏起来。
@@ -1569,6 +1569,8 @@ function openSettings() {
   $('#f3-order').value = f3.order || 'default';
   $('#f3-order').onchange = e => { f3.order = e.target.value; api.setConfig({ f3Display: f3 }); };
   $('#f3-primary').value = f3.primary;
+  $('#f3-compact').checked = f3.compact !== false;
+  $('#f3-compact').onchange = e => { f3.compact = e.target.checked; api.setConfig({ f3Display: f3 }); };
   let ritualBox;
   $('#f3-primary').onchange = e => {
     f3.primary = e.target.value;
@@ -1713,7 +1715,7 @@ function openSettings() {
   if ($('#set-bigmap-hotkey')) $('#set-bigmap-hotkey').value = c.bigMapHotkey || 'Shift+F10';
   // 大地图常驻（用户 2026-12-01，默认关）
   $('#set-raid-immersive').checked = c.raidImmersive === true;
-  $('#set-carry-position').value = c.carryPosition || 'sidebar';
+  $('#set-carry-position').value = c.carryPosition || 'top';
   if ($('#set-bigmap-resident')) $('#set-bigmap-resident').checked = !!c.bigmapResident;
   // 雷达大小快捷键（用户 2026-11-23）：默认小键盘 + / -
   if ($('#set-mini-size-up')) $('#set-mini-size-up').value = c.miniSizeUpHotkey || 'numadd';
@@ -9467,11 +9469,11 @@ async function routeCommand(command, undoId) {
   if (command === 'toggle') {
     if (state.leaderRoute) { toggleTaskRoute(); return api.routeNotice('已停止跟随队长'); }
     toggleTaskRoute();
-    return api.routeNotice(routeActive ? '顺路路线已开启' : '顺路路线已关闭');
+    return api.routeNotice(routeActive ? '顺路已开启' : '顺路已关闭');
   }
   if (command === 'exit-only') {
     if (state.leaderRoute) return api.routeNotice('跟随队长时由队长调整终点');
-    if (!routeActive) return api.routeNotice('请先开启顺路路线');
+    if (!routeActive) return api.routeNotice('请先开启顺路');
     if (directMarker) return api.routeNotice('正在导航到图例点，请先返回顺路路线');
     const toggle = $('#route-exit-only');
     toggle.click();
@@ -9515,7 +9517,7 @@ async function routeCommand(command, undoId) {
     if (!['complete', 'inspect', 'inactive'].includes(command)) return;
     // 队长广播的是路线坐标，不能据此替本人提交恰好在附近的另一件任务。
     if (state.leaderRoute) return api.routeNotice('跟随队长中，暂停跟随后可处理本人的路线');
-    if (!routeActive && command !== 'complete') return api.routeNotice('请先开启顺路路线');
+    if (!routeActive && command !== 'complete') return api.routeNotice('请先开启顺路');
     if (!routeActive && !isRoutePoint(view.player)) return api.routeNotice('请先截图定位，再处理最近目标');
     // 顺路的下一站由整条路线决定，按直线距离重选会把队友的站换成本人的任务。
     const point = routeActive ? quickStops[0] :
@@ -9752,10 +9754,12 @@ async function completeRouteObjective(point) {
 }
 
 function questMembers() {
-  const members = [{ id: 'self', name: '我', color: memberColorValue(state.cfg?.memberColor) || SELF_MEMBER_COLOR,
+  const selfId = state.room?.self?.id;
+  const badges = roomMemberBadges(selfId, state.room?.peers);
+  const members = [{ id: 'self', name: '我', badge: badges.get(selfId), color: memberColorValue(state.cfg?.memberColor) || SELF_MEMBER_COLOR,
     options: { checked: quest.checked, doneIds: questLine.done, hiddenObjectives: questSuppressedObjectives() } }];
   for (const peer of sortPeers(sharingPeers(state.room))) {
-    members.push({ id: 'peer:' + peer.id, peerId: peer.id, name: peerNameOf(peer.id), color: effectiveMemberColor(peer),
+    members.push({ id: 'peer:' + peer.id, peerId: peer.id, name: peerNameOf(peer.id), badge: badges.get(peer.id), color: effectiveMemberColor(peer),
       options: { checked: new Set(state.room.quests[peer.id]), hiddenObjectives: peerObjectiveMask(peer, quest.peerSkipped) } });
   }
   return members;
@@ -9777,7 +9781,8 @@ function remainingRouteTaskPoints(mapId, selfOnly = false) {
       if (!isRoutePoint(point)) return;
       const spawnKey = taskSpawnKey(mapId, task.id, objective?.id || index, point);
       if (routeStopDecisions.has(spawnKey) || points.has(spawnKey)) return;
-      const label = (owners.some(m => m.peerId) ? owners.map(m => m.name).join('、') + ' · ' : '') + (objective?.text || task.name);
+      const prefix = owners.some(m => m.peerId) ? memberMarks(owners) || owners.map(m => m.name).join('、') : '';
+      const label = (prefix ? prefix + ' ' : '') + (objective?.text || task.name);
       const images = point.imageUrls?.length ? point.imageUrls : point.imageUrl ? [point.imageUrl] : isSpawn || state.cfg.miniSpawnGuide
         ? spawnGuide(task, objective, mapId, ordinal ?? 1, count, point.markerId) : [];
       const target = routeTarget(mapId, point, view.scene || state.cfg?.routeUseDelta);
@@ -9786,9 +9791,10 @@ function remainingRouteTaskPoints(mapId, selfOnly = false) {
         spawnKey, taskId: task.id, objectiveId: objective?.id, mapId, isSpawn, peerOnly: !owners.includes(self),
         images, imageUrl: images[0] || null };
       if (stop.entrancePoint?.source === 'auto-lock') {
-        stop.entrancePoint = teamEntrance(stop.entrancePoint, keys ||= selectedCarry(state.room, mapId, members, quest.carried), peerNameOf);
+        stop.entrancePoint = teamEntrance(stop.entrancePoint, keys ||= selectedCarry(state.room, mapId, members, quest.carried),
+          pid => members.find(m => m.peerId === pid)?.badge || peerNameOf(pid));
         const companions = stop.entrancePoint.companions;
-        if (companions?.length) stop.label += ' · ' + companions.join('、') + ' 可开门，需同行';
+        if (companions?.length) stop.label += ' · 跟' + companions.join('、') + '开门';
       }
       points.set(spawnKey, stop.entrancePoint?.locked ? withEntrance(stop) : stop);
     };
@@ -9866,7 +9872,9 @@ function showLeaderRoute(route) {
   const distance = isRoutePoint(view.player)
     ? ' · 距你 ' + Math.round(Math.hypot(target.x - view.player.x, target.z - view.player.z)) + ' 米' : '';
   const status = $('#route-status');
-  status.title = status.textContent = '跟随 ' + peerNameOf(state.room.leaderId) + ' · 下一站 ' + (target.label || '路线点');
+  const leader = peerNameOf(state.room.leaderId);
+  status.title = '跟随 ' + leader + ' · 下一站 ' + (target.label || '路线点');
+  status.textContent = '跟随 ' + (view.memberBadges?.get(state.room.leaderId) || leader) + ' → ' + compactRouteLabel(target.label || '路线点');
   const metrics = $('#route-metrics');
   metrics.hidden = false;
   metrics.textContent = '剩余 ' + (route.points.length - 1) + ' 站' + distance;
@@ -9897,7 +9905,7 @@ function clearTaskRoute(reason) {
   nextRouteStop = null;
   const endSelect = $('#route-end');
   endSelect.value = 'auto';
-  endSelect.options[0].textContent = '自动选择撤离点';
+  endSelect.options[0].textContent = '自动选出口';
   endSelect.title = '';
   routeOptions = [];
   delete endSelect.dataset.options;
@@ -9952,7 +9960,8 @@ function startTaskRoute() {
     renderMarkerStops();
     $('#route-metrics').hidden = true;
     const status = $('#route-status');
-    status.title = status.textContent = (directMarker ? directMarker.label + ' · ' : '') + '暂无当前位置 · 点击地图空白处选取起点';
+    status.title = (directMarker ? directMarker.label + ' · ' : '') + '暂无当前位置 · 点击地图空白处选取起点';
+    status.textContent = (directMarker ? compactRouteLabel(directMarker.label) + ' · ' : '') + '点地图选取起点';
     if (!view.beginRouteStartPick(point => {
       routeStart = routePoint(point, '手选起点');
       renderTaskRoute(true);
@@ -10068,7 +10077,7 @@ function drawRoutePlan(plan, mapId, exhausted = []) {
   quickStops = plan.points.slice(1);
   // 自动规划会把终点计入总路程。让玩家看得到这次为何先往远处走。
   const automatic = $('#route-end').options[0];
-  automatic.textContent = !directMarker && routeEnd === undefined && plan.end?.label ? '自动选择 · ' + plan.end.label : '自动选择撤离点';
+  automatic.textContent = !directMarker && routeEnd === undefined && plan.end?.label ? '自动 · ' + plan.end.label : '自动选出口';
   const next = plan.points[1]?.passage && state.cfg?.routeDisplayMode !== 'direction'
     ? withEntrance(plan.points[1]) : plan.points[1];
   nextRouteStop = next?.spawnKey ? next : null;
@@ -10094,34 +10103,38 @@ function drawRoutePlan(plan, mapId, exhausted = []) {
   const status = $('#route-status');
   const metrics = $('#route-metrics');
   const measure = (distance, total, terrain = false) => {
-    const segment = (terrain ? '约 ' : '直线 ') + Math.round(distance) + ' 米';
-    const eta = travelText(view.speed, distance, currentTravelProfile(lastMainState));
-    metrics.textContent = [segment, total + ' 米', ...(eta.endsWith('ETA --') ? [] : [eta])].join(' · ');
+    const segment = (terrain ? '约' : '直线') + Math.round(distance) + 'm';
+    const profile = currentTravelProfile(lastMainState);
+    metrics.textContent = [segment, total + 'm', travelText(view.speed, distance, profile, true)].filter(Boolean).join(' · ');
+    metrics.title = travelText(view.speed, distance, profile);
   };
   metrics.hidden = !next;
-  if (next) measure(plan.legs[0].distance, '剩余直线 ' + Math.round(plan.totalDistance));
+  if (next) measure(plan.legs[0].distance, '剩余直线' + Math.round(plan.totalDistance));
   status.textContent = next
-    ? '下一站 ' + next.label
-    : directMarker ? '已到达 · ' + directMarker.label
-    : $('#route-exit-only').checked ? '仅撤离 · 暂无可规划的撤离点'
-    : state.raidRole === 'scav' ? '当前为 Scav 局 · 暂无可规划的撤离点' : '本图暂无可规划的任务点或撤离终点';
+    ? '下一站 ' + compactRouteLabel(next.label)
+    : directMarker ? '已到达 · ' + compactRouteLabel(directMarker.label)
+    : $('#route-exit-only').checked ? '仅撤离 · 暂无可用出口'
+    : state.raidRole === 'scav' ? 'Scav · 暂无可用出口' : '本图暂无路线';
+  let fullStatus = next ? '下一站 ' + next.label : directMarker ? '已到达 · ' + directMarker.label : status.textContent;
   if (next?.passage) {
     const p = next.passage.via[0], start = plan.points[0];
     const meters = Math.round(Math.hypot(start.x-p.x,start.z-p.z));
-    status.textContent = next.passage.label + (meters > 3 ? ' · 约 ' + meters + ' 米' : '') + ' → ' + next.label;
+    const passage = next.passage.label + (meters > 3 ? ' · 约' + meters + 'm' : '') + ' → ';
+    status.textContent = passage + compactRouteLabel(next.label, 18);
+    fullStatus = passage + next.label;
   }
-  status.title = `${status.textContent}。① 为起点，按直线距离排序，已缓存的地形可用于绕行。灰线仅表示方向，门锁、楼层、水域和临时障碍请现场核对。撤离条件以游戏内列表为准。`;
+  status.title = `${fullStatus}。按直线距离排序，已缓存的地形可用于绕行。灰线仅表示方向，门锁、楼层、水域和临时障碍请现场核对。撤离条件以游戏内列表为准。`;
   const onTerrain = paths => {
     if (!next || next.passage || !paths[0]) return;
     const distances = paths.map(path => path?.slice(1).reduce((sum, p, i) =>
       sum + Math.hypot(p.x - path[i].x, p.z - path[i].z), 0));
     const total = paths.every(Boolean)
-      ? '剩余约 ' + Math.round(distances.reduce((sum, d) => sum + d, 0))
-      : '剩余直线 ' + Math.round(plan.totalDistance);
+      ? '剩余约' + Math.round(distances.reduce((sum, d) => sum + d, 0))
+      : '剩余直线' + Math.round(plan.totalDistance);
     measure(distances[0], total, true);
-    status.title = status.textContent + '。按地图平面估算。大门、楼层和临时障碍以现场为准。';
+    status.title = fullStatus + '。按地图平面估算。大门、楼层和临时障碍以现场为准。';
   };
-  if (state.cfg?.routeDisplayMode==='direction') status.title=status.textContent+'。直线距离仅供参考，不检查地形或入口。';
+  if (state.cfg?.routeDisplayMode==='direction') status.title=fullStatus+'。直线距离仅供参考，不检查地形或入口。';
   if (view.setRoute(plan, { onCancel: clearTaskRoute, onTerrain, mode:state.cfg?.routeDisplayMode })) {
     const points = plan.points.map(({ x, z, y, floor, label }) => ({ x, z, y, floor, label }));
     const options = {};
@@ -10256,9 +10269,9 @@ function peerShortName(nick) {
 /** "谁勾选了"的可读文字：你 + 队友昵称 */
 function questOwnersText(owners) {
   const parts = [];
-  if (owners.has('')) parts.push('你');
+  if (owners.has('')) parts.push((view.selfBadge || '') + '你');
   for (const pid of owners) {
-    if (pid) parts.push(peerNameOf(pid));
+    if (pid) parts.push((view.memberBadges?.get(pid) || '') + peerNameOf(pid));
   }
   return parts.join(' + ');
 }
@@ -10842,7 +10855,7 @@ function questRow(task, mapId, opts = {}, row = document.createElement('div')) {
   const peerOwners = [...questOwnersOf(task.id)].filter(Boolean);
   const selfColor = memberColorValue(state.cfg?.memberColor) || SELF_MEMBER_COLOR;
   const ownerBadge = peerOwners.map((pid) => {
-      const nm = peerNameOf(pid);
+      const nm = (view.memberBadges?.get(pid) || '') + peerNameOf(pid);
       const col = effectiveMemberColor(state.room?.peers?.find(peer => peer.id === pid) || { id: pid });
       return `<span class="qbadge peer" style="color:${col};border-color:${col}99" title="${escapeHtml(nm)} 已接（展开看详情）">${escapeHtml(peerShortName(nm))}</span>`;
     }).join('');
@@ -12140,7 +12153,7 @@ function personalCarryNote(member, mapId, carriedBy, context) {
   const note = document.createElement('div');
   note.className = 'qcarry-self';
   const title = document.createElement('b');
-  title.textContent = '我 · ';
+  title.textContent = (member.badge || '') + '我 · ';
   note.append(title, personalCarryStatus(member, carriedBy, context, suppressed, searchKeys));
   return note;
 }
@@ -12149,7 +12162,14 @@ let routeCarrySignature = '';
 function carryForMembers(mapId, visible, stages) {
   const self = visible.find(member => member.id === 'self');
   if (self) self.options.localGear = storyCarryForMap(stages, mapId);
-  return memberCarryForMap(mapId ? quest.dump?.tasks || [] : [], mapId, visible, { itemName: questItemName, includeObjectives: true });
+  const bring = memberCarryForMap(mapId ? quest.dump?.tasks || [] : [], mapId, visible, { itemName: questItemName, includeObjectives: true });
+  // 预选图、待带格和局里搜共用需求人。谁已带只影响满足状态，不能替换需求人。
+  for (const key of bring.keys) {
+    const users = keyUsers(bring.members, key.ids);
+    key.who = users.map(m => (m.badge || '') + m.name);
+    key.neededBy = memberMarks(users) || (users.some(m => m.peerId) ? key.who.join('、') : '');
+  }
+  return bring;
 }
 
 function renderQuestCarry() {
@@ -12198,7 +12218,8 @@ function renderQuestCarry() {
     if (searchKeys.has(key) || foundKeys.has(key)) {
       const objectiveIds = bring.members.flatMap(m => m.bring.keys
         .filter(k => 'k:' + [...k.ids].sort().join('|') === key).flatMap(k => k.objectiveIds || []));
-      quest.keyRoutes.push({ key, ids: item.ids, names: item.names, objectiveIds, keyPickup: item.keyPickup, found: foundKeys.has(key) });
+      quest.keyRoutes.push({ key, ids: item.ids, names: item.names, neededBy: item.neededBy, objectiveIds,
+        keyPickup: item.keyPickup, found: foundKeys.has(key) });
     }
   }
   for (const key of searchKeys) if (!activeKeys.has(key)) { searchKeys.delete(key); changedSearch = true; }
@@ -12250,15 +12271,12 @@ function renderQuestCarry() {
   if (bring.keys.length) {
     const ownKeys = lists.find(m => m.id === 'self')?.bring.keys || [];
     // 同一格里的多个钥匙是"或"关系（这把或那把都能开），保留原来的写法
-    let sharedKey = false;
     const chips = bring.keys.map((k) => {
-      const who = keyNeededBy(lists, k.ids);
-      if (who.length > 1) sharedKey = true;
       const key = 'k:' + [...k.ids].sort().join('|');
       const mine = ownKeys.find(item => 'k:' + [...item.ids].sort().join('|') === key);
-      return carryControl({ ...k, objectiveIds: mine?.objectiveIds, names: k.ids.map((id, i) => k.names[i] || questItemName(id)), who }, key, mapId, carriedBy);
+      return carryControl({ ...k, objectiveIds: mine?.objectiveIds, names: k.ids.map((id, i) => k.names[i] || questItemName(id)) }, key, mapId, carriedBy);
     });
-    appendGroup(sharedKey || team ? '共享钥匙' : '钥匙', chips, 'keys');
+    appendGroup(team ? '共享钥匙' : '钥匙', chips, 'keys');
   }
 
   for (const member of [...lists].sort((a,b) => Number(b.id === 'self') - Number(a.id === 'self'))) {
@@ -12266,7 +12284,7 @@ function renderQuestCarry() {
     const chips = member.bring.items.map((it) => {
       return carryControl({ ...it, ids: [it.id], names: [it.name] }, 'i:' + it.id, mapId, carriedBy, member.id, it.count, carryHelp(it, member.id, helpContext));
     });
-    appendGroup(member.id === 'self' ? '我的消耗品' : member.name + '的消耗品', chips, member.id, team ? member.color : null);
+    appendGroup((member.badge || '') + member.name + '的消耗品', chips, member.id, team ? member.color : null);
   }
 
   const itemCount = lists.reduce((sum, member) => sum + member.bring.items.length, 0);
@@ -12466,7 +12484,7 @@ function applyRoomView(roomState) {
   const myId = roomState && roomState.self ? roomState.self.id : null;
   const mine = (annosByMap[mapId] || []).filter((a) => a && a.owner !== myId);
   const selfColor = memberColorValue(state.cfg?.memberColor) || SELF_MEMBER_COLOR;
-  view.setPeers(peers, { raidExtracts: state.raidExtracts, memberColor: selfColor });
+  view.setPeers(peers, { raidExtracts: state.raidExtracts, memberColor: selfColor, selfId: myId });
   view.setPeerAnnos(mine);
   const memberSig = JSON.stringify([selfColor, ...sortPeers(peers).map(p => [p.id, p.nick, p.memberColor])]);
   const membersChanged = memberSig !== state.roomMembersSig;

@@ -1,0 +1,405 @@
+{
+  "source": "v3.8.2",
+  "barters": [
+    {
+      "id": "6b206b25bdbc9363de0f41ba1",
+      "mode": "regular",
+      "traderId": "54cb50c76803fa8b248b4571",
+      "level": 2,
+      "taskUnlock": null,
+      "require": [
+        {
+          "item": "590c5a7286f7747884343aea",
+          "count": 1
+        }
+      ],
+      "reward": [
+        {
+          "item": "5a327f6386f77479010da870",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "6b206d8a08a26ac9cb0d35f52",
+      "mode": "pve",
+      "traderId": "54cb50c76803fa8b248b4571",
+      "level": 2,
+      "taskUnlock": null,
+      "require": [
+        {
+          "item": "590c5a7286f7747884343aea",
+          "count": 1
+        }
+      ],
+      "reward": [
+        {
+          "item": "5a327f6386f77479010da870",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "6b12abffe01ee69a1a0b39a74",
+      "mode": "pvps",
+      "traderId": "54cb50c76803fa8b248b4571",
+      "level": 2,
+      "taskUnlock": null,
+      "require": [
+        {
+          "item": "590c5a7286f7747884343aea",
+          "count": 1
+        }
+      ],
+      "reward": [
+        {
+          "item": "5a327f6386f77479010da870",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "6b206b5abdbc9363de0f5dd6a",
+      "mode": "regular",
+      "traderId": "54cb57776803fa99248b456e",
+      "level": 1,
+      "taskUnlock": null,
+      "require": [
+        {
+          "item": "5d1b3a5d86f774252167ba22",
+          "count": 1
+        }
+      ],
+      "reward": [
+        {
+          "item": "5448ff904bdc2d6f028b456e",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "6b206dee08a26ac9cb0d8416a",
+      "mode": "pve",
+      "traderId": "54cb57776803fa99248b456e",
+      "level": 1,
+      "taskUnlock": null,
+      "require": [
+        {
+          "item": "5d1b3a5d86f774252167ba22",
+          "count": 1
+        }
+      ],
+      "reward": [
+        {
+          "item": "5448ff904bdc2d6f028b456e",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "6b12ac2ee01ee69a1a0b534c9",
+      "mode": "pvps",
+      "traderId": "54cb57776803fa99248b456e",
+      "level": 1,
+      "taskUnlock": null,
+      "require": [
+        {
+          "item": "5d1b3a5d86f774252167ba22",
+          "count": 1
+        }
+      ],
+      "reward": [
+        {
+          "item": "5448ff904bdc2d6f028b456e",
+          "count": 1
+        }
+      ]
+    }
+  ],
+  "items": [
+    {
+      "id": "590c5a7286f7747884343aea",
+      "name": "“Kite”火药",
+      "nameEn": "Gunpowder \"Kite\"",
+      "minFlea": 20,
+      "types": [
+        "barter"
+      ],
+      "p": {
+        "regular": {
+          "base": 14000,
+          "avg": 18928,
+          "last": 16969,
+          "offers": 52,
+          "sell": [
+            {
+              "t": "579dc571d53a0658a154fbec",
+              "p": 3500
+            },
+            {
+              "t": "5c0647fdd443bc2504c2d371",
+              "p": 6160
+            }
+          ]
+        },
+        "pve": {
+          "base": 14000,
+          "avg": 30006,
+          "last": 16000,
+          "offers": 49,
+          "sell": [
+            {
+              "t": "579dc571d53a0658a154fbec",
+              "p": 3500
+            },
+            {
+              "t": "5c0647fdd443bc2504c2d371",
+              "p": 6160
+            }
+          ]
+        },
+        "pvps": {
+          "base": 14000,
+          "avg": 20000,
+          "last": 20000,
+          "offers": 1,
+          "sell": [
+            {
+              "t": "579dc571d53a0658a154fbec",
+              "p": 3500
+            },
+            {
+              "t": "5c0647fdd443bc2504c2d371",
+              "p": 6160
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "5a327f6386f77479010da870",
+      "name": "谢尔久科夫 SR1MP 9x21 “斑蝰蛇” 半自动手枪 默认",
+      "nameEn": "Serdyukov SR-1MP Gyurza 9x21 pistol Default",
+      "minFlea": 0,
+      "types": [
+        "preset"
+      ],
+      "p": {
+        "regular": {
+          "base": 20798,
+          "avg": 27864,
+          "last": 23333,
+          "offers": 5,
+          "sell": [
+            {
+              "t": "54cb50c76803fa8b248b4571",
+              "p": 8526
+            },
+            {
+              "t": "579dc571d53a0658a154fbec",
+              "p": 5199
+            },
+            {
+              "t": "5935c25fb3acc3127c3d8cd9",
+              "p": 8526
+            },
+            {
+              "t": "5a7c2eca46aef81a7ca2145d",
+              "p": 9150
+            },
+            {
+              "t": "6617beeaa9cfa777ca915b7c",
+              "p": 8318
+            }
+          ]
+        },
+        "pve": {
+          "base": 20798,
+          "avg": 28000,
+          "last": 28000,
+          "offers": 1,
+          "sell": [
+            {
+              "t": "54cb50c76803fa8b248b4571",
+              "p": 8526
+            },
+            {
+              "t": "579dc571d53a0658a154fbec",
+              "p": 5199
+            },
+            {
+              "t": "5935c25fb3acc3127c3d8cd9",
+              "p": 8526
+            },
+            {
+              "t": "5a7c2eca46aef81a7ca2145d",
+              "p": 9150
+            },
+            {
+              "t": "6617beeaa9cfa777ca915b7c",
+              "p": 8318
+            }
+          ]
+        },
+        "pvps": {
+          "base": 20798,
+          "avg": 20000,
+          "last": 20000,
+          "offers": 1,
+          "sell": [
+            {
+              "t": "54cb50c76803fa8b248b4571",
+              "p": 8526
+            },
+            {
+              "t": "579dc571d53a0658a154fbec",
+              "p": 5199
+            },
+            {
+              "t": "5935c25fb3acc3127c3d8cd9",
+              "p": 8526
+            },
+            {
+              "t": "5a7c2eca46aef81a7ca2145d",
+              "p": 9150
+            },
+            {
+              "t": "6617beeaa9cfa777ca915b7c",
+              "p": 8318
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "5d1b3a5d86f774252167ba22",
+      "name": "一堆药",
+      "nameEn": "Pile of meds",
+      "minFlea": 20,
+      "types": [
+        "barter"
+      ],
+      "p": {
+        "regular": {
+          "base": 6500,
+          "avg": 28125,
+          "last": 24420,
+          "offers": 68,
+          "sell": [
+            {
+              "t": "54cb57776803fa99248b456e",
+              "p": 2860
+            },
+            {
+              "t": "579dc571d53a0658a154fbec",
+              "p": 1625
+            },
+            {
+              "t": "5935c25fb3acc3127c3d8cd9",
+              "p": 2665
+            }
+          ]
+        },
+        "pve": {
+          "base": 6500,
+          "avg": 35284,
+          "last": 28999,
+          "offers": 88,
+          "sell": [
+            {
+              "t": "54cb57776803fa99248b456e",
+              "p": 2860
+            },
+            {
+              "t": "579dc571d53a0658a154fbec",
+              "p": 1625
+            },
+            {
+              "t": "5935c25fb3acc3127c3d8cd9",
+              "p": 2665
+            }
+          ]
+        },
+        "pvps": {
+          "base": 6500,
+          "avg": 46166,
+          "last": 38776,
+          "offers": 14,
+          "sell": [
+            {
+              "t": "54cb57776803fa99248b456e",
+              "p": 2860
+            },
+            {
+              "t": "579dc571d53a0658a154fbec",
+              "p": 1625
+            },
+            {
+              "t": "5935c25fb3acc3127c3d8cd9",
+              "p": 2665
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "5448ff904bdc2d6f028b456e",
+      "name": "军用饼干",
+      "nameEn": "Army crackers",
+      "minFlea": 0,
+      "types": [
+        "provisions"
+      ],
+      "p": {
+        "regular": {
+          "base": 2402,
+          "avg": 21991,
+          "last": 20000,
+          "offers": 12,
+          "sell": [
+            {
+              "t": "579dc571d53a0658a154fbec",
+              "p": 600
+            },
+            {
+              "t": "5c0647fdd443bc2504c2d371",
+              "p": 1056
+            }
+          ]
+        },
+        "pve": {
+          "base": 2402,
+          "avg": 28201,
+          "last": 19999,
+          "offers": 32,
+          "sell": [
+            {
+              "t": "579dc571d53a0658a154fbec",
+              "p": 600
+            },
+            {
+              "t": "5c0647fdd443bc2504c2d371",
+              "p": 1056
+            }
+          ]
+        },
+        "pvps": {
+          "base": 2402,
+          "avg": 100,
+          "last": 100,
+          "offers": 1,
+          "sell": [
+            {
+              "t": "579dc571d53a0658a154fbec",
+              "p": 600
+            },
+            {
+              "t": "5c0647fdd443bc2504c2d371",
+              "p": 1056
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

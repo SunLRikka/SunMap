@@ -33,9 +33,10 @@ import './common/trader-level.js';
 import { mountPlayerStatusEditor } from './common/player-status-editor.js';
 import './common/flea-market.js';
 import { priceAnalysis, chartHtml, comparisonRows } from './common/price-analysis.js';
+import { priceReasonHtml } from './common/price-reason.js';
 import { createLedger } from './common/market-insights-ui.js';
 import './common/field-contract.js';
-const { blockedOnFlea, fleaQuote, fleaListingFee } = globalThis.AquaFleaMarket;
+const { blockedOnFlea, fleaQuote, listingOutcome, bestFleaListing } = globalThis.AquaFleaMarket;
 import { cashOfferSnapshotFor, cashOffersFor, offerMissingUnlocks, selectCashOffer, traderIdFor, unlockContext } from './common/offer-unlocks.js';
 import { RUB_ID, hideoutStock, materialFleaReason, aggregateCollection, collectionProgress, unfinishedLevels, remainingHideoutCost } from './common/library-collection.js';
 
@@ -296,6 +297,7 @@ const state = {
   collect: {}, // 按模式保存手动覆盖，仅影响勾选状态
   gameMode: null,
   fleaLedger: globalThis.SunMapFieldDefaults.fleaLedger,
+  priceReasons: globalThis.SunMapFieldDefaults.priceReasons,
   progressKey: null,
   playerContexts: new Map(),
   offerContext: null,
@@ -341,6 +343,7 @@ function applyCollectionResets(epochs) {
   }
 }
 const OFFER_TABS = ['craft', 'barter', 'resale'];
+const PRICE_TABS = ['items', 'ammo', 'gear', 'keys'];
 let taskNamesById = null;
 let mountedPlayerEditor = null;
 
@@ -356,6 +359,11 @@ function collectionLevels() { return state.collection.hideoutLevels?.[state.coll
 const syncAppearance = bindAppearance(document.documentElement, $('#library-theme'), null, patch => api.setConfig(patch));
 function collectionStateChanged(st) {
   if (st?.config) syncAppearance(st.config);
+  const reasonsChanged = typeof st?.config?.priceReasons === 'boolean' && state.priceReasons !== st.config.priceReasons;
+  if (reasonsChanged) {
+    state.priceReasons = st.config.priceReasons;
+    updatePriceReason();
+  }
   if (st?.config && ((Object.hasOwn(st.config, 'logsPath') && state.ledgerLogs !== st.config.logsPath) ||
       (typeof st.config.fleaLedger === 'boolean' && state.fleaLedger !== st.config.fleaLedger))) {
     if (Object.hasOwn(st.config, 'logsPath')) state.ledgerLogs = st.config.logsPath;
@@ -363,7 +371,7 @@ function collectionStateChanged(st) {
     if (state.tab === 'ledger') document.querySelector('.ledger')?.remove();
     ledger.reset();
     if (state.tab === 'ledger') render();
-  }
+  } else if (reasonsChanged && state.tab === 'ledger') render();
   let namesChanged = false;
   if (st?.config) {
     if (Object.hasOwn(st.config, 'nameSchemes') && state.nameSchemes !== st.config.nameSchemes) {
@@ -395,7 +403,7 @@ function collectionStateChanged(st) {
   if (typeof st?.config?.communityNames === 'boolean' && st.config.communityNames !== state.communityNames) {
     state.communityNames = st.config.communityNames;
     changed = true;
-    if (!collectionTab() && state.tab !== 'player-status' && !OFFER_TABS.includes(state.tab)) render();
+    if (!collectionTab() && state.tab !== 'player-status' && !OFFER_TABS.includes(state.tab) && !PRICE_TABS.includes(state.tab)) render();
   }
   if (changed || namesChanged) invalidateCollection();
   if (namesChanged && state.tab === 'boss') render();
@@ -404,19 +412,21 @@ function invalidateCollection(playerStatusMode) {
   state.collectionDirty = true;
   state.playerContexts.clear();
   if (mountedPlayerEditor && mountedPlayerEditor.mode === playerStatusMode) mountedPlayerEditor = null;
-  if (collectionTab()) renderKeepCollectionScroll();
+  // 选行直接画详情，不会再取角色等级。缓存作废时把当前报价和后续选行共用的进度一起刷新。
+  if (collectionTab() || (PRICE_TABS.includes(state.tab) && state.data.economy)) renderKeepCollectionScroll();
   else if (OFFER_TABS.includes(state.tab) || (state.tab === 'player-status' && state.mode === playerStatusMode)) render();
 }
 function renderKeepCollectionScroll() {
   const tab = state.tab;
   const scroll = $('#list-host').querySelector('.table-wrap');
-  const detail = $('#detail');
+  const detail = $('#detail .detail-body');
   const top = scroll?.scrollTop || 0, left = scroll?.scrollLeft || 0, detailTop = detail?.scrollTop || 0;
   render().then(function () {
     if (tab !== state.tab) return;
     const next = $('#list-host').querySelector('.table-wrap');
     if (next) { next.scrollTop = top; next.scrollLeft = left; }
-    if (detail) detail.scrollTop = detailTop;
+    const body = $('#detail .detail-body');
+    if (body) body.scrollTop = detailTop;
   });
 }
 function collectionTools(tab, text) {
@@ -506,7 +516,7 @@ let storyItemsPromise, storyItems = new Map(), storyExtras = [];
  *
  * 为什么不是整页 reload：reload 会把页签、搜索词、排序、分页、勾选状态全丢掉，
  * 用户正看着「钥匙」页突然跳回「物品」首页会很恼人。这里只换数据，界面原地更新。
- * 打开着的详情面板不重画（里面是旧价，重新点一下行就刷新）。
+ * 列表会按选中项重画详情。旧的解读请求不能写进刷新后的行情卡。
  */
 function invalidatePriceDumps() {
   state.data.economy = null;
@@ -572,27 +582,64 @@ function traderName(value) {
 
 function showDetail(html) {
   const d = $('#detail');
+  const previous = d.querySelector('.market-fee');
+  const previousItem = d.querySelector('[data-price-item]')?.dataset;
   d.classList.remove('hidden');
   d.innerHTML = '<div class="detail-head"><span>详情</span>' +
     '<button type="button" class="detail-close" data-act="close-detail" title="收起详情（Esc）">×</button></div>' +
     '<div class="detail-body">' + html + '</div>';
   d.scrollTop = 0;
   wireImages(d);
+  updatePriceReason();
+  const box = d.querySelector('.market-fee');
+  const item = d.querySelector('[data-price-item]')?.dataset;
+  // 角色进度广播不应清掉正在试算的挂价。切物品或切市场时则从新报价开始。
+  if (box && previous && item?.priceItem === previousItem?.priceItem && item?.mode === previousItem?.mode) {
+    for (const selector of ['[data-fee-price]', '[data-fee-discount]']) {
+      const before = previous.querySelector(selector);
+      if (before.value !== before.defaultValue) box.querySelector(selector).value = before.value;
+    }
+    box.open = previous.open;
+  }
+  wireFeeCalculator(box);
+}
+let priceReasonSeq = 0;
+async function updatePriceReason() {
+  const seq = ++priceReasonSeq;
+  const host = $('#detail [data-price-item]');
+  if (!host) return;
+  host.replaceChildren();
+  const { mode, priceItem: itemId } = host.dataset;
+  const economy = state.data.economy;
+  if (!state.priceReasons || !itemId || !economy || mode !== state.mode) return;
+  try {
+    const result = await api.priceInsight({ mode, itemId });
+    // 键盘连选、切模式、刷新快照以及关闭后重开说明，都可能先于上一条请求返回。
+    if (seq !== priceReasonSeq || !host.isConnected || mode !== state.mode || economy !== state.data.economy) return;
+    host.innerHTML = priceReasonHtml(result, escapeHtml);
+  } catch (error) {
+    console.warn('[资料库] 价格说明不可用', error);
+  }
 }
 function hideDetail() {
   const d = $('#detail');
   d.classList.add('hidden');
   d.innerHTML = '';
+  $('#list-host tr.selected')?.classList.remove('selected');
   state.sel[state.tab] = null;
 }
-// 图标用的是 app://data/item-icons/...，商品不一定有图标：加载失败就藏起来，
-// 不要留一个碎图占位符。这里用 addEventListener 而不是 <img onerror>，
+// 大图缺失时退回图标，两者都缺失才用占位图。这里用 addEventListener 而不是 <img onerror>，
 // 因为 CSP 的 script-src 不含 'unsafe-inline'，内联事件处理器会被直接拦掉。
 function wireImages(root) {
   for (const img of root.querySelectorAll('img')) {
     if (img.dataset.wired) continue;
     img.dataset.wired = '1';
     const fallback = () => {
+      if (img.dataset.fallback) {
+        img.src = img.dataset.fallback;
+        delete img.dataset.fallback;
+        return;
+      }
       if (img.getAttribute('src') !== LIBRARY_PLACEHOLDER) img.src = LIBRARY_PLACEHOLDER;
     };
     img.addEventListener('error', fallback);
@@ -606,11 +653,69 @@ function statGrid(pairs) {
   }
   return html + '</div>';
 }
+function intelligenceLevel() {
+  const levels = state.playerContexts.get(state.mode)?.hideoutLevels || {};
+  return Number(levels['intelligence-center'] ?? levels['5d484fdf654e7600691aadf8']) || 0;
+}
+
+function feeLossLabel(outcome) {
+  return outcome?.net < 0 ? '按最低价成交仍亏 ' + rub(-outcome.net) : '';
+}
+
+function feeCalculatorHtml(base, last) {
+  const level = intelligenceLevel();
+  const current = listingOutcome(base, last, level);
+  const loss = '<span class="fee-loss">' + feeLossLabel(current) + '</span>';
+  return '<details class="market-fee" data-base="' + base + '" data-level="' + level + '">' +
+    '<summary>手续费试算' + loss + '</summary><div class="fee-inputs">' +
+    '<label>单件挂价（₽）<input data-fee-price type="number" min="1" step="1" required placeholder="输入挂价" value="' +
+    (current?.price ?? '') + '"></label>' +
+    '<label>额外减免（%）<input data-fee-discount type="number" min="0" max="95" step="any" value="0"></label></div>' +
+    '<div class="detail-note">情报中心 ' + level + ' 级' + (level >= 3 ? '，已减免 30%' : '，未减免') +
+    '。藏身处管理技能减免请手填，合计最高 95%。</div>' +
+    '<div data-fee-result role="status"></div><button type="button" data-fee-best>填入净到手最高的挂价</button>' +
+    '<div class="detail-note">按单件成交计算，最高净到手仅考虑手续费，不保证能卖出。</div></details>';
+}
+
+// 只在展开时求最优价。输入和额外减免留在当前详情里，避免把试算当成角色实际进度。
+function wireFeeCalculator(box) {
+  if (!box) return;
+  const base = Number(box.dataset.base);
+  const level = Number(box.dataset.level);
+  const price = box.querySelector('[data-fee-price]');
+  const discount = box.querySelector('[data-fee-discount]');
+  const loss = box.querySelector('summary .fee-loss');
+  const output = box.querySelector('[data-fee-result]');
+  const fill = box.querySelector('[data-fee-best]');
+  function update(useBest = false) {
+    const extra = discount.valueAsNumber / 100;
+    loss.textContent = feeLossLabel(listingOutcome(base, Number(price.defaultValue), level, extra));
+    const best = bestFleaListing(base, level, extra);
+    fill.disabled = !best;
+    if (!best) {
+      output.textContent = '请填写 0 至 95 之间的减免百分比。';
+      return;
+    }
+    if (useBest) price.value = String(best.price);
+    const trial = listingOutcome(base, price.valueAsNumber, level, extra);
+    const result = trial ? '<div class="fee-totals"><span>手续费<strong>' + rub(trial.fee) +
+      '</strong></span><span' + (trial.net < 0 ? ' class="fee-loss"' : '') + '>成交到手<strong>' + rub(trial.net) +
+      '</strong></span></div>' + (trial.net < 0 ? '<div class="fee-loss">手续费高于挂价，成交也会亏损。</div>' : '')
+      : '请输入有效的正整数挂价。';
+    output.innerHTML = result + '<div class="fee-peak">挂 ' + rub(best.price) + ' 时，净到手最高 ' + rub(best.net) + '</div>';
+  }
+  box.addEventListener('toggle', () => { if (box.open) update(); });
+  box.addEventListener('input', () => update());
+  fill.addEventListener('click', () => update(true));
+  if (discount.value !== discount.defaultValue || box.open) update();
+}
+
 function sellTableHtml(item) {
   const q = item.p?.[state.mode] || {};
-  const levels = state.playerContexts.get(state.mode)?.hideoutLevels || {};
-  const intelligence = levels['intelligence-center'] ?? levels['5d484fdf654e7600691aadf8'] ?? 0;
-  const fee = cannotBuyOnFlea(item) || fleaQuote(q).offers === 0 ? null : fleaListingFee(q.base, q.last, 1, intelligence);
+  const intelligence = intelligenceLevel();
+  // 赛季市场以欧元成交，详情中的卢布估值不能当成玩家的实际挂价。
+  const fee = state.mode === 'pvps' || cannotBuyOnFlea(item) || fleaQuote(q).offers === 0 ? null :
+    listingOutcome(q.base, q.last, intelligence)?.fee ?? null;
   const rows = comparisonRows(q, fee);
   if (!rows.length) return '<div class="detail-note">没有可比较的收购价。</div>';
   return '<div class="sell-bars">' + rows.map(row =>
@@ -623,13 +728,19 @@ function sellTableHtml(item) {
 }
 const LIBRARY_PLACEHOLDER = 'app://renderer/common/item-placeholder.svg';
 
-function libraryIconHtml(src, cls = '') {
-  return '<img class="thumb ' + cls + '" loading="lazy" decoding="async" alt="" src="' + escapeHtml(src || LIBRARY_PLACEHOLDER) + '" />';
+function libraryIconHtml(src, cls = '', fallback = '') {
+  return '<img class="thumb ' + cls + '" loading="lazy" decoding="async" alt="" src="' + escapeHtml(src || LIBRARY_PLACEHOLDER) + '"' +
+    (fallback ? ' data-fallback="' + escapeHtml(fallback) + '"' : '') + ' />';
 }
 
+function itemImageUrl(file) {
+  return /^[\w.-]+$/.test(file || '') ? 'app://data/item-icons/' + file : '';
+}
 function itemIconHtml(it, cls) {
-  const file = it?.icon || (it?.id && itemById(it.id)?.icon);
-  return libraryIconHtml(/^[\w.-]+$/.test(file || '') ? 'app://data/item-icons/' + file : null, cls);
+  const item = it?.id && (!it.icon || (cls === 'big' && !it.grid)) ? itemById(it.id) : it;
+  const icon = itemImageUrl(it?.icon || item?.icon);
+  const grid = cls === 'big' && itemImageUrl(it?.grid || item?.grid);
+  return libraryIconHtml(grid || icon, cls, grid ? icon : '');
 }
 
 function storyBadge(id) {
@@ -658,8 +769,10 @@ function fleaBlockHtml(item) {
   const source = q.wikiFlea?.history ? '中文 Wiki 近期行情' : q.avg > 0 ? '24h 均价' : '最新报价';
   const quote = blocked ? '不可交易' : q.offers === 0 ? '暂无挂单' : rub(last);
   let html = '<section class="market-card"><div class="market-price"><span>当前最低价<b>' + quote +
-    '</b></span><span>48h 变化<b>' + (blocked ? '—' : changeHtml(q)) + '</b></span></div>';
+    '</b></span><span>48h 变化<b>' + (blocked ? '—' : changeHtml(q)) + '</b></span></div>' +
+    '<div data-price-item="' + escapeHtml(item.id) + '" data-mode="' + escapeHtml(state.mode) + '"></div>';
   if (!blocked) {
+    if (state.mode !== 'pvps' && Number.isSafeInteger(q.base) && q.base > 0) html += feeCalculatorHtml(q.base, last);
     html += '<div class="market-windows">' + [24,168].map(h =>
       '<button type="button" data-period="' + h + '" aria-pressed="' + (chartWindow === h) + '">' +
       (h === 24 ? '24h' : '7d') + '</button>').join('') + '</div>';
@@ -816,7 +929,11 @@ function renderList(cfg) {
   }
   if (cfg.onSelect) {
     for (const tr of host.querySelectorAll('tbody tr[data-idx]')) {
-      const pick = function () { cfg.onSelect(slice[Number(tr.getAttribute('data-idx'))]); };
+      const pick = function () {
+        host.querySelector('tr.selected')?.classList.remove('selected');
+        tr.classList.add('selected');
+        cfg.onSelect(slice[Number(tr.getAttribute('data-idx'))]);
+      };
       // 行里可能有勾选框：点它只是勾选，不要顺带把详情面板顶开
       tr.addEventListener('click', function (e) {
         if (e.target && e.target.closest && e.target.closest('input, button, select, a')) return;
@@ -911,7 +1028,7 @@ function itemRow(it) {
 }
 
 const ITEM_COLUMNS = [
-  { key: 'icon', label: '', sortable: false, width: '42px', cell: function (r) { return itemIconHtml(r.it); } },
+  { key: 'icon', label: '', sortable: false, width: 'var(--item-thumb)', cell: function (r) { return itemIconHtml(r.it); } },
   { key: 'name', label: '名称', sortDir: 'asc', value: function (r) { return r.name; }, cell: function (r) {
     return '<span class="cell-name">' + escapeHtml(r.name) + '</span>' + storyBadge(r.it.id) + '<span class="cell-sub">' + escapeHtml(r.it.short || '') + '</span>';
   } },
@@ -2883,7 +3000,7 @@ async function render() {
         ledger.read(mode, state.fleaLedger), ensureDump('market'), ensureDump('requirements'), ensureDump('marketBaseline'),
       ]);
       if (seq !== renderSeq) return;
-      ledger.draw(host, { mode, modeLabel: modeLabel(), notes, enabled: state.fleaLedger, economy: state.data.economy,
+      ledger.draw(host, { mode, modeLabel: modeLabel(), notes, enabled: state.fleaLedger, priceReasons: state.priceReasons, economy: state.data.economy,
         market, requirements, baseline, query: state.q, itemById, escapeHtml, fmtTime, fleaQuote, blockedOnFlea: cannotBuyOnFlea,
         traderName, hideoutName, refresh: render });
       return;
@@ -2900,10 +3017,11 @@ async function render() {
       paintMode();
     }
     const offers = OFFER_TABS.includes(tab.id);
-    if (offers || ['items','ammo','gear','keys','player-status'].includes(tab.id)) {
+    if (offers || PRICE_TABS.includes(tab.id) || tab.id === 'player-status') {
       const mode = state.mode;
       // Preserve the manual draft when state or prices update in the background.
-      if (!state.playerContexts.has(mode) && (offers || mountedPlayerEditor?.mode !== mode || mountedPlayerEditor.element.parentElement !== host)) {
+      const editing = tab.id === 'player-status' && mountedPlayerEditor?.mode === mode && mountedPlayerEditor.element.parentElement === host;
+      if (!state.playerContexts.has(mode) && !editing) {
         let context;
         try { context = await api.getProgressContext(mode); }
         catch (error) { console.warn('[资料库] 读取角色进度失败', error); }

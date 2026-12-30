@@ -54,15 +54,15 @@ test('checks station, trader and all quest unlocks in live context and enables b
 });
 
 test('charges the non-linear flea fee, with known Intelligence Center discount and vendor fallback', () => {
-  assert.equal(fleaListingFee(10000, 10000, 2), 1200);
-  assert.equal(fleaListingFee(10000, 10000, 2, 3), 840);
+  assert.equal(fleaListingFee(10000, 10000, 2), 2000);
+  assert.equal(fleaListingFee(10000, 10000, 2, 3), 1400);
   assert.ok(fleaListingFee(1000, 500000) > 500000);
   assert.equal(fleaListingFee(null, 10000), null);
   const items = [flea('input', 11000, 100, 10000), noFlea('cost', 1000), flea('reward', 35000, 35000, 30000)];
   const options = fixture({ items });
   const hint = bestConversionHint(options);
-  assert.equal(hint.perSlot, 16200);
-  assert.equal(hint.extraPerSlot, 11200);
+  assert.equal(hint.perSlot, 15500);
+  assert.equal(hint.extraPerSlot, 10500);
 });
 
 test('current price mode only, with separate PVPS prices and regular recipe rules', () => {
@@ -158,9 +158,10 @@ test('未解锁时仍按跳蚤净卖价计入成本，拒绝低商人价制造�
   assert.equal(bestConversionHint(fixture({ items: [noFlea('input', 10000), costly, noFlea('reward', 25000)] })), null);
 });
 
-test('随包配方不提示 Kite 换斑蝰蛇和一堆药换军用饼干', () => {
-  const itemsById = new Map(require('../data/economy-dump.json').items.map(i => [i.id, i]));
-  const { barters } = require('../data/market-dump.json');
+test('历史配方不提示 Kite 换斑蝰蛇和一堆药换军用饼干', () => {
+  // 12 月 30 日上游已不再提供 Kite 换斑蝰蛇，保留原来的六条回归样本。
+  const { items, barters } = require('./fixtures/flea-conversions-382.json');
+  const itemsById = new Map(items.map(i => [i.id, i]));
   for (const [input, output] of [['Gunpowder "Kite"', '斑蝰蛇'], ['Pile of meds', '军用饼干']]) {
     const recipes = barters.filter(r => r.require.some(x => itemsById.get(x.item)?.nameEn === input)
       && r.reward.some(x => itemsById.get(x.item)?.name.includes(output)));

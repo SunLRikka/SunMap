@@ -1016,6 +1016,10 @@ const RES_DIR = app.isPackaged ? process.resourcesPath : __dirname;
 const DATA_DIR = path.join(REPO_ROOT, 'data');
 const REFRESH_DIR = app.isPackaged ? path.resolve(USER_DATA_DIR, 'refreshed-data') : null;
 const refreshFile = name => resolveRefreshFile(DATA_DIR, REFRESH_DIR, name);
+const priceInsights = require('./src/price-insight').createPriceInsights({
+  workerPath: unpackedPath(path.join(__dirname, 'src', 'price-model-worker.js'), app.isPackaged),
+  fileFor: refreshFile, onError: e => appLog('[price-model] ' + e.message),
+});
 const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json');
 const customQuestProgress = createCustomQuestProgressStore(SETTINGS_FILE, DATA_DIR);
 const ANNOTATIONS_FILE = path.join(app.getPath('userData'), 'annotations.json');
@@ -3015,6 +3019,7 @@ async function runFetchScript(script, extraArgs = [], timeoutMs = 180000) {
 
 /** 价格 dump 换成了新文件：把所有按旧价建好的内存索引作废，下次用到时按新价重建 */
 function resetPriceCaches() {
+  priceInsights.reset();
   clearTaskPlan();
   // **不在这里清空 econ 索引**（用户 2026-11-23）：以前是"清空 -> 下次用到时同步重建"，
   // 那一次重建就是 3~14 秒的主进程冻结。现在改成双缓冲：
@@ -3395,7 +3400,7 @@ function settingsDefaults() {
     // 实测（`npm start -- --bigmap-bench`，2560x1440）：按下到"地图真正可用"从 371ms → 12ms，
     // 代价是常驻一个渲染进程（约 +200MB）。默认关 = 保持老行为（关窗即释放）。
     bigmapResident: false,
-    raidImmersive: false, carryPosition: 'sidebar',
+    raidImmersive: false, carryPosition: 'top',
     // 雷达大小快捷调节（用户 2026-11-23）：默认小键盘的 - 和 +，一次 20px
     miniSizeUpHotkey: 'numadd',
     miniSizeDownHotkey: 'numsub',
@@ -3508,7 +3513,7 @@ function settingsDefaults() {
     showHostCallouts: true,
     showOperations: false,
     trackStoryQuests: false,
-    f3Display: { primary: 'avg24', easyFir: true, key: true, peers: false, peerHideout: false, ritual: false }, questEdition: '', questFaction: '',
+    f3Display: { primary: 'avg24', compact: true, easyFir: true, key: true, peers: false, peerHideout: false, ritual: false }, questEdition: '', questFaction: '',
     profitableConversionHints: true,
     gameModeDefaultRev: 0,      // 老存档一次性迁移标记（见 loadSettings），别删
     markerScale: 0.5,           // 标记大小乘数
@@ -4089,6 +4094,7 @@ function refreshGameMode() {
     }
     broadcast({ gameMode: r.mode, gameModeSource: r.source, gameModeDetail: state.gameModeDetail });
     if (r.mode !== prev && prev) {
+      if (ocrPricePayload?.itemId && ocrPricePayload.mode !== r.mode) hideOcrPriceWin();
       squadPreview.reset();
       refreshFieldProfile(400);
     }
@@ -7680,6 +7686,16 @@ function ocrPriceHeight(payload) {
   // 认不到物品时只有一行「未匹配到物品」。
   const matched = !!(payload && payload.name);
   let h = 68; // 卡片外边距/内边距 + 标题行（26px 的「搜」按钮撑起来的）
+  const nd = (payload && payload.needs) || {};
+  if (matched && payload.display?.compact) {
+    // 先留主价、收购价、交易限制和首条需求的位置。价格说明异步到达后会再次实测。
+    h += 28;
+    if (m.sell?.length && payload.display.sell !== false) h += 22;
+    if (nd.flea && payload.display.level !== false) h += 22;
+    if (payload.storyUse) h += 20;
+    if (nd.rows?.length || nd.inventory?.totalRequired || nd.inventoryUnavailable) h += 34;
+    return Math.max(120, h);
+  }
   if (matched) h += 24;          // 跳蚤价那一行字号 15px，比普通行高（写「无」时也是这一行）
   else h += 20;                  // "未匹配到物品"那一行
   if (m.sell && m.sell.length) h += 22;
@@ -7688,7 +7704,6 @@ function ocrPriceHeight(payload) {
   if (matched && payload.storyUse) h += 40;
   if (m.buy && m.buy.length) h += m.buy[0].conditions ? 44 : 22;
   if (matched && (m.offers != null || m.referenceBuy != null)) h += 22;
-  const nd = (payload && payload.needs) || {};
   const rows = (nd.rows || []).length;
   const more = (nd.more && nd.more.tasks ? 1 : 0) + (nd.more && nd.more.hideout ? 1 : 0);
   // .needs 块：margin-top 6 + padding-top 6；每条 .need 是 line-height 18 + 上下 padding 1+1
@@ -7706,7 +7721,7 @@ function showOcrPriceWin(payload) {
   // 加载完要把**最后**那一份补发过去。不记的话，先弹的"正在加载"提示会在
   // 加载完成时把已经算好的查价结果盖回去（加载慢的机器上真会遇到）。
   const item = payload.itemId && econById?.get(payload.itemId);
-  const display = settings.f3Display || {};
+  const display = { ...settings.f3Display, compact: settings.f3Display?.compact !== false };
   const bagPrice = item && display.primary === 'bag' ? bestBackpackPrice(item, payload.mode, {
     strategy: settings.backpackStrategy, preferManual: settings.backpackPreferManual, manual: settings.backpackPrices,
   }).unitPrice : null;
@@ -7721,10 +7736,16 @@ function showOcrPriceWin(payload) {
     payload = { ...payload, needs };
   }
   const use = pendingStoryUses(item, settings.story, payload.mode)[0];
-  payload = { ...payload, display, bagPrice, storyUse: use ? use.name + ' · ' + use.title : null };
+  payload = { ...payload, display, priceReasons: settings.priceReasons !== false, ocrRun: ocrRunSeq,
+    bagPrice, storyUse: use ? use.name + ' · ' + use.title : null };
+  // 编辑库存、切换设置时详情可能已展开。沿用当前高度直到实测，避免先缩成精简卡片再弹回去。
+  const refresh = payload.itemId && payload.itemId === ocrPricePayload?.itemId &&
+    payload.mode === ocrPricePayload.mode && payload.ocrRun === ocrPricePayload.ocrRun;
   ocrPricePayload = payload;
   if (ocrPriceWin && !ocrPriceWin.isDestroyed()) {
-    try { ocrPriceWin.setSize(360, ocrPriceHeight(payload)); } catch {}
+    if (!refresh) {
+      try { ocrPriceWin.setSize(360, ocrPriceHeight(payload)); } catch {}
+    }
     ocrPriceWin.webContents.send('ocr:result', payload);
     return ocrPriceWin;
   }
@@ -7782,6 +7803,7 @@ function ocrPriceHtml() {
     .lib-btn:hover { background: rgba(96,165,250,0.22); border-color: rgba(96,165,250,0.6); color: #fff; }
     .lib-btn:active { background: rgba(96,165,250,0.34); }
     .lib-btn:disabled { opacity: .4; cursor: default; }
+    .lib-btn[hidden] { display: none; }
     /* 低精度标记：PaddleOCR 没起来时挂在标题右边，别让用户以为"识别变准/变差"是玄学 */
     .row { display: flex; justify-content: space-between; align-items: center; padding: 2px 0; font-size: 13px; }
     .row .k { color: #9aa3b2; }
@@ -7823,9 +7845,18 @@ function ocrPriceHtml() {
     .need.inventory { color: #fbbf24; font-weight: 700; }
     .need.inventory.complete { color: #86efac; }
     .need.more { color: #7c8595; font-size: 10.5px; padding-left: 2px; }
+    #price-reason { margin-top: 6px; color: #b6c9df; font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+    /* 在同一份明细上收起次要信息，保留原始需求行号、主价选择和不能交易的提醒。 */
+    .compact #rows > .row:not(:first-child, .sell, .warning),
+    .compact .ch, .compact .needs > :not(:first-child), .compact #conversion-hint { display: none; }
+    .compact #rows > .row.buy:first-child + .row.sub { display: flex; }
+    .compact #rows > .row:first-child .v:not(.none-v) { font-size: 18px; }
     ${hintCss}
   </style></head><body><div class="card">
-    <div class="head"><div class="title" id="t"></div><button class="lib-btn" id="lib" title="在资料库中搜索匹配到的物品名（不是 OCR 原文）">搜</button></div>
+    <div class="head"><div class="title" id="t"></div>
+      <button class="lib-btn" id="price-details" aria-controls="rows inventory-controls conversion-hint" hidden>详情</button>
+      <button class="lib-btn" id="lib" title="在资料库中搜索">搜</button>
+    </div>
     <div id="inventory-controls" hidden style="flex-direction:column;gap:4px;margin-bottom:6px;">
       <div style="display:flex;align-items:center;gap:5px;">
         <button class="lib-btn" data-inventory-action="remove" data-inventory-basis="total">−1</button><span id="inventory-held"></span><button class="lib-btn" data-inventory-action="add" data-inventory-basis="total">+1</button><button class="lib-btn" data-inventory-action="fill">已集齐</button>
@@ -7835,6 +7866,7 @@ function ocrPriceHtml() {
       </div>
     </div>
     <div id="rows"></div>
+    <div id="price-reason" hidden></div>
     <div id="conversion-hint" class="conversion-hint" hidden></div>
   </div>
   <script type="text/javascript">${hintScript}</script>
@@ -7847,6 +7879,8 @@ function ocrPriceHtml() {
     var inventoryBusy = false;
     var needsKey = '';
     var needsExpanded = false;
+    var detailsExpanded = false;
+    var reasonRequest = 0;
     inventoryButtons.forEach(function(button){ button.addEventListener('click', async function(){
       if (inventoryBusy || !inventoryItem) return;
       inventoryBusy = true; inventoryButtons.forEach(function(b){b.disabled = true;});
@@ -7863,12 +7897,45 @@ function ocrPriceHtml() {
       if(!p.priceClock) return '';
       return '<span class="at" title="跳蚤价格数据时间 ' + esc(p.priceAt || '') + '">' + esc(p.priceClock) + '</span>';
     }
+    async function updatePriceReason(p, fitWindow){
+      // 同一物品也会因切换模式、重新查价或关闭说明而刷新，旧请求必须在所有分支失效。
+      var request = ++reasonRequest;
+      var reason = document.getElementById('price-reason');
+      reason.hidden = true;
+      reason.textContent = '';
+      if (p.notice || !p.name || !p.itemId || !p.mode || p.priceReasons === false || !window.api.priceInsight) return;
+      try {
+        var info = await window.api.priceInsight({ mode: p.mode, itemId: p.itemId });
+        if (request !== reasonRequest || !info?.summary?.trim()) return;
+        reason.textContent = info.summary;
+        reason.hidden = false;
+        fitWindow();
+      } catch {} // 解释不可用时仍保留价格、搜索和库存操作。
+    }
     function render(p){
       var inventory = p.needs && p.needs.inventory;
-      var key = (p.mode || '') + ':' + (p.itemId || p.name || '');
-      if (key !== needsKey) { needsExpanded = false; needsKey = key; }
+      var key = (p.ocrRun || '') + ':' + (p.mode || '') + ':' + (p.itemId || p.name || '');
+      if (key !== needsKey) { detailsExpanded = needsExpanded = false; needsKey = key; }
       inventoryItem = !p.notice && inventory && p.itemId ? { mode: p.mode, itemId: p.itemId } : null;
-      inventoryControls.style.display = inventoryItem ? 'flex' : 'none';
+      var card = document.querySelector('.card');
+      var details = document.getElementById('price-details');
+      details.hidden = !!p.notice || !p.name || p.display?.compact === false;
+      if (details.hidden) detailsExpanded = false;
+      function applyDisplay(){
+        var compact = !details.hidden && !detailsExpanded;
+        if (card) card.className = compact ? 'card compact' : 'card';
+        details.textContent = compact ? '详情' : '收起';
+        details.ariaExpanded = String(!compact);
+        inventoryControls.hidden = !inventoryItem || compact;
+        inventoryControls.style.display = inventoryControls.hidden ? 'none' : 'flex';
+      }
+      details.onclick = function(){
+        detailsExpanded = !detailsExpanded;
+        applyDisplay();
+        fitWindow();
+      };
+      applyDisplay();
+      updatePriceReason(p, fitWindow);
       var fill = inventoryControls.querySelector?.('[data-inventory-action="fill"]');
       if (fill) fill.hidden = !inventory || !inventory.totalRequired;
       var showFir = inventoryItem && inventory.firRequired > 0;
@@ -7948,7 +8015,7 @@ function ocrPriceHtml() {
         if(prominent) rows.unshift(row);
         else rows.push(row);
       }
-      if(!matched) rows.push('<div class="none">' + (p.text ? '未匹配到物品：「'+p.text+'」' : '未识别到文字') + '</div>');
+      if(!matched) rows.push('<div class="none">' + (p.text ? '未匹配到物品：「'+esc(p.text)+'」' : '未识别到文字') + '</div>');
       // 任务 / 藏身处需求：卖掉就废了的那种（FIR）用红字标出来
       var nd = p.needs || {};
       if (matched && p.storyUse) rows.push('<div class="need"><span class="need-pill">剧情所需</span><span class="txt">'+esc(p.storyUse)+'</span></div>');
@@ -7958,8 +8025,8 @@ function ocrPriceHtml() {
           '<span class="need-pill" title="跳蚤市场尚未解锁，建议先保留这件物品">自留</span>';
         var level = flea.blocked ? '不可交易' : flea.season ? '维和者全局任务后 · 欧元' : (flea.buy ? 'Lv ' + flea.buy : '—');
         var locked = flea.locked || flea.protect;
-        rows.push('<div class="row"><span>跳蚤</span><span' + (locked ? ' class="flea-locked"' : '') + '>' +
-          level + (locked ? ' · 跳蚤未解锁' : '') + (protection || '') + '</span></div>');
+        rows.push('<div class="row' + (locked || flea.blocked || flea.season ? ' warning' : '') + '"><span>跳蚤</span><span' + (locked ? ' class="flea-locked"' : '') + '>' +
+          esc(level) + (locked ? ' · 跳蚤未解锁' : '') + (protection || '') + '</span></div>');
       }
       if (nr.length || nd.inventory || nd.inventoryUnavailable) {
         var nb = [], demandRows = [];
@@ -8017,7 +8084,6 @@ function ocrPriceHtml() {
       // 量真实高度回报给主进程：窗口高度按内容自适应。
       // 估算公式（ocrPriceHeight）只算个大概，差几像素就会把卡片底部（连同圆角）切掉。
       // +12 = 卡片上下各 6px 的 margin（getBoundingClientRect 不含 margin）。
-      var card = document.querySelector('.card');
       function fitWindow() {
         if (card && window.api?.ocrResize) window.api.ocrResize(Math.ceil(card.getBoundingClientRect().height) + 12);
       }
@@ -8920,6 +8986,18 @@ function setupIpc() {
   // 初次加载也要带上房间快照（broadcast 里就带着它）。
   // 少这一口的话，窗口刚打开/刷新时如果已经在房间里，顶栏胶囊和设置页的提示行
   // 要等到"下一个状态事件"才会出现 —— 队友不动、你也不按截图键，那就一直空着。
+  ipcMain.handle('price:insight', async (e, request) => {
+    if (settings.priceReasons === false || !e.senderFrame || e.senderFrame !== e.sender.mainFrame) return null;
+    const page = e.senderFrame.url.split(/[?#]/)[0];
+    const valid = (page === 'app://renderer/library.html' && e.sender === libraryWin?.webContents) ||
+      (page === 'app://renderer/ocr-price.html' && e.sender === ocrPriceWin?.webContents);
+    if (!valid || !isMode(request?.mode)) return null;
+    const levels = effectiveHideoutLevels(request.mode);
+    const result = await priceInsights.query({ mode: request.mode, itemId: request.itemId,
+      intelligence: levels['intelligence-center'] ?? levels['5d484fdf654e7600691aadf8'] ?? 0,
+      community: settings.communityNames !== false });
+    return settings.priceReasons === false ? null : result;
+  });
   ipcMain.handle('field:notes', (e, request) => {
     const market = request?.section === 'sales';
     const win = market ? libraryWin : mainWin;
@@ -9297,7 +9375,8 @@ function setupIpc() {
     if (patch?.questFaction !== undefined || patch?.questEdition !== undefined) {
       if (ocrPricePayload?.itemId) refreshOcrInventory(ocrPricePayload);
     }
-    if (conversionDisplayChanged || patch?.f3Display || patch?.story) refreshOcrConversion();
+    if (patch?.priceReasons === false) priceInsights.reset();
+    if (conversionDisplayChanged || patch?.f3Display || patch?.story || Object.hasOwn(patch || {}, 'priceReasons')) refreshOcrConversion();
     if (patch?.raidWarningMode === 'off') state.raidWarning = null;
     const tMid = Date.now();
     broadcast({}); // 立刻把新配置推给所有窗口（雷达的透明度/方向/楼层/穿透等）

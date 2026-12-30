@@ -50,11 +50,11 @@ test('常规行情只积累不同扫描时间的真实旧价，分模式，过�
 
 test('商人条形对比计入单件手续费、情报中心折扣，禁止交易和无挂单时省略跳蚤', async () => {
   const {comparisonRows} = await analysis;
-  const q={last:10000,sell:[{t:'A',p:9500},{t:'B',p:4700}]};
+  const q={last:10000,sell:[{t:'A',p:9200},{t:'B',p:4700}]};
   const rows=comparisonRows(q,fleaListingFee(10000,10000));
   assert.equal(rows[0].trader,'A');
   assert.equal(rows[0].percent,100);
-  assert.equal(rows[1].value,9400);
+  assert.equal(rows[1].value,9000);
   assert.equal(comparisonRows(q,fleaListingFee(10000,10000,1,3))[0].flea,true);
   assert.equal(comparisonRows(q,null).length,2);
   assert.equal(comparisonRows({...q,offers:0},100).length,2);

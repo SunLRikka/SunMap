@@ -221,9 +221,14 @@ export function questsOfOnlinePeers(quests, online) {
 export function pruneRoomToOnline(room) {
   if (!room) return null;
   const online = onlinePeerIds(room);
+  // 撤回任务共享与清空任务可能分两次到达，地图和雷达都须立即撤下旧任务。标注共享独立。
+  const sharing = new Set(online);
+  for (const peer of Array.isArray(room.peers) ? room.peers : []) {
+    if (peer?.sharing?.tasks === false) sharing.delete(peer.id);
+  }
   return {
     ...room,
     annos: annosOfOnlinePeers(room.annos, online),
-    quests: questsOfOnlinePeers(room.quests, online),
+    quests: questsOfOnlinePeers(room.quests, sharing),
   };
 }

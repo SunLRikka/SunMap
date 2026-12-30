@@ -2,6 +2,32 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
+test('共享钥匙的需求队号按全房在线 ID 分配，重名、视角、跨图和筛选不改变编号', async () => {
+  const { roomMemberBadges, memberMarks, selectedMembers, sharingPeers } = await import('../renderer/common/quest-members.js');
+  const { keyUsers, keyNeededBy } = await import('../renderer/common/quest-carry-view.js');
+  const { pruneRoomToOnline } = await import('../renderer/common/room.js');
+  const peers = [{ id: 'z', nick: '陈', map: 'woods' }, { id: 'b', sharing: { tasks: false } }, { id: 'a', nick: '陈' }];
+  const room = { self: { id: 'm' }, peers, quests: { z: ['x'], a: ['y'], b: ['x'], gone: ['z'] },
+    annos: { woods: [{ owner: 'b' }] } };
+  const badges = roomMemberBadges('m', peers);
+  assert.deepEqual([...badges], [['a','①'], ['b','②'], ['m','③'], ['z','④']]);
+  assert.deepEqual([...roomMemberBadges('a', [{id:'b'}, {id:'m'}, {id:'z', nick:'改名'}])], [...badges]);
+  assert.equal(roomMemberBadges('m', []).size, 0);
+  const online = pruneRoomToOnline(room);
+  assert.deepEqual(online.quests, { z: ['x'], a: ['y'] });
+  assert.deepEqual(online.annos.woods, [{ owner: 'b' }]);
+  assert.deepEqual(room.quests.b, ['x']);
+  const members = [room.self, ...sharingPeers(online)].map(({ id, nick }) => ({
+    id: id === 'm' ? 'self' : 'peer:' + id, badge: badges.get(id), name: nick || '我',
+    bring: { keys: [{ ids: id === 'z' ? ['b','a'] : ['a','b'] }] },
+  }));
+  assert.equal(memberMarks(keyUsers(members, ['b','a'])), '①③④');
+  assert.deepEqual(keyNeededBy(members, ['a','b']), ['我','陈','陈']);
+  const chosen = selectedMembers(members,new Set(['peer:z']));
+  assert.equal(memberMarks(keyUsers(chosen,['a','b'])), '④');
+  assert.equal(memberMarks(keyUsers(chosen,['a'])), '');
+});
+
 test('简述随指针定位，靠近边缘向内翻转，局里搜从个人待带数量中扣除', () => {
   const { carryPopupPosition } = require('../renderer/common/carry-grid');
   const { personalCarryStatus } = require('../renderer/common/quest-carry-view');

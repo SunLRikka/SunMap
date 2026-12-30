@@ -104,6 +104,8 @@
     ],
     "asarUnpack": [
       "src/{update-chain-worker,update-apply}.js",
+      "src/{price-model-worker,price-model}.js",
+      "renderer/common/{display-names,flea-market}.js",
       "src/{backpack-worker,backpack-value-roi,stash-shot-roi,health-page-reader,health-page,health-digits,raid-mascots,raid-effect-signatures}.js",
       "tools/**",
       "src/{econ-worker,econ-index,search-fold,game-mode,refresh-data,quest-corrections,wiki-flea}.js",

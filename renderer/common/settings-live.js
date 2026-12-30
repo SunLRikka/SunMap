@@ -21,7 +21,7 @@ export const LIVE_KINDS = ['bool', 'num', 'int', 'str', 'raw'];
 export const FIELD_SETTINGS = [
   ['raidShotRouting', 'raid-shot-routing'], ['raidReview', 'raid-review'], ['squadPreview', 'squad-preview'],
   ['fleaLedger', 'flea-ledger'], ['personalEta', 'personal-eta'], ['raidNetwork', 'raid-network'],
-  ['legacyPassPoints', 'legacy-pass-points'],
+  ['legacyPassPoints', 'legacy-pass-points'], ['priceReasons', 'price-reasons'],
 ].map(([path, id]) => ({ sel: '#set-' + id, path, kind: 'bool' }));
 
 export function paintFieldSettings(doc, config, target) {
@@ -188,7 +188,7 @@ export const LIVE_FIELDS = [
   // 大地图常驻（用户 2026-12-01，默认关）：勾上后窗口不销毁，只 show/hide。
   // 实测按下到"地图可用" 371ms → 12ms，代价约 +200MB 渲染进程内存。
   { sel: '#set-raid-immersive', path: 'raidImmersive', kind: 'bool' },
-  { sel: '#set-carry-position', path: 'carryPosition', kind: 'str', fallback: 'sidebar' },
+  { sel: '#set-carry-position', path: 'carryPosition', kind: 'str', fallback: 'top' },
   { sel: '#set-bigmap-resident', path: 'bigmapResident', kind: 'bool' },
   { sel: '#set-mini-size', path: 'miniSize', kind: 'int', min: 180, max: 560, fallback: 300 },
   { sel: '#set-mini-shape', path: 'miniShape', kind: 'str' },

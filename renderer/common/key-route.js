@@ -30,14 +30,14 @@ export function keyRouteStep({ plans, tasks, start, mapId, spawns, locks, decisi
     const targets = found ? [doorFor(plan, tasks, locks)] : keyPickup ? [keyPickup.point]
       : spawns.filter(m => m.keyItems?.some(item => ids.includes(item.id)));
     const before = candidates.length;
+    const label = !found && keyPickup ? keyPickup.label : (found ? '去开门 · ' : '搜钥匙 · ') + plan.names.join(' 或 ');
     for (const point of targets) {
       if (!isRoutePoint(point)) continue;
       const kind = found ? 'door' : 'search';
       const spawnKey = taskSpawnKey(mapId, key, kind, point);
       if (decisions.has(spawnKey)) continue;
       candidates.push({ x: point.x, y: point.y, z: point.z, mapId, spawnKey, carryKey: key, kind,
-        pickup: !!keyPickup, label: !found && keyPickup ? keyPickup.label :
-          (found ? '去开门 · ' : '搜钥匙 · ') + plan.names.join(' 或 ') });
+        pickup: !!keyPickup, label: label + (plan.neededBy ? ' · 需' + plan.neededBy : '') });
     }
     if (!found && before === candidates.length) exhausted.push(plan.names.join(' 或 '));
   }

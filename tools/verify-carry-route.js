@@ -12,13 +12,33 @@ async function verifyMapLayout(ev, ready, port) {
     window.layoutBefore=[el('#quest-panel').inert,el('#legend-panel').inert];
     el('#btn-settings').click();el('[data-settings-page=map]').click()`);
   assert.deepEqual(await ev(`['route-inspect','route-inactive','bigmap-hotkey','carry-position'].map(id=>el('#set-'+id).value)`),
-    ['Shift+F8','F10','Shift+F10','sidebar']);
+    ['Shift+F8','F10','Shift+F10','top']);
   await ev(`window.setCarry=value=>{const field=el('#set-carry-position');field.value=value;field.dispatchEvent(new Event('input',{bubbles:true}))};
     el('#set-raid-immersive').click();setCarry('raid');el('#settings-close').click()`);
   await ready(`el('#quest-panel').inert && el('#legend-panel').inert && el('#map-root > #quest-carry')===carryNode &&
     !!tile()?.querySelector('.carry-caption')?.getClientRects().length`, '沉浸模式或清单位置没有即时生效');
   assert.ok(await ev(`(() => {const r=carryNode.getBoundingClientRect();return all('#quest-carry').length===1 &&
     Math.abs(r.left+r.width/2-innerWidth/2)<3 && r.width>320 && r.height>0})()`), '顶部清单未居中');
+  await ready("tile()?.querySelector('img')?.naturalWidth >= 64", '清单原图未就绪');
+  const clearArt = await ev(`(() => {
+    const choice=tile().parentElement, image=choice.querySelector('img');
+    const stock=document.createElement('button');
+    stock.className='carry-stash'; stock.textContent='仓 ×1234';
+    const oldWidth=carryNode.style.width;
+    try {
+      choice.append(stock);
+      return ['','260px'].every(width => {
+        carryNode.style.width=width;
+        const r=image.getBoundingClientRect();
+        return r.width>=63 && r.height>=63 && carryNode.scrollWidth<=carryNode.clientWidth+1 &&
+          [...choice.querySelectorAll('.carry-caption,.carry-meta,.carry-stash')].every(el => {
+            const q=el.getBoundingClientRect();
+            return q.left>=r.right || q.top>=r.bottom;
+          });
+      });
+    } finally { stock.remove(); carryNode.style.width=oldWidth; }
+  })()`);
+  assert.ok(clearArt, '正常和窄窗下名称、数量、队号、库存都应避开原图');
   await ev("el('#quest-edge').click();api.setConfig({carryPosition:'top'})");
   await ready("!el('#quest-panel').inert && el('#map-root > #quest-carry')===carryNode", '临时打开侧栏失效');
   await ev("api.bigmapToggle()");

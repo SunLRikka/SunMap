@@ -21,6 +21,7 @@ import { calloutFloor, mapLandmarkKey } from './map-callouts.js';
  * 纯渲染层，无 NodeAPI（通过 preload 暴露的 window.api 通信）
  */
 import { peerInitial, peerLabel, relTime, staleLevel, peerLegendLabel } from './room.js';
+import { roomMemberBadges } from './quest-members.js';
 import { effectiveMemberColor, extractHighlight, extractMarkerIds, memberColorValue, raidExtractStatuses, SELF_MEMBER_COLOR, TEAM_EXTRACT_COLOR } from './phase6-map-ui.js';
 import { floorLabelAtPoint, floorAtPoint, markerOnFloor } from './floor-names.js';
 import { aligned } from './atlas-offset.js';
@@ -1877,6 +1878,8 @@ export class MapView {
   /** 房间里的队友 [{id,nick,map,mapName,pos,at}]（只有同图且有定位的会画出来） */
   setPeers(list, options = {}) {
     this.peers = Array.isArray(list) ? list : [];
+    this.memberBadges = roomMemberBadges(options.selfId, this.peers);
+    this.selfBadge = this.memberBadges.get(options.selfId);
     if (Object.hasOwn(options, 'raidExtracts')) this.raidExtracts = options.raidExtracts;
     if (Object.hasOwn(options, 'memberColor')) this.memberColor = memberColorValue(options.memberColor);
     this.#renderOverlay();
@@ -2243,7 +2246,8 @@ export class MapView {
       // 名字 + "多久以前"（雷达上不放，太挤；图例里「队友位置」关掉文字也不放）
       if (!this.mini && !this.#textOff(`peer:pos:${peer.id}`)) {
         const when = relTime(peer.at || peer.pos.ts, now);
-        const caption = when ? `${peerLabel(peer, this.peers)} · ${when}` : peerLabel(peer, this.peers);
+        const name = (this.memberBadges?.get(peer.id) || '') + peerLabel(peer, this.peers);
+        const caption = when ? `${name} · ${when}` : name;
         g.appendChild(labelPill(shortText(caption, 16), r * 2, 9.5, true));
       }
       const dist = this.player ? Math.round(Math.hypot(peer.pos.x - this.player.x, peer.pos.z - this.player.z)) : null;
@@ -2577,11 +2581,15 @@ export class MapView {
       const visiblePeers = (item.peers || []).filter(id => !this.#off('quest:peer:' + id));
       const who = visiblePeers.map(id => {
         const peer = this.peers.find(p => p.id === id);
-        return peer ? peerLegendLabel(peer, this.peers) : '队友';
+        return peer ? (this.memberBadges?.get(id) || '') + peerLegendLabel(peer, this.peers) : '队友';
       });
-      if (showMine) who.unshift('你');
+      if (showMine) who.unshift((this.selfBadge || '') + '你');
       const ownerTip = item.ownersText ? `（${who.join(' + ')} 参与）` : '';
-      const taskLabel = !showMine && item.label ? '队友 ' + item.label : item.label;
+      // 先按实际可见的子目标过滤，再用房间队号标人。与 #任务编号分开，地图和雷达共用。
+      const marks = visiblePeers.map(id => this.memberBadges?.get(id));
+      if (showMine && this.selfBadge) marks.push(this.selfBadge);
+      const prefix = marks.filter(Boolean).sort().join('') || (!showMine ? '队友' : '');
+      const taskLabel = prefix && item.label ? prefix + ' ' + item.label : item.label;
       for (const rawZone of showZones ? item.zones || [] : []) {
         const z=this.scene ? aligned(this.detail.id,rawZone,this.atlasPreview) : rawZone;
         const offFloor = offLayer(z);
@@ -4640,14 +4648,14 @@ export class MapView {
     const questItems = [
       { id: 'quest:zone', label: '任务区域', count: questZones, swatch: 'zone', color: '#f59e0b' },
       { id: 'quest:spot', label: '任务物品刷新点', count: questSpots, swatch: 'spot', color: '#f59e0b' },
-      { id: 'quest:mine', label: '我参与的任务', swatch: 'zone', color: this.memberColor || SELF_MEMBER_COLOR,
+      { id: 'quest:mine', label: (this.selfBadge || '') + '我参与的任务', swatch: 'zone', color: this.memberColor || SELF_MEMBER_COLOR,
         count: new Set(drawn.filter(it => this.#myQuestVisible(it)).map(it => it.id)).size },
     ];
     // 队友勾选的任务：每人一项「XX勾选的任务」（同一个任务两人都勾了只画一次，计数按任务数）。
     // 计数只算**真的会画出来**的那些（关掉他那项以后，只被他勾的任务不画了，计数就要跟着掉）
     for (const [pid] of this.questPeers || []) {
       const peer = (this.peers || []).find((p) => p && p.id === pid) || null;
-      const name = peer ? peerLegendLabel(peer, this.peers) : pid;
+      const name = peer ? (this.memberBadges?.get(pid) || '') + peerLegendLabel(peer, this.peers) : pid;
       const count = this.#off('quest:peer:' + pid) ? 0 :
         new Set(drawn.filter(it => it.peers?.includes(pid)).map(it => it.id)).size;
       questItems.push({

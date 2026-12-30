@@ -1,8 +1,8 @@
 // 预选图还可能更改。只读「本图要带」的需求，既不切图也不沿用当前地图的已带标记。
 export function previewLines({ keys, members }) {
-  const lines = keys.map(item => '共用钥匙 · ' + item.names.join(' 或 '));
-  for (const { name, bring } of members) {
-    for (const item of bring.items) lines.push(name + ' · ' + item.name + ' ×' + (item.count || 1));
+  const lines = keys.map(item => '共用钥匙 · ' + item.names.join(' 或 ') + (item.neededBy ? ' · 需' + item.neededBy : ''));
+  for (const { name, bring, badge } of members) {
+    for (const item of bring.items) lines.push((badge || '') + name + ' · ' + item.name + ' ×' + (item.count || 1));
   }
   return lines;
 }

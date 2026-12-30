@@ -2,6 +2,18 @@ function eligiblePeers(room) {
   return (room?.peers || []).filter(p => p.id !== room.self?.id && p.sharing?.tasks !== false);
 }
 
+// 队号按房间全体在线 ID 排序，包含本人和暂未共享任务的人。各端的「我」、昵称和筛选都不同。
+export function roomMemberBadges(selfId, peers) {
+  if (!selfId || !peers?.length) return new Map();
+  const ids = [...new Set([selfId, ...peers.map(p => p?.id)].filter(Boolean))].sort();
+  if (ids.length < 2) return new Map();
+  return new Map(ids.map((id, i) => [id, i < 20 ? String.fromCodePoint(0x2460 + i) : '[' + (i + 1) + ']']));
+}
+
+export function memberMarks(members) {
+  return members.map(m => m.badge).filter(Boolean).sort().join('');
+}
+
 // 旧房间协议用空列表撤回共享，不能仅凭在线状态把队友列为可选成员。
 export function sharingPeers(room) {
   return eligiblePeers(room).filter(p => Array.isArray(room.quests?.[p.id]) && room.quests[p.id].length);
@@ -81,14 +93,14 @@ export function memberPicker(button, label, all, onChange, mine = false, trackin
   });
   function update(members) {
     const ids = tracking.ids;
-    const next = JSON.stringify([ids && [...ids], members.map(m => [m.id, m.name])]);
+    const next = JSON.stringify([ids && [...ids], members.map(m => [m.id, m.name, m.badge])]);
     const chosen = selectedMembers(members, ids);
     button.hidden = !members.some(m => m.id !== 'self');
     if (signature !== next) {
       signature = next;
       if (button.hidden && menu.matches(':popover-open')) menu.hidePopover();
       menu.replaceChildren();
-      function row(name, checked, id) {
+      function row(name, checked, id, badge) {
         const line = document.createElement('label');
         const input = document.createElement('input');
         input.type = 'checkbox';
@@ -101,16 +113,17 @@ export function memberPicker(button, label, all, onChange, mine = false, trackin
           onChange();
         });
         const index = menu.childElementCount;
+        if (badge) line.dataset.member = badge;
         line.append(input, name);
         menu.append(line);
       }
       row(all, !ids || (peersOnly && chosen.length === members.length && !ids.has('self')), null);
-      for (const m of members) row(m.name, chosen.includes(m), m.id);
+      for (const m of members) row(m.name, chosen.includes(m), m.id, m.badge);
       if (showCount) {
         button.textContent = chosen.length + ' ▾';
         button.setAttribute('aria-label', '已选 ' + chosen.length + ' 名队友，查看或修改');
       } else button.textContent = (mine ? '跟踪 · ' : '') + (!ids && members.length > 1 ? all : chosen.length === 1 ? chosen[0].name : '已选 ' + chosen.length + ' 人') + ' ▾';
-      button.title = label + ' · ' + chosen.map(m => m.name).join('、');
+      button.title = label + ' · ' + chosen.map(m => (m.badge || '') + m.name).join('、');
     }
     return chosen;
   }

@@ -23,3 +23,14 @@ test('按高度找房间并显示跨层指引', async () => {
   assert.equal(localPlace(detail, p), '101室');
   assert.equal(floorTravel(detail, p, { floor: '二层' }), '当前1楼 → 目标2楼');
 });
+
+test('顺路与雷达短文保留队号、动作和尾部点位，未知速度不显示占位符', async () => {
+  const { compactRouteLabel, travelText } = await import('../renderer/common/navigation-metrics.js');
+  assert.equal(compactRouteLabel('①②   搜钥匙'), '①② 搜钥匙');
+  const long = compactRouteLabel('①② 在海关检查拖车停车场旁的储藏室 · 点位12', 14);
+  assert.equal([...long].length, 14);
+  assert.match(long, /^①② .*….*点位12$/);
+  assert.equal(travelText(null, 120, null, true), '约0:40');
+  assert.equal(travelText(null, undefined, null, true), '');
+  assert.equal(travelText(3, 120, { samples: 5, speed: 3, fast: 4, slow: 2 }, true), '3.0m/s · 约0:30–1:00');
+});

@@ -849,7 +849,7 @@ test('大地图用本局可撤点更新雷达路线，未知时回退阵营，�
   const context = vm.createContext({ $, state, quest: { dump: { tasks: [] }, pickRoute: members => members }, questLine: { done: new Set() },
     ...await import('../renderer/common/door-anchors.js'), ...await import('../renderer/common/route-entrance.js'),
     ...await import('../renderer/common/quest-members.js'), ...await import('../renderer/common/phase6-map-ui.js'),
-    ...await import('../renderer/common/room.js'),
+    ...await import('../renderer/common/room.js'), ...await import('../renderer/common/navigation-metrics.js'),
     currentMapId: () => state.detail.id, questSuppressedObjectives: () => new Set(),
     api: { setLocalRoute: route => { payloads.push(route); return Promise.resolve(true); } },
     view: { player: { x: 0, z: 0 }, setRoute(_plan, options) { onCancel = options.onCancel; return true; },
@@ -859,14 +859,14 @@ test('大地图用本局可撤点更新雷达路线，未知时回退阵营，�
   vm.runInContext(source.slice(source.indexOf('let routeActive = false;'), source.indexOf('function currentMapId()')), context);
   vm.runInContext('startTaskRoute()', context);
   assert.equal(payloads.at(-1).points.at(-1).label, 'PMC door');
-  assert.equal($('#route-end').options[0].textContent, '自动选择 · PMC door');
+  assert.equal($('#route-end').options[0].textContent, '自动 · PMC door');
   assert.equal($('#route-available').hidden, true);
   state.raidExtracts = { mapId: 'map', entries: [
     { id: 'conditional-door', status: 'conditional' }, { id: 'open-door', status: 'available' },
   ] };
   vm.runInContext('renderTaskRoute(); renderTaskRoute()', context);
   assert.equal(payloads.length, 2);
-  assert.equal($('#route-end').options[0].textContent, '自动选择 · Open');
+  assert.equal($('#route-end').options[0].textContent, '自动 · Open');
   assert.deepEqual(JSON.parse(JSON.stringify(payloads.at(-1))), { mapId: 'map', points: [
     { x: 0, z: 0, floor: null, label: '当前位置' }, { x: 20, z: 0, floor: null, label: 'Open' },
   ] });

@@ -4,7 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { blockedOnFlea } = require('../renderer/common/flea-market');
+const { snapshotOffer } = require('../renderer/common/flea-market');
 const root = path.resolve(__dirname, '..');
 const out = path.join(root, 'data', 'market-baseline.json');
 const modes = ['regular', 'pve'];
@@ -60,16 +60,28 @@ function compareRecipes(a, b, mode, names) {
 }
 
 async function build() {
-  const { snapshotOffer } = await import('../renderer/common/market-insights.js');
-  const a = snapshot('07bdb0f1'), b = snapshot('bf37e07f');
+  const a = snapshot('07bdb0f1'), b = snapshot('70fb003a');
   const prices = {}, recipes = {};
   for (const item of a.economy.items) {
-    const row = modes.map(mode => snapshotOffer(item, mode, a.meta.economyAt, blockedOnFlea(item)));
+    const row = modes.map(mode => snapshotOffer(item, mode, a.meta.economyAt));
     if (row.some(Boolean)) prices[item.id] = row;
   }
   const names = new Map([...a.economy.items, ...b.economy.items].map(i => [i.id, i.name]));
   for (const mode of modes) recipes[mode] = compareRecipes(a.market, b.market, mode, names);
-  return { schema: 1, source: 'json.tarkov.dev', s1: a.meta, s2: b.meta, prices, recipes };
+  // 保留 S1 的消耗关系，运行时才能拿刚刷新的配方重算。工具和重复报价不叠加。
+  const inputs = {};
+  for (const mode of modes) {
+    const rows = new Set();
+    for (const kind of ['barters', 'crafts']) for (const r of a.market[kind]) {
+      if (r.mode !== mode || r.reward.length !== 1) continue;
+      const product = r.reward[0];
+      const materials = r.require.filter(n => !n.tool && n.count > 0).map(n => [n.item,n.count]).sort();
+      if (materials.length) rows.add(JSON.stringify([kind === 'barters' ? 'trade' : 'craft',
+        r.traderId || r.stationId, r.level, product.item, product.count, materials]));
+    }
+    inputs[mode] = [...rows].sort().map(line => JSON.parse(line));
+  }
+  return { schema: 1, source: 'json.tarkov.dev', s1: a.meta, s2: b.meta, prices, recipes, inputs };
 }
 
 if (require.main === module) build().then(result => {

@@ -1,3 +1,4 @@
+import { priceReasonHtml } from './price-reason.js';
 import { ITEM_SEARCH_KEYS, queryTokens, matchFields } from './item-search.js';
 import { currencies, ledgerSales, demandForItem, estimateMarket, timeSlot, craftBudget, seasonComparison } from './market-insights.js';
 
@@ -89,6 +90,13 @@ export function createLedger(load) {
       : '<p class="ledger-empty">没有匹配物品，请调整顶部搜索词。</p>';
     host.innerHTML = '<div class="ledger" data-mode="' + mode + '">' + ledger + '<section class="ledger-insight">' + body + '</section></div>';
     const root = host.firstElementChild;
+    const reason = root.querySelector?.('[data-demand-model]');
+    if (item && reason && context.priceReasons !== false && globalThis.api?.priceInsight) {
+      globalThis.api.priceInsight({ mode, itemId: item.id }).then(info => {
+        if (host.firstElementChild !== root || !info) return;
+        reason.innerHTML = priceReasonHtml(info, escapeHtml);
+      }).catch(() => {});
+    }
     const repaint = () => draw(host, context);
     root.onchange = e => {
       const el = e.target;
@@ -153,6 +161,7 @@ function insightHtml(item, sales, context, now, slot, unit) {
     trend(data.history.map(p => ({at: p.at, unit: p.low})), 'RUB', '快照近 7 天最低挂单', fmtTime);
   return '<div class="ledger-row"><strong>' + escapeHtml(item.name) + '</strong>' +
     (item.p ? '<button data-act="item-detail" data-id="' + escapeHtml(item.id) + '">物品资料</button>' : '') + '</div>' +
+    '<div data-demand-model></div>' +
     '<div class="ledger-prices"><div><small>' + reason + '</small><b data-estimate>' + primary + '</b></div>' +
     '<div><small>最低挂单' + (mode === 'pvps' ? '估值' : '') + '</small><b>' + price(data.last, 'RUB') + '</b></div>' +
     '<div><small>24 小时均价</small><b>' + price(!blocked && q?.avg > 0 ? q.avg : null, 'RUB') + '</b></div></div>' +

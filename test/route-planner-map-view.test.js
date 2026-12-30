@@ -733,6 +733,26 @@ test('定位无朝向时显示手选出口，OO 漏识别仍保留，切回自�
   assert.match(status.textContent, /西门 · 2米/);
 });
 
+test('地图任务点依图例显示共同参与人的队号，隐藏或重连不混淆任务编号', async t => {
+  const { view, flush } = await fixture(t);
+  const peers = [{ id: 'z', nick: '陈' }, { id: 'a', nick: '陈' }];
+  view.setPeers(peers, { selfId: 'm' });
+  view.setQuests([{ id: 'q', label: '#4 查找', mine: true, peers: ['z','a'], ownersText: '你和队友',
+    zones: [{ x: 0, z: 0, bottom: -1, top: 1 }] }]);
+  const label = () => { flush(); return view.questMarkLayer.querySelector('.quest-name')?.textContent; };
+  assert.equal(label(), '①②③ #4 查找');
+  view.setMarkerToggles({ 'quest:mine': false, 'quest:peer:a': false });
+  assert.equal(label(), '③ #4 查找');
+  view.setPeers([...peers].reverse(), { selfId: 'm' });
+  assert.equal(label(), '③ #4 查找');
+  view.setMarkerToggles({ 'quest:mine': false, 'quest:peer:a': false, 'quest:peer:z': false });
+  assert.equal(label(), undefined);
+  view.setMarkerToggles({ 'quest:mine': true, 'quest:peer:a': true, 'quest:peer:z': true });
+  view.setLabelToggles({ 'g-quest': false });
+  assert.equal(label(), undefined);
+  assert.ok(view.questMarkLayer.querySelector('.quest-dot'));
+});
+
 test('点击任务点切到目标层并居中，异层任务框和刷点随手动楼层切换淡显', async t => {
   const { view, flush } = await fixture(t);
   // fixture 使用空白底图，补入真实 SVG 才有的可选层。
