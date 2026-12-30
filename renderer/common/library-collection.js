@@ -1,3 +1,6 @@
+import * as flea from './flea-market.js';
+const { blockedOnFlea, fleaBuyLevel } = flea.default || globalThis.AquaFleaMarket;
+
 export const RUB_ID = '5449016a4bdc2d6f028b456f';
 const COLLECTION_MODES = ['regular', 'pve', 'pvps'];
 const count = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
@@ -21,14 +24,51 @@ export function hideoutStock(req, collection) {
 // 交易资格与配方解锁相互独立。不能把基准价或其他模式的报价当作在售凭据。
 export function materialFleaReason(item, mode, pmcLevel) {
   if (!item) return '物品资料缺失';
-  if (item.types?.includes('noFlea') || item.fleaAllowed === false) return '跳蚤禁售';
+  if (blockedOnFlea(item)) return '跳蚤禁售';
   if (mode === 'pvps') return '请核对维和者全局任务和欧元报价';
-  const level = item.minFlea;
-  if (!Number.isInteger(level) || level < 0) return '跳蚤等级未知';
-  if (level > 0 && !(pmcLevel >= level)) return '跳蚤需 PMC Lv ' + level;
+  const level = fleaBuyLevel(item);
+  if (level == null) return '跳蚤等级未知';
+  if (!(pmcLevel >= level)) return '跳蚤需 PMC Lv ' + level;
   const quote = item.p?.[mode];
   if (!(quote?.last > 0) || (quote.offers != null && quote.offers <= 0)) return '跳蚤暂无在售报价';
   return '';
+}
+
+// 单级独立备料。不同设施共用同一份库存，把各级缺口相加会反复抵扣同一件东西。
+export function hideoutLevelPlan(level, collection, modules, itemById, quote) {
+  const { mode, pmcLevel } = collection;
+  const levels = collection.hideoutLevels?.[mode] || {};
+  const dependencies = (level.stationLevels || []).flatMap(req => {
+    const mod = modules.get(req.station);
+    const current = mod ? levels[mod.normalizedName] : null;
+    return current >= req.level ? [] : [{ mod, current, level: req.level }];
+  });
+  const rows = (level.requirements || []).map(req => {
+    const item = itemById(req.item);
+    const stock = hideoutStock(req, collection);
+    // 游戏会显示 1/1 但拒收装有物品的幸运 Scav 垃圾箱。库存截图无法证明它是空箱。
+    const emptyCheck = stock.missing === 0 && item?.types?.includes('container') === true;
+    let reason = '', estimate = null;
+    if (stock.missing > 0 && !stock.currency && !stock.fir) {
+      reason = materialFleaReason(item, mode, pmcLevel);
+      if (!reason) {
+        const price = quote(item, mode);
+        if (Number.isSafeInteger(price) && price > 0 && Number.isSafeInteger(price * stock.missing)) {
+          estimate = price * stock.missing;
+        } else reason = '缺少可靠挂价';
+      }
+    }
+    return { req, item, stock, emptyCheck, reason, estimate };
+  });
+  const missing = rows.filter(row => row.stock.missing !== 0);
+  const priced = missing.filter(row => row.estimate != null);
+  return {
+    dependencies, rows, missing: missing.length, priced: priced.length,
+    budget: priced.reduce((sum, row) => sum + row.estimate, 0),
+    unrecorded: rows.some(row => !row.stock.recorded && !row.stock.currency),
+    checkContainer: rows.some(row => row.emptyCheck),
+    blocked: dependencies.some(dep => dep.current != null) || missing.some(row => row.stock.recorded),
+  };
 }
 
 // Only these mode-specific progress fields affect the collection projection.

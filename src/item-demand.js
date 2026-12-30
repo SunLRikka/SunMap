@@ -1,7 +1,7 @@
 'use strict';
 
 const { currentPrestigeTask } = require('../renderer/common/prestige-tasks');
-const { blockedOnFlea } = require('../renderer/common/flea-market');
+const { blockedOnFlea, fleaBuyLevel } = require('../renderer/common/flea-market');
 const lockKeys = require('../data/task-lock-keys.json');
 const indices = new WeakMap();
 const nameKey = name => String(name).normalize('NFKC').replace(/\s*\(PV[EP]\)$/i, '').trim();
@@ -137,7 +137,7 @@ function fleaAccess(item, pmcLevel, hasNeeds, mode) {
   const blocked = !!item && blockedOnFlea(item);
   // 全局任务不是个人等级门槛。客户端尚无经过验证的全局完成信号。
   if (mode === 'pvps') return { season: true, buy: null, list: null, blocked, shared: false, locked: false, protect: false };
-  const buy = blocked ? null : item?.minFlea === 0 ? 15 : item?.minFlea || null;
+  const buy = blocked ? null : fleaBuyLevel(item);
   const list = blocked ? null : item?.minFleaSell || buy;
   const locked = !!buy && pmcLevel > 0 && pmcLevel < buy;
   return { buy, list, blocked, shared: !!buy && !item.minFleaSell, locked, protect: !!hasNeeds && locked };

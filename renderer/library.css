@@ -13,6 +13,8 @@
 }
 html, body { height: 100%; }
 .library-title-strip {
+  /* 标题栏高度由系统控制，正文放到 40px 时仍要留得下完整窗口名。 */
+  font-size: min(1rem, 16px);
   height: env(titlebar-area-height, 0px);
   flex: 0 0 auto;
   overflow: hidden;
@@ -28,6 +30,8 @@ html, body { height: 100%; }
 .lib-table .library-item > span { min-width: 0; overflow-wrap: anywhere; }
 .library-item { display: flex; align-items: center; gap: .65rem; }
 .library-item .thumb, .tag .thumb { flex: none; }
+/* “未知”比数字按钮多一个字，窄卡片需按内容分配宽度。 */
+.library-facilities .facility-tile button { flex: 1 0 auto; }
 .tag .thumb { vertical-align: middle; width: 36px; height: 36px; margin-inline-end: 4px; }
 .missing-unlocks li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 body {
@@ -66,7 +70,7 @@ select, input[type=search], input[type=number], input[type=text] {
   border: 1px solid var(--line); border-radius: 6px;
   padding: 4px 7px; font: inherit; font-size: .93rem; outline: none;
 }
-select:focus, input[type=search]:focus { border-color: var(--accent); }
+select:focus, input:is([type=search], [type=number], [type=text]):focus { border-color: var(--accent); }
 code { background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; color: var(--accent); }
 
 /* ---------- 顶栏 ---------- */
@@ -79,7 +83,7 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
 .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
 .brand h1 { font-size: 1rem; font-weight: 600; white-space: nowrap; }
 .tabs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-.tab { padding: 4px 9px; font-size: 1rem; }
+.tab { padding: 4px 9px; font-size: min(1rem, 2.5vw); }
 .tab.active { background: var(--selected); border-color: var(--accent); color: var(--accent); }
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 auto; justify-content: flex-end; min-width: 0; }
 #q { width: clamp(220px, 24vw, 390px); min-width: 120px; font-size: 1rem; }
@@ -110,14 +114,17 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
 .data-refresh.done { color: var(--green); border-color: var(--green); }
 
 /* ---------- 主体：左列表 / 右详情 ---------- */
-#season-market { padding: 5px 12px; border-bottom: 1px solid var(--border); color: var(--text); background: #d69e2e18; font-size: .93rem; }
+#season-market { padding: 5px 12px; border-bottom: 1px solid var(--line); color: var(--text); background: #d69e2e18; font-size: .93rem; }
 .lib-body { flex: 1; display: flex; min-height: 0; }
-.lib-list { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; padding: 8px 10px; gap: 6px; }
-.list-host { flex: 1; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.lib-list { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 8px 10px; gap: 6px; }
+.list-host { flex: 1; display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow: auto; container-type: inline-size; }
 .list-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: .93rem; color: var(--muted); }
-.list-tools label { display: flex; align-items: center; gap: 5px; }
+.list-tools label { display: flex; align-items: center; gap: 5px; max-width: 100%; }
+.list-tools select { min-width: 0; max-width: 100%; }
 .list-summary { font-size: .93rem; color: var(--muted); }
 .table-wrap { flex: 1; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); min-height: 0; }
+/* 窄窗的下方详情和设施网格会同时占高，给表头和数据行留空间，其余内容随列表滚动。 */
+.list-summary + .table-wrap { min-height: min(12rem, 60vh); }
 
 .lib-table { border-collapse: collapse; width: 100%; font-size: 1.071rem; }
 .lib-table thead th {
@@ -214,6 +221,7 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
 .market-price, .plot-axis, .range-caption { display: flex; justify-content: space-between; gap: 6px; align-items: baseline; }
 .market-price { align-items: center; flex-wrap: wrap; margin-bottom: 15px; }
 .market-price b { display: block; color: var(--text); font-size: .95rem; margin-top: 3px; }
+.market-price b[title] { text-decoration: underline dotted var(--yellow); text-underline-offset: .18em; cursor: help; }
 .market-price span:first-child b { font-size: clamp(1.4rem,6.3cqw,2rem); letter-spacing: -.025em; }
 .market-card b, .sell-row b { white-space: nowrap; }
 .price-reason {
@@ -298,7 +306,7 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
 .level-block { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 12px; overflow: hidden; }
 .level-block.done { border-color: var(--green); }
 .level-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
   background: var(--panel2); padding: 3px 8px; font-size: 0.857rem;
 }
 .lv-total { color: var(--yellow); }
@@ -307,7 +315,25 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
 .req-table th { text-align: left; color: var(--muted); font-weight: 600; padding: 2px 6px; border-bottom: 1px solid var(--line); }
 .req-table th.num, .req-table td.num { text-align: right; }
 .req-table td { padding: 8px 6px; border-bottom: 1px solid rgba(42, 52, 68, .45); }
-.stock-gap { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--yellow); }
+.upgrade-plan { display: grid; gap: 5px; padding: 8px; font-size: .93rem; color: var(--muted); overflow-wrap: anywhere; }
+.upgrade-plan b, .upgrade-item { color: var(--accent); }
+.upgrade-plan strong { color: var(--yellow); }
+.upgrade-plan button, .upgrade-item { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.upgrade-item { background: none; border: none; padding: 3px 3px 3px 0; font: inherit; }
+.upgrade-item:hover { text-decoration: underline; }
+.level-block:has([data-act="hide-ready"]:checked) .req-done { display: none; }
+.req-table :is(td,th) { overflow-wrap: anywhere; }
+.stock-gap { font-variant-numeric: tabular-nums; color: var(--yellow); }
+.stock-gap small { display: block; color: var(--muted); font-size: .86rem; }
+.req-table .num { font-variant-numeric: tabular-nums; }
+@container (width < 23rem) {
+  .req-table thead { display: none; }
+  .req-table, .req-table tbody, .req-table td { display: block; }
+  .req-table tr { display: grid; border-bottom: 1px solid var(--line); }
+  .req-table td, .req-table td.num { border: 0; text-align: left; padding: 4px 8px; }
+  .req-table td.num::before { content: "全量估值 "; color: var(--muted); }
+  .req-table td.stock-gap::before { content: "已有 / 需求 "; color: var(--muted); }
+}
 .stock-gap.ready { color: var(--green); }
 .recipe-items { display: grid; gap: 6px; min-width: 14rem; }
 .recipe-item { display: flex; gap: 4px; align-items: center; padding: 4px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel2); }
@@ -374,9 +400,14 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
 /* ---------- 窄屏：详情从右侧改为下方（宽度不够时表格本来就挤） ---------- */
 @media (max-width: 1100px) {
   .brand h1 { font-size: 0.929rem; }
+  /* 窄窗放大正文时，保留搜索和模式开关，避免页签占完整个滚动区。 */
+  .controls :is(select, button, #q) { font-size: min(.93rem, 2vw); line-height: 1.5; }
+  .data-time { font-size: min(.86rem, 1.75vw); }
   #q { width: 150px; }
   .lib-body { flex-direction: column; }
-  .lib-detail { width: auto; flex: 0 0 auto; max-height: 45%; border-left: 0; border-top: 1px solid var(--line); }
+  .lib-detail { width: auto; flex: 0 0 auto; max-height: clamp(45%, 11rem, 72%); border-left: 0; border-top: 1px solid var(--line); }
+  .detail-head { padding-block: 3px; font-size: min(.93rem, 20px); }
+  .detail-close { font-size: 1.2em; }
 }
 @media (max-width: 820px) {
   .brand { display: none; }
@@ -417,7 +448,7 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
 .ledger-table { max-height: 62vh; overflow: auto; margin-bottom: 8px; }
 .ledger-table table { width: 100%; font-variant-numeric: tabular-nums; }
 .ledger-table td { white-space: nowrap; }
-.ledger-table td:first-child { white-space: normal; min-width: 110px; }
+.ledger-table td:first-child { white-space: normal; min-width: max(110px, 8em); }
 .ledger .ledger-item { white-space: normal; text-align: left; color: var(--accent); background: transparent; border: 0; padding: 0; overflow-wrap: anywhere; }
 .ledger .ledger-item:hover { text-decoration: underline; }
 .ledger small, .ledger b { display: block; }
@@ -427,7 +458,7 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
 .ledger-empty { color: var(--muted); text-align: center; padding: 22px 6px; }
 .ledger-prices, .ledger-slots { display: grid; gap: 6px; margin-block: 10px; }
 .ledger-prices { grid-template-columns: 1.65fr 1fr 1fr; }
-.ledger-slots { grid-template-columns: repeat(auto-fit, minmax(82px, 1fr)); }
+.ledger-slots { grid-template-columns: repeat(auto-fit, minmax(min(8.5rem, 100%), 1fr)); }
 .ledger-prices > div, .ledger-slots > div {
   padding: 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel2);
   overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
@@ -441,7 +472,8 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
 .ledger details { margin-bottom: 6px; }
 .ledger summary { color: var(--accent); cursor: pointer; }
 .ledger ul { padding-inline-start: 18px; }
-@media (max-width: 900px) {
+/* 窗口最小宽度通常是 940px，单看视口的固定断点会让大字号始终挤在双栏。 */
+@container (width < max(900px, 70rem)) {
   .ledger { grid-template-columns: minmax(0, 1fr); }
   .ledger-table { max-height: 40vh; }
 }

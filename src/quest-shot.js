@@ -251,21 +251,15 @@ function leftHalfBox(width, height) {
 }
 
 /**
- * 任务列表那一块（按屏幕**比例**算，不写死像素）。
- *
- * 用户 2026-11-13："截图任务识别在 1920x1080 下无效，可不可以识别区域按照占屏幕的比例划分？
- * 顺便换一个识别区域" —— 之前用的是"左半屏"，把商人头像、标题栏全塞进去，OCR 噪声太大。
- * 现在只框左侧任务列表：横向 0~34%，纵向 25%~89%（避开顶上的商人和底下的标签栏）。
+ * 角色 → 任务 → 支线任务。实机 2560×1440 首行中心在 y=254，末行可到 y=1348。
+ * 只取名称列，避开表头、头像和地点。商人页另走 traderListBox，不能沿用它的上边界。
  */
 function questListBox(width, height) {
   const W = Math.max(1, Number(width));
   const H = Math.max(1, Number(height));
-  return {
-    x: 0,
-    y: Math.round(H * 0.25),
-    w: Math.round(W * 0.34),
-    h: Math.round(H * 0.64),
-  };
+  const x = Math.floor(Math.min(W * .135, H * .24));
+  const y = Math.floor(H * .13);
+  return { x, y, w: Math.ceil(W * .398) - x, h: Math.ceil(H * .96) - y };
 }
 
 module.exports = {

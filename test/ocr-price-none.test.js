@@ -205,6 +205,23 @@ function loadPriceSummary() {
       id => economy.traders[id]?.name || id, () => ({ find: () => ({ name: '任务<一>' }) }));
 }
 
+test('F3 在跳蚤价上提示少量挂单和过时扫描，资料更新时间不替代扫描时间', () => {
+  const summary = loadPriceSummary();
+  const popup = loadPopup();
+  const fresh = new Date(Date.now() - 3600000).toISOString();
+  const old = new Date(Date.now() - 60 * 3600000).toISOString();
+  function render(pve) {
+    const match = summary({id:'sample', p:{pve:{last:12500, offers:6, ...pve}}}, 'pve');
+    popup.emit({name:'配件', match, priceClock:'12:30', display:{reference:false}});
+    return popup.rows();
+  }
+  assert.match(render({scan:fresh, offers:1}), /12:30.*title="仅 1 个挂单[^"]*">₽ 12,500/);
+  assert.match(render({scan:old, updated:fresh}), /title="距上次市场扫描已超过 48 小时/);
+  assert.match(render({scan:null, updated:fresh}), /缺少有效的市场扫描时间/);
+  assert.doesNotMatch(render({scan:fresh, updated:old}), /游戏内核对报价/);
+  assert.doesNotMatch(render({scan:old, last:null, avg:9000}), /游戏内核对报价/);
+});
+
 test('F3 按当前模式单列仪式圈基准价，不受购买限制影响，不替代成交价', () => {
   const summary = loadPriceSummary();
   const popup = loadPopup();

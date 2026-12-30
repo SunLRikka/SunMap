@@ -30,6 +30,8 @@ test('查价与截图图解指向现有开关，区分派遣和建造以及实�
     assert.ok(html.includes(label) && copy('price').includes(label), label);
   }
   assert.match(copy('price'), /F3.*扣费.*私酒.*带勾.*派遣.*成交与估价.*仪式圈/);
+  assert.match(copy('price'), /点线.*藏身处.*补购.*清空/);
+  assert.match(copy('story'), /未匹配.*匹配多步/);
   const { footerActions } = require('../renderer/common/recognition-shell');
   for (const live of [true,false]) {
     const label = footerActions('auto','collecting',{live, files:1}).find(a => a.id === 'scan').label;

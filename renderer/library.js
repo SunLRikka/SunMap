@@ -36,9 +36,9 @@ import { priceAnalysis, chartHtml, comparisonRows } from './common/price-analysi
 import { priceReasonHtml } from './common/price-reason.js';
 import { createLedger } from './common/market-insights-ui.js';
 import './common/field-contract.js';
-const { blockedOnFlea, fleaQuote, listingOutcome, bestFleaListing } = globalThis.AquaFleaMarket;
+const { blockedOnFlea, fleaBuyLevel, fleaQuote, snapshotOffer, listingOutcome, bestFleaListing } = globalThis.AquaFleaMarket;
 import { cashOfferSnapshotFor, cashOffersFor, offerMissingUnlocks, selectCashOffer, traderIdFor, unlockContext } from './common/offer-unlocks.js';
-import { RUB_ID, hideoutStock, materialFleaReason, aggregateCollection, collectionProgress, unfinishedLevels, remainingHideoutCost } from './common/library-collection.js';
+import { RUB_ID, hideoutLevelPlan, materialFleaReason, aggregateCollection, collectionProgress, unfinishedLevels, remainingHideoutCost } from './common/library-collection.js';
 
 import { createRitualUI } from './common/ritual-ui.js';
 import { fleaSearchTerm, fleaCopyHint } from './common/flea-search.js';
@@ -107,6 +107,11 @@ function cannotBuyOnFlea(item) {
   if (!item) return true;
   if (blockedOnFlea(item)) return true;
   return noFleaIdSet().has(item.id);
+}
+function fleaLevelText(item) {
+  if (cannotBuyOnFlea(item)) return '不可交易';
+  const level = fleaBuyLevel(item);
+  return level == null ? '—' : 'Lv ' + level;
 }
 // 交换/制作里的 count 可能是小数（ref 的以物易物有 155.1 这种）
 function countText(n) {
@@ -780,12 +785,13 @@ function itemNameHtml(item, name, short) {
 let chartWindow = 24;
 function fleaBlockHtml(item) {
   const record = item.p?.[state.mode];
-  const q = { ...record, ...fleaQuote(record) };
+  const q = { ...record, ...fleaQuote(record, { withCaution: true }) };
   const blocked = cannotBuyOnFlea(item);
   const last = blocked || q.offers === 0 ? null : q.last;
   const source = q.wikiFlea?.history ? '中文 Wiki 近期行情' : q.avg > 0 ? '24h 均价' : '最新报价';
   const quote = blocked ? '不可交易' : q.offers === 0 ? '暂无挂单' : rub(last);
-  let html = '<section class="market-card"><div class="market-price"><span>当前最低价<b>' + quote +
+  const hint = !blocked && q.quoteCaution ? ' title="' + escapeHtml(q.quoteCaution) + '"' : '';
+  let html = '<section class="market-card"><div class="market-price"><span>当前最低价<b' + hint + '>' + quote +
     '</b></span><span>48h 变化<b>' + (blocked ? '—' : changeHtml(q)) + '</b></span></div>' +
     '<div data-price-item="' + escapeHtml(item.id) + '" data-mode="' + escapeHtml(state.mode) + '"></div>';
   if (!blocked) {
@@ -1161,7 +1167,7 @@ function showItemDetail(id) {
     ['尺寸', escapeHtml((it.w || 0) + '×' + (it.h || 0)) + '（' + cells + ' 格）'],
     ['重量', it.weight == null ? '—' : Number(it.weight).toFixed(2) + ' kg'],
     ['单格价值', rub(perSlot)],
-    state.mode === 'pvps' ? ['跳蚤市场', '维和者全局任务后 · 欧元'] : ['跳蚤解锁等级', it.minFlea == null ? '—' : 'Lv ' + it.minFlea],
+    state.mode === 'pvps' ? ['跳蚤市场', '维和者全局任务后 · 欧元'] : ['跳蚤解锁等级', fleaLevelText(it)],
   ]);
   html += '<h4>各商人收购价</h4>' + sellTableHtml(it);
   html += '<div class="detail-actions">' +
@@ -1253,7 +1259,7 @@ function showAmmoDetail(id) {
     ['精度修正', dec2(a.accuracyModifier)],
     ['后座修正', dec2(a.recoilModifier)],
     ['堆叠上限', num(a.stackMaxSize)],
-    state.mode === 'pvps' ? ['跳蚤市场', '维和者全局任务后 · 欧元'] : ['跳蚤解锁等级', cannotBuyOnFlea(a) ? '不可交易' : 'Lv ' + (itemById(id)?.minFlea || 15)],
+    state.mode === 'pvps' ? ['跳蚤市场', '维和者全局任务后 · 欧元'] : ['跳蚤解锁等级', fleaLevelText(itemById(id) || a)],
     ['重量', a.weight == null ? '—' : Number(a.weight).toFixed(3) + ' kg'],
   ]);
   html += '<h4>跳蚤 / 商人（' + escapeHtml(modeLabel()) + '）</h4>' + fleaBlockHtml(a);
@@ -1705,16 +1711,18 @@ function hideoutIcon(mod, cls) {
   return libraryIconHtml(facilityIconUrl(mod), cls);
 }
 
-function hideoutBlocked(level, modules) {
-  const missingStation = level?.stationLevels?.some(req => {
-    const dependency = modules.get(req.station);
-    return dependency && hideoutCurrentLevel(dependency) < req.level;
-  });
-  if (missingStation) return true;
-  return level?.requirements?.some(req => {
-    const stock = hideoutStock(req, state.collection);
-    return stock.recorded && stock.missing > 0;
-  }) || false;
+function planUpgrade(level, modules, now) {
+  return hideoutLevelPlan(level, state.collection, modules, itemById, (item, mode) =>
+    snapshotOffer(item, mode, now, cannotBuyOnFlea(item) || fleaQuote(item.p?.[mode]).offers === 0));
+}
+
+function upgradeStatus(plan) {
+  if (plan.dependencies.some(dep => dep.current != null)) return '前置设施待满足';
+  if (plan.blocked) return '材料不足';
+  if (plan.dependencies.length) return '待核前置等级';
+  if (plan.checkContainer) return '待查空箱';
+  if (plan.missing) return '待核库存';
+  return plan.rows.length ? '材料数量已够' : '此级无需材料';
 }
 
 function renderHideout() {
@@ -1722,13 +1730,15 @@ function renderHideout() {
   const rows = [];
   const modules = new Map(hideoutModules().map(mod => [mod.id, mod]));
   const filter = state.filters.hideoutStatus || '';
+  const now = new Date().toISOString();
   for (const mod of modules.values()) {
     const nm = hideoutName(mod);
     if (q && !(matchText(nm, q) || matchText(mod.normalizedName, q))) continue;
     const levels = unfinishedLevels(mod, collectionLevels());
-    const status = !levels.length ? 'max' : hideoutBlocked(levels[0], modules) ? 'blocked' : 'available';
+    const plan = levels.length ? planUpgrade(levels[0], modules, now) : null;
+    const status = !plan ? 'max' : plan.blocked ? 'blocked' : 'available';
     if (filter && (filter.startsWith('hide-') ? status === filter.slice(5) : status !== filter)) continue;
-    rows.push({ key: mod.normalizedName, mod, name: nm, status, levels: levels.length,
+    rows.push({ key: mod.normalizedName, mod, name: nm, status, statusText: plan ? upgradeStatus(plan) : '已升满', levels: levels.length,
       current: hideoutCurrentLevel(mod), known: Object.hasOwn(collectionLevels(), mod.normalizedName),
       remaining: hideoutModuleRemaining(mod) });
   }
@@ -1737,7 +1747,7 @@ function renderHideout() {
       '<span class="library-item">' + hideoutIcon(r.mod) + '<span><span class="cell-name">' + escapeHtml(r.name) +
       '</span></span></span>' },
     { key: 'status', label: '状态', sortable: false, cell: r =>
-      ({ max: '已升满', blocked: '已记录的前置条件不足', available: '未发现已知缺项' })[r.status] },
+      r.statusText },
     { key: 'current', label: '已保存等级', sortDir: 'desc', align: 'num', value: r => r.current,
       cell: r => r.known ? 'Lv ' + r.current : '<span class="muted">未识别（按 Lv 0）</span>' },
     { key: 'levels', label: '未建等级数', sortDir: 'desc', align: 'num', value: r => r.levels, cell: r => countText(r.levels) },
@@ -1746,8 +1756,8 @@ function renderHideout() {
   const tools = collectionTools('hideout', '剩余总造价 <b>' + rub(hideoutRemainingTotal()) + '</b> · ' +
     escapeHtml(modeLabel(state.collection.mode)) + ' · ' + pmcLabel(state.collection.pmcLevel)) +
     '<label>状态 ' + selectHtml('f-hideout-status', [
-      { value: 'max', label: '仅已升满' }, { value: 'blocked', label: '仅前置未满足' },
-      { value: 'hide-max', label: '隐藏已升满' }, { value: 'hide-blocked', label: '隐藏前置未满足' },
+      { value: 'max', label: '仅已升满' }, { value: 'blocked', label: '仅前置或材料不足' },
+      { value: 'hide-max', label: '隐藏已升满' }, { value: 'hide-blocked', label: '隐藏前置或材料不足' },
     ], filter, '全部状态') + '</label>';
   renderList({ tabId: 'hideout', columns, rows, defaultSort: { key: 'remaining', dir: 'desc' }, tools,
     keyOf: r => r.key, selectedKey: state.sel.hideout, emptyText: '没有匹配的模块。',
@@ -1773,34 +1783,60 @@ function renderHideout() {
 }
 
 function showHideoutDetail(norm) {
-  const mod = hideoutModules().find(m => m.normalizedName === norm);
+  const list = hideoutModules();
+  const mod = list.find(m => m.normalizedName === norm);
   if (!mod) { hideDetail(); return; }
+  const modules = new Map(list.map(m => [m.id, m]));
   const levels = unfinishedLevels(mod, collectionLevels());
+  const now = new Date().toISOString();
   let html = '<div class="detail-title">' + hideoutIcon(mod, 'big') + '<div><div class="detail-name">' + escapeHtml(hideoutName(mod)) + '</div>' +
     '<div class="detail-sub">未建 ' + levels.length + ' 级 · 剩余造价 ' + rub(hideoutModuleRemaining(mod)) + '</div></div></div>';
   if (!levels.length) html += '<div class="detail-note">已建满。</div>';
   for (const lv of levels) {
-    const reqs = lv.requirements || [];
-    html += '<div class="level-block"><div class="level-head"><span class="lv-title">等级 ' + lv.level + '</span>' +
+    const plan = planUpgrade(lv, modules, now);
+    const next = lv === levels[0];
+    html += '<section class="level-block"><div class="level-head"><b class="lv-title">' +
+      (next ? '下一级 · ' : '') + '等级 ' + lv.level + '</b>' +
       '<span>造价 <span class="lv-total">' + rub(hideoutLevelCost(lv)) + '</span>' +
       (lv.constructionTime ? ' · 建造 ' + escapeHtml(fmtDuration(lv.constructionTime)) : '') + '</span></div>';
-    html += '<table class="req-table"><thead><tr><th>材料</th><th>已有 / 需求</th><th class="num">小计</th></tr></thead><tbody>';
-    if (!reqs.length) html += '<tr><td colspan="3" class="muted">无需材料</td></tr>';
-    for (const r of reqs) {
-      const it = itemById(r.item);
-      const { mode, pmcLevel } = state.collection;
-      const unit = priceById(r.item, mode);
-      const stock = hideoutStock(r, state.collection);
-      const reason = stock.currency ? '' : materialFleaReason(it, mode, pmcLevel);
-      const balance = stock.held == null ? '—' : num(stock.held);
-      const gap = stock.missing == null ? '未记录余额' : stock.missing ? '还差 ' + num(stock.missing) : '已备齐';
-      html += '<tr><td>' + escapeHtml(it?.name || r.item) + (stock.fir ? ' · FIR' : '') + fleaBadge(reason) +
-        '</td><td class="stock-gap' + (stock.missing === 0 ? ' ready' : '') + '"' +
-        (!stock.currency && !stock.recorded ? ' title="仓库无记录，按 0 件计算"' : '') + '>' +
-        balance + '/' + num(stock.need) + ' · ' + gap + '</td><td class="num" title="单价 ' + rub(unit) + '">' +
-        rub(unit * stock.need) + '</td></tr>';
+    if (next) {
+      html += '<div class="upgrade-plan" data-upgrade-plan>';
+      for (const dep of plan.dependencies) {
+        const current = dep.current == null ? '等级未记录' : '当前 Lv ' + dep.current;
+        html += dep.mod ? '<button type="button" class="requirement-link" data-act="open-unlock" data-kind="station" data-id="' +
+          escapeHtml(dep.mod.id) + '">需要' + escapeHtml(hideoutName(dep.mod)) + ' Lv ' + dep.level + ' · ' + current + ' ›</button>'
+          : '<span>前置设施未收录 · 需 Lv ' + dep.level + '</span>';
+      }
+      if (plan.missing) {
+        const budget = plan.priced ? '其中 ' + plan.priced + ' 项跳蚤补购约 ' + rub(plan.budget) : '暂无可估价的跳蚤补购项';
+        html += '<b>待补或待核 ' + plan.missing + ' 项 · ' + budget + '</b>';
+      } else if (plan.rows.length) html += '<b>材料数量已够</b>';
+      if (plan.checkContainer) html += '<strong>交容器前请先清空，数量够也可能无法上交。</strong>';
+      if (plan.unrecorded) html += '<span>未记录的材料暂按 0 件估算。</span>';
+      if (plan.priced) html += '<span>只算本级缺口，按最近一次扫描的最低挂价估算。带勾材料、货币和受限项另备。</span>';
+      if (plan.rows.some(r => r.stock.missing === 0 && !r.emptyCheck) && (plan.missing || plan.checkContainer)) {
+        html += '<label><input type="checkbox" data-act="hide-ready"> 只看缺口与待核项</label>';
+      }
+      html += '</div>';
     }
-    html += '</tbody></table></div>';
+    html += '<table class="req-table"><thead><tr><th>材料</th><th>已有 / 需求</th><th class="num">全量估值</th></tr></thead><tbody>';
+    if (!plan.rows.length) html += '<tr><td colspan="3" class="muted">无需材料</td></tr>';
+    for (const { req, item, stock, reason, estimate, emptyCheck } of plan.rows) {
+      const unit = priceById(req.item, state.collection.mode);
+      const balance = stock.held == null ? '—' : num(stock.held);
+      const gap = stock.missing == null ? '未记录余额' : stock.missing ? '还差 ' + num(stock.missing) : emptyCheck ? '需空箱' : '数量够';
+      const ready = stock.missing === 0 && !emptyCheck;
+      const name = item && !stock.currency
+        ? '<button type="button" class="upgrade-item" data-act="item-detail" data-id="' + escapeHtml(req.item) + '">' +
+          escapeHtml(item.name) + '</button>' + copyNameButton(item.name, item.short)
+        : escapeHtml(item?.name || req.item);
+      const hint = stock.fir ? '需战局中找到' : emptyCheck ? '请检查箱内物品' : reason;
+      html += '<tr' + (ready ? ' class="req-done"' : '') + '><td>' + name + fleaBadge(hint) +
+        '</td><td class="stock-gap' + (ready ? ' ready' : '') + '">' + balance + '/' + num(stock.need) + ' · ' + gap +
+        (estimate != null && next ? '<small>补购约 ' + rub(estimate) + '</small>' : '') +
+        '</td><td class="num" title="单价 ' + rub(unit) + '">' + rub(unit * stock.need) + '</td></tr>';
+    }
+    html += '</tbody></table></section>';
   }
   showDetail(html);
 }
@@ -2070,9 +2106,10 @@ function renderResale() {
     if (!selected) continue;
     const { offer: best } = selected;
     const missing = [...selected.missing];
+    const level = fleaBuyLevel(it);
     if (state.mode === 'pvps') missing.push({ type: 'peace-market' });
-    else if (Number.isInteger(it.minFlea) && it.minFlea > 0 && !(state.offerContext?.playerStatus?.pmcLevel >= it.minFlea)) {
-      missing.push({ type: 'pmc', level: it.minFlea });
+    else if (level && !(state.offerContext?.playerStatus?.pmcLevel >= level)) {
+      missing.push({ type: 'pmc', level });
     }
     if (state.onlyUnlocked && missing.length) continue;
     const profit = p.last - best.p;
@@ -2915,7 +2952,7 @@ function wireChrome() {
       return;
     }
     if (act === 'item-detail') {
-      onGoto({ tab: 'items', id: el.dataset.id });
+      onGoto({ tab: 'items', id: el.dataset.id, mode: state.tab === 'hideout' ? state.collection.mode : state.mode });
       return;
     }
     if (act === 'copy-name') {

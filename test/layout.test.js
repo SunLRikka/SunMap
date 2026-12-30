@@ -73,6 +73,30 @@ test('主窗口 CSS：侧栏用「相对 workarea」的定位，不许再写死�
   assert.ok(!/top:\s*58px/.test(css), 'map.css 里不该再有 "顶栏 58px" 这种写死的偏移');
 });
 
+test('主窗口缩放后仍能调回原倍率，地图与操作按钮组可在窗口内换行', () => {
+  assert.match(html, /<select id="set-ui-scale" aria-label="软件缩放">/);
+  assert.doesNotMatch(css, /\.brand\s*\{[^}]*display:\s*none/);
+  assert.match(css, /\.topbar-center, \.topbar \.controls\s*\{[^}]*max-width:\s*100%/);
+  for (const group of ['topbar-center', 'controls']) {
+    assert.match(css, new RegExp('\\.' + group + ' \\{[^}]*flex-wrap:\\s*wrap'));
+  }
+});
+
+test('图例、收起按钮与路线留白共用同一个窄屏宽度，任务清单不会被筛选区挤没', () => {
+  assert.match(css, /:root\s*\{[^}]*--legend-width:\s*244px/);
+  assert.match(css, /@media \(max-width: 1180px\)[\s\S]*?\.workarea\s*\{\s*--legend-width:\s*210px/);
+  assert.match(css, /\.legend-panel\s*\{[^}]*width:\s*var\(--legend-width\)/);
+  assert.match(css, /#legend-edge\s*\{[^}]*right:\s*var\(--legend-width\)/);
+  assert.match(css, /--route-legend-gutter:\s*var\(--legend-width\)/);
+  assert.match(css, /\.quest-panel\s*\{[^}]*overflow-y:\s*auto/);
+  assert.match(css, /\.quest-content\s*\{[^}]*min-height:\s*min\(100%, [1-9]\d*px\)/);
+});
+
+test('设置搜索与手动价长名称允许换行，物品图标不被长名称压扁', () => {
+  assert.match(css, /#settings-hits button, \.price-item\s*\{[^}]*white-space:\s*normal[^}]*overflow-wrap:\s*anywhere/);
+  assert.match(css, /\.price-item img\s*\{[^}]*flex:\s*none/);
+});
+
 test('滚动条：暗色主题自定义（细/圆角/悬停变亮），别用原生那种又宽又亮的', () => {
   assert.match(css, /::-webkit-scrollbar \{[^}]*width:\s*\d+px/, '要有 ::-webkit-scrollbar 宽度设置');
   assert.match(css, /::-webkit-scrollbar-thumb \{[^}]*border-radius:\s*999px/, '滑块要圆角');

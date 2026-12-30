@@ -2241,7 +2241,7 @@ function priceSummary(item, mode) {
   const out = { flea: null, avg24: null, sell: [], buy: [], mode: mode, updated: (p && p.updated) || null };
   if (item) out.ritual = ritualValue(item, mode);
   if (!p) return out;
-  if (!blockedOnFlea(item)) Object.assign(out, fleaQuote(p), { wikiHistory: !!p.wikiFlea?.history });
+  if (!blockedOnFlea(item)) Object.assign(out, fleaQuote(p, { withCaution: true }), { wikiHistory: !!p.wikiFlea?.history });
   if (p.last != null) out.flea = p.last;
   else if (p.avg != null) out.flea = p.avg;
   // 不再拿基准价（p.base）兜底。基准价是物品手册价，不是成交价：
@@ -7811,6 +7811,7 @@ function ocrPriceHtml() {
     .row .k { color: #9aa3b2; }
     .row .v { font-weight: 600; font-variant-numeric: tabular-nums; }
     .row.flea .v { color: #fbbf24; font-size: 15px; }
+    .row.flea .v[title]:not(.none-v) { text-decoration: underline dotted; text-underline-offset: .18em; cursor: help; }
     /* 没有成交价时那一行写「无」：灰、比价格小一号，别让人误读成"价格就是无" */
     .row.flea .v.none-v { color: #7c8595; font-size: 13px; font-weight: 600; }
     /* 跳蚤价后面那个很小的数据时间：不抢眼，但能看出这个价是几点抓的 */
@@ -7981,7 +7982,8 @@ function ocrPriceHtml() {
       var matched = !!p.name;
       if(matched && primary==='bag' && p.bagPrice!=null) rows.push('<div class="row primary"><span>背包估值</span><span class="v">₽ '+fmt(p.bagPrice)+'</span></div>');
       if(matched && opt.flea!==false){
-        if(m.flea!=null) rows.push('<div class="row flea"><span class="k">'+(p.mode==='pvps'?'跳蚤参考':'跳蚤价')+atHtml(p)+'</span><span class="v">₽ '+fmt(m.flea)+'</span></div>');
+        var quoteHint = m.quoteCaution ? ' title="' + esc(m.quoteCaution) + '"' : '';
+        if(m.flea!=null) rows.push('<div class="row flea"><span class="k">'+(p.mode==='pvps'?'跳蚤参考':'跳蚤价')+atHtml(p)+'</span><span class="v"'+quoteHint+'>₽ '+fmt(m.flea)+'</span></div>');
         else rows.push('<div class="row flea"><span class="k">跳蚤价</span><span class="v none-v" title="暂无跳蚤成交价，交易条件见下方等级">无</span></div>');
       }
       // 顺序：跳蚤价 → 24h均价 → 收购价 → 商人售价。

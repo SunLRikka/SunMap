@@ -62,7 +62,9 @@ function storyShotText(text) {
 function storyShotChapter(group, sl, steps, checked, choices) {
   const positions = text => steps.flatMap((s, i) => goalSignature(s.title) === goalSignature(text) ? [i] : []);
   const hits = group.main.map(positions);
-  group.targets = hits.map(p => p.length === 1 ? p[0] + 1 : null);
+  // 核对时要区分没有对应步骤和同名步骤；只有唯一命中才有确定的目标编号。
+  group.matchNumbers = hits.map(p => p.map(i => i + 1));
+  group.targets = group.matchNumbers.map(p => p.length === 1 ? p[0] : null);
   group.candidates = [];
   if (!hits.some(p => p.length === 1)) return '没有唯一匹配的主要目标，请手动核对剧情页。';
   // 多图或并行目标只推到最早一条之前。即使某个标题重复，也不能越过它的第一次出现。

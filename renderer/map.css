@@ -21,6 +21,7 @@
   --green: #4ade80;
   --yellow: #fbbf24;
   --red: #f87171;
+  --legend-width: 244px;
 }
 html, body { height: 100%; }
 body {
@@ -71,19 +72,12 @@ body {
   background: var(--panel);
   position: relative;
 }
-/* 地图 / 楼层放顶栏**正中间**（用户 2026-11-15："移到正中间，右侧有些不顺手"）。
-   绝对定位居中，不占 flex 空间 —— 左边品牌和右边按钮的排布完全不受影响。
-   窄窗口放不下时退回普通流式、独占一行，免得压住按钮。 */
+/* 每组优先排在同一行。缩放后若一组已经宽过整个窗口，允许组内换行。 */
 .topbar-center {
-  /* 贴住**第一行**：.topbar 里还有第二行标注工具条，用 top:50% 会掉到两行中间，
-     看着就像换行了（用户 2026-11-15 又报了一次）。 */
-  /* 地图框与右侧按钮组紧贴成一体（用户 2026-11-24 方案 A）：
-     回到 flex 流内，relative 供左侧"卫星图/抽象图"切换按钮定位。 */
   position: relative;
-  display: flex; align-items: center; gap: 10px; height: 26px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 26px;
 }
-/* 窗口窄的时候也不换行，始终绝对居中、和右边按钮同一行（用户 2026-11-15）——
-   宁可让下拉框窄一点，也不要掉到第二行。 */
+.topbar-center, .topbar .controls { max-width: 100%; }
 .topbar-center label { white-space: nowrap; }
 .topbar-center select { max-width: 150px; }
 .brand { display: flex; align-items: center; gap: 8px; margin-right: auto; min-width: 0; }
@@ -137,13 +131,14 @@ button.toggle.warn { border-color: var(--yellow); color: var(--yellow); }
   .brand h1 { font-size: 13px; }
   .brand .tag { display: none; }
   button { padding: 3px 7px; font-size: 11px; }
-  .legend-panel { width: 210px; }
+  .workarea { --legend-width: 210px; }
   /* 标注工具条常驻顶栏：窄屏省掉"标注"标签，保证地图可视面积 */
   .anno-tag { display: none; }
   .anno-bar { padding-top: 5px; margin-top: 5px; }
 }
 @media (max-width: 980px) {
-  .brand { display: none; }
+  /* 缩放控件只在这里，隐藏整组会让用户无法调回 100%。 */
+  .brand > .guide-avatar, .brand > h1 { display: none; }
 }
 
 /* ---------- 标记开关 ---------- */
@@ -350,7 +345,7 @@ body.quest-open .info-card { left: calc(var(--quest-width, 310px) + 22px); }
 .info-card .close:hover { color: #fff; }
 /* Keep the route status above map overlays, with the location actions below. */
 #workarea:has(> #quest-panel:not(.collapsed)) #map-root { --route-quest-gutter: var(--quest-width, 310px); }
-#workarea:has(> #legend-panel:not(.collapsed)) #map-root { --route-legend-gutter: 244px; }
+#workarea:has(> #legend-panel:not(.collapsed)) #map-root { --route-legend-gutter: var(--legend-width); }
 #map-root:has(> #route-summary:not([hidden])) {
   display: grid;
   grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
@@ -464,7 +459,7 @@ body.bigmap #route-summary { margin-top: 68px; }
 .legend-panel {
   display: flex; flex-direction: column;
   position: absolute; top: 0; right: 0; bottom: 0;
-  width: 244px; z-index: 20;
+  width: var(--legend-width); z-index: 20;
   background: rgba(13, 17, 24, 0.94);
   border-left: 1px solid var(--line);
   padding: 10px 12px;
@@ -526,7 +521,12 @@ body.bigmap #route-summary { margin-top: 68px; }
 .legend-caret { width: 14px; flex: none; color: var(--muted); font-size: 12px; text-align: center; }
 .legend-caret:hover { color: var(--accent); }
 .legend-section.collapsed .legend-items { display: none; }
-.legend-group-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.legend-group-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 1180px) {
+  .legend-panel { padding-inline: 6px; }
+  .legend-group-main { gap: 3px; }
+  .legend-group { padding-inline: 3px; }
+}
 .legend-group .legend-count { font-variant-numeric: tabular-nums; }
 .legend-section.all-off .legend-group { border-left-color: var(--line); color: var(--muted); }
 .legend-section.all-off .legend-group-name { color: var(--muted); }
@@ -599,6 +599,7 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
   border-radius: 8px; box-shadow: 0 10px 25px #0005; padding: 5px; font-size: 13px;
 }
 #settings-hits button { display: flex; width: 100%; gap: 4px 12px; justify-content: space-between; align-items: center; flex-wrap: wrap; padding: 8px; text-align: left; font-size: 13px; background: transparent; border: 0; }
+#settings-hits button, .price-item { white-space: normal; overflow-wrap: anywhere; }
 #settings-hits button small { color: var(--muted); }
 #settings-hits button:hover, #settings-hits button[aria-selected=true] { color: var(--accent); background: rgba(34,211,238,.1); }
 .settings-match { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; scroll-margin-top: 160px; }
@@ -657,7 +658,7 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .mirror-row input[type=text] { flex: 1 1 155px; min-width: 0; }
 .mirror-row code { overflow-wrap: anywhere; }
 .price-item { display: inline-flex; align-items: center; gap: 6px; text-align: left; }
-.price-item img { width: 27px; height: 27px; object-fit: contain; }
+.price-item img { flex: none; width: 27px; height: 27px; object-fit: contain; }
 .price-row > button:first-child { margin-right: auto; }
 .price-results { display: grid; max-height: 210px; overflow: auto; gap: 3px; }
 .price-results button { text-align: left; }
@@ -1474,7 +1475,8 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 /* ---------- 本图要带（任务栏最底端的汇总条） ---------- */
 /* 两张清单先按内容分配高度，只有都放得下时才给中间的看板娘留空间。 */
 .quest-content {
-  flex: 1 1 0; min-height: 0;
+  /* 小窗口展开行动任务时，两份清单至少各留一行，超出的筛选和清单可随侧栏滚动。 */
+  flex: 1 1 0; min-height: min(100%, 144px);
   display: grid; grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, max-content) minmax(0, 1fr) minmax(0, max-content);
 }
@@ -1725,7 +1727,7 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
   position: absolute; top: 0; left: 0; bottom: 0;
   /* 200 > 任务线窗口的 90：展开的任务详情永远压在连线图上面 */
   width: var(--quest-width, 310px); z-index: 200;
-  display: flex; flex-direction: column;
+  display: flex; flex-direction: column; overflow-y: auto;
   background: rgba(13, 17, 24, 0.94);
   border-right: 1px solid var(--line);
   transition: transform 0.18s ease;
@@ -1736,10 +1738,9 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
   border: 1px solid var(--line); background: var(--panel); color: var(--text);
 }
 #quest-edge { left: var(--quest-width, 310px); border-radius: 0 5px 5px 0; }
-#legend-edge { right: var(--legend-width, 244px); border-radius: 5px 0 0 5px; }
+#legend-edge { right: var(--legend-width); border-radius: 5px 0 0 5px; }
 #workarea:has(> #quest-panel.collapsed) #quest-edge { left: 0; }
 #workarea:has(> #legend-panel.collapsed) #legend-edge { right: 0; }
-@media (max-width: 1150px) { #legend-edge { --legend-width: 210px; } }
 .quest-head {
   display: grid; grid-template-columns: max-content minmax(0, 1fr) auto; align-items: start; gap: 5px;
   padding: 8px 9px 7px; border-bottom: 1px solid var(--line);
@@ -2724,6 +2725,10 @@ body.bigmap #st-role { display:none; }
 .quick-shot, .quest-search { display: flex; align-items: center; gap: 5px; }
 #quest-shot-add { font-size: 14px; font-weight: 600; padding: 7px 13px; color: #adf7ff; background: #103542; border-color: #21859b; }
 .quest-head, .quest-tools { flex-shrink: 0; }
+@media (max-height: 560px) {
+  .quest-tools { max-height: 34%; overflow-y: auto; }
+  .statusbar { row-gap: 3px; padding-block: 3px; }
+}
 .quest-search #quest-q { flex: 1; min-width: 0; }
 #quest-q::-webkit-search-cancel-button { display: none; }
 #quest-clear { flex: none; height: 30px; min-width: 50px; }

@@ -120,14 +120,16 @@ async function main() {
     check('渲染层初始化完成（地图下拉已填充 / __view 就位）', ready === true, String(ready));
     if (ready !== true) throw new Error('渲染层没就绪，后面的断言没法做');
     await ev("window.api.selectMap({ key: 'customs' })");
-    const hasLegend = await waitFor(() => ev("document.querySelectorAll('#legend-body .legend-section').length > 0"), 15000, 300);
+    const hasLegend = await waitFor(() => ev("window.__view?.detail?.key === 'customs' && document.querySelectorAll('#legend-body .legend-section').length > 0"), 15000, 300);
     check('图例面板已渲染出大类', hasLegend === true, String(hasLegend));
 
-    // 新装默认配置里撤离点是关着的（main.js 的 markerToggles 默认值，免得一打开就是一片图标海），
-    // 这个套件要量"文字开关"，前置条件是这一类真的画出来了 —— 所以先把它整组打开。
-    // 走图例组头（= 用户路径），不能只 setConfig：主进程不广播 markerToggles，渲染层不会跟着变。
-    await ev(CLICK_VIS('g-extract'));
-    await sleep(400);
+    // 等切图完成再读控件。工厂设置和其他套件的初始显隐可能不同，盲点一次反而会关掉整组。
+    for (const id of ['g-extract', 'g-threat']) {
+      const row = (await ev(ROWS)).find(r => r.id === id);
+      if (!row.visChecked) await ev(CLICK_VIS(id));
+      if (!row.textChecked) await ev(CLICK_TEXT(id, true));
+      await waitFor(async () => (await ev(MAIN_STAT(id))).texts > 0, 5000, 150);
+    }
 
     // ---------------------------------------------------------------- 1) 组头结构
     const rows = await ev(ROWS);
@@ -148,10 +150,12 @@ async function main() {
       !!labelRow && /地名/.test(labelRow.title), labelRow ? labelRow.title : '找不到地名大类');
     const textRows = (rows || []).filter((r) => r.text);
     check('可关文字的大类覆盖了用户最常看的几类（撤离/Boss/物资/赛季…）',
-      ['g-extract', 'g-loot', 'g-season', 'g-access', 'g-threat', 'g-hazard'].every((id) => textRows.some((r) => r.id === id)),
+      ['g-extract', 'g-loot', 'g-pass', 'g-access', 'g-threat', 'g-hazard'].every((id) => textRows.some((r) => r.id === id)),
       textRows.map((r) => r.id).join(','));
 
     // ---------------------------------------------------------------- 2) 主地图：关掉文字只留图标
+    const bossesBefore = await ev(MAIN_STAT('g-threat'));
+    check('准备：默认图标尺寸下 Boss 名字可见', bossesBefore?.texts > 0, JSON.stringify(bossesBefore));
     const before = await ev(MAIN_STAT('g-extract'));
     check('准备：撤离大类在地图上既有图标也有文字',
       !!before && before.icons > 0 && before.texts > 0, JSON.stringify(before));
@@ -160,7 +164,7 @@ async function main() {
     const off = await ev(CLICK_TEXT('g-extract', false));
     const afterOff = await waitFor(async () => {
       const s = await ev(MAIN_STAT('g-extract'));
-      return s && s.texts === 0 && s.markers === before.markers ? s : null;
+      return s && s.texts === 0 && s.icons > 0 && s.icons === before.icons && s.markers === before.markers ? s : null;
     }, 6000, 200);
     check('关掉「撤离 · 转移 · 交通」的文字 -> 这一类只剩图标（图标一个不少）',
       !!off && off.checked === false && !!afterOff,
@@ -170,7 +174,7 @@ async function main() {
     check('选择落进配置（切图 / 重启后记得住）', persisted === false, String(persisted));
     const others = await ev(MAIN_STAT('g-threat'));
     check('别的大类不受影响（Boss 的名字照写）',
-      !!others && (others.markers === 0 || others.texts > 0), JSON.stringify(others));
+      !!others && others.markers > 0 && others.texts > 0, JSON.stringify(others));
     const togglesAfter = await ev('window.api.getConfig().then((c) => c.markerToggles)');
     check('关文字不动「这一类还画不画」（markerToggles 一个键都没变）',
       JSON.stringify(togglesAfter) === JSON.stringify(togglesBeforeText), JSON.stringify(togglesAfter));
@@ -215,7 +219,10 @@ async function main() {
     if (miniTarget) {
       const radarReady = await waitFor(() => mev('!!(window.__view && window.__view.detail)'), 20000, 400);
       check('雷达已加载当前地图', radarReady === true, String(radarReady));
-      const rOn = await mev(RADAR_AT);
+      const rOn = await waitFor(async () => {
+        const frame = await mev(RADAR_AT);
+        return frame?.extractIcons && frame.extractTexts ? frame : null;
+      }, 6000, 200) || await mev(RADAR_AT);
       check('准备：雷达上这一类的撤离点带着名字',
         !!rOn && rOn.extractIcons > 0 && rOn.extractTexts > 0, JSON.stringify(rOn));
       await ev(CLICK_TEXT('g-extract', false));

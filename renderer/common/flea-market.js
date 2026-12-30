@@ -3,6 +3,7 @@
 // 主进程和资料库都要处理同一批旧快照，不能只在下次抓取时纠正。
 (() => {
   const positive = n => Number.isSafeInteger(n) && n > 0;
+  const MAX_SCAN_AGE = 48 * 3600000;
   const trustedSource = source => source === 'json.tarkov.dev' || source === 'json.tarkov.dev (tarkov.dev)';
   function blockedOnFlea(item) {
     if (!item || item.fleaAllowed === false) return true;
@@ -11,13 +12,19 @@
     return !!item.types?.includes('noFlea') && !gatedAmmo;
   }
 
+  // 上游的 0 代表普通跳蚤门槛。没有等级字段时仍需核对，不能当作已经解锁。
+  function fleaBuyLevel(item) {
+    const level = item?.minFlea;
+    return level === 0 ? 15 : positive(level) ? level : null;
+  }
+
   // 账本、历史索引与需求模型共用同一批可信挂单。资料更新时间不能代替市场扫描时间。
   function snapshotOffer(item, mode, fetchedAt, blocked = blockedOnFlea(item)) {
     if (blocked || !['regular', 'pve'].includes(mode)) return null;
     const q = item?.p?.[mode];
     if (!positive(q?.last) || !positive(q.offers) || q.currency && q.currency !== 'RUB') return null;
     const age = Date.parse(fetchedAt) - Date.parse(q.scan);
-    if (!(age >= 0 && age <= 48 * 3600000)) return null;
+    if (!(age >= 0 && age <= MAX_SCAN_AGE)) return null;
     if (mode === 'pve' && item.p.regular) {
       // 两个模式各自的本地历史不能让复制来的同一条报价变成独立样本。
       const regular = item.p.regular;
@@ -26,15 +33,25 @@
     return q.last;
   }
 
-  function fleaQuote(record) {
+  function fleaQuote(record, { withCaution = false } = {}) {
     const wiki = record?.wikiFlea;
     const fallback = [record?.avg, record?.last].find(positive) ?? null;
     const offers = wiki?.offers ?? record?.offers;
-    return {
+    const quote = {
       offers: Number.isSafeInteger(offers) && offers >= 0 ? offers : null,
       referenceBuy: positive(wiki?.buy) ? wiki.buy : fallback,
       referenceSell: positive(wiki?.sell) ? wiki.sell : fallback,
     };
+    // 仅详情与 F3 需要提示。表格批量排序不解析时间，也不把资料更新时间当成市场扫描。
+    if (withCaution && positive(record?.last) && quote.offers !== 0) {
+      const notes = [];
+      if (positive(quote.offers) && quote.offers <= 3) notes.push('仅 ' + quote.offers + ' 个挂单，最低价易波动');
+      const age = Date.now() - Date.parse(record.scan);
+      if (age > MAX_SCAN_AGE) notes.push('距上次市场扫描已超过 48 小时');
+      else if (!(age >= 0)) notes.push('缺少有效的市场扫描时间');
+      if (notes.length) quote.quoteCaution = notes.join('。') + '。请在游戏内核对报价。';
+    }
+    return quote;
   }
   // 2026-12-30 中文 Wiki 物品页计算器。两项费率均为 5%，合计折扣后取整。
   // 角色进度中没有藏身处管理技能等级，仅自动带入情报中心。手动试算可另传额外减免比例。
@@ -103,7 +120,7 @@
     return [...hours.values()].sort((a,b) => a[0]-b[0]).slice(-24);
   }
 
-  const api = { blockedOnFlea, trustedSource, snapshotOffer, fleaQuote, fleaListingFee, listingOutcome, bestFleaListing, vendorParity, priorScans };
+  const api = { blockedOnFlea, fleaBuyLevel, trustedSource, snapshotOffer, fleaQuote, fleaListingFee, listingOutcome, bestFleaListing, vendorParity, priorScans };
   if (typeof module !== 'undefined') module.exports = api;
   else globalThis.AquaFleaMarket = api;
 })();

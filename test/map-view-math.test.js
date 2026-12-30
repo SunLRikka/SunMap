@@ -30,6 +30,17 @@ test('主地图标记按图层阻尼缩放，撤离文字保留分组倍率', as
   assert.equal(markerFontSize({ ...view, mini: true }, 'extract_pmc', 1), 12.5);
 });
 
+test('默认 13px 图标上限不吞掉主图的 Boss 名字，雷达和普通物资沿用原有尺寸', async () => {
+  const { markerFontSize } = await import('../renderer/common/map-view.js');
+  const view = { markerMinSize: 4, markerMaxSize: 13, markerLabelScale: 1 };
+  for (const key of ['boss', 'boss:reshala']) {
+    assert.equal(markerFontSize(view, key, .5), 9);
+    assert.equal(markerFontSize(view, key, 1, 2), 24);
+    assert.equal(markerFontSize({ ...view, mini: true }, key, 1), 7.8);
+  }
+  assert.equal(markerFontSize(view, 'loot:crate', 1), 7.8);
+});
+
 test('metersToScreen：所有地图都返回与 transform 一致的屏幕距离', async () => {
   const { makeProjection, metersToScreen } = await import('../renderer/common/map-view.js');
   for (const { detail } of dump.maps) {

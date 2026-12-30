@@ -201,8 +201,11 @@ export function radarIconSize(group, scale = 1) {
 export function markerFontSize(view, group, sf, groupScale = 1) {
   const scale = view.markerLabelScale || 1;
   if (!view.mini && (group.startsWith('extract_') || group === 'transit')) return 10 * sf * scale * groupScale;
-  // 默认图标上限 13px，普通物资的文字最多 7.8px，会被防重叠逻辑的 9px 门槛全部过滤。
-  if (PASS_GROUPS.includes(group)) return Math.max(9, 12 * sf * scale * groupScale);
+  // 默认图标上限 13px 会把文字限制在 7.8px，放大地图也过不了 9px 的避让门槛。
+  // Boss 与通行证文件使用独立字号，仍由网格避让重叠的名字。
+  if (PASS_GROUPS.includes(group) || (!view.mini && isBossGroup(group))) {
+    return Math.max(9, 12 * sf * scale * groupScale);
+  }
   const raw = (view.mini ? 10 : 12) * sf * scale;
   return Math.max(view.markerMinSize * 0.55, Math.min(view.markerMaxSize * 0.6, raw));
 }

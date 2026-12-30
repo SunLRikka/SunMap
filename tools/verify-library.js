@@ -163,6 +163,21 @@ const clickByText = (text) => `(function(){
       })()`));
     }
     if (w === '藏身处') {
+      await evaluate(ws, "window.api.openLibrary({tab:'hideout', hideoutModule:'scav-case'})");
+      const plan = await waitFor(() => evaluate(ws, `(() => {
+        const first = document.querySelector('#detail .level-block');
+        if (!first?.querySelector('[data-upgrade-plan]')) return false;
+        const moon = [...first.querySelectorAll('.upgrade-item')].find(n => n.textContent.includes('私酒'));
+        return first.querySelector('[data-act="open-unlock"]')?.textContent.includes('情报中心') &&
+          moon?.parentNode.textContent.includes('需战局中找到') &&
+          moon.parentNode.querySelector('[data-act=copy-name]')?.dataset.term.length >= 3;
+      })()`), 5000);
+      rep.check('Scav 宝箱按下一等级显示前置设施、带勾材料和复制入口', !!plan);
+      if (plan) {
+        await evaluate(ws, "document.querySelector('#detail [data-act=open-unlock]').click()");
+        rep.check('点击前置设施查看对应的建造清单', !!await waitFor(() => evaluate(ws,
+          "document.querySelector('#detail .detail-name')?.textContent.includes('情报中心')"), 5000));
+      }
       rep.check('圣诞树使用设施图标', !!await waitFor(() => evaluate(ws,
         'document.querySelector(".library-facilities [data-hideout=christmas-tree] img")?.naturalWidth === 44'), 5000));
     }

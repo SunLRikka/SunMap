@@ -36,6 +36,41 @@ const item = {id:'bolt', name:'螺栓', p:{regular:record}};
 const estimate = (rows, extra = {}) => estimateMarket({item, sales:ledgerSales(notes(rows), 'regular', now),
   mode:'regular', currency:'RUB', slot:timeSlot(now), now, ...extra});
 
+test('账本按到期筛选分币种汇总，切币种保留行情位置和成交表滚动，点成交可看到行情', () => {
+  const host = {
+    set innerHTML(html) {
+      this.html = html;
+      this.table = { scrollTo: (x, y) => { this.table.scrollLeft = x; this.table.scrollTop = y; } };
+      this.firstElementChild = { scrollTop: 0, querySelector: selector => ({
+        '.ledger-table': this.table,
+        '.ledger-insight': { scrollIntoView: opt => { this.show = opt; } },
+        '[data-ledger="currency"]': { focus: opt => { this.focus = opt; } },
+      })[selector] };
+    },
+  };
+  const at = Date.now() - 5000;
+  const near = {at, expiresAt: at + 3600000};
+  const rows = [sale('a', 500, near), sale('b', 20, {...near, currency:'EUR'}),
+    sale('c', 100, {at, expiresAt: at + 2*day})];
+  createLedger(async()=>null).draw(host, {mode:'regular', modeLabel:'PVP', enabled:true, query:'',
+    economy:{items:[item]}, itemById:()=>item, escapeHtml:s=>s, fmtTime:()=>'', notes:notes(rows),
+    blockedOnFlea:()=>false, fleaQuote:q=>q||{}});
+  const click = dataset => host.firstElementChild.onclick({ target: { closest: () => ({dataset}) } });
+  assert.match(host.html, /累计成交 · 3 笔 · 600 ₽ · 20 €/);
+  click({ledger:'soon'});
+  assert.match(host.html, /24 小时内到期 · 2 笔 · 500 ₽ · 20 €/);
+  host.firstElementChild.scrollTop = 380;
+  host.table.scrollTo(16, 200);
+  host.firstElementChild.onchange({target:{dataset:{ledger:'currency'}, value:'EUR'}});
+  assert.equal(host.firstElementChild.scrollTop, 380);
+  assert.deepEqual([host.table.scrollLeft, host.table.scrollTop], [16, 200]);
+  assert.deepEqual(host.focus, {preventScroll:true});
+  click({sale:'bolt',currency:'RUB'});
+  assert.deepEqual(host.show, {block:'nearest'});
+  click({ledger:'soon'});
+  assert.match(host.html, /累计成交 · 3 笔 · 600 ₽ · 20 €/);
+});
+
 test('同一笔成交只计一次，按数量换单价，异常记录和其他模式不进入本模式账本', () => {
   const rows = [sale('a', 300), sale('a', 300), sale('b', 1, {qty:0}), sale('c', -1),
     sale('d', 40, {at: now + day}), sale('e', 20, {currency:'bogus'}), sale('f', 42, {mode:'pve'})];

@@ -101,7 +101,12 @@ test('详情：跳蚤那一块也写「在卖（挂单数）」，且买不到�
   assert.match(render({p}),/在卖（挂单数）<\/span><strong>128</);
   const blocked = render({p,blocked:true});
   assert.match(blocked,/在卖（挂单数）<\/span><strong>—</);
-  assert.doesNotMatch(blocked,/报价数|128|50000/);
+  assert.doesNotMatch(blocked,/报价数|128|50000|市场扫描时间/);
+  const scan = new Date(Date.now() - 49 * 3600000).toISOString();
+  const thin = render({p:{pve:{last:1200, offers:2, scan, updated:new Date().toISOString()}}});
+  assert.match(thin, /当前最低价<b title="仅 2 个挂单[^"]*超过 48 小时[^"]*">1200</);
+  assert.equal(thin.match(/游戏内核对报价/g).length, 1);
+  assert.doesNotMatch(render({p:{pve:{last:1200, offers:0, scan}}}), /游戏内核对报价/);
 });
 
 test('挂单数分模式：PVP 和 PVE 是两套市场，数字不一样', () => {

@@ -1071,7 +1071,7 @@ function renderLegend() {
     textWrap.title = canHideText
       ? `在地图与雷达上显示 / 隐藏「${group.label}」的文字（关掉只留图标）`
       : (['g-label', 'g-room-label'].includes(group.id)
-        ? '这类标记本身就是文字：取消左边的勾选就能整类隐藏'
+        ? `「${group.label}」本身就是文字，取消左边的勾选即可整类隐藏`
         : '这一类在地图上只有图标 / 图形，没有文字');
     textBox.addEventListener('change', () => {
       const patch = {};
@@ -6269,18 +6269,26 @@ async function qsRenderStoryPreview(job, target) {
     section.dataset.change = !g.reason ? 'new' : /已有进度|没有需要补记/.test(g.reason) ? 'same' : 'skip';
     sections.push(section);
     add(section, 'strong', g.name);
+    const labels = { checked: '已勾选', unchecked: '未勾选', unknown: '状态不明' };
     if (g.rows && !g.targets) {
-      const labels = { checked: '已勾选', unchecked: '未勾选', unknown: '状态不明' };
       for (const { type, status, text, matches } of g.rows) {
         const target = matches.length === 1 ? `第 ${matches[0].number} 步`
-          : matches.length ? '候选 ' + matches.map(m => `第 ${m.number} 步「${m.title}」`).join('、') : '未匹配';
+          : matches.length ? '匹配多步 · ' + matches.map(m => `第 ${m.number} 步「${m.title}」`).join('、') : '当前路线未匹配';
         add(section, 'div', `${type === 'main' ? '主要目标' : '可选目标'} · ${labels[status]} · ${text || '文字未识别'}（${target}）`,
           status === 'unknown' || matches.length !== 1 && type === 'main' ? 'warn' : '');
       }
     } else {
-    g.main.forEach((text, i) => add(section, 'div',
-      `主要目标 · ${text}（${g.targets[i] ? `第 ${g.targets[i]} 步` : '未唯一匹配'}）`, g.targets[i] ? '' : 'warn'));
-    for (const text of g.optional) add(section, 'div', `可选目标 · ${text}`);
+      const prefix = g.rows ? '主要目标 · 未勾选' : '主要目标';
+      g.main.forEach((text, i) => {
+        const numbers = g.matchNumbers[i];
+        const target = g.targets[i] ? `第 ${g.targets[i]} 步`
+          : numbers.length ? `匹配多步 · 第 ${numbers.join('、')} 步` : '当前路线未匹配，未用于推断';
+        add(section, 'div', `${prefix} · ${text}（${target}）`, g.targets[i] ? '' : 'warn');
+      });
+      for (const text of g.optional) {
+        const statuses = new Set(g.rows?.filter(r => r.type === 'optional' && r.text === text).map(r => labels[r.status]));
+        add(section, 'div', ['可选目标', ...statuses, text].join(' · '));
+      }
     }
     if (g.reason) { add(section, 'div', g.reason, 'warn'); continue; }
     const details = add(section, 'details');

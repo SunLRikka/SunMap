@@ -3,7 +3,7 @@
 const { TRADER_IDS, hasKnownTaskUnlock, missingUnlocks } = require('../renderer/common/player-state');
 const { formatTraderLevel } = require('../renderer/common/trader-level');
 
-const { blockedOnFlea } = require('../renderer/common/flea-market');
+const { blockedOnFlea, fleaBuyLevel } = require('../renderer/common/flea-market');
 const positive = price => Number.isSafeInteger(price) && price > 0;
 
 function cashOffers(item, mode, fetchedAt, snapshot) {
@@ -39,7 +39,7 @@ function createBackpackPurchaseLookup({ mode, fetchedAt, snapshot, context, trad
     const fleaAllowed = !blockedOnFlea(item);
     if (fleaAllowed && positive(fleaPrice) && (record.offers == null || positive(record.offers))) {
       // 快照的 0 表示无额外物品限制，仍需达到跳蚤市场的基础等级。
-      const level = mode === 'pvps' ? null : item.minFlea === 0 ? 15 : positive(item.minFlea) ? item.minFlea : null;
+      const level = mode === 'pvps' ? null : fleaBuyLevel(item);
       const state = !level || !positive(playerStatus?.pmcLevel) ? 'unknown'
         : playerStatus.pmcLevel < level ? 'locked' : 'available';
       const reason = mode === 'pvps' ? '维和者全局任务后用欧元交易' : state === 'locked' ? `需 Lv${level}` : state === 'unknown' && level ? `Lv${level} 可购` : '';

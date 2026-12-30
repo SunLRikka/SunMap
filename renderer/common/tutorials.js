@@ -28,7 +28,7 @@ export const lessons = [
   ]],
   ['scan', '截图识别', 'camera', '边收集边识别，核对后再同步', [
     openScan,
-    step('选自动分类或单项', '混合页面选「自动分类」。单独选「任务」时，角色页只识别进行中，需补已完成或失败时选商人页，截全左侧列表。', '#qs-tab-auto', 'click', '#qs-tab-auto[aria-selected="true"]'),
+    step('选自动分类或单项', '混合页面选「自动分类」。单独选「任务」时，角色页截全「支线任务」列表，只识别进行中。补已完成或失败时选商人页，截全左侧列表。', '#qs-tab-auto', 'click', '#qs-tab-auto[aria-selected="true"]'),
     step('连续截图或导入', '点「开始收集」后逐页截图，或用「导入截图」多选文件。自动分类勾选「边收集边识别」后，每来一张就会在本机分析。', scan + '[data-action="import"]', 'click'),
     step('收齐后核对缩略图', '自动分类开启实时识别时，点「结束收集并核对」。关闭后点「开始识别」。检查跳过的图片与未识别的目标。', scan + '[data-action="scan"]'),
     review,
@@ -43,15 +43,15 @@ export const lessons = [
     step('进入剧情页', '在任务栏上方点「剧情」，先核对游戏模式。想让地点和物资出现在地图与「本图要带」，到「设置 → 常用 → 任务与剧情」开启「跟踪剧情当前阶段」。', '#story-open', 'click', '#story-dialog[open]'),
     step('选章节，核对分支', '日志可以补记关联任务已完成的剧情步骤。点开章节，核对当前分支和未完成目标，没有把握的步骤先留空。', '.story-card', 'click', '#story-detail:not(.hidden)'),
     step('识别剧情截图', '在游戏中让章节名和未完成目标同屏。在剧情页点「截图识别」，选「剧情进度」收集或导入。', '#story-scan', 'click', '#qs-tab-story[aria-selected="true"]'),
-    step('确认补记范围', '识别器可能推断已完成的前置步骤。先取消不确定的项目，再自行确认补记。', scan + '[data-action="apply"]', 'read'),
+    step('确认补记范围', '先看哪些主要目标未勾选。未匹配、匹配多步的提示请对照游戏核实，再逐项确认推断出的前置步骤。', scan + '[data-action="apply"]', 'read'),
   ]],
   ['price', '查价与库存', 'gear', '用 F3 查价，分清该卖和该留的物品', [
     step('打开设置', '点「设置」。在「战局与交易」可开关价格说明和个人交易账本，再回「常用」检查识物功能。', '#btn-settings', 'click', '#settings-dialog[open]'),
-    step('检查识物和快捷键', '开启「识物与资料库刷新」。在游戏里指向物品，等名称显示后按 F3（默认）。先看任务缺口，再比较跳蚤扣费后的收入和商人回收价。', '#set-ocr-enabled', 'change', '#set-ocr-enabled:checked'),
+    step('检查识物和快捷键', '开启「识物与资料库刷新」。在游戏里指向物品，等名称显示后按 F3（默认）。先看任务缺口，再比较跳蚤扣费后的收入和商人回收价。价格下有点线时，悬停核对挂单数和扫描时间提示。', '#set-ocr-enabled', 'change', '#set-ocr-enabled:checked'),
     step('回到地图', '关闭设置。课后在资料库搜「私酒」，展开价格说明。建 Scav 宝箱要带勾的 3 瓶，派遣可选 1 瓶（SPT 参考）。「成交与估价」里还能看任务和仪式圈用量。', '#settings-close'),
     openScan,
     step('切到仓库物品', '选择「仓库物品」，在游戏中打开仓库和容器，逐屏截全要保留的物品。也可手动导入。重复和漏拍都会影响数量。', '#qs-tab-stash', 'click', '#qs-tab-stash[aria-selected="true"]'),
-    step('核对库存', '确认总数和带√数量。确认库存会全量覆盖，未拍到的物品会被视为已消耗，漏拍时请补齐或取消。', scan + '[data-action="apply"]', 'read'),
+    step('核对库存', '确认总数和带√数量。确认库存会全量覆盖，未拍到的物品会被视为已消耗，漏拍时请补齐或取消。同步后点「资料库 → 藏身处」里的设施行，查看下一级缺口和补购估价。交箱子前先清空。', scan + '[data-action="apply"]', 'read'),
   ]],
 ];
 

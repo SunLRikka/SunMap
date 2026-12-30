@@ -40,8 +40,8 @@ export function createLedger(load) {
     const visible = soonOnly ? soon : rows;
     const totals = {};
     const items = new Map();
+    for (const s of visible) totals[s.currency] = (totals[s.currency] || 0) + s.amount;
     for (const s of rows) {
-      totals[s.currency] = (totals[s.currency] || 0) + s.amount;
       if (!items.has(s.itemId)) items.set(s.itemId, getItem(s.itemId));
     }
     if (selected && matches(getItem(selected))) items.set(selected, getItem(selected));
@@ -54,6 +54,7 @@ export function createLedger(load) {
     const unit = currency || rows.find(s => s.itemId === selected && s.season === 2)?.currency || (mode === 'pvps' ? 'EUR' : 'RUB');
     const currentSlot = slot ?? timeSlot(now);
     const total = Object.entries(totals).map(([c, n]) => price(n, c)).join(' · ');
+    const scope = soonOnly ? '24 小时内到期' : terms.length ? '搜索结果' : '累计成交';
     const empty = !enabled ? '设置中已关闭跳蚤账本，仍可查看行情和需求。'
       : !notes?.available || notes.mode !== mode ? '未能读取本模式的游戏日志。'
       : !sales.length ? '本模式暂未记录到成交。' : soonOnly ? '没有一天内到期的匹配记录。' : '没有匹配的成交。';
@@ -71,7 +72,7 @@ export function createLedger(load) {
         '</td><td class="ledger-' + s.status + '">' + due + '</td></tr>';
     }).join('');
     const ledger = '<section class="ledger-sales">' + heading +
-      '<p>' + (rows.length ? (terms.length ? '搜索结果' : '累计成交') + ' · ' + rows.length + ' 笔 · ' + total : '') + '</p>' +
+      '<p>' + (visible.length ? scope + ' · ' + visible.length + ' 笔 · ' + total : '') + '</p>' +
       (enabled && notes?.partial ? '<p class="ledger-soon">部分日志未能读取，成交记录可能不全。</p>' : '') +
       '<div class="ledger-row"><span class="muted">未扣手续费，收款状态请在游戏内确认。</span>' +
       '<button data-ledger="soon" aria-pressed="' + soonOnly + '" class="' + (soon.length ? 'ledger-soon' : '') +
@@ -97,18 +98,34 @@ export function createLedger(load) {
         reason.innerHTML = priceReasonHtml(info, escapeHtml);
       }).catch(() => {});
     }
-    const repaint = () => draw(host, context);
+    // 单栏时行情在成交表下方。换币种、时段或物品后保留两层滚动位置，翻页和筛选才回到表首。
+    function repaint(el) {
+      const table = root.querySelector('.ledger-table');
+      const top = root.scrollTop, rowTop = table?.scrollTop, left = table?.scrollLeft;
+      draw(host, context);
+      const next = host.firstElementChild;
+      next.scrollTop = top;
+      if (table) next.querySelector('.ledger-table')?.scrollTo(left, rowTop);
+      if (el.dataset.sale) next.querySelector('.ledger-insight')?.scrollIntoView({ block: 'nearest' });
+      else next.querySelector('[data-ledger="' + el.dataset.ledger + '"]')?.focus({ preventScroll: true });
+    }
     root.onchange = e => {
       const el = e.target;
       if (el.dataset.ledger === 'item') { selected = el.value; currency = undefined; }
-      if (el.dataset.ledger === 'currency') currency = el.value;
-      if (el.dataset.ledger === 'slot') slot = Number(el.value);
-      repaint();
+      else if (el.dataset.ledger === 'currency') currency = el.value;
+      else if (el.dataset.ledger === 'slot') slot = Number(el.value);
+      else return;
+      repaint(el);
     };
     root.onclick = e => {
       const el = e.target.closest('button');
       if (!el || (!el.dataset.ledger && !el.dataset.sale)) return;
-      if (el.dataset.sale) { selected = el.dataset.sale; currency = el.dataset.currency; }
+      if (el.dataset.sale) {
+        selected = el.dataset.sale;
+        currency = el.dataset.currency;
+        repaint(el);
+        return;
+      }
       switch (el.dataset.ledger) {
         case 'refresh':
           request(mode, true);
@@ -118,7 +135,7 @@ export function createLedger(load) {
         case 'prev': page--; break;
         case 'next': page++; break;
       }
-      repaint();
+      draw(host, context);
     };
   }
   return { read, reset, draw };

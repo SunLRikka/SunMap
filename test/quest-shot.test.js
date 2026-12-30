@@ -20,7 +20,7 @@ const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
 const {
-  buildQuestIndex, matchQuestLines, matchLine, similarity, splitTrailingNum, leftHalfBox,
+  buildQuestIndex, matchQuestLines, matchLine, similarity, splitTrailingNum, leftHalfBox, questListBox,
 } = require('../src/quest-shot.js');
 
 const dump = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'quests-dump.json'), 'utf8'));
@@ -178,4 +178,15 @@ test('含自动分类的六个截图分页均可无监听目录导入，停止�
     picks = sources;
     assert.deepEqual(sources.map(file => fs.readFileSync(file, 'utf8')), ['a', 'b']);
   }
+});
+
+test('角色支线任务首尾两行均在名称框内，不扫表头、头像和地点列', () => {
+  for (const scale of [1, .75, .5]) {
+    const { x, y, w, h } = questListBox(2560 * scale, 1440 * scale);
+    assert.ok(x > 192 * scale && x <= 360 * scale && x + w >= 1000 * scale && x + w < 1030 * scale);
+    assert.ok(y > 176 * scale && y <= 230 * scale);
+    assert.ok(y + h >= 1368 * scale && y + h < 1400 * scale);
+  }
+  const wide = questListBox(3440, 1440);
+  assert.ok(wide.x <= 360 && wide.x + wide.w <= 3440);
 });

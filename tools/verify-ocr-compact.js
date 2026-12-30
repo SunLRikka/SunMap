@@ -28,7 +28,7 @@ async function inspect(html, boot) {
       doc.documentElement.scrollWidth <= 360 && height <= 600;
     const sample = {
       name: '零件', text: '原文', itemId: 'sample', mode: 'pve',
-      match: { avg24: 12345, flea: 13000, offers: 3, sell: [{ name: '商人', p: 8000 }], buy: [{ name: '商人', p: 15500 }] },
+      match: { avg24: 12345, flea: 13000, offers: 3, quoteCaution: '仅 3 个挂单，最低价易波动。', sell: [{ name: '商人', p: 8000 }], buy: [{ name: '商人', p: 15500 }] },
       needs: { flea: { locked: true, buy: 20 }, inventory: { total: 1, totalRequired: 3, remaining: 2 },
         rows: [{ kind: 'task', text: '任务甲', questId: 'a' }, { kind: 'hideout', text: '工作台', moduleId: 'b' }] },
       conversionHint: { kind: 'craft', ownerName: '工作台', level: 1, inputCount: 1,
@@ -47,6 +47,8 @@ async function inspect(html, boot) {
         el('#price-reason').textContent === summary && !el('#price-reason').children.length && compact > before && fits(),
     };
     el('#price-details').click();
+    checks['稀疏报价的提示附在跳蚤价上'] = el('.flea .v').title === sample.match.quoteCaution &&
+      doc.defaultView.getComputedStyle(el('.flea .v')).textDecorationStyle === 'dotted';
     checks['展开后恢复价格、库存、转换和需求，窗口随之增高'] = height > compact && fits() &&
       ['.flea', '.buy', '.ch', '[data-jump]', '#inventory-controls', '#conversion-hint'].every(visible);
     el('[data-jump="1"]').click();

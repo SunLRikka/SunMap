@@ -48,3 +48,16 @@ test('字号只在外观区，资料库排版按根字号缩放', () => {
   assert.match(css, /:root\s*{\s*font-size: var\(--library-font-size/);
   assert.doesNotMatch(css, /font-size:\s*\d+px/);
 });
+
+test('设施和详情挤占高度时列表仍能滚动，账本分栏和金额格随资料库字号调整', () => {
+  const css = fs.readFileSync('renderer/library.css', 'utf8');
+  assert.match(css, /\.library-facilities \.facility-tile button\s*\{[^}]*flex: 1 0 auto/);
+  assert.match(css, /\.tab\s*\{[^}]*font-size:\s*min\(1rem, 2\.5vw\)/);
+  assert.match(css, /\.library-title-strip\s*\{[^}]*font-size:\s*min\(1rem, 16px\)/);
+  assert.match(css, /\.lib-detail\s*\{[^}]*max-height:\s*clamp\(45%, 11rem, 72%\)/);
+  assert.match(css, /\.lib-list\s*\{[^}]*min-height:\s*0/);
+  assert.match(css, /\.list-host\s*\{[^}]*overflow:\s*auto[^}]*container-type:\s*inline-size/);
+  assert.match(css, /\.list-summary \+ \.table-wrap\s*\{[^}]*min-height:[^}]*rem/);
+  assert.match(css, /@container\s*\(width [^{}]*rem[^{}]*\{\s*\.ledger\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/);
+  assert.match(css, /\.ledger-slots\s*\{[^}]*grid-template-columns:[^}]*rem/);
+});

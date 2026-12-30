@@ -203,6 +203,39 @@ test('仅拍到未勾选主要目标时按 Wiki 顺序补前置，不越过当�
   assert.equal(buildStoryShotPlan([shot], context()).groups[0].candidates.length, 0);
 });
 
+test('核对页区分未勾选、未匹配和同名步骤，实验室路线只按第 23 步推断前置', async () => {
+  const { buildStoryShotPlan } = await logic;
+  const code = require('node:fs').readFileSync('renderer/map.js', 'utf8');
+  const createElement = tag => ({
+    tag, dataset: {}, children: [], addEventListener() {},
+    appendChild(child) { this.children.push(child); },
+  });
+  const questShot = {};
+  const render = require('node:vm').runInNewContext('(' + code.match(/async function qsRenderStoryPreview\(job, target\) \{[\s\S]*?\n\}/)[0] + ')', {
+    questShot, buildStoryShotPlan, loadStorylines: async () => ({ storylines }), storyVisibleSteps: s => s.steps,
+    story: { progressMode: 'pve', checked: new Set(), choices: {} }, document: { createElement },
+    $: () => ({ replaceChildren() {} }), qsUpdateActions() {}, groupScanRows() {},
+  });
+  async function preview(shot) {
+    const target = createElement('div');
+    await render({ mode: 'pve', result: { gameMode: 'pve', shots: [shot] } }, target);
+    return target.children[0].children[0].children.filter(el => el.tag === 'div').map(el => el.textContent);
+  }
+  const shot = evidence(['确认前往实验室的路线', goal(23)], [
+    '找到从工厂进入设施的通道', '在塔科夫街区找到进入秘密设施的入口', '获得相应的钥匙卡或密码以进入设施',
+  ]);
+  shot.rows = ['main', 'optional'].flatMap(type => shot[type].map(text => ({ type, text, status: 'unchecked' })));
+  const rows = await preview(shot);
+  assert.match(rows[0], /主要目标 · 未勾选 · 确认前往实验室的路线（当前路线未匹配，未用于推断）/);
+  assert.ok(rows[1].includes(`未勾选 · ${goal(23)}（第 23 步）`));
+  assert.deepEqual(rows.slice(2), shot.optional.map(text => '可选目标 · 未勾选 · ' + text));
+  assert.deepEqual([...questShot.storyPreview.selected], journey.steps.slice(0, 22).map(s => key(s.index)));
+  const [duplicate] = await preview(evidence([goal(7)]));
+  assert.match(duplicate, /匹配多步 · 第 7、13 步/);
+  assert.doesNotMatch(duplicate, /未勾选/);
+  assert.equal(questShot.storyPreview.selected.size, 0);
+});
+
 test('切换剧情重置滚动，同章更新保留阅读位置', () => {
   const code = require('node:fs').readFileSync('renderer/map.js', 'utf8');
   const story = { current: 'one', data: { storylines: [{ id: 'one' }, { id: 'two' }] } };
