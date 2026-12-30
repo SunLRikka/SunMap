@@ -138,11 +138,38 @@ test('行情列表跟随查询、排序、页码、模式、筛选、钥匙地�
   check('items', () => state.data.economy = {});
   check('keys', () => state.keyMaps = {});
   check('craft', () => state.data.market = {});
-  check('craft', () => state.onlyFleaMaterials = true);
+  check('craft', () => state.recipeAccess = 'ready');
+  check('barter', () => state.recipeAccess = 'reachable');
+  check('craft', () => state.data.cashUnlocks = {});
+  check('barter', () => state.playerContexts.set('regular', { recipeStock:{ part:{ total:2 } } }));
   check('barter', () => state.playerContexts.set('regular', {}));
   check('resale', () => state.onlyUnlocked = true);
   check('resale', () => state.data.cashUnlocks = {});
   check('items', invalidatePriceDumps);
+});
+
+test('仓库变更刷新当前配方页，切换模式和切回原页均不能复用旧库存', () => {
+  const { ctx, state, draw, restoreList } = setup();
+  const rendered = [];
+  ctx.render = () => rendered.push(state.tab);
+  const invalidate = vm.runInNewContext(
+    section('let mountedPlayerEditor =', 'let filtersForMode') +
+    section('function invalidateCollection(', 'function renderKeepCollectionScroll(') +
+    'invalidateCollection', ctx);
+  for (const [mode,tab] of [['pve','craft'], ['regular','barter']]) {
+    state.tab = tab;
+    state.mode = mode;
+    state.playerContexts.set(mode,{ recipeStock:{ part:{total:2} } });
+    draw(tab);
+    assert.equal(restoreList(tab),true);
+    invalidate();
+    assert.equal(state.collectionDirty,true);
+    assert.equal(state.playerContexts.size,0);
+    assert.equal(restoreList(tab),false);
+    state.playerContexts.set(mode,{ recipeStock:{ part:{total:0} } });
+    assert.equal(restoreList(tab),false);
+  }
+  assert.deepEqual(rendered,['craft','barter']);
 });
 
 test('重读行情时旧请求迟到或报错，不能覆盖新结果、清掉新请求或触发重复读取', async () => {

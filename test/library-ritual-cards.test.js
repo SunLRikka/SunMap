@@ -22,16 +22,53 @@ class Element {
   insertCell() { return this.add(); }
 }
 
-test('仪式圈同种物品占满五格时横排，逐格保留单价、复制、详情与临时排除', async t => {
-  let copied, opened;
+async function ritualFixture(t, writeText) {
   for (const [key, value] of Object.entries({ document: { createElement: () => new Element() },
     Option: Element, AquaRitualPlan: require('../renderer/common/ritual-plan'),
-    navigator: { clipboard: { writeText: async name => { copied = name; } } } })) {
+    navigator: { clipboard: { writeText } } })) {
     const prev = Object.getOwnPropertyDescriptor(globalThis, key);
     Object.defineProperty(globalThis, key, { value, configurable: true });
     t.after(() => prev ? Object.defineProperty(globalThis, key, prev) : delete globalThis[key]);
   }
   const { createRitualUI } = await import('../renderer/common/ritual-ui.js');
+  return createRitualUI;
+}
+
+test('仪式圈按模式保存阈值和总件数，零阈值有效，切档不带入临时方案', async t => {
+  const createRitualUI = await ritualFixture(t);
+  const { createLibraryFilterStore } = require('../renderer/common/library-filters');
+  const patches = [];
+  const forMode = createLibraryFilterStore({pvps:{ritualThreshold:350001, ritualLimit:2}},
+    async patch => patches.push(patch.libraryFilters));
+  let mode = 'regular';
+  const host = new Element();
+  const render = () => ui.draw({ items:[], mode, modeLabel:mode, ...forMode(mode),
+    matches:()=>true, iconUrl:()=>'' });
+  const ui = createRitualUI({}, host, render);
+  ui.observe({ritualPresets:[{id:'demo', name:'临时查看', threshold:120000, limit:1,
+    items:[{itemId:'example', count:1}]}]});
+  const head = () => host.lastElementChild.children[0].children;
+  const range = () => head().find(el => el.type === 'range');
+  const radio = count => head().find(el => el.className === 'ritual-limit').children[count].children[0];
+  render();
+  range().value = 0;
+  range().events.change();
+  radio(3).events.change();
+  const preset = host.lastElementChild.lastElementChild.children.find(el => el.className === 'ritual-preset-row');
+  preset.children[0].events.click();
+  assert.equal(range().value, 120000);
+  mode = 'pvps'; render();
+  assert.equal(range().value, 350001);
+  assert.equal(radio(2).checked, true);
+  mode = 'regular'; render();
+  assert.equal(range().value, 0);
+  assert.equal(radio(3).checked, true);
+  assert.deepEqual(patches, [{regular:{ritualThreshold:0}}, {regular:{ritualLimit:3}}]);
+});
+
+test('仪式圈同种物品占满五格时横排，逐格保留单价、复制、详情与临时排除', async t => {
+  let copied, opened;
+  const createRitualUI = await ritualFixture(t, async name => { copied = name; });
   const host = new Element();
   const items = [{ id: 'item', name: '配件 默认', minFlea: 0, icon: 'small', grid: 'large',
     p: { regular: { base: 80000, avg: 10000, offers: 5 } } }];

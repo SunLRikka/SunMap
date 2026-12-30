@@ -8,6 +8,7 @@ const { createPriceInsights } = require('../src/price-insight');
 const { bestFleaListing, listingOutcome, fleaListingFee, vendorParity, priorScans } = require('../renderer/common/flea-market');
 
 const data = {
+  supply:require('../data/market-supply.json'),
   economy:require('../data/economy-dump.json'), market:require('../data/market-dump.json'),
   requirements: require('../src/market-task-needs').marketTaskNeeds(require('../data/requirements-dump.json')), baseline:require('../data/market-baseline.json'),
 };
@@ -190,6 +191,7 @@ test('同类估值结合过去七天真实扫描，同单优先，过期、重�
 test('缺配方不能推定某种兑换消失，缺少历史快照时仍能说明现有用途', () => {
   const missing = buildPriceModel({...data, market:{...data.market,barters:[]}},mode);
   assert.equal(missing.comparable,false);
+  assert.ok([...missing.rows.values()].filter(row => row.features).every(row => row.growth === 0));
   assert.ok(!missing.rows.get(moon.id).actions.some(v=>v.change));
   const empty = buildPriceModel({...data,baseline:null},mode);
   assert.doesNotMatch(describePrice(empty,moon.id).summary,/→/);

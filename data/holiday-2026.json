@@ -1,5 +1,10 @@
 {
   "source": "游戏 1.4 PVE 商人任务与藏身处画面、任务接取通知（2026-12-27），物品 ID 来自 tarkov.dev",
+  "taskSources": [
+    "https://json.tarkov.dev/pvp-season/tasks",
+    "https://json.tarkov.dev/pvp-season/tasks_zh"
+  ],
+  "note": "任务链和赛季档数量按英文 Wiki 2026 年版核对，页面修订号见各任务。任务源中的赛季档晚餐数量与常驻相同，振奋精神缺前置。",
   "dinner": {
     "id": "6b23950e626dbe7e720e00a7",
     "name": "圣诞晚餐",
@@ -8,35 +13,140 @@
       {
         "item": "635a758bfefc88a93f021b8a",
         "name": "咸狗牛肉肠",
-        "count": 5
+        "count": 5,
+        "seasonCount": 2
       },
       {
         "item": "57347d692459774491567cf1",
         "name": "豌豆罐头",
-        "count": 5
+        "count": 5,
+        "seasonCount": 2
       },
       {
         "item": "5bc9b156d4351e00367fbce9",
         "name": "DevilDog蛋黄酱",
-        "count": 5
+        "count": 5,
+        "seasonCount": 1
       },
       {
         "item": "5d40407c86f774318526545a",
         "name": "Tarkovskaya瓶装伏特加",
-        "count": 1
+        "count": 1,
+        "seasonCount": 1
       },
       {
         "item": "5d403f9186f7743cac3f229b",
         "name": "Dan Jackiel瓶装威士忌",
-        "count": 1
+        "count": 1,
+        "seasonCount": 1
       },
       {
         "item": "67586af7036d7f3da60c3612",
         "name": "一罐酸黄瓜",
-        "count": 3
+        "count": 3,
+        "seasonCount": 1
       }
-    ]
+    ],
+    "nameEn": "Christmas Dinner",
+    "wiki": "https://escapefromtarkov.fandom.com/wiki/Christmas_Dinner_(2026)",
+    "revision": 373850
   },
+  "followups": [
+    {
+      "id": "6b23954a94fc85aa490af7d4",
+      "name": "振奋精神",
+      "trader": "54cb50c76803fa8b248b4571",
+      "nameEn": "Cheer Up",
+      "tip": "建树需要 1 级发电机和战局中找到的红、银、紫圣诞球各 1 个。常驻档和 PvE 完成任务后可在树下制作 SJ6。",
+      "wiki": "https://escapefromtarkov.fandom.com/wiki/Cheer_Up_(2026)",
+      "revision": 374197,
+      "requires": [
+        "6b23950e626dbe7e720e00a7"
+      ],
+      "objectives": [
+        {
+          "id": "6b23954a94fc85aa490af7d6",
+          "type": "hideoutStation",
+          "text": "在藏身处建成 1 级圣诞树",
+          "count": 1,
+          "maps": [],
+          "station": "5df8a81f8f77747fcf5f5702",
+          "stationLevel": 1
+        }
+      ]
+    },
+    {
+      "id": "6b2396a07833ef20140f9f64",
+      "name": "奢靡假期",
+      "trader": "58330581ace78e27b8b10cee",
+      "nameEn": "Holiday Beyond the Means",
+      "tip": "完成后可在圣诞树制作 FAMAS G2。",
+      "wiki": "https://escapefromtarkov.fandom.com/wiki/Holiday_Beyond_the_Means_(2026)",
+      "revision": 373914,
+      "requires": [
+        "6b23954a94fc85aa490af7d4"
+      ],
+      "objectives": [
+        {
+          "id": "6b2396a07833ef20140f9f66",
+          "type": "shoot",
+          "text": "戴上假白胡子，搭配圣诞老人帽或森林爷爷帽，消灭 PMC",
+          "count": 10,
+          "maps": []
+        }
+      ]
+    },
+    {
+      "id": "6b239795eceaeca68203fa4d",
+      "name": "非法伐木",
+      "trader": "5c0647fdd443bc2504c2d371",
+      "nameEn": "Illegal Logging",
+      "tip": "完成后可在圣诞树制作 HK G3 SEF。",
+      "wiki": "https://escapefromtarkov.fandom.com/wiki/Illegal_Logging_(2026)",
+      "revision": 373897,
+      "requires": [
+        "6b2396a07833ef20140f9f64"
+      ],
+      "objectives": [
+        {
+          "id": "6b239795eceaeca68203fa4f",
+          "type": "shoot",
+          "text": "游戏时间 22:00 至次日 10:00，在森林的林区消灭 Scav",
+          "count": 5,
+          "maps": [
+            "5704e3c2d2720bac5b8b4567"
+          ]
+        },
+        {
+          "id": "6b239795eceaeca68203fa51",
+          "type": "shoot",
+          "text": "游戏时间 22:00 至次日 10:00，在海岸线的林区消灭 Scav",
+          "count": 5,
+          "maps": [
+            "5704e554d2720bac5b8b456e"
+          ]
+        },
+        {
+          "id": "6b239795eceaeca68203fa53",
+          "type": "shoot",
+          "text": "游戏时间 22:00 至次日 10:00，在灯塔的林区消灭 Scav",
+          "count": 5,
+          "maps": [
+            "5704e4dad2720bb55b8b4567"
+          ]
+        },
+        {
+          "id": "6b239795eceaeca68203fa55",
+          "type": "shoot",
+          "text": "游戏时间 22:00 至次日 10:00，在海关的林区消灭 Scav",
+          "count": 5,
+          "maps": [
+            "56f40101d2720b2a4d8b45d6"
+          ]
+        }
+      ]
+    }
+  ],
   "balls": [
     {
       "item": "5df8a6a186f77412640e2e80",

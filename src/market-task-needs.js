@@ -25,7 +25,7 @@ function marketTaskNeeds(dump) {
     if (!source) continue;
     modes[mode] = Object.fromEntries(Object.entries(source).map(([id, rows]) => [id, rows.slice()]));
   }
-  addHolidayNeeds({ modes });
+  addHolidayNeeds({ modes }, { seasonFallback: false });
   for (const entry of supplement) {
     const { item, questId, name, traderName, count, foundInRaid, placement } = entry;
     for (const mode of entry.modes) {

@@ -100,7 +100,7 @@ if (files.length) {
   for (const entry of ['src/price-model-worker.js', 'src/price-model.js', 'src/hideout-names.js',
     'src/stable-price.js', 'src/season-price.js', 'src/task-materials.js', 'src/price-brief.js', 'src/painkillers.json', 'renderer/common/trader-payout.js',
     'src/price-report.js', 'src/price-constraints.js', 'src/price-evidence.js', 'src/price-ritual.js',
-    'renderer/common/display-names.js', 'renderer/common/flea-market.js',
+    'renderer/common/display-names.js', 'renderer/common/flea-market.js', 'renderer/common/christmas-rules.js',
     'renderer/common/market-demand.js', 'renderer/common/ritual-plan.js', 'renderer/common/ritual-exclusions.js']) {
     ok(fs.existsSync(path.join(unpackedDir, entry)), '估价线程可加载 ' + entry);
   }

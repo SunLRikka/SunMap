@@ -54,6 +54,20 @@ function fixture(settings = {}) {
   return { ...api, screen, snapshots, settings };
 }
 
+test('资料库复用窗口重载时只补发最后一次跳转，再次载入不重放旧目标', () => {
+  const { openLibrary } = fixture();
+  const win = openLibrary({ tab: 'items', q: '盐水溶液' });
+  win.webContents.emit('did-finish-load');
+  assert.deepEqual(win.jump, ['library:goto', '盐水溶液']);
+  win.webContents.isLoading = () => true;
+  for (const q of ['目标一', '目标二']) openLibrary({ tab: 'items', q });
+  win.webContents.emit('did-finish-load');
+  assert.deepEqual(win.jump, ['library:goto', '目标二']);
+  win.jump = null;
+  win.webContents.emit('did-finish-load');
+  assert.equal(win.jump, null);
+});
+
 test('仓库首次最大化，移动后立即关闭也保存，页签和外部跳转共用仓库而不覆盖资料库或主地图', () => {
   const f = fixture({ mainLayout: { displayId: 5 } });
   const library = f.openLibrary({ tab: 'items' });

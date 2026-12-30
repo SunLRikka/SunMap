@@ -2,6 +2,41 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 
+test('资料库五组导航使用唯一页签，角色状态、技能、特质相邻，切页同步高亮和无障碍标记', () => {
+  const source = fs.readFileSync('renderer/library.js', 'utf8');
+  const state = { tab: 'items' };
+  const nav = {
+    dataset: {}, addEventListener(type, fn) { this[type] = fn; },
+    set innerHTML(html) {
+      this.html = html;
+      this.buttons = [...html.matchAll(/data-tab="([^"]+)"/g)].map(([, id]) => {
+        const button = { 'data-tab': id, getAttribute: key => button[key],
+          setAttribute(key, value) { this[key] = value; }, removeAttribute(key) { delete this[key]; },
+          classList: { toggle(key, active) { button[key] = active; } } };
+        return button;
+      });
+    },
+    querySelectorAll() { return this.buttons; },
+  };
+  const paint = require('node:vm').runInNewContext(
+    source.slice(source.indexOf('const TABS ='), source.indexOf('const DUMPS =')) +
+    source.slice(source.indexOf('function paintTabs()'), source.indexOf('function paintMode()')) + 'paintTabs',
+    { state, $: () => nav, escapeHtml: String, switchTab: id => { state.tab = id; } });
+  paint();
+  const groups = [...nav.html.matchAll(/role="group" aria-labelledby="([^"]+)"><span [^>]*id="\1">([^<]+)<\/span>(.*?)<\/div><\/div>/g)];
+  assert.deepEqual(groups.map(g => g[2]), ['物品装备', '基地', '制作交易', '角色', '地图资料']);
+  const character = groups.find(g => g[2] === '角色');
+  assert.deepEqual([...character[3].matchAll(/data-tab="([^"]+)"/g)].map(m => m[1]), ['player-status', 'skills', 'traits']);
+  assert.equal(nav.buttons.length, 17);
+  assert.equal(new Set(nav.buttons.map(b => b['data-tab'])).size, 17);
+  for (const button of nav.buttons) {
+    nav.click({ target: { closest: () => button }, detail: 0 });
+    paint();
+    assert.deepEqual(nav.buttons.filter(b => b.active), [button]);
+    assert.deepEqual(nav.buttons.filter(b => b['aria-current'] === 'page'), [button]);
+  }
+});
+
 test('深浅预览与资料库共享完整配色，价格颜色不自引用', () => {
   const css = fs.readFileSync('renderer/common/library-appearance.css', 'utf8');
   const colors = theme => [...css.split('[data-library-theme="' + theme + '"]')[1].split('}')[0]

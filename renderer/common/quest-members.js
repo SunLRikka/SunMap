@@ -1,3 +1,5 @@
+import { peerLabel } from './room.js';
+
 function eligiblePeers(room) {
   return (room?.peers || []).filter(p => p.id !== room.self?.id && p.sharing?.tasks !== false);
 }
@@ -35,6 +37,22 @@ export function sharingPeers(room) {
   return eligiblePeers(room).filter(p => Array.isArray(room.quests?.[p.id]) && room.quests[p.id].length);
 }
 
+// 只供任务筛选和选图统计使用。携带、顺路和快捷完成仍然从在线房间取成员。
+export function offlineQuestMembers(room, mode) {
+  const live = new Set([room?.self?.id, ...(room?.peers || []).map(p => p.id)]);
+  const saved = (room?.offlineQuests || []).filter(p => p.mode === mode && !live.has(p.id) && p.quests?.length);
+  return saved.map(p => {
+    const at = new Date(p.at);
+    const pad = n => String(n).padStart(2, '0');
+    const sync = at.getFullYear() + '-' + pad(at.getMonth()+1) + '-' + pad(at.getDate()) +
+      ' ' + pad(at.getHours()) + ':' + pad(at.getMinutes());
+    const nick = peerLabel(p, saved);
+    return { id: 'peer:' + p.id, peerId: p.id, nick, name: nick + '（离线）', sync,
+      saved: { id: p.id, scope: p.scope, at: p.at, mode },
+      options: { checked: new Set(p.quests), hiddenObjectives: new Set(p.hidden) } };
+  });
+}
+
 export function selectedMembers(members, ids) {
   if (!ids) return members;
   const selected = members.filter(m => ids.has(m.id));
@@ -61,7 +79,7 @@ export function nextSelection(ids, members, id, checked, peersOnly) {
   return next.size ? next : new Set(['self']);
 }
 
-export function bindMemberPickers(doc, onChange) {
+export function bindMemberPickers(doc, onChange, forget) {
   const tracking = { ids: null };
   const entries = [
     ['pickCarry', 'qcarry-member', '本图要带', '全队'],
@@ -70,7 +88,7 @@ export function bindMemberPickers(doc, onChange) {
   ];
   return Object.fromEntries(entries.map(([key, id, label, all]) => {
     const peersOnly = key === 'pickPeers';
-    const pick = memberPicker(doc.getElementById(id), label, all, () => onChange(peersOnly), key === 'pickRoute', tracking, peersOnly);
+    const pick = memberPicker(doc.getElementById(id), label, all, () => onChange(peersOnly), key === 'pickRoute', tracking, peersOnly, forget);
     return [key, pick];
   }));
 }
@@ -97,7 +115,7 @@ export function routeOwners(members, taskId, objectiveId) {
 }
 
 // 三处入口共享同一组稳定 ID。null 包括以后加入的队友，暂时离线时保留手选 ID。
-export function memberPicker(button, label, all, onChange, mine = false, tracking = { ids: mine ? new Set(['self']) : null }, peersOnly = false) {
+export function memberPicker(button, label, all, onChange, mine = false, tracking = { ids: mine ? new Set(['self']) : null }, peersOnly = false, forget) {
   const showCount = button.dataset?.showCount === 'true';
   let signature;
   const menu = document.createElement('div');
@@ -120,13 +138,14 @@ export function memberPicker(button, label, all, onChange, mine = false, trackin
   });
   function update(members) {
     const ids = tracking.ids;
-    const next = JSON.stringify([ids && [...ids], members.map(m => [m.id, m.name, m.badge])]);
+    const next = JSON.stringify([ids && [...ids], members.map(m => [m.id, m.name, m.badge, m.saved])]);
     const chosen = selectedMembers(members, ids);
     button.hidden = !members.some(m => m.id !== 'self');
     if (signature !== next) {
       signature = next;
       if (button.hidden && menu.matches(':popover-open')) menu.hidePopover();
       menu.replaceChildren();
+      let rowIndex = 0;
       function row(name, checked, id, badge) {
         const line = document.createElement('label');
         const input = document.createElement('input');
@@ -139,18 +158,31 @@ export function memberPicker(button, label, all, onChange, mine = false, trackin
           menu.querySelectorAll('input')[index]?.focus();
           onChange();
         });
-        const index = menu.childElementCount;
+        const index = rowIndex++;
         if (badge) line.dataset.member = badge;
         line.append(input, name);
         menu.append(line);
       }
-      row(all, !ids || (peersOnly && chosen.length === members.length && !ids.has('self')), null);
-      for (const m of members) row(m.name, chosen.includes(m), m.id, m.badge);
+      row(all, !ids || (peersOnly && chosen.length === members.length), null);
+      for (const m of members) {
+        row(m.name, chosen.includes(m), m.id, m.badge);
+        if (!peersOnly || !m.saved) continue;
+        const info = document.createElement('div');
+        info.className = 'quest-peer-saved';
+        const clear = document.createElement('button');
+        clear.type = 'button';
+        clear.textContent = '清除';
+        clear.title = '清除' + m.name + '在当前房间和模式下的任务记录';
+        clear.addEventListener('click', () => forget(m.saved));
+        info.append('同步于 ' + m.sync, clear);
+        menu.append(info);
+      }
       if (showCount) {
-        button.textContent = chosen.length + ' ▾';
+        const offline = chosen.filter(m => m.saved).length;
+        button.textContent = chosen.length + (offline ? ' · 离线 ' + offline : '') + ' ▾';
         button.setAttribute('aria-label', '已选 ' + chosen.length + ' 名队友，查看或修改');
       } else button.textContent = (mine ? '跟踪 · ' : '') + (!ids && members.length > 1 ? all : chosen.length === 1 ? chosen[0].name : '已选 ' + chosen.length + ' 人') + ' ▾';
-      button.title = label + ' · ' + chosen.map(m => (m.badge || '') + m.name).join('、');
+      button.title = label + ' · ' + chosen.map(m => (m.badge || '') + m.name + (m.sync ? ' 同步于 ' + m.sync : '')).join('、');
     }
     return chosen;
   }

@@ -278,6 +278,7 @@ contextBridge.exposeInMainWorld('api', {
   roomTest: (cfg) => ipcRenderer.invoke('room:test', cfg),
   roomQuestPlan: plan => ipcRenderer.invoke('room:quest-plan', plan),
   roomStatus: () => ipcRenderer.invoke('room:status'),
+  forgetRoomQuests: request => ipcRenderer.invoke('room:forget-quests', request),
   roomReconnect: () => ipcRenderer.invoke('room:reconnect'),
   roomLeave: () => ipcRenderer.invoke('room:leave'),
   roomAnno: (msg) => ipcRenderer.invoke('room:anno', msg),

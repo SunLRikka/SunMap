@@ -54,13 +54,21 @@ export function createRitualUI(api, host, render) {
     } catch (error) { notice = `保存失败：${error.message || error}`; }
     finally { saving = false; render(); }
   }
-  function updateThreshold(value) {
-    threshold = normalizeThreshold(value);
-    activePresetId = null;
-    render();
-  }
-  function draw({ items, mode, modeLabel, matches, iconUrl, openItem }) {
-    shownMode = mode;
+  function draw({ items, mode, modeLabel, matches, iconUrl, openItem, filters = {}, saveFilters }) {
+    if (shownMode !== mode) {
+      shownMode = mode;
+      threshold = filters.ritualThreshold ?? 400000;
+      limit = filters.ritualLimit ?? MAX_ITEMS;
+      activePresetId = null;
+      excluded.clear();
+    }
+    // 载入保存方案只供本次查看，手动改动条件时才写入当前模式。
+    function updateThreshold(value) {
+      threshold = normalizeThreshold(value);
+      saveFilters?.({ ritualThreshold: threshold });
+      activePresetId = null;
+      render();
+    }
     const pmcLevel = levels[mode] ?? null;
     const itemById = new Map(items.map(item => [item.id, item]));
     const active = presets.find(preset => preset.id === activePresetId);
@@ -85,7 +93,12 @@ export function createRitualUI(api, host, render) {
       const label = make('label', '', 'ritual-limit-choice');
       const radio = make('input');
       Object.assign(radio, { type: 'radio', name: 'ritual-item-limit', value: count, checked: count === limit });
-      radio.addEventListener('change', () => { limit = count; activePresetId = null; render(); });
+      radio.addEventListener('change', () => {
+        limit = count;
+        saveFilters?.({ ritualLimit: limit });
+        activePresetId = null;
+        render();
+      });
       label.append(radio, make('span', count + ' 件'));
       choices.append(label);
     }

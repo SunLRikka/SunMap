@@ -63,7 +63,7 @@ const clickByText = (text) => `(function(){
   rep.check('物品页表格有数据', rows > 0, `${rows} 行`);
 
   const tabs = await evaluate(ws, TABS).catch(() => []);
-  const wants = ['物品', '弹药', '防具', '钥匙', '收集', '藏身处', '制作', '交换', '倒卖', '跳蚤账本', '角色状态', '仪式圈', '特质', 'BOSS', 'BTR', '来源'];
+  const wants = ['物品', '弹药', '防具', '钥匙', '收集', '藏身处', '仪式圈', '制作', '交换', '倒卖', '跳蚤账本', '角色状态', '技能', '特质', 'BOSS', 'BTR', '来源'];
   const missing = wants.filter(w => !tabs.includes(w));
   rep.check(`${wants.length} 个页签都在`, !missing.length && tabs.length === wants.length,
     missing.length ? '缺少: ' + missing.join(',') : tabs.join('/'));

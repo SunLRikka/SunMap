@@ -73,7 +73,7 @@ test('日志解析：网关域名是第二个信号（实测 gw-pve ↔ Pve、gw
   assert.strictEqual(gm.modeFromGatewayHost(''), null);
 });
 
-test('主进程：配置能锁 pvps，配方/需求表走 recipeMode', () => {
+test('主进程：配置能锁 pvps，配方和任务优先按当前模式查需求', () => {
   const js = src('main.js');
   assert.match(js, /modeFromSessionToken, modeFromGatewayHost,/, '没引入日志解析');
   // 进度按模式分开（用户 2026-11-12）：主进程要能拿到"这个模式的"任务进度与藏身处等级
@@ -95,8 +95,7 @@ test('主进程：配置能锁 pvps，配方/需求表走 recipeMode', () => {
   assert.match(js, /state\.gameModeLogs = detectGameMode\(\);/, 'refreshGameMode 没有每次覆盖判定缓存');
   // 交换配方使用快照内的模式，兼容旧数据。
   assert.match(js, /const rm = recipeMode\(mode, hasSeasonBarters\);[\s\S]{0,200}b\.mode === rm/, 'bartersFor 没走 recipeMode');
-  // 任务需求表同理
-  assert.match(js, /taskNeedsFor\(reqDump, recipeMode\(mode\), id\)/, '任务需求没走 recipeMode');
+  assert.match(js, /taskNeedsFor\(reqDump, mode, id\)/, '任务需求未传当前模式');
 });
 
 test('资料库：顶栏三个模式按钮 + 只有两套的表都走 recipeMode', () => {
@@ -113,11 +112,11 @@ test('资料库：顶栏三个模式按钮 + 只有两套的表都走 recipeMode
   assert.match(js, /mode !== 'regular' && mode !== 'pve' && mode !== 'pvps'/, 'setMode 不接受 pvps');
   // 上次选择 / 主进程模式都要认 pvps
   assert.match(js, /saved === 'pve' \|\| saved === 'regular' \|\| saved === 'pvps'/, '初始化不认上次的 pvps');
-  // 配方和交换有三套。Boss 和任务需求仍使用两套。
-  assert.match(js, /const tableMode = recipeMode\(state\.mode, mk\.crafts\);[\s\S]{0,120}c\.mode !== tableMode/, '制作表没走 recipeMode');
-  assert.match(js, /const tableMode = recipeMode\(state\.mode, mk\.barters\);[\s\S]{0,120}b\.mode !== tableMode/, '交换表没走 recipeMode');
+  // Boss 沿用常驻表。配方、交换和任务需求有赛季数据时优先取本档。
+  assert.match(js, /const entries = \(craft \? mk\.crafts : mk\.barters\)/);
+  assert.match(js, /const tableMode = recipeMode\(state\.mode, entries\);[\s\S]{0,120}recipe\.mode !== tableMode/, '制作和交换共用模式选择');
   assert.match(js, /dump\.modes\[recipeMode\(state\.mode\)\]/, 'BOSS 表没走 recipeMode');
-  assert.match(src('src/quest-inventory.js'), /dump\?\.modes\?\.\[recipeMode\(mode\)\]/, '主进程任务需求表没走 recipeMode');
+  assert.match(src('src/quest-inventory.js'), /recipeMode\(mode, !!dump\?\.modes\?\.pvps\)/, '主进程任务需求表未区分赛季');
   assert.match(js, /api\.libraryCollectionState\(\)/, '收集页未读取当前模式的主进程任务需求');
 });
 

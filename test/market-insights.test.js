@@ -71,6 +71,40 @@ test('账本按到期筛选分币种汇总，切币种保留行情位置和成�
   assert.match(host.html, /累计成交 · 3 笔 · 600 ₽ · 20 €/);
 });
 
+test('账本按模式恢复到期、币种和零点时段，跳到成交只临时改变币种', () => {
+  const { createLibraryFilterStore } = require('../renderer/common/library-filters');
+  const patches = [];
+  const forMode = createLibraryFilterStore({}, async patch => patches.push(patch.libraryFilters));
+  const host = { firstElementChild: { querySelector: () => null } };
+  const ledger = createLedger(async () => null);
+  function show(mode) {
+    ledger.read(mode, false);
+    ledger.draw(host, { mode, ...forMode(mode), enabled:false, query:'', modeLabel:mode,
+      economy:{items:[item]}, itemById:()=>item, escapeHtml:s=>s, fmtTime:()=>'',
+      blockedOnFlea:()=>false, fleaQuote:q=>q||{} });
+  }
+  const change = (ledger, value) => host.firstElementChild.onchange({target:{dataset:{ledger},value}});
+  const click = dataset => host.firstElementChild.onclick({target:{closest:()=>({dataset})}});
+  show('regular');
+  change('currency', 'USD');
+  change('slot', '0');
+  click({ledger:'soon'});
+  click({sale:item.id, currency:'RUB'});
+  assert.match(host.innerHTML, /value="RUB" selected/);
+  ledger.reset(item.id);
+  show('regular');
+  assert.match(host.innerHTML, /value="USD" selected/);
+  assert.match(host.innerHTML, /value="0" selected/);
+  assert.match(host.innerHTML, /data-ledger="soon" aria-pressed="true"/);
+  show('pvps');
+  assert.match(host.innerHTML, /value="EUR" selected/);
+  assert.match(host.innerHTML, /data-ledger="soon" aria-pressed="false"/);
+  show('regular');
+  click({ledger:'soon'});
+  assert.deepEqual(patches, [{regular:{ledgerCurrency:'USD'}}, {regular:{ledgerSlot:0}},
+    {regular:{ledgerSoonOnly:true}}, {regular:{ledgerSoonOnly:false}}]);
+});
+
 test('同一笔成交只计一次，按数量换单价，异常记录和其他模式不进入本模式账本', () => {
   const rows = [sale('a', 300), sale('a', 300), sale('b', 1, {qty:0}), sale('c', -1),
     sale('d', 40, {at: now + day}), sale('e', 20, {currency:'bogus'}), sale('f', 42, {mode:'pve'})];

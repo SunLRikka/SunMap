@@ -126,9 +126,14 @@ test('资料库和地图编辑商人等级后只刷新同模式 F3', () => {
     refreshOcrConversion: () => calls.push(f.settings.playerStatusByMode.pve.traders[jaeger]?.level),
     ipcMain: { handle: (_, save) => { f.ctx.save = save; } },
   });
-  vm.runInContext(main.slice(main.indexOf("ipcMain.handle('player-progress:set'"),
+  vm.runInContext(main.slice(main.indexOf("function recipeProgressContext("),
     main.indexOf("ipcMain.handle('library:collection-state'")), f.ctx);
-  f.ctx.save(f.event, 'pve', { traders: { [jaeger]: { level: 2 } } });
+  const context = f.ctx.save(f.event, 'pve', { traders: { [jaeger]: { level: 2 } } });
+  assert.equal(context.recipeStock.a.total, 3);
+  assert.equal(f.ctx.recipeProgressContext('regular').recipeStock, null);
+  f.ctx.appLog = () => {};
+  f.ctx.questInventoryStore.read = () => { throw Error('unreadable'); };
+  assert.equal(f.ctx.recipeProgressContext('pve').recipeStock, null);
   f.ctx.save(f.mapEvent, 'regular', { traders: { [jaeger]: { level: 3 } } });
   assert.deepEqual(calls, [2]);
   f.ctx.save(f.mapEvent, 'pve', { traders: {} });

@@ -55,7 +55,7 @@ function isPrivateReleasePath(rel) {
     || /^_update-backup-/.test(part)
     || /(?:^|[.-])pre-migration(?:[.-]|$)/.test(part)
     || /(?:\.log(?:\.\d+)?|\.tmp(?:-.+)?|\.bak|\.(?:aquamap|sunmap)-local-original)$/.test(part)
-    || /^(?:settings|annotations|state|quest-inventory|item-holdings|hideout-levels|custom-quest-progress)\.json$/.test(part));
+    || /^(?:settings|annotations|state|quest-inventory|item-holdings|hideout-levels|custom-quest-progress|room-quest-history)\.json$/.test(part));
 }
 
 /** 解析 `--key value` 形式的最小参数解析（项目里其它工具也这么写） */

@@ -9,7 +9,7 @@ const option = (value, selected, label) => '<option value="' + value + '"' + (va
 
 // 复用同一台机器的成交快照。切页、切模式及关闭开关时让未完成请求失效。
 export function createLedger(load, priceInsight = globalThis.api?.priceInsight) {
-  let active, pending, selected, slot, currency, page = 0, soonOnly = false, loadedAt = 0;
+  let active, pending, selected, filterMode, slot, currency, page = 0, soonOnly = false, loadedAt = 0;
   let reasonSeq = 0;
   function request(mode, refresh = false) {
     loadedAt = Date.now();
@@ -20,9 +20,8 @@ export function createLedger(load, priceInsight = globalThis.api?.priceInsight) 
     reasonSeq++;
     pending = null;
     selected = itemId;
-    currency = slot = undefined;
+    filterMode = undefined;
     page = 0;
-    soonOnly = false;
   }
   function read(mode, enabled) {
     if (mode !== active) { reset(selected); active = mode; }
@@ -45,6 +44,13 @@ export function createLedger(load, priceInsight = globalThis.api?.priceInsight) 
   }
   function draw(host, context) {
     const {mode, modeLabel, notes, enabled, economy, query, itemById, escapeHtml, fmtTime, refresh} = context;
+    const { filters = {}, saveFilters } = context;
+    if (filterMode !== mode) {
+      filterMode = mode;
+      currency = filters.ledgerCurrency;
+      slot = filters.ledgerSlot;
+      soonOnly = filters.ledgerSoonOnly ?? false;
+    }
     const now = Date.now();
     const sales = enabled ? ledgerSales(notes, mode, now) : [];
     const terms = queryTokens(query);
@@ -120,10 +126,15 @@ export function createLedger(load, priceInsight = globalThis.api?.priceInsight) 
     }
     root.onchange = e => {
       const el = e.target;
-      if (el.dataset.ledger === 'item') { selected = el.value; currency = undefined; }
-      else if (el.dataset.ledger === 'currency') currency = el.value;
-      else if (el.dataset.ledger === 'slot') slot = Number(el.value);
-      else return;
+      // 点击成交时临时查看原始币种，只有主动切换下拉框才会改变偏好。
+      if (el.dataset.ledger === 'item') { selected = el.value; currency = filters.ledgerCurrency; }
+      else if (el.dataset.ledger === 'currency') {
+        currency = el.value;
+        saveFilters?.({ ledgerCurrency: currency });
+      } else if (el.dataset.ledger === 'slot') {
+        slot = Number(el.value);
+        saveFilters?.({ ledgerSlot: slot });
+      } else return;
       repaint(el);
     };
     root.onclick = e => {
@@ -140,7 +151,11 @@ export function createLedger(load, priceInsight = globalThis.api?.priceInsight) 
           request(mode, true);
           refresh();
           return;
-        case 'soon': soonOnly = !soonOnly; page = 0; break;
+        case 'soon':
+          soonOnly = !soonOnly;
+          saveFilters?.({ ledgerSoonOnly: soonOnly });
+          page = 0;
+          break;
         case 'prev': page--; break;
         case 'next': page++; break;
       }

@@ -192,7 +192,7 @@ test('仅规划任务作为模式跨局保留，关闭时不重置，切回自�
 test('房间晚于地图恢复时，按原 ID 恢复跟踪，未共享成员不提供目标', () => {
   const element = () => ({ addEventListener() {}, setAttribute() {}, append() {}, matches() { return false; }, replaceChildren() {} });
   const context = { document: { createElement: element, body: element() } };
-  vm.runInNewContext(read('renderer/common/quest-members.js').replaceAll('export function', 'function'), context);
+  vm.runInNewContext(read('renderer/common/quest-members.js').replace(/^import .*$/gm, '').replaceAll('export function', 'function'), context);
   const picker = context.memberPicker(element(), '顺路跟踪', '全队', () => {}, true);
   const self = { id: 'self', name: '我' }, peer = { id: 'peer:12', name: '队友' };
   picker.restore([peer.id]);

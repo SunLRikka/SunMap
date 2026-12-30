@@ -91,7 +91,7 @@ import { storyCascadeTargets, storyPointGroups, buildStoryShotPlan, setManualSto
 import { isEditableKeyEvent, wireLocalHotkeys, beginKeyCapture } from './common/keyboard-input.js';
 import { appendWikiDetails, groupTasksByMap, questObjectiveModel, wireLightboxImage, bindReferenceViewer, groupGuideImages, objectiveMapGroups, resolveQuestPoint, createQuestMapResolver, normalizeQuestMaps, guideNavigationTarget, taskCarryForMap, effectiveMemberColor, memberColorValue, memberCarryForMap, extractMarkerIds, raidExtractStatuses, raidExtractStatus, SELF_MEMBER_COLOR } from './common/phase6-map-ui.js';
 
-import { bindMemberPickers, peerCompletionKey, peerObjectiveMask, routeOwners, sharingPeers, selectedMembers, selectedCarryPeers, roomMemberBadges, memberMarks } from './common/quest-members.js';
+import { bindMemberPickers, offlineQuestMembers, peerCompletionKey, peerObjectiveMask, routeOwners, sharingPeers, selectedMembers, selectedCarryPeers, roomMemberBadges, memberMarks } from './common/quest-members.js';
 const $ = (sel) => document.querySelector(sel);
 wireLocalHotkeys(window, key => window.api.localHotkey(key));
 // 大地图（用户 2026-11-23）：同一个页面，只是把外围界面藏起来。
@@ -4296,7 +4296,7 @@ function showQuestCard(item, zone, rebuild = false) {
       <span data-task-wiki></span>
       ${asPeer ? '' : '<button id="qc-check">' + (quest.checked.has(task.id) ? '取消接取' : '标为已接') + '</button>'}
     </div>
-    <div class="row muted qg-src">${guide?.provisional ? '暂用资料 · 来自游戏内任务截图，待 Wiki 收录' :
+    <div class="row muted qg-src">${guide?.provisional ? '活动资料 · 游戏任务数据与英文 Wiki' :
       `任务资料 · <a href="${zhUrl}" id="qc-src">逃离塔科夫中文Wiki</a>${guide?.updatedAt ? `（更新于 ${escapeHtml(guide.updatedAt)}）` : ''}${guide?.community ? ' · 含作者动态补充（暂用）' : ''}${guide ? '' : '（暂无离线攻略）'}`}</div></div>`;
   card.classList.remove('hidden');
 
@@ -5601,7 +5601,11 @@ function initQuests() {
     if (lastMainState?.preflight) syncPreflight(lastMainState);
     renderTaskRoute(true);
   }
-  Object.assign(quest, bindMemberPickers(document, changedTracking));
+  Object.assign(quest, bindMemberPickers(document, changedTracking, async record => {
+    try {
+      if (!await api.forgetRoomQuests(record)) storyToast('队友任务已更新，请重新选择');
+    } catch { storyToast('未能清除离线任务记录'); }
+  }));
   const carryOnly = $('#qcarry-only');
   const applyCarryOnly = () => setCarryOnly(panel, carryOnly, quest.ui.carryOnly === true);
   applyCarryOnly();
@@ -5743,6 +5747,7 @@ function initQuests() {
 function checkedCountByMap() {
   if (!quest.dump || !quest.tasksById) return null;
   const [self, ...peers] = questMembers();
+  if (state.room?.offlineQuests?.length) peers.push(...offlineQuestMembers(state.room, quest.progressMode));
   self.options.ignoredIds = questLine.ignored;
   self.options.failedIds = questLine.failed;
   const selection = quest.pickPeers?.selection();
@@ -5799,6 +5804,8 @@ function selectQuestCatalog(mode) {
     return { ...task, name: names.taskName(task), nameEn: names.taskOriginal(task), sourceName: task.name };
   });
   quest.tasksById = new Map(quest.dump.tasks.map(task => [task.id, task]));
+  // 赛季档的圣诞晚餐数量不同，攻略清单必须跟随选中的角色目录。
+  quest.briefGuides = new Map(quest.dump.tasks.filter(t => t.wikiBrief).map(t => [t.id, taskBriefGuide(t)]));
   updatePrestigeDone();
   questLine.lines = questLine.graph = null;
   renderQuestTraderOptions();
@@ -5821,7 +5828,6 @@ function ensureQuestData() {
     if (maps?.maps) attachEntrances(quest.dump.tasks, maps.maps, doors);
     attachTaskDeltas(quest.dump.tasks, deltas);
     quest.allTasks = quest.dump.tasks || [];
-    quest.briefGuides = new Map(quest.allTasks.filter(t => t.wikiBrief).map(t => [t.id, taskBriefGuide(t)]));
     orderGuideSpots(quest.allTasks, quest.guides);
     quest.tradersById = new Map((dump.traders || []).map(t => [t.id, t]));
     quest.operations?.sync();
@@ -10857,7 +10863,9 @@ function questOwnersText(owners) {
   const parts = [];
   if (owners.has('')) parts.push((view.selfBadge || '') + '你');
   for (const pid of owners) {
-    if (pid) parts.push((view.memberBadges?.get(pid) || '') + peerNameOf(pid));
+    if (!pid) continue;
+    const peer = quest.listPeers?.get(pid);
+    parts.push(peer?.saved ? peer.name + ' · 同步于 ' + peer.sync : (view.memberBadges?.get(pid) || '') + peerNameOf(pid));
   }
   return parts.join(' + ');
 }
@@ -11025,7 +11033,9 @@ function refreshQuests({ listOnly = false, optionalChanged = false, roomOnly = f
   const mapId = nextMapId;
   // 队友勾选的任务（房间共享）：筛选「队友勾选」用 ids，列表角标/展开明细用 byTask
   const peers = questMembers().slice(1);
+  peers.push(...offlineQuestMembers(state.room, quest.progressMode));
   const picked = quest.pickPeers(peers);
+  quest.listPeers = new Map(picked.map(m => [m.peerId, m]));
   quest.visiblePeerQuests = visiblePeerQuests(picked);
   const peerIdx = peerQuestIndex(quest.visiblePeerQuests);
   quest.peerIdx = peerIdx;
@@ -11372,13 +11382,10 @@ function participationControl(task) {
 
 function questRow(task, mapId, opts = {}, row = document.createElement('div'), suppressed = questSuppressedObjectives()) {
   row.replaceChildren();
-  const peerState = () => JSON.stringify((state.room?.peers || [])
-    .filter(peer => quest.visiblePeerQuests?.[peer.id]?.includes(task.id))
-    .map(peer => {
-      const hidden = peerObjectiveMask(peer, quest.peerSkipped);
-      return [peer.id, peerNameOf(peer.id), effectiveMemberColor(peer),
-        task.objectives?.filter(o => hidden.has(o.id)).map(o => o.id)];
-    }));
+  const peerState = () => JSON.stringify(listPeersFor(task.id).map(peer => [
+    peer.id, peer.name, peer.badge, peer.color, peer.sync,
+    task.objectives?.filter(o => peer.options.hiddenObjectives.has(o.id)).map(o => o.id),
+  ]));
   const initialPeers = peerState();
   row.refreshPeerInfo = () => {
     if (initialPeers !== peerState()) questRow(task, mapId, opts, row);
@@ -11453,9 +11460,7 @@ function questRow(task, mapId, opts = {}, row = document.createElement('div'), s
   sub.className = 'quest-row-sub';
   const masks = [];
   if (!asPeer && checked) masks.push(suppressed);
-  for (const peer of state.room?.peers || []) {
-    if (quest.visiblePeerQuests?.[peer.id]?.includes(task.id)) masks.push(peerObjectiveMask(peer, quest.peerSkipped));
-  }
+  for (const peer of listPeersFor(task.id)) masks.push(peer.options.hiddenObjectives);
   const hiddenObjectives = masks.length > 1
     ? new Set([...masks[0]].filter(id => masks.every(mask => mask.has(id)))) : masks[0] || suppressed;
   const rowOptions = { showKill: quest.ui.showKill, showOptional: quest.ui.showOptional, hiddenObjectives };
@@ -11485,6 +11490,8 @@ function questRow(task, mapId, opts = {}, row = document.createElement('div'), s
   const peerOwners = [...questOwnersOf(task.id)].filter(Boolean);
   const selfColor = memberColorValue(state.cfg?.memberColor) || SELF_MEMBER_COLOR;
   const ownerBadge = peerOwners.map((pid) => {
+      const peer = quest.listPeers?.get(pid);
+      if (peer?.saved) return `<span class="qbadge peer" title="${escapeHtml(peer.name)} · 同步于 ${peer.sync}">离线 · ${escapeHtml(peerShortName(peer.nick))}</span>`;
       const nm = (view.memberBadges?.get(pid) || '') + peerNameOf(pid);
       const col = effectiveMemberColor(state.room?.peers?.find(peer => peer.id === pid) || { id: pid });
       return `<span class="qbadge peer" style="color:${col};border-color:${col}99" title="${escapeHtml(nm)} 已接（展开看详情）">${escapeHtml(peerShortName(nm))}</span>`;
@@ -11785,7 +11792,7 @@ function combinedHidden(id, mine) {
 
 function peerProgressSignature(id) {
   const hidden = peerPerspective(id) ? peerHiddenFor(id) : sharedProgress(id);
-  return hidden && JSON.stringify([...hidden]);
+  return JSON.stringify([hidden && [...hidden], listPeersFor(id).map(m => m.saved || m.name)]);
 }
 
 function peerSkipsFor(task) {
@@ -13209,14 +13216,18 @@ function peerPerspective(id) {
     (!quest.checked.has(id) || questLine.done.has(id) || questLine.failed.has(id) || questLine.ignored.has(id)));
 }
 
+function listPeersFor(id) {
+  return (quest.peerIdx?.byTask?.get(id) || []).map(pid => quest.listPeers.get(pid));
+}
+
 function peerHiddenFor(id) {
-  const masks = (state.room?.peers || []).filter(p => quest.visiblePeerQuests?.[p.id]?.includes(id)).map(p => peerObjectiveMask(p, quest.peerSkipped));
+  const masks = listPeersFor(id).map(p => p.options.hiddenObjectives);
   return new Set([...(masks[0] || [])].filter(oid => masks.every(mask => mask.has(oid))));
 }
 
 function visiblePeerQuests(members) {
   const map = currentMapId();
-  return Object.fromEntries(members.map(({ peerId: pid, options }) => [pid, state.room.quests[pid].filter(id => {
+  return Object.fromEntries(members.map(({ peerId: pid, options }) => [pid, [...options.checked].filter(id => {
     const task = quest.tasksById?.get(id);
     const hidden = options.hiddenObjectives;
     if (!task || !hidden?.size) return true;

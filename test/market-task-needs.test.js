@@ -21,7 +21,7 @@ test('市场视图幂等，保留原快照和其他来源，只补适用模式�
   assert.deepEqual(Object.keys(view.modes).sort(), ['pve', 'regular']);
   for (const { item } of dinner.recipe) {
     assert.equal(view.modes.pve[item].filter(r => r.name === dinner.name).length, 1);
-    assert.ok(!view.modes.regular[item]?.some(r => r.name === dinner.name));
+    assert.equal(view.modes.regular[item].filter(r => r.questId === dinner.id).length, 1);
   }
   for (const mode of ['regular', 'pve']) for (const { item } of collector.items) {
     assert.equal(view.modes[mode][item].filter(r => r.name === collector.name).length, 1);

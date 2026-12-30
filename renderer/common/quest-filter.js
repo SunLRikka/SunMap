@@ -717,6 +717,7 @@ export function tasksForMode(tasks, mode, settings = {}) {
     || (t.edition && !edition.split('+').includes(t.edition)) || (t.faction && t.faction !== faction)).map(t => t.id));
   const visible = tasks.filter(t => !hidden.has(t.id));
   return visible.map(t => {
+    if (t.variantsByMode?.[mode]) t = { ...t, ...t.variantsByMode[mode] };
     const requires = t.requiresByMode?.[mode] || t.requires || [];
     const omit = t.omitObjectivesByMode?.[mode];
     if (omit?.length) {

@@ -1,0 +1,64 @@
+'use strict';
+
+// 主进程读档、合并配置与资料库恢复筛选共用同一白名单。搜索、定位、选中行和草稿只留在窗口内。
+(function () {
+  const modes = ['regular', 'pve', 'pvps'];
+  const flag = value => typeof value === 'boolean';
+  const integer = (min, max) => value => Number.isInteger(value) && value >= min && value <= max;
+  const option = value => typeof value === 'string' && value.length <= 128 && !/[\u0000-\u001f]/.test(value);
+  const fields = {
+    category: option, caliber: option, station: option, trader: option,
+    gearType: value => ['', 'helmet', 'armor', 'rig', 'plate'].includes(value),
+    skillGroup: value => ['', 'physical', 'combat', 'practical', 'mental'].includes(value),
+    hideoutStatus: value => ['', 'max', 'blocked', 'hide-max', 'hide-blocked'].includes(value),
+    onlyUnlocked: flag, onlyFleaMaterials: flag, recipeAccess: value => ['all', 'ready', 'reachable'].includes(value), hideDistant: flag,
+    ledgerCurrency: value => ['RUB', 'EUR', 'USD'].includes(value),
+    ledgerSlot: integer(0, 5), ledgerSoonOnly: flag,
+    ritualThreshold: integer(0, 2000000), ritualLimit: integer(1, 5),
+    stashFilter: value => ['all', 'sell', 'keep', 'custom', 'missing'].includes(value),
+    stashTrader: option,
+  };
+  function normalizeLibraryFilters(raw, patch) {
+    const result = {};
+    for (const mode of modes) {
+      const entry = {};
+      for (const data of [raw?.[mode], patch?.[mode]]) {
+        if (!data || typeof data !== 'object' || Array.isArray(data)) continue;
+        for (const [key, valid] of Object.entries(fields)) {
+          if (Object.hasOwn(data, key) && valid(data[key])) entry[key] = data[key];
+        }
+      }
+      if (Object.keys(entry).length) result[mode] = entry;
+    }
+    return result;
+  }
+  function createLibraryFilterStore(raw, setConfig) {
+    const saved = normalizeLibraryFilters(raw);
+    const dirty = new Set();
+    return function forMode(mode) {
+      if (!modes.includes(mode)) return { filters: {}, saveFilters() {} };
+      const filters = saved[mode] ||= {};
+      async function saveFilters(patch) {
+        const valid = normalizeLibraryFilters({ [mode]: patch })[mode] || {};
+        const changes = Object.fromEntries(Object.entries(valid)
+          .filter(([key, value]) => filters[key] !== value || dirty.has(mode + '.' + key)));
+        if (!Object.keys(changes).length) return;
+        Object.assign(filters, changes);
+        // 资料库和仓库可同时打开，按字段合并，避免一个窗口回写另一个窗口的旧值。
+        for (const key of Object.keys(changes)) dirty.delete(mode + '.' + key);
+        try {
+          await setConfig({ libraryFilters: { [mode]: changes } });
+        } catch (error) {
+          for (const [key, value] of Object.entries(changes)) {
+            if (filters[key] === value) dirty.add(mode + '.' + key);
+          }
+          console.warn('[资料库] 保存筛选失败', error);
+        }
+      }
+      return { filters, saveFilters };
+    };
+  }
+  const contract = { normalizeLibraryFilters, createLibraryFilterStore };
+  if (typeof module !== 'undefined' && module.exports) module.exports = contract;
+  else globalThis.SunMapLibraryFilters = contract;
+})();

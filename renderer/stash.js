@@ -1,9 +1,12 @@
 import { setupItemPresentation } from './common/item-presentation.js';
 setupItemPresentation();
 import { createStashView } from './common/library-stash.js';
+import './common/library-filters.js';
 import { fleaSearchTerm } from './common/flea-search.js';
 
 const { api } = window;
+const filterStore = api.getState().then(state => state.config?.libraryFilters).catch(() => ({}))
+  .then(raw => globalThis.SunMapLibraryFilters.createLibraryFilterStore(raw, patch => api.setConfig(patch)));
 const host = document.querySelector('#stash');
 const search = document.querySelector('#q');
 const message = document.querySelector('#message');
@@ -39,9 +42,9 @@ function render() {
 async function refresh() {
   const token = ++version;
   try {
-    const result = await api.libraryCollectionState(true);
+    const [result, forMode] = await Promise.all([api.libraryCollectionState(true), filterStore]);
     if (token !== version) return;
-    snapshot = result;
+    snapshot = { ...result, ...forMode(result.mode) };
     document.querySelector('#mode').textContent = result.mode === 'regular' ? 'PVP' : result.mode.toUpperCase();
     render();
   } catch (error) {

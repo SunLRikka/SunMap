@@ -332,6 +332,7 @@ function createQuestCatalog(tasks) {
       const hidden = new Set(excluded.map(t => t.id));
       const visible = tasks.filter(t => !hidden.has(t.id) && (!t.modes?.length || t.modes.includes(mode)));
       const view = visible.map(task => {
+        if (task.variantsByMode?.[mode]) task = { ...task, ...task.variantsByMode[mode] };
         const requires = task.requiresByMode?.[mode] || task.requires || [];
         const scoped = requires.filter(id => !hidden.has(id) && (!byId.get(id)?.modes?.length || byId.get(id).modes.includes(mode)));
         const omit = task.omitObjectivesByMode?.[mode];

@@ -5,6 +5,43 @@ const fs = require('node:fs');
 const { createStashLayouts, snapshotLayout } = require('../src/stash-layout');
 const { mergeStashResults } = require('../src/stash-shot');
 
+test('仓库按模式和批次恢复分类、商人，缺失商人及临时跳转不回写偏好', async t => {
+  const { createStashView } = await import('../renderer/common/library-stash.js');
+  const { createLibraryFilterStore } = require('../renderer/common/library-filters');
+  for (const [key, value] of Object.entries({ window:{addEventListener(){}}, localStorage:{getItem(){}} })) {
+    const prev = Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{value,configurable:true});
+    t.after(() => prev ? Object.defineProperty(globalThis,key,prev) : delete globalThis[key]);
+  }
+  const patches = [];
+  const forMode = createLibraryFilterStore({pve:{stashFilter:'custom'}},
+    async patch => patches.push(patch.libraryFilters));
+  const cards = {querySelectorAll:()=>[]};
+  const panel = {querySelectorAll:()=>[],querySelector:s=>({'.stash-cards':cards,'.stash-info':{}})[s]};
+  const host = {style:{setProperty(){}},querySelectorAll:()=>[],
+    querySelector:s=>s === '.stash-panel' ? panel : panel.querySelector(s)};
+  const draw = createStashView({host});
+  const sale = {id:'a',name:'药品',total:1,subtotal:10,canSell:true,traderId:'doctor',source:'医生'};
+  const show = (mode, time, rows = [sale], target) => draw({ mode, layout:{time}, stashRows:rows,
+    saleStatus:'ready', ...forMode(mode) }, '', target);
+  show('regular', 1);
+  panel.onclick({target:{closest:()=>({dataset:{filter:'sell'}})}});
+  panel.onchange({target:{matches:s=>s === '.stash-trader',value:'doctor'}});
+  show('pve', 1);
+  assert.match(host.innerHTML, /data-filter="custom" aria-pressed="true"/);
+  show('regular', 2);
+  assert.match(host.innerHTML, /data-filter="sell" aria-pressed="true"/);
+  assert.match(host.innerHTML, /value="doctor" selected/);
+  show('regular', 3, [{...sale,traderId:'other'}]);
+  assert.match(host.innerHTML, /data-item-id="a"/);
+  assert.doesNotMatch(host.innerHTML, /value="doctor"/);
+  show('regular', 3, [sale], 'a');
+  assert.match(host.innerHTML, /data-filter="all" aria-pressed="true"/);
+  show('regular', 4);
+  assert.match(host.innerHTML, /value="doctor" selected/);
+  assert.deepEqual(patches, [{regular:{stashFilter:'sell'}},{regular:{stashTrader:'doctor'}}]);
+});
+
 function fixture() {
   const region = {kind:'container', x:10,y:10,w:40,h:30,cell:10,cols:4,rows:3};
   const frame = {regions:[region],occurrences:[{ itemId:'a',count:2,foundInRaid:true,labels:['private'],

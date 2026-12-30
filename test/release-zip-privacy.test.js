@@ -58,6 +58,7 @@ test('真实发行 ZIP 入口排除运行过的便携目录和旧备份，保留
   put(`${prefix}custom-userdata.quest-inventory-backup-v1/source-0/settings.json`, sentinel);
   put(`${prefix}resources/app.asar.sunmap-local-original`, sentinel);
   put(`${prefix}chromium-debug.log`, sentinel);
+  put(`${prefix}resources/nested/room-quest-history.json`, sentinel);
   for (const rel of ['output/phase1-regression/result.txt', 'resources/test-artifacts/check.txt', 'resources/temp/stale.txt', 'resources/backups/old.json', 'resources/app.asar.unpacked/data/custom-quest-progress.json', 'resources/nested/last.log', 'resources/nested/file.tmp', 'resources/nested/SunMap_data/settings.json']) put(prefix + rel, sentinel);
   const env = { ...process.env };
   delete env.GITHUB_OUTPUT;

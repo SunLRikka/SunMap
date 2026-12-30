@@ -374,6 +374,7 @@ async function objectiveHarness(guide = null) {
   });
   const progress = { completedObjectives: ctx.quest.completedObjectives, pausedObjectives: new Set(), objectiveSubmittedCounts: new Map() };
   Object.assign(ctx.quest, progress, { progressMode: 'regular', byMode: { regular: progress }, tasksById: new Map([[task.id, task]]) });
+  vm.runInContext(source.slice(source.indexOf('function listPeersFor('),source.indexOf('function peerHiddenFor(')), ctx);
   vm.runInContext(source.slice(source.indexOf('let questItemSubmission ='), source.indexOf('function questSuppressedObjectives(')), ctx);
   const start = source.indexOf('let pendingQuestTarget = null;');
   const end = source.indexOf('/** 状态栏临时说一句话', start);

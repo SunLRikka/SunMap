@@ -203,6 +203,22 @@ test('七张新增地图完整覆盖来源刷点，按来源像素复算坐标�
 });
 
 
+test('旧圣诞晚餐进度升级后保留，三档分别保存后续任务完成记录', t => {
+  const { dir, settingsFile, settings } = fixture(t);
+  const { dinner, followups } = require('../data/holiday-2026.json');
+  const previous = Object.fromEntries(MODES.map(mode => [mode, Object.fromEntries(QUEST_LIST_KEYS.map(k => [k, []]))]));
+  previous.pve.done.push(dinner.id);
+  fs.writeFileSync(path.join(dir, 'custom-quest-progress.json'), JSON.stringify({ version: 1, ids: [dinner.id], byMode: previous }));
+  const store = createCustomQuestProgressStore(settingsFile, data);
+  store.initialize(settings);
+  assert.deepEqual(settings.quests.byMode.pve.done, [dinner.id]);
+  for (const [i, mode] of MODES.entries()) settings.quests.byMode[mode].done.push(followups[i].id);
+  const persisted = store.forDisk(settings);
+  for (const mode of MODES) assert.deepEqual(persisted.quests.byMode[mode].done, []);
+  createCustomQuestProgressStore(settingsFile, data).initialize(persisted);
+  assert.deepEqual(persisted, settings);
+});
+
 test('独立自定义任务进度 v1 仍仅分区任务级字段，目标 ID 不参与分区', t => {
   const {dir, settingsFile, settings} = fixture(t);
   settings.quests.byMode.regular.completedObjectives = ['submit-id'];

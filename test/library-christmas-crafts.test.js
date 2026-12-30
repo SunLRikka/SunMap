@@ -16,14 +16,14 @@ const recipe = (item, props = {}) => ({
   reward: [{ item, count: 1 }], require: [], ...props,
 });
 
-test('圣诞树只补本季常驻档和 PvE 的空条件，保留上游明确任务和后续活动数据', async () => {
+test('圣诞树按模式校对活动解锁条件，保留其他明确任务和后续活动数据', async () => {
   const { christmasTreeStationId, christmasCraftHint } = await helpers;
   for (const mode of ['pve', 'regular']) assert.equal(christmasTreeStationId(market, mode), 'tree');
-  assert.equal(christmasTreeStationId(market, 'pvps'), null);
+  assert.equal(christmasTreeStationId(market, 'pvps'), 'tree');
   assert.equal(christmasTreeStationId({ ...market, fetchedAt: '2027-12-30T00:00:00Z' }, 'pve'), null);
   assert.equal(christmasCraftHint(recipe('5ed51652f6c34d2cc26336a1', { taskUnlock: 'explicit' })), '');
   assert.match(christmasCraftHint(recipe('674da107c512807d1a0e7436')), /核对材料/);
-  assert.match(christmasCraftHint(recipe('6b216760fabd74b6d50ea808')), /后续节日任务/);
+  assert.match(christmasCraftHint(recipe('6b216760fabd74b6d50ea808')), /非法伐木/);
   assert.match(christmasCraftHint(recipe('other')), /待核实/);
 });
 
@@ -39,27 +39,53 @@ test('圣诞树制作表在未核实活动条件时不标已解锁，基础配�
   };
   let table;
   const context = vm.createContext({
-    ...await helpers, ...offers, state, queryTokens: () => null, recipeMode: mode => mode,
+    ...await helpers, ...offers, ...await import('../renderer/common/recipe-access.js'), state,
+    wikiButtonsHtml: () => '', queryTokens: () => null, recipeMode: mode => mode,
     materialFleaReason: () => '', priceById: () => 10, itemById: () => null,
     escapeHtml: String, num: String, stationLabel: String, ZH_COLLATOR: new Intl.Collator(),
     selectHtml: () => '', materialTools: () => '', offerTools: () => '', hideDetail() {},
     renderList: cfg => { table = cfg; },
   });
   vm.runInContext(section('const UNLOCK_COLUMN =', 'function traderOfferCell(') +
-    section('function recipeSummary(', '/* ---------- 7.7') + 'renderCraft()', context);
+    section('function recipeSummary(', '/* ---------- 7.8') + 'renderCraft()', context);
   const cell = table.columns.find(c => c.key === 'unlock').cell;
-  assert.match(table.summary, /圣诞晚餐.*Cheer Up/);
+  assert.match(table.summary, /圣诞晚餐.*振奋精神.*奢靡假期.*非法伐木.*SJ6/);
   assert.match(cell(table.rows[0]), /已解锁/);
-  assert.match(cell(table.rows[1]), /Cheer Up/);
+  assert.match(cell(table.rows[1]), /振奋精神/);
   assert.match(cell(table.rows[2]), /待核实/);
   state.onlyUnlocked = true;
   context.renderCraft();
   assert.deepEqual(Array.from(table.rows, row => row.rewards[0].name), ['6937ed118715e9fd1b0f286d', 'open']);
+  state.offerContext.doneTaskIds.add((await helpers).holidayIds.振奋精神);
+  context.renderCraft();
+  assert.equal(table.rows.length,3);
+  assert.match(cell(table.rows[1]), /已解锁.*✓ 振奋精神/);
   state.offerContext.hideoutLevels.tree = 0;
   context.renderCraft();
   assert.equal(table.rows.length, 0);
   state.filters.station = 'workbench';
   context.renderCraft();
   assert.equal(table.rows.length, 1);
-  assert.equal(table.summary, undefined);
+  assert.doesNotMatch(table.summary, /圣诞晚餐/);
+});
+
+test('本期全量配方与任务管理共用 ID，两套背包与模式争议不冒充已解锁', async () => {
+  const { christmasGate, christmasTreeStationId, holidayIds } = await helpers;
+  const snapshot = require('../data/market-dump.json');
+  const { dinner, followups } = require('../data/holiday-2026.json');
+  assert.deepEqual(holidayIds,Object.fromEntries([dinner,...followups].map(t=>[t.name,t.id])));
+  for (const mode of ['regular','pve','pvps']) {
+    const tree = christmasTreeStationId(snapshot,mode);
+    const rows = snapshot.crafts.filter(c=>c.mode===mode && c.stationId===tree);
+    const gates = rows.map(c=>christmasGate(c,mode));
+    assert.equal(gates.filter(g=>g.taskUnlock===null).length,7);
+    assert.equal(gates.filter(g=>g.taskUnlock===holidayIds.振奋精神).length,mode==='pvps'?8:11);
+    assert.equal(gates.filter(g=>g.hint?.includes('背包')).length,2);
+    const blue = rows.find(c=>c.reward[0].item==='5c0e531d86f7747fa23f4d42');
+    assert.equal(blue.duration,2400);
+    assert.ok(christmasGate(recipe('unknown',{taskUnlock:[holidayIds.振奋精神]}),mode).hint);
+    assert.equal(christmasGate({...blue,taskUnlock:[holidayIds.振奋精神]},mode).taskUnlock,mode==='pvps'?undefined:holidayIds.振奋精神);
+    assert.equal(christmasGate(blue,mode).taskUnlock,mode==='pvps'?undefined:holidayIds.振奋精神);
+    assert.equal(christmasGate({...blue,taskUnlock:undefined},mode).taskUnlock,mode==='pvps'?undefined:holidayIds.振奋精神);
+  }
 });

@@ -7,6 +7,7 @@ const lib = fs.readFileSync(require.resolve('../renderer/library.js'), 'utf8');
 const section = (a, b) => lib.slice(lib.indexOf(a), lib.indexOf(b, lib.indexOf(a)));
 const format = section('function escapeHtml(', 'function offersCell(') + section('function countText(', 'function pctInt(');
 const helpers = import('../renderer/common/library-collection.js');
+globalThis.AquaPlayerState = require('../renderer/common/player-state');
 const sample = { id: 'part', name: '材料<一>', minFlea: 25, p: { regular: { last: 20, offers: 1 } } };
 
 test('跳蚤可购要求模式、解锁等级、禁售和在售状态同时满足', async () => {
@@ -25,39 +26,80 @@ test('跳蚤可购要求模式、解锁等级、禁售和在售状态同时满�
 });
 
 for (const [method, key] of [['renderCraft', 'crafts'], ['renderBarter', 'barters']]) {
-  test(key + ' 产物和所有材料均可打开、复制，过滤只检查材料并包含工具', async () => {
+  test(key + ' 产物和材料均可打开、复制，备料筛选考虑库存、工具、购买及配方解锁', async () => {
     const items = { part: sample, tool: { ...sample, id: 'tool', minFlea: 30 },
       product: { ...sample, id: 'product', types: ['noFlea'] } };
-    const recipe = { id: 'r', traderId: 't', stationId: 's', targetSellerPrice: 999999, require: [
+    const recipe = { id: 'r', level: 1, taskUnlock: null, targetSellerPrice: 999999,
+      ...(key === 'crafts' ? {stationId: 's', duration: 3600} : {traderId: 't'}), require: [
       { item: 'part', count: 2 }, { item: 'tool', count: 1, tool: true }], reward: [{ item: 'product', count: 1 }] };
     const state = { data: { market: { [key]: [recipe] } }, filters: {}, mode: 'regular',
-      offerContext: { playerStatus: { pmcLevel: 25 } } };
+      recipeAccess: 'all', offerContext: { recipeStock:{}, hideoutLevels:{s:1},
+        playerStatus: { pmcLevel: 25, traders:{t:{level:1}} } } };
     let result;
     const ctx = vm.createContext({ state, ...await helpers, ...await import('../renderer/common/flea-search.js'),
-      queryTokens: () => null, offerMissingUnlocks: () => [],
+      ...await import('../renderer/common/recipe-access.js'), ...await import('../renderer/common/offer-unlocks.js'),
+      queryTokens: () => null,
       itemById: id => items[id], itemIconHtml: () => '', priceById: () => 20, selectHtml: () => '',
       traderName: String, stationLabel: String, offerTools: () => '', UNLOCK_COLUMN: {},
       hideDetail() {}, renderList: cfg => { result = cfg; } });
     vm.runInContext(section('function recipeMode(', '// 搜索一律走') + format + section('function pmcLabel(', '/* ---------- 7.8') + method + '()', ctx);
     assert.equal(result.rows[0].cost, 40);
     assert.equal(result.rows[0].seller, undefined, '制作交换表不可沿用抓取时的固定收购价');
-    assert.match(result.tools, /only-flea-materials/);
+    assert.match(result.tools, /data-value="all" aria-pressed="true"/);
+    assert.match(result.tools, /data-value="ready"/);
+    assert.match(result.tools, /data-value="reachable"/);
+    assert.match(result.tools, /data-act="recipe-sort"/);
+    assert.equal(result.rows[0].missingCount, 2);
+    assert.equal(result.rows[0].buyCost, null);
     const cell = key => result.columns.find(c => c.key === key).cell(result.rows[0]);
     for (const [column, count] of [['reward', 1], ['mats', 2]]) {
       assert.equal(cell(column).match(/data-act="item-detail"/g).length, count);
       assert.equal(cell(column).match(/data-act="copy-name"/g).length, count);
       assert.match(cell(column), /材料&lt;一&gt;/);
     }
+    assert.match(cell('reward'), /data-act="item-detail" data-id="product"/);
+    assert.match(cell('mats'), /data-act="item-detail" data-id="part"/);
+    assert.match(cell('mats'), /data-act="item-detail" data-id="tool"/);
+    assert.match(cell('mats'), /库存未录，按 0 估算/);
+    assert.match(cell('mats'), /工具，不消耗/);
     assert.match(cell('mats'), /跳蚤需 PMC Lv 30/);
-    state.onlyFleaMaterials = true;
+    state.recipeAccess = 'reachable';
     ctx[method]();
     assert.equal(result.rows.length, 0);
+    assert.match(result.tools, /data-act="only-unlocked" checked disabled/);
     state.offerContext.playerStatus.pmcLevel = 30;
     ctx[method]();
-    assert.equal(result.rows.length, 1);
+    assert.equal(result.rows.length, 1, '产物禁售不妨碍购齐材料');
+    assert.equal(result.rows[0].buyCost, 60, '补购包含工具，消耗成本不含工具');
+    assert.match(cell('profit'), /补购 60/);
+    items.tool.types = ['noFlea'];
+    ctx[method]();
+    assert.equal(result.rows.length, 0, '真正禁售的工具不能拿历史报价补购');
+    state.offerContext.recipeStock = {tool:{total:1}};
+    ctx[method]();
+    assert.equal(result.rows[0].buyCost, 40);
+    assert.match(cell('mats'), /✓ 齐备/);
+    state.recipeAccess = 'ready';
+    ctx[method]();
+    assert.equal(result.rows.length, 0);
+    state.offerContext.recipeStock.part = {total:2};
+    ctx[method]();
+    assert.equal(result.rows[0].ready, true);
+    assert.match(cell('profit'), /库存齐备/);
+    recipe.taskUnlock = 'not-finished';
+    ctx[method]();
+    assert.equal(result.rows.length, 0, '库存齐备但未完成前置任务不能开工');
+    recipe.taskUnlock = null;
+    state.recipeAccess = 'reachable';
+    state.offerContext.recipeStock = {tool:{total:1}};
     state.mode = 'pve';
     ctx[method]();
     assert.equal(result.rows.length, 0);
+    state.recipeAccess = 'all';
+    state.offerContext.recipeStock = null;
+    ctx[method]();
+    assert.match(cell('profit'), /库存未知/);
+    assert.match(cell('mats'), /库存读取失败/);
   });
 }
 

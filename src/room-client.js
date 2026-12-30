@@ -230,6 +230,7 @@ class RoomClient {
    */
   constructor(opts = {}) {
     this.onState = opts.onState || (() => {});
+    this.questHistory = opts.questHistory;
     this.onHideout = opts.onHideout || (() => {});
     this.peerHideouts = new Map();
     this.sentHideout = null;
@@ -644,6 +645,7 @@ class RoomClient {
       }),
       annos: this.state.annos,
       quests: this.state.quests,
+      ...(this.questHistory && { offlineQuests: this.questHistory.offline(this.cfg, this.state.peers) }),
       selfQuests: this.state.status === 'online' && this.cfg?.shareQuests ? [...(this.lastQuestsSent?.ids || [])] : [],
     };
   }
@@ -738,6 +740,14 @@ class RoomClient {
     if (this.timers.ping.unref) this.timers.ping.unref();
   }
 
+  // 只在收到任务共享或完整成员快照时更新，位置、断线和本机切档不刷新时间。
+  rememberPeerTasks(peer) {
+    if (!this.questHistory || !peer || peer.id === this.state.self?.id) return;
+    if (this.state.caps.includes('quests') || peer.quests?.length || peer.sharing?.tasks === false) {
+      this.questHistory.receive(this.cfg, peer, this.now());
+    }
+  }
+
   onMessage(raw) {
     let m = null;
     try {
@@ -758,6 +768,7 @@ class RoomClient {
         this.state.peers = (m.peers || []).map((p) => normalizePeer(p, this.now()));
         this.state.annos = normalizeAnnos(m.annos);
         this.state.quests = welcomePeerQuests(this.state.peers, m.quests, this.state.self?.id);
+        for (const peer of this.state.peers) this.rememberPeerTasks(peer);
         this.state.calloutScope = null;
         this.readCallouts(this.state.caps.includes('callouts') ? m : {});
         this.readRoute(this.state.caps.includes('route-leader') ? m : {});
@@ -801,6 +812,7 @@ class RoomClient {
         this.state.peers = [...this.state.peers.filter(peer => peer.id !== p.id), joined];
         if (joined.quests.length) this.state.quests = { ...this.state.quests, [p.id]: joined.quests };
         else this.state.quests = dropQuestOwner(this.state.quests, p.id);
+        this.rememberPeerTasks(joined);
         this.onLog(`队友加入：${p.nick}`);
         this.emit();
         return;
@@ -830,6 +842,7 @@ class RoomClient {
           peer.plan=null;
           peer.quests=[];
           this.state.quests=dropQuestOwner(this.state.quests,m.id);
+          this.rememberPeerTasks(peer);
         }
         this.emit();
         return;
@@ -842,6 +855,7 @@ class RoomClient {
         const plan = P.sanitizeQuestPlan(m.plan);
         this.state.peers = this.state.peers.map(peer => peer.id === m.id ? { ...peer, quests: ids, plan } : peer);
         this.state.quests = { ...this.state.quests, [m.id]: ids };
+        this.rememberPeerTasks(this.state.peers.find(peer => peer.id === m.id));
         this.emit();
         return;
       }

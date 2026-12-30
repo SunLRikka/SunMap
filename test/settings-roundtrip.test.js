@@ -26,6 +26,7 @@ function boot(dir, appLog = assert.fail) {
     ...require('../src/backpack-value-contract'), ...require('../src/backpack-hud'), ...require('../src/screenshot-path'),
     ...require('../src/raid-experience-state'), ...require('../src/prestige-state'),
     ...require('../renderer/common/player-state'), ...require('../renderer/common/ritual-plan'),
+    ...require('../renderer/common/library-filters'),
     ...require('../renderer/common/display-names'),
     fieldDefaults: require('../renderer/common/field-contract'),
     fs, SETTINGS_FILE: file, DOCUMENTS_DIR: dir, DEFAULT_SCREENSHOTS_DIR: path.join(dir, 'shots'),
@@ -342,51 +343,37 @@ test('旧雷达默认键只迁移一次，重新指定主键盘后仍与引导�
   assert.equal(saved.room.sharePos, false);
 });
 
-test('资料库可购材料筛选和分节教程从本地存储重开恢复', () => {
-  const source = fs.readFileSync(path.join(__dirname, '../renderer/library.js'), 'utf8');
+test('分节教程从本地存储重开恢复', () => {
   const tutorial = fs.readFileSync(path.join(__dirname, '../renderer/common/tutorials.js'), 'utf8');
   const values = new Map();
   const localStorage = { getItem: k => values.get(k), setItem: (k, v) => values.set(k, v) };
   function open() {
     const ctx = { localStorage, document: { getElementById: id => id === 'tutorial-entry' ? ctx.entry : {
       replaceChildren() {}, append() {} }, createElement: () => ({ append() {} }) }, entry: {} };
-    vm.runInNewContext(part(source, 'function lsGet(', 'function loadCollect()') +
-      source.match(/const LS_FLEA_MATERIALS = [^;]+;/)[0] +
-      'this.state = {' + source.match(/onlyFleaMaterials: lsGet[^\n]+/)[0] + '};' +
-      'this.change = e => {' + part(source, '      state.onlyFleaMaterials =', '      state.pages.craft') + '};' +
-      tutorial.replaceAll('export ', '') + 'this.finish = mountTutorials({});', ctx);
+    vm.runInNewContext(tutorial.replaceAll('export ', '') + 'this.finish = mountTutorials({});', ctx);
     return ctx;
   }
   const first = open();
-  assert.equal(first.state.onlyFleaMaterials, false);
-  first.change({ target: { checked: true } });
   first.finish('scan');
   const again = open();
-  assert.equal(again.state.onlyFleaMaterials, true);
   assert.equal(again.entry.textContent, first.entry.textContent);
-  again.change({ target: { checked: false } });
   again.finish('skip-all');
-  assert.equal(open().state.onlyFleaMaterials, false);
   assert.equal(open().entry.hidden, true);
 });
 
-test('资料库重开仍按最后一次选择隐藏或显示远期任务', () => {
-  const source = fs.readFileSync(path.join(__dirname, '../renderer/library.js'), 'utf8');
-  const values = new Map();
-  function open() {
-    const input = {};
-    vm.runInNewContext(part(source, 'function lsGet(', 'function loadCollect()') +
-      part(source, 'const LS_HIDE_DISTANT', '\nlet hideDistant =') +
-      source.match(/let hideDistant = [^;]+;/)[0] + 'input.checked = hideDistant;' +
-      part(source, "  $('#hide-distant').onchange", '\n  };') + '\n  };', {
-      localStorage: { getItem: k => values.get(k), setItem: (k, v) => values.set(k, v) },
-      $: () => input, input, state: { pages: {} }, renderCollect() {},
-    });
-    return input;
-  }
+test('资料库和仓库增量写回独立模式，重开恢复可购材料、远期任务和藏身处筛选', t => {
+  const dir = freshDir(t);
+  let app = boot(dir);
+  app.apply({ libraryFilters: { pve: { hideoutStatus: 'hide-max', q: '不应入盘' }, unknown: {} } });
+  app.apply({ libraryFilters: { pve: { stashFilter: 'sell' }, regular: { hideoutStatus: 'max' } } });
   for (const checked of [true, false]) {
-    open().onchange({ target: { checked } });
-    assert.equal(open().checked, checked);
+    app.apply({ libraryFilters: { pve: { onlyFleaMaterials: checked, hideDistant: checked, hideoutStatus: 'invalid' } } });
+    app.flushSettingsSync();
+    app = boot(dir);
+    assert.deepEqual(app.settings.libraryFilters, {
+      pve: { hideoutStatus: 'hide-max', stashFilter: 'sell', onlyFleaMaterials: checked, hideDistant: checked },
+      regular: { hideoutStatus: 'max' },
+    });
   }
 });
 

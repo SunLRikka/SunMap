@@ -181,9 +181,8 @@ function priceBriefHtml(report,esc,names) {
       (s.group?' · 同类 '+s.group+' 种中有 '+s.below+' 种供给更少':''))) :
     row('来源',esc([b.purchase && '商人有售', b.supplyCount && '制作或兑换 '+b.supplyCount+' 项'].filter(Boolean).join(' · '))+
       note('模拟物资池未收录，实际产出未知'));
-  const warning=c ? row('待核实','<b>'+esc(c.trader+' '+c.level+' 级 · '+c.label)+'</b>'+
-    note('中文 Wiki 材料页 · '+c.a+' ×'+c.count)+note('SPT '+c.spt.version+' · '+c.a+' ×'+c.count+' · 未列任务锁')+note('中文 Wiki 瞄准镜页和当前快照 · '+c.b+' ×'+c.count)+
-    note(c.date+' 核对，材料以游戏内为准。'),'brief-warning') : '';
+  const warning=c ? row('兑换', '<b>'+esc(c.trader+' '+c.level+' 级 · '+c.a+' ×'+c.count+' → ')+'</b>'+
+    itemCell(c.product,c.label+' ×1',esc,names)+note('请先在游戏兑换栏确认材料，再决定是否购买。'),'brief-warning') : '';
   const a=b.change;
   const changed=!c && a ? row('配方',esc(a.name+' · 快照用量 '+a.before+' → '+a.after)+
     (a.before && !a.after && a.next ? note('本期列出 '+a.next):'')) : '';
@@ -195,7 +194,6 @@ function priceBriefHtml(report,esc,names) {
     (b.old?note('S'+b.old.season+' 快照 · '+date(b.old.at)+' · '+rub(b.old.price)):'')+
     (s?note('SPT '+s.version+' · 按主图等权，未按玩家人数或搜刮习惯加权。')+
       (odds?'<div>'+odds+'</div>'+note('为容器池单次抽取的相对权重，正式服每箱出货概率未知。'):''):'')+
-    (c ? note('SPT 商人报价 ID · '+c.spt.offer) : '')+
     note('下列为本地时间的最低挂价，成交价未知。')+history+'</details>';
   return '<section class="price-brief">'+stamp+scanLine(scans,stable,esc,date)+warning+demand+budget+supply+changed+sources+'</section>';
 }

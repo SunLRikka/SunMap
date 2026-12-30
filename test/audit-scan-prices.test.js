@@ -46,7 +46,7 @@ test('同小时保留末次有效扫描，跳过错基准、未来、过期、�
   assert.equal(splitScans(item, 'pvps', iso(9)), null);
 });
 
-test('所有商品使用同一小时截止线，较早的留出价也不能进入较晚商品的同类估值', () => {
+test('每组统一按预测小时截止，较早商品在截止前已出现的留出价可作为后续预测的历史', () => {
   const data = fixture();
   const calls = [];
   const result = audit(data, 'regular', ({ economy }, mode) => {
@@ -60,7 +60,7 @@ test('所有商品使用同一小时截止线，较早的留出价也不能进�
       assert.ok(!('last' in p || 'avg' in p || 'samples' in p));
       return p.scanHistory.map(r => r[1]);
     });
-    assert.deepEqual(a, [80, 90, 100]);
+    assert.deepEqual(a, economy.fetchedAt === iso(7) ? [80, 90, 100] : [80, 90, 100, 5000, 120]);
     assert.deepEqual(b, economy.fetchedAt === iso(7) ? [150] : [150, 300, 150]);
     return { rows: new Map(), stableFor: () => ({ mid: 120 }) };
   });
@@ -69,6 +69,53 @@ test('所有商品使用同一小时截止线，较早的留出价也不能进�
   assert.deepEqual(result.sparseOrVolatile, { count: 1, previous: 0, historical: 0, model: 20 });
   assert.deepEqual(result.all, { count: 2, previous: 8.3, historical: 12.5, model: 10 });
   assert.equal(data.economy.items[0].p.regular.last, 100);
+});
+
+test('参照品将来能否评分不影响过去输入，预测小时及之后的扫描也不占用过去的 24 点窗口', () => {
+  function collect(future) {
+    const data = fixture();
+    data.economy.fetchedAt = iso(40);
+    function add(id, q) {
+      data.catalog.items.push({ id, p: { regular: { base: 10 } } });
+      data.economy.items.push({ id, p: { regular: q } });
+    }
+    // 第 7 小时预测 A。同一件参照品从只有一次扫码增加到足够留出、再到足够挤掉旧记录。
+    add('peer', quote(6, [77, ...future]));
+    add('early', quote(1, [20, 21, 22, 23]));
+    add('base', { ...quote(5, [10, 11]), base: 11 });
+    add('currency', { ...quote(5, [12, 13]), currency: 'EUR' });
+    add('empty', { ...quote(5, [30, 31]), offers: 0 });
+    add('same-hour', quote(7, [7000]));
+    add('also-target', quote(6, [60, 61, 62, 63]));
+    const calls = [];
+    const result = audit(data, 'regular', ({ economy }) => {
+      const seen = Object.fromEntries(economy.items.map(({ id, p }) => {
+        assert.ok(p.regular.scanHistory.every(r => r[0] < Date.parse(economy.fetchedAt)));
+        return [id, p.regular.scanHistory.map(r => r[1])];
+      }));
+      if (economy.fetchedAt === iso(7)) calls.push(seen);
+      return { rows: new Map(), stableFor: () => ({ mid: seen.peer[0] }) };
+    });
+    assert.equal(result.beforeBaseline, 1);
+    assert.equal(result.eligible, 3 + Number(future.length >= 3));
+    assert.equal(calls.length, 1, 'A 与 also-target 应共用同一份模型');
+    return calls[0];
+  }
+  const expected = { A: [80, 90, 100], B: [150], peer: [77], early: [20, 21, 22, 23],
+    base: [], currency: [], empty: [30], 'same-hour': [], 'also-target': [60] };
+  for (const future of [[], [7000, 8000], [7000, 8000, 9000], Array(32).fill(12345)]) {
+    assert.deepEqual(collect(future), expected);
+  }
+});
+
+test('预测前完整训练窗口与末三点分开截取，目标价和历史基准互不占位', () => {
+  const prices = Array.from({ length: 30 }, (_, i) => i + 1);
+  const split = splitScans({ p: { regular: quote(0, prices) } }, 'regular', iso(30));
+  assert.equal(split.cutoff, at(27));
+  assert.equal(split.actual, 29);
+  assert.equal(split.previous, 27);
+  assert.equal(split.historical, 15.5);
+  assert.deepEqual(split.train.map(r => r[1]), prices.slice(3, -3));
 });
 
 test('PvE 只用本模式，不接受复制来的最新报价，缺估值时三项共同排除', () => {

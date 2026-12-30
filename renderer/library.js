@@ -43,9 +43,11 @@ import { priceReasonHtml, bindRecipeTrial } from './common/price-reason.js';
 import { renderCarryOffers } from './common/carry-offers.js';
 import { createLedger } from './common/market-insights-ui.js';
 import './common/field-contract.js';
+import './common/library-filters.js';
 const { blockedOnFlea, fleaBuyLevel, hasFleaQuote, fleaDisplayPrice, fleaQuote, snapshotOffer, fleaDiscount, fleaProfit, listingOutcome, bestFleaListing } = globalThis.AquaFleaMarket;
 import { cashOfferSnapshotFor, cashOffersFor, offerMissingUnlocks, selectCashOffer, traderIdFor, unlockContext } from './common/offer-unlocks.js';
-import { christmasCraftHint, christmasTreeStationId } from './common/christmas-crafts.js';
+import { recipeAccess } from './common/recipe-access.js';
+import { christmasCraftHint, christmasTreeStationId, christmasGate, holidayIds } from './common/christmas-crafts.js';
 import { RUB_ID, hideoutLevelPlan, materialFleaReason, aggregateCollection, collectionProgress, unfinishedLevels, remainingHideoutCost } from './common/library-collection.js';
 
 import { createRitualUI } from './common/ritual-ui.js';
@@ -193,23 +195,23 @@ function recipeMode(mode, table) { return mode === 'pvps' && !table?.some(r => r
  * 2. 常量表
  * =========================================================================== */
 
-// 页签顺序就是界面顺序；dumps = 这个页签需要哪些数据文件（缺一个就整页占位）
+// 每组首项声明分组名。导航和跨页跳转继续使用同一份按显示顺序排列的注册表。
 const TABS = [
-  { id: 'items', label: '物品', dumps: ['economy'], ph: '搜索物品' },
+  { id: 'items', label: '物品', dumps: ['economy'], ph: '搜索物品', group: '物品装备' },
   { id: 'ammo', label: '弹药', dumps: ['economy'], ph: '搜索弹药' },
   { id: 'gear', label: '防具', dumps: ['economy'], ph: '搜索防具' },
   { id: 'keys', label: '钥匙', dumps: ['economy'], ph: '搜索钥匙' },
-  { id: 'collect', label: '收集', dumps: ['economy', 'market'], ph: '搜索物品' },
+  { id: 'collect', label: '收集', dumps: ['economy', 'market'], ph: '搜索物品', group: '基地' },
   { id: 'hideout', label: '藏身处', dumps: ['economy', 'market'], ph: '搜索模块' },
-  { id: 'craft', label: '制作', dumps: ['economy', 'market'], ph: '搜索配方' },
+  { id: 'ritual', label: '仪式圈', dumps: ['economy'], ph: '搜索物品' },
+  { id: 'craft', label: '制作', dumps: ['economy', 'market'], ph: '搜索配方', group: '制作交易' },
   { id: 'barter', label: '交换', dumps: ['economy', 'market'], ph: '搜索交换' },
   { id: 'resale', label: '倒卖', dumps: ['economy'], ph: '搜索物品' },
   { id: 'ledger', label: '跳蚤账本', dumps: ['economy'], ph: '搜索成交记录或查询物品估价' },
-  { id: 'player-status', label: '角色状态', dumps: [], ph: '此页无需搜索' },
+  { id: 'player-status', label: '角色状态', dumps: [], ph: '此页无需搜索', group: '角色' },
   { id: 'skills', label: '技能', dumps: ['quests'], ph: '搜索技能、效果或提升方式' },
-  { id: 'ritual', label: '仪式圈', dumps: ['economy'], ph: '搜索物品' },
   { id: 'traits', label: '特质', dumps: ['traits'], ph: '搜索特质' },
-  { id: 'boss', label: 'BOSS', dumps: ['bosses'], ph: '搜索 BOSS' },
+  { id: 'boss', label: 'BOSS', dumps: ['bosses'], ph: '搜索 BOSS', group: '地图资料' },
   { id: 'btr', label: 'BTR', dumps: ['btr'], ph: '搜索地图' },
   { id: 'source', label: '来源', dumps: ['economy'], ph: '无需搜索' },
 ];
@@ -283,6 +285,7 @@ const SOURCE_LINKS = [
 
 const LS_MODE = 'tarkov-lib-mode';
 const LS_FLEA_MATERIALS = 'sunmap.library.onlyFleaMaterials';
+const LS_HIDE_DISTANT = 'sunmap.collect.hideDistant';
 const LS_COLLECT = 'tarkov-lib-collect-overrides-v2';
 const LS_TRAITS = 'tarkov-lib-traits-v1';
 const PAGE_SIZE = 100;
@@ -317,7 +320,7 @@ const state = {
   offerContext: null,
   communityNames: true,
   onlyUnlocked: false,
-  onlyFleaMaterials: lsGet(LS_FLEA_MATERIALS, '0') === '1',
+  recipeAccess: 'all',
   traits: { selected: [], budget: 20 },   // 特质模拟器（选择 + 点数预算）
   btrSort: { key: 'spawnTime', dir: 'asc' }, // BTR 路线表排序（本地偏好，不落 localStorage）
   keyMaps: null, // { 钥匙id: [地图名] }：主进程从 maps-dump 的锁算出来的（搜索"海岸线"能筛出钥匙）
@@ -361,6 +364,41 @@ const PRICE_TABS = ['items', 'ammo', 'gear', 'keys'];
 let mountedPlayerEditor = null;
 
 function collectionTab() { return state.tab === 'collect' || state.tab === 'hideout'; }
+let filtersForMode;
+const tabFilter = { items: 'category', ammo: 'caliber', gear: 'gearType', craft: 'station',
+  barter: 'trader', hideout: 'hideoutStatus', skills: 'skillGroup' };
+// 旧版只存这两个全局开关。没在当前模式改过时继承旧值，之后仅写回对应模式。
+const legacyFleaMaterials = lsGet(LS_FLEA_MATERIALS, '0') === '1';
+const legacyHideDistant = lsGet(LS_HIDE_DISTANT, '0') === '1';
+let hideDistant = false;
+function currentFilters() {
+  return filtersForMode(collectionTab() ? state.collection.mode : state.mode);
+}
+function restoreLibraryFilters() {
+  const { filters } = currentFilters();
+  const field = tabFilter[state.tab];
+  if (field) {
+    let value = state.temporaryFilter ? '' : filters[field] || '';
+    // 快照变更可能下架口径、设施等选项。隐藏的无效条件不能继续把整张列表筛空。
+    if (value && field === 'category' && !state.data.economy.categories?.some(c => c.handbook && c.id === value)) value = '';
+    if (value && field === 'caliber' && !state.data.economy.ammo?.some(c => c.caliber === value)) value = '';
+    if (value && (field === 'station' || field === 'trader')) {
+      const entries = field === 'station' ? state.data.market.crafts : state.data.market.barters;
+      const mode = recipeMode(state.mode, entries);
+      if (!entries?.some(r => (!r.mode || r.mode === mode) && r[field + 'Id'] === value)) value = '';
+    }
+    state.filters[field] = value;
+  }
+  state.onlyUnlocked = filters.onlyUnlocked ?? false;
+  state.recipeAccess = filters.recipeAccess || ((filters.onlyFleaMaterials ?? legacyFleaMaterials) ? 'reachable' : 'all');
+  hideDistant = !state.temporaryFilter && (filters.hideDistant ?? legacyHideDistant);
+}
+function changeLibraryFilter(key, value) {
+  state.temporaryFilter = false;
+  currentFilters().saveFilters({ [key]: value });
+  state.pages[state.tab] = 1;
+  restoreLibraryFilters();
+}
 function collectionOverrides() {
   const mode = state.collection.mode;
   if (!state.collect[mode]) state.collect[mode] = {};
@@ -519,12 +557,6 @@ async function ensureDump(key) {
       } finally {
         if (state.loading[key] === request) state.loading[key] = null;
       }
-      // economy 到货后补跳：主进程发 library:goto 时数据往往还没解析完
-      if (key === 'economy' && pendingGoto) {
-        const g = pendingGoto;
-        pendingGoto = null;
-        applyGoto(g);
-      }
     });
     state.loading[key] = request;
   }
@@ -658,7 +690,7 @@ function priceReasonContext(mode) {
       const recipe = list?.find(r=>r.id === entry.recipeId && r.mode === mode);
       if (!recipe) return null;
       const tree = christmasTreeStationId(state.data.market,mode);
-      const hint = tree && recipe.stationId === tree ? christmasCraftHint(recipe) : '';
+      const hint = tree && recipe.stationId === tree ? christmasCraftHint(recipe,mode,state.playerContexts.get(mode)) : '';
       return {...recipeSummary(recipe,null,false), hint};
     },
     task: id => state.data.quests?.get(id)?.name,
@@ -996,7 +1028,7 @@ function tableHtml(cfg, slice) {
     }
   }
   body += '</tbody>';
-  return '<table class="lib-table">' + head + body + '</table>';
+  return '<table class="lib-table' + (['craft','barter'].includes(cfg.tabId) ? ' recipe-board' : '') + '">' + head + body + '</table>';
 }
 
 function pagerHtml(page, pages, total) {
@@ -1037,13 +1069,14 @@ function listInputs(tab) {
   if (tab === 'gear') inputs.push(filters.gearType);
   if (tab === 'keys') inputs.push(state.keyMaps);
   if (OFFER_TABS.includes(tab)) inputs.push(data.market, data.quests, data.cashUnlocks,
-    state.playerContexts.get(mode), state.onlyUnlocked, state.onlyFleaMaterials, filters.station, filters.trader);
+    state.playerContexts.get(mode), state.onlyUnlocked, state.recipeAccess, filters.station, filters.trader);
   return inputs;
 }
 
 function restoreList(tab) {
   const page = listPages.get(tab);
   if (!page || !listInputs(tab).every((value, i) => value === page.inputs[i])) return false;
+  if (state.pendingRowId && !page.ids.includes(state.pendingRowId)) return false;
   const host = $('#list-host');
   if (host.firstChild !== page.nodes[0]) host.replaceChildren(...page.nodes);
   host.querySelector('tr.selected')?.classList.remove('selected');
@@ -1094,6 +1127,10 @@ function renderList(cfg) {
   const matched = rows.length;
   if (cfg.limit && rows.length > cfg.limit) rows = rows.slice(0, cfg.limit);
   let page = state.pages[tabId] || 1;
+  if (state.pendingRowId && PRICE_TABS.includes(tabId)) {
+    const index = rows.findIndex(row => cfg.keyOf(row) === state.pendingRowId);
+    if (index >= 0) page = Math.floor(index / PAGE_SIZE) + 1;
+  }
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   if (page > pages) page = pages;
   if (page < 1) page = 1;
@@ -1251,7 +1288,7 @@ function renderItems() {
     onSelect: function (r) { state.sel.items = r.key; showItemDetail(r.key); },
     wire: function (host) {
       const s = host.querySelector('#f-category');
-      if (s) s.addEventListener('change', function () { state.filters.category = s.value; state.pages.items = 1; render(); });
+      if (s) s.addEventListener('change', function () { changeLibraryFilter('category', s.value); render(); });
     },
   });
   if (state.sel.items) showItemDetail(state.sel.items);
@@ -1281,7 +1318,6 @@ function bindItemSupply(panel, id, mode) {
   const actions = {
     item(itemId) {
       if (!itemById(itemId)) return appDialog.alert('资料库暂未收录这件材料');
-      state.filters.category = '';
       onGoto({ tab: 'items', id: itemId, mode });
     },
     task: taskId => libraryMapDetail('task', taskId),
@@ -1423,7 +1459,7 @@ function renderAmmo() {
     onSelect: function (r) { state.sel.ammo = r.key; showAmmoDetail(r.key); },
     wire: function (host) {
       const s = host.querySelector('#f-caliber');
-      if (s) s.addEventListener('change', function () { state.filters.caliber = s.value; state.pages.ammo = 1; render(); });
+      if (s) s.addEventListener('change', function () { changeLibraryFilter('caliber', s.value); render(); });
     },
   });
   if (state.sel.ammo) showAmmoDetail(state.sel.ammo);
@@ -1501,7 +1537,7 @@ function renderGear() {
     onSelect: function (r) { state.sel.gear = r.key; showGearDetail(r.key); },
     wire: function (host) {
       const s = host.querySelector('#f-gear-type');
-      if (s) s.addEventListener('change', function () { state.filters.gearType = s.value; state.pages.gear = 1; render(); });
+      if (s) s.addEventListener('change', function () { changeLibraryFilter('gearType', s.value); render(); });
     },
   });
   if (state.sel.gear) showGearDetail(state.sel.gear);
@@ -1957,7 +1993,7 @@ function renderHideout() {
     onChange: (key, level) => collectionAction(mode => api.updateHideoutLevels(mode, { [key]: level })),
   });
   $('#f-hideout-status')?.addEventListener('change', event => {
-    state.filters.hideoutStatus = event.currentTarget.value;
+    changeLibraryFilter('hideoutStatus', event.currentTarget.value);
     renderHideout();
     $('#f-hideout-status')?.focus();
   });
@@ -2091,19 +2127,22 @@ const UNLOCK_COLUMN = {
       const message = type === 'station' ? stationLabel(id) + ' Lv ' + level
         : type === 'trader' ? traderName(id) + ' LL ' + formatTraderLevel(level)
           : type === 'pmc' ? '跳蚤需要 PMC Lv ' + level
-          : type === 'task' ? '完成任务：' + (task ? globalThis.AquaDisplayNames.taskName(task) : id)
+          : type === 'task' ? '完成任务 · ' + (task ? globalThis.AquaDisplayNames.taskName(task) : Object.keys(holidayIds).find(k=>holidayIds[k]===id) || '查看详情')
             : type === 'christmas-tree' ? hint
             : type === 'peace-market' ? '维和者全局任务进度请在游戏内核对'
             : type === 'offer-unknown' ? '报价缺少解锁条件'
               : '角色进度暂不可用';
-      let content = escapeHtml(message);
+      const current = type === 'station' ? state.offerContext?.hideoutLevels?.[id] :
+        type === 'trader' ? state.offerContext?.playerStatus?.traders?.[id]?.level : null;
+      const short = ['craft','barter'].includes(state.tab) && (type === 'station' || type === 'trader');
+      let content = escapeHtml(short ? (current == null ? '录入等级' : '当前 '+current+' 级') : message);
       if (type === 'trader' || type === 'pmc' || (type === 'station' && hideoutModules().some(module => module.id === id))) {
         content = '<button type="button" class="requirement-link" data-act="open-unlock" data-kind="' + type +
           '" data-id="' + escapeHtml(id) + '">' + content + '</button>';
       } else if (type === 'task' && /^[a-f0-9]{24}$/i.test(id)) {
         content = '<button type="button" class="requirement-link" data-act="map-detail" data-kind="task" data-id="' +
           escapeHtml(id) + '">' + content + ' ↗</button>';
-        content += wikiButtonsHtml({ type: 'task', id, en: task?.wiki }, 'requirement-link');
+        content += wikiButtonsHtml({ type: 'task', id: task?.wikiBrief?.provisional ? null : id, en: task?.wiki }, 'requirement-link');
       }
       return '<li>' + content + '</li>';
     }).join('') + '</ul>';
@@ -2129,8 +2168,15 @@ function fleaBadge(reason) {
   return reason ? '<span class="flea-warning">' + escapeHtml(reason) + '</span>' : '';
 }
 function materialTools() {
-  return '<label><input type="checkbox" data-act="only-flea-materials"' + (state.onlyFleaMaterials ? ' checked' : '') +
-    '> 仅看材料跳蚤可购买</label><span class="muted">' + pmcLabel(state.offerContext?.playerStatus?.pmcLevel) + '</span>';
+  const choices = [['all','全部','显示所有配方'],['ready','库存够用','设施或商人已解锁，仓库够一批，含工具'],
+    ['reachable','可补齐','已解锁，库存足够或能从商人及跳蚤买齐。限购余量需自行确认']];
+  return '<div class="recipe-switch" role="group" aria-label="备料">' + choices.map(([key,text,hint]) =>
+    '<button type="button" data-act="recipe-access" data-value="'+key+'" aria-pressed="'+((state.recipeAccess || 'all') === key)+
+    '" title="'+hint+'">'+text+'</button>').join('') + '</div>' +
+    '<label class="recipe-flag" title="按当前设施、商人和已完成任务判断"><input type="checkbox" data-act="only-unlocked"' +
+    (state.recipeAccess && state.recipeAccess !== 'all' ? ' checked disabled' : state.onlyUnlocked ? ' checked' : '') +
+    '>仅已解锁</label><button type="button" class="recipe-profile" data-act="open-player-status" title="编辑角色状态">'+
+    pmcLabel(state.offerContext?.playerStatus?.pmcLevel)+' ↗</button>';
 }
 function copyNameButton(name, short) {
   const term = fleaSearchTerm({ name, short });
@@ -2142,32 +2188,39 @@ function copyNameButton(name, short) {
 function recipeItems(list, material = false) {
   if (!list?.length) return '<span class="muted">无</span>';
   return '<div class="recipe-items">' + list.map(row => {
-    const title = escapeHtml(row.name);
     const id = escapeHtml(row.item?.id || '');
-    const amount = material ? ' ×' + countText(row.count) + (row.tool ? ' · 工具' : '') : '';
-    return '<div class="recipe-item"><button type="button" class="library-item" data-act="item-detail" data-id="' +
-      id + '"' + (id ? '' : ' disabled') + '>' + itemIconHtml(row.item) + '<span>' + title + amount + fleaBadge(row.reason) +
-      '</span></button>' + copyNameButton(row.name, row.item?.short) + '</div>';
-  }).join('') + '</div>';
+    const title = escapeHtml(row.name);
+    const label = escapeHtml(row.item?.short || row.name);
+    const held = row.held == null ? '—' : countText(row.held);
+    const gap = row.gap > 0 ? '缺 '+countText(row.gap) : '';
+    const channel = row.source === 'stock' ? '✓ 齐备' : row.source === 'trader' ? traderName(row.traderId)+'直购'
+      : row.source === 'flea' ? '跳蚤' : row.reason;
+    const help = material ? [row.tool && '工具，不消耗', row.held != null && !row.recorded && '库存未录，按 0 估算',gap, channel,
+      row.buyUnit && rub(row.buyUnit)+'/件'].filter(Boolean).join(' · ') : '';
+    return '<div class="recipe-item '+(material ? 'recipe-mat '+row.source : 'recipe-output')+'">'+
+      '<button type="button" class="library-item" data-act="item-detail" data-id="'+id+'" title="'+title+
+      (help ? ' · '+escapeHtml(help) : '')+'"'+(id ? '' : ' disabled')+'>'+itemIconHtml(row.item)+
+      '<span class="recipe-name">'+(material ? label : title)+'</span>'+
+      '<b>'+(material ? held+' / ' : '×')+countText(row.count)+(row.tool ? ' · 工具' : '')+'</b>'+
+      (material ? '<small>'+escapeHtml([gap,channel].filter(Boolean).join(' · '))+'</small>' : '')+'</button>'+
+      copyNameButton(row.name,row.item?.short)+'</div>';
+  }).join('')+'</div>';
 }
 
-function recipeSummary(recipe, context, filter = state.onlyFleaMaterials) {
-  const mats = [];
-  let cost = 0;
-  let complete = true;
-  for (const r of recipe.require || []) {
+function recipeSummary(recipe, context, checkStock = true) {
+  const inputs = (recipe.require || []).map(r => {
     const item = itemById(r.item);
-    const reason = materialFleaReason(item, state.mode, context?.playerStatus?.pmcLevel);
-    // 工具也要能买到，但制作不会消耗它。
-    if (filter && reason) return null;
-    const unit = priceById(r.item, state.mode);
-    if (!r.tool) {
-      if (!(unit > 0)) complete = false;
-      cost += unit * (r.count || 0);
-    }
-    mats.push({ id:r.item, unit, item, name: item?.name || r.item, count: r.count, tool: !!r.tool, reason });
+    return { id:r.item, unit:priceById(r.item,state.mode), item, name:item?.name || r.item, count:r.count, tool:!!r.tool };
+  });
+  const access = checkStock ? recipeAccess(inputs,state.mode,context,context?.cashSnapshot) : { mats:inputs };
+  const filter = state.recipeAccess;
+  if (checkStock && ((filter === 'ready' && !access.ready) || (filter === 'reachable' && !access.reachable))) return null;
+  let cost = 0, value = 0, complete = true;
+  for (const m of access.mats) {
+    if (m.tool) continue;
+    if (!(m.unit > 0)) complete = false;
+    cost += m.unit * (m.count || 0);
   }
-  let value = 0;
   const rewards = (recipe.reward || []).map(r => {
     const item = itemById(r.item);
     const unit = priceById(r.item,state.mode);
@@ -2175,135 +2228,110 @@ function recipeSummary(recipe, context, filter = state.onlyFleaMaterials) {
     value += unit * (r.count || 0);
     return { item, name:item?.name || r.item, count:r.count };
   });
-  return { mats, cost, value, rewards, profit:value-cost, complete };
+  return { ...access, cost, value, rewards, profit:complete ? value-cost : null, complete };
 }
 
-function countsText(list) {
-  if (!list || !list.length) return '—';
-  return list.map(function (r) { return countText(r.count); }).join(' / ');
+function recipeTime(seconds) {
+  const h = Math.floor(seconds/3600), m = Math.floor(seconds/60)%60, s = seconds%60;
+  return [h && h+' 小时', m && m+' 分', s && s+' 秒'].filter(Boolean).join(' ') || '即时';
 }
 
-function renderCraft() {
+function recipeBudget(row) {
+  const label = row.missingCount == null ? '库存未知' : row.ready ? '库存齐备' :
+    row.reachable ? '补购 '+rub(row.buyCost) : '还缺 '+row.missingCount+' 种';
+  const profit = row.complete ? '<span class="chg '+(row.profit >= 0 ? 'up' : 'down')+'">'+rub(row.profit)+'</span>' : '—';
+  return '<div class="recipe-budget"><b class="'+(row.ready?'covered':row.reachable?'available':'shortage')+'">'+escapeHtml(label)+'</b>'+
+    '<details><summary>毛利 '+profit+'</summary>'+
+    (row.complete ? '材料 '+rub(row.cost)+'<br>产出 '+rub(row.value)+(row.hours ? '<br>每小时 '+rub(row.perHour) : '') :
+      '缺少完整报价')+'</details></div>';
+}
+
+function recipeCondition(row) {
+  const where = row.station ? row.station+' '+row.stationLevel+' 级' : row.trader+' '+row.level+' 级';
+  const done = row.taskIds.filter(id => !row.missing.some(m=>m.type==='task' && m.id===id));
+  return '<div class="recipe-gate"><b>'+escapeHtml(where)+'</b>'+
+    (row.station ? '<span>'+escapeHtml(recipeTime(row.duration))+'</span>' : '')+
+    (row.missing.length ? UNLOCK_COLUMN.cell(row) : '<span class="unlocked-label">已解锁</span>')+
+    done.map(id=>taskShortcut(id,'✓ ')).join('')+'</div>';
+}
+
+function taskShortcut(id, prefix = '') {
+  const task = state.data.quests?.get(id);
+  const name = task ? globalThis.AquaDisplayNames.taskName(task) : Object.keys(holidayIds).find(key=>holidayIds[key]===id);
+  if (!/^[a-f0-9]{24}$/i.test(id)) return escapeHtml(prefix+(name || '任务待核实'));
+  return '<button type="button" data-act="map-detail" data-kind="task" data-id="'+id+'" class="requirement-link">'+
+    escapeHtml(prefix+(name || '查看任务'))+' ↗</button>';
+}
+
+function recipeColumns(craft) {
+  return [
+    { key:'mats', label:'材料 · 持有 / 需要', sortable:false, cell:r=>recipeItems(r.mats,true) },
+    { key:'unlock', label:craft ? '制作条件' : '兑换条件', sortDir:'asc', value:r=>r.station || r.trader, cell:recipeCondition },
+    { key:'reward', label:craft ? '产出' : '换取', sortDir:'asc', value:r=>r.rewards[0]?.name || '', cell:r=>recipeItems(r.rewards) },
+    { key:'profit', label:'备料与毛利', sortDir:'desc', value:r=>r.profit, cell:recipeBudget },
+  ];
+}
+
+function recipeSort(tab) {
+  const options = [['missingCount','缺料最少'],['profit','整批毛利'],['cost','材料成本'],['value','产出价值']];
+  if (tab === 'craft') options.push(['perHour','每小时毛利'],['hours','用时最短']);
+  const active = state.sorts?.[tab]?.key || (tab === 'craft' ? 'perHour' : 'profit');
+  if (!options.some(([k])=>k===active)) options.push([active,active==='reward'?'产出名称':'条件']);
+  return '<label>排序 <select data-act="recipe-sort">'+options.map(([key,name])=>
+    '<option value="'+escapeHtml(key)+'"'+(key===active?' selected':'')+'>'+name+'</option>').join('')+'</select></label>';
+}
+
+function renderCraft() { renderRecipes(true); }
+function renderBarter() { renderRecipes(false); }
+function renderRecipes(craft) {
   const mk = state.data.market || {};
   const q = queryTokens(state.q);
-  const stationFilter = state.filters.station;
+  const tab = craft ? 'craft' : 'barter';
+  const entries = (craft ? mk.crafts : mk.barters) || [];
+  const field = craft ? 'station' : 'trader';
+  const filter = state.filters[field];
   const context = state.offerContext;
-  const stationSet = {};
-  const rows = [];
-  const treeId = mk.hideout && christmasTreeStationId(mk, state.mode);
-  const tableMode = recipeMode(state.mode, mk.crafts);
-  for (const c of mk.crafts || []) {
-    if (c.mode && c.mode !== tableMode) continue;
-    stationSet[c.stationId] = 1;
-    if (stationFilter && c.stationId !== stationFilter) continue;
-    const missing = offerMissingUnlocks('craft', c, context);
-    if (treeId && c.stationId === treeId) {
-      const hint = christmasCraftHint(c);
-      if (hint) missing.push({ type: 'christmas-tree', hint });
-    }
-    if (state.onlyUnlocked && missing.length) continue;
-    const materials = recipeSummary(c,context);
+  const vendors = new Set(), rows = [];
+  const treeId = craft && mk.hideout && christmasTreeStationId(mk, state.mode);
+  const tableMode = recipeMode(state.mode, entries);
+  for (const recipe of entries) {
+    if (recipe.mode && recipe.mode !== tableMode) continue;
+    const vendor = craft ? recipe.stationId : recipe.traderId;
+    vendors.add(vendor);
+    if (filter && vendor !== filter) continue;
+    const gate = treeId && vendor === treeId ? christmasGate(recipe,state.mode) : null;
+    const taskUnlock = gate ? gate.taskUnlock : recipe.taskUnlock;
+    const missing = offerMissingUnlocks(tab, gate ? {...recipe, taskUnlock:taskUnlock ?? null} : recipe, context);
+    if (gate?.hint) missing.push({ type:'christmas-tree', hint:gate.hint });
+    if ((state.onlyUnlocked || (state.recipeAccess && state.recipeAccess !== 'all')) && missing.length) continue;
+    const materials = recipeSummary(recipe,context);
     if (!materials) continue;
-    const { mats, cost, value, rewards, profit } = materials;
-    const hours = (c.duration || 0) / 3600;
-    const station = stationLabel(c.stationId);
-    const row = {
-      key: c.id + '|' + (c.mode || 'regular'), rewards: rewards, mats: mats, cost: cost, value: value,
-      profit: profit, hours: hours, perHour: hours > 0 ? profit / hours : profit,
-      station: station, stationId: c.stationId, stationLevel: c.level, missing,
-    };
-    if (q) {
-      let hit = matchText(station, q);
-      if (!hit) for (const m of mats) if (matchText(m.name, q)) { hit = true; break; }
-      if (!hit) for (const r of rewards) if (matchText(r.name, q)) { hit = true; break; }
-      if (!hit) continue;
-    }
-    rows.push(row);
+    const name = craft ? stationLabel(vendor) : traderName(vendor || recipe.trader);
+    const taskIds = [...new Set([taskUnlock].flat().filter(Boolean))];
+    if (q && !matchText(name,q) && !materials.mats.some(m=>matchText(m.name,q)) &&
+        !materials.rewards.some(r=>matchText(r.name,q)) && !taskIds.some(id=>matchText(state.data.quests?.get(id)?.name || gate?.name || '',q))) continue;
+    const duration = recipe.duration || 0;
+    const hours = duration / 3600;
+    rows.push({ ...materials, key: recipe.id+'|'+(recipe.mode || 'regular'), taskIds, missing,
+      ...(craft ? {station:name,stationId:vendor,stationLevel:recipe.level,duration,hours,
+        perHour:materials.complete ? materials.profit/(hours || 1) : null}
+        : {trader:name,traderId:vendor,level:recipe.level}) });
   }
-  const columns = [
-    { key: 'reward', label: '产出物', sortDir: 'asc', value: function (r) { return r.rewards.length ? r.rewards[0].name : ''; }, cell: function (r) { return recipeItems(r.rewards); } },
-    { key: 'rewardCount', label: '产出数量', sortDir: 'desc', align: 'num', value: function (r) { return r.rewards.length ? r.rewards[0].count : null; }, cell: function (r) { return escapeHtml(countsText(r.rewards)); } },
-    { key: 'mats', label: '所需材料', sortable: false, cell: function (r) { return recipeItems(r.mats, true); } },
-    { key: 'station', label: '设施', sortDir: 'asc', value: function (r) { return r.station; }, cell: function (r) { return escapeHtml(r.station) + ' <span class="muted">Lv' + escapeHtml(String(r.stationLevel == null ? '?' : r.stationLevel)) + '</span>'; } },
-    UNLOCK_COLUMN,
-    { key: 'hours', label: '耗时(小时)', sortDir: 'asc', align: 'num', value: function (r) { return r.hours; }, cell: function (r) { return r.hours.toFixed(2); } },
-    { key: 'cost', label: '材料成本', sortDir: 'desc', align: 'num', value: function (r) { return r.cost; }, cell: function (r) { return rub(r.cost); } },
-    { key: 'value', label: '产出价值', sortDir: 'desc', align: 'num', value: function (r) { return r.value; }, cell: function (r) { return rub(r.value); } },
-    { key: 'profit', label: '利润', sortDir: 'desc', align: 'num', value: function (r) { return r.profit; }, cell: function (r) { return '<span class="chg ' + (r.profit >= 0 ? 'up' : 'down') + '">' + rub(r.profit) + '</span>'; } },
-    { key: 'perHour', label: '每小时利润', sortDir: 'desc', align: 'num', value: function (r) { return r.perHour; }, cell: function (r) { return '<span class="chg ' + (r.perHour >= 0 ? 'up' : 'down') + '">' + rub(r.perHour) + '</span>'; } },
-  ];
-  const stationOpts = Object.keys(stationSet).map(function (id) { return { value: id, label: stationLabel(id) }; });
-  stationOpts.sort((a, b) => ZH_COLLATOR.compare(a.label, b.label));
-  const tools = '<label>设施 ' + selectHtml('f-station', stationOpts, stationFilter, '全部设施') + '</label>' +
-    materialTools() + offerTools();
-  const showTreeHelp = treeId && (stationFilter === treeId || (q && rows.length && rows.every(row => row.stationId === treeId)));
-  renderList({
-    tabId: 'craft', columns: columns, rows: rows, defaultSort: { key: 'perHour', dir: 'desc' },
-    summary: showTreeHelp ? '共 ' + num(rows.length) + ' 条 · 建树后只有基础配方。完成俄商「圣诞晚餐」，再交付 Cheer Up（圣诞树 1 级）可解锁更多。' : undefined,
-    tools: tools, keyOf: function (r) { return r.key },
-    emptyText: '没有匹配的配方。',
-    wire: function (host) {
-      const s = host.querySelector('#f-station');
-      if (s) s.addEventListener('change', function () { state.filters.station = s.value; state.pages.craft = 1; render(); });
-    },
-  });
-  hideDetail();
-}
-
-/* ---------- 7.7 交换 ---------- */
-
-function renderBarter() {
-  const mk = state.data.market || {};
-  const q = queryTokens(state.q);
-  const traderFilter = state.filters.trader;
-  const context = state.offerContext;
-  const traderSet = {};
-  const rows = [];
-  const tableMode = recipeMode(state.mode, mk.barters);
-  for (const b of mk.barters || []) {
-    if (b.mode && b.mode !== tableMode) continue;
-    traderSet[b.traderId] = 1;
-    if (traderFilter && b.traderId !== traderFilter) continue;
-    const missing = offerMissingUnlocks('barter', b, context);
-    if (state.onlyUnlocked && missing.length) continue;
-    const materials = recipeSummary(b,context);
-    if (!materials) continue;
-    const { mats, cost, value, rewards, profit } = materials;
-    const trader = traderName(b.traderId || b.trader);
-    const row = {
-      key: b.id + '|' + (b.mode || 'regular'), rewards: rewards, mats: mats, cost: cost, value: value,
-      profit: profit, trader: trader, traderId: b.traderId, level: b.level, missing,
-    };
-    if (q) {
-      let hit = matchText(trader, q);
-      if (!hit) for (const m of mats) if (matchText(m.name, q)) { hit = true; break; }
-      if (!hit) for (const r of rewards) if (matchText(r.name, q)) { hit = true; break; }
-      if (!hit) continue;
-    }
-    rows.push(row);
-  }
-  const columns = [
-    { key: 'reward', label: '换取物品', sortDir: 'asc', value: function (r) { return r.rewards.length ? r.rewards[0].name : ''; }, cell: function (r) { return recipeItems(r.rewards); } },
-    { key: 'rewardCount', label: '数量', sortDir: 'desc', align: 'num', value: function (r) { return r.rewards.length ? r.rewards[0].count : null; }, cell: function (r) { return escapeHtml(countsText(r.rewards)); } },
-    { key: 'mats', label: '所需材料', sortable: false, cell: function (r) { return recipeItems(r.mats, true); } },
-    { key: 'trader', label: '商人', sortDir: 'asc', value: r => r.trader, cell: r => traderOfferCell(r, context) },
-    { key: 'level', label: '等级', sortDir: 'desc', align: 'num', value: function (r) { return r.level; }, cell: function (r) { return formatTraderLevel(r.level) ? 'LL ' + formatTraderLevel(r.level) : '—'; } },
-    UNLOCK_COLUMN,
-    { key: 'cost', label: '材料成本', sortDir: 'desc', align: 'num', value: function (r) { return r.cost; }, cell: function (r) { return rub(r.cost); } },
-    { key: 'value', label: '目标价值(跳蚤)', sortDir: 'desc', align: 'num', value: function (r) { return r.value; }, cell: function (r) { return rub(r.value); } },
-    { key: 'profit', label: '利润', sortDir: 'desc', align: 'num', value: function (r) { return r.profit; }, cell: function (r) { return '<span class="chg ' + (r.profit >= 0 ? 'up' : 'down') + '">' + rub(r.profit) + '</span>'; } },
-  ];
-  const traderOpts = Object.keys(traderSet).map(function (id) { return { value: id, label: traderName(id) }; });
-  traderOpts.sort((a, b) => ZH_COLLATOR.compare(a.label, b.label));
-  const tools = '<label>商人 ' + selectHtml('f-trader', traderOpts, traderFilter, '全部商人') + '</label>' +
-    materialTools() + offerTools();
-  renderList({
-    tabId: 'barter', columns: columns, rows: rows, defaultSort: { key: 'profit', dir: 'desc' },
-    tools: tools, keyOf: function (r) { return r.key },
-    emptyText: '没有匹配的交换配方。',
-    wire: function (host) {
-      const s = host.querySelector('#f-trader');
-      if (s) s.addEventListener('change', function () { state.filters.trader = s.value; state.pages.barter = 1; render(); });
+  const options = [...vendors].map(id=>({value:id,label:craft ? stationLabel(id) : traderName(id)}));
+  options.sort((a,b)=>ZH_COLLATOR.compare(a.label,b.label));
+  const tools = '<label>'+(craft ? '设施 ' : '商人 ')+selectHtml('f-'+field, options,filter,craft ? '全部设施':'全部商人')+'</label>'+
+    materialTools()+recipeSort(tab);
+  const tree = treeId && (filter===treeId || (q && rows.length && rows.every(r=>r.stationId===treeId)));
+  const tip = tree ? ' · '+['圣诞晚餐','振奋精神','奢靡假期','非法伐木'].map(name=>
+    taskShortcut(holidayIds[name], context?.doneTaskIds?.has(holidayIds[name]) ? '✓ ' : '')).join(' → ')+
+    (state.mode==='pvps' ? ' · 振奋精神解锁 SJ12' : ' · 振奋精神解锁 SJ6') :
+    ' · 未录库存按 0 估算，补购含工具，毛利不扣工具、工时与燃料';
+  renderList({tabId:tab, columns:recipeColumns(craft), rows, defaultSort:{key:craft?'perHour':'profit',dir:'desc'},
+    summary:'共 '+num(rows.length)+' 条'+tip, tools, keyOf:r=>r.key,
+    emptyText: '暂无匹配配方，试试选择「全部」并取消「仅已解锁」。',
+    wire(host) {
+      const s = host.querySelector('#f-'+field);
+      if (s) s.addEventListener('change',()=>{changeLibraryFilter(field,s.value); render();});
     },
   });
   hideDetail();
@@ -2441,8 +2469,6 @@ function renderSource() {
 
 // 合并两类需求：
 // 由主进程快照及本地需求表只读聚合，每次渲染共用同一投影。
-const LS_HIDE_DISTANT = 'sunmap.collect.hideDistant';
-let hideDistant = lsGet(LS_HIDE_DISTANT, '0') === '1';
 function priorityText(t) {
   const tier = ['收藏家 / 长期囤', '当前与临近', '远期任务'][t.priority] || '';
   return tier + (t.minRemainingPrereqs > 0 ? ' · 差' + t.minRemainingPrereqs + '前置' : '');
@@ -2574,8 +2600,7 @@ function renderCollect() {
     keyOf: r => r.key, selectedKey: state.sel.collect, summary, emptyText: '没有匹配的收集物品。',
     onSelect: r => { state.sel.collect = r.key; showCollectDetail(r.key); } });
   $('#hide-distant').onchange = event => {
-    hideDistant = event.target.checked;
-    lsSet(LS_HIDE_DISTANT, hideDistant ? '1' : '0');
+    changeLibraryFilter('hideDistant', event.target.checked);
     state.pages.collect = 1;
     renderCollect();
   };
@@ -2644,6 +2669,7 @@ const ritualUI = createRitualUI(api, $('#list-host'), render);
 function renderRitual() {
   const query = queryTokens(state.q);
   ritualUI.draw({
+    ...currentFilters(),
     items: state.data.economy?.items || [], mode: state.mode, modeLabel: modeLabel(),
     matches: name => !query || matchText(name, query),
     openItem: id => onGoto({ tab: 'items', id }),
@@ -2922,17 +2948,30 @@ function paintTabs() {
   const nav = $('#tabs');
   if (!nav.dataset.built) {
     let html = '';
-    for (const t of TABS) html += '<button type="button" class="tab" data-tab="' + escapeHtml(t.id) + '">' + escapeHtml(t.label) + '</button>';
-    nav.innerHTML = html;
+    for (const t of TABS) {
+      if (t.group) {
+        if (html) html += '</div></div>';
+        const labelId = 'tab-group-' + escapeHtml(t.id);
+        html += '<div class="tab-group" role="group" aria-labelledby="' + labelId + '">' +
+          '<span class="tab-group-name" id="' + labelId + '">' + escapeHtml(t.group) + '</span><div class="tab-row">';
+      }
+      html += '<button type="button" class="tab" data-tab="' + escapeHtml(t.id) + '">' + escapeHtml(t.label) + '</button>';
+    }
+    nav.innerHTML = html + '</div></div>';
     nav.dataset.built = '1';
     nav.addEventListener('click', function (e) {
       const b = e.target.closest('[data-tab]');
       if (!b) return;
       switchTab(b.getAttribute('data-tab'));
-      b.blur();
+      if (e.detail) b.blur();
     });
   }
-  for (const b of nav.querySelectorAll('[data-tab]')) b.classList.toggle('active', b.getAttribute('data-tab') === state.tab);
+  for (const b of nav.querySelectorAll('[data-tab]')) {
+    const current = b.getAttribute('data-tab') === state.tab;
+    b.classList.toggle('active', current);
+    if (current) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  }
 }
 
 function paintMode() {
@@ -2964,9 +3003,23 @@ function paintDataTime() {
   $('#data-time').textContent = '数据时间: ' + (t ? fmtTime(t) : '未知');
 }
 
+function leaveLibraryJump() {
+  state.pendingRowId = null;
+  state.temporaryFilter = false;
+  if (!state.returnQuery) return;
+  Object.assign(state, state.returnQuery);
+  state.returnQuery = null;
+  $('#q').value = state.tab === 'skills' ? state.skillQuery : state.q;
+}
+function clearLibraryDetail() {
+  const d = $('#detail');
+  d.classList.add('hidden');
+  d.innerHTML = '';
+}
 function switchTab(id) {
   if (!TABS.some(function (t) { return t.id === id; })) return;
-  if (state.tab !== id) {
+  if (state.tab !== id || state.temporaryFilter || pendingGoto) {
+    leaveLibraryJump();
     if (state.tab === 'ledger') ledger.reset();
     pendingGoto = null;
     state.priceReportTarget = null;
@@ -2976,9 +3029,7 @@ function switchTab(id) {
     if (collectionTab()) state.collectionDirty = true;
     state.pages[id] = state.pages[id] || 1;
     // 切页签时详情面板收起：不同页签的选中项不是一回事
-    const d = $('#detail');
-    d.classList.add('hidden');
-    d.innerHTML = '';
+    clearLibraryDetail();
   }
   render();
 }
@@ -2987,6 +3038,7 @@ function setMode(mode) {
   if (collectionTab()) return;
   if (mode !== 'regular' && mode !== 'pve' && mode !== 'pvps') return;
   if (state.mode === mode) return;
+  leaveLibraryJump();
   state.priceReportTarget = null;
   state.mode = mode;
   lsSet(LS_MODE, mode);
@@ -2996,6 +3048,8 @@ function setMode(mode) {
 
 function applyGoto(o) {
   state.priceReportTarget = null;
+  state.temporaryFilter = !!(o.id || o.q || o.skillId || o.hideoutModule || o.collectionItemId);
+  if (state.temporaryFilter) state.returnQuery = { q: state.q, skillQuery: state.skillQuery };
   // 带着「这次查价用的模式」过来时先切模式（OCR 浮窗点「搜」会带）。
   // 不切的话资料库用的是它自己上次记下的那个 —— 浮窗显示 PVE 价、点搜进去全是 PVP 价，
   // 用户 2026-11-17 报的就是这个。注意只影响**这一次跳转**：顶栏手动切换仍然是本地的、
@@ -3003,7 +3057,6 @@ function applyGoto(o) {
   if (o.mode === 'pve' || o.mode === 'regular' || o.mode === 'pvps') {
     if (state.mode !== o.mode) {
       state.mode = o.mode;
-      lsSet(LS_MODE, o.mode);
       paintMode();
     }
   }
@@ -3052,12 +3105,23 @@ function applyGoto(o) {
     state.sel.collect = o.collectionItemId;
     state.q = o.collectionItemId;
     $('#q').value = state.q;
-  } else if (o.id) {
-    selectById(o.id);
-    if (o.priceReport === true && o.mode === state.mode && state.sel[state.tab] === o.id) {
-      state.priceReportTarget = { id: o.id, mode: o.mode };
+  } else if (o.id || o.q) {
+    // 地图旧入口只给名字。重用窗口时必须先清掉上一件，重名或模糊搜索只展示结果列表。
+    state.sel[state.tab] = null;
+    const id = o.id || exactLibraryItem(state.tab, state.q);
+    if (id) selectById(id);
+    if (o.priceReport === true && o.mode === state.mode && id && state.sel[state.tab] === id) {
+      state.priceReportTarget = { id, mode: o.mode };
     }
   }
+}
+function exactLibraryItem(tab, query) {
+  if (!['items', 'keys', 'gear', 'ammo'].includes(tab)) return null;
+  const text = String(query || '').trim();
+  if (!text) return null;
+  const rows = state.data.economy?.[tab] || [];
+  const matches = rows.filter(row => row.id === text || row.name === text);
+  return matches.length === 1 ? matches[0].id : null;
 }
 function selectById(id) {
   const econ = state.data.economy;
@@ -3066,18 +3130,21 @@ function selectById(id) {
   // 钥匙必须**先判**：原始 items 里也有这 259 条（types 带 keys），先判 items 会把钥匙
   // 落到「物品」页 —— 而那一页现在已经不列钥匙了，跳过去就是一片空白。
   if ((econ.keys || []).some(function (x) { return x.id === id; })) tab = 'keys';
+  else if (['ammo', 'gear'].includes(state.tab) && econ[state.tab]?.some(x => x.id === id)) tab = state.tab;
   else if ((econ.items || []).some(function (x) { return x.id === id; })) tab = 'items';
   else if (storyItems.has(id)) tab = 'items';
   else if ((econ.ammo || []).some(function (x) { return x.id === id; })) tab = 'ammo';
   else if ((econ.gear || []).some(function (x) { return x.id === id; })) tab = 'gear';
-  else if ((econ.keys || []).some(function (x) { return x.id === id; })) tab = 'keys';
   if (!tab) return;
   state.tab = tab;
   state.sel[tab] = id;
+  state.pendingRowId = id;
   state.pages[tab] = 1;
 }
 function onGoto(o) {
   if (!o) return;
+  leaveLibraryJump();
+  clearLibraryDetail();
   // 窗口刚打开时 economy 还没到，先记下来，等它加载完再跳（见 ensureDump）。
   // 搜索文字(q)和跳转物品(id)都依赖 economy 数据才能出结果，一并等待。
   if ((o.id || (o.q != null && o.q !== '')) && !state.data.economy) pendingGoto = o;
@@ -3176,6 +3243,8 @@ function wireChrome() {
 
   const q = $('#q');
   function search() {
+    state.returnQuery = null;
+    state.temporaryFilter = false;
     if (state.tab === 'skills') state.skillQuery = q.value;
     else state.q = q.value;
     state.pages[state.tab] = 1;
@@ -3190,6 +3259,14 @@ function wireChrome() {
     const el = e.target.closest('[data-act]');
     if (!el) return;
     const act = el.getAttribute('data-act');
+    if (act === 'recipe-access') {
+      const { value } = el.dataset;
+      if (!['all','ready','reachable'].includes(value)) return;
+      changeLibraryFilter('recipeAccess',value);
+      state.pages.craft = state.pages.barter = 1;
+      render().then(()=>$('#list-host [data-act="recipe-access"][aria-pressed="true"]')?.focus());
+      return;
+    }
     if (act === 'skill' && state.tab === 'skills') {
       const { skillId, skillFilter, skillModule, skillEdit } = el.dataset;
       if (skillId) showSkill(skillInfo(skillId));
@@ -3198,7 +3275,7 @@ function wireChrome() {
         state.editSkill = skillEdit;
         switchTab('player-status');
       } else {
-        state.filters.skillGroup = skillFilter;
+        changeLibraryFilter('skillGroup', skillFilter);
         renderSkills();
       }
       return;
@@ -3264,15 +3341,15 @@ function wireChrome() {
     }
   });
   document.addEventListener('change', function (e) {
-    if (e.target.matches('[data-act="only-flea-materials"]')) {
-      state.onlyFleaMaterials = e.target.checked;
-      lsSet(LS_FLEA_MATERIALS, state.onlyFleaMaterials ? '1' : '0');
-      state.pages.craft = state.pages.barter = 1;
-      render().then(() => $('#list-host [data-act="only-flea-materials"]')?.focus());
+    if (e.target.matches('[data-act="recipe-sort"]')) {
+      const key = e.target.value;
+      state.sorts[state.tab] = { key, dir:['hours','missingCount','cost'].includes(key) ? 'asc' : 'desc' };
+      state.pages[state.tab] = 1;
+      render().then(()=>$('#list-host [data-act="recipe-sort"]')?.focus());
       return;
     }
     if (e.target.matches('[data-act="only-unlocked"]')) {
-      state.onlyUnlocked = e.target.checked;
+      changeLibraryFilter('onlyUnlocked', e.target.checked);
       for (const tab of OFFER_TABS) state.pages[tab] = 1;
       render().then(() => $('#list-host [data-act="only-unlocked"]')?.focus());
       return;
@@ -3304,6 +3381,14 @@ function showMissing(key, tab) {
 
 async function render() {
   const seq = ++renderSeq;
+  // 跳转可能发生在不读经济快照的页签，也可能发生在前一次请求尚未返回时。
+  if (pendingGoto) {
+    await ensureDump('economy');
+    if (seq !== renderSeq || !pendingGoto) return;
+    const next = pendingGoto;
+    pendingGoto = null;
+    applyGoto(next);
+  }
   let tab = TABS.filter(function (t) { return t.id === state.tab; })[0] || TABS[0];
   paintTabs();
   paintMode();
@@ -3351,7 +3436,7 @@ async function render() {
         ledger.read(mode, state.fleaLedger), ensureDump('market'), ensureDump('requirements'), ensureDump('marketBaseline'),
       ]);
       if (seq !== renderSeq) return;
-      ledger.draw(host, { mode, modeLabel: modeLabel(), notes, enabled: state.fleaLedger, priceReasons: state.priceReasons, priceContext: priceReasonContext(mode), economy: state.data.economy,
+      ledger.draw(host, { ...currentFilters(), mode, modeLabel: modeLabel(), notes, enabled: state.fleaLedger, priceReasons: state.priceReasons, priceContext: priceReasonContext(mode), economy: state.data.economy,
         market, requirements, baseline, query: state.q, itemById, escapeHtml, fmtTime, fleaQuote, blockedOnFlea: cannotBuyOnFlea,
         traderName, hideoutName, refresh: render });
       return;
@@ -3382,12 +3467,18 @@ async function render() {
       const context = state.playerContexts.get(mode);
       if (context) state.communityNames = context.communityNames !== false;
       if (offers) {
-        await Promise.all([ensureDump('quests'), ...(tab.id === 'resale' ? [ensureDump('cashUnlocks')] : [])]);
+        await Promise.all([ensureDump('quests'), ensureDump('cashUnlocks')]);
         if (seq !== renderSeq) return;
         state.offerContext = context ? unlockContext(context, hideoutModules()) : null;
+        if (context) state.offerContext.cashSnapshot = cashOfferSnapshotFor(state.data.cashUnlocks,state.data.economy,mode);
       }
     }
+    restoreLibraryFilters();
     if (!restoreList(tab.id)) renderTab(tab);
+    if (state.pendingRowId) {
+      state.pendingRowId = null;
+      host.querySelector('tr.selected')?.scrollIntoView({ block: 'nearest' });
+    }
     if (tab.id === 'player-status' && state.editSkill) {
       editSkill(state.editSkill);
       state.editSkill = null;
@@ -3415,9 +3506,11 @@ async function init() {
   if (saved === 'pve' || saved === 'regular' || saved === 'pvps') state.mode = saved;
   try {
     const st = await api.getState();
+    filtersForMode = globalThis.SunMapLibraryFilters.createLibraryFilterStore(st?.config?.libraryFilters, patch => api.setConfig(patch));
     if (!saved && st && (st.gameMode === 'pve' || st.gameMode === 'regular' || st.gameMode === 'pvps')) state.mode = st.gameMode;
     collectionStateChanged(st);
   } catch (e) {
+    filtersForMode ||= globalThis.SunMapLibraryFilters.createLibraryFilterStore({}, patch => api.setConfig(patch));
     console.warn('[资料库] 读取当前游戏模式失败，按默认 PVE 显示', e);
   }
   loadCollect();

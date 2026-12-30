@@ -274,7 +274,7 @@ function createQuestInventoryStore(userDataDir) {
     }
     const table = requirementsTable(dump, mode);
     const index = taskIndex(tasks);
-    if (!dump?.modes?.[recipeMode(mode)] && added.length) throw new Error('Quest requirements unavailable');
+    if (!dump?.modes?.[recipeMode(mode, !!dump?.modes?.pvps)] && added.length) throw new Error('Quest requirements unavailable');
     const known = new Set((tasks || []).map(task => task.id));
     const completing = added.filter(id => validId(id) && known.has(id) && !own(ledger, id));
     const completingSet = new Set(completing);
@@ -390,7 +390,7 @@ function equivalentCandidates(matches, row) {
 
 function requirementsTable(dump, mode) {
   checkMode(mode);
-  return dump?.modes?.[recipeMode(mode)] || {};
+  return dump?.modes?.[recipeMode(mode, !!dump?.modes?.pvps)] || {};
 }
 
 function resolvedRows(table, itemId, index) {

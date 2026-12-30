@@ -116,7 +116,7 @@ test('资料库展开后复用获取渠道，去除重复配方，保留不同�
   recipes[0].find('task').onclick();
   recipes[0].find('materials').childNodes[0].childNodes[0].onclick();
   assert.deepEqual(opened, [['task', 'task'], ['items', 'wire', 'pve']]);
-  assert.equal(state.filters.category, '');
+  assert.equal(state.filters.category, 'food', '材料跳转交给 onGoto 临时放开筛选，保留原分类');
   assert.equal(sources.length, 6);
 });
 

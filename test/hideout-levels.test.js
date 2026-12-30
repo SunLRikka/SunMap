@@ -177,8 +177,8 @@ test('资料库的钥匙详情也按同一套规则过滤（不能只有浮窗�
   const main = read('main.js');
   const body = fnBody(main, 'keyInfo');
   assert.ok(body, '找不到 keyInfo');
-  // 任务需求：做完的不再提示（需求表只有 regular/pve 两套，PVPS 走 recipeMode，见 src/game-mode.js）
-  assert.match(body, /tasks:\s*reqDump \? filterTaskNeeds\(taskNeedsFor\(reqDump, recipeMode\(mode\), id\), doneTaskNames\(mode\)\)/,
+  // 任务需求按当前模式取数，做完的不再提示。
+  assert.match(body, /tasks:\s*reqDump \? filterTaskNeeds\(taskNeedsFor\(reqDump, mode, id\), doneTaskNames\(mode\)\)/,
     'keyInfo 的任务需求没按已完成过滤');
   // 藏身处需求：建到的不再提示，且必须是「先过滤（normalizedName）再翻中文名」
   assert.match(body, /filterHideoutNeeds\(hideoutNeedsFor\(hideoutNeedIndex, id\), effectiveHideoutLevels\(mode\)\)/,

@@ -164,7 +164,7 @@ export function createStashView({ host, notify, link, keep, copy, detail, setQue
   }
   window.addEventListener('resize', boundCase);
   return function render(snapshot, query, target, revealHidden = false) {
-    const { mode, layout, saleStatus, stashBalances: cash } = snapshot;
+    const { mode, layout, saleStatus, stashBalances: cash, filters: saved, saveFilters } = snapshot;
     const { rows, views, boxes } = stashModel(snapshot, query, () => null);
     const byId = new Map(rows.map(row => [row.id,row]));
     const links = layout?.links || {};
@@ -174,8 +174,8 @@ export function createStashView({ host, notify, link, keep, copy, detail, setQue
     const changed = nextBatch !== batch;
     if (changed) {
       batch = nextBatch;
-      trader = ''; restore = null;
-      filter = 'all';
+      trader = saved?.stashTrader || ''; restore = null;
+      filter = saved?.stashFilter || 'all';
       selected = pos = '';
       base = views.findIndex(v => v.kind === 'stash');
       opened = base < 0 && views.length ? 0 : -1;
@@ -203,6 +203,7 @@ export function createStashView({ host, notify, link, keep, copy, detail, setQue
     const filters = [['all','全部',rows],['sell','推荐卖出',sell],['keep','保留',rows.filter(r => r.keepReason)],
       ['custom','自定义保留',rows.filter(r => r.customKeep)],['missing','未定位',rows.filter(r => !r.spots.length)]];
     const traders = new Map(sell.filter(r => r.traderId).map(r => [r.traderId,r.source]));
+    if (!filters.some(([id]) => id === filter)) filter = 'all';
     if (trader && !traders.has(trader) && trader !== 'direct') trader = '';
     const matches = filters.find(f => f[0] === filter)[2].filter(r => r.matches &&
       (filter !== 'sell' || !trader || (trader === 'direct' ? !!r.traderId : r.traderId === trader)));
@@ -364,7 +365,9 @@ export function createStashView({ host, notify, link, keep, copy, detail, setQue
         host.querySelector('.stash-cards').scrollTop = prev.scroll;
       } else if (d.filter) {
         restore = null;
-        filter = d.filter; selected = pos = ''; draw();
+        filter = d.filter; selected = pos = '';
+        saveFilters?.({ stashFilter: filter });
+        draw();
         host.querySelector('.stash-cards').scrollTop = 0;
       } else if (d.spot) {
         modal.close();
@@ -408,7 +411,9 @@ export function createStashView({ host, notify, link, keep, copy, detail, setQue
         depth = Number(e.target.value); localStorage.setItem('stash.depth', e.target.value); draw();
       }
       if (e.target.matches('.stash-trader')) {
-        trader = e.target.value; draw(); host.querySelector('.stash-cards').scrollTop = 0;
+        trader = e.target.value;
+        saveFilters?.({ stashTrader: trader });
+        draw(); host.querySelector('.stash-cards').scrollTop = 0;
       }
     };
     panel.oninput = e => {

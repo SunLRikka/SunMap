@@ -2972,6 +2972,8 @@ body.quest-open .info-card:has(.boss-wiki-details) { width: min(440px, 100% - va
 .quest-member-menu label[data-member]::before { content:attr(data-member); color:var(--accent); font-weight:700; }
 .quest-member-menu label:hover { background: #ffffff12; }
 .quest-member-menu label:first-child { border-bottom: 1px solid #ffffff22; }
+.quest-peer-saved { display:flex; align-items:center; justify-content:space-between; margin:0 4px 4px 6px; color:var(--muted); font-size:11px; }
+.quest-peer-saved button { font-size:11px; padding:2px 5px; }
 #qcarry-member, #route-members, #quest-peers { max-width: 9em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 :is(#qcarry-member, #route-members, #quest-peers)[hidden] { display: none; }
 

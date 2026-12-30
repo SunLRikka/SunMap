@@ -42,7 +42,8 @@ test('中文 Wiki 的两个 PvE 物品页互相矛盾时保留来源，不能称
   assert.equal(b.change,undefined);
   const {priceReasonHtml}=await import('../renderer/common/price-reason.js');
   const html=priceReasonHtml(value,String);
-  assert.match(html,/待核实.*中文 Wiki 材料页.*酸黄瓜 ×2.*古董斧头 ×2/);
+  assert.match(html,/4 级.*酸黄瓜 ×2.*Leupold.*确认材料/);
+  assert.doesNotMatch(html,/中文 Wiki 材料页|SPT 商人报价 ID|未列任务锁|古董斧头 ×2/);
   assert.doesNotMatch(html,/需求下降|需求减弱|从 2 件变为 0 件/);
   const m=data.market;
   const recipe=m.barters.find(r=>r.mode==='pve' && r.reward[0]?.item===b.dispute.product);

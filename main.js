@@ -129,6 +129,7 @@ const { clampToWorkArea, dragTarget, defaultPos, clampMiniSize, resizeAroundCent
 const { placePopup } = require('./src/popup-position');
 const { unpackedPath } = require('./src/paths');
 const fieldDefaults = require('./renderer/common/field-contract');
+const { normalizeLibraryFilters } = require('./renderer/common/library-filters');
 const { fieldMapIds, runHistory, createFieldNotes } = require('./src/field-notes');
 const { createSquadPreview } = require('./src/squad-preview');
 const { isPng, refreshOverlayPath, readRefreshOverlay, resolveRefreshFile } = require('./src/refresh-data');
@@ -1818,7 +1819,7 @@ function adjustQuestInventory(e, request) {
   if (delta !== 1 && delta !== -1) throw new Error('Invalid inventory delta');
   if (!['total', 'fir', 'nonFir'].includes(basis)) throw new Error('Invalid inventory basis');
   ensureNeedsIndex();
-  const table = reqDump?.modes?.[recipeMode(mode)];
+  const table = reqDump?.modes?.[recipeMode(mode, !!reqDump?.modes?.pvps)];
   if (!table || !Object.prototype.hasOwnProperty.call(table, itemId)) throw new Error('Unknown task inventory item');
   const changed = questInventoryStore.adjust({ mode, itemId, delta, basis });
   notifyInventoryChanged(changed);
@@ -1842,7 +1843,7 @@ let stashShotOwner = null;
 let stashOwnerDestroyed = null;
 function stashScanTable(mode) {
   ensureNeedsIndex();
-  const taskTable = reqDump?.modes?.[recipeMode(mode)];
+  const taskTable = reqDump?.modes?.[recipeMode(mode, !!reqDump?.modes?.pvps)];
   if (!taskTable || !ensureEconIndex() || !econByText) throw new Error('物品资料正在加载，请稍后重试');
   // 只扫描任务和设施清单会在判断「无需求」之前就漏掉普通物品。
   // 仍由识别器排除货币、特殊任务道具和无法确认的同名物品。
@@ -2289,13 +2290,13 @@ function keyInfo(id, modeArg) {
       spots: KEY_ACQUIRE_SPOTS[id] || [],
     },
     // 任务需求：已完成的任务不再提示（和 OCR 浮窗同一套过滤 —— 资料库里也不该再劝你留）
-    // 需求表同样只有 regular/pve，PVPS 走 recipeMode()
+    // 赛季活动的交付数量可能不同，旧快照由 taskNeedsFor 回退到常驻表。
     doors: doors.map(({ questId, name }) => ({
       questId, name, trader: traderName(catalog.find(t => t.id === questId)?.trader),
       status: done.has(questId) ? '已完成' : ignored.has(questId) ? '不想做' : !pending.has(questId)
         ? '目标已完成' : settings.quests?.byMode?.[mode]?.checked?.includes(questId) ? '已接' : '',
     })),
-    tasks: reqDump ? filterTaskNeeds(taskNeedsFor(reqDump, recipeMode(mode), id), doneTaskNames(mode)) : [],
+    tasks: reqDump ? filterTaskNeeds(taskNeedsFor(reqDump, mode, id), doneTaskNames(mode)) : [],
     // 藏身处需求：已经建到的等级同样不再提示。过滤必须用 normalizedName（filterHideoutNeeds 的 key），
     // 所以先过滤再翻中文名 —— 反过来查表就永远匹配不上。
     hideout: hideoutNeedIndex
@@ -3671,6 +3672,7 @@ function settingsDefaults() {
     markerMaxSize: 13,          // 图标最大像素（放大时图标不超过此，避免挡完地图）
     libraryFontSize: 14,
     libraryTheme: 'dark',
+    libraryFilters: {},
     labelScale: 0.8,            // 地名文字大小乘数
     markerLabelScale: 1,        // 图标名字大小乘数（「SCAV营地（合作撤离点）」这种）
     // 图例开关的出厂值：跟着日常用法走 —— 默认只留"找东西用得上"的几类
@@ -3950,6 +3952,7 @@ function loadSettings() {
   merged.backpackFilters = migrateBackpackFilters(merged.backpackFilters);
   merged.backpackHudBounds = savedBackpackHudBounds(merged.backpackHudBounds);
   merged.ritualPresets = normalizeRitualPresets(merged.ritualPresets);
+  merged.libraryFilters = normalizeLibraryFilters(merged.libraryFilters);
   merged.nameSchemes = readNameSchemes(merged.nameSchemes);
   merged.playerStatusByMode = Object.fromEntries(INVENTORY_MODES.map(mode =>
     [mode, normalizePlayerStatus(merged.playerStatusByMode?.[mode])]));
@@ -7343,7 +7346,7 @@ function libraryCollectionAdjust(event, request) {
     throw new Error('Invalid inventory adjustment');
   }
   ensureNeedsIndex();
-  const table = reqDump?.modes?.[recipeMode(mode)];
+  const table = reqDump?.modes?.[recipeMode(mode, !!reqDump?.modes?.pvps)];
   if (!Object.hasOwn(table || {}, itemId) && !hideoutNeedIndex?.has(itemId)) throw new Error('Unknown collection item');
   const changed = questInventoryStore.adjust({ mode, itemId, delta, basis });
   notifyInventoryChanged(changed);
@@ -7406,7 +7409,7 @@ function openLibrary(opts) {
   win.on('closed', () => {
     if (libraryWin === win) { libraryWin = null; pendingLibraryGoto = null; }
   });
-  win.webContents.once('did-finish-load', () => {
+  win.webContents.on('did-finish-load', () => {
     if (win !== libraryWin || !pendingLibraryGoto) return;
     win.webContents.send('library:goto', pendingLibraryGoto);
     pendingLibraryGoto = null;
@@ -9136,6 +9139,7 @@ async function applyUpdateAndRestart() {
     setTimeout(() => {
       flushAnnotations();
       flushSettingsSync();
+      roomQuestHistory?.flush();
       try { app.exit(0); } catch { process.exit(0); }
     }, 350);
     return { ok: true, state: updateState() };
@@ -9218,9 +9222,17 @@ function setupIpc() {
   });
   ipcMain.handle('player-progress:scan', (event, token) => scanTraderStatus(event, token));
   ipcMain.handle('player-progress:apply-scan', applyTraderStatusScan);
+  // 配方只查当前资料库模式的持有数量，不加载整张仓库布局和估价，也不受主地图模式限制。
+  function recipeProgressContext(mode) {
+    const context = playerProgressContext(mode);
+    let recipeStock = null;
+    try { recipeStock = questInventoryStore.read().byMode[mode] ?? null; }
+    catch (error) { appLog('[资料库] 读取制作库存失败 ' + error.message); }
+    return { ...context, recipeStock, stashBalances: settings.stashBalancesByMode?.[mode] || null };
+  }
   ipcMain.handle('player-progress:get', (event, mode) => {
     verifyLibrarySender(event);
-    return playerProgressContext(mode);
+    return recipeProgressContext(mode);
   });
   ipcMain.handle('player-progress:set', (event, mode, status) => {
     if (event.sender === mainWin?.webContents) verifyTraderStatusSender(event);
@@ -9232,7 +9244,7 @@ function setupIpc() {
     refreshBackpackPrices();
     if (ocrPricePayload?.mode === mode) refreshOcrConversion();
     broadcast({});
-    return playerProgressContext(mode);
+    return event.sender === mainWin?.webContents ? playerProgressContext(mode) : recipeProgressContext(mode);
   });
   ipcMain.handle('library:collection-state', libraryCollectionState);
   ipcMain.handle('stash:open', (_event, target) => { openStash(target); return true; });
@@ -9624,6 +9636,8 @@ function setupIpc() {
       playerStatusByMode: settings.playerStatusByMode,
       collectionResetByMode: settings.collectionResetByMode,
       ritualPresets: Object.hasOwn(patch || {}, 'ritualPresets') ? normalizeRitualPresets(patch.ritualPresets) : settings.ritualPresets,
+      libraryFilters: Object.hasOwn(patch || {}, 'libraryFilters')
+        ? normalizeLibraryFilters(settings.libraryFilters, patch.libraryFilters) : settings.libraryFilters,
       markerToggles,
       labelToggles,
       mascotBossUnlocked: settings.mascotBossUnlocked && patch?.mascotBossUnlocked !== false,
@@ -9821,6 +9835,12 @@ function setupIpc() {
     return true;
   });
   ipcMain.handle('room:status', () => (room ? room.snapshot() : null));
+  ipcMain.handle('room:forget-quests', (event, request) => {
+    if (!room || (event.sender !== mainWin?.webContents && event.sender !== bigmapWin?.webContents)) return false;
+    if (!roomQuestHistory?.forget(room.cfg, room.state.peers, request)) return false;
+    broadcast({ roomAt: Date.now() });
+    return true;
+  });
   ipcMain.handle('room:reconnect', () => {
     // 已经在连/已连上就不要重来一遍（"加入房间"会先写配置触发连接，再调这里兜底）
     const st = room ? room.snapshot().status : 'off';
@@ -10662,6 +10682,7 @@ function inRaidNow() {
 // 房间联机（v2.0，默认关）
 // ---------------------------------------------------------------------------
 let room = null;
+let roomQuestHistory = null;
 let questPlan = null;
 // 查看其他地图不是换局。每张图的已带数量、代带和参与状态独立保留，不跨图抵扣。
 const plansByMap = new Map();
@@ -10700,6 +10721,7 @@ function resetQuestPlan() {
 function syncRoom() {
   if (!room) {
     room = new RoomClient({
+      questHistory: roomQuestHistory,
       onState: () => broadcast({ roomAt: Date.now() }),
       onHideout: () => { if (settings?.f3Display?.peerHideout) refreshOcrConversion(); },
       onLog: (msg) => appLog(`[room] ${msg}`),
@@ -11593,6 +11615,8 @@ app.whenReady().then(async () => {
   }
 
   Menu.setApplicationMenu(null); // app:// 的协议处理器已在 whenReady 第一句注册（见上面的说明）
+  roomQuestHistory = await require('./src/room-quest-history').loadRoomQuestHistory(
+    path.join(USER_DATA_DIR, 'room-quest-history.json'), () => state.gameMode, appLog);
   setupIpc();
   createMainWindow();
   __lap('createMainWindow');
@@ -11705,6 +11729,7 @@ app.on('will-quit', stashLayouts.flush);
 app.on('before-quit', () => {
   reallyQuit = true;
   destroyAppTray();
+  roomQuestHistory?.flush();
   screenshotTrigger.stop();
   gameImeGuard.stop();
   clearInterval(gameInputHealthTimer);

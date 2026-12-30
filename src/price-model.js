@@ -45,13 +45,17 @@ function recipeGroups(rows) {
   return groups;
 }
 
+const { christmasTreeStationId, christmasGate } = require('../renderer/common/christmas-rules');
+
 function currentRecipes(market, mode) {
   const rows = [];
+  const tree = christmasTreeStationId(market, mode);
   for (const [type,key] of [['trade','barters'], ['craft','crafts']]) {
     for (const r of market?.[key] || []) {
       if (r.mode !== mode || r.reward?.length !== 1) continue;
+      const task = tree && r.stationId === tree ? christmasGate(r, mode).taskUnlock : r.taskUnlock;
       rows.push([type, r.traderId || r.stationId, r.level, r.reward[0].item, r.reward[0].count,
-        (r.require || []).filter(n => !n.tool).map(n => [n.item, n.count]),r.taskUnlock,r.id]);
+        (r.require || []).filter(n => !n.tool).map(n => [n.item, n.count]),task,r.id]);
     }
   }
   return rows;
@@ -138,7 +142,7 @@ function buildPriceModel({economy, market, requirements, baseline, supply}, mode
     if (r.actions.length > 1) r.actions.sort((x,y) => Math.abs(y.change)-Math.abs(x.change) || y.b-x.b);
     if (!rubles || blockedOnFlea(r.item)) continue;
     r.previous = r.actions.reduce((n,x) => n + (x.uncertain ? x.b : x.a || 0), 0);
-    r.growth = Math.log1p(r.trade+r.craft) - Math.log1p(r.previous);
+    r.growth = comparable ? Math.log1p(r.trade+r.craft) - Math.log1p(r.previous) : 0;
     // 同样的售价，基准价越低越容易被手续费吃掉。用历史挂价衡量这个差异，留出本品现价。
     const base = r.item.p?.[mode]?.base;
     r.premium = r.old && positive(base) ? Math.log(r.old/base) : null;
