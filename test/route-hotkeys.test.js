@@ -91,7 +91,7 @@ test('未开顺路时 F8 只完成本人最近的已接目标，稳定信号五�
     currentMapId:()=>map, routeFloorKey:()=>0, memberColorValue:()=>null, SELF_MEMBER_COLOR:'#ffffff', sortPeers:p=>p,
     document:{ querySelectorAll:()=>[] }, api:{routeNotice:(message,id)=>notices.push({message,id})},
     blockPrestigeTask:()=>false, saveQuestCfg(){}, refreshQuests(){ ctx.syncQuestLayer(); },
-    scheduleDollTracking(){}, questOwnersText:()=>'', renderTaskRoute(){}, syncQuestColorStrips(){},
+    scheduleDollTracking(){}, syncStoryPins(){}, questOwnersText:()=>'', renderTaskRoute(){}, syncQuestColorStrips(){},
   });
   vm.runInContext(cut('let questItemSubmission', 'function updateTravelStatus(') +
     cut('let quickBusy', 'function setTaskRouteVisible(') + cut('function routePoint(', 'function startTaskRoute(') +

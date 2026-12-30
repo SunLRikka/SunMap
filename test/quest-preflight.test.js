@@ -32,7 +32,7 @@ async function preflight({ mine = true, peer = true, count = 1, keys = [] } = {}
     quests: peer ? { mate: [task.id] } : {}, peers: [{ id: 'mate', pos: { map: 'woods' } }] };
   const s = { questEpoch: 7, gameMode: 'pve', mapId: 'customs',
     preflight: { mapId: 'customs', id: 10, until: Date.now() + 100000 } };
-  const state = { ...s, cfg: {}, room, raidRole: 'pmc' };
+  const state = { ...s, cfg: { trackStoryQuests: false }, room, raidRole: 'pmc' };
   const elements = {};
   const $ = id => elements[id] ||= element(id);
   const published = [];
@@ -42,6 +42,8 @@ async function preflight({ mine = true, peer = true, count = 1, keys = [] } = {}
     ...await import('../renderer/common/quest-members.js'),
     ...await import('../renderer/common/phase6-map-ui.js'),
     ...await import('../renderer/common/quest-render-state.js'),
+    ...await import('../renderer/common/story-quests.js'),
+    story: { data: null, progressMode: null },
     quest, state, $, lastMainState: s, questLine: { done: new Set() }, BIGMAP: false, searchKeys: new Set(),
     clearTimeout() {}, setTimeout() {}, document: { createElement: element }, currentMapId: () => s.mapId,
     memberColorValue: () => null, SELF_MEMBER_COLOR: '#fff', effectiveMemberColor: () => '#fff',
@@ -51,6 +53,7 @@ async function preflight({ mine = true, peer = true, count = 1, keys = [] } = {}
     syncKeySearch() {}, refreshQuests() {}, refreshQuestCardForMap() {},
   });
   vm.runInContext(cut('function questMembers()', 'function remainingRouteTaskPoints(') +
+    cut('function storyRaid()', 'function syncStoryPins(') +
     cut('let shownPreflight', 'function updateCarried('), ctx);
   const sync = () => {
     state.roomQuestsSig = ctx.roomQuestRenderSignature(room, room.peers);
@@ -70,7 +73,7 @@ test('场景先到时，PMC 角色行立即显示待核对清单，不等进场�
     const ts = Date.now();
     raidPreflight.feed({ type: 'matching-completed', ts });
     const pending = raidPreflight.feed({ type: 'scene-preset', ts }, 'customs');
-    const ctx = vm.createContext({ state, raidPreflight, raidPreflightReady: false, loggedRaidRole: null,
+    const ctx = vm.createContext({ state, raidPreflight, raidPreflightReady: false, loggedRaidRole: null, countdownSeen: false,
       feedRaidAlerts() {}, feedAutoShow() {}, broadcast(patch) { Object.assign(state, patch); } });
     vm.runInContext(handler, ctx);
     ctx.applyRaidLogEvent({ type: 'raid-role', raidRole, ts });

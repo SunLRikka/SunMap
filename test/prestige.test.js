@@ -156,15 +156,20 @@ test('转生重置和新日志快照一起送达，后续刷新只带日志快�
 });
 
 test('转生只清目标模式的任务、冲突和部分提交数量', () => {
-  const pve = { checked: new Set(['old-task']), conflictFailed: new Set(['conflict']), objectiveSubmittedCounts: new Map([['objective', 2]]) };
-  const regular = { checked: new Set(['pvp-task']) };
+  const pve = { checked: new Set(['old-task']), conflictFailed: new Set(['conflict']), objectiveSubmittedCounts: new Map([['objective', 2]]),
+    raidProgressAt: 123, lastBoundary: { at: 456 } };
+  const regular = { checked: new Set(['pvp-task']), raidProgressAt: 789, lastBoundary: { at: 999 } };
   const carried = new Set(['pvp-item']);
   const reset = vm.runInNewContext(`(${sourceFunction('renderer/map.js', 'resetQuestProgress')})`, {
     quest: { byMode: { pve, regular }, progressMode: 'regular', carried },
   });
   assert.strictEqual(reset({ mode: 'pve', removed: 13 }), false);
-  assert.ok(Object.values(pve).every(collection => collection.size === 0));
+  assert.deepStrictEqual(pve, {
+    checked: new Set(), conflictFailed: new Set(), objectiveSubmittedCounts: new Map(), raidProgressAt: 0,
+  });
   assert.deepStrictEqual([...regular.checked], ['pvp-task']);
+  assert.strictEqual(regular.raidProgressAt, 789);
+  assert.deepStrictEqual(regular.lastBoundary, { at: 999 });
   assert.deepStrictEqual([...carried], ['pvp-item']);
 });
 
