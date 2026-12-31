@@ -204,8 +204,15 @@ function check(name, ok, detail) {
     await sleep(500);
     const search = await ev(`(() => {
       const q = window.__quest;
-      const ids = [...document.querySelectorAll('#quest-list .quest-row')].map((r) => r.dataset.taskId);
-      const bad = ids.filter((id) => {
+      const matched = [...document.querySelectorAll('#quest-list .quest-row')];
+      const ids = matched.map(r => r.dataset.taskId || r.dataset.storyId);
+      const stories = window.__story?.data?.storylines || [];
+      const bad = ids.filter((id,i) => {
+        if (matched[i].dataset.storyId) {
+          const story = stories.find(s=>String(s.id)===id);
+          return !story || !JSON.stringify(story).includes('医疗');
+        }
+        if (matched[i].classList.contains('op-card')) return !matched[i].textContent.includes('医疗');
         const t = q.dump.tasks.find((x) => x.id === id);
         if (!t) return true;
         return !(String(t.name).includes('医疗') || (t.objectives || []).some((o) => String(o.text || '').includes('医疗')));

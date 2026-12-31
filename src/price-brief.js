@@ -146,8 +146,8 @@ function priceBrief(model,row,routes,stable,community) {
     label:model.name(check.product),a:model.name(check.input),b:model.name(check.other)};
   return {dispute,source:economy.source,fetchedAt:economy.fetchedAt,marketAt:model.market?.fetchedAt,season,mode,scans,old,
     offers:latest?.offers,variation,active:!!latest,forecast,
-    facilities,direct:direct.slice(0,2).map(t=>({name:t.name,count:t.count})),fir,
-    place:path && {task:path.task,material:path.steps[0].count,product:model.name(product.id),count:product.count},
+    facilities,direct:direct.slice(0,2).map(t=>({name:t.name,count:t.count,taskId:t.questId || t.taskId})),fir,
+    place:path && {task:path.task,taskId:path.taskId,material:path.steps[0].count,product:model.name(product.id),count:product.count},
     operating:row.operating || null, trade:uses.filter(a=>a.group.kind==='trade').length,
     craft:uses.filter(a=>a.group.kind==='craft').length, purchase:row.buy, supplyCount:row.supply,
     change:change && {name:model.name(change.group.output),before:change.a,after:change.b,

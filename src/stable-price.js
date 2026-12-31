@@ -18,6 +18,68 @@ function quantile(samples, fraction) {
   return Math.round(a[j] + ((a[j+1] ?? a[j])-a[j])*(i-j));
 }
 
+// 先用固定快照算出供需基线。收益比较只用固定材料价，不能把本次挂价递归喂回成本。
+// 各项是有上限的模型权重，不把 SPT 权重或报价偏差解释为正式服的实际带出率。
+function structuralValue(model, row, index, floor, center) {
+  if (!model.calibration || !model.comparable) return null;
+  const fixed = r => r?.reference || r?.sell;
+  const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+  const sales = row.item.p[model.mode].buy?.filter(o => valid(o.p) && (!o.currency || o.currency === 'RUB')) || [];
+  const quote = sales.length ? Math.min(...sales.map(o => o.p)) : null;
+  const uses = index.outgoing.get(row.id) || [], sources = index.incoming.get(row.id) || [];
+  if (!row.spawn && !row.direct && !row.facilities && !row.operating && !quote && !uses.length && !sources.length) return null;
+  const costs = edge => {
+    let cost = 0;
+    for (const [id,count] of edge.materials) {
+      const price = fixed(model.rows.get(id));
+      if (!valid(price)) return null;
+      cost += price * count;
+    }
+    return cost;
+  };
+  const profitable = edge => {
+    const cost = costs(edge), price = fixed(model.rows.get(edge.group.output));
+    return cost && price && price * edge.group.units > cost;
+  };
+  const useful = uses.filter(e=>profitable(e) || model.rows.get(e.group.output)?.operating);
+  const outputs = sources.filter(profitable);
+  const craft = useful.filter(e=>e.group.kind==='craft').length;
+  const trade = useful.length - craft;
+  const demand = .14*Math.log1p(row.direct + row.facilities) + .08*Math.log1p(row.indirect + row.optionalUses) +
+    .17*Math.log1p(craft + trade) + .05*Math.log1p(uses.length - useful.length) + (row.operating ? .20 : 0);
+  const supply = .25*(row.supplyRank || 0) + .14*Math.log1p(outputs.length) +
+    .05*Math.log1p(sources.length - outputs.length) + (quote ? .16 : 0);
+  const base = row.item.p[model.mode].base;
+  let anchor = center || row.sell || (valid(base) ? base : 0);
+  if (!anchor) return null;
+  // 跨季同类折算已包含本品上季挂价。收藏品用其他海报的历史中位数剥离溢价，避免算两次。
+  let collectible = null;
+  // Killa 与 Tagilla 海报在各语言下共用模板 ID。
+  if (row.id === '675a04fdb8913ff13e0496bb' && row.old) {
+    const others = [...model.rows.values()].filter(r=>r!==row && r.item.types?.includes('poster') && valid(r.old)).map(r=>r.old);
+    if (others.length >= 5) {
+      const median = quantile(others,.5);
+      const premium = Math.max(0,row.old - median);
+      const ordinary = Math.max(floor || 1, median);
+      // 历史差额还混有实用价值和稀缺性，按一半计入收藏需求，不能把差额全归给画风。
+      const extra = Math.round(premium * .5);
+      collectible = { median, old:row.old, extra, season:model.season-1 };
+      anchor = ordinary;
+    }
+  }
+  // 同类参照已经包含相近用途和供给，额外供需只做残差修正。缺少同类时由供需直接调节回收基准。
+  const residual = center && !collectible ? .35 : 1;
+  const factor = Math.exp(clamp(demand - supply,-.7,.7) * residual);
+  let value = anchor * factor + (collectible?.extra || 0);
+  const alternative = Math.min(quote || Infinity,...sources.map(e=>costs(e)/e.group.units || Infinity));
+  if (value > alternative) value *= Math.pow(alternative/value, center ? .2 : .5);
+  const amount = Math.max(floor || 1,Math.round(value));
+  if (!valid(amount)) return null;
+  return {amount, anchor, factor, residual, demand, supply, craft, trade, produced:outputs.length,
+    loose:row.spawn?.loose, container:row.spawn?.container, rank:row.supplyRank, quote, collectible,
+    alternative:Number.isFinite(alternative) ? Math.round(alternative) : null};
+}
+
 function stableEstimator(model) {
   const {mode, economy, rows, baseline} = model;
   const prices = new Map(), history = new Map();
@@ -137,7 +199,6 @@ function stableEstimator(model) {
       if (repeat && (doses.length || peers)) samples.push(recent);
       else if (repeat) samples.push(...scans);
     } else if (!doses.length || repeat) samples.push(...scans);
-    if (samples.length < 2) return null;
     const center = doses.length ? quantile(doses,.5) : null;
     const trend = peers && forecast?.(row);
     let limited = false;
@@ -155,6 +216,30 @@ function stableEstimator(model) {
       independent = Math.round(Math.sqrt(early * independent));
       add('季初独立扫描',opening[1]);
     }
+    const structure = !doses.length && structuralValue(model,row,index,floor,independent);
+    if (structure) {
+      const ritual = ritualSubstitute(row);
+      if (valid(ritual) && row.item.types?.includes('barter') && !row.direct && !row.indirect && !row.facilities && !row.operating) {
+        // 仪式圈可替代材料提供同用途的静态对照，保留其他盈利配方和收藏品的独立溢价。
+        if (!structure.craft && !structure.trade && !structure.collectible && structure.amount > ritual) {
+          structure.amount = Math.max(floor || 1, Math.round(Math.sqrt(structure.amount * ritual)));
+          structure.ritual = ritual;
+          add('仪式圈替代成本',ritual);
+        }
+      }
+      // 小时中位价只调整供需参数。两个相近样本也只给低权重，单笔挂单不改固定值。
+      const weight = repeat ? Math.min(.35, scans.length / 24) : 0;
+      const adjustment = weight ? Math.pow(Math.max(.5,Math.min(2,recent / structure.amount)),weight) : 1;
+      const mid = Math.max(floor || 1,Math.round(structure.amount * adjustment));
+      const band = repeat ? scans : [...samples, structure.amount].filter(valid);
+      const low = Math.max(floor || 1, Math.min(mid, quantile(band,.25), Math.round(mid * (!repeat && trend?.low || 1))));
+      const high = Math.max(mid,quantile(band,.75), Math.round(mid * (!repeat && trend?.high || 1)));
+      add('静态供需估值',structure.amount);
+      return {low,mid,high,anchors,medical,scans:scans.length,structure:{...structure,weight,adjustment},
+        basis:'以同类固定价格或商人回收价为基准，结合用途和产出，受可替代成本与回收价约束。' +
+          '近七天历史中位价只校准净供需，排除本次挂价。无法仅凭挂价区分搜刮、带出意愿与需求变化。'};
+    }
+    if (samples.length < 2) return null;
     // 大宗用途消失后，原来为那张订单支付的溢价不再成立。可重复获得的替代渠道也要参与估值。
     if (model.calibration && !center && independent) {
       const replacement = ritualSubstitute(row);

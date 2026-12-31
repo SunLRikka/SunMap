@@ -55,6 +55,14 @@ function itemList() {
   throw new Error('找不到物品 id，请先拉取物品数据');
 }
 
+// 剧情专用物品不在交易物品表中。只补联网图标清单，保留原有基础图鉴的类型和背景字段。
+function includeStoryIcons(items) {
+  const { buildStoryItems } = require('../renderer/common/story-items');
+  const stories = buildStoryItems(require('../data/storylines.json'), require('../data/storylines-branches.json'));
+  const ids = new Set(items.map(item=>item.id));
+  return items.concat([...stories.values()].filter(item=>!ids.has(item.id)));
+}
+
 function validWebp(buf) {
   return buf.length >= 20 && buf.toString('ascii', 0, 4) === 'RIFF' &&
     buf.toString('ascii', 8, 12) === 'WEBP' && buf.readUInt32LE(4) + 8 === buf.length &&
@@ -194,8 +202,9 @@ async function syncBaseImages(items) {
   console.log('[base] 已收录', files.length, '张无字原图');
 }
 
-module.exports = { syncItemIcons, validWebp };
+module.exports = { syncItemIcons, validWebp, includeStoryIcons };
 if (require.main === module) {
   const sync = process.argv.includes('--base') ? syncBaseImages : syncItemIcons;
-  sync(itemList()).catch(error => { console.error(error); process.exitCode = 1; });
+  const items = itemList();
+  sync(sync === syncBaseImages ? items : includeStoryIcons(items)).catch(error => { console.error(error); process.exitCode = 1; });
 }

@@ -157,3 +157,36 @@ test('长目标超出常规裁框时向下补读，不能确认奖励边界时�
   assert.equal(await scan(head + '\n近战\n武器\n0/1\n奖励\n经验'), '消灭目标:Scav 50米外 近战 武器 0/1');
   assert.equal(await scan('无关的界面文字'), '消灭目标:Scav 50米外');
 });
+
+test('撤离任务只匹配本图同阵营出口，单独目标能提取地图，未确认的出口不定位', async () => {
+  const {operationDetails} = await board;
+  const exits = [{id:'a',name:'地下室',position:{x:1,z:4}},{id:'b',name:'3号门'}];
+  const dump = {maps:{factory:{name:'工厂'},shore:{name:'海岸线'}},
+    operationExits:(id,role)=>id==='factory' && role==='pmc'?exits:[]};
+  const row = parseOperation({...detail, title:'撤离地点',badge:'工厂 进行中',objective:'以幸存状态从地点“地下室”撤离点撤离\n0/2'});
+  const goal = r => operationDetails(r,dump).goals[0];
+  assert.equal(goal(row).exit.id,'a');
+  assert.equal(goal(row).progress.remaining,2);
+  for (const patch of [{location:'海岸线'},{trader:'黑商'},{goal:'通过13号门撤离点撤离'},{goal:'通过3号门或地下室撤离'}]) {
+    assert.equal(goal({...row,...patch}).exit,null);
+    assert.equal(goal({...row,...patch}).unresolved,true);
+  }
+  assert.equal(goal({...row,goal:'从任意撤离点撤离'}).unresolved,false);
+  assert.equal(operationDetails({...row,location:'任意地点',goal:'从工厂的地下室撤离'},dump).map,'factory');
+  assert.equal(operationDetails({...row,location:'任意地点',goal:'通过工厂大门撤离'},dump).map,undefined);
+  assert.equal(goal({...row,goal:'上交物品：工厂撤离点钥匙 0/1'}).extraction,false);
+});
+
+test('经济快照可补行动物品，同名不猜，拾取不误作上交库存需求',async()=>{
+  const {addOperationItems,operationDetails,operationNeeds} = await board;
+  const dump = {items:{}};
+  const row = parseOperation({...detail,objective:'上交物品：红球 0/2'});
+  assert.ok(!operationDetails(row,dump).goals[0].item);
+  addOperationItems(dump,[{id:'red',name:'红球'}]);
+  assert.equal(operationNeeds([row],dump,now)[0].itemId,'red');
+  const pickup = {...row,goal:'搜集物品：红球 0/2'};
+  assert.equal(operationDetails(pickup,dump).goals[0].item.id,'red');
+  assert.deepEqual(operationNeeds([pickup],dump,now),[]);
+  addOperationItems(dump,[{id:'red',name:'红球'},{id:'red2',name:'红球'}]);
+  assert.deepEqual(operationNeeds([row],dump,now),[]);
+});

@@ -317,7 +317,9 @@ function describePrice(model, itemId, community = true, intelligence = 0, manage
   } else if (row.tasks.length || row.upgrades.length) {
     summary = '任务或升级须战局中找到，跳蚤购入无法满足';
   } else if (row.supply || row.buy) {
-    summary = [row.buy && '商人有售', row.supply && '有 ' + row.supply + ' 种制作或兑换来源'].filter(Boolean).join('，');
+    const seller = row.item.p?.[mode]?.buy?.filter(o=>positive(o.p) && (!o.currency || o.currency === 'RUB')).sort((a,b)=>a.p-b.p)[0];
+    summary = [seller && traderName(seller.t,economy.traders?.[seller.t]?.name || '商人',community) +
+      (seller.level ? ' ' + seller.level + ' 级' : '') + ' · ' + rub(seller.p), row.supply && '有 ' + row.supply + ' 种制作或兑换来源'].filter(Boolean).join('，');
   } else if (blockedOnFlea(row.item)) summary = '不可上跳蚤，参考商人回收价';
   else if (row.ritual) summary = ritualLabel(row.ritual);
   else if (row.sell && row.q && Math.abs(row.q.last / row.sell - 1) <= .1) summary = '挂单接近商人回收价';

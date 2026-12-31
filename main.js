@@ -8137,6 +8137,15 @@ function ocrPriceHtml() {
     .need .fir { color: #f87171; font-weight: 700; margin-left: 4px; white-space: nowrap; }
     .need.inventory { color: #fbbf24; font-weight: 700; }
     .need.inventory.complete { color: #86efac; }
+    .need.inventory { display:block; width:100%; box-sizing:border-box; }
+    .stock-split { display:flex; justify-content:space-between; gap:6px; line-height:18px; font-variant-numeric:tabular-nums; }
+    .stock-split .any { color:#7dd3fc; }
+    .stock-split .fir { color:#facc60; }
+    .stock-bar { display:flex; height:6px; gap:2px; overflow:hidden; border-radius:3px; margin:3px 0; }
+    .stock-bar > span { background:#2d394a; }
+    .stock-bar i { height:100%; background:#55b7e6; display:block; }
+    .stock-bar .fir i { background:#f4bb4f; }
+
     .need.more { color: #7c8595; font-size: 10.5px; padding-left: 2px; }
     #price-reason { margin-top: 6px; color: #b6c9df; font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
     /* 在同一份明细上收起次要信息，保留原始需求行号、主价选择和不能交易的提醒。 */
@@ -8172,7 +8181,7 @@ function ocrPriceHtml() {
         });
       },
       ocrResize: function(height) { window.parent.postMessage({type:'f3-size', height:height}, '*'); },
-      priceInsight: async function() { return { summary:'参考同类物品与近期价格', report:{stable:{low:29867, high:54140}} }; },
+      priceInsight: async function() { return { summary:'稳定估值', report:{stable:{low:29867, mid:40800, high:54140}} }; },
       ocrInventoryAdjust: function(){}, ocrJump: function(){}, openLibrary: function(){}
     } : window.api;
     var lastText = '';
@@ -8212,10 +8221,16 @@ function ocrPriceHtml() {
         var info = await popupApi.priceInsight({ mode: p.mode, itemId: p.itemId });
         if (request !== reasonRequest || !info?.summary?.trim()) return;
         var band = info.report?.stable;
-        if (p.display?.primary === 'stable' && band) {
-          if (band.low === band.high) return;
-          reason.textContent = '参考区间 ₽ ' + fmt(band.low) + ' – ' + fmt(band.high);
-        } else reason.textContent = info.report?.headline || info.summary;
+        if (band && Number.isFinite(band.mid)) {
+          var showRange = band.low !== band.high;
+          var primary = p.display?.primary === 'stable' && p.stablePrice != null;
+          if (primary && !showRange) return;
+          reason.textContent = [!primary && '估值 ₽ ' + fmt(band.mid), showRange && '区间 ' + fmt(band.low) + ' – ' + fmt(band.high)].filter(Boolean).join(' · ');
+        } else {
+          var short = info.report?.headline || info.summary;
+          if (/参考同类|近期价格|同类折算|缺少可靠|暂无可靠/.test(short)) return;
+          reason.textContent = short;
+        }
         reason.hidden = false;
         fitWindow();
       } catch {} // 解释不可用时仍保留价格、搜索和库存操作。
@@ -8282,7 +8297,7 @@ function ocrPriceHtml() {
       var showFir = inventoryItem && inventory.firRequired > 0;
       document.getElementById('inventory-held').textContent = inventoryItem ? '库存 ' + inventory.total : '';
       var firLabel = document.getElementById('inventory-fir');
-      firLabel.textContent = showFir ? '含 ' + inventory.fir + ' 带√' : '';
+      firLabel.textContent = showFir ? '带√ ' + inventory.fir : '';
       if (firLabel.parentElement) firLabel.parentElement.style.display = showFir ? 'flex' : 'none';
       // 提示型浮窗：不渲染价格区，只显示一句说明（见 showOcrNotice）
       if (p.notice) {
@@ -8342,8 +8357,7 @@ function ocrPriceHtml() {
       }
       if(opt.sell!==false && m.sell&&m.sell.length){
         var b=m.sell[0];
-        var tier=b.level ? b.level+' 级 · '+b.payRate+'%' : '基础报价';
-        rows.push('<div class="row sell"><span class="k">收购价 · '+esc(b.name)+' · '+esc(tier)+'</span><span class="v">₽ '+fmt(b.p)+'</span></div>');
+        rows.push('<div class="row sell"><span class="k">收购价 · '+esc(b.name)+'</span><span class="v">₽ '+fmt(b.p)+'</span></div>');
       }
       if(opt.buy!==false && m.buy&&m.buy.length){
         var bb=m.buy[0];
@@ -8384,9 +8398,17 @@ function ocrPriceHtml() {
         if (nd.inventory?.totalRequired) {
           var iv = nd.inventory;
           var complete = iv.remaining === 0;
-          var subset = iv.firRequired ? '（含 '+iv.firRequired+' 带√）' : '';
-          var shortage = complete ? '已集齐' : '还缺 '+iv.remaining + (iv.firRemaining ? '（含 '+iv.firRemaining+' 带√）' : '');
-          nb.push('<div class="need inventory'+(complete?' complete':'')+'">共需 '+iv.totalRequired+subset+' · '+shortage+'</div>');
+          var required = iv.totalRequired, gold = iv.firRequired || 0, any = required - gold;
+          // 带勾库存先填限定格，多出的才能补不限格。普通库存再多也不能抵带勾缺口。
+          var goldHeld = Math.min(gold, iv.fir || 0);
+          var anyHeld = Math.min(any, Math.max(0, iv.total - goldHeld));
+          function segment(cls, held, need) {
+            return need ? '<span class="'+cls+'" style="flex:'+need+'"><i style="width:'+(held / need * 100)+'%"></i></span>' : '';
+          }
+          nb.push('<div class="need inventory'+(complete?' complete':'')+'"><div class="stock-split"><span>收集 '+(goldHeld+anyHeld)+' / '+required+'</span><span>'+
+            (complete ? '已集齐' : '还缺 '+iv.remaining)+'</span></div><div class="stock-bar">'+segment('fir',goldHeld,gold)+segment('any',anyHeld,any)+'</div>'+
+            (gold ? '<div class="stock-split"><span class="fir">带√ '+goldHeld+' / '+gold+'</span>'+
+              (any ? '<span class="any">不限 '+anyHeld+' / '+any+'</span>' : '')+'</div>' : '')+'</div>');
         } else if (nd.inventoryUnavailable) nb.push('<div class="need inventory">仓库库存读取失败</div>');
         // 只改变展示顺序，点击跳转仍然使用原始行号。
         var order = nr.map(function(_, i){ return i; });
@@ -9451,6 +9473,10 @@ function setupIpc() {
       broadcast({ config: settings });
     }
     return gameImeGuard.install(file);
+  });
+  ipcMain.handle('input-health:conflict', (event, code) => {
+    if (event.sender !== mainWin?.webContents || event.senderFrame !== event.sender.mainFrame) return;
+    return require('./src/screenshot-conflict').checkScreenshotConflict(code, settings, HOTKEY_SLOTS);
   });
   ipcMain.handle('input-health:check', async () => {
     const result = await checkGameInputHealth();

@@ -187,14 +187,14 @@ const check = report.check;
         document.querySelector('.qs-mode.active')?.dataset.qsMode === 'trader';
       const guide = document.querySelector('.qs-lead').textContent;
       document.querySelector('.qs-actions [data-action=close]').click();
-      return { ready, guide: /日常.*周常/.test(guide), title: root.querySelector('.op-head').textContent };
+      return { ready, guide: /行动任务/.test(guide), title: root.querySelector('.op-head').textContent };
     } finally {
       await window.api.setConfig({showOperations:original});
       if ((await window.api.getConfig()).showOperations !== original) throw Error('行动任务设置未恢复');
     }
   })()`);
-  check('日常和周常随任务列表滚动，截图入口直达商人模式',
-    board.ready && board.guide && /日常.*周常/.test(board.title), JSON.stringify(board));
+  check('行动任务随任务列表滚动，截图入口直达商人模式',
+    board.ready && board.guide && /行动任务/.test(board.title), JSON.stringify(board));
 
   const demo = await ev(`(async () => {
     const { mountOperations, operationReview } = await import('./common/operation-tasks.js');

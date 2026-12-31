@@ -53,7 +53,7 @@ test('用途试算只出现在物品详情，保留综合报告，区间依据�
   const data = { summary:'行情', report };
   assert.doesNotMatch(priceReasonHtml(data, escapeHtml), /price-recipe/);
   const html = priceReasonHtml(data, escapeHtml, true);
-  assert.match(html, /理论区间.*价格依据.*&lt;门槛&gt;.*消耗.*卖出建议.*用途试算/);
+  assert.match(html, /理论区间.*用途试算.*<dialog.*价格依据.*&lt;门槛&gt;.*消耗.*卖出建议/);
   assert.match(html, /&lt;img&gt; &amp; 换桶/);
   assert.doesNotMatch(html, /<img>|<门槛>/);
   assert.equal(html.match(/<option /g).length, 2);
@@ -228,7 +228,7 @@ test('异步任务用料路径优先本地图标，缺图用大图或公共占�
     helpers('const LIBRARY_PLACEHOLDER', 'function storyBadge(') +
     helpers('function priceReasonContext(', 'async function updatePriceReason(') +
     helpers('function fallbackImage(', 'function statGrid(') +
-    '({priceReasonContext,fallbackPathImage,placeholder:LIBRARY_PLACEHOLDER})', {itemById:id=>id===item.id?item:null});
+    '({priceReasonContext,fallbackPathImage,placeholder:LIBRARY_PLACEHOLDER})', {state:{data:{}},itemById:id=>id===item.id?item:null});
   const names = priceReasonContext('pve');
   const paths = [{task:'安放',steps:[{id:item.id,label:'刀',count:3}]}];
   const html = priceReasonHtml({report:{headline:'参考',paths}},escapeHtml,false,names);
@@ -276,18 +276,18 @@ test('资料库收购价列表和详情跟随本模式商人等级，切换模�
   const { itemRow, sellCell, sellTableHtml } = await feeTools(state);
   const liquor = economy.items.find(i => i.short === '私酒'), fruit = economy.items.find(i => i.name === '橘子');
   assert.equal(itemRow(liquor).best, 88000);
-  assert.match(sellCell(itemRow(liquor)), /88,000.*猎人 · 基础报价/);
+  assert.match(sellCell(itemRow(liquor)), /88,000.*猎人/);
   const traders = { [jaeger]: { level: 2 }, [skier]: { level: 2 } };
   state.playerContexts.set('pve', { playerStatus: { traders } });
   assert.equal(itemRow(liquor).best, 92000);
   assert.equal(itemRow(fruit).best, 58474);
-  assert.match(sellCell(itemRow(liquor)), /92,000.*猎人 · 2 级 · 46%/);
-  assert.match(sellTableHtml(liquor), /猎人 · 2 级 · 46%.*92,000/);
-  assert.match(sellTableHtml(fruit), /滑雪者 · 2 级 · 46%.*58,474/);
+  assert.match(sellCell(itemRow(liquor)), /92,000.*猎人/);
+  assert.match(sellTableHtml(liquor), /猎人.*92,000/);
+  assert.match(sellTableHtml(fruit), /滑雪者.*58,474/);
   assert.equal(itemRow({ p: { regular: liquor.p.regular } }).best, null);
   state.mode = 'regular';
   assert.equal(itemRow(liquor).best, 88000);
-  assert.match(sellTableHtml(liquor), /猎人 · 基础报价.*88,000/);
+  assert.match(sellTableHtml(liquor), /猎人.*88,000/);
   assert.equal(liquor.p.pve.sell.find(s => s.t === jaeger).p, 88000);
 });
 

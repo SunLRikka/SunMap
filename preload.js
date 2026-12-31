@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld('api', {
   getConfig: () => ipcRenderer.invoke('config:get'),
   imeGuardStatus: () => ipcRenderer.invoke('ime-guard:status'),
   installImeGuard: (local = false) => ipcRenderer.invoke('ime-guard:install', local === true),
+  checkScreenshotConflict: code => ipcRenderer.invoke('input-health:conflict', code),
   checkGameInput: () => ipcRenderer.invoke('input-health:check'),
   scanGameInput: () => ipcRenderer.invoke('input-health:scan'),
   setExperimentalScreenshot: enabled => ipcRenderer.invoke('screenshots:experimental', enabled),

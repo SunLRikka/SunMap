@@ -473,21 +473,23 @@ const clickByText = (text) => `(function(){
       reason?.querySelector('.price-sources > summary')?.click();
       const model = reason && await window.api.priceInsight({ mode:slot.dataset.mode, itemId:slot.dataset.priceItem });
       const report = model?.report;
-      const entries = [...slot.querySelectorAll('.price-evidence > li')];
+      const entries = [...slot.querySelectorAll('.price-sources > .price-evidence > li')];
+      const audit = reason?.querySelector('dialog.price-technical');
+      const technicalHidden = audit && !audit.open && !/计算与 ID|数据来源与扫描记录/.test(reason.innerText);
+      const idBlocks = [...(audit?.querySelectorAll('.price-evidence-ids') || [])];
       const sources = entries.length > 0 && entries.length === report?.evidence?.length && entries.every((el,i) => {
         const row = report.evidence[i];
-        const ids = el.querySelector('.price-evidence-ids');
+        const ids = idBlocks[i];
         const taskIds = row.taskIds || [];
         const hasIds = [row.recipeId,row.itemId,...taskIds].filter(Boolean);
-        return el.querySelector('b')?.textContent === row.title && (!row.detail || el.textContent.includes(row.detail)) &&
+        return el.querySelector('b')?.textContent === row.title && (!row.detail || (row.kind ? ids : el)?.textContent.includes(row.detail)) &&
           (row.kind ? el.querySelectorAll('.price-material').length > 1 && !!el.querySelector('.price-material.product') :
             !row.status || el.querySelector('.price-evidence-status')?.textContent.includes(row.status)) &&
           hasIds.every(id => ids?.textContent.includes(id)) &&
           (!row.recipeId || !ids.open);
       });
       const recipeIndex = report?.evidence?.findIndex(row => row.recipeId);
-      const ids = entries[recipeIndex]?.querySelector('.price-evidence-ids');
-      ids?.querySelector('summary')?.click();
+      const ids = idBlocks[recipeIndex];
       const trial = reason?.querySelector('.price-recipe');
       trial?.closest('details')?.querySelector('summary')?.click();
       const selector = trial?.querySelector('[data-recipe-route]');
@@ -500,26 +502,31 @@ const clickByText = (text) => `(function(){
         output.value = '280000';
         output.dispatchEvent(new Event('input', {bubbles:true}));
       }
-      const audit = reason?.querySelector('.price-audit');
-      audit?.querySelector('summary')?.click();
+      const visibleTrial = trial?.querySelector('[data-trial-card]:not([hidden])');
+      const fits = slot.scrollWidth <= slot.clientWidth + 1;
+      reason?.querySelector('[data-act=price-technical]')?.click();
+      ids?.querySelector('summary')?.click();
       audit?.querySelector('.price-history > summary')?.click();
       const quote = report?.routes?.[1] && window.AquaFleaMarket.recipeValue(report.routes[1], 35000, 280000);
-      return {
+      const result = {
         images: row.width >= 44 && big.width >= 82 && row.src.endsWith(${JSON.stringify(drink.icon)}) &&
           big.src.endsWith(${JSON.stringify(drink.grid)}),
-        reason: ${reasonsEnabled} ? closed && reason.open && audit?.open && /THICC/i.test(reason.innerText) &&
-          summary?.innerText.trim() === report?.headline && (report.stable ? /参考区间.*₽/s.test(reason.innerText) : /同类参考.*₽/.test(audit.innerText)) &&
+        reason: ${reasonsEnabled} ? closed && reason.open && technicalHidden && audit?.open && /THICC/i.test(audit.innerText) &&
+          (report.stable ? summary?.innerText.includes(report.stable.mid.toLocaleString('zh-CN')+' ₽') &&
+            /波动参考.*₽/s.test(summary.innerText) : /同类参考.*₽/.test(audit.innerText)) &&
           /商人回收.*₽.*首次追平/.test(reason.querySelector('.price-reason-vendor')?.innerText) &&
-          /交换物挂价指数/.test(reason.innerText) && /Scav 宝箱每次可用私酒 ×1/.test(reason.innerText) &&
-          /Scav宝箱.*×3.*战局中找到/.test(reason.innerText) : !reason,
+          /交换物挂价指数/.test(audit.innerText) && /Scav 宝箱每次可用私酒 ×1/.test(reason.innerText) &&
+          /Scav宝箱.*×3.*战局中找到/.test(audit.innerText) : !reason,
         evidence: !${reasonsEnabled} || sources && ids?.open && !!ids.querySelector('code')?.offsetWidth &&
           (!report.ritual || reason.querySelector('.price-ritual')?.textContent.includes(report.ritual)),
         trial: !${reasonsEnabled} || selector?.options.length === report?.routes?.length && selector?.selectedIndex === 1 &&
-          trial?.querySelector('[data-recipe-desc]')?.textContent.includes(report.routes[1].output) &&
+          visibleTrial?.dataset.trialCard==='1' && visibleTrial.querySelector('.price-material.product')?.textContent.includes(report.routes[1].output) &&
           trial?.querySelector('[data-recipe-result]')?.textContent.includes(quote.materialCost.toLocaleString('zh-CN') + ' ₽') &&
           trial?.querySelector('[data-theoretical-ceiling]')?.innerText === quote.theoreticalBest.ceiling.toLocaleString('zh-CN') + ' ₽/件',
-        fits: slot.scrollWidth <= slot.clientWidth + 1,
+        fits,
       };
+      audit?.close();
+      return result;
     })()`));
     rep.check('私酒列表保留缩略图，详情使用本地大图', !!info?.images);
     rep.check('私酒说明遵循开关，展开可核对 THICC 需求、宝箱建造与派遣、回收追平价、交换物指数和估价区间', !!info?.reason && info.fits);

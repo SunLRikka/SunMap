@@ -408,6 +408,7 @@
         <h3><i>2</i>确认游戏截图键</h3>
         <div class="setup-key-row"><input id="setup-shot-key" type="text" aria-label="游戏内截图键" placeholder="PrintScreen" readonly />
           <button type="button" id="setup-shot-key-capture">捕获</button><span>默认 PrintScreen。改过键位？点「捕获」后按游戏里的截图键。</span></div>
+          <div class="hint" id="setup-conflict-result" role="status"></div>
         <label><input type="checkbox" id="setup-delete"> 自动删除已处理的局内截图</label>
         <small>要保留原图请取消勾选，立即生效。手动导入的原件始终保留。</small>
       </section>
@@ -504,6 +505,10 @@
             <div class="row">
               <label>游戏内截图键 <input id="set-game-shot-key" type="text" placeholder="PrintScreen" readonly /></label>
               <button type="button" id="set-game-shot-key-capture">捕获</button>
+              <button type="button" id="shot-conflict-check">检测按键冲突</button>
+            </div>
+            <div class="row">
+              <span class="hint" id="shot-conflict-result" role="status"></span>
             </div>
             <div class="row">
               <button id="set-confirm-shot-key" type="button">确认截图键</button>
@@ -548,7 +553,7 @@
           <section class="settings-card">
             <h3>任务与剧情</h3>
             <label class="row"><input type="checkbox" id="set-track-story"> 跟踪剧情当前阶段（任务栏、地图和本图要带）</label>
-            <label class="row"><input type="checkbox" id="set-operations"> 显示并识别日常、周常任务（实验性）</label>
+            <label class="row"><input type="checkbox" id="set-operations"> 显示并识别行动任务（实验性）</label>
             <label class="row"><input type="checkbox" id="set-hide-quest-accept"> 日志正常时隐藏支线任务的手动接取勾选</label>
             <label class="row"><input type="checkbox" id="set-quest-notice"> 截图自动确认附近任务（需开启 OCR，仅限 10 米内唯一匹配的单次目标，其他情况仍用 F8）</label>
             <label class="row"><input type="checkbox" id="set-quest-optional"> 可选目标参与地图和顺路规划</label>

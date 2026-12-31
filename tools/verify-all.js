@@ -49,6 +49,7 @@ const SUITES = [
   { id: 'field-pipeline', title: '组队预告与战局成交日志', script: 'verify-field-pipeline.js', kind: 'spawn', group: 'ui', port: 9493, timeoutMs: 120000 },
   { id: 'field-review', title: '战局回顾与赛季候选点', script: 'verify-field-review.js', kind: 'spawn', group: 'ui', port: 9492, timeoutMs: 120000 },
   { id: 'ocr-compact', title: 'F3 精简查价与价格说明', script: 'verify-ocr-compact.js', kind: 'attach', group: 'ui', timeoutMs: 60000 },
+  { id: 'quest-economy', title: '剧情与行动任务、截图键、物品与估值', script: 'verify-quest-economy.js', kind: 'attach', group: 'ui', timeoutMs: 90000 },
   { id: 'market-insights', title: '跳蚤账本与成交估价', script: 'verify-market-insights.js', kind: 'attach', group: 'ui', timeoutMs: 120000 },
   { id: 'tutorials', title: '新手教程、首次定位和跟做', script: 'verify-tutorials.js', kind: 'spawn', group: 'dev', port: 9465, timeoutMs: 150000 },
   // ---------------------------------------------------------------- 自起实例

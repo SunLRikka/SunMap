@@ -84,6 +84,22 @@ export function initGameInputUI({ api, openSettings, openDir, getConfig, openRoo
   const setupKey = $('setup-shot-key');
   bindKeyInput(key, $('set-game-shot-key-capture'), saveKey);
   bindKeyInput(setupKey, $('setup-shot-key-capture'));
+  async function checkConflict(input) {
+    const output = $(input === setupKey ? 'setup-conflict-result' : 'shot-conflict-result');
+    const code = input.dataset.code || DEFAULT_KEY;
+    const sequence = output.sequence = (output.sequence || 0) + 1;
+    output.textContent = '正在检测按键冲突…';
+    const result = await api.checkScreenshotConflict(code).catch(() => null);
+    if (sequence !== output.sequence) return;
+    if ((input.dataset.code || DEFAULT_KEY) !== code) {
+      output.textContent = '';
+      return;
+    }
+    output.textContent = result?.message || '无法检测按键占用';
+    output.classList.toggle('bad', result?.state !== 'free');
+  }
+  $('shot-conflict-check').onclick = () => checkConflict(key);
+  setupKey.addEventListener('key-captured', () => void checkConflict(setupKey));
   function applySetup(snapshot) {
     for (const name of ['logs', 'shots']) {
       const value = snapshot?.[name];
@@ -273,6 +289,7 @@ export function initGameInputUI({ api, openSettings, openDir, getConfig, openRoo
     checkButton.disabled = true;
     checkButton.textContent = '检查中…';
     status.textContent = '正在读取日志目录、截图目录和已保存的截图键…';
+    void checkConflict(key);
     try {
       const next = await api.checkGameInput();
       update(next);
@@ -296,6 +313,7 @@ export function initGameInputUI({ api, openSettings, openDir, getConfig, openRoo
     } catch (problem) { status.textContent = problem.message; }
   };
   async function saveKey() {
+    void checkConflict(key);
     const status = $('set-game-input-status');
     try {
       const result = await api.setConfig({ gameScreenshotKey: key.dataset.code || DEFAULT_KEY });
@@ -334,6 +352,7 @@ export function initGameInputUI({ api, openSettings, openDir, getConfig, openRoo
       // The setup dialog and the experimental switch can save directly via IPC.
       api.getConfig().catch(() => config).then(current => {
         showKey(key, current.gameScreenshotKey);
+        $('shot-conflict-result').textContent = '';
         enabled.checked = current.experimentalScreenshot === true;
         min.value = current.experimentalScreenshotMin ?? 6;
         max.value = current.experimentalScreenshotMax ?? 10;

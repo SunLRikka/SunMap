@@ -1,0 +1,41 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const {validWebp,includeStoryIcons} = require('../tools/fetch-item-icons');
+const {buildStoryItems} = require('../renderer/common/story-items');
+const economy = require('../data/economy-dump.json');
+const stories = buildStoryItems(require('../data/storylines.json'),require('../data/storylines-branches.json'));
+
+test('剧情物品均有离线缩略图和大图，剧情专用道具按任务物品归类', async () => {
+  const {itemCategories,categoryTreeHtml} = await import('../renderer/common/item-categories.js');
+  const items = new Map(economy.items.map(i=>[i.id,i]));
+  const extras = [...stories.values()].filter(i=>!items.has(i.id));
+  const tree = itemCategories(economy, extras);
+  const fetched = includeStoryIcons(economy.items);
+  assert.equal(fetched.length,items.size+extras.length);
+  assert.equal(new Set(fetched.map(i=>i.id)).size,fetched.length);
+  const taskItems = tree.roots.find(c=>c.name==='任务物品');
+  for (const item of stories.values()) {
+    const entry = items.get(item.id) || item;
+    for (const file of [entry.icon,entry.grid]) {
+      assert.ok(validWebp(fs.readFileSync(require.resolve('../data/item-icons/'+file))),file);
+    }
+    if (entry.storyOnly) assert.ok(taskItems.items.has(entry.id));
+  }
+  const ammo = tree.roots.find(c=>c.name==='弹药');
+  const boxes = ammo.children.find(c=>c.name==='弹药包');
+  assert.ok(boxes.children.length>1);
+  for (const id of boxes.items) assert.ok(items.get(id).types.includes('ammoBox'),items.get(id).name);
+  for (const [label,pattern] of [['面部装备',/Death Shadow.*金色/],['战术胸挂',/Ten-Speed SF.*丛林绿/],['26×75毫米 信号弹',/信号弹（蓝）/]]) {
+    const item = economy.items.find(i=>pattern.test(i.name));
+    assert.ok([...tree.nodes.values()].find(c=>c.name===label).items.has(item.id));
+  }
+  for (const leaf of boxes.children) for (const id of leaf.items) assert.ok(ammo.items.has(id));
+  const html = categoryTreeHtml(tree, boxes.children[0].id, String).replace(/data-category="[^"]+"/g,'');
+  assert.doesNotMatch(html,/\[!\]|[a-f0-9]{24}/);
+  assert.match(html,/弹药 › 弹药包 ›/);
+  const ids = new Set(tree.roots.flatMap(c=>[...c.items]));
+  const keys = new Set(economy.keys.map(k=>k.id));
+  for (const i of items.values()) assert.equal(ids.has(i.id), !keys.has(i.id), i.name);
+});

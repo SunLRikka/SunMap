@@ -14,6 +14,7 @@
             if (!item.id || !item.name) continue;
             if (!result.has(item.id)) {
               const stub = { id: item.id, name: item.name, types: ['quest'], storyOnly: true,
+                icon: item.id + '-icon.webp', grid: item.id + '-grid.webp',
                 storyUses: [], fleaAllowed: false };
               if (item.name === '坠毁飞机的飞行记录仪') {
                 stub.short = '飞行记录仪';

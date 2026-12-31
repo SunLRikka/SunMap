@@ -237,7 +237,7 @@ export const LIVE_ACTIONS = [
   '#set-library-font-size', '#set-library-theme', // 和资料库共用即时预览与保存逻辑。
   '#name-entry-add', '#name-scheme-save', '#name-scheme-import', '#name-scheme-export', '#name-scheme-delete',
   '#set-logs-pick', '#set-logs-open', '#set-shots-pick', '#set-shots-open',
-  '#set-game-shot-key', '#set-game-shot-key-capture', '#set-confirm-shot-key', '#set-check-game-input', '#set-open-game-setup',
+  '#set-game-shot-key', '#set-game-shot-key-capture', '#set-confirm-shot-key', '#shot-conflict-check', '#set-check-game-input', '#set-open-game-setup',
   '#set-experimental-shot', '#set-experimental-shot-min', '#set-experimental-shot-max',
   '#set-player-avatar', '#set-player-avatar-reset',
   '#set-ime-install', '#set-ime-local', '#food-clear', '#set-food-query', '#edit-radar-guide', '#edit-map-guide',

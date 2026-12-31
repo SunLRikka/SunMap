@@ -23,7 +23,7 @@
 
 import * as eligibility from './extract-eligibility.js';
 const { factionKind, recommendExtract, conditionalExit, isCooperativeExtract, raidExtractAllowed, forceRaidExtract, preferredExits, seasonCheck, seasonExitHint, seasonVehicle, extractsForMode, extractName, withSeasonRules } = globalThis.SunMapExtractEligibility || eligibility.default;
-export { factionKind, recommendExtract, conditionalExit, isCooperativeExtract, raidExtractAllowed, forceRaidExtract, preferredExits, seasonCheck, seasonExitHint, seasonVehicle, extractName };
+export { extractsForMode, factionKind, recommendExtract, conditionalExit, isCooperativeExtract, raidExtractAllowed, forceRaidExtract, preferredExits, seasonCheck, seasonExitHint, seasonVehicle, extractName };
 
 const num = (v, dflt) => (Number.isFinite(Number(v)) ? Number(v) : dflt);
 

@@ -316,12 +316,12 @@ test('F3 收购价按当前模式和商人等级重排，未设置等级保留�
     popup.emit({ name: item.name, mode, match: summary(item, mode) });
     return popup.rows();
   }
-  assert.match(render(liquor, 'pve'), /收购价 · 猎人 · 2 级 · 46%.*92,000/);
-  assert.match(render(fruit, 'pve'), /收购价 · 滑雪者 · 2 级 · 46%.*58,474/);
-  assert.match(render(liquor, 'regular'), /收购价 · 猎人 · 1 级 · 44%.*88,000/);
-  assert.match(render(liquor, 'pvps'), /收购价 · 猎人 · 基础报价.*88,000/);
+  assert.match(render(liquor, 'pve'), /收购价 · 猎人.*92,000/);
+  assert.match(render(fruit, 'pve'), /收购价 · 滑雪者.*58,474/);
+  assert.match(render(liquor, 'regular'), /收购价 · 猎人.*88,000/);
+  assert.match(render(liquor, 'pvps'), /收购价 · 猎人.*88,000/);
   levels.pve = { traders: { [prapor]: { level: 4 } } };
-  assert.match(render(liquor, 'pve'), /收购价 · 俄商 · 4 级 · 47%.*94,000/);
+  assert.match(render(liquor, 'pve'), /收购价 · 俄商.*94,000/);
   assert.equal(liquor.p.pve.sell.find(s => s.t === jaeger).p, 88000);
 });
 
@@ -403,7 +403,7 @@ test('F3 参考价、零报价和普通需求不显示带√数量', () => {
   popup.emit({ name: '物品', itemId: 'i', match: { offers: 0, referenceBuy: 100, referenceSell: 110 },
     needs: { inventory: { total: 3, fir: 1, totalRequired: 4, firRequired: 0, remaining: 1 } } });
   assert.match(popup.rows(), /报价 0.*₽ 100 \/ 110/);
-  assert.match(popup.rows(), /共需 4 · 还缺 1/);
+  assert.match(popup.rows(), /收集 3 \/ 4.*还缺 1/);
   assert.doesNotMatch(popup.rows(), /√/);
   assert.equal(popup.el('inventory-fir').textContent, '');
 });
@@ -564,4 +564,18 @@ test('开锁库存只标明已有，关闭提示后不残留需求，双用途�
   assert.doesNotMatch(popup.rows(),/建议留|开门任务 ×/);
   popup.emit({...payload,display:{key:false}});
   assert.doesNotMatch(popup.rows(),/仓库已有|开门任务/);
+});
+
+test('收集条优先填带勾段，多余带勾可用于不限段，不以普通库存补勾',()=>{
+  const popup = loadPopup();
+  function draw(total, fir) {
+    const remaining = Math.max(0,5-total,2-fir);
+    popup.emit({ name:'物品', itemId:'i', match:{sell:[{name:'医生',level:3,payRate:55,p:3000}]},
+      needs:{inventory:{total,fir,totalRequired:5,firRequired:2,remaining}} });
+    return popup.rows();
+  }
+  assert.match(draw(2,1),/收集 2 \/ 5.*还缺 3.*flex:2.*width:50%.*flex:3.*带√ 1 \/ 2.*不限 1 \/ 3/);
+  assert.match(draw(8,0),/收集 3 \/ 5.*还缺 2.*带√ 0 \/ 2.*不限 3 \/ 3/);
+  assert.match(draw(5,5),/已集齐.*带√ 2 \/ 2.*不限 3 \/ 3/);
+  assert.doesNotMatch(popup.rows(),/基础报价|55%|3 级|共需/);
 });

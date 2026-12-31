@@ -24,7 +24,7 @@ test('意外证人 110 钥匙和剧情行共用参与状态，左勾只接取，
     currentMapId: () => map, normMode: m => m, storyVisibleSteps: s => s.steps,
     storyStepDone: (s, o) => story.checked.has(key(s, o)), storiesExpanded: true,
     quest: { dump: {}, ui: { query: '', checkedOnly: false, locationOnly: false } },
-    $: sel => sel === '#quest-list' ? list : {}, escapeHtml: s => s, storyBringHtml: () => '', storyJumps: () => '',
+    $: sel => sel === '#quest-list' ? list : {}, escapeHtml: s => s, questItemLink: (_, name) => name, storyBringHtml: () => '', storyJumps: () => '',
     wireStoryActions() {}, refreshStoryTracking() {}, saveStoryCfg: async () => {},
     document: { createElement() {
       const children = {};
@@ -74,7 +74,8 @@ test('意外证人 110 钥匙和剧情行共用参与状态，左勾只接取，
   assert.equal(gear().length, 0);
   assert.equal(actions(true)[1].textContent, '恢复参与');
   actions(true)[1].onclick();
-  const [include, pause, complete] = actions();
+  const [include, pause] = actions();
+  const [complete] = list.row.querySelector('.quest-row-actions').childNodes;
   assert.ok(include.childNodes[0].checked);
   assert.equal(pause.textContent, '暂停多局');
   assert.deepEqual([...story.checked], [key(sl, first)]);

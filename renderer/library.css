@@ -655,3 +655,28 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
   .ledger { grid-template-columns: minmax(0, 1fr); }
   .ledger-table { max-height: 40vh; }
 }
+
+.price-reason > summary .estimate-value { font-size:1.05rem; }
+.price-reason .estimate-value strong { font-size:1.42rem; font-weight:700; }
+.price-reason > summary small { margin-left:1.1em; }
+.price-reason .brief-shops { display:grid; grid-template-columns:auto 1fr; gap:5px; align-items:center; }
+.brief-shops img { width:26px; height:26px; }
+.price-reason dialog.price-technical { width:min(580px,85vw); max-height:75vh; margin:auto; padding:0 16px 16px; color:var(--text); background:var(--panel,#17202a); border:1px solid var(--line); border-radius:8px; overflow-wrap:anywhere; }
+.price-technical::backdrop { background:#0009; }
+.price-technical form { position:sticky; top:0; display:flex; align-items:center; justify-content:space-between; background:inherit; padding:12px 0; }
+.price-technical details { padding:6px 0; border-top:1px solid var(--line); }
+.price-chain { margin:8px 0; }
+.price-chain li + li::before { content:'↓'; display:block; color:var(--accent); }
+.price-reason [data-trial-card] { padding:6px; border:1px solid var(--line); border-radius:5px; }
+
+#f-category { position:relative; max-width:100%; color:var(--text); }
+#f-category > summary { border:1px solid var(--line); border-radius:6px; padding:5px 10px; cursor:pointer; }
+#f-category nav { position:absolute; z-index:15; top:calc(100% + 4px); left:0; width:min(330px,68vw); max-height:55vh; overflow:auto; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:6px; box-shadow:0 10px 24px #0005; }
+#f-category nav summary { color:var(--muted); cursor:pointer; }
+#f-category nav details > div { padding-left:12px; margin-left:6px; border-left:1px solid var(--line); }
+#f-category .category-leaf { padding-left:1.1em; }
+#f-category nav button { color:var(--text); border:0; background:transparent; width:100%; text-align:left; font-size:inherit; padding:5px 8px; }
+#f-category nav summary button { width:calc(100% - 1.35em); }
+#f-category nav button:hover { background:var(--panel2); }
+#f-category nav button[aria-pressed=true] { background:var(--selected); color:var(--accent); }
+#f-category nav small { float:right; color:var(--muted); }

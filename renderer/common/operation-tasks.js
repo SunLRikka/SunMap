@@ -6,6 +6,13 @@ const clean = value => String(value || '').trim();
 const cleanGoal = goal => clean(goal).replace(/(\d+\s*\/\s*\d+)\s*\n\s*Q\s*$/, '$1');
 const objectiveKey = s => s.replace(/(^|[ \t])\d+[ \t]*\/[ \t]*(\d+)[ \t]*$/gm, '$1/$2').replace(/\s+/g, '');
 
+export function addOperationItems(dump, items) {
+  if (!dump) return;
+  // 补齐仅出现在经济快照的行动物品，避免改写支线任务自己的命名与 Wiki 路由。
+  dump.operationItems = Object.fromEntries(items.map(i => [i.id, i.name]));
+  catalogs.delete(dump);
+}
+
 export function sameOperation(a, b) {
   return a.trader === b.trader && a.title === b.title && a.location === b.location &&
     objectiveKey(a.originalGoal ?? a.goal) === objectiveKey(b.originalGoal ?? b.goal) && Math.abs(a.expiresAt - b.expiresAt) < 120000;
@@ -64,7 +71,7 @@ function catalog(dump) {
   if (!dump) return new Map();
   if (!catalogs.has(dump)) {
     const byName = new Map();
-    for (const [id, name] of Object.entries(dump.items || {})) {
+    for (const [id, name] of Object.entries({ ...dump.operationItems, ...dump.items })) {
       const key = norm(name);
       byName.set(key, byName.has(key) ? null : { id, name });
     }
@@ -76,24 +83,46 @@ function catalog(dump) {
 // 用截图上的进度作为已交数。仓库里有同名物品不代表已经交给商人。
 export function operationDetails(row, dump) {
   const location = norm(row.location).replace(/^(?:Scav|PMC)/i, '');
-  const map = Object.entries(dump?.maps || {}).find(([, m]) => location && norm(m.name) === location)?.[0];
+  const maps = Object.entries(dump?.maps || {});
+  // “工厂大门”等出口本身也含地图名。只认独立地图字段或撤离指令中的地点。
+  const destination = /撤离|逃离/.test(row.goal) && !/^(上交|移交|提交|收集|搜集|拾取|消灭|击杀|淘汰)/.test(row.goal) ? norm(row.goal) : '';
+  const named = !destination ? [] : maps.filter(([, m]) => {
+    const name = norm(m.name);
+    return name && ['的','地图','地点','撤离','逃离','从','通过','经由',':'].some(s=>destination.includes(name+s));
+  });
+  const map = maps.find(([, m]) => location && norm(m.name) === location)?.[0] ||
+    (!location || /^任意地(?:图|点)$/.test(location) ? named.length === 1 && named[0][0] || undefined : undefined);
   const scav = /^(?:黑商|Fence)$/i.test(row.trader) || /^Scav/i.test(norm(row.location));
   const trader = dump?.traders?.find(t => scav ? t.slug === 'fence' : t.name === row.trader);
+  const exits = map && (destination || /撤离|逃离/.test(row.title)) ? dump.operationExits?.(map, scav ? 'scav' : 'pmc') || [] : [];
   const goals = row.goal.split(/\r?\n/).filter(Boolean).map(raw => {
     const match = raw.match(/(?:^|\s)(\d+)\s*\/\s*(\d+)\s*$/);
     const progress = match && +match[2] > 0 && +match[1] <= +match[2] && +match[2] <= 99999
       ? { current:+match[1], count:+match[2], remaining:+match[2] - +match[1] } : null;
     const text = norm(progress ? raw.slice(0, match.index) : raw);
     const handover = text.match(/^(?:上交|移交|提交)(在战局中找到(?:或合成)?的)?(?:物品)?[:：]?(.+)$/);
-    const item = handover && catalog(dump).get(handover[2].replace(/马保路香烟/g, '马宝路香烟'));
+    const pickup = text.match(/^(?:收集|搜集|拾取|在战局中找到)(?:物品)?[:：]?(.+)$/);
+    const name = handover?.[2] || pickup?.[1];
+    const item = name && catalog(dump).get(name.replace(/马保路香烟/g, '马宝路香烟'));
     const kill = text.match(/^(?:消灭|击杀|淘汰)(?:任意|目标:?)?([^:]+)(?::(.*))?$/);
     const fir = !!handover?.[1];
     const label = item ? item.name + (fir ? ' · 战局中找到或合成' : '') :
       kill ? '击杀 ' + kill[1] + (kill[2] ? ' · ' + kill[2].replace(/^从高于(\d+)米的距离$/, '$1 米外') : '') :
       (progress ? raw.slice(0, match.index) : raw);
-    return { label, item, fir, progress };
+    const extraction = !name && !kill && /撤离|逃离/.test(text);
+    // 同一出口可分阵营，名字也会互相包含（如 3 号门和 13 号门）。只认本图、当前角色下唯一完整命中。
+    const hits = extraction && !/任意撤离点/.test(text) ? exits.filter(e => [e.name, ...(e.aliases || [])].some(name => {
+      const key = norm(name).toLowerCase();
+      if (!key) return false;
+      const at = text.toLowerCase().indexOf(key);
+      return at >= 0 && (!/^\d/.test(key) || !/\d/.test(text[at - 1])) &&
+        (!/\d$/.test(key) || !/\d/.test(text[at + key.length]));
+    })) : [];
+    const exit = hits.length === 1 ? hits[0] : null;
+    const specific = extraction && /撤离点|通过|经由/.test(text) && !/任意撤离点/.test(text);
+    return { label, item, pickup:!!pickup, fir, progress, extraction, exit, unresolved: specific && !exit };
   });
-  return { map, location: location || '地点待核对', role: scav ? 'Scav' : 'PMC', trader, goals };
+  return { map, exits, location: dump?.maps?.[map]?.name || location || '地点待核对', role: scav ? 'Scav' : 'PMC', trader, goals };
 }
 
 // 保留截图原始要求作为重拍时的匹配依据，避免手补缺失数量后生成第二份任务。
@@ -110,7 +139,7 @@ export function operationNeeds(rows, dump, now) {
   return rows.flatMap(row => {
     if (row.done || row.checked === false || row.expiresAt <= now) return [];
     const { goals } = operationDetails(row, dump);
-    return goals.filter(g => g.item && g.progress?.remaining).map(g => ({
+    return goals.filter(g => g.item && !g.pickup && g.progress?.remaining).map(g => ({
       itemId:g.item.id, name:row.trader + ' · ' + row.title, remaining:g.progress.remaining,
       fir:g.fir, expiresAt:row.expiresAt,
     }));
@@ -126,13 +155,43 @@ export function operationHints(rows, dump, now, mapId, role) {
   });
 }
 
+function selectField(label, pairs, value) {
+  const field = element('select');
+  field.ariaLabel = label;
+  for (const [key, name] of pairs) field.add(new Option(name, key));
+  field.value = value;
+  return field;
+}
+
+function exitTarget(exit) {
+  const p = exit?.position;
+  return Number.isFinite(p?.x) && Number.isFinite(p?.z) ? { ...p, label:exit.name } : null;
+}
+
+function exitGoal(name) {
+  return name ? '以幸存状态从地点“' + name + '”撤离点撤离' : '以幸存状态撤离';
+}
+
+function exitPicker(row, d, goal, index, change) {
+  const select = selectField('指定撤离点', [['', goal.unresolved ? '核对撤离点' : '未指定撤离点'], ['any', '任意撤离点'],
+    ...d.exits.map(e => [e.id, e.name])], goal.exit?.id || '');
+  select.onchange = () => {
+    if (!select.value) { select.value = goal.exit?.id || ''; return; }
+    const lines = row.goal.split(/\r?\n/).filter(Boolean);
+    const name = d.exits.find(e => e.id === select.value)?.name;
+    lines[index] = exitGoal(name) + (goal.progress ? ' ' + goal.progress.current + '/' + goal.progress.count : '');
+    change(lines.join('\n'));
+  };
+  return select;
+}
+
 export function operationReview(host, result, changes, changed, hooks = {}) {
   const rows = result.operations || [];
   if (result.operationDisabled) host.append(element('div',
-    '已跳过 ' + result.operationDisabled + ' 张行动任务截图。请在设置 → 任务与剧情开启「显示并识别日常、周常任务」后重新导入。', 'warn'));
+    '已跳过 ' + result.operationDisabled + ' 张行动任务截图。请在设置 → 任务与剧情开启「显示并识别行动任务」后重新导入。', 'warn'));
   if (!rows.length && !result.operationSkipped && !result.operationIncomplete) return;
   if (changes) {
-    host.append(element('div', '行动任务已核对，可在任务栏的「日常 / 周常」中查看。', 'ok'));
+    host.append(element('div', '行动任务已核对，可在任务栏的「行动任务」中查看。', 'ok'));
     return;
   }
   result.operations = mergeOperations([], rows, Date.now());
@@ -171,8 +230,18 @@ export function operationReview(host, result, changes, changed, hooks = {}) {
       const time = element('span', '剩 ' + timeLeft(row.expiresAt, Date.now()), 'op-time');
       time.title = '预计到期 ' + new Date(row.expiresAt).toLocaleString();
       head.append(time);
+      if (d.goals.some(g => g.extraction) && hooks.dump?.maps) {
+        const select = selectField('撤离地图', [['','核对地图'], ...Object.entries(hooks.dump.maps).map(([id,m])=>[id,m.name])], d.map || '');
+        select.onchange = () => {
+          if (!select.value) { select.value = d.map || ''; return; }
+          row.location = (d.role === 'Scav' ? 'Scav ' : '') + hooks.dump.maps[select.value].name;
+          fields.querySelector('[aria-label="地点"]').value = row.location;
+          paint(); changed();
+        };
+        head.append(select);
+      }
       preview.replaceChildren();
-      for (const goal of d.goals) {
+      for (const [index, goal] of d.goals.entries()) {
         const line = element('div', '', 'scan-op-goal');
         if (goal.item) {
           const image = element('img');
@@ -182,6 +251,14 @@ export function operationReview(host, result, changes, changed, hooks = {}) {
           line.append(image);
         }
         line.append(element('span', goal.label));
+        if (goal.extraction) {
+          if (goal.unresolved) line.append(element('span', '请核对地图和撤离点', 'warn'));
+          if (d.exits.length) line.append(exitPicker(row, d, goal, index, value => {
+            row.goal = value;
+            fields.querySelector('textarea').value = value;
+            paint(); changed();
+          }));
+        }
         if (goal.progress) {
           const { current, count } = goal.progress;
           const bar = element('progress');
@@ -225,9 +302,10 @@ export function operationLogMatches(rows, dump, events, claimed, now) {
     if (!event.id || claimed.has(event.id) || !(event.at <= now && event.at > now - 7 * 86400000)) continue;
     // 旧版凭据按模板保存，只排除已核对过的那一次，不屏蔽后来复用相同模板的任务。
     if (claimed.get(event.id.split('.')[0]) === event.at) continue;
-    const trader = dump?.traders?.find(t => t.id === event.traderId)?.name;
+    const issuer = dump?.traders?.find(t => t.id === event.traderId);
+    const trader = issuer?.slug === 'fence' ? '黑商' : issuer?.name;
     if (!trader) continue;
-    const choices = rows.filter(r => r.trader === trader && r.takenAt < event.at && r.expiresAt > now &&
+    const choices = rows.filter(r => (r.trader === trader || r.trader === issuer?.name) && r.takenAt < event.at && r.expiresAt > now &&
       (!Number.isFinite(event.startedAt) || event.startedAt <= r.takenAt));
     for (const row of choices) {
       if (row.done) continue;
@@ -238,9 +316,113 @@ export function operationLogMatches(rows, dump, events, claimed, now) {
   return matches;
 }
 
+// SPT 常规池的寻物上交、歼灭和探索。保留其他目标的自由录入，条件按截图原文保存。
+function operationForm(dump, save) {
+  const form = element('form', '', 'op-form');
+  function field(label, input, host = form) {
+    const wrap = element('label', label);
+    input.ariaLabel = label;
+    wrap.append(input);
+    host.append(wrap);
+    return input;
+  }
+  const type = field('任务类型', selectField('', ['寻物上交','歼灭','撤离地点','搜集','其他'].map(t => [t,t]), '寻物上交'));
+  const period = field('周期', cycle({ kind:'daily' }, () => { hours.value = period.value === 'weekly' ? 168 : 24; refresh(); }));
+  const trader = field('商人', selectField('', dump.traders.map(t => t.slug === 'fence' ? ['黑商','黑商 · Scav'] : [t.name,t.name]), dump.traders.find(t=>t.slug==='prapor')?.name || dump.traders[0]?.name));
+  const location = field('地图', selectField('', [['','任意地点'], ...Object.entries(dump.maps).map(([id,m]) => [id,m.name])], ''));
+  const exit = field('撤离点', element('select'));
+  const goals = element('div', '', 'op-goal-fields');
+  const list = element('datalist');
+  list.id = 'operation-item-options';
+  const addGoal = action('添加目标', () => { appendGoal(); refresh(); });
+  form.append(goals, list, addGoal);
+  function number(label, min, value, host) {
+    const input = field(label, element('input'), host);
+    input.type = 'number'; input.required = true; input.min = min; input.max = 99999; input.value = value;
+    return input;
+  }
+  const fields = new Set();
+  function appendGoal() {
+    const box = element('div', '', 'op-goal-field');
+    const target = field('物品 / 目标', element('input'), box);
+    target.oninput = () => {
+      const q = norm(target.value).toLowerCase();
+      list.replaceChildren();
+      if (!q || !['寻物上交','搜集'].includes(type.value)) return;
+      for (const [name,item] of catalog(dump)) {
+        if (item && name.toLowerCase().includes(q)) list.append(new Option(item.name,item.name));
+        if (list.children.length === 24) break;
+      }
+    };
+    const fir = field('战局中找到或合成', element('input'), box);
+    fir.type = 'checkbox'; fir.checked = true;
+    const condition = field('击杀条件', element('input'), box);
+    condition.placeholder = '部位、距离、武器等';
+    const current = number('已完成', 0, 0, box), count = number('目标数量', 1, 1, box);
+    const remove = action('移除目标', () => { fields.delete(entry); box.remove(); refresh(); });
+    const entry = {box,target,fir,condition,current,count,remove};
+    fields.add(entry);
+    box.append(remove);
+    goals.append(box);
+  }
+  appendGoal();
+  const hours = number('剩余小时', 0, 24), minutes = number('剩余分钟', 0, 0);
+  minutes.max = 59;
+  const message = element('span', '', 'warn');
+  const submit = element('button','保存行动任务','chip'); submit.type = 'submit';
+  form.append(message, submit);
+  function refresh() {
+    const extract = type.value === '撤离地点';
+    hours.max = period.value === 'weekly' ? 168 : 24;
+    addGoal.hidden = extract;
+    for (const g of fields) {
+      // 切换任务类型时保留填写过的多项目标，撤离只应用本图的第一组计数。
+      const inactive = extract && g.box !== goals.firstElementChild;
+      g.box.hidden = g.current.disabled = g.count.disabled = inactive;
+      g.remove.hidden = extract || fields.size === 1;
+      g.target.parentElement.hidden = g.target.disabled = extract;
+      g.target.required = !extract;
+      g.target.placeholder = type.value === '歼灭' ? '例如 Scav 或 PMC' : '填写完整名称或目标';
+      if (['寻物上交','搜集'].includes(type.value)) g.target.setAttribute('list', list.id);
+      else g.target.removeAttribute('list');
+      g.fir.parentElement.hidden = type.value !== '寻物上交';
+      g.condition.parentElement.hidden = type.value !== '歼灭';
+    }
+    exit.parentElement.hidden = !extract;
+    location.required = extract;
+    const exits = dump.operationExits?.(location.value, /^(黑商|Fence)$/i.test(trader.value) ? 'scav' : 'pmc') || [];
+    const selected = exit.value;
+    exit.replaceChildren(new Option('任意撤离点',''), ...exits.map(e => new Option(e.name,e.name)));
+    if (exits.some(e=>e.name===selected)) exit.value = selected;
+  }
+  type.onchange = trader.onchange = location.onchange = refresh;
+  refresh();
+  form.onsubmit = event => {
+    event.preventDefault();
+    const mins = hours.valueAsNumber * 60 + minutes.valueAsNumber;
+    if (!mins || mins > Number(hours.max)*60) return message.textContent = '请核对剩余时间';
+    const objectives = [];
+    for (const {box,target,fir,condition,current,count} of fields) {
+      if (box.hidden) continue;
+      if (current.valueAsNumber > count.valueAsNumber) return message.textContent = '已完成数量超过目标';
+      const name = target.value.trim();
+      if (!target.disabled && !name) return message.textContent = '请填写目标';
+      const objective = type.value === '寻物上交' ? '上交' + (fir.checked ? '在战局中找到或合成的' : '') + '物品：' + name :
+        type.value === '歼灭' ? '消灭' + name + (condition.value.trim() ? ':' + condition.value.trim() : '') :
+        type.value === '撤离地点' ? exitGoal(exit.value) : type.value === '搜集' ? '搜集物品：' + name : name;
+      objectives.push(objective + ' ' + current.value + '/' + count.value);
+    }
+    const takenAt = Date.now();
+    save({ title:type.value, kind:period.value, trader:trader.value, location:dump.maps[location.value]?.name || '任意地点',
+      goal:objectives.join('\n'), takenAt, expiresAt:takenAt + mins*60000 });
+  };
+  return form;
+}
+
 export function mountOperations(host, mode, openShots, hooks = {}) {
   const body = host;
   const collapsed = new Set();
+  let folded = false, draft = null;
   let current, data, expiryTimer, logSignature;
   const skipped = new Set();
   let clocks = [];
@@ -311,6 +493,7 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
     if (!reload && current === mode() && data === hooks.dump?.()) return;
     if (current !== mode()) {
       expanded.clear();
+      draft = null;
       skipped.clear();
       for (const old of rows || []) hooks.updated?.(old, null);
       rows = [];
@@ -364,7 +547,7 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
   function matches(row, d, ui) {
     const q = norm(ui.query).toLowerCase();
     if (q) {
-      const text = [kinds[row.kind] + '任务', row.title, row.trader, d.trader?.nickname, d.role,
+      const text = ['行动任务', kinds[row.kind] + '任务', row.title, row.trader, d.trader?.nickname, d.role,
         d.location, row.goal, ...d.goals.map(g => g.label)].join(' ');
       if (!norm(text).toLowerCase().includes(q)) return false;
       if (ui.searchAll) return true;
@@ -447,14 +630,25 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
       if (goal.item) {
         const item = action(goal.item.name, () => hooks.item?.(goal.item.id));
         item.className = 'quest-item-link';
-        label.append('上交 ', item, goal.fir ? ' · 战局中找到或合成' : '');
+        label.append(goal.pickup ? '搜集 ' : '上交 ', item, goal.fir ? ' · 战局中找到或合成' : '');
       } else label.textContent = goal.label;
+      if (goal.extraction) {
+        const point = exitTarget(goal.exit);
+        if (point) {
+          const go = action('定位 · ' + goal.exit.name, () => hooks.goto?.(d.map, point));
+          go.className = 'quest-obj-go';
+          label.append(go);
+        } else if (goal.unresolved) label.append(element('span', ' 请核对撤离点', 'warn'));
+        if (d.exits.length && !row.done) label.append(exitPicker(row, d, goal, index, value => {
+          if (rows[idx] === row) update(idx, { goal:value, originalGoal:row.originalGoal ?? row.goal });
+        }));
+      }
       content.append(label, progressControls(row, idx, goal, index));
       line.append(content);
       list.append(line);
     }
     const source = element('details', '', 'op-source');
-    source.append(element('summary', '截图原文'), element('div', row.originalGoal ?? row.goal, 'op-goal'));
+    source.append(element('summary', '原始目标'), element('div', row.originalGoal ?? row.goal, 'op-goal'));
     const tools = element('div', '', 'op-tools');
     const edit = patch => { if (rows[idx] === row) update(idx, patch); };
     tools.append(cycle(row, kind => edit({ kind })), action('移除', () => edit()));
@@ -515,7 +709,8 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
     const badges = element('div', '', 'quest-row-badges');
     badges.append(element('span', row.trader, 'qbadge trader'), element('span', d.role, 'qbadge'));
     if (d.map) {
-      const go = action(d.location, () => hooks.goto?.(d.map));
+      const exit = d.goals.find(g => g.exit)?.exit;
+      const go = action(d.location + (exit ? ' · ' + exit.name : ''), () => hooks.goto?.(d.map, exitTarget(exit)));
       go.className = 'quest-obj-go';
       badges.append(go);
     } else badges.append(element('span', d.location, 'qbadge'));
@@ -525,7 +720,8 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
     badges.append(time);
     if (choices) logControls(badges, row, idx, choices, now);
     const detail = detailFor(row, d, now);
-    const sub = d.goals.map(g => g.label + (g.progress ? ' ' + g.progress.current + '/' + g.progress.count : '')).join(' · ');
+    const sub = d.goals.length > 1 ? d.goals.length + ' 项目标' :
+      d.goals.map(g => (g.exit ? '从指定撤离点撤离' : g.label) + (g.progress ? ' ' + g.progress.current + '/' + g.progress.count : '')).join('');
     text.append(title, element('div', sub, 'quest-row-sub'), badges);
     const actions = element('div', '', 'quest-row-actions');
     function toggle() {
@@ -541,7 +737,9 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
     finish.className = 'quest-row-done' + (row.done ? ' on' : '');
     actions.append(show, finish);
     text.onclick = e => { if (!e.target.closest('button, select')) toggle(); };
-    main.append(box, text);
+    const hit = element('label', '', 'quest-check-hit');
+    hit.append(box);
+    main.append(hit, text, element('span', '', 'quest-row-color'));
     const participation = raidControls(row, idx);
     if (participation) main.append(participation);
     main.append(actions);
@@ -566,8 +764,37 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
     const header = element('div', '', 'op-head');
     const add = action('截图添加', openShots);
     add.className = 'chip op-add';
-    header.append(element('span', '日常 / 周常'), add);
+    const collapse = action('', () => { folded = !folded; displayGroup(); });
+    collapse.className = 'op-collapse';
+    function displayGroup() {
+      host.classList.toggle('collapsed', folded);
+      collapse.setAttribute('aria-expanded', String(!folded));
+      collapse.textContent = (folded ? '▶ ' : '▼ ') + '行动任务（' + visible.length + '）';
+    }
+    displayGroup();
+    const manual = action(draft ? '取消添加' : '手动添加', () => {
+      folded = false; displayGroup();
+      if (draft) {
+        draft.remove();
+        draft = null;
+        manual.textContent = '手动添加';
+        return;
+      }
+      const profile = current;
+      draft = operationForm(data, row => {
+        if (mode() !== profile || current !== profile) return sync();
+        draft = null;
+        collapsed.clear();
+        store(mergeOperations(rows, [row], Date.now()));
+        hooks.saved?.(row);
+      });
+      manual.textContent = '取消添加';
+      header.after(draft);
+    });
+    manual.disabled = !data;
+    header.append(collapse, manual, add);
     body.replaceChildren(header);
+    if (draft) body.append(draft);
     if (!rows.some(row => row.expiresAt > now)) body.append(element('div', '接取后，在角色或商人页逐个展开任务，截全倒计时、目标和奖励标题。', 'op-hint'));
     for (const kind of Object.keys(kinds)) {
       const group = visible.filter(entry => entry.row.kind === kind).sort((a, b) => a.row.expiresAt - b.row.expiresAt);
@@ -640,6 +867,7 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
       const now = Date.now();
       const after = applyNotices(mergeOperations(before, incoming, now), now);
       collapsed.clear();
+      folded = false;
       store(after);
       return { before, after, mode: current };
     },

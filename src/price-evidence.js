@@ -39,6 +39,7 @@ function valuationEvidence(model,row,index,bounds,community,access,analysis) {
     seen.add(key);
   };
   const addOffer = (id,offer) => append({
+    directPurchase:id === row.id,
     title:offer.source+' · '+rub(offer.price),
     detail:name(id)+' ×1', itemId:id, taskIds:offer.taskUnlock, vendor:offer.vendor,
     status:gateFor(model,offer,access).status,

@@ -67,7 +67,7 @@ import { bindNearbyLayout, createNearbySpawnCard, nearbyTaskSpawns, guideSpawnIm
 import { routeFloorKey, publishRadarPaths } from './common/radar-navigation.js';
 import { speedSampler, travelText, compactRouteLabel, hideScreenshotImport } from './common/navigation-metrics.js';
 const sampleSpeed = speedSampler();
-import { mergeExtractFactions, isCooperativeExtract, raidExtractAllowed, preferredExits, conditionalExit, seasonCheck, seasonExitHint, extractName } from './common/extract-merge.js';
+import { extractsForMode, factionKind, mergeExtractFactions, isCooperativeExtract, raidExtractAllowed, preferredExits, conditionalExit, seasonCheck, seasonExitHint, extractName } from './common/extract-merge.js';
 import { createScaleStore } from './common/map-scale-store.js';
 import { traderDisplayName, traderOrderIndex } from './common/trader-order.js';
 import { RECOGNITION_TABS, mountRecognitionShell, recognitionState, leaveGuard } from './common/recognition-shell.js';
@@ -80,7 +80,7 @@ import { buildQuestGraph, graphIdsFor, layoutQuestGraph, edgePath, inferDoneFrom
 import { burstFireworks, centerOf } from './common/fireworks.js';
 import './common/prestige-tasks.js';
 import { createPrestigePanel } from './common/prestige-panel.js';
-import { mountOperations, operationReview, canApplyTasks, operationDetails } from './common/operation-tasks.js';
+import { addOperationItems, mountOperations, operationReview, canApplyTasks, operationDetails } from './common/operation-tasks.js';
 import { QUEST_MODES, normMode, loadProgressByMode, serializeByMode, reconcileQuestConflicts, objectiveCount,
   saveObjectiveCount, submissionUpdates, changeSubmissions, raidExitBlocked, resetIncompleteRaidGoals,
   snapshotTaskStates, changedTaskStates, restoreTaskStates } from './common/quest-progress.js';
@@ -824,7 +824,12 @@ async function init() {
     if (state.detail && state.detail.id === f.mapId) applyPendingFocus();
   });
   api.onLibraryMapDetail(target => openLibraryMapDetail(target).catch(error => console.error('资料库定位失败', error)));
-  api.onPricesUpdated(() => { questInventory.refresh(); invalidateCarryHints(); });
+  api.onPricesUpdated(() => {
+    priceCatalog = null;
+    loadOperationItems();
+    questInventory.refresh();
+    invalidateCarryHints();
+  });
   const stopDollSync = api.onQuestInventoryChanged(message => {
     if (message?.mode) inventoryChanges[message.mode] = (inventoryChanges[message.mode] || 0) + 1;
     if (message?.mode === quest.progressMode) scheduleDollTracking();
@@ -2153,6 +2158,7 @@ function applyPatchToViews(patch) {
   if ('trackStoryQuests' in patch) refreshStoryTracking();
   if ('showOperations' in patch) {
     $('#quest-operations').hidden = patch.showOperations !== true;
+    if (patch.showOperations) loadOperationItems();
     quest.operations?.syncLog();
     syncQuestCategories();
     refreshQuestCounts();
@@ -2526,6 +2532,17 @@ function loadPriceCatalog() {
   return priceCatalog ||= fetch('app://data/economy-dump.json').then(res => res.json())
     .then(data => ({ items: data.items, byId: new Map(data.items.map(item => [item.id, item])) }))
     .catch(error => { priceCatalog = null; throw error; });
+}
+
+function loadOperationItems() {
+  const dump = quest.dump;
+  if (!dump || !state.cfg.showOperations) return;
+  const request = loadPriceCatalog();
+  request.then(({ items }) => {
+    if (dump !== quest.dump || priceCatalog !== request || !state.cfg.showOperations) return;
+    addOperationItems(dump, items);
+    quest.operations?.refresh();
+  }).catch(() => {}); // 缺经济快照时继续使用任务目录。
 }
 
 async function renderManualPrices(pickId) {
@@ -3162,6 +3179,7 @@ async function applyMainState(s) {
       state.cfg.showOperations = s.config.showOperations;
       $('#quest-operations').hidden = s.config.showOperations !== true;
       if (changed) {
+        if (s.config.showOperations) loadOperationItems();
         quest.operations?.syncLog();
         syncQuestCategories();
         refreshQuestCounts();
@@ -4156,7 +4174,16 @@ async function openLibraryMapDetail(target) {
   if (target.kind === 'task') {
     await ensureQuestData();
     const task = quest.dump?.tasks.find(entry => entry.id === target.id);
-    if (!task) { showQuestNotice('当前任务目录没有这项任务'); return; }
+    if (!task) {
+      // 市场材料覆盖所有版本的需求。当前角色不能接取的任务仍可查阅，不把接取或库存操作带进来。
+      const other = quest.allTasks?.find(t=>t.id===target.id);
+      if (!other) { showQuestNotice('当前任务目录没有这项任务'); return; }
+      const trader = quest.tradersById.get(other.trader);
+      const body = personalQuestCard(other.name, '当前角色或模式不可接取', trader && traderPortrait(trader), 'quest-preview');
+      body.innerHTML = (other.objectives || []).map(o=>'<p>'+escapeHtml(o.text || '')+'</p>').join('');
+      appendWikiButtons(body,{type:'task',id:other.id,en:other.wiki}, url=>api.openExternal(url));
+      return;
+    }
     // 从角色设置查技能再打开关联任务时，不能让设置对话框挡住已定位的任务卡。
     if ($('#settings-dialog').open) $('#settings-dialog').close();
     const model = questObjectiveModel(task, currentMapId());
@@ -4189,25 +4216,65 @@ async function openLibraryMapDetail(target) {
   showInfoCard(marker);
 }
 
-function showOperationCard(row) {
-  const detail = quest.operations.detailFor(row);
-  if (!detail) return;
+function personalQuestCard(title, meta, portrait, bodyClass) {
   const card = $('#info-card');
-  const { role, location, trader } = operationDetails(row, quest.dump);
   view.clearSwitchLink();
   selectAtlasMarker(view, null);
   delete card.dataset.taskId;
   card.questZone = null;
   card.innerHTML = '<header class="quest-card-header"><button class="close" id="info-close" aria-label="关闭详情">×</button>' +
-    '<div class="quest-identity"><div><h4>' + escapeHtml(row.title) + '</h4><div class="row">' +
-    escapeHtml([row.trader, role, location, row.kind === 'daily' ? '日常' : '周常'].join(' · ')) +
-    '</div></div></div></header><div class="quest-card-body op-card-body"></div>';
-  if (trader?.slug) card.querySelector('.quest-identity').prepend(traderPortrait(trader));
-  const body = card.querySelector('.op-card-body');
-  body.operation = row;
-  body.append(detail);
+    '<div class="quest-identity"><div><h4>' + escapeHtml(title) + '</h4><div class="row">' +
+    escapeHtml(meta) + '</div></div></div></header><div class="quest-card-body ' + bodyClass + '"></div>';
+  if (portrait) card.querySelector('.quest-identity').prepend(portrait);
   card.querySelector('#info-close').onclick = () => card.classList.add('hidden');
   card.classList.remove('hidden');
+  return card.querySelector('.quest-card-body');
+}
+
+function showOperationCard(row) {
+  const detail = quest.operations.detailFor(row);
+  if (!detail) return;
+  const { role, location, trader } = operationDetails(row, quest.dump);
+  const body = personalQuestCard(row.title, [row.trader, role, location, row.kind === 'daily' ? '日常' : '周常'].filter(Boolean).join(' · '),
+    trader?.slug && traderPortrait(trader), 'op-card-body');
+  body.operation = row;
+  body.append(detail);
+  const links = document.createElement('div');
+  links.className = 'info-actions';
+  appendWikiButtons(links, { type: 'task' }, url => api.openExternal(url));
+  body.append(links);
+}
+
+function showStoryQuestCard(sl, step, steps, index, objectives) {
+  const portrait = document.createElement('img');
+  portrait.src = storyAsset(sl.icon);
+  portrait.className = 'trader-portrait';
+  portrait.alt = '';
+  const body = personalQuestCard(sl.name, '剧情任务 · 第 ' + (index + 1) + ' / ' + steps.length + ' 阶段', portrait, 'story-card-body');
+  body.innerHTML = '<section class="quest-detail">' + objectives + '</section><div class="qg-rich"></div>' +
+    '<div class="info-actions"><button class="story-full">查看完整剧情</button></div>';
+  const guide = body.querySelector('.qg-rich');
+  if (step.guideHtml) {
+    // 剧情快照只复用攻略排版和本地配图，不让外部标签触发额外请求。
+    const template = document.createElement('template');
+    template.innerHTML = step.guideHtml;
+    for (const el of template.content.querySelectorAll('*')) {
+      const path = el.getAttribute('src');
+      if (!/^(P|BR|B|I|STRONG|EM|UL|OL|LI|SPAN|IMG|DIV|H[1-6]|TABLE|THEAD|TBODY|TR|TH|TD)$/.test(el.tagName)) { el.replaceWith(...el.childNodes); continue; }
+      for (const attr of [...el.attributes]) el.removeAttribute(attr.name);
+      if (el.tagName === 'IMG') {
+        if (!/^storyline-images\/[\w.-]+$/.test(path)) { el.remove(); continue; }
+        el.src = storyAsset(path);
+        el.loading = 'lazy';
+        wireLightboxImage(el, openReferenceImage, '剧情攻略配图');
+      }
+    }
+    guide.append(template.content);
+  } else guide.textContent = step.guide || '';
+  wireStoryActions(body);
+  if (step.kind === 'choice') body.querySelector('.story-choose').onclick = () => openStoryStage(sl.id, step.objId);
+  body.querySelector('.story-full').onclick = () => openStoryStage(sl.id, step.objId);
+  appendWikiButtons(body.querySelector('.info-actions'), { type:'task', zh:'https://www.eftarkov.com/storyline/' + sl.id }, url => api.openExternal(url));
 }
 
 function showQuestCard(item, zone, rebuild = false) {
@@ -5831,7 +5898,12 @@ function ensureQuestData() {
     ]);
     quest.conflicts = conflicts;
     quest.dump = normalizeQuestMaps(applyTaskWikiData(dump, wiki), state.maps);
+    const exits = new Map((maps?.maps || []).map(({ detail }) => [detail.id, detail.extracts]));
+    quest.dump.operationExits = (id, role) => extractsForMode(exits.get(id), hideoutMode())
+      .filter(e => [role, 'shared'].includes(factionKind(e)))
+      .map(e => ({ ...e, name: extractName(e, hideoutMode(), role), aliases: [e.name, e.nameEn, ...(e.aliases || [])] }));
     if (maps?.maps) attachEntrances(quest.dump.tasks, maps.maps, doors);
+    loadOperationItems();
     attachTaskDeltas(quest.dump.tasks, deltas);
     quest.allTasks = quest.dump.tasks || [];
     orderGuideSpots(quest.allTasks, quest.guides);
@@ -7003,10 +7075,11 @@ function wireQuestShot() {
     dump: () => quest.dump,
     logCompletions: mode => !state.cfg.showOperations || quest.ui?.logSync === false ? [] : state.questLogProgress?.modes?.[mode]?.operationCompletions,
     portrait: traderPortrait,
-    goto: id => navigateQuestObjective(id),
-    item: id => api.openLibrary({ tab:'items', id }),
+    goto: (id, point) => navigateQuestObjective(id, point),
+    item: openQuestCatalogItem,
     filters: () => ({ ...quest.ui, mapId: currentMapId(), searchAll: $('#quest-search-all').checked, requirementTier: quest.requirementTier }),
     detail: showOperationCard,
+    saved: row => flashQuestStat('已保存行动任务 · ' + row.title),
     updated(old, row) {
       const card = $('#info-card');
       if (card.querySelector('.op-card-body')?.operation !== old || card.classList.contains('hidden')) return;
@@ -7026,6 +7099,11 @@ function wireQuestShot() {
   syncQuestCategories();
   $('#quest-collapse-details').addEventListener('click', () => {
     quest.operations.collapse();
+    story.expandedStages?.clear();
+    for (const panel of $('#quest-list').querySelectorAll('.quest-story-row .quest-detail')) {
+      panel.hidden = true;
+      panel.parentElement.querySelector('.story-toggle').setAttribute('aria-expanded', 'false');
+    }
     quest.expanded.clear();
     invalidateQuestRowState();
     for (const panel of $('#quest-list').querySelectorAll('.quest-row[data-task-id] > .quest-detail')) {
@@ -8969,6 +9047,7 @@ function storyBringHtml(step, steps) {
 }
 
 function wireStoryActions(box) {
+  wireBringRows(box);
   for (const b of box.querySelectorAll('.story-jump')) {
     b.onclick = () => jumpToStoryMap(JSON.parse(b.dataset.jump));
   }
@@ -9001,7 +9080,7 @@ function syncQuestCategories() {
   const button = document.createElement('button');
   button.type = 'button';
   button.id = 'quest-side';
-  const count = lastQuestListRender?.filtered?.length ?? new Set([...list.querySelectorAll('.quest-row')].map(r => r.dataset.taskId)).size;
+  const count = lastQuestListRender?.filtered?.length ?? new Set([...list.querySelectorAll('.quest-row[data-task-id]')].map(r => r.dataset.taskId)).size;
   function display(open) {
     button.setAttribute('aria-expanded', String(open));
     button.textContent = (open ? '▼ ' : '▶ ') + '支线任务（' + count + '）';
@@ -9036,21 +9115,40 @@ function renderStoryQuests() {
   group.ontoggle = () => { if (group.isConnected && !search) storiesExpanded = group.open; };
   for (const { sl, steps, step, index, done, current, skipped, paused, enrolled } of rows) {
     const row = document.createElement('div');
-    row.className = 'quest-story-row';
+    row.className = 'quest-story-row quest-row' + (enrolled ? ' checked' : '');
     row.dataset.storyId = sl.id;
     row.dataset.objId = step.objId;
-    const items = (step.items || []).map(i => i.name + (i.count ? ' × ' + i.count : '')).join('、');
     const active = current && tracking && enrolled;
-    const action = step.kind === 'choice' ? '选择路线' : '查看攻略';
-    const status = paused ? '已暂停多局 · ' : skipped ? '本局已跳过 · ' : current ? '' : storyStepDone(sl, step) ? '已完成 · ' : '后续阶段 · ';
-    row.innerHTML = '<span class="quest-row-name">' +
-      (tracking && done < steps.length ? '<input class="story-accept" type="checkbox" title="接取剧情任务" aria-label="接取剧情任务" ' + (enrolled ? 'checked' : '') + '>' : '') +
-      escapeHtml(sl.name) + '</span><b>' + done + ' / ' + steps.length + '</b>' +
-      '<span>' + status + (index + 1) + '. ' + escapeHtml(step.title) + '</span>' +
-      (items ? '<span>相关物品 · ' + escapeHtml(items) + '</span>' : '') +
-      storyBringHtml(step, steps) +
-      '<div class="story-actions">' + storyJumps(step) + '<button type="button" class="story-details">' + action + '</button></div>';
-    row.querySelector('.story-details').onclick = () => openStoryStage(sl.id, step.objId);
+    const status = paused ? '已暂停多局' : skipped ? '本局已跳过' : current ? '' : storyStepDone(sl, step) ? '已完成' : '后续阶段';
+    const id = storyStageId(sl, step);
+    const expanded = story.expandedStages ??= new Set();
+    const objectives = '<div class="quest-obj-list"><div class="quest-obj"><div class="quest-obj-content">' +
+      '<div class="quest-obj-text">' + (index + 1) + '. ' + escapeHtml(step.title) + '</div>' +
+      '<div class="quest-obj-actions">' + (step.items || []).map(i => (i.id ? questItemLink(i.id, i.name) : escapeHtml(i.name)) +
+        (i.count ? ' × ' + escapeHtml(String(i.count)) : '')).join('、') + storyJumps(step) +
+      (step.kind === 'choice' ? '<button class="story-choose">选择路线</button>' : '') +
+      '</div></div></div></div>' + storyBringHtml(step, steps);
+    row.innerHTML = '<div class="quest-row-main">' +
+      '<label class="quest-check-hit"><input class="story-accept" type="checkbox" title="接取剧情任务" aria-label="接取剧情任务" ' +
+      (enrolled ? 'checked ' : '') + (!tracking || done >= steps.length ? 'disabled' : '') + '></label>' +
+      '<div class="quest-row-text"><button type="button" class="quest-row-name story-toggle">' + escapeHtml(sl.name) + '</button>' +
+      '<div class="quest-row-sub">' + [status, done + ' / ' + steps.length].filter(Boolean).join(' · ') + '</div></div>' +
+      '<span class="quest-row-color" aria-hidden="true"></span><div class="quest-row-participation story-actions"></div>' +
+      '<div class="quest-row-actions"><button type="button" class="quest-detail-btn story-details">详情</button></div></div>' +
+      '<div class="quest-detail">' + objectives + '</div>';
+    const panel = row.querySelector('.quest-detail');
+    const toggle = row.querySelector('.story-toggle');
+    function display() {
+      panel.hidden = !expanded.has(id);
+      toggle.setAttribute('aria-expanded', String(!panel.hidden));
+    }
+    row.querySelector('.quest-row-text').onclick = () => {
+      if (!expanded.delete(id)) expanded.add(id);
+      display();
+    };
+    display();
+    row.querySelector('.story-details').onclick = () => showStoryQuestCard(sl, step, steps, index, objectives);
+    if (step.kind === 'choice') row.querySelector('.story-choose').onclick = () => openStoryStage(sl.id, step.objId);
     const accept = row.querySelector('.story-accept');
     if (accept) accept.onchange = () => {
       const selected = storySelection(story);
@@ -9059,13 +9157,13 @@ function renderStoryQuests() {
       saveStoryCfg();
     };
     if (active) {
-      const id = storyStageId(sl, step);
       const actions = row.querySelector('.story-actions');
       const label = document.createElement('label');
       label.className = 'quest-participation';
       const include = document.createElement('input');
       include.type = 'checkbox';
       include.checked = !skipped;
+      include.className = 'quest-task-skip';
       include.onchange = () => changeStoryParticipation(id, include.checked ? 'resume' : 'skip');
       label.append(include, '本局参与');
       const pause = document.createElement('button');
@@ -9074,13 +9172,21 @@ function renderStoryQuests() {
       pause.textContent = paused ? '恢复参与' : skipped ? '恢复本局' : '暂停多局';
       pause.onclick = () => changeStoryParticipation(id, skipped ? 'resume' : 'pause');
       actions.append(label, pause);
-      if (!skipped && step.kind !== 'choice') {
+      if (!skipped) {
         const complete = document.createElement('button');
         complete.type = 'button';
-        complete.className = 'story-complete';
-        complete.textContent = '完成当前阶段';
-        complete.onclick = () => { setStoryStep(sl, steps, index, true); saveStoryCfg(); };
-        actions.append(complete);
+        complete.className = 'quest-row-done story-complete';
+        complete.textContent = step.kind === 'choice' ? '选择路线' : '完成';
+        complete.title = '完成当前阶段';
+        complete.onclick = () => {
+          if (step.kind === 'choice') return openStoryStage(sl.id, step.objId);
+          expanded.delete(id);
+          setStoryStep(sl, steps, index, true);
+          saveStoryCfg();
+          const card = $('#info-card');
+          if (card.querySelector?.('.story-card-body')) card.classList.add('hidden');
+        };
+        row.querySelector('.quest-row-actions').append(complete);
       }
     }
     group.append(row);
@@ -9496,7 +9602,7 @@ function openStory(id) {
   const wiki = $('#story-wiki');
   wiki.replaceChildren();
   if (/^[a-f0-9]{24}$/i.test(sl.id)) {
-    appendWikiButtons(wiki, { zh: 'https://www.eftarkov.com/storyline/' + sl.id, sourcesOnly: true }, url => api.openExternal(url));
+    appendWikiButtons(wiki, { type: 'task', zh: 'https://www.eftarkov.com/storyline/' + sl.id }, url => api.openExternal(url));
   }
   renderStorySteps(sl);
 }
@@ -11713,7 +11819,7 @@ function applyPendingQuestTarget() {
     const preview = task && entry && (questLine.done.has(task.id) || quest.completedObjectives.has(entry.objective.id));
     selectedQuestTarget.preview = !!preview;
     const points = kind => (entry.points || []).filter(row => row.kind === kind && row.point.map === mapId).map(row => row.point);
-    view.setQuestFocus({ ...point, label: entry?.objective.text || task?.name || '任务目标' }, preview ?
+    view.setQuestFocus({ ...point, label: entry?.objective.text || task?.name || point.label || '任务目标' }, preview ?
       { id:task.id, label:task.name, mine:true, zones:points('区域'), spots:points('刷新点') } : null);
   }
   highlightQuestTarget(task, entry, mapId);
@@ -12533,7 +12639,7 @@ function questBringBox(bring) {
   wrap.innerHTML = questBringHtml(bring);
   wireBringRows(wrap);
   for (const button of wrap.querySelectorAll('[data-quest-item]')) {
-    button.addEventListener('click', e => { e.stopPropagation(); api.openLibrary?.({ tab: 'items', id: button.dataset.questItem }); });
+    button.addEventListener('click', e => { e.stopPropagation(); openQuestCatalogItem(button.dataset.questItem); });
   }
   return wrap.firstElementChild || wrap;
 }

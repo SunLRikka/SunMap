@@ -6,7 +6,7 @@ const portraits = require('./operation-portraits.json');
 // 行动任务没有可复用的剧情任务 ID。只把选中行的时限和右侧详情配对，
 // 否则同一商人两条「寻物上交」会被当成同一条。
 // 常见标题可以省一次 OCR，也兼容分组标题已滚出屏幕的截图。目标不按标题套模板。
-const familiarTitles = /^(歼灭|寻物上交|撤离地点|撤离|探索|淘汰|搜寻并移交|消灭)$/;
+const familiarTitles = /^(歼灭|寻物上交|撤离地点|撤离|探索|淘汰|搜寻并移交|消灭|收集|搜集|拾取)$/;
 const compact = raw => String(raw ?? '').normalize('NFKC').replace(/\s+/g, '');
 
 function remainingSeconds(raw) {

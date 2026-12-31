@@ -7,25 +7,28 @@ const { blockedOnFlea } = require('../renderer/common/flea-market');
 function indexTaskMaterials(rows) {
   const uses = new Map();
   function walk(product, task, path) {
-    if (path.length > 2) return;
+    // 一条路径只沿不同产物向上追溯，不能把配方环路当成无限需求。
     for (const source of product.sources) {
-      for (const materials of source.variants.values()) {
+      for (const [signature, materials] of source.variants) {
         if (path.some(step => materials.has(step.id))) continue;
         const batches = Math.ceil(path[0].count / source.units);
         for (const [id,units] of materials) {
           const input = rows.get(id);
           const count = Math.ceil(batches * units);
           if (!input || !Number.isSafeInteger(count) || count <= 0) continue;
-          const steps = [{id,count},...path];
+          const offer = source.offers.get(signature)?.[0];
+          const steps = [{ id, count, recipe: { recipeId:offer?.recipeId, taskIds:offer?.taskUnlock,
+            vendor:source.vendor, level:source.level, kind:source.kind, units:source.units, itemId:product.id,
+            materials:[...materials], batches } }, ...path];
           const key = JSON.stringify([task.questId || task.taskId || task.name,path.at(-1).id]);
           if (!uses.has(id)) uses.set(id,new Map());
           const paths = uses.get(id);
           const other = paths.get(key);
-          // 取同任务、同产物的最大单路径用量，重复报价或两条路线共用原料时只计一次。
-          if (!other || other.steps[0].count < count) {
-            paths.set(key,{task:task.name, placement:!!task.placement, steps});
+          // 同任务和产物优先最短路径，同长度取最大单路径用量，重复报价或两条路线共用原料时只计一次。
+          if (!other || steps.length < other.steps.length || (steps.length === other.steps.length && other.steps[0].count < count)) {
+            paths.set(key,{task:task.name, taskId:task.questId || task.taskId, placement:!!task.placement, steps});
+            walk(input,task,steps);
           }
-          walk(input,task,steps);
         }
       }
     }

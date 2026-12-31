@@ -147,7 +147,7 @@ test('标题行内展开，详情交给右侧，增减、直接输入和补数�
 test('取消勾选不等于完成，已完成可恢复，切换筛选不会误改另一条任务', async t => {
   const { host, desk, rows, ui, state } = await mount(t);
   const daily = () => rows().find(row => row.kind === 'daily');
-  const box = host.first('quest-row-main').children[0];
+  const box = host.first('quest-check-hit').children[0];
   box.checked = false;
   box.onchange();
   assert.equal(daily().checked, false);

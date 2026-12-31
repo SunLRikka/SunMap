@@ -59,6 +59,7 @@ function evaluateUses(model,index,row,community,access) {
     const fuel = fuels.has(g.output), empty = fuels.has(row.id) && g.kind === 'craft';
     const marketLevel = fleaBuyLevel(output?.item);
     const route = {
+      recipeId:g.offers.get(signature)?.[0]?.recipeId, kind:g.kind, vendorId:g.vendor, materials:edge.materials,
       input:(empty ? '空' : '')+short(row.id), output:fullName(g.output), units:g.units, rest,count,
       price:empty ? null : row.q?.last, marketPrice:output?.q?.last, vendor,
       marketLocked:!!(marketLevel && access?.pmc && access.pmc < marketLevel),
@@ -174,7 +175,7 @@ function priceReport(model, row, estimate, community = true, intelligence, extra
     net.net === row.sell ? '，与商人回收相同' : (net.net < row.sell ? '，卖商人多得 ' : '，比商人回收多得 ') + rub(Math.abs(net.net-row.sell)) : '') + '。' : '';
   return { headline,stable,cash,net:net?.net,ask:price,floor,ceiling,fair:fair || null,assessed,candidates,routes,
     brief:market ? priceBrief(model,row,routes,stable,community) : null,
-    paths:(row.taskPaths || []).map(p => ({task:p.task,placement:p.placement,
+    paths:(row.taskPaths || []).map(p => ({task:p.task,taskId:p.taskId,placement:p.placement,
       steps:p.steps.map((step,i)=>({...step,label:i === p.steps.length-1 ? model.name(step.id) : short(step.id)}))})),
     useMax:useMax || null, ritual:market ? ritualInsight(model,row) : '',
     evidence:index ? valuationEvidence(model,row,index,bounds,community,access,analysis) : [],
