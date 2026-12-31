@@ -56,6 +56,23 @@ test('单项入口跳过自动分类，导入与监听统一预读，末张写�
   }
 });
 
+test('关闭预读后提交任务或藏身处，也要等末张截图写完再移交识别', async () => {
+  for (const mode of ['character', 'hideout']) {
+    const { ctx, shot, event } = singleCapture(mode);
+    Object.assign(ctx, {
+      ocrScanEntries: new Set(),
+      detachQuestShot() { ctx.questShot = null; return { shot }; },
+      recognizeShotGroup: async (_event, _req, { shot }) => shot.files.map(file => file.path),
+      disposeScanCapture() {},
+    });
+    const last = Promise.withResolvers();
+    shot.writes = new Set([last.promise.then(() => shot.files.push({ path: 'last' }))]);
+    const reading = ctx.questShotRecognize(event, { entry: mode === 'character' ? 'task' : mode });
+    last.resolve();
+    assert.deepEqual(await reading, ['first', 'last']);
+  }
+});
+
 test('仓库切范围丢弃旧结果，关闭预读后不再收图，切回时重新分析当前列表', async () => {
   const { ctx, event, shot, calls, start, finish } = singleCapture('stash');
   await assert.rejects(ctx.setLiveShots({ sender: {} }, shot.id, true), /已切换/);

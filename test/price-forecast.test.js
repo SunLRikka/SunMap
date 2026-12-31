@@ -39,6 +39,7 @@ test('详情含最新扫描，同小时不重复，异常提示与稳定估值�
   p.scanHistory.push([at(3),30000,1000],[at(4),90000,1000],[at(2.5),90000,999]);
   const result=describe(economy), b=result.report.brief;
   assert.equal(b.scans.length,4);
+  assert.deepEqual(b.scans.at(-1), {at:at(3.5),price:p.last,offers:p.offers});
   assert.equal(b.forecast.clipped,true);
   assert.equal(b.forecast.mid,forecastPrice(points([10000,10000,500000])).mid);
   const { priceReasonHtml } = await import('../renderer/common/price-reason.js');
@@ -48,6 +49,9 @@ test('详情含最新扫描，同小时不重复，异常提示与稳定估值�
   assert.ok(stale.active);
   assert.equal(stale.forecast,null);
   assert.equal(describe(snapshot([10000,10000])).report.brief.forecast,null);
+  const noBase=describe(snapshot([100,110,120],{base:null})).report.brief;
+  assert.deepEqual(noBase.scans,[{at:at(2),price:120,offers:4}]);
+  assert.equal(noBase.forecast,null);
 });
 
 test('禁售、无挂单、错误币种、来源不明、PvE 镜像和失效数据不产生预测', () => {

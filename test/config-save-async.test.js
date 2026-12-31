@@ -118,6 +118,8 @@ test('设置序列化异常保留待保存状态，定时和退出重试均可�
   await writer.pump();
   writer.flush();
   assert.equal(logs.length, 2);
+  assert.equal(logs[0], logs[1]);
+  assert.match(logs[0], /序列化失败.*serialization/);
   assert.deepEqual(saved, []);
   fail = false;
   await writer.pump();

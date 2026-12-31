@@ -40,8 +40,7 @@ test('采集后切换模式，实时和普通批次均在 OCR 前释放，不生
     main.runInNewContext(context);
     const request = { entry, mode: 'regular', captureId: 'batch', screenshotIds: ['old.png'] };
     if (entry === 'stash') await assert.rejects(context.previewStashShot(event, request), /游戏模式已切换/);
-    else if (live) await assert.rejects(context.questShotRecognize(event, request), /游戏模式已切换/);
-    else assert.equal((await context.questShotRecognize(event, request)).ok, false);
+    else await assert.rejects(context.questShotRecognize(event, request), /游戏模式已切换/);
     assert.equal(releases, 1);
     assert.equal(context.questShot, null);
     assert.equal(context.ocrScanEntries.size, 0);
@@ -158,8 +157,8 @@ test('任务和藏身处同步失败时保留手动核对内容，且允许原�
   }
 });
 
-const tasks = functions('renderer/map.js', ['qsEmptyChanges', 'qsApplyMatched', 'qsMatchTasks', 'qsTaskSnapshot',
-  'qsWriteTasks', 'qsUndo', 'qsUndoTasks', 'qlSyncFromActive', 'qlSetTaskDone', 'setQuestChecked']);
+const tasks = functions('renderer/map.js', ['qsApplyMatched', 'qsMatchTasks',
+  'qsWriteTasks', 'qsUndo', 'qlSyncFromActive', 'qlSetTaskDone', 'setQuestChecked']);
 
 function taskHarness() {
   const helpers = require('../renderer/common/quest-progress');
@@ -214,6 +213,9 @@ test('任务同步和撤销各只保存一次，失败后能按原批次重试�
   context.saveQuestCfg = persist;
   const changes = await context.qsApplyMatched(result);
   assert.equal(saved.length, 1);
+  assert.equal(changes.doneMarked, 1);
+  assert.equal(changes.doneAdded, 1);
+  assert.equal(changes.failedMarked, 1);
   assert.deepEqual(byMode.pve.done, new Set(['complete', 'inferred']));
   assert.deepEqual(byMode.pve.failed, new Set(['lost']));
   assert.deepEqual(byMode.pve.checked, new Set(['active', 'resume']));
@@ -253,6 +255,47 @@ test('排队期间切换游戏模式拒绝提交，保存期间切换仅恢复�
     await assert.rejects(writing, /保存失败/);
     assert.deepEqual(byMode, before);
     assert.deepEqual(operations, undo ? ['apply'] : []);
+  }
+});
+
+test('截图完成任务时同步保存互斥任务，撤销恢复原来的勾选', async () => {
+  const { context, result, byMode, saved } = taskHarness();
+  context.quest.tasksById.set('peer', {});
+  context.quest.tasksById.set('complete', {});
+  context.quest.conflicts = { complete: ['peer'] };
+  byMode.pve.checked.add('peer');
+  const before = structuredClone(byMode);
+  const changes = await context.qsApplyMatched(result);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].pve.checked.has('peer'), false);
+  assert.equal(saved[0].pve.conflictFailed.has('peer'), true);
+  await context.qsUndo(changes);
+  assert.deepEqual(byMode, before);
+});
+
+test('同步后日志把重接的任务标为完成，撤销和写入失败都不能再挂回失败或忽略', async () => {
+  for (const undo of [true, false]) {
+    const { context, result, byMode } = taskHarness();
+    const p = byMode.pve;
+    function finish() {
+      for (const id of ['active', 'resume']) {
+        p.checked.delete(id);
+        p.done.add(id);
+      }
+    }
+    if (undo) {
+      const changes = await context.qsApplyMatched(result);
+      finish();
+      await context.qsUndo(changes);
+    } else {
+      context.saveQuestCfg = async () => { finish(); throw Error('保存失败'); };
+      await assert.rejects(context.qsApplyMatched(result), /保存失败/);
+    }
+    assert.deepEqual(p.done, new Set(['active', 'resume']));
+    assert.deepEqual(p.checked, new Set(['complete', 'lost']));
+    assert.deepEqual(p.completedObjectives, new Set(['item']));
+    assert.equal(p.failed.size, 0);
+    assert.equal(p.ignored.size, 0);
   }
 });
 

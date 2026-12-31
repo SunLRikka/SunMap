@@ -48,6 +48,39 @@ test('大目录轮询只检查新增和未写完的图，目录临时不可读�
   assert.deepEqual(received, ['new.png', 'new.png']);
 });
 
+test('目录事件中删除再放入同名图，只上报新文件一次', async t => {
+  const received = [];
+  let exists = true;
+  t.mock.method(fs.promises, 'readdir', async () => [screenshot]);
+  t.mock.method(fs.promises, 'stat', async () => {
+    if (!exists) throw Object.assign(Error('removed'), { code: 'ENOENT' });
+    return { isFile: () => true, size: 1, mtimeMs: 20 };
+  });
+  const watcher = new ScreenshotWatcher('synthetic', () => {}, null, info => received.push(info.file));
+  await watcher.rescan(true);
+  for (const present of [false, true, true]) {
+    exists = present;
+    watcher.scan.names.add(screenshot);
+    await watcher.drain(watcher.scan, watcher.dir);
+  }
+  assert.deepEqual(received, [screenshot]);
+});
+
+test('启动时目录暂时离线，恢复后不把存量截图当作新图', async t => {
+  const received = [];
+  let available = false;
+  t.mock.method(fs.promises, 'readdir', async () => {
+    if (!available) throw Error('offline');
+    return [screenshot];
+  });
+  t.mock.method(fs.promises, 'stat', async () => ({ isFile: () => true, size: 1, mtimeMs: 10 }));
+  const watcher = new ScreenshotWatcher('synthetic', () => {}, null, info => received.push(info.file));
+  await watcher.rescan(true);
+  available = true;
+  await watcher.rescan(false);
+  assert.deepEqual(received, []);
+});
+
 test('Electron documents redirection and explicit screenshot setting have deterministic precedence', () => {
   const documents = path.join(os.homedir(), 'OneDrive', '我的文档');
   const expected = path.join(documents, 'Escape from Tarkov', 'Screenshots');

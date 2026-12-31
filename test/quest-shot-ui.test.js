@@ -167,16 +167,13 @@ test('界面逻辑：模式切换、按状态落进度、任务线同步、一�
   assert.match(js, /function qsSwitchMode\(/, '没有模式切换');
   // 勾选统一走 setQuestChecked（唯一写入口：勾上时顺手摘掉「不想做\/失败」）
   assert.match(js, /setQuestChecked\(m\.id, true\)/, '识别到任务没有勾上');
-  assert.match(js, /changes\.added\.push\(m\.id\)/, '没有记录"这次新勾的"（取消时没法撤销）');
   // 商人页：蓝=已完成、黑=失败，状态认不出的一律不动
   // 2026-11-15：改成走 qlSetTaskDone —— 完成 = 前置按定义也做完了（原来直接 add 绕过连带，
   // 用户报「识别出良心作祟 - 1 完成，前置却还是未完成」）。
   assert.match(js, /qlSetTaskDone\(m\.id, true, \{ silent: true \}\)/, '蓝色行没标成已完成');
   assert.match(js, /questLine\.failed\.add\(m\.id\)/, '黑色行没标成失败');
   assert.match(js, /changes\.skipped\.push\(m\.name\)/, '状态认不出时不该改进度');
-  assert.match(js, /qlSyncFromActive\(\)/, '没同步任务线');
-  assert.match(js, /quest\.checked\.delete\(id\)/, '取消时没有撤销');
-  assert.match(js, /changes\.failedMarked/, '撤销清单漏了「失败」');
+  assert.match(js, /qlSyncFromActive\(\{ persist: false \}\)/, '截图推断应与目标进度一起保存');
   assert.match(js, /dlg\.addEventListener\('cancel'/, 'Esc 没有当成取消');
   assert.match(js, /qsRenderResult\(job\.result, questShot\.changes\)/, '识别完没展示结果');
   assert.match(js, /认不准是哪个/, '存疑项没有给用户提示');

@@ -34,13 +34,13 @@ function captureHarness() {
       async questShotStart(mode) { calls.push('quest:start:' + mode); return { active: true, mode, files: [] }; },
       async questShotStop() { calls.push('quest:stop'); },
     },
-    hideoutMode: () => 'regular', qsEmptyChanges: () => ({}), qsRenderMode() {},
+    hideoutMode: () => 'regular', qsRenderMode() {},
     qsSetStatus(text) { $('#qs-status').textContent = text; }, canApplyTasks: () => false,
     normMode: mode => mode || 'regular', mountTraderStatusScan: (_panel, options) => options,
     qsRenderGrid() {}, qsCollectHint() {}, renderShotKeyHints() {},
   });
   const start = source.indexOf('function qsRememberTaskMode(');
-  const end = source.indexOf('/** 撤销：', start);
+  const end = source.indexOf('function qsWriteTasks(', start);
   assert.ok(start >= 0 && end > start);
   vm.runInContext(source.slice(start, end) +
     source.slice(source.indexOf('async function qsDispatch('), source.indexOf('function wireQuestShot(')), context);

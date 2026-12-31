@@ -1920,7 +1920,7 @@ async function previewStashShot(e, request, batch) {
           (request.captureId != null && request.captureId !== questShot.id)) throw new Error('截图会话已失效，请重新收集');
       const captured = new Set(questShot.files.map(f => f.name));
       if (ids.some(id => !captured.has(id))) throw new Error('截图会话中没有选中的文件');
-      if (questShot.live) await finishSingleShots(e, questShot.id);
+      await finishSingleShots(e, questShot.id);
       const selected = new Set(ids);
       // 等待末张写完时沿用新图默认勾选规则，不把之前手动取消的图片加回来。
       batch = questShot.files.filter(file => selected.has(file.name) || !captured.has(file.name));
@@ -1934,8 +1934,7 @@ async function previewStashShot(e, request, batch) {
         .sort((a, b) => a.time - b.time || a.file.localeCompare(b.file, undefined, { numeric: true }))
         .map(entry => entry.file);
     }
-    // 关闭实时识别时不会走 finishSingleShots。提交模式可能已变，不能用旧图覆盖新模式库存。
-    if ((capture && capture.shot.gameMode !== mode) || mode !== currentGameMode()) throw new Error('游戏模式已切换，请重新识别');
+    if (mode !== currentGameMode()) throw new Error('游戏模式已切换，请重新识别');
     const { table, sellHints } = stashScanTable(mode);
     const results = [];
     const readLabel = createTextReader(1024);
@@ -2818,6 +2817,7 @@ async function finishSingleShots(event, id) {
     await questShotStop();
     throw new Error('游戏模式已切换，请重新收集');
   }
+  // 关闭实时识别只省去预读，末张仍可能在复制或生成缩略图。
   shot.finishing = true;
   if (shot.writes?.size) await Promise.allSettled(shot.writes);
   const results = await shot.live?.finish();
@@ -2826,12 +2826,13 @@ async function finishSingleShots(event, id) {
     await questShotStop();
     throw new Error('游戏模式已切换，请重新收集');
   }
+  if (!results) return questShotSnapshot();
   let reused = 0;
   for (const file of shot.files) {
-    const saved = results?.get(file);
+    const saved = results.get(file);
     if (saved?.type === shot.mode) { file.prepared = saved; reused++; }
   }
-  if (results) appLog('[quest-shot] 边收集边识别 ' + shot.mode + '：复用 ' + reused + '/' + shot.files.length + ' 张');
+  appLog('[quest-shot] 边收集边识别 ' + shot.mode + '：复用 ' + reused + '/' + shot.files.length + ' 张');
   shot.live = null;
   return questShotSnapshot();
 }
@@ -2853,12 +2854,9 @@ async function questShotRecognize(event, request) {
   const entry = questShot.mode === 'hideout' ? 'hideout' : 'task';
   if (request?.entry !== entry) return { ok: false, error: '截图入口已切换，请重新收集' };
   if (ocrScanEntries.has(entry)) return { ok: false, error: '此入口正在识别' };
-  if (questShot.live) await finishSingleShots(event, questShot.id);
+  await finishSingleShots(event, questShot.id);
   const capture = detachQuestShot();
-  try {
-    if (capture.shot.gameMode !== currentGameMode()) return { ok: false, error: '游戏模式已切换，请重新收集' };
-    return await recognizeShotGroup(event, request, capture);
-  }
+  try { return await recognizeShotGroup(event, request, capture); }
   finally { await disposeScanCapture(capture); }
 }
 
@@ -3977,8 +3975,7 @@ const settingsWriter = createSettingsWriter({
   file: SETTINGS_FILE, log: message => appLog(message),
   serialize() {
     if (settingsReadFailed) return null;
-    try { return JSON.stringify(customQuestProgress.forDisk(settings), null, 2); }
-    catch (error) { appLog(`[custom-quests] 保存失败: ${error.message}`); return null; }
+    return JSON.stringify(customQuestProgress.forDisk(settings), null, 2);
   },
 });
 

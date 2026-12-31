@@ -150,9 +150,7 @@ test('渲染层接线：切链用纯函数、推断在截图批量勾选之后�
   assert.match(js, /inferDoneFromActive\(/, '没有用推断函数');
   // 截图批量应用之后要推断（两种模式都走 qsApplyMatched，撤销走 qsUndo）
   const shot = js.slice(js.indexOf('const questShot = {'), js.indexOf('function wireQuestShot'));
-  assert.match(shot, /qlSyncFromActive\(\)/, '截图批量应用后没有推断任务线进度');
-  // 撤销这次批量改动时，顺带推断出来的"已完成"也要回滚
-  assert.match(shot, /changes\.doneAdded/, '撤销时没有回滚推断出来的已完成');
+  assert.match(shot, /qlSyncFromActive\(\{ persist: false \}\)/, '截图批量应用后没有合并推断任务线进度');
   // 勾选状态要落盘（不然关掉窗口就丢了）
   const save = js.slice(js.indexOf('function saveQuestCfg'), js.indexOf('function currentMapId'));
   // 进度（checked / done / doneSkip / ignored）按模式分开存，由 serializeByMode 一次性序列化 ——

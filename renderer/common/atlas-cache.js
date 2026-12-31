@@ -42,9 +42,7 @@ export const request = req => new Promise((resolve, reject) => {
 });
 
 // 旧版没有按图登记的共享文件。从本机清单回填引用，不为统计磁盘用量发起网络请求。
-export async function inspectCache(db, clear) {
-  if (!db) throw Error('本地缓存不可用');
-  const records = await request(db.transaction('stats').objectStore('stats').getAll());
+async function claimLegacyFiles(db, records) {
   const old = new Map(records.filter(r => !r.maps && /^(mesh|texture)\//.test(r.key)).map(r => [r.key,r]));
   if (old.size) {
     const claim = (key, map) => {
@@ -69,6 +67,12 @@ export async function inspectCache(db, clear) {
     }
     await completed(stats.transaction);
   }
+}
+
+export async function inspectCache(db, clear) {
+  if (!db) throw Error('本地缓存不可用');
+  const records = await request(db.transaction('stats').objectStore('stats').getAll());
+  await claimLegacyFiles(db, records);
   if (!clear) return cacheSummary(records);
   const tx = db.transaction(['files','stats'],'readwrite'), stats = tx.objectStore('stats');
   const entries = await request(stats.getAll());
@@ -85,10 +89,11 @@ export async function recordReady(db, map, files) {
   const open = () => db.transaction('stats','readwrite').objectStore('stats');
   const index = rows => new Map(rows.map(r => [r.key,r]));
   let stats = open();
-  let entries = index(await request(stats.getAll()));
+  const records = await request(stats.getAll());
+  let entries = index(records);
   // 旧图可能仍引用这些内容寻址文件。先补齐旧归属，避免登记新图后掩盖它们。
   if (files.some(k => /^(mesh|texture)\//.test(k) && entries.has(k) && !entries.get(k).maps)) {
-    await inspectCache(db);
+    await claimLegacyFiles(db, records);
     // 读取清单期间原事务已结束，重新核对并发清理和淘汰后的状态。
     stats = open();
     entries = index(await request(stats.getAll()));

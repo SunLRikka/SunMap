@@ -220,6 +220,9 @@ function fixture(t) {
   vm.runInContext(main.slice(main.indexOf('function demandExcludedIds('), main.indexOf('function inventoryCompletedObjectives(')), context);
   vm.runInContext(main.slice(main.indexOf('const stashPreviews = new Map();'), main.indexOf('function reconcileQuestInventoryProgress(')), context);
   vm.runInContext(main.slice(main.indexOf('function stashPricing('), main.indexOf('async function libraryCollectionState(')), context);
+  vm.runInContext(main.slice(main.indexOf('async function finishSingleShots('), main.indexOf('async function questShotRecognize(')), context);
+  context.verifyStashShotSender = () => {};
+  context.questShotSnapshot = () => ({ id: context.questShot.id });
   const preview = (request = {}) => context.previewStashShot(event, { mode: 'pve', ...request });
   const confirm = rows => context.confirmStashShot(event, { mode: 'pve', rows });
   const startSession = () => {
@@ -259,6 +262,19 @@ test('自动分类与后台仓库结果各自核对，旧结果不能覆盖已�
   applyAuto();
   assert.throws(applyAuto, /预览已失效/);
   assert.throws(() => confirm([]), /库存已变化|changed|冲突|过期/);
+});
+
+test('关闭预读后仓库仍接收提交时未写完的末张，保留先前取消的选择', async t => {
+  const { context, startSession, preview, calls } = fixture(t);
+  startSession();
+  const shot = context.questShot;
+  const last = Promise.withResolvers();
+  shot.writes = new Set([last.promise.then(() => shot.files.push({ name:'last.png', path:'other.png' }))]);
+  shot.files[1].path = 'skipped.png';
+  const reading = preview({ screenshotIds: ['first.png'] });
+  last.resolve();
+  await reading;
+  assert.deepEqual([...new Set(calls.map(call => call.file))], ['fixture.png', 'other.png']);
 });
 
 test('仓库截图保留需求表外的普通物品，第四个未完成任务仍会阻止可卖建议', async t => {

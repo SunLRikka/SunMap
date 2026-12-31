@@ -107,9 +107,12 @@ test('已接任务截图支持部分上交、整项完成、取消一行、撤�
   restore();
   assert.deepEqual(values(),[0,0,0]);
   rows[0].skip=false;
-  changeSubmissions(p,updates);
+  const rollback=changeSubmissions(p,updates);
   p.objectiveSubmittedCounts.set(rows[1].objectiveId,4);
   assert.equal(plan().length,0);
+  rollback();
+  assert.deepEqual(values(),[0,4,0]);
+  changeSubmissions(p,updates);
   changeSubmissions(p,updates,true);
   assert.deepEqual(values(),[0,4,0]);
   assert.equal(byMode.regular.completedObjectives.size,0);

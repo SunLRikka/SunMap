@@ -123,12 +123,11 @@ function priceBrief(model,row,routes,stable,community) {
   const observations = current ? marketObservations(row.item, mode, economy) : [];
   const points = priorScans(observations, p?.base, time + 1);
   const scans = points.map(([at,price])=>({at,price}));
-  const latest = row.q && (!p?.currency || p.currency === 'RUB') && {at:time,price:row.q.last,offers:row.q.offers};
-  if (latest) {
-    if (scans.at(-1)?.at === time) scans.pop();
-    scans.push(latest);
-  }
-  const forecast = latest && points.at(-1)?.[0] === time ? forecastPrice(points, fetched) : null;
+  // row.q 已通过 snapshotOffer。缺基价仍可显示当前挂单，但不能和历史报价混算。
+  const latest = row.q;
+  if (latest && !scans.length) scans.push({ at:time, price:latest.last });
+  if (latest) scans.at(-1).offers = latest.offers;
+  const forecast = latest ? forecastPrice(points, fetched) : null;
   const uses = row.actions.filter(a=>a.b>0);
   const increase = uses.filter(a=>a.change>0).sort((a,b)=>b.change-a.change)[0];
   const decline = row.actions.filter(a=>a.change<0).sort((a,b)=>a.change-b.change)[0];
@@ -141,7 +140,7 @@ function priceBrief(model,row,routes,stable,community) {
   const path = row.taskPaths?.find(p=>p.placement) || row.taskPaths?.[0];
   const product = path?.steps.at(-1);
   const old = row.old && baseline?.s1?.economyAt ? {season:season-1,price:row.old,at:baseline.s1.economyAt} : null;
-  const variation = latest && stable && (latest.price > stable.high ? '高于区间' : latest.price < stable.low ? '低于区间' : '区间内');
+  const variation = latest && stable && (latest.last > stable.high ? '高于区间' : latest.last < stable.low ? '低于区间' : '区间内');
   const check=row.dispute;
   const dispute=check && {...check,trader:traderName(check.vendor,'Jaeger',community),
     label:model.name(check.product),a:model.name(check.input),b:model.name(check.other)};

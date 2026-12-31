@@ -4,8 +4,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { parseScreenshotFilename } = require('./parsers');
 
-const MAX_SEEN = 2000;
-const TRIM_BATCH = 250;
 const PNG = /\.png$/i;
 
 class ScreenshotWatcher {
@@ -18,7 +16,7 @@ class ScreenshotWatcher {
   }
 
   resetScan() {
-    this.scan = { seen: new Map(), confirmed: new Set(), floorMtimeMs: 0, names: new Set(), full: false, running: null };
+    this.scan = { seen: new Set(), names: new Set(), full: false, running: null };
   }
 
   start() {
@@ -39,9 +37,10 @@ class ScreenshotWatcher {
       this.onStatus({ state: 'polling', dir, error: error.message });
     };
     try {
-      this.watcher = fs.watch(dir, (_event, name) => {
+      this.watcher = fs.watch(dir, (event, name) => {
         if (this.scan !== scan) return;
         if (!name) scan.full = true;
+        else if (event === 'change' && scan.seen.has(name)) return;
         else if (PNG.test(name) && path.basename(name) === name) scan.names.add(name);
         else return;
         // Coalesce rename/change events without delaying the scan indefinitely.
@@ -90,29 +89,18 @@ class ScreenshotWatcher {
           const changed = scan.names;
           const full = scan.full;
           scan.names = new Set();
-          scan.full = scan.baseline = false;
+          scan.full = false;
           const listing = full ? await fs.promises.readdir(dir).catch(() => null) : null;
-          // 只保留最近一次成功列目录时确认过的文件名。时间戳淘汰后也不用每秒重复 stat。
-          const confirmed = listing && new Set();
+          // 目录首次可读时只建立基线，避免把短暂离线前的存量截图当作新图。
+          if (listing) {
+            scan.baseline = false;
+            const present = new Set(listing);
+            for (const name of scan.seen) if (!present.has(name)) scan.seen.delete(name);
+          }
           for (const name of listing || changed) {
             if (this.scan !== scan) return;
             if (!PNG.test(name) || (initial && scan.names.has(name))) continue;
-            if (!scan.seen.has(name) && !(listing && scan.confirmed.has(name))) {
-              await this.inspect(scan, dir, name, initial);
-              if (!scan.seen.has(name)) continue; // 空文件和暂时无法读取的文件留待下次重试。
-            }
-            confirmed?.add(name);
-          }
-          if (confirmed) {
-            scan.confirmed = confirmed;
-            for (const name of scan.seen.keys()) if (!confirmed.has(name)) scan.seen.delete(name);
-          }
-          if (scan.seen.size > MAX_SEEN) {
-            const oldest = [...scan.seen].sort((a, b) => a[1] - b[1]).slice(0, scan.seen.size - MAX_SEEN + TRIM_BATCH);
-            for (const [name, mtime] of oldest) {
-              scan.floorMtimeMs = Math.max(scan.floorMtimeMs, mtime);
-              scan.seen.delete(name);
-            }
+            if (!listing || !scan.seen.has(name)) await this.inspect(scan, dir, name, initial && !!listing);
           }
         }
       })().finally(() => { scan.running = null; });
@@ -122,10 +110,14 @@ class ScreenshotWatcher {
 
   async inspect(scan, dir, name, initial) {
     const filePath = path.join(dir, name);
-    const stat = await fs.promises.stat(filePath).catch(() => null);
+    // fs.watch 删除和创建都报 rename。只在确认消失后忘记名字，重复通知不重复收图。
+    const stat = await fs.promises.stat(filePath).catch(error => {
+      if (error.code === 'ENOENT') scan.seen.delete(name);
+    });
     if (this.scan !== scan || (initial && scan.names.has(name)) || !stat?.isFile() || !stat.size) return;
-    scan.seen.set(name, stat.mtimeMs);
-    if (initial || stat.mtimeMs <= scan.floorMtimeMs) return;
+    if (scan.seen.has(name)) return;
+    scan.seen.add(name);
+    if (initial) return;
     const position = parseScreenshotFilename(name);
     const info = { file: name, at: Date.now(), dir, path: filePath, fileCreatedAt: stat.birthtimeMs || stat.mtimeMs };
     let usePosition = true;

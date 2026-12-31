@@ -81,7 +81,9 @@ import { burstFireworks, centerOf } from './common/fireworks.js';
 import './common/prestige-tasks.js';
 import { createPrestigePanel } from './common/prestige-panel.js';
 import { mountOperations, operationReview, canApplyTasks, operationDetails } from './common/operation-tasks.js';
-import { QUEST_MODES, normMode, loadProgressByMode, serializeByMode, reconcileQuestConflicts, objectiveCount, saveObjectiveCount, submissionUpdates, changeSubmissions, raidExitBlocked, resetIncompleteRaidGoals } from './common/quest-progress.js';
+import { QUEST_MODES, normMode, loadProgressByMode, serializeByMode, reconcileQuestConflicts, objectiveCount,
+  saveObjectiveCount, submissionUpdates, changeSubmissions, raidExitBlocked, resetIncompleteRaidGoals,
+  snapshotTaskStates, changedTaskStates, restoreTaskStates } from './common/quest-progress.js';
 import { blockedQuestObjectives, pendingQuestItemPickups, questItemPickupMaps } from './common/quest-item-dependencies.mjs';
 import { squadFilterReset, hideQuestAccept } from './common/quest-filter.js';
 import { createQuestInventory } from './common/quest-inventory.js';
@@ -5881,18 +5883,6 @@ const questShot = {
 
 const QS_TAG = { active: '进行中', done: '已完成', failed: '失败' };
 
-function qsEmptyChanges() {
-  return {
-    added: [],        // 新勾进任务栏的
-    unchecked: [],    // 因已完成/不想做而从任务栏摘掉的
-    doneMarked: [],   // 蓝色行直接标成已完成的
-    failedMarked: [], // 仅标记本任务，不触发放弃后置
-    ignoredRemoved: [], failedRemoved: [], skipRemoved: [], // 重接或完成时移除的旧标记，取消识别时恢复
-    doneAdded: [],    // 任务线同步推断出来的前置已完成
-    skipped: [],      // 状态认不出、没有动进度的任务名
-  };
-}
-
 function qsSetStatus(text, cls) {
   const el = $('#qs-status');
   if (!el) return;
@@ -6057,8 +6047,8 @@ function qsRenderResult(res, changes, el = $('#qs-status'), onChange = qsUpdateA
   if (trader && n && changes) {
     const sync = document.createElement('div');
     sync.className = 'ok';
-    sync.textContent = `已同步任务线：标记已完成 ${changes.doneMarked.length} 个、失败 ${changes.failedMarked.length} 个，`
-      + `并按任务栏里的在做的任务推断出 ${changes.doneAdded.length} 个前置环节已完成。`;
+    sync.textContent = `已同步任务线：标记已完成 ${changes.doneMarked} 个、失败 ${changes.failedMarked} 个，`
+      + `并推断出 ${changes.doneAdded} 个前置环节已完成。`;
     el.appendChild(sync);
   }
   if (changes?.skipped.length) {
@@ -6117,7 +6107,7 @@ async function qsStartCapture() {
   questShot.stage = 'collecting';
   questShot.hideoutMode = hideoutMode();
   questShot.hideoutPreview = null;
-  questShot.changes = qsEmptyChanges();
+  questShot.changes = null;
   qsSetStatus('');
   qsRenderGrid();
   if (st.id && $('#qs-live')?.checked) await qsSetLive(true);
@@ -6389,23 +6379,7 @@ async function qsClose() {
   }
 }
 
-/** 撤销：把这次落到四个集合上的改动按清单原样退回去（用户原来的进度一根手指都不碰） */
-function qsUndoTasks(changes) {
-  for (const id of changes.added) quest.checked.delete(id);
-  for (const id of changes.unchecked) quest.checked.add(id);
-  for (const id of changes.doneMarked) questLine.done.delete(id);
-  for (const id of changes.doneAdded) questLine.done.delete(id);
-  for (const id of changes.skipRemoved) questLine.skip.add(id);
-  for (const id of changes.failedMarked) questLine.failed.delete(id);
-  for (const id of changes.ignoredRemoved) questLine.ignored.add(id);
-  for (const id of changes.failedRemoved) questLine.failed.add(id);
-}
-
-// 进度集合同时被地图和任务线持有。只逆转本批增删，不换引用，也不覆盖等待写入时的其他操作。
-function qsTaskSnapshot(progress) {
-  return Object.fromEntries(['checked', 'done', 'doneSkip', 'ignored', 'failed'].map(key => [key, new Set(progress[key])]));
-}
-
+// 同步和撤销共用上交队列。只记录本批实际改变的任务，保存失败和手动撤销走同一条恢复路径。
 function qsWriteTasks(changes, result) {
   const { mode } = changes;
   const progress = quest.byMode[mode];
@@ -6413,14 +6387,17 @@ function qsWriteTasks(changes, result) {
   const sameProfile = () => quest.byMode[mode] === progress && (prestigeEpochs[mode] || 0) === epoch;
   const operation = questItemSubmission.then(async () => {
     if (quest.progressMode !== mode || !sameProfile()) throw new Error('游戏模式或转生切点已变化，请重新核对');
-    const before = changes.operationsOnly ? null : qsTaskSnapshot(progress);
-    let staged, rollbackCounts, saved = false;
+    const before = changes.operationsOnly ? null : snapshotTaskStates(progress);
+    let edits, rollbackCounts, saved = false;
     try {
       if (before) {
         if (result) qsMatchTasks(result, changes, progress, before);
-        else qsUndoTasks(changes);
+        else restoreTaskStates(progress, changes.edits);
+        // 互斥任务会被摘出任务栏，必须在保存前一并记入撤销清单。
+        if (quest.conflicts) reconcileQuestConflicts(progress, quest.conflicts, quest.tasksById);
+        edits = changedTaskStates(before, progress);
+        if (result) changes.edits = edits;
         rollbackCounts = changeSubmissions(progress, changes.submissions, !result);
-        staged = qsTaskSnapshot(progress);
         await saveQuestCfg(true);
         saved = true;
         if (!sameProfile()) throw new Error('转生切点已变化，请重新识别');
@@ -6435,11 +6412,7 @@ function qsWriteTasks(changes, result) {
     } catch (error) {
       if (before && sameProfile()) {
         rollbackCounts?.();
-        for (const [key, previous] of Object.entries(before)) {
-          const updated = staged?.[key] || progress[key];
-          for (const id of updated) if (!previous.has(id)) progress[key].delete(id);
-          for (const id of previous) if (!updated.has(id)) progress[key].add(id);
-        }
+        restoreTaskStates(progress, edits ?? changedTaskStates(before, progress));
         if (quest.progressMode === mode) refreshQuests();
         if (saved) {
           try { await saveQuestCfg(true); }
@@ -6501,7 +6474,8 @@ async function qsCancel() {
  * 两种模式最后都过一次 qlSyncFromActive()，让任务线跟着任务栏一起对齐。
  */
 function qsApplyMatched(res) {
-  return qsWriteTasks({ ...qsEmptyChanges(), mode: res.gameMode || quest.progressMode, operationsOnly: !res.matched.length }, res);
+  return qsWriteTasks({ mode: res.gameMode || quest.progressMode, operationsOnly: !res.matched.length,
+    doneMarked: 0, skipped: [], submissions: [] }, res);
 }
 
 function qsMatchTasks(res, changes, progress, before) {
@@ -6513,26 +6487,19 @@ function qsMatchTasks(res, changes, progress, before) {
       // 走 qlSetTaskDone（cascade 默认开）：完成 = 前置按定义也做完了。
       // 原来这里直接 questLine.done.add()，绕过了连带 —— 用户截图识别出「良心作祟 - 1」完成，
       // 前置「声东击西 - 1」「保持领先」却还是未完成（用户 2026-11-15 报的）。
-      if (!questLine.done.has(m.id) && qlSetTaskDone(m.id, true, { silent: true })) {
-        changes.doneMarked.push(m.id);
-      }
-      if (quest.checked.delete(m.id)) changes.unchecked.push(m.id);
+      if (qlSetTaskDone(m.id, true, { silent: true })) changes.doneMarked++;
+      quest.checked.delete(m.id);
     } else if (status === 'failed') {
       if (questLine.done.has(m.id) || questLine.ignored.has(m.id)) continue;
       questLine.failed.add(m.id);
-      if (quest.checked.delete(m.id)) changes.unchecked.push(m.id);
-    } else if (!quest.checked.has(m.id) && setQuestChecked(m.id, true)) {
-      changes.added.push(m.id);
-    }
+      quest.checked.delete(m.id);
+    } else setQuestChecked(m.id, true);
   }
   qlSyncFromActive({ persist: false }); // 本批只提交一次，不能在上交数量写入前先保存推断结果。
   changes.submissions = submissionUpdates(progress, quest.tasksById, res.matched, res.submissions)
     .filter(({row}) => !row.skip && quest.checked.has(row.questId));
-  changes.failedMarked = [...progress.failed].filter(id => !before.failed.has(id));
-  changes.failedRemoved = [...before.failed].filter(id => !progress.failed.has(id));
-  changes.ignoredRemoved = [...before.ignored].filter(id => !progress.ignored.has(id));
-  changes.skipRemoved = [...before.doneSkip].filter(id => !progress.doneSkip.has(id));
-  changes.doneAdded = [...progress.done].filter(id => !before.done.has(id) && !changes.doneMarked.includes(id));
+  changes.failedMarked = [...progress.failed].filter(id => !before.failed.has(id)).length;
+  changes.doneAdded = progress.done.size - before.done.size - changes.doneMarked;
 }
 
 /** 剧情只预选匹配到的已过步骤，允许逐项取消。 */

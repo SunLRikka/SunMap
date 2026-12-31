@@ -108,6 +108,31 @@ export function reconcileQuestConflicts(progress, conflicts, known) {
   return changed;
 }
 
+// 一项任务的勾选、完成和失败相互约束。重接后若日志已报完成，不能单独把旧的失败标记加回来。
+const taskFields = ['checked', 'done', 'doneSkip', 'ignored', 'failed', 'conflictFailed'];
+export function snapshotTaskStates(progress) {
+  return Object.fromEntries(taskFields.map(key => [key, new Set(progress[key])]));
+}
+
+export function changedTaskStates(before, progress) {
+  const ids = new Set();
+  for (const key of taskFields) {
+    for (const id of before[key]) if (!progress[key].has(id)) ids.add(id);
+    for (const id of progress[key]) if (!before[key].has(id)) ids.add(id);
+  }
+  return Array.from(ids, id => ({
+    id, before: taskFields.filter(key => before[key].has(id)), after: taskFields.filter(key => progress[key].has(id)),
+  }));
+}
+
+export function restoreTaskStates(progress, edits) {
+  for (const { id, before, after } of edits) {
+    if (taskFields.some(key => progress[key].has(id) !== after.includes(key))) continue;
+    for (const key of after) progress[key].delete(id);
+    for (const key of before) progress[key].add(id);
+  }
+}
+
 /** 雷达/主地图只关心"这个模式下勾了哪些任务" */
 export function checkedOf(questsCfg, mode) {
   const byMode = (questsCfg && questsCfg.byMode) || {};
@@ -212,8 +237,12 @@ export function submissionUpdates(progress, tasks, matched, rows) {
 export function changeSubmissions(progress, updates, undo = false) {
   const restore = [];
   for (const { row, objective, before } of updates) {
-    if (row.skip || objectiveCount(progress,objective) !== (undo ? row.count : before)) continue;
-    restore.push(changeObjectiveCount(progress,objective,undo ? before : row.count));
+    if (row.skip || progress.done.has(row.questId) || objectiveCount(progress,objective) !== (undo ? row.count : before)) continue;
+    const value = undo ? before : row.count;
+    const reset = changeObjectiveCount(progress, objective, value);
+    restore.push(() => {
+      if (!progress.done.has(row.questId) && objectiveCount(progress, objective) === value) reset();
+    });
   }
   return () => { for (const reset of restore.reverse()) reset(); };
 }
