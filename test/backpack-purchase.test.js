@@ -41,3 +41,10 @@ test('价格刷新后不用旧购买门槛，PVE 使用自己报价且报价数�
   assert.deepEqual(quotes({ pmcLevel: 40, level: 4, mode: 'pve' }).map(row => [row.source, row.state, row.price]),
     [['trader', 'available', 49000]]);
 });
+
+test('跳蚤禁售和等级限制只作说明，缺少挂单不拼出过期价格', () => {
+  const lookup = createBackpackPurchaseLookup({mode:'pve',context:{playerStatus:{pmcLevel:10}}});
+  const blocked = lookup({types:['noFlea'],p:{pve:{last:50000,offers:1}}});
+  assert.deepEqual(blocked.map(q=>[q.name,q.state,q.price]),[['跳蚤禁售','blocked',null]]);
+  assert.deepEqual(lookup({minFlea:30,p:{pve:{last:50000,offers:0}}}).map(q=>[q.reason,q.price]),[['需 Lv30',null]]);
+});

@@ -46,6 +46,7 @@ async function mount(t) {
   const dump = { items: { item: '绷带' }, maps: { woods: { name: '森林' } },
     traders: [{ id: 't', name: '俄商' }, { id: 'f', name: '黑商', slug: 'fence' }] };
   const hooks = {
+    prestige: () => state.prestige,
     filters: () => ui, dump: () => dump, detail: row => { state.opened = row; },
     logCompletions: mode => ui.logSync === false ? [] : state.logs?.[mode],
     needs: (_, rows) => { state.needs = rows; }, item: id => { state.item = id; }, goto: id => { state.map = id; },
@@ -60,6 +61,22 @@ async function mount(t) {
   const rows = () => JSON.parse(saved.get('sunmap.operations.v1.pve'));
   return { host, desk, state, rows, ui, open };
 }
+
+test('行动上限按当前档转生和黑商身份区分，跨模式、搜索、完成和超额录入不影响限额', async t => {
+  const {operationLimits,operationSlots} = await import('../renderer/common/operation-tasks.js');
+  const {desk,host,ui,state,rows}=await mount(t);
+  for (const mode of ['regular','pvps']) assert.deepEqual(operationLimits(mode,2),{daily:3,weekly:1,scav:1});
+  assert.deepEqual(operationLimits('pve',1),{daily:3,weekly:1,scav:1});
+  assert.deepEqual(operationLimits('pve',2),{daily:4,weekly:2,scav:1});
+  const row=rows().find(r=>r.kind==='daily');
+  const sample = [row,{...row,done:true},{...row,trader:'Fence'},{...row,kind:'weekly'},{...row,expiresAt:100}];
+  assert.deepEqual(operationSlots(sample,'pve',4,101).used,{daily:2,scav:1,weekly:1});
+  state.prestige=2;
+  ui.query='筛选不改变上限';
+  desk.apply(Array.from({length:4},(_,i)=>({...row,goal:'消灭目标'+i})));
+  assert.equal(host.first('op-limits').children[0].children[0].textContent,'5/4');
+  assert.equal(rows().filter(r=>r.kind==='daily').length,5);
+});
 
 test('行动统计只读当前模式的进行中任务，不受搜索影响，按任务而非目标计数', async t => {
   const { desk, host, ui, rows, state } = await mount(t);

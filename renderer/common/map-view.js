@@ -1,9 +1,11 @@
+import { lootContainerName } from './loot-names.js';
 import { QUEST_KINDS, questLegendKey } from './quest-locations.js';
 import { pointInPolygon } from './point-in-polygon.js';
 export { pointInPolygon };
 import { addTacticalMarkers, drawPatrolSegments, tacticalGroups } from './tactical-overlay.js';
-import { keyMatches } from './wiki-guides.js';
+import { keyMatches, lockToggleKey } from './wiki-guides.js';
 import { bossCostume, bossKey } from './boss-costume.js';
+import { mascotActive } from './mascot-portraits.js';
 import { LabelGrid, mapPriority, markerPin, orderVisibleMarkers } from './label-grid.js';
 import { dollCategoriesForPoint, dollMatches } from './doll-categories.js';
 import { isEditableKeyEvent } from './keyboard-input.js';
@@ -263,7 +265,7 @@ export function bossLegendColors(ids) {
  */
 export function legendGroupIdOf(groupKey) {
   const k = String(groupKey || '');
-  if (/^quest:(?:(?:operation|story):)?(?:mine$|zone$|spot$|peer:)/.test(k)) return 'g-quest';
+  if (/^quest:(?:(?:operation|story):)?(?:mine$|(?:zone|spot)(?:$|:peer:)|peer:)/.test(k)) return 'g-quest';
   if (k === 'player' || k === 'trail') return 'g-player';
   if (k === 'anno') return 'g-anno';
   if (k.startsWith('peer:pos:')) return 'g-room-pos';
@@ -271,7 +273,7 @@ export function legendGroupIdOf(groupKey) {
   if (k.startsWith('peer:anno:')) return 'g-room-anno';
   if (k === 'extract_pmc' || k === 'extract_scav' || k === 'extract_shared' || k === 'transit' || k === 'btrStop') return 'g-extract';
   if (isBossGroup(k) || k === 'spawn' || k.startsWith('spawn_')) return 'g-threat';
-  if (k === 'lock' || k === 'switch') return 'g-access';
+  if (k === 'lock' || k.startsWith('lock:') || k === 'switch') return 'g-access';
   if (k === 'hazard' || k === 'weapon') return 'g-hazard';
   if (fieldKeys.includes(k)) return 'g-field';
   if (PASS_GROUPS.includes(k) || k === 'passReference') return 'g-pass';
@@ -306,6 +308,7 @@ export function isLabelGroup(groupKey) {
  */
 export function labelToggleOff(labelToggles, groupKey) {
   if (!labelToggles || typeof labelToggles !== 'object') return false;
+  if (typeof groupKey === 'string' && groupKey.startsWith('lock:') && typeof labelToggles[groupKey] === 'boolean') return !labelToggles[groupKey];
   const gid = legendGroupIdOf(groupKey);
   return gid ? labelToggles[gid] === false : false;
 }
@@ -1450,6 +1453,7 @@ export class MapView {
       this.cancelDraw();
       this.clearQuestFocus();
       this.revealLibraryKey(null);
+      this.lootFocus = null;
       this.cancelRouteStartPick('map-change');
       this.clearRoute('map-change');
     }
@@ -2398,6 +2402,29 @@ export class MapView {
     return peers.some((id) => !this.#off(questLegendKey(item.kind,"peer:" + id)));
   }
 
+  // 同一任务只画一次。区域和物品刷点可以分别隐藏，头像与提示也要分别计算。
+  #questPart(item, part) {
+    const key = questLegendKey(item.kind, part);
+    const mine = this.#myQuestVisible(item) && (item === this.questPreview || !this.#off(key));
+    const peers = (item.peers || []).filter(id => !this.#off(questLegendKey(item.kind,'peer:' + id))
+      && !this.#off(questLegendKey(item.kind, part, id)));
+    if (!mine && !peers.length) return null;
+    const owners = (this.mapMembers || []).filter(m => m.mine ? mine : peers.includes(m.id));
+    const who = peers.map(id => {
+      const peer = this.peers.find(p => p.id === id);
+      return peer ? (this.memberBadges?.get(id) || '') + peerLegendLabel(peer, this.peers) : '队友';
+    });
+    if (mine) who.unshift((this.selfBadge || '') + '你');
+    const keys = peers.map(id=>questLegendKey(item.kind,part,id));
+    if (mine) keys.push(key);
+    return {
+      owners, label: !owners.length && !mine ? '队友 ' + item.label : item.label,
+      ownerTip: item.ownersText ? '（' + who.join(' + ') + ' 参与）' : '',
+      scale: Math.max(...keys.map(k => this.markerGroupScale(k))),
+      pin: this.labelGrid ? Math.max(...keys.map(k => markerPin(this.markerPins, k))) : 0,
+    };
+  }
+
   setLegacyPassPoints(enabled) {
     const show = enabled !== false;
     if ((this.legacyPassPoints !== false) === show) return false;
@@ -2446,7 +2473,9 @@ export class MapView {
 
   /** 某个图例开关是否被关掉（缺省 = 显示；"地图上出现什么，图例里就必须有什么"这条约束靠它统一） */
   #off(key) {
+    if (this.lootFocus?.group === key) return false;
     if (key === 'patrol') return this.markerToggles?.patrol !== true;
+    if (key.startsWith('lock:')) return (this.markerToggles?.[key] ?? this.markerToggles?.lock) === false;
     if (key === 'extract_scav' && this.markerToggles?.extract_scav == null) return this.raidContext?.raidRole !== 'scav';
     if (key === 'wikiTask' || key === 'wikiOther' || key.startsWith('season:')) return true;
     // 室内地名是后加的分组，老存档里没有这个键：**跟着「地名」走**。
@@ -2569,31 +2598,16 @@ export class MapView {
     // （以前每个任务按 id 分到一个颜色，地图上出现绿圆点/紫圆点，和图例对不上）
     for (const item of items) {
       if (!this.#questVisible(item)) continue;
-      const zoneKey = questLegendKey(item.kind,'zone'), spotKey = questLegendKey(item.kind,'spot');
-      const showZones = !this.#off(zoneKey);
-      const showSpots = !this.#off(spotKey);
-      const zonePin = this.labelGrid ? markerPin(this.markerPins, zoneKey) : 0;
-      const spotPin = this.labelGrid ? markerPin(this.markerPins, spotKey) : 0;
-      const zoneScale = this.markerGroupScale(zoneKey);
-      const spotScale = this.markerGroupScale(spotKey);
+      const zone = item.zones?.length && this.#questPart(item,'zone');
+      const spot = item.spots?.length && this.#questPart(item,'spot');
+      if (!zone && !spot) continue;
       // 小地图上的任务标记尺寸调小：区域小框/刷新点圈在雷达上太大会盖住地图
-      const questBox = (this.mini ? QUEST_BOX * 0.6 : QUEST_BOX) * zoneScale;
-      const spotR = (this.mini ? 4 : 6.5) * spotScale;
+      const questBox = (this.mini ? QUEST_BOX * 0.6 : QUEST_BOX) * (zone?.scale || 1);
+      const spotR = (this.mini ? 4 : 6.5) * (spot?.scale || 1);
       // 同一张图多个已勾选任务时，syncQuestLayer 会给 item.color；单个任务保持橙色。
       const color = item.color || QUEST_COLOR;
-      // 鼠标悬停能看到"是谁勾选的"（自己 + 队友，合并显示时都列出来）
-      const showMine = this.#myQuestVisible(item);
-      const visiblePeers = (item.peers || []).filter(id => !this.#off(questLegendKey(item.kind,'peer:' + id)));
-      const who = visiblePeers.map(id => {
-        const peer = this.peers.find(p => p.id === id);
-        return peer ? (this.memberBadges?.get(id) || '') + peerLegendLabel(peer, this.peers) : '队友';
-      });
-      if (showMine) who.unshift((this.selfBadge || '') + '你');
-      const ownerTip = item.ownersText ? `（${who.join(' + ')} 参与）` : '';
-      // 先按实际可见的子目标过滤，再用房间队号标人。与 #任务编号分开，地图和雷达共用。
-      const owners = (this.mapMembers || []).filter(m => m.mine ? showMine : visiblePeers.includes(m.id));
-      const taskLabel = !owners.length && !showMine ? '队友 ' + item.label : item.label;
-      for (const rawZone of showZones || item === this.questPreview ? item.zones || [] : []) {
+      for (const rawZone of zone ? item.zones : []) {
+        const { ownerTip, label:taskLabel, owners, pin:zonePin } = zone;
         const z=this.scene ? aligned(this.detail.id,rawZone,this.atlasPreview) : rawZone;
         const offFloor = offLayer(z);
         const pc = this.proj.project(z.x, z.z);
@@ -2663,7 +2677,8 @@ export class MapView {
         // 任务名称：先收集，循环完按距离去重再画（同一任务多个刷点挤在一起时只标最下面那个）
         if (showNames && item.label) namePts.push({ x: sc.x, y: sc.y, label: taskLabel, owners, offFloor, pin: zonePin, optional: z.optional });
       }
-      for (const sp of showSpots || item === this.questPreview ? item.spots || [] : []) {
+      for (const sp of spot ? item.spots : []) {
+        const { ownerTip, label:taskLabel, owners, pin:spotPin } = spot;
         const pos = this.scene ? aligned(this.detail.id,sp,this.atlasPreview) : sp;
         const pr = this.proj.project(pos.x, pos.z);
         if (cullR > 0 && Math.hypot(pr.x - this.view.cx, pr.y - this.view.cy) > cullR + questBox) continue;
@@ -2763,6 +2778,13 @@ export class MapView {
     this.#renderOverlay();
   }
 
+  setLootFocus(focus) {
+    if (focus === this.lootFocus) return;
+    this.lootFocus = focus;
+    this.markerCache = null;
+    this.#requestRender();
+  }
+
   setPlayerMarkerPreferences(config) {
     const style = config.miniPlayerStyle === 'avatar' ? 'avatar' : 'arrow';
     const avatar = /^data:image\/webp;base64,[\w+/=]+$/.test(config.playerAvatar || '')
@@ -2776,7 +2798,7 @@ export class MapView {
   }
 
   setMapPreferences(config) {
-    const costumes = config.mascotBossUnlocked === true && config.mascotPaused !== true && config.mascotBoss === true;
+    const costumes = mascotActive(config) && config.mascotBoss === true;
     const normal = config.sniperScavNormal === true;
     const areas = config.bossAreas || {};
     const pins = config.markerPins || {};
@@ -2996,7 +3018,7 @@ export class MapView {
   /** 是否显示名称标签（相对参考缩放判定，随缩放大小时标尺变化） */
   #labelVisible(m) {
     if (this.mini) return false;
-    if (this.#textOff(m.group)) return false; // 图例里把这一大类的文字关掉了 -> 只留图标
+    if (m.group === 'lock' ? this.#textOff(lockToggleKey(m)) : this.#textOff(m.group)) return false;
     if (markerPin(this.markerPins, m.group) && !isLabelGroup(m.group) && m.group !== 'loose' && !m.group.startsWith('spawn')) return true;
     if (m.group === 'loose' || isLabelGroup(m.group) || m.group.startsWith('spawn')) return false;
     const always = ['extract_pmc', 'extract_scav', 'extract_shared', 'transit'];
@@ -4138,14 +4160,17 @@ export class MapView {
       && Number.isFinite(m.x) && Number.isFinite(m.z));
     if (groupKey === 'wikiDoll' && !unfiltered) list = list.filter(m => dollMatches(m, this.dollCategories));
     if (groupKey === 'wikiKey' && !unfiltered) list = list.filter(m => keyMatches(m, this.keyFilter));
+    if (groupKey === 'lock' && !unfiltered) list = list.filter(m => !this.#off(lockToggleKey(m)));
     // 任务区域 / 刷新点**不在 markerCache 里**（它们单独在 questLayer 里画），
     // 从 questItems 里取；顺带带上 item/zone，点「→」时能弹任务详情卡。
-    const match = /^quest:(?:(story|operation):)?(zone|spot)$/.exec(groupKey);
+    const match = /^quest:(?:(story|operation):)?(zone|spot)(?::peer:(.+))?$/.exec(groupKey);
     if (match) {
       const key = match[2] === 'zone' ? 'zones' : 'spots';
       const out = [];
       for (const it of this.#listedQuests()) {
-        if (it.kind !== match[1] || !this.#questVisible(it)) continue;
+        if ((it.kind || 'side') !== (match[1] || 'side') || !this.#questVisible(it)) continue;
+        if (match[3] ? (!it.peers?.includes(match[3]) || this.#off(questLegendKey(it.kind,'peer:' + match[3])))
+          : (!unfiltered && !this.#myQuestVisible(it))) continue;
         for (const z of it[key] || []) {
           if (!z || !Number.isFinite(z.x) || !Number.isFinite(z.z)) continue;
           out.push({ x: z.x, z: z.z, group: groupKey, questItem: it, questZone: z });
@@ -4270,7 +4295,7 @@ export class MapView {
         && m.y === this.revealedSwitch.marker.y;
       const forced = revealedSwitch || (m.extractIds && (m.extractIds.some(id => statuses?.has(id)) ||
         (end?.x === m.x && end.z === m.z)));
-      if (!forced && this.#off(m.group)) continue;
+      if (!forced && this.#off(m.group === 'lock' ? lockToggleKey(m) : m.group)) continue;
       if (m.group === 'wikiKey' && !keyMatches(m, this.keyFilter)) continue;
       if (m.group === 'wikiDoll' && !dollMatches(m, this.dollCategories)) continue;
       // 楼层：先判定"在不在当前层"，再决定藏起来还是虚线淡显（cache 里的对象是复用的，先清标记）
@@ -4553,11 +4578,19 @@ export class MapView {
       const q = p(h.position) || p(h);
       if (q) push('hazard', q.x, q.z, q.y, `危险: ${h.name || h.hazard?.name || ''}`, { shortLabel: h.name || h.hazard?.name });
     }
+    // 资料库点选某类容器时只列可出当前物品的模板。同名武器箱的随机池也可能不同。
+    if (this.lootFocus) {
+      const { group, label, points } = this.lootFocus;
+      for (const pos of points) push(group, pos.x, pos.z, pos.y, label, {
+        color:'#fde047', shortLabel:label, floorText:this.#floorText(pos),
+      });
+    }
     for (const lc of detail.lootContainers || []) {
-      const name = lc.lootContainer?.name || '物资';
+      const name = lootContainerName(lc.lootContainer?.normalizedName, lc.lootContainer?.name || '物资');
       // 物资箱（保险箱/银行保险箱…）带上楼层：楼多的图里"这个保险箱在几楼"是刚需
       const pos = lc.position || {};
       const group = 'loot:' + (lc.lootContainer?.normalizedName || name);
+      if (group === this.lootFocus?.group) continue;
       push(group, pos.x, pos.z, pos.y, `物资箱: ${name}`, {
         color: '#facc15', shortLabel: name, floorText: this.#floorText(pos),
       });
@@ -4566,6 +4599,7 @@ export class MapView {
       const q = p(lc.position);
       if (!q) continue;
       const wiki = lc.source === 'eftarkov.com' && String(lc.id).startsWith('wiki:');
+      if (!wiki && this.lootFocus?.group === 'loose') continue;
       if (lc.wikiKind === 'lock') continue;
       const group = !wiki ? 'loose' : lc.wikiKind === 'doll' || lc.name === '玩偶刷新点' || /玩偶/.test(lc.wikiSourceCategory) ? 'wikiDoll'
         : lc.wikiKind === 'key' || /钥匙刷新点|钥匙刷点$/.test(lc.wikiSourceCategory) ? 'wikiKey' : 'wikiOther';
@@ -4576,7 +4610,7 @@ export class MapView {
     for (const w of detail.stationaryWeapons || []) push('weapon', w.position.x, w.position.z, w.position.y, `固定武器: ${w.stationaryWeapon?.name}`, { shortLabel: w.stationaryWeapon?.name });
     if (this.legacyPassPoints !== false) for (const doc of detail.passReferences || []) {
       push('passReference', doc.x, doc.z, doc.y, 'S1 文件参考点', {
-        sourceId: doc.uuid, shortLabel: 'S1 参考', floorText: this.#floorText(doc), legacyImage: doc.image,
+        sourceId: doc.uuid, shortLabel: 'S1 参考', floorText: this.#floorText(doc), legacyImage: doc.image, legacyItem:doc.legacyItem,
         fieldSource: 'kaedeori 第一赛季记录 · 第二赛季能否刷新及文件类型待核实',
       });
     }
@@ -4586,6 +4620,7 @@ export class MapView {
         sourceId: uuid, shortLabel: kind.shortName, color: kind.color, floorText: this.#floorText(doc),
         passType: kind, passNote: note, fieldSource: 'S2 刷点 · kaedeori',
         legacyImage: this.legacyPassPoints !== false && doc.referenceImage,
+        legacyItem: this.legacyPassPoints !== false && doc.legacyItem,
       });
     }
     // BTR 站点（1.1.5.0 灯塔/森林/街区新增；字段为扁平的 x/y/z）
@@ -4683,33 +4718,34 @@ export class MapView {
       const entries = listed.filter(it => (it.kind || 'side') === kind);
       if (!entries.length && kind !== 'side') continue;
       const prefix = name + ' · ';
-      const key = part => questLegendKey(kind,part);
-      const drawn = entries.filter((it) => this.#questVisible(it));
-      const questZones = drawn.reduce((n, it) => n + (it.zones || []).length, 0);
-      const questSpots = drawn.reduce((n, it) => n + (it.spots || []).length, 0);
-      questItems.push(
-        { id: key('zone'), label: prefix + '任务区域' + (kind === 'side' && this.questPreview?.zones.length ? ' · 临时定位' : ''), count: questZones, swatch: 'zone', color: '#f59e0b' },
-        { id: key('spot'), label: prefix + '任务物品刷新点' + (kind === 'side' && this.questPreview?.spots.length ? ' · 临时定位' : ''), count: questSpots, swatch: 'spot', color: '#f59e0b' },
-        { id: key('mine'), label: prefix + '我参与的任务', swatch: this.selfBadge ? 'peer' : 'zone',
-          initial: this.selfBadge && carryMarkText(this.selfBadge), color: this.memberColor || SELF_MEMBER_COLOR,
-          count: new Set(drawn.filter(it => this.#myQuestVisible(it)).map(it => it.id)).size },
-      );
-      // 队友勾选的任务：每人一项「XX勾选的任务」（同一个任务两人都勾了只画一次，计数按任务数）。
-      // 计数只算**真的会画出来**的那些（关掉他那项以后，只被他勾的任务不画了，计数就要跟着掉）
+      const appendRows = (pid, ownerName, participation) => {
+        const key = part => questLegendKey(kind,part,pid);
+        const visible = pid ? entries.filter(it => it.peers?.includes(pid) && !this.#off(participation.id))
+          : entries.filter(it => this.#myQuestVisible(it));
+        const preview = !pid && kind === 'side' ? this.questPreview : null;
+        const meta = { kind, ownerId:pid, ownerName };
+        for (const part of ['zone','spot']) {
+          const points = part === 'zone' ? 'zones' : 'spots';
+          const subtitle = (part === 'zone' ? '任务区域' : '任务物品刷新点') +
+            (preview?.[points]?.length ? ' · 临时定位' : '');
+          questItems.push({ ...meta, id:key(part), label:prefix + subtitle, subtitle,
+            count:visible.reduce((sum,it) => sum + (it[points]?.length || 0), 0), swatch:part, color:'#f59e0b' });
+        }
+        questItems.push({ ...meta, ...participation, subtitle:'参与的任务',
+          count:new Set(visible.map(it => it.id)).size });
+      };
+      if (kind === 'side' || entries.some(it => it.mine ?? !it.peers?.length)) {
+        appendRows(null,'我',{ id:questLegendKey(kind,'mine'), label:prefix + '我参与的任务',
+          swatch:this.selfBadge ? 'peer' : 'zone', initial:this.selfBadge && carryMarkText(this.selfBadge),
+          color:this.memberColor || SELF_MEMBER_COLOR });
+      }
       for (const pid of new Set(entries.flatMap(it => it.peers || []))) {
-        const peerKey = kind === 'side' ? `quest:peer:${pid}` : key('peer:' + pid);
-        const peer = (this.peers || []).find((p) => p && p.id === pid) || null;
+        const peerKey = kind === 'side' ? `quest:peer:${pid}` : questLegendKey(kind,'peer:' + pid);
+        const peer = (this.peers || []).find(p => p?.id === pid);
         const name = peer ? peerLegendLabel(peer, this.peers) : pid;
         const mark = this.memberBadges?.get(pid);
-        const count = this.#off(peerKey) ? 0 :
-          new Set(drawn.filter(it => it.peers?.includes(pid)).map(it => it.id)).size;
-        questItems.push({
-          id: peerKey,
-          label: prefix + (kind === 'side' ? `${name}勾选的任务` : `${name}参与的任务`),
-          count,
-          swatch: mark ? 'peer' : 'zone', initial: mark && carryMarkText(mark),
-          color: effectiveMemberColor(peer || { id: pid }),
-        });
+        appendRows(pid,name,{ id:peerKey, label:prefix + `${name}勾选的任务`, swatch:mark ? 'peer' : 'zone',
+          initial:mark && carryMarkText(mark), color:effectiveMemberColor(peer || {id:pid}) });
       }
     }
     groups.push({ id: 'g-quest', label: '任务标记', items: questItems });
@@ -4830,7 +4866,7 @@ export class MapView {
       if (!key.startsWith('loot:')) continue;
       const name = key.slice(5);
       const icons = this.#legendIcons(key);
-      loot.push({ id: key, label: this.#zhLootName(name), color: '#facc15', count: counts[key], icon: icons[0] || null, icons });
+      loot.push({ id: key, label: lootContainerName(name), color: '#facc15', count: counts[key], icon: icons[0] || null, icons });
     }
     const loose = entry('loose');
     if (loose) loot.push(loose);
@@ -4846,20 +4882,6 @@ export class MapView {
 
     // text：这一大类在地图上到底写不写字（只有会写字的组头才给 "Aa" 开关，别给点了没反应的控件）
     return groups.filter((g) => g.items.length > 0).map((g) => ({ ...g, text: LEGEND_TEXT_GROUPS.has(g.id) }));
-  }
-
-  #zhLootName(raw) {
-    const map = {
-      safe: '保险箱', 'bank-safe': '银行保险箱', jacket: '夹克衫', 'dead-scav': 'Scav尸体', 'dead-civilian': '平民尸体',
-      drawer: '抽屉', 'duffle-bag': '旅行包', 'medbag-smu06': '医疗物资', medcase: '医疗箱', crate: '物资箱',
-      'weapon-box': '武器箱', toolbox: '工具箱', 'plastic-suitcase': '塑料手提箱', 'cash-register': '收银机',
-      'grenade-box': '手雷箱', 'pc-block': '电脑组', 'buried-barrel-cache': '掩埋桶藏点', 'ground-cache': '地面藏点',
-      'wooden-crate': '木箱', 'wooden-ammo-box': '木弹药箱', 'pmc-body': 'PMC尸体', 'technical-supply-crate': '技术物资箱',
-      'medical-supply-crate': '医疗物资箱', 'ration-supply-crate': '口粮物资箱', 'metal-crate': '金属箱', 'safe-2': '保险箱',
-      'rusty-box': '锈铁箱', 'plastic-crate': '塑料箱', 'bodily-cache': '藏匿点', 'сache': '掩埋桶', 'medcase-2': '医疗箱',
-    };
-    const key = String(raw).toLowerCase().trim().replace(/\s+/g, '-');
-    return map[key] || map[String(raw).toLowerCase()] || raw;
   }
 
   // ------------------------------------------------------------------ Sync

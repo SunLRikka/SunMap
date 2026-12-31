@@ -46,9 +46,9 @@ export function renderRouteMarks(element, members, label, leaderId) {
     if (prefix) add(prefix[1] || prefix[2], 0, prefix[0].length - 1);
     const needed = label.match(/ · 需([^ ]+)$/u);
     if (needed) add(needed[1], needed.index + 4);
-    const follow = label.match(/ · 跟([^ ]+)开门$/u);
+    const follow = label.match(/ · (?:跟|请队友)([^ ]+)开门$/u);
     if (follow) {
-      let start = follow.index + 4;
+      let start = follow.index + follow[0].length - follow[1].length - 2;
       for (const mark of follow[1].split('、')) {
         add(mark, start);
         start += mark.length + 1;

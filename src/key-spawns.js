@@ -106,7 +106,9 @@ function buildKeySpawnResult(maps, keyIds) {
         // 同图同点重复收录（坐标差不到半米）只留一条，否则卡片里会出现
         // 「1 号点、1 号点、1 号点」这种看着像 bug 的列表
         if (list.some((p) => p.mapId === mapId && Math.hypot(p.x - x, p.z - z) <= DEDUP_M)) continue;
-        list.push({ mapId, mapName, x, y, z, highValue: point.highValue === true });
+        const { ordinal, locationHint } = point.wikiDetails || {};
+        list.push({ mapId, mapName, x, y, z, highValue: point.highValue === true,
+          ...(ordinal && { ordinal, locationHint }) });
         idx.set(id, list);
       }
     }
@@ -121,7 +123,7 @@ function buildKeySpawnResult(maps, keyIds) {
   for (const list of idx.values()) {
     list.sort((a, b) =>
       String(a.mapName).localeCompare(String(b.mapName), 'zh') ||
-      (a.x - b.x) || (a.z - b.z));
+      (a.ordinal || 0) - (b.ordinal || 0) || (a.x - b.x) || (a.z - b.z));
   }
   return { index: idx, chance };
 }

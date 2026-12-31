@@ -74,13 +74,23 @@ export function completionBlocker(point, player, floor) {
   if (camera && (!Number.isFinite(player.y) || !Number.isFinite(point.y) || Math.abs(player.y - point.y) > 1.5))
     return '机位与定位高度不符，请确认所在楼层';
   // 海关宿舍楼梯间的触发区上沿 2.49，截图定位 2.72 已切到二层。
-  // 只给手动确认的探索区域留 30 厘米误差。隔墙、隔层、队友和自动识别仍按原规则检查。
-  const zone = point.visitArea;
-  if (zone?.outline?.length >= 3 && Number.isFinite(player.y) && Math.abs(player.y - point.y) <= 2 &&
+  // 只给手动确认且实际走进多边形的探索区域留 30 厘米误差。
+  const zone = !point.peerOnly && !camera && !point.original && point.visitArea;
+  const visit = zone?.outline?.length >= 3 && Number.isFinite(player.y) && Number.isFinite(point.y);
+  if (visit && Math.abs(player.y - point.y) <= 2 &&
       player.y >= zone.bottom - 0.3 && player.y <= zone.top + 0.3 &&
       pointInPolygon(zone.outline.map(([x, y]) => ({ x, y })), player.x, player.z)) return '';
   const here = floor(player), there = floor(point);
-  if ((here != null && there != null && here !== there) ||
+  const mismatch = here != null && there != null && here !== there;
+  // 街区「软禁」走廊实测 6.53，目标 5.98。旧图层分界 6.5 恰好穿过触发体。
+  // 仅当两个位置互换高度后也互换图层，才可确认分歧来自高度阈值，而非不同建筑。
+  if (mismatch && visit && meters <= 10 && !zone.floor && !player.floor &&
+      Number.isFinite(zone.bottom) && Number.isFinite(zone.top) && zone.top - zone.bottom <= 2 &&
+      zone.bottom <= point.y && point.y <= zone.top && zone.bottom <= player.y && player.y <= zone.top &&
+      Math.abs(player.y - point.y) <= 1 &&
+      floor({ x:point.x, z:point.z, y:player.y }) === here &&
+      floor({ x:player.x, z:player.z, y:point.y }) === there) return '';
+  if (mismatch ||
       (Number.isFinite(player.y) && Number.isFinite(point.y) && Math.abs(player.y - point.y) > 5))
     return '目标与定位高度不符，请确认所在楼层';
   return '';
@@ -205,7 +215,7 @@ export function planRoute({ start, first, tasks = [], extracts = [], faction = '
   if (!isRoutePoint(start)) return null;
   const fixed = isRoutePoint(end) ? end : null;
   const seen = new Set([locationKey(start)]);
-  // 搜钥匙或拿到钥匙后的门锁必须先到，其余路段按该点重新求顺序和撤离终点。
+  // 只有调用者明确固定首站才改变起点。可选的钥匙刷点在正常路线排好后再筛选。
   const origin = !exitOnly && isRoutePoint(first) ? first : start;
   if (origin !== start) seen.add(locationKey(origin));
   if (fixed) seen.add(locationKey(fixed));
@@ -229,6 +239,10 @@ export function planRoute({ start, first, tasks = [], extracts = [], faction = '
   }
 
   if (origin !== start) ordered.unshift(origin);
+  return routeWithStops(start, ordered, lastExit, mapId, exact);
+}
+
+export function routeWithStops(start, ordered, lastExit, mapId, exact) {
   const points = [start, ...ordered];
   if (lastExit) {
     if (locationKey(lastExit) !== locationKey(points.at(-1))) points.push(lastExit);

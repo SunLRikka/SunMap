@@ -97,7 +97,7 @@ test('森林材质使用上游裁剪值和树冠色，实体地形不裁剪，�
   assert.equal(connectionLabel('车辆',{extractName:'车辆'},px,bounds),'车辆');
 });
 
-test('两名队友开始折叠位置、轨迹、绘图和勾选任务，不改变原有图例 ID 与我的任务',async()=>{
+test('两名队友开始折叠位置、轨迹、绘图，队友任务保留在任务标记下',async()=>{
   const {teamLayers}=await import('../renderer/common/team-layers.js');
   const groups=['pos','trail','anno'].map(k=>({id:'g-room-'+k,items:[{id:'peer:'+k+':a'}]}));
   groups.unshift({id:'g-quest',items:[{id:'quest:mine'},{id:'quest:peer:a'}]});
@@ -105,8 +105,8 @@ test('两名队友开始折叠位置、轨迹、绘图和勾选任务，不改�
   groups[1].items.push({id:'peer:pos:b'});
   const result=teamLayers(groups);
   assert.equal(result.count,2);
-  assert.equal(result.groups.filter(g=>g.team).length,4);
-  assert.deepEqual(result.groups[0].items,[{id:'quest:mine'}]);
+  assert.equal(result.groups.filter(g=>g.team).length,3);
+  assert.deepEqual(result.groups[0].items,groups[0].items);
   const ids=groups=>groups.flatMap(g=>g.items.map(i=>i.id)).sort();
   assert.deepEqual(ids(result.groups),ids(groups));
 });

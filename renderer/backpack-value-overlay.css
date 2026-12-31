@@ -32,6 +32,7 @@ header {
 h1 { margin: 0; font-weight: 650; font-size: 14px; }
 p { margin: 3px 0 0; }
 #summary, #empty, small { color: #a6a898; }
+#load-advice { color: #f4c664; font-weight: 600; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 #summary, .numeric { font-variant-numeric: tabular-nums; }
 #empty { margin: 14px 12px; }
 button {

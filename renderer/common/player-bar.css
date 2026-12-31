@@ -15,7 +15,7 @@
 .trader-tile .loyalty-corner { position: absolute; top: 0; left: 0; display: grid; gap: 1px; }
 .loyalty-corner button { padding: 0; width: 2em; height: 1.9em; font: inherit; color: var(--text); background: var(--bg); }
 .loyalty-corner button[aria-pressed=true] { background: #e4c389; color: #201b14; font-weight: bold; }
-.trader-tile label { margin-top: auto; display: flex; align-items: center; gap: .25em; white-space:nowrap; }
+.trader-tile label { margin-top: auto; display: flex; align-items: center; gap: .25em; white-space:nowrap; max-width:100%; }
 #settings-player-inline .trader-tile label input[type=number] { width:4.4em; padding-inline:4px; }
 .trader-tile label input::-webkit-inner-spin-button { appearance:none; }
 .trader-tile label .profile-icon { width:1.1em; height:1.1em; }
@@ -30,39 +30,90 @@
 .trader-tile span[data-change] { font-size: .85em; }
 .profile-icon { flex:none; width:1.3em; height:1.3em; object-fit:contain; vertical-align:middle; }
 .trader-tile small .profile-icon { margin-inline-end:5px; }
+trader-restocks { display:block; margin-top:1em; }
+.restock-heading, .restock-timer { display:flex; align-items:center; justify-content:space-between; gap:.4em; }
+.restock-heading button, .restock-bell { display:inline-flex; align-items:center; gap:.35em; font:inherit; }
+trader-restocks svg { width:1.15em; height:1.15em; }
+.restock-timer { width:100%; padding-top:.3em; border-top:1px solid var(--line); font-variant-numeric:tabular-nums; }
+.restock-timer [role=timer] { flex:1; text-align:center; letter-spacing:.025em; white-space:nowrap; font-size:.93em; }
+.restock-bell { padding:.25em; color:var(--muted); border-color:transparent; background:transparent; }
+.restock-bell:not([data-enabled=true]) .bell-ring { visibility:hidden; }
+.restock-bell[data-enabled=true] { color:var(--accent); background:color-mix(in srgb,var(--accent) 12%,transparent); }
+.restock-bell[data-enabled=true] svg { fill:currentColor; }
+dialog.restock-dialog {
+  position:fixed; inset:calc(env(titlebar-area-height, 0px) + 8px) 0 8px; margin:auto;
+  width:min(26em,94vw); max-height:calc(100vh - env(titlebar-area-height, 0px) - 24px); overflow:auto;
+  padding:1em 1.2em; border:1px solid var(--line); border-radius:.6em; background:var(--panel);
+  color:var(--text); font:inherit; -webkit-app-region:no-drag;
+}
+.restock-dialog::backdrop { background:rgb(0 0 0 / .5); }
+.restock-dialog h2 { font-size:1.12em; }
+.restock-dialog p { color:var(--muted); margin:.5em 0 .85em; font-size:.9em; }
+.restock-dialog fieldset { border:0; min-width:0; }
+.restock-choice, .restock-dialog footer, .restock-choice label { display:flex; align-items:center; gap:.5em; }
+.restock-choice { flex-wrap:wrap; justify-content:space-between; padding:.4em 0; border-top:1px solid var(--line); }
+.restock-choice label { cursor:pointer; }
+.restock-choice input[type=checkbox] { width:1.1em; height:1.1em; accent-color:var(--accent); }
+.restock-choice input[type=number] {
+  width:4.1em; padding:.22em .4em; color:var(--text); font:inherit; background:var(--bg);
+  border:1px solid var(--line); border-radius:.25em;
+}
+.restock-choice label:has(input:disabled) { color:var(--muted); }
+.restock-dialog footer { justify-content:flex-end; margin-top:.7em; }
+.restock-dialog [role=alert] { margin-inline-end:auto; color:var(--red,#ed8266); }
+.restock-dialog button { padding:.35em 1em; font:inherit; }
+.restock-dialog button[type=submit] { color:var(--accent); border-color:var(--accent); }
 .pmc-progress, .player-status-review .player-status-actions {
   display:flex; gap:8px 14px; flex-wrap:wrap; align-items:center; font-variant-numeric:tabular-nums;
 }
+.player-pmc.pmc-progress, .skill-row { font-size:max(16px,1rem); }
 .pmc-progress label,.skill-row label { display:inline-flex; align-items:center; gap:5px; white-space:nowrap; }
-.pmc-progress label .profile-icon { width:23px; height:23px; }
-.pmc-progress output { display:flex; align-items:center; gap:7px; color:var(--muted); font-size:13px; flex-wrap:wrap; }
-.pmc-progress progress { appearance:none; width:9em; height:7px; }
-.skill-progress:not([hidden]) { display:flex; align-items:center; flex-basis:100%; gap:8px; color:var(--muted); }
-.skill-progress progress { appearance:none; flex:1; min-width:3em; height:7px; }
-.skill-progress span { min-width:11em; text-align:right; }
-:is(.pmc-progress,.skill-row) progress::-webkit-progress-bar { background:#504e43; }
-:is(.pmc-progress,.skill-row) progress::-webkit-progress-value { background:#cfbd96; }
+.pmc-progress label .profile-icon { width:1.5em; height:1.5em; }
+.pmc-progress [data-experience], .skill-progress:not([hidden]) {
+  display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; min-width:0;
+  color:var(--text); font-size:max(14px,.9em); font-variant-numeric:tabular-nums;
+}
+.pmc-progress [data-experience] { flex:1 1 23em; }
+.pmc-progress [data-experience]:empty { display:none; }
+.skill-progress { flex-basis:100%; }
+.skill-progress span { margin-inline-start:auto; text-align:right; }
+:is(.pmc-progress,.skill-row) progress { flex:1 1 7em; min-width:0; }
+/* 跟随角色栏字号，保留核对页原值与升降的配色。刻度固定在整条轨道上。 */
+:is(.pmc-progress,.skill-row,.sk-card,.sk-status) progress {
+  appearance:none; position:relative; height:max(10px,.65em); font:inherit;
+}
+:is(.pmc-progress,.skill-row,.sk-card,.sk-status) progress::-webkit-progress-bar {
+  background:#383832; box-shadow:inset 0 0 0 1px #ffffff21; border-radius:0;
+}
+:is(.pmc-progress,.skill-row,.sk-card,.sk-status) progress::-webkit-progress-value {
+  background:#cbb995; border-radius:0;
+}
+:is(.pmc-progress,.skill-row,.sk-card,.sk-status) progress::after {
+  content:""; position:absolute; inset:0; pointer-events:none;
+  background:repeating-linear-gradient(to right,transparent 0 calc(10% - 1px),#0d0d0d8f calc(10% - 1px) 10%);
+}
+.pmc-progress [data-experience] progress { height:1em; flex-basis:10em; }
 .skill-editor { margin:10px 0; }
 .skill-editor summary, .profile-originals summary { cursor:pointer; color:var(--accent); }
-.skill-pool summary,.skill-pool p,.profile-originals { color:var(--muted); font-size:12px; margin:7px 0; }
-.skill-panel { max-height:min(40vh,390px); overflow:auto; padding-inline-end:4px; }
-.skill-rows { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr)); gap:4px; margin:7px 0; }
+.skill-pool summary,.skill-pool p,.profile-originals { color:var(--muted); font-size:max(14px,.9em); margin:7px 0; }
+/* 设置和资料库本身已有滚动区。技能全部展开后让商人顺排，避免截断最后一行。 */
+.skill-rows { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,max(360px,22rem)),1fr)); gap:8px; margin:9px 0; }
 /* 核对时两项数值前都可能有变化标记，窄窗口先减为一列。 */
-.player-status-review .skill-rows { grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr)); }
+.player-status-review .skill-rows { grid-template-columns:repeat(auto-fit,minmax(min(100%,max(400px,25rem)),1fr)); }
 .skill-row {
-  display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; padding:5px 7px; min-width:0;
-  border:1px solid var(--line); background:var(--panel2); border-radius:4px; font-size:12px; font-variant-numeric:tabular-nums;
+  display:flex; flex-wrap:wrap; align-items:center; gap:7px 9px; padding:.5em .6em; min-width:0;
+  border:1px solid var(--line); background:var(--panel2); border-radius:4px; font-variant-numeric:tabular-nums;
 }
 .skill-row .skill-link {
   display:flex; align-items:center; gap:6px; min-width:6em; flex:1; border:0; padding:0; background:none;
   color:var(--accent); font:inherit; text-align:left; white-space:normal; overflow-wrap:anywhere; line-height:1.25;
 }
 .skill-link:is(:hover,:focus-visible) strong { text-decoration:underline; text-underline-offset:3px; }
-.skill-row .profile-icon { width:32px; height:32px; background:#161715; border-radius:2px; }
+.skill-row .profile-icon { width:2.5em; height:2.5em; background:#161715; border-radius:2px; }
 .skill-row input[type=checkbox] { margin:0; }
 .skill-row label { margin:0; }
 .skill-row label,.skill-row small { color:var(--muted); }
-.skill-row small,.skill-conflict { flex-basis:100%; font-size:12px; line-height:1.5; }
+.skill-row small,.skill-conflict { flex-basis:100%; font-size:max(14px,.9em); line-height:1.5; }
 .skill-conflict { color:#ffc67b; }
 .skill-row[data-change=down] { border-left:2px solid #ff917f; }
 .skill-row[data-change=up] { border-left:2px solid #70dfab; }

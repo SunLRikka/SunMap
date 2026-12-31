@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { launchReady } = require('./lib/spawn-electron');
-const { evaluate, waitFor, waitForTarget, sleep } = require('./lib/cdp');
+const { cdp, evaluate, waitFor, waitForTarget, sleep } = require('./lib/cdp');
 const { makeProfile, writeShot } = require('./lib/suite');
 
 async function run() {
@@ -12,7 +12,7 @@ async function run() {
   const profile = makeProfile('guide-navigation-', {
     gameMode: 'pve', miniVisible: true, miniRadar: true, autoDeleteScreenshots: false,
     autoShowMap: false, experimentalScreenshot: false, carryReminder: false, goonAlert: false,
-    gameInputSetupDone: true, markerToggles: { extract_scav: true },
+    gameInputSetupDone: true, autoUpdateCheck:false, markerToggles: { extract_scav: true },
     quests: { byMode: { pve: { checked: [taskId] } } },
   });
   let app;
@@ -45,7 +45,7 @@ async function run() {
     await ready('el("#info-card h4")?.textContent.includes("撤退失败") && all("#info-card img[data-shot]").length === 3', '缺少储备站三处攻略');
     assert.equal(await ev('all("#info-card a[data-map]").filter(a => a.hasAttribute("href")).length'), 3);
     await ev("openTaskCard('6b23950e626dbe7e720e00a7')");
-    assert.ok(await ev('el("#info-card .qg-src").textContent.includes("暂用") && all("[data-task-wiki] button").every(b=>b.textContent.includes("分类"))'));
+    assert.ok(await ev('el("#info-card .qg-src").textContent.includes("活动资料") && all("[data-task-wiki] button").some(b=>b.textContent.includes("中文 Wiki（分类）")) && all("[data-task-wiki] button").some(b=>b.dataset.url?.includes("/Christmas_Dinner_"))'));
     await ev("openTaskCard('5c51aac186f77432ea65c552')");
     await ready('el("#info-card").textContent.includes("女武神海报") && el("#info-card").textContent.includes("Vvedenskaya poster")', '收藏家缺失海报');
     await ev("openTaskCard('6a88255e8636c03a2d09ba37')");
@@ -57,12 +57,15 @@ async function run() {
         && keys.filter(k => k.textContent.includes('2 选 1')).length === 2;
     })()`));
     await ev('el("#info-close").click()');
-    console.log('PASS 新任务三处图文、圣诞晚餐暂用资料与六把符号钥匙分组');
+    console.log('PASS 新任务三处图文、圣诞晚餐活动资料与六把符号钥匙分组');
     await ready('all(".quest-mark-layer .quest-spot").length === 8', '地图应绘制八个点');
     await ev('all(".quest-mark-layer .quest-spot")[1].dispatchEvent(new MouseEvent("click",{bubbles:true}))');
     const aligned = n => `el('#qc-focus .quest-numbers [aria-pressed=true]')?.textContent === '${n}' &&
       el('#qc-focus .quest-locate')?.textContent === '定位到点位 ${n}' && el('#info-card').questZone === spots[${n}-1]`;
     await ready(aligned(2), '地图未打开第二处');
+    // 以任务卡上两处实拍的原始顺序作为对照，独立核验雷达页码和每一张图片。
+    const shots = () => ev("all('#qc-focus .quest-focused-guide > :not([hidden]) img').map(img=>img.src)");
+    const expected = await shots();
     assert.equal(await ev('all(".quest-point-nav, #qc-focus .quest-point-toggle, #qc-focus .quest-focused-guide a[data-map]").length'), 0);
     await ev('window.cameraBefore=JSON.stringify(__view.view);window.originalCardBody=el(".quest-card-body")');
     for (const width of [260,310,360]) for (const zoom of [1,1.25]) {
@@ -88,6 +91,7 @@ async function run() {
     for (const n of [1,8,4,5,6,7]) {
       await ev(`all("#qc-focus .quest-numbers button")[${n-1}].click()`);
       await ready(aligned(n),'原地切换点位失败');
+      if (n === 1) expected.unshift(...await shots());
       assert.ok(await ev(`originalCardBody === el('.quest-card-body') && originalCardBody.scrollTop===24 &&
         all('.quest-focused-guide > :not([hidden]) img').length===2 && !__view.questFocus && cameraBefore===JSON.stringify(__view.view)`));
     }
@@ -171,13 +175,39 @@ async function run() {
       '上一图按钮没有恢复');
     const current = () => ev('api.getState().then(s => s.miniGuide?.spawnKey)');
     const first = await current();
-    const index = () => ev('api.getState().then(s => s.miniGuide?.index)');
-    const initial = await index();
+    assert.equal(expected.length,4);
+    assert.equal(new Set(expected).size,4);
+    const checkPage = async (index, action) => {
+      const src = expected[index - 1], page = index + '/' + expected.length;
+      await ready(`api.getState().then(({miniGuide:g})=>g?.index===${index} && g.count===${expected.length} &&
+        g.src===${JSON.stringify(src)} && el('.nearby-spawn-image')?.src===g.src)`, action+'后主图未同步 '+page);
+      assert.ok(await waitFor(() => photo(`${showing} &&
+        document.querySelector('#mini-guide-info').textContent.endsWith(' ${page}') &&
+        document.querySelector('#mini-guide-image').currentSrc===${JSON.stringify(src)}`)),
+      action+'后雷达图片或页码错误 '+page);
+    };
+    // 只向隔离实例派键。必须核对图片本身，而非只查状态栏上的序号。
+    const keypress = code => cdp(result.target.webSocketDebuggerUrl, [
+      ['Emulation.setFocusEmulationEnabled',{enabled:true}],
+      ['Runtime.evaluate',{expression:"document.activeElement?.blur()"}],
+      ['Input.dispatchKeyEvent',{type:'keyDown',code,key:code==='Equal'?'=':'-'}],
+      ['Input.dispatchKeyEvent',{type:'keyUp',code,key:code==='Equal'?'=':'-'}],
+    ]);
+    await checkPage(1,'定位');
+    for (const [code, pages] of [['Equal',[2,3,4,1]], ['Minus',[4,3,2,1]]]) {
+      for (const index of pages) {
+        await keypress(code);
+        await checkPage(index, code);
+        assert.equal(await current() === first, index <= 2, '翻图后刷点不匹配');
+      }
+    }
+    console.log('PASS 等号和减号正反各翻四页，任务卡、主图和雷达图片地址及页码一致');
     await photo("document.querySelector('[data-command=guide-next]').click()");
-    assert.ok(await waitFor(async () => (await index()) !== initial), '下一图未切换');
+    await checkPage(2,'下一图');
     await photo("document.querySelector('[data-command=guide-prev]').click()");
-    assert.ok(await waitFor(async () => (await index()) === initial), '上一图未恢复');
+    await checkPage(1,'上一图');
     await photo("document.querySelector('[data-command=guide-point]').click()");
+    await checkPage(3,'换点');
     assert.ok(await waitFor(async () => { const key = await current(); return key && key !== first; }), '换点失败');
     const second = await current();
     await photo("document.querySelector('[data-command=guide-inspect]').click()");

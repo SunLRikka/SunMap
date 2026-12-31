@@ -5,7 +5,7 @@ const { waitForTarget, evaluate, waitFor } = require('./lib/cdp');
 const { createReport } = require('./lib/suite');
 const port = Number(process.argv.find(arg => arg.startsWith('--port='))?.split('=')[1] || 9222);
 
-async function inspect(html, boot) {
+async function inspect(html, boot, hose) {
   const frame = document.createElement('iframe');
   frame.style.cssText = 'position:fixed;left:-1000px;top:0;width:360px;height:600px;border:0';
   document.body.append(frame);
@@ -68,6 +68,13 @@ async function inspect(html, boot) {
       Math.abs(width(gold.firstChild)-width(any.firstChild)) < 1 &&
       doc.defaultView.getComputedStyle(gold.firstChild).backgroundColor !== doc.defaultView.getComputedStyle(any.firstChild).backgroundColor &&
       el('.inventory').textContent.includes('还缺 3') && el('.sell .k').textContent==='收购价 · 商人';
+    const mate = { kind:'task', peer:true, text:'队友 · 化学实验', count:2 };
+    emit({ ...sample, itemId:hose, priceReasons:false, needs:{ rows:[mate,{...mate,kind:'hideout',category:'peerHideout'}] } });
+    for (let i=0;i<50 && !el('#peer-discard')?.title;i++) await new Promise(resolve => setTimeout(resolve,40));
+    checks['仅首条队友普通需求显示单人丢弃上限，不占额外需求行'] = visible('#peer-discard') &&
+      doc.querySelectorAll('#peer-discard').length===1 && el('#peer-discard').textContent==='每人每局可丢 1 件' && fits();
+    emit({ ...sample, itemId:hose, priceReasons:false, needs:{rows:[{...mate,fir:true},{...mate,category:'key'}]} });
+    checks['队友金勾和开门无需显示丢弃上限'] = !el('#peer-discard') && visible('.need-pill.fir');
     emit({ ...sample, mode: 'pvps', display: { primary: 'flea', sell: false } });
     checks['赛季模式按设定显示跳蚤参考并隐藏收购价'] = visible('.flea') && !visible('.sell') &&
       !visible('.avg24') && el('.flea').textContent.includes('跳蚤参考');
@@ -86,7 +93,8 @@ async function inspect(html, boot) {
     if (!await waitFor(() => run("!!document.body && document.readyState !== 'loading'"), 10000)) throw Error('等待地图文档超时');
     const html = await run("fetch('app://renderer/ocr-price.html').then(r => r.text())");
     const code = Array.from(html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g), m => m[1]).join('\n');
-    const results = await run(`(${inspect.toString()})(${JSON.stringify(html)}, (window, document, globalThis) => { ${code} })`);
+    const hose = require('../data/economy-dump.json').items.find(item => item.name === '波纹软管').id;
+    const results = await run(`(${inspect.toString()})(${JSON.stringify(html)}, (window, document, globalThis) => { ${code} },${JSON.stringify(hose)})`);
     for (const [name, ok] of Object.entries(results)) report.check(name, ok);
   } catch (error) {
     report.check('浮窗样例验收', false, error.message);

@@ -88,9 +88,17 @@ function medicineHtml(rows,esc,names) {
     data+'<small>首行按当前挂价，其余按近期中位价或均价。只比较多次装的止痛时长，悬停查看使用消耗。</small></section>';
 }
 
-function recipeCard(entry,esc,names) {
-  const recipe = names?.recipe?.(entry);
-  const mats = recipe?.mats || entry.materials.map(([id,count])=>({id,count}));
+export function marketRecipeCard(r,esc,names,id) {
+  const product = r.reward?.find(p=>p.item===id) || r.reward?.[0];
+  if (!product) return '';
+  return recipeCard({
+    recipeId:r.id, kind:r.stationId ? 'craft' : 'trade', vendor:r.stationId || r.traderId,
+    units:product.count, itemId:product.item, materials:(r.require || []).map(n=>[n.item,n.count,n.tool]),
+  },esc,names);
+}
+export function recipeCard(entry,esc,names) {
+  const recipe = !entry.historical && names?.recipe?.(entry);
+  const mats = recipe?.mats || (entry.materials || []).map(([id,count,tool])=>({id,count,tool}));
   const header = picture(names?.portrait?.(entry.vendor,entry.kind),esc) +
     '<b>'+esc(entry.title || recipe?.label || (entry.kind === 'craft' ? '制作' : '兑换'))+'</b>' +
     (entry.recipeId ? '<button type="button" data-act="recipe-detail" data-kind="'+(entry.kind==='craft'?'craft':'barter')+
@@ -103,7 +111,7 @@ function recipeCard(entry,esc,names) {
   const profit = recipe?.complete ? '<div class="price-batch"><span>成本 '+rub(recipe.cost)+'</span>'+
     '<strong class="'+(recipe.profit<0?'loss':'')+'">毛利 '+(recipe.profit>0?'+':'')+rub(recipe.profit)+'</strong></div>' : '';
   return '<div class="price-channel">'+header+'</div><small class="price-evidence-status">'+esc(status)+'</small>'+
-    lines+'<div class="price-material product">'+product+'<span>×'+esc(entry.units)+'</span><span>'+
+    lines+'<div class="price-material product">'+product+'<span>'+(entry.units ? '×'+esc(entry.units) : '')+'</span><span>'+
     (recipe?.complete ? rub(recipe.value) : '')+'</span></div>'+profit;
 }
 
@@ -141,19 +149,21 @@ function evidenceHtml(entries, escapeHtml, names, technical) {
 function scanLine(scans,stable,esc,date) {
   if (scans.length < 2) return '';
   const values = scans.map(x=>x.price);
-  const lo = Math.min(...values), hi = Math.max(...values);
+  const mid = Number.isSafeInteger(stable?.mid) && stable.mid > 0 ? stable.mid : null;
+  const lo = Math.min(...values,mid ?? Infinity), hi = Math.max(...values,mid ?? 0);
   const start = scans[0].at, end = scans.at(-1).at;
   const y = n=>lo===hi ? 22 : +(39-(n-lo)*34/(hi-lo)).toFixed(1);
   const points = scans.map(({at,price})=>[+(4+(at-start)*312/Math.max(1,end-start)).toFixed(1),y(price)]);
-  const mid = stable?.mid;
-  const label = '最低挂价 · '+scans.length+' 次扫描，'+rub(lo)+' 至 '+rub(hi);
+  const label = '最低挂价 · '+scans.length+' 次扫描，'+rub(Math.min(...values))+' 至 '+rub(Math.max(...values))+
+    (mid ? '，稳定估值 '+rub(mid) : '');
   return '<svg class="brief-plot" viewBox="0 0 320 44" role="img" aria-label="'+esc(label)+'">'+
     '<path d="M4 41H316" stroke="currentColor" opacity=".25"/>'+
-    (mid>=lo && mid<=hi ? '<path d="M4 '+y(mid)+'H316" stroke="currentColor" stroke-dasharray="3 4"><title>稳定估值 '+rub(mid)+'</title></path>' : '')+
+    (mid ? '<path class="price-guide" d="M4 '+y(mid)+'H316" stroke="currentColor" stroke-dasharray="3 4"><title>稳定估值 '+rub(mid)+'</title></path>' : '')+
     '<polyline points="'+points.join(' ')+'" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linejoin="round"/>'+
     points.map(([x,y],i)=>'<circle cx="'+x+'" cy="'+y+'" r="'+(i===points.length-1?3.4:2.3)+'" fill="var(--accent)"><title>'+
       esc(date(scans[i].at)+' · '+rub(scans[i].price))+'</title></circle>').join('')+'</svg>'+
-    '<div class="brief-caption"><span>'+esc(date(start))+'</span><span>'+esc(date(end))+'</span></div>';
+    '<div class="brief-caption"><span>'+esc(date(start))+'</span>'+
+    (mid ? '<span class="price-guide">稳定估值 '+rub(mid)+'</span>' : '')+'<span>'+esc(date(end))+'</span></div>';
 }
 
 function taskLink(task, taskId, esc, names) {
@@ -188,7 +198,7 @@ function priceBriefHtml(report,esc,names,technical) {
   if (f.length) headline.push(esc(f.slice(0,3).map(u=>u.name+' '+u.level+' 级 ×'+u.count).join('、')+(f.length>3?' 等':'')));
   if (b.direct.length) headline.push(b.direct.map(t=>taskLink(t.name,t.taskId,esc,names)+' ×'+esc(t.count)).join('、'));
   if (b.operating) headline.push(esc(b.operating));
-  if (p && !f.length) headline.push(taskLink(p.task,p.taskId,esc,names)+esc('可用 '+p.material+' 件原料换取'+p.product+' ×'+p.count));
+  if (p && !f.length && p.category !== 'optional') headline.push(taskLink(p.task,p.taskId,esc,names)+esc((p.foundInRaid ? '需带 √，可用 ' : '可用 ')+p.material+' 件原料制作或兑换'+p.product+' ×'+p.count));
   const uses=[b.trade && '兑换 '+b.trade+' 项', b.craft && '制作 '+b.craft+' 项', b.fir && '另需带勾 ×'+b.fir+'，购买无效'].filter(Boolean);
   const demand = row('用途',headline.slice(0,2).join(' · ')+note(uses.join(' · ')));
   const budget = r && !c ? row('自用',itemCell(r.id,r.output+' ×'+r.units,esc,names)+
@@ -198,8 +208,8 @@ function priceBriefHtml(report,esc,names,technical) {
   const maps = s?.maps.map(m=>globalThis.AquaDisplayNames?.mapName?.(m.id,m.name) || m.name).join('、');
   const offers = (report.evidence || []).filter(e => !e.kind && e.directPurchase);
   const shops = offers.map(e => picture(names?.portrait?.(e.vendor),esc) + '<span>' + esc(e.title) + '</span>').join('');
-  const supply = (s ? row('产出',esc((s.covered+' / '+s.total+' 张主图')+(maps?' · '+maps:''))+
-      note(s.share>=.5?'容器为主':'散物为主')) : '') +
+  const supply = (s ? row('搜刮',esc(s.covered ? s.covered+' 张地图可能搜到，主要来自'+(s.share>=.5?'容器':'散落物资') : '未收录战局刷点')+
+      note(maps?'相对更常见的地图　'+maps:'')) : '') +
     (shops || b.supplyCount ? row('来源', '<div class="brief-shops">'+shops+'</div>' +
       (b.supplyCount ? '制作或兑换 '+b.supplyCount+' 项' : '')) : '');
   const warning=c ? row('兑换', '<b>'+esc(c.trader+' '+c.level+' 级 · '+c.a+' ×'+c.count+' → ')+'</b>'+
@@ -252,9 +262,10 @@ export function priceReasonHtml(result, escapeHtml, trial = false, names) {
     }
     const technical = [];
     const taskRoutes = new Map();
-    const paths = report.paths?.map(p => {
+    const classified = { fir:[], scarce:[], optional:[] };
+    for (const p of report.paths || []) {
       const target = p.steps?.at(-1);
-      if (!target) return '';
+      if (!target) continue;
       const key = p.taskId || p.task;
       if (!taskRoutes.has(key)) taskRoutes.set(key, { task:p.task, rows:[] });
       const auditSteps = [];
@@ -271,8 +282,17 @@ export function priceReasonHtml(result, escapeHtml, trial = false, names) {
       }).join('');
       const goal = (p.placement ? '安放' : '需要')+' '+esc(target.label)+' ×'+esc(target.count);
       taskRoutes.get(key).rows.push('<p>'+goal+'</p><ol>'+auditSteps.join('')+'</ol>');
-      return '<div class="price-chain">'+jump+' · '+goal+
-        '<small>可选路线　'+p.steps.map(s=>esc(s.label)).join(' → ')+'</small><ol class="price-evidence">'+steps+'</ol></div>';
+      const kind = p.foundInRaid ? 'fir' : p.category === 'scarce' ? 'scarce' : 'optional';
+      const note = kind === 'fir' ? '成品需带 √，藏身处制作有效' :
+        kind === 'scarce' ? '成品难买，可考虑自制或兑换' : '可选路线';
+      classified[kind].push('<div class="price-chain">'+jump+' · '+goal+
+        '<small>'+note+'　'+p.steps.map(s=>esc(s.label)).join(' → ')+'</small><ol class="price-evidence">'+steps+'</ol></div>');
+    }
+    const paths = [['fir','成品需带 √'],['scarce','成品难买'],['optional','可选配方 · 不限来源']].map(([kind,title])=>{
+      const rows = classified[kind];
+      if (!rows.length) return '';
+      const help = kind === 'optional' ? '<small>可以买成品，亏损配方仅供参考。</small>' : '';
+      return block(title+' · '+rows.length,help+rows.join(''),'price-paths '+kind);
     }).join('');
     if (taskRoutes.size) {
       technical.push('<section class="price-route-audit"><h4>任务用料如何推算</h4>'+
@@ -306,6 +326,18 @@ export function priceReasonHtml(result, escapeHtml, trial = false, names) {
         line('校准权重',pct(balance.weight)) + line('净供需修正',pct(balance.adjustment-1)) +
         '<small>用途越多，估值越高。来源越多，估值越低。采用对数计算，减少极端值的影响。毛利按快照价格估算。</small></div>');
     }
+    const key = report.key;
+    const loot = key?.loot;
+    const keyInfo = key ? '<section class="price-box key-value">'+
+      line('满耐久',key.unlimited ? '不限次数' : key.uses ? key.uses+' 次' : '次数未收录')+
+      (key.perUseCost ? line('按当前挂价每次开锁',rub(key.perUseCost)) : '')+
+      (key.tasks || []).map(t=>'<div>'+taskLink(t.name,t.taskId,esc,names)+(t.alternative?' · 任选钥匙':' · 任务开锁')+'</div>').join('')+
+      (loot ? '<h4>'+esc(loot.room)+' · '+(loot.kind === 'container'?'容器估算':'社区记录')+'</h4>'+
+        loot.items.map(i=>'<div class="price-material">'+itemCell(i.id,i.name,esc,names)+'<span>×'+esc(i.count)+'</span><span>'+rub(i.unit*i.count)+'</span></div>').join('')+
+        line('每次带出后回收参考',rub(loot.perUse))+
+        (Number.isFinite(key.netPerUse) ? line('扣除钥匙成本后每次',rub(key.netPerUse))+line('用完满耐久合计',rub(key.netTotal)) : '')+
+        '<small>'+esc(loot.note)+'</small>' : '<small>房内收益未收录</small>')+'</section>' : '';
+    if (loot?.source) technical.push('<p>开门收益依据　'+esc(loot.source)+'</p>');
     const auditBody = anchors+math+vendor+audit+(context?'<small>'+esc(context)+'</small>':'')+technical.join('');
     const button = auditBody ? '<button type="button" data-act="price-technical">技术细节</button>' : '';
     const dialog = auditBody ?
@@ -313,7 +345,7 @@ export function priceReasonHtml(result, escapeHtml, trial = false, names) {
       '<section class="price-audit">'+auditBody+'</section></dialog>' : '';
     const headline = s ? '<span class="estimate-value">稳定估值 <strong>'+rub(s.mid)+'</strong></span>' +
       (s.low===s.high ? '' : '<small>波动参考 '+rub(s.low)+' – '+rub(s.high)+'</small>') : esc(report.headline);
-    return '<details class="price-reason"><summary>'+headline+'</summary>'+brief+stats+button+medicineHtml(s?.medical,esc,names)+
+    return '<details class="price-reason"><summary>'+headline+'</summary>'+keyInfo+brief+stats+button+medicineHtml(s?.medical,esc,names)+
       block('任务用料路径 · '+(report.paths?.length || 0),paths)+
       block('仪式圈',report.ritual ? '<p>'+esc(report.ritual)+'</p>' : '','price-ritual')+
       evidence+block('用途试算',trialBox,'price-sources')+dialog+'</details>';

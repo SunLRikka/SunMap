@@ -242,6 +242,38 @@ async function verifyCustomsSupply(base) {
   }
 }
 
+async function verifyRestaurant(ev, ready, shots, id) {
+  await ev(`el('#quest-q').value='好吃到上瘾'; el('#quest-q').dispatchEvent(new Event('input'));
+    window.recipeTask=()=>__quest.tasksById.get('${id}');
+    window.recipeBox=()=>el('.quest-row[data-task-id="${id}"] .quest-check-hit input')`);
+  await ready('!!recipeBox() && recipeTask()?.objectives[0].spots.length===4','白鲸餐厅任务未出现');
+  await ev('if (!recipeBox().checked) recipeBox().click()');
+  await ready(`__quest.checked.has('${id}') && recipeTask().objectives[0].spots.every(p=>p.locationHint)`, '白鲸餐厅点位缺少位置说明');
+  // 二楼可以直接排查，三楼点位要先在清单里确认持有经理办公室钥匙。
+  await ready("all('.qcarry-chip').some(t=>t.dataset.tasks.includes('好吃到上瘾'))", '缺少白鲸餐厅办公室钥匙');
+  await ev(`all('.qcarry-chip').find(t=>t.dataset.tasks.includes('好吃到上瘾'))
+    .dispatchEvent(new MouseEvent('auxclick',{button:1,bubbles:true,cancelable:true}))`);
+  await ready("__quest.carried.has('k:'+recipeTask().objectives[0].spots[1].entrancePoint.keyId)",'办公室钥匙未记为已带');
+  const point = await ev('(({x,y,z})=>({x:x-2,y,z:z+2}))(recipeTask().objectives[0].spots[1])');
+  writeShot(shots,point);
+  await ready(`Math.abs(__view.player?.x - (${point.x}))<0.1`, '餐厅内测试定位未生效');
+  await ev(`if (!el('#btn-route').classList.contains('active')) el('#btn-route').click();
+    setRouteEnd('none')`);
+  for (const [n,hint] of [[2,'三楼，在酒吧吧台下面的柜子里'],[3,'三楼厨房里，四个水槽右边的橱柜内']]) {
+    await ready(`api.getState().then(s=>{
+      const p=s.localRoute?.points[1], spot=recipeTask().objectives[0].spots[${n-1}];
+      return p?.label.includes('白鲸餐厅') && p.label.includes('点位${n}') && Math.hypot(p.x-spot.x,p.z-spot.z)<0.1;
+    })`, '导航没有选中白鲸餐厅第 '+n+' 处');
+    assert.equal(await ev(`(() => {
+      const loc=el('#route-summary #route-location');
+      return !loc.hidden && loc.getClientRects().length && loc.scrollWidth<=loc.clientWidth+1 && loc.textContent;
+    })()`),hint,'顶部规划位置缺失、溢出或串到其他点位');
+    if (n===2) await ev("el('#route-inspect').click()");
+  }
+  await ev("el('#route-clear').click()");
+  console.log('PASS 白鲸餐厅第 2 处是酒吧吧台，第 3 处是三楼厨房四个水槽右边的橱柜');
+}
+
 async function run() {
   const base = Number(process.argv.find(a => a.startsWith('--port='))?.split('=')[1] || 9478);
   await verifyCustomsSupply(base);
@@ -277,6 +309,11 @@ async function run() {
       await ev(`window.el = s => document.querySelector(s);
         window.all = s => [...document.querySelectorAll(s)];
         window.row = () => el('.quest-row[data-task-id="${ids[0]}"]');
+        window.setRouteEnd = value => {
+          const end=el('#route-end');
+          end.value=value;
+          end.dispatchEvent(new Event('change',{bubbles:true}));
+        };
         window.tile = () => all('#qcarry-body .qcarry-chip').find(t => t.dataset.tasks.includes('兽医也是医'));
         window.openCarry = () => tile().dispatchEvent(new MouseEvent('contextmenu',{button:2,bubbles:true,cancelable:true,clientX:100,clientY:220}));
         window.detailOpen = () => { if (!row().querySelector('.quest-detail')) row().querySelector('.quest-row-name').click(); };
@@ -312,6 +349,17 @@ async function run() {
         await ready('!!__view.player', '测试定位未生效');
         await ready("window.api.checkGameInput().then(v => v?.lastShot?.status === 'position')", '未回报已收到定位坐标');
         await ready("el('#btn-route').classList.contains('active')", '开启顺路后首张定位没有自动启动导航');
+        await ready(`api.getState().then(s => s.localRoute?.points.length>2 &&
+          s.localRoute.points.every(p=>!p.label.includes('搜钥匙')))`, '偏远的 X 光室刷点不应带人绕路');
+        // 先去诊所，门前刷点离路线较远，贴着诊所的 #1、#2 在门锁投影之后。
+        await ev("setRouteEnd('none')");
+        writeShot(profile.shots, { x:200, z:60, y:3 });
+        await ready(`api.getState().then(s=>s.localRoute?.points[0]?.x===200 &&
+          s.localRoute.points[1]?.label.includes('兽医诊所') && !s.localRoute.points.some(p=>p.label.includes('搜钥匙')))`,
+          '过门后才会经过的刷点不应插在诊所前');
+        // 固定实际撤离点，起点到兽医诊所一段会先经过 #4、#5，排查一处仍有另一处可选。
+        await ev("setRouteEnd([...el('#route-end').options].find(o=>o.value!=='auto' && o.text.includes('受损的房屋')).value)");
+        writeShot(profile.shots, { x:170, z:115, y:3 });
         await ready('el("#route-status").textContent.includes("搜钥匙")', '顺路未先导航到钥匙刷点');
         const mini = await waitForTarget(port, t => t.url === 'app://renderer/minimap.html');
         assert.ok(mini, '雷达未启动');
@@ -338,9 +386,18 @@ async function run() {
         })()`);
         assert.deepEqual(layout, [true,true,true,true], '下一站、路程、选项应分行显示，窄窗不溢出并可折叠');
         const first = await ev('api.getState().then(s => s.localRoute.points[1])');
+        await ev(`window.atXraySpawn = (p,n) => __view.markersOfGroup('wikiKey',true)
+          .some(m=>m.label.endsWith('#'+n) && m.keyItems?.some(i=>__quest.keyRoutes[0].ids.includes(i.id)) &&
+            Math.hypot(m.x-p.x,m.z-p.z)<0.01)`);
+        assert.ok(await ev('api.getState().then(s=>atXraySpawn(s.localRoute.points[1],4))'),'首站不是沿途的 X 光室第 4 处刷点');
         await ev("el('#route-inspect').click()");
-        await ready(`api.getState().then(s => {const p = s.localRoute.points[1]; return p.label.includes('搜钥匙') && (p.x !== ${first.x} || p.z !== ${first.z})})`, '排查后未切到另一刷点');
+        await ready(`api.getState().then(s => {const p = s.localRoute.points[1]; return p.label.includes('搜钥匙') && atXraySpawn(p,5) &&
+          (p.x !== ${first.x} || p.z !== ${first.z})})`, '排查后未切到沿途的第 5 处刷点');
+        console.log('PASS 偏远和过门后的钥匙不插入路线，沿途第 4、5 处可连续排查');
         await ev("el('#route-complete').click()");
+        await ready(`api.getState().then(s=>__quest.carried.size===1 && s.localRoute?.points.some(p=>p.label.includes('去开门')))`,
+          '确认找到钥匙后，实际路线缺少门锁站');
+        await ev("setRouteEnd('none')");
         await ready(`api.getState().then(s => {
           const p = s.localRoute.points[1];
           return __quest.carried.size === 1 && p.label.includes('去开门') && __view.markersOfGroup('lock',true)
@@ -398,6 +455,7 @@ async function run() {
         await ready("!!stage3()?.querySelector('.quest-ignore-btn')", '未接任务缺少不想做入口');
         await ev("stage3().querySelector('.quest-ignore-btn').click()");
         await ready(`api.getConfig().then(c=>c.quests.byMode.pve.ignored.includes('${stageId}') && !c.quests.byMode.pve.done.includes('${stageId}'))`, '三转任务未按 ID 保存不想做');
+        await verifyRestaurant(ev, ready, profile.shots, tasks.find(t=>t.name==='好吃到上瘾').id);
         await ev(`window.outsidePanels=[el('#quest-panel').inert,el('#legend-panel').inert];
           api.setConfig({raidImmersive:true,carryPosition:'sidebar',carryRaidPosition:'top'})`);
         await ready("el('#quest-panel').inert && el('#legend-panel').inert && !!el('#map-root > #quest-carry')", '未进入局内布局');

@@ -22,31 +22,50 @@ function quantile(samples, fraction) {
 // 各项是有上限的模型权重，不把 SPT 权重或报价偏差解释为正式服的实际带出率。
 function structuralValue(model, row, index, floor, center) {
   if (!model.calibration || !model.comparable) return null;
-  const fixed = r => r?.reference || r?.sell;
+  const loot = row.key?.loot;
+  if (loot?.kind === 'sample') {
+    return { amount:Math.max(floor || 1,loot.total),anchor:loot.total,loot,
+      factor:1,residual:0,demand:0,supply:0,craft:0,trade:0,produced:0 };
+  }
   const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+  const openingTasks = row.key?.tasks.filter(t=>!t.alternative).length || 0;
   const sales = row.item.p[model.mode].buy?.filter(o => valid(o.p) && (!o.currency || o.currency === 'RUB')) || [];
   const quote = sales.length ? Math.min(...sales.map(o => o.p)) : null;
   const uses = index.outgoing.get(row.id) || [], sources = index.incoming.get(row.id) || [];
-  if (!row.spawn && !row.direct && !row.facilities && !row.operating && !quote && !uses.length && !sources.length) return null;
+  if (!loot && !row.spawn && !(openingTasks && center) && !row.direct && !row.indirect && !row.facilities && !row.operating && !quote && !uses.length && !sources.length) return null;
+  // 回收价是卖出收入。用它代替买入成本会把 Kite 的 HP 子弹从每发 66 ₽ 低估到 22 ₽。
+  const purchase = id => {
+    const fixed = index.upper.get(id);
+    const price = Math.min(model.rows.get(id)?.reference || Infinity,
+      fixed && !fixed.ids.has(row.id) ? Math.ceil(fixed.price) : Infinity);
+    return valid(price) ? price : null;
+  };
   const costs = edge => {
     let cost = 0;
     for (const [id,count] of edge.materials) {
-      const price = fixed(model.rows.get(id));
+      const price = purchase(id);
       if (!valid(price)) return null;
       cost += price * count;
     }
     return cost;
   };
   const profitable = edge => {
-    const cost = costs(edge), price = fixed(model.rows.get(edge.group.output));
+    const out = model.rows.get(edge.group.output);
+    const cost = costs(edge), price = out?.reference || out?.sell;
     return cost && price && price * edge.group.units > cost;
   };
-  const useful = uses.filter(e=>profitable(e) || model.rows.get(e.group.output)?.operating);
+  const consumable = edge => {
+    const out = model.rows.get(edge.group.output);
+    if (!out?.item.types?.includes('ammo') || edge.group.kind !== 'craft') return false;
+    const cash = purchase(out.id), cost = costs(edge);
+    return cash && cost ? cash * edge.group.units >= cost : blockedOnFlea(out.item) && !out.buy;
+  };
+  const useful = uses.filter(e=>profitable(e) || model.rows.get(e.group.output)?.operating || consumable(e));
   const outputs = sources.filter(profitable);
   const craft = useful.filter(e=>e.group.kind==='craft').length;
   const trade = useful.length - craft;
-  const demand = .14*Math.log1p(row.direct + row.facilities) + .08*Math.log1p(row.indirect + row.optionalUses) +
-    .17*Math.log1p(craft + trade) + .05*Math.log1p(uses.length - useful.length) + (row.operating ? .20 : 0);
+  const demand = .14*Math.log1p(row.direct + row.facilities + openingTasks) + .08*Math.log1p(row.indirect) +
+    .17*Math.log1p(craft + trade) + (row.operating ? .20 : 0);
   const supply = .25*(row.supplyRank || 0) + .14*Math.log1p(outputs.length) +
     .05*Math.log1p(sources.length - outputs.length) + (quote ? .16 : 0);
   const base = row.item.p[model.mode].base;
@@ -72,12 +91,17 @@ function structuralValue(model, row, index, floor, center) {
   const factor = Math.exp(clamp(demand - supply,-.7,.7) * residual);
   let value = anchor * factor + (collectible?.extra || 0);
   const alternative = Math.min(quote || Infinity,...sources.map(e=>costs(e)/e.group.units || Infinity));
-  if (value > alternative) value *= Math.pow(alternative/value, center ? .2 : .5);
+  // 工作台有排队成本，限时生产一批的材料价无法给随买随用的现货封顶。
+  const timed = sources.some(e=>e.group.kind==='craft' && costs(e)/e.group.units===alternative &&
+    e.group.offers.get(e.signature)?.every(o=>o.duration>0));
+  if (value > alternative) value *= Math.pow(alternative/value, timed ? .06 : center ? .2 : .5);
+  // 多次用途的钥匙按同类锚点和开箱潜力折中。40 次全部带出只是收益试算，不能直接当成钥匙市价。
+  if (loot) value *= Math.pow(clamp(loot.total/value,.25,4),.2);
   const amount = Math.max(floor || 1,Math.round(value));
   if (!valid(amount)) return null;
   return {amount, anchor, factor, residual, demand, supply, craft, trade, produced:outputs.length,
     loose:row.spawn?.loose, container:row.spawn?.container, rank:row.supplyRank, quote, collectible,
-    alternative:Number.isFinite(alternative) ? Math.round(alternative) : null};
+    timed,loot,alternative:Number.isFinite(alternative) ? Math.round(alternative) : null};
 }
 
 function stableEstimator(model) {
@@ -116,7 +140,7 @@ function stableEstimator(model) {
       const samples = previous(other);
       const price = other === row ? row.q?.last : samples.length >= (model.calibration ? 3 : 1) ? quantile(samples,.5) : reference(other);
       // 一次性抗生素还有其他专门用途，列入对照，但不把其溢价套给多次装。
-      const comparable = other.id !== row.id && info.uses > 1 && valid(price);
+      const comparable = other.id !== row.id && own.uses > 1 && info.uses > 1 && valid(price);
       const equivalent = comparable ? Math.round(price * own.uses * own.seconds / (info.uses * info.seconds)) : null;
       list.push({id:other.id,name:model.short(other.id),...info,price:price || null,equivalent,own:other===row});
     }
@@ -210,14 +234,30 @@ function stableEstimator(model) {
     }
     const opening = baseline?.history?.[mode]?.[row.id];
     // 季初样本提供独立的时间对照。换基准价、整张订单变动或超出同类价格带时不沿用原溢价。
-    if (peers && independent && !peers.linked && valid(opening?.[1]) && opening[2] === p.base &&
+    if (model.calibration && !center && !peers?.linked && valid(opening?.[1]) && opening[2] === p.base &&
         opening[0] <= Date.parse(baseline.early?.economyAt) && opening[0] < Date.parse(baseline.s2?.economyAt)) {
-      const early = Math.min(peers.peerHigh*2,Math.max(peers.peerLow/2,opening[1]));
-      independent = Math.round(Math.sqrt(early * independent));
-      add('季初独立扫描',opening[1]);
+      // 小类有时只剩涨价百倍的同类单品。若本品上季和季初相互印证，优先用这两次独立观测。
+      const pair = valid(row.old) && Math.max(row.old,opening[1]) <= Math.min(row.old,opening[1])*2.5;
+      if (pair && (!independent || independent > Math.max(row.old,opening[1])*4 ||
+          independent < Math.min(row.old,opening[1])/4)) {
+        independent = Math.round(Math.sqrt(row.old * opening[1]));
+        samples.length = 0;
+        samples.push(row.old,opening[1]);
+        add('上季与季初对照',independent);
+      } else if (peers && independent) {
+        const early = Math.min(peers.peerHigh*2,Math.max(peers.peerLow/2,opening[1]));
+        independent = Math.round(Math.sqrt(early * independent));
+        add('季初独立扫描',opening[1]);
+      }
     }
     const structure = !doses.length && structuralValue(model,row,index,floor,independent);
     if (structure) {
+      if (structure.loot?.kind === 'sample') {
+        anchors.length = 0;
+        add('开门搜刮参考',structure.loot.total);
+        return {low:floor || 1,mid:structure.amount,high:structure.amount,anchors,medical,scans:scans.length,
+          structure:{...structure,weight:0,adjustment:1},basis:structure.loot.note};
+      }
       const ritual = ritualSubstitute(row);
       if (valid(ritual) && row.item.types?.includes('barter') && !row.direct && !row.indirect && !row.facilities && !row.operating) {
         // 仪式圈可替代材料提供同用途的静态对照，保留其他盈利配方和收藏品的独立溢价。
@@ -251,7 +291,7 @@ function stableEstimator(model) {
         samples.push(replacement);
         add('仪式圈替代成本',replacement);
       }
-      if (peers.linked && row.growth < 0 && valid(purchase)) independent = Math.min(independent,purchase);
+      if (peers?.linked && row.growth < 0 && valid(purchase)) independent = Math.min(independent,purchase);
     }
     // 有本品实测时，优先估计玩家实际看到的价格中心。市场已持续偏离同类时，
     // 只允许结构估计在本品中间一半之内修正。即使一笔高价翻百倍也不能拉高中心。

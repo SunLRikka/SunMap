@@ -80,15 +80,17 @@ test('带√只在同任务同物品的确定配对内传递，不跨阵营或�
   assert.deepEqual(lookup('BEAR'), [['a', 'fir', 3]]);
   assert.deepEqual(lookup('USEC'), [['b', 'plain', 3], ['c', 'plain', 3]]);
 });
-test('未解锁有需求，无√且普通保护关闭仍自留', () => {
+test('F3 的未解锁提示不覆盖局内估值的保护开关，任务缺口按玩家选择处理', () => {
   const item = { id:'a', name:'a', minFlea:25, p:{ regular:{ last:1 } } };
   const flea = fleaAccess(item, 24, true);
   assert.equal(flea.protect, true);
   assert.equal(fleaAccess(item,25,true).protect,false);
   assert.equal(fleaAccess(item,1,false).protect,false);
-  const result = valueBackpackRows({ occurrences: [{ item, box: { cols:1, rows:1 }, count:1, fir:'absent' }],
-    protectNonFirNeeds:false, getNeeds: () => ({ flea, rows:[{kind:'task'}] }) });
-  assert.equal(result.rows[0].advice,'keep');
+  const row = protectNonFirNeeds => valueBackpackRows({ occurrences: [{ item, box: { cols:1, rows:1 }, count:1, fir:'absent' }],
+    protectNonFirNeeds, getNeeds: () => ({ flea, rows:[{kind:'task', count:1, fir:false}],
+      inventory:{remaining:1,firRemaining:0} }) }).rows[0];
+  assert.equal(row(false).advice,'low');
+  assert.deepEqual(row(true).reasons,['任务缺口']);
 });
 
 test('PvE 已二转只为三转囤货，F3、估值和批量需求隔离同名阶段及存档变更', () => {

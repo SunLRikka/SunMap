@@ -29,7 +29,8 @@ export function loadBossDetails() {
 export function findBossDetails(snapshotData, key, wikiId, mapKey) {
   const entries = snapshotData?.entries || {};
   if (wikiId && Object.hasOwn(entries, wikiId)) return { wikiId, ...entries[wikiId] };
-  const name = key === 'black-div' && mapKey === 'terminal' ? '黑色军团[码头]' : wikiNames[key] || key;
+  const variant = mapKey === 'terminal' ? '黑色军团[码头]' : mapKey === 'icebreaker' ? '黑色军团[破冰船]' : null;
+  const name = (key === 'black-div' && variant) || wikiNames[key] || key;
   const match = Object.entries(entries).find(([, page]) => normalized(page.name) === normalized(name));
   return match ? { wikiId: match[0], ...match[1] } : null;
 }

@@ -39,9 +39,9 @@ test('本地实际 PaddleOCR 合成截图输出回归：仓库物品中文名、
 
 // Build a small synthetic inventory inside a full-size game image. Actual
 // geometry detection is exercised, including a rotated multi-cell item.
-function gridImage() {
+function gridImage(cols = 4, rows = 2) {
   const width = 2560, height = 1440, pixels = Buffer.alloc(width * height * 4);
-  const x = 691, y = 145, cell = 84, cols = 4, rows = 2;
+  const x = 691, y = 145, cell = 84;
   const set = (xx, yy, [r, g, b]) => {
     const at = (yy * width + xx) * 4;
     pixels[at] = b; pixels[at + 1] = g; pixels[at + 2] = r; pixels[at + 3] = 255;
@@ -54,7 +54,7 @@ function gridImage() {
   for (const xx of [left, right]) vertical(top, bottom, xx, gold);
   for (let r = 0; r <= rows; r++) {
     for (let c = 0; c < cols; c++) {
-      if (r === 1 && c === 2) continue; // the rotated 1×2 power cord
+      if (cols === 4 && r === 1 && c === 2) continue; // the rotated 1×2 power cord
       horizontal(x + c * cell, x + (c + 1) * cell - 1, y + r * cell, blue);
     }
   }
@@ -169,6 +169,64 @@ test('容器第一排空格边线与物品边线交替时保留整行，仍须�
   assert.deepEqual(detectStashRegions(im), expected);
   im.pixels.fill(0, 0, (im.y - 1) * im.width * 4);
   assert.deepEqual(detectStashRegions(im), []);
+});
+
+// 依次打开多个 14×14 箱子，后方箱子失焦变灰，只有前景保留金边。
+function stackedCase(left, top) {
+  const width = 2560, height = 1440, pixels = Buffer.alloc(width * height * 4);
+  const gold = [97, 201, 231, 255], gray = [96, 93, 88, 255], blue = [84, 81, 73, 255];
+  const right = left + 1189, bottom = top + 1220, x = left + 6, y = top + 36;
+  function line(l, t, r, b, color) {
+    for (let yy = t; yy <= b && yy < height; yy++) {
+      for (let xx = l; xx <= r; xx++) pixels.set(color, (yy * width + xx) * 4);
+    }
+  }
+  line(685, 110, 1874, 110, gray);
+  line(685, 110, 685, 1329, gray);
+  for (const yy of [top, bottom]) line(left, yy, right, yy, gold);
+  for (const xx of [left, right]) line(xx, top, xx, bottom, gold);
+  for (const yy of [y - 1, bottom - 7]) line(x - 1, yy, right - 5, yy, gray);
+  for (const xx of [x - 1, right - 5]) line(xx, y, xx, bottom - 7, gray);
+  // 仅第一格有完整物品边线，空格不应干扰内框定位。
+  for (const yy of [y, y + 84]) line(x, yy, x + 84, yy, blue);
+  line(x + 84, y, x + 84, y + 84, blue);
+  const shade = [21, 43, 50, 255];
+  line(right, 1305, right, Math.min(bottom, 1389), shade);
+  if (bottom <= 1389) {
+    line(1893, bottom, right, bottom, shade);
+    line(1893, bottom - 7, right - 5, bottom - 7, [21, 20, 19, 255]);
+  }
+  return { width, height, pixels, x, y, line, right, bottom };
+}
+
+test('叠放箱子遇到截图通知、贴底或金边恰好出屏时，自动分类只认最前面的完整网格', async () => {
+  const { classifyImage } = require('../src/shot-classifier');
+  for (const [left, top] of [[738, 163], [791, 216], [844, 220]]) {
+    const image = stackedCase(left, top);
+    const regions = detectStashRegions(image);
+    assert.deepEqual(regions.map(r => [r.kind, r.x, r.y, r.cols, r.rows]),
+      [['container', image.x, image.y, 14, 14]]);
+    assert.deepEqual(detectStashRegions({ ...image, roiMode: 'container' }), regions);
+    assert.deepEqual(detectStashRegions({ ...image, roiMode: 'stash' }), []);
+    assert.equal(await classifyImage(image, async () => ''), 'stash');
+    const slots = detectStashSlots(image, regions[0]);
+    assert.deepEqual(slots.map(s => [s.x, s.y, s.cols, s.rows]), [[image.x, image.y, 1, 1]]);
+  }
+});
+
+test('仅有后景灰框、角落被不明遮挡或缺少完整网格底边时不推断容器', () => {
+  const black = [0, 0, 0, 255];
+  const covered = stackedCase(738, 163);
+  covered.line(covered.right, covered.bottom, covered.right, covered.bottom, black);
+  assert.deepEqual(detectStashRegions(covered), []);
+  for (const [left, top] of [[738, 163], [844, 220]]) {
+    const image = stackedCase(left, top);
+    image.line(left, image.bottom - 7, image.right, image.bottom - 7, black);
+    assert.deepEqual(detectStashRegions(image), []);
+  }
+  const background = stackedCase(791, 216);
+  background.line(791, 216, background.right, 216, [96, 93, 88, 255]);
+  assert.deepEqual(detectStashRegions(background), []);
 });
 
 test('纯 ROI / 占格：只读容器标签，识别重复格与旋转物品，拒绝尺寸冲突和非仓库截图', async () => {
@@ -681,6 +739,45 @@ function drawFirBadge(image, slot, color, lineOffset = 0) {
   }
 }
 
+test('狗牌包用图标识别阵营与同名黑色军团牌，不录昵称或等级，重复视图只算一次', async () => {
+  const image = gridImage(10, 10);
+  const { byText, byId } = buildEconIndex(require('../data/economy-dump.json'));
+  const icons = ['59f32bb586f774757e1e8442', '59f32c3b86f77472a31742f0', '6a461c41ec88c6b9a509fb17'];
+  const slots = detectStashSlots(image, detectStashRegions(image)[0]);
+  for (const [index, id] of icons.entries()) {
+    const slot = slots[index], icon = loadStashItemIcon(byId.get(id));
+    for (let y = 2; y < slot.h - 2; y++) for (let x = 2; x < slot.w - 2; x++) {
+      const source = 4 * (Math.floor(y * icon.height / slot.h) * icon.width + Math.floor(x * icon.width / slot.w));
+      icon.pixels.copy(image.pixels, 4 * ((y + slot.y) * image.width + slot.x + x), source, source + 4);
+    }
+    if (index !== 1) drawFirBadge(image, slot, [190, 190, 190]);
+  }
+  const run = title => recognizeStashImage({ ...image, byText, taskItems: {}, ocrBox: async box => {
+    if (box.y < image.y) return [{ text: title, confidence: .99 }];
+    return mockOCR(image, box, { '0,0': '测试昵称', '1,0': '测试等级×40', '2,0': '黑色军团' });
+  } });
+  const good = await run('狗牌');
+  assert.deepEqual(good.matched.map(r => [r.itemId, r.count, r.foundInRaidCount]), icons.map((id,i) => [id, 1, Number(i !== 1)]));
+  assert.doesNotMatch(JSON.stringify(good), /测试昵称|测试等级/);
+  assert.equal(mergeStashResults([good, good]).matched.reduce((n,r) => n+r.count, 0), 3);
+  assert.deepEqual((await run('医疗箱')).matched, []);
+});
+
+test('狗牌图案相同不猜阵营，缺图或空格不算库存，仓库中的同名道具不认作狗牌箱', async () => {
+  const { dogtagCase, matchDogtag } = require('../src/stash-shot-dogtags');
+  const { itemsForLabel } = require('../src/stash-shot');
+  const { byText } = buildEconIndex(require('../data/economy-dump.json'));
+  const region = { kind: 'container', rows: 5, cols: 5, containerIds: ['6937ecc3dbdccab44605fcf0'] };
+  const get = label => itemsForLabel(byText, label);
+  assert.equal(await dogtagCase({ ...region, kind: 'stash' }, get), undefined);
+  const set = await dogtagCase(region, get);
+  const image = loadStashItemIcon(set.pmc[0]);
+  const slot = { cols: 1, rows: 1, x: 0, y: 0, w: image.width, h: image.height };
+  assert.equal((await matchDogtag(image, slot, '', set, () => image)).id, 'customdogtags12345678910');
+  assert.equal(await matchDogtag(image, slot, '', set, () => null), null);
+  assert.equal(await matchDogtag({ ...image, pixels: Buffer.alloc(image.pixels.length) }, slot, '', set), null);
+});
+
 test('白色和金色 FIR 逐物品检测，旋转多格只计一次，汇总总数与带√数量', async () => {
   const image = gridImage();
   const region = detectStashRegions(image)[0];
@@ -966,7 +1063,7 @@ test('仓库物品图案的错位蓝灰像素不切断两格物品，相邻真�
   assert.equal(slots.filter(s => s.x === x + cell).length, 2);
 });
 
-test('本地图标索引覆盖有素材的重名候选与竖放单字物品', () => {
+test('本地图标索引覆盖有素材的重名候选、竖放单字物品与商人上交物资', () => {
   const { byText } = buildEconIndex(require('../data/economy-dump.json'));
   const assets = new Set(fs.readdirSync(path.join(repo, 'data', 'item-icons')));
   const expected = new Set();
@@ -978,6 +1075,10 @@ test('本地图标索引覆盖有素材的重名候选与竖放单字物品', ()
     }
   }
   for (const item of require('../src/stash-shot-icons').backpackIconItems(byText)) expected.add(item.id);
+  const { isHandoverItem } = require('../src/handover');
+  for (const { id, grid, icon } of require('../data/economy-dump.json').items.filter(isHandoverItem)) {
+    if ([grid, icon, `${id}_grid.webp`, `${id}_icon.webp`, `${id}-grid.webp`, `${id}-icon.webp`].some(name => assets.has(name))) expected.add(id);
+  }
   const index = require('../src/stash-shot-icon-index.json');
   assert.deepEqual(new Set(Object.keys(index)), expected, '更新物品快照后请运行 node tools/stash-shot-regression.js --write-icon-index');
   for (const id of expected) for (const shape of ['grid', 'icon']) {

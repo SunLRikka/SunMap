@@ -65,7 +65,7 @@ function offerCard(offer, actions, button) {
     card.append(summary);
   } else card.append(head);
   for (const task of offer.tasks || []) {
-    const open = button((task.done ? '已完成' : '需完成') + '「' + task.name + '」', '查看解锁任务 · ' + task.name, () => actions.task(task.id));
+    const open = button((task.done ? '已完成' : task.onStart ? (task.accepted ? '已接取' : '需接取') : '需完成') + '「' + task.name + '」', '查看解锁任务 · ' + task.name, () => actions.task(task.id));
     open.className = 'supply-task';
     card.append(open);
   }

@@ -1,4 +1,6 @@
-import { priceReasonHtml } from './price-reason.js';
+import { priceReasonHtml, marketRecipeCard, recipeCard } from './price-reason.js';
+import { wikiButtonsHtml } from './wiki-links.js';
+import { ledgerStandingHtml } from './flea-standing.js';
 import { ITEM_SEARCH_KEYS, queryTokens, matchFields } from './item-search.js';
 import { currencies, ledgerSales, demandForItem, estimateMarket, timeSlot, craftBudget, seasonComparison } from './market-insights.js';
 
@@ -8,9 +10,23 @@ const slotName = i => [i, i + 1].map(n => String(n * 4).padStart(2, '0')).join('
 const option = (value, selected, label) => '<option value="' + value + '"' + (value === selected ? ' selected' : '') + '>' + label + '</option>';
 
 // 复用同一台机器的成交快照。切页、切模式及关闭开关时让未完成请求失效。
-export function createLedger(load, priceInsight = globalThis.api?.priceInsight) {
+export function createLedger(load, priceInsight = globalThis.api?.priceInsight, progress = globalThis.api?.getProgressContext) {
   let active, pending, selected, filterMode, slot, currency, page = 0, soonOnly = false, loadedAt = 0;
   let reasonSeq = 0;
+  let standingRequest;
+  async function refreshStanding(host, mode, reload = true) {
+    const root = host.firstElementChild;
+    const target = root?.querySelector?.('[data-standing]');
+    if (!target || !progress || root.dataset.mode !== mode) return;
+    if (reload || standingRequest?.mode !== mode) {
+      standingRequest = {mode, value:progress(mode).then(result => result?.playerStatus).catch(() => null)};
+    }
+    const request = standingRequest;
+    const status = await request.value;
+    if (host.firstElementChild !== root || request !== standingRequest) return;
+    const html = ledgerStandingHtml(status);
+    if (target.innerHTML !== html) target.innerHTML = html;
+  }
   function request(mode, refresh = false) {
     loadedAt = Date.now();
     pending = load({ mode, section: 'sales', refresh }).catch(() => null);
@@ -18,6 +34,7 @@ export function createLedger(load, priceInsight = globalThis.api?.priceInsight) 
   }
   function reset(itemId) {
     reasonSeq++;
+    standingRequest = null;
     pending = null;
     selected = itemId;
     filterMode = undefined;
@@ -45,11 +62,12 @@ export function createLedger(load, priceInsight = globalThis.api?.priceInsight) 
   function draw(host, context) {
     const {mode, modeLabel, notes, enabled, economy, query, itemById, escapeHtml, fmtTime, refresh} = context;
     const { filters = {}, saveFilters } = context;
-    if (filterMode !== mode) {
-      filterMode = mode;
+    const scopeKey = mode + (context.searchAll ? ':all' : '');
+    if (filterMode !== scopeKey) {
+      filterMode = scopeKey;
       currency = filters.ledgerCurrency;
       slot = filters.ledgerSlot;
-      soonOnly = filters.ledgerSoonOnly ?? false;
+      soonOnly = !context.searchAll && (filters.ledgerSoonOnly ?? false);
     }
     const now = Date.now();
     const sales = enabled ? ledgerSales(notes, mode, now) : [];
@@ -92,7 +110,7 @@ export function createLedger(load, priceInsight = globalThis.api?.priceInsight) 
         '<td>' + price(s.unit, s.currency) + '<small>× ' + s.qty + '</small></td><td>' + price(s.amount, s.currency) +
         '</td><td class="ledger-' + s.status + '">' + due + '</td></tr>';
     }).join('');
-    const ledger = '<section class="ledger-sales">' + heading +
+    const ledger = '<section class="ledger-sales">' + heading + '<div data-standing></div>' +
       '<p>' + (visible.length ? scope + ' · ' + visible.length + ' 笔 · ' + total : '') + '</p>' +
       (enabled && notes?.partial ? '<p class="ledger-soon">部分日志未能读取，成交记录可能不全。</p>' : '') +
       '<div class="ledger-row"><span class="muted">未扣手续费，收款状态请在游戏内确认。</span>' +
@@ -110,8 +128,9 @@ export function createLedger(load, priceInsight = globalThis.api?.priceInsight) 
       '<select aria-label="当地成交时段" data-ledger="slot">' + Array.from({length: 6}, (_, i) => option(i, currentSlot, slotName(i))).join('') + '</select></div>';
     const body = item ? controls + insightHtml(item, sales, context, now, currentSlot, unit)
       : '<p class="ledger-empty">没有匹配物品，请调整顶部搜索词。</p>';
-    host.innerHTML = '<div class="ledger" data-mode="' + mode + '">' + ledger + '<section class="ledger-insight">' + body + '</section></div>';
+    host.innerHTML = '<div class="ledger" data-mode="' + mode + '">' + ledger + '<section class="ledger-insight"><div class="ledger-nav"><button data-ledger="fold">全部折叠</button><button data-ledger="top">回到顶部</button></div>' + body + '</section></div>';
     const root = host.firstElementChild;
+    void refreshStanding(host, mode, false);
     void refreshReason(host, context);
     // 单栏时行情在成交表下方。换币种、时段或物品后保留两层滚动位置，翻页和筛选才回到表首。
     function repaint(el) {
@@ -147,6 +166,14 @@ export function createLedger(load, priceInsight = globalThis.api?.priceInsight) 
         return;
       }
       switch (el.dataset.ledger) {
+        case 'fold':
+        case 'top':
+          if (el.dataset.ledger === 'fold') for (const part of root.querySelectorAll('details[open]')) part.open = false;
+          root.scrollTop = 0;
+          return;
+        case 'standing':
+          void globalThis.api?.openCollectionShot('traders', mode);
+          return;
         case 'refresh':
           request(mode, true);
           refresh();
@@ -162,7 +189,7 @@ export function createLedger(load, priceInsight = globalThis.api?.priceInsight) 
       draw(host, context);
     };
   }
-  return { read, reset, draw, refreshReason };
+  return { read, reset, draw, refreshReason, refreshStanding };
 }
 
 function trend(points, unit, label, fmtTime) {
@@ -221,7 +248,42 @@ function insightHtml(item, sales, context, now, slot, unit) {
     ' 赛季按游戏版本推断，1.3 对应 S1，1.4 对应 S2。未知赛季只记账。</p>' + comparisonHtml(item, context, blocked, unit) + demandHtml(item.id, context);
 }
 
-function comparisonHtml(item, { mode, economy, baseline, escapeHtml }, blocked, currency) {
+// 历史快照只记录消耗材料，不把现在的工具、价格或解锁条件拼回旧配方。
+export function seasonRecipeCards(id, row, {mode, economy, baseline, market, priceContext, hideoutName, traderName, escapeHtml:esc}) {
+  const kind = row.slot === 1 ? 'trade' : 'craft';
+  const roles = ['制作消耗', '商人交换', '可复用工具'];
+  const products = (economy?.items || []).filter(p=>p.name === row.product);
+  const product = products.length === 1 && products[0].id;
+  const old = product && row.slot !== 2 ? (baseline?.inputs?.[mode] || []).filter(([type,,,out,,materials])=>
+    type === kind && out === product && materials.some(([mat,n])=>mat === id && row.before.includes(n))) : [];
+  const vendorLabel = (vendor, level) => {
+    const station = market?.hideout?.modules?.find(m=>m.id === vendor);
+    const label = kind === 'trade' ? traderName?.(vendor) : station && hideoutName?.(station);
+    return (label || roles[row.slot]) + (level ? ' ' + level + ' 级' : '');
+  };
+  const previous = old.map(([,vendor,level,itemId,units,materials])=>
+    recipeCard({historical:true,kind,vendor,itemId,units,materials,title:vendorLabel(vendor,level),status:'S1 · 当时的消耗材料'},esc,priceContext));
+  const current = product ? (market?.[kind === 'trade' ? 'barters' : 'crafts'] || []).filter(r=>
+    r.mode === mode && r.reward?.some(p=>p.item === product) &&
+    (old.some(([,v,l])=>v === (r.stationId || r.traderId) && l === r.level) ||
+      r.require?.some(n=>n.item === id && !!n.tool === (row.slot === 2)))) : [];
+  const known = (counts,season) => counts.map(n=>recipeCard({historical:true,kind, title:season + ' · 已知材料',itemId:product || '',product:row.product,
+    materials:[[id,n,row.slot === 2]],status:'未收录完整配方'},esc,priceContext));
+  const cards = [...(previous.length ? previous : known(row.before,'S1')),
+    ...known(row.after.filter(n=>!current.some(r=>r.require.some(m=>m.item === id && m.count === n && !!m.tool === (row.slot === 2)))),'S2'),
+    ...current.map(r=>'<small>当前配方</small>'+marketRecipeCard(r,esc,priceContext,product))];
+  const qty = a=>a.length ? '×' + a.map(esc).join('、') : '快照未收录此用途';
+  const links = product ? wikiButtonsHtml({type:'item', id:product, en:products[0].wiki}) : '';
+  return '<details class="ledger-recipes"><summary>'+roles[row.slot]+' · '+esc(row.product)+' · S1 '+qty(row.before)+
+    ' → S2 '+qty(row.after)+'</summary>'+links+cardList(cards)+'</details>';
+}
+
+function cardList(cards) {
+  return '<ol class="price-evidence">'+cards.map(card=>'<li>'+card+'</li>').join('')+'</ol>';
+}
+
+function comparisonHtml(item, context, blocked, currency) {
+  const { mode, economy, baseline, escapeHtml } = context;
   const heading = '<h3 data-season-baseline>S1 与 S2 · 挂单与配方快照</h3>';
   if (mode === 'pvps') return heading + '<p>赛季服交易使用欧元，快照只有卢布估值，且 S1 缺少赛季服配方。暂不跨季比较。</p>';
   const result = seasonComparison({ item, mode, baseline, economy, blocked, currency });
@@ -237,35 +299,30 @@ function comparisonHtml(item, { mode, economy, baseline, escapeHtml }, blocked, 
     const a = uses[i * 2], b = uses[i * 2 + 1];
     return a || b ? name + ' ' + a + ' → ' + b + ' 项' : '';
   }).filter(Boolean).join('，');
-  const detail = changes.map(row => {
-    const quantity = values => values.length ? '每次需 ' + values.join('、') + ' 件' : '快照未收录此用途';
-    return '<p>' + roles[row.slot] + '「' + escapeHtml(row.product) + '」 · S1 ' + quantity(row.before) +
-      '，S2 ' + quantity(row.after) + '。</p>';
-  }).join('');
-  return heading + '<p data-season-offers>' + comparison + '</p>' +
+  const detail = changes.map(row => seasonRecipeCards(item.id, row, context)).join('');
+  return heading + wikiButtonsHtml({type:'item',id:item.id,en:item.wiki}) + '<p data-season-offers>' + comparison + '</p>' +
     (counts ? '<p data-season-uses>配方用途 · ' + counts + '</p>' + detail : '') +
     '<p class="muted">' + escapeHtml(baseline.source) + ' · UTC 快照日期。挂单 ' + date(baseline.s1.economyAt) +
     ' / ' + (economy.fetchedAt ? date(economy.fetchedAt) : '未知') + '，不代表成交。配方 ' +
     date(baseline.s1.marketAt) + ' / ' + date(baseline.s2.marketAt) + '。收录差异不能证明配方已新增或移除。</p>';
 }
 
-function demandHtml(id, {market, requirements, mode, itemById, hideoutName, traderName, escapeHtml, blockedOnFlea, fleaQuote}) {
+function demandHtml(id, {market, requirements, mode, itemById, hideoutName, priceContext, escapeHtml, blockedOnFlea, fleaQuote}) {
   const d = demandForItem(id, mode, market, requirements, itemById(id));
   const upgrade = r => hideoutName(r.station) + ' Lv.' + r.level + ' ×' + r.count;
   const task = r => r.name + (r.placement ? '（放置）' : '') + ' ×' + r.count;
   const product = r => itemById(r.output)?.name || '未收录产物';
-  const station = r => market?.hideout?.modules?.find(m => m.id === r.station);
+  const recipes = [['制作消耗',d.crafts],['商人交换',d.barters],['可复用工具',d.reusable]]
+    .filter(([,rows])=>rows.length).map(([name,rows])=>'<details class="ledger-recipes"><summary>'+name+' · '+rows.length+
+      ' 项</summary>'+cardList(rows.map(r=>marketRecipeCard(r.recipe,escapeHtml,priceContext,r.output)))+'</details>').join('');
   const groups = [
     ['设施运行 · SPT 参考', d.operating ? [d.operating] : []],
     ['可选献祭', d.ritual ? [d.ritual + '，也可用其他材料组合'] : []],
     ['藏身处升级', d.upgrades.filter(r => !r.fir).map(upgrade)],
     ['升级须战局中找到', d.upgrades.filter(r => r.fir).map(upgrade)],
-    ['制作消耗', d.crafts.map(r => (station(r) ? hideoutName(station(r)) : '制作') + ' · ' + product(r) + ' ×' + r.count)],
-    ['商人交换', d.barters.map(r => traderName(r.trader) + ' · ' + product(r) + ' ×' + r.count)],
     ['任务交付 · 不限来源', d.direct.filter(r => !r.placement).map(task)],
     ['任务放置 · 不限来源', d.direct.filter(r => r.placement).map(task)],
     ['必须战局中找到', d.found.map(task)],
-    ['可复用工具', d.reusable.map(product)],
   ];
   const facts = groups.filter(([, rows]) => rows.length).map(([name, rows]) =>
     '<details><summary>' + name + ' · ' + rows.length + ' 项</summary><ul>' +
@@ -285,7 +342,7 @@ function demandHtml(id, {market, requirements, mode, itemById, hideoutName, trad
   const added = d.comparison ? d.barters.filter(r => r.output && !normal.has(r.output)) : [];
   const difference = added.length ? '<p>赛季服快照收录了换取' +
     escapeHtml([...new Set(added.map(product))].slice(0, 3).join('、')) + '的配方，常规服快照未收录这些交换用途。</p>' : '';
-  return '<h3>需求从哪里来</h3>' + example + difference + (facts || '<p>未收录该物品的相关用途。</p>') +
+  return '<h3>需求从哪里来</h3>' + example + difference + (recipes + facts || '<p>未收录该物品的相关用途。</p>') +
     '<p class="muted">' + extra + (!d.hasRecipes ? '缺少本模式配方。' : '') +
     (!d.hasTasks ? '缺少本模式任务需求。' : '') + (!d.hasHideout ? '缺少设施数据。' : '') +
     '数量为每项所需的原料数。任务限战局获取、可复用工具与消耗分列。当前用途只能解释潜在需求，无法证明跨季涨跌原因。</p>';

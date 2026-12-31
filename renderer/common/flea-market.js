@@ -66,24 +66,39 @@
     }
     return quote;
   }
-  // 管理技能只放大已生效的三级情报中心减免，额外减免以比例传给手续费计算。
+  // 三级情报中心减免 30%，管理技能每级放大设施效果 1%。精英等级没有第 51 次加成。
+  const FLEA_MAX_DISCOUNT = 45;
   function fleaDiscount(intelligence, management) {
-    const level = intelligence >= 3 ? 3 : 0;
-    const extra = level && Number.isInteger(management) && management > 0 && management <= 51 ? .3 * management / 100 : 0;
+    const level = intelligence === 3 ? 3 : 0;
+    const extra = level && Number.isInteger(management) && management > 0 && management <= 51
+      ? 3 * Math.min(50, management) / 1000 : 0;
     return { level, extra };
   }
 
+  function feeSourcesHtml(intelligence, management) {
+    const { level, extra } = fleaDiscount(intelligence, management);
+    const center = Number.isInteger(intelligence) && intelligence >= 1 && intelligence <= 3 ? intelligence + ' 级' : '未录入或未建造';
+    const skill = Number.isInteger(management) && management >= 0 && management <= 51 ? management + ' 级' : '未录入';
+    return '<div class="fee-sources">' +
+      '<div><img alt="" src="app://data/hideout-icons/5d484fdf654e7600691aadf8.webp">情报中心 ' + center +
+      '<b>' + (level ? '减免 30%' : '未减免') + '</b></div>' +
+      '<div><img alt="" src="app://data/profile-icons/HideoutManagement.webp">藏身处管理 ' + skill +
+      '<b>' + (extra ? '减免 ' + +(extra * 100).toFixed(1) + '%' : '未减免') + '</b></div>' +
+      '<small>情报中心达到 3 级后，藏身处管理每级再减 0.3 个百分点，合计最高 ' + FLEA_MAX_DISCOUNT + '%。</small></div>';
+  }
+
   // 2026-12-30 中文 Wiki 物品页计算器。两项费率均为 5%，合计折扣后取整。
-  // 手动试算允许覆盖管理技能带来的额外减免。
+  // 手动试算传入包含设施和技能的总减免比例，避免叠加两次。
   function rawFee(base, quote, intelligenceLevel, extraDiscount) {
     const ratio = Math.log10(quote / base);
     const power = n => n > 0 ? n ** 1.08 : n;
-    const reduction = Math.min(.95, (intelligenceLevel >= 3 ? .3 : 0) + extraDiscount);
+    const reduction = (intelligenceLevel === 3 ? .3 : 0) + extraDiscount;
     return .05 * (base * 4 ** power(-ratio) + quote * 4 ** power(ratio)) * (1 - reduction);
   }
 
   function fleaListingFee(base, quote, count = 1, intelligenceLevel = 0, extraDiscount = 0) {
-    if (![base, quote, count].every(positive) || !Number.isFinite(extraDiscount) || extraDiscount < 0 || extraDiscount > .95) return null;
+    if (![base, quote, count].every(positive) || !Number.isFinite(extraDiscount) || extraDiscount < 0 ||
+        extraDiscount > (FLEA_MAX_DISCOUNT - (intelligenceLevel === 3 ? 30 : 0)) / 100) return null;
     const total = Math.round(count * rawFee(base, quote, intelligenceLevel, extraDiscount));
     return Number.isSafeInteger(total) ? total : null;
   }
@@ -148,6 +163,26 @@
     return [...hours.values()].sort((a,b) => a[0]-b[0]).slice(-24);
   }
 
+  // 资料库主图与简报共用同一组展示数据。随包基准只补可核验的早期挂价，不改变短期预测。
+  function chartScans(item, mode, economy, baseline) {
+    const q = item.p?.[mode];
+    const end = Date.parse(q?.scan), fetched = Date.parse(economy?.fetchedAt);
+    if (!['regular','pve'].includes(mode) || !trustedSource(economy?.source) || blockedOnFlea(item) ||
+        (q?.currency && q.currency !== 'RUB') || !(end <= fetched && fetched-end <= MAX_SCAN_AGE)) return [];
+    const rows = Array.isArray(q.scanHistory) ? [...q.scanHistory] : [];
+    const old = baseline?.history?.[mode]?.[item.id];
+    if (baseline?.schema === 1 && baseline.source === 'json.tarkov.dev' &&
+        fetched >= Date.parse(baseline.s2?.economyAt)) rows.push(old);
+    const scans = priorScans(rows,q.base,end);
+    const price = snapshotOffer(item, mode, economy.fetchedAt);
+    if (price) {
+      // 与简报的采样规则一致，同一小时保留最后一次挂价，缺基价时只显示本次。
+      if (Math.floor(scans.at(-1)?.[0]/3600000) === Math.floor(end/3600000)) scans.pop();
+      scans.push([end,price,q.base]);
+    }
+    return scans.slice(-24);
+  }
+
   // 对比的是完成同一笔自用需求的总价。其他材料与产出单位必须按同一批次计。
   // 资料库 report.routes 每项含 title、input、output、price（本品挂价）、marketPrice（产物挂价）、
   // count（本品用量）、units（产物数量）、rest（其余耗材合计）、condition（门槛）、note（用途）。
@@ -169,7 +204,7 @@
     return { materialCost, options, theoreticalBest:options[0], best:options.find(o => !o.locked) };
   }
 
-  const api = { recipeValue, blockedOnFlea, fleaBuyLevel, trustedSource, snapshotOffer, hasFleaQuote, fleaDisplayPrice, fleaQuote, fleaDiscount, fleaProfit, fleaListingFee, listingOutcome, bestFleaListing, vendorParity, priorScans };
+  const api = { recipeValue, blockedOnFlea, fleaBuyLevel, trustedSource, snapshotOffer, hasFleaQuote, fleaDisplayPrice, fleaQuote, fleaDiscount, feeSourcesHtml, FLEA_MAX_DISCOUNT, fleaProfit, fleaListingFee, listingOutcome, bestFleaListing, vendorParity, priorScans, chartScans };
   if (typeof module !== 'undefined') module.exports = api;
   else globalThis.AquaFleaMarket = api;
 })();

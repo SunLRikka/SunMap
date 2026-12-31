@@ -65,14 +65,14 @@ test('资料库钥匙详情：获取方式在最前，价格在最后', () => {
   const lib = read('renderer/library.js');
   const fn = lib.slice(lib.indexOf('function keyExtraHtml('), lib.indexOf('function fmtCoord('));
   const iGet = fn.indexOf('<h4>获取方式</h4>');
-  const iUse = fn.indexOf("'<h4>使用位置");
+  const iUse = fn.indexOf("'<h4>开锁位置");
   const iNeed = fn.indexOf("'<h4>商人需求</h4>'");
   assert.ok(iGet >= 0, '缺少「获取方式」标题');
   assert.ok(iUse > iGet, '「使用位置」应该排在「获取方式」后面');
   assert.ok(iNeed > iUse, '「商人需求」应该排在「使用位置」后面');
   // 价格（跳蚤市场 / 各商人收购价）由 showKeyDetail 接在 #key-extra 之后 —— 天然是最后一节
   const detail = lib.slice(lib.indexOf('function showKeyDetail('), lib.indexOf('function loadKeyExtra('));
-  const iExtra = detail.indexOf('<div id="key-extra">');
+  const iExtra = detail.indexOf('supplyPanel(id)');
   const iFlea = detail.indexOf("'<h4>跳蚤市场（'");
   assert.ok(iExtra > 0 && iFlea > iExtra, '价格应该排在 #key-extra 之后');
 });

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { mergePlayerStatusReview, TRADER_IDS } = require('../renderer/common/player-state');
+const { mergePlayerStatusReview, recordFleaStanding, TRADER_IDS } = require('../renderer/common/player-state');
 const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
 const preload = fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 'utf8');
 
@@ -29,7 +29,7 @@ function fixture() {
     ...require('../src/quest-profile'), ...require('../src/quest-planning'),
     needsStackQuantity: require('../src/stash-shot').needsStackQuantity, currentGameMode: () => 'pve',
     mainWin: { isDestroyed: () => false, webContents: map }, bigmapWin: null, focusMainWindow: () => true,
-    mergePlayerStatusReview, saveSettings: () => saves.push(settings.playerStatusByMode), broadcast() {},
+    mergePlayerStatusReview, recordFleaStanding, saveSettings: () => saves.push(settings.playerStatusByMode), broadcast() {},
     questInventoryStore: { read: () => inventory, adjust: request => { adjust.push(request); return request; } },
     hideoutLevelStore: { read: () => ({ byMode: hideoutLevels }) }, ensureNeedsIndex() {},
     reqDump: { modes: { pve: { a: [] } } }, recipeMode: mode => mode,
@@ -160,7 +160,13 @@ test('自定义保留仅允许仓库主框修改当前角色已有物品，保�
   f.ctx.keepStashItem(event,request);
   assert.equal(f.saves.length,1);
   assert.deepEqual([...f.settings.stashKeepByMode.pve],['a']);
+  f.ctx.keepStashItem(event,{...request,labels:[' 囤货 ', '日用','日用']});
+  assert.deepEqual([...f.settings.stashKeepLabelsByMode.pve.a],['囤货','日用']);
+  for (const labels of [1,{}, ['a,b'], ['x'.repeat(33)], [null], Array.from({length:13},(_,i)=>String(i))])
+    assert.throws(()=>f.ctx.keepStashItem(event,{...request,labels}),/标签/);
+  assert.deepEqual([...f.settings.stashKeepLabelsByMode.pve.a],['囤货','日用']);
   f.ctx.keepStashItem(event,{...request, keep:false});
+  assert.equal(f.settings.stashKeepLabelsByMode.pve.a,undefined);
   assert.deepEqual([...f.settings.stashKeepByMode.pve],[]);
   assert.deepEqual(f.settings.stashKeepByMode.regular,['b']);
   assert.equal(f.inventory.byMode.pve.a.total,3);

@@ -1,0 +1,14 @@
+.loot-sources { padding: .65rem 0; }
+.loot-source-title, .loot-source-tags, .loot-source-title label {
+  display: flex; gap: .45rem; flex-wrap: wrap; align-items: center;
+}
+.loot-source-title { gap: .75rem; margin-bottom: .4rem; }
+.loot-source-title > strong { color: var(--accent); }
+.loot-source-title label { cursor: pointer; }
+.loot-source-title input { accent-color: var(--accent); }
+.loot-sources :is(select, button) { font-size: 1em; padding: .28em .62em; }
+.loot-source-tags { margin-block: .25rem .45rem; }
+.loot-sources :is(b, small, summary) { font-weight: normal; color: var(--muted); font-size: .95em; }
+.loot-sources small { display: block; }
+.loot-sources summary { cursor: pointer; margin-bottom: .4rem; }
+.loot-source-tags button:hover, .loot-sources summary:hover { color: var(--accent); }

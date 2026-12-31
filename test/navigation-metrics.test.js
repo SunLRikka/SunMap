@@ -34,3 +34,31 @@ test('顺路与雷达短文保留队号、动作和尾部点位，未知速度�
   assert.equal(travelText(null, undefined, null, true), '');
   assert.equal(travelText(3, 120, { samples: 5, speed: 3, fast: 4, slow: 2 }, true), '3.0m/s · 约0:30–1:00');
 });
+
+test('路线首行省略当前地图，保留任务归属和开门队友，次行取任务名', async () => {
+  const { routeHeading } = await import('../renderer/common/navigation-metrics.js');
+  const taskName = '软禁';
+  for (const opener of ['跟①开门', '请队友①开门']) {
+    const label = '在塔科夫街区找到失踪小队被关押的位置 · ' + opener;
+    assert.deepEqual(routeHeading({ label, taskName }, '塔科夫街区'), {
+      title:'找到失踪小队被关押的位置 · 请队友①开门', name:taskName,
+    });
+  }
+  const long = routeHeading({ label:'〔林A〕 在塔科夫街区的白鲸餐厅找到并获取有关烹饪的秘密信息 · 点位2 · 请队友A、①开门' }, '塔科夫街区');
+  assert.match(long.title,/^〔林A〕 白鲸餐厅.*点位2 · 请队友A、①开门$/);
+  for (const label of ['在海关找到线索', '在塔科夫街区、中心区或森林消灭 Scav']) {
+    assert.equal(routeHeading({ label }, '塔科夫街区').title,label);
+  }
+  assert.deepEqual(routeHeading({ label:taskName, taskName }),{ title:taskName, name:'' });
+});
+
+test('搜钥匙与去开门次行列出完整钥匙名，首行保留需求队号和特殊取钥匙动作', async () => {
+  const { routeHeading } = await import('../renderer/common/navigation-metrics.js');
+  const name = '兽医诊所 X 光室钥匙';
+  for (const action of ['搜钥匙','去开门']) {
+    const label = action + ' · ' + name + ' · 需①②';
+    assert.deepEqual(routeHeading({ label }), { title:action + ' · 需①②', name });
+  }
+  const title = '一楼科学家尸体取钥匙';
+  assert.deepEqual(routeHeading({ label:title, keyName:name }), { title, name });
+});

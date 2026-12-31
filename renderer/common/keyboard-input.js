@@ -14,7 +14,8 @@ export function wireLocalHotkeys(win, send) {
     if (!event.isTrusted || event.repeat || event.isComposing || isEditableKeyEvent(event, win.document)) return;
     const { code, ctrlKey, altKey, shiftKey, metaKey } = event;
     setTimeout(() => {
-      if (!event.defaultPrevented && win.document.hasFocus() && !isEditableKeyEvent(event, win.document)) {
+      // Tab 本身会把焦点移入下一个输入框，是否从编辑控件发起已在按下时检查。
+      if (!event.defaultPrevented && win.document.hasFocus() && (code === 'Tab' || !isEditableKeyEvent(event, win.document))) {
         send({ code, ctrlKey, altKey, shiftKey, metaKey });
       }
     }, 0);

@@ -99,13 +99,13 @@ test('接线：资料库钥匙页用主进程算的索引（详情 / 按地图�
   // 用户要求（2026-11-11）："先显示获取方式，再显示用途，再显示商人需求，最后是价格"。
   // 价格由 showKeyDetail 接在 #key-extra 之后，所以这里只管前三块的相对顺序。
   assert.ok(/<h4>获取方式<\/h4>/.test(lib), '缺少「获取方式」标题');
-  assert.ok(/<h4>使用位置/.test(lib), '缺少「使用位置」标题');
+  assert.ok(/<h4>开锁位置/.test(lib), '缺少「使用位置」标题');
   assert.ok(/<h4>商人需求<\/h4>/.test(lib), '缺少「商人需求」标题');
   assert.ok(!/用在哪里/.test(lib), '旧标题「用在哪里」还在');
   assert.ok(!/<h4>用途/.test(lib), '旧标题「用途」还在（2026-11-15 已改成「使用位置」）');
   assert.ok(!/怎么获得 \/ 谁要它/.test(lib), '旧标题「怎么获得 / 谁要它」还在');
   const iGet = lib.indexOf('<h4>获取方式');
-  const iUse = lib.indexOf('<h4>使用位置');
+  const iUse = lib.indexOf('<h4>开锁位置');
   const iNeed = lib.indexOf('<h4>商人需求');
   assert.ok(iGet >= 0 && iGet < iUse && iUse < iNeed, '顺序必须是 获取方式 → 使用位置 → 商人需求');
   // 2026-11-15 用户："详情里面的【在地图上查看】依然存在..." —— 两处跳地图按钮已删，
@@ -148,7 +148,7 @@ test('接线：资料库钥匙页用主进程算的索引（详情 / 按地图�
   const keyFnStart = lib2.indexOf('function showKeyDetail(');
   assert.ok(keyFnStart > 0, '找不到 showKeyDetail');
   const keyFn = lib2.slice(keyFnStart, lib2.indexOf('function loadKeyExtra(', keyFnStart));
-  const iExtra = keyFn.indexOf('<div id="key-extra">');
+  const iExtra = keyFn.indexOf('supplyPanel(id)');
   const iFlea = keyFn.indexOf("'<h4>跳蚤市场（'");
   assert.ok(iExtra > 0 && iFlea > 0 && iExtra < iFlea, '「用途/获取」应该排在「跳蚤市场」上面');
 });

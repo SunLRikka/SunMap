@@ -21,8 +21,11 @@ export function safeWikiImage(value) {
     // app://data 是离线地图资源域，限制为图片路径。
     if (url.protocol === 'app:' && url.host === 'renderer' && !url.username && !url.password &&
         /^\/(?:guide|(?:mascots|guides)\/[\w-]+)\.(?:png|webp)$/i.test(url.pathname)) return url.href;
-    if (url.protocol === 'app:' && url.hostname === 'data' && !url.port && !url.username && !url.password &&
-        /\.(?:png|jpe?g|webp|gif|avif)$/i.test(url.pathname)) return url.href;
+    if (url.protocol === 'app:' && url.hostname === 'data' && !url.port && !url.username && !url.password) {
+      if (/\.(?:png|jpe?g|webp|gif|avif)$/i.test(url.pathname)) return url.href;
+      // 只给随包换装图开放 SVG 放大，不扩大到其他目录或任意 Wiki 配图。
+      if (/^\/(?:icons|trader-portraits)\/cos_[a-z]+(?:-[a-z]+)*\.svg$/.test(url.pathname)) return url.href;
+    }
   } catch {}
   return null;
 }
@@ -423,8 +426,7 @@ export function createReferenceLightbox(dialog, image, caption, closeButton, win
     if (trigger?.isConnected) trigger.focus({ preventScroll: true });
     trigger = null;
   };
-  const open = (src, text, source) => {
-    const url = safeWikiImage(src);
+  const display = (url, text, source) => {
     if (!url) return;
     endDrag();
     reset();
@@ -491,7 +493,12 @@ export function createReferenceLightbox(dialog, image, caption, closeButton, win
     if (dialog.open || consumed) event.stopImmediatePropagation();
   }, true);
   win.addEventListener('blur', () => consumedKeys.clear());
-  return { open, close };
+  // 用户截图仅从核对面板传入，不能放宽第三方攻略和 Wiki 配图的 URL 校验。
+  const open = (src, text, source) => display(safeWikiImage(src), text, source);
+  const openCapture = (src, text, source) => {
+    if (typeof src === 'string' && /^data:image\/(?:png|jpeg|webp);base64,/.test(src)) display(src, text, source);
+  };
+  return { open, openCapture, close };
 }
 
 /** 同一任务在当前地图的真实携带数及全任务数，统一使用汇总算法（含跨图目标及带入提醒）。 */

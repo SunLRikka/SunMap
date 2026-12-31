@@ -1,6 +1,6 @@
 'use strict';
 
-const { TRADER_IDS, hasKnownTaskUnlock, missingUnlocks } = require('../renderer/common/player-state');
+const { TRADER_IDS, unlockOnStart, hasKnownTaskUnlock, missingUnlocks } = require('../renderer/common/player-state');
 const { formatTraderLevel } = require('../renderer/common/trader-level');
 
 const { blockedOnFlea, fleaBuyLevel } = require('../renderer/common/flea-market');
@@ -19,7 +19,7 @@ function purchaseConditions(offer, taskName) {
   const conditions = [];
   if (positive(offer.level) && offer.level <= 4) conditions.push('信任度 ' + formatTraderLevel(offer.level));
   for (const id of new Set([offer.taskUnlock].flat())) {
-    if (typeof id === 'string' && id) conditions.push('完成「' + (taskName(id) || '待确认任务') + '」');
+    if (typeof id === 'string' && id) conditions.push((unlockOnStart(id,offer.itemId,offer.t || offer.traderId,offer.level) ? '接取「' : '完成「') + (taskName(id) || '待确认任务') + '」');
   }
   return conditions.join(' · ');
 }
@@ -27,25 +27,28 @@ function purchaseConditions(offer, taskName) {
 function createBackpackPurchaseLookup({ mode, fetchedAt, snapshot, context, traderName, taskName }) {
   const { playerStatus } = context;
   const progress = { ...context, doneTaskIds: new Set(context.doneTaskIds) };
-  const describe = ({ type, id, level }) => type === 'trader'
-    ? traderName(id) + ' 信任度 ' + formatTraderLevel(level) : '任务「' + (taskName(id) || '待确认任务') + '」';
+  const describe = ({ type, id, level, onStart }) => type === 'trader'
+    ? traderName(id) + ' 信任度 ' + formatTraderLevel(level)
+    : (onStart ? '接取任务「' : '任务「') + (taskName(id) || '待确认任务') + '」';
 
   return item => {
     if (!item) return [];
     const record = item.p?.[mode];
-    if (!record) return [];
     const result = [];
-    const fleaPrice = record.last;
-    const fleaAllowed = !blockedOnFlea(item);
-    if (fleaAllowed && positive(fleaPrice) && (record.offers == null || positive(record.offers))) {
-      // 快照的 0 表示无额外物品限制，仍需达到跳蚤市场的基础等级。
+    if (blockedOnFlea(item)) {
+      result.push({source:'flea', name:'跳蚤禁售', state:'blocked', price:null, reason:''});
+    } else {
+      // 购买限制只在价格旁说明。没有挂单时也能显示已知的等级限制，不伪造买入价。
+      const fleaPrice = record?.last;
+      const quoted = positive(fleaPrice) && (record.offers == null || positive(record.offers));
       const level = mode === 'pvps' ? null : fleaBuyLevel(item);
       const state = !level || !positive(playerStatus?.pmcLevel) ? 'unknown'
         : playerStatus.pmcLevel < level ? 'locked' : 'available';
       const reason = mode === 'pvps' ? '维和者全局任务后用欧元交易' : state === 'locked' ? `需 Lv${level}` : state === 'unknown' && level ? `Lv${level} 可购` : '';
-      result.push({ source: 'flea', name: '跳蚤购入', price: fleaPrice, level, state, reason });
+      if (quoted || state === 'locked') result.push({ source: 'flea', name: '跳蚤购入',
+        price: quoted ? fleaPrice : null, level, state, reason });
     }
-
+    if (!record) return result;
     const cash = cashOffers(item, mode, fetchedAt, snapshot);
     let cheapest;
     for (const offer of cash) {
@@ -53,7 +56,7 @@ function createBackpackPurchaseLookup({ mode, fetchedAt, snapshot, context, trad
       const traderId = TRADER_IDS[String(offer.t).toLowerCase()] || offer.t;
       const level = offer.level;
       const knownLevel = Number.isInteger(level) && level >= 1 && level <= 4;
-      const missing = missingUnlocks({ traderId, level: knownLevel ? level : undefined, taskUnlock: offer.taskUnlock }, progress);
+      const missing = missingUnlocks({ itemId:item.id, traderId, level: knownLevel ? level : undefined, taskUnlock: offer.taskUnlock }, progress);
       const known = knownLevel && hasKnownTaskUnlock(offer) && playerStatus?.traders?.[traderId]?.level != null;
       const unmet = missing.filter(gate => gate.type === 'task' || playerStatus?.traders?.[traderId]?.level != null);
       const state = unmet.length ? 'locked' : known ? 'available' : 'unknown';

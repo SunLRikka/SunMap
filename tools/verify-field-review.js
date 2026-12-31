@@ -15,6 +15,7 @@ async function run() {
   let app;
   try {
     const result = await launchReady({port,userData:profile.userData,logFile:profile.path('electron.log'),
+      args:['--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'],
       match:t=>t.url==='app://renderer/map.html'});
     app=result.app;
     const ev=expr=>evaluate(result.target.webSocketDebuggerUrl,expr);
@@ -27,8 +28,27 @@ async function run() {
     const mapId = require('../data/maps-dump.json').maps.find(m=>m.detail.key==='woods').detail.id;
     await ev('api.gotoMap({id:'+JSON.stringify(mapId)+'})');
     await ready('window.__view.detail?.key==="woods" && __view.getLegend().some(g=>g.items.some(it=>it.id==="passReference"))','S1 未与 S2 单独分组');
-    for (const condition of ['m.group==="passReference"', 'm.passType']) {
-      await ev(`__view.onMarkerClick(__view.markerCache.find(m=>m.legacyImage && ${condition}))`);
+    const wiki = new Map(require('../data/economy-dump.json').items.map(i=>[i.id,i.wiki]));
+    const checkCard = async (condition, seasons) => {
+      const marker = `__view.markerCache.find(m=>m._el?.isConnected && ${condition})`;
+      await ready('!!'+marker, '森林标记没有挂载 '+condition);
+      const expected = await ev(`(()=>{
+        const m=${marker};
+        m._el.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,button:0}));
+        return [['S2',m.passType],['S1',m.legacyItem]].filter(([,k])=>k).map(([season,k])=>[season,k.name,k.itemId]);
+      })()`);
+      assert.deepEqual(expected.map(([season])=>season),seasons);
+      // 真实按钮只读取文字及链接，不触发系统浏览器。
+      const rows = `[...document.querySelectorAll('#info-card .info-actions')].filter(r=>/^S[12] · /.test(r.firstElementChild?.textContent))`;
+      await ready(`${rows}.filter(r=>r.querySelectorAll('.wiki-links > button.wiki-link').length===2).length===${seasons.length}`,'双语 Wiki 按钮未就绪');
+      const actual = await ev(`${rows}.map(r=>[r.firstElementChild.textContent,...[...r.querySelectorAll('button.wiki-link')]
+        .filter(b=>b.offsetWidth && b.offsetHeight && !b.disabled).map(b=>[b.textContent,b.dataset.url])])`);
+      assert.deepEqual(actual,expected.map(([season,name,id])=>[season+' · '+name,
+        ['中文 Wiki','https://www.eftarkov.com/item/'+id], ['英文 Wiki',wiki.get(id)]]));
+    };
+    assert.equal(await ev("api.itemWiki('invalid')"),null);
+    for (const [condition,seasons] of [['m.group==="passReference"',['S1']], ['m.passType',['S2','S1']]]) {
+      await checkCard('m.legacyImage && '+condition,seasons);
       await ready('frEl("#info-card figure img")?.naturalWidth>0 && frEl("#info-card figcaption").textContent.includes("S1 实拍视角")','旧赛季图未标注原始视角');
       await ev('frEl("#info-card figure img").click()');
       await ready('frEl("#shot-viewer").open && frEl("#shot-viewer-img").src.startsWith("app://data/season-images/")','本地旧图无法放大');
@@ -36,7 +56,10 @@ async function run() {
     }
     await ev('api.setConfig({raidReview:false,legacyPassPoints:false})');
     await ready('frEl("#btn-field-review").textContent==="战局网络" && !__view.getLegend().some(g=>g.items.some(it=>it.id==="passReference"))','单关核对或旧点无效');
-    assert.ok(await ev('!__view.markerCache.some(m=>m.legacyImage)'));
+    assert.ok(await ev('!__view.markerCache.some(m=>m.legacyImage || m.legacyItem)'));
+    await checkCard('m.passType',['S2']);
+    await ev('frEl("#info-close").click()');
+    console.log('PASS 森林 S1 参考点、S2 邻点及关闭旧点后的双语 Wiki 目标');
     await ev('api.setConfig({raidNetwork:false})');
     await ready('frEl("#btn-field-review").hidden','回顾和网络都关后入口仍可见');
     await ev(`(async()=>{

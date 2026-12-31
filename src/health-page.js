@@ -45,7 +45,7 @@ function supplyReaction({ id, current, max }) {
   return { urgency, ratio, art, label: `${water ? '水分' : '能量'} ${current}` };
 }
 
-function healthReactions(readings) {
+function healthReactions(readings, showAll = true) {
   const alerts = [];
   for (const reading of readings) {
     const { id, x, y } = reading;
@@ -55,12 +55,13 @@ function healthReactions(readings) {
     if (reaction) alerts.push({ id, x, y, ...reaction, art: `page-${reaction.art}` });
   }
   alerts.sort((a, b) => b.urgency - a.urgency || a.ratio - b.ratio);
-  // 有异常就只轮换异常。吃喝充足时两项合并，避免健康页每次截图都播满一轮。
-  if (alerts[0]?.urgency > 1) return alerts.filter(a => a.urgency > 1);
-  if (alerts.length === 2 && alerts[0].ratio >= .95) {
-    const [a, b] = alerts;
-    return [{ ...a, id: 'supplies', x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, span: Math.abs(a.x - b.x),
-      art: 'page-full', label: '水分和能量充足' }];
+  // 单项轮换优先异常；全显保留同屏读到的水分和能量，充足时沿用合并提示及其独立开关。
+  if (!showAll && alerts[0]?.urgency > 1) return alerts.filter(a => a.urgency > 1);
+  const supplies = alerts.filter(a => a.urgency === 1);
+  if (supplies.length === 2 && supplies[0].ratio >= .95) {
+    const [a, b] = supplies;
+    alerts.splice(-2, 2, { ...a, id: 'supplies', x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, span: Math.abs(a.x - b.x),
+      art: 'page-full', label: '水分和能量充足' });
   }
   return alerts;
 }

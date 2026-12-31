@@ -11,7 +11,8 @@ test('地图显示页全部大小、倍率、透明度和位置控件均可自�
     .split('data-settings-panel="map"')[1].split('data-settings-panel="value"')[0];
   const ids = [...html.matchAll(/id="(set-[^"]+-(?:opacity|size|scale|min|max|radius|zoom|position|shape|style))"/g)];
   assert.ok(ids.length >= 16);
-  for (const [, id] of ids) assert.equal(previewScene(id), id.startsWith('set-mini-') ? 'radar' : 'map', id);
+  for (const [, id] of ids) assert.equal(previewScene(id), id.startsWith('set-mini-') ? 'radar' :
+    id.startsWith('set-route-hud-') ? 'route' : 'map', id);
   assert.equal(previewScene('set-mini-guide-inspect'), 'radar');
   assert.equal(previewScene('set-offfloor'), 'map');
   for (const field of ['rings','step','max']) assert.equal(previewScene('set-range-' + field), 'map');

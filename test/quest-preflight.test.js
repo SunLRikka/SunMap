@@ -38,6 +38,7 @@ async function preflight({ mine = true, peer = true, count = 1, keys = [] } = {}
   const published = [];
   const ctx = vm.createContext({
     ...await import('../renderer/common/quest-carry-view.js'),
+    ...await import('../renderer/common/discard-limits.mjs'),
     ...await import('../renderer/common/quest-filter.js'),
     ...await import('../renderer/common/quest-members.js'),
     ...await import('../renderer/common/phase6-map-ui.js'),
@@ -103,7 +104,7 @@ test('进图核对只显示所选队友的代带和持钥信息，切换范围�
   f.quest.carried.add(help + '|1');
   f.sync();
   assert.ok(f.input(help));
-  assert.ok(!f.input('track:i:hose') && !f.input('find:k:key'));
+  assert.ok(!f.input('track:i:hose') && !f.input('find:k:key') && !f.input('track:k:key'));
   f.quest.pickCarry.selection = () => ['self', 'peer:other'];
   f.sync();
   assert.ok(!f.input(help));
@@ -113,6 +114,39 @@ test('进图核对只显示所选队友的代带和持钥信息，切换范围�
   f.quest.pickCarry.selection = () => ['self'];
   f.apply();
   assert.deepEqual(f.published, [[help + '|1']]);
+});
+
+test('队友能开两道门时不再确认跟踪，换图或缺其中一组时只核对真正缺的部分', async () => {
+  const f = await preflight({ keys: [['a', 'b'], ['second']] });
+  f.quest.carried.add('i:hose|1');
+  const plan = f.room.peers[0].plan = { map:'customs', carried:['k:b', 'k:second', 'i:hose|1'] };
+  f.sync();
+  assert.equal(f.dialog.open, false);
+  assert.equal(f.quest.hiddenObjectives.size, 0);
+  assert.deepEqual([...f.quest.carried], ['i:hose|1']);
+  plan.carried = ['k:b', 'i:hose|1'];
+  f.sync();
+  assert.ok(f.dialog.open && f.input('track:k:second') && !f.input('track:k:a|b'));
+  plan.map = 'woods';
+  f.sync();
+  assert.ok(f.input('track:k:a|b') && f.input('track:k:second'));
+  plan.map = 'customs';
+  plan.carried.push('k:second');
+  f.sync();
+  assert.equal(f.dialog.open, false);
+  assert.deepEqual(f.published, []);
+});
+
+test('队友钥匙不抵扣本人的消耗品，确认前晚到的钥匙也不再跳过任务', async () => {
+  const f = await preflight({ keys: [['a'], ['b']] });
+  const plan = f.room.peers[0].plan = { map:'customs', carried:['k:a', 'i:hose|1'] };
+  f.sync();
+  assert.ok(!f.input('track:k:a') && f.input('track:k:b') && f.input('track:i:hose'));
+  f.input('track:k:b').checked = false;
+  plan.carried.push('k:b');
+  f.apply();
+  assert.equal(f.quest.hiddenObjectives.size, 0);
+  assert.deepEqual(f.published, [[]]);
 });
 
 test('未选队友有需求时不弹空核对窗，选中后才显示', async () => {

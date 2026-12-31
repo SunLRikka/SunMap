@@ -206,7 +206,7 @@ test('地图手势：右键连续标点（路径）+ 中键拖动平移', () => 
   assert.ok(js.includes('#renderRightPin()') && js.includes('#buildRightPin(path)'), '缺少右键路径的渲染函数');
   // 换图要清掉（世界坐标在新图上没有意义）
   const setMap = js.slice(js.indexOf('  async setMap('));
-  assert.ok(setMap.slice(0, 800).includes('this.rightPin = null'), '换图没清掉右键标点');
+  assert.ok(setMap.split('\n  }')[0].includes('this.rightPin = null'), '换图没清掉右键标点');
   // 换 svg 后缓存必须失效，否则只会去改一个已经脱离文档的旧节点（点就"消失"了）
   const reset = js.slice(js.indexOf('  #resetOverlay() {'));
   const resetBody = reset.slice(0, reset.indexOf('\n  }'));

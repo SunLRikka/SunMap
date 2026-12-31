@@ -137,4 +137,4 @@ if (require.main === module) {
   console.log(JSON.stringify({ version:supply.version, maps:supply.maps.length, items:Object.keys(supply.items).length, ...supply.stats }));
 }
 
-module.exports = { aggregateSupply, buildSupply };
+module.exports = { aggregateSupply, buildSupply, meanDraws };

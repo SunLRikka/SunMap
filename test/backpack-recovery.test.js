@@ -52,6 +52,28 @@ const wrench = { name:'Inseq燃气管扳手', reads:['Inseo','Insea'] };
 const poster = { name:'竞技场广告海报', reads:['CSENA\n海报','CTENA\n海报'] };
 const tape = { name:'管道胶带', reads:['',''] };
 const splint = { name:'Tigzresq 夹板', source:'pockets', reads:['igzreso','igzresa'] };
+const painkiller = { name:'布洛芬止痛药', source:'pockets', reads:['8\n布','8'] };
+const grizzly = { name:'Grizzly急救包', reads:['Grizziy','Grizziy'] };
+const fan = { name:'CPU风扇', reads:['CPURU','CPU风房'] };
+
+test('口袋热键挡住布洛芬、背包急救包和风扇读错一个字时按图复核', async () => {
+  for (const spec of [painkiller,{...painkiller,reads:['O','8']},{...painkiller,reads:['布洛\nR','8']},grizzly,fan]) {
+    const {occurrences} = await scan([spec]);
+    assert.equal(occurrences[0].item?.name,spec.name);
+    assert.equal(occurrences[0].count,1);
+    assert.equal((await scan([spec],()=>null)).rows[0].advice,'review');
+  }
+});
+
+test('单列胸挂里同名 GEN M3 弹匣缺图或图案同分，偏移复核仍留待确认', async () => {
+  const spec = { name:'Magpul PMAG 30 GEN M3 5.56x45 STANAG 30发弹匣', source:'rig', reads:['GEN M3'] };
+  const art = loadStashItemIcon(economy.items.find(i=>i.name===spec.name));
+  for (const load of [()=>null,()=>art]) {
+    const {occurrences,rows} = await scan([spec],load);
+    assert.equal(occurrences[0].reason,'物品重名');
+    assert.equal(rows[0].advice,'review');
+  }
+});
 
 test('背包两次识别均有错字、海报混入印刷字、胶带空白、夹板被快捷键挡住，分别按图复核', async () => {
   for (const spec of [wrench,poster,tape,{...tape,reads:['','道胶带']},splint,{...splint,reads:['7 gzres0','7 igzresa']}]) {
@@ -68,6 +90,8 @@ test('错图、错误占格、缺图、同分候选和非口袋的残缺夹板�
     {...wrench,name:'400毫升WD-40'}, {...poster,name:'Grizzly急救包'},
     {...tape,name:splint.name}, {...splint,name:tape.name}, {...splint,source:'backpack'},
     {...wrench,cols:2,rows:1}, {...tape,reads:['其他','无关文字']},
+    {...painkiller,name:splint.name}, {...painkiller,source:'backpack'}, {...painkiller,reads:['其他','8']},
+    {...grizzly,name:poster.name}, {...grizzly,cols:1,rows:1}, {...fan,name:tape.name},
   ]) {
     const {rows,occurrences} = await scan([spec]);
     assert.ok(!occurrences[0].item,spec.name);
@@ -78,11 +102,10 @@ test('错图、错误占格、缺图、同分候选和非口袋的残缺夹板�
   for (const load of [()=>null,()=>sameArt]) assert.ok(!(await scan([tape],load)).occurrences[0].item);
 });
 
-test('愿望标需要左上角两边都亮，隔壁单边、公共分隔线和只亮后半段的边框不触发保护', async () => {
+test('游戏自动愿望边框不能证明主动保留，无需求时与普通格子采取相同建议', async () => {
   const slot = {...tape,reads:['管道胶带']};
   const {rows,occurrences} = await scan(['corner','left','top','outside'].map(border=>({...slot,border})));
-  assert.deepEqual(occurrences.map(o=>o.wishlist),[true,false,false,false]);
-  assert.deepEqual(rows.map(row=>row.reasons.includes('游戏愿望清单')),[true,false,false,false]);
-  assert.equal(rows[0].advice,'keep');
-  assert.equal((await scan([{...slot,border:'bottom'}])).occurrences[0].wishlist,false);
+  assert.ok(occurrences.every(o=>o.item?.name===slot.name));
+  assert.ok(rows.every(row=>row.advice!=='keep' && row.advice===rows[0].advice));
+  assert.ok(rows.every(row=>!row.reasons.includes('游戏愿望清单')));
 });

@@ -101,6 +101,9 @@ function decode(file) {
 // Collect all folded OCR collisions before filtering by slot or quest needs.
 function generateIconIndex() {
   const items = new Map();
+  // 商人上交面板没有可靠的文字列，常用交付物要能直接按图标复核。
+  const { isHandoverItem } = require('../src/handover');
+  for (const item of require('../data/economy-dump.json').items.filter(isHandoverItem)) items.set(item.id, item);
   for (const candidates of byText.values()) {
     if (new Set(candidates.map(item => item.id)).size < 2) continue;
     for (const item of candidates) items.set(item.id, item);

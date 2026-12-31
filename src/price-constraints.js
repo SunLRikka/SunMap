@@ -2,6 +2,7 @@
 
 // 每条单产物配方给出 q·V(产物) ≤ Σ n·V(原料)。
 // 从直购/回收两个方向传播，保持完整的替代配方和证据链，不拼接不同方案的最低材料数。
+const { unlockOnStart } = require('../renderer/common/player-state');
 const { traderName } = require('../renderer/common/display-names');
 const { hideoutName } = require('./hideout-names');
 const positive = n => Number.isSafeInteger(n) && n > 0;
@@ -10,16 +11,16 @@ const indexes = new WeakMap();
 function cashQuotes(row, model, community, access) {
   return (row?.item.p?.[model.mode]?.buy || []).filter(o =>
     positive(o.p) && (!o.currency || o.currency === 'RUB')).map(o => {
-    const gate = eligibility(o.t,o.level,o.taskUnlock,access);
+    const gate = eligibility(o.t,o.level,o.taskUnlock,access,row.id);
     const source = traderName(o.t,model.economy.traders?.[o.t]?.name || '商人',community) +
       (o.level ? ' ' + o.level + ' 级' : '') + '直购' + (o.taskUnlock ? '（任务解锁）' : '');
-    return { price:o.p, source, locked:gate.locked, unknown:gate.unknown, vendor:o.t, level:o.level, taskUnlock:o.taskUnlock };
+    return { price:o.p, source, locked:gate.locked, unknown:gate.unknown, vendor:o.t, itemId:row.id, level:o.level, taskUnlock:o.taskUnlock };
   }).sort((a,b) => a.price-b.price);
 }
 
-function eligibility(trader,level,task,access) {
+function eligibility(trader,level,task,access,itemId) {
   const actual = access?.traders?.[trader];
-  const missingTask = Array.isArray(access?.done) && [task].flat().some(t => t && !access.done.includes(t));
+  const missingTask = Array.isArray(access?.done) && [task].flat().some(t => t && !access.done.includes(t) && !(unlockOnStart(t,itemId,trader,level) && access.checked?.includes(t)));
   return { locked:Boolean(actual != null && level && actual < level || missingTask),
     unknown:actual == null || !level || task === undefined || (!!task && !Array.isArray(access?.done)) };
 }

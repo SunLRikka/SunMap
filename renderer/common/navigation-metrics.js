@@ -38,6 +38,25 @@ export function compactRouteLabel(label, limit = 24) {
   return chars.slice(0, limit - 1 - tail).join('') + '…' + chars.slice(-tail).join('');
 }
 
+// 队长只同步完整标签，旧客户端还会发「跟①开门」。拆行只影响屏显，不从队号猜任务或钥匙。
+export function routeHeading(point, mapName, limit = 30) {
+  let text = (point?.label || '').trim();
+  const suffix = text.match(/ · (?:跟[^ ]+开门|请队友[^ ]+开门|需[^ ]+)$/u)?.[0] || '';
+  if (suffix) text = text.slice(0, -suffix.length);
+  const marks = text.match(/^(?:〔[^〕 ]+〕|(?:[①-⑳]|\[\d+\])+) /u)?.[0] || '';
+  text = text.slice(marks.length);
+  const key = text.match(/^(搜钥匙|去开门) · (.+)$/u);
+  if (key) text = key[1];
+  if (mapName && text.startsWith('在' + mapName)) {
+    const action = text.slice(mapName.length + 1).trim().replace(/^(?:的|上(?=找到)|[，,])\s*/, '');
+    if (action && !/^(?:、|或|和)/.test(action)) text = action;
+  }
+  const tail = suffix.replace(/^ · 跟/, ' · 请队友');
+  const title = marks + compactRouteLabel(text, Math.max(14, limit - [...marks, ...tail].length)) + tail;
+  const name = key?.[2] || point?.keyName || point?.taskName || '';
+  return { title, name: name && !text.includes(name) ? name : '' };
+}
+
 export function hideScreenshotImport(config, shots) {
   return !config.alwaysShowImport && shots?.status === 'ok' && !!shots.path &&
     config.positionedShotDir === shots.path;

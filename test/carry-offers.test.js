@@ -79,7 +79,7 @@ async function librarySupply(t, fetch) {
   const document = global.document = { createElement: element };
   t.after(() => { delete global.document; });
   const report = element('div'), opened = [], lookups = [];
-  const panel = { isConnected: true, open: false, querySelector: () => report,
+  const panel = { dataset:{}, isConnected: true, open: false, querySelector: () => report,
     addEventListener(type, fn) { this[type] = fn; } };
   const state = { mode: 'pve', filters: { category: 'food' },
     playerContexts: new Map([['pve', { playerStatus: { pmcLevel: 10 } }]]) };
@@ -90,7 +90,7 @@ async function librarySupply(t, fetch) {
   };
   const bind = vm.runInNewContext(library.slice(library.indexOf('function uniqueItemOffers('),
     library.indexOf('function showItemDetail(')) + 'bindItemSupply', {
-      api, state, document, renderCarryOffers, itemById: id => ({ id }),
+      api, state, document, renderCarryOffers, traderPortraitUrl:slug=>`app://data/trader-portraits/${slug}.webp`, refreshingPrices:false, recipeMode:mode=>mode, $:()=>null, ensureDump:async()=>({}), mountLootSources:async()=>false, itemById: id => ({ id }),
       onGoto: ({ tab, id, mode }) => opened.push([tab, id, mode]),
     });
   bind(panel, 'target', 'pve');

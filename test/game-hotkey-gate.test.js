@@ -129,8 +129,9 @@ test('雷达仅在有多图且可见时请求系统翻图键，主键盘不重�
   const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
   const commands = [], registered = new Map();
   let foreground = true, visible = true;
+  let now = 1000;
   const ctx = vm.createContext({
-    ...require('../src/game-hotkey-gate'), settings: {}, HOTKEY_SLOTS: {},
+    ...require('../src/game-hotkey-gate'), settings: {}, HOTKEY_SLOTS: {}, Date: { now: () => now },
     state: { miniGuide: { count: 4, spawnKey: 'island', epoch: 1 } },
     uiohook: { UiohookKey: { Minus: 12, Equal: 13, NumpadSubtract: 74, NumpadAdd: 78 } },
     guideHotkeys: require('../renderer/common/guide-hotkeys'),
@@ -146,10 +147,21 @@ test('雷达仅在有多图且可见时请求系统翻图键，主键盘不重�
   });
   gate.sync();
   assert.deepEqual([...registered.keys()], ['-', '=']);
-  await registered.get('-')();
-  await ctx.handleLetterHotkey({ keycode: 12 });
-  await ctx.handleLetterHotkey({ keycode: 13 });
-  await registered.get('=')();
+  // 两种来源的先后都不固定。第一条命令完成后，另一条回调看到的已是新刷点。
+  for (const [label, first, second, command] of [
+    ['系统先到', registered.get('-'), () => ctx.handleLetterHotkey({ keycode:12 }), 'guide-prev'],
+    ['监听先到', () => ctx.handleLetterHotkey({ keycode:13 }), registered.get('='), 'guide-next'],
+  ]) {
+    const before = commands.length;
+    await first();
+    assert.deepEqual(commands.slice(before), [['route:command',command,'island']], label);
+    ctx.state.miniGuide = { ...ctx.state.miniGuide, spawnKey:'other-page' };
+    now += 80;
+    await second();
+    assert.equal(commands.length, before + 1, label + '时重复翻页');
+    ctx.state.miniGuide = { ...ctx.state.miniGuide, spawnKey:'island' };
+    now += 200;
+  }
   for (const keycode of [74, 78]) await ctx.handleLetterHotkey({ keycode });
   assert.deepEqual(commands, ['guide-prev', 'guide-next', 'guide-prev', 'guide-next']
     .map(command => ['route:command', command, 'island']));
@@ -204,7 +216,8 @@ test('桌面 Esc 和 Tab 不关闭背包估值，明确关闭前台限制后兼�
   const actions = [], keys = { Escape: 1, Tab: 15 };
   let foreground = false;
   const ctx = vm.createContext({
-    settings: {}, gameForegroundNow: async () => foreground, inRaidNow: () => true, sunmapFocused: () => false,
+    settings: {}, gameForegroundNow: async () => foreground, inRaidNow: () => true,
+    BrowserWindow: { getFocusedWindow: () => null },
     backpackDismissKey: require('../src/backpack-hud').backpackDismissKey,
     backpackHud: { revision: () => 1, close: () => actions.push('close'), clearGrid: () => actions.push('grid') },
   });
@@ -218,6 +231,46 @@ test('桌面 Esc 和 Tab 不关闭背包估值，明确关闭前台限制后兼�
   ctx.settings.gameOnlyHotkeys = false;
   await ctx.handleBackpackKey({ keycode: 15 }, keys);
   assert.deepEqual(actions, ['close', 'grid', 'close']);
+});
+
+test('局内 Tab 在游戏、主图、大地图或估值窗收起，其他窗口及局外上交不受影响', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  let focused = null, inRaid = true, revision = 0, grids = 0, probes = 0;
+  const hud = {}, keys = { Escape:1, Tab:15 };
+  const ctx = vm.createContext({
+    settings:{ gameOnlyHotkeys:true }, inRaidNow:()=>inRaid,
+    BrowserWindow:{ getFocusedWindow:()=>focused }, mainWin:{}, bigmapWin:{},
+    gameForegroundNow:async()=>{ probes++; return true; },
+    backpackDismissKey:require('../src/backpack-hud').backpackDismissKey,
+    backpackHud:{ revision:()=>revision, close:()=>revision++, clearGrid:()=>grids++, isHudWindow:w=>w===hud },
+  });
+  vm.runInContext(source.slice(source.indexOf('function dispatchLocalHotkey('),source.indexOf('function bindInputHook()')),ctx);
+  const tab = (extra={}) => ctx.handleBackpackKey({ keycode:keys.Tab,...extra }, keys);
+  for (focused of [null, ctx.mainWin, ctx.bigmapWin, hud, {}]) await tab();
+  assert.deepEqual([revision, probes], [4,1]);
+  focused = ctx.mainWin;
+  const sender = { mainFrame:{url:'app://renderer/map.html'} };
+  focused.webContents = sender;
+  ctx.dispatchLocalHotkey({sender,senderFrame:{}},{code:'Tab'});
+  assert.equal(revision,4);
+  ctx.dispatchLocalHotkey({sender,senderFrame:sender.mainFrame},{code:'Tab'});
+  assert.equal(revision,5,'没有常驻钩子时允许地图主框架处理 Tab');
+  for (const key of ['altKey','ctrlKey','metaKey','shiftKey']) await tab({[key]:true});
+  ctx.settings.backpackCloseOnTab = false;
+  await tab();
+  assert.deepEqual([revision,grids],[5,5]);
+  ctx.settings.backpackCloseOnTab = true;
+  inRaid = false;
+  for (focused of [hud, ctx.mainWin, null]) await tab();
+  assert.deepEqual([revision,grids],[5,5]);
+  inRaid = true;
+  let finish;
+  ctx.gameForegroundNow = () => new Promise(resolve=>{finish=resolve;});
+  const pending = tab();
+  revision++;
+  finish(true);
+  await pending;
+  assert.equal(revision,6,'等待前台探针时已收起的结果不重复处理');
 });
 
 test('输入框、选择框、可编辑节点、焦点元素及 shadow path 一律豁免', async () => {
@@ -245,6 +298,11 @@ test('输入框、选择框、可编辑节点、焦点元素及 shadow path 一�
   cb({isTrusted:true,code:'KeyA',ctrlKey:true,target:{}});
   await new Promise(resolve=>setTimeout(resolve,20));
   assert.deepEqual(sent.map(v=>v.code),['Minus','F7','KeyA']);
+  cb({isTrusted:true,code:'Tab',target:{}});
+  doc.activeElement = {tagName:'SELECT'};
+  cb({isTrusted:true,code:'Tab',target:doc.activeElement});
+  await new Promise(resolve=>setTimeout(resolve,20));
+  assert.deepEqual(sent.map(v=>v.code),['Minus','F7','KeyA','Tab']);
 });
 
 test('录入器在 Escape、窗口失焦、输入框失焦及弹窗关闭时移除监听，修饰键单独等待', async () => {

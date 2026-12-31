@@ -6,7 +6,7 @@
     ['54cb50c76803fa8b248b4571', 'prapor', '俄商', 'Prapor'],
     ['54cb57776803fa99248b456e', 'therapist', '大妈', 'Therapist'],
     ['579dc571d53a0658a154fbec', 'fence', '黑商', 'Fence'],
-    ['58330581ace78e27b8b10cee', 'skier', 'Skier', 'Skier'],
+    ['58330581ace78e27b8b10cee', 'skier', '滑雪者', 'Skier'],
     ['5935c25fb3acc3127c3d8cd9', 'peacekeeper', '美商', 'Peacekeeper'],
     ['5a7c2eca46aef81a7ca2145d', 'mechanic', '枪匠', 'Mechanic'],
     ['5ac3b934156ae10c4430e83c', 'ragman', '服装商', 'Ragman'],
@@ -89,6 +89,7 @@
     'cultist-priest': '邪教徒祭司', 'shadow-of-tagilla': 'Shadow of Tagilla',
     'the-wedge': 'The Wedge', rogue: '游荡者', raider: '掠夺者', 'black-div': '黑色军团',
     'santa-claus': 'Santa Claus', af: '俄军', 'terminal-boss': '随机 Boss',
+    birdeye: 'Birdeye', 'big-pipe': 'Big Pipe', 'vengeful-killa': 'Vengeful Killa',
   };
   // These Chinese titles appear as page titles in data/wiki-boss-details.json.
   const chineseBosses = {
@@ -102,6 +103,7 @@
   const wikiBossKeys = {
     ...Object.fromEntries(Object.keys(bosses).map(key => [key, key])),
     bosspovodyr: 'povodyr', 'boss-povodyr': 'povodyr',
+    followerbirdeye: 'birdeye', followerbigpipe: 'big-pipe', bosskillaagro: 'vengeful-killa',
     '圣诞老人': 'santa-claus', 'ded-moroz': 'santa-claus', wedge: 'the-wedge', '邪教徒': 'cultist-priest', '游荡者': 'rogue', '掠夺者': 'raider',
     '黑色军团': 'black-div', '俄军': 'af', '俄军哨塔守卫': 'af',
   };

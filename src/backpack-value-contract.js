@@ -7,22 +7,27 @@ const BACKPACK_EQUIPMENT_SLOTS = Object.freeze(['earpiece', 'headwear', 'faceCov
   'special1', 'special2', 'special3', 'eyewear', 'dogtag', 'primary', 'secondary', 'holster', 'scabbard']);
 const DEFAULT_BACKPACK_SETTINGS = Object.freeze({
   backpackValueEnabled: true,
+  handoverValueEnabled: true,
   backpackValueThreshold: DEFAULT_BACKPACK_VALUE_THRESHOLD,
   backpackCloseOnTab: true,
   backpackGridEnabled: false,
   backpackDropIcon: 'drop',
   backpackDropPosition: 'bottom-left',
   backpackDropSize: 40,
+  backpackNeedIcon: 'cross',
+  backpackNeedPosition: 'bottom-left',
+  backpackNeedSize: 40,
+  backpackNeedColor: '#ffd25d',
   backpackHudEnabled: true,
   backpackIgnoreInsured: false,
   backpackKeepFood: true,
   backpackProtectTaskItems: true,
   backpackProtectMoney: true,
-  backpackProtectFlea: true,
   backpackProtectKeys: true,
   backpackProtectTasks: true,
   backpackProtectHideout: true,
   backpackWarnLow: true,
+  backpackWarnLowNeeds: false,
   backpackFoodExceptions: Object.freeze([]),
   excludedEquipment: Object.freeze({ dogtag: true }),
   protectFirNeeds: true,
@@ -73,11 +78,13 @@ function normalizeBackpackSettings(patch = {}, current = DEFAULT_BACKPACK_SETTIN
         const excluded = typeof next === 'boolean' ? next : typeof prior === 'boolean' ? prior : fallback[slot] === true;
         if (excluded || fallback[slot]) result[key][slot] = excluded;
       }
-    } else if (key === 'backpackDropIcon' || key === 'backpackDropPosition') {
-      const allowed = key === 'backpackDropIcon' ? ['drop', 'cross', 'down']
+    } else if (/^backpack(?:Drop|Need)(?:Icon|Position)$/.test(key)) {
+      const allowed = key.endsWith('Icon') ? ['drop', 'cross', 'down']
         : ['bottom-left', 'bottom-right', 'top-left', 'top-right', 'center'];
       result[key] = [value, previous].find(v => allowed.includes(v)) ?? fallback;
-    } else if (key === 'backpackDropSize') {
+    } else if (key === 'backpackNeedColor') {
+      result[key] = [value, previous].find(v => typeof v === 'string' && /^#[a-f0-9]{6}$/i.test(v)) ?? fallback;
+    } else if (key === 'backpackDropSize' || key === 'backpackNeedSize') {
       result[key] = Math.round(numericSetting(value, 20, 75, numericSetting(previous, 20, 75, fallback)));
     } else if (key === 'backpackValueThreshold') {
       result[key] = normalizeBackpackThreshold(value, normalizeBackpackThreshold(previous));

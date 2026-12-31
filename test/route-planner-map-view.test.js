@@ -438,6 +438,41 @@ test('radar renderer tracks Training and PVP before auxiliary loads finish, and 
   assert.equal(view.getViewport().scale, 3);
 });
 
+test('门锁图例跟随旧配置，同钥匙多扇门共用开关，名称、刷点和机关独立', async t => {
+  const { view, flush } = await fixture(t, []);
+  const { lockChoices, lockBatch } = await import('../renderer/common/lock-legend.js');
+  const { keyChoices } = await import('../renderer/common/wiki-guides.js');
+  const { labelToggleOff } = await import('../renderer/common/map-view.js');
+  const marks = ['a','a','b'].map((keyId, i) => ({
+    group: 'lock', keyId, x: (i - 1) * 35, y: 0, z: 0, label: '门锁 ' + i, shortLabel: '钥匙 ' + keyId,
+  }));
+  view.markerCache = marks;
+  view.iconSet = new Set(['lock']);
+  view.setViewport({ cx:0, cy:0, scale: 3, rot:0 });
+  const drawn = () => { flush(); return view.markerLayer.querySelectorAll('.map-marker'); };
+  view.setMarkerToggles({ lock: false, switch: true, wikiKey: true });
+  view.setLabelToggles({ 'g-access': false });
+  assert.equal(drawn().length, 0);
+  assert.equal(view.markersOfGroup('lock').length, 0);
+  assert.deepEqual(keyChoices(lockChoices(view.markersOfGroup('lock', true))).map(row => [row.id, row.count]),
+    [['lock:a', 2], ['lock:b', 1]]);
+  view.setMarkerToggles({ 'lock:a': true });
+  assert.equal(drawn().length, 2);
+  assert.ok(drawn().every(marker => !marker.querySelector('text')));
+  assert.equal(view.markersOfGroup('lock').length, 2);
+  view.setLabelToggles({ 'lock:a': true });
+  assert.ok(drawn().every(marker => marker.querySelector('text')?.textContent === '钥匙 a'));
+  assert.equal(labelToggleOff(view.labelToggles, 'switch'), true);
+  assert.equal(labelToggleOff(view.labelToggles, 'lock:b'), true);
+  assert.equal(view.groupVisible('switch'), true);
+  assert.equal(view.groupVisible('wikiKey'), true);
+  assert.deepEqual(lockBatch(view.markerToggles, false), { 'lock:a': false });
+  view.setMarkerToggles({ lock: true, ...lockBatch(view.markerToggles, true) });
+  assert.equal(drawn().length, 3);
+  view.setLabelToggles({ 'g-access': true, ...lockBatch(view.labelToggles, true) });
+  assert.ok(drawn().every(marker => marker.querySelector('text')));
+});
+
 test('门锁与钥匙刷点在信息卡和图例共用正确的资源', async t => {
   const { view } = await fixture(t);
   view.iconSet = new Set(['key', 'lock', 'wiki_key']);
@@ -801,6 +836,7 @@ test('路线摘要和雷达导航只为已有队号画圆，不改变任务编�
       '['+value.getAttribute('data-member')+':'+value.querySelector('text').textContent+']').join('');
   };
   assert.equal(render('跟随 A → ','〔①林〕 #1 3 层 · 跟A、林开门','b'),'跟随 [b:A] → [c:1][a:林] #1 3 层 · 跟[b:A]、[a:林]开门');
+  assert.equal(render('下一站 ','① 找到关押位置 · 请队友A、林开门'),'下一站 [c:1] 找到关押位置 · 请队友[b:A]、[a:林]开门');
   assert.equal(render('下一站 ','① #2 查找物品'),'下一站 [c:1] #2 查找物品');
   assert.equal(render('120m · ↑2层 · 下一站 ','搜钥匙 · 需A①'),'120m · ↑2层 · 下一站 搜钥匙 · 需[b:A][c:1]');
   view.setPeers([{id:'b',memberMark:'A'},{id:'c',memberMark:'1'}],{selfId:'a',selfMark:'林'});
@@ -943,4 +979,31 @@ test('三类任务的区域、刷新点与队友开关各自计数和定位', as
   assert.equal(view.markersOfGroup('quest:story:zone',true).length,1);
   assert.equal(view.markersOfGroup('quest:spot',true).length,1);
   assert.equal(view.groupVisible('quest:story:spot'),false);
+});
+
+test('多人共享任务按成员独立控制每种区域和物品，合并点的队号同步过滤', async t => {
+  const { view, flush } = await fixture(t);
+  view.setPeers([{id:'b',nick:'队友',pos:{x:20,z:20,y:1}}], {selfId:'a'});
+  for (const kind of ['side','story','operation']) {
+    const prefix = kind === 'side' ? 'quest:' : 'quest:' + kind + ':';
+    const zone = prefix + 'zone', spot = prefix + 'spot';
+    const peerZone = zone + ':peer:b', peerSpot = spot + ':peer:b';
+    view.setQuests([{id:'shared',kind,mine:true,peers:['b'],label:'任务',zones:[{x:0,z:0,y:0}],spots:[{x:80,z:60,y:0}]}]);
+    const list = view.getLegend().find(g => g.id === 'g-quest').items;
+    for (const key of [zone,spot,peerZone,peerSpot]) {
+      assert.equal(list.find(it=>it.id===key).count,1);
+      assert.equal(view.markersOfGroup(key).length,1);
+    }
+    view.setMarkerToggles({[zone]:false,[peerSpot]:false});
+    flush();
+    const marks = () => view.questMarkLayer.querySelectorAll('.quest-member-mark').map(m=>m.getAttribute('data-member'));
+    assert.deepEqual(marks().sort(),['a','b']);
+    view.setMarkerToggles({[peerZone]:false});
+    flush();
+    assert.deepEqual(marks(),['a']);
+    assert.equal(view.questMarkLayer.querySelector('.quest-dot'),null);
+    view.setMarkerToggles({[spot]:false});
+    flush();
+    assert.deepEqual(marks(),[]);
+  }
 });

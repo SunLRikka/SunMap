@@ -17,7 +17,18 @@ test('隐藏指针只读 HUD 和健康，失败留样完成后才删', async () 
   }, () => calls.push('delete'));
   assert.deepEqual(calls, ['hud', 'retained', 'delete']);
 });
-test('局外只收激活弹窗，自动、失焦及未知状态不估值', async () => {
+test('只有同局前台、鼠标可见且有坐标的自动截图能请求原地刷新，不能触发新估值或健康提醒', async () => {
+  const events = [];
+  const consumers = Object.fromEntries(['popup','health','hud','backpack','handover','refreshBackpack'].map(key =>
+    [key, async () => { await new Promise(setImmediate); events.push(key); }]));
+  const base = { isAutoScreenshot:true, isInRaid:true, foreground:true, isCursorShowing:true, hasPosition:true };
+  for (const change of [{popup:true},{isInRaid:false},{foreground:false},{foreground:null},{hasPosition:false},
+    {isCursorShowing:false},{isCursorShowing:null}]) await dispatchShot({...base,...change},consumers,()=>{});
+  assert.deepEqual(events,[]);
+  await dispatchShot(base,consumers,()=>events.push('deleted'));
+  assert.deepEqual(events,['refreshBackpack','deleted']);
+});
+test('局外只收激活弹窗，自动、失焦及未知状态不新开估值', async () => {
   const calls = [];
   for (const patch of [{ isInRaid: false }, { isInRaid: false, popup: true }, { isAutoScreenshot: true },
     { foreground: false }, { isCursorShowing: null }, {}]) {

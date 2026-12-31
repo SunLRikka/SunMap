@@ -53,10 +53,15 @@ export function spawnJump(name, markers, onJump) {
   return button;
 }
 
-export function buildKeyMenu(markers, selection, onChange, onJump) {
+// 同一把钥匙可开多扇门。门锁与刷点仍是两套筛选，定位时必须传回原始门锁标记。
+export function lockToggleKey(marker) {
+  return 'lock:' + (marker.keyId || 'unknown');
+}
+
+export function buildKeyMenu(markers, selection, onChange, onJump, nameToggle) {
   const choices = keyChoices(markers);
   const menu = document.createElement('details');
-  menu.className = 'key-menu';
+  menu.className = nameToggle ? 'lock-menu' : 'key-menu';
   const title = document.createElement('summary');
   const input = document.createElement('input');
   input.type = 'search';
@@ -66,12 +71,13 @@ export function buildKeyMenu(markers, selection, onChange, onJump) {
   all.type = 'button';
   all.textContent = '显示全部';
   const list = document.createElement('div');
+  const rows = [];
   const selected = new Set(choices.filter(item => !selection || selection.has(item.id)).map(item => item.id));
   const sync = () => {
     title.textContent = selected.size !== choices.length ? `已选 ${selected.size} / ${choices.length} 种` : `全部 ${choices.length} 种钥匙`;
-    for (const row of list.children) {
-      row.hidden = !row.textContent.toLowerCase().includes(input.value.trim().toLowerCase());
-      row.firstChild.checked = selected.has(row.firstChild.value);
+    for (const { line, row, box } of rows) {
+      line.hidden = !row.textContent.toLowerCase().includes(input.value.trim().toLowerCase());
+      box.checked = selected.has(box.value);
     }
   };
   for (const item of choices) {
@@ -82,9 +88,15 @@ export function buildKeyMenu(markers, selection, onChange, onJump) {
     if (onJump) row.append(spawnJump(item.name, markers.filter(m => m.keyItems?.some(k => k.id === item.id)), onJump));
     box.addEventListener('change', () => {
       if (box.checked) selected.add(item.id); else selected.delete(item.id);
-      sync(); onChange(selected.size === choices.length ? null : new Set(selected));
+      sync(); onChange(selected.size === choices.length ? null : new Set(selected), item.id);
     });
-    list.append(row);
+    const line = nameToggle ? document.createElement('div') : row;
+    if (nameToggle) {
+      line.className = 'lock-option';
+      line.append(row, nameToggle(item));
+    }
+    rows.push({ line, row, box });
+    list.append(line);
   }
   input.addEventListener('input', sync);
   all.addEventListener('click', () => {

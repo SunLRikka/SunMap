@@ -51,10 +51,15 @@ test('七个部位、三档上限和吃喝差分都能到达，插画文件完�
   assert.equal(art.size, 27);
 });
 
-test('紧急程度优先，同档按剩余比例，普通吃喝不挤占异常提示', () => {
+test('全显保留普通吃喝，单项轮换只提示异常，同档按剩余比例排序', () => {
   const readings = [hp('leftArm', 27, 27), hp('energy', 0, 110), hp('water', 100, 100), hp('rightLeg', 0),
     hp('stomach', 6), hp('head', 7), hp('chest', 1)];
-  assert.deepEqual(healthReactions(readings).map(a => a.id), ['chest', 'head', 'energy', 'rightLeg', 'stomach', 'leftArm']);
+  const urgent = ['chest', 'head', 'energy', 'rightLeg', 'stomach', 'leftArm'];
+  assert.deepEqual(healthReactions(readings).map(a => a.id), [...urgent, 'water']);
+  assert.deepEqual(healthReactions(readings, false).map(a => a.id), urgent);
+  const full = [hp('leftArm', 0), hp('water', 100), hp('energy', 110, 110)];
+  assert.deepEqual(healthReactions(full).map(a => a.id), ['leftArm', 'supplies']);
+  assert.deepEqual(healthReactions(full, false).map(a => a.id), ['leftArm']);
   assert.equal(reaction(hp('energy', 11, 110)).art, 'page-food-mid');
   assert.equal(reaction(hp('water', 23)).art, 'page-water-low');
   assert.equal(reaction(hp('rightArm', 61, 61)), undefined);
@@ -182,14 +187,77 @@ test('从原始 BGRA 读出手术上限和受伤坐标，数字缺失的空槽�
   assert.equal(readHealthPage(fakePage({ head: healthy.head, chest: healthy.chest, rightArm: broken, leftArm: broken })).length, 4);
 });
 
-test('150% DPI 窗口内三张状态卡按左下角锚点布局，健康页共用同一布局', () => {
+function healthGrid(dpr = 1.5) {
   let render, shown;
   const element = () => ({ style: {}, children: [], append(...children) { this.children.push(...children); },
     replaceChildren(fragment) { shown = fragment.children; } });
   const document = { getElementById: element, createDocumentFragment: element, createElement: element };
-  const window = { devicePixelRatio: 1.5, innerWidth: 1600, innerHeight: 1000,
+  const window = { devicePixelRatio: dpr, innerWidth: 1600, innerHeight: 1000,
     api: { onBackpackValue(fn) { render = fn; } } };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../renderer/backpack-value-grid.js'), 'utf8'), { document, window });
+  return { window, draw(payload) { render(payload); return shown; } };
+}
+
+test('跟随模式在多种缩放和窗口偏移下避开人体、血条和补给，左右腿各在对应一侧', () => {
+  const bars = [['head',457,224],['chest',328,322],['stomach',328,402],['rightArm',162,402],
+    ['leftArm',494,402],['rightLeg',207,564],['leftLeg',447,564],['water',304,900],['energy',493,900]];
+  const apart = (a,b) => a.x+a.w<=b.x || b.x+b.w<=a.x || a.y+a.h<=b.y || b.y+b.h<=a.y;
+  for (const [height,dpr] of [[720,1],[1080,1.25],[1440,1.5],[2160,2]]) {
+    const unit = height / 1080, offset = {x:320,y:120};
+    const { draw } = healthGrid(dpr);
+    const payload = { status:'health', imageSize:{width:1920*unit,height},gridLayout:{offset},
+      display:{mascotHealth:true,mascotHealthFollow:true} };
+    const drawCards = alerts => draw({...payload,alerts}).map(({className,style},i) => {
+      assert.equal(className,'health-toasts follow');
+      assert.equal(Number(style.scale),unit/dpr);
+      return {id:alerts[i].id,x:(parseFloat(style.left)*dpr-offset.x)/unit,
+        y:(parseFloat(style.top)*dpr-offset.y)/unit,w:parseFloat(style.width),h:56};
+    });
+    const check = (cards,blocks) => {
+      for (const [i,c] of cards.entries()) {
+        assert.ok(c.x>=0 && c.y>=0 && c.x+c.w<=1920 && c.y+c.h<=1080);
+        assert.ok([...cards.slice(i+1),...blocks].every(b => apart(c,b)),JSON.stringify(c));
+      }
+    };
+    const alerts = healthReactions(bars.map(([id,x,y])=>({...hp(id,0),x:x*unit,y:y*unit})));
+    const cards = drawCards(alerts);
+    assert.equal(cards.length,9);
+    check(cards,[{x:200,y:140,w:255,h:625},...bars.map(([,x,y])=>({x:x-80,y:y-40,w:160,h:80}))]);
+    const left = cards.find(c=>c.id==='leftLeg'), right = cards.find(c=>c.id==='rightLeg');
+    assert.ok(left.x>510 && left.y>510 && right.x<120 && right.y>565);
+    const hud = [102,187,113,75,37,...Array.from({length:8},(_,i)=>19+i*23)];
+    const effects = drawCards(hud.map(y=>({art:'legs',label:'双腿损毁',y:y*unit})));
+    assert.equal(effects.length,13);
+    check(effects,[{x:0,y:0,w:178,h:250}]);
+    assert.ok(Math.abs(effects[1].y+28-187)<1);
+  }
+});
+
+test('负重提示独立于格内叉号，跟随时避让数值和图标，无可靠位置时回到固定锚点', () => {
+  const { draw } = healthGrid(1.5);
+  const { loadAnchor, loadReminder } = require('../src/backpack-load');
+  const payload = { status:'inventory', imageSize:{width:1920,height:1080},
+    display:{mascotHealth:true,mascotHealthFollow:true,backpackGridEnabled:false},
+    gridLayout:{offset:{x:60,y:30},client:{x:60,y:30,width:1920,height:1080},healthAnchor:{left:60,top:44}},
+    loadAnchor:loadAnchor(1080),load:{kg:50,maxKg:77} };
+  payload.loadAlert = loadReminder(payload);
+  const [card] = draw(payload);
+  assert.equal(card.className,'health-toasts follow');
+  assert.ok(parseFloat(card.style.top)*1.5-30>payload.loadAnchor.y+payload.loadAnchor.h);
+  assert.equal(card.children[0].children[1].textContent,payload.loadAlert.label);
+  assert.equal(draw({...payload,loadAnchor:null})[0].style.left,'60px');
+  assert.equal(draw({...payload,display:{mascotHealth:true}})[0].style.top,'44px');
+  assert.equal(draw({...payload,loadAlert:null}).length,0);
+  const severe = loadReminder({...payload,load:{kg:80,maxKg:77}});
+  assert.equal(draw({...payload,loadAlert:severe})[0].children[0].children[0].src,'./mascots/overload.png');
+  assert.equal(draw({...payload,loadAlert:loadReminder({...payload,load:{kg:30,maxKg:77}})}).length,0);
+  assert.equal(draw({...payload,display:{mascotHealth:false}}).length,0);
+});
+
+test('150% DPI 窗口内三张状态卡按左下角锚点布局，健康页共用同一布局', () => {
+  const { window, draw } = healthGrid();
+  let shown;
+  const render = payload => { shown = draw(payload); };
   const alerts = [{ art: 'heavy', label: '大量出血' }, { art: 'fracture', label: '骨折' }, reaction(hp('head', 0))];
   const payload = { status: 'health', imageSize: { width: 1920, height: 1080 },
     gridLayout: { offset: { x: 320, y: 120 }, client: { x: 150, y: 120, width: 1920, height: 1080 } },
@@ -205,6 +273,21 @@ test('150% DPI 窗口内三张状态卡按左下角锚点布局，健康页共�
   assert.equal(stack.style.bottom, '224px');
   assert.deepEqual(stack.children.map(card => [card.className, card.children[0].src, card.children[1].textContent]),
     alerts.map(alert => ['health-toast', `./mascots/${alert.art}.png`, alert.label]));
+  const radar = { x: 1000, y: 600, width: 250, height: 250 };
+  payload.gridLayout.healthAnchor = healthAnchor('radar', radar, { x: 0, y: 0 }, payload.gridLayout.client, window.devicePixelRatio);
+  const many = Array.from({ length: 13 }, (_, i) => alerts[i % alerts.length]);
+  render({ ...payload, alerts: many });
+  const [group] = shown;
+  assert.equal(group.children.length, 13);
+  assert.equal(group.style.gridTemplateColumns, 'repeat(3, 240px)');
+  assert.equal(parseFloat(group.style.left) + parseFloat(group.style.width), radar.x - 12);
+  render({ ...payload, alerts: [{ label: '仅文字' }, { art: '../外部', label: '无效图' }, { art: 'missing', label: '缺图' }] });
+  assert.deepEqual(shown[0].children.map(card => card.children.at(-1).textContent), ['仅文字', '无效图', '缺图']);
+  assert.deepEqual(shown[0].children.map(card => card.children.length), [1, 1, 2]);
+  const missing = shown[0].children[2].children[0];
+  missing.remove = () => shown[0].children[2].children.shift();
+  missing.onerror();
+  assert.equal(shown[0].children[2].children[0].textContent, '缺图');
   render({ ...payload, display: { mascotHealth: false } });
   assert.equal(shown.length, 0);
 });

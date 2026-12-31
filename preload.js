@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('api', {
   guidePreviewData: () => ipcRenderer.invoke('guide:preview-data'),
   finishGuidePreview: patch => ipcRenderer.send('guide:finish-preview', patch),
   setMiniGuide: guide => ipcRenderer.send('mini:guide', guide),
+  setRouteHud: data => ipcRenderer.invoke('route:hud', data),
+  onRouteHudText: fn => ipcRenderer.on('route:hud-text', (_event, value) => fn(value)),
   setLocalRoute: (route, epoch) => ipcRenderer.invoke('route:local', route, epoch),
   saveRouteMemory: data => ipcRenderer.invoke('route:memory', data),
   routeNotice: (message, undo) => ipcRenderer.invoke('route:notice', message, undo),
@@ -138,6 +140,7 @@ contextBridge.exposeInMainWorld('api', {
   openLibrary: (opts) => ipcRenderer.invoke('library:open', opts),
   openLibraryMapDetail: target => ipcRenderer.invoke('library:open-map-detail', target),
   onLibraryMapDetail: cb => ipcRenderer.on('library:map-detail', (_event, target) => cb(target)),
+  itemWiki: id => ipcRenderer.invoke('items:wiki',id),
   inspectItem: id => ipcRenderer.invoke('item:inspect', id),
   openStash: target => ipcRenderer.invoke('stash:open', target),
   onStashGoto: cb => ipcRenderer.on('stash:goto', (_event, target) => cb(target)),
@@ -212,6 +215,13 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('prices:updated', h);
   },
   // 资料库顶栏的「刷新」：手动抓一次最新价格（不等后台那一轮）
+  getTraderRestocks: mode => ipcRenderer.invoke('traders:get-restocks',mode),
+  saveTraderRestocks: (mode,patch) => ipcRenderer.invoke('traders:save-restocks',mode,patch),
+  onTraderRestocks: callback => {
+    const listener = (_event, snapshot) => callback(snapshot);
+    ipcRenderer.on('traders:restocks',listener);
+    return () => ipcRenderer.removeListener('traders:restocks',listener);
+  },
   refreshData: () => ipcRenderer.invoke('data:refresh'),
   // 截图添加任务：开一轮收集 → 玩家在游戏里按 Print Screen → 图片自动出现在弹窗里
   // → 点「确定」由主进程 OCR 每张图的左半侧并匹配任务名

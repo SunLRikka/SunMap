@@ -5,13 +5,7 @@ export function teamLayers(legend) {
   const groups = [], layers = [];
   for (const group of legend) {
     if (['g-room-pos','g-room-trail','g-room-anno'].includes(group.id)) layers.push(group);
-    else if (group.id === 'g-quest') {
-      const peer = item => item.id.startsWith('quest:peer:');
-      const items = group.items.filter(peer);
-      const own = group.items.filter(item => !peer(item));
-      if (own.length) groups.push({ ...group, items: own });
-      if (items.length) layers.push({ id: 'g-team-quests', label: '队友勾选任务', items });
-    } else groups.push(group);
+    else groups.push(group);
   }
   const at = groups.findIndex(g => g.id === 'g-quest') + 1;
   groups.splice(at, 0, ...layers.map(group => ({ ...group, team: true })));

@@ -3,6 +3,15 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { classifyShot, classifyImage, routeShots } = require('../src/shot-classifier');
 
+test('角色任务页的完整表头优先于商人名计数，商人任务及商人总览仍然分开', () => {
+  const header = '支线任务 行动任务 任务物品栏 商人 类型类别 任务\n地点\n状态\n进度';
+  for (const names of ['医生 PRAPOR 枪匠', 'Mechanic SKIER 猎人']) {
+    assert.equal(classifyShot(header + ' 进行中！' + names), 'character');
+    assert.equal(classifyShot('商人 ' + names + ' 声望'), 'traders');
+    assert.equal(classifyShot('商人 ' + names + ' 显示已完成 行动任务 进行中'), 'trader');
+  }
+});
+
 test('藏身处只露出锁定设施时仍能自动分类，单个导航词不算', () => {
   assert.equal(classifyShot('进入 藏身处 Scav宝箱 健身区 图书馆 空气过滤单元 锁定中'), 'hideout');
   assert.equal(classifyShot('藏身处 图书馆 锁定中'), null);

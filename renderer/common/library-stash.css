@@ -65,7 +65,7 @@ small,.empty { color:var(--muted); }
 .case-tools { display:flex; align-items:center; gap:8px; padding:7px 0; font-size:.88rem; }
 .stash-bind { flex:1; min-width:0; max-width:min(420px,70vw); }
 .stash-details { padding:22px; width:min(580px,90vw); max-height:80vh; }
-.stash-details form { float:right; }
+.stash-details form[method="dialog"] { float:right; }
 .stash-details::backdrop { background:#05090db0; }
 .stash-details small { display:block; margin-bottom:14px; }
 .stash-profit { display:grid; gap:6px; padding:12px 14px; border:1px solid #35606b; border-radius:6px;
@@ -78,7 +78,14 @@ small,.empty { color:var(--muted); }
 .stash-positions button { white-space:normal; text-align:left; }
 .stash-grid-tools label { min-width:0; }
 .stash-grid-tools input { vertical-align:middle; width:90px; }
-.stash-layout { flex:1; min-height:0; display:grid; grid-template-columns:minmax(330px,32%) minmax(0,1fr); gap:12px; }
+.stash-layout { flex:1; min-height:0; display:grid; grid-template-columns:minmax(510px,50%) minmax(0,1fr); gap:12px; }
+.stash-results { display:grid; min-height:0; grid-template-columns:clamp(170px,16vw,300px) minmax(0,1fr); gap:12px; }
+.stash-catalog { display:flex; flex-direction:column; gap:8px; min-height:0; min-width:0; }
+.stash-search-tools { display:flex; align-items:center; justify-content:space-between; font-size:.9rem; }
+.stash-search-tools label { display:flex; gap:5px; align-items:center; cursor:pointer; }
+.stash-search-tools input { margin:0; width:1.1em; height:1.1em; accent-color:var(--accent); }
+.stash-search-tools button { padding:5px 7px; }
+.stash-sort > span { color:var(--muted); }
 .stash-cards, .stash-scroll { overflow:auto; flex:1; min-height:0; scrollbar-gutter:stable; }
 .stash-card { display:grid; grid-template-columns:auto 1fr auto; width:100%; gap:9px; align-items:center; padding:8px;
   background:var(--panel); text-align:left; border:1px solid var(--line); margin-bottom:4px; font-size:.92rem; white-space:normal; }
@@ -113,6 +120,10 @@ small,.empty { color:var(--muted); }
 .stash-grid .stash-slot.parent { outline:2px solid #70eee9; outline-offset:-2px; opacity:1; }
 @media (max-width:1160px) {
   .stash-info { flex-wrap:wrap; }
+  .stash-tabs button { flex:1 1 auto; padding:3px; }
+  .stash-tools { gap:4px 16px; }
+  .stash-sort { gap:4px 8px; }
+  .stash-sort .stash-trader { max-width:12em; }
   .stash-grid-tools select { max-width:55%; }
   .stash-case { top:182px; max-height:calc(100vh - 190px); }
 }
@@ -121,12 +132,20 @@ small,.empty { color:var(--muted); }
 }
 
 .stash-portrait { width:26px; height:26px; object-fit:cover; border-radius:50%; vertical-align:middle; margin-right:6px; }
-.stash-sort #f-category { max-width:100%; --panel:var(--panel2,#151f2b); --selected:#123944; }
-.stash-sort #f-category nav { background:var(--panel); max-height:min(50vh,420px); }
-.stash-sort #f-category > summary { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .stash-sort .stash-channel { margin-left:0; display:flex; align-items:center; gap:5px; }
 
 .stash-vendors { display:flex; flex-wrap:wrap; gap:5px; }
 .stash-vendors button { padding:2px; border-radius:50%; }
+.stash-vendors button[aria-pressed=false] { filter:grayscale(1); opacity:.45; }
+.stash-vendors button[aria-pressed=false]:is(:hover,:focus-visible) { opacity:.8; }
 .stash-vendors button[aria-pressed=true] { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
 .stash-vendors .stash-portrait { display:block; margin:0; width:32px; height:32px; }
+
+.stash-labels { display:flex; align-items:end; gap:6px; flex-wrap:wrap; margin-block:10px; }
+.stash-labels label { display:grid; gap:4px; flex:1; color:var(--accent); min-width:160px; }
+.stash-labels input { min-width:0; background:#101923; border:1px solid var(--line); border-radius:5px; color:var(--text); padding:7px; }
+.stash-labels small,.stash-labels div { flex-basis:100%; margin:0; }
+.stash-labels button[data-tag] { border-radius:14px; margin:2px; padding:3px 8px; max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+.stash-labels [aria-pressed=true] { color:var(--accent); border-color:currentColor; }
+.stash-label-filter { max-width:12em; }
+.stash-sort label { display:inline-flex; align-items:center; gap:4px; }

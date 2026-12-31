@@ -165,7 +165,12 @@ function matchLine(line, index) {
   let top = [];
   for (const { task, folded } of index.list) {
     const s = similarity(f, folded);
-    if (s >= FUZZY_MIN) top.push({ task, score: s });
+    if (s < FUZZY_MIN) continue;
+    // 展开的任务目标也会落进名称列。「在海关宿舍楼 TerraGroup」仅凭英文就能得 0.69，
+    // 因此中英混排名还需认出中文部分，不能把公司名当成「TerraGroup 雇员」。
+    const words = /[a-z]{4}/.test(folded) && folded.match(/\p{Script=Han}+/gu);
+    if (words && !words.some(word => f.includes(word))) continue;
+    top.push({ task, score: s });
   }
   if (top.length) {
     top.sort((a, b) => b.score - a.score);
@@ -185,7 +190,8 @@ function matchLine(line, index) {
  *   对象 = 商人任务页，状态由该行的底色/右上角徽标给出（见 src/quest-shot-rows.js），
  *          OCR 文字里根本没有状态，不能再去行尾找。
  * @param {object} index buildQuestIndex 的返回值
- * @returns {{matched:Array<{id:string,name:string,line:string,score:number,status:string}>, ambiguous:Array<{line:string,candidates:Array<{id:string,name:string}>}>, unmatched:number}}
+ * @param {number[]} [sources] 与原始文字行一一对应的截图下标
+ * @returns {{matched:Array<{id:string,name:string,line:string,score:number,status:string,sourceIndex?:number}>, ambiguous:Array<{line:string,candidates:Array<{id:string,name:string}>}>, unmatched:number}}
  */
 /** 任务行尾的状态词（用户 2026-11-13 截图里就有：进行中！/ 完成 / 失败） */
 const STATUS_TAIL = /(进行中|已完成|完成|失败)\s*$/;
@@ -209,12 +215,12 @@ function pickStatus(line) {
   return 'done';
 }
 
-function matchQuestLines(lines, index) {
+function matchQuestLines(lines, index, sources = []) {
   const matched = new Map();  // id -> {id,name,line,score,status}
   const ambiguous = [];
   let unmatched = 0;
 
-  for (const raw of lines || []) {
+  for (const [i, raw] of (lines || []).entries()) {
     const fromObj = raw && typeof raw === 'object';
     let line = String(fromObj ? (raw.line == null ? '' : raw.line) : (raw == null ? '' : raw)).trim();
     if (!line) continue;
@@ -232,7 +238,9 @@ function matchQuestLines(lines, index) {
     if (r.kind === 'hit') {
       const t = r.tasks[0];
       const prev = matched.get(t.id);
-      if (!prev || prev.score < r.score) matched.set(t.id, { id: t.id, name: t.name, line: r.line, score: r.score, status });
+      // 同一条任务可出现在多张截图，给玩家核对的原图必须跟随最终保留的那一行。
+      if (!prev || prev.score < r.score) matched.set(t.id, { id: t.id, name: t.name, line: r.line, score: r.score, status,
+        ...(Number.isInteger(sources[i]) && { sourceIndex: sources[i] }) });
     } else {
       ambiguous.push({
         line: r.line,

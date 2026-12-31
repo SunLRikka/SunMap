@@ -10,6 +10,7 @@ export function setCarryOnly(panel, button, enabled) {
 export function carriedCount(records, key, required = 1) {
   if (!records) return 0;
   if (records.has(key)) return required;
+  if (key.startsWith('k:') && key.includes('|') && hasKeyChoice(records,key)) return required;
   if (key.startsWith('i:')) {
     for (const value of records) if (value.startsWith(key + '|')) {
       const n = Number(value.slice(key.length + 1));
@@ -102,7 +103,7 @@ export function carryAssistChoices(members, context) {
       const help = carryHelp(item, member.id, context);
       const packed = carriedCount(records, 'i:' + item.id, item.count);
       for (const edit of assistRows(help, packed)) {
-        rows.push({ ...edit, member: member.name, item: item.name, localOnly: help.localOnly });
+        rows.push({ ...edit, member: member.name, item: item.name, itemId:item.id, localOnly: help.localOnly });
       }
     }
   }
@@ -117,6 +118,14 @@ export function hasKeyChoice(records, key) {
     if (record.startsWith('k:') && record.slice(2).split('|').every(id=>accepts.has(id))) return true;
   }
   return false;
+}
+
+// 旧记录只知道「其中一把」。单把标记才允许给那一格打勾，避免向队友承诺能开另一扇门。
+export function keyChoiceState(ids, carriedBy) {
+  return ids.map(id => {
+    const key = 'k:' + id;
+    return { id, mine:!!carriedBy.get('self')?.has(key), held:carrySatisfied(carriedBy,key) };
+  });
 }
 
 export function selectedCarry(room, mapId, members, mine) {
@@ -246,7 +255,7 @@ export function compactCarryGroup(label, rows, color, key, previous, legend = []
   if (color) title.style.color = color;
   const list = document.createElement('div');
   list.className = 'qcarry-chips';
-  list.style.setProperty('--carry-items', rows.length);
+  list.style.setProperty('--carry-items', rows.reduce((n,row)=>n + (Number(row.dataset?.options) || 1),0));
   list.append(...rows);
   group.append(title, list);
   return group;

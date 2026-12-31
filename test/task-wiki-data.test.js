@@ -35,7 +35,7 @@ test('Wiki 任务物品补齐所有缺名目标，已有名称优先，图片走
   });
   assert.equal(dump.items[toolkit], undefined);
   assert.equal(applyTaskWikiData(dump, offline).items[toolkit], '精密工具盒');
-  assert.equal(dump.wikiItems[toolkit].description, undefined);
+  assert.match(dump.wikiItems[toolkit].description, /[\p{Script=Han}]/u);
   assert.equal(taskWikiItemIcon(dump.wikiItems[toolkit]), `app://data/item-icons/${toolkit}.webp`);
   assert.equal(taskWikiItemIcon({ icon: '../item.webp' }), null);
   for (const [id, item] of Object.entries(offline.items)) {

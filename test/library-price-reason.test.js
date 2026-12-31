@@ -163,6 +163,7 @@ test('切物品、换服、刷新和来回开关均丢弃迟到回复，配置�
     helpers('function collectionStateChanged(', 'function invalidateCollection(') +
     '({ updatePriceReason, collectionStateChanged })', {
       api, state, priceReasonHtml, escapeHtml, $: () => slot, syncAppearance() {},
+      mascotActive:()=>false, syncTraderCostume() {}, mountedPlayerEditor:null,
       ritualUI: { observe() {} }, document: { body: { classList: { toggle() {} } } },
     });
   const previous = updatePriceReason();
@@ -198,6 +199,31 @@ test('切物品、换服、刷新和来回开关均丢弃迟到回复，配置�
   assert.match(slot.innerHTML, /新快照/);
   toggle(false);
   assert.equal(slot.innerHTML, '');
+});
+
+test('同一件物品重取价格说明时保留现有内容，未变化不重写，晚到结果不回滚', async () => {
+  const pending = [], writes = [];
+  const state = { mode:'pve', priceReasons:true, data:{economy:{}} };
+  const slot = {dataset:{mode:'pve', priceItem:'a'}, isConnected:true, querySelector:()=>null,
+    set innerHTML(value) {writes.push(value);}, replaceChildren(){writes.push('');}};
+  const update = vm.runInNewContext(helpers('let priceReasonSeq', 'function hideDetail(') + 'updatePriceReason', {
+    state, $:()=>slot, escapeHtml, priceReasonHtml:value=>value.summary,
+    api:{ priceInsight:()=>new Promise(resolve=>pending.push(resolve)) },
+  });
+  const first = update();
+  pending.shift()({summary:'旧报告'});
+  await first;
+  const old = update(true), same = update(true);
+  assert.deepEqual(writes, ['', '旧报告']);
+  pending.pop()({summary:'旧报告'});
+  await same;
+  assert.deepEqual(writes, ['', '旧报告']);
+  const next = update(true);
+  pending.pop()({summary:'新报告'});
+  await next;
+  pending.shift()({summary:'延迟的旧报告'});
+  await old;
+  assert.deepEqual(writes, ['', '旧报告','新报告']);
 });
 
 test('列表用小图，详情找本地大图，丢失时依次退回缩略图和占位图', () => {
@@ -313,7 +339,7 @@ test('资料库倒卖按上架等级筛选，只保留扣费后盈利的商品�
   assert.equal(result.rows[0].profit,50);
   assert.match(result.summary,/利润已扣跳蚤手续费/);
   assert.match(sellTableHtml(item),/跳蚤净卖价.*9,450.*手续费 550.*藏身处管理/);
-  assert.match(fleaBlockHtml(item),/data-fee-discount[^>]*value="15"/);
+  assert.match(fleaBlockHtml(item),/data-fee-discount[^>]*max="45"[^>]*value="45"/);
   context.playerStatus.skills.HideoutManagement.level = 0;
   render();
   assert.equal(result.rows.length,0);
@@ -353,10 +379,10 @@ test('阿波罗香烟高挂费大于售价，情报中心减免改变净到手�
   assert.match(fleaBlockHtml(item), /<details class="market-fee"[^>]*><summary>手续费试算.*亏 118,392/);
   assert.match(sellTableHtml(item), /跳蚤净卖价.*-118,392.*手续费 518,392/);
   levels['5d484fdf654e7600691aadf8'] = 3;
-  assert.match(fleaBlockHtml(item), /情报中心 3 级，已减免 30%/);
+  assert.match(fleaBlockHtml(item), /情报中心 3 级<b>减免 30%/);
   assert.match(sellTableHtml(item), /跳蚤净卖价.*37,125.*手续费 362,875/);
   levels['intelligence-center'] = 1;
-  assert.match(fleaBlockHtml(item), /情报中心 1 级，未减免/);
+  assert.match(fleaBlockHtml(item), /情报中心 1 级<b>未减免/);
   q.offers = 0;
   assert.match(fleaBlockHtml(item), /data-fee-price[^>]*value=""/);
   assert.doesNotMatch(sellTableHtml(item), /跳蚤净卖价/);
@@ -370,7 +396,7 @@ test('阿波罗香烟高挂费大于售价，情报中心减免改变净到手�
   }
 });
 
-test('单件理论最高到手在试算外按当前模式等级显示，缺挂单仍能计算，禁售和外币不展示', async () => {
+test('单件理论最高到手在试算中按当前模式等级显示，缺挂单仍能计算，禁售和外币不展示', async () => {
   const context = { hideoutLevels: { 'intelligence-center': 3 },
     playerStatus: { skills: { HideoutManagement: { level: 10 } } } };
   const state = { mode: 'pve', playerContexts: new Map([['pve', context]]) };
@@ -379,10 +405,13 @@ test('单件理论最高到手在试算外按当前模式等级显示，缺挂�
   const item = { id: 'test', p: { regular: q, pve: q, pvps: q } };
   const full = fleaBlockHtml(item);
   const visible = full.slice(0, full.indexOf('<details class="market-fee"'));
-  assert.match(visible, /单件理论最高到手.*93,637.*对应挂价 230,093.*手续费 136,456.*减免 33%/);
-  assert.match(visible, /假设单件按此价成交，未计成本和流拍损失/);
+  assert.doesNotMatch(visible, /单件理论最高到手/);
+  assert.match(full, /<summary>手续费试算.*单件理论最高到手.*93,637.*对应挂价 230,093.*手续费 136,456.*减免 33%.*<\/details>/);
+  assert.match(full, /hideout-icons.*情报中心 3 级<b>减免 30%.*HideoutManagement.webp.*藏身处管理 10 级<b>减免 3%/);
+  assert.match(full, /假设单件按此价成交，未计成本和流拍损失/);
   assert.doesNotMatch(visible, /建议价|建议挂价/);
-  assert.match(full, /data-fee-discount[^>]*value="3"/);
+  assert.match(full, /data-fee-discount[^>]*value="33"/);
+  assert.match(fleaBlockHtml({ ...item, p:{pve:{base:1000,feeBase:43600}} }), /data-base="43600".*含弹计费基价 43,600/);
   context.playerStatus.skills.HideoutManagement.level = 11;
   assert.match(fleaBlockHtml(item), /94,251.*减免 33\.3%/);
   state.mode = 'regular';
@@ -395,7 +424,7 @@ test('单件理论最高到手在试算外按当前模式等级显示，缺挂�
   }
 });
 
-test('单件手续费试算可填入最高净到手挂价，额外减免按百分比输入，异常输入不沿用旧结果', async () => {
+test('单件手续费试算可填入最高净到手挂价，总减免按百分比输入，异常输入不沿用旧结果', async () => {
   const { wireFeeCalculator } = await feeTools({});
   const price = { defaultValue: '400000', value: '400000', get valueAsNumber() { return Number(this.value); } };
   const discount = { defaultValue: '0', valueAsNumber: 0 };
@@ -428,7 +457,7 @@ test('单件手续费试算可填入最高净到手挂价，额外减免按百�
   box.dispatchEvent(new Event('input'));
   assert.match(output.innerHTML, /正整数挂价/);
   assert.doesNotMatch(output.innerHTML, /fee-totals/);
-  discount.valueAsNumber = 100;
+  discount.valueAsNumber = 45.1;
   box.dispatchEvent(new Event('input'));
   assert.equal(button.disabled, true);
   assert.match(output.textContent, /减免百分比/);

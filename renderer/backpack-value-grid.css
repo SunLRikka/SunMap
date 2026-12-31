@@ -21,6 +21,11 @@ body { margin: 0; overflow: hidden; pointer-events: none; }
 }
 .health-toast img { width: 48px; height: 48px; flex: none; object-fit: contain; }
 .health-toast span { overflow-wrap: anywhere; }
+.health-toasts.follow { right: auto; bottom: auto; transform-origin: top left; }
+.health-toasts.follow .health-toast {
+  box-sizing: border-box; height: 56px; padding: 3px 6px; gap: 6px; font-size: 13px;
+}
+.health-toasts.follow .health-toast img { width: 44px; height: 44px; }
 @media (prefers-reduced-motion: no-preference) {
   .health-toasts { animation: health-toast-life 5.35s ease-in-out both; }
   @keyframes health-toast-life {

@@ -27,7 +27,7 @@ export function offerMissingUnlocks(kind, row, context) {
   const traderId = traderIdFor(kind === 'barter' ? row.traderId || row.trader : row.t);
   const level = row.level;
   const validLevel = Number.isInteger(level) && level >= 1 && level <= 4;
-  const missing = missingUnlocks({ traderId, level: validLevel ? level : undefined, taskUnlock: row.taskUnlock }, context);
+  const missing = missingUnlocks({ traderId, itemId:row.itemId || row.reward?.[0]?.item, level: validLevel ? level : undefined, taskUnlock: row.taskUnlock }, context);
   if (!traderId || !validLevel || !hasKnownTaskUnlock(row)) {
     missing.unshift({ type: 'offer-unknown' });
   }
@@ -51,12 +51,12 @@ export function cashOffersFor(item, nativeOffers, snapshot) {
   });
 }
 
-export function selectCashOffer(buys, context, onlyUnlocked) {
+export function selectCashOffer(buys, context, onlyUnlocked, itemId) {
   let best = null;
   for (const offer of buys || []) {
     if (!offer?.t || !Number.isFinite(offer.p) || offer.p <= 0) continue;
     if (best && offer.p > best.offer.p) continue;
-    const missing = offerMissingUnlocks('cash', offer, context);
+    const missing = offerMissingUnlocks('cash', {...offer,itemId}, context);
     if (onlyUnlocked && missing.length) continue;
     if (!best || offer.p < best.offer.p || missing.length < best.missing.length) best = { offer, missing };
   }

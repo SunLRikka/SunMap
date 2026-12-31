@@ -1,7 +1,8 @@
+import { routeWithStops } from './route-planner.js';
 import { taskSpawnKey } from './fieldfix-contract.js';
 import { isRoutePoint } from './route-planner-contract.js';
 
-const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z, Number.isFinite(a.y) && Number.isFinite(b.y) ? a.y - b.y : 0);
 
 // 同一把钥匙可能开多扇门。优先用任务点已校对的入口，其次只采用唯一的同图门锁。
 export function doorFor(plan, tasks, locks) {
@@ -18,7 +19,7 @@ export function doorFor(plan, tasks, locks) {
 // 刷点是概率刷新，不能因走到附近就假设已拿到。一次只排一个候选，玩家确认后再决定下一站。
 export function keyRouteStep({ plans, tasks, start, mapId, spawns, locks, decisions }) {
   const blocked = new Set();
-  const candidates = [];
+  const groups = [];
   const exhausted = [];
   for (const plan of plans) {
     const { key, ids, found, keyPickup } = plan;
@@ -27,9 +28,10 @@ export function keyRouteStep({ plans, tasks, start, mapId, spawns, locks, decisi
       for (const id of plan.objectiveIds) blocked.add(id);
       if (keyPickup) blocked.add(keyPickup.insideId);
     }
-    const targets = found ? [doorFor(plan, tasks, locks)] : keyPickup ? [keyPickup.point]
+    const door = doorFor(plan, tasks, locks);
+    const targets = found ? [door] : keyPickup ? [keyPickup.point]
       : spawns.filter(m => m.keyItems?.some(item => ids.includes(item.id)));
-    const before = candidates.length;
+    const candidates = [];
     const label = !found && keyPickup ? keyPickup.label : (found ? '去开门 · ' : '搜钥匙 · ') + plan.names.join(' 或 ');
     for (const point of targets) {
       if (!isRoutePoint(point)) continue;
@@ -37,11 +39,61 @@ export function keyRouteStep({ plans, tasks, start, mapId, spawns, locks, decisi
       const spawnKey = taskSpawnKey(mapId, key, kind, point);
       if (decisions.has(spawnKey)) continue;
       candidates.push({ x: point.x, y: point.y, z: point.z, mapId, spawnKey, carryKey: key, kind,
+        locationHint:point.wikiDetails?.description || point.shortLabel || point.locationHint,
+        ...(keyPickup && { keyName:plan.names.join(' 或 ') }),
         pickup: !!keyPickup, label: label + (plan.neededBy ? ' · 需' + plan.neededBy : '') });
     }
-    if (!found && before === candidates.length) exhausted.push(plan.names.join(' 或 '));
+    if (candidates.length) groups.push({ plan, candidates, door:door || tasks.find(t=>plan.objectiveIds.includes(t.objectiveId)) });
+    if (!found && !candidates.length && targets.some(isRoutePoint)) exhausted.push(plan.names.join(' 或 '));
   }
-  candidates.sort((a,b) => Number(a.kind === 'search') - Number(b.kind === 'search')
-    || distance(start, a) - distance(start, b));
-  return { first: candidates[0], tasks: tasks.filter(t => !blocked.has(t.objectiveId)), exhausted };
+  return { groups, tasks: tasks.filter(t => !blocked.has(t.objectiveId)), exhausted };
+}
+
+function project(a, b, point) {
+  const x = b.x-a.x, z = b.z-a.z;
+  const raw = ((point.x-a.x)*x+(point.z-a.z)*z) / (x*x+z*z || 1);
+  const t = Math.min(1,Math.max(0,raw));
+  const y = Number.isFinite(a.y) && Number.isFinite(b.y) ? a.y+(b.y-a.y)*t : undefined;
+  return { raw, t, away:distance(point, {x:a.x+x*t, z:a.z+z*t, y}) };
+}
+
+// 先排未锁目标和出口，门锁仅作截止位置。仅剩一道锁、又没有出口时才借门的方向判断顺路。
+export function addRouteKeys(route, step, adjust = p => p, mapId) {
+  if (!route || !step?.groups.length) return route;
+  const stops = [...route.tasks];
+  const start = route.points[0];
+  const places = [];
+  for (const {plan, candidates, door} of step.groups) {
+    if (!isRoutePoint(door)) continue;
+    const dest = adjust(door);
+    if (plan.found) {
+      const index = stops.findIndex(p=>plan.objectiveIds.includes(p.objectiveId));
+      if (index >= 0) places.push({index, t:1, point:{...candidates[0],...adjust(candidates[0])}});
+      continue;
+    }
+    const path = [start, ...stops, ...(route.end ? [route.end] : [])];
+    if (path.length === 1) continue;
+    let until = 0, nearest = Infinity;
+    for (let i = 1; i<path.length; ++i) {
+      const {t,away} = project(path[i-1],path[i],dest);
+      if (away < nearest) { nearest = away; until = i-1+t; }
+      if (away < 4) break;
+    }
+    let best;
+    for (let i = 0; i<until && !best; ++i) {
+      const a = path[i], b = path[i+1];
+      for (const candidate of candidates) {
+        const point = {...candidate,...adjust(candidate)};
+        const {raw:t,away} = project(a,b,point);
+        if (t < 0 || t > 1 || i+t >= until || away > 15) continue;
+        const extra = distance(a,point)+distance(point,b)-distance(a,b);
+        if (extra > 20 || extra > Math.max(4,distance(a,b)*.2)) continue;
+        if (!best || t < best.t || t === best.t && extra < best.extra) best = {index:i,t,point,extra};
+      }
+    }
+    if (best) places.push(best);
+  }
+  if (!places.length) return route;
+  for (const {index,point} of places.sort((a,b)=>b.index-a.index || b.t-a.t)) stops.splice(index,0,point);
+  return routeWithStops(start,stops,route.end,mapId,false);
 }

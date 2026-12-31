@@ -2,6 +2,9 @@ import { changeKind, changeSymbol } from './scan-changes.js';
 import './player-state.js';
 import * as progressData from './progress-data.js';
 import { profileIcon } from './profile-icons.js';
+import { traderPortraitUrl } from './mascot-portraits.js';
+import { standingHint } from './flea-standing.js';
+import { restockPanel, restockTimer } from './trader-restock.js';
 import { skillInfo, skillProgress } from './skill-catalog.js';
 const { skills, levels, startingSkills } = globalThis.SunMapProgress || progressData.default;
 import './trader-level.js';
@@ -15,7 +18,7 @@ const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':
 
 export { mergePlayerStatusReview };
 
-const portrait = new Map(Object.entries(TRADER_IDS).map(([key, id]) => [id, 'app://data/trader-portraits/' + key + '.webp']));
+const traderSlugs = new Map(Object.entries(TRADER_IDS).map(([key, id]) => [id, key]));
 
 // 重叠截图按角色、技能 ID 和商人 ID 合并。相互矛盾的值留作独立候选，不能后图覆盖前图。
 export function collectProfileRows(screenshots) {
@@ -33,25 +36,26 @@ export function collectProfileRows(screenshots) {
     Object.assign(row, Object.fromEntries(filled));
     row.sources.push(source);
   }
-  screenshots.forEach(({ pmcLevel, pmcXp, skills: found, traders }, index) => {
+  screenshots.forEach(({ pmcLevel, pmcXp, skills: found, traders, fleaStanding }, index) => {
     const source = index + 1;
     add('pmc', {}, { pmcLevel, pmcXp }, source);
+    add('flea', {}, { fleaStanding }, source);
     for (const [skillId, row] of Object.entries(found || {})) {
       if (Object.hasOwn(skills, skillId)) add(skillId, { skillId }, { level:row.level, xp:row.xp }, source);
     }
     for (const [i, row] of (traders || []).entries()) {
-      const traderId = portrait.has(row.traderId) ? row.traderId : null;
+      const traderId = traderSlugs.has(row.traderId) ? row.traderId : null;
       add(traderId || 'unknown-' + source + '-' + i, { traderId }, { level:row.level, standing:row.standing }, source);
     }
   });
-  const result = { pmcs: [], skillRows: [], traders: [], count: 0, conflicts: 0 };
+  const result = { pmcs: [], flea: [], skillRows: [], traders: [], count: 0, conflicts: 0 };
   for (const [key, rows] of groups) {
     if (rows.length > 1) {
       for (const row of rows) row.conflict = true;
       result.conflicts++;
     }
     result.count += rows.length;
-    (key === 'pmc' ? result.pmcs : rows[0].skillId ? result.skillRows : result.traders).push(...rows);
+    (key === 'pmc' ? result.pmcs : key === 'flea' ? result.flea : rows[0].skillId ? result.skillRows : result.traders).push(...rows);
   }
   return result;
 }
@@ -117,7 +121,7 @@ export function playerBar(status, traderName, review = false) {
   }
   const traders = rows.length ? '<div class="trader-strip">' + rows.map(row => {
     const { traderId, level, standing } = row;
-    const id = portrait.has(traderId) ? traderId : '';
+    const id = traderSlugs.has(traderId) ? traderId : '';
     const name = id ? escapeHtml(traderName(id)) : '选择商人';
     const prefix = review ? '' : id + '-';
     const identity = review && !id
@@ -125,20 +129,26 @@ export function playerBar(status, traderName, review = false) {
         traderIds.map(key => `<option value="${key}">${escapeHtml(traderName(key))}</option>`).join('') + '</select>'
       : `<strong>${name}</strong><input type="hidden" name="trader" value="${id}">`;
     return `<div class="trader-tile" data-trader="${id}" ${review ? 'data-proposal="trader"' : ''}>
-      <img class="player-portrait" ${id ? 'src="' + portrait.get(id) + '"' : ''} alt="">${check}
+      <img class="player-portrait" ${id ? 'src="' + traderPortraitUrl(traderSlugs.get(id)) + '"' : ''} alt="">${check}
       <div class="loyalty-corner" role="group" aria-label="${name} 信任度">
         ${[1, 2, 3, 4].map(n => `<button type="button" data-level="${n}" aria-pressed="${level === n}">${formatTraderLevel(n)}</button>`).join('')}
       </div>
       ${identity}${conflictLabel(row)}<input type="hidden" name="${prefix}level" value="${escapeHtml(level)}">
       <small>${profileIcon('locked')}未解锁 / 未知</small>
       <label>${profileIcon('standing')}声望 ${numberInput(prefix + 'standing', name + ' 声望', standing, true)}</label>
+      ${review ? '' : restockTimer}
     </div>`;
   }).join('') + '</div>' : '';
-  if (!review) return head + skillRows + traders;
+  const standing = (review ? proposals.flea : [status]).map(row =>
+    '<div class="flea-standing"' + (review ? ' data-proposal="flea"' : '') + '>' + check +
+    '<label>' + profileIcon('standing') + '跳蚤声誉<input type="number" name="fleaStanding" min="-10000" max="10000" step="any" ' +
+    displayValue(row.fleaStanding) + '></label>' + conflictLabel(row) +
+    '<span data-slots>' + standingHint(row.fleaStanding) + '</span></div>').join('');
+  if (!review) return head + standing + skillRows + restockPanel(traders);
   const group = (title, count, body) => count ? '<details class="profile-review-group" open><summary>' +
     title + ' · ' + count + '</summary>' + body + '</details>' : '';
   return group('PMC 等级与经验', proposals.pmcs.length, head) + group('技能', proposals.skillRows.length, skillRows) +
-    group('商人', rows.length, traders);
+    group('跳蚤市场', proposals.flea.length, standing) + group('商人', rows.length, traders);
 }
 
 export function levelProgress(level,xp) {
@@ -198,6 +208,13 @@ function readSkills(root) {
   return Object.fromEntries(Array.from(root.querySelectorAll('[data-skill]'), r => [r.dataset.skill,skillValue(r)]));
 }
 function bindPlayerBar(root, { mode, api, message, review = false }) {
+  if (!review) root.querySelector('trader-restocks').bind(api, mode, labels[mode]);
+  for (const row of root.querySelectorAll('.flea-standing')) {
+    const input = row.querySelector('[name=fleaStanding]');
+    input.addEventListener('input', () => {
+      row.querySelector('[data-slots]').textContent = standingHint(input.valueAsNumber);
+    });
+  }
   for (const row of root.querySelectorAll('[data-skill]')) {
     row.querySelector('.skill-link').onclick = async () => {
       try {
@@ -234,11 +251,14 @@ function bindPlayerBar(root, { mode, api, message, review = false }) {
       const progress = levelProgress(level.valueAsNumber, xp.valueAsNumber);
       output.replaceChildren();
       if (!progress) { output.textContent = xp.value && level.value ? '请核对等级与累计经验' : ''; return; }
-      if (!progress.required) { output.textContent = '已达到资料库最高等级'; return; }
       const bar = document.createElement('progress');
-      bar.max = progress.required;
-      bar.value = progress.current;
-      output.append(bar,' 还差 ' + progress.left.toLocaleString('zh-CN') + ' 经验升级');
+      bar.setAttribute('aria-label','PMC 本级经验');
+      bar.max = progress.required || 1;
+      bar.value = progress.required ? progress.current : 1;
+      const next = document.createElement('span');
+      next.textContent = progress.required ? formatXp(progress.current) + ' / ' + formatXp(progress.required) +
+        ' · 还差 ' + formatXp(progress.left) + ' 经验升至 ' + (level.valueAsNumber + 1) + ' 级' : '已达到资料库最高等级';
+      output.append(bar, next);
     };
     level.addEventListener('input',paint);
     xp.addEventListener('input',paint);
@@ -253,7 +273,7 @@ function bindPlayerBar(root, { mode, api, message, review = false }) {
       level.dispatchEvent(new Event('change', { bubbles: true }));
     };
     tile.querySelector('select')?.addEventListener('change', event => {
-      const src = portrait.get(event.target.value);
+      const src = traderPortraitUrl(traderSlugs.get(event.target.value));
       if (src) tile.querySelector('img').src = src;
       else tile.querySelector('img').removeAttribute('src');
     });
@@ -267,7 +287,7 @@ function mountCompactEditor(container, { mode, context, api, traderName, onSaved
   section.className = 'compact-player';
   section.innerHTML = `<div class="player-toolbar">
     <strong>${labels[mode] || ''}</strong>
-    <button class="recognition-entry" type="button" data-scan>识别角色与技能</button><button class="recognition-entry" type="button" data-scan>识别商人等级与声望</button></div>
+    <button class="recognition-entry" type="button" data-scan>识别角色与技能</button><button class="recognition-entry" type="button" data-scan>识别商人和跳蚤声誉</button></div>
     ${playerBar(draft, traderName)}
     <div role="status" class="player-status-message"></div>`;
   const message = section.querySelector('[role=status]');
@@ -292,8 +312,8 @@ function mountCompactEditor(container, { mode, context, api, traderName, onSaved
     save();
   };
   section.addEventListener('change', ({ target }) => {
-    if (!['pmcXp','skillLevel','skillXp'].includes(target.name) || !target.reportValidity()) return;
-    if (target.name === 'pmcXp') draft.pmcXp = valueOf(target);
+    if (!['pmcXp','skillLevel','skillXp','fleaStanding'].includes(target.name) || !target.reportValidity()) return;
+    if (target.name === 'pmcXp' || target.name === 'fleaStanding') draft[target.name] = valueOf(target);
     else draft.skills = readSkills(section);
     save();
   });
@@ -342,7 +362,7 @@ export function mountPlayerStatusEditor(container, { mode, context, api, traderN
     '<form class="player-status-form"><fieldset><legend>手动编辑</legend>' +
     playerBar(status, traderName) +
     '<div class="player-status-actions"><button type="submit">保存角色状态</button>' +
-    '<button class="recognition-entry" type="button" data-scan>打开商人总览识别</button></div></fieldset></form>' +
+    '<button class="recognition-entry" type="button" data-scan>识别角色、商人和跳蚤声誉</button></div></fieldset></form>' +
     '<p class="player-status-message" role="status" aria-live="polite"></p>';
   // 设置对话框外层已有表单，内层提交必须留在角色编辑器中。
   if (onScan) {
@@ -352,7 +372,7 @@ export function mountPlayerStatusEditor(container, { mode, context, api, traderN
     quick.textContent = '识别角色与技能';
     quick.onclick = onScan;
     section.querySelector('.player-pmc').after(quick);
-    section.querySelector('[data-scan]').textContent = '识别商人等级与声望';
+    section.querySelector('[data-scan]').textContent = '识别商人和跳蚤声誉';
   }
   container.replaceChildren(section);
   const form = section.querySelector('.player-status-form');
@@ -364,6 +384,7 @@ export function mountPlayerStatusEditor(container, { mode, context, api, traderN
   function readDraft() {
     return {
       pmcLevel: valueOf(form.elements.namedItem('pmc')),
+      fleaStanding: valueOf(form.elements.namedItem('fleaStanding')),
       pmcXp:valueOf(form.elements.namedItem('pmcXp')), skills:readSkills(form),
       traders: Object.fromEntries(traderIds.map(id => [id, {
         level: valueOf(form.elements.namedItem(id + '-level')),
@@ -487,7 +508,7 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
       (count ? '<button type="button" data-select="all">全选</button><button type="button" data-select="none">全不选</button>' : '') +
       '</div><section class="player-review-source">' + (conflicts ?
         '<p class="skill-conflict">' + conflicts + ' 项数值冲突，请对照原图只勾选正确项。</p>' : '') +
-      (count ? playerBar(merged, traderName, true) : '<p class="muted">没有识别到角色、技能或商人数据。</p>') +
+      (count ? playerBar(merged, traderName, true) : '<p class="muted">没有识别到角色、技能、商人或跳蚤声誉。请确认截图保留了完整顶部。</p>') +
       '<details class="profile-originals"><summary>截图来源与识别原文</summary>' + originals + '</details></section></fieldset></form>';
     const notifySelection = () => onSelection?.(!!review.querySelector('[name="apply"]:checked'));
     if (onSelection) for (const check of review.querySelectorAll('[name="apply"]')) check.addEventListener('change', notifySelection);
@@ -506,7 +527,8 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
         const pmc = row.dataset.proposal === 'pmc';
         const trader = old.traders[row.querySelector('[name=trader]')?.value];
         const skill = old.skills?.[row.dataset.skill];
-        const fields = row.dataset.skill ? [['skillLevel',skill?.level],['skillXp',skill?.xp]] :
+        const fields = row.dataset.proposal === 'flea' ? [['fleaStanding',old.fleaStanding]] :
+          row.dataset.skill ? [['skillLevel',skill?.level],['skillXp',skill?.xp]] :
           pmc ? [['pmc', old.pmcLevel],['pmcXp',old.pmcXp]] : [['level', trader?.level], ['standing', trader?.standing]];
         const kinds = [];
         for (const [key, previous] of fields) {
@@ -544,10 +566,16 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
       const picked = [...review.querySelectorAll('[data-proposal]')].filter(row => row.querySelector('[name="apply"]').checked);
       const first = review.querySelector('[name="apply"]');
       if (!picked.length) return { issue: { target: first, message: first
-        ? '请勾选 PMC 进度、技能或商人，或取消同步此分类'
-        : '没有识别到等级或商人，请取消同步此分类' } };
+        ? '请勾选要保存的结果，或取消同步此分类'
+        : '没有识别到角色或市场数据，请取消同步此分类' } };
       const rows = [];
       for (const row of picked) {
+        if (row.dataset.proposal === 'flea') {
+          const input = row.querySelector('[name=fleaStanding]');
+          if (!input.validity.valid || input.value === '') return {issue:{target:input,message:'请核对跳蚤声誉'}};
+          rows.push({fleaStanding:valueOf(input)});
+          continue;
+        }
         if (row.dataset.skill) {
           const invalid = row.querySelector('input:invalid');
           const values = skillValue(row);

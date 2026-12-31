@@ -10,6 +10,46 @@ const helpers = import('../renderer/common/library-collection.js');
 globalThis.AquaPlayerState = require('../renderer/common/player-state');
 const sample = { id: 'part', name: '材料<一>', minFlea: 25, p: { regular: { last: 20, offers: 1 } } };
 
+for (const tab of ['craft','barter']) {
+  test(tab+' 合并表头与排序栏共用指标。切换升降序回到第一页，缺值始终沉底', () => {
+    const state = { tab, sorts:{}, pages:{} };
+    const ctx = vm.createContext({ state, document:{}, render:async()=>{}, recipeCondition(){}, recipeBudget(){} });
+    vm.runInContext(format+section('const ZH_COLLATOR =','function pagerHtml(')+
+      section('function setListSort(', 'const listPages =')+section('function recipeColumns(', 'function renderCraft('),ctx);
+    const craft = tab==='craft';
+    const columns = ctx.recipeColumns(craft);
+    const keys = ['unlock',craft?'stationLevel':'level',...(craft?['hours']:[]),'reward','rewardCount',
+      'profit','missingCount','buyCost','cost','value',...(craft?['perHour']:[])];
+    const metrics = columns.flatMap(c=>c.sorts||[]);
+    assert.deepEqual(Array.from(metrics,m=>m.key),keys);
+    const row = (v,name) => ({station:craft?name:null,trader:craft?null:name,stationLevel:v,level:v,hours:v,
+      rewards:[{name,count:v},{name:'额外产物',count:10-v}],profit:v,missingCount:v,buyCost:v,cost:v,value:v,perHour:v,complete:true});
+    const a = row(1,'A'), b = row(2,'B'), unknown = {rewards:[],complete:false,cost:0,value:0};
+    for (const metric of metrics) {
+      const { key, sortDir='desc' } = metric;
+      state.pages[tab] = 3;
+      ctx.setListSort(tab,key,sortDir);
+      for (const dir of [sortDir,sortDir==='asc'?'desc':'asc']) {
+        assert.equal(state.sorts[tab].dir,dir);
+        assert.equal(state.pages[tab],1);
+        const html = ctx.tableHtml({tabId:tab,columns},[]);
+        const tools = ctx.sortPicker(columns,state.sorts[tab]);
+        const option = 'value="'+key+'" data-dir="'+sortDir+'" selected';
+        assert.ok(html.includes(option) && tools.includes(option));
+        assert.equal(html.match(/aria-sort=/g)?.length,1);
+        assert.ok(html.includes('aria-sort="'+(dir==='asc'?'ascending':'descending')+'"'));
+        const sorted = ctx.sortRows([b,unknown,a],state.sorts[tab],columns);
+        assert.deepEqual(sorted,dir==='asc'?[a,b,unknown]:[b,a,unknown],key);
+        state.pages[tab] = 2;
+        ctx.onSortClick(tab,key,sortDir);
+      }
+    }
+    const plain = ctx.tableHtml({tabId:tab,columns:[{key:'name',label:'名称',sortDir:'asc'}]},[]);
+    assert.match(plain,/data-sort="name" data-dir="asc"/);
+    assert.doesNotMatch(plain,/sort-picker/);
+  });
+}
+
 test('跳蚤可购要求模式、解锁等级、禁售和在售状态同时满足', async () => {
   const { materialFleaReason: reason } = await helpers;
   assert.equal(reason(sample, 'regular', 25), '');

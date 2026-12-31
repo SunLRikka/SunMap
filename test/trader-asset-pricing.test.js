@@ -63,7 +63,13 @@ test('解锁弹药按背包毛价与仓库净价分开计算，明确禁售或�
     assert.equal(stashUnitValue(listed,'pve',options),5000);
   }
   assert.equal(bestBackpackPrice({...sample, fleaAllowed:false},'pve').unitPrice,5000);
-  assert.equal(fleaDiscount(3,51).extra,.153);
+  assert.equal(fleaDiscount(3,51).extra,.15);
+  assert.equal(fleaDiscount(3,50).extra,.15);
+  assert.equal(fleaDiscount(3,49).extra,.147);
+  const {fleaListingFee}=require('../renderer/common/flea-market');
+  assert.equal(fleaListingFee(10000,10000,1,3,.15),550);
+  assert.equal(fleaListingFee(10000,10000,1,3,.151),null);
+  assert.equal(fleaListingFee(10000,10000,1,0,.45),550);
   assert.equal(fleaDiscount(2,51).extra,0);
   for (const invalid of [-1,3.1,52,'50']) assert.equal(fleaDiscount(3,invalid).extra,0);
 });

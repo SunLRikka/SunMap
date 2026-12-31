@@ -1,6 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
+const { alignKeyGuide } = require('./key-guides');
 const { alignCameraGuide } = require('./camera-guides');
 const { validPoint } = require('./wiki-guide-schema');
 const { combinedTitle, isSpawnTitle } = require('./key-spawns');
@@ -34,7 +35,8 @@ function attachMapGuides(detail, guides) {
   detail.wikiGuides = [];
   for (const guide of guides) {
     if (!validPoint(guide)) continue;
-    const g = alignCameraGuide(withWikiSource(guide, detail.id), detail.id);
+    const g = guide.kind === 'key' ? alignKeyGuide(withWikiSource(guide, detail.id), detail.id)
+      : alignCameraGuide(withWikiSource(guide, detail.id), detail.id);
     // 中文 Wiki 把门和钥匙刷新点放在同一页。门图按钥匙 ID 和近邻配对，保留游戏门坐标。
     const mixed = combinedTitle(g.name);
     if ((g.kind === 'other' || mixed) && !isSpawnTitle(g.name)) {

@@ -55,7 +55,8 @@ export function legacyPassPoints(archive, detail, current, images = new Map()) {
       continue;
     }
     if (!points.some(q => q.uuid === p.uuid || nearby(p,q))) {
-      points.push({ x:p.x, y:p.y, z:p.z, uuid:p.uuid, ...(image && { image }) });
+      points.push({ x:p.x, y:p.y, z:p.z, uuid:p.uuid,
+        ...(type.itemId === p.itemId && { legacyItem:type }), ...(image && { image }) });
     }
   }
   // 一张旧图只给互为唯一最近邻的 S2 点看。类型跨季可能变化，图上物资不能作为本季依据。
@@ -76,7 +77,12 @@ export async function loadMapsWithPass() {
     const images = new Map();
     detail.passDocuments = passPoints(pass, detail);
     detail.passReferences = legacyPassPoints(archive, detail, detail.passDocuments, images);
-    for (const doc of detail.passDocuments) if (images.has(doc.uuid)) doc.referenceImage = images.get(doc.uuid);
+    for (const doc of detail.passDocuments) if (images.has(doc.uuid)) {
+      doc.referenceImage = images.get(doc.uuid);
+      const old = archive.maps[detail.id].points.find(p=>'app://data/' + p.imageLocal === doc.referenceImage);
+      const kind = old && archive.types?.[old.itemId];
+      if (kind && kind.itemId === old.itemId && kind.type === old.type) doc.legacyItem = kind;
+    }
   }
   return maps;
 }

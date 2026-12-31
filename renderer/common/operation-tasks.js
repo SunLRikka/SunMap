@@ -65,7 +65,29 @@ export function timeLeft(expiresAt, now) {
   return (days ? days + '天 ' : '') + Math.floor(minutes % 1440 / 60) + '时' + minutes % 60 + '分';
 }
 
+// SPT 5.0.1 configs/quest.json 的 Daily、Weekly 和 Daily_Savage。
+// templates/prestige.json 二转的两个 ExtraDailyQuest 分别指向 PMC 日常和周常，均限 PVE。
+export function operationLimits(mode, prestige) {
+  const bonus = mode === 'pve' && Number.isInteger(prestige) && prestige >= 2 ? 1 : 0;
+  return { daily:3 + bonus, weekly:1 + bonus, scav:1 };
+}
+
+export function operationSlots(rows, mode, prestige, now) {
+  const max = operationLimits(mode, prestige);
+  const used = {daily:0, weekly:0, scav:0};
+  // 已完成、暂停和被搜索隐藏的任务都占本周期名额。到期后新一轮重新计数。
+  for (const row of rows) {
+    if (!(row.expiresAt > now)) continue;
+    if (isScavOperation(row)) {
+      if (row.kind === 'daily') used.scav++;
+    } else if (row.kind === 'daily' || row.kind === 'weekly') used[row.kind]++;
+  }
+  return { max, used };
+}
+
 const norm = value => clean(value).normalize('NFKC').replace(/[\s“”"「」]/g, '');
+const isScavOperation = row => /^(?:黑商|围栏|销赃人|Fence|579dc571d53a0658a154fbec)$/i.test(norm(row.trader)) ||
+  /^Scav/i.test(norm(row.location));
 const catalogs = new WeakMap();
 function catalog(dump) {
   if (!dump) return new Map();
@@ -92,7 +114,7 @@ export function operationDetails(row, dump) {
   });
   const map = maps.find(([, m]) => location && norm(m.name) === location)?.[0] ||
     (!location || /^任意地(?:图|点)$/.test(location) ? named.length === 1 && named[0][0] || undefined : undefined);
-  const scav = /^(?:黑商|Fence)$/i.test(row.trader) || /^Scav/i.test(norm(row.location));
+  const scav = isScavOperation(row);
   const trader = dump?.traders?.find(t => scav ? t.slug === 'fence' :
     [t.name,t.id,t.slug,t.nickname,dump.traderDisplay?.(t)].some(n => n && norm(n).toLowerCase() === norm(row.trader).toLowerCase()));
   const traderName = (trader && dump.traderDisplay?.(trader)) || row.trader;
@@ -189,7 +211,23 @@ function exitPicker(row, d, goal, index, change) {
 
 export function operationReview(host, result, changes, changed, hooks = {}) {
   const rows = result.operations || [];
-  if (result.operationDisabled) host.append(element('div',
+  const sources = result.operationSources || [];
+  function sourceButton(source, detail) {
+    const label = '#' + source.number;
+    const button = action(label, () => hooks.showCapture?.(source.image,
+      label + (source.preview ? ' · 缩略图' : '') + ' · ' + detail, button));
+    button.className = 'chip op-source';
+    button.title = '查看第 ' + source.number + ' 张截图';
+    button.disabled = !source.image;
+    return button;
+  }
+  function warning(source, reason) {
+    const note = element('div', '', 'warn');
+    note.append(sourceButton(source, reason), element('span', reason));
+    host.append(note);
+  }
+  if (!changes) for (const source of sources) if (source.reason) warning(source, source.reason);
+  if (!sources.length && result.operationDisabled) host.append(element('div',
     '已跳过 ' + result.operationDisabled + ' 张行动任务截图。请在设置 → 任务与剧情开启「显示并识别行动任务」后重新导入。', 'warn'));
   if (!rows.length && !result.operationSkipped && !result.operationIncomplete) return;
   if (changes) {
@@ -199,9 +237,20 @@ export function operationReview(host, result, changes, changed, hooks = {}) {
   result.operations = mergeOperations([], rows, Date.now());
   const skipped = result.operationSkipped || 0;
   const incomplete = result.operationIncomplete || 0;
-  if (skipped) host.append(element('div', '未确认接取 · ' + skipped + ' 张', 'warn'));
-  if (incomplete) host.append(element('div', incomplete + ' 张信息不全，请截全倒计时、目标和奖励标题', 'warn'));
-  if (result.operations.length < rows.length) host.append(element('div', '重复或已过期的截图已略过。', 'warn'));
+  if (!sources.length && skipped) host.append(element('div', '未确认接取 · ' + skipped + ' 张', 'warn'));
+  if (!sources.length && incomplete) host.append(element('div', incomplete + ' 张行动任务缺少可核对的信息', 'warn'));
+  if (!sources.length && result.operations.length < rows.length) host.append(element('div', '重复或已过期的截图已略过。', 'warn'));
+  const byRow = new Map();
+  for (const source of sources) {
+    const raw = rows[source.operationIndex];
+    if (!raw) continue;
+    const row = result.operations.find(item => sameOperation(item, raw));
+    if (!row) warning(source, raw.expiresAt <= Date.now() ? '任务已到期' : '截图时间与倒计时不一致');
+    else {
+      if (!byRow.has(row)) byRow.set(row, []);
+      byRow.get(row).push(source);
+    }
+  }
   if (!result.operations.length) return;
   const list = element('details', '', 'scan-operations');
   list.open = true;
@@ -225,6 +274,7 @@ export function operationReview(host, result, changes, changed, hooks = {}) {
     function paint() {
       const d = operationDetails(row, hooks.dump);
       head.replaceChildren(check);
+      for (const source of byRow.get(row) || []) head.append(sourceButton(source, d.traderName + ' · ' + row.title));
       if (d.trader?.slug && hooks.portrait) head.append(hooks.portrait(d.trader));
       head.append(element('strong', row.title), element('span', kinds[row.kind], 'qbadge'),
         element('span', d.traderName, 'qbadge trader'), element('span', d.role, 'qbadge'),
@@ -294,7 +344,7 @@ export function operationReview(host, result, changes, changed, hooks = {}) {
 }
 
 export function canApplyTasks(result) {
-  return !!(result?.matched?.length || result?.operations?.some(row => !row.skip && clean(row.goal)));
+  return !!(result?.matched?.some(m => !m.skip && (result.mode !== 'trader' || !!m.status)) || result?.operations?.some(row => !row.skip && clean(row.goal)));
 }
 
 // 截图没有游戏任务 ID。筛选隐藏、手动完成的同商人任务也会造成歧义，不能因此自动勾中另一行。
@@ -796,6 +846,19 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
     manual.disabled = !data;
     header.append(collapse, manual, add);
     body.replaceChildren(header);
+    const prestige = hooks.prestige?.(current);
+    const { used, max } = operationSlots(rows, current, prestige, now);
+    const limits = element('div', '', 'op-limits');
+    limits.title = '本周期已录入 / 上限。已完成的任务仍占用本期名额，超出上限也可以继续录入。';
+    for (const [id, label] of [['daily','PMC 日常'], ['weekly','PMC 周常'], ['scav','黑商 Scav 日常']]) {
+      const cell = element('span', label + ' ');
+      cell.append(element('b', used[id] + '/' + max[id], used[id] > max[id] ? 'warn' : ''));
+      limits.append(cell);
+    }
+    if (current === 'pve') {
+      limits.append(element('small', max.daily > 3 ? '已含 ' + prestige + ' 转奖励' : '2 转后 PMC 日常、周常各增加 1 个'));
+    }
+    body.append(limits);
     if (draft) body.append(draft);
     if (!rows.some(row => row.expiresAt > now)) body.append(element('div', '接取后，在角色或商人页逐个展开任务，截全倒计时、目标和奖励标题。', 'op-hint'));
     for (const kind of Object.keys(kinds)) {

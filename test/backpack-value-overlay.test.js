@@ -23,14 +23,14 @@ function element(tagName) {
 }
 
 function setup(code = script, storage = new Map()) {
-  const ids = Object.fromEntries(['panel', 'rows', 'scroll', 'empty', 'summary', 'dismiss',
+  const ids = Object.fromEntries(['panel', 'rows', 'scroll', 'empty', 'summary', 'dismiss', 'load-advice',
     'slots-heading', 'advice-heading', 'sort-advice', 'unit-heading', 'total-heading', 'cell-heading', 'sort-unit', 'sort-total', 'sort-cell', 'marks'].map(id => [id, element(id)]));
   for (const id of ['sort-unit', 'sort-total', 'sort-cell', 'sort-advice']) ids[id].append(element('span'));
   ids['cell-heading'].hidden = false;
   const document = { ...element('document'), getElementById: id => ids[id], createElement: element, createDocumentFragment: () => element('fragment') };
   const calls = { dismissals: 0, unsubscribed: false, render: null };
   const localStorage = { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) };
-  const window = { ...element('window'), localStorage, api: {
+  const window = { ...element('window'), localStorage, AquaDropMark:require('../renderer/common/drop-mark'), api: {
     onBackpackValue(callback) { calls.render = callback; return () => { calls.unsubscribed = true; }; },
     dismissBackpackValue() { calls.dismissals++; },
   } };
@@ -77,6 +77,25 @@ test('背包 HUD 安全渲染，未知项沉底并可关闭', () => {
   assert.equal(calls.dismissals, 2);
   window.events.unload();
   assert.equal(calls.unsubscribed, true);
+});
+
+test('估值窗收到 Tab 时遵守关闭开关和修饰键，已排队的终帧不再弹回', () => {
+  const { window,document,ids,calls,render } = setup();
+  const payload = {status:'inventory', phase:'provisional', rows:[]};
+  let prevented = 0, finish;
+  const tab = (extra={}) => document.events.keydown({key:'Tab', preventDefault:()=>prevented++, ...extra});
+  render({...payload,display:{backpackCloseOnTab:false}});
+  tab();
+  render(payload);
+  for (const key of ['altKey','ctrlKey','shiftKey','metaKey']) tab({[key]:true});
+  assert.deepEqual([calls.dismissals,prevented,ids.panel.hidden],[0,0,false]);
+  window.requestAnimationFrame = () => {};
+  window.setTimeout = fn => { finish=fn; };
+  render({...payload,phase:'final'});
+  tab();
+  finish();
+  tab();
+  assert.deepEqual([calls.dismissals,prevented,ids.panel.hidden],[1,1,true]);
 });
 
 test('独立隐藏价格列、来源和需求详情，应用显示缩放', () => {
@@ -185,7 +204,7 @@ test('背包显示整包总价、当前筛选行数和吃喝例外物品的低�
   assert.match(ids.summary.textContent, /81,300.*显示 0\/3/);
 });
 
-test('格内只标推荐丢弃项，跳过自留、待确认、投保和可增值项，多格物品只标一次', () => {
+test('格内只标推荐丢弃项，跳过自留、待确认和投保，多格物品只标一次', () => {
   const { ids, render, window } = setup(gridScript);
   window.devicePixelRatio = 1.25;
   const bounds = { x: 200, y: 150, w: 100, h: 50 };
@@ -196,7 +215,6 @@ test('格内只标推荐丢弃项，跳过自留、待确认、投保和可增�
     { itemId: 'keep', bounds, advice: 'keep', conversionHint: { extraPerSlot: 20 } },
     { itemId: 'food', bounds, advice: 'low', food: true },
     { itemId: 'high', bounds, advice: 'value' },
-    { itemId: 'conversion', bounds, advice: 'low', conversionHint: { extraPerSlot: 20 } },
     { itemId: 'review', bounds, advice: 'review' },
     { itemId: 'offscreen', bounds: { ...bounds, x: 750 }, advice: 'low' },
   ] });
@@ -214,6 +232,64 @@ test('格内只标推荐丢弃项，跳过自留、待确认、投保和可增�
   assert.deepEqual(badge.dataset, {icon:'cross',position:'center'});
   assert.equal(badge.style.width, '24px');
   assert.match(gridCss, /pointer-events: none/);
+});
+
+test('双氧水低于单格阈值，制作或交换收益提示不遮掉叉号，也不改变真实缺口和待确认保护', () => {
+  const { ids, render } = setup(gridScript);
+  const bounds = { x: 90, y: 40, w: 60, h: 60 };
+  for (const kind of ['craft', 'barter']) for (const profitableConversionHints of [true, false]) {
+    const row = { itemId: 'peroxide', name: '过氧化氢溶液', bounds, perSlot: 14087, advice: 'low',
+      conversionHint: { kind, perSlot: 53628, extraPerSlot: 40854 } };
+    render({ status: 'inventory', imageSize: { width: 800, height: 500 }, threshold: 40000,
+      display: { backpackDropIcon: 'cross', profitableConversionHints }, rows: [
+        row,
+        { ...row, bounds: { ...bounds, x: 180 }, advice: 'keep' },
+        { ...row, bounds: { ...bounds, x: 270 }, advice: 'review', perSlot: null },
+      ] });
+    assert.equal(ids.marks.children.length, 1);
+    const [mark] = ids.marks.children;
+    assert.equal(mark.style.left, '90px');
+    assert.equal(mark.children[0].dataset.icon, 'cross');
+  }
+});
+
+test('低价需求单独设图案、颜色、大小和位置，普通丢弃样式与需求明细互不影响', () => {
+  const { normalizeBackpackSettings } = require('../src/backpack-value-contract');
+  const defaults = normalizeBackpackSettings();
+  assert.equal(defaults.backpackWarnLowNeeds, false);
+  assert.equal(defaults.backpackNeedIcon, 'cross');
+  assert.equal(defaults.backpackNeedColor, '#ffd25d');
+  const display = normalizeBackpackSettings({backpackGridEnabled:true,backpackWarnLowNeeds:true,
+    backpackNeedIcon:'down',backpackNeedPosition:'top-right',backpackNeedSize:65,backpackNeedColor:'#102030',
+    backpackDropIcon:'cross',backpackDropPosition:'center',backpackDropSize:30});
+  const invalid = normalizeBackpackSettings({backpackNeedIcon:'invalid',backpackNeedPosition:'left',backpackNeedSize:90,
+    backpackNeedColor:'url(bad)'},display);
+  assert.equal(invalid.backpackNeedSize,75);
+  assert.equal(invalid.backpackNeedIcon,'down');
+  assert.equal(invalid.backpackNeedPosition,'top-right');
+  assert.equal(invalid.backpackNeedColor,'#102030');
+  const needed = {itemId:'x',name:'材料',advice:'keep',lowNeed:true,width:2,height:1,perSlot:5000,
+    reasons:['任务缺口'],requirements:[{kind:'task',text:'工具',count:2,fir:false}],bounds:{x:1,y:1,w:200,h:100}};
+  const trash = {itemId:'y',name:'普通',advice:'low',width:1,height:1,bounds:{x:220,y:1,w:100,h:100}};
+  const payload = {status:'inventory',imageSize:{width:800,height:450},display,threshold:10000,
+    rows:[needed,trash],totals:{keepRows:1,lowRows:1}};
+  const grid = setup(gridScript);
+  grid.render(payload);
+  const [custom,normal] = grid.ids.marks.children.map(mark=>mark.children[0]);
+  assert.deepEqual(custom.dataset,{icon:'down',position:'top-right',need:'true'});
+  assert.equal(custom.style.width,'65px');
+  assert.equal(custom.style.backgroundColor,'#102030');
+  assert.equal(custom.style.color,'#fff');
+  assert.deepEqual(normal.dataset,{icon:'cross',position:'center'});
+  assert.deepEqual(normal.style,{width:'30px'});
+  const hud=setup();
+  hud.render(payload);
+  assert.match(hud.ids.summary.textContent,/1 项低价需求/);
+  assert.doesNotMatch(hud.ids.summary.textContent,/建议保留/);
+  const details=hud.ids.rows.children.find(r=>r.dataset.advice==='keep').children[5].children[0];
+  assert.match(details.children[0].textContent,/↓ 任务需求.*无需√.*可考虑丢弃/);
+  assert.equal(details.children[0].title,'工具 ×2');
+  assert.equal(details.children[0].style.backgroundColor,'#102030');
 });
 
 test('数值 HUD 标题栏可拖动，关闭按钮可点击', () => {
@@ -252,6 +328,8 @@ test('购买价格紧邻估值显示，独立标示跳蚤解锁与商人任务�
       { source: 'flea', name: '跳蚤购入', price: 62000, state: 'locked', reason: '需 Lv25' },
       { source: 'flea', name: '跳蚤购入', price: 62000, state: 'unknown', reason: 'Lv25 可购' },
       { source: 'flea', name: '跳蚤购入', price: 62000, state: 'available', reason: '' },
+      { source: 'flea', name: '跳蚤禁售', price: null, state: 'blocked', reason: '' },
+      { source: 'flea', name: '跳蚤购入', price: null, state: 'locked', reason: '需 Lv30' },
       { name: '俄商购入', price: 48000, state: 'unknown', reason: '购买条件待确认' },
     ] }] });
   const price = ids.rows.children[0].children[3];
@@ -261,8 +339,32 @@ test('购买价格紧邻估值显示，独立标示跳蚤解锁与商人任务�
     ['跳蚤购入 ₽62,000 · 需 Lv25', 'locked', '需 Lv25'],
     ['跳蚤购入 ₽62,000 · Lv25 可购', 'unknown', 'Lv25 可购'],
     ['跳蚤购入 ₽62,000', 'available', undefined],
+    ['跳蚤禁售', 'blocked', undefined],
+    ['跳蚤购入 · 需 Lv30', 'locked', '需 Lv30'],
     ['俄商购入 ₽48,000 · 待确认', 'unknown', '购买条件待确认'],
   ]);
+});
+
+test('通行证文件和只有回收价的弹药能显示原因，筛选待确认时仅剩未识别的格子', () => {
+  const { valueBackpackRows } = require('../src/backpack-value');
+  const { visibleInventory } = require('../src/backpack-hud');
+  const file = { id:Object.keys(require('../data/season-2.json').types)[0], name:'赛季文件' };
+  const ammo = { id:'ammo', name:'M855', p:{pve:{sell:[{t:'dealer',p:79}]}} };
+  const occurrences = [file,ammo,null].map((item,i)=>({item,count:item===ammo?59:1,source:'backpack',
+    box:{cols:1,rows:1,x:40+i*60,y:20,w:60,h:60}}));
+  const result = valueBackpackRows({occurrences,mode:'pve',threshold:40000,getNeeds:()=>({rows:[]})});
+  const payload = {status:'inventory',imageSize:{width:800,height:500},...result};
+  const grid = setup(gridScript);
+  grid.render(payload);
+  assert.equal(grid.ids.marks.children.length,0);
+  const {ids,render} = setup();
+  render(payload);
+  const detail = kind => ids.rows.children.find(r=>r.dataset.advice===kind).children.at(-1).children.map(c=>c.textContent);
+  assert.deepEqual(detail('keep'),['建议保留','赛季文件 · 解锁通行证']);
+  assert.deepEqual(detail('value'),['—','跳蚤暂无报价，按商人回收价估算']);
+  render(visibleInventory(payload,{backpackFilters:{keep:false,value:false,low:false}}));
+  assert.equal(ids.rows.children.length,1);
+  assert.deepEqual(detail('review'),['待确认','物品未识别']);
 });
 
 test('已保存的建议排序优先列低价或自留，隐藏列、未确认和未定价项目不冒充可舍弃', () => {
@@ -293,4 +395,15 @@ test('背包中已有开锁钥匙保留低价结论和简短的任务用途',()=
   const row = ids.rows.children[0];
   assert.equal(row.dataset.advice,'low');
   assert.equal(row.children.at(-1).children.at(-1).textContent,'任务开锁 · 仓库已有');
+});
+
+test('估值列表只为当前背包展示减重建议，换页清除', () => {
+  const { ids, render } = setup();
+  const loadAdvice = { kg:49.4, maxKg:83, excess:.9, best:{ name:'饮料', count:2, perCell:1.2, kg:2.4, source:'backpack' } };
+  render({ status:'inventory', loadAdvice, rows:[], totals:{} });
+  assert.match(ids['load-advice'].textContent, /49\.4.*0\.9.*背包.*饮料.*2.*1\.2 kg\/格/);
+  assert.match(ids['load-advice'].title, /83.*2\.4/);
+  render({ status:'stash', loadAdvice });
+  assert.equal(ids['load-advice'].hidden, true);
+  assert.equal(ids['load-advice'].textContent, '');
 });

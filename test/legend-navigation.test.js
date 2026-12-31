@@ -65,15 +65,18 @@ test('直接导航只连目标，转顺路与已选任务和撤离点一起重�
   const ctx = vm.createContext({ $, start, exit, state:{detail:{id:'map'},cfg:{}}, currentMapId:()=>'map',
     ...await import('../renderer/common/legend-navigation.js'),
     ...await import('../renderer/common/route-planner.js'),
+    ...await import('../renderer/common/key-route.js'),
     ...await import('../renderer/common/route-planner-contract.js'),
     ...await import('../renderer/common/navigation-metrics.js'),
     document:{createElement:()=>({})}, routeFloorKey:()=>null, lastMainState: {}, currentTravelProfile: () => null, storyToast(){}, travelText:()=>'',
     api:{}, quest:{pickRoute(){}}, questMembers:()=>[], remainingRouteTaskPoints:()=>[task],
+    lootRoute:{plan:()=>({only:false,stops:[]})},
     refreshRouteOptions:()=>({extracts:[exit],faction:'pmc'}), clearTaskRoute(){}, publishLocalRoute:r=>routes.push(r),
     view:{player:start, setRoute:()=>true},
   });
   const cut = (a,b) => source.slice(source.indexOf(a),source.indexOf(b,source.indexOf(a)));
   vm.runInContext(cut('let routeActive = false;', 'async function completeRouteObjective(') +
+    cut('function showRouteLocation(', 'function showLeaderRoute(') +
     cut('function setTaskRouteVisible(', 'function clearTaskRoute(') +
     cut('function routePoint(', 'function selectRouteEnd(') +
     cut('function drawRoutePlan(', 'function currentMapId(') + 'routeEnd = exit;',ctx);
@@ -90,6 +93,17 @@ test('直接导航只连目标，转顺路与已选任务和撤离点一起重�
   assert.equal(vm.runInContext('quickObjective(quickStops,start,routeFloorKey).taskId',ctx),'task');
   $('#route-markers').children[0].onclick();
   assert.deepEqual(Array.from(routes.at(-1).points,p=>p.label),['当前位置','任务','出口']);
+  const stop = {x:20,z:0,kind:'loot',spawnKey:'loot',label:'旅行包'};
+  ctx.lootRoute.plan = () => ({only:false,stops:[stop]});
+  ctx.renderTaskRoute();
+  assert.deepEqual(Array.from(routes.at(-1).points,p=>p.label),['当前位置','任务','旅行包','出口']);
+  ctx.lootRoute.plan = () => ({only:true,stops:[stop]});
+  ctx.renderTaskRoute();
+  assert.deepEqual(Array.from(routes.at(-1).points,p=>p.label),['当前位置','旅行包']);
+  assert.equal(routes.at(-1).fixedExit,undefined);
+  assert.equal($('#route-skip-task').hidden,true);
+  assert.equal($('#route-complete').hidden,true);
+  ctx.lootRoute.plan = () => ({only:false,stops:[]});
   ctx.state.raidRole = 'scav';
   ctx.navigateMarker(passage,true);
   assert.deepEqual(Array.from(routes.at(-1).points,p=>p.label),['当前位置','实测通道','出口']);
@@ -103,7 +117,7 @@ test('直接导航只连目标，转顺路与已选任务和撤离点一起重�
 test('未定位时连续加两个图例只等待一次手选起点，换目标不清空已选点', async () => {
   const $ = controls(), frames = [];
   let picker, cancel;
-  const ctx = vm.createContext({ $, state:{detail:{id:'test'},cfg:{}}, routeStart:null, routeActive:false,
+  const ctx = vm.createContext({ $, api:{}, state:{detail:{id:'test'},cfg:{}}, routeStart:null, routeActive:false,
     routeMarkers:new Map(), directMarker:null, document:{createElement:()=>({})},
     ...await import('../renderer/common/legend-navigation.js'),
     ...await import('../renderer/common/route-planner-contract.js'),
@@ -112,7 +126,8 @@ test('未定位时连续加两个图例只等待一次手选起点，换目标�
     refreshRouteOptions(){}, clearTaskRoute:()=>assert.fail('更换目标不可清空手选起点'),
     view:{beginRouteStartPick(pick,abort){ cancel?.('replaced'); picker = pick; cancel = abort; return true; }},
   });
-  vm.runInContext(source.slice(source.indexOf('function markerDestination('),source.indexOf('function rememberTaskRoute(')) +
+  vm.runInContext(source.slice(source.indexOf('function showRouteLocation('),source.indexOf('function showLeaderRoute(')) +
+    source.slice(source.indexOf('function markerDestination('),source.indexOf('function rememberTaskRoute(')) +
     source.slice(source.indexOf('function startTaskRoute('),source.indexOf('function renderTaskRoute(')),ctx);
   ctx.navigateMarker(tree,true);
   ctx.navigateMarker(passage,true);

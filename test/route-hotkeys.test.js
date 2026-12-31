@@ -139,17 +139,10 @@ test('未开顺路时 F8 只完成本人最近的已接目标，稳定信号五�
   assert.equal(ctx.view.items[0].zones.length,5);
 });
 
-async function customsHotkeyFixture(active, player, action = 'inspect') {
+async function hotkeyFixture(active, player, tasks, detail) {
   const source = read('renderer/map.js');
   const part = (a,b) => source.slice(source.indexOf(a), source.indexOf(b, source.indexOf(a)));
-  const dump = {tasks:structuredClone(require('../data/quests-dump.json').tasks.filter(t => ['猎人必修课', '收视灵药'].includes(t.name)))};
-  require('../src/quests-data').applyQuestsOverlay(dump, require('node:path').resolve(__dirname,'../data'));
-  const tasks = require('../src/quests-data').createQuestCatalog(dump.tasks).forMode('pve', {})
-    .filter(t => ['猎人必修课', '收视灵药'].includes(t.name));
-  const visit = tasks.find(t => t.name === '猎人必修课').objectives.find(o => o.text.includes('海关'));
-  const camera = tasks.find(t => t.name === '收视灵药').objectives.find(o => o.text.includes('第三个'));
-  const map = visit.zones[0].map;
-  const detail = require('../data/maps-dump.json').maps.find(m => m.detail.id === map).detail;
+  const map = detail.id;
   const progress = { checked:new Set(tasks.map(t => t.id)), done:new Set(), completedObjectives:new Set(),
     pausedObjectives:new Set(), objectiveSubmittedCounts:new Map() };
   const quest = { ...progress, byMode:{pve:progress}, progressMode:'pve', hiddenObjectives:new Set(),
@@ -171,6 +164,19 @@ async function customsHotkeyFixture(active, player, action = 'inspect') {
   });
   vm.runInContext(part('let questItemSubmission', 'function updateTravelStatus(') +
     part('let quickBusy', 'function setTaskRouteVisible(') + part('function routePoint(', 'function startTaskRoute('), ctx);
+  return { ctx, quest, notices };
+}
+
+async function customsHotkeyFixture(active, player, action = 'inspect') {
+  const dump = {tasks:structuredClone(require('../data/quests-dump.json').tasks.filter(t => ['猎人必修课', '收视灵药'].includes(t.name)))};
+  require('../src/quests-data').applyQuestsOverlay(dump, require('node:path').resolve(__dirname,'../data'));
+  const tasks = require('../src/quests-data').createQuestCatalog(dump.tasks).forMode('pve', {})
+    .filter(t => ['猎人必修课', '收视灵药'].includes(t.name));
+  const visit = tasks.find(t => t.name === '猎人必修课').objectives.find(o => o.text.includes('海关'));
+  const camera = tasks.find(t => t.name === '收视灵药').objectives.find(o => o.text.includes('第三个'));
+  const map = visit.zones[0].map;
+  const detail = require('../data/maps-dump.json').maps.find(m => m.detail.id === map).detail;
+  const { ctx, quest, notices } = await hotkeyFixture(active, player, tasks, detail);
   const stops = ctx.remainingRouteTaskPoints(map);
   const hunter = stops.find(p => p.objectiveId === visit.id);
   ctx.first = stops.find(p => p.objectiveId === camera.id);
@@ -180,6 +186,62 @@ async function customsHotkeyFixture(active, player, action = 'inspect') {
   const notify = () => ctx.applyQuestNotice({title:'收视灵药', kind:'objective', mode:'pve', mapId:map, at:ctx.lastPosAt, ...ctx.view.player});
   return { ctx, quest, notices, visit, hunter, hasVisit, notify };
 }
+
+test('街区软禁实测走廊与触发区被旧图层分开，手动 F8 只完成找到老赖，撤销不影响其他项', async () => {
+  const task = require('../data/quests-dump.json').tasks.find(t => t.name === '软禁');
+  const visit = task.objectives.find(o => o.text.includes('老赖'));
+  const map = visit.zones[0].map;
+  // 保留历史分界，后续底图修正也要能回归触发区跨分界的情形。
+  const detail = { id:map, layers:[
+    { svgLayer:'Second_Floor', extents:[{height:[4,6.5]}] },
+    { svgLayer:'Third_Floor', extents:[{height:[6.5,12]}] },
+  ] };
+  for (const active of [true,false]) for (const player of [
+    {x:-81.60,y:6.53,z:57.59}, {x:-80.68,y:6.54,z:59.40}, {x:-79.93,y:6.28,z:50.65},
+  ]) {
+    const { ctx, quest, notices } = await hotkeyFixture(active, player, [task], detail);
+    const target = manual => ctx.remainingRouteTaskPoints(map,true,manual).find(p=>p.objectiveId===visit.id);
+    const floor = p => ctx.routeFloorKey(detail,p);
+    ctx.first = target(false);
+    vm.runInContext('routeActive = active; quickStops = active ? [first] : [];', ctx);
+    if (player.y > 6.5) {
+      assert.match(ctx.completionBlocker(ctx.first,player,floor), /楼层/, '自动识别不能放宽');
+      const peer = { pos:{ ...player, map, ts:ctx.lastPosAt } };
+      assert.equal(ctx.atSharedObjective(target(true),player,ctx.lastPosAt,peer,floor), false);
+    }
+    await ctx.routeCommand('complete');
+    assert.deepEqual([...quest.completedObjectives], [visit.id]);
+    assert.match(notices.at(-1).message, /软禁.*第 2 项/);
+    const undo = notices.at(-1).id;
+    await ctx.routeCommand('complete');
+    assert.deepEqual([...quest.completedObjectives], [visit.id], '重复确认不应代勾另一处或上交钥匙');
+    await ctx.routeCommand('undo', undo);
+    assert.equal(quest.completedObjectives.size, 0);
+  }
+  for (const patch of [{optional:true},{count:2}]) {
+    const objective = { ...visit, ...patch };
+    const { ctx,quest,notices } = await hotkeyFixture(false, {x:-81.6,y:6.53,z:57.59},
+      [{ ...task, objectives:[objective] }], detail);
+    quest.ui.showOptional = true;
+    await ctx.routeCommand('complete');
+    assert.equal(quest.completedObjectives.size, 0);
+    assert.match(notices.at(-1).message, /楼层/);
+  }
+});
+
+test('手动探索触发区的高度证据仅限近处小范围，同图异楼、邻层、偏移、队友目标仍拦截', async () => {
+  const { completionBlocker } = await import('../renderer/common/route-planner.js');
+  const zone = { x:0,y:5.98,z:0,bottom:4.98,top:6.98,outline:[[-1,-1],[-1,1],[1,1],[1,-1]] };
+  const target = { x:0,y:zone.y,z:0,visitArea:zone }, player = { x:8,y:6.53,z:0 };
+  const floor = p => p.y > 6.5 ? 3 : p.y < 4 ? 1 : 2;
+  assert.equal(completionBlocker(target,player,floor), '');
+  for (const pos of [{y:9.4}, {y:2.29}, {x:10.01}, {y:6.99}])
+    assert.match(completionBlocker(target,{...player,...pos},floor), /楼层/);
+  for (const patch of [{ peerOnly:true }, { original:zone }, { visitArea:null },
+    {visitArea:{...zone,top:10}}, {visitArea:{...zone,floor:2}}, {visitArea:{...zone,top:undefined}}])
+    assert.match(completionBlocker({...target,...patch},player,floor), /楼层/);
+  assert.match(completionBlocker(target,player,p=>p.x>4?3:2), /楼层/);
+});
 
 test('海关楼梯间手动 F8 保留已排查的猎人必修课，顺路首站 219 米外的收视灵药不受影响', async () => {
   // 两次实测定位都在到访区内，刚好跨过二层 2.70 米分界。

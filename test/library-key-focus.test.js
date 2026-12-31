@@ -53,6 +53,7 @@ test('关闭图例时只点亮指定钥匙或锁，跳转替换旧目标，超�
     .replaceAll('this.#', 'this.').replace('#visibleMarkers()', 'visibleMarkers()');
   const timers = new Set(), durations = [];
   const v = vm.runInNewContext('new (class { ' + methods + ' })()', {
+    lockToggleKey: require('../renderer/common/wiki-guides').lockToggleKey,
     raidExtractStatuses: () => null, MARKER_GROUPS: { lock: {}, wikiKey: {} },
     setTimeout(fn, ms) { durations.push(ms); timers.add(fn); return fn; },
     clearTimeout(fn) { timers.delete(fn); },

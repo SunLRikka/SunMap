@@ -48,13 +48,72 @@ test('胸挂上下独立口袋有窄缝，上一格底边不能吞掉下一瓶�
   assert.deepEqual(rig.flatMap(r => detectStashSlots(image, r)).map(s => [s.x,s.y,s.cols,s.rows]), [[1242,152,1,2]]);
 });
 
+test('五排胸挂独立格在第一条满格底边结束，防撕布的灰蓝斜纹不拆格', () => {
+  const { image, pockets, rect, pixel } = gameFrame();
+  pockets(875, 662);
+  const singles = [139, 232, 326, 419, 512];
+  for (const y of singles) rect(1055, y, 87, 86);
+  rect(1242, 148, 87, 170);
+  rect(1242, 326, 87, 169);
+  rect(1242, 512, 87, 86);
+  for (let x = 1248; x < 1320; x++) pixel(x, 407 + x % 7);
+  const rig = detectBackpackRegions(image, { inRaid:true }).regions.filter(r => r.source === 'rig');
+  const slots = rig.flatMap(r => detectStashSlots(image,r));
+  assert.deepEqual(slots.filter(s => s.x === 1055).map(s => s.y), singles);
+  assert.deepEqual(slots.filter(s => s.x === 1242).map(s => [s.y,s.rows]), [[148,2],[326,2],[512,1]]);
+});
+
+test('右侧箱子的独立四边在局内才启用，提示挡住底栏时仍可读，空位与邻格高亮不触发 OCR', async () => {
+  const { image, pockets, rect, label, pixel, h } = gameFrame();
+  pockets(875,662);
+  const rail = (x,y) => pixel(x,y,[96,93,88]);
+  for (let x = 1686; x <= 2543; x++) rail(x,104);
+  for (let x = 1686; x <= 2360; x++) rail(x,527);
+  for (let y = 104; y <= 527; y++) rail(1686,y);
+  const right = () => detectBackpackRegions(image, {inRaid:true}).regions.filter(r => r.source === 'right');
+  assert.deepEqual(right(), []);
+  for (let y = 104; y <= 527; y++) rail(2360,y);
+  assert.deepEqual(right().map(r => [r.container,r.cols,r.rows]), [['container',8,5]]);
+  h(1686,1264,840);
+  assert.equal(detectBackpackRegions(image).status,'stash');
+  rect(1687,105,86,168);
+  rect(1771,189,86,84);
+  rect(1771,105,86,84);
+  label(1687,105);
+  label(1771,189);
+  for (let x = 1794; x < 1852; x++) pixel(x,107,[218,201,166]);
+  const items = [{ ...plainItem, name:'火药', w:1, h:2 },{ ...plainItem, id:'tape', name:'管道胶带', w:1, h:1 }];
+  const { rows } = await analyzeBackpackImage({ ...image, detection:{ status:'inventory', regions:right() },
+    economyItems:items, getNeeds:emptyNeeds, ocrBox:({ x,y }) => {
+      if (x < 1771) return x < 1700 ? '' : '火药';
+      assert.ok(y >= 189, '空位误读');
+      return '管道胶带';
+    } });
+  assert.deepEqual(rows.map(r => [r.source, r.itemId]), [['right','x'],['right','tape']]);
+});
+
+test('单列胸挂重试保留右侧型号末位，堆叠读数对齐独立格边框', async () => {
+  const { image, pockets, rect, label } = gameFrame();
+  pockets(875,662);
+  for (const y of [232,326]) { rect(1428,y,87,86); label(1428,y); }
+  const detection = detectBackpackRegions(image, {inRaid:true,includeEquipment:false});
+  const items = [{...plainItem,name:'F-1',w:1}, {...plainItem,id:'ammo',name:'M856A1',w:1,types:['ammo']}];
+  const {rows} = await analyzeBackpackImage({...image, detection, economyItems:items, getNeeds:emptyNeeds,
+    ocrBox:({y,w,h}) => {
+      if (y < 326) return w >= 86 ? 'F-1' : 'F-';
+      if (y < 350) return 'M856A1';
+      return y + h === 410 ? '23' : '';
+    }});
+  assert.deepEqual(rows.map(r=>[r.itemId,r.count]), [['x',1],['ammo',23]]);
+});
+
 test('吃喝保留原始估价和识别标志供忽略策略切换，药品不受影响，任务、自留与待核对优先', () => {
   const item = { ...plainItem, types:['provisions'], propsType:'ItemPropertiesFoodDrink' };
   assert.equal(rowOf({}, { item }).food, true);
   assert.equal(rowOf({}, { item }).advice, 'low');
   assert.equal(rowOf({ threshold:0 }, { item }).advice, 'value');
   assert.equal(rowOf({ protect:()=>true }, { item }).advice, 'keep');
-  assert.equal(rowOf({ mode:'pvps' }, { item }).advice, 'review');
+  assert.equal(rowOf({ mode:'pvps' }, { item }).advice, 'value');
   assert.equal(rowOf({}, { item:{ ...item, propsType:'ItemPropertiesMedKit' } }).advice, 'low');
 });
 
@@ -179,12 +238,29 @@ test('quote uses current mode, rotates dimensions, counts stacks and applies a p
     [1, 2, 12000, 6000, 'low', 'app://data/item-icons/x-icon.webp']);
   assert.equal(rowOf({ threshold: 6000 }).advice, 'value');
   assert.equal(rowOf({ threshold: 0 }).advice, 'value');
-  assert.equal(rowOf({ mode: 'pvps' }).advice, 'review');
+  assert.equal(rowOf({ mode: 'pvps' }).advice, 'value');
   assert.equal(rowOf({}, { count: 2 }).perSlot, 12000);
   assert.equal(rowOf({}, { count: null }).advice, 'review');
-  assert.equal(rowOf({}, { item: { ...plainItem, p: { pve: { base: 100, sell: [{ p: 50 }] } } } }).advice, 'review');
+  assert.equal(rowOf({}, { item: { ...plainItem, p: { pve: { base: 100, sell: [{ p: 50 }] } } } }).advice, 'value');
   assert.equal(rowOf({}, { item: { ...plainItem, types: ['noFlea'] } }).priceSource, 'trader');
   assert.equal(valueBackpackRows({ threshold: -1 }).threshold, DEFAULT_BACKPACK_VALUE_THRESHOLD);
+});
+
+test('M855 只有回收价时可估值，跳蚤缺价和全无报价都不计入识别待确认或建议丢弃', () => {
+  const ammo = { id:'ammo', name:'5.56x45毫米 M855', types:['ammo','noFlea'], minFlea:25,
+    p:{pve:{last:null,avg:null,offers:28,sell:[{t:'dealer',p:79}],buy:[{t:'vendor',p:357}]}} };
+  const bullet = {source:'pockets', box:{cols:1,rows:1}, item:ammo, count:59};
+  const { rows, totals } = valueBackpackRows({ mode:'pve', threshold:40000, getNeeds:emptyNeeds,
+    occurrences:[bullet, {...bullet,item:{...ammo,p:{}}}, {...bullet,item:null}, {...bullet,count:null}] });
+  assert.deepEqual(rows.map(r=>[r.advice,r.perSlot]), [['value',4661],['value',null],['review',null],['review',null]]);
+  assert.equal(rows[0].priceSource,'trader');
+  assert.deepEqual(rows[0].reasons,['跳蚤暂无报价，按商人回收价估算']);
+  assert.deepEqual(rows[1].reasons,['当前模式无报价']);
+  assert.deepEqual(rows[2].reasons,['物品未识别']);
+  assert.ok(rows[3].reasons.includes('数量未确认'));
+  assert.deepEqual(totals,{knownValue:4661,pricedRows:1,unresolvedRows:2,keepRows:0,lowRows:0});
+  assert.equal(rowOf({pricing:{strategy:'trader'}},bullet).advice,'low');
+  assert.equal(rowOf({getNeeds:()=>({rows:[],customKeep:true})},bullet).advice,'keep');
 });
 
 test('keeps real needs, task-only items, and possible FIR; needs failures and ambiguous identity require review', () => {
@@ -563,7 +639,6 @@ test('保险识别区分邻边、完整橙框和空心盾牌；开启后保留�
 test('保护策略与低价提醒分别开关，关闭一个策略不影响其他保护与待核对', () => {
   for (const [key, details, needs] of [
     ['TaskItems', { questItem: true }], ['Money', { nameEn: 'Euros' }],
-    ['Flea', {}, { rows: [], flea: { protect: true } }],
     ['Tasks', {}, { rows: [{ kind:'task' }] }], ['Hideout', {}, { rows: [{ kind:'hideout' }] }],
   ]) {
     const value = policy => rowOf({ policy, getNeeds: () => needs || emptyNeeds() }, { item: { ...plainItem, ...details } });

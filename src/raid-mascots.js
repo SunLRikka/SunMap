@@ -8,6 +8,7 @@ const bodyStatuses = [
   ['stomach', '腹部'], ['chest-hurt', '胸部'], ['head', '头部'],
 ];
 const healthStatuses = [
+  { id: 'page-burden', label: '背包 · 步行可能不回耐力', enabled: true },
   ...signatures.map(([id, label]) => ({ id, label, enabled: id !== 'burden' && id !== 'weary' })),
   ...bodyStatuses.flatMap(([id, name]) => ['受伤', '损毁'].map(state => ({
     id: `${id}-${state === '损毁' ? 'black' : 'hurt'}`, label: name + state, enabled: true,
@@ -17,7 +18,7 @@ const healthStatuses = [
   { id: 'page-energy', label: '健康页 · 能量', enabled: true },
   { id: 'page-supplies', label: '健康页 · 水分和能量充足', enabled: true },
 ];
-const MASCOT_SWITCHES = ['mascotBoss', 'mascotCompanions', 'mascotTreasure', 'mascotHealth'];
+const MASCOT_SWITCHES = ['mascotBoss', 'mascotTrader', 'mascotCompanions', 'mascotTreasure', 'mascotHealth'];
 const DEFAULT_HEALTH_COOLDOWN = 5;
 
 function mascotEnabled(settings, key) {
@@ -25,6 +26,9 @@ function mascotEnabled(settings, key) {
 }
 
 function normalizeMascotSettings(settings) {
+  // 子选项独立记忆，旧配置默认全显，不因此开启陪伴或身体提示。
+  settings.mascotHealthShowAll = settings.mascotHealthShowAll !== false;
+  settings.mascotHealthFollow = settings.mascotHealthFollow === true;
   const value = settings.mascotHealthCooldownMinutes;
   settings.mascotHealthCooldownMinutes = Number.isFinite(value)
     ? Math.min(30, Math.max(0, Math.round(value))) : DEFAULT_HEALTH_COOLDOWN;
@@ -151,7 +155,7 @@ function findEffectSlot(read, x, y) {
       if (!candidate) continue;
       framed = true;
       const match = candidate.match;
-      if (match && (!best || match.error < best.error)) best = match;
+      if (match && (!best || match.error < best.error)) best = { ...match, y: y + dy + side / 2 };
     }
   }
   return { framed, best };
@@ -169,7 +173,8 @@ function statusEffects(read) {
     const best = candidates.flatMap(candidate => candidate.best || []).sort((a, b) => a.error - b.error)[0];
     if (best && !effects.some(effect => effect.art === best.art)) effects.push(best);
   }
-  return effects.map(({ art, label }) => ({ art, label }));
+  // 不能按识别结果的下标反推槽位，中间可能有未支持或正在冷却的效果。
+  return effects.map(({ art, label, y }) => ({ art, label, y }));
 }
 
 function detectHealth({ pixels, width, height }) {
@@ -189,7 +194,11 @@ function detectHealth({ pixels, width, height }) {
   }
   const alerts = [];
   const injured = v => v === 'hurt' || v === 'black';
-  const add = (art, name, value) => alerts.push({ art, label: name + (value === 'black' ? '损毁' : '受伤') });
+  const add = (art, name, value) => {
+    const part = { arms:'left', 'arm-l':'left', 'arm-r':'right', legs:'legL', 'chest-hurt':'chest' }[art] || art;
+    const ys = contours[part].map(point => point[1]);
+    alerts.push({ art, label: name + (value === 'black' ? '损毁' : '受伤'), y: (Math.min(...ys) + Math.max(...ys)) / 2 });
+  };
   if (injured(parts.left) && injured(parts.right)) add('arms', '双臂', parts.left === parts.right ? parts.left : 'hurt');
   else if (injured(parts.left)) add('arm-l', '手臂', parts.left);
   else if (injured(parts.right)) add('arm-r', '手臂', parts.right);
@@ -198,7 +207,7 @@ function detectHealth({ pixels, width, height }) {
   if (injured(parts.stomach)) add('stomach', '腹部', parts.stomach);
   if (injured(parts.chest)) add('chest-hurt', '胸部', parts.chest);
   if (injured(parts.head)) add('head', '头部', parts.head);
-  return [...alerts, ...statusEffects(read)];
+  return [...alerts, ...statusEffects(read)].map(alert => ({ ...alert, y: Math.round(alert.y * scale) }));
 }
 
 function canValue(settings) {

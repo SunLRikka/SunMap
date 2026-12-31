@@ -17,7 +17,7 @@ export function itemCategories(economy, extras = []) {
   const examples = new Map();
   for (const it of [...economy.items, ...extras]) {
 
-    const groups = [it.cat,...(it.cats || []),it.storyOnly && quests?.id].map(id=>nodes.get(id)).filter(Boolean);
+    const groups = [it.cat,...(it.cats || []),(it.storyOnly || it.taskOnly) && quests?.id].map(id=>nodes.get(id)).filter(Boolean);
     // 手册里缺名的根节点混有信号弹、弹药包和装备，不能按第一件物品命名整个分支。
     if (!groups.length || groups.every(g=>!g.parent && missing(g.name))) {
       orphaned.push(it);
@@ -108,6 +108,32 @@ export function categoryTreeHtml(tree, selected, esc) {
     if (!node.children.length) return '<div class="category-leaf">'+own+'</div>';
     return '<details'+(path.includes(node)?' open':'')+'><summary>'+own+'</summary><div>'+node.children.map(branch).join('')+'</div></details>';
   }
-  return '<details id="f-category"><summary>分类　'+esc(path.map(n=>n.name).join(' › ') || '全部分类')+
+  return '<details id="f-category" open><summary hidden>分类　'+esc(path.map(n=>n.name).join(' › ') || '全部分类')+
     '</summary><nav aria-label="物品分类">'+button('','全部分类')+tree.roots.map(branch).join('')+'</nav></details>';
+}
+
+// 每次重新筛选都会重建分类控件。用手册 ID 保存展开状态，不把上次列表的 DOM 引用留在内存里。
+export function categoryView(menu) {
+  if (!menu) return null;
+  const nav = menu.querySelector('nav');
+  return {
+    top:nav.scrollTop,
+    selected:nav.querySelector('[aria-pressed=true]')?.dataset.category,
+    expanded:new Set(Array.from(nav.querySelectorAll('details[open] > summary button'), b=>b.dataset.category)),
+  };
+}
+
+export function restoreCategoryView(menu, view) {
+  if (!menu) return;
+  const nav = menu.querySelector('nav');
+  const selected = nav.querySelector('[aria-pressed=true]');
+  const changed = selected?.dataset.category !== view?.selected;
+  if (view) {
+    for (const button of nav.querySelectorAll('details > summary button')) {
+      const branch = button.closest('details');
+      branch.open = view.expanded.has(button.dataset.category) || (changed && branch.contains(selected));
+    }
+    nav.scrollTop = view.top;
+  }
+  if (changed && selected) selected.scrollIntoView({ block:'nearest', container:'nearest' });
 }

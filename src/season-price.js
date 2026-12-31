@@ -11,7 +11,7 @@ function seasonalIndex(rows) {
     if (!Number.isInteger(group)) continue;
     const logBase = Math.log(r.old) - r.premium;
     const x = [1, r.premium, logBase - 10, r.growth, Math.log1p(r.trade), Math.log1p(r.craft),
-      Math.log1p(r.supply), Number(r.buy), Math.log1p(r.direct + r.facilities), Math.log1p(r.indirect || 0), Math.log1p(r.optionalUses || 0),r.supplyRank ?? 0];
+      Math.log1p(r.supply), Number(r.buy), Math.log1p(r.direct + r.facilities), Math.log1p(r.indirect || 0),r.supplyRank ?? 0];
     const y = r.reference ? Math.log(r.reference / r.old) : null;
     byId.set(r.id, { x,y,group });
   }

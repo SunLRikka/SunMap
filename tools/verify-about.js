@@ -186,13 +186,61 @@ function check(name, ok, detail) {
     await sleep(300);
   }
   const active = () => ev("document.body.classList.contains('mascot-active')");
+  const costumes = () => ev(`(() => {
+    const group = document.querySelector('#mascot-costumes');
+    return { visible: group.getClientRects().length > 0, values: [...group.querySelectorAll('button')].map(
+      button => button.getAttribute('aria-pressed') === 'true').join(',') };
+  })()`);
+  check('未解锁时没有换装按钮', !(await costumes()).visible);
   for (let n = 0; n < 3; n++) await tapAvatar();
   const enabled = await active();
+  const defaults = await costumes();
+  check('解锁后默认使用原图', defaults.visible && defaults.values === 'false,false');
+  const health = () => ev(`(async () => {
+    const cfg = await window.api.getConfig();
+    return { enabled: cfg.mascotHealth, all: cfg.mascotHealthShowAll,
+      follow: cfg.mascotHealthFollow, position: document.querySelector('#mascotHealthFollow').value,
+      checked: document.querySelector('#mascotHealthShowAll').checked,
+      hidden: document.querySelector('#mascot-health-options').hidden };
+  })()`);
+  const initial = await health();
+  check('身体状态沿用固定位置', initial.follow === false && initial.position === 'fixed');
+  check('身体状态主开关默认关闭，全显子选项默认打开', !initial.enabled && initial.hidden && initial.all && initial.checked);
+  await ev("document.querySelector('#mascotHealth').click()");
+  const healthOn = await health();
+  check('打开身体提示后可选一次显示全部状态', healthOn.enabled && !healthOn.hidden && healthOn.checked);
+  const position = mode => ev(`(() => {
+    const el = document.querySelector('#mascotHealthFollow');
+    el.value = '${mode}';
+    el.dispatchEvent(new Event('change', { bubbles:true }));
+  })()`);
+  await position('follow');
+  const follow = await health();
+  check('跟随状态位置独立保存，不改变全显开关', follow.follow && follow.position === 'follow' && follow.all);
+  await ev("document.querySelector('#mascotHealthShowAll').click()");
+  const rotate = await health();
+  check('能改为单项轮换并写回配置', rotate.all === false && !rotate.checked && rotate.enabled);
+  await ev("document.querySelector('#mascot-trader').click()");
+  const traderOnly = await costumes();
+  await ev("document.querySelector('#mascot-boss').click()");
+  const bothOn = await costumes();
+  check('两项换装分别切换', traderOnly.values === 'false,true' && bothOn.values === 'true,true');
   await ev("document.querySelector('#mascotCompanions').click()");
   await sleep(350);
   await tapAvatar();
   const paused = !(await active()) && await ev("document.querySelector('#mascot-options-card').hidden");
+  check('暂停时隐藏换装按钮', !(await costumes()).visible);
   await tapAvatar();
+  check('恢复时保留两项换装设置', (await costumes()).values === 'true,true');
+  const healthBack = await health();
+  check('恢复陪伴时记住跟随状态位置', healthBack.follow && healthBack.position === 'follow');
+  await position('fixed');
+  check('恢复陪伴时仍记住单项轮换', healthBack.enabled && !healthBack.hidden && !healthBack.checked && !healthBack.all);
+  await ev("document.querySelector('#mascotHealthShowAll').click()");
+  await ev("document.querySelector('#mascotHealth').click()");
+  const healthOff = await health();
+  check('可以恢复固定位置', healthOff.follow === false && healthOff.position === 'fixed');
+  check('关闭身体提示后收起设置并保留全显选择', !healthOff.enabled && healthOff.hidden && healthOff.all && healthOff.checked);
   const restored = await active() && await ev("document.querySelector('#mascotCompanions').checked");
   const companions = { enabled, paused, restored };
   check('陪伴总开关能隐藏界面并恢复子项记忆', companions.enabled && companions.paused && companions.restored, JSON.stringify(companions));

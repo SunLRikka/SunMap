@@ -10546,6 +10546,49 @@
    "maps": [
     "5704e554d2720bac5b8b456e"
    ]
+  },
+  "6a764077161e4b45b101566e": {
+   "_note": "中文 Wiki 任务详情与 SPT 任务模板交叉核对",
+   "trader": "656f0f98d80a697f855d34b1",
+   "nameEn": "Honest Review",
+   "maps": [
+    "5704e4dad2720bb55b8b4567"
+   ],
+   "requires": [],
+   "objectives": {
+    "6a764077161e4b45b101566e-3": {
+     "type": "dialogue",
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ]
+    }
+   }
+  },
+  "6a76457a80a94c0cbf0b07ae": {
+   "_note": "中文 Wiki 任务详情与 SPT 任务模板交叉核对",
+   "trader": "656f0f98d80a697f855d34b1",
+   "nameEn": "I'm Something of a BTR Myself",
+   "maps": [
+    "5704e4dad2720bb55b8b4567"
+   ],
+   "requires": [
+    "6a764077161e4b45b101566e"
+   ],
+   "objectives": {
+    "6a76457a80a94c0cbf0b07ae-0": {
+     "type": "shoot",
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "count": 15
+    },
+    "6a76457a80a94c0cbf0b07ae-1": {
+     "type": "dialogue",
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ]
+    }
+   }
   }
  },
  "modesById": {

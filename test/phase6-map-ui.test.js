@@ -204,7 +204,7 @@ test('Wiki 卡片 URL 准入和安全 DOM，旧数据仍可打开', async () => 
   for (const value of ['app://data/private.json', 'app://other/photo.png', 'file:///c:/photo.png', 'javascript:alert(1)']) {
     assert.equal(safeWikiImage(value), null);
   }
-  const doc = { createElement(tagName) { return { tagName, childNodes: [], append(...children) { this.childNodes.push(...children); }, addEventListener(type, handler) { this[type] = handler; } }; } };
+  const doc = { createElement(tagName) { return { tagName, dataset: {}, childNodes: [], append(...children) { this.childNodes.push(...children); }, addEventListener(type, handler) { this[type] = handler; } }; } };
   const card = doc.createElement('div'); card.ownerDocument = doc;
   const opened = [];
   appendWikiDetails(card, undefined, url => opened.push(url));
@@ -397,6 +397,13 @@ function objectiveLabels(container) {
     .filter(node => { const group = node.closest('.quest-objective-map-group'); return !group || group.open; })
     .map(node => node.textContent);
 }
+
+test('技能资料库传入带数字阶段的普通任务时仍能打开任务卡', async () => {
+  const { doc, ctx, task } = await objectiveHarness();
+  ctx.showQuestCard({ ...task, stage:4 }, null);
+  assert.equal(doc.card.dataset.taskId, task.id);
+  assert.ok(doc.card.querySelector('.quest-objectives'));
+});
 
 test('列表详情和地图任务卡的实际入口均默认仅展示本图目标和本图点位，按钮可展开全部', async () => {
   const { doc, ctx, task, state, calls } = await objectiveHarness();
@@ -907,6 +914,7 @@ test('共享钥匙去重，消耗品按各自任务和进度计算', async () =>
 
 
 test('大地图用本局可撤点更新雷达路线，未知时回退阵营，清除时发布 null', async () => {
+  const { addRouteKeys } = await import('../renderer/common/key-route.js');
   const { planRoute, extractForFaction } = await import('../renderer/common/route-planner.js');
   const { mergeExtractFactions, isCooperativeExtract, raidExtractAllowed, conditionalExit } = await import('../renderer/common/extract-merge.js');
   const { raidExtractStatuses, raidExtractStatus, extractMarkerIds } = await import('../renderer/common/phase6-map-ui.js');
@@ -925,6 +933,7 @@ test('大地图用本局可撤点更新雷达路线，未知时回退阵营，�
   const payloads = [];
   let onCancel;
   const context = vm.createContext({ $, state, quest: { dump: { tasks: [] }, pickRoute: members => members }, questLine: { done: new Set() },
+    lootRoute:{plan:()=>({only:false,stops:[]})},
     ...await import('../renderer/common/door-anchors.js'), ...await import('../renderer/common/route-entrance.js'),
     ...await import('../renderer/common/quest-members.js'), ...await import('../renderer/common/phase6-map-ui.js'),
     ...await import('../renderer/common/room.js'), ...await import('../renderer/common/navigation-metrics.js'),
@@ -933,7 +942,7 @@ test('大地图用本局可撤点更新雷达路线，未知时回退阵营，�
     view: { player: { x: 0, z: 0 }, setRoute(_plan, options) { onCancel = options.onCancel; return true; },
       cancelRouteStartPick() {}, clearRoute() { const callback = onCancel; onCancel = null; callback?.('clear'); } },
     ...require('../renderer/common/extract-eligibility'),
-    lastMainState: {}, currentTravelProfile: () => null, travelText: () => '', conditionalExit, planRoute, extractForFaction, Option: class { constructor(label, value) { Object.assign(this, { label, value }); } }, mergeExtractFactions, isCooperativeExtract, raidExtractAllowed, isRoutePoint, routeFloorKey, raidExtractStatuses, raidExtractStatus, extractMarkerIds });
+    lastMainState: {}, currentTravelProfile: () => null, travelText: () => '', conditionalExit, planRoute, addRouteKeys, extractForFaction, Option: class { constructor(label, value) { Object.assign(this, { label, value }); } }, mergeExtractFactions, isCooperativeExtract, raidExtractAllowed, isRoutePoint, routeFloorKey, raidExtractStatuses, raidExtractStatus, extractMarkerIds });
   vm.runInContext(source.slice(source.indexOf('let routeActive = false;'), source.indexOf('function currentMapId()')), context);
   vm.runInContext('startTaskRoute()', context);
   assert.equal(payloads.at(-1).points.at(-1).label, 'PMC door');

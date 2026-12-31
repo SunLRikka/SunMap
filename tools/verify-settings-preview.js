@@ -59,6 +59,83 @@ async function checkRitualPrice(ev, ready) {
   console.log('PASS F3 仪式圈基准价默认关闭、单独显示、回读、主价与关闭恢复');
 }
 
+async function checkLowNeed(ev, ready) {
+  const { valueBackpackRows } = require('../src/backpack-value');
+  const { createBackpackPurchaseLookup } = require('../src/backpack-purchase');
+  const { normalizeBackpackSettings } = require('../src/backpack-value-contract');
+  assert.ok(await ev("!el('#set-backpack-warn-low-needs').checked && el('#need-options').hidden"));
+  await ev("el('#set-backpack-warn-low-needs').click(); el('#set-backpack-grid').click()");
+  await ready("!el('#need-options').hidden && el('#need-options .drop-mark').dataset.icon==='cross'");
+  await ev(`setSample('backpack-need-icon','down'); setSample('backpack-need-position','center');
+    setSample('backpack-need-size',35); setSample('backpack-need-color','#112233');
+    el('#set-backpack-need-color').dispatchEvent(new Event('change',{bubbles:true}))`);
+  await ready(`api.getConfig().then(c=>c.backpackWarnLowNeeds && c.backpackGridEnabled && c.backpackNeedIcon==='down'
+    && c.backpackNeedSize===35 && c.backpackNeedColor==='#112233' && c.backpackNeedPosition==='center'
+    && c.backpackDropPosition==='top-right' && c.backpackDropIcon==='cross' && c.backpackDropSize===60)`);
+  assert.ok(await ev(`(()=>{const m=el('#need-options .drop-mark');
+    return m.style.width==='35%' && m.style.backgroundColor==='rgb(17, 34, 51)' && m.dataset.position==='center'
+      && getComputedStyle(m,'::before').content.includes('↓') && el('#drop-options .drop-mark').style.width==='60%'})()`));
+  const keys = JSON.stringify(Object.keys(normalizeBackpackSettings()));
+  const display = await ev(`api.getConfig().then(c=>Object.fromEntries(${keys}.map(k=>[k,c[k]])))`);
+  const prices = {stocked:80000,peroxide:14087};
+  const occurrences = ['need','peroxide','fir','stocked','blocked'].map((id,i) => ({
+    item:{id,name:id==='peroxide'?'过氧化氢溶液':id,minFlea:30,fleaAllowed:id!=='blocked',p:{pve:{last:prices[id]??3000,
+      sell:id==='blocked'?[{t:'trader',p:80000}]:[]}}}, source:'backpack', count:1, fir:'confirmed', wishlist:true,
+    box:{cols:1,rows:1,x:20+i*80,y:20,w:70,h:70},
+  }));
+  const result = valueBackpackRows({mode:'pve', occurrences, policy:display, threshold:display.backpackValueThreshold,
+    getNeeds:id=>id==='peroxide' ? {rows:[]} : {rows:[{kind:'task',text:'交付示例',count:1,fir:id!=='need'}],
+      flea:{protect:true,locked:true}, inventory:{remaining:['need','fir'].includes(id)?1:0,firRemaining:id==='fir'?1:0}}});
+  const purchase = createBackpackPurchaseLookup({mode:'pve',context:{playerStatus:{pmcLevel:5}}});
+  for (const [i,row] of result.rows.entries()) {
+    row.purchaseQuotes = purchase(occurrences[i].item);
+    if (['peroxide','fir'].includes(row.itemId)) row.conversionHint = {kind:'craft',ownerName:'医疗站',level:1,
+      inputCount:1,outputs:[{name:'示例产物',count:1}],perSlot:53628,extraPerSlot:40854};
+  }
+  const payload = {status:'inventory',imageSize:{width:800,height:450},display,...result};
+  // 在隔离实例内加载正式格内标记和列表，仅替换截图事件源，不触发游戏或 OCR。
+  const actual = await ev(`(async()=>{
+    const out={};
+    for(const name of ['grid','overlay']){
+      const frame=document.createElement('iframe');
+      frame.width=800; frame.height=450; document.body.append(frame);
+      try {
+        const w=frame.contentWindow,d=frame.contentDocument;
+        const url='app://renderer/backpack-value-'+name;
+        d.documentElement.innerHTML=await (await fetch(url+'.html')).text();
+        w.api={onBackpackValue:fn=>{fn(${JSON.stringify(payload)})}};
+        for(const tag of [...d.querySelectorAll('script[src]')]) await new Promise((ok,fail)=>{
+          const s=d.createElement('script'); s.onload=ok; s.onerror=fail; s.src=tag.src; tag.replaceWith(s);
+        });
+        if(name==='grid') out.marks=[...d.querySelectorAll('.drop-mark')].map(m=>[m.dataset.icon,m.dataset.position,
+          m.style.backgroundColor,m.hasAttribute('data-need')]);
+        else {
+          const low=d.querySelector('tr[data-advice=low]');
+          out.low=[low?.querySelector('strong')?.textContent,low?.querySelector('.recommendation')?.textContent,
+            low?.querySelector('.conversion-hint')?.textContent];
+          out.advice=[...d.querySelectorAll('summary.recommendation')].map(m=>[m.textContent,m.title,m.style.backgroundColor]);
+          out.stock=[...d.querySelectorAll('tr[data-advice=value]')].map(r=>[r.querySelector('strong').textContent,
+            r.querySelector('.purchase-quote')?.textContent,r.querySelector('.advice').textContent]);
+        }
+      } finally { frame.remove(); }
+    }
+    return out;
+  })()`);
+  assert.deepEqual(actual.marks,[['down','center','rgb(17, 34, 51)',true],['cross','top-right','',false]]);
+  assert.deepEqual(actual.low.slice(0,2),['过氧化氢溶液','低单格价']);
+  assert.match(actual.low[2],/制作.*53,628\/格.*\+₽40,854/);
+  console.log('PASS 双氧水单格 14,087 显示低单格价与红叉，同时保留制作 53,628/格、+40,854 收益说明');
+  assert.ok(actual.advice.some(([text,title,color])=>text.includes('↓ 任务需求') && text.includes('可考虑丢弃')
+    && title==='交付示例 ×1' && color==='rgb(17, 34, 51)'));
+  assert.ok(actual.advice.some(([text,title])=>text.includes('建议保留') && title.endsWith('需√')));
+  assert.ok(actual.stock.some(([id,price,advice])=>id==='stocked' && price.includes('需 Lv30') && advice==='—'));
+  assert.ok(actual.stock.some(([id,price,advice])=>id==='blocked' && price==='跳蚤禁售' && advice==='—'));
+  console.log('PASS 已集齐的愿望物品和跳蚤禁售品不再自留，等级门槛和禁售只在报价旁展示');
+  await ev("el('#set-backpack-warn-low-needs').click(); el('#set-backpack-grid').click()");
+  await ready("api.getConfig().then(c=>!c.backpackWarnLowNeeds && c.backpackNeedSize===35 && el('#need-options').hidden)");
+  console.log('PASS 低价需求标记默认关闭、独立图案位置大小颜色、预览与局内格子一致，保留可展开需求和带勾保护');
+}
+
 async function run() {
   const profile = makeProfile('settings-preview-', {
     gameInputSetupDone:true, autoUpdateCheck:false, autoShowMap:false, miniVisible:false,
@@ -92,6 +169,13 @@ async function run() {
     assert.equal(await ev("el('#set-guide-toggle').value==='Shift+F5' && el('#set-guide-preset').value==='Shift+F6'"), true);
     assert.equal(await ev("setSample('health-position','bottom');el('.sp-screen').dataset.position"),'bottom');
     await ev("page('value');setSample('backpack-scale',1.5)");
+    const [,editing] = await cdp(ws, [['Emulation.setFocusEmulationEnabled',{enabled:true}],
+      ['Runtime.evaluate',{expression:`window.limitInput=el('#set-backpack-threshold');window.amount=el('#backpack-threshold-amount');
+        limitInput.focus();setSample('backpack-threshold',40000);getComputedStyle(amount).visibility`,returnByValue:true}],
+      ['Runtime.evaluate',{expression:"limitInput.dispatchEvent(new Event('change'));limitInput.blur()"}]]);
+    assert.equal(editing, 'hidden');
+    await ready("api.getConfig().then(c=>c.backpackValueThreshold===40000)");
+    assert.ok(await ev("amount.textContent==='40,000' && getComputedStyle(amount).visibility==='visible' && parseFloat(getComputedStyle(amount).fontSize)>18 && amount.offsetWidth>0 && amount.scrollWidth<=amount.clientWidth"));
     await ev(`window.f3Door = () => el('[data-f3-field="key"]'); f3Door().closest('#f3-settings').scrollIntoView({block:'nearest'})`);
     assert.ok(await ev("f3Door().checked && el('#set-backpack-key').checked"), '两种查价默认都提示开门钥匙');
     await ev("f3Door().click()");
@@ -103,6 +187,8 @@ async function run() {
     await ready(`(()=>{const m=el('.drop-preview .drop-mark'),a=m.getBoundingClientRect(),b=m.parentElement.getBoundingClientRect();
       return getComputedStyle(m,'::before').content.includes('×') && a.width/b.width>.54 && a.width/b.width<.62 && a.top-b.top<5 && b.right-a.right<5})()`);
     assert.equal(await ev("el('.sp-hud table').style.zoom"),'1.5');
+    await checkLowNeed(ev, ready);
+    if (process.argv.includes('--low-need-only')) return;
     await ready("el('.sp-hud tr[data-advice=review] img')?.naturalWidth > 0");
     assert.equal(await ev("el('#set-backpack-keep-food').checked && !el('.sp-hud table').textContent.includes('瓶装水')"),true);
     await ev("el('#food-options').open=true");

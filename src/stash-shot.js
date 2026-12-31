@@ -4,6 +4,7 @@ const { stashScrollEvidence, mergeStashResults } = require('./stash-shot-scroll'
 const { readContainerTag } = require('./stash-shot-tags');
 const { readCondition, hasConditionCounter } = require('./stash-condition');
 const { matchStashItemIcon, isFlashDrivePair, resolveFlashDrivePair } = require('./stash-shot-icons');
+const { isDogtag, dogtagCase, matchDogtag } = require('./stash-shot-dogtags');
 
 const CURRENCY = new Set(['Roubles', 'Dollars', 'Euros']);
 const isCurrency = item => ['5449016a4bdc2d6f028b456f', '5696686a4bdc2da3298b456a', '569668774bdc2da2298b4568'].includes(item.id)
@@ -189,6 +190,7 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
       const header = await readContainerTag(image, region, region.cell, itemsFor, ocrBox);
       if (header) Object.assign(region, { tag: header.tag, containerId: header.containerId, containerIds: header.containerIds });
     }
+    const dogtags = await dogtagCase(region, itemsFor, ocrBox);
     for (const slot of detectStashSlots(image, region, { taggedContainers: true })) {
       const tagged = region.kind === 'stash' && await readContainerTag(image, slot, region.cell, itemsFor, ocrBox);
       if (slot.needsContainerTag && !tagged) continue;
@@ -201,6 +203,12 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
         return (Array.isArray(result) ? result.map(r => r.text) : String(result || '').split(/\r?\n/)).map(s => String(s || '').trim()).filter(Boolean).join(' ');
       };
       let text = tagged ? tagged.name : await readLabel(box);
+      const dogtag = dogtags && await matchDogtag(image, slot, text, dogtags, loadItemIcon);
+      if (dogtags && !dogtag) {
+        if (text) notes('狗牌', '图案无法确认，请核对', slot);
+        continue;
+      }
+      if (dogtag) text = dogtag.name;
       // A 1-cell label can be clipped at a subpixel divider. Retry only when
       // the first crop is empty/unrecognized, expanding to the item divider
       // and increasing text height without borrowing pixels from adjacent slots.
@@ -221,13 +229,13 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
         }
       }
       if (!text) { if (slot.cols === 1 && slot.rows === 1) unidentified.push({ ...slot, cell: region.cell }); continue; }
-      let candidates = itemsFor(text), count = 1, explicitCount = false;
+      let candidates = dogtag ? [dogtag] : itemsFor(text), count = 1, explicitCount = false;
       if (tagged) candidates = candidates.filter(i => tagged.containerIds.includes(i.id));
       if (!candidates.length) {
         const suffix = text.match(/^(.+?)\s*[×xX]\s*(\d{1,6})$/u);
         if (suffix) { candidates = itemsFor(suffix[1]); count = Number(suffix[2]); explicitCount = true; }
       }
-      if (!candidates.some(item => isRelevant(item, taskItems))) {
+      if (!dogtag && !candidates.some(item => isRelevant(item, taskItems))) {
         if (!candidates.length && slot.cols === 1 && slot.rows === 1) unidentified.push({ ...slot, cell: region.cell });
         continue;
       }
@@ -270,7 +278,7 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
         notes(text, !fits.length ? '占格不符' : '重名或数量无效', slot, partialIds.length ? { partialIds: [...new Set(partialIds)] } : {});
         continue;
       }
-      if (!isRelevant(item, taskItems)) continue;
+      if (!dogtag && !isRelevant(item, taskItems)) continue;
       const stack = needsStackQuantity(item);
       let quantityUncertain = false;
       if (stack) {
@@ -288,8 +296,8 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
       const iconUrl = typeof item.icon === 'string' && /^[a-zA-Z0-9_-]+\.webp$/.test(item.icon)
         ? 'app://data/item-icons/' + item.icon : undefined;
       const entry = matched.get(item.id) || { itemId: item.id, name: item.name || item.id, count: 0, foundInRaidCount: 0, labels: [], iconUrl, ...(stack ? { stackCount: count, quantityUncertain } : {}) };
-      const foundInRaid = !slot.needsContainerTag && detectFoundInRaid(image, slot, region.cell);
-      const condition = count === 1 && !tagged && hasConditionCounter(image, crop, item)
+      const foundInRaid = !slot.needsContainerTag && detectFoundInRaid(image, slot, region.cell, isDogtag(item));
+      const condition = count === 1 && !tagged && !isDogtag(item) && hasConditionCounter(image, crop, item)
         ? readCondition(await readCounter()) : undefined;
       if (quantityUncertain) entry.quantityUncertain = true;
       entry.count += count;

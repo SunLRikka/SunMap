@@ -12,7 +12,7 @@
  *
  * 用法:
  *   npx electron . --remote-debugging-port=9222 --no-sandbox --disable-gpu
- *   node tools/verify-library.js [--port=9222]
+ *   node tools/verify-library.js [--port=9222] [--boss-only]
  */
 const path = require('path');
 const { sleep, targets, evaluate, waitFor, waitForTarget, screenshot } = require('./lib/cdp');
@@ -40,6 +40,62 @@ const clickByText = (text) => `(function(){
   return true;
 })()`;
 
+async function verifyBosses(ws, rep) {
+  await evaluate(ws, 'document.querySelector("#tabs [data-tab=boss]").click()');
+  const ready = await waitFor(() => evaluate(ws, 'document.querySelectorAll("#list-host [data-boss]").length'), 12000);
+  rep.check('BOSS 列表可用', !!ready);
+  if (!ready) return;
+  const inspected = await evaluate(ws, `(async () => {
+    const rows = [...document.querySelectorAll('#list-host [data-boss]')], bad = [];
+    const panel = document.querySelector('#detail');
+    for (const row of rows) {
+      row.click();
+      const hero = panel.querySelector('.boss-hero');
+      const first = panel.querySelector('[data-act=item-detail] img');
+      if (!hero || !first || !panel.textContent.includes('总生命值') ||
+          !panel.querySelector('[data-url*=eftarkov]') || !panel.querySelector('[data-url*=fandom]') ||
+          (hero.dataset.fallback || hero.src) !== row.closest('tr').querySelector('img')?.src) {
+        bad.push(row.dataset.boss + '/详情'); continue;
+      }
+      first.loading = 'eager';
+      try { await Promise.all([hero.decode(), first.decode()]); }
+      catch { bad.push(row.dataset.boss + '/图片'); }
+      if (hero.dataset.fallback && Math.min(hero.naturalWidth, hero.naturalHeight) < 600) bad.push(row.dataset.boss + '/原图');
+      if (first.src.includes('placeholder') || hero.src.includes('placeholder')) bad.push(row.dataset.boss + '/占位图');
+    }
+    const killa = document.querySelector('[data-boss=bossKilla]');
+    killa?.click();
+    const image = panel.querySelector('.boss-hero');
+    const cfg = (await window.api.getState()).config;
+    const cos = cfg.mascotBossUnlocked && cfg.mascotBoss && !cfg.mascotPaused;
+    const expected = cos ? '/boss-portraits/cos_killa.webp' : '/boss-portraits/bossKilla.webp';
+    const hero = image?.src;
+    await image?.decode();
+    image?.click();
+    const zoom = document.querySelector('#shot-viewer[open] #shot-viewer-img')?.src === hero;
+    document.querySelector('#shot-viewer-close')?.click();
+    let fallback = true;
+    if (cos) {
+      image.dispatchEvent(new Event('error'));
+      await image.decode();
+      fallback = image.src.endsWith('/icons/cos_killa.png') && image.naturalWidth === 160;
+    }
+    return { count:rows.length, bad, hero, zoom, fallback, costume:!!cos, matched:!!hero?.endsWith(expected),
+      ammo:!!panel.querySelector('.boss-rounds button[data-act=item-detail] img') };
+  })()`, 30000);
+  rep.check('所有 Boss 资料、头像和首件装备加载成功', inspected?.count === ready && !inspected.bad.length, JSON.stringify(inspected));
+  rep.check('BOSS 详情立绘跟随当前换装状态', inspected?.matched, inspected?.hero);
+  rep.check('BOSS 立绘放大读取详情原图，换装缺图可回退', inspected?.zoom && inspected?.fallback);
+  rep.check('枪械下方的弹药有图且可点击', inspected?.ammo);
+  const item = await evaluate(ws, `(() => {
+    const target = document.querySelector('#detail .boss-rounds [data-act=item-detail]');
+    target?.click();
+    return target?.dataset.id;
+  })()`);
+  rep.check('弹药跳至对应物品详情', !!item && !!await waitFor(() => evaluate(ws,
+    'document.querySelector("#detail [data-inspect-item]")?.dataset.inspectItem === ' + JSON.stringify(item)), 10000));
+}
+
 (async () => {
   const rep = createReport('资料库窗口');
 
@@ -61,6 +117,12 @@ const clickByText = (text) => `(function(){
     return Number(n) > 0 ? Number(n) : 0;
   }, 30000);
   rep.check('物品页表格有数据', rows > 0, `${rows} 行`);
+  if (process.argv.includes('--boss-only')) {
+    await verifyBosses(ws, rep);
+    rep.summary();
+    process.exitCode = rep.failed.length ? 1 : 0;
+    return;
+  }
 
   const tabs = await evaluate(ws, TABS).catch(() => []);
   const wants = ['物品', '弹药', '防具', '钥匙', '收集', '藏身处', '仪式圈', '制作', '交换', '倒卖', '跳蚤账本', '角色状态', '技能', '特质', 'BOSS', 'BTR', '来源'];
@@ -183,15 +245,16 @@ const clickByText = (text) => `(function(){
     }
     if (w === 'BOSS') {
       await evaluate(ws, setQuery('Povodyr'));
-      const hasRow = await waitFor(() => evaluate(ws, '!!document.querySelector("[data-act=povodyr-report]")'), 6000);
+      const hasRow = await waitFor(() => evaluate(ws, 'document.querySelectorAll("[data-boss]").length === 1 && !!document.querySelector("[data-boss=bossPovodyr]")'), 6000);
       rep.check('Povodyr 的资料库头像可加载', !!hasRow && !!await waitFor(() => evaluate(ws,
         'document.querySelector("img[src*=bossPovodyr],img[src*=cos_povodyr]")?.naturalWidth > 0'), 5000));
-      if (hasRow) await evaluate(ws, 'document.querySelector("[data-act=povodyr-report]").click()');
+      if (hasRow) await evaluate(ws, 'document.querySelector("[data-boss=bossPovodyr]").click()');
       rep.check('Povodyr 的本体、护卫和幻影资料', !!hasRow && await evaluate(ws,
         '[990,665,700,"幻影","AP-20","中文 Wiki","英文 Wiki"].every(v=>document.querySelector("#detail")?.innerText.includes(v))' +
         ' && !!document.querySelector("#detail [data-url*=eftarkov]") && !!document.querySelector("#detail [data-url*=fandom]")'));
       await evaluate(ws, setQuery(''));
-      await sleep(400);
+      await waitFor(() => evaluate(ws, 'document.querySelectorAll("[data-boss]").length > 1'), 5000);
+      await verifyBosses(ws, rep);
     }
     if (w === '仪式圈') {
       rep.check('仪式圈分开说明普通献祭、特殊配方和 6 小时奖励限制', await evaluate(ws, `(() => {

@@ -4,538 +4,1394 @@
     "590c62a386f77412b0130255": {
       "name": "Sliderkey加密U盘",
       "wikiUrl": "https://www.eftarkov.com/item/590c62a386f77412b0130255",
-      "icon": "590c62a386f77412b0130255.webp"
+      "icon": "590c62a386f77412b0130255.webp",
+      "short": "Sliderkey",
+      "nameEn": "Sliderkey Secure Flash drive",
+      "shortEn": "Sliderkey",
+      "description": "一个安全 U 盘，TerraGroup 的员工们经常使用这种加密 USB 设备，里面肯定装着不少机密数据。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.1,
+      "bg": "yellow"
     },
     "590dde5786f77405e71908b2": {
       "name": "银行手提箱",
       "wikiUrl": "https://www.eftarkov.com/item/590dde5786f77405e71908b2",
-      "icon": "590dde5786f77405e71908b2.webp"
+      "icon": "590dde5786f77405e71908b2.webp",
+      "short": "手提箱",
+      "nameEn": "Bank case",
+      "shortEn": "Case",
+      "description": "加固过的的银行手提箱。显然包含某些贵重的东西，并且挺过了数次暴力开启的尝试。",
+      "w": 4,
+      "h": 4,
+      "weight": 7,
+      "bg": "yellow"
     },
     "5910922b86f7747d96753483": {
       "name": "碳纤维保险箱",
       "wikiUrl": "https://www.eftarkov.com/item/5910922b86f7747d96753483",
-      "icon": "5910922b86f7747d96753483.webp"
+      "icon": "5910922b86f7747d96753483.webp",
+      "short": "手提箱",
+      "nameEn": "Carbon case",
+      "shortEn": "Case",
+      "description": "昂贵的加固保险箱，通常被公司或董事用于藏匿某些东西。",
+      "w": 4,
+      "h": 4,
+      "weight": 6,
+      "bg": "yellow"
     },
     "591092ef86f7747bb8703422": {
       "name": "0022号保险文件夹",
       "wikiUrl": "https://www.eftarkov.com/item/591092ef86f7747bb8703422",
-      "icon": "591092ef86f7747bb8703422.webp"
+      "icon": "591092ef86f7747bb8703422.webp",
+      "short": "22",
+      "nameEn": "Secure Folder 0022",
+      "shortEn": "0022",
+      "description": "用于保护重要文件的特制文件夹，几乎不可能被强行开启或破坏。上面印有数字 0022，以及一个奇怪的标志。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.8,
+      "bg": "yellow"
     },
     "591093bb86f7747caa7bb2ee": {
       "name": "封口信件",
       "wikiUrl": "https://www.eftarkov.com/item/591093bb86f7747caa7bb2ee",
-      "icon": "591093bb86f7747caa7bb2ee.webp"
+      "icon": "591093bb86f7747caa7bb2ee.webp",
+      "short": "信",
+      "nameEn": "Sealed letter",
+      "shortEn": "Letter",
+      "description": "一包往来信件。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.2,
+      "bg": "yellow"
     },
     "5937fd0086f7742bf33fc198": {
       "name": "带链青铜怀表",
       "wikiUrl": "https://www.eftarkov.com/item/5937fd0086f7742bf33fc198",
-      "icon": "5937fd0086f7742bf33fc198.webp"
+      "icon": "5937fd0086f7742bf33fc198.webp",
+      "short": "怀表",
+      "nameEn": "Bronze pocket watch on a chain",
+      "shortEn": "Watch",
+      "description": "来自私人古董收藏品，配有表链的的青铜怀表，表盖上有一只鹰。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.5,
+      "bg": "yellow"
     },
     "5938188786f77474f723e87f": {
       "name": "0031号保险文件夹",
       "wikiUrl": "https://www.eftarkov.com/item/5938188786f77474f723e87f",
-      "icon": "5938188786f77474f723e87f.webp"
+      "icon": "5938188786f77474f723e87f.webp",
+      "short": "31",
+      "nameEn": "Secure Folder 0031",
+      "shortEn": "0031",
+      "description": "用于保护重要文件的特制文件夹，几乎不可能被强行开启或破坏。上面印有数字0031以及奇怪的标志。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.8,
+      "bg": "yellow"
     },
     "5938878586f7741b797c562f": {
       "name": "0052号保险文件夹",
       "wikiUrl": "https://www.eftarkov.com/item/5938878586f7741b797c562f",
-      "icon": "5938878586f7741b797c562f.webp"
+      "icon": "5938878586f7741b797c562f.webp",
+      "short": "52",
+      "nameEn": "Secure Folder 0052",
+      "shortEn": "0052",
+      "description": "用于保护重要文件的特制文件夹，几乎不可能被强行开启或破坏。上面印有数字0052以及奇怪的标志。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.8,
+      "bg": "yellow"
     },
     "593965cf86f774087a77e1b6": {
       "name": "0048号保险文件夹",
       "wikiUrl": "https://www.eftarkov.com/item/593965cf86f774087a77e1b6",
-      "icon": "593965cf86f774087a77e1b6.webp"
+      "icon": "593965cf86f774087a77e1b6.webp",
+      "short": "48",
+      "nameEn": "Secure Folder 0048",
+      "shortEn": "0048",
+      "description": "用于保护重要文件的特制文件夹，几乎不可能被强行开启或破坏。上面印有数字0048以及奇怪的标志。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.8,
+      "bg": "yellow"
     },
     "5939a00786f7742fe8132936": {
       "name": "金质 Zibbo 打火机",
       "wikiUrl": "https://www.eftarkov.com/item/5939a00786f7742fe8132936",
-      "icon": "5939a00786f7742fe8132936.webp"
+      "icon": "5939a00786f7742fe8132936.webp",
+      "short": "金 Zibbo",
+      "nameEn": "Golden Zibbo lighter",
+      "shortEn": "ZibboG",
+      "description": "镀金的 Zibbo 汽油打火机。属于一个外号叫 Uruguay 的本地帮派头目。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.1,
+      "bg": "yellow"
     },
     "5939e5a786f77461f11c0098": {
       "name": "0013号保险文件夹",
       "wikiUrl": "https://www.eftarkov.com/item/5939e5a786f77461f11c0098",
-      "icon": "5939e5a786f77461f11c0098.webp"
+      "icon": "5939e5a786f77461f11c0098.webp",
+      "short": "13",
+      "nameEn": "Secure Folder 0013",
+      "shortEn": "0013",
+      "description": "用于保护重要文件的特制文件夹，几乎不可能被强行开启或破坏。上面印有数字0013以及奇怪的标志。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.8,
+      "bg": "yellow"
     },
     "5939e9b286f77462a709572c": {
       "name": "带有 Terra Group 标志的封口信件",
       "wikiUrl": "https://www.eftarkov.com/item/5939e9b286f77462a709572c",
-      "icon": "5939e9b286f77462a709572c.webp"
+      "icon": "5939e9b286f77462a709572c.webp",
+      "short": "信",
+      "nameEn": "Sealed letter with a TG logo",
+      "shortEn": "Letter",
+      "description": "带有 Terra Group 标志的包裹，里面也许装有一些往来文件。毋庸置疑的是，一旦拆开，里面的秘密一定会不胫而走。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.2,
+      "bg": "yellow"
     },
     "593a87af86f774122f54a951": {
       "name": "化学品注射器",
       "wikiUrl": "https://www.eftarkov.com/item/593a87af86f774122f54a951",
-      "icon": "593a87af86f774122f54a951.webp"
+      "icon": "593a87af86f774122f54a951.webp",
+      "short": "试剂",
+      "nameEn": "Syringe with a chemical",
+      "shortEn": "Reagent",
+      "description": "一支内含化学品的注射器。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.1,
+      "bg": "yellow"
     },
     "5a0448bc86f774736f14efa8": {
       "name": "疗养院封闭房间的钥匙",
       "wikiUrl": "https://www.eftarkov.com/item/5a0448bc86f774736f14efa8",
-      "icon": "5a0448bc86f774736f14efa8.webp"
+      "icon": "5a0448bc86f774736f14efa8.webp",
+      "short": "疗养院",
+      "nameEn": "Key to the closed premises of the Health Resort",
+      "shortEn": "Health Resort",
+      "description": "疗养院封闭场所的钥匙。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.01,
+      "bg": "yellow"
     },
     "5a29276886f77435ed1b117c": {
       "name": "完好的硬盘驱动器",
       "wikiUrl": "https://www.eftarkov.com/item/5a29276886f77435ed1b117c",
-      "icon": "5a29276886f77435ed1b117c.webp"
+      "icon": "5a29276886f77435ed1b117c.webp",
+      "short": "HDD",
+      "nameEn": "Working hard drive",
+      "shortEn": "HDD",
+      "description": "基于磁记录原理的随机存取存储设备，是重要的信息存储媒介。在大部分计算机中充当主要的数据存储驱动器。",
+      "w": 2,
+      "h": 1,
+      "weight": 0.25,
+      "bg": "yellow"
     },
     "5a29284f86f77463ef3db363": {
       "name": "Toughbook加固型笔记本电脑",
       "wikiUrl": "https://www.eftarkov.com/item/5a29284f86f77463ef3db363",
-      "icon": "5a29284f86f77463ef3db363.webp"
+      "icon": "5a29284f86f77463ef3db363.webp",
+      "short": "Toughbook",
+      "nameEn": "Toughbook reinforced laptop",
+      "shortEn": "Toughbook",
+      "description": "带有特种保护壳的笔记本电脑，被军队以及许多私人公司用在对设备来说有各种危害的恶劣环境中。",
+      "w": 3,
+      "h": 2,
+      "weight": 1,
+      "bg": "yellow"
     },
     "5a29357286f77409c705e025": {
       "name": "Sliderkey U盘",
       "wikiUrl": "https://www.eftarkov.com/item/5a29357286f77409c705e025",
-      "icon": "5a29357286f77409c705e025.webp"
+      "icon": "5a29357286f77409c705e025.webp",
+      "short": "U盘",
+      "nameEn": "Sliderkey Flash drive",
+      "shortEn": "Flash drive",
+      "description": "一个安全 U 盘，TerraGroup 的员工们经常使用这种加密 USB 设备，里面肯定装着不少机密数据。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.1,
+      "bg": "yellow"
     },
     "5a294d7c86f7740651337cf9": {
       "name": "无人机串口硬盘1",
       "wikiUrl": "https://www.eftarkov.com/item/5a294d7c86f7740651337cf9",
-      "icon": "5a294d7c86f7740651337cf9.webp"
+      "icon": "5a294d7c86f7740651337cf9.webp",
+      "short": "SAS硬盘1",
+      "nameEn": "UAV SAS disk #1",
+      "shortEn": "SAS #1",
+      "description": "带有强化外壳的串口硬盘，用于军工行业的数据存储。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.8,
+      "bg": "yellow"
     },
     "5a294d8486f774068638cd93": {
       "name": "无人机串口硬盘2",
       "wikiUrl": "https://www.eftarkov.com/item/5a294d8486f774068638cd93",
-      "icon": "5a294d8486f774068638cd93.webp"
+      "icon": "5a294d8486f774068638cd93.webp",
+      "short": "SAS硬盘2",
+      "nameEn": "UAV SAS disk #2",
+      "shortEn": "SAS #2",
+      "description": "带有强化外壳的串口硬盘，用于军工行业的数据存储。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.8,
+      "bg": "yellow"
     },
     "5a6860d886f77411cd3a9e47": {
       "name": "0060号保险文件夹",
       "wikiUrl": "https://www.eftarkov.com/item/5a6860d886f77411cd3a9e47",
-      "icon": "5a6860d886f77411cd3a9e47.webp"
+      "icon": "5a6860d886f77411cd3a9e47.webp",
+      "short": "60",
+      "nameEn": "Secure Folder 0060",
+      "shortEn": "0060",
+      "description": "用于保护重要文件的特制文件夹，几乎不可能被强行开启或破坏。上面印有数字0060以及奇怪的标志。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.8,
+      "bg": "yellow"
     },
     "5a687e7886f7740c4a5133fb": {
       "name": "血液样本",
       "wikiUrl": "https://www.eftarkov.com/item/5a687e7886f7740c4a5133fb",
-      "icon": "5a687e7886f7740c4a5133fb.webp"
+      "icon": "5a687e7886f7740c4a5133fb.webp",
+      "short": "血液样本",
+      "nameEn": "Blood sample",
+      "shortEn": "BSample",
+      "description": "车门上找到的血液样本，即使这一点点的量就已经很难获取了。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.1,
+      "bg": "yellow"
     },
     "5ac620eb86f7743a8e6e0da0": {
       "name": "显卡包裹",
       "wikiUrl": "https://www.eftarkov.com/item/5ac620eb86f7743a8e6e0da0",
-      "icon": "5ac620eb86f7743a8e6e0da0.webp"
+      "icon": "5ac620eb86f7743a8e6e0da0.webp",
+      "short": "包裹",
+      "nameEn": "Package of graphics cards",
+      "shortEn": "Package",
+      "description": "遭受过暴力分拣的密封包裹，不过里面的东西似乎完好无损。",
+      "w": 1,
+      "h": 2,
+      "weight": 1.2,
+      "bg": "yellow"
     },
     "5ae9a0dd86f7742e5f454a05": {
       "name": "Goshan货物清单",
       "wikiUrl": "https://www.eftarkov.com/item/5ae9a0dd86f7742e5f454a05",
-      "icon": "5ae9a0dd86f7742e5f454a05.webp"
+      "icon": "5ae9a0dd86f7742e5f454a05.webp",
+      "short": "清单",
+      "nameEn": "Goshan cargo manifests",
+      "shortEn": "Goshan",
+      "description": "Goshan货物清单，虽然有一部分被撕毁了，但是仍然能够看清装运信息的部分。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.3,
+      "bg": "yellow"
     },
     "5ae9a18586f7746e381e16a3": {
       "name": "OLI货物清单",
       "wikiUrl": "https://www.eftarkov.com/item/5ae9a18586f7746e381e16a3",
-      "icon": "5ae9a18586f7746e381e16a3.webp"
+      "icon": "5ae9a18586f7746e381e16a3.webp",
+      "short": "清单",
+      "nameEn": "OLI cargo manifests",
+      "shortEn": "OLI",
+      "description": "OLI货物清单，虽然有一部分被撕毁了，但是仍然能够看清装运信息的部分。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.3,
+      "bg": "yellow"
     },
     "5ae9a1b886f77404c8537c62": {
       "name": "IDEA货物清单",
       "wikiUrl": "https://www.eftarkov.com/item/5ae9a1b886f77404c8537c62",
-      "icon": "5ae9a1b886f77404c8537c62.webp"
+      "icon": "5ae9a1b886f77404c8537c62.webp",
+      "short": "清单",
+      "nameEn": "IDEA cargo manifests",
+      "shortEn": "IDEA",
+      "description": "IDEA货物清单，虽然有一部分被撕毁了，但是仍然能够看清装运信息的部分。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.3,
+      "bg": "yellow"
     },
     "5ae9a25386f7746dd946e6d9": {
       "name": "OLI货运路线文件",
       "wikiUrl": "https://www.eftarkov.com/item/5ae9a25386f7746dd946e6d9",
-      "icon": "5ae9a25386f7746dd946e6d9.webp"
+      "icon": "5ae9a25386f7746dd946e6d9.webp",
+      "short": "货运路线",
+      "nameEn": "OLI cargo route documents",
+      "shortEn": "OLI route",
+      "description": "一份描述一批运往OLI的电池运输路线的文件。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.2,
+      "bg": "yellow"
     },
     "5ae9a3f586f7740aab00e4e6": {
       "name": "服装设计手册（一）",
       "wikiUrl": "https://www.eftarkov.com/item/5ae9a3f586f7740aab00e4e6",
-      "icon": "5ae9a3f586f7740aab00e4e6.webp"
+      "icon": "5ae9a3f586f7740aab00e4e6.webp",
+      "short": "手册（一）",
+      "nameEn": "Clothes design handbook - Part 1",
+      "shortEn": "Book p.1",
+      "description": "一本介绍服装设计和多种材料批量制衣技术书的第一部分。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.3,
+      "bg": "yellow"
     },
     "5ae9a4fc86f7746e381e1753": {
       "name": "服装设计手册（二）",
       "wikiUrl": "https://www.eftarkov.com/item/5ae9a4fc86f7746e381e1753",
-      "icon": "5ae9a4fc86f7746e381e1753.webp"
+      "icon": "5ae9a4fc86f7746e381e1753.webp",
+      "short": "手册（二）",
+      "nameEn": "Clothes design handbook - Part 2",
+      "shortEn": "Book p.2",
+      "description": "一本介绍服装设计和多种材料批量制衣技术书的第二部分。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.3,
+      "bg": "yellow"
     },
     "5af04c0b86f774138708f78e": {
       "name": "电机控制器1",
       "wikiUrl": "https://www.eftarkov.com/item/5af04c0b86f774138708f78e",
-      "icon": "5af04c0b86f774138708f78e.webp"
+      "icon": "5af04c0b86f774138708f78e.webp",
+      "short": "控制器1",
+      "nameEn": "Motor Controller #1",
+      "shortEn": "Controller #1",
+      "description": "这类电机控制器被用于武器站和主战坦克。他们的系统电源、输入输出、性能和总成在设计之初就考虑到了最苛刻的动态和精确度需求，也可以根据需要进行简单地更改。电机控制器包括了EMI滤波器、电子元件、嵌入式系统软件、控制算法、通用服务工具以及所需的电气接口。",
+      "w": 2,
+      "h": 1,
+      "weight": 2,
+      "bg": "yellow"
     },
     "5af04e0a86f7743a532b79e2": {
       "name": "单轴光纤陀螺仪1",
       "wikiUrl": "https://www.eftarkov.com/item/5af04e0a86f7743a532b79e2",
-      "icon": "5af04e0a86f7743a532b79e2.webp"
+      "icon": "5af04e0a86f7743a532b79e2.webp",
+      "short": "陀螺仪1",
+      "nameEn": "Single-axis Fiber Optic Gyroscope #1",
+      "shortEn": "FOG #1",
+      "description": "单轴和双轴光纤陀螺仪（FOG）被设计用于高性能军事装备，是质量最好的物件。这些光纤陀螺仪可以为同步的智能传感器（IBIS）或异步的RS-422接口提供偏航率补偿。\n\n这一型号被用于极端恶劣的环境，按照MIL-STD-810陆地机动使用标准，陀螺仪可以承受极端的冲击和振动，实现了全数字化，具备内置在线测试环境，无活动部件。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.3,
+      "bg": "yellow"
     },
     "5b43237186f7742f3a4ab252": {
       "name": "化学品容器1",
       "wikiUrl": "https://www.eftarkov.com/item/5b43237186f7742f3a4ab252",
-      "icon": "5b43237186f7742f3a4ab252.webp"
+      "icon": "5b43237186f7742f3a4ab252.webp",
+      "short": "化学容器",
+      "nameEn": "Chemical container #1",
+      "shortEn": "Chemcont",
+      "description": "用于储存多种化学品的密封容器。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.1,
+      "bg": "yellow"
     },
     "5b4c81a086f77417d26be63f": {
       "name": "化学品容器2",
       "wikiUrl": "https://www.eftarkov.com/item/5b4c81a086f77417d26be63f",
-      "icon": "5b4c81a086f77417d26be63f.webp"
+      "icon": "5b4c81a086f77417d26be63f.webp",
+      "short": "化学容器",
+      "nameEn": "Chemical container #2",
+      "shortEn": "Chemcont",
+      "description": "用于储存多种化学品的密封容器。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.1,
+      "bg": "yellow"
     },
     "5d357d6b86f7745b606e3508": {
       "name": "相册",
       "wikiUrl": "https://www.eftarkov.com/item/5d357d6b86f7745b606e3508",
-      "icon": "5d357d6b86f7745b606e3508.webp"
+      "icon": "5d357d6b86f7745b606e3508.webp",
+      "short": "相册",
+      "nameEn": "Photo album",
+      "shortEn": "Album",
+      "description": "属于 Jaeger 的老旧皮革相册。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.3,
+      "bg": "yellow"
     },
     "5d3ec50586f774183a607442": {
       "name": "秘密信息包裹",
       "wikiUrl": "https://www.eftarkov.com/item/5d3ec50586f774183a607442",
-      "icon": "5d3ec50586f774183a607442.webp"
+      "icon": "5d3ec50586f774183a607442.webp",
+      "short": "秘密包裹",
+      "nameEn": "Encrypted message",
+      "shortEn": "Encr. info",
+      "description": "装有秘密信息的包裹。",
+      "w": 2,
+      "h": 1,
+      "weight": 0.23,
+      "bg": "yellow"
     },
     "5efdaf6de6a30218ed211a48": {
       "name": "有记号的检眼镜",
       "wikiUrl": "https://www.eftarkov.com/item/5efdaf6de6a30218ed211a48",
-      "icon": "5efdaf6de6a30218ed211a48.webp"
+      "icon": "5efdaf6de6a30218ed211a48.webp",
+      "short": "检眼镜",
+      "nameEn": "Marked Ophthalmoscope",
+      "shortEn": "OScope",
+      "description": "用于检查眼部的医疗设备，带有胶带。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.3,
+      "bg": "yellow"
     },
     "5efdafc1e70b5e33f86de058": {
       "name": "标有蓝色记号的手术套装",
       "wikiUrl": "https://www.eftarkov.com/item/5efdafc1e70b5e33f86de058",
-      "icon": "5efdafc1e70b5e33f86de058.webp"
+      "icon": "5efdafc1e70b5e33f86de058.webp",
+      "short": "手术套装",
+      "nameEn": "Surgery kit marked with a blue symbol",
+      "shortEn": "Surgical set",
+      "description": "一种破旧的外科急救箱，用于治疗枪伤和其他严重损伤和伤口，沾满了血迹，并标有一个奇怪的蓝色符号。",
+      "w": 2,
+      "h": 1,
+      "weight": 0.3,
+      "bg": "yellow"
     },
     "5eff135be0d3331e9d282b7b": {
       "name": "带有胶带记号的U盘",
       "wikiUrl": "https://www.eftarkov.com/item/5eff135be0d3331e9d282b7b",
-      "icon": "5eff135be0d3331e9d282b7b.webp"
+      "icon": "5eff135be0d3331e9d282b7b.webp",
+      "short": "U盘",
+      "nameEn": "Flash drive marked with blue tape",
+      "shortEn": "Flash drive",
+      "description": "带有蓝色胶带记号的U盘。此类U盘通常由 TerraGroup 员工使用。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.1,
+      "bg": "yellow"
     },
     "608c22a003292f4ba43f8a1a": {
       "name": "医学报告#1",
       "wikiUrl": "https://www.eftarkov.com/item/608c22a003292f4ba43f8a1a",
-      "icon": "608c22a003292f4ba43f8a1a.webp"
+      "icon": "608c22a003292f4ba43f8a1a.webp",
+      "short": "医学报告1",
+      "nameEn": "Medical record #1",
+      "shortEn": "Journal #1",
+      "description": "带有医学记录的报告。上面的手写笔记不太能看懂，但是对某些第三方机构来说很有价值。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.3,
+      "bg": "yellow"
     },
     "60915994c49cf53e4772cc38": {
       "name": "军事机密#1",
       "wikiUrl": "https://www.eftarkov.com/item/60915994c49cf53e4772cc38",
-      "icon": "60915994c49cf53e4772cc38.webp"
+      "icon": "60915994c49cf53e4772cc38.webp",
+      "short": "机密#1",
+      "nameEn": "Military documents #1",
+      "shortEn": "Docs #1",
+      "description": "装有军事记录和纸质地图的文件夹。对国外交易者来说是极其珍贵的物品。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.3,
+      "bg": "yellow"
     },
     "609267a2bb3f46069c3e6c7d": {
       "name": "T-90M 车长操控面板",
       "wikiUrl": "https://www.eftarkov.com/item/609267a2bb3f46069c3e6c7d",
-      "icon": "609267a2bb3f46069c3e6c7d.webp"
+      "icon": "609267a2bb3f46069c3e6c7d.webp",
+      "short": "T-90M面板",
+      "nameEn": "T-90M Commander Control Panel",
+      "shortEn": "T-90M CCP",
+      "description": "坦克车长用于操控坦克火炮的控制面板，让车长也能操控 T-90M 的主炮。",
+      "w": 2,
+      "h": 1,
+      "weight": 2,
+      "bg": "yellow"
     },
     "60a3b5b05f84d429b732e934": {
       "name": "医学报告#2",
       "wikiUrl": "https://www.eftarkov.com/item/60a3b5b05f84d429b732e934",
-      "icon": "60a3b5b05f84d429b732e934.webp"
+      "icon": "60a3b5b05f84d429b732e934.webp",
+      "short": "医学报告2",
+      "nameEn": "Medical record #2",
+      "shortEn": "Journal #2",
+      "description": "带有医学记录的报告。上面的手写笔记不太能看懂，但是对某些第三方机构来说很有价值。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.3,
+      "bg": "yellow"
     },
     "60a3b6359c427533db36cf84": {
       "name": "军事机密#2",
       "wikiUrl": "https://www.eftarkov.com/item/60a3b6359c427533db36cf84",
-      "icon": "60a3b6359c427533db36cf84.webp"
+      "icon": "60a3b6359c427533db36cf84.webp",
+      "short": "机密#2",
+      "nameEn": "Military documents #2",
+      "shortEn": "Docs #2",
+      "description": "装有军事记录和纸质地图的文件夹。对国外交易者来说是极其珍贵的物品。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.3,
+      "bg": "yellow"
     },
     "60a3b65c27adf161da7b6e14": {
       "name": "军事机密#3",
       "wikiUrl": "https://www.eftarkov.com/item/60a3b65c27adf161da7b6e14",
-      "icon": "60a3b65c27adf161da7b6e14.webp"
+      "icon": "60a3b65c27adf161da7b6e14.webp",
+      "short": "机密#3",
+      "nameEn": "Military documents #3",
+      "shortEn": "Docs #3",
+      "description": "装有军事记录和纸质地图的文件夹。对国外交易者来说是极其珍贵的物品。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.3,
+      "bg": "yellow"
     },
     "60c080eb991ac167ad1c3ad4": {
       "name": "MBT导航模块",
       "wikiUrl": "https://www.eftarkov.com/item/60c080eb991ac167ad1c3ad4",
-      "icon": "60c080eb991ac167ad1c3ad4.webp"
+      "icon": "60c080eb991ac167ad1c3ad4.webp",
+      "short": "导航模块",
+      "nameEn": "MBT Integrated Navigation System",
+      "shortEn": "MBT NC",
+      "description": "T-72 与 T-90 主战坦克 GALS-D3 导航模块的核心控制元件。",
+      "w": 2,
+      "h": 1,
+      "weight": 2,
+      "bg": "yellow"
     },
     "61904c9df62c89219a56e034": {
       "name": "密封的信件",
       "wikiUrl": "https://www.eftarkov.com/item/61904c9df62c89219a56e034",
-      "icon": "61904c9df62c89219a56e034.webp"
+      "icon": "61904c9df62c89219a56e034.webp",
+      "short": "信件",
+      "nameEn": "Sealed letter",
+      "shortEn": "Letter",
+      "description": "一包信件。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.2,
+      "bg": "yellow"
     },
     "619252352be33f26043400a7": {
       "name": "加固笔记本",
       "wikiUrl": "https://www.eftarkov.com/item/619252352be33f26043400a7",
-      "icon": "619252352be33f26043400a7.webp"
+      "icon": "619252352be33f26043400a7.webp",
+      "short": "加固笔记本",
+      "nameEn": "Laptop with information",
+      "shortEn": "Toughbook",
+      "description": "安装在特殊防护外壳中的笔记本电脑。军事单位和私营企业将之用于很可能损坏普通笔记本电脑的场合。",
+      "w": 3,
+      "h": 2,
+      "weight": 1,
+      "bg": "yellow"
     },
     "619268ad78f4fa33f173dbe5": {
       "name": "泵站运行报告",
       "wikiUrl": "https://www.eftarkov.com/item/619268ad78f4fa33f173dbe5",
-      "icon": "619268ad78f4fa33f173dbe5.webp"
+      "icon": "619268ad78f4fa33f173dbe5.webp",
+      "short": "报告",
+      "nameEn": "Pumping station operation report",
+      "shortEn": "Report",
+      "description": "关于污水厂中泵站运行情况的报告文档。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.3,
+      "bg": "yellow"
     },
     "619268de2be33f2604340159": {
       "name": "水泵数据",
       "wikiUrl": "https://www.eftarkov.com/item/619268de2be33f2604340159",
-      "icon": "619268de2be33f2604340159.webp"
+      "icon": "619268de2be33f2604340159.webp",
+      "short": "数据",
+      "nameEn": "Water pump operation data",
+      "shortEn": "Data",
+      "description": "有关污水厂中水泵运行数据的文档。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.3,
+      "bg": "yellow"
     },
     "61a00bcb177fb945751bbe6a": {
       "name": "失窃的军事档案",
       "wikiUrl": "https://www.eftarkov.com/item/61a00bcb177fb945751bbe6a",
-      "icon": "61a00bcb177fb945751bbe6a.webp"
+      "icon": "61a00bcb177fb945751bbe6a.webp",
+      "short": "军事档案",
+      "nameEn": "Stolen military documents",
+      "shortEn": "Military documents",
+      "description": "失窃的军事档案",
+      "w": 1,
+      "h": 2,
+      "weight": 0.3,
+      "bg": "yellow"
     },
     "628393620d8524273e7eb028": {
       "name": "完好的硬盘驱动器",
       "wikiUrl": "https://www.eftarkov.com/item/628393620d8524273e7eb028",
-      "icon": "628393620d8524273e7eb028.webp"
+      "icon": "628393620d8524273e7eb028.webp",
+      "short": "HDD",
+      "nameEn": "Working hard drive",
+      "shortEn": "HDD",
+      "description": "基于磁记录原理的随机存取存储设备，是重要的信息存储媒介。这个硬盘记录了诺尔文斯克空域的各种动向。",
+      "w": 2,
+      "h": 1,
+      "weight": 0.25,
+      "bg": "yellow"
     },
     "638cbb3ba63f1b49be6a300e": {
       "name": "加密U盘",
       "wikiUrl": "https://www.eftarkov.com/item/638cbb3ba63f1b49be6a300e",
-      "icon": "638cbb3ba63f1b49be6a300e.webp"
+      "icon": "638cbb3ba63f1b49be6a300e.webp",
+      "short": "U盘",
+      "nameEn": "Secure Flash drive",
+      "shortEn": "Flash",
+      "description": "从Kaban的办公室找到的U盘。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.08,
+      "bg": "yellow"
     },
     "638cbc68a63f1b49be6a3010": {
       "name": "挂号信",
       "wikiUrl": "https://www.eftarkov.com/item/638cbc68a63f1b49be6a3010",
-      "icon": "638cbc68a63f1b49be6a3010.webp"
+      "icon": "638cbc68a63f1b49be6a3010.webp",
+      "short": "信",
+      "nameEn": "Registered letter",
+      "shortEn": "Letter",
+      "description": "一封Prapor写的挂号信。最好还是不要拆开看了。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.2,
+      "bg": "yellow"
     },
     "638df4cc7b560b03794a18d2": {
       "name": "AG吉他拨片",
       "wikiUrl": "https://www.eftarkov.com/item/638df4cc7b560b03794a18d2",
-      "icon": "638df4cc7b560b03794a18d2.webp"
+      "icon": "638df4cc7b560b03794a18d2.webp",
+      "short": "吉他拨片",
+      "nameEn": "AG guitar pick",
+      "shortEn": "Guitar pick",
+      "description": "雕刻有“AG”字样的吉他拨片。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.01,
+      "bg": "yellow"
     },
     "638dfc803083a019d447768e": {
       "name": "完好的硬盘驱动器",
       "wikiUrl": "https://www.eftarkov.com/item/638dfc803083a019d447768e",
-      "icon": "638dfc803083a019d447768e.webp"
+      "icon": "638dfc803083a019d447768e.webp",
+      "short": "机械硬盘",
+      "nameEn": "Working hard drive",
+      "shortEn": "HDD",
+      "description": "基于磁记录原理的随机存取存储设备，是重要的信息存储媒介。这个硬盘记录了 Concordia 公寓区的闭路电视监控影像。",
+      "w": 2,
+      "h": 1,
+      "weight": 0.25,
+      "bg": "yellow"
     },
     "638e0057ab150a5f56238960": {
       "name": "房管局办公室日志",
       "wikiUrl": "https://www.eftarkov.com/item/638e0057ab150a5f56238960",
-      "icon": "638e0057ab150a5f56238960.webp"
+      "icon": "638e0057ab150a5f56238960.webp",
+      "short": "日志",
+      "nameEn": "Housing office journal",
+      "shortEn": "Journal",
+      "description": "皮革封面的日记本，上面记录了很多名人的名字，地址和电话号码。对某些人而言这本日记很有用。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.2,
+      "bg": "yellow"
     },
     "638e9d5536b3b72c944e2fc7": {
       "name": "装有记录的U盘",
       "wikiUrl": "https://www.eftarkov.com/item/638e9d5536b3b72c944e2fc7",
-      "icon": "638e9d5536b3b72c944e2fc7.webp"
+      "icon": "638e9d5536b3b72c944e2fc7.webp",
+      "short": "U盘",
+      "nameEn": "Flash drive with recordings",
+      "shortEn": "Flash",
+      "description": "装有各种记录的加密U盘。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.08,
+      "bg": "yellow"
     },
     "63927b29c115f907b14700b9": {
       "name": "装有样本的化学品容器",
       "wikiUrl": "https://www.eftarkov.com/item/63927b29c115f907b14700b9",
-      "icon": "63927b29c115f907b14700b9.webp"
+      "icon": "63927b29c115f907b14700b9.webp",
+      "short": "化学容器",
+      "nameEn": "Chemical container with samples",
+      "shortEn": "Chemcont",
+      "description": "用于储存多种化学品的密封容器。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.1,
+      "bg": "yellow"
     },
     "63989ced706b793c7d60cfef": {
       "name": "线人的记录",
       "wikiUrl": "https://www.eftarkov.com/item/63989ced706b793c7d60cfef",
-      "icon": "63989ced706b793c7d60cfef.webp"
+      "icon": "63989ced706b793c7d60cfef.webp",
+      "short": "记录",
+      "nameEn": "Informant's journal",
+      "shortEn": "Journal",
+      "description": "在线人的藏身处里找到的记录。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.2,
+      "bg": "yellow"
     },
     "6398a072e301557ae24cec92": {
       "name": "Lightkeeper的情报",
       "wikiUrl": "https://www.eftarkov.com/item/6398a072e301557ae24cec92",
-      "icon": "6398a072e301557ae24cec92.webp"
+      "icon": "6398a072e301557ae24cec92.webp",
+      "short": "情报",
+      "nameEn": "Lightkeeper intelligence",
+      "shortEn": "Intel",
+      "description": "一份情报原件，里面记录了Lightkeeper的污点。",
+      "w": 2,
+      "h": 1,
+      "weight": 0.23,
+      "bg": "yellow"
     },
     "6398a0861c712b1e1d4dadf1": {
       "name": "伪造的Lightkeeper情报",
       "wikiUrl": "https://www.eftarkov.com/item/6398a0861c712b1e1d4dadf1",
-      "icon": "6398a0861c712b1e1d4dadf1.webp"
+      "icon": "6398a0861c712b1e1d4dadf1.webp",
+      "short": "情报",
+      "nameEn": "Forged Lightkeeper intelligence",
+      "shortEn": "Intel",
+      "description": "Lightkeeper伪造的假情报。",
+      "w": 2,
+      "h": 1,
+      "weight": 0.23,
+      "bg": "yellow"
     },
     "6398a4cfb5992f573c6562b3": {
       "name": "加密磁带",
       "wikiUrl": "https://www.eftarkov.com/item/6398a4cfb5992f573c6562b3",
-      "icon": "6398a4cfb5992f573c6562b3.webp"
+      "icon": "6398a4cfb5992f573c6562b3.webp",
+      "short": "磁带",
+      "nameEn": "Secured tape",
+      "shortEn": "Tape",
+      "description": "一卷装有加密数据的磁带",
+      "w": 1,
+      "h": 1,
+      "weight": 0.25,
+      "bg": "yellow"
     },
     "63a943cead5cc12f22161ff7": {
       "name": "会计的笔记本",
       "wikiUrl": "https://www.eftarkov.com/item/63a943cead5cc12f22161ff7",
-      "icon": "63a943cead5cc12f22161ff7.webp"
+      "icon": "63a943cead5cc12f22161ff7.webp",
+      "short": "笔记本",
+      "nameEn": "Accountant's notes",
+      "shortEn": "Notes",
+      "description": "记录有金融数据的日记。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.2,
+      "bg": "yellow"
     },
     "64f07f7726cfa02c506f8ac0": {
       "name": "日记本",
       "wikiUrl": "https://www.eftarkov.com/item/64f07f7726cfa02c506f8ac0",
-      "icon": "64f07f7726cfa02c506f8ac0.webp"
+      "icon": "64f07f7726cfa02c506f8ac0.webp",
+      "short": "日记本",
+      "nameEn": "Journal",
+      "shortEn": "Journal",
+      "description": "日记本。写它的人喜欢一切关于苏联的东西。",
+      "w": 2,
+      "h": 1,
+      "weight": 0.23,
+      "bg": "yellow"
     },
     "64f09c02b63b74469b6c149f": {
       "name": "急救员的GPhone X",
       "wikiUrl": "https://www.eftarkov.com/item/64f09c02b63b74469b6c149f",
-      "icon": "64f09c02b63b74469b6c149f.webp"
+      "icon": "64f09c02b63b74469b6c149f.webp",
+      "short": "GPX",
+      "nameEn": "Paramedic's GPhone X",
+      "shortEn": "GPX",
+      "description": "救护车急救员的手机，里面有十分宝贵的数据。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.3,
+      "bg": "yellow"
     },
     "64f5b4f71a5f313cb144c06c": {
       "name": "神秘物质",
       "wikiUrl": "https://www.eftarkov.com/item/64f5b4f71a5f313cb144c06c",
-      "icon": "64f5b4f71a5f313cb144c06c.webp"
+      "icon": "64f5b4f71a5f313cb144c06c.webp",
+      "short": "试剂瓶",
+      "nameEn": "Secret component",
+      "shortEn": "Vial",
+      "description": "装有用于制作美味食物的神秘物质的瓶子。也能在迷晕你之后让你同意离谱的交易，或是吐露公司的机密。",
+      "w": 2,
+      "h": 1,
+      "weight": 0.23,
+      "bg": "yellow"
     },
     "64f69b4267e11a7c6206e010": {
       "name": "主厨的日记本",
       "wikiUrl": "https://www.eftarkov.com/item/64f69b4267e11a7c6206e010",
-      "icon": "64f69b4267e11a7c6206e010.webp"
+      "icon": "64f69b4267e11a7c6206e010.webp",
+      "short": "日记本",
+      "nameEn": "Chef's diary",
+      "shortEn": "Diary",
+      "description": "白鲸餐厅主厨的日记本，内含珍贵的数据。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.2,
+      "bg": "yellow"
     },
     "6575a6ca8778e96ded05a802": {
       "name": "TerraGroup科学家的硬盘",
       "wikiUrl": "https://www.eftarkov.com/item/6575a6ca8778e96ded05a802",
-      "icon": "6575a6ca8778e96ded05a802.webp"
+      "icon": "6575a6ca8778e96ded05a802.webp",
+      "short": "机械硬盘",
+      "nameEn": "TerraGroup scientist's hard drive",
+      "shortEn": "HDD",
+      "description": "基于磁记录原理的随机存取存储设备，是重要的信息存储媒介。在大部分计算机中充当主要的数据存储驱动器。包含了 TerraGroup 泄露出来的各种数据。",
+      "w": 2,
+      "h": 1,
+      "weight": 0.25,
+      "bg": "yellow"
     },
     "657acb2ac900be5902191ac9": {
       "name": "土地登记记录",
       "wikiUrl": "https://www.eftarkov.com/item/657acb2ac900be5902191ac9",
-      "icon": "657acb2ac900be5902191ac9.webp"
+      "icon": "657acb2ac900be5902191ac9.webp",
+      "short": "记录",
+      "nameEn": "Cadastral registry records",
+      "shortEn": "Records",
+      "description": "TerraGroup在塔科夫区域的不动产土地登记表。",
+      "w": 2,
+      "h": 1,
+      "weight": 0.23,
+      "bg": "yellow"
     },
     "6582bd252b50c61c565828e2": {
       "name": "瓶装Le Jean酒",
       "wikiUrl": "https://www.eftarkov.com/item/6582bd252b50c61c565828e2",
-      "icon": "6582bd252b50c61c565828e2.webp"
+      "icon": "6582bd252b50c61c565828e2.webp",
+      "short": "酒",
+      "nameEn": "Bottle of Le Jean wine",
+      "shortEn": "Wine",
+      "description": "一款昂贵的法国酒。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.9,
+      "bg": "yellow"
     },
     "664fce7a90294949fe2d81cb": {
       "name": "裁判的黑料",
       "wikiUrl": "https://www.eftarkov.com/item/664fce7a90294949fe2d81cb",
-      "icon": "664fce7a90294949fe2d81cb.webp"
+      "icon": "664fce7a90294949fe2d81cb.webp",
+      "short": "黑料",
+      "nameEn": "Ref dirt",
+      "shortEn": "Dirt",
+      "description": "竞技场员工的照片、表单、银行存折、纸质电子邮件和监视记录。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.3,
+      "bg": "yellow"
     },
     "666073159916667083033cb9": {
       "name": "破损的日记本",
       "wikiUrl": "https://www.eftarkov.com/item/666073159916667083033cb9",
-      "icon": "666073159916667083033cb9.webp"
+      "icon": "666073159916667083033cb9.webp",
+      "short": "日记本",
+      "nameEn": "Battered diary",
+      "shortEn": "Diary",
+      "description": "已经被拥有者早早丢弃的小日记本。里面的笔迹过于潦草，几乎无法辨认。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.1,
+      "bg": "yellow"
     },
     "666879d498b97e3a8f09f1ae": {
       "name": "LEDX皮肤透照仪（美国版）",
       "wikiUrl": "https://www.eftarkov.com/item/666879d498b97e3a8f09f1ae",
-      "icon": "666879d498b97e3a8f09f1ae.webp"
+      "icon": "666879d498b97e3a8f09f1ae.webp",
+      "short": "LEDX美版",
+      "nameEn": "LEDX Skin Transilluminator (US Version)",
+      "shortEn": "LEDX US",
+      "description": "你可以在“同一品牌的不同产地是否质量如一”这个问题上喋喋不休，但在这种紧要关头，大家都更加相信原产地的货....看起来TerraGroup通过特殊手段让美国工厂生产了一批新版的LEDX。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.083,
+      "bg": "yellow"
     },
     "66687bc89111279d600b5062": {
       "name": "塔科夫纪念品钥匙",
       "wikiUrl": "https://www.eftarkov.com/item/66687bc89111279d600b5062",
-      "icon": "66687bc89111279d600b5062.webp"
+      "icon": "66687bc89111279d600b5062.webp",
+      "short": "纪念钥匙",
+      "nameEn": "Tarkov City souvenir key",
+      "shortEn": "Souvenir",
+      "description": "从前，城市的权利象征是一把手掌大小的钥匙。在塔科夫，这样的传统得以延续，不过钥匙小了很多。有些人觉得这就是它被丢失的原因：有人在纪念日不小心把它和别的钥匙挂在了一起，然后带走了。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.01,
+      "bg": "yellow"
     },
     "66760b3deb51b08bd40c2b08": {
       "name": "机械硬盘",
       "wikiUrl": "https://www.eftarkov.com/item/66760b3deb51b08bd40c2b08",
-      "icon": "66760b3deb51b08bd40c2b08.webp"
+      "icon": "66760b3deb51b08bd40c2b08.webp",
+      "short": "机械硬盘",
+      "nameEn": "Hard drive",
+      "shortEn": "HDD",
+      "description": "基于磁记录原理的随机存取存储设备，是重要的信息存储媒介。在大部分计算机中充当主要的数据存储驱动器。据说含有窃取的用户资料。",
+      "w": 2,
+      "h": 1,
+      "weight": 0.25,
+      "bg": "yellow"
     },
     "667a8ef464eea5fdef0db135": {
       "name": "游戏杂志",
       "wikiUrl": "https://www.eftarkov.com/item/667a8ef464eea5fdef0db135",
-      "icon": "667a8ef464eea5fdef0db135.webp"
+      "icon": "667a8ef464eea5fdef0db135.webp",
+      "short": "杂志",
+      "nameEn": "Gaming magazine",
+      "shortEn": "Magazine",
+      "description": "这期游戏杂志介绍了一款风靡世界的射击游戏。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.23,
+      "bg": "yellow"
     },
     "669fac549b0ce3feae01a137": {
       "name": "化学药剂样品",
       "wikiUrl": "https://www.eftarkov.com/item/669fac549b0ce3feae01a137",
-      "icon": "669fac549b0ce3feae01a137.webp"
+      "icon": "669fac549b0ce3feae01a137.webp",
+      "short": "样品",
+      "nameEn": "Chemical sample",
+      "shortEn": "Sample",
+      "description": "没人知道这个容器里装的到底是什么。看起来不像是安全的东西，闻起来也很恶心。TerraGroup使用这样的容器来存放研究材料。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.1,
+      "bg": "yellow"
     },
     "66a0e523e749756c920d02d0": {
       "name": "化学药剂容器",
       "wikiUrl": "https://www.eftarkov.com/item/66a0e523e749756c920d02d0",
-      "icon": "66a0e523e749756c920d02d0.webp"
+      "icon": "66a0e523e749756c920d02d0.webp",
+      "short": "化学容器",
+      "nameEn": "Chemical container",
+      "shortEn": "Chemcont",
+      "description": "用于储存多种化学品的密封容器。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.1,
+      "bg": "yellow"
     },
     "66a0f0926fee20fa70036da6": {
       "name": "血液样本",
       "wikiUrl": "https://www.eftarkov.com/item/66a0f0926fee20fa70036da6",
-      "icon": "66a0f0926fee20fa70036da6.webp"
+      "icon": "66a0f0926fee20fa70036da6.webp",
+      "short": "血样",
+      "nameEn": "Blood sample",
+      "shortEn": "Sample",
+      "description": "从化工厂16号区域的工人尸体中抽取的血样。这份来自陈尸的血样仍然保持了液态，连看起来都像是刚采的。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.1,
+      "bg": "yellow"
     },
     "66b22630a6b4e5ec7c02cdb7": {
       "name": "精密工具盒",
       "wikiUrl": "https://www.eftarkov.com/item/66b22630a6b4e5ec7c02cdb7",
-      "icon": "66b22630a6b4e5ec7c02cdb7.webp"
+      "icon": "66b22630a6b4e5ec7c02cdb7.webp",
+      "short": "工具盒",
+      "nameEn": "Case with precision tools",
+      "shortEn": "Tools",
+      "description": "装有贵重精密工具的盒子。",
+      "w": 4,
+      "h": 4,
+      "weight": 6,
+      "bg": "yellow"
     },
     "66c0b39ca1f68fcc1d0c0cc3": {
       "name": "实验室日志",
       "wikiUrl": "https://www.eftarkov.com/item/66c0b39ca1f68fcc1d0c0cc3",
-      "icon": "66c0b39ca1f68fcc1d0c0cc3.webp"
+      "icon": "66c0b39ca1f68fcc1d0c0cc3.webp",
+      "short": "日记本",
+      "nameEn": "Lab journal",
+      "shortEn": "Journal",
+      "description": "TerraGroup研发药品的副作用实验记录... 看起来化工厂的员工们对这次“研究”毫不知情。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.23,
+      "bg": "yellow"
     },
     "66c0b90c8398582e4b0c2e27": {
       "name": "飞行日志本",
       "wikiUrl": "https://www.eftarkov.com/item/66c0b90c8398582e4b0c2e27",
-      "icon": "66c0b90c8398582e4b0c2e27.webp"
+      "icon": "66c0b90c8398582e4b0c2e27.webp",
+      "short": "日志本",
+      "nameEn": "Pilot logbook",
+      "shortEn": "Logbook",
+      "description": "俄罗斯空军的飞行日志本。不知道为什么，它出现在了西方生产的AS350直升机驾驶舱里。要么是USEC没有日志本用了，要么是BEAR没有直升机开了。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.23,
+      "bg": "yellow"
     },
     "671a406a6d315b526708f103": {
       "name": "失窃的武器箱",
       "wikiUrl": "https://www.eftarkov.com/item/671a406a6d315b526708f103",
-      "icon": "671a406a6d315b526708f103.webp"
+      "icon": "671a406a6d315b526708f103.webp",
+      "short": "武器箱",
+      "nameEn": "Stolen weapon case",
+      "shortEn": "Weapon case",
+      "description": "失窃的武器箱",
+      "w": 5,
+      "h": 2,
+      "weight": 1.2,
+      "bg": "yellow"
     },
     "67499a9669a58fceba104a41": {
       "name": "Prapor 的包裹",
       "wikiUrl": "https://www.eftarkov.com/item/67499a9669a58fceba104a41",
-      "icon": "67499a9669a58fceba104a41.webp"
+      "icon": "67499a9669a58fceba104a41.webp",
+      "short": "包裹",
+      "nameEn": "Package for Prapor",
+      "shortEn": "Package",
+      "description": "本应由 BTR 司机带给 Prapor 的包裹。",
+      "w": 1,
+      "h": 2,
+      "weight": 1.2,
+      "bg": "yellow"
     },
     "67499adbeca8acb2d2061634": {
       "name": "Prapor 的货物",
       "wikiUrl": "https://www.eftarkov.com/item/67499adbeca8acb2d2061634",
-      "icon": "67499adbeca8acb2d2061634.webp"
+      "icon": "67499adbeca8acb2d2061634.webp",
+      "short": "货物",
+      "nameEn": "Cargo for Prapor",
+      "shortEn": "Cargo",
+      "description": "从封锁线外偷运进来的货物，正是 Prapor 等着的那批。从重量上判断，似乎是半空的。",
+      "w": 1,
+      "h": 2,
+      "weight": 1.2,
+      "bg": "yellow"
     },
     "67499b3eeca8acb2d2061636": {
       "name": "Lightkeeper 的箱子",
       "wikiUrl": "https://www.eftarkov.com/item/67499b3eeca8acb2d2061636",
-      "icon": "67499b3eeca8acb2d2061636.webp"
+      "icon": "67499b3eeca8acb2d2061636.webp",
+      "short": "箱子",
+      "nameEn": "Lightkeeper's case",
+      "shortEn": "Case",
+      "description": "摇晃箱子时发出的金属撞击声表明，里面很可能装满了 OFZ 机炮炮弹，或者其他类似的弹药。",
+      "w": 5,
+      "h": 2,
+      "weight": 1.2,
+      "bg": "yellow"
     },
     "67499b9b909d2013670a5029": {
       "name": "KOSA 无人机电子干扰设备",
       "wikiUrl": "https://www.eftarkov.com/item/67499b9b909d2013670a5029",
-      "icon": "67499b9b909d2013670a5029.webp"
+      "icon": "67499b9b909d2013670a5029.webp",
+      "short": "KOSA",
+      "nameEn": "KOSA UAV electronic jamming device",
+      "shortEn": "KOSA",
+      "description": "设计用于压制无人机导航系统的电子战设备，能够保护重要设施免受无人机攻击。",
+      "w": 3,
+      "h": 2,
+      "weight": 3,
+      "bg": "yellow"
     },
     "67499d0eeca8acb2d2061639": {
       "name": "控告信",
       "wikiUrl": "https://www.eftarkov.com/item/67499d0eeca8acb2d2061639",
-      "icon": "67499d0eeca8acb2d2061639.webp"
+      "icon": "67499d0eeca8acb2d2061639.webp",
+      "short": "信",
+      "nameEn": "Incriminating letter",
+      "shortEn": "Letter",
+      "description": "BTR 司机的一封信，显然，里面写的东西会对 Skier 那个滑头产生重大压力。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.2,
+      "bg": "yellow"
     },
     "67499d2c69a58fceba104a43": {
       "name": "Lightkeeper 的箱子",
       "wikiUrl": "https://www.eftarkov.com/item/67499d2c69a58fceba104a43",
-      "icon": "67499d2c69a58fceba104a43.webp"
+      "icon": "67499d2c69a58fceba104a43.webp",
+      "short": "箱子",
+      "nameEn": "Lightkeeper's case",
+      "shortEn": "Case",
+      "description": "摇晃箱子时发出的金属撞击声表明，里面很可能装满了 OFZ 机炮炮弹，或者其他类似的弹药。",
+      "w": 5,
+      "h": 2,
+      "weight": 1.2,
+      "bg": "yellow"
     },
     "67499d4deca8acb2d206163b": {
       "name": "KOSA 无人机电子干扰设备",
       "wikiUrl": "https://www.eftarkov.com/item/67499d4deca8acb2d206163b",
-      "icon": "67499d4deca8acb2d206163b.webp"
+      "icon": "67499d4deca8acb2d206163b.webp",
+      "short": "KOSA",
+      "nameEn": "KOSA UAV electronic jamming device",
+      "shortEn": "KOSA",
+      "description": "设计用于压制无人机导航系统的电子战设备，能够保护重要设施免受无人机攻击。",
+      "w": 3,
+      "h": 2,
+      "weight": 3,
+      "bg": "yellow"
     },
     "675f7acc4076a741a3061566": {
       "name": "TerraGroup货运报告",
       "wikiUrl": "https://www.eftarkov.com/item/675f7acc4076a741a3061566",
-      "icon": "675f7acc4076a741a3061566.webp"
+      "icon": "675f7acc4076a741a3061566.webp",
+      "short": "文件",
+      "nameEn": "TerraGroup shipment report",
+      "shortEn": "Documents",
+      "description": "一堆TerraGroup货运数据文件，里面全是已清关货物的报告以及后续运输计划。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.08,
+      "bg": "yellow"
     },
     "675f7b168d28a25ec7007dbb": {
       "name": "货运班组报告",
       "wikiUrl": "https://www.eftarkov.com/item/675f7b168d28a25ec7007dbb",
-      "icon": "675f7b168d28a25ec7007dbb.webp"
+      "icon": "675f7b168d28a25ec7007dbb.webp",
+      "short": "报告",
+      "nameEn": "Delivery crew report",
+      "shortEn": "Report",
+      "description": "看样子这是整个班组用来登记货物装卸记录的工作手册。这工头字写这么潦草鬼看得懂啊？",
+      "w": 1,
+      "h": 1,
+      "weight": 0.1,
+      "bg": "yellow"
     },
     "675f7f224076a741a3061568": {
       "name": "Skier的钱包",
       "wikiUrl": "https://www.eftarkov.com/item/675f7f224076a741a3061568",
-      "icon": "675f7f224076a741a3061568.webp"
+      "icon": "675f7f224076a741a3061568.webp",
+      "short": "钱包",
+      "nameEn": "Skier's wallet",
+      "shortEn": "Wallet",
+      "description": "很难想象这个钱包对Skier那个滑头有任何特殊意义。就是个又旧又破的钱包罢了，能撑到今天还没四分五裂多少算个奇迹。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.8,
+      "bg": "yellow"
     },
     "675f80d4fe1b59cf490d3527": {
       "name": "升级工具箱",
       "wikiUrl": "https://www.eftarkov.com/item/675f80d4fe1b59cf490d3527",
-      "icon": "675f80d4fe1b59cf490d3527.webp"
+      "icon": "675f80d4fe1b59cf490d3527.webp",
+      "short": "升级工具",
+      "nameEn": "Box with upgraded tools",
+      "shortEn": "Upgraded tools",
+      "description": "箱子被封得严严实实，不过从晃动时发出的动静来看，里面应该就是Mechanic要找的工具。",
+      "w": 1,
+      "h": 2,
+      "weight": 1.2,
+      "bg": "yellow"
     },
     "679b98e429acd1f2f60985a3": {
       "name": "装有可疑物质的容器",
       "wikiUrl": "https://www.eftarkov.com/item/679b98e429acd1f2f60985a3",
-      "icon": "679b98e429acd1f2f60985a3.webp"
+      "icon": "679b98e429acd1f2f60985a3.webp",
+      "short": "神秘物质",
+      "nameEn": "Container with suspicious substance",
+      "shortEn": "Substance",
+      "description": "装有某种粘稠、浑浊液体的化学容器。估计只有疯到 Sanitar 那个地步才会对这玩意产生兴趣，更别说研究它了。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.1,
+      "bg": "yellow"
     },
     "679b998180a165f7a40b4c2c": {
       "name": "“屠杀”录像带",
       "wikiUrl": "https://www.eftarkov.com/item/679b998180a165f7a40b4c2c",
-      "icon": "679b998180a165f7a40b4c2c.webp"
+      "icon": "679b998180a165f7a40b4c2c.webp",
+      "short": "屠杀",
+      "nameEn": "Slaughter videotape",
+      "shortEn": "Slaughter",
+      "description": "标着“屠杀”一词的录像带，上面沾染着斑斑血迹。看得出来，录像带作者对受害人毫无怜悯之情。",
+      "w": 2,
+      "h": 1,
+      "weight": 0.15,
+      "bg": "yellow"
     },
     "679b9a1a4e4ed4b3b40ae5c2": {
       "name": "Knossos 高级经理日志",
       "wikiUrl": "https://www.eftarkov.com/item/679b9a1a4e4ed4b3b40ae5c2",
-      "icon": "679b9a1a4e4ed4b3b40ae5c2.webp"
+      "icon": "679b9a1a4e4ed4b3b40ae5c2.webp",
+      "short": "Knossos",
+      "nameEn": "Knossos senior manager's diary",
+      "shortEn": "Knossos",
+      "description": "日志里记载着会面记录，设施概要以及其他 Knossos 高级经理留下的手记。如果深入研究一番，想必不难对公司旗下的设施有个大概了解。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.2,
+      "bg": "yellow"
     },
     "679b9aa490622daf9708da73": {
       "name": "标有 #3 组的 VPX 闪存模块",
       "wikiUrl": "https://www.eftarkov.com/item/679b9aa490622daf9708da73",
-      "icon": "679b9aa490622daf9708da73.webp"
+      "icon": "679b9aa490622daf9708da73.webp",
+      "short": "#3 组",
+      "nameEn": "VPX Flash Storage Module marked Group #3",
+      "shortEn": "Group #3",
+      "description": "VPX 闪存模块 (FSM) 有着高读写性能、高容量的特点。还使用特殊应用集成电路 (ASIC) 对固态SATA存储进行AES-256 bit加密。从上面贴着的标签来看，里面的数据应该主要与集体实验以及对应的研究相关。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.8,
+      "bg": "yellow"
     },
     "683ed6aed885538c4102d8c8": {
       "name": "AK-50 枪管",
       "wikiUrl": "https://www.eftarkov.com/item/683ed6aed885538c4102d8c8",
-      "icon": "683ed6aed885538c4102d8c8.webp"
+      "icon": "683ed6aed885538c4102d8c8.webp",
+      "short": "AK-50",
+      "nameEn": "AK-50 barrel",
+      "shortEn": "AK-50",
+      "description": "AK-50 狙击步枪标配的 24 英寸枪管。",
+      "w": 4,
+      "h": 1,
+      "weight": 1.62,
+      "bg": "yellow"
     },
     "683ed6c2e4b1dd7ec4069dc8": {
       "name": "AK-50 防尘盖",
       "wikiUrl": "https://www.eftarkov.com/item/683ed6c2e4b1dd7ec4069dc8",
-      "icon": "683ed6c2e4b1dd7ec4069dc8.webp"
+      "icon": "683ed6c2e4b1dd7ec4069dc8.webp",
+      "short": "AK-50",
+      "nameEn": "AK-50 dust cover",
+      "shortEn": "AK-50",
+      "description": "AK-50 狙击步枪标配的机匣防尘盖。",
+      "w": 3,
+      "h": 1,
+      "weight": 1.644,
+      "bg": "yellow"
     },
     "683ed6ccd9a096739b0c9228": {
       "name": "AK-50 护木与导气管组合",
       "wikiUrl": "https://www.eftarkov.com/item/683ed6ccd9a096739b0c9228",
-      "icon": "683ed6ccd9a096739b0c9228.webp"
+      "icon": "683ed6ccd9a096739b0c9228.webp",
+      "short": "AK-50",
+      "nameEn": "AK-50 handguard with gas block",
+      "shortEn": "AK-50",
+      "description": "AK-50 狙击步枪的 M-LOK 护木与导轨导气管组合。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.729,
+      "bg": "yellow"
     },
     "69bb42b9ce2b96840302b92b": {
       "name": "核反应单元控制日志",
       "wikiUrl": "https://www.eftarkov.com/item/69bb42b9ce2b96840302b92b",
-      "icon": "69bb42b9ce2b96840302b92b.webp"
+      "icon": "69bb42b9ce2b96840302b92b.webp",
+      "short": "核日志",
+      "nameEn": "Nuclear power unit control log",
+      "shortEn": "NPU",
+      "description": "记录有安全参数、例行检查结果以及各项测量数据的核反应堆运行日志，确保破冰船核反应堆能够安全运行。",
+      "w": 1,
+      "h": 2,
+      "weight": 0.2,
+      "bg": "yellow"
     },
     "6a898d53c891636d94044435": {
       "name": "游荡者补给物资箱",
       "wikiUrl": "https://www.eftarkov.com/item/6a898d53c891636d94044435",
-      "icon": "6a898d53c891636d94044435.webp"
+      "icon": "6a898d53c891636d94044435.webp",
+      "short": "包裹",
+      "nameEn": "Box with supplies for Rogues",
+      "shortEn": "Package",
+      "description": "箱子本身并不重，所以里面装的很可能是文件，或是各种脆弱的的电子设备。",
+      "w": 1,
+      "h": 2,
+      "weight": 1.2,
+      "bg": "yellow"
     },
     "6a898f9486c2a3db7e01ab25": {
       "name": "走私者货运箱 #1",
       "wikiUrl": "https://www.eftarkov.com/item/6a898f9486c2a3db7e01ab25",
-      "icon": "6a898f9486c2a3db7e01ab25.webp"
+      "icon": "6a898f9486c2a3db7e01ab25.webp",
+      "short": "插板 1",
+      "nameEn": "Case with goods for the smugglers #1",
+      "shortEn": "Plates 1",
+      "description": "一个装满了防弹插板、准备交给走私者的箱子，Ragman 正打算把它送过去。这玩意儿到底有多重啊？！",
+      "w": 4,
+      "h": 2,
+      "weight": 7,
+      "bg": "yellow"
     },
     "6a899014c891636d94044439": {
       "name": "走私者货运箱 #2",
       "wikiUrl": "https://www.eftarkov.com/item/6a899014c891636d94044439",
-      "icon": "6a899014c891636d94044439.webp"
+      "icon": "6a899014c891636d94044439.webp",
+      "short": "插板 2",
+      "nameEn": "Case with goods for the smugglers #2",
+      "shortEn": "Plates 2",
+      "description": "一个装满了防弹插板、准备交给走私者的箱子，Ragman 正打算把它送过去。这玩意儿到底有多重啊？！",
+      "w": 4,
+      "h": 2,
+      "weight": 7,
+      "bg": "yellow"
     },
     "6a8993cab2713c27d90e9bb7": {
       "name": "装有假数据的硬盘",
       "wikiUrl": "https://www.eftarkov.com/item/6a8993cab2713c27d90e9bb7",
-      "icon": "6a8993cab2713c27d90e9bb7.webp"
+      "icon": "6a8993cab2713c27d90e9bb7.webp",
+      "short": "假数据",
+      "nameEn": "Hard drive with false data",
+      "shortEn": "False data",
+      "description": "一块装有假数据的硬盘，Mechanic 在 Lightkeeper 指示下替换了里面的内容。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.04,
+      "bg": "yellow"
     },
     "6a89a01424707bdeef0c54d7": {
       "name": "Lightkeeper 的护身符",
       "wikiUrl": "https://www.eftarkov.com/item/6a89a01424707bdeef0c54d7",
-      "icon": "6a89a01424707bdeef0c54d7.webp"
+      "icon": "6a89a01424707bdeef0c54d7.webp",
+      "short": "灯塔之眼",
+      "nameEn": "Amulet from Lightkeeper",
+      "shortEn": "The Eye",
+      "description": "一枚带有“全视之眼”符号的护身符，非常脆弱易碎。Lightkeeper 将它交给 Mechanic，以此为象征向 Peacekeeper 传达某种信号。",
+      "w": 1,
+      "h": 1,
+      "weight": 0.1,
+      "bg": "yellow"
     },
     "6acc4988059559342f0830d8": {
       "name": "血液样本",
       "wikiUrl": "https://www.eftarkov.com/item/6acc4988059559342f0830d8",
       "description": "从第一批感染者身上取得的血样。",
-      "icon": "6acc4988059559342f0830d8.webp"
+      "icon": "6acc4988059559342f0830d8.webp",
+      "short": "血样",
+      "nameEn": "Blood sample",
+      "shortEn": "Blood",
+      "w": 1,
+      "h": 1,
+      "weight": 0.1,
+      "bg": "yellow"
     }
-  }
+  },
+  "detailsSource": "SPT templates/items.json, locales/global/{ch,en}.json"
 }

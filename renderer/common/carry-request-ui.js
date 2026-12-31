@@ -1,14 +1,14 @@
 import { carryArt } from './item-art.js';
 import { carryRequests, carryRequestRecord, newCarryRequestToken } from './carry-request.js';
+import { readDiscardLimits, discardHint } from './discard-limits.mjs';
 
-const firNotice = '须在战局中找到。队友带入的物品无法提供金勾。';
 function matchingRequest(requests, row) {
   return requests.find(r => r.itemId === row.itemId && r.source === row.source && r.fir === (row.fir === true));
 }
 
 export function bindCarryRequest(dialog, { read, context, save, itemName }) {
   const $ = id => dialog.querySelector('#cr-' + id);
-  let source = 'hideout', selected, rows, opened;
+  let source = 'hideout', selected, rows, opened, limits;
   const send = $('send'), qty = $('count'), status = $('status');
   function current() {
     const now = context();
@@ -23,7 +23,7 @@ export function bindCarryRequest(dialog, { read, context, save, itemName }) {
       const name = rows?.find(r => r.itemId === request.itemId)?.name || itemName(request.itemId);
       const from = request.source === 'task' ? '任务' : '藏身处';
       button.textContent = from + (request.fir ? ' · 金勾' : '') + ' · ' + name + ' ×' + request.count + '　撤回';
-      if (request.fir) button.title = firNotice;
+      button.title = discardHint(limits, request.itemId, request.fir, request.count).detail;
       button.type = 'button';
       button.onclick = () => {
         if (!current()) return dialog.close();
@@ -48,8 +48,7 @@ export function bindCarryRequest(dialog, { read, context, save, itemName }) {
     const ok = selected && qty.validity.valid;
     send.disabled = !!reason || !ok;
     status.textContent = reason || (!selected ? '选择一件物品，核对游戏内转交限制。' : !ok ? '可填 1 至 ' + qty.max + ' 件'
-      : selected.fir ? selected.name + ' · ' + firNotice
-      : selected.name + ' · 还缺 ' + selected.missing + ' 件');
+      : selected.name + ' · ' + discardHint(limits, selected.itemId, selected.fir, qty.valueAsNumber).detail);
   }
   function draw() {
     choose(null);
@@ -63,10 +62,11 @@ export function bindCarryRequest(dialog, { read, context, save, itemName }) {
       const button = document.createElement('button');
       button.type = 'button';
       const text = document.createElement('span'), detail = document.createElement('small'), missing = document.createElement('b');
-      detail.textContent = row.label;
+      const limit = discardHint(limits, row.itemId, row.fir, row.missing);
+      detail.textContent = (row.fir ? '' : limit.short + ' · ') + row.label;
       text.append(row.name, detail);
       missing.textContent = (row.fir ? '金勾 · ' : '') + '缺 ' + row.missing;
-      button.title = row.name + ' · ' + row.label + (row.fir ? ' · ' + firNotice : '');
+      button.title = row.name + ' · ' + row.label + ' · ' + limit.detail;
       button.setAttribute('aria-pressed', 'false');
       button.onclick = () => {
         list.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed', 'false');
@@ -110,10 +110,11 @@ export function bindCarryRequest(dialog, { read, context, save, itemName }) {
     drawOwn();
     draw();
     try {
-      const result = await read();
+      const [result, rules] = await Promise.all([read(),readDiscardLimits()]);
       if (snapshot !== opened || !dialog.open) return;
       if (!current() || result.mode !== snapshot.mode) return dialog.close();
       rows = result.rows;
+      limits = rules;
       drawOwn();
       draw();
     } catch {

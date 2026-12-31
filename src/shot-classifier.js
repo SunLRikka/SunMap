@@ -6,6 +6,7 @@ const { observation } = require('./field-events');
 const { questListBox } = require('./quest-shot');
 const { operationTabSelected, confirmOperationTab } = require('./operation-shot');
 const { isPlayerOverview } = require('./player-progress-ocr');
+const { isFleaPage } = require('./flea-standing-ocr');
 
 // 只有实测过的 1.4.0 原始尺寸才走捷径。沿用 tools/raid-stamina.py 的两条色带，
 // NativeImage.toBitmap() 是 BGRA。单个杂色、耗尽后全黑的腿条均交给正常识别。
@@ -41,10 +42,13 @@ const traders = [/俄商|普拉波|帕拉波|prapor/i, /医生|治疗师|therapi
 function classifyShot(text, grid = false) {
   const s = String(text || '').normalize('NFKC').replace(/\s/g, '').toLowerCase();
   // 底部导航同时有交易、角色、藏身处，不能用单个导航词判断当前页。
+  if (isFleaPage(s)) return 'traders';
   if (/主要目标|主线目标|mainobjectives|可选目标/.test(s) && /章节|剧情|chapter|storyline/.test(s)) return 'story';
   // 交易页上方也会有一整排商人头像，先判断商人任务的专有控件。
   if (/显示已完成|显示未解锁/.test(s) && /行动任务|核心任务|准备就绪|进行中/.test(s)) return 'trader';
   if (isPlayerOverview(s) || /当前经验值|currentexp/.test(s) && /剩余经验值|remainingexp/.test(s)) return 'traders';
+  // 角色任务列表里常有多位商人的名字，任务名中的「枪匠」「猎人」也会凑够三个。优先认完整表头。
+  if (/任务地点状态进度|(?:tasks?|quests?)locationstatusprogress/.test(s)) return 'character';
   if (/商人总览|traderoverview/.test(s) || traders.filter(re => re.test(s)).length >= 3 &&
       /声望|忠诚|信誉|standing|loyalty|商人|traders|[+-]?\d[.,]\d\d/.test(s)) return 'traders';
   // 滚动到底栏右侧后，发电机、工作台等早期设施可能全部在屏外。

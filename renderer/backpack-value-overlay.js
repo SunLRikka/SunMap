@@ -100,12 +100,51 @@
     summary.title = [...list.children].map(node => node.textContent).join('\n');
     details.append(summary, list);
     decision.append(details);
+    return summary;
+  }
+
+  function showLoad(load) {
+    const el = byId('load-advice');
+    if (!el) return;
+    el.hidden = !load;
+    if (!load) { el.textContent = ''; return; }
+    const weight = n => +n.toFixed(3) || '<0.001';
+    const { kg, maxKg, excess, best } = load;
+    const parts = [(load.severe ? '严重超重 ' : '步行可能不回耐力 ') + kg.toFixed(1) + ' kg'];
+    if (excess) parts.push('约需减重 ' + excess.toFixed(1) + ' kg');
+    if (best) {
+      const count = best.count > 1 ? ' ×' + best.count : '';
+      parts.push('可先丢' + sources[best.source] + '里的' + best.name + count +
+        '（' + weight(best.perCell) + ' kg/格）');
+    }
+    el.textContent = parts.join(' · ');
+    el.title = [maxKg && '当前最大承重 ' + maxKg + ' kg', excess && '按当前最大承重估算步行负重门槛，临时效果可能影响恢复',
+      best && '可减约 ' + weight(best.kg) + ' kg，按列表中低价物品的每格重量排序'].filter(Boolean).join('。');
   }
 
   function render(payload, sorting = false) {
+    showLoad(payload.status === 'inventory' ? payload.loadAdvice : null);
     const followUp = phase === 'provisional' && payload?.phase === 'final';
     phase = payload?.phase;
     current = payload;
+    const handover = byId('handover-list');
+    if (handover && (payload?.status === 'handover' || !handover.hidden)) {
+      const active = payload?.status === 'handover';
+      panel.querySelector('h1').textContent = active ? '商人上交估价' : '局内背包估值';
+      byId('dismiss').setAttribute('aria-label', active ? '关闭上交估价' : '关闭背包估值');
+      byId('filters').hidden = active;
+      handover.hidden = !active;
+      handover.replaceChildren();
+      if (active) {
+        byId('summary').textContent = 'Esc 收起 · 换页后重新按游戏截图键';
+        byId('empty').hidden = scroll.hidden = true;
+        window.SunMapHandover.append(handover, payload);
+        handover.scrollTop = 0;
+        panel.hidden = false;
+        resize();
+        return;
+      }
+    }
     if (payload?.status !== 'inventory') { panel.hidden = true; return; }
     const display = payload.display || {};
     for (const box of document.querySelectorAll?.('[data-filter]') || []) {
@@ -134,12 +173,15 @@
     resize();
     const entries = orderEntries(Array.isArray(payload.rows) ? payload.rows : []);
     const { knownValue = 0, unresolvedRows = 0, lowRows = 0, keepRows = 0 } = payload.totals || {};
+    const lowNeeds = entries.filter(row => row.lowNeed).length;
+    const keep = Math.max(0, keepRows - lowNeeds);
     byId('summary').textContent = [
       `总估值 ${roubles(payload.inventoryValue ?? knownValue)}`,
       payload.inventoryRows && `显示 ${entries.length}/${payload.inventoryRows} 项`,
       `低价线 ${roubles(payload.threshold)}/格`,
       lowRows && `${lowRows} 项低单格价`,
-      keepRows && `${keepRows} 项建议保留`,
+      lowNeeds && `${lowNeeds} 项低价需求`,
+      keep && `${keep} 项建议保留`,
       unresolvedRows && `${unresolvedRows} 项待确认`,
     ].filter(Boolean).join(' · ');
     const fragment = document.createDocumentFragment();
@@ -199,7 +241,7 @@
           buy.dataset.source = quote.source;
           const marker = quote.source === 'flea' ? (quote.reason ? ' · ' + quote.reason : '')
             : quote.state === 'locked' ? ' · 未解锁' : quote.state === 'unknown' ? ' · 待确认' : '';
-          buy.textContent = quote.name + ' ' + roubles(quote.price) + marker;
+          buy.textContent = quote.name + (Number.isFinite(quote.price) ? ' ' + roubles(quote.price) : '') + marker;
           if (quote.reason) buy.title = quote.reason;
           priceColumn.append(buy);
         }
@@ -209,18 +251,22 @@
       const task = reasons.includes('任务缺口');
       const hideout = reasons.includes('藏身处缺口');
       const needLabel = task && hideout ? '任务/藏身处需求' : task ? '任务需求' : hideout ? '藏身处需求' : '';
-      const recommendation = showNeeds && needLabel && row.dataset.advice === 'keep'
+      const recommendation = entry.lowNeed
+        ? `${window.AquaDropMark.symbol(payload.display)} ${showNeeds ? needLabel + ' · ' : ''}无需√，低价可考虑丢弃`
+        : showNeeds && needLabel && row.dataset.advice === 'keep'
         ? `${needLabel}${entry.firPending ? '（确认√中…）' : ' · 建议保留'}`
         : advice[row.dataset.advice];
       const decision = cell(row, '', 'advice');
       const needs = showNeeds && Array.isArray(entry.requirements) ? entry.requirements : [];
-      if (needs.length) needIndicator(decision, recommendation, needs);
+      let badge;
+      if (needs.length) badge = needIndicator(decision, recommendation, needs);
       else {
-        const badge = document.createElement('span');
+        badge = document.createElement('span');
         badge.className = 'recommendation';
         badge.textContent = recommendation;
         decision.append(badge);
       }
+      if (entry.lowNeed) window.AquaDropMark.tint(badge, display);
       if (payload.display?.profitableConversionHints !== false && entry.conversionHint && window.AquaConversionHint) {
         const hint = document.createElement('div');
         hint.className = 'conversion-hint';
@@ -281,7 +327,12 @@
   window.addEventListener('resize', resize);
   byId('dismiss').addEventListener('click', dismiss);
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !panel.hidden) dismiss();
+    if (panel.hidden) return;
+    if (event.key === 'Escape') return dismiss();
+    if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+        current?.status !== 'inventory' || current.display?.backpackCloseOnTab === false) return;
+    event.preventDefault();
+    dismiss();
   });
   const unsubscribe = window.api?.onBackpackValue?.(receive);
   if (typeof unsubscribe === 'function') window.addEventListener('unload', unsubscribe, { once: true });

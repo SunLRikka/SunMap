@@ -222,5 +222,5 @@ export function createRitualUI(api, host, render) {
     UI.append(saved);
     host.replaceChildren(UI);
   }
-  return { draw, observe };
+  return { draw, observe, clearExcluded() { excluded.clear(); activePresetId = null; } };
 }

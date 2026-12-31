@@ -3,11 +3,40 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { carryRequestRecord, carryRequests, newCarryRequestToken } = require('../renderer/common/carry-request.js');
 const { bindCarryRequest } = require('../renderer/common/carry-request-ui.js');
+const { buildDiscardLimits } = require('../tools/build-discard-limits');
+const { discardHint } = require('../renderer/common/discard-limits.mjs');
 const { sharedQuestPlan } = require('../server/protocol.js');
 
 const itemId = 'a'.repeat(24);
 const ordinary = { itemId, source: 'task', token: 'f'.repeat(12), count: 2 };
 const legacy = ['i:request', ordinary.source, itemId, ordinary.token, ordinary.count].join('|');
+
+test('丢弃限额独立于携带上限，超过 1 件才销毁，多人需求可分配', () => {
+  const item = props => ({ _type:'Item', _props:props });
+  const db = buildDiscardLimits({
+    one:item({DiscardLimit:1}), none:item({DiscardLimit:0}), free:item({DiscardLimit:-1}),
+    locked:item({DiscardLimit:1, IsUndiscardable:true}), blocked:item({DiscardLimit:-1, DiscardingBlock:true}),
+    missing:item({}), bad:item({DiscardLimit:-2}),
+  }, {DiscardLimitsEnabled:true, RestrictionsInRaid:[{ TemplateId:'one',MaxInLobby:5,MaxInRaid:10 }]});
+  assert.equal(discardHint(db,'one',false,1).short, '每人每局可丢 1 件');
+  assert.doesNotMatch(discardHint(db,'one',false,1).detail,/分人/);
+  assert.match(discardHint(db,'one',false,2).detail,/超出部分会销毁.*分人/);
+  assert.match(discardHint(db,'none').short,/丢弃会销毁/);
+  assert.match(discardHint(db,'free').short,/不限/);
+  for (const id of ['locked','blocked']) assert.equal(discardHint(db,id).short,'不可丢弃');
+  for (const id of ['missing','bad','absent']) assert.match(discardHint(db,id).short,/未知/);
+  assert.doesNotMatch(discardHint(db,'one',true).detail,/可丢/);
+  assert.match(discardHint(null,'one').short,/未知/);
+  assert.equal(buildDiscardLimits({one:item({DiscardLimit:1})},{DiscardLimitsEnabled:false}).limits.one,-1);
+});
+
+test('快照按物品 ID 读取，不混淆限丢、销毁和禁止丢弃', () => {
+  const { limits } = require('../data/discard-limits.json');
+  const { items } = require('../data/economy-dump.json');
+  for (const [name,n] of [['波纹软管',1],['螺栓',1],['一套工具',2],['压力表',0],['卢布',100000]]) {
+    assert.equal(limits[items.find(i=>i.name===name).id], n, name);
+  }
+});
 
 test('旧编号全为 f 仍是普通需求，金勾按后缀区分，房间只接收规范记录', () => {
   assert.equal(carryRequestRecord(ordinary), legacy);

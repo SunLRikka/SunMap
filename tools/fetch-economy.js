@@ -192,6 +192,15 @@ function priceOf(it) {
   const enShort = (id) => en[`${id} ShortName`] || null;
 
   // 商人昵称
+  if (process.env.TARKOV_TRADER_TIMES && REFRESH) {
+    const modes = {};
+    for (const [mode,source] of Object.entries({regular:tradersR,pve:tradersP,pvps:tradersS})) {
+      modes[mode] = Object.values(source?.traders || source || {}).filter(t=>t?.id && t.resetTime)
+        .map(({id,resetTime})=>({id,resetTime}));
+    }
+    try { writeAtomic(process.env.TARKOV_TRADER_TIMES,JSON.stringify({at:Date.now(),modes})); }
+    catch (e) { console.warn('[traders] ' + e.message); }
+  }
   const traders = {};
   for (const t of Object.values(tradersR.traders || tradersR)) {
     traders[t.id] = {
@@ -278,6 +287,9 @@ function priceOf(it) {
     }
   }
 
+  require('../renderer/common/ammo-pack-bases').applyAmmoPackBases(items);
+  require('../src/econ-index').fillHandbookCategories(items, cats.values());
+
   // --wiki-mode=pve --wiki-ids=id1,id2 可定向刷新。离线构建不发额外请求。
   const ids = process.argv.includes('--background') || FROM_CACHE ? '' : arg('wiki-ids', '');
   let previous;
@@ -332,7 +344,7 @@ function priceOf(it) {
     try {
       const bundled = process.env.TARKOV_REFRESH_DIR ? await require('../src/refresh-data').readRefreshInput() : [];
       await require('./fetch-item-icons').syncItemIcons(items, {
-        dir: path.join(DATA, 'item-icons'), bundled, background: process.argv.includes('--background'),
+        dir: path.join(DATA, 'item-icons'), bundled, background: process.argv.includes('--background'), upstream: listR,
       });
     } catch (error) { console.warn('[warn] 物品图标补拉失败：' + error.message); }
   }

@@ -1,0 +1,28 @@
+.handover-result {
+  display: block;
+  min-width: 0;
+  padding: 8px 10px;
+  color: #e4e0d3;
+  text-align: left;
+  white-space: normal;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.handover-result > div {
+  display: grid;
+  grid-template-columns: 5em 1fr auto;
+  gap: 1px 6px;
+  align-items: baseline;
+  border-top: 1px solid #393d38;
+  margin-top: 5px;
+  padding-top: 5px;
+}
+.handover-result small { display: block; grid-column: 2 / -1; color: #adb5ae; font-size: .91em; }
+.handover-result em { color: #dfd1a6; font-style: normal; font-variant-numeric: tabular-nums; }
+.handover-result [data-advice="give"] b { color: #8fdaa0; }
+.handover-result [data-advice="spare"] b { color: #92cae5; }
+.handover-result [data-advice="keep"] b { color: #efb184; }
+.handover-result [data-advice="review"] b { color: #c4beca; }
+#handover-list { min-height: 0; overflow: auto; }
+#qs-status:has(.handover-result) { max-height: 47vh; overflow: auto; }
+.qs-grid:has(+ #qs-status .handover-result) { display: none; }

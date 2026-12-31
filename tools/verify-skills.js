@@ -5,6 +5,7 @@ const { launchReady } = require('./lib/spawn-electron');
 const { cdp, evaluate, waitFor, waitForTarget, sleep, screenshot } = require('./lib/cdp');
 const { makeProfile } = require('./lib/suite');
 const { nextFreePort } = require('./verify-all');
+const { startingSkills } = require('../renderer/common/progress-data');
 
 async function run() {
   const port = await nextFreePort(Number(process.argv.find(a => a.startsWith('--port='))?.split('=')[1]) || 19428);
@@ -12,7 +13,9 @@ async function run() {
   const profile = makeProfile('skill-library-', {
     gameMode:'pve', gameInputSetupDone:true, gameImeGuard:false, autoUpdateCheck:false,
     goonAlert:false, minimizeToTray:false, carryReminder:false, autoShowMap:false,
-    playerStatusByMode:{ pve:{ skills:{ Endurance:{level:3,xp:17.8}, Strength:{level:8,xp:54},
+    playerStatusByMode:{ pve:{ pmcLevel:22,pmcXp:623003,skills:{
+      ...Object.fromEntries(startingSkills.map(id => [id,{level:1,xp:4.25}])),
+      Endurance:{level:3,xp:17.8}, Strength:{level:8,xp:54},
       Health:{level:51,xp:0}, Vitality:{level:2,xp:13}, Attention:{level:4,xp:12.4} } },
       regular:{skills:{Endurance:{level:12,xp:7}}} },
   });
@@ -53,6 +56,15 @@ async function run() {
     await wait("el('.sk-detail progress')?.value===17.8");
     await lib("el('[data-skill-edit]').click()");
     await wait("document.activeElement===el('[data-skill=Endurance] [name=skillLevel]') && !!document.activeElement");
+    assert.ok(await lib(`(() => {
+      const panel=el('.skill-panel'), last=el('.skill-panel > .skill-rows .skill-row:last-child');
+      const pmc=el('[data-experience] progress');
+      return panel.clientHeight>=panel.scrollHeight-1 && last.getBoundingClientRect().bottom<=el('.trader-strip').getBoundingClientRect().top &&
+        parseFloat(getComputedStyle(el('[name=skillXp]')).fontSize)>=16 &&
+        pmc.max===78369 && pmc.value===45025 && pmc.parentElement.innerText.includes('33,344') &&
+        el('[data-skill=Health] progress').position===1;
+    })()`),'角色经验、精英进度或技能展开高度异常');
+    if (out) await screenshot(url,path.join(out,'player-status.png'));
     await lib("window.draft=el('[data-skill=Endurance] [name=skillXp]');draft.value='18.9';draft.dispatchEvent(new Event('input',{bubbles:true}));el('[data-skill=Endurance] .skill-link strong').click()");
     await wait("!!el('[data-skill-detail=Endurance]')");
     await lib("el('[data-skill-edit]').click()");

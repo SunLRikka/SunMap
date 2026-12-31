@@ -42,10 +42,12 @@ test('角色行动任务按展开行取商人、状态、倒计时和目标，�
     const hit = parse(expanded(scale));
     assert.deepEqual(hit, { title:'寻物上交', location:'任意地点', trader:'滑雪者', kind:'weekly',
       goal:'上交在战局中找到或合成的物品:马宝路香烟 4/11', takenAt, expiresAt:takenAt + 261493000 });
-    assert.deepEqual(parse(expanded(scale, '')), { incomplete:true });
+    assert.match(parse(expanded(scale, '')).reason, /倒计时/);
     assert.deepEqual(parse(expanded(scale, '22:00:00', '准备就绪')), { skip:true });
     for (const exclude of ['目标','奖励','寻物上交']) {
-      assert.deepEqual(parse(expanded(scale).filter(r => r.text !== exclude)), { incomplete:true });
+      const missing = parse(expanded(scale).filter(r => r.text !== exclude));
+      assert.equal(missing.incomplete, true);
+      assert.ok(missing.reason.includes(exclude === '寻物上交' ? '任务名' : exclude));
     }
     assert.equal(parse(expanded(scale).filter(r => r.text !== '行动任务')), null);
   }
@@ -91,7 +93,7 @@ test('自动、角色和商人入口复用行动核对，预读后关开关、�
     return source.slice(start, source.indexOf('\n}', start) + 2);
   }).join('\n');
   const img = frame(), settings = { showOperations:true };
-  const ctx = { ...ops, ...require('../src/quest-shot'), ...require('../src/quest-shot-submissions'),
+  const ctx = { ...ops, ...require('../src/quest-shot'), ...require('../src/quest-shot-submissions'), ...require('../src/quest-shot-evidence'),
     settings, paddleReady:true, paddleProc:true, ocrScanEntries:new Set(), appLog() {}, createTextReader() {},
     scanProgressReporter: () => () => {}, ensureQuestTasks: () => [{ id:'ordinary', name:'寻物上交' }],
     readScanImage: () => ({ toBitmap: () => img.pixels }), runOcrFile: () => '行动任务',
@@ -112,6 +114,10 @@ test('自动、角色和商人入口复用行动核对，预读后关开关、�
     const result = await run(file, { ...file, path:'closed' }, { ...file, gameMode:'pvp' });
     assert.equal(result.operations.length, 1);
     assert.equal(result.operationIncomplete, 2);
+    assert.deepEqual(Array.from(result.operationSources, source => source.number), [1,2,3]);
+    assert.equal(result.operationSources[0].operationIndex,0);
+    assert.match(result.operationSources[1].reason,/目标/);
+    assert.match(result.operationSources[2].reason,/模式/);
     assert.equal(result.matched.length, 0);
     assert.equal(result.gameMode, 'pve');
     assert.equal(canApplyTasks(result), true);

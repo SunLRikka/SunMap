@@ -49,8 +49,8 @@ async function run() {
     assert.ok(!(await targets(port)).some(t=>t.url==='app://renderer/library.html'));
     const stash=expr=>evaluate(target.webSocketDebuggerUrl,expr);
     const ready=async (expr,reason)=>assert.ok(await waitFor(()=>stash(expr),9000),reason);
+    await ready('!!document.querySelector(".stash-slot")','主窗仓库入口未展示物品');
     await stash('window.el=s=>document.querySelector(s); window.all=s=>[...document.querySelectorAll(s)]');
-    await ready('!!el(".stash-slot")','主窗仓库入口未展示物品');
     const sizes=await stash('({w:el(".stash-slot").offsetWidth,h:el(".stash-scroll").clientHeight,count:all(".stash-card").length,options:all(".stash-view option").length,ratio:outerWidth/screen.availWidth})');
     console.log('仓库布局', sizes);
     assert.ok(sizes.w>20 && sizes.h>90 && sizes.count===4 && sizes.options===2 && sizes.ratio>.95);
@@ -61,6 +61,20 @@ async function run() {
     await ready('!!document.fullscreenElement','仓库未进入全屏');
     await stash('el("#fullscreen").click()');
     await ready('!document.fullscreenElement','仓库未离开全屏');
+    assert.ok(await stash(`(() => {
+      const tree=el('#f-category nav'), keys=all('#f-category [data-category]').find(b=>b.textContent.startsWith('钥匙'));
+      if (!tree.offsetWidth || tree.getBoundingClientRect().right>el('.stash-cards').getBoundingClientRect().left || !keys) return false;
+      keys.click();
+      if (all('.stash-card').length!==1 || !el('.stash-card').innerText.includes('X光检查室')) return false;
+      const q=el('#q'); q.value='盖革'; q.dispatchEvent(new Event('input'));
+      if (el('.stash-card')) return false;
+      el('[data-search-all]').click();
+      if (!el('.stash-card')?.innerText.includes('盖革')) return false;
+      q.value=''; q.dispatchEvent(new Event('input'));
+      if (!el('.stash-card')?.innerText.includes('X光检查室')) return false;
+      el('[data-clear-filters]').click();
+      return el('#f-category').open && !el('[data-search-all]').checked && all('.stash-card').length===4;
+    })()`),'仓库常驻分类、跨筛选搜索、恢复或清空失败');
     await stash('el("#q").value="素材+任务";el("#q").dispatchEvent(new Event("input"))');
     assert.equal(await stash('all(".stash-card").length'),2);
     await stash('el(".stash-slot.dim").click()');
@@ -80,15 +94,38 @@ async function run() {
     assert.ok(await stash('el(".stash-details [data-door]")?.textContent.includes("塔科夫街区")'));
     await stash('el("[data-inspect-item]").click()');
     await ready('el(".game-inspect[open]")?.textContent.includes("X光检查室钥匙") && !!el(".game-inspect p")','未打开仓库原版详情');
-    await stash('el(".game-inspect button").click()');
+    const closePoint=await stash(`(() => {
+      const dialog=el('.game-inspect'), close=dialog.querySelector('button[aria-label=关闭]');
+      if (!close || dialog.querySelector('img').draggable || dialog.querySelectorAll('.wiki-link').length!==2) return null;
+      const body=dialog.querySelector('.inspect-body');
+      body.scrollTop=body.scrollHeight;
+      const r=close.getBoundingClientRect(), x=r.left+r.width/2, y=r.top+r.height/2;
+      return document.elementFromPoint(x,y)===close && r.top>=el('.stash-title-strip').getBoundingClientRect().bottom ? {x,y} : null;
+    })()`);
+    assert.ok(closePoint,'检视原图可拖动、Wiki 入口缺失或关闭键被遮挡');
+    await cdp(target.webSocketDebuggerUrl,['mousePressed','mouseReleased'].map(type=>
+      ['Input.dispatchMouseEvent',{type,...closePoint,button:'left',clickCount:1}]));
+    await ready('!el(".game-inspect") && !!el(".stash-details[open]")','检视关闭未返回原仓库详情');
     await stash('el("[data-spot]").click();window.bindTo=i=>{const b=el(".stash-bind");b.selectedIndex=i;b.dispatchEvent(new Event("change",{bubbles:true}))};bindTo(0)');
     await ready('el(".stash-bind")?.selectedIndex===0 && !el(".stash-slot.parent")','未解除关联');
     await stash('bindTo(1)');
     await ready('!!el(".stash-slot.parent")','手动关联未保存');
     await stash('el("[data-close-case]").click();el("[data-filter=sell]").click()');
     assert.ok(await stash('all(".stash-card").length>0 && all(".stash-card").every(c=>c.querySelector(".stash-sale"))'),'卖出筛选异常');
-    await ready('!!el(".stash-vendors .stash-portrait")?.naturalWidth && !!el(".stash-trader option[value=flea]") && !!el("#f-category")','卖出建议缺少商人头像、跳蚤或手册分类');
-    assert.ok(await stash('(()=>{const b=el("[data-vendor]"),id=b.dataset.vendor; b.click();const ok=el(".stash-trader").value===id;el("[data-vendor][aria-pressed=true]").click();return ok&&!el(".stash-trader").value})()'));
+    await ready('!!el(".stash-vendors img.stash-portrait")?.naturalWidth && !!el("[data-vendor=flea] .stash-flea") && !!el("#f-category")','卖出建议缺少商人头像、跳蚤或手册分类');
+    assert.ok(await stash(`(()=>{
+      const lit=()=>all("[data-vendor][aria-pressed=true]"), value=()=>el(".stash-trader").value;
+      const count=all("[data-vendor]").length;
+      if(lit().length!==count) return false;
+      el("[data-vendor=flea]").click();
+      if(value()!=="direct" || lit().length!==count-1 || el(".stash-sale .stash-flea")) return false;
+      for(let i=1;i<count;i++) lit()[0].click();
+      if(value()!=="none" || el(".stash-card")) return false;
+      el("[data-vendor=flea]").click();
+      if(value()!=="flea" || lit().length!==1) return false;
+      for(let i=1;i<count;i++) el("[data-vendor][aria-pressed=false]").click();
+      return !value() && lit().length===count;
+    })()`),'出售渠道单独熄灭、全不选或逐个选回失效');
     await stash('window.setSelect=(s,v)=>{const e=el(s);e.value=v;e.dispatchEvent(new Event("change",{bubbles:true}))};setSelect(".stash-depth","3");setSelect(".stash-price","unit");setSelect(".stash-trader","direct")');
     assert.ok(await stash('el(".stash-section").open && el(".stash-price").value==="unit" && el(".stash-sale").textContent.includes("卖给")'));
     await stash('el(".stash-card").dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true}))');
@@ -104,6 +141,23 @@ async function run() {
     }, 5000),'自定义保留未写入当前角色的配置');
     await stash('location.reload()');
     await ready('document.querySelector("[data-filter=custom]")?.textContent.includes("1")','保留未持久化');
+    await stash('window.el=s=>document.querySelector(s);el("[data-filter=custom]").click();el(".stash-card").click();el("[data-tags]").click()');
+    await stash('el(".stash-labels input").value="急救，常备，常备";el(".stash-labels button").click()');
+    await ready('el(".stash-card small")?.textContent==="急救 · 常备"','保留标签未保存或未去重');
+    assert.ok(await stash(`(() => {
+      const set=(s,v)=>{const e=el(s);e.value=v;e.dispatchEvent(new Event("change",{bubbles:true}))};
+      set(".stash-label-filter","-"); if (el(".stash-card")) return false;
+      set(".stash-label-filter","+急救"); if (!el(".stash-card")) return false;
+      for (const id of ["all","keep","custom","missing","sell"]) {
+        el("[data-filter="+id+"]").click();
+        if (!el(".stash-depth") || !!el(".stash-trader")!==(id==="sell")) return false;
+        set(".stash-depth","0"); if (el(".stash-section")) return false;
+        set(".stash-order","desc");
+      }
+      el("[data-filter=custom]").click();return !!el(".stash-card");
+    })()`),'仓库分组、散开与标签筛选未同步');
+    await stash('location.reload()');
+    await ready('document.querySelector(".stash-depth")?.value==="0"','散开偏好丢失');
     await stash('window.el=s=>document.querySelector(s);el("[data-filter=custom]").click();el(".stash-card").click();el("[data-keep]").click()');
     await ready('el("[data-filter=custom]").textContent.includes("0")','未取消自定义保留');
     await ev('api.openStash({id:'+JSON.stringify(manual.id)+'})');

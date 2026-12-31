@@ -7,6 +7,29 @@ const {buildStoryItems} = require('../renderer/common/story-items');
 const economy = require('../data/economy-dump.json');
 const stories = buildStoryItems(require('../data/storylines.json'),require('../data/storylines-branches.json'));
 
+test('常驻手册树以分类 ID 保留展开、折叠与滚动，换选时只展开新路径', async () => {
+  const { categoryTreeHtml, categoryView, restoreCategoryView } = await import('../renderer/common/item-categories.js');
+  assert.match(categoryTreeHtml({nodes:new Map(),roots:[]},'',String), /id="f-category" open><summary hidden>/);
+  const make = (selected, open, top) => {
+    const branches = ['a','b','c'].map(id=>({
+      open:open.includes(id), contains:button=>button.dataset.category===id,
+    }));
+    const buttons = branches.map((branch,i)=>({dataset:{category:['a','b','c'][i]},closest:()=>branch}));
+    const nav = {scrollTop:top, querySelector:()=>({dataset:{category:selected},scrollIntoView(){nav.scrolled=true;}}),
+      querySelectorAll:s=>buttons.filter((_,i)=>!s.includes('[open]')||branches[i].open)};
+    return {querySelector:()=>nav,nav,opened:()=>buttons.filter((_,i)=>branches[i].open).map(b=>b.dataset.category)};
+  };
+  const saved = categoryView(make('a',['b'],75));
+  const same = make('a',['a'],0), changed = make('c',[],0);
+  restoreCategoryView(same,saved);
+  assert.deepEqual(same.opened(),['b']);
+  assert.equal(same.nav.scrollTop,75);
+  assert.ok(!same.nav.scrolled);
+  restoreCategoryView(changed,saved);
+  assert.deepEqual(changed.opened(),['b','c']);
+  assert.ok(changed.nav.scrolled);
+});
+
 test('剧情物品均有离线缩略图和大图，剧情专用道具按任务物品归类', async () => {
   const {itemCategories,categoryTreeHtml} = await import('../renderer/common/item-categories.js');
   const items = new Map(economy.items.map(i=>[i.id,i]));

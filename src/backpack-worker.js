@@ -4,18 +4,20 @@ const { parentPort, workerData, Worker } = require('node:worker_threads');
 const { detectBackpackRegions } = require('./backpack-value-roi');
 const { detectStashSlots } = require('./stash-shot-roi');
 const { readHealthPage } = require('./health-page-reader');
+const { readBackpackWeight } = require('./backpack-weight-reader');
 const { healthReactions } = require('./health-page');
 const { detectHealth } = require('./raid-mascots');
 
 function scanFrame(frame, options) {
   if (options.health) {
     const page = readHealthPage(frame);
-    const alerts = page ? healthReactions(page) : detectHealth(frame);
+    const alerts = page ? healthReactions(page, options.healthShowAll) : detectHealth(frame);
     if (page || alerts.length) return { alerts, page: !!page };
   }
   if (!options.inventory) return {};
   const detection = detectBackpackRegions(frame, options);
   if (detection.status === 'inventory') {
+    detection.load = readBackpackWeight(frame);
     detection.slots = detection.regions.map(region =>
       region.equipmentTypes ? [region] : detectStashSlots(frame, region));
   }

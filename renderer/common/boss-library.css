@@ -1,0 +1,52 @@
+.boss-open, .boss-hp { color: var(--accent); }
+.boss-hero {
+  width: clamp(106px, 26cqi, 214px);
+  height: clamp(128px, 31cqi, 250px);
+  flex: none;
+  object-fit: contain;
+  cursor: zoom-in;
+}
+.boss-hero + div { min-width: 0; }
+.boss-health, .boss-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: .5rem;
+}
+.boss-health { grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.2rem), 1fr)); }
+.boss-health > div, .boss-gun, .boss-exclusive, .boss-item {
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: .42rem;
+}
+.boss-health > div { text-align: center; }
+.boss-health dt { color: var(--muted); font-size: .88em; }
+.boss-health dd { font-weight: 600; font-variant-numeric: tabular-nums; }
+.boss-gun { min-width: 0; }
+.boss-rounds { border-top: 1px solid var(--line); padding-top: .2rem; }
+.boss-exclusive > summary, .boss-item {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  min-width: 0;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  font-size: .92em;
+  color: var(--text);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.boss-exclusive > summary::after { content: '详情 ›'; margin-left: auto; color: var(--accent); flex: none; }
+.boss-gun .boss-item { border-color: transparent; }
+.boss-item .thumb, .boss-exclusive .thumb { flex: none; object-fit: contain; }
+.boss-rounds .boss-item { color: var(--muted); font-size: .83em; padding: .2rem .42rem; }
+.boss-rounds .thumb { width: 2rem; height: 2rem; }
+.boss-item:is(:hover, :focus-visible), .boss-exclusive:has(> summary:is(:hover, :focus-visible)) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+@container (max-width: 25rem) {
+  .detail-title:has(> .boss-hero) { flex-wrap: wrap; }
+}

@@ -27,6 +27,7 @@ test('盐水溶液价格卡分开列设施需求、带勾、产出和自用替�
   b.scans.unshift({at:b.scans[0].at-3600000,price:92300});
   b.spawn.maps[0]={name:'<script>'};
   const html=priceReasonHtml(value,s=>String(s).replaceAll('<','&lt;'));
+  assert.match(html,/brief-plot.*<path class="price-guide".*稳定估值/);
   assert.match(html,/price-brief.*brief-plot.*医疗站 2 级 ×6.*3 级 ×10.*另需带勾 ×3.*SPT 模拟.*容器池单次抽取/);
   assert.doesNotMatch(html,/<script>|NaN|undefined/);
 });

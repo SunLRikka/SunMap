@@ -240,7 +240,9 @@ test('中键代带与进图核对按同一顺序扣除队友自带和其他人�
   const help = () => carryHelp(item, member.id, ctx());
   const edits = carryAssistToggle(help(), 1);
   assert.deepEqual(edits.map(e => e.count), [1,3]);
-  assert.deepEqual(carryAssistChoices([member], ctx()).map(({member,item,localOnly,...e}) => e), edits);
+  const choices = carryAssistChoices([member], ctx());
+  assert.ok(choices.every(row => row.itemId === item.id));
+  assert.deepEqual(choices.map(({member,item,itemId,localOnly,...e}) => e), edits);
   assert.deepEqual(carryAssistToggle(help(), 5), []);
   for (const edit of edits) setCarriedCount(mine, edit.key, edit.count);
   assert.equal(help().assigned, 5);

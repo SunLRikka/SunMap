@@ -262,7 +262,10 @@ if (require.main === module) (async () => {
   const traderByNick = new Map();
   for (const tr of dump.traders || []) {
     if (tr.nickname) traderByNick.set(tr.nickname, tr.id);
-    if (tr.name) traderByNick.set(tr.name, tr.id);
+    if (tr.name) {
+      traderByNick.set(tr.name, tr.id);
+      traderByNick.set(tr.name.replace(/\s/g, ''), tr.id);
+    }
   }
 
   console.log('[1/4] 抓任务列表…');
@@ -343,7 +346,7 @@ if (require.main === module) (async () => {
     }
     const namedMaps = text => mapsDump.maps.filter(m => /^[a-f0-9]{24}$/.test(m.id) && text.includes(m.detail.name)).map(m => m.id);
     const mapIds = [...new Set([...d.cards.map(c => c.mapId).filter(Boolean), ...namedMaps(d.row.mapText || ''), ...d.objTexts.flatMap(namedMaps)])];
-    const traderId = traderByNick.get(d.row.trader) || null;
+    const traderId = traderByNick.get(d.row.trader) || traderByNick.get(d.row.trader.replace(/\s/g, '')) || null;
     const objectives = [];
     let idx = 0;
     for (const text of d.objTexts) {

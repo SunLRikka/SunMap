@@ -42,12 +42,18 @@ function foldedFields(obj, keys) {
 }
 
 /**
- * 「任一字段命中全部搜索词」——和 `matchText(a,q) || matchText(b,q) || …` 等价，
- * 只是折叠值走缓存。热路径（物品/钥匙/弹药列表）都用它。
+ * 名称等字段只要其中一个包含所有搜索词即可。ID 只认完整输入，
+ * 否则搜 C-3 时折叠后的 c3 会把酸黄瓜等数百件无关物品也带进来。
  */
 export function matchFields(obj, keys, q) {
   if (!q || !q.length) return true;
-  for (const t of foldedFields(obj, keys)) {
+  const fields = foldedFields(obj, keys);
+  for (let i = 0; i < fields.length; i++) {
+    const t = fields[i];
+    if (keys[i] === 'id') {
+      if (t && q.length === 1 && t === q[0]) return true;
+      continue;
+    }
     let all = true;
     for (const w of q) if (t.indexOf(w) < 0) { all = false; break; }
     if (all) return true;

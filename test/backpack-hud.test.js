@@ -133,7 +133,8 @@ function gridFixture(isGameForeground) {
     win.webContents.send = (_, payload) => win.sent.push(payload.phase);
     win.setAlwaysOnTop = () => {};
     win.setIgnoreMouseEvents = ignored => { win.ignored = ignored; };
-    win.showInactive = () => {};
+    win.showInactive = () => { win.visible = true; };
+    win.isVisible = () => !!win.visible;
     win.loadURL = async () => {};
     win.isDestroyed = () => !!win.destroyed;
     win.destroy = () => { win.destroyed = true; win.emit('closed'); };
@@ -144,6 +145,83 @@ function gridFixture(isGameForeground) {
     eligible: () => true, pageUrl: url, gridUrl: 'app://renderer/backpack-value-grid.html', channel: 'bag', isGameForeground });
   return { windows, hud };
 }
+
+function activeBag(display = {}) {
+  const { windows, hud } = gridFixture();
+  const origin = { isInRaid:true, mode:'pve', map:'woods', session:'raid', directory:'screens', startedAt:10,
+    fileCreatedAt:100, gridRevision:0, hudRevision:0, shotRevision:1 };
+  const context = { ...origin, isAutoScreenshot:true, hasPosition:true, fileCreatedAt:200 };
+  const gridLayout = {bounds:{x:0,y:0,width:1920,height:1080}};
+  const payload = {status:'inventory', phase:'final',gridLayout, display:{backpackGridEnabled:true,...display},
+    rows:[{itemId:'cigarette', advice:'low',totalPrice:1000},{itemId:'med', advice:'value',totalPrice:40000}]};
+  const open = (changes={}) => hud.show({context:origin,payload:{...payload,...changes}});
+  function ready() {
+    for (const {win} of windows) {
+      win.webContents.send = (_, data) => win.sent.push(data.rows?.map(r=>r.itemId));
+      win.webContents.emit('did-finish-load');
+    }
+  }
+  const next = {context,payload:{...payload,rows:payload.rows.slice(1)}};
+  return {windows,hud,open,ready,next,origin};
+}
+
+test('自动帧只更新已经可见的手动估值，丢烟清掉旧叉，清空背包不新建任何窗口', () => {
+  for (const display of [{},{backpackHudEnabled:false},{backpackGridEnabled:false}]) {
+    const {windows,hud,open,ready,next} = activeBag(display);
+    hud.show(next);
+    assert.equal(windows.length,0);
+    assert.equal(hud.refreshInventory(next),false);
+    open();
+    assert.equal(hud.refreshInventory(next),false);
+    ready();
+    const count = windows.length;
+    assert.equal(hud.refreshInventory(next),true);
+    assert.equal(hud.refreshInventory(next),false);
+    assert.equal(hud.refreshInventory({...next,context:{...next.context,fileCreatedAt:300},payload:{...next.payload,rows:[]}}),true);
+    assert.equal(windows.length,count);
+    for (const {win} of windows) {
+      assert.deepEqual(win.sent,[['cigarette','med'],['med'],[]]);
+      assert.ok(!win.destroyed);
+    }
+    hud.close();
+  }
+});
+
+test('手动帧优先，失焦隐藏、Tab、滚轮和切换截图来源都不能复活旧格子', () => {
+  const {windows,hud,open,ready,next,origin} = activeBag();
+  open({phase:'provisional'}); ready();
+  assert.equal(hud.refreshInventory(next),false);
+  open();
+  assert.equal(hud.canRefreshInventory(next.context),true);
+  for (const change of [{isAutoScreenshot:false},{isInRaid:false},{hasPosition:false},{popup:true},
+    {fileCreatedAt:100},{fileCreatedAt:undefined},{directory:'elsewhere'},{mode:'regular'},{map:'woods-2'},
+    {session:'new'},{startedAt:20},{hudRevision:1},{gridRevision:1},{shotRevision:2}]) {
+    assert.equal(hud.canRefreshInventory({...next.context,...change}),false,JSON.stringify(change));
+  }
+  for (const change of [{status:'health'},{status:'handover'},{phase:'provisional'}]) {
+    assert.equal(hud.refreshInventory({...next,payload:{...next.payload,...change}}),false);
+  }
+  for (const {win} of windows) win.visible=false;
+  assert.equal(hud.refreshInventory(next),false);
+  for (const {win} of windows) win.visible=true;
+  hud.clearGrid();
+  assert.equal(hud.refreshInventory(next),false);
+  assert.equal(hud.refreshInventory({...next,context:{...next.context,gridRevision:hud.gridRevision()}}),false);
+  hud.close({pressedAt:origin.fileCreatedAt+50});
+  assert.equal(hud.refreshInventory(next),false);
+  assert.equal(windows.length,2);
+  assert.ok(windows.every(({win})=>win.destroyed));
+});
+
+test('刷新中按下的 Tab 仍按手动开窗时间判断，跨屏只撤下已无法定位的格子', () => {
+  const {windows,hud,open,ready,next} = activeBag();
+  open(); ready();
+  assert.equal(hud.refreshInventory({...next,payload:{...next.payload,gridLayout:null}}),true);
+  assert.ok(windows[0].win.destroyed);
+  assert.deepEqual(windows[1].win.sent.at(-1),['med']);
+  hud.close({pressedAt:150});
+  assert.ok(windows[1].win.destroyed);
+});
 
 test('列表隐藏低价时格内仍显示丢弃建议，同时遵守手动忽略和吃喝保护', () => {
   const { windows, hud } = gridFixture();
@@ -176,6 +254,35 @@ test('两种显示独立启用，格子层穿透，首屏加载较慢时仍按�
   hud.refresh({ backpackHudEnabled: true, backpackGridEnabled: true });
   hud.close();
   assert.equal(windows.every(({ win }) => win.destroyed), true);
+});
+
+test('Tab 同时收起列表和格内标记，迟到的终帧和关窗后才发现的旧截图不能回弹', () => {
+  const { windows,hud } = gridFixture();
+  const pressedAt = Date.now();
+  const show = (fileCreatedAt, phase) => hud.show({
+    context:{ fileCreatedAt, gridRevision:hud.gridRevision() },
+    payload:{ status:'inventory', display:{backpackGridEnabled:true}, phase },
+  });
+  show(pressedAt - 2, 'provisional');
+  const [grid,list] = windows.map(({win})=>win);
+  assert.equal(hud.isHudWindow(list), true);
+  assert.equal(hud.isHudWindow(grid), false);
+  hud.close({pressedAt});
+  for (const win of [grid,list]) {
+    assert.equal(win.destroyed,true);
+    win.webContents.emit('did-finish-load');
+    assert.deepEqual(win.sent,[]);
+  }
+  assert.equal(hud.isHudWindow(list), false);
+  show(pressedAt - 2,'final');
+  show(pressedAt - 1,'provisional');
+  hud.refresh({backpackGridEnabled:true});
+  assert.equal(windows.length,2);
+  show(Date.now()+1,'final');
+  assert.equal(windows.length,4);
+  hud.close({pressedAt});
+  assert.ok(windows.slice(2).every(({win})=>!win.destroyed),'旧按键的探针不能关掉新截图');
+  hud.close();
 });
 
 test('滚动只清除格子，旧图的 OCR 和延迟发现的文件都不能重绘，新截图可恢复', () => {
@@ -256,6 +363,26 @@ test('切换保护策略后已有估值行直接重算，刷新保留附加报�
   assert.ok(!('valuation' in sent));
   hud.refresh({backpackProtectMoney:true});
   assert.equal(windows[0].sent.at(-1)[1].rows[0].advice,'keep');
+});
+
+test('低价需求标记随阈值和开关即时重算，保留原来的缺口与购买报价', () => {
+  const { hud, windows } = fixture();
+  const item = {id:'x',p:{pve:{last:5000}}};
+  const needs = {rows:[{kind:'task',count:2,text:'交付工具',fir:false}],inventory:{remaining:1,firRemaining:0}};
+  const valuation = {occurrences:[{item,box:{cols:1,rows:1},count:1,fir:'absent'}],mode:'pve',
+    policy:{backpackWarnLowNeeds:false},needsById:new Map([['x',needs]])};
+  hud.show({payload:{rows:[{itemId:'x',advice:'keep',purchaseQuotes:[25]}],display:valuation.policy},
+    context:{revision:hud.revision()},valuation});
+  windows[0].webContents.emit('did-finish-load');
+  for (const [enabled, threshold, expected] of [[true,5001,true],[true,5000,false],[true,0,false],[false,9000,false]]) {
+    hud.refresh({backpackWarnLowNeeds:enabled,backpackValueThreshold:threshold});
+    const row = windows[0].sent.at(-1)[1].rows[0];
+    assert.equal(!!row.lowNeed,expected);
+    assert.equal(row.advice,'keep');
+    assert.deepEqual(row.requirements,needs.rows);
+    assert.deepEqual(row.purchaseQuotes,[25]);
+  }
+  hud.close();
 });
 
 function priceFixture() {
@@ -394,4 +521,28 @@ test('识别期间的改价优先于截图旧值，迟到的稳定估值不能�
     assert.equal(latest(), before);
     assert.equal(latest().rows[0].unitPrice, { strategy: 20000, shot: 13000, close: 30000 }[change]);
   }
+});
+
+test('关闭普通格子和列表时仍能单独显示步行负重陪伴，冷却与筛选生效', () => {
+  const { windows, hud } = gridFixture();
+  const display = { backpackHudEnabled:false, backpackGridEnabled:false, mascotHealth:true,
+    mascotHealthCooldownMinutes:5, mascotHealthStatuses:{'page-burden':false} };
+  const run = kg => hud.show({context:{},payload:{status:'inventory', phase:'final', load:{kg,maxKg:83},
+    imageSize:{width:1920,height:1080}, rows:[], display}});
+  run(49.4);
+  display.mascotHealthStatuses['page-burden']=true;
+  run(33);
+  assert.equal(windows.length,0);
+  run(49.4);
+  assert.deepEqual(windows.map(w=>w.kind),['grid']);
+  const { win } = windows[0];
+  let data;
+  win.webContents.send = (_, value)=>{data=value;};
+  win.webContents.emit('did-finish-load');
+  assert.match(data.loadAlert.label,/可能不回耐力.*0\.9/);
+  assert.equal(data.loadAnchor.y,882);
+  run(49.5);
+  assert.equal(windows.length,1);
+  assert.equal(win.destroyed,true);
+  hud.close();
 });

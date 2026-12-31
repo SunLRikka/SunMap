@@ -2,13 +2,17 @@ import { setupItemPresentation } from './common/item-presentation.js';
 setupItemPresentation();
 import { itemCategories } from './common/item-categories.js';
 import { createStashView } from './common/library-stash.js';
+import { syncTraderCostume } from './common/mascot-portraits.js';
 import './common/library-filters.js';
 import { fleaSearchTerm } from './common/flea-search.js';
 
 const { api } = window;
 const handbook = fetch('app://data/economy-dump.json').then(response=>response.json())
   .then(data=>itemCategories(data)).catch(()=>null);
-const filterStore = api.getState().then(state => state.config?.libraryFilters).catch(() => ({}))
+const filterStore = api.getState().then(state => {
+  syncTraderCostume(state.config, document);
+  return state.config?.libraryFilters;
+}).catch(() => ({}))
   .then(raw => globalThis.SunMapLibraryFilters.createLibraryFilterStore(raw, patch => api.setConfig(patch)));
 const host = document.querySelector('#stash');
 const search = document.querySelector('#q');
@@ -26,7 +30,7 @@ const draw = createStashView({
   host, notify,
   setQuery: value => { search.value = value; },
   link: request => api.libraryLinkStash(request).catch(report),
-  keep: request => api.keepStashItem(request).catch(report),
+  keep: request => api.keepStashItem(request).catch(err => { report(err); return false; }),
   async copy(row, full) {
     const term = full ? row.name : fleaSearchTerm(row);
     try { await navigator.clipboard.writeText(term); notify('已复制 · ' + term); }
@@ -64,7 +68,8 @@ function schedule() {
 }
 // 日志也能切换角色，不能只监听手动改设置。
 let lastMode;
-api.onState(({ gameMode }) => {
+api.onState(({ gameMode, config }) => {
+  syncTraderCostume(config, document);
   if (gameMode && gameMode !== lastMode && gameMode !== snapshot?.mode) schedule();
   lastMode = gameMode;
 });

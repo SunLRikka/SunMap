@@ -6,6 +6,7 @@ const path = require('node:path');
 const { passPoints, passVideo, PASS_GROUPS, loadMapsWithPass, legacyPassPoints } = require('../renderer/common/pass-documents');
 const { legendGroupIdOf, pickMiniLabeled, labelToggleOff, markerFontSize } = require('../renderer/common/map-view');
 const { fixedLegendGroup } = require('../renderer/common/legend-navigation');
+const { wikiLinks, appendWikiButtons } = require('../renderer/common/wiki-links');
 const pass = require('../data/season-2.json');
 const archive = require('../data/season-documents.json');
 const maps = require('../data/maps-dump.json').maps.map(m => m.detail);
@@ -89,6 +90,61 @@ test('通行证缺失时仍能离线切图，无旧季回退，视频只按明�
     assert.match(passVideo(m), /^https:\/\/www\.bilibili\.com\/video\/BV\w{10}$/);
   }
   for (const m of ['shoreline', '__proto__', 'halloween-factory', 'terminal']) assert.equal(passVideo(m), null);
+});
+
+test('森林 S1 参考点及 S2 邻点按实拍所属赛季分别链接双语 Wiki，归档错配不串用文件', async t => {
+  const detail = maps.find(m => m.key === 'woods');
+  const entries = new Map(require('../data/economy-dump.json').items.map(i => [i.id, i.wiki]));
+  const oldPoints = archive.maps[detail.id].points;
+  let source = archive;
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url === 'app://data/maps-dump.json') return { json: () => ({ maps: [{ detail: { ...detail } }] }) };
+    if (url === 'app://data/season-documents.json') return { json: () => source };
+    assert.equal(url, 'app://data/season-2.json');
+    return { json: () => pass };
+  });
+  const check = (kind, id, season) => {
+    assert.equal(kind.itemId, id);
+    const [zh, en] = wikiLinks({ type: 'item', id, en: entries.get(id) });
+    assert.equal(zh.url, 'https://www.eftarkov.com/item/' + id);
+    assert.equal(en.url, entries.get(id));
+    assert.ok(en.url.endsWith('_(Season_' + season + ')'));
+    assert.ok(!zh.fallback && !en.fallback);
+  };
+  const { passReferences, passDocuments } = (await loadMapsWithPass()).maps[0].detail;
+  const nearby = passDocuments.filter(p => p.referenceImage);
+  assert.ok(passReferences.length && nearby.length);
+  for (const ref of passReferences) check(ref.legacyItem, oldPoints.find(p => p.uuid === ref.uuid).itemId, 1);
+  for (const doc of nearby) {
+    check(doc.legacyItem, oldPoints.find(p => 'app://data/' + p.imageLocal === doc.referenceImage).itemId, 1);
+    check(doc.kind, doc.itemId, 2);
+  }
+  const [, fallback] = wikiLinks({ type:'item', id:passReferences[0].legacyItem.itemId });
+  assert.ok(fallback.fallback && fallback.url.endsWith('/wiki/Loot'));
+  source = { ...archive, types:Object.fromEntries(Object.entries(archive.types)
+    .map(([key, kind]) => [key, { ...kind, itemId:nearby[0].itemId }])) };
+  const bad = (await loadMapsWithPass()).maps[0].detail;
+  assert.equal(bad.passReferences.length, passReferences.length);
+  assert.equal(bad.passDocuments.filter(p => p.referenceImage).length, nearby.length);
+  assert.ok([...bad.passReferences, ...bad.passDocuments].every(p => !p.legacyItem));
+});
+
+test('S1 双语按钮触发的链接与标注一致，缺英文条目明确提示分类页', () => {
+  const doc = { createElement: () => ({
+    dataset:{}, children:[], append(node) { this.children.push(node); },
+    addEventListener(name, fn) { this[name] = fn; },
+  }) };
+  const id = Object.values(archive.types)[0].itemId;
+  const item = require('../data/economy-dump.json').items.find(it => it.id === id);
+  for (const en of [item.wiki, null]) {
+    const row = doc.createElement('div'), captured = [];
+    appendWikiButtons(row, { type:'item', id, en }, url => captured.push(url), doc);
+    const buttons = row.children[0].children;
+    assert.deepEqual(buttons.map(b => b.textContent), ['中文 Wiki', en ? '英文 Wiki' : '英文 Wiki（分类）']);
+    for (const button of buttons) button.click();
+    assert.deepEqual(captured, buttons.map(b => b.dataset.url));
+    assert.deepEqual(captured, ['https://www.eftarkov.com/item/' + id, en || 'https://escapefromtarkov.fandom.com/wiki/Loot']);
+  }
 });
 
 test('S1 旧点独立标注，忽略旧分类和截图，同层近点让位于当前数据，楼上楼下不互相吞点', () => {

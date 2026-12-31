@@ -350,3 +350,18 @@ test('行动任务撤销失败时保留已同步的整批进度，再次撤销�
   await context.qsUndo(changes);
   assert.deepEqual(byMode, before);
 });
+
+test('任务核对可只同步勾选行，取消的目标数量和自动推断的前置不变，撤销只覆盖本次', async () => {
+  const { context, byMode, result } = taskHarness();
+  const before = structuredClone(byMode);
+  result.matched.find(m => m.id === 'active').skip = true;
+  result.matched.push({ id:'inferred', status:'done', skip:true });
+  const edits = await context.qsApplyMatched(result);
+  assert.equal(byMode.pve.ignored.has('active'),true);
+  assert.equal(byMode.pve.checked.has('active'),false);
+  assert.equal(byMode.pve.done.has('inferred'),false);
+  assert.equal(byMode.pve.done.has('complete'),true);
+  assert.equal(edits.submissions.length,0);
+  await context.qsUndo(edits);
+  assert.deepEqual(byMode,before);
+});

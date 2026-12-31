@@ -2,6 +2,7 @@
 
 const { TRADER_IDS } = require('../renderer/common/player-state');
 const { isPlayerOverview, parsePlayerProgress } = require('./player-progress-ocr');
+const { isFleaPage, fleaHeaderStanding } = require('./flea-standing-ocr');
 
 const ALIASES = {
   prapor: /\bprapor\b|俄商|帕拉波尔|普拉波尔|帕普尔|普拉帕/,
@@ -308,6 +309,10 @@ async function readFixedPortrait(fixed, whole, readBox, frame) {
 }
 
 async function recognizeTraderStatusCrops({ width, height, pixels, readBox, fullText, lines }) {
+  if (isFleaPage(fullText || lines?.map(line => line.text).join('\n'))) {
+    const fleaStanding = fleaHeaderStanding({width,height,lines});
+    return { pmcLevel:null, traders:[], fleaStanding, text:String(fullText || '').slice(0,9000) };
+  }
   const progress = parsePlayerProgress({ lines,width,height });
   if (progress) return { ...progress, text:String(fullText || '').slice(0,9000) };
   // 缩放后若徽章或经验缺字，留给原图复读，不能把战绩栏数字当作商人等级。

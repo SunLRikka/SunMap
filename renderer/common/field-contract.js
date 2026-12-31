@@ -9,7 +9,7 @@
   const defaults = Object.freeze({
     raidShotRouting: true, raidReview: true, squadPreview: true,
     fleaLedger: true, personalEta: true, raidNetwork: true, legacyPassPoints: true,
-    priceReasons: true,
+    priceReasons: true, libraryWideDetail: true, libraryWeekChart: true,
   });
   if (typeof module !== 'undefined' && module.exports) module.exports = defaults;
   else globalThis.SunMapFieldDefaults = defaults;

@@ -22,6 +22,7 @@ export const FIELD_SETTINGS = [
   ['raidShotRouting', 'raid-shot-routing'], ['raidReview', 'raid-review'], ['squadPreview', 'squad-preview'],
   ['fleaLedger', 'flea-ledger'], ['personalEta', 'personal-eta'], ['raidNetwork', 'raid-network'],
   ['legacyPassPoints', 'legacy-pass-points'], ['priceReasons', 'price-reasons'],
+  ['libraryWideDetail', 'library-wide-detail'], ['libraryWeekChart', 'library-week-chart'],
 ].map(([path, id]) => ({ sel: '#set-' + id, path, kind: 'bool' }));
 
 export function paintFieldSettings(doc, config, target) {
@@ -68,6 +69,10 @@ export const LIVE_FIELDS = [
   { sel: '#set-atlas-containers', path: 'atlasContainers', kind: 'bool' },
   { sel: '#set-route-delta', path: 'routeUseDelta', kind: 'bool' },
   { sel: '#set-route-mode', path: 'routeDisplayMode', kind: 'str' },
+  { sel: '#set-route-hud-enabled', path: 'routeHudEnabled', kind: 'bool' },
+  { sel: '#set-route-hud-x', path: 'routeHudX', kind: 'int', min: 0, max: 100, fallback: 50 },
+  { sel: '#set-route-hud-y', path: 'routeHudY', kind: 'int', min: 0, max: 100, fallback: 50 },
+  { sel: '#set-route-hud-scale', path: 'routeHudScale', kind: 'int', min: 60, max: 200, fallback: 100 },
   { sel: '#set-range-rings', path: 'rangeRings', kind: 'bool' },
   { sel: '#set-range-step', path: 'rangeStep', kind: 'int', min: 10, max: 1000, fallback: 50 },
   { sel: '#set-range-max', path: 'rangeMax', kind: 'int', min: 10, max: 3000, fallback: 800 },
@@ -122,6 +127,7 @@ export const LIVE_FIELDS = [
   { sel: '#set-backpack-strategy', path: 'backpackStrategy', kind: 'str' },
   { sel: '#set-prefer-manual', path: 'backpackPreferManual', kind: 'bool' },
   { sel: '#set-backpack-value', path: 'backpackValueEnabled', kind: 'bool' },
+  { sel: '#set-handover-value', path: 'handoverValueEnabled', kind: 'bool' },
   { sel: '#set-backpack-threshold', path: 'backpackValueThreshold', kind: 'int', min: 0, max: 1000000, fallback: 10000 },
   { sel: '#set-backpack-close-tab', path: 'backpackCloseOnTab', kind: 'bool' },
   { sel: '#set-backpack-grid', path: 'backpackGridEnabled', kind: 'bool' },
@@ -149,11 +155,15 @@ export const LIVE_FIELDS = [
   { sel: '#set-backpack-keep-food', path: 'backpackKeepFood', kind: 'bool', fallback: true },
   { sel: '#set-backpack-task-item', path: 'backpackProtectTaskItems', kind: 'bool', fallback: true },
   { sel: '#set-backpack-money', path: 'backpackProtectMoney', kind: 'bool', fallback: true },
-  { sel: '#set-backpack-flea', path: 'backpackProtectFlea', kind: 'bool', fallback: true },
   { sel: '#set-backpack-key', path: 'backpackProtectKeys', kind: 'bool', fallback: true },
   { sel: '#set-backpack-task', path: 'backpackProtectTasks', kind: 'bool', fallback: true },
   { sel: '#set-backpack-hideout', path: 'backpackProtectHideout', kind: 'bool', fallback: true },
   { sel: '#set-backpack-warn-low', path: 'backpackWarnLow', kind: 'bool', fallback: true },
+  { sel: '#set-backpack-warn-low-needs', path: 'backpackWarnLowNeeds', kind: 'bool', fallback: false },
+  { sel: '#set-backpack-need-icon', path: 'backpackNeedIcon', kind: 'str', fallback: 'cross' },
+  { sel: '#set-backpack-need-position', path: 'backpackNeedPosition', kind: 'str', fallback: 'bottom-left' },
+  { sel: '#set-backpack-need-size', path: 'backpackNeedSize', kind: 'int', min: 20, max: 75, fallback: 40 },
+  { sel: '#set-backpack-need-color', path: 'backpackNeedColor', kind: 'str', fallback: '#ffd25d' },
   { sel: '#set-backpack-protect-fir', path: 'protectFirNeeds', kind: 'bool', fallback: true },
   { sel: '#set-backpack-protect-non-fir', path: 'protectNonFirNeeds', kind: 'bool', fallback: true },
   { sel: '#set-backpack-scale', path: 'backpackHudScale', kind: 'num', min: 0.75, max: 1.5, fallback: 1 },
@@ -231,6 +241,7 @@ export const LIVE_FIELDS = [
 
 /** 设置页里"只做事、不写配置"的控件（选了目录、打开文件夹、按下按键捕获…） */
 export const LIVE_ACTIONS = [
+  '#edit-route-hud',
   '#f3-preview-toggle',
   '#atlas-clear', '#toolbar-reset',
   '#raid-minutes-reset',
@@ -333,13 +344,21 @@ export function paintExtractPreferences(doc, config) {
   doc.querySelector('#extract-preference-summary').textContent = selected ? `已选 ${selected} 项` : '仅稳定出口';
 }
 
+export function paintThresholdAmount(doc, value) {
+  const amount = doc.querySelector('#backpack-threshold-amount');
+  if (amount) amount.textContent = readLiveValue(fieldOf('#set-backpack-threshold'), {value}).toLocaleString('zh-CN');
+}
+
 export function paintBackpackSettings(doc, config) {
-  for (const field of LIVE_FIELDS.filter(field => field.sel.startsWith('#set-backpack-'))) {
+  for (const field of LIVE_FIELDS.filter(field => field.sel.startsWith('#set-backpack-') || field.path === 'handoverValueEnabled')) {
     const input = doc.querySelector(field.sel);
     if (!input) continue;
     const [key, slot] = field.path.split('.');
     if (slot) input.checked = (config[key]?.[slot] ?? field.fallback) === true;
-    else if (field.kind !== 'bool') input.value = String(config[key] ?? field.fallback);
+    else if (field.kind !== 'bool') {
+      input.value = String(config[key] ?? field.fallback);
+      if (field.path === 'backpackValueThreshold') paintThresholdAmount(doc, input.value);
+    }
     else if (typeof config[key] === 'boolean') input.checked = config[key];
     else if (typeof field.fallback === 'boolean') input.checked = field.fallback;
   }

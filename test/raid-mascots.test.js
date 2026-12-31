@@ -41,7 +41,7 @@ function silhouette(change = {}, scale = 1) {
 test('人体轮廓按高度缩放，区分单臂、双臂损毁和其余部位', () => {
   for (const scale of [.75, 1, 1.5]) {
     assert.deepEqual(detectHealth(silhouette({}, scale)), []);
-    assert.deepEqual(detectHealth(silhouette({ left: 'black', right: 'black' }, scale)), [{ art: 'arms', label: '双臂损毁' }]);
+    assert.deepEqual(detectHealth(silhouette({ left: 'black', right: 'black' }, scale)), [{ art: 'arms', label: '双臂损毁', y:Math.round(102 * scale) }]);
     assert.deepEqual(detectHealth(silhouette({ left: 'hurt' }, scale)).map(v => v.art), ['arm-l']);
     assert.deepEqual(detectHealth(silhouette({ right: 'hurt', legL: 'hurt', legR: 'hurt' }, scale)).map(v => v.art), ['arm-r', 'legs']);
     const torso = detectHealth(silhouette({ chest: 'hurt', head: 'hurt', stomach: 'hurt' }, scale));
@@ -79,7 +79,11 @@ test('健康状态使用连续的纵向槽位，跳过未知图标与横向背�
   draw(148, 9);
   draw(148, 32, 'relief');
   draw(148, 78, 'pain');
-  assert.deepEqual(detectHealth(frame), [{ art: 'relief', label: '止痛生效' }]);
+  const effects = detectHealth(frame);
+  assert.equal(effects.length, 1);
+  const [effect] = effects;
+  assert.deepEqual([effect.art,effect.label], ['relief','止痛生效']);
+  assert.ok(Math.abs(effect.y - 42) <= 2);
 });
 
 test('23 个状态各自对应有效的局部特征和透明头像', () => {
@@ -119,14 +123,18 @@ test('全新配置及尚未解锁的旧配置关闭全部彩蛋，重启保留�
     normalizeMascotSettings(settings);
     assert.equal(settings.mascotBossUnlocked, false);
     assert.ok(MASCOT_SWITCHES.every(key => settings[key] === false));
+    assert.equal(settings.mascotHealthShowAll, true);
+    assert.equal(settings.mascotHealthFollow, false);
     assert.equal(settings.mascotHealthCooldownMinutes, 5);
     assert.equal(settings.mascotHealthStatuses.burden, false);
     assert.equal(settings.mascotHealthStatuses.weary, false);
     assert.equal(settings.mascotHealthStatuses.overload, true);
   }
-  const restored = JSON.parse(JSON.stringify({ ...unlocked, mascotBossUnlocked: true }));
+  const restored = JSON.parse(JSON.stringify({ ...unlocked, mascotBossUnlocked: true, mascotHealthShowAll: false, mascotHealthFollow:true }));
   normalizeMascotSettings(restored);
   assert.ok(MASCOT_SWITCHES.every(key => restored[key] === true));
+  assert.equal(restored.mascotHealthShowAll, false);
+  assert.equal(restored.mascotHealthFollow, true);
 });
 
 test('主窗口关于页第三次连续点击才保存解锁，重置连击后需重新点击', () => {
@@ -244,11 +252,42 @@ test('独立健康提示到时消失，新截图替换旧计时器，清屏后�
   hud.close();
 });
 
-test('健康页仅在送达时轮换，加载取消、设置刷新和超时都不多消耗一次截图', t => {
+test('默认一次显示整页已选身体状态，送达后分别冷却，未勾选项不消耗冷却', () => {
+  const { grids, hud } = hudFixture();
+  const healthTargets = ['head', 'chest', 'stomach', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg', 'water', 'energy']
+    .map(id => ({ id, urgency: 5, art: 'page-repair-low' }));
+  const shot = enabled => hud.show({ context: { valid: true }, payload: {
+    status: 'health', healthTargets, display: { mascotHealth: true, mascotHealthStatuses: { 'page-energy': enabled } },
+  } });
+  shot(false);
+  grids[0].webContents.emit('did-finish-load');
+  assert.deepEqual(grids[0].payload.alerts, healthTargets.slice(0, -1));
+  shot(false);
+  assert.equal(grids.length, 1);
+  shot(true);
+  grids[1].webContents.emit('did-finish-load');
+  assert.deepEqual(grids[1].payload.alerts, [healthTargets.at(-1)]);
+  hud.close();
+});
+
+test('左上角默认显示全部去重提示，关闭全显后恢复六条上限', () => {
+  const { grids, hud } = hudFixture();
+  const alerts = ['arms', 'legs', 'head', 'stomach', 'chest-hurt', 'heavy', 'fracture', 'pain'].map(art => ({ art }));
+  for (const mascotHealthShowAll of [true, false]) {
+    hud.show({ context: { valid: true }, payload: { status: 'health', alerts: [...alerts, alerts[0]],
+      display: { mascotHealth: true, mascotHealthShowAll, mascotHealthCooldownMinutes: 0 } } });
+    const grid = grids.at(-1);
+    grid.webContents.emit('did-finish-load');
+    assert.deepEqual(grid.payload.alerts, mascotHealthShowAll ? alerts : alerts.slice(0, 6));
+  }
+  hud.close();
+});
+
+test('关闭全显后健康页仅在送达时轮换，加载取消、设置刷新和超时都不多消耗一次截图', t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
   const { grids, hud } = hudFixture();
   const healthTargets = [{ id: 'chest', urgency: 8 }, { id: 'water', urgency: 7 }, { id: 'leftArm', urgency: 6 }];
-  const display = { mascotHealth: true, mascotHealthCooldownMinutes: 0 };
+  const display = { mascotHealth: true, mascotHealthShowAll: false, mascotHealthCooldownMinutes: 0 };
   function shot(enabled = true) {
     hud.show({ context: { valid: true, fileCreatedAt: Date.now() },
       payload: { status: 'health', healthTargets, display: { ...display, mascotHealth: enabled } } });

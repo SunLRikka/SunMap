@@ -97,3 +97,10 @@ test('全库核对攻略照片与雷达，单目标错链按标题和照片交�
   assert.equal(files.length,3);
   for(const r of files) assert.deepEqual(r.card,r.ids);
 });
+
+test('白鲸餐厅按攻略标记给出每个点的短位置，不把相邻酒吧写到厨房', () => {
+  const stops = route(raw('好吃到上瘾')).stops();
+  assert.match(stops[1].locationHint,/酒吧/);
+  assert.match(stops[2].locationHint,/三楼厨房里，四个水槽右边的橱柜内/);
+  assert.ok(!stops[2].locationHint.includes('酒吧'));
+});

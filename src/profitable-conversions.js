@@ -26,7 +26,7 @@ function netSale(item, mode, count, discount, status, traders, input) {
   if (!input && (!positiveInt(record.last) || (level && pmcLevel < level))) return fallback;
   // 产物按当前能成交的较低价估算，不把历史高价当作可兑现收入。
   const price = input ? referenceSell : Math.min(record.last, referenceSell);
-  const fee = fleaListingFee(record.base, price, count, discount.level, discount.extra);
+  const fee = fleaListingFee(record.feeBase ?? record.base, price, count, discount.level, discount.extra);
   if (fee === null) return null;
   const net = price * count - fee;
   const total = Math.max(net, vendor);

@@ -79,13 +79,14 @@ export function createNearbySpawnCard(root, { openImage, onInspect, onSkip, onSk
   let items = [];
   let selectedKey = null;
   let previewKey = null;
+  let activeImage = null;
 
   function draw() {
     root.hidden = !items.length;
     const index = Math.max(0, items.findIndex(point => point.spawnKey === selectedKey));
     const point = items[index];
     if (!point) {
-      selectedKey = previewKey = null;
+      selectedKey = previewKey = activeImage = null;
       media.replaceChildren();
       return;
     }
@@ -94,7 +95,8 @@ export function createNearbySpawnCard(root, { openImage, onInspect, onSkip, onSk
     meta.textContent = `${index + 1}/${items.length} · ${Math.round(point.meters)} 米${point.sameFloor ? ' · 同层' : ''}`;
     prev.disabled = next.disabled = items.length < 2;
     inspect.disabled = typeof onInspect !== 'function';
-    const src = safeWikiImage(point.imageUrl);
+    if (!selectedKey || !point.images?.includes(activeImage)) activeImage = null;
+    const src = safeWikiImage(activeImage || point.imageUrl);
     const key = JSON.stringify([point.spawnKey, src, point.label]);
     if (key === previewKey) return;
     previewKey = key;
@@ -115,6 +117,7 @@ export function createNearbySpawnCard(root, { openImage, onInspect, onSkip, onSk
   function cycle(step) {
     if (!items.length) return;
     const current = Math.max(0, items.findIndex(point => point.spawnKey === selectedKey));
+    activeImage = null;
     selectedKey = items[(current + step + items.length) % items.length].spawnKey;
     draw();
   }
@@ -130,7 +133,16 @@ export function createNearbySpawnCard(root, { openImage, onInspect, onSkip, onSk
   bindAction(skip, onSkip);
   bindAction(skipTask, onSkipTask);
   draw();
-  return { update(points) { items = points; draw(); } };
+  return {
+    update(points) { items = points; draw(); },
+    cycle,
+    showPage(page) {
+      if (!page || !items.some(item => item.spawnKey === page.point.spawnKey)) return;
+      selectedKey = page.point.spawnKey;
+      activeImage = page.src;
+      draw();
+    }
+  };
 }
 
 // 同一个攻略经常先介绍钥匙，再介绍目标物。只用同图、同目标段落内的图，歧义时保留空态。
@@ -182,13 +194,26 @@ export function createRadarGuide() {
       const nearby = nearbyTaskSpawns({ position, detail, points, radius, limit: Infinity });
       const target = nearby.findIndex(p => p.spawnKey === next?.spawnKey);
       if (target > 0) nearby.unshift(...nearby.splice(target, 1));
-      // 无图点仍保留距离和坐标，不借用相邻刷点的图片。
-      pages = nearby.flatMap(point => (point.images?.length ? point.images : [null]).map(src => ({ point, src })));
+      // 同一张图可能对应多个点，排查和切点仍需各自的坐标。无图也保留一个空页。
+      pages = nearby.flatMap(point => {
+        const images = [...new Set(point.images?.filter(Boolean))];
+        return (images.length ? images : [null]).map(src => ({ point, src }));
+      });
       if (selected) selected = pages.find(page => page.src === selected.src &&
         page.point.spawnKey === selected.point.spawnKey) || null;
     },
     cycle(step) {
-      if (pages.length) selected = pages[(pages.indexOf(current()) + step + pages.length) % pages.length];
+      const page = current();
+      if (!page) return;
+      const advance = i => (i + step + pages.length) % pages.length;
+      const first = advance(pages.indexOf(page));
+      let index = first;
+      // 只跨过紧邻的同图。全部同图时仍切到相邻点，无图点按坐标逐个看。
+      while (page.src && pages[index].src === page.src) {
+        index = advance(index);
+        if (index === first) break;
+      }
+      selected = pages[index];
     },
     nextPoint() {
       const page = current();

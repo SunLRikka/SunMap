@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="common/shot-viewer.css" />
   <link rel="stylesheet" href="common/drop-mark.css" />
   <link rel="stylesheet" href="map.css" />
+  <link rel="stylesheet" href="common/handover.css" />
   <link rel="stylesheet" href="common/radar-guide.css" />
   <link rel="stylesheet" href="common/field-review.css" />
   <link rel="stylesheet" href="common/settings-preview.css" />
@@ -17,6 +18,8 @@
   <link rel="stylesheet" href="common/shot-recognition-panel.css" />
   <link rel="stylesheet" href="common/library-appearance.css" />
   <link rel="stylesheet" href="common/player-bar.css" />
+  <link rel="stylesheet" href="common/flea-fees.css" />
+  <link rel="stylesheet" href="common/operation-review.css" />
   <link rel="stylesheet" href="common/tutorials.css" />
   <link rel="stylesheet" href="common/hideout-grid.css" />
   <link rel="stylesheet" href="common/ocr-scan-jobs.css" />
@@ -192,6 +195,7 @@
         <span id="route-status" role="status"></span>
         <button type="button" id="route-fold" title="收起或展开路线控制栏" aria-expanded="true">折叠</button>
         <button type="button" id="route-clear">清除路线</button>
+        <div id="route-details" hidden><span id="route-location"></span><span id="route-name"></span></div>
         <div class="route-facts">
           <span id="route-metrics" hidden></span>
           <span id="route-terrain" title="灰线表示尚未确认通路，请以游戏现场为准" hidden></span>
@@ -199,6 +203,9 @@
         </div>
         <div class="route-options">
           <select id="route-mode" title="切换避障折线与仅提供方向" aria-label="顺路路线显示模式"></select>
+          <select id="route-loot" aria-label="物品刷点路线" hidden>
+            <option value="mix">顺路搜刮</option><option value="only">只走刷点</option><option value="off">暂停搜刮</option>
+          </select>
           <button type="button" id="route-members" aria-label="顺路路线跟踪成员" hidden>我</button>
           <select id="route-faction" aria-label="撤离点阵营"><option value="pmc">PMC</option><option value="scav">Scav</option></select>
           <select id="route-end" aria-label="撤离点终点" title="也可点击地图上的撤离点指定终点"><option value="auto">自动选出口</option><option value="none">仅任务</option></select>
@@ -483,6 +490,7 @@
             <label class="row"><input type="checkbox" id="set-mini-radar" /> 小地图</label>
             <label class="row"><input type="checkbox" id="set-ocr-enabled" /> 识物与资料库刷新</label>
             <label class="row"><input type="checkbox" id="set-backpack-value" /> 局内背包截图估值（打开背包或搜刮界面后按游戏截图键）</label>
+            <label class="row"><input type="checkbox" id="set-handover-value" /> 局外商人上交估价（打开上交弹窗后按游戏截图键，Esc 收起）</label>
             <div class="hint" id="set-mini-radar-off" hidden>小地图已停用，相关快捷键和自动开关暂停。</div>
           </section>
         </div>
@@ -618,6 +626,8 @@
           </section>
           <section class="settings-card">
             <h3>跳蚤市场</h3>
+            <label class="row"><input type="checkbox" id="set-library-wide-detail" /> 资料库打开详情时收起列表</label>
+            <label class="row"><input type="checkbox" id="set-library-week-chart" /> 物价图默认看 7 天（关闭后看 24 小时）</label>
             <label class="row"><input type="checkbox" id="set-price-reasons" /> 在资料库和 F3 查价中解释物品价格</label>
             <p class="hint">用商人交换、制作和交付需求解释涨跌。展开资料库中的说明可查看估算区间。</p>
             <label class="row"><input type="checkbox" id="set-flea-ledger" /> 个人交易账本与分时估价</label>
@@ -711,11 +721,12 @@
         </section>
       </div>
       <div class="settings-panel" data-settings-panel="map" hidden>
-        <aside id="display-preview" aria-label="地图与雷达实时预览">
+        <aside id="display-preview" aria-label="地图、雷达与路线实时预览">
           <div class="sp-tools">
             <strong>缩略预览</strong>
             <button type="button" data-scene="map" title="预览大地图显示效果" aria-pressed="true">大地图</button>
             <button type="button" data-scene="radar" title="预览雷达显示效果" aria-pressed="false">雷达</button>
+            <button type="button" data-scene="route" title="拖动游戏内下一站提示" aria-pressed="false">路线</button>
             <button type="button" class="sp-toggle" title="收起或展开缩略预览" aria-expanded="true" aria-controls="sp-canvas">收起</button>
           </div>
           <div id="sp-canvas" aria-hidden="true" inert>
@@ -744,6 +755,21 @@
             </div>
           </div>
           <div class="sp-info"></div>
+          <div class="sp-route" hidden>
+            <div class="sp-route-screen">
+              <div class="sp-route-card" tabindex="0" role="group" aria-label="下一站提示，可拖动或用方向键移动，滚轮缩放">
+                <strong>下一站 找到失踪小队被关押的位置 · 请队友①开门</strong>
+                <span>3楼 · 软禁</span>
+              </div>
+            </div>
+            <div class="sp-route-tools">
+              <button type="button" data-hud="center">居中</button>
+              <button type="button" data-hud="reset">重置</button>
+              <button type="button" data-hud="expand">放大画布</button>
+            </div>
+            <div class="sp-route-info"></div>
+          </div>
+          <dialog id="route-hud-editor" aria-label="游戏内下一站提示画布"></dialog>
           <div class="sp-options" hidden>
             <button type="button" data-zoom="default" aria-pressed="true">室外</button>
             <button type="button" data-zoom="indoor" aria-pressed="false">室内</button>
@@ -805,6 +831,14 @@
               </label>
               <label class="row"><input type="checkbox" id="set-route-delta" /> 2D 顺路路线使用 3D 校正位置</label>
               <p class="hint">仅改变路线目标，2D 原始标记和截图不变。避障折线结合本机地形缓存，灰线表示通路未确认。可为下一站指定入口。</p>
+              <label class="row"><input type="checkbox" id="set-route-hud-enabled"> 游戏内显示下一站</label>
+              <label class="row">提示大小（%）<input type="range" id="set-route-hud-scale" min="60" max="200" step="1"></label>
+              <div class="row route-hud-coords">
+                <label>水平（%）<input type="number" id="set-route-hud-x" min="0" max="100"></label>
+                <label>垂直（%）<input type="number" id="set-route-hud-y" min="0" max="100"></label>
+              </div>
+              <button type="button" class="edit-guide" id="edit-route-hud">拖动预览 · 下一站提示</button>
+              <p class="hint">战局中游戏在前台时显示下一站和点位详情。拖动提示调整位置，用滚轮缩放。重置会恢复居中和 100% 大小。</p>
             </details>
             <details class="atlas-options">
               <summary>测距环 · 以玩家为中心</summary>
@@ -982,7 +1016,12 @@
               <div id="price-rows"></div>
               <small id="price-status" role="status"></small>
             </details>
-            <label class="row" for="set-backpack-threshold">低价值阈值（₽/格） <input type="number" id="set-backpack-threshold" min="0" max="1000000" step="1000" /></label>
+            <label class="row backpack-threshold" for="set-backpack-threshold">低价值阈值
+              <span class="threshold-price">
+                <input type="number" id="set-backpack-threshold" min="0" max="1000000" step="1000" aria-label="低价值阈值，每格卢布" />
+                <strong id="backpack-threshold-amount" aria-hidden="true"></strong>
+              </span><span>₽ / 格</span>
+            </label>
             <label class="row"><input type="checkbox" id="set-backpack-close-tab" /> 按 Tab 关闭估值 HUD</label>
             <label class="row"><input type="checkbox" id="set-backpack-grid" /> 在物品格内标出建议丢弃的物品</label>
             <div class="row" id="drop-options">
@@ -991,7 +1030,7 @@
               <label>位置 <select id="set-backpack-drop-position"><option value="bottom-left">左下</option><option value="bottom-right">右下</option><option value="top-left">左上</option><option value="top-right">右上</option><option value="center">居中</option></select></label>
               <label>大小 <input type="range" id="set-backpack-drop-size" min="20" max="75" step="1" /> <output for="set-backpack-drop-size"></output></label>
             </div>
-            <small>只标出单格价低于阈值、无需保留且估值已确认的物品。列表筛选不影响格内标记。</small>
+            <small>红色标记表示低价且无需保留。制作、交换收益仅供参考。收益提示和列表筛选都不影响格内标记。</small>
             <label class="row"><input type="checkbox" id="set-backpack-hud" /> 显示右下角估值 HUD</label>
             <label class="row"><input type="checkbox" id="set-backpack-ignore-insured" /> 忽略已投保物品（带保险橙框/盾牌）</label>
             <label class="row"><input type="checkbox" id="set-backpack-keep-food" /> 留着吃喝 · 忽略食物和饮料</label>
@@ -1003,12 +1042,21 @@
             </details>
             <label class="row"><input type="checkbox" id="set-backpack-task-item" /> 保护任务专用物品</label>
             <label class="row"><input type="checkbox" id="set-backpack-money" /> 保护货币</label>
-            <label class="row"><input type="checkbox" id="set-backpack-flea" /> 保护尚未解锁跳蚤购买的物品</label>
+            <small>跳蚤购买限制只在价格旁说明。游戏愿望标记不会自动保留物品，需要额外留存时请在仓库设为「自定义保留」。</small>
             <label class="row"><input type="checkbox" id="set-backpack-key" /> 背包估值提示任务开门钥匙</label>
             <div class="hint">仓库已有可用钥匙时只标注已有。开锁和上交的需求分开计算。</div>
             <label class="row"><input type="checkbox" id="set-backpack-task" /> 保留任务缺口物品</label>
             <label class="row"><input type="checkbox" id="set-backpack-hideout" /> 保留藏身处缺口物品</label>
             <label class="row"><input type="checkbox" id="set-backpack-warn-low" /> 提示低于单格阈值的物品</label>
+            <label class="row"><input type="checkbox" id="set-backpack-warn-low-needs" /> 单独标记低价、无需√的任务和藏身处材料</label>
+            <small>需开启低价提示。仍有缺口但没有其他保留理由时，提示可考虑丢弃。需求详情留在「自留」中，开启格内标记后也会显示圆形标记。</small>
+            <div class="row" id="need-options" hidden>
+              <span class="drop-preview" aria-label="低价需求标记预览"><span class="drop-mark"></span></span>
+              <label>标记 <select id="set-backpack-need-icon"></select></label>
+              <label>位置 <select id="set-backpack-need-position"></select></label>
+              <label>大小 <input type="range" id="set-backpack-need-size" min="20" max="75" step="1" /> <output for="set-backpack-need-size"></output></label>
+              <label>颜色 <input type="color" id="set-backpack-need-color" value="#ffd25d" /></label>
+            </div>
             <label class="row"><input type="checkbox" id="set-backpack-protect-fir" /> 保护尚有任务或藏身处缺口的带√物品</label>
             <label class="row"><input type="checkbox" id="set-backpack-protect-non-fir" /> 同时保护接受不带√物品的缺口</label>
             <label class="row"><input type="checkbox" id="set-profitable-conversion-hints" /> 显示有利可图的转换提示</label>
@@ -1207,7 +1255,6 @@
       <header class="about-header">
       <div class="mascot-heading">
         <h2>关于</h2>
-        <button type="button" id="mascot-boss" aria-pressed="false" hidden>Boss 换装</button>
         <button type="button" id="about-close" aria-label="关闭关于">×</button>
       </div>
       <div class="about-title">
@@ -1216,6 +1263,10 @@
         </button>
         <b>林瞳阳地图</b>
         <span id="about-ver" class="about-ver">v-</span>
+      </div>
+      <div id="mascot-costumes" role="group" aria-label="林瞳阳换装" hidden>
+        <button type="button" id="mascot-boss" aria-pressed="false">Boss 换装 · 关</button>
+        <button type="button" id="mascot-trader" aria-pressed="false">商人换装 · 关</button>
       </div>
       </header>
       <details class="about-group" open>
@@ -1282,9 +1333,13 @@
         <fieldset class="mascot-options" aria-labelledby="mascot-options-label">
           <label><input type="checkbox" id="mascotCompanions">地图侧栏空闲时，来探个头</label>
           <label><input type="checkbox" id="mascotTreasure">背包截图发现宝物时庆祝 <small>单格价值 ≥ 估值门槛的 3 倍</small></label>
-          <label><input type="checkbox" id="mascotHealth">局内截图显示身体状态 <small>左上角状态和健康页均可识别，健康页 15 秒内再截图看下一项</small></label>
+          <label><input type="checkbox" id="mascotHealth">局内截图显示身体状态 <small>识别左上角状态、健康页和背包负重</small></label>
           <details id="mascot-health-options" hidden>
-            <summary>状态筛选与冷却</summary>
+            <summary>显示方式、状态筛选与冷却</summary>
+            <label>提示位置 <select id="mascotHealthFollow"><option value="fixed">固定位置</option><option value="follow">跟随状态位置</option></select></label>
+            <small>固定位置沿用「健康提示位置」。跟随时，林瞳阳会出现在受伤部位、状态图标或负重读数旁。</small>
+            <label><input type="checkbox" id="mascotHealthShowAll">一次显示全部识别到的状态</label>
+            <small>只显示已勾选且不在冷却中的状态。关闭后，健康页每次显示一项，15 秒内再截图看下一项，左上角最多显示六项。</small>
             <label>同状态冷却（分钟） <input type="number" id="mascotHealthCooldownMinutes" min="0" max="30" step="1"></label>
             <small>0 表示不冷却。每种状态独立计时。</small>
             <fieldset id="mascot-health-statuses"><legend>提示状态</legend></fieldset>
@@ -1519,6 +1574,7 @@
   <script src="common/ocr-scan-jobs.js"></script>
   <script src="common/shot-recognition-panel.js"></script>
   <script src="common/stash-shot-ui.js"></script>
+  <script src="common/handover.js"></script>
   <script type="module" src="map.js"></script>
   <aside id="squad-preview" hidden aria-live="polite" aria-label="组队预选地图携带清单"></aside>
   <dialog id="carry-request" aria-labelledby="cr-title">

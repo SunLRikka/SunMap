@@ -18,6 +18,26 @@ test('三类图例分别控制本人、队友和目标，同时保留旧版支�
   assert.equal(questLegendKey('story','spot'),'quest:story:spot');
   assert.equal(questLegendKey('operation','peer:a'),'quest:operation:peer:a');
   assert.equal(questLegendKey('story','mine'),'quest:story:mine');
+  assert.equal(questLegendKey('operation','spot','b'),'quest:operation:spot:peer:b');
+  assert.equal(questLegendKey('side','zone','b'),'quest:zone:peer:b');
+});
+
+test('任务图例按稳定成员 ID 分组，重排、改名和重载保留各人各分类折叠状态',()=>{
+  const { questBranches, questFolds } = require('../renderer/common/quest-legend');
+  const rows = [{ ownerId:'p', ownerName:'同名', kind:'operation' },{ ownerId:null, ownerName:'我', kind:'side' },
+    { ownerId:'q', ownerName:'同名', kind:'operation' },{ ownerId:'p', ownerName:'同名', kind:'story' }];
+  const branches = questBranches(rows);
+  assert.deepEqual(branches.map(b=>b.id),[null,'p','q']);
+  assert.deepEqual([...branches[1].categories.keys()],['operation','story']);
+  const data = new Map(), storage = {getItem:key=>data.get(key),setItem:(key,value)=>data.set(key,value)};
+  const opened = questFolds(storage);
+  opened.toggle('p','story');
+  opened.toggle('q',null);
+  const restored = questFolds(storage);
+  rows[0].ownerName = '改名';
+  assert.equal(questBranches(rows.reverse()).length,3);
+  assert.ok(restored.isClosed('q',null) && restored.isClosed('p','story'));
+  assert.ok(!restored.isClosed('p',null) && !restored.isClosed('q','story') && !restored.isClosed('p','operation'));
 });
 
 test('行动按真实角色、地图和未完成目标生成区域与散物点，无法确认的出口不泛化',()=>{

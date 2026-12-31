@@ -34,6 +34,26 @@ test('单独切到 PvE 角标不能添加带模式后缀的任务', () => {
   assert.deepStrictEqual(names(matchQuestLines(['惊喜（PVE）'], idx)), ['惊喜（PVE）']);
 });
 
+test('展开的蛋卷冰淇淋目标不能只凭公司名添加 TerraGroup 雇员', () => {
+  const idx = buildQuestIndex([{ id: 'ice', name: '蛋卷冰淇淋' }, { id: 'employee', name: 'TerraGroup 雇员' }]);
+  const r = matchQuestLines(['蛋卷冰淇淋', '在海关宿舍楼 TerraGroup', 'TerraGroup', 'TERRAEROUP', 'TerraGroup 员工的房间'], idx);
+  assert.deepStrictEqual(names(r), ['蛋卷冰淇淋']);
+  assert.deepStrictEqual(r.ambiguous, []);
+  for (const title of ['TerraGroup 雇员', 'TerraGrouP雇员 进行中', 'TerraGrouo 雇员']) {
+    assert.deepStrictEqual(names(matchQuestLines([title], idx)), ['TerraGroup 雇员']);
+  }
+});
+
+test('截图来源跟随得分最高的行，保留原始下标和第一张图', () => {
+  const idx = buildQuestIndex([{ id: 'btr', name: '真实评价' }, { id: 'ice', name: '蛋卷冰淇淋' }]);
+  const lines = ['', '真实评价 灯塔', {line: '蛋卷冰淇淋', status: 'active'}, '真实评价', '真实评价'];
+  const r = matchQuestLines(lines, idx, [1, 1, 0, 16, 18]);
+  assert.deepStrictEqual(r.matched.map(m => [m.id, m.sourceIndex, m.line]), [
+    ['btr', 16, '真实评价'], ['ice', 0, '蛋卷冰淇淋'],
+  ]);
+  assert.ok(matchQuestLines(lines, idx).matched.every(m => !('sourceIndex' in m)));
+});
+
 test('拆结尾数字：横杠/空格不影响，OCR 少个横杠也能对上', () => {
   assert.deepStrictEqual(splitTrailingNum('惩罚者-3'), { stem: '惩罚者', num: '3' });
   assert.deepStrictEqual(splitTrailingNum('惩罚者3'), { stem: '惩罚者', num: '3' });

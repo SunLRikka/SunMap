@@ -1,5 +1,7 @@
 'use strict';
 
+const { loadAdvice, loadReminder, loadAnchor } = require('./backpack-load');
+
 const { treasureMarks, createHealthCooldown } = require('./raid-mascots');
 const { createHealthCycle } = require('./health-page');
 
@@ -41,8 +43,8 @@ function backpackGridLayout(client, original, display, origin) {
     client: { x, y, width: client.width, height: client.height } };
 }
 
-function backpackDismissKey(code, keys, settings, altKey = false) {
-  return code === keys.Escape || (keys.Tab != null && code === keys.Tab && !altKey && settings.backpackCloseOnTab !== false);
+function backpackDismissKey(code, keys, settings, modified = false) {
+  return code === keys.Escape || (keys.Tab != null && code === keys.Tab && !modified && settings.backpackCloseOnTab !== false);
 }
 
 function visibleInventory(payload, display) {
@@ -51,10 +53,11 @@ function visibleInventory(payload, display) {
   // 忽略物品会扣除估价。类别只筛选列表，格子上的丢弃建议独立开关。
   const exceptions = new Set(display?.backpackFoodExceptions || []);
   const inventory = payload.rows.filter(row => !ignored.has(row.itemId)
-    && (!row.food || display?.backpackKeepFood === false || exceptions.has(row.itemId))).map(row => row.insuredLow
-    ? { ...row, advice: display?.backpackIgnoreInsured ? 'value' : 'low' } : row);
+    && (!row.food || display?.backpackKeepFood === false || exceptions.has(row.itemId))).map(row => {
+    return row.insuredLow ? { ...row, advice: display?.backpackIgnoreInsured ? 'value' : 'low' } : row;
+  });
   const rows = inventory.filter(row => display?.backpackFilters?.[row.advice] !== false);
-  if (rows.length === payload.rows.length && !payload.rows.some(r => r.insuredLow)) return payload;
+  if (rows.length === payload.rows.length && rows.every((row, i) => row === payload.rows[i])) return payload;
   const totals = { knownValue: 0, pricedRows: 0, unresolvedRows: 0, keepRows: 0, lowRows: 0 };
   for (const row of rows) {
     if (Number.isFinite(row.totalPrice)) { totals.knownValue += row.totalPrice; totals.pricedRows++; }
@@ -75,6 +78,7 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
   let provisional = null;
   let latestPricing;
   let revision = 0;
+  let closedAt = -Infinity;
   let gridRevision = 0;
   let gridClearedAt = -Infinity;
   const cycle = createHealthCycle();
@@ -105,12 +109,14 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
     return point.x >= x && point.y >= y && point.x < x + width && point.y < y + height;
   }
 
-  function close({ invalidate = true, keepCycle = false } = {}) {
+  function close({ invalidate = true, keepCycle = false, pressedAt } = {}) {
+    if (pressedAt != null && current?.context?.fileCreatedAt > pressedAt) return;
     if (!keepCycle) cycle.reset();
     clearTimeout(mascotTimer);
     mascotUntil = 0;
     if (invalidate) {
       revision++;
+      closedAt = pressedAt ?? Date.now();
       clearGrid();
     }
     current = null;
@@ -124,13 +130,14 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
         && current.payload.phase === 'final') {
       window.win.webContents.send(channel, forDisplay(provisional.payload, kind));
     }
-    // 窗口可显示时才扣冷却。健康页仍按部位轮换。
+    // 窗口可显示时才扣冷却。全显时不消耗单项模式的轮换进度。
     if (kind === 'grid' && current.payload.status === 'health') {
       if (window.shown) return;
       const { healthTargets, alerts, display, ...payload } = current.payload;
       const available = cooldown.available(healthTargets || alerts || [], display);
       if (!available.length) return close({ invalidate: false, keepCycle: true });
-      const shown = healthTargets ? [cycle.next(available, current.context)] : available.slice(0, 6);
+      const shown = display.mascotHealthShowAll !== false ? available
+        : healthTargets ? [cycle.next(available, current.context)] : available.slice(0, 6);
       window.win.webContents.send(channel, { ...payload, display, alerts: shown });
       window.shown = true;
       window.win.showInactive();
@@ -147,9 +154,16 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
   }
 
   function forDisplay(payload, kind) {
+    if (payload.status === 'handover') return payload;
     const { display } = current.payload;
     const result = display ? { ...payload, display } : payload;
-    return visibleInventory(result, kind === 'grid' ? { ...display, backpackFilters: {} } : display);
+    const visible = visibleInventory(result, kind === 'grid' ? { ...display, backpackFilters: {} } : display);
+    if (kind === 'grid' && payload.loadAlert && !current.loadShown) {
+      cooldown.record([payload.loadAlert]);
+      current.loadShown = true;
+    }
+    if (kind !== 'hud' || !payload.load) return visible;
+    return { ...visible, loadAdvice: loadAdvice(payload.load, payload.phase === 'provisional' ? [] : visible.rows) };
   }
 
   async function watchGridForeground(window) {
@@ -201,8 +215,47 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
     });
   }
 
+  function visibleWindow(kind) {
+    const window = windows.get(kind);
+    return window?.shown && !window.win.isDestroyed() && window.win.isVisible() ? window : null;
+  }
+
+  function canRefreshInventory(context) {
+    const origin = current?.context;
+    if (!context?.isAutoScreenshot || !context.hasPosition || context.popup || !context.isInRaid || !origin?.isInRaid ||
+        !origin.session || !origin.startedAt || !origin.mode || !origin.map || !origin.directory ||
+        origin.isAutoScreenshot || origin.handover || current.payload.status !== 'inventory' ||
+        current.payload.phase !== 'final' || !eligible(origin) || origin.hudRevision !== revision ||
+        origin.gridRevision !== gridRevision || !Number.isFinite(context.fileCreatedAt) ||
+        !(context.fileCreatedAt > (current.refreshedAt ?? origin.fileCreatedAt))) return false;
+    // 保留这次手动截图的身份。切局、换图、手动重拍、按 Tab 或滚轮清过格子后都不能接上旧结果。
+    if (!['session','startedAt','mode','map','directory','hudRevision','gridRevision','shotRevision']
+        .every(key => origin[key] === context[key])) return false;
+    return !!(visibleWindow('hud') || (current.payload.display?.backpackGridEnabled && visibleWindow('grid')));
+  }
+
+  function refreshInventory({context, payload, valuation}) {
+    if (payload?.status !== 'inventory' || payload.phase !== 'final' || !canRefreshInventory(context)) return false;
+    const grid = visibleWindow('grid'), hud = visibleWindow('hud');
+    const before = current.payload.gridLayout?.bounds, after = payload.gridLayout?.bounds;
+    const display = current.payload.display;
+    // 透明层绑在原来的显示器上。几何信息丢失或换屏时只能清掉旧标，不能从自动帧新建窗口。
+    const sameScreen = before && after && ['x','y','width','height'].every(key => before[key] === after[key]);
+    clearTimeout(mascotTimer);
+    mascotUntil = 0;
+    provisional = null;
+    current = { context: current.context, refreshedAt: context.fileCreatedAt, valuation, payload: { ...payload, display } };
+    if (grid && !display?.backpackGridEnabled) destroy('grid');
+    else if (grid && !sameScreen) clearGrid();
+    else if (grid) send(grid, 'grid');
+    if (hud) send(hud, 'hud');
+    return true;
+  }
+
   function show(result) {
-    if (!eligible(result.context)) return;
+    if (result.context?.isAutoScreenshot) return;
+    // 按 Tab 前已拍、之后才触发文件监听的截图拿到的是新 revision，仍要按拍摄时间排除。
+    if (result.context?.fileCreatedAt <= closedAt || !eligible(result.context)) return;
     const { payload } = result;
     if (payload.status === 'health' && (!payload.display?.mascotHealth ||
         !cooldown.available(payload.healthTargets || payload.alerts || [], payload.display).length)) return;
@@ -214,7 +267,11 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
     if (result.payload.phase === 'provisional') provisional = result;
     clearTimeout(mascotTimer);
     mascotUntil = 0;
-    if (result.payload.display?.mascotTreasure && result.payload.status !== 'health' && result.payload.phase !== 'provisional') {
+    const warning = loadReminder(payload);
+    if (warning && cooldown.available([warning], payload.display).length) {
+      result = { ...result, loadAlert: warning };
+    }
+    if ((result.loadAlert || result.payload.display?.mascotTreasure) && result.payload.status !== 'health' && result.payload.phase !== 'provisional') {
       mascotUntil = Date.now() + 5500;
       mascotTimer = setTimeout(() => {
         if (current?.context !== result.context) return;
@@ -267,9 +324,13 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
   }
 
   function paint(display = {}, reprice = false) {
+    if (current.payload.status === 'handover') {
+      destroy('grid');
+      return update('hud', true, createWindow, pageUrl);
+    }
     const { valuation } = current;
     if (valuation && (reprice || Object.keys(display).some(key =>
-      /^(?:backpackProtect|protectFir|protectNonFir|backpackWarnLow|backpackValueThreshold)/.test(key)
+      /^(?:backpackProtect|protectFir|protectNonFir|backpackWarnLow|backpackValueThreshold|backpackIgnoreInsured)/.test(key)
       && display[key] !== valuation.policy?.[key]))) {
       const { valueBackpackRows } = require('./backpack-value');
       const next = valueBackpackRows({ ...valuation, policy: display, threshold: display.backpackValueThreshold,
@@ -286,7 +347,12 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
     const active = gridValid && Date.now() < mascotUntil;
     const treasure = active ? treasureMarks(forDisplay(current.payload), display) : [];
     if (treasure.length || current.payload.treasure) current.payload.treasure = treasure;
-    const showGrid = health ? display.mascotHealth : display.backpackGridEnabled === true || treasure.length > 0;
+    if (current.loadAlert) {
+      const show = active && display.mascotHealth && display.mascotHealthStatuses?.['page-burden'] !== false;
+      current.payload.loadAlert = show ? current.loadAlert : null;
+      current.payload.loadAnchor = show ? loadAnchor(current.payload.imageSize.height) : null;
+    }
+    const showGrid = health ? display.mascotHealth : display.backpackGridEnabled === true || treasure.length > 0 || !!current.payload.loadAlert;
     update('grid', gridValid && showGrid, createGridWindow, gridUrl);
     update('hud', !health && display.backpackHudEnabled !== false, createWindow, pageUrl);
   }
@@ -308,8 +374,9 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
     if (current && !eligible(current.context)) close();
   }
 
-  return { show, close, clearGrid, containsHudPoint, dismissFrom, sentByHud, manualPriceTarget, closeIfIneligible, refresh, revision: () => revision,
-    gridRevision: () => gridRevision };
+  return { show, close, clearGrid, containsHudPoint, dismissFrom, sentByHud, manualPriceTarget, closeIfIneligible, refresh,
+    canRefreshInventory, refreshInventory, revision: () => revision,
+    gridRevision: () => gridRevision, isHudWindow: win => !!win && win === windows.get('hud')?.win };
 }
 
 module.exports = { visibleInventory,

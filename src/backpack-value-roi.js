@@ -95,19 +95,16 @@ function detectBackpackRegions({ width, height, pixels }, { includeEquipment = t
         while (Math.round(y + (rows + 1) * cell) < Math.min(to + at(2), viewBottom)
           && vertical(x, y + rows * cell) >= .79) rows++;
         if (!rows) continue;
-        // 胸挂上下两个独立口袋只隔几像素。上一格底边可能借到下一格的竖线，
-        // 只有下一条顶边能在整数格处闭合时，给它让出这列。
+        // 胸挂同一列的独立口袋只隔几像素，竖线会跨过窄缝连续命中。
+        // 截到第一条整数格底边，不能用上一袋的底边当下一袋的顶边。
         if (cols === 1 && (source === 'rig' || container === 'rig')) {
-          const closes = top => {
-            const bottom = top + Math.round(rows * cell);
-            for (let dy = -at(2); dy <= at(2); dy++) if (columnHeader(x, bottom + dy)) return true;
-            return false;
-          };
-          if (!closes(y)) {
-            let next = y + at(5);
-            while (next <= y + at(11) && !(columnHeader(x, next) && closes(next))) next++;
-            if (next <= y + at(11)) continue;
+          let closed = 0;
+          for (let n = 1; n <= rows && !closed; n++) {
+            const bottom = y + Math.round(n * cell);
+            for (let dy = -at(2); dy <= at(3); dy++) if (columnHeader(x, bottom + dy)) { closed = n; break; }
           }
+          if (!closed) continue;
+          rows = closed;
         }
         regions.push(makeRegion(source, x, y, cols, rows, container));
         if (limitToFirst) return regions;
@@ -137,7 +134,7 @@ function detectBackpackRegions({ width, height, pixels }, { includeEquipment = t
   // The first bag may extend beyond the range used to locate its header.
   const backpack = bag.length ? grids(bag[0].x, bag[0].y, viewBottom, 'backpack', null, true) : [];
   if (pockets.clipped && (!backpack.length || backpack[0].cols < 2 || backpack[0].rows < 2)) return result('none');
-  const rig = pockets.clipped ? [] : grids(own + at(174), Math.max(viewTop, pockets.y - at(500)),
+  const rig = pockets.clipped ? [] : grids(own + at(174), Math.max(viewTop, pockets.y - at(550)),
     pockets.y - at(32), 'rig');
   if (!inRaid && !rightLoot && !rig.length && !backpack.length) return result('none');
   const regions = [...rig, ...pocketRegions(pockets, 'pockets'), ...backpack];
@@ -185,11 +182,36 @@ function detectBackpackRegions({ width, height, pixels }, { includeEquipment = t
   if (rightLoot) {
     const other = findPockets(right, at(360), viewBottom - at(190));
     if (other) {
-      regions.push(...grids(right + at(174), Math.max(at(360), other.y - at(500)), other.y - at(32), 'right', 'rig'));
+      regions.push(...grids(right + at(174), Math.max(at(360), other.y - at(550)), other.y - at(32), 'right', 'rig'));
       regions.push(...pocketRegions(other, 'right', 'pockets'));
       const otherBag = grids(right + at(174), Math.round(other.y + cell + at(31)),
         Math.min(viewBottom, other.y + at(350)), 'right', 'backpack', true);
       if (otherBag.length) regions.push(...grids(otherBag[0].x, otherBag[0].y, viewBottom, 'right', 'backpack', true));
+    }
+  } else if (inRaid) {
+    // 箱子贴着右栏左上角，空位没有物品分隔线。只按箱子独立灰框确认宽高，
+    // 内部格子仍须通过四边闭合和标签检查，不能把整个右栏当成仓库。
+    const rail = (x, y) => {
+      if (x < 0 || x >= width || y < 0 || y >= height) return false;
+      const i = (y * width + x) * 4, b = pixels[i], g = pixels[i + 1], r = pixels[i + 2];
+      return r >= 83 && r <= 105 && g - r >= 3 && g - r <= 11 && b - g >= 1 && b - g <= 15;
+    };
+    const top = viewTop - at(1);
+    // 右下角的游戏提示会遮住全栏底边，此时需看到箱子向右延伸的面板顶边。
+    const panel = rightFrameBottom >= .78 || coverage(right, right + at(825), x => rail(x, top)) >= .94;
+    for (let n = 1; panel && n <= 12; n++) {
+      const expected = viewTop + Math.round(n * cell);
+      let bottom = expected - at(2);
+      while (bottom <= expected + at(3) && !rail(right + at(10), bottom)) bottom++;
+      if (bottom > expected + at(3) || !rail(right, top) || !rail(right, bottom)) continue;
+      let end = right;
+      while (end < width && rail(end, bottom)) end++;
+      const cols = Math.round((end - right) / cell);
+      if (cols < 1 || cols > 10 || Math.abs(end - right - cols * cell) > at(4)) continue;
+      if (coverage(right, end, x => rail(x, top)) < .94 ||
+          coverage(top, bottom, y => rail(right, y) && rail(end - 1, y)) < .94) continue;
+      regions.push(makeRegion('right', right + at(1), viewTop, cols, n, 'container'));
+      break;
     }
   }
   return result('inventory', regions);

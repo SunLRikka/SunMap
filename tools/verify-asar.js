@@ -67,15 +67,24 @@ if (files.length) {
   ok(countPrivateUnpacked(unpackedDir) === 0, 'ASAR 解包目录无私人路径或符号链接');
   const dataEntries = files.filter((name) => name.startsWith('/data/'));
   ok(dataEntries.length > 0, 'ASAR 含离线数据与静态资源');
+  ok(!dataEntries.some(name => /^\/data\/trader-portraits\/cos_.*\.webp$/i.test(name)),
+    '排除旧版商人换装头像');
+  for (const folder of ['trader-portraits', 'icons']) {
+    const costumes = fs.readdirSync(path.join(import.meta.dirname, '..', 'data', folder))
+      .filter(name => /^cos_[a-z-]+\.svg$/.test(name));
+    ok(costumes.length > 0 && costumes.every(name => hasFile('data/' + folder + '/' + name)),
+      '换装贴纸完整 ' + folder);
+  }
   ok(!dataEntries.some(name => /^\/data\/(?:task-shots\/(?:.*\.webp\.webp|manifest\.json)|wiki-marker-calibration\.json)$/.test(name)),
     '排除未展示的历史任务封面、抓图清单和地图校准原始数据');
   ok(dataEntries.some(name => /^\/data\/task-shots\/.+\.webp$/.test(name)) &&
     dataEntries.some(name => name.startsWith('/data/storyline-images/')), '保留任务攻略和剧情图片');
   ok(!dataEntries.some((name) => asar.statFile(p, name.slice(1).split('/').join(path.sep)).unpacked)
     && !fs.existsSync(path.join(unpackedDir, 'data')), 'ASAR 内的 data/ 全部归档，无散装 data/');
-  for (const entry of ['renderer/library.js', 'renderer/backpack-value-overlay.html', 'renderer/common/route-planner.js',
-    'src/backpack-value.js', 'src/backpack-value-roi.js', 'src/raid-screenshot-job.js',
-    'src/stash-shot-icons.js', 'src/stash-shot-icon-index.json']) {
+  for (const entry of ['renderer/library.js', 'src/route-hud.js', 'renderer/route-hud.html', 'renderer/route-hud.js',
+    'renderer/common/route-hud-layout.js', 'renderer/common/settings-route-hud.js', 'renderer/backpack-value-overlay.html', 'renderer/common/route-planner.js',
+    'src/backpack-value.js', 'src/backpack-value-roi.js', 'src/backpack-load.js', 'src/backpack-weight-reader.js', 'src/raid-screenshot-job.js',
+    'src/stash-shot-icons.js', 'src/stash-shot-dogtags.js', 'src/stash-shot-icon-index.json']) {
     ok(hasFile(entry), `清单含 ${entry}`);
   }
   const resources = path.dirname(p);
@@ -101,14 +110,17 @@ if (files.length) {
   ok(hasFile('tools/fetch-market.js'), '清单含 tools/fetch-market.js（交换/制作成本按新价重算）');
   const unpacked = fs.existsSync(p.replace(/app\.asar$/, 'app.asar.unpacked/tools/fetch-economy.js'));
   ok(unpacked, 'tools 解包在 app.asar.unpacked（node 子进程能执行）');
-  for (const entry of ['src/price-model-worker.js', 'src/price-model.js', 'src/hideout-names.js',
+  for (const entry of ['src/backpack-worker.js', 'src/backpack-weight-reader.js', 'src/health-digits.js',
+    'src/price-model-worker.js', 'src/price-model.js', 'src/hideout-names.js',
     'src/stable-price.js', 'src/season-price.js', 'src/task-materials.js', 'src/price-brief.js', 'src/painkillers.json', 'renderer/common/trader-payout.js',
     'src/price-report.js', 'src/price-constraints.js', 'src/price-evidence.js', 'src/price-ritual.js',
+    'src/key-economy.js', 'src/key-economy-data.json', 'renderer/common/ammo-pack-bases.js', 'renderer/common/player-state.js',
     'renderer/common/display-names.js', 'renderer/common/flea-market.js', 'renderer/common/christmas-rules.js',
     'renderer/common/market-demand.js', 'renderer/common/ritual-plan.js', 'renderer/common/ritual-exclusions.js']) {
     ok(fs.existsSync(path.join(unpackedDir, entry)), '估价线程可加载 ' + entry);
   }
   ok(hasFile('data/market-supply.json'), '清单含物资产出权重');
+  ok(hasFile('data/loot-sources.json.gz'), '清单含物品容器与散落位置索引');
   ok(hasFile('data/market-task-supplement.json'), '清单含任务放置需求');
 }
 

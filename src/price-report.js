@@ -170,12 +170,13 @@ function priceReport(model, row, estimate, community = true, intelligence, extra
   if (direct) parts.push('任务和设施合计可用购买品 '+direct+' 件');
   if (fir) parts.push('另有 '+fir+' 件要求带勾，无法靠跳蚤补齐');
   if (candidates>assessed) parts.push((candidates-assessed)+' 个方案缺少报价，未参与估值');
-  const net = tradable && row.q && listingOutcome(row.q.base,price,intelligence,extraDiscount);
+  const net = tradable && row.q && listingOutcome(row.q.feeBase ?? row.q.base,price,intelligence,extraDiscount);
   const sale = net ? '按当前挂价成交，扣费后到手 ' + rub(net.net) + (row.sell ?
     net.net === row.sell ? '，与商人回收相同' : (net.net < row.sell ? '，卖商人多得 ' : '，比商人回收多得 ') + rub(Math.abs(net.net-row.sell)) : '') + '。' : '';
-  return { headline,stable,cash,net:net?.net,ask:price,floor,ceiling,fair:fair || null,assessed,candidates,routes,
+  return { headline,stable,cash,key:row.key,net:net?.net,ask:price,floor,ceiling,fair:fair || null,assessed,candidates,routes,
     brief:market ? priceBrief(model,row,routes,stable,community) : null,
     paths:(row.taskPaths || []).map(p => ({task:p.task,taskId:p.taskId,placement:p.placement,
+      category:p.category,foundInRaid:p.foundInRaid,
       steps:p.steps.map((step,i)=>({...step,label:i === p.steps.length-1 ? model.name(step.id) : short(step.id)}))})),
     useMax:useMax || null, ritual:market ? ritualInsight(model,row) : '',
     evidence:index ? valuationEvidence(model,row,index,bounds,community,access,analysis) : [],

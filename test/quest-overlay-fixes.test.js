@@ -49,3 +49,20 @@ test('成功的关键的交付序号跟随任务道具，情报之源区分两�
   assert.match(exits.find(o => o.text.includes('通往北方的路')).text,/^在海岸线/);
   assert.match(exits.find(o => o.text.includes('通往军事基地的路')).text,/^在灯塔/);
 });
+
+test('BTR 司机的灯塔任务沿用原目标和三个调查点，击杀继承正确数量，隐藏剧情条件不生成支线', () => {
+  const driver = require('../data/quests-dump.json').traders.find(t=>t.slug==='btr-driver');
+  const review = tasks.find(t => t.name === '真实评价');
+  const next = tasks.find(t => t.name === '我即 BTR');
+  assert.equal(review.trader,driver.id);
+  assert.equal(next.trader,driver.id);
+  assert.equal(review.nameEn,'Honest Review');
+  assert.ok(review.maps.length === 1 && require('../data/quests-dump.json').maps[review.maps[0]].key === 'lighthouse');
+  assert.deepEqual(next.maps,review.maps);
+  assert.deepEqual(next.requires,[review.id]);
+  assert.deepEqual(review.requires,[]);
+  assert.deepEqual(review.objectives.map(o=>o.zones.length),[1,1,1,0]);
+  assert.equal(review.objectives.at(-1).type,'dialogue');
+  assert.deepEqual(next.objectives.map(o=>[o.type,o.count]),[['shoot',15],['dialogue',1]]);
+  assert.deepEqual(next.objectives[0].maps,review.maps);
+});

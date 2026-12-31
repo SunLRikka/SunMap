@@ -33,6 +33,64 @@ async function run() {
       }});
       api.gotoMap({id:${JSON.stringify(map.id)}})`);
     await ready("v.detail?.key==='streets-of-tarkov' && !!el('.key-menu')");
+    assert.ok(await ev(`(async () => {
+      const id='64ccc246ff54fb38131acf29';
+      const markers = v.markersOfGroup('wikiKey',true).filter(m=>m.keyItems?.some(k=>k.id===id));
+      const points = (await api.keyInfo(id)).spawns.flatMap(g=>g.points);
+      return points.length===6 && markers.length===6 &&
+        points.every((p,i)=>p.ordinal===i+1 && markers.some(m=>m.x===p.x && m.z===p.z && m.wikiDetails.description===p.locationHint)) &&
+        points[1].locationHint.includes('鱼缸') && points[1].x===219.362;
+    })()`),'X 光检查室六个点的定位、编号和钥匙资料应一致');
+    const locks = await ev(`(() => {
+      const all = v.markersOfGroup('lock', true);
+      const byId = new Set(all.map(m => m.keyId));
+      const repeated = all.find(m => all.filter(p => p.keyId === m.keyId).length > 1);
+      const key = 'lock:' + repeated.keyId;
+      const menu = el('.lock-menu');
+      menu.open = true;
+      const rows = [...menu.querySelectorAll('.lock-option')];
+      const option = rows.find(node => node.querySelector('input').value === key);
+      const name = option.querySelector('[data-lock-label]');
+      const icon = option.querySelector('input');
+      const filter = menu.querySelector('input[type=search]');
+      filter.value = repeated.shortLabel;
+      filter.dispatchEvent(new Event('input'));
+      const searched = !option.hidden && rows.some(row => row.hidden);
+      if (!name.checked) name.click();
+      if (icon.checked) icon.click();
+      const parent = el('#legend-body input[data-group=lock]');
+      const partial = parent.indeterminate && parent.closest('.legend-section').querySelector('.legend-group-box').indeterminate;
+      const hidden = v.markersOfGroup('lock').length === all.filter(m => m.keyId !== repeated.keyId).length;
+      return { key, grouped: rows.length === byId.size, searched, partial, hidden,
+        named: name.checked && v.labelToggles[key] === true, independent: !v.keyFilter };
+    })()`);
+    for (const field of ['grouped','searched','partial','hidden','named','independent']) assert.ok(locks[field], field);
+    assert.ok(await waitFor(() => {
+      const cfg = JSON.parse(profile.read('settings.json'));
+      return cfg.markerToggles?.[locks.key] === false && cfg.labelToggles?.[locks.key] === true;
+    }), '门锁图例没有保存图标和文字的独立设置');
+    assert.ok(await ev(`(() => {
+      const parent = () => el('#legend-body input[data-group=lock]');
+      const menu = () => el('.lock-menu');
+      const text = () => menu().querySelector('[data-lock-label="' + ${JSON.stringify(locks.key)} + '"]');
+      const count = () => v.markersOfGroup('lock').length;
+      const n = v.markersOfGroup('lock',true).length;
+      menu().querySelector('button').click();
+      if (count() !== n || !parent().checked || !text().checked) return false;
+      parent().click();
+      if (count() || !menu().open || !text().checked) return false;
+      menu().querySelector('.lock-option input').click();
+      if (!count() || count() === n || !parent().indeterminate) return false;
+      parent().click();
+      const globalText = parent().closest('.legend-section').querySelector('.legend-text-box');
+      if (!globalText.checked) globalText.click();
+      globalText.click();
+      if (text().checked || count() !== n) return false;
+      menu().querySelector('.legend-goto').click();
+      return !!el('#info-card h4') && count() === n;
+    })()`));
+    await ev("el('#info-close').click()");
+    console.log('PASS 同钥匙多门合并、独立图标与名称、三态、选中记忆、定位和批量恢复');
     await require('./verify-key-card').checkDoorCard(ev);
     await ev(`window.armory = v.markersOfGroup('lock',true).find(m=>m.shortLabel==='TerraGroup军械库钥匙');
       v.onMarkerClick(armory)`);

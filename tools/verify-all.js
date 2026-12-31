@@ -43,7 +43,13 @@ const has = (f) => process.argv.includes(f);
  *   manual —— 需要打包产物 / 真实鼠标 / 你自己的服务端地址，只能手动跑（runner 只列命令）
  */
 const SUITES = [
+  { id: 'library-refresh', title: '后台刷新保留列表、试算和滚动位置', script: 'verify-library-refresh.js', kind: 'spawn', group: 'ui', port: 19565, timeoutMs: 90000 },
+  { id: 'library-paths', title: '钥匙定位、跨分类检索、带勾制作与账本配方跳转', script: 'verify-library-paths.js', kind: 'spawn', group: 'ui', port: 19567, timeoutMs: 120000 },
+  { id: 'costume-assets', title: '商人和 Boss 换装、地图图标与详情放大', script: 'verify-costume-assets.js', kind: 'spawn', group: 'ui', port: 19569, timeoutMs: 90000 },
+  { id: 'catalog-items', title: '资料库普通物品、任务道具搜索与检视', script: 'verify-catalog-items.js', kind: 'spawn', group: 'ui', port: 19563, timeoutMs: 90000 },
+  { id: 'loot-sources', title: '获取渠道、物资定位与顺路搜刮', script: 'verify-loot-sources.js', kind: 'spawn', group: 'ui', port: 19533, timeoutMs: 90000 },
   { id: 'skills', title: '技能资料库、角色进度与跨窗口跳转', script: 'verify-skills.js', kind: 'spawn', group: 'ui', port: 19428, timeoutMs: 90000 },
+  { id: 'trader-restocks', title: '商人补货倒计时、提醒与角色草稿', script: 'verify-trader-restocks.js', kind: 'spawn', group: 'ui', port: 19429, timeoutMs: 90000 },
   { id: 'app-dialog', title: '应用内确认、提示与取消', script: 'verify-app-dialog.js', kind: 'spawn', group: 'ui', port: 9548, timeoutMs: 90000 },
   { id: 'settings-discovery', title: '设置搜索、键盘导航和即时保存', script: 'verify-settings-discovery.js', kind: 'spawn', group: 'ui', port: 9491, timeoutMs: 90000 },
   { id: 'field-pipeline', title: '组队预告与战局成交日志', script: 'verify-field-pipeline.js', kind: 'spawn', group: 'ui', port: 9493, timeoutMs: 120000 },
@@ -87,6 +93,7 @@ const SUITES = [
   },
   { id: 'raid-resume', title: '本局参与、携带清单与同局重启恢复', script: 'verify-raid-resume.js', kind: 'spawn', group: 'ui', port: 9477, timeoutMs: 120000 },
   { id: 'carry-route', title: '清单跳过、局里搜与雷达顺路、多局暂停恢复', script: 'verify-carry-route.js', kind: 'spawn', group: 'ui', port: 9478, timeoutMs: 120000 },
+  { id: 'carry-preflight', title: '进图核对队友持钥与代带限额', script: 'verify-carry-preflight.js', kind: 'spawn', group: 'dev', port: 19430, timeoutMs: 90000 },
   { id: 'carry-recognition', title: '清单布局与截图识别默认页签', script: 'verify-carry-recognition.js', kind: 'spawn', group: 'ui', port: 9482, timeoutMs: 90000 },
   { id: 'atlas', title: '地图测距、地名与底图切换', script: 'verify-atlas.js', kind: 'spawn', group: 'ui', port: 9488, timeoutMs: 60000 },
   { id: 'map-experience', title: '地图整图加载、组队与行情图表', script: 'verify-map-experience.js', kind: 'spawn', group: 'ui', port: 9494, timeoutMs: 90000 },
@@ -94,6 +101,7 @@ const SUITES = [
   { id: 'door-anchors', title: '钥匙锁、入口路线与刷点图例', script: 'verify-door-anchors.js', kind: 'spawn', group: 'ui', port: 9517, timeoutMs: 90000 },
   { id: 'settings-preview', title: '设置实时预览与仓库可卖分组', script: 'verify-settings-preview.js', kind: 'spawn', group: 'ui', port: 9489, timeoutMs: 90000 },
   { id: 'stash-layout', title: '仓库定位、卖出建议、跨图跳转和筛选恢复', script: 'verify-stash-layout.js', kind: 'spawn', group: 'ui', port: 9484, timeoutMs: 90000 },
+  { id: 'handover', title: '局外商人上交估价、截图核对和原件保护', script: 'verify-handover.js', kind: 'spawn', group: 'ui', port: 9528, timeoutMs: 90000 },
   { id: 'room-setup', title: '创建本机房间和邀请加入', script: 'verify-room-setup.js', kind: 'spawn', group: 'dev', port: 9462, timeoutMs: 120000 },
   { id: 'guide-navigation', title: '多点攻略导航、档案与撤离引导', script: 'verify-guide-navigation.js', kind: 'spawn', group: 'ui', port: 9476, timeoutMs: 120000 },
   { id: 'prestige-resources', title: '角色与档案及剧情顶栏', script: 'verify-prestige-resources.js', kind: 'spawn', group: 'ui', port: 9439, timeoutMs: 90000 },

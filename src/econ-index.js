@@ -57,8 +57,9 @@ function buildEconIndex(dump, storyItems) {
 
   // 剧情专用道具没有交易记录，仍然应当能按全名查到。已有物品保留原价格和钥匙身份。
   for (const [id, stub] of storyItems || []) {
-    if (byId.has(id)) byId.set(id, { ...byId.get(id), storyUses: stub.storyUses });
-    else {
+    if (byId.has(id)) {
+      if (stub.storyUses?.length) byId.set(id, { ...byId.get(id), storyUses: stub.storyUses });
+    } else {
       byId.set(id, stub);
       all.push(stub);
     }
@@ -95,4 +96,36 @@ function isKeyItem(it, keyIds) {
   return Array.isArray(it.types) && it.types.indexOf('keys') >= 0;
 }
 
-module.exports = { buildEconIndex, isKeyItem };
+// 已核对的槽位类型与手册分组。只补上游没有给手册归属的条目，不能覆盖已按地图细分的钥匙。
+const handbookForSlot = {
+  '543be6564bdc2df4348b4568': '5b5f7a2386f774093f2ed3c4', // 投掷武器 → 投掷物
+  '5448bc234bdc2d3c308b4569': '5b5f754a86f774094242f19b', // 弹匣 → 弹匣
+  '5448e5724bdc2ddf718b4568': '5b47574386f77428ca22b331', // 观测装置 → 眼部装备
+  '5c99f98d86f7745c314214b3': '5c518ec986f7743b68682ce2', // Mechanical Key → 机械钥匙
+  '677ae5df4be46b83620bf055': '5b47574386f77428ca22b346', // Rocket → 弹药
+  '6ae864717886424b15086333': '5b5f6f8786f77447ed563642', // Chest Rig → 战术胸挂
+  '6ae867bf063e50592c055ee0': '5b47574386f77428ca22b32f', // Mask → 面部装备
+  '6ae8750562ae418575032d4e': '6ae9ccf8741d6092a70efdda', // Helmet Armor → 头盔部件
+  '6ae8750b27de0a0d09032d50': '6ae9d6565931707d140fea25', // Event Container → 密封容器
+  '6ae87512fecaa8d499032d51': '6ae9d6565931707d140fea25', // Promo Container → 密封容器
+  '6ae87538ff1cba06de032d52': '6ae9d6565931707d140fea25', // Reward Container → 密封容器
+};
+
+function fillHandbookCategories(items, categories, inspect = false) {
+  const nodes = new Map();
+  for (const c of categories || []) if (c.handbook) nodes.set(c.id, c);
+  for (const item of items) {
+    const fallback = handbookForSlot[item.cat];
+    if (!item.cats?.length && nodes.has(fallback)) item.cats = [fallback];
+    if (!inspect) continue;
+    // 上游有些口径只给 ID。检视时取最近一层可读的分类，不把内部 ID 展示给用户。
+    for (const id of [...(item.cats || []), item.cat, fallback]) {
+      const name = nodes.get(id)?.name?.replace(/\[!\]/g, '').trim();
+      if (name && /[\p{Script=Han}]/u.test(name)) { item.categoryName = name; break; }
+    }
+    if (!item.categoryName && item.types?.includes('ammoBox')) item.categoryName = '弹药包';
+    if (!item.categoryName && item.types?.includes('ammo')) item.categoryName = /信号弹/.test(item.name) ? '信号弹' : '弹药';
+  }
+}
+
+module.exports = { buildEconIndex, isKeyItem, fillHandbookCategories };

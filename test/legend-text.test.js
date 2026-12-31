@@ -71,6 +71,7 @@ test('legendGroupIdOf：每个图例大类都能被它自己的标记分组命�
     assert.equal(legendGroupIdOf('season:pmc'), null);
     const cases = {
       'quest:mine': 'g-quest', 'quest:zone': 'g-quest', 'quest:spot': 'g-quest', 'quest:peer:p1': 'g-quest',
+      'quest:story:zone:peer:p1': 'g-quest', 'quest:operation:spot:peer:p2': 'g-quest',
       player: 'g-player', trail: 'g-player',
       anno: 'g-anno',
       'peer:pos:p1': 'g-room-pos', 'peer:trail:p1': 'g-room-trail', 'peer:anno:p1': 'g-room-anno',

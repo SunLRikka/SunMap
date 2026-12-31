@@ -373,6 +373,10 @@ body.bigmap #route-summary { margin-top: 68px; }
   flex: 1 1 0; min-width: 0; font-size: 13px; font-weight: 600;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+#route-status[data-text*="请队友"] { white-space: normal; overflow-wrap: anywhere; }
+#route-details { flex: 1 0 100%; min-width: 0; line-height: 1.4; overflow-wrap: anywhere; }
+#route-location { color: #f5d488; font-size: 14px; }
+#route-name { color: #b8cadb; font-size: 13px; }
 #route-summary { font-size: 12px; }
 #route-summary :is(button, select) { font-size: inherit; padding: 3px 7px; }
 #route-summary :is(button, select, label) { max-width: 100%; white-space: nowrap; }
@@ -386,6 +390,7 @@ body.bigmap #route-summary { margin-top: 68px; }
 #route-metrics { margin-right: auto; }
 .route-options { border-top: 1px solid var(--line); padding-top: 6px; }
 .route-options label { display: flex; align-items: center; gap: 4px; }
+#route-summary.loot-only :is(#route-end, #route-faction, #route-members, #route-available, #route-markers) { display: none; }
 #route-members { max-width: 11em; overflow: hidden; text-overflow: ellipsis; }
 #route-progress { gap: 5px; flex: 1 1 auto; }
 #route-complete, #route-inactive { color: var(--accent); border-color: currentColor; order: -1; }
@@ -396,7 +401,7 @@ body.bigmap #route-summary { margin-top: 68px; }
 #route-summary.following #route-status { color: #9ce7ce; }
 #route-summary[hidden] { display: none; }
 #route-summary.folded { width: auto; max-width: min(420px, 90%); }
-#route-summary.folded > :not(#route-fold, #route-status) { display: none; }
+#route-summary.folded > :not(#route-fold, #route-status, #route-details) { display: none; }
 #route-summary.folded #route-status { flex-basis: auto; }
 .nearby-spawn-card {
   --guide-left: calc(100% - var(--guide-w) - var(--route-legend-gutter, 0px) - 12px);
@@ -428,7 +433,7 @@ body.bigmap #route-summary { margin-top: 68px; }
 .route-summary :is(#route-end, #route-faction) {
   border: 1px solid #3e6474; border-radius: 7px; padding: 5px 7px; background: #132734; color: #cfedf3; cursor: pointer;
 }
-.route-summary select:focus-visible, .key-menu :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.route-summary select:focus-visible, :is(.key-menu, .lock-menu) :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 #btn-route[aria-pressed="true"], #quest-focus-route {
   color: var(--accent); background: #0e2a30; border-color: var(--accent);
 }
@@ -538,11 +543,23 @@ body.bigmap #route-summary { margin-top: 68px; }
 .legend-section.all-off .legend-group { border-left-color: var(--line); color: var(--muted); }
 .legend-section.all-off .legend-group-name { color: var(--muted); }
 .legend-items { padding-left: 6px; }
+.legend-quest-player, .legend-quest-kind { margin-block: 2px; }
+.legend-quest-player > summary, .legend-quest-kind > summary {
+  padding: 4px; color: var(--text); font-size: 12px; cursor: pointer; overflow-wrap: anywhere;
+}
+.legend-quest-player > summary { color: var(--accent); font-weight: 600; }
+.legend-quest-player > .legend-quest-kind, .legend-quest-kind .legend-item {
+  margin-left: 5px; padding-left: 5px; border-left: 1px solid var(--line);
+}
+.legend-quest-player > summary:hover, .legend-quest-kind > summary:hover { background: rgba(255,255,255,.06); }
+.legend-items summary .legend-count { float: right; margin-left: 4px; font-variant-numeric: tabular-nums; }
 .legend-item {
   display: flex; align-items: center; gap: 4px;
   padding: 3px 4px; border-radius: 5px; cursor: pointer; font-size: 12px;
 }
 .legend-item:hover { background: rgba(255,255,255,0.05); }
+.legend-item.loot-highlight { background: #f4c55a26; box-shadow: inset 3px 0 #e4b65b; color: #f2d38f; }
+.legend-loot-clear { width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; margin-top: 4px; }
 .legend-item .legend-name { white-space: normal; overflow-wrap: anywhere; }
 @media (hover: hover) {
   .legend-item:not(:hover, :focus-within) > :is(.legend-pin, .legend-goto, .legend-zoom) { display: none; }
@@ -884,6 +901,14 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .qs-status ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 5px; }
 /* 识别出来的任务名是这一屏的主体内容，字号要比说明文字明显大一档（11.5px 太小，看不清） */
 .qs-status li { font-size: 14px; line-height: 1.55; color: var(--text); }
+.qs-status .qs-quest-match { display:flex; align-items:center; gap:8px; padding:3px 0; }
+.qs-quest-match label { display:flex; align-items:center; gap:6px; flex:1; min-width:0; overflow-wrap:anywhere; cursor:pointer; }
+.qs-quest-match input { accent-color:var(--accent); flex:none; }
+.qs-quest-match small { color:var(--muted); margin-left:8px; }
+.qs-quest-match:has(input:not(:checked)) label { color:var(--muted); }
+.qs-task-source { display:flex; align-items:center; justify-content:start; gap:6px; min-width:112px; color:var(--accent); font-size:12px; padding:3px 6px; background:transparent; border:1px solid var(--line); border-radius:5px; cursor:zoom-in; }
+.qs-task-source:hover { border-color:var(--accent); }
+.qs-task-source img { width:44px; height:30px; object-fit:contain; background:#10191e; }
 .qs-status li .qs-hit { color: var(--green); margin-right: 4px; }
 .qs-status li .qs-amb { color: #fbbf24; margin-right: 4px; }
 /* 候选名是辅助信息，比任务名小一档，避免和正文抢注意力 */
@@ -1636,6 +1661,27 @@ body.bigmap #map-root > #quest-carry { margin-top: var(--bigmap-head-bottom, 70p
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; pointer-events:none;
 }
 #qcarry-body .carry-tier.available { background:#244039; color:#a8d8c0; }
+/* 同组只占一个待带名额。窄栏上下排，浮窗有足够空间再并排展示。 */
+#qcarry-body .qcarry-chips:has(> [data-options]) { container-name: carry-list; container-type: inline-size; }
+#qcarry-body .carry-choice[data-options] { grid-column:1 / -1; }
+#qcarry-body .carry-choice[data-options] > .carry-meta { justify-content:flex-start; padding:3px 6px; background:#0c1b2359; }
+#qcarry-body .carry-options { display:flex; align-items:stretch; gap:3px; min-width:0; }
+#qcarry-body .carry-options .qcarry-chip { flex:1 1 0; min-width:0; }
+#qcarry-body .carry-options .qcarry-chip:is(:hover,:focus-visible) { background:#ddc58722; }
+#qcarry-body .carry-options .carry-caption { display:block; color:var(--text); font-size:12px; }
+#qcarry-body .carry-or { align-self:center; color:#e7c996; font-weight:600; }
+#qcarry-body .carry-selected { color:#91ffd6; font-size:12px; }
+#quest-carry #qcarry-body .carry-choice[data-options] :is(.carry-tier,.carry-stash) {
+  position:static; margin:0 3px 3px; max-width:calc(100% - 6px); justify-self:start;
+}
+#map-root > #quest-carry .carry-options .qcarry-chip { grid-template-rows:1fr auto auto; }
+@container carry-list (min-width: 354px) {
+  #map-root > #quest-carry .carry-choice[data-options="2"] { grid-column:span 2; }
+}
+@container carry-list (max-width: 353px) {
+  #qcarry-body .carry-choice[data-options] .carry-options { flex-direction:column; }
+  #qcarry-body .carry-options .qcarry-chip { flex-basis:auto; }
+}
 .carry-team { margin-inline-start:8px; max-width:calc(100% - 8px); gap:4px; }
 #qcarry-body .qcarry-label:has(> .carry-members:not(.carry-team)) { display:flex; align-items:center; gap:5px; }
 #qcarry-body .qcarry-label:has(> .carry-members:not(.carry-team))::after { content:'▸'; }
@@ -1673,6 +1719,7 @@ body.bigmap #map-root > #quest-carry { margin-top: var(--bigmap-head-bottom, 70p
 .carry-gestures svg { flex:none; color:#ffda88; }
 .carry-pop.interactive > :first-child { display:flex; flex-wrap:wrap; align-items:center; gap:5px 10px; font-size:15px; font-weight:700; }
 .carry-pop.interactive > :first-child > span { font-size:12px; font-weight:500; gap:6px 10px; }
+.carry-pop .carry-discard { display:block; flex-basis:100%; font-size:12px; color:#ffd885; }
 .carry-lock { color:#8ad8e9; }
 .carry-actions { display:none; }
 .interactive .carry-actions { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; margin-top:7px; }
@@ -1710,7 +1757,11 @@ body.bigmap #map-root > #quest-carry { margin-top: var(--bigmap-head-bottom, 70p
 .mascot-heading { display: flex; align-items: baseline; justify-content: space-between; }
 #mascot-avatar { border: 0; background: none; padding: 0; line-height: 0; }
 #mascot-avatar:active { transform: translateY(3px); }
-#mascot-boss[aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
+#mascot-costumes:not([hidden]) {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10em), 1fr));
+  gap: 8px; padding: 4px 0 8px;
+}
+#mascot-costumes [aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
 .about-group { margin: 10px 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; }
 .about-group summary { cursor: pointer; font-weight: 600; }
 .about-group .about-desc { margin: 10px 0; }
@@ -1720,12 +1771,13 @@ body.bigmap #map-root > #quest-carry { margin-top: var(--bigmap-head-bottom, 70p
 .mascot-options input { margin-right: 7px; vertical-align: middle; }
 .mascot-options small { color: var(--muted); line-height: 1.6; }
 #mascot-health-options > label { display: inline-block; margin: 8px 0 4px; }
+#mascot-health-options > small { display: block; }
 #mascotHealthCooldownMinutes { width: 5em; margin-left: 6px; }
 #mascot-health-statuses {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 6px;
   max-height: 210px; overflow-y: auto; margin-top: 6px; border: 1px solid var(--border);
 }
-#mascot-options-card[hidden], #mascot-health-options[hidden], #mascot-boss[hidden] { display: none; }
+#mascot-options-card[hidden], #mascot-health-options[hidden], #mascot-costumes[hidden] { display: none; }
 /* 只用列表下方剩余空间。容器尺寸由 flex 决定，插图绝不挤出滚动条。 */
 .legend-head, .legend-body { flex: none; }
 .mascot-space {
@@ -2676,18 +2728,21 @@ svg.clean-flight > :not(.marker-layer,.quest-mark-layer) { display:none; }
   aspect-ratio: 16/10; background: var(--bg); border: 1px solid var(--line); border-radius: 7px;
 }
 .wiki-details-image:hover { outline: 1px solid var(--accent); }
-.key-menu { margin: 2px 0 7px 17px; padding: 5px 7px; font-size: 12px; min-width: 0; border-left: 2px solid #365a66; }
-.key-menu[open] { border-radius: 0 8px 8px 0; background: #0b131e; border-color: var(--accent); }
-.key-menu summary { cursor: pointer; color: #8eddec; line-height: 1.7; }
-.key-menu input[type=search] { margin-top: 6px; width: 100%; min-width: 0; padding: 6px 8px; border-radius: 6px;
+:is(.key-menu, .lock-menu) { margin: 2px 0 7px 17px; padding: 5px 7px; font-size: 12px; min-width: 0; border-left: 2px solid #365a66; }
+:is(.key-menu, .lock-menu)[open] { border-radius: 0 8px 8px 0; background: #0b131e; border-color: var(--accent); }
+:is(.key-menu, .lock-menu) summary { cursor: pointer; color: #8eddec; line-height: 1.7; }
+:is(.key-menu, .lock-menu) input[type=search] { margin-top: 6px; width: 100%; min-width: 0; padding: 6px 8px; border-radius: 6px;
   color: var(--text); border: 1px solid var(--line); background: var(--panel2); }
-.key-menu button { border: none; background: none; color: var(--accent); padding: 6px 0; cursor: pointer; font-size: 11px; }
-.key-menu > div { max-height: min(32vh, 280px); overflow: auto; overscroll-behavior: contain; }
-.key-menu label:not([hidden]) { padding: 5px; display: flex; align-items: flex-start; gap: 6px; border-radius: 5px;
+:is(.key-menu, .lock-menu) button { border: none; background: none; color: var(--accent); padding: 6px 0; cursor: pointer; font-size: 11px; }
+:is(.key-menu, .lock-menu) > div { max-height: min(32vh, 280px); overflow: auto; overscroll-behavior: contain; }
+:is(.key-menu, .lock-menu) label:not([hidden]) { padding: 5px; display: flex; align-items: flex-start; gap: 6px; border-radius: 5px;
   line-height: 1.5; cursor: pointer; white-space: normal; overflow-wrap: anywhere; }
-.key-menu label:hover, .key-menu label:has(:checked) { background: #1b3242; color: #c1f2fa; }
-.key-menu label input { margin-top: 3px; accent-color: var(--accent); }
-.key-menu .legend-goto, .legend-doll-category .legend-goto { margin-left: auto; min-width: 22px; padding: 3px; color: var(--accent); }
+:is(.key-menu, .lock-menu) label:hover, :is(.key-menu, .lock-menu) label:has(:checked) { background: #1b3242; color: #c1f2fa; }
+:is(.key-menu, .lock-menu) label input { margin-top: 3px; accent-color: var(--accent); }
+:is(.key-menu, .lock-menu) .legend-goto, .legend-doll-category .legend-goto { margin-left: auto; min-width: 22px; padding: 3px; color: var(--accent); }
+.lock-option:not([hidden]) { display: flex; gap: 2px; align-items: center; }
+.lock-option > label:first-child { flex: 1; min-width: 0; }
+.lock-option .legend-text-toggle { gap: 2px; padding-inline: 2px; }
 
 /* 单个任务的本图目标、完整目标和跨图导航。 */
 .quest-objectives { margin: 7px 0; }
@@ -3076,3 +3131,13 @@ body.quest-open .info-card:has(.boss-wiki-details) { width: min(440px, 100% - va
 #quest-operations .op-form :is(input,select,textarea,button):focus-visible { outline:1px solid var(--accent); }
 .story-gallery { display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr)); }
 .story-gallery img { display:block; width:100%; max-height:230px; object-fit:contain; cursor:zoom-in; background:var(--bg); }
+
+/* 聚焦后仍是原数字输入框，金额分组只用于阅读，不参与配置保存。 */
+.backpack-threshold { flex-wrap:wrap; }
+.threshold-price { position:relative; display:inline-grid; align-items:center; }
+.threshold-price #set-backpack-threshold,
+.threshold-price strong { grid-area:1/1; box-sizing:border-box; font-size:1.42rem; font-weight:700; font-variant-numeric:tabular-nums; color:var(--accent); }
+.threshold-price #set-backpack-threshold { width:10.5rem; max-width:100%; height:2.5rem; padding:0 .55rem; }
+.threshold-price strong { padding:0 .55rem; pointer-events:none; }
+.threshold-price #set-backpack-threshold:not(:focus) { color:transparent; cursor:text; }
+.threshold-price input:focus + strong { visibility:hidden; }

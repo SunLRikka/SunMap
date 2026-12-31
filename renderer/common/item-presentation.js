@@ -1,5 +1,6 @@
 import * as data from './progress-data.js';
 import { appendWikiButtons } from './wiki-links.js';
+import { itemArt } from './item-art.js';
 
 const { languages } = globalThis.SunMapProgress || data.default;
 const languageKey = 'sunmap.item-language';
@@ -15,35 +16,64 @@ function node(tag, text) {
   return el;
 }
 
+export function inspectionData(item, localized) {
+  const isTask = item.storyOnly || item.taskOnly;
+  const zh = value => typeof value === 'string' && /[\p{Script=Han}]/u.test(value) && value.trim();
+  const description = zh(localized) || zh(item.description) || '暂未收录中文说明。';
+  const category = zh(item.categoryName) || (isTask ? '任务物品' : '物品');
+  const weight = Number.isFinite(item.weight) ? item.weight.toLocaleString('zh-CN', { maximumFractionDigits:4 }) + ' 千克' : '';
+  const size = item.w > 0 && item.h > 0 ? item.w + ' × ' + item.h + ' 格' : '';
+  const flea = isTask ? '任务专用' : item.blocked ? '禁止交易' : item.minFlea == null ? '购买等级未收录' :
+    (item.minFlea || 15) + ' 级可购买';
+  const imagePath = file => /^[\w-]+\.webp$/.test(file) ? 'app://data/item-icons/'+file : '';
+  const { sources } = itemArt(item.id, item, imagePath(item.grid), imagePath(item.icon));
+  return { category, description, size, weight, flea, sources };
+}
+
 async function inspect(id) {
   if (!/^[a-f0-9]{24}$/i.test(id)) return;
+  if (document.querySelector('.game-inspect[open]')) return;
   const dialog = node('dialog');
   dialog.className = 'game-inspect';
   dialog.setAttribute('aria-label','原版物品详情');
   dialog.onclose = () => dialog.remove();
-  const header = node('div'), close = node('button','关闭'), title = node('strong','正在读取…');
+  const header = node('div'), close = node('button','×'), title = node('strong','正在读取…');
+  header.className = 'inspect-title';
+  close.type = 'button';
+  close.title = '关闭（Esc）';
+  close.setAttribute('aria-label','关闭');
   close.onclick = () => dialog.close();
   header.append(title,close);
-  dialog.append(header);
+  const body = node('div');
+  body.className = 'inspect-body';
+  dialog.append(header,body);
   document.body.append(dialog);
   dialog.showModal();
   const [item,detail] = await Promise.all([window.api.inspectItem(id).catch(() => null),
     descriptions ||= read('description').catch(() => ({}))]);
   if (!dialog.open) return;
   if (!item) { title.textContent = '暂无物品资料'; return; }
-  const image = node('img');
-  const imagePath = file => /^[\w-]+\.webp$/.test(file) ? 'app://data/item-icons/'+file : '';
+  const { category, description, size, weight, flea, sources } = inspectionData(item, detail[id]);
+  const stage = node('div'), image = node('img');
+  stage.className = 'inspect-stage';
+  stage.append(image);
+  image.draggable = false;
   image.alt = item.name;
-  image.onerror = () => { image.onerror = null; image.src = imagePath(item.icon) || 'app://renderer/common/item-placeholder.svg'; };
-  image.src = imagePath(item.grid) || imagePath(item.icon) || 'app://renderer/common/item-placeholder.svg';
-  const info = node('div'), footer = node('footer');
+  const next = () => {
+    if (!sources.length) image.onerror = null;
+    image.src = sources.shift() || 'app://renderer/common/item-placeholder.svg';
+  };
+  image.onerror = next;
+  next();
+  const info = node('dl'), footer = node('footer');
   title.textContent = item.name;
-  info.append(node('span',item.short),node('span',item.w+' × '+item.h+' 格'));
-  if (Number.isFinite(item.weight)) info.append(node('span',item.weight+' kg'));
-  info.append(node('span',item.blocked ? '跳蚤市场禁止交易' : item.minFlea == null ? '跳蚤等级未知' :
-    '跳蚤市场购买要求 ' + (item.minFlea || 15) + ' 级'));
+  title.title = item.name;
+  for (const [label, value] of [['类别',category],['尺寸',size],['重量',weight],['跳蚤市场',flea]]) {
+    if (value) info.append(node('dt',label),node('dd',value));
+  }
   appendWikiButtons(footer, {type:item.types?.includes('keys')?'key':'item',id,en:item.wiki}, url => window.api.openExternal(url));
-  dialog.append(node('small',item.nameEn),image,info,node('p',detail[id] || '没有收录原版说明。'),footer);
+  body.append(stage,info,node('p',description));
+  dialog.append(footer);
 }
 
 export function applyItemCaption(el, text) {

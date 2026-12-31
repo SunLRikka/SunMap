@@ -1,11 +1,45 @@
 import { optionalObjective } from './quest-filter.js';
 
+// 段落编号和 UI 排序不一定一致。只用同任务同地图的标记，或已校准的唯一照片。
+export function shortLocation(text) {
+  const brief = String(text || '').replace(/<[^>]+>|&nbsp;|&#160;/gi, ' ').trim()
+    .replace(/^(?:物品)?刷(?:新)?点\s*[#＃]?\s*\d+[，,。:：、.\s]*/, '')
+    .replace(/^位于/, '').split(/[。！；;\n]|[，,](?=(?:拾取|获取|找到|拿到|完成|放置|标记|搜索|幸存|撤离|上交|注意|需要|这个点需要|如果|然后|最后|之后|建议|该任务|有几率|有概率))/)[0]
+    .replace(/^([一二三四五六七八九十\d]+楼)，在(.{1,6}?[里内])(?=[一二三四五六七八九十\d])/, '$1$2，')
+    .replace(/\s+/g, ' ').trim();
+  if (!brief || /^(?:刷新点|刷新位置|图中|见图|如图|任务要求|完成任务|上交|拾取后|击杀|幸存撤离|注意|有几率)/.test(brief)) return '';
+  return brief.length > 42 ? brief.slice(0, 41) + '…' : brief;
+}
+
+function attachLocationHints(task, html) {
+  const hints = new Map();
+  const add = (key, text) => hints.set(key, hints.has(key) && hints.get(key) !== text ? '' : text);
+  for (const block of html.split(/(?=<p\b[^>]*>(?:(?!<\/p>)[\s\S])*?data-marker=")/i)) {
+    const [title, ...body] = block.split('</p>');
+    const map = title.match(/data-map="([^"]+)"/)?.[1];
+    const markers = [...title.matchAll(/data-marker="([^"]+)"/g)];
+    if (!map || markers.length !== 1) continue;
+    const hint = body.map(p=>shortLocation(p)).find(Boolean);
+    if (!hint) continue;
+    add(map + ':' + markers[0][1], hint);
+    for (const [,shot] of block.matchAll(/data-shot="([\w-]+)"/g)) add(map + ':shot:' + shot, hint);
+  }
+  for (const o of task.objectives || []) for (const point of [...(o.spots || []), ...(o.zones || [])]) {
+    const marker = point.markerId || point.zoneGuideMarker || point.plantGuideMarker;
+    const photos = (point.imageUrls || [point.imageUrl]).map(url=>String(url).match(/([\w-]+)\.webp/)?.[1]);
+    const hits = new Set(photos.map(id=>hints.get(point.map + ':shot:' + id)).filter(Boolean));
+    const hint = hits.size === 1 ? [...hits][0] : hits.size ? '' : marker && hints.get(point.map + ':' + marker);
+    if (hint) point.locationHint = hint;
+  }
+}
+
 // 已校准的点位可晚于任务表加载。只调整展示顺序，保留坐标对象与对应图片。
 export function orderGuideSpots(tasks, guides) {
   if (!guides) return;
   for (const task of tasks || []) {
     const html = guides[task.id]?.guideHtml;
     if (!html) continue;
+    attachLocationHints(task, html);
     for (const { spots } of task.objectives || []) {
       if (!(spots?.length > 1) || !spots.some(p => p.markerId)) continue;
       const slots = Array(spots.length).fill(null);

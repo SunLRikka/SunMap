@@ -6,11 +6,13 @@ const portraits = require('./operation-portraits.json');
 // 行动任务没有可复用的剧情任务 ID。只把选中行的时限和右侧详情配对，
 // 否则同一商人两条「寻物上交」会被当成同一条。
 // 常见标题可以省一次 OCR，也兼容分组标题已滚出屏幕的截图。目标不按标题套模板。
-const familiarTitles = /^(歼灭|寻物上交|撤离地点|撤离|探索|淘汰|搜寻并移交|消灭|收集|搜集|拾取)$/;
+const familiarTitles = /^(歼灭|寻物上交|寻物并撤离|撤离地点|撤离|探索|淘汰|搜寻并移交|消灭|收集|搜集|拾取)$/;
 const compact = raw => String(raw ?? '').normalize('NFKC').replace(/\s+/g, '');
 
 function remainingSeconds(raw) {
-  const s = compact(raw);
+  // 选中行右侧的蓝色方块图标偶尔单独识别成“品”。只清掉独立图标行，
+  // 不在任意文字中搜时间，否则多行倒计时会误配到相邻任务。
+  const s = compact(String(raw ?? '').split(/\r?\n/).filter(line => !/^[品□口◇◆]$/.test(compact(line))).join(''));
   const m = s.match(/^(?:([0-6])天)?([01]?\d|2[0-3]):([0-5]\d):([0-5]\d)[>〉›»]?$/);
   if (!m) return null;
   return ((Number(m[1] || 0) * 24 + Number(m[2])) * 60 + Number(m[3])) * 60 + Number(m[4]);
@@ -30,7 +32,10 @@ function readObjective(text) {
       .replace(/[\s“”"‘’]*$/u, '').replace(/[“”"]/gu, '').replace(/(\d)\s*\/\s*(\d)/g, '$1/$2');
     // 选中行的图标偶尔被读成一串单字符。只在正文开头清掉这些残片，
     // 后面的「50」「米」「近战」「头部」等短行都可能是独立的限制条件。
-    if (/^(上交|以幸存|消灭|击杀)/.test(line) && result.every(s => s.length === 1)) result.length = 0;
+    if (/^(上交|以幸存|消灭|击杀|在单场战局|携带指定类别)/.test(line) &&
+        result.every(s => [...s].length === 1)) result.length = 0;
+    // 右侧“上交”是按钮。两个无需计数的火药上交目标也要各占一行。
+    if (line === '上交' && result.some(s => /^上交.+/.test(s))) continue;
     // 黑商歼灭的准星会被排到 0/3 后面，单独成为第二条「Q」。保留正文和型号中的字母。
     if (/^[Q〇○]$/.test(line) && progressEnd.test(result.at(-1))) continue;
     if (line && !/^[?？□]+$/.test(line)) result.push(line);
@@ -38,7 +43,7 @@ function readObjective(text) {
   // 同一张图可有多条要求。保留计数行末尾的边界，方便重拍时只比较要求。
   return result.map((line, i) => {
     if (!i) return line;
-    return (progressEnd.test(result[i - 1]) ? '\n' : ' ') + line;
+    return (progressEnd.test(result[i - 1]) || /^(?:上交|移交|提交)(?:在战局|物品)/.test(line) ? '\n' : ' ') + line;
   }).join('').replace(/((?:消灭|击杀)[^:\n]*:\s*)[Q〇○]\s*(?=从(?:高于|低于)\s*\d+\s*米)/g, '$1');
 }
 
@@ -50,8 +55,11 @@ function parseOperation({ title, badge, clock, objective, trader, takenAt, secti
   const seconds = remainingSeconds(clock);
   // 角色页的单件目标没有分数，按 OCR 基线分开的各行仍须独立核对。
   const goal = Array.isArray(objective) ? objective.map(readObjective).filter(Boolean).join('\n') : readObjective(objective);
-  if (!seconds || !/[\p{Script=Han}A-Za-z]{2}/u.test(compact(goal)) || !(takenAt > 0)) return { incomplete: true };
-  const location = status.split(/进行中|已接受/)[0].replace(/[!！:：·]+$/g, '').slice(0, 25);
+  if (!seconds) return { incomplete:true, reason:seconds === 0 ? '倒计时已经归零' : '未读到选中行的完整倒计时' };
+  if (!/[\p{Script=Han}A-Za-z]{2}/u.test(compact(goal))) return { incomplete:true, reason:'未读到任务目标，请展开任务并截全目标文字' };
+  if (!(takenAt > 0)) return { incomplete:true, reason:'缺少截图时间，无法推算到期时间' };
+  const place = status.split(/进行中|已接受/)[0].replace(/[!！:：·]+$/g, '').slice(0, 25);
+  const location = trader === '黑商' ? place.replace(/^Scav/i, '') : place;
   return {
     title: label, trader, location, goal, takenAt,
     kind: seconds >= 86400 ? 'weekly' : 'daily',
@@ -171,9 +179,9 @@ function parseCharacterOperation({ lines, width, height, pixels, takenAt }) {
   }
   if (!parts.some(p => p.y < 115 && p.x > 420 && p.x < 645 && p.text === '行动任务')) return null;
   const heading = parts.find(p => p.x < 240 && p.y > 360 && p.text === '目标');
-  if (!heading) return { incomplete: true };
+  if (!heading) return { incomplete:true, reason:'未找到「目标」，请展开行动任务详情' };
   const footer = parts.find(p => p.x < 240 && p.y > heading.y && rewardHeading.test(p.text));
-  if (!footer) return { incomplete: true };
+  if (!footer) return { incomplete:true, reason:'未找到「奖励」，请把目标和奖励标题截在同一张图中' };
   const rowY = heading.y - 352;
   const field = (left, right, dy) => {
     const matches = parts.filter(p => p.x >= left && p.x < right && Math.abs(p.y - rowY - dy) < 17);
@@ -181,7 +189,10 @@ function parseCharacterOperation({ lines, width, height, pixels, takenAt }) {
   };
   const title = field(340, 840, 0), location = field(945, 1225, 0);
   const badge = field(1230, 1410, -21), clock = field(1230, 1410, 23);
-  if (!title || !badge || !clock) return { incomplete: true };
+  if (!title || !badge || !clock) {
+    const missing = [!title && '任务名', !badge && '接取状态', !clock && '倒计时'].filter(Boolean);
+    return { incomplete:true, reason:'未读到选中行的' + missing.join('、') };
+  }
   const body = parts.filter(p => p.y > heading.y + 14 && p.y < footer.y - 14 && p.x > 240);
   const objective = objectiveLines(body.map(p => p.line)).map(r => r.text);
   return parseOperation({ title, badge: location + badge, clock, objective, takenAt, section: '行动任务',

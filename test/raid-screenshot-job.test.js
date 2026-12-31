@@ -123,6 +123,31 @@ test('新截图在估值忙碌时排队，非背包关闭 HUD 且旧结果不会
   assert.deepEqual(events, [['read', 'bag.png'], ['read', 'outside.png'], ['close']]);
 });
 
+test('自动背包帧只在空闲时参与，丢空仍刷新，未识别、健康页和失败不弹窗也不留样', async () => {
+  const events = [];
+  const job = createRaidScreenshotJob({
+    read: () => Buffer.from('screenshot'), eligible: () => true,
+    analyze: (_bytes, context) => context.result,
+    publish: () => events.push('show'), publishRefresh: ({payload}) => events.push(payload.rows.length),
+    onNonBackpack: () => events.push('close'), onNoItems: () => events.push('notice'),
+    retainFailure: () => events.push('retained'),
+  });
+  const auto = result => job.consume('screens','auto.png',{isAutoScreenshot:true,result});
+  for (const result of [{nonBackpack:true,noItems:true},{failed:true},{payload:{status:'health'}},
+    {payload:{status:'inventory',rows:[]}}]) await auto(result);
+  assert.deepEqual(events,[0]);
+  const bag = {payload:{status:'inventory',rows:[{}]}};
+  for (const firstAuto of [false,true]) {
+    const old = deferred();
+    const first = job.consume('screens','first.png',{isAutoScreenshot:firstAuto,result:old.promise});
+    await tick();
+    const next = job.consume('screens','second.png',{isAutoScreenshot:!firstAuto,result:bag});
+    old.resolve(bag);
+    await Promise.all([first,next]);
+  }
+  assert.deepEqual(events,[0,'show','show']);
+});
+
 test('手动背包截图界面不匹配或格子为空时记录原因并给出短提示', async () => {
   const events = [];
   const job = createRaidScreenshotJob({

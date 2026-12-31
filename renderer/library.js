@@ -2,8 +2,9 @@ import { setupItemPresentation } from './common/item-presentation.js';
 setupItemPresentation();
 import { wikiButtonsHtml } from './common/wiki-links.js';
 import { bindReferenceViewer, wireLightboxImage } from './common/phase6-map-ui.js';
-import { bossCostume } from './common/boss-costume.js';
-import { buildPovodyrReport, withBossSupplement, povodyrReportHtml } from './common/boss-supplement.js';
+import { bossDetailHtml, bossPortrait, libraryBossRows } from './common/boss-library.js';
+import { mascotActive, syncTraderCostume, traderPortraitUrl } from './common/mascot-portraits.js';
+import { buildPovodyrReport } from './common/boss-supplement.js';
 import { loadBossDetails } from './common/boss-wiki-details.js';
 'use strict';
 
@@ -39,13 +40,16 @@ import './common/flea-market.js';
 import { priceAnalysis, chartHtml, comparisonRows } from './common/price-analysis.js';
 import './common/trader-payout.js';
 const { traderOffers } = globalThis.SunMapTraderPayout;
-import { itemCategories, categoryTreeHtml, categorySubset } from './common/item-categories.js';
-import { priceReasonHtml, bindRecipeTrial } from './common/price-reason.js';
+import { itemCategories, categoryTreeHtml, categorySubset, categoryView, restoreCategoryView } from './common/item-categories.js';
+import { priceReasonHtml, bindRecipeTrial, marketRecipeCard } from './common/price-reason.js';
+import { refreshListPage, refreshDetailBody, preserveReport } from './common/library-refresh.js';
 import { renderCarryOffers } from './common/carry-offers.js';
 import { createLedger } from './common/market-insights-ui.js';
 import './common/field-contract.js';
+import './common/ammo-pack-bases.js';
+import { mountLootSources } from './common/loot-sources.js';
 import './common/library-filters.js';
-const { blockedOnFlea, fleaBuyLevel, hasFleaQuote, fleaDisplayPrice, fleaQuote, snapshotOffer, fleaDiscount, fleaProfit, listingOutcome, bestFleaListing } = globalThis.AquaFleaMarket;
+const { blockedOnFlea, fleaBuyLevel, hasFleaQuote, fleaDisplayPrice, fleaQuote, snapshotOffer, fleaDiscount, feeSourcesHtml, FLEA_MAX_DISCOUNT, fleaProfit, listingOutcome, bestFleaListing } = globalThis.AquaFleaMarket;
 import { cashOfferSnapshotFor, cashOffersFor, offerMissingUnlocks, selectCashOffer, traderIdFor, unlockContext } from './common/offer-unlocks.js';
 import { recipeAccess } from './common/recipe-access.js';
 import { christmasCraftHint, christmasTreeStationId, christmasGate, holidayIds } from './common/christmas-crafts.js';
@@ -212,7 +216,7 @@ const TABS = [
   { id: 'player-status', label: '角色状态', dumps: [], ph: '此页无需搜索', group: '角色' },
   { id: 'skills', label: '技能', dumps: ['quests'], ph: '搜索技能、效果或提升方式' },
   { id: 'traits', label: '特质', dumps: ['traits'], ph: '搜索特质' },
-  { id: 'boss', label: 'BOSS', dumps: ['bosses'], ph: '搜索 BOSS', group: '地图资料' },
+  { id: 'boss', label: 'BOSS', dumps: ['bosses', 'economy'], ph: '搜索 BOSS', group: '地图资料' },
   { id: 'btr', label: 'BTR', dumps: ['btr'], ph: '搜索地图' },
   { id: 'source', label: '来源', dumps: ['economy'], ph: '无需搜索' },
 ];
@@ -375,16 +379,20 @@ let hideDistant = false;
 function currentFilters() {
   return filtersForMode(collectionTab() ? state.collection.mode : state.mode);
 }
+function bypassLibraryFilters() {
+  return state.searchAll && !!(state.tab === 'skills' ? state.skillQuery : state.q)?.trim();
+}
 function restoreLibraryFilters() {
   const { filters } = currentFilters();
+  const bypass = state.temporaryFilter || bypassLibraryFilters();
   const field = tabFilter[state.tab];
   if (['ammo','gear','keys'].includes(state.tab)) {
     const key = state.tab + 'Category';
-    if (state.temporaryFilter || !filters[key]) delete state.filters[key];
+    if (bypass || !filters[key]) delete state.filters[key];
     else state.filters[key] = filters[key];
   }
   if (field) {
-    let value = state.temporaryFilter ? '' : filters[field] || '';
+    let value = bypass ? '' : filters[field] || '';
     // 快照变更可能下架口径、设施等选项。隐藏的无效条件不能继续把整张列表筛空。
     if (value && field === 'category' && value !== 'uncategorized' && !state.data.economy.categories?.some(c => c.handbook && c.id === value)) value = '';
     if (value && field === 'caliber' && !state.data.economy.ammo?.some(c => c.caliber === value)) value = '';
@@ -395,12 +403,13 @@ function restoreLibraryFilters() {
     }
     state.filters[field] = value;
   }
-  state.onlyUnlocked = filters.onlyUnlocked ?? false;
-  if (state.temporaryFilter && ['craft','barter'].includes(state.tab)) { state.onlyUnlocked = false; state.recipeAccess = 'all'; return; }
+  state.onlyUnlocked = bypass ? false : filters.onlyUnlocked ?? false;
+  if (bypass && ['craft','barter'].includes(state.tab)) { state.onlyUnlocked = false; state.recipeAccess = 'all'; return; }
   state.recipeAccess = filters.recipeAccess || ((filters.onlyFleaMaterials ?? legacyFleaMaterials) ? 'reachable' : 'all');
-  hideDistant = !state.temporaryFilter && (filters.hideDistant ?? legacyHideDistant);
+  hideDistant = !bypass && (filters.hideDistant ?? legacyHideDistant);
 }
 function changeLibraryFilter(key, value) {
+  state.searchAll = false;
   state.temporaryFilter = false;
   currentFilters().saveFilters({ [key]: value });
   state.pages[state.tab] = 1;
@@ -417,6 +426,15 @@ function collectionLevels() { return state.collection.hideoutLevels?.[state.coll
 const syncAppearance = bindAppearance(document.documentElement, $('#library-theme'), null, patch => api.setConfig(patch));
 function collectionStateChanged(st) {
   if (st?.config) syncAppearance(st.config);
+  if (typeof st?.config?.libraryWideDetail === 'boolean') {
+    state.wideDetail = st.config.libraryWideDetail;
+    paintListChoice();
+  }
+  if (typeof st?.config?.libraryWeekChart === 'boolean' && state.weekChart !== st.config.libraryWeekChart) {
+    state.weekChart = st.config.libraryWeekChart;
+    chartWindow = state.weekChart ? 168 : 24;
+    selectChart($('#detail .market-card'));
+  }
   const reasonsChanged = typeof st?.config?.priceReasons === 'boolean' && state.priceReasons !== st.config.priceReasons;
   if (reasonsChanged) {
     state.priceReasons = st.config.priceReasons;
@@ -437,7 +455,8 @@ function collectionStateChanged(st) {
       globalThis.AquaDisplayNames.setNameScheme(state.nameSchemes);
       namesChanged = true;
     }
-    const active = st.config.mascotBossUnlocked === true && st.config.mascotPaused !== true;
+    const active = mascotActive(st.config);
+    syncTraderCostume(st.config, document, mountedPlayerEditor?.element);
     document.body.classList.toggle('mascot-active', active);
     const enabled = active && st.config.mascotBoss === true;
     if (state.costumes !== enabled) {
@@ -452,7 +471,7 @@ function collectionStateChanged(st) {
     changed = true;
   }
   if (st?.config?.quests) {
-    const key = JSON.stringify(['regular', 'pve', 'pvps'].map(mode => collectionProgress(st.config.quests, mode)));
+    const key = JSON.stringify(['regular', 'pve', 'pvps'].map(mode => [collectionProgress(st.config.quests, mode), st.config.quests.byMode?.[mode]?.checked]));
     if (key !== state.progressKey) {
       state.progressKey = key;
       changed = true;
@@ -471,9 +490,10 @@ function invalidateCollection(playerStatusMode) {
   state.playerContexts.clear();
   if (mountedPlayerEditor && mountedPlayerEditor.mode === playerStatusMode) mountedPlayerEditor = null;
   // 选行直接画详情，不会再取角色等级。缓存作废时把当前报价和后续选行共用的进度一起刷新。
-  if (collectionTab() || (PRICE_TABS.includes(state.tab) && state.data.economy)) renderKeepCollectionScroll();
-  else if (state.tab === 'ledger' && state.priceReasons && (!playerStatusMode || playerStatusMode === state.mode)) {
-    void ledger.refreshReason($('#list-host'), { mode: state.mode, escapeHtml, priceContext: priceReasonContext(state.mode) });
+  if (collectionTab() || ((PRICE_TABS.includes(state.tab) || OFFER_TABS.includes(state.tab)) && state.data.economy)) renderKeepCollectionScroll();
+  else if (state.tab === 'ledger' && (!playerStatusMode || playerStatusMode === state.mode)) {
+    if (playerStatusMode) void ledger.refreshStanding($('#list-host'), state.mode);
+    if (state.priceReasons) void ledger.refreshReason($('#list-host'), { mode: state.mode, escapeHtml, priceContext: priceReasonContext(state.mode) });
   } else if (OFFER_TABS.includes(state.tab) || state.tab === 'skills' || (state.tab === 'player-status' && state.mode === playerStatusMode)) render();
 }
 function renderKeepCollectionScroll() {
@@ -527,8 +547,8 @@ function saveTraitsState() { lsSet(LS_TRAITS, JSON.stringify(state.traits)); }
  * 4. 数据加载与索引
  * =========================================================================== */
 
-async function ensureDump(key) {
-  if (state.data[key]) return state.data[key];
+async function ensureDump(key, refresh = false) {
+  if (state.data[key] && !refresh) return state.data[key];
   if (state.loadErr[key]) return null;
   if (!state.loading[key]) {
     // 刷新期间可能还在读取上一版。旧请求的结果、报错和 finally 都不能覆盖新请求。
@@ -546,8 +566,10 @@ async function ensureDump(key) {
           storyItems = items;
           // 只扩充物品页的候选集，避免无行情的剧情物品混入仪式圈、配方和仓库估价。
           for (const item of storyItems.values()) {
-            item.search = '剧情所需 ' + item.storyUses.map(use => use.name + ' ' + use.title).join(' ');
+            item.search = (item.taskOnly ? '任务物品 ' : '') + (item.storyUses.length ? '剧情所需 ' : '') +
+              item.storyUses.map(use => use.name + ' ' + use.title).join(' ');
           }
+          globalThis.SunMapAmmoPacks.applyAmmoPackBases(dump.items);
           econIndex = indexEconomy(dump);
           storyExtras = [...storyItems.values()].filter(it => !econIndex.has(it.id));
         }
@@ -559,6 +581,7 @@ async function ensureDump(key) {
         if (state.loading[key] !== request) return;
         // 只记警告 + 占位，不抛：某个数据缺失不应该让整个资料库不可用
         console.warn('[资料库] 数据缺失 ' + meta.file, e);
+        if (refresh && state.data[key]) return;
         state.loadErr[key] = e;
         state.data[key] = null;
       } finally {
@@ -585,24 +608,28 @@ function indexEconomy(dump) {
   }
   return byId;
 }
-/**
- * 主进程后台刷完跳蚤价格（每 10 分钟一轮）后调用：作废 economy/market 的已解析数据，
- * 让 render() 重新 fetch 新文件再重画。
- *
- * 为什么不是整页 reload：reload 会把页签、搜索词、排序、分页、勾选状态全丢掉，
- * 用户正看着「钥匙」页突然跳回「物品」首页会很恼人。这里只换数据，界面原地更新。
- * 列表会按选中项重画详情。旧的解读请求不能写进刷新后的行情卡。
- */
+// 后台刷新期间继续用上一轮已解析数据。切换页签、滚动或输入不会把列表换成加载占位。
+let reloadSequence = 0;
 function invalidatePriceDumps() {
-  listPages.clear();
+  const seq = ++reloadSequence;
+  const market = state.data.market || state.loading.market;
   state.loading.economy = state.loading.market = null;
-  state.data.economy = null;
-  state.data.market = null;
   state.loadErr.economy = null;
   state.loadErr.market = null;
-  econIndex = null;
   noFleaCache = null;
-  return render();
+  if (!econIndex) {
+    listPages.clear();
+    state.data.economy = state.data.market = null;
+    return render();
+  }
+  return Promise.all([ensureDump('economy', true), market && ensureDump('market', true)]).then(() => {
+    if (seq !== reloadSequence) return;
+    noFleaCache = null;
+    for (const id of listPages.keys()) if (id !== state.tab) listPages.delete(id);
+    paintDataTime();
+    if (PRICE_TABS.includes(state.tab) || OFFER_TABS.includes(state.tab)) return render(true);
+    if (state.tab === 'source' || state.tab === 'ledger') return render();
+  });
 }
 
 function itemById(id) {
@@ -654,22 +681,48 @@ function traderName(value) {
  * =========================================================================== */
 
 let referenceViewer;
+function paintListChoice() {
+  const panel = $('#detail'), btn = panel.querySelector('[data-act="toggle-list"]');
+  if (!btn) return;
+  const wide = state.wideDetail !== false;
+  panel.classList.toggle('wide-item', wide);
+  btn.setAttribute('aria-expanded', String(!wide));
+  btn.textContent = wide ? '展开列表' : '收起列表';
+}
+let detailMarkup;
 function showDetail(html) {
   const d = $('#detail');
+  const key = [state.tab, state.mode, state.sel[state.tab]].join(':');
+  const body = d.querySelector('.detail-body');
+  if (refreshingPrices && body && detailMarkup?.key === key) {
+    const changed = detailMarkup.html !== html;
+    if (changed) {
+      const fee = body.querySelector('.market-fee');
+      refreshDetailBody(body, html);
+      const next = body.querySelector('.market-fee');
+      if (next && next === fee) next.dispatchEvent(new Event('input'));
+      else wireFeeCalculator(next);
+      detailMarkup.html = html;
+    }
+    updatePriceReason(true, changed);
+    return;
+  }
+  detailMarkup = {key, html};
   const previous = d.querySelector('.market-fee');
   const previousItem = d.querySelector('[data-price-item]')?.dataset;
-  const itemPage = ['items','ammo','gear','keys'].includes(state.tab);
-  if (!itemPage || d.classList.contains('hidden')) d.classList.toggle('wide-item', itemPage);
+  const wide = state.wideDetail !== false;
+  d.classList.toggle('wide-item', wide);
   d.classList.remove('hidden');
-  const wide = d.classList.contains('wide-item');
   d.innerHTML = '<div class="detail-head"><span>详情</span>' +
-    (itemPage ? '<button type="button" data-act="toggle-list" aria-controls="list-pane" aria-expanded="'+!wide+'">' +
-      (wide ? '展开列表' : '收起列表') + '</button>' : '') +
+    '<button type="button" data-act="fold-detail">全部折叠</button>' +
+    '<button type="button" data-act="detail-top">回到顶部</button>' +
+    '<button type="button" data-act="toggle-list" aria-controls="list-pane" aria-expanded="'+!wide+'">' +
+    (wide ? '展开列表' : '收起列表') + '</button>' +
     '<button type="button" class="detail-close" data-act="close-detail" title="收起详情（Esc）">×</button></div>' +
     '<div class="detail-body">' + html + '</div>';
   // 真正的滚动容器是刚重建的 .detail-body。给外壳写 scrollTop 会强制整张表同步排版。
   wireImages(d);
-  for (const img of d.querySelectorAll('.detail-title img.thumb.big')) {
+  for (const img of d.querySelectorAll('.detail-title img.thumb.big, .detail-title img.boss-hero')) {
     wireLightboxImage(img, (...args) => referenceViewer.open(...args),
       img.closest('.detail-title').querySelector('.detail-name')?.textContent || '物品大图');
   }
@@ -687,6 +740,7 @@ function showDetail(html) {
   wireFeeCalculator(box);
 }
 let priceReasonSeq = 0;
+const priceReports = new WeakMap();
 function priceReasonContext(mode) {
   return {
     item: id => itemById(id)?.name,
@@ -699,12 +753,12 @@ function priceReasonContext(mode) {
         const station = hideoutModules().find(m=>m.id === id);
         return station && facilityIconUrl(station);
       }
-      const slug = traderSlugsById.get(id);
-      return slug && 'app://data/trader-portraits/'+slug+'.webp';
+      return traderPortraitUrl(state.data.economy?.traders?.[id]?.slug || traderSlugsById.get(id));
     },
     recipe: entry => {
       const list = state.data.market?.[entry.kind === 'craft' ? 'crafts' : 'barters'];
-      const recipe = list?.find(r=>r.id === entry.recipeId && r.mode === mode);
+      const scope = recipeMode(mode,list);
+      const recipe = entry.recipeId && list?.find(r=>r.id === entry.recipeId && r.mode === scope);
       if (!recipe) return null;
       const tree = christmasTreeStationId(state.data.market,mode);
       const hint = tree && recipe.stationId === tree ? christmasCraftHint(recipe,mode,state.playerContexts.get(mode)) : '';
@@ -717,26 +771,47 @@ function priceReasonContext(mode) {
   };
 }
 
-async function updatePriceReason() {
+async function updatePriceReason(preserve = false, redrawChart = false) {
   const seq = ++priceReasonSeq;
   const host = $('#detail [data-price-item]');
   if (!host) return;
-  host.replaceChildren();
+  if (!preserve || !state.priceReasons) {
+    priceReports.delete(host);
+    host.replaceChildren();
+  }
   const { mode, priceItem: itemId } = host.dataset;
   const economy = state.data.economy;
   const target = state.priceReportTarget;
   if (target && (!state.priceReasons || target.id !== itemId || target.mode !== mode)) state.priceReportTarget = null;
-  if (!state.priceReasons || !itemId || !economy || mode !== state.mode) return;
+  if (!itemId || !economy || mode !== state.mode) return;
+  const card = host.closest?.('.market-card');
+  const chart = card?.querySelector('[data-chart]') && itemById(itemId);
+  const current = () => seq === priceReasonSeq && host.isConnected && mode === state.mode && economy === state.data.economy;
   try {
-    const result = await api.priceInsight({ mode, itemId });
+    // 本地历史随行情独立显示。关闭价格说明时保留扫描点，移除模型给出的参考线。
+    const [result] = await Promise.all([
+      state.priceReasons && api.priceInsight({ mode, itemId }),
+      chart && !state.data.marketBaseline && ensureDump('marketBaseline'),
+    ]);
+    if (!current()) return;
+    const previous = priceReports.get(host);
+    const mid = result?.report?.stable?.mid;
+    if (chart && (!preserve || redrawChart || previous?.mid !== mid)) drawEstimate(card, chart, mid);
+    if (!state.priceReasons) return;
     if ((result?.report?.paths?.length || result?.report?.brief?.direct?.length) && !state.data.quests) await ensureDump('quests');
     if ((result?.report?.paths?.length || result?.report?.evidence?.some(e=>e.kind)) && !state.data.market && host.isConnected && seq === priceReasonSeq) {
       await ensureDump('market');
     }
     // 键盘连选、切模式、刷新快照以及关闭后重开说明，都可能先于上一条请求返回。
-    if (seq !== priceReasonSeq || !host.isConnected || mode !== state.mode || economy !== state.data.economy) return;
-    host.innerHTML = priceReasonHtml(result, escapeHtml, true, priceReasonContext(mode));
+    if (!current()) return;
+    const html = priceReasonHtml(result, escapeHtml, true, priceReasonContext(mode));
+    const signature = html + JSON.stringify(result?.report?.routes || []);
+    if (preserve && !target && previous?.signature === signature && previous.mid === mid) return;
+    const restore = preserve && host.firstElementChild ? preserveReport(host, previous?.routes) : null;
+    host.innerHTML = html;
+    priceReports.set(host, {signature, mid, routes:result?.report?.routes});
     if (result?.report?.routes?.length) bindRecipeTrial(host, result.report.routes, escapeHtml);
+    restore?.();
     // 从物品页直接查看报告时可能尚未加载任务索引，展开后才补齐按钮名。
     if (!state.data.quests && result?.report?.evidence?.some(e => e.taskIds?.length)) {
       const panel = host.querySelector('.price-reason');
@@ -759,6 +834,7 @@ async function updatePriceReason() {
       (panel || host).scrollIntoView({ block: 'start', inline: 'nearest' });
     }
   } catch (error) {
+    if (chart && current()) drawEstimate(card, chart);
     console.warn('[资料库] 价格说明不可用', error);
   }
 }
@@ -824,48 +900,49 @@ function feeLossLabel(outcome) {
   return outcome?.net < 0 ? '按最低价成交仍亏 ' + rub(-outcome.net) : '';
 }
 
-function feeCalculatorHtml(base, last) {
+function feeCalculatorHtml(base, last, withAmmo) {
   const level = intelligenceLevel();
   const peak = fleaProfit(base, null, level, hideoutManagementLevel());
   if (!peak) return '';
   const { extra } = playerFleaDiscount(level);
-  const discount = +(extra * 100).toFixed(2);
   const current = listingOutcome(base, last, level, extra);
   const loss = '<span class="fee-loss">' + feeLossLabel(current) + '</span>';
-  return '<div class="fee-ceiling"><div><b>单件理论最高到手</b><strong>' + rub(peak.net) + '</strong></div>' +
-    '<div><span>对应挂价 ' + rub(peak.price) + '</span><span>手续费 ' + rub(peak.fee) + '（减免 ' + peak.discount + '%）</span></div>' +
-    '<small>按中文 Wiki 手续费公式，假设单件按此价成交，未计成本和流拍损失。</small></div>' +
-    '<details class="market-fee" data-base="' + base + '" data-level="' + level + '">' +
-    '<summary>手续费试算' + loss + '</summary><div class="fee-inputs">' +
+  return '<details class="market-fee" data-base="' + base + '">' +
+    '<summary>手续费试算' + loss + '</summary>' + feeSourcesHtml(level, hideoutManagementLevel()) +
+    (withAmmo ? '<div class="detail-note">含弹计费基价 ' + rub(base) + '</div>' : '') +
+    '<div class="fee-inputs">' +
     '<label>单件挂价（₽）<input data-fee-price type="number" min="1" step="1" required placeholder="输入挂价" value="' +
     (current?.price ?? '') + '"></label>' +
-    '<label>额外减免（%）<input data-fee-discount type="number" min="0" max="95" step="any" value="' + discount + '"></label></div>' +
-    '<div class="detail-note">情报中心 ' + level + ' 级' + (level >= 3 ? '，已减免 30%' : '，未减免') +
-    '。藏身处管理加成按已录等级估算，可手动调整，合计最高 95%。</div>' +
-    '<div data-fee-result role="status"></div><button type="button" data-fee-best>填入净到手最高的挂价</button></details>';
+    '<label>试算总减免（%）<input data-fee-discount type="number" min="0" max="' + FLEA_MAX_DISCOUNT + '" step="any" value="' + peak.discount + '"></label></div>' +
+    '<div data-fee-result role="status"></div>' +
+    '<div class="fee-ceiling"><div><b>单件理论最高到手</b><strong>' + rub(peak.net) + '</strong></div>' +
+    '<div><span>对应挂价 ' + rub(peak.price) + '</span><span>手续费 ' + rub(peak.fee) + '（减免 ' + peak.discount + '%）</span></div>' +
+    '<small>假设单件按此价成交，未计成本和流拍损失。</small></div>' +
+    '<button type="button" data-fee-best>填入净到手最高的挂价</button></details>';
 }
 
-// 上方始终按当前角色计算，只有手动改过减免时才另列试算上限。
+// 手动调整只影响试算，保留角色实际减免来源。
 function wireFeeCalculator(box) {
   if (!box) return;
-  const base = Number(box.dataset.base);
-  const level = Number(box.dataset.level);
   const price = box.querySelector('[data-fee-price]');
   const discount = box.querySelector('[data-fee-discount]');
   const loss = box.querySelector('summary .fee-loss');
   const output = box.querySelector('[data-fee-result]');
   const fill = box.querySelector('[data-fee-best]');
   function update(useBest = false) {
-    const extra = discount.valueAsNumber / 100;
-    loss.textContent = feeLossLabel(listingOutcome(base, Number(price.defaultValue), level, extra));
-    const best = bestFleaListing(base, level, extra);
+    const base = Number(box.dataset.base);
+    const reduction = discount.valueAsNumber / 100;
+    loss.textContent = feeLossLabel(listingOutcome(base, Number(price.defaultValue), 0, reduction));
+    const best = bestFleaListing(base, 0, reduction);
+    const ceiling = box.querySelector('.fee-ceiling');
+    if (ceiling) ceiling.hidden = discount.valueAsNumber !== Number(discount.defaultValue);
     fill.disabled = !best;
     if (!best) {
-      output.textContent = '请填写 0 至 95 之间的减免百分比。';
+      output.textContent = '请填写 0 至 ' + FLEA_MAX_DISCOUNT + ' 之间的减免百分比。';
       return;
     }
     if (useBest) price.value = String(best.price);
-    const trial = listingOutcome(base, price.valueAsNumber, level, extra);
+    const trial = listingOutcome(base, price.valueAsNumber, 0, reduction);
     const result = trial ? '<div class="fee-totals"><span>手续费<strong>' + rub(trial.fee) +
       '</strong></span><span' + (trial.net < 0 ? ' class="fee-loss"' : '') + '>成交到手<strong>' + rub(trial.net) +
       '</strong></span></div>' + (trial.net < 0 ? '<div class="fee-loss">手续费高于挂价，成交也会亏损。</div>' : '')
@@ -896,7 +973,7 @@ function sellTableHtml(item) {
   const { level, extra } = playerFleaDiscount(intelligenceLevel());
   // 赛季市场以欧元成交，详情中的卢布估值不能当成玩家的实际挂价。
   const fee = state.mode === 'pvps' || cannotBuyOnFlea(item) || !hasFleaQuote(q) ? null :
-    listingOutcome(q.base, q.last, level, extra)?.fee ?? null;
+    listingOutcome(q.feeBase ?? q.base, q.last, level, extra)?.fee ?? null;
   const sell = sellOffers(q, state.mode);
   const rows = comparisonRows({ ...q, sell }, fee);
   if (!rows.length) return '<div class="detail-note">没有可比较的收购价。</div>';
@@ -926,7 +1003,9 @@ function itemIconHtml(it, cls) {
 }
 
 function storyBadge(id) {
-  return storyItems.has(id) ? ' <span class="tag story-badge">剧情所需</span>' : '';
+  const item = storyItems.get(id);
+  if (item?.storyUses?.length) return ' <span class="tag story-badge">剧情所需</span>';
+  return item?.taskOnly && !econIndex?.has(id) ? ' <span class="tag story-badge">任务物品</span>' : '';
 }
 function storyDetails(id) {
   const uses = storyItems.get(id)?.storyUses;
@@ -942,7 +1021,27 @@ function itemNameHtml(item, name, short) {
     '<span><span class="cell-name">' + escapeHtml(name) + '</span>' + storyBadge(item?.id) +
     (short ? '<span class="cell-sub">' + escapeHtml(short) + '</span>' : '') + '</span></span>';
 }
-let chartWindow = 24;
+let chartWindow = 168;
+function selectChart(card) {
+  if (!card) return;
+  for (const choice of card.querySelectorAll('[data-period]')) choice.setAttribute('aria-pressed', String(+choice.dataset.period === chartWindow));
+  for (const panel of card.querySelectorAll('[data-chart]')) panel.hidden = +panel.dataset.chart !== chartWindow;
+}
+const drawnCharts = new WeakMap();
+function marketChart(item, record, hours, estimate) {
+  const context = { item, mode:state.mode, economy:state.data?.economy, baseline:state.data?.marketBaseline };
+  return chartHtml(priceAnalysis(record, hours, context), rub, estimate);
+}
+function drawEstimate(card, item, estimate) {
+  const record = item.p?.[state.mode];
+  const q = { ...record, sell:sellOffers(record,state.mode) };
+  for (const panel of card.querySelectorAll('[data-chart]')) {
+    const html = marketChart(item, q, Number(panel.dataset.chart), estimate);
+    if (drawnCharts.get(panel) === html) continue;
+    panel.innerHTML = html;
+    drawnCharts.set(panel, html);
+  }
+}
 function fleaBlockHtml(item) {
   const record = item.p?.[state.mode];
   const q = { ...record, ...fleaQuote(record, { withCaution: true }), sell: sellOffers(record, state.mode) };
@@ -954,14 +1053,15 @@ function fleaBlockHtml(item) {
     '</b></span><span>48h 变化<b>' + (blocked ? '—' : changeHtml(q)) + '</b></span></div>' +
     '<div data-price-item="' + escapeHtml(item.id) + '" data-mode="' + escapeHtml(state.mode) + '"></div>';
   if (!blocked) {
-    if (state.mode !== 'pvps' && (q.currency == null || q.currency === 'RUB') && Number.isSafeInteger(q.base) && q.base > 0) {
-      html += feeCalculatorHtml(q.base, last);
+    const feeBase = q.feeBase ?? q.base;
+    if (state.mode !== 'pvps' && (q.currency == null || q.currency === 'RUB') && Number.isSafeInteger(feeBase) && feeBase > 0) {
+      html += feeCalculatorHtml(feeBase, last, feeBase !== q.base);
     }
     html += '<div class="market-windows">' + [24,168].map(h =>
       '<button type="button" data-period="' + h + '" aria-pressed="' + (chartWindow === h) + '">' +
       (h === 24 ? '24h' : '7d') + '</button>').join('') + '</div>';
     for (const h of [24,168]) html += '<div data-chart="' + h + '"' + (chartWindow === h ? '' : ' hidden') + '>' +
-      chartHtml(priceAnalysis({...q, last}, h), rub) + '</div>';
+      marketChart(item, {...q, last}, h) + '</div>';
   }
   html += '<div class="market-facts">' + [
     ['基准价', rub(q.base)], ['在卖（挂单数）', blocked ? '—' : num(q.offers)],
@@ -976,9 +1076,7 @@ $('#detail').addEventListener('click', event => {
   const button = event.target.closest('[data-period]');
   if (!button) return;
   chartWindow = +button.dataset.period;
-  const card = button.closest('.market-card');
-  for (const choice of card.querySelectorAll('[data-period]')) choice.setAttribute('aria-pressed', String(+choice.dataset.period === chartWindow));
-  for (const panel of card.querySelectorAll('[data-chart]')) panel.hidden = +panel.dataset.chart !== chartWindow;
+  selectChart(button.closest('.market-card'));
 });
 
 /* ===========================================================================
@@ -996,8 +1094,7 @@ const ZH_COLLATOR = new Intl.Collator('zh-Hans-CN');
 
 function sortRows(rows, sort, columns) {
   if (!sort || !sort.key) return rows.slice();
-  let col = null;
-  for (const c of columns) if (c.key === sort.key) col = c;
+  const col = columns.flatMap(c => c.sorts || [c]).find(c => c.key === sort.key);
   const value = col && col.value ? col.value : function (r) { return r[sort.key]; };
   const dir = sort.dir === 'asc' ? 1 : -1;
   return rows.slice().sort(function (a, b) {
@@ -1019,17 +1116,21 @@ function tableHtml(cfg, slice) {
   const sort = state.sorts[cfg.tabId] || {};
   let head = '<thead><tr>';
   for (const c of cfg.columns) {
-    const active = sort.key === c.key;
+    const selected = c.sorts?.find(o => o.key === sort.key);
+    const metric = selected || c.sorts?.[0] || c;
+    const active = sort.key === metric.key;
     const arrow = active ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : '';
     const clickable = c.sortable !== false;
     let cls = c.align === 'num' ? 'num' : '';
     if (clickable) cls += (cls ? ' ' : '') + 'sortable';
     if (active) cls += (cls ? ' ' : '') + 'active';
     head += '<th class="' + cls + '"' +
-      (clickable ? ' data-sort="' + escapeHtml(c.key) + '" data-dir="' + escapeHtml(c.sortDir || 'desc') + '"' : '') +
+      (clickable ? ' data-sort="' + escapeHtml(metric.key) + '" data-dir="' + escapeHtml(metric.sortDir || 'desc') + '"' : '') +
+      (active ? ' aria-sort="' + (sort.dir === 'asc' ? 'ascending' : 'descending') + '"' : '') +
       (c.width ? ' style="width:' + escapeHtml(c.width) + '"' : '') +
       (c.title ? ' title="' + escapeHtml(c.title) + '"' : '') + '>' +
-      escapeHtml(c.label) + arrow + '</th>';
+      (c.sorts ? '<div class="column-sort">' + escapeHtml(c.label) + sortPicker([c],sort,c) + '</div>'
+        : escapeHtml(c.label) + arrow) + '</th>';
   }
   head += '</tr></thead>';
 
@@ -1065,18 +1166,25 @@ function selectHtml(id, options, value, allLabel) {
   return html + '</select>';
 }
 
+function setListSort(tabId, key, dir) {
+  const focus = document.activeElement?.closest('.sort-picker') ? document.activeElement.id : '';
+  state.sorts[tabId] = { key, dir };
+  state.pages[tabId] = 1;
+  render().then(() => {
+    if (focus && state.tab === tabId && document.activeElement === document.body) document.getElementById(focus)?.focus();
+  });
+}
+
 function onSortClick(tabId, key, defaultDir) {
   const cur = state.sorts[tabId];
-  let dir = defaultDir || 'desc';
-  if (cur && cur.key === key) dir = cur.dir === 'desc' ? 'asc' : 'desc';
-  state.sorts[tabId] = { key: key, dir: dir };
-  state.pages[tabId] = 1;
-  render();
+  const dir = cur?.key === key ? (cur.dir === 'desc' ? 'asc' : 'desc') : defaultDir || 'desc';
+  setListSort(tabId,key,dir);
 }
 
 // 每个行情页只保留最近一页的列表节点。切走后节点脱离文档，返回时复用事件绑定；
 // 详情、报价说明和钥匙用途仍按当前选中项重新取，避免把旧异步结果带回来。
 const listPages = new Map();
+let refreshingPrices = false;
 function listInputs(tab) {
   const { data, mode, q, filters, pages, sorts } = state;
   const sort = sorts[tab];
@@ -1110,7 +1218,7 @@ function restoreList(tab) {
 
 // 缓存的表格会脱离文档，图标加载失败也要就地回退。只给表格绑一次事件，
 // 避免每行、每张图都挂闭包，尤其不能让闭包经 cfg.rows 持有筛选前后的整张表。
-function wireListTable(table, tabId, onSelect, slice) {
+function wireListTable(table, tabId, binding) {
   table.addEventListener('error', e => {
     if (e.target.tagName === 'IMG') fallbackImage(e.target);
   }, true);
@@ -1121,14 +1229,15 @@ function wireListTable(table, tabId, onSelect, slice) {
     if (e.type === 'keydown') e.preventDefault();
     table.querySelector('tr.selected')?.classList.remove('selected');
     tr.classList.add('selected');
-    onSelect(slice[Number(tr.dataset.idx)]);
+    binding.onSelect(binding.slice[Number(tr.dataset.idx)]);
   }
   table.addEventListener('click', e => {
     const th = e.target.closest('th[data-sort]');
+    if (th && e.target.closest('select')) return;
     if (th) onSortClick(tabId, th.dataset.sort, th.dataset.dir);
-    else if (onSelect) pick(e);
+    else if (binding.onSelect) pick(e);
   });
-  if (onSelect) table.addEventListener('keydown', e => {
+  if (binding.onSelect) table.addEventListener('keydown', e => {
     if ((e.key === 'Enter' || e.key === ' ') && !isEditableKeyEvent(e)) pick(e);
   });
 }
@@ -1166,18 +1275,27 @@ function renderList(cfg) {
   html += '<div class="list-summary">' + summary + '</div>';
   html += '<div class="table-wrap">' + tableHtml(cfg, slice) + '</div>';
   html += pagerHtml(page, pages, rows.length);
-  host.innerHTML = html;
-
-  wireListTable(host.querySelector('.lib-table'), tabId, cfg.onSelect, cfg.onSelect && slice);
-  const prev = host.querySelector('[data-page="prev"]');
-  const next = host.querySelector('[data-page="next"]');
-  if (prev) prev.addEventListener('click', function () { if (page > 1) { state.pages[tabId] = page - 1; render(); } });
-  if (next) next.addEventListener('click', function () { if (page < pages) { state.pages[tabId] = page + 1; render(); } });
-  if (cfg.wire) cfg.wire(host);
+  const previous = refreshingPrices && listPages.get(tabId);
+  const reuse = previous && previous.nodes[0] === host.firstChild && previous.inputs[1] === state.mode;
+  const binding = reuse ? previous.binding : {};
+  Object.assign(binding, {page, pages, onSelect:cfg.onSelect, slice:cfg.onSelect && slice});
+  const ids = slice.map(cfg.keyOf);
+  if (reuse) refreshListPage(host, previous, html, ids);
+  else {
+    host.innerHTML = html;
+    wireListTable(host.querySelector('.lib-table'), tabId, binding);
+    host.querySelector('.pager')?.addEventListener('click', e => {
+      const action = e.target.closest('[data-page]')?.dataset.page;
+      if (!action) return;
+      const target = binding.page + (action === 'next' ? 1 : -1);
+      if (target >= 1 && target <= binding.pages) { state.pages[tabId] = target; render(); }
+    });
+    if (cfg.wire) cfg.wire(host);
+  }
   if (PRICE_TABS.includes(tabId) || OFFER_TABS.includes(tabId)) {
-    listPages.set(tabId, { inputs: listInputs(tabId), nodes: [...host.childNodes], ids: slice.map(cfg.keyOf) });
+    listPages.set(tabId, { inputs: listInputs(tabId), nodes: [...host.childNodes], ids, html, binding });
     // 控件先变值，异步重画可能被另一次切页取消。这份列表不能再按旧筛选恢复。
-    host.querySelector('.list-tools')?.addEventListener('change', () => listPages.delete(tabId), true);
+    if (!reuse) host.querySelector('.list-tools')?.addEventListener('change', () => listPages.delete(tabId), true);
   }
 }
 
@@ -1315,7 +1433,17 @@ function libraryMapDetail(kind, id, mapId) {
     .catch(error => appDialog.alert(error.message));
 }
 
+function supplyPanel(id) {
+  const key = state.data.economy?.keys?.some(k => k.id === id);
+  return '<details id="item-supply"><summary>获取渠道</summary>' +
+    '<section class="fir-source"><h4>可以带 √</h4><div data-loot-host></div><div data-craft-host></div></section>' +
+    '<section class="trade-source"><h4>购买和兑换 · 不带 √</h4><div class="carry-report"></div></section></details>' +
+    (key ? '<div id="key-extra"><div class="detail-note">正在查开锁位置…</div></div>' : '');
+}
 function bindItemSupply(panel, id, mode) {
+  if (refreshingPrices && panel.dataset.bound) return;
+  panel.dataset.bound = '1';
+  if ($('#key-extra')) loadKeyExtra(id);
   const report = panel.querySelector('.carry-report');
   const actions = {
     item(itemId) {
@@ -1329,7 +1457,9 @@ function bindItemSupply(panel, id, mode) {
       img.alt = offer.name;
       img.title = offer.name + ' · 中键放大';
       img.onerror = () => { img.hidden = true; };
-      img.src = 'app://data/trader-portraits/' + encodeURIComponent(offer.slug) + '.webp';
+      const url = traderPortraitUrl(offer.slug);
+      if (url) img.src = url;
+      else img.hidden = true;
       return img;
     },
   };
@@ -1348,13 +1478,30 @@ function bindItemSupply(panel, id, mode) {
     requested = true;
     report.textContent = '正在查询获取渠道…';
     try {
-      const [supply, market] = await Promise.all([api.carrySupply(mode, [id]), api.keyFlea([id], mode)]);
+      const loot = panel.querySelector('[data-loot-host]');
+      const hasLoot = mountLootSources(loot, { id, name:itemById(id)?.name, mode }).catch(error => {
+        console.warn('[资料库] 战局来源不可用', error);
+        loot.textContent = '战局来源暂不可用';
+        return true;
+      });
+      const [supply, market, recipes] = await Promise.all([api.carrySupply(mode, [id]), api.keyFlea([id], mode), ensureDump('market')]);
       if (!panel.isConnected || mode !== state.mode) return;
       const entry = supply[id], access = market[id];
       if (!entry || !access) throw new Error('缺少获取渠道数据');
       const level = state.playerContexts.get(mode)?.playerStatus?.pmcLevel;
+      const sources = uniqueItemOffers(entry.sources || []);
+      const scope = recipeMode(mode, recipes?.crafts);
+      const crafts = (recipes?.crafts || []).filter(r => r.mode === scope && r.reward?.some(p => p.item === id));
+      const craft = panel.querySelector('[data-craft-host]');
+      if (crafts.length) {
+        const context = priceReasonContext(mode);
+        craft.innerHTML = '<h5>藏身处制作 · 产物带 √</h5><ol class="price-evidence">' +
+          crafts.map(r => '<li>' + marketRecipeCard(r,escapeHtml,context,id) + '</li>').join('') + '</ol>';
+      }
+      panel.querySelector('.fir-source').hidden = !(await hasLoot) && !crafts.length;
+      if (!panel.isConnected || state.mode !== mode) return;
       renderCarryOffers(report, [{ ...entry, ...access, protected: access.protect,
-        levelUnknown: !(level > 0) && !!access.buy, sources: uniqueItemOffers(entry.sources || []) }], 1, actions, button);
+        levelUnknown: !(level > 0) && !!access.buy, sources: sources.filter(s => s.kind !== 'craft') }], 1, actions, button);
     } catch (error) {
       requested = false;
       if (!panel.isConnected || mode !== state.mode) return;
@@ -1372,17 +1519,19 @@ function showItemDetail(id) {
   const perSlot = flea != null && cells > 0 ? flea / cells : null;
   let html = '<div class="detail-title">' + itemIconHtml(it, 'big') +
     '<div><div class="detail-name">' + escapeHtml(it.name) + '</div>' +
-    '<div class="detail-sub">' + escapeHtml(it.short || '') + (it.nameEn ? ' · ' + escapeHtml(it.nameEn) : '') + '</div>' +
+    '<div class="detail-sub">' + escapeHtml(it.short || '') + '</div>' +
     '</div>' + (it.storyOnly ? '' : copyNameButton(it.name, it.short)) + '</div>';
-  if (!it.storyOnly) html += '<button type="button" class="inspect-item-btn" data-inspect-item="' + escapeHtml(id) + '">查看原版详情</button>';
+  html += '<button type="button" class="inspect-item-btn" data-inspect-item="' + escapeHtml(id) + '">检视物品</button>';
   html += storyDetails(id);
-  if (it.storyOnly) {
-    showDetail(html + '<div class="detail-note">剧情道具，暂无交易和占格数据。</div><div class="detail-actions">' +
+  if (it.storyOnly || it.taskOnly) {
+    if (it.description) html += '<div class="detail-note">' + escapeHtml(it.description) + '</div>';
+    const note = it.taskOnly ? '任务物品，无法在跳蚤市场交易。' : '剧情道具，暂无交易和占格数据。';
+    showDetail(html + '<div class="detail-note">' + note + '</div><div class="detail-actions">' +
       wikiButtonsHtml({ type: 'item', id: it.id, en: it.wiki }, 'link-btn') + '</div>');
     return;
   }
   const keepOpen = $('#item-supply')?.open && $('#detail [data-price-item]')?.dataset.priceItem === id;
-  html += '<details id="item-supply"><summary>获取渠道</summary><div class="carry-report"></div></details>';
+  html += supplyPanel(id);
   html += '<h4>跳蚤市场（' + escapeHtml(modeLabel()) + '）</h4>' + fleaBlockHtml(it);
   html += '<h4>物品属性</h4>' + statGrid([
     ['尺寸', escapeHtml((it.w || 0) + '×' + (it.h || 0)) + '（' + cells + ' 格）'],
@@ -1657,7 +1806,7 @@ function showKeyDetail(id) {
   ]);
   // 用途 / 商人需求 / 获取：数据在主进程（maps-dump 的锁 + 交换配方 + 任务需求），异步补进来。
   // 放在「跳蚤市场」上面：查钥匙的人先要知道"这钥匙开哪儿、谁能给"，价格是第二步。
-  html += '<div id="key-extra"><div class="detail-note">正在查用途与获取方式…</div></div>';
+  html += supplyPanel(id);
   html += '<h4>跳蚤市场（' + escapeHtml(modeLabel()) + '）</h4>' + fleaBlockHtml(k);
   html += '<h4>各商人收购价</h4>' + sellTableHtml(k);
   // 物品详情一直有「打开中文 Wiki」，钥匙这边漏了（用户 2026-11-11："也加一个打开中文wiki的按钮"）。
@@ -1667,7 +1816,7 @@ function showKeyDetail(id) {
     wikiButtonsHtml({ type: 'key', id: k.id, en: itemById(k.id)?.wiki }, 'link-btn') +
     '</div>';
   showDetail(html);
-  loadKeyExtra(id);
+  bindItemSupply($('#item-supply'), id, state.mode);
 }
 
 /**
@@ -1684,11 +1833,19 @@ async function loadKeyExtra(id) {
   } catch (e) {
     info = null;
   }
-  if (seq !== state.keyExtraSeq || state.sel.keys !== id) return;
+  if (seq !== state.keyExtraSeq || $('#detail [data-price-item]')?.dataset.priceItem !== id) return;
   const box = document.getElementById('key-extra');
   if (!box) return;
   box.innerHTML = keyExtraHtml(info);
   wireKeyJump(box, id);
+  const acquisition = box.querySelector('[data-key-acquisition]');
+  if (acquisition) {
+    const parent = $('#item-supply');
+    parent.querySelector('[data-key-acquisition]')?.remove();
+    acquisition.querySelector('h4')?.remove();
+    if (acquisition.childElementCount) parent.querySelector('.trade-source').before(acquisition);
+    else acquisition.remove();
+  }
 }
 
 /**
@@ -1698,7 +1855,7 @@ async function loadKeyExtra(id) {
 function keyJumpButton(mapId, point, group, label = '定位') {
   if (!mapId || !Number.isFinite(point?.x) || !Number.isFinite(point?.z)) return '';
   return '<button type="button" class="key-jump" data-jump-map="' + escapeHtml(mapId) + '" data-jump-group="' +
-    group + '" data-jump-x="' + point.x + '" data-jump-z="' + point.z + '" title="在大地图上临时高亮">' +
+    group + '" data-jump-x="' + point.x + '" data-jump-z="' + point.z + '" title="' + escapeHtml(point.locationHint || '在大地图上临时高亮') + '">' +
     escapeHtml(label) + '</button>';
 }
 
@@ -1736,33 +1893,9 @@ function keyExtraHtml(info) {
   const groups = Array.isArray(info.groups) ? info.groups : [];
   let html = '';
 
-  // ---- 获取（商人出售 / 跳蚤 / 交换）----
-  // 用户要求（2026-11-11）："资料库「钥匙」界面下的钥匙，先显示获取方式，再显示用途，
-  // 再显示商人需求，最后是价格"。所以这一节排在最前 —— 查钥匙的人第一句问的是"怎么弄到"。
-  // 价格（跳蚤市场 / 各商人收购价）由 showKeyDetail 接在这块后面，天然就是最后一节。
-  const acq = info.acquire || {};
-  const acqRows = [];
-  for (const t of (acq.traders || [])) acqRows.push(['商人出售', escapeHtml(t.name) + ' · ' + rub(t.p)]);
-  if (acq.flea != null || acq.avg24 != null) {
-    acqRows.push(['跳蚤市场', rub(acq.flea) + (acq.avg24 != null ? '（24h 均价 ' + rub(acq.avg24) + '）' : '')]);
-  }
-  for (const b of (acq.barters || [])) {
-    const req = (b.require || []).map(function (r) { return escapeHtml(r.name) + ' ×' + r.count; }).join(' + ');
-    const who = escapeHtml(b.trader) + (formatTraderLevel(b.level) ? ' LL ' + formatTraderLevel(b.level) : '');
-    acqRows.push(['交换', who + '：用 ' + (req || '—') + ' 换' + (b.taskUnlock ? '（需任务 ' + escapeHtml(b.taskUnlock) + '）' : '')]);
-  }
-  // 用户 2026-11-15："资料库里面的排列方式也要跟信息卡一样"（指钥匙详情）——
-  // 「获取方式」里依次是 商人 / 跳蚤市场 / 交换 / 固定位置刷新，**有才写**；
-  // 三个来源都没有时写一句「随机刷出」。
+  // 购买、兑换和制作统一走物品获取渠道。这里只补带定位的钥匙点。
   const spawnGroups = Array.isArray(info.spawns) ? info.spawns : [];
-  html += '<h4>获取方式</h4>';
-  if (acqRows.length) {
-    html += '<table class="mini-table"><thead><tr><th>方式</th><th>说明</th></tr></thead><tbody>';
-    for (const r of acqRows) html += '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>';
-    html += '</tbody></table>';
-  }
-  // 刷点：上游 spawns + eftarkov 的「XX钥匙刷点」卡片合并（上游常常只有一两张图）。
-  // 楼层同样来自 eftarkov（上游点位没有楼层）。
+  html += '<div data-key-acquisition><h4>获取方式</h4>';
   const eftSpawns = Array.isArray(info.spawnLocations) ? info.spawnLocations : [];
   const eftSpawnByMap = new Map();
   for (const s of eftSpawns) if (s && s.mapId) eftSpawnByMap.set(s.mapId, s);
@@ -1787,11 +1920,12 @@ function keyExtraHtml(info) {
         '<td class="key-points">' + (buttons || (countText(r.count) + ' 处 · 无坐标')) + '</td></tr>';
     }
     html += '</tbody></table>';
-  } else if (!acqRows.length) {
+  } else if (info.chanceSpots?.length || !info.acquire) {
     html += '<div class="detail-note">' + escapeHtml(chanceSpotsText(info.chanceSpots)) + '</div>';
   }
 
   // ---- 使用位置（原「用途」）----
+  html += '</div>';
   const total = (info.usage || []).length;
   // 用户 2026-11-17："钥匙的使用位置，如果有的话加一个定位"。
   // 2026-11-15 曾经把这里的跳地图按钮全删掉（当时锁没坐标，点了没反应）；
@@ -1852,7 +1986,7 @@ function keyExtraHtml(info) {
     });
   }
   const canJump = usageRows.some(function (r) { return r.x != null; });
-  html += '<h4>使用位置' + (total ? '（' + groups.length + ' 张图 / ' + total + ' 处）' : '') + '</h4>';
+  html += '<h4>开锁位置' + (total ? '（' + groups.length + ' 张图 / ' + total + ' 处）' : '') + '</h4>';
   if (!usageRows.length) {
     html += '<div class="detail-note">地图数据里没有这把钥匙的锁 —— 可能是任务钥匙、或只用来开容器/保险箱。</div>';
   } else {
@@ -2130,12 +2264,12 @@ const UNLOCK_COLUMN = {
   key: 'unlock', label: '解锁条件', sortable: false,
   cell: ({ missing }) => {
     if (!missing.length) return '<span class="unlocked-label">已解锁</span>';
-    return '<ul class="missing-unlocks">' + missing.map(({ type, id, level, hint }) => {
+    return '<ul class="missing-unlocks">' + missing.map(({ type, id, level, hint, onStart }) => {
       const task = type === 'task' && state.data.quests?.get(id);
       const message = type === 'station' ? stationLabel(id) + ' Lv ' + level
         : type === 'trader' ? traderName(id) + ' LL ' + formatTraderLevel(level)
           : type === 'pmc' ? '跳蚤需要 PMC Lv ' + level
-          : type === 'task' ? '完成任务 · ' + (task ? globalThis.AquaDisplayNames.taskName(task) : Object.keys(holidayIds).find(k=>holidayIds[k]===id) || '查看详情')
+          : type === 'task' ? (onStart ? '接取任务 · ' : '完成任务 · ') + (task ? globalThis.AquaDisplayNames.taskName(task) : Object.keys(holidayIds).find(k=>holidayIds[k]===id) || '查看详情')
             : type === 'christmas-tree' ? hint
             : type === 'peace-market' ? '维和者全局任务进度请在游戏内核对'
             : type === 'offer-unknown' ? '报价缺少解锁条件'
@@ -2272,21 +2406,50 @@ function taskShortcut(id, prefix = '') {
 }
 
 function recipeColumns(craft) {
+  const condition = [
+    {key:'unlock', label:craft ? '设施名称' : '商人名称', sortDir:'asc', value:r=>r.station || r.trader},
+    {key:craft ? 'stationLevel' : 'level', label:craft ? '设施等级' : '商人等级'},
+  ];
+  const budget = [
+    {key:'profit', label:'整批毛利'},
+    {key:'missingCount', label:'缺料种数', sortDir:'asc'},
+    {key:'buyCost', label:'补购金额', sortDir:'asc'},
+    {key:'cost', label:'材料成本', sortDir:'asc', value:r=>r.complete ? r.cost : null},
+    {key:'value', label:'产出价值', value:r=>r.complete ? r.value : null},
+  ];
+  if (craft) {
+    condition.push({key:'hours', label:'制作耗时', sortDir:'asc'});
+    budget.push({key:'perHour', label:'每小时毛利'});
+  }
   return [
     { key:'mats', label:'材料 · 持有 / 需要', sortable:false, cell:r=>recipeItems(r.mats,true) },
-    { key:'unlock', label:craft ? '制作条件' : '兑换条件', sortDir:'asc', value:r=>r.station || r.trader, cell:recipeCondition },
-    { key:'reward', label:craft ? '产出' : '换取', sortDir:'asc', value:r=>r.rewards[0]?.name || '', cell:r=>recipeItems(r.rewards) },
-    { key:'profit', label:'备料与毛利', sortDir:'desc', value:r=>r.profit, cell:recipeBudget },
+    { key:'unlock', label:craft ? '制作条件' : '兑换条件', sorts:condition, cell:recipeCondition },
+    { key:'reward', label:craft ? '产出' : '换取', sorts:[
+      {key:'reward', label:craft ? '产出名称' : '换取名称', sortDir:'asc', value:r=>r.rewards[0]?.name},
+      {key:'rewardCount', label:craft ? '产出数量' : '换取数量', value:r=>r.rewards[0]?.count},
+    ], cell:r=>recipeItems(r.rewards) },
+    { key:'profit', label:'备料与毛利', sorts:budget, cell:recipeBudget },
   ];
 }
 
-function recipeSort(tab) {
-  const options = [['missingCount','缺料最少'],['profit','整批毛利'],['cost','材料成本'],['value','产出价值']];
-  if (tab === 'craft') options.push(['perHour','每小时毛利'],['hours','用时最短']);
-  const active = state.sorts?.[tab]?.key || (tab === 'craft' ? 'perHour' : 'profit');
-  if (!options.some(([k])=>k===active)) options.push([active,active==='reward'?'产出名称':'条件']);
-  return '<label>排序 <select data-act="recipe-sort">'+options.map(([key,name])=>
-    '<option value="'+escapeHtml(key)+'"'+(key===active?' selected':'')+'>'+name+'</option>').join('')+'</select></label>';
+// 窄窗会收起表头，工具栏和合并列须共用指标、默认方向和当前选择。
+function sortPicker(columns, sort, column) {
+  const id = column ? 'column-'+column.key : 'recipe';
+  const groups = columns.filter(c=>c.sorts);
+  const active = groups.flatMap(c=>c.sorts).find(o=>o.key===sort.key);
+  const metric = active || groups[0].sorts[0];
+  const dir = active ? (sort.dir==='asc' ? 'desc' : 'asc') : metric.sortDir || 'desc';
+  const hint = escapeHtml('按'+metric.label+(dir==='asc'?'升序':'降序')+'排列');
+  const options = groups.map(c=>{
+    const list = c.sorts.map(o=>'<option value="'+escapeHtml(o.key)+'" data-dir="'+(o.sortDir || 'desc')+'"'+
+      (o===active?' selected':'')+'>'+escapeHtml(o.label)+'</option>').join('');
+    return column ? list : '<optgroup label="'+escapeHtml(c.label)+'">'+list+'</optgroup>';
+  }).join('');
+  return '<span class="sort-picker"><select id="'+escapeHtml(id)+'-sort" data-act="'+(column?'column-sort':'recipe-sort')+
+    '" aria-label="'+escapeHtml((column?.label || '配方')+'排序指标')+'">'+
+    (active?'':'<option value="" disabled selected>排序</option>')+options+'</select>'+
+    '<button type="button" id="'+escapeHtml(id)+'-dir"'+(column?'':' data-act="recipe-dir"')+
+    ' aria-label="'+hint+'" title="'+hint+'">'+(active ? (sort.dir==='asc'?'▲':'▼') : '↕')+'</button></span>';
 }
 
 function renderCraft() { renderRecipes(true); }
@@ -2327,15 +2490,17 @@ function renderRecipes(craft) {
   }
   const options = [...vendors].map(id=>({value:id,label:craft ? stationLabel(id) : traderName(id)}));
   options.sort((a,b)=>ZH_COLLATOR.compare(a.label,b.label));
+  const columns = recipeColumns(craft);
+  const defaultSort = {key:craft?'perHour':'profit',dir:'desc'};
   const tools = '<label>'+(craft ? '设施 ' : '商人 ')+selectHtml('f-'+field, options,filter,craft ? '全部设施':'全部商人')+'</label>'+
-    materialTools()+recipeSort(tab);
+    materialTools()+'<label for="recipe-sort">排序</label>'+sortPicker(columns,state.sorts?.[tab] || defaultSort);
   const tree = treeId && (filter===treeId || (q && rows.length && rows.every(r=>r.stationId===treeId)));
   const tip = tree ? ' · '+['圣诞晚餐','振奋精神','奢靡假期','非法伐木'].map(name=>
     taskShortcut(holidayIds[name], context?.doneTaskIds?.has(holidayIds[name]) ? '✓ ' : '')).join(' → ')+
     (state.mode==='pvps' ? ' · 振奋精神解锁 SJ12' : ' · 振奋精神解锁 SJ6') :
     ' · 未录库存按 0 估算，补购含工具，毛利不扣工具、工时与燃料';
   hideDetail();
-  renderList({tabId:tab, columns:recipeColumns(craft), rows, defaultSort:{key:craft?'perHour':'profit',dir:'desc'},
+  renderList({tabId:tab, columns, rows, defaultSort,
     selectedKey:state.pendingRowId, summary:'共 '+num(rows.length)+' 条'+tip, tools, keyOf:r=>r.key,
     emptyText: '暂无匹配配方，试试选择「全部」并取消「仅已解锁」。',
     wire(host) {
@@ -2359,7 +2524,7 @@ function renderResale() {
     if (!matchFields(it, ['name', 'short', 'id'], q)) continue;
     const p = it.p?.[state.mode];
     if (!hasFleaQuote(p) || !Number.isSafeInteger(p.last) || p.last <= 0 || cannotBuyOnFlea(it)) continue;
-    const selected = selectCashOffer(cashOffersFor(it, p.buy, snapshot), state.offerContext, state.onlyUnlocked);
+    const selected = selectCashOffer(cashOffersFor(it, p.buy, snapshot), state.offerContext, state.onlyUnlocked, it.id);
     if (!selected) continue;
     const { offer: best } = selected;
     const missing = [...selected.missing];
@@ -2368,7 +2533,7 @@ function renderResale() {
       missing.push({ type: 'pmc', level });
     }
     if (state.onlyUnlocked && missing.length) continue;
-    const listing = listingOutcome(p.base, p.last, discount.level, discount.extra);
+    const listing = listingOutcome(p.feeBase ?? p.base, p.last, discount.level, discount.extra);
     if (!listing) continue;
     const profit = listing.net - best.p;
     if (profit <= 0) continue;
@@ -2395,6 +2560,7 @@ function renderResale() {
     tabId: 'resale', columns: columns, rows: rows, defaultSort: { key: 'profit', dir: 'desc' },
     tools: offerTools() + (snapshot ? '<span class="muted">随包商人报价 · ' + escapeHtml(fmtTime(snapshot.fetchedAt)) + '</span>' : ''),
     limit: 300, keyOf: function (r) { return r.key },
+    onSelect: r => onGoto({ tab:'items', id:r.key, mode:state.mode }),
     summary: '共 ' + num(rows.length) + ' 条可倒卖 · 利润已扣跳蚤手续费 · 按当前排序取前 300 条 · 价格按 ' + escapeHtml(modeLabel()),
     emptyText: season ? '赛季市场以欧元成交，暂不估算倒卖利润。'
       : state.onlyUnlocked ? '当前模式没有已确认解锁的倒卖报价。旧报价缺少解锁条件时，可刷新资料。' : '当前模式没有可倒卖的物品。',
@@ -2410,46 +2576,53 @@ function renderBoss() {
   const list = (dump.modes && (dump.modes[recipeMode(state.mode)] || dump.modes.regular)) || [];
   const q = queryTokens(state.q);
   const rows = [];
-  for (const b of withBossSupplement(list, state.povodyr)) {
-    if (q.length && !(matchText(globalThis.AquaDisplayNames.bossName(b.normalizedName, b.name, state.communityNames), q) ||
-      matchText(b.name, q) || matchText(b.normalizedName, q) || matchText(b.report?.search, q) ||
+  for (const b of libraryBossRows(list, state.bossWiki, state.povodyr)) {
+    let name = globalThis.AquaDisplayNames.bossName(b.normalizedName, b.name || b.id, state.communityNames);
+    if (b.normalizedName === 'black-div') name += b.page?.name.match(/\[.+\]$/)?.[0] || '';
+    if (q.length && !(matchText(name, q) || matchText(b.name, q) || matchText(b.id, q) ||
+      matchText(b.normalizedName, q) || matchText(b.report?.search, q) ||
       (b.mapNames || []).some(function (n) { return matchText(n, q); }))) continue;
-    rows.push({
-      key: b.id, b: b, name: globalThis.AquaDisplayNames.bossName(b.normalizedName, b.name || b.id, state.communityNames),
-      max: b.maxSpawnChance, maps: b.maps || [], portrait: b.id + '.webp',
-    });
+    const mapLinks = (b.maps || []).map(m =>
+      '<button type="button" class="tag requirement-link" data-act="map-detail" data-kind="boss" data-map="' +
+      escapeHtml(m.mapId) + '" data-id="' + escapeHtml(b.normalizedName || b.id) + '" title="在地图上查看 BOSS">' +
+      escapeHtml(globalThis.AquaDisplayNames.mapName(m.mapId, m.mapName, m.mapKey) || m.mapId) +
+      ' <b>' + pctInt(m.spawnChance) + '</b> ↗</button>').join(' ');
+    rows.push({ key: b.id, b, name, max: b.maxSpawnChance, mapLinks });
+  }
+  function showBoss(row) {
+    state.sel.boss = row.key;
+    showDetail(bossDetailHtml(row.b, row.name, {
+      escapeHtml, itemById, itemIconHtml, costumes: state.costumes, mapLinks: row.mapLinks,
+    }));
   }
   const columns = [
     { key: 'portrait', label: '头像', sortable: false, width: '46px', cell: function (r) {
-      if (state.costumes) return `<img class="thumb" loading="lazy" title="中键放大" alt="林瞳阳 · ${escapeHtml(r.b.name)}" src="app://data/icons/${bossCostume(r.b.normalizedName)}" />`;
-      return '<img class="thumb" loading="lazy" alt="" src="app://data/boss-portraits/' + escapeHtml(r.portrait) + '" />';
+      return bossPortrait(r.b, state.costumes, escapeHtml);
     } },
-    { key: 'name', label: '中文名', sortDir: 'asc', value: function (r) { return r.name; }, cell: function (r) {
-      return '<span class="cell-name">' + escapeHtml(r.name) + '</span><span class="cell-sub">' + escapeHtml(r.b.normalizedName || '') + '</span>';
+    { key: 'name', label: '名称', sortDir: 'asc', value: function (r) { return r.name; }, cell: function (r) {
+      const sub = ['black-div', 'rogue'].includes(r.b.normalizedName) && r.b.maps.length ? r.b.id : r.b.normalizedName;
+      return '<span class="cell-name" data-boss="' + escapeHtml(r.key) + '">' + escapeHtml(r.name) +
+        '</span><span class="cell-sub">' + escapeHtml(sub || '') + ' · <span class="boss-open">查看详情 ›</span></span>';
     } },
     { key: 'max', label: '最高刷新率', sortDir: 'desc', align: 'num', value: function (r) { return r.max; }, cell: function (r) {
       if (r.max == null) return '<span class="muted">未收录</span>';
       return '<span class="boss-chance">' + pctInt(r.max) + '</span>';
     } },
     { key: 'maps', label: '各图刷新率', sortable: false, cell: function (r) {
-      let html = r.b.report ? '<span class="cell-name">' + escapeHtml(r.b.report.location) + ' · ' + escapeHtml(r.b.report.summary) +
-        '</span><button type="button" class="requirement-link" data-act="povodyr-report">查看部位、装备与交战提示 ›</button>' : '';
-      if (!r.maps.length) return html || '<span class="muted">无地图数据</span>';
-      for (const m of r.maps) {
-        html += '<button type="button" class="tag requirement-link" data-act="map-detail" data-kind="boss" data-map="' +
-          escapeHtml(m.mapId) + '" data-id="' + escapeHtml(r.b.normalizedName || r.b.id) + '" title="在地图上查看 BOSS">' +
-          escapeHtml(globalThis.AquaDisplayNames.mapName(m.mapId, m.mapName, m.mapKey) || m.mapId) + ' <b>' + pctInt(m.spawnChance) + '</b> ↗</button>';
-      }
-      return html;
+      const report = r.b.report;
+      return (report ? '<span class="cell-name">' + escapeHtml(report.location + ' · ' + report.summary) + '</span>' : '') +
+        (r.mapLinks || (report ? '' : '<span class="muted">当前模式未收录刷新率</span>'));
     } },
   ];
   renderList({
     tabId: 'boss', columns: columns, rows: rows, defaultSort: { key: 'max', dir: 'desc' },
-    keyOf: function (r) { return r.key },
+    keyOf: r => r.key, selectedKey: state.sel.boss, onSelect: showBoss,
     summary: '共 ' + num(rows.length) + ' 个 BOSS（' + escapeHtml(modeLabel()) + ' 模式）· 刷新率是每局出现概率',
     emptyText: '当前模式没有 BOSS 数据。',
   });
-  hideDetail();
+  const selected = rows.find(row => row.key === state.sel.boss);
+  if (selected) showBoss(selected);
+  else hideDetail();
 }
 
 /* ---------- 7.10 来源 ---------- */
@@ -3254,14 +3427,36 @@ function wireChrome() {
   });
 
   const q = $('#q');
+  const all = $('#library-search-all');
   function search() {
+    state.searchAll = all.checked;
     state.returnQuery = null;
     state.temporaryFilter = false;
     if (state.tab === 'skills') state.skillQuery = q.value;
     else state.q = q.value;
+    if (state.tab === 'ledger') ledger.reset();
+    hideDetail();
     state.pages[state.tab] = 1;
     render();
   }
+  all.addEventListener('change', search);
+  $('#library-clear-filters').addEventListener('click', () => {
+    const tab = state.tab, field = tabFilter[tab];
+    const patch = field ? { [field]:'' } : {};
+    if (['keys','ammo','gear'].includes(tab)) patch[tab + 'Category'] = '';
+    if (OFFER_TABS.includes(tab)) patch.onlyUnlocked = false;
+    if (tab === 'craft' || tab === 'barter') patch.recipeAccess = 'all';
+    if (tab === 'collect') patch.hideDistant = false;
+    if (tab === 'ledger') Object.assign(patch,{ledgerCurrency:'',ledgerSlot:null,ledgerSoonOnly:false});
+    if (tab === 'ritual') ritualUI.clearExcluded();
+    if (Object.keys(patch).length) currentFilters().saveFilters(patch);
+    all.checked = false;
+    q.value = '';
+    state.pendingRowId = null;
+    listPages.delete(tab);
+    search();
+    q.focus();
+  });
   q.addEventListener('input', debounce(search, 200));
   q.addEventListener('search', search);
   document.addEventListener('error', fallbackPathImage, true);
@@ -3272,20 +3467,23 @@ function wireChrome() {
     const choice = e.target.closest('#f-category [data-category]');
     if (choice) {
       e.preventDefault();
-      choice.closest('#f-category').open = false;
       listPages.delete(state.tab);
       changeLibraryFilter(state.tab === 'items' ? 'category' : state.tab + 'Category', choice.dataset.category);
       render();
       return;
     }
-    const openTree = $('#f-category[open]');
-    if (openTree && !openTree.contains(e.target)) openTree.open = false;
     if (!el) return;
     const act = el.getAttribute('data-act');
     if (act === 'toggle-list') {
-      const wide = $('#detail').classList.toggle('wide-item');
-      el.setAttribute('aria-expanded', String(!wide));
-      el.textContent = wide ? '展开列表' : '收起列表';
+      state.wideDetail = !$('#detail').classList.contains('wide-item');
+      paintListChoice();
+      void api.setConfig({ libraryWideDetail: state.wideDetail });
+      return;
+    }
+    if (act === 'fold-detail' || act === 'detail-top') {
+      const body = $('#detail .detail-body');
+      if (act === 'fold-detail') for (const part of body.querySelectorAll('details[open]')) part.open = false;
+      body.scrollTop = 0;
       return;
     }
     if (act === 'price-technical') {
@@ -3297,6 +3495,10 @@ function wireChrome() {
       if (!['craft','barter'].includes(tab)) return;
       listPages.delete(tab);
       onGoto({ tab, id: el.dataset.id, mode:state.mode });
+      return;
+    }
+    if (act === 'recipe-dir') {
+      onSortClick(state.tab,state.sorts[state.tab].key);
       return;
     }
     if (act === 'recipe-access') {
@@ -3334,10 +3536,6 @@ function wireChrome() {
         setTimeout(() => { el.textContent = '复制'; }, 1400);
       };
       navigator.clipboard.writeText(e.shiftKey ? el.dataset.name : el.dataset.term).then(() => feedback('已复制'), () => feedback('失败'));
-      return;
-    }
-    if (act === 'povodyr-report') {
-      showDetail(povodyrReportHtml(state.povodyr, escapeHtml));
       return;
     }
     if (act === 'map-detail') {
@@ -3381,11 +3579,9 @@ function wireChrome() {
     }
   });
   document.addEventListener('change', function (e) {
-    if (e.target.matches('[data-act="recipe-sort"]')) {
-      const key = e.target.value;
-      state.sorts[state.tab] = { key, dir:['hours','missingCount','cost'].includes(key) ? 'asc' : 'desc' };
-      state.pages[state.tab] = 1;
-      render().then(()=>$('#list-host [data-act="recipe-sort"]')?.focus());
+    if (e.target.matches('[data-act="recipe-sort"],[data-act="column-sort"]')) {
+      const option = e.target.selectedOptions[0];
+      if (option?.value) setListSort(state.tab,option.value,option.dataset.dir);
       return;
     }
     if (e.target.matches('[data-act="only-unlocked"]')) {
@@ -3401,9 +3597,7 @@ function wireChrome() {
     if (isEditableKeyEvent(e)) return;
     if (e.key === 'Escape') {
       if (document.querySelector('dialog[open]')) return;
-      const tree = $('#f-category[open]');
-      if (tree) tree.open = false;
-      else hideDetail();
+      hideDetail();
     }
   });
 
@@ -3424,7 +3618,8 @@ function showMissing(key, tab) {
   hideDetail();
 }
 
-async function render() {
+const categoryViews = new Map();
+async function render(priceUpdate = false) {
   const seq = ++renderSeq;
   // 跳转可能发生在不读经济快照的页签，也可能发生在前一次请求尚未返回时。
   if (pendingGoto) {
@@ -3439,9 +3634,17 @@ async function render() {
   paintMode();
   paintDataTime();
   $('#q').placeholder = tab.ph || '搜索…';
-  $('#q').disabled = tab.id === 'player-status';
+  $('#q').disabled = ['player-status','source'].includes(tab.id);
+  const all = $('#library-search-all');
+  if (all) {
+    all.checked = !!state.searchAll;
+    $('#library-search-scope').hidden = $('#q').disabled;
+    $('#library-clear-filters').hidden = $('#q').disabled;
+  }
 
   const host = $('#list-host');
+  const previousTree = host.querySelector('#f-category');
+  if (previousTree) categoryViews.set(previousTree.dataset.scope, categoryView(previousTree));
   if (tab.id !== 'player-status') {
     state.editSkill = null;
     if (mountedPlayerEditor) mountedPlayerEditor.returnFromSkills = tab.id === 'skills' &&
@@ -3455,16 +3658,18 @@ async function render() {
     await ensureDump(key);
     if (seq !== renderSeq) return;   // 加载期间用户又切了页签 / 换了模式，这次渲染作废
   }
-  if (tab.id === 'boss' && !state.povodyr) {
-    state.povodyr = buildPovodyrReport(await loadBossDetails());
+  if (tab.id === 'boss' && !state.bossWiki) {
+    const snapshot = await loadBossDetails();
     if (seq !== renderSeq) return;
+    state.bossWiki = snapshot;
+    state.povodyr = buildPovodyrReport(snapshot);
   }
   paintDataTime();
   // 加载期间 goto 可能把页签换掉了，重新取一次
   tab = TABS.filter(function (t) { return t.id === state.tab; })[0] || tab;
   paintTabs();
   $('#q').placeholder = tab.ph || '搜索…';
-  $('#q').disabled = tab.id === 'player-status';
+  $('#q').disabled = ['player-status','source'].includes(tab.id);
 
   for (const key of tab.dumps) {
     if (!state.data[key]) { showMissing(key, tab); return; }
@@ -3481,7 +3686,7 @@ async function render() {
         ledger.read(mode, state.fleaLedger), ensureDump('market'), ensureDump('requirements'), ensureDump('marketBaseline'), ensureDump('quests'),
       ]);
       if (seq !== renderSeq) return;
-      ledger.draw(host, { ...currentFilters(), mode, modeLabel: modeLabel(), notes, enabled: state.fleaLedger, priceReasons: state.priceReasons, priceContext: priceReasonContext(mode), economy: state.data.economy,
+      ledger.draw(host, { ...currentFilters(), searchAll:!!bypassLibraryFilters(), mode, modeLabel: modeLabel(), notes, enabled: state.fleaLedger, priceReasons: state.priceReasons, priceContext: priceReasonContext(mode), economy: state.data.economy,
         market, requirements, baseline, query: state.q, itemById, escapeHtml, fmtTime, fleaQuote, blockedOnFlea: cannotBuyOnFlea,
         traderName, hideoutName, refresh: render });
       return;
@@ -3519,7 +3724,15 @@ async function render() {
       }
     }
     restoreLibraryFilters();
-    if (!restoreList(tab.id)) renderTab(tab);
+    refreshingPrices = priceUpdate === true;
+    try {
+      if (refreshingPrices || !restoreList(tab.id)) renderTab(tab);
+    } finally { refreshingPrices = false; }
+    const menu = host.querySelector('#f-category');
+    if (menu) {
+      menu.dataset.scope = state.mode + '/' + tab.id;
+      restoreCategoryView(menu, categoryViews.get(menu.dataset.scope));
+    }
     if (state.pendingRowId) {
       state.pendingRowId = null;
       host.querySelector('tr.selected')?.scrollIntoView({ block: 'nearest' });
@@ -3572,4 +3785,5 @@ async function init() {
   }).catch(function () { state.keyMaps = null; });
 }
 
+export { invalidatePriceDumps };
 init();

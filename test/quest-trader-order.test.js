@@ -22,7 +22,7 @@ const filter = () => import('../renderer/common/quest-filter.js');
 
 const SLUGS = ['prapor', 'therapist', 'fence', 'skier', 'peacekeeper',
   'mechanic', 'ragman', 'jaeger', 'btr-driver', 'lightkeeper', 'ref'];
-const NAMES = ['俄商', '大妈', '黑商', 'Skier', '美商',
+const NAMES = ['俄商', '大妈', '黑商', '滑雪者', '美商',
   '枪匠', '服装商', '耶格', 'BTR 司机', '灯塔商人', '竞技场裁判'];
 
 test('TRADER_ORDER 就是用户给的 11 个商人，顺序不能动', async () => {
@@ -41,6 +41,8 @@ test('商人显示名按开关在用户俗称和原名之间切换', async () =>
   assert.strictEqual(m.traderDisplayName({ slug: 'prapor', name: '俄商' }), '俄商');
   assert.strictEqual(m.traderDisplayName({ slug: 'therapist', name: '医生' }), '大妈');
   assert.strictEqual(m.traderDisplayName({ slug: 'therapist', name: '医生' }, false), 'Therapist');
+  assert.strictEqual(m.traderDisplayName({ slug: 'skier', nickname: 'Skier' }), '滑雪者');
+  assert.strictEqual(m.traderDisplayName({ slug: 'skier', name: '滑雪者' }, false), 'Skier');
   assert.strictEqual(m.traderDisplayName({ slug: 'fence', name: '商人' }, false), 'Fence');
   assert.strictEqual(m.traderDisplayName({ slug: 'taran', name: '塔兰' }, false), 'Taran');
   assert.strictEqual(m.traderDisplayName(null), '');

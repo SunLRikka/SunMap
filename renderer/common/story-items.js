@@ -38,10 +38,19 @@
     return result;
   }
 
+  // 任务道具没有市场记录。和剧情补充表一起按 ID 查询，不把它们写进交易/配方快照。
   async function loadStoryItems(read) {
-    const [data, branches] = await Promise.all(['storylines.json', 'storylines-branches.json']
+    const [data, branches, tasks] = await Promise.all(['storylines.json', 'storylines-branches.json', 'task-items.json']
       .map(file => read(file).catch(() => null)));
-    return buildStoryItems(data, branches);
+    const result = buildStoryItems(data, branches);
+    for (const [id, item] of Object.entries(tasks?.items || {})) {
+      if (!/^[a-f0-9]{24}$/.test(id) || !item?.name) continue;
+      const uses = result.get(id)?.storyUses;
+      const icon = item.icon === id + '.webp' ? item.icon : id + '-icon.webp';
+      result.set(id, { ...item, id, icon, grid: icon, taskOnly: true, types: ['quest'],
+        fleaAllowed: false, categoryName: '任务物品', storyUses: uses || [] });
+    }
+    return result;
   }
 
   function pendingStoryUses(item, config, mode) {

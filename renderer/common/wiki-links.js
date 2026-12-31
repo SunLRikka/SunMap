@@ -50,6 +50,7 @@ export function appendWikiButtons(container, input, openExternal, doc = containe
     const button = doc.createElement('button');
     button.type = 'button';
     button.className = 'wiki-link';
+    button.dataset.url = url;
     button.textContent = label + (fallback ? '（分类）' : '');
     if (fallback) button.title = '暂无可靠的详情链接，打开分类页';
     button.addEventListener('click', () => openExternal(url));

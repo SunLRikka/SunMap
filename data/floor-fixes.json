@@ -1,6 +1,8 @@
 {
   "5714dc692459777137212e12": {
     "abandoned factory 2nd floor": { "height": [6, 10] },
-    "rusted key door building 2nd floor": { "height": [3, 6] }
+    "rusted key door building 2nd floor": { "height": [3, 6] },
+    "pinewood hotel complex 2nd floor": { "height": [4, 7] },
+    "pinewood hotel complex 3rd floor": { "height": [7, 12] }
   }
 }

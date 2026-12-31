@@ -10,6 +10,9 @@ async function dispatchShot(context, consumers, remove) {
   const { isInRaid, isCursorShowing, isAutoScreenshot, foreground, popup } = context;
   const targets = [];
   if (popup && !isAutoScreenshot) targets.push('popup');
+  else if (isAutoScreenshot && !popup && isInRaid && context.hasPosition && foreground === true
+      && isCursorShowing === true && consumers.refreshBackpack) targets.push('refreshBackpack');
+  else if (!isInRaid && !isAutoScreenshot && foreground !== false && consumers.handover) targets.push('handover');
   else if (isInRaid && foreground === true && !isAutoScreenshot) {
     if (isCursorShowing === true) targets.push('backpack');
     if (isCursorShowing === false) targets.push('hud', 'health');
@@ -32,7 +35,7 @@ function healthAnchor(mode, radar, bounds, client, scale) {
     const x = radar.x - bounds.x, y = radar.y - bounds.y;
     if (y < bottom && y + radar.height > top && x < right && x + radar.width > left) {
       const side = x - 252 >= left ? x - 252 : x + radar.width + 12;
-      if (side + 240 <= right) return { left: side, top: Math.max(top, Math.min(y, bottom - 380)) };
+      if (side + 240 <= right) return { left: side, top: Math.max(top, Math.min(y, bottom - 380)), alignRight: side < x };
       if (y + radar.height + 392 <= bottom) return { left, top: y + radar.height + 12 };
       if (y - 392 >= top) return { left, bottom: y - 12 };
     }

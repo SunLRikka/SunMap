@@ -19,7 +19,7 @@ function combine(mats) {
 function purchase(mat, mode, context, snapshot) {
   const item = mat.item;
   const record = item?.p?.[mode];
-  const cash = item && selectCashOffer(cashOffersFor(item, record?.buy, snapshot), context, true)?.offer;
+  const cash = item && selectCashOffer(cashOffersFor(item, record?.buy, snapshot), context, true, item.id)?.offer;
   let reason = materialFleaReason(item, mode, context?.playerStatus?.pmcLevel);
   // 单价估值可能回退到均价或基准价，不能据此认定跳蚤在售。
   if (!reason && (!hasFleaQuote(record) || !Number.isSafeInteger(record.last))) reason = '跳蚤暂无在售报价';

@@ -12,6 +12,7 @@ function unitDetails(page, name) {
   const health = Object.fromEntries(page.health);
   const groups = page.sections.flatMap(section => section.gear || []).map(group => ({
     title: group.title,
+    items: group.items,
     lines: group.items.map(item => item.name + (item.ammo?.length ? ' · ' + item.ammo.map(a => a.name).join('、') : '')),
   }));
   return { name, hp: parts.map(key => health[key] || '—'), groups };
@@ -48,16 +49,17 @@ export function withBossSupplement(rows, report) {
     maxSpawnChance: null, maps: [], report }];
 }
 
-export function povodyrReportHtml(report, escapeHtml) {
+export function povodyrReportHtml(report, escapeHtml, { heading, renderGroup } = {}) {
   const { units, wikiId } = report;
   const body = labels.map((name, index) =>
     '<tr><th>' + name + '</th>' + units.map(unit =>
       '<td class="num">' + escapeHtml(unit.hp[index]) + '</td>').join('') + '</tr>').join('');
   const gear = units.map(unit => {
-    const groups = unit.groups.map(g => '<h4>' + escapeHtml(g.title) + '</h4>' + g.lines.map(line => escapeHtml(line)).join('<br>')).join('');
+    const groups = unit.groups.map(renderGroup || (g => '<h4>' + escapeHtml(g.title) + '</h4>' +
+      g.lines.map(line => escapeHtml(line)).join('<br>'))).join('');
     return unit.name === '本体' ? groups : '<details><summary>' + unit.name + '装备</summary>' + groups + '</details>';
   }).join('');
-  return '<div class="detail-name">Povodyr</div>' +
+  return (heading || '<div class="detail-name">Povodyr</div>') +
     '<div class="detail-note">' + escapeHtml(location) + '。护卫会利用掩体，本体在生活区潜行。</div>' +
     '<div class="detail-actions">' + wikiButtonsHtml({ type: 'boss', id: wikiId, slug: 'povodyr' }, 'link-btn') + '</div>' +
     '<h4>部位生命值</h4><table class="mini-table"><thead><tr><th>部位</th>' +

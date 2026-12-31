@@ -21,6 +21,8 @@ function detectStashRegions({ width, height, pixels, roiMode = 'auto' }) {
     return Math.abs(pixels[i + 2] - r) <= tolerance && Math.abs(pixels[i + 1] - g) <= tolerance && Math.abs(pixels[i] - b) <= tolerance;
   };
   const gold = (x, y) => near(x, y, 231, 201, 97, 6);
+  // 游戏的截图通知是半透明黑底，透出的金边约为原亮度的 22%。
+  const shadedGold = (x, y) => near(x, y, 50, 43, 21, 4);
   const blue = (x, y) => near(x, y, 73, 81, 84, 5);
   const frame = (x, y) => near(x, y, 88, 93, 96, 5);
   const runs = (y, predicate, start, end, min) => {
@@ -40,29 +42,40 @@ function detectStashRegions({ width, height, pixels, roiMode = 'auto' }) {
     return n ? hits / n : 0;
   };
   const containers = [];
-  // A modal must have matching long top/bottom gold edges AND both vertical
-  // sides. The grid border begins after the title bar, never including it.
+  // 叠开的箱子向右下错位，前景窗口仍有金色顶边。截图提示可能压暗右下角，
+  // 最后一层甚至只差一像素看不到金色底边。只在网格内框仍能闭合时接受这两种情况。
   for (let y = Math.round(height * .04); y < height * .75; y++) {
     for (const top of runs(y, gold, 0, width, 155 * scale)) {
       if (top.w > width * .8) continue;
       const bottomStart = Math.round(y + 100 * scale);
-      for (let bottom = bottomStart; bottom < height * .97; bottom++) {
-        if (!gold(top.x, bottom) || !gold(top.x + top.w - 1, bottom)) continue;
-        if (span(top.x, top.x + top.w, x => gold(x, bottom)) < .96) continue;
-        if (span(y, bottom, yy => gold(top.x, yy)) < .88 || span(y, bottom, yy => gold(top.x + top.w - 1, yy)) < .88) continue;
+      const right = top.x + top.w - 1;
+      for (let bottom = bottomStart; bottom <= height; bottom++) {
+        const clipped = bottom === height;
+        const last = clipped ? bottom - 1 : bottom;
+        if (!gold(top.x, last)) continue;
+        const dimmed = !gold(right, last);
+        if (dimmed && (clipped || !shadedGold(right, last))) continue;
+        if (!clipped && span(top.x, top.x + top.w, x => gold(x, bottom)) < .96) continue;
+        if (span(y, bottom, yy => gold(top.x, yy)) < .88 || span(y, bottom, yy => gold(right, yy)) < .88) continue;
         const gridY = y + Math.round(35 * scale);
         const gridBottom = bottom - Math.round(6 * scale);
         let line = null;
-        for (let yy = gridY - Math.ceil(3 * scale); yy <= gridY + Math.ceil(3 * scale); yy++) {
-          const candidate = runs(yy, blue, top.x, top.x + top.w, top.w * .85)[0];
-          if (candidate && (!line || candidate.w > line.w)) line = candidate;
+        // 奇偶像素取整让灰框相对标题上下相差一像素。空格、愿望高亮会打断物品自己的蓝线。
+        for (const yy of [gridY - 1, gridY]) {
+          const border = runs(yy, frame, top.x, top.x + top.w, top.w * .9)[0];
+          if (!border || !frame(border.x, yy + 1) || !frame(border.x + border.w - 1, yy + 1)) continue;
+          line = { x: border.x + 1, y: yy + 1, w: border.w - 2 };
+          break;
         }
-        // 空格没有蓝色顶边。四条金边之外再核对紧贴网格的灰框，去掉框线本身，避免偏一格像素。
-        if (!line) {
-          const border = runs(gridY - 1, frame, top.x, top.x + top.w, top.w * .9)[0];
-          if (!border || !frame(border.x, gridY) || !frame(border.x + border.w - 1, gridY)) continue;
-          line = { x: border.x + 1, y: gridY, w: border.w - 2 };
+        if (clipped || dimmed) {
+          if (!line || span(line.x, line.x + line.w, x => frame(x, gridBottom - 1)) < .96) continue;
+        } else if (!line) {
+          for (let yy = gridY - Math.ceil(3 * scale); yy <= gridY + Math.ceil(3 * scale); yy++) {
+            const candidate = runs(yy, blue, top.x, top.x + top.w, top.w * .85)[0];
+            if (candidate && (!line || candidate.w > line.w)) line = candidate;
+          }
         }
+        if (!line) continue;
         const cols = Math.round(line.w / (84.16 * scale));
         const cell = line.w / cols;
         const rows = Math.round((gridBottom - line.y) / cell);
@@ -140,7 +153,9 @@ function detectStashSlots(image, region, { taggedContainers = false } = {}) {
     let total = 0, hits = 0;
     // A divider should form a straight line. Scattered item-art pixels can
     // satisfy the legacy any-offset rule even across the middle of a bottle.
-    const requireStraight = region.kind === 'stash' || (vertical && region.kind === 'container');
+    // 防撕布的蓝灰斜纹符合分隔线色域，胸挂里横跨两格的布料不能被纹理拦腰截断。
+    const rig = region.kind === 'rig' || region.container === 'rig';
+    const requireStraight = rig || region.kind === 'stash' || (vertical && region.kind === 'container');
     const straightSamples = requireStraight ? Array(2 * error + 1).fill(0) : null;
     for (let p = Math.round(start + margin); p < start + cell - margin; p += 2) {
       total++;
@@ -155,7 +170,7 @@ function detectStashSlots(image, region, { taggedContainers = false } = {}) {
     }
     // Vertical fabric texture can sit on one x for about two thirds of
     // the row. A storage column rail is visible for nearly the full row.
-    const straightCoverage = vertical ? .75 : .50;
+    const straightCoverage = vertical || rig ? .75 : .50;
     return hits / total >= .60 && (!straightSamples || Math.max(...straightSamples) / total >= straightCoverage);
   };
   // A label can belong to an item only when the surrounding rectangle is
@@ -210,7 +225,17 @@ const firMean = firTemplate.reduce((sum, n) => sum + n, 0) / firTemplate.length;
 const firCentered = firTemplate.map(n => n - firMean);
 const firEnergy = firCentered.reduce((sum, n) => sum + n * n, 0);
 
-function detectFoundInRaid(image, slot, cell) {
+// 银色狗牌右下的金属亮边跨过了白色对勾。沿竖向去掉缓慢变化的背景后，
+// 比较同一个圆环和对勾的边缘，避免把金属反光当作带勾的证据。
+function badgeEdges(values) {
+  const delta = 2 * FIR_SHAPE[0].length;
+  return values.map((v, i) => i < delta || i >= values.length - delta ? 0 :
+    v - (values[i - delta] + values[i + delta]) / 2);
+}
+const edgeTemplate = badgeEdges(firTemplate);
+const edgeEnergy = edgeTemplate.reduce((sum, n) => sum + n * n, 0);
+
+function detectFoundInRaid(image, slot, cell, dogtag = false) {
   const scale = cell / 84;
   const right = slot.x + slot.w, bottom = slot.y + slot.h;
   // Lattice estimates can differ from the rendered border by several pixels.
@@ -242,6 +267,12 @@ function detectFoundInRaid(image, slot, cell) {
         dot += v * firCentered[i]; energy += v * v;
       }
       if (Math.sqrt(energy / values.length) >= 12 && dot / Math.sqrt(energy * firEnergy) >= .78) return true;
+      if (dogtag && lineOffset === 0 && dot / Math.sqrt(energy * firEnergy) >= .50) {
+        const edges = badgeEdges(values);
+        const contrast = edges.reduce((sum, v) => sum + v * v, 0);
+        const match = edges.reduce((sum, v, i) => sum + v * edgeTemplate[i], 0);
+        if (Math.sqrt(contrast / edges.length) >= 12 && match / Math.sqrt(contrast * edgeEnergy) >= .82) return true;
+      }
     }
   }
   return false;

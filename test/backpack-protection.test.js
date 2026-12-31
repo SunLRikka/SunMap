@@ -15,17 +15,45 @@ const value = (needs, extra = {}, policy = {}) => valueBackpackRows({
   mode, threshold: 50000, getNeeds: () => needs, policy, occurrences: [{ ...occurrence, ...extra }],
 }).rows[0];
 
-test('愿望清单和自定义保留独立于缺口、投保和估价，手动忽略仍从列表与网格剔除', () => {
-  const needs = { rows: [], inventory: { remaining: 0, firRemaining: 0 } };
+test('两季通行证文件按物品 ID 或分类自留，不因无报价待确认，手动估低价也不提示丢弃', () => {
+  const {items,categories} = require('../data/economy-dump.json');
+  const pass = categories.find(c => c.name === 'Battle Pass Document');
+  const ids = [require('../data/season-documents.json'),require('../data/season-2.json')]
+    .flatMap(snapshot => Object.keys(snapshot.types));
+  assert.ok(ids.length >= 16);
+  const documents = ids.map(id => items.find(it=>it.id===id));
+  assert.ok(documents.every(doc => doc.cat===pass.id));
+  for (const cases of [documents,ids.map(id=>({id}))]) {
+    const {rows,totals} = valueBackpackRows({mode,occurrences:cases.map(item=>({...occurrence,item:{...item,p:{}}}))});
+    assert.ok(rows.every(r=>r.advice==='keep' && !r.needsReview && !r.lowNeed && r.perSlot===null));
+    assert.deepEqual(rows[0].reasons,['赛季文件 · 解锁通行证']);
+    assert.deepEqual(totals,{knownValue:0,pricedRows:0,unresolvedRows:0,keepRows:cases.length,lowRows:0});
+  }
+  const needs = {rows:[{kind:'task',text:'交付',count:1,fir:false}],inventory:{remaining:1,firRemaining:0}};
+  const sample = { ...item, name:documents[0].name, cat:pass.id };
+  const [kept] = valueBackpackRows({mode,getNeeds:()=>needs,occurrences:[{...occurrence,item:sample}],
+    policy:{backpackWarnLowNeeds:true},pricing:{preferManual:true,manual:{pve:{[sample.id]:1}}}}).rows;
+  assert.equal(kept.advice,'keep');
+  assert.equal(kept.priceSource,'manual');
+  assert.equal(kept.lowNeed,undefined);
+  assert.equal(value({rows:[]}, {item:{...sample,cat:null}}).advice,'low');
+});
+
+test('已集齐时旧跳蚤保护配置和游戏愿望标记都不触发自留，仓库自定义保留仍生效', () => {
+  const needs = { rows: [{kind:'task', text:'收藏家', count:1, fir:true}], flea:{ protect:true, locked:true },
+    inventory: { remaining: 0, firRemaining: 0 } };
   const base = value(needs);
   assert.equal(base.advice, 'low');
-  const wished = value(needs, { wishlist: true, insured: true }, { backpackProtectTasks: false });
-  assert.equal(wished.advice, 'keep');
-  assert.ok(wished.reasons.includes('游戏愿望清单'));
-  assert.equal(wished.insuredLow, undefined);
+  const wished = value(needs, { wishlist: true, insured: true }, { backpackProtectFlea: true });
+  assert.equal(wished.advice, 'low');
+  assert.deepEqual(wished.reasons, []);
+  assert.deepEqual(wished.requirements, []);
+  assert.equal(wished.insuredLow, true);
+  assert.equal(value({rows:[{kind:'hideout',count:0}]}).advice,'low');
   assert.equal(wished.perSlot, base.perSlot);
   const custom = value({ ...needs, customKeep: true });
   assert.equal(custom.advice, 'keep');
+  assert.deepEqual(custom.reasons, ['仓库自定义保留']);
   assert.ok(custom.reasons.includes('仓库自定义保留'));
   for (const backpackFilters of [{ low: false }, {}]) {
     const payload = visibleInventory({ rows: [wished, custom, base] }, { backpackIgnored: ['x'], backpackFilters });
@@ -40,6 +68,72 @@ function pool(fir, stock, extra = {}) {
   const rows = taskDemands(tasks, 'x', [], { mode, stock, done: new Set(), completed: new Set(), submitted: { a: 2 } });
   return { rows: rows.map(r => ({ ...r, kind:'task', text:r.name })), inventory:{ remaining:0, firRemaining:0 } };
 }
+
+test('低价需求标记默认关闭，按真实单格价严格比较，仍可展开查看任务和藏身处缺口', () => {
+  const needs = { rows: [{ kind:'task', text:'行动任务', count:2, fir:false },
+    { kind:'hideout', text:'照明', count:1, fir:false }], inventory:{remaining:2, firRemaining:0} };
+  const policy = { backpackWarnLowNeeds:true };
+  assert.equal(value(needs).lowNeed, undefined);
+  for (const fir of ['confirmed','absent']) {
+    const row = value(needs, { fir, count: 8, box: { cols: 2, rows: 1 } }, policy);
+    assert.equal(row.perSlot, 44000);
+    assert.equal(row.advice, 'keep');
+    assert.equal(row.lowNeed, true);
+    assert.deepEqual(row.requirements, needs.rows);
+  }
+  const byPrice = price => value(needs, { item: { ...item, p: { pve: { last: price } } } }, policy);
+  assert.equal(byPrice(49999).lowNeed, true);
+  assert.equal(byPrice(50000).lowNeed, undefined);
+  assert.equal(byPrice(50001).lowNeed, undefined);
+  assert.equal(value(needs, {}, { ...policy, backpackWarnLow:false }).lowNeed, undefined);
+  assert.equal(value(needs, {}, { ...policy, protectNonFirNeeds:false }).lowNeed, undefined);
+  assert.equal(value({ ...needs, inventory:{remaining:0, firRemaining:0} }, {}, policy).advice, 'low');
+  const conversionHint = { extraPerSlot:1 };
+  for (const backpackWarnLowNeeds of [true, false]) {
+    const display = { backpackWarnLowNeeds };
+    const converted = { ...value(needs, {}, display), conversionHint };
+    const [row] = visibleInventory({ rows:[converted] }, display).rows;
+    assert.equal(row.advice, 'keep');
+    assert.equal(row.lowNeed, backpackWarnLowNeeds ? true : undefined);
+    assert.equal(row.conversionHint, conversionHint);
+  }
+});
+
+test('任一带勾缺口和未知需求阻止黄叉，包括不带勾的当前物品、混合任选组及关闭保护的另一类需求', () => {
+  const task = { kind:'task', text:'上交材料', count:2, fir:false };
+  const hideout = { kind:'hideout', text:'照明', count:1, fir:true };
+  const inventory = { remaining:1, firRemaining:0 };
+  const policy = { backpackWarnLowNeeds:true, backpackProtectHideout:false, protectFirNeeds:false };
+  const check = needs => value(needs, {fir:'absent'}, policy).lowNeed;
+  assert.equal(check({rows:[task,hideout],inventory}),true);
+  assert.equal(check(pool(false,{})),true);
+  for (const needs of [
+    {rows:[task,hideout],inventory:{remaining:2,firRemaining:1}},
+    {rows:[task],inventory:{remaining:2,firRemaining:1}},
+    {rows:[task],inventory:{remaining:1}},
+    {rows:[task],inventoryUnavailable:true,inventory},
+    {rows:[task],more:{hideout:1},inventory},
+    {rows:[{...task,fir:undefined}],inventory},
+    ...[1, null].map(poolRemaining => ({rows:[{...task,poolGroups:[{fir:false,poolRemaining:2},{fir:true,poolRemaining}]}],inventory})),
+  ]) assert.equal(check(needs),undefined);
+});
+
+test('低价需求提示避开其他保留理由、缺价、临时帧、投保忽略和未确认数量', () => {
+  const rows = [{kind:'hideout', text:'工作台', count:1, fir:false}];
+  const needs = {rows, inventory:{remaining:1,firRemaining:0}};
+  const policy = {backpackWarnLowNeeds:true,backpackIgnoreInsured:true};
+  assert.equal(value(needs, {}, policy).lowNeed,true);
+  assert.equal(value({...needs,flea:{protect:true}}, {wishlist:true}, policy).lowNeed,true);
+  for (const change of [{customKeep:true},
+    {rows:[...rows,{kind:'task',category:'key',text:'开门'}]}]) {
+    assert.equal(value({...needs,...change}, {}, policy).lowNeed,undefined);
+  }
+  for (const extra of [{count:null},{insured:true},{fir:'pending'},{fir:'unknown'},
+    {reason:'OCR 未确认'},{item:{...item,questItem:true}},{item:{...item,nameEn:'Euros'}},
+    {item:{...item,p:{}}},{item:{...item,p:{pve:{sell:[{t:'dealer',p:100}]}}}}]) {
+    assert.equal(value(needs,extra,policy).lowNeed,undefined);
+  }
+});
 
 test('任选组按所有可交物品扣库存与部分上交，单品已满仍可补整组，凑齐后不再保护', () => {
   const stock = { x: { total: 2, fir: 2 }, y: { total: 6, fir: 3 } };

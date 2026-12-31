@@ -47,3 +47,33 @@ test('损坏、下载失败和补拉成功均按实际文件标记，打包版�
   assert.equal(refreshOverlayPath(dir, 'item-icons/' + doll.icon), path.join(dir, 'item-icons', doll.icon));
   assert.equal(refreshOverlayPath(dir, 'item-icons/../outside-icon.webp'), null);
 });
+
+test('预设走上游真实资源名，双图缺失只补一次检视图，持续 404 每日再查', async t => {
+  const dir = fs.mkdtempSync(path.join(root, 'build', 'icon-fallback-'));
+  t.after(() => {
+    for (const file of fs.readdirSync(dir)) fs.unlinkSync(path.join(dir, file));
+    fs.rmdirSync(dir);
+  });
+  const upstream = [
+    { id:'preset', iconLink:'https://assets.tarkov.dev/real-icon.webp', gridImageLink:'https://assets.tarkov.dev/real-grid-image.webp' },
+    { id:'new', inspectImageLink:'https://assets.tarkov.dev/new-image.webp' },
+    { id:'missing', inspectImageLink:'https://invalid.example/missing.webp' },
+  ];
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    calls.push(url);
+    return /\/(real-.*|new-image)\.webp$/.test(url) ? new Response(image(doll.icon)) : new Response(null, { status:404 });
+  });
+  const options = { dir, upstream, background:true };
+  const first = await syncItemIcons(upstream, options);
+  assert.deepEqual(first.missing, ['missing']);
+  assert.deepEqual(first.gridMissing, ['missing']);
+  assert.ok(calls.every(url => new URL(url).hostname === 'assets.tarkov.dev'));
+  assert.equal(calls.filter(url => url.endsWith('/new-image.webp')).length, 1);
+  const count = calls.length;
+  await syncItemIcons(upstream, options);
+  assert.equal(calls.length, count);
+  for (const id of ['new','preset']) for (const suffix of ['icon','grid']) {
+    assert.deepEqual(fs.readFileSync(path.join(dir, id + '-' + suffix + '.webp')), image(doll.icon));
+  }
+});

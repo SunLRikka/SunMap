@@ -1,4 +1,6 @@
 import { bindF3Preview } from './f3-preview.js';
+import { bindRouteHudEditor } from './settings-route-hud.js';
+import './drop-mark.js';
 import { drawRings, ringDistances } from './map-tools.js';
 import { fieldOf, readLiveValue } from './settings-live.js';
 import { mapLabelFontSize, markerFontSize, selfMarkerSize } from './map-view.js';
@@ -6,6 +8,7 @@ import { bindNearbyLayout, createNearbySpawnCard } from './nearby-spawn.js';
 
 // 预览只读控件。数字框尚未失焦时也要响应，不能为了看一眼就创建真实浮窗。
 export function previewScene(id) {
+  if (id.startsWith('set-route-hud-')) return 'route';
   if (/^set-(mini($|-)|player-avatar)/.test(id)) return 'radar';
   if (id.startsWith('set-nearby-') || /^set-range-(rings|step|max)$/.test(id)) return 'map';
   if (/^set-(raid-immersive|carry-(?:raid-)?position|auto-zoom|map-opacity|quest-opacity|player-marker-size|marker-.+|label-scale|offfloor)$/.test(id)) return 'map';
@@ -48,14 +51,19 @@ export function orderPreviewRows(rows, sort) {
   });
 }
 
-export function bindSettingsPreview(dialog, getAvatar) {
+export function bindSettingsPreview(dialog, getAvatar, saveRouteHud) {
   const previewF3 = bindF3Preview(dialog);
   const $ = sel => dialog.querySelector(sel);
+  for (const key of ['icon', 'position']) {
+    const source = $('#set-backpack-drop-' + key);
+    $('#set-backpack-need-' + key).replaceChildren(...Array.from(source.options, option => option.cloneNode(true)));
+  }
   const read = key => {
     const sel = '#set-' + key;
     return readLiveValue(fieldOf(sel), $(sel));
   };
   const panel = $('#display-preview'), canvas = $('#sp-canvas');
+  const paintRoute = bindRouteHudEditor(dialog, read, saveRouteHud);
   const info = $('.sp-info'), radar = $('.sp-radar'), guide = $('#mini-guide');
   let page, scene = 'map', zoom = 'default', fitted = false;
   const pressed = (el, active) => el.setAttribute('aria-pressed', String(active));
@@ -68,12 +76,16 @@ export function bindSettingsPreview(dialog, getAvatar) {
   let showNearby = false, showLayout = false, hudRevision = 0;
   window.api.onPricesUpdated(() => { if (dialog.open && page === 'value') paintHud(); });
   async function paintHud() {
-    const mark = $('#drop-options .drop-mark');
-    mark.dataset.icon = read('backpack-drop-icon');
-    mark.dataset.position = read('backpack-drop-position');
-    const size = read('backpack-drop-size') + '%';
-    mark.style.width = size;
-    $('#drop-options output').textContent = size;
+    $('#need-options').hidden = !read('backpack-warn-low-needs');
+    for (const kind of ['drop', 'need']) {
+      const group = $('#' + kind + '-options');
+      const settings = Object.fromEntries([...group.querySelectorAll('[id^="set-backpack-"]')].map(input => {
+        const field = fieldOf('#' + input.id);
+        return [field.path, readLiveValue(field, input)];
+      }));
+      const size = window.AquaDropMark.paint(group.querySelector('.drop-mark'), settings, kind === 'need');
+      group.querySelector('output').textContent = size + '%';
+    }
     const revision = ++hudRevision;
     const scale = read('backpack-scale');
     const table = $('.sp-hud table'), caption = $('#hud-preview figcaption');
@@ -223,15 +235,27 @@ export function bindSettingsPreview(dialog, getAvatar) {
     if (page !== 'map') return;
     for (const btn of panel.querySelectorAll('[data-scene]')) pressed(btn, btn.dataset.scene === scene);
     radar.hidden = scene !== 'radar';
-    $('.sp-map').hidden = !radar.hidden;
+    $('.sp-map').hidden = scene !== 'map';
     $('.sp-options').hidden = radar.hidden;
+    panel.classList.toggle('sp-route-active', scene === 'route');
+    $('.sp-route').hidden = scene !== 'route' || canvas.hidden;
     if (canvas.hidden) return;
-    if (radar.hidden) paintMap();
+    if (scene === 'route') paintRoute();
+    else if (radar.hidden) paintMap();
     else paintRadar();
   }
 
   panel.addEventListener('click', ({ target }) => {
-    if (target.dataset.scene) { scene = target.dataset.scene; showNearby = showLayout = false; }
+    if (target.dataset.scene) {
+      scene = target.dataset.scene;
+      showNearby = showLayout = false;
+      if (scene === 'route' && canvas.hidden) {
+        canvas.hidden = false;
+        const button = $('.sp-toggle');
+        button.setAttribute('aria-expanded', 'true');
+        button.textContent = '收起';
+      }
+    }
     else if (target.dataset.zoom) zoom = target.dataset.zoom;
     else if (target.matches('.sp-fit')) fitted = !fitted;
     else if (target.matches('.sp-toggle')) {

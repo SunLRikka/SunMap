@@ -22,7 +22,7 @@ function boot(dir, appLog = assert.fail) {
   const ctx = vm.createContext({
     ...require('../src/settings-writer'), ...require('../src/json-file'), ...require('../src/settings-migration'), ...require('../src/quest-filters'),
     ...require('../src/hotkey'), ...require('../src/hotkey-enabled'), ...require('../src/raid-alerts'),
-    ...require('../src/raid-mascots'), ...require('../src/mini-geometry'), ...require('../src/game-input-health'),
+    ...require('../src/raid-mascots'), ...require('../src/route-hud'), ...require('../src/mini-geometry'), ...require('../src/game-input-health'),
     ...require('../src/backpack-value-contract'), ...require('../src/backpack-hud'), ...require('../src/screenshot-path'),
     ...require('../src/raid-experience-state'), ...require('../src/prestige-state'),
     ...require('../renderer/common/player-state'), ...require('../renderer/common/ritual-plan'),
@@ -74,6 +74,7 @@ function paint(cfg) {
 function sample(field, initial, dir) {
   const strings = {
     backpackDropIcon:'cross', backpackDropPosition:'center',
+    backpackNeedIcon:'down', backpackNeedPosition:'top-right', backpackNeedColor:'#008b83',
     logsPath: path.join(dir, 'logs'), screenshotsPath: path.join(dir, 'screens'),
     routeDisplayMode: 'direction',
     updateProxyMode: 'manual', updateProxyAddress: 'http://localhost:1234', gameMode: 'pvps',

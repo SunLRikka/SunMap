@@ -1,6 +1,6 @@
 'use strict';
 
-const { missingUnlocks, hasKnownTaskUnlock, TRADER_IDS } = require('../renderer/common/player-state');
+const { unlockOnStart, missingUnlocks, hasKnownTaskUnlock, TRADER_IDS } = require('../renderer/common/player-state');
 const { fleaAccess } = require('./item-demand');
 const { purchaseConditions } = require('./backpack-purchase');
 const buildings = require('../data/item-labels/buildings.json');
@@ -54,7 +54,8 @@ function carrySupply({ ids, items, mode, recipeMode, stock, needs, context, bart
     const name = traderName(traderId);
     const label = [name, conditions, !known ? '解锁待核对' : !ready ? '未解锁' : ''].filter(Boolean).join(' · ');
     const tasks = [...new Set([row.taskUnlock].flat())].filter(id => typeof id === 'string' && id)
-      .map(id => ({ id, name: taskName(id) || '待确认任务', done:progress.doneTaskIds.has(id) }));
+      .map(id => ({ id, name: taskName(id) || '待确认任务', done:progress.doneTaskIds.has(id),
+        ...(unlockOnStart(id,row.itemId,traderId,row.level) ? {onStart:true,accepted:progress.checkedTaskIds?.includes(id) === true} : {}) }));
     return { label, name, traderId, slug:traderSlugs.get(traderId), level:row.level, tasks, known:!!known, ready:!!ready };
   }
   function purchase(item) {
@@ -65,7 +66,7 @@ function carrySupply({ ids, items, mode, recipeMode, stock, needs, context, bart
       quotes.push({ kind:'flea', name:'跳蚤', label:'跳蚤', ready:true, price:record.last });
     }
     for (const offer of (item && cash(item)) || []) {
-      if (offer.t && ok(offer.p)) quotes.push({ kind:'buy', ...gate(offer), price: offer.p });
+      if (offer.t && ok(offer.p)) quotes.push({ kind:'buy', ...gate({...offer, itemId:item.id}), price: offer.p });
     }
     return quotes.sort((a,b) => Number(b.ready) - Number(a.ready) || a.price - b.price);
   }
@@ -77,7 +78,7 @@ function carrySupply({ ids, items, mode, recipeMode, stock, needs, context, bart
     const sources = [...quotes];
     for (const r of barters?.get(id) || []) {
       if ((r.mode && r.mode !== recipeMode) || !r.require?.length) continue;
-      const rule = gate(r);
+      const rule = gate({...r, itemId:id});
       const batch = barterBatch(r, id);
       if (!batch) {
         sources.push({ kind:'barter', ...rule, unknownBatch:true });

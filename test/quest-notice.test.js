@@ -92,7 +92,7 @@ function pipeline() {
     screenshotTrigger: { takeAutomaticShot: () => false, resetTimer() {} }, readWindowState: () => true,
     observeGameInput() {}, appLog() {}, saveSettings() {}, pushPosition() {},
     broadcast: patch => Object.assign(state, patch), setImmediate: fn => pending.push(fn),
-    backpackHud: { revision: () => 1, gridRevision: () => 1 }, backpackSkipReason: () => null,
+    backpackHud: { canRefreshInventory: () => false, revision: () => 1, gridRevision: () => 1 }, canAnalyzeBackpack: () => true,
     raidExtractCapture: { consume: (_info, _automatic, read) => read?.() },
     raidScreenshotJob: { consume: (_dir, _name, _ctx, read) => read?.() },
     deleteRaidScreenshot: () => calls.push('cleanup'),

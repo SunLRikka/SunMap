@@ -116,8 +116,8 @@ test('watcher dispatch keeps automatic, manual and recognition screenshots on th
     appLog() {}, questShot: null, questShotTakeFile: () => calls.push('recognition'),
     raidExtractCapture: { consume: () => calls.push('extract') },
     currentGameMode: () => 'pve', state: {}, settings: {}, raidSession: 'test', raidSeenAt: 10,
-    backpackHud: { revision: () => 0, gridRevision: () => 0 }, backpackShotRevision: 0,
-    backpackSkipReason: () => null,
+    backpackHud: { canRefreshInventory: () => false, revision: () => 0, gridRevision: () => 0 }, backpackShotRevision: 0,
+    canAnalyzeBackpack: shot => shot.isInRaid && !shot.isAutoScreenshot,
     raidScreenshotJob: { consume: (dir, file, shot) => calls.push(['backpack', dir, file, shot.isInRaid, shot.healthOnly]) },
   });
   vm.runInContext(main.slice(start, end), context);

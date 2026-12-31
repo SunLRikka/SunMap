@@ -118,8 +118,8 @@ const item = name => require('../data/economy-dump.json').items.find(i=>i.name =
     await ready(library,"el('#shot-viewer')?.open && el('#shot-viewer-img').naturalWidth>0","物品高清图可放大");
     await library("el('#shot-viewer-close').click();el('[data-act=close-detail]').click()");
     report.check('分类树按层级展示且清除数据占位名', await library(`(()=>{
-      el('#f-category').open=true;
       const tree=el('#f-category nav'), ok=tree.querySelector('details details button')&&!/\\[!\\]|[a-f0-9]{24}/.test(tree.textContent);
+      if (!el('#f-category').open || !tree.offsetWidth || tree.getBoundingClientRect().right>el('.table-wrap').getBoundingClientRect().left) return false;
       const category=[...tree.querySelectorAll('button')].find(b=>b.textContent.startsWith('弹药'));
       category.click(); return !!ok;
     })()`));
@@ -131,6 +131,21 @@ const item = name => require('../data/economy-dump.json').items.find(i=>i.name =
       return el('#detail').classList.contains('hidden') && el('.lib-list').offsetWidth>0 &&
         host.contains(row) && title===el('#f-category summary').textContent && host.scrollTop===top;
     })()`));
+    await library(`(()=>{const nav=el('#f-category nav');
+      for (const branch of nav.querySelectorAll('details')) branch.open=true;
+      nav.scrollTop=120;window.treeTop=nav.scrollTop;
+    })()`);
+    for (const tab of ['ammo','gear','keys','items']) {
+      await library("el('[data-tab="+tab+"]').click()");
+      await ready(library,`(()=>{
+        const nav=el('#f-category[open] nav'), table=el('.table-wrap');
+        return nav?.closest('#f-category').dataset.scope.endsWith('/${tab}') &&
+          nav.clientHeight>0 && nav.getBoundingClientRect().right<=table.getBoundingClientRect().left &&
+          !!nav.querySelector('[data-category]:not([data-category=""])');
+      })()`,tab+' 分类常驻表格左侧');
+    }
+    report.check('切回物品页保留分类、分支和滚动位置', await library(`el('#f-category > summary').textContent.includes('弹药') &&
+      el('#f-category nav').scrollTop===treeTop && !el('#f-category nav details:not([open])')`));
     await open(item('Killa 与 Tagilla 海报'));
     await ready(library,"!!el('.price-reason[open] .estimate-value')","海报固定估值和波动区间");
     report.check('试算实际配方和技术细节隔离',await library(`(()=>{

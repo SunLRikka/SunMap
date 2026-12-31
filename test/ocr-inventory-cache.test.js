@@ -43,6 +43,7 @@ function fixture(withHideout = false) {
     screenshotTrigger: { sync() {} },
     reqDump: { modes: { regular: { a: rows }, pve: { a: rows } } }, ensureQuestTasks: () => tasks, ensureQuestCatalog: () => ({ forMode: () => tasks }), ...require('../src/settings-migration'), questItemNames: { a: '物资' }, econById: null,
     normalizeMascotSettings: require('../src/raid-mascots').normalizeMascotSettings,
+    normalizeRouteHud: require('../src/route-hud').normalizeRouteHud,
     keepCurrentProgress: require('../src/prestige-state').keepCurrentProgress,
     questLogProgress: null, questLogEvents: [], questInventoryLogStart: 1000, state: { gameMode: 'pvps', prestigeEpochs: {} }, settings: { quests: { byMode: { pvps: { done: [] }, regular: { done: [] }, pve: { done: [] } } } },
     mainWin: { isDestroyed: () => false, webContents: sender }, bigmapWin: null,
@@ -446,6 +447,54 @@ test('F3 查询并发、旧请求退出、浮窗关闭、异常都按实际占�
   ctx.screen.getCursorScreenPoint = () => { throw Error('test'); };
   await ctx.triggerOcrPrice();
   assert.deepEqual(history.slice(-2), [true, false]);
+});
+
+test('局内估值按实际带勾库存、上交进度及已建设施扣减，跳蚤等级不影响是否自留', () => {
+  const { ctx, hideoutByMode } = fixture(true);
+  const { valueBackpackRows } = require('../src/backpack-value');
+  const { buildHideoutIndex } = require('../src/ocr-needs');
+  const tasks = require('../data/quests-dump.json').tasks;
+  const items = require('../data/economy-dump.json').items.filter(i=>['KC-130','Loot Lord','狮雕'].includes(i.short));
+  assert.equal(items.length,3);
+  ctx.econById = new Map(items.map(i=>[i.id,i]));
+  ctx.ensureQuestTasks = () => tasks;
+  ctx.reqDump = require('../data/requirements-dump.json');
+  ctx.hideoutNeedIndex = buildHideoutIndex(require('../data/market-dump.json').hideout.modules);
+  ctx.settings.playerStatusByMode = {pve:{pmcLevel:5}};
+  vm.runInContext(segment('function backpackNeeds(', 'async function locateBackpackGrid'),ctx);
+  const stock = ctx.questInventoryStore.read().byMode.pve;
+  hideoutByMode.pve['hall-of-fame'] = 1;
+  const progress = ctx.settings.quests.byMode.pve;
+  const row = (item, fir='confirmed') => valueBackpackRows({mode:'pve',getNeeds:ctx.backpackNeeds,
+    occurrences:[{item,source:'backpack',box:{cols:item.w,rows:item.h},count:1,fir,wishlist:true}]}).rows[0];
+  for (const item of items.filter(i=>i.short!=='狮雕')) {
+    stock[item.id] = {total:1,fir:1};
+    const needs = ctx.backpackNeeds(item.id,'pve');
+    assert.equal(needs.flea.locked,true);
+    assert.equal(needs.flea.protect,false);
+    assert.equal(needs.inventory.remaining,0);
+    assert.equal(row(item).advice,row(item).perSlot < 10000 ? 'low' : 'value');
+    stock[item.id].fir = 0;
+    assert.deepEqual(row(item).reasons,['任务缺口']);
+    assert.equal(row(item,'absent').advice,row(item).perSlot < 10000 ? 'low' : 'value');
+  }
+  const lion = items.find(i=>i.short==='狮雕');
+  const quest = tasks.find(t=>t.name==='奢侈无罪');
+  const objective = quest.objectives.find(o=>o.type==='giveItem' && (o.item===lion.id || o.itemIds?.includes(lion.id)));
+  stock[lion.id] = {total:2,fir:2};
+  const gap = () => ctx.backpackNeeds(lion.id,'pve').inventory.firRemaining;
+  assert.equal(gap(),4);
+  assert.deepEqual(row(lion).reasons,['任务缺口','藏身处缺口']);
+  progress.objectiveSubmittedCounts = {[objective.id]:1};
+  assert.equal(gap(),3);
+  progress.completedObjectives = [objective.id];
+  assert.equal(gap(),2);
+  assert.deepEqual(row(lion).reasons,['藏身处缺口']);
+  hideoutByMode.pve['scav-case'] = 1;
+  assert.equal(gap(),0);
+  assert.notEqual(row(lion).advice,'keep');
+  ctx.settings.stashKeepByMode = {pve:[lion.id]};
+  assert.deepEqual(row(lion).reasons,['仓库自定义保留']);
 });
 
 test('F3 与截图背包读取同一模式的开锁库存，不把开锁计为交付缺口', () => {

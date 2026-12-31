@@ -16,6 +16,7 @@ const aliases = {
   'set-room-quests': '队员 队友 本图要带 顺路 任务共享',
   'set-member-mark': '编号 我的编号 自定义编号 队伍编号 小队编号 队员编号 玩家编号 号码 本图要带 共享钥匙 昵称首字',
   'set-mini-radar': '雷达 小地图',
+  'set-route-hud-enabled': '游戏内 顺路 导航 下一站 路线提示 居中 画布',
   'set-ocr-enabled': 'OCR 查价 识别',
 };
 

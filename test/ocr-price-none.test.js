@@ -396,6 +396,8 @@ test('布洛芬无需求仍标红，M856 展示 25 级和维和者信任度，�
   assert.equal(fleaAccess({ ...ammo, fleaAllowed: false }, 30).blocked, true);
   const offer = { t: 'trader', level: 3, taskUnlock: 'task', p: 500 };
   assert.equal(purchase.purchaseConditions(offer, () => '前置'), '信任度 III · 完成「前置」');
+  const bomber = economy.items.find(x => x.short === 'Bomber');
+  assert.equal(summary(bomber, 'pve').buy[0].conditions, '信任度 II · 接取「任务<一>」');
 });
 
 test('F3 参考价、零报价和普通需求不显示带√数量', () => {
@@ -578,4 +580,18 @@ test('收集条优先填带勾段，多余带勾可用于不限段，不以普�
   assert.match(draw(8,0),/收集 3 \/ 5.*还缺 2.*带√ 0 \/ 2.*不限 3 \/ 3/);
   assert.match(draw(5,5),/已集齐.*带√ 2 \/ 2.*不限 3 \/ 3/);
   assert.doesNotMatch(popup.rows(),/基础报价|55%|3 级|共需/);
+});
+
+test('F3 精简首行先显示本人需求，数量与带勾等排序仅在同一组内生效，跳转仍指向原行', () => {
+  const popup = loadPopup();
+  const needs = { inventory: { totalRequired:1, total:0, fir:0, remaining:1 }, rows: [
+    {kind:'task',peer:true,category:'peers',text:'队友收集',count:10,questId:'other',fir:true},
+    {kind:'hideout',peer:true,category:'peerHideout',text:'队友设施',count:8,moduleId:'stash'},
+    {kind:'task',text:'自己收集',count:1,questId:'me'},
+  ] };
+  for (const order of [undefined,'count','fir','task','hideout']) {
+    popup.emit({name:'物品',needs,display:{compact:true,brief:{needs:1},order,peers:true,peerHideout:true}});
+    assert.match(popup.rows(), /data-jump="2"[^>]*>.*自己收集.*data-jump="[01]"/);
+    assert.equal(needs.rows[0].peer,true);
+  }
 });

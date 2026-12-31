@@ -11,13 +11,14 @@
  * 每个 id 下两张图（assets.tarkov.dev）:
  *   <id>-icon.webp        <- https://assets.tarkov.dev/<id>-icon.webp
  *   <id>-grid.webp        <- https://assets.tarkov.dev/<id>-grid-image.webp
- * 网格图可能 404，允许缺失，不报错退出。已存在且 WebP 文件头、长度有效的跳过，失败重试 3 次（指数退避）。
+ * 预设优先使用上游明示的图片名称。图标、网格图缺失时再尝试同物品检视原图。
  *
  * 输出: data/item-icons/ 与 data/item-icons/manifest.json
  *   missing / gridMissing 保留旧版 ID 列表，missingItems 合并物品名和缺失类型。
  *
  * 用法:
  *   node tools/fetch-item-icons.js [--jobs=16] [--limit=100] [--force]
+ *   --upstream=文件  使用指定的 regular-items.json 读取预设资源名和备用检视图地址
  *   node tools/fetch-item-icons.js --base  单独维护本图要带、仓库用的无字原图
  */
 const fs = require('fs');
@@ -87,13 +88,13 @@ async function download(url, file, signal) {
     if (signal?.aborted) return { status: 'timeout' };
     try {
       const timeout = AbortSignal.timeout(10000);
-      const r = await fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, headers: { 'user-agent': UA } });
+      const r = await fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, redirect:'error', headers: { 'user-agent': UA } });
       if (r.status === 404) return { status: '404' };
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const buf = Buffer.from(await r.arrayBuffer());
       if (!validWebp(buf)) throw new Error('无效的 WebP');
-      replaceFile(file, buf);
-      return { status: 'ok', bytes: buf.length };
+      if (file) replaceFile(file, buf);
+      return { status: 'ok', bytes: buf.length, buf };
     } catch (e) {
       lastErr = e;
       if (i < 2 && !signal?.aborted) await sleep(400 * 2 ** i);
@@ -103,12 +104,13 @@ async function download(url, file, signal) {
 }
 
 // 打包版由主进程传入 ASAR 内的文件名。新图只写到用户刷新目录。
-async function syncItemIcons(items, { dir = OUTDIR, bundled = [], background = false } = {}) {
+async function syncItemIcons(items, { dir = OUTDIR, bundled = [], background = false, upstream = [] } = {}) {
   fs.mkdirSync(dir, { recursive: true });
   const manifest = path.join(dir, 'manifest.json');
   const files = new Set(fs.readdirSync(dir));
   const builtIn = new Set(bundled);
   const names = new Map(items.map(item => [item.id, item.name]));
+  const source = new Map(Object.values(upstream).map(item => [item.id, item]));
   const ids = [...names.keys()].sort();
   if (!ids.length || ids.some(id => typeof id !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(id))) throw new Error('物品 ID 无效');
   const missing = [], gridMissing = [], queue = [];
@@ -141,13 +143,25 @@ async function syncItemIcons(items, { dir = OUTDIR, bundled = [], background = f
     }
   }
   const signal = background ? AbortSignal.timeout(12000) : null;
+  // 只采纳资源 CDN 的 WebP 文件名，禁止让上游元数据把请求重定向到任意主机。
+  const asset = url => typeof url === 'string' && /^https:\/\/assets\.tarkov\.dev\/[\w-]+\.webp$/.test(url) && url;
+  const fallback = new Map();
   let cursor = 0;
   async function worker() {
     while (cursor < queue.length) {
       const { id, file, grid, failures } = queue[cursor++];
       // 刷价会并发补缺图。资源 CDN 缺图时保留缺失清单，不能把整队请求转给中文 Wiki。
-      const url = ASSETS + '/' + id + (grid ? '-grid-image.webp' : '-icon.webp');
-      const result = await download(url, file, signal);
+      const entry = source.get(id);
+      const url = asset(grid ? entry?.gridImageLink : entry?.iconLink) ||
+        ASSETS + '/' + id + (grid ? '-grid-image.webp' : '-icon.webp');
+      let result = await download(url, file, signal);
+      const inspect = asset(entry?.inspectImageLink);
+      if (result.status === '404' && inspect && inspect !== url) {
+        // 两种尺寸常常同时缺失，按原图地址合并请求。完整下载且验证通过后才落盘。
+        if (!fallback.has(inspect)) fallback.set(inspect, download(inspect, null, signal));
+        result = await fallback.get(inspect);
+        if (result.status === 'ok') replaceFile(file, result.buf);
+      }
       if (result.status === 'ok') bytes += result.bytes;
       else failures.push(id);
     }
@@ -208,5 +222,7 @@ module.exports = { syncItemIcons, validWebp, includeStoryIcons };
 if (require.main === module) {
   const sync = process.argv.includes('--base') ? syncBaseImages : syncItemIcons;
   const items = itemList();
-  sync(sync === syncBaseImages ? items : includeStoryIcons(items)).catch(error => { console.error(error); process.exitCode = 1; });
+  const file = arg('upstream', path.join(REPO, 'build/upstream/regular-items.json'));
+  const upstream = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).data?.items : [];
+  sync(sync === syncBaseImages ? items : includeStoryIcons(items), { upstream }).catch(error => { console.error(error); process.exitCode = 1; });
 }

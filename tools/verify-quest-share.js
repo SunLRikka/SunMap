@@ -423,6 +423,23 @@ function makePeer(url) {
     await sleep(400);
 
     // ---------------------------------------------------------------- 图例：XX勾选的任务
+    check('多人任务按玩家与类型分级，折叠不会修改开关，重画仍记住分类', await ev(`(() => {
+      const peer = () => document.querySelector('.legend-quest-player[data-owner="${PEER_PID}"]');
+      const self = document.querySelector('.legend-quest-player[data-owner="self"]');
+      const side = () => peer()?.querySelector('.legend-quest-kind[data-kind="side"]');
+      const toggle = () => side()?.querySelector('input[data-group="quest:peer:${PEER_PID}"]');
+      if (!self || !side()?.open || !toggle()?.checked || !side().querySelector('input[data-group="quest:zone:peer:${PEER_PID}"]') ||
+        !side().querySelector('input[data-group="quest:spot:peer:${PEER_PID}"]')) return false;
+      side().querySelector('summary').click();
+      peer().querySelector('summary').click();
+      if (peer().open || side().open || !toggle().checked) return false;
+      const mine = () => document.querySelector('input[data-group="quest:mine"]');
+      mine().click(); mine().click();
+      if (peer().open || side().open) return false;
+      peer().querySelector('summary').click();
+      side().querySelector('summary').click();
+      return peer().open && side().open && toggle().checked;
+    })()`));
     const legend = await ev(`window.__view.getLegend().flatMap((g) => g.items).filter((it) => it.id.startsWith('quest:peer:'))`);
     check('图例里有「阿甘勾选的任务」那一项',
       Array.isArray(legend) && legend.length === 1 && legend[0].id === `quest:peer:${PEER_PID}` && /勾选的任务$/.test(legend[0].label) && legend[0].count >= 1,

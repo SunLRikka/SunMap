@@ -117,7 +117,8 @@ def main():
     parser.add_argument('--only', choices=['items', 'shots'])
     args = parser.parse_args()
     output = DATA / 'task-items.json'
-    preserved = read_json(output.name)['items'] if output.exists() else {}
+    snapshot = read_json(output.name) if output.exists() else {}
+    preserved = snapshot.get('items', {})
     if args.only != 'shots':
         item_ids = sorted(set(task_items()))
 
@@ -133,6 +134,9 @@ def main():
         for item_id, (record, issues) in zip(item_ids, map(get, item_ids)):
             if record:
                 existing = items.get(item_id, {})
+                # 任务卡和检视都用同一份 SPT 原文，维护图片时不让网页摘要覆盖它。
+                if snapshot.get('detailsSource') and existing.get('description'):
+                    record.pop('description', None)
                 items[item_id] = {**existing, **record}
                 counts['resolved'] += 1
             if issues:
@@ -140,7 +144,7 @@ def main():
                 counts.update(issues)
         print(json.dumps({'itemCandidates': len(item_ids), 'items': dict(counts), 'gaps': failures}, ensure_ascii=False))
         if args.write:
-            payload = {'source': BASE + '/item/<id>', 'items': dict(sorted(items.items()))}
+            payload = {**snapshot, 'source': BASE + '/item/<id>', 'items': dict(sorted(items.items()))}
             output.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     if args.only != 'items':
         shots = sorted(set(absent_shots()))

@@ -89,7 +89,7 @@ test('主进程：收图、两种模式识别、不限张数、退出清理都�
   assert.match(main, /traderStatusBox\(W, H\)/, '商人页没读右上角状态徽标');
   assert.match(main, /runOcrFile\(f\.path, box\)/, '没有按文件识别');
   assert.match(main, /buildQuestIndex\(ensureQuestTasks\(capture\.shot\.gameMode\)\)/, '没有用任务表建索引');
-  assert.match(main, /matchQuestLines\(lines, index\)/, '没有调用匹配');
+  assert.match(main, /matchQuestLines\(lines, index, lineSources\)/, '没有调用匹配');
   assert.match(main, /mode: questShot \? questShot\.mode : 'character'/, '状态里没带当前模式');
   assert.match(main, /questShotCleanup\(\); \/\/ 截图添加任务/, '退出时没清理临时目录');
   // 删原图必须认设置页那个键；原来写成 autoDeleteShots，结果这个开关永远不生效

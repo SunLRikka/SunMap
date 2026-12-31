@@ -31,7 +31,8 @@ function setup() {
     state, $: () => host, PAGE_SIZE: 100, num: String, sortRows: rows => rows, tableHtml() {}, pagerHtml() {},
     onSortClick: (...args) => sorts.push(args), isEditableKeyEvent: e => e.editable, LIBRARY_PLACEHOLDER: 'fallback',
     hideDetail() {}, showItemDetail: id => details.push(id), showAmmoDetail() {}, showGearDetail() {}, showKeyDetail() {},
-    DUMPS: { market: { file: 'market' }, quests: { file: 'quests' } }, render() {}, pendingGoto: null,
+    DUMPS: { economy:{file:'economy'}, market: { file: 'market' }, quests: { file: 'quests' } }, render() {}, pendingGoto: null,
+    SunMapStoryItems:{ loadStoryItems:async()=>new Map() }, SunMapAmmoPacks:{applyAmmoPackBases() {}}, paintDataTime() {},
     noFleaCache: { src: state.data.economy },
     fetch: () => new Promise((resolve, reject) => requests.push({ resolve, reject })),
   };
@@ -151,10 +152,10 @@ test('行情列表跟随查询、排序、页码、模式、筛选、钥匙地�
 test('仓库变更刷新当前配方页，切换模式和切回原页均不能复用旧库存', () => {
   const { ctx, state, draw, restoreList } = setup();
   const rendered = [];
-  ctx.render = () => rendered.push(state.tab);
+  ctx.render = async () => rendered.push(state.tab);
   const invalidate = vm.runInNewContext(
     section('let mountedPlayerEditor =', 'let filtersForMode') +
-    section('function invalidateCollection(', 'function renderKeepCollectionScroll(') +
+    section('function invalidateCollection(', 'function collectionTools(') +
     'invalidateCollection', ctx);
   for (const [mode,tab] of [['pve','craft'], ['regular','barter']]) {
     state.tab = tab;
@@ -170,6 +171,37 @@ test('仓库变更刷新当前配方页，切换模式和切回原页均不能�
     assert.equal(restoreList(tab),false);
   }
   assert.deepEqual(rendered,['craft','barter']);
+});
+
+test('自动刷新只在最新快照到达后更新当前页，等待和失败时沿用上轮报价', async () => {
+  const { ctx, state, requests, ensureDump, invalidatePriceDumps } = setup();
+  state.tab = 'items';
+  state.data.economy = state.data.market = null;
+  const reply = amount => ({ok:true, json:async()=>({items:[{id:'item', amount}]})});
+  const initial = ensureDump('economy');
+  await Promise.resolve();
+  requests[0].resolve(reply(1));
+  await initial;
+  const previous = state.data.economy;
+  const renders = [];
+  ctx.render = patch=>renders.push(patch);
+  const stale = invalidatePriceDumps();
+  const latest = invalidatePriceDumps();
+  await Promise.resolve();
+  assert.equal(await ensureDump('economy'), previous);
+  assert.deepEqual(renders, []);
+  requests[2].resolve(reply(2));
+  await latest;
+  requests[1].resolve(reply(3));
+  await stale;
+  assert.deepEqual(renders, [true]);
+  assert.equal(state.data.economy.items[0].amount, 2);
+  const retry = invalidatePriceDumps();
+  await Promise.resolve();
+  requests[3].reject(new Error('离线'));
+  await retry;
+  assert.equal(state.data.economy.items[0].amount, 2);
+  assert.equal(state.loadErr.economy, null);
 });
 
 test('重读行情时旧请求迟到或报错，不能覆盖新结果、清掉新请求或触发重复读取', async () => {

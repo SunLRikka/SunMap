@@ -64,10 +64,10 @@ function stashOffer(item, mode, { status, pmcLevel = status?.pmcLevel, intellige
     : !level || !pmcLevel ? '上架等级待核对' : pmcLevel < level ? '跳蚤上架需 ' + level + ' 级'
     : !hasFleaQuote(prices, true) || ask <= 0 ? '跳蚤暂无挂单' : '';
   const discount = fleaDiscount(intelligence, management);
-  const listing = blocked ? null : listingOutcome(prices.base, ask, discount.level, discount.extra);
+  const listing = blocked ? null : listingOutcome(prices.feeBase ?? prices.base, ask, discount.level, discount.extra);
   const fee = listing?.fee;
   const reference = listing && stable?.[item.id];
-  const estimated = reference && listingOutcome(prices.base, reference, discount.level, discount.extra);
+  const estimated = reference && listingOutcome(prices.feeBase ?? prices.base, reference, discount.level, discount.extra);
   const net = estimated || listing;
   const market = net && net.net > (best?.p || 0);
   const unitPrice = market ? net.net : best?.p || 0;
@@ -76,7 +76,7 @@ function stashOffer(item, mode, { status, pmcLevel = status?.pmcLevel, intellige
   // 只在打开单件明细时搜索理论峰值，避免刷新仓库时逐件求解。估值和卖出建议始终用上面的报价。
   const fleaParams = !access.blocked && !access.season && Number.isSafeInteger(prices?.base) && prices.base > 0 &&
     (prices.currency == null || prices.currency === 'RUB')
-    ? { base:prices.base, traderPrice:best?.p, intelligence, management, blocked } : null;
+    ? { base:prices.feeBase ?? prices.base, traderPrice:best?.p, intelligence, management, blocked } : null;
   return { unitPrice, source: market ? (estimated ? '稳定估值扣费后' : '跳蚤净价') : trader || '无报价', traderId: !market && best ? best.t : null,
     fleaParams,
     saleNote: [estimated ? '参考挂价 '+reference.toLocaleString('zh-CN')+' ₽，扣费后 '+estimated.net.toLocaleString('zh-CN')+' ₽' : '',

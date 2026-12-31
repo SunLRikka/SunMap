@@ -95,6 +95,7 @@ const { parseScreenshotFilename } = require('./src/parsers');
 const { createBackpackCropReader } = require('./src/backpack-value-crops');
 const { normalizeLocalRoute, normalizeTeamColor, normalizePeerColors } = require('./src/raid-experience-state');
 const { createRaidExtractCapture } = require('./src/raid-extracts-capture');
+const { createRouteHud, normalizeRouteHud } = require('./src/route-hud');
 const { createBackpackHud, backpackHudBounds, savedBackpackHudBounds, backpackGridLayout, backpackDismissKey,
   BACKPACK_HUD_MIN_WIDTH, BACKPACK_HUD_MIN_HEIGHT } = require('./src/backpack-hud');
 const { validateHotkeyPatch, GUIDE_HOTKEY_DEFAULTS, MAP_HOTKEY_DEFAULTS, migrateMapHotkeys, mergeHotkeyEnabled, isHotkeyEnabled, hotkeyEnabledPatch } = require('./src/hotkey-enabled');
@@ -102,6 +103,7 @@ const { createRaidScreenshotJob, readCompleteRaidPng } = require('./src/raid-scr
 const { recognizeQuestNotice } = require('./src/quest-notice');
 const { windowSnapshot, dispatchShot, healthAnchor } = require('./src/shot-pipeline');
 const { analyzeBackpackImage, bestBackpackPrice } = require('./src/backpack-value');
+const { handoverGrid, recognizeHandover, adviseHandover } = require('./src/handover');
 const { canValue, mascotEnabled, normalizeMascotSettings, MASCOT_SWITCHES,
   DEFAULT_HEALTH_COOLDOWN, healthStatuses } = require('./src/raid-mascots');
 const { scanFrame, scanInWorker } = require('./src/backpack-worker');
@@ -145,6 +147,7 @@ const {
 const { matchItems } = require('./src/item-match');
 const { completedPrestigeIds } = require('./renderer/common/prestige-tasks');
 const { recognizeStoryImage } = require('./src/story-shot');
+const { taskEvidence } = require('./src/quest-shot-evidence');
 const { buildQuestIndex, matchQuestLines, leftHalfBox, questListBox } = require('./src/quest-shot');
 const { traderSubmissions, mergeSubmissions } = require('./src/quest-shot-submissions');
 const { recognizeOperation, operationTabSelected, confirmOperationTab, operationListBox, parseCharacterOperation } = require('./src/operation-shot');
@@ -162,7 +165,8 @@ const { peerTaskDemands, taskDemands, fleaAccess } = require('./src/item-demand'
 const { carryRequestNeeds } = require('./src/carry-request-needs');
 const { hideoutName } = require('./src/hideout-names');
 const { createHideoutLevelStore } = require('./src/hideout-level-store');
-const { TRADER_IDS, normalizePlayerStatus, mergePlayerStatusReview } = require('./renderer/common/player-state');
+const { createTraderRestocks } = require('./src/trader-restocks');
+const { TRADER_IDS, normalizePlayerStatus, recordFleaStanding, mergePlayerStatusReview } = require('./renderer/common/player-state');
 const { carrySupply } = require('./src/carry-supply');
 const { recognizeTraderStatusCrops } = require('./src/trader-status-ocr');
 const { prepareOcrFrame, centerOcrFrame, prepareTraderOcrFrame, mapOcrBox } = require('./src/ocr-frame');
@@ -1661,6 +1665,7 @@ function playerProgressContext(mode) {
     playerStatus: settings.playerStatusByMode[mode],
     hideoutLevels: effectiveHideoutLevels(mode),
     doneTaskIds: [...inventoryDoneIds(mode)],
+    checkedTaskIds: questSlice(settings, mode).checked,
     communityNames: settings.communityNames !== false,
   };
 }
@@ -1721,7 +1726,7 @@ function needsOfItem(itemId, mode, { backpack = false } = {}) {
     ],
     more: { tasks: 0, hideout: 0 },
     flea: fleaAccess(econById?.get(itemId), status?.pmcLevel,
-      needsKey || tasks.some(row => row.category !== 'key') || hideout.length, mode),
+      !backpack && (needsKey || tasks.some(row => row.category !== 'key') || hideout.length), mode),
   };
   if (counted && !inventoryUnavailable) {
     // 候选物品能记录仓库数量，凑齐进度只统计确定需要这种物品的条目。
@@ -2266,6 +2271,9 @@ function keyInfo(id, modeArg) {
     // 而不是只写"这张图有 N 处"）。没有换算点位的钥匙退回原来的按图归并。
     spawns: (() => {
       const pts = wikiSpawnPoints(ensureKeyLocations().get(id));
+      // 经实地核对的物资坐标优先于旧网页投影，和地图、路线使用同一份点位及顺序。
+      const calibrated = spawnList.filter(p => p.ordinal);
+      if (calibrated.length) return groupSpawnsByMap(calibrated);
       if (!pts.length) return groupSpawnsByMap(spawnList);
       const byMap = new Map();
       for (const p of pts) {
@@ -2329,7 +2337,7 @@ function priceSummary(item, mode) {
   if (rubleFlea && mode !== 'pvps' && settings.f3Display?.fleaProfit !== false && Number.isSafeInteger(p.base) && p.base > 0) {
     try {
       const { intelligence, management } = stashPricing(mode);
-      out.fleaProfit = fleaProfit(p.base, out.sell[0]?.p, intelligence, management);
+      out.fleaProfit = fleaProfit(p.feeBase ?? p.base, out.sell[0]?.p, intelligence, management);
     } catch (error) {
       // 独立的设施存档损坏时跳过试算，保留原本可用的行情和商人价。
       appLog('[ocr] 跳蚤手续费试算不可用：' + error.message);
@@ -2337,7 +2345,7 @@ function priceSummary(item, mode) {
   }
   for (const b of cashOffers(item, mode, econFetchedAt, require('./data/cash-offer-unlocks.json'))) {
     if (b && b.p != null) out.buy.push({ name: traderName(b.t), p: b.p,
-      conditions: purchaseConditions(b, id => ensureQuestCatalog().find(id)?.name) });
+      conditions: purchaseConditions({ ...b, itemId:item.id }, id => ensureQuestCatalog().find(id)?.name) });
   }
   out.buy.sort((a, b) => a.p - b.p);  // 买价从低到高
   return out;
@@ -2501,7 +2509,7 @@ function questShotStart(mode) {
   const id = `${Date.now()}-${questShotSeq}`;
   const dir = questShotTempDir(id);
   try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { appLog(`[quest-shot] 建临时目录失败：${e.message}`); }
-  const m = ['auto', 'trader', 'traders', 'hideout', 'stash', 'story'].includes(mode) ? mode : 'character';
+  const m = ['auto', 'trader', 'traders', 'hideout', 'stash', 'story', 'handover'].includes(mode) ? mode : 'character';
   questShot = { id, dir, mode: m, gameMode: currentGameMode(), originalDir: settings.screenshotsPath, files: [], importedOriginals: new Set() };
   screenshotTrigger.sync();
   void checkGameInputHealth();
@@ -2616,6 +2624,7 @@ async function copyQuestShot(capture, fileName, importedPath) {
   }
   capture.live?.add(file);
   // dispatchShot 只对返回 true 的弹窗截图自动清理原件。保留分流图以便手动补识别。
+  if (capture.mode === 'handover') return { routed: 'handover' };
   if (raidHud) return { routed: 'raid' };
   return true;
 }
@@ -2759,6 +2768,10 @@ function liveShotAnalysis(event, shot, roiMode = 'auto') {
       if (event.sender.isDestroyed() || shot.gameMode !== currentGameMode()) throw new Error('截图会话已失效');
     };
     check();
+    if (shot.mode === 'handover') {
+      const data = await scanHandover(await readScanImage(file.path), { throwIfAborted: check });
+      return { type: shot.mode, data };
+    }
     if (shot.mode === 'auto' && file.raidHud && settings.raidShotRouting !== false) return { type: 'raid-hud' };
     if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) await initPaddleOcr();
     if (!paddleReady || !paddleProc) return;
@@ -2825,6 +2838,15 @@ async function finishSingleShots(event, id) {
   if (shot.gameMode !== currentGameMode()) {
     await questShotStop();
     throw new Error('游戏模式已切换，请重新收集');
+  }
+  if (shot.mode === 'handover') {
+    const handover = [];
+    for (const file of shot.files) {
+      const data = results?.get(file)?.data ?? await scanHandover(await readScanImage(file.path));
+      handover.push(await valueHandover(data, shot.gameMode));
+      if (shot !== questShot || shot.gameMode !== currentGameMode()) throw new Error('截图会话已切换');
+    }
+    return { ...questShotSnapshot(), handover };
   }
   if (!results) return questShotSnapshot();
   let reused = 0;
@@ -2897,7 +2919,8 @@ async function recognizeMixedShots(event, capture, requestId) {
       }
       const entry = type === 'hideout' ? 'hideout' : 'task';
       if (ocrScanEntries.has(entry)) throw new Error('此入口正在识别');
-      return recognizeShotGroup(event, { entry, requestId, mixed: true }, { shot: { gameMode, mode: type, files: batch } });
+      return recognizeShotGroup(event, { entry, requestId, mixed: true, shotNumbers: batch.map(file => files.indexOf(file) + 1) },
+        { shot: { gameMode, mode: type, files: batch } });
     });
   } finally {
     appLog(`[quest-shot] 自动分类和识别 ${files.length} 张，用时 ${Date.now() - start}ms`);
@@ -2913,11 +2936,13 @@ async function recognizeShotGroup(event, request, capture) {
   const hideoutCards = [];
   const hideoutFrames = [];
   const storyShots = [];
-  const operations = [], submissions = [];
+  const operations = [], submissions = [], operationSources = [];
+  // 识别结束即清理临时文件。核对页只在内存中保留本批图片，不把原图路径或图片写入任务记录。
+  let sourceBytes = 0;
   const taskIndex = mode === 'trader' ? buildQuestIndex(ensureQuestTasks(capture.shot.gameMode)) : null;
   const readRow = mode === 'trader' && createTextReader();
   let operationSkipped = 0, operationIncomplete = 0, operationDisabled = 0, submissionErrors = 0;
-  const lines = [];
+  const lines = [], lineSources = [];
   let failed = 0;
   const t0 = Date.now();
   ocrScanEntries.add(entry);
@@ -2947,18 +2972,43 @@ async function recognizeShotGroup(event, request, capture) {
         hideoutFrames.push(data.builtArea);
         hideoutCards.push(...data);
       } else if (data.operation) {
-        if (data.operation.disabled) operationDisabled++;
-        else if (data.operation.skip) operationSkipped++;
-        else if (data.operation.incomplete || differentMode) operationIncomplete++;
-        else operations.push(data.operation);
+        const source = { number:request.shotNumbers?.[i] || i + 1, image:f.thumb || '', preview:true };
+        if (data.operation.disabled) {
+          operationDisabled++;
+          source.reason = '行动任务识别已关闭，请在设置中开启后重新导入';
+        } else if (data.operation.skip) {
+          operationSkipped++;
+          source.reason = '未确认已接取，请截全「进行中」状态';
+        } else if (data.operation.incomplete || differentMode) {
+          operationIncomplete++;
+          source.reason = differentMode ? '截图所属模式与当前档案不同' : data.operation.reason || '未读到行动任务页签，请展开任务后再截图';
+        } else {
+          source.operationIndex = operations.length;
+          operations.push(data.operation);
+        }
+        if (f.thumb && sourceBytes < 24 * 1024 * 1024) {
+          try {
+            const raw = await fs.promises.readFile(f.path);
+            const png = raw[0] === 137 && raw.toString('ascii',1,4) === 'PNG';
+            const jpg = raw[0] === 255 && raw[1] === 216;
+            const original = (png || jpg) && raw.length <= 4 * 1024 * 1024;
+            const pixels = original ? raw : nativeImage.createFromBuffer(raw).toJPEG(92);
+            if (pixels.length && sourceBytes + pixels.length <= 24 * 1024 * 1024) {
+              source.image = 'data:image/' + (original && png ? 'png' : 'jpeg') + ';base64,' + pixels.toString('base64');
+              sourceBytes += pixels.length;
+              source.preview = false;
+            }
+          } catch { /* 已有缩略图，不让预览失败抹掉识别结果。 */ }
+        }
+        operationSources.push(source);
       } else if (mode === 'trader') {
         if (!data.rows.length) failed++;
-        lines.push(...data.rows);
+        for (const row of data.rows) { lines.push(row); lineSources.push(i); }
         if (differentMode) continue;
         if (data.submissionError) submissionErrors++;
         else submissions.push(...data.submissions);
       } else {
-        for (const ln of data.split(/\r?\n/)) if (ln.trim()) lines.push(ln);
+        for (const ln of data.split(/\r?\n/)) if (ln.trim()) { lines.push(ln); lineSources.push(i); }
       }
     }
   } finally {
@@ -2971,7 +3021,9 @@ async function recognizeShotGroup(event, request, capture) {
       matched: completeHideoutReview(hideoutCards, completeBuiltArea) };
   }
   const index = taskIndex || buildQuestIndex(ensureQuestTasks(capture.shot.gameMode));
-  const res = matchQuestLines(lines, index);
+  const res = matchQuestLines(lines, index, lineSources);
+  const taskSources = await taskEvidence(files, res.matched, request.shotNumbers, mode, readScanImage,
+    24 * 1024 * 1024 - sourceBytes);
   const byStatus = { active: 0, done: 0, failed: 0, unknown: 0 };
   for (const m of res.matched) byStatus[m.status || 'unknown']++;
   appLog(`[quest-shot] 识别完成：${mode} / ${files.length} 张 / ${lines.length} 行 / 普通任务 ${res.matched.length}（进行中 ${byStatus.active} 完成 ${byStatus.done} 不想做/失败 ${byStatus.failed} 未定 ${byStatus.unknown}）/ 存疑 ${res.ambiguous.length} / 失败 ${failed}，用时 ${Date.now() - t0}ms`);
@@ -2982,7 +3034,7 @@ async function recognizeShotGroup(event, request, capture) {
     failed,
     lines: lines.length,
     byStatus,
-    operations, operationSkipped, operationIncomplete, operationDisabled, gameMode: capture.shot.gameMode,
+    taskSources, operations, operationSources, operationSkipped, operationIncomplete, operationDisabled, gameMode: capture.shot.gameMode,
     ...(taskIndex ? { submissions:mergeSubmissions(res.matched,submissions), submissionErrors } : {}),
     matched: res.matched,
     ambiguous: res.ambiguous,
@@ -3001,6 +3053,33 @@ const AUTO_UPDATE_DELAY = 5000;              // 启动后延迟 5 秒再检查�
 // 跳蚤价格刷新间隔。30 分钟 → 10 分钟 → 3 分钟（用户要求，赛季初/活动期价格跳得快）。
 // 每次拉 economy(8.5MB) + market(0.8MB)，3 分钟一次约等于 3MB/分钟的下载量 —— 全程静默，
 // 失败只记日志，不影响游戏。
+const restockFile = path.join(USER_DATA_DIR, 'trader-times.json');
+const traderRestocks = createTraderRestocks({
+  getSettings: () => settings, save: saveSettings,
+  log: message => appLog('[traders] ' + message),
+  send: snapshot => {
+    for (const win of [mainWin,libraryWin]) {
+      if (win && !win.isDestroyed()) win.webContents.send('traders:restocks', snapshot);
+    }
+  },
+  notify: (mode, rows) => {
+    if (VERIFY_QUIET) return;
+    const { Notification } = require('electron');
+    const message = rows.map(({id,remaining}) => traderName(id) + (remaining ? ' 约 ' + remaining + ' 分钟后补货' : ' 到补货时间了')).join('、');
+    const fallback = () => showRouteNotice(message, false, undefined, 'restock');
+    if (!Notification?.isSupported?.()) return fallback();
+    const notice = new Notification({ title:modeLabel(mode) + ' · 商人补货', body:message });
+    notice.once('failed', fallback);
+    notice.show();
+  },
+});
+async function readTraderTimes() {
+  try {
+    const {at, modes} = JSON.parse(await fs.promises.readFile(restockFile, 'utf8'));
+    for (const [mode, rows] of Object.entries(modes)) if (isMode(mode)) traderRestocks.accept(mode,rows,at);
+  } catch (e) { if (e.code !== 'ENOENT') appLog('[traders] ' + e.message); }
+}
+
 const PRICE_UPDATE_INTERVAL = 10 * 60 * 1000;   // 和上游同步：tarkov.dev 大约每 10 分钟出一批新价（2026-11-23 实测 updated 分批间隔）
 // 价格相关 dump：economy（跳蚤价 + 商人价）、market（交换/制作/藏身处的成本都按它折算）。
 // age=0 → 每次检查都判定"过期"，必刷。
@@ -3075,6 +3154,7 @@ function runFetchOnce(node, useElectron, scriptPath, extraArgs, timeoutMs, input
       } else {
         delete env.TARKOV_REFRESH_DIR;
       }
+      if (path.basename(scriptPath) === 'fetch-economy.js') env.TARKOV_TRADER_TIMES = restockFile;
       const proc = spawn(node, [scriptPath, '--refresh', ...extraArgs], {
         windowsHide: true, stdio: [input ? 'pipe' : 'ignore', 'ignore', 'pipe'], env,
       });
@@ -3221,6 +3301,7 @@ async function maybeAutoUpdate(opts = {}) {
       const ok = await runFetchScript(f.script, f.args || [], f.timeout || 180000);
       // chihaya：具体失败原因已经在 runFetchScript 里记了真实退出码/崩溃类型，这里不再笼统甩锅"离线/超时"
       appLog(`自动更新：${f.name} ${ok ? '刷新成功' : '刷新失败（保留旧数据，原因见上一条）'}`);
+      if (f.name === 'economy-dump.json') await readTraderTimes();
       if (ok) okFiles.add(f.name);
     }
     const pricesUpdated = okFiles.has('economy-dump.json') || okFiles.has('market-dump.json');
@@ -3270,11 +3351,16 @@ async function maybeAutoUpdate(opts = {}) {
 }
 
 function startAutoUpdate() {
-  setTimeout(() => { maybeAutoUpdate(); }, AUTO_UPDATE_DELAY);
+  const run = options => {
+    void maybeAutoUpdate(options).finally(() => {
+      if (!autoUpdateRunning) void traderRestocks.sync(currentGameMode());
+    });
+  };
+  setTimeout(() => run(), AUTO_UPDATE_DELAY);
   // 跳蚤价格每 10 分钟刷一次：只刷 economy/market（age=0，每次都会判定过期并重抓）
   if (priceUpdateTimer) return;
   priceUpdateTimer = setInterval(() => {
-    try { maybeAutoUpdate({ priceOnly: true }); } catch (e) { appLog('定时刷新跳蚤价格异常 ' + (e && e.message)); }
+    try { run({ priceOnly: true }); } catch (e) { appLog('定时刷新跳蚤价格异常 ' + (e && e.message)); }
   }, PRICE_UPDATE_INTERVAL);
 }
 
@@ -3415,13 +3501,39 @@ function applyRouteHotkeys() {
   }
 }
 
-let routeNoticeWin;
-function showRouteNotice(message, undo, area = screen.getPrimaryDisplay().workArea) {
-  if (routeNoticeWin && !routeNoticeWin.isDestroyed()) routeNoticeWin.destroy();
-  const win = routeNoticeWin = new BrowserWindow({ width: 440, height: 52,
-    x: Math.round(area.x + (area.width - 440) / 2), y: area.y + 65, frame: false, show: false,
+let routeNoticeWin, restockNoticeWin;
+const routeHud = createRouteHud({
+  context: () => ({ mapId: state.mapId, settings, active: !reallyQuit && inRaidNow()
+    && state.mapId === state.raidMapId && !!state.position }),
+  foreground: gameForegroundNow,
+  clientArea: async () => {
+    // 只查询游戏窗口的客户区。没有可靠坐标时不能把提示放到另一台显示器。
+    if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) await initPaddleOcr();
+    if (paddleReady) {
+      const client = JSON.parse(await paddleRequest('{"gameClient":true}', 6000, () => settings.routeHudEnabled && inRaidNow()));
+      if (savedBackpackHudBounds(client)) return screen.screenToDipRect(null, client);
+    }
+    const displays = screen.getAllDisplays();
+    return displays.length === 1 ? displays[0].bounds : null;
+  },
+  makeWindow: bounds => new BrowserWindow({ ...bounds, frame: false, transparent: true, focusable: false,
+    skipTaskbar: true, alwaysOnTop: true, hasShadow: false, resizable: false, movable: false, show: false,
+    backgroundColor: '#00000000', webPreferences: { preload: path.join(__dirname, 'preload.js'),
+      nodeIntegration: false, contextIsolation: true } }),
+  log: message => appLog(message),
+});
+
+function showRouteNotice(message, undo, area = screen.getPrimaryDisplay().workArea, kind = 'route') {
+  const restock = kind === 'restock';
+  const old = restock ? restockNoticeWin : routeNoticeWin;
+  if (old && !old.isDestroyed()) old.destroy();
+  const width = restock ? Math.min(area.width, Math.max(440, 24 + message.length * 15)) : 440;
+  const win = new BrowserWindow({ width, height: 52,
+    x: Math.round(area.x + (area.width - width) / 2), y: area.y + (restock ? 125 : 65), frame: false, show: false,
     focusable: false, skipTaskbar: true, resizable: false, backgroundColor: '#11212d',
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  if (restock) restockNoticeWin = win;
+  else routeNoticeWin = win;
   win.setAlwaysOnTop(true, 'screen-saver');
   if (!undo) win.setIgnoreMouseEvents(true);
   win.webContents.on('will-navigate', (e, url) => {
@@ -3554,6 +3666,7 @@ function settingsDefaults() {
     followPlayer: true,
     alwaysShowImport: false,
     miniSpawnGuide: true,
+    routeHudEnabled: false, routeHudX: 50, routeHudY: 50, routeHudScale: 100,
     miniGuideSizeB: 10000, miniGuidePositionB: 'center', miniGuideXB: 0, miniGuideYB: 0,
     nearbyGuideSizeB: 1440, nearbyGuidePositionB: 'center', nearbyGuideXB: 0, nearbyGuideYB: 0,
     miniGuidePosition: 'center',
@@ -3604,7 +3717,7 @@ function settingsDefaults() {
     ...DEFAULT_BACKPACK_SETTINGS,
     stashSellHints: true,
     stashSellFirst: true,
-    stashKeepByMode: {},
+    stashKeepByMode: {}, stashKeepLabelsByMode: {},
     backpackIgnored: [], backpackFilters: {}, backpackRecentOnly: false,
     backpackHudBounds: null,
     // 软件缩放倍率（用户 2026-11-26）：1 = 100%。只缩放主窗口，小地图不受影响
@@ -3664,11 +3777,14 @@ function settingsDefaults() {
     mascotCompanions: false,
     mascotTreasure: false,
     mascotHealth: false,
+    mascotHealthShowAll: true,
+    mascotHealthFollow: false,
     mascotHealthCooldownMinutes: DEFAULT_HEALTH_COOLDOWN,
     mascotHealthStatuses: Object.fromEntries(healthStatuses.map(({ id, enabled }) => [id, enabled])),
     mascotBossUnlocked: false,
     mascotPaused: false,
     mascotBoss: false,
+    mascotTrader: false,
     showTrader: true,
     markerMinSize: 4,           // 图标最小像素（缩小时图标不低于此，避免看不见）
     markerMaxSize: 13,          // 图标最大像素（放大时图标不超过此，避免挡完地图）
@@ -3959,6 +4075,7 @@ function loadSettings() {
   merged.playerStatusByMode = Object.fromEntries(INVENTORY_MODES.map(mode =>
     [mode, normalizePlayerStatus(merged.playerStatusByMode?.[mode])]));
   normalizeMascotSettings(merged);
+  normalizeRouteHud(merged);
   merged.prestigeByMode = loadPrestigeByMode(merged.prestigeByMode, merged.quests?.logCutoff);
   return merged;
 }
@@ -4239,6 +4356,7 @@ function refreshGameMode() {
       resetQuestPlan();
       currentRaidKey = null;
     }
+    traderRestocks.select(r.mode);
     broadcast({ gameMode: r.mode, gameModeSource: r.source, gameModeDetail: state.gameModeDetail });
     if (r.mode !== prev && prev) {
       if (ocrPricePayload?.itemId && ocrPricePayload.mode !== r.mode) hideOcrPriceWin();
@@ -4289,6 +4407,8 @@ function broadcast(patch) {
   // 转生重置和新日志快照一起送达，但后续状态广播不能重复清空进度。
   const { questReset, ...nextState } = patch;
   Object.assign(state, nextState);
+  if (mapChanged || questReset || !state.raidMapId) routeHud.set(null);
+  else if (configDirty || ['position','config','raidMapId','questEpoch','localRoute'].some(k => Object.hasOwn(patch, k))) routeHud.sync();
   if (!state.position || state.raidRole === 'scav' || !settings?.miniSpawnGuide) state.miniGuide = null;
   screenshotTrigger.sync();
   // 记住最后看的那张图：下次启动直接恢复到它（见 whenReady 里的"启动地图"）。
@@ -5640,10 +5760,16 @@ function dispatchGuideKey(key, source = 'hook') {
   if (guideKeyTaken(key)) return false;
   // 系统快捷键和非拦截监听可能同时收到同一次按键，避免连翻两张。
   const now = Date.now();
-  const { spawnKey } = state.miniGuide;
-  if (lastGuidePress?.key === key && lastGuidePress.spawnKey === spawnKey &&
-      lastGuidePress.source !== source && now - lastGuidePress.at < 120) return true;
-  lastGuidePress = { key, source, spawnKey, at: now };
+  // 翻页本身会换掉 spawnKey。系统和钩子先后回报同一次按键时，按战局配对，
+  // 否则两页来回各翻了一次，看起来就像没按。小键盘则是独立的物理按键。
+  const { epoch } = state.miniGuide;
+  if (lastGuidePress?.key === key && lastGuidePress.epoch === epoch &&
+      ((source === 'hook' && lastGuidePress.source === 'system') ||
+       (source === 'system' && lastGuidePress.source === 'hook')) && now - lastGuidePress.at < 180) {
+    lastGuidePress = null;
+    return true;
+  }
+  lastGuidePress = { key, source, epoch, at: now };
   mainWin.webContents.send('route:command', command, state.miniGuide.spawnKey);
   return true;
 }
@@ -5666,7 +5792,7 @@ async function handleLetterHotkey(e) {
     const foreground = settings.gameOnlyHotkeys === false && miniVisibleForHotkeys() ? null : await gameForegroundNow();
     if (sunmapFocused() || (entry && letterHotkeys.get(entry.name) !== entry)) return;
     if (foreground !== true && (settings.gameOnlyHotkeys !== false || !miniVisibleForHotkeys())) return;
-    if (guide && guide.epoch === state.miniGuide?.epoch && guide.spawnKey === state.miniGuide?.spawnKey && dispatchGuideKey(guideKey)) return;
+    if (guide && guide.epoch === state.miniGuide?.epoch && guide.spawnKey === state.miniGuide?.spawnKey && dispatchGuideKey(guideKey, guideKey === key ? 'hook' : 'numpad')) return;
     if (!entry || (guide && (entry.busy || Date.now() - entry.lastAt < 400))) return;
     entry.lastAt = Date.now();
     entry.action({ mouseLockedTrusted: true });
@@ -5675,11 +5801,13 @@ async function handleLetterHotkey(e) {
 
 // SunMap 键盘入口来自渲染层，只有焦点窗口的主 frame 可以派发。
 function dispatchLocalHotkey(e, input) {
-  if (settings.gameOnlyHotkeys !== false) return;
+  const localTab = !inputHookOn && input?.code === 'Tab';
+  if (!localTab && settings.gameOnlyHotkeys !== false) return;
   const win = BrowserWindow.getFocusedWindow();
   if (!win || win.webContents !== e.sender || e.senderFrame !== e.sender.mainFrame) return;
   const url = e.senderFrame?.url || '';
   if (!url.startsWith('app://renderer/')) return;
+  if (localTab) return void handleBackpackKey({ ...input, keycode:'Tab' }, { Tab:'Tab' });
   const key = eventShortcut(keyFromCode(String(input?.code || '')), input || {});
   if (!key || dispatchGuideKey(key)) return;
   for (const slot of Object.values(HOTKEY_SLOTS)) {
@@ -5704,11 +5832,16 @@ let inputHookOn = false;
 async function handleBackpackKey(e, keys) {
   const tab = keys.Tab != null && e.keycode === keys.Tab;
   if (!tab && e.keycode !== keys.Escape) return;
+  if (tab && !inRaidNow()) return;
+  // 截图打开主图后，按 Tab 的那一刻焦点可能已在地图或估值窗。其他应用仍须核对游戏前台。
+  const focused = tab && BrowserWindow.getFocusedWindow();
+  if (focused && focused !== mainWin && focused !== bigmapWin && !backpackHud.isHudWindow(focused)) return;
+  const pressedAt = Date.now();
   const revision = backpackHud.revision();
-  if (settings.gameOnlyHotkeys !== false && await gameForegroundNow().catch(() => null) !== true) return;
+  if (!focused && settings.gameOnlyHotkeys !== false && await gameForegroundNow().catch(() => null) !== true) return;
   if (revision !== backpackHud.revision()) return;
-  if (backpackDismissKey(e.keycode, keys, settings, e.altKey)
-      && (e.keycode === keys.Escape || (inRaidNow() && !sunmapFocused()))) backpackHud.close();
+  if (backpackDismissKey(e.keycode, keys, settings, e.altKey || e.ctrlKey || e.metaKey || e.shiftKey))
+    backpackHud.close({ pressedAt });
   else if (tab) backpackHud.clearGrid();
 }
 
@@ -7138,13 +7271,28 @@ function verifyStashSender(event) {
       event.senderFrame.url !== 'app://renderer/stash.html') throw new Error('Invalid stash sender');
 }
 
-function keepStashItem(event, { mode, itemId, keep } = {}) {
+function keepStashItem(event, { mode, itemId, keep, labels } = {}) {
   verifyStashSender(event);
   if (mode !== currentGameMode() || typeof keep !== 'boolean' || typeof itemId !== 'string' ||
       !(questInventoryStore.read().byMode[mode]?.[itemId]?.total > 0)) throw new Error('库存已变化，请刷新仓库');
   const kept = new Set(settings.stashKeepByMode?.[mode] || []);
-  if (keep) kept.add(itemId);
-  else kept.delete(itemId);
+  const tags = { ...settings.stashKeepLabelsByMode?.[mode] };
+  if (keep) {
+    if (labels !== undefined) {
+      if (!Array.isArray(labels) || labels.some(v => typeof v !== 'string' || v.length > 32 || /[\u0000-\u001f,，、]/u.test(v))) {
+        throw new Error('标签需用逗号分隔，每个最多 32 个字符');
+      }
+      const names = [...new Set(labels.map(v => v.trim()).filter(Boolean))];
+      if (names.length > 12) throw new Error('每件物品最多 12 个保留标签');
+      if (names.length) tags[itemId] = names;
+      else delete tags[itemId];
+    }
+    kept.add(itemId);
+  } else {
+    kept.delete(itemId);
+    delete tags[itemId];
+  }
+  settings.stashKeepLabelsByMode = { ...settings.stashKeepLabelsByMode, [mode]: tags };
   settings.stashKeepByMode = { ...settings.stashKeepByMode, [mode]: [...kept] };
   saveSettings();
   notifyLibraryCollectionChanged(mode);
@@ -7213,7 +7361,7 @@ async function scanTraderStatus(event, token, batchFile, check) {
       file = entry.path;
     } else {
       const pick = await dialog.showOpenDialog(owner, {
-        title: '选择角色总览、技能或商人总览截图', properties: ['openFile'],
+        title: '选择角色总览、技能、商人总览或跳蚤市场截图', properties: ['openFile'],
         filters: [{ name: '截图', extensions: ['png', 'jpg', 'jpeg', 'bmp'] }],
       });
       file = pick.filePaths[0];
@@ -7325,7 +7473,7 @@ async function libraryCollectionState(event, withLayout = false) {
       usage: usageFor(ensureKeyUsageIndex(), id), locations: ensureKeyLocations().get(id)?.locations,
       mapsData, items: econById, mode, tasks: ensureQuestTasks(mode) }) : null;
     return [{ id, name: item?.name || id, total, fir, ...stashEstimate(offer,total,conditions.get(id)),
-      ...(needs ? { ...stashAdvice(needs(id), offer), traderSlug:econTraders?.[offer.traderId]?.slug, container: isStashContainer(item), types: item?.types, keyDetails,
+      ...(needs ? { ...stashAdvice(needs(id), offer), keepLabels: settings.stashKeepLabelsByMode?.[mode]?.[id], traderSlug:econTraders?.[offer.traderId]?.slug, container: isStashContainer(item), types: item?.types, keyDetails,
         short: item?.short, nameEn: item?.nameEn, grid: item?.grid, icon: item?.icon } : {}),
       stackCount: needsStackQuantity(item || {}) ? total : null }];
   });
@@ -7572,6 +7720,8 @@ function backpackDisplaySettings() {
   return { ...normalizeBackpackSettings(settings), backpackIgnored: settings.backpackIgnored,
     backpackSort: settings.backpackSort, backpackFilters: settings.backpackFilters, profitableConversionHints: settings.profitableConversionHints !== false,
     mascotHealth: mascotEnabled(settings, 'mascotHealth'),
+    mascotHealthShowAll: settings.mascotHealthShowAll !== false,
+    mascotHealthFollow: settings.mascotHealthFollow === true,
     mascotHealthCooldownMinutes: settings.mascotHealthCooldownMinutes,
     mascotHealthStatuses: settings.mascotHealthStatuses,
     mascotTreasure: mascotEnabled(settings, 'mascotTreasure') && canValue(settings) };
@@ -7586,10 +7736,20 @@ function backpackSkipReason(context) {
   return inRaidNow() ? null : '尚未进入战局';
 }
 
-function canAnalyzeBackpack(context) { return !backpackSkipReason(context); }
+function canAnalyzeBackpack(context) {
+  return !backpackSkipReason(context) && (!context.isAutoScreenshot ||
+    (canValue(settings) && backpackHud.canRefreshInventory(context)));
+}
+
+function canAnalyzeHandover(context) {
+  return !reallyQuit && !questShot && !inRaidNow() && settings.ocrEnabled !== false && settings.handoverValueEnabled !== false
+    && context.mode === currentGameMode() && context.directory === settings.screenshotsPath
+    && context.hudRevision === backpackHud.revision() && context.shotRevision === backpackShotRevision;
+}
 
 const backpackHud = createBackpackHud({
-  eligible: context => !backpackSkipReason({ ...context, shotRevision: backpackShotRevision }),
+  eligible: context => context.handover ? canAnalyzeHandover(context)
+    : !backpackSkipReason({ ...context, shotRevision: backpackShotRevision }),
   pageUrl: BACKPACK_OVERLAY_URL, gridUrl: BACKPACK_GRID_URL, channel: BACKPACK_RESULT_CHANNEL,
   log: message => appLog(`[backpack] ${message}`),
   isGameForeground: gameForegroundNow,
@@ -7658,6 +7818,29 @@ function backpackNeeds(itemId, mode) {
   return needs;
 }
 
+async function scanHandover(image, signal) {
+  if (image.isEmpty()) return [];
+  const frame = { ...image.getSize(), pixels: image.toBitmap() };
+  const grid = handoverGrid(frame);
+  if (!grid) return [];
+  await waitForEconIndex();
+  if (!econById) throw new Error('物价索引不可用，请稍后重试');
+  noteEconUsed();
+  return recognizeHandover(frame, grid, econById.values(), signal);
+}
+
+async function valueHandover(data, mode) {
+  const pricing = { strategy: settings.backpackStrategy, preferManual: settings.backpackPreferManual,
+    manual: settings.backpackPrices, status: settings.playerStatusByMode?.[mode], traders: econTraders };
+  const ids = [...new Set(data.map(row => row.item?.id).filter(Boolean))];
+  if (ids.length && (pricing.strategy ?? 'stable') === 'stable') {
+    pricing.stable = await priceInsights.prices(mode, ids);
+  }
+  return { status: 'handover', mode, rows: adviseHandover(data, {
+    mode, pricing, threshold: settings.backpackValueThreshold, getNeeds: backpackNeeds,
+  }) };
+}
+
 async function locateBackpackGrid(originalSize, context, healthOnly = false) {
   if (!settings.backpackGridEnabled && !mascotEnabled(settings, 'mascotTreasure') &&
       !mascotEnabled(settings, 'mascotHealth')) return null;
@@ -7688,7 +7871,8 @@ async function runBackpackAnalysis(bytes, context, signal) {
   // blends their colors, then map every OCR crop to the 1080p frame.
   const source = centerOcrFrame(original);
   const { width, height } = source.getSize();
-  const options = { health: mascotEnabled(settings, 'mascotHealth'), inventory: !context.healthOnly && canValue(settings),
+  const options = { health: !context.isAutoScreenshot && mascotEnabled(settings, 'mascotHealth'), inventory: !context.healthOnly && canValue(settings),
+    healthShowAll: settings.mascotHealthShowAll !== false,
     excludedEquipment: context.excludedEquipment, inRaid: context.isInRaid };
   const frame = { width, height, pixels: source.toBitmap() };
   const decoded = performance.now();
@@ -7723,6 +7907,11 @@ async function runBackpackAnalysis(bytes, context, signal) {
   if (!detection || signal?.aborted) return { reason: '背包估值已取消' };
   if (detection.status !== 'inventory') return { reason: '未检测到背包', nonBackpack: true, noItems: true };
   const gridLayout = await locateBackpackGrid(original.getSize(), context);
+  if (gridLayout && detection.load && mascotEnabled(settings, 'mascotHealth')) {
+    const radar = miniAlive() && miniWin.isVisible() ? miniWin.getBounds() : null;
+    const scale = screen.getDisplayMatching(gridLayout.bounds).scaleFactor;
+    gridLayout.healthAnchor = healthAnchor(settings.healthPosition, radar, gridLayout.bounds, gridLayout.client, scale);
+  }
   if (!canValue(settings) || !canAnalyzeBackpack(context)) return { reason: '背包估值已取消' };
   if (!ensureEconIndex() || !econByText) return { reason: '物价索引不可用', failed: true };
   const io = fs.promises;
@@ -7739,11 +7928,11 @@ async function runBackpackAnalysis(bytes, context, signal) {
       const decorated = withBackpackConversionHints(payload, makeConversionQuote(context.mode));
       const purchase = createBackpackPurchaseLookup({
         mode: context.mode, fetchedAt: econFetchedAt, snapshot: require('./data/cash-offer-unlocks.json'),
-        context: { playerStatus: settings.playerStatusByMode[context.mode], doneTaskIds: inventoryDoneIds(context.mode) },
+        context: { playerStatus: settings.playerStatusByMode[context.mode], doneTaskIds: inventoryDoneIds(context.mode), checkedTaskIds: questSlice(settings, context.mode).checked },
         traderName,
         taskName: id => ensureQuestTasks().find(task => task.id === id)?.name,
       });
-      return { ...decorated, gridLayout, display: backpackDisplaySettings(),
+      return { ...decorated, load: detection.load, gridLayout, display: backpackDisplaySettings(),
         rows: decorated.rows.map(row => ({ ...row, purchaseQuotes: purchase(econById.get(row.itemId)) })) };
     };
     let valuation;
@@ -7754,7 +7943,7 @@ async function runBackpackAnalysis(bytes, context, signal) {
       pricing: { strategy: settings.backpackStrategy, preferManual: settings.backpackPreferManual,
         manual: settings.backpackPrices, status: settings.playerStatusByMode?.[context.mode], traders: econTraders },
       backpackIgnoreInsured: settings.backpackIgnoreInsured,
-      onProvisional: provisional => {
+      onProvisional: context.isAutoScreenshot ? undefined : provisional => {
         if (!signal?.aborted && canValue(settings) && canAnalyzeBackpack(context)) backpackHud.show({ payload: decorate(provisional), context });
       },
       ocrBox: async box => {
@@ -7763,7 +7952,7 @@ async function runBackpackAnalysis(bytes, context, signal) {
       },
     });
     if (!canValue(settings)) return { reason: '背包估值已关闭', nonBackpack: true };
-    if (!signal?.aborted && canAnalyzeBackpack(context)) broadcast({ recentBackpack: { mode: context.mode,
+    if (!context.isAutoScreenshot && !signal?.aborted && canAnalyzeBackpack(context)) broadcast({ recentBackpack: { mode: context.mode,
       ids: [...new Set(payload.rows.map(row => row.itemId).filter(Boolean))] } });
     return { payload: decorate(payload), context, valuation };
   } finally {
@@ -7852,12 +8041,29 @@ function prepareQuestNotice(info, position, context) {
 const raidScreenshotJob = createRaidScreenshotJob({
   retainFailure: retainFailedScreenshot,
   eligible: canAnalyzeBackpack, analyze: runBackpackAnalysis, publish: backpackHud.show,
+  publishRefresh: async (result, signal) => {
+    // 识别期间可能关包、切出游戏或手动重拍，落到已有窗口前再看一次。
+    const snapshot = await windowSnapshot(readWindowState);
+    if (!signal.aborted && snapshot.foreground === true && snapshot.isCursorShowing === true &&
+        canAnalyzeBackpack(result.context)) backpackHud.refreshInventory(result);
+  },
   onNonBackpack: () => backpackHud.close({ invalidate: false }),
   onNoItems: () => {
     if (!canValue(settings)) return;
     showRouteNotice('未识别到可估值物品', null, screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea);
   },
   log: message => appLog(`[backpack] ${message}`),
+});
+
+const handoverJob = createRaidScreenshotJob({
+  eligible: canAnalyzeHandover,
+  analyze: async (bytes, context, signal) => {
+    const data = await scanHandover(raidShotImage(bytes), signal);
+    return { context, payload: await valueHandover(data, context.mode) };
+  },
+  publish: backpackHud.show,
+  onNonBackpack: () => backpackHud.close({ invalidate: false }),
+  log: message => appLog('[handover] ' + message),
 });
 
 // 优先用游戏截图，缺失时仅采集游戏 HUD 的撤离区域。
@@ -8010,7 +8216,7 @@ function showOcrPriceWin(payload) {
     const selected = display.peers || display.peerHideout ? trackedPeers(room?.snapshot(), state.trackedMembers) : null;
     const peerRows = display.peers === true ? peerTaskDemands(ensureQuestTasks(payload.mode), payload.itemId, selected, display) : [];
     if (display.peerHideout === true) peerRows.push(...peerHideoutDemands(payload.itemId, payload.mode, selected, room?.peerHideouts, display));
-    needs.rows = [...peerRows, ...needs.rows.filter(r => !r.peer && (display.personal !== false || r.kind !== 'task'))];
+    needs.rows = [...needs.rows.filter(r => !r.peer && (display.personal !== false || r.kind !== 'task')), ...peerRows];
     payload = { ...payload, needs };
   }
   const use = pendingStoryUses(item, settings.story, payload.mode)[0];
@@ -8413,13 +8619,17 @@ function ocrPriceHtml() {
         } else if (nd.inventoryUnavailable) nb.push('<div class="need inventory">仓库库存读取失败</div>');
         // 只改变展示顺序，点击跳转仍然使用原始行号。
         var order = nr.map(function(_, i){ return i; });
+        var discardShown = false;
         function rankNeed(r) {
           if (opt.order === 'count') return -(r.count || 0);
           if (opt.order === 'fir') return r.fir ? 0 : 1;
           if (opt.order === 'task' || opt.order === 'hideout') return r.kind === opt.order ? 0 : 1;
           return 0;
         }
-        if (opt.order) order.sort(function(a,b){ return rankNeed(nr[a]) - rankNeed(nr[b]); });
+        // 精简模式通常只留第一行，个人库存条必须先对应自己的收集目标。
+        order.sort(function(a,b){
+          return Number(!!nr[a].peer) - Number(!!nr[b].peer) || rankNeed(nr[a]) - rankNeed(nr[b]);
+        });
         for (var i of order){
           var r = nr[i];
           if (opt[r.category || r.kind] === false) {
@@ -8437,9 +8647,13 @@ function ocrPriceHtml() {
           var gap = unmet.length ? '<span class="need-pill" title="' + esc(unmet.join(' · ')) + '">' +
             esc(unmet[0]) + (unmet.length > 1 ? ' +' + (unmet.length - 1) : '') + '</span>' : '';
           var fir = r.fir ? '<span class="need-pill fir" title="必须带√，例如从战局带出或制作">带√</span>' : '';
+          // 队友开门无需转交钥匙。带勾需求也不能靠带入物品满足。每件物品只提示一次限额。
+          var discard = !discardShown && r.peer && !r.fir && r.category !== 'key';
+          if (discard) discardShown = true;
           demandRows.push((link ? '<button data-jump="' + i + '"' : '<div') + ' class="need ' + (r.kind === 'task' ? 'task' : 'hideout') + '">' +
             '<span class="tag">' + tag + '</span><span class="txt" title="' + esc(r.text) + '">' + esc(r.text) + count +
-            '</span>' + fir + doorHint + gap + (link ? '</button>' : '</div>'));
+            '</span>' + fir + doorHint + gap + (discard ? '<span class="need-pill" id="peer-discard">丢弃限制未知</span>' : '') +
+            (link ? '</button>' : '</div>'));
         }
         nb.push(...demandRows.slice(0, 3));
         if (demandRows.length > 3) nb.push('<details id="more-needs"' + (needsExpanded ? ' open' : '') +
@@ -8451,6 +8665,10 @@ function ocrPriceHtml() {
         rows.push('<div class="needs">' + nb.join('') + '</div>');
       }
       document.getElementById('rows').innerHTML=rows.join('');
+      var discardNode = discardShown && document.getElementById('peer-discard');
+      if (discardNode) import('app://renderer/common/discard-limits.mjs').then(function(module) {
+        return module.fillDiscardHint(discardNode, p.itemId, { compact:true });
+      }).catch(function() {});
       markBriefFields(card, opt.brief || {});
       document.getElementById('rows').onclick = function(e){
         var i = e.target.closest('[data-jump]')?.dataset.jump;
@@ -9262,7 +9480,7 @@ function setupIpc() {
     if (event.sender === mainWin?.webContents) verifyTraderStatusSender(event);
     else verifyLibrarySender(event);
     if (!isMode(mode)) throw new Error('Invalid player progress mode');
-    settings.playerStatusByMode = { ...settings.playerStatusByMode, [mode]: normalizePlayerStatus(status) };
+    settings.playerStatusByMode = { ...settings.playerStatusByMode, [mode]: recordFleaStanding(settings.playerStatusByMode[mode], status) };
     saveSettings();
     notifyLibraryCollectionChanged(mode);
     refreshBackpackPrices();
@@ -9279,8 +9497,9 @@ function setupIpc() {
     await waitForEconIndex();
     const item = econById?.get(id);
     if (!item) return null;
-    const {name,short,nameEn,w,h,weight,grid,icon,types,minFlea,wiki} = item;
-    return { id,name,short,nameEn,w,h,weight,grid,icon,types,minFlea,wiki,blocked:blockedOnFlea(item) };
+    const {name,short,nameEn,w,h,weight,grid,icon,types,minFlea,wiki,bg,description,categoryName,storyOnly,taskOnly} = item;
+    return { id,name,short,nameEn,w,h,weight,grid,icon,types,minFlea,wiki,bg,description,storyOnly,taskOnly,
+      categoryName: categoryName || (storyOnly ? '剧情道具' : undefined), blocked:blockedOnFlea(item) };
   });
   ipcMain.handle('stash:keep', keepStashItem);
   ipcMain.handle('carry:supply', async (event, mode, ids) => {
@@ -9332,6 +9551,8 @@ function setupIpc() {
   // 资料库顶栏的「刷新」：用户手动抓一次最新数据（跳蚤价/商人价，即 economy + market）。
   // 只走价格这一路 —— 任务/地图属于"结构数据"，重抓会触发整页 reload 把用户的页签和搜索词冲掉。
   // 后台正在跑一轮时不排队（两个脚本同时写同一个 dump 会互相覆盖），直接回报 busy。
+  ipcMain.handle('traders:get-restocks', (_event,mode) => traderRestocks.get(mode));
+  ipcMain.handle('traders:save-restocks', (_event,mode,patch) => traderRestocks.update(mode,patch));
   ipcMain.handle('data:refresh', async () => {
     const res = await maybeAutoUpdate({ priceOnly: true });
     appLog('手动刷新：' + (res.busy ? '后台正在刷新，跳过'
@@ -9400,6 +9621,11 @@ function setupIpc() {
       return [id, { ...fleaAccess(item, level, true, mode), short: item?.short }];
     }));
   });
+  ipcMain.handle('items:wiki', async (_event,id) => {
+    if (typeof id !== 'string' || !/^[a-f0-9]{24}$/i.test(id)) return null;
+    await waitForEconIndex();
+    return econById?.get(id)?.wiki || null;
+  });
   ipcMain.handle('keys:info', (_e, id, mode) => keyInfo(id, mode));
   // 钥匙 -> 用到它的地图名（列表里搜"海岸线"就能筛出海岸线的钥匙）
   ipcMain.handle('keys:map-index', () => {
@@ -9418,9 +9644,9 @@ function setupIpc() {
     const valid = (page === 'app://renderer/library.html' && e.sender === libraryWin?.webContents) ||
       (page === 'app://renderer/ocr-price.html' && e.sender === ocrPriceWin?.webContents);
     if (!valid || !isMode(request?.mode)) return null;
-    const { playerStatus, doneTaskIds, hideoutLevels:levels } = playerProgressContext(request.mode);
+    const { playerStatus, doneTaskIds, checkedTaskIds, hideoutLevels:levels } = playerProgressContext(request.mode);
     const result = await priceInsights.query({ mode: request.mode, itemId: request.itemId,
-      access: { pmc:playerStatus?.pmcLevel, levels, done:doneTaskIds },
+      access: { pmc:playerStatus?.pmcLevel, levels, done:doneTaskIds, checked:checkedTaskIds },
       management: playerStatus?.skills?.HideoutManagement?.level || 0,
       intelligence: levels['intelligence-center'] ?? levels['5d484fdf654e7600691aadf8'] ?? 0,
       community: settings.communityNames !== false });
@@ -9689,6 +9915,7 @@ function setupIpc() {
       settings.miniSizeHotkeys = isHotkeyEnabled(settings, 'miniSizeUpHotkey') && isHotkeyEnabled(settings, 'miniSizeDownHotkey');
     }
     normalizeMascotSettings(settings);
+    normalizeRouteHud(settings);
     if (!settings.mascotBossUnlocked && patch?.mascotBossUnlocked === false) mascotTaps = 0;
     if (patch?.quests) {
       let changes;
@@ -9823,8 +10050,8 @@ function setupIpc() {
     backpackHud.closeIfIneligible();
     const pricePolicyChanged = ['backpackStrategy', 'backpackPreferManual', 'backpackPrices'].some(key => Object.hasOwn(patch || {}, key));
     const conversionDisplayChanged = ['profitableConversionHints', 'communityNames'].some(key => Object.hasOwn(patch || {}, key));
-    if (['mascotBossUnlocked', 'mascotHealth', 'mascotHealthCooldownMinutes', 'mascotHealthStatuses',
-      'mascotTreasure', 'ocrEnabled', 'backpackValueEnabled'].some(key => Object.hasOwn(patch || {}, key))) {
+    if (['mascotBossUnlocked', 'mascotHealth', 'mascotHealthShowAll', 'mascotHealthFollow', 'mascotHealthCooldownMinutes', 'mascotHealthStatuses',
+      'mascotTreasure', 'ocrEnabled', 'backpackValueEnabled', 'handoverValueEnabled'].some(key => Object.hasOwn(patch || {}, key))) {
       backpackHud.close();
     } else if (pricePolicyChanged || patch?.playerStatusByMode) {
       refreshBackpackPrices();
@@ -9957,6 +10184,10 @@ function setupIpc() {
     const z = Number(sel.z);
     if (Number.isFinite(x) && Number.isFinite(z) && mainWin && !mainWin.isDestroyed()) {
       const payload = { mapId: detail.id, x, z };
+      if (typeof sel.loot?.id === 'string' && /^[a-f0-9]{24}$/.test(sel.loot.id) &&
+          typeof sel.loot.key === 'string' && /^(?:loot|loose):/.test(sel.loot.key) && sel.loot.key.length <= 160) {
+        payload.loot = { id: sel.loot.id, key: sel.loot.key, name: String(sel.loot.name || '').slice(0, 120) };
+      }
       if (['wikiKey', 'lock'].includes(sel.group) && typeof sel.keyId === 'string' && /^[\w-]{1,80}$/.test(sel.keyId)) {
         payload.key = { group: sel.group, keyId: sel.keyId, name: String(sel.keyName || '').slice(0, 160) };
       }
@@ -10395,6 +10626,10 @@ function setupIpc() {
     else resetRaidExtracts();
     return true;
   });
+  ipcMain.handle('route:hud', (event, data) => {
+    if (event.sender !== mainWin?.webContents || event.senderFrame !== event.sender.mainFrame) return false;
+    return routeHud.set(data);
+  });
   ipcMain.handle('route:notice', (event, message, undo) => {
     if (event.sender !== mainWin?.webContents || event.senderFrame !== event.sender.mainFrame || typeof message !== 'string') return;
     showRouteNotice(message, Number.isSafeInteger(undo) ? undo : null);
@@ -10563,9 +10798,10 @@ function handleWatchedScreenshot(info, position) {
   const automatic = screenshotTrigger.takeAutomaticShot(info);
   observeGameInput(info, automatic ? null : position);
   const capture = questShot;
-  if (!automatic && !capture && inRaidNow()) ++backpackShotRevision;
+  if (!automatic && !capture) ++backpackShotRevision;
   const context = { ...backpackContext(info.dir), isAutoScreenshot: automatic, hasPosition: !!position,
     popup: !!capture, fileCreatedAt: info.fileCreatedAt };
+  const refreshOpenBag = automatic && backpackHud.canRefreshInventory(context);
   lastShotReceipt = { at: info.at || Date.now(), automatic: !!automatic,
     status: capture ? 'collecting' : !position ? 'no-coordinates' : !context.isInRaid ? 'no-raid' : 'position' };
   if (!automatic && settings.resetAutoShot !== false) screenshotTrigger.resetTimer();
@@ -10579,14 +10815,18 @@ function handleWatchedScreenshot(info, position) {
   function analyze(healthOnly) {
     if (healthOnly && !mascotEnabled(settings, 'mascotHealth')) return;
     if (context.shotRevision !== backpackShotRevision) return;
-    if (backpackSkipReason(context)) return;
-    return raidScreenshotJob.consume(info.dir, info.file, { ...context, healthOnly }, notice?.read);
+    if (!canAnalyzeBackpack(context)) return;
+    const read = notice?.read || (automatic ? file => readCompleteRaidPng(file, info.fileCreatedAt) : undefined);
+    return raidScreenshotJob.consume(info.dir, info.file, { ...context, healthOnly }, read);
   }
   void probe.then(snapshot => dispatchShot({ ...context, ...snapshot }, {
     popup: () => copy,
+    handover: () => canAnalyzeHandover(context) && handoverJob.consume(info.dir, info.file, { ...context, handover: true },
+      file => readCompleteRaidPng(file, info.fileCreatedAt)),
     notice: notice?.consume,
     hud: () => hud,
     health: () => analyze(true), backpack: () => analyze(false),
+    refreshBackpack: refreshOpenBag ? () => analyze(false) : null,
   }, async () => { await hud; return deleteRaidScreenshot(info); })).catch(error => appLog('[shots] ' + error.message));
   return context.isInRaid && !capture;
 }
@@ -11685,6 +11925,7 @@ app.whenReady().then(async () => {
   applyMiniSizeHotkeys();
 
   // 后台自动更新资料库/任务数据（延迟 5 秒，超 24h 才联网刷新，不阻塞启动）
+  traderRestocks.select(currentGameMode());
   if (!VERIFY_QUIET) startAutoUpdate();
 
   // 2.6.8 更新器删除旧文件后会留下空目录，首屏加载后由新版更新器收尾。
@@ -11759,6 +12000,8 @@ app.on('window-all-closed', () => {
 app.on('will-quit', flushSettingsSync);
 app.on('will-quit', stashLayouts.flush);
 app.on('before-quit', () => {
+  routeHud.set(null);
+  traderRestocks.stop();
   reallyQuit = true;
   destroyAppTray();
   roomQuestHistory?.flush();

@@ -1,6 +1,7 @@
 // 支线沿用旧图例键，已有玩家的开关和缩放可以原样恢复。
 export const QUEST_KINDS = { story:'剧情', operation:'行动', side:'支线' };
-export function questLegendKey(kind, part) {
+export function questLegendKey(kind, part, peerId) {
+  if (peerId) part += ':peer:' + peerId;
   return kind === 'story' || kind === 'operation' ? 'quest:' + kind + ':' + part : 'quest:' + part;
 }
 

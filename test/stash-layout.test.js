@@ -42,6 +42,42 @@ test('仓库按模式和批次恢复分类、商人，缺失商人及临时跳�
   assert.deepEqual(patches, [{regular:{stashFilter:'sell'}},{regular:{stashTrader:'doctor'}}]);
 });
 
+test('仓库跨筛选搜索只临时放宽分类和出售对象，清空筛选一次重置本模式', async t => {
+  const { createStashView } = await import('../renderer/common/library-stash.js');
+  const { itemCategories } = await import('../renderer/common/item-categories.js');
+  for (const [key,value] of Object.entries({ window:{addEventListener(){}}, localStorage:{getItem(){}} })) {
+    const before = Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{value,configurable:true});
+    t.after(()=>before ? Object.defineProperty(globalThis,key,before) : delete globalThis[key]);
+  }
+  const cards = { querySelectorAll:()=>[] };
+  const panel = {querySelectorAll:()=>[],querySelector:s=>({'.stash-cards':cards,'.stash-info':{}})[s]};
+  const host = {style:{setProperty(){}},querySelectorAll:()=>[],querySelector:s=>s==='.stash-panel' ? panel : panel.querySelector(s)};
+  const rows = [
+    {id:'a',name:'药品',cat:'med',total:1,subtotal:10,canSell:true,traderId:'doctor',source:'医生'},
+    {id:'b',name:'钥匙',cat:'key',total:1,subtotal:15,keepReason:'任务'},
+  ];
+  const tree = itemCategories({items:rows,categories:['med','key'].map(id=>({id,name:id,handbook:true}))});
+  const patches = [], snapshot = {mode:'pve',layout:{time:1},saleStatus:'ready',stashRows:rows,tree,
+    filters:{stashFilter:'sell',stashTrader:'doctor',stashCategory:'med'},saveFilters:p=>patches.push(p)};
+  let search = '钥匙';
+  const draw = createStashView({host,setQuery:q=>{search=q;}});
+  draw(snapshot,search);
+  assert.doesNotMatch(host.innerHTML,/data-item-id="b"/);
+  panel.onchange({target:{matches:s=>s==='[data-search-all]',checked:true}});
+  assert.match(host.innerHTML,/data-item-id="b"/);
+  draw(snapshot,'');
+  assert.match(host.innerHTML,/data-category="med" aria-pressed="true"/);
+  assert.match(host.innerHTML,/value="doctor" selected/);
+  assert.doesNotMatch(host.innerHTML,/data-item-id="b"/);
+  assert.deepEqual(patches,[]);
+  draw(snapshot,search);
+  panel.onclick({target:{closest:()=>({dataset:{clearFilters:''}})}});
+  assert.equal(search,'');
+  assert.equal(host.innerHTML.match(/class="stash-card"/g).length,2);
+  assert.deepEqual(patches,[{stashFilter:'all',stashTrader:'',stashCategory:''}]);
+});
+
 function fixture() {
   const region = {kind:'container', x:10,y:10,w:40,h:30,cell:10,cols:4,rows:3};
   const frame = {regions:[region],occurrences:[{ itemId:'a',count:2,foundInRaid:true,labels:['private'],
@@ -235,4 +271,22 @@ test('未标箱只在内部尺寸、内容、数量都唯一时关联，不能�
   inner.slots = [make(pill.id)];
   outer.slots[0].tagConflict = true;
   assert.deepEqual(links(),{});
+});
+
+test('仓库支持按保留标签搜索，散开不受分类顺序影响，可按单价、总价或出售优先级排序', async () => {
+  const { stashModel, orderStashRows } = await import('../renderer/common/library-stash.js');
+  const stashRows = [
+    {id:'a',name:'绷带',unitPrice:20,subtotal:200,customKeep:true,keepLabels:['急救','常备']},
+    {id:'b',name:'药包',unitPrice:90,subtotal:90,customKeep:true,keepLabels:['常备']},
+    {id:'c',name:'瓶盖',unitPrice:10,subtotal:10,canSell:true},
+    {id:'d',name:'未知'},
+  ];
+  const {rows} = stashModel({stashRows,saleStatus:'ready'},'急救',()=>null);
+  assert.deepEqual(rows.filter(r=>r.matches).map(r=>r.id),['a']);
+  const run = (order,unit,depth=0) => orderStashRows(rows,order,unit,r=>r.id==='b'?0:1,depth).map(r=>r.id);
+  assert.deepEqual(run('desc',true),['b','a','c','d']);
+  assert.deepEqual(run('desc',false),['a','b','c','d']);
+  assert.deepEqual(run('sell',false),['c','a','b','d']);
+  assert.deepEqual(run('asc',true),['c','a','b','d']);
+  assert.deepEqual(run('desc',false,1),['b','a','c','d']);
 });

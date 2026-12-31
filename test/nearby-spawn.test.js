@@ -237,6 +237,57 @@ test('财不外露按 Wiki 标记绑定六个刷点，顺路下一站优先，�
   assert.equal(guide.preview(1), null);
 });
 
+test('雷达只在点内去重，正反翻页跨过相邻同图，首尾相接和切点分别处理', async () => {
+  const { createRadarGuide } = await nearby;
+  const guide = createRadarGuide();
+  const points = [['A','A','B','A'], ['B'], ['B','C'], ['A']].map((images, i) =>
+    ({ ...p('p' + i, i + 1, 0), images }));
+  const args = { position:p('me',0,0), detail, points };
+  const check = (index, key, src) => {
+    const page = guide.preview(1);
+    assert.deepEqual([page.index, page.count, page.spawnKey, page.src], [index, 6, key, src]);
+  };
+  guide.update(args);
+  check(1,'p0','A');
+  guide.cycle(-1); check(5,'p2','C');
+  guide.cycle(1); check(6,'p3','A');
+  guide.cycle(1); check(2,'p0','B');
+  guide.cycle(1); check(5,'p2','C');
+  guide.cycle(-1); check(4,'p2','B');
+  guide.cycle(-1); check(1,'p0','A');
+  guide.nextPoint(); check(3,'p1','B');
+  guide.nextPoint(); check(4,'p2','B');
+  guide.update(args); check(4,'p2','B');
+  assert.deepEqual(points[0].images, ['A','A','B','A']);
+});
+
+test('雷达全为同图时翻页和 Shift 切点都可用，连续无图点也能逐个查看', async () => {
+  const { createRadarGuide } = await nearby;
+  const guide = createRadarGuide();
+  const update = images => guide.update({ position:p('me',0,0), detail,
+    points:images.map((images,i) => ({ ...p('p' + i, i + 1, 0), images })) });
+  update([['A','A'], ['A'], ['A']]);
+  guide.cycle(-1);
+  assert.equal(guide.preview(2).spawnKey, 'p2');
+  guide.cycle(1);
+  assert.equal(guide.preview(2).spawnKey, 'p0');
+  guide.nextPoint();
+  assert.equal(guide.preview(2).spawnKey, 'p1');
+  update([[], undefined, ['A']]);
+  assert.equal(guide.preview(2).src, null);
+  guide.cycle(1);
+  assert.equal(guide.preview(2).spawnKey, 'p1');
+  assert.equal(guide.preview(2).src, null);
+  guide.cycle(1);
+  assert.equal(guide.preview(2).src, 'A');
+  update([['A','A']]);
+  guide.cycle(-1);
+  assert.equal(guide.preview(2).count, 1);
+  update([]);
+  guide.cycle(1);
+  assert.equal(guide.preview(2), null);
+});
+
 test('雷达换点跳过同一刷点的其余角度，无图点保留真实坐标，已搜对过期点无效', async () => {
   const { createRadarGuide } = await nearby;
   const guide = createRadarGuide();

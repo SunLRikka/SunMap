@@ -42,6 +42,21 @@ test('三种任务状态按 type + templateId 后缀识别', () => {
   assert.strictEqual(questEventFromNotification(notification(10, ID1, 'successMessageText', 'e4')), null);
 });
 
+test('真实评价按任务接取通知录入，旧日志中的未找到任务报错不算接取', () => {
+  const { applyQuestsOverlay, createQuestCatalog } = require('../src/quests-data');
+  const root = path.join(__dirname, '..', 'data');
+  const dump = JSON.parse(fs.readFileSync(path.join(root, 'quests-dump.json'), 'utf8'));
+  applyQuestsOverlay(dump, root);
+  const catalog = createQuestCatalog(dump.tasks);
+  const task = catalog.forMode('pve').find(t => t.name === '真实评价');
+  assert.ok(task);
+  assert.deepStrictEqual(parseQuestEvents(`Quest with id ${task.id} wasn't found! Side = Pmc`), []);
+  const msg = notification(10, task.id, 'description', 'btr-start');
+  delete msg.dialogId;
+  const parsed = parseQuestEvents(JSON.stringify(msg));
+  assert.deepStrictEqual([...mergeQuestProgress(parsed, {catalog}).checked], [task.id]);
+});
+
 test('仅为最近一周模板商人与会话一致的未知任务提供脱敏完成候选，重复回扫不增加候选', () => {
   const trader = notification().dialogId;
   const candidate = (id, suffix='successMessageText ' + trader + ' 0') =>

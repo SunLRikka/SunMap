@@ -1,4 +1,5 @@
 'use strict';
+const { unlockOnStart } = require('../renderer/common/player-state');
 const { eligibility, cashQuotes } = require('./price-constraints');
 const { traderName } = require('../renderer/common/display-names');
 const rub = n => n.toLocaleString('zh-CN',{maximumFractionDigits:2})+' ₽';
@@ -14,11 +15,17 @@ function gateFor(model, source, access, task = source.taskUnlock) {
   const key = craft && model.market?.hideout?.modules?.find(x=>x.id===source.vendor)?.normalizedName;
   const actual = craft ? access?.levels?.[key] ?? access?.levels?.[source.vendor] : access?.traders?.[source.vendor];
   const player = craft ? {traders:{[source.vendor]:actual},done:access?.done} : access;
-  const gate = eligibility(source.vendor,source.level,task,player);
+  const gate = eligibility(source.vendor,source.level,task,player,source.itemId || source.output);
   const conditions = [actual == null ? '等级未录入' : '当前 '+actual+' 级'];
   if (task === undefined) conditions.push('任务条件待核对');
-  if (task) conditions.push(!Array.isArray(access?.done) ? '任务进度未知' :
-    [task].flat().every(id=>access.done.includes(id)) ? '前置任务已完成' : '前置任务未完成');
+  if (task && !Array.isArray(access?.done)) conditions.push('任务进度未知');
+  else if (task) {
+    const pending = [task].flat().filter(id => !access.done.includes(id));
+    if (!pending.length) conditions.push('前置任务已完成');
+    else if (pending.every(id => unlockOnStart(id,source.itemId || source.output,source.vendor,source.level))) {
+      conditions.push(pending.every(id => access.checked?.includes(id)) ? '已接取任务' : '接取任务即可解锁');
+    } else conditions.push('前置任务未完成');
+  }
   const status = gate.locked ? '未解锁' : gate.unknown ? '待核对' : '已解锁';
   return {...gate,status:status+' · '+conditions.join(' · ')};
 }
