@@ -3,6 +3,24 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const loader = import('../renderer/common/atlas-load.js');
 
+test('进度通知抛错也要等在途区块完成，重试不重复加载', async () => {
+  const { loadBatch } = await loader;
+  const gate = Promise.withResolvers(), calls = [];
+  let first = true;
+  const run = loadBatch([1, 2], { signal: new AbortController().signal,
+    async load(item) { calls.push(item); if (item === 2) await gate.promise; },
+    progress({ done }) { if (done === 1 && first) { first = false; throw Error('progress'); } },
+  });
+  const failed = assert.rejects(run(), /progress/);
+  await new Promise(resolve => setImmediate(resolve));
+  const retry = run();
+  gate.resolve();
+  await failed;
+  assert.equal(await retry, false);
+  assert.equal(await run(), true);
+  assert.deepEqual(calls, [1, 2]);
+});
+
 test('超过 16 个区块仍全量并发，自动重试后只补缺块，最后一道门控制呈现', async () => {
   const {loadBatch,sceneSectors} = await loader;
   const sectors = Array.from({length:23},(_,i)=>({id:'s_0_'+i}));

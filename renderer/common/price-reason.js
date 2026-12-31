@@ -163,6 +163,9 @@ function priceBriefHtml(report,esc,names) {
   const delta = b.active && stable ? (diff>0?'高于估值 '+diff+'%':diff<0?'低于估值 '+(-diff)+'%':'接近估值') : '';
   const stamp = b.active ? '<div class="brief-quote"><span>最低挂价 <b>'+rub(last.price)+'</b></span>'+
     '<span>'+esc([b.offers+' 单',delta].filter(Boolean).join(' · '))+'</span></div>' : note('暂无有效挂单');
+  const prediction = b.active && b.forecast ? row('短期预测', '<b>'+rub(b.forecast.mid)+'</b>'+
+    note('截至 '+date(last.at)+'，预计后续 3 个有效采样小时的最低挂价中位数。'+
+      (b.forecast.clipped ? '已限制异常报价的影响，波动较大。' : b.forecast.volatile ? '近期波动较大。' : ''))) : '';
   const f=b.facilities, p=b.place, r=b.budget, s=b.spawn, c=b.dispute;
   const headline=[];
   if (f.length) headline.push(f.slice(0,3).map(u=>u.name+' '+u.level+' 级 ×'+u.count).join('、')+(f.length>3?' 等':''));
@@ -195,7 +198,7 @@ function priceBriefHtml(report,esc,names) {
     (s?note('SPT '+s.version+' · 按主图等权，未按玩家人数或搜刮习惯加权。')+
       (odds?'<div>'+odds+'</div>'+note('为容器池单次抽取的相对权重，正式服每箱出货概率未知。'):''):'')+
     note('下列为本地时间的最低挂价，成交价未知。')+history+'</details>';
-  return '<section class="price-brief">'+stamp+scanLine(scans,stable,esc,date)+warning+demand+budget+supply+changed+sources+'</section>';
+  return '<section class="price-brief">'+stamp+scanLine(scans,stable,esc,date)+prediction+warning+demand+budget+supply+changed+sources+'</section>';
 }
 
 // 资料库详情与跳蚤账本共用。没有可信的卢布区间时仍可显示用途，避免给欧元市场套用卢布估值。

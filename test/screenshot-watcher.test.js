@@ -10,6 +10,44 @@ const { defaultScreenshotDir, resolveScreenshotDir } = require('../src/screensho
 
 const screenshot = '2026-09-07[23-05]_58.02, 1.75, 49.47_0.01518, 0.90924, -0.03197, 0.41476_15.47 (0).png';
 
+test('大目录轮询只检查新增和未写完的图，目录临时不可读不丢基线', async t => {
+  const names = Array.from({ length: 10000 }, (_, i) => i + '.png');
+  let reads = 0, available = true, writing = true;
+  const received = [];
+  t.mock.method(fs.promises, 'readdir', async () => {
+    if (!available) throw Error('offline');
+    return names.slice();
+  });
+  t.mock.method(fs.promises, 'stat', async file => {
+    reads++;
+    const name = path.basename(file);
+    return { isFile: () => true, size: writing && name === 'new.png' ? 0 : 1,
+      mtimeMs: 1 + (Number.parseInt(name, 10) || 10001) };
+  });
+  const w = new ScreenshotWatcher('synthetic', () => {}, null, info => received.push(info.file));
+  await w.rescan(true);
+  assert.equal(reads, names.length);
+  reads = 0;
+  await w.rescan(false);
+  assert.equal(reads, 0);
+  available = false;
+  await w.rescan(false);
+  available = true;
+  names.push('new.png');
+  await w.rescan(false);
+  assert.deepEqual(received, []);
+  writing = false;
+  await w.rescan(false);
+  await w.rescan(false);
+  assert.equal(reads, 2);
+  assert.deepEqual(received, ['new.png']);
+  names.pop();
+  await w.rescan(false);
+  names.push('new.png');
+  await w.rescan(false);
+  assert.deepEqual(received, ['new.png', 'new.png']);
+});
+
 test('Electron documents redirection and explicit screenshot setting have deterministic precedence', () => {
   const documents = path.join(os.homedir(), 'OneDrive', '我的文档');
   const expected = path.join(documents, 'Escape from Tarkov', 'Screenshots');

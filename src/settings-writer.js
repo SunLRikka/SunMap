@@ -16,7 +16,12 @@ function createSettingsWriter({ file, serialize, log, write = writeJsonAtomic, w
     if (timer) cancel(timer);
     timer = null;
     if (pending || !dirty) return;
-    const body = serialize();
+    let body;
+    try { body = serialize(); }
+    catch {
+      log('[settings] 设置序列化失败，保留原文件');
+      return;
+    }
     if (body == null) return;
     dirty = false;
     const current = pending = {};
@@ -41,9 +46,9 @@ function createSettingsWriter({ file, serialize, log, write = writeJsonAtomic, w
     if (!dirty && !pending) return;
     pending = null;
     dirty = true;
-    const body = serialize();
-    if (body == null) return;
     try {
+      const body = serialize();
+      if (body == null) return;
       writeSync(file, body);
       dirty = false;
     } catch (error) { log(`[settings] 退出保存失败，保留原文件 (${error.code || 'write'})`); }

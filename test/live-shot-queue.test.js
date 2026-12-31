@@ -128,6 +128,30 @@ test('删除排队、识别中及已分析的图不会带入核对，重名图�
   assert(!seen.includes(files[1]));
 });
 
+test('同一张图移除再加入时旧识别不能交付或消耗新任务', async () => {
+  const gate = Promise.withResolvers();
+  let calls = 0, oldCheck;
+  const queue = createLiveShotQueue(async (file, check) => {
+    if (++calls === 1) {
+      oldCheck = check;
+      await gate.promise;
+      return 'stale';
+    }
+    check();
+    return 'fresh';
+  }, () => {});
+  const file = { name: 'same.png' };
+  queue.add(file);
+  queue.remove(file);
+  queue.add(file);
+  gate.resolve();
+  const result = await queue.finish();
+  assert.equal(calls, 2);
+  assert.equal(result.get(file), 'fresh');
+  assert.throws(oldCheck, /移除/);
+  assert.deepEqual(queue.status(), { done: 1, total: 1, failed: 0 });
+});
+
 test('单张失败可在提交时重试，未知类型只标记跳过，下一张能继续', async () => {
   const queue = createLiveShotQueue(async f => {
     if (f === 'bad') throw Error('lost engine');

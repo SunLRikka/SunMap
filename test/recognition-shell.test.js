@@ -5,6 +5,36 @@ const { RECOGNITION_TABS, recognitionState, footerActions, leaveGuard, mountReco
   require('../renderer/common/recognition-shell.js');
 const html = fs.readFileSync('renderer/map.html', 'utf8');
 
+test('核对提示刷新保留可用按钮键盘焦点，不抢占其他输入', () => {
+  const doc = { activeElement: null, createElement: () => ({
+    dataset: {}, children: [], setAttribute() {}, addEventListener() {},
+    focus() { doc.activeElement = this; },
+    append(node) { this.children.push(node); }, prepend(node) { this.children.unshift(node); },
+    replaceChildren(...nodes) {
+      if (this.children.includes(doc.activeElement)) doc.activeElement = null;
+      for (const node of nodes) node.parentElement = this;
+      this.children = nodes;
+    },
+  }) };
+  const nodes = new Map();
+  const dialog = { open: true, ownerDocument: doc, querySelectorAll: () => [], querySelector(key) {
+    if (!nodes.has(key)) nodes.set(key, doc.createElement());
+    return nodes.get(key);
+  } };
+  const render = mountRecognitionShell(dialog, {}, () => ({ classList: { toggle() {} } }));
+  const update = reviewHint => render('task', 'task', 'review', { reviewHint });
+  update('第一条');
+  const footer = nodes.get('.qs-actions');
+  footer.children[1].focus();
+  update('第二条');
+  assert.equal(doc.activeElement, footer.children[1]);
+  assert.equal(doc.activeElement.dataset.action, 'close');
+  const external = doc.createElement();
+  external.focus();
+  update('第三条');
+  assert.equal(doc.activeElement, external);
+});
+
 test('既有验收脚本通过共享底栏和卡片定位，保持可执行语法', () => {
   const scripts = ['prestige-resources', 'quest-shot-modes', 'settings-live'].map(name => {
     const source = fs.readFileSync('tools/verify-' + name + '.js', 'utf8');

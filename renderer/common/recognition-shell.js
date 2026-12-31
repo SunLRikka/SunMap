@@ -99,7 +99,8 @@ export function mountRecognitionShell(dialog, jobs, wireStatus, onReview, dispat
     const key = JSON.stringify([actions, hint, locate]);
     if (key === previous) return;
     previous = key;
-    footer.replaceChildren(...actions.map(({ id, label, disabled }) => {
+    const focusAction = doc.activeElement?.parentElement === footer ? doc.activeElement.dataset.action : null;
+    const buttons = actions.map(({ id, label, disabled }) => {
       const button = doc.createElement('button');
       button.type = 'button';
       button.dataset.action = id;
@@ -108,7 +109,8 @@ export function mountRecognitionShell(dialog, jobs, wireStatus, onReview, dispat
       button.textContent = label;
       button.disabled = disabled;
       return button;
-    }));
+    });
+    footer.replaceChildren(...buttons);
     if (hint) {
       const message = doc.createElement('span');
       message.setAttribute('role', 'status');
@@ -122,5 +124,6 @@ export function mountRecognitionShell(dialog, jobs, wireStatus, onReview, dispat
       } else message.textContent = hint;
       footer.prepend(message);
     }
+    if (focusAction) buttons.find(b => b.dataset.action === focusAction && !b.disabled)?.focus({ preventScroll: true });
   };
 }

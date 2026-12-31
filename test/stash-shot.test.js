@@ -223,7 +223,7 @@ function fixture(t) {
   const preview = (request = {}) => context.previewStashShot(event, { mode: 'pve', ...request });
   const confirm = rows => context.confirmStashShot(event, { mode: 'pve', rows });
   const startSession = () => {
-    context.questShot = { mode: 'stash', files: [{name: 'first.png', path: 'fixture.png'}, {name: 'second.png', path: 'other.png'}] };
+    context.questShot = { mode: 'stash', gameMode: context.mode, files: [{name: 'first.png', path: 'fixture.png'}, {name: 'second.png', path: 'other.png'}] };
     context.owner = sender;
     vm.runInContext('stashShotOwner = owner', context);
   };
@@ -471,6 +471,34 @@ test('仓库上一批识别和待核对期间明确停收，重新收集可收�
   assert.equal(questShot.stage, 'collecting');
   listener({name:'2026-12-27[22-55] (0).png'});
   assert.match(hint(),/已收 1 张/);
+});
+
+test('仓库收图后切模式保留已选截图，切回后可提交同一批次', async () => {
+  const { panel } = uiFixture();
+  let mode = 'pve', latest;
+  const jobs = require('../renderer/common/ocr-scan-jobs').createScanJobs({ makeId: () => 'request' });
+  const ui = require('../renderer/common/stash-shot-ui').wire({
+    panel, jobs, getMode: () => mode, onState: next => { latest = next; },
+    api: {
+      onStashShotFile() {},
+      stashShotState: async () => ({ active: true, gameMode: 'pve', id: 'batch', files: [{ name: 'first.png' }] }),
+      questInventoryStashPreview: async request => request,
+    },
+  });
+  await ui.activate();
+  mode = 'regular';
+  ui.scan();
+  assert.equal(jobs.get('stash'), undefined);
+  assert.equal(latest.capturing, true);
+  assert.equal(latest.selected, 1);
+  assert.match(panel.querySelector('#stash-shot-status').textContent, /切回原模式/);
+  mode = 'pve';
+  ui.scan();
+  const job = jobs.get('stash');
+  await job.finished;
+  assert.equal(job.result.mode, 'pve');
+  assert.equal(job.result.captureId, 'batch');
+  assert.deepEqual(job.result.screenshotIds, ['first.png']);
 });
 
 test('仓库 UI：自动收图可选择，手选保留，数量编辑、选中状态和确认写入同步', async () => {

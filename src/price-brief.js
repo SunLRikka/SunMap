@@ -1,6 +1,6 @@
 'use strict';
 
-const { priorScans, blockedOnFlea } = require('../renderer/common/flea-market');
+const { priorScans, blockedOnFlea, snapshotOffer, trustedSource } = require('../renderer/common/flea-market');
 const { traderName } = require('../renderer/common/display-names');
 const { hideoutName } = require('./hideout-names');
 // 2026-12-31 同一 PvE 模式下，中文 Wiki 材料页与产物页列出了不同的猎人 4 级配方。
@@ -36,6 +36,40 @@ function checkRecipes(rows,mode,current) {
   }
 }
 const positive = n => Number.isSafeInteger(n) && n > 0;
+
+// 仅用当前模式下可核验的报价。历史不允许补出这一次扫描，最后统一按小时取末次。
+function marketObservations(item, mode, economy) {
+  const q = item.p?.[mode];
+  if (!['regular', 'pve'].includes(mode) || !trustedSource(economy.source) || !q ||
+      (q.currency && q.currency !== 'RUB') || blockedOnFlea(item)) return [];
+  const at = Date.parse(q.scan), end = Date.parse(economy.fetchedAt);
+  if (!Number.isFinite(at) || !(at <= end)) return [];
+  const rows = Array.isArray(q.scanHistory) ? q.scanHistory.filter(r => Array.isArray(r) && r[0] < at) : [];
+  const latest = snapshotOffer(item, mode, economy.fetchedAt);
+  if (latest) rows.push([at, latest, q.base]);
+  return rows;
+}
+
+// 目标为接下来 3 个有报价的采样小时的最低挂价中位数。这个短期预测不进入卖价或自用估值。
+function forecastPrice(scans, asOf = scans.at(-1)?.[0]) {
+  if (scans.length < 3) return null;
+  const recent = scans.slice(-3);
+  const age = asOf - recent[2][0];
+  if (!(age >= 0 && age <= 24 * 3600000)) return null;
+  if (recent[2][0] - recent[0][0] > 24 * 3600000) return null;
+  const prices = recent.map(r => r[1]);
+  const [low, center, high] = prices.slice().sort((a,b) => a-b);
+  // 对数尺度上截尾，单次离群报价不应像连续变价那样移动预测中心。
+  const limits = [center / 1.6, center * 1.6];
+  let sum = 0, weight = 0;
+  for (const price of prices) {
+    const bounded = Math.min(limits[1], Math.max(limits[0], price));
+    sum = .4 * sum + Math.log(bounded / center);
+    weight = .4 * weight + 1;
+  }
+  const mid = Math.round(center * Math.exp(sum / weight));
+  return positive(mid) ? { mid, volatile: high > low * 1.25, clipped: low < limits[0] || high > limits[1] } : null;
+}
 
 // SPT 的容器池、散物池和正式服的搜刮习惯不同。只比较同类物品在相同模拟规则下的相对次序。
 // 未收录的物品不能当成掉率为零。并列取平均名次，小类样本不足就只展示来源。
@@ -85,10 +119,16 @@ function priceBrief(model,row,routes,stable,community) {
   const {mode,economy,season,baseline} = model;
   const p = row.item.p?.[mode];
   const time = Date.parse(p?.scan), fetched = Date.parse(economy.fetchedAt);
-  const history = time <= fetched && fetched-time <= 48*3600000 ?
-    priorScans(p.scanHistory,p.base,time).map(([at,price])=>({at,price})) : [];
-  const latest = row.q && {at:time,price:row.q.last,offers:row.q.offers};
-  const scans = latest ? [...history,latest] : history;
+  const current = time <= fetched && fetched-time <= 48*3600000;
+  const observations = current ? marketObservations(row.item, mode, economy) : [];
+  const points = priorScans(observations, p?.base, time + 1);
+  const scans = points.map(([at,price])=>({at,price}));
+  const latest = row.q && (!p?.currency || p.currency === 'RUB') && {at:time,price:row.q.last,offers:row.q.offers};
+  if (latest) {
+    if (scans.at(-1)?.at === time) scans.pop();
+    scans.push(latest);
+  }
+  const forecast = latest && points.at(-1)?.[0] === time ? forecastPrice(points, fetched) : null;
   const uses = row.actions.filter(a=>a.b>0);
   const increase = uses.filter(a=>a.change>0).sort((a,b)=>b.change-a.change)[0];
   const decline = row.actions.filter(a=>a.change<0).sort((a,b)=>a.change-b.change)[0];
@@ -106,7 +146,7 @@ function priceBrief(model,row,routes,stable,community) {
   const dispute=check && {...check,trader:traderName(check.vendor,'Jaeger',community),
     label:model.name(check.product),a:model.name(check.input),b:model.name(check.other)};
   return {dispute,source:economy.source,fetchedAt:economy.fetchedAt,marketAt:model.market?.fetchedAt,season,mode,scans,old,
-    offers:latest?.offers,variation,active:!!latest,
+    offers:latest?.offers,variation,active:!!latest,forecast,
     facilities,direct:direct.slice(0,2).map(t=>({name:t.name,count:t.count})),fir,
     place:path && {task:path.task,material:path.steps[0].count,product:model.name(product.id),count:product.count},
     operating:row.operating || null, trade:uses.filter(a=>a.group.kind==='trade').length,
@@ -118,4 +158,4 @@ function priceBrief(model,row,routes,stable,community) {
     spawn:supplyInfo(model,row)};
 }
 
-module.exports = { rankSupply,priceBrief,checkRecipes };
+module.exports = { rankSupply,priceBrief,checkRecipes,marketObservations,forecastPrice };

@@ -49,6 +49,21 @@ const idx = hasData ? buildIndex() : null;
 const names = (text) => findItemsByText(idx, text).map((i) => i.name);
 const opts = { skip: !hasData ? '没有 data/economy-dump.json' : false };
 
+test('长简称精确命中多件时继续用折行区分，只在原候选内收敛', () => {
+  const red = { id: 'r', name: '红色信号弹' }, green = { id: 'g', name: '绿色信号弹' };
+  const index = new Map([['flare', [green, red]], ['flare红色其他', [{ id: 'x', name: '其他' }]]]);
+  assert.deepStrictEqual(matchItems(index, 'FLARE\n紅色'), { items: [red], phrase: red.name });
+  assert.deepStrictEqual(matchItems(index, 'FLARE\n乱码'), { items: [green, red], phrase: 'FLARE' });
+  assert.deepStrictEqual(matchItems(index, 'FLARE'), { items: [green, red], phrase: 'FLARE' });
+});
+
+test('多候选保留所有可用词及原顺序，跳过无效词', () => {
+  const items = [{ id: 'a' }, { id: 'b' }];
+  const index = new Map([['bluebox', items]]);
+  const words = Array(80).fill('blue Box').join(' ');
+  assert.deepStrictEqual(matchItems(index, words + ' UNKNOWN'), { items, phrase: words });
+});
+
 test('出售页卢布价独占一行时不参与标题匹配，保留真正的 P90、P226 型号', opts, () => {
   const { sliceOcrText, ocrLineCandidates } = require('../src/ocr-width-scan');
   const title = '凶狠跑刀崽"私酒';

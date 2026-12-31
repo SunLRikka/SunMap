@@ -40,7 +40,10 @@ export function loadBatch(items, { load, progress, signal, concurrency = 4, retr
     }
     try {
       report();
-      await Promise.all(Array.from({length: Math.min(concurrency, pending.size)}, worker));
+      // 即使进度通知抛错，也要等所有在途上传结束后才能开放重试。
+      const settled = await Promise.allSettled(Array.from({length: Math.min(concurrency, pending.size)}, worker));
+      const rejection = settled.find(entry => entry.status === 'rejected');
+      if (rejection) throw rejection.reason;
       report(true);
       return !signal.aborted && !pending.size;
     } finally { running = false; }

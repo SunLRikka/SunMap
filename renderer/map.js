@@ -3559,6 +3559,10 @@ async function applyMainState(s) {
   }
   if (s.gameModeSource !== undefined) state.gameModeSource = s.gameModeSource;
   if (s.gameModeDetail !== undefined) state.gameModeDetail = s.gameModeDetail;
+  if (questShot.stage === 'review' && (modeChanged || QUEST_MODES.some(m => priorEpochs[m] !== prestigeEpochs[m]))) {
+    if (questShot.stash && (questShot.tab === 'stash' || questShot.mixed)) questShot.stash.refreshMode();
+    else qsUpdateActions();
+  }
   // 切图等待期间到达的新切点有优先权，旧快照不能把上一世的任务加回来。
   if (s.questLogProgress !== undefined && currentSnapshot()) {
     applyQuestLogProgress(s.questLogProgress);
@@ -5883,7 +5887,7 @@ function qsEmptyChanges() {
     unchecked: [],    // 因已完成/不想做而从任务栏摘掉的
     doneMarked: [],   // 蓝色行直接标成已完成的
     failedMarked: [], // 仅标记本任务，不触发放弃后置
-    ignoredRemoved: [], failedRemoved: [], // 重接或完成时移除的旧标记，取消识别时恢复
+    ignoredRemoved: [], failedRemoved: [], skipRemoved: [], // 重接或完成时移除的旧标记，取消识别时恢复
     doneAdded: [],    // 任务线同步推断出来的前置已完成
     skipped: [],      // 状态认不出、没有动进度的任务名
   };
@@ -6150,7 +6154,7 @@ async function qsStopCapture() {
 }
 
 function qsEntryMode(entry) {
-  return entry === 'stash' ? normMode(state.gameMode) : hideoutMode();
+  return entry === 'stash' || entry === 'auto' ? normMode(state.gameMode) : hideoutMode();
 }
 
 // 剧情和普通任务共用 task 作业槽，核对按 result.mode 路由。两者不能互相覆盖待核对的结果。
@@ -6162,9 +6166,26 @@ function qsEntryPending(entry) {
   return ['running', 'ready'].includes(questShot.jobs?.get(qsJobEntry(entry))?.phase);
 }
 
+// 核对时切模式只暂停提交，仍保留表单、勾选和原图。切回后重新校验转生切点。
+function qsReviewIssue() {
+  const { tab, review, hideoutPreview } = questShot;
+  if (tab === 'traders') return '';
+  const mode = tab === 'auto' ? questShot.storyMode : review?.mode;
+  if (!mode || mode !== qsEntryMode(tab)) return '游戏模式已切换，请切回识别时的模式。';
+  if (tab === 'auto' || review.entry === 'task') {
+    const epoch = tab === 'auto' ? questShot.prestigeEpoch : review.prestigeEpoch;
+    if (epoch !== (prestigeEpochs[mode] || 0)) return '转生切点已变更，请关闭后重新收集截图。';
+  }
+  if (tab === 'hideout' && (!hideoutPreview || ![...hideoutPreview.values()].some(level => level != null))) {
+    return hideoutPreview?.size ? '请为至少一个设施选择等级。' : '没有可同步的设施。';
+  }
+  return '';
+}
+
 function qsOptions() {
   const { tab, stashState, busy, switching, files } = questShot;
   const stash = tab === 'stash';
+  const issue = questShot.stage === 'review' && qsReviewIssue();
   return {
     busy: busy || switching || questShot.importing || questShot.changingLive || (stash && stashState.busy),
     live: !!questShot.live,
@@ -6175,6 +6196,7 @@ function qsOptions() {
     canApply: stash ? stashState.canApply : tab === 'traders' ? questShot.traderResults :
       tab === 'task' && questShot.stage === 'review' ? canApplyTasks(questShot.review?.result) : true,
     ...(tab === 'auto' && questShot.stage === 'review' ? questShot.mixed?.options() : {}),
+    ...(issue ? { canApply: false, canLocate: false, reviewHint: issue } : {}),
     ready: questShot.jobs?.get(qsJobEntry(tab))?.phase === 'ready',
   };
 }
@@ -6368,25 +6390,77 @@ async function qsClose() {
 }
 
 /** 撤销：把这次落到四个集合上的改动按清单原样退回去（用户原来的进度一根手指都不碰） */
-async function qsUndo(changes) {
-  if (changes.operations) quest.operations.undo(changes.operations);
-  if (changes.operationsOnly) return;
+function qsUndoTasks(changes) {
   for (const id of changes.added) quest.checked.delete(id);
   for (const id of changes.unchecked) quest.checked.add(id);
   for (const id of changes.doneMarked) questLine.done.delete(id);
-  for (const id of changes.doneAdded) {
-    questLine.done.delete(id);
-    questLine.skip.delete(id);
-  }
+  for (const id of changes.doneAdded) questLine.done.delete(id);
+  for (const id of changes.skipRemoved) questLine.skip.add(id);
   for (const id of changes.failedMarked) questLine.failed.delete(id);
   for (const id of changes.ignoredRemoved) questLine.ignored.add(id);
   for (const id of changes.failedRemoved) questLine.failed.add(id);
-  const rollback = changeSubmissions(quest.byMode[quest.progressMode], changes.submissions || [], true);
-  try { await saveQuestCfg(true); }
-  catch (error) { rollback(); throw error; }
-  refreshQuests();
-  questInventory.refresh();
-  if ($('#questline-dialog') && $('#questline-dialog').open) qlRender();
+}
+
+// 进度集合同时被地图和任务线持有。只逆转本批增删，不换引用，也不覆盖等待写入时的其他操作。
+function qsTaskSnapshot(progress) {
+  return Object.fromEntries(['checked', 'done', 'doneSkip', 'ignored', 'failed'].map(key => [key, new Set(progress[key])]));
+}
+
+function qsWriteTasks(changes, result) {
+  const { mode } = changes;
+  const progress = quest.byMode[mode];
+  const epoch = prestigeEpochs[mode] || 0;
+  const sameProfile = () => quest.byMode[mode] === progress && (prestigeEpochs[mode] || 0) === epoch;
+  const operation = questItemSubmission.then(async () => {
+    if (quest.progressMode !== mode || !sameProfile()) throw new Error('游戏模式或转生切点已变化，请重新核对');
+    const before = changes.operationsOnly ? null : qsTaskSnapshot(progress);
+    let staged, rollbackCounts, saved = false;
+    try {
+      if (before) {
+        if (result) qsMatchTasks(result, changes, progress, before);
+        else qsUndoTasks(changes);
+        rollbackCounts = changeSubmissions(progress, changes.submissions, !result);
+        staged = qsTaskSnapshot(progress);
+        await saveQuestCfg(true);
+        saved = true;
+        if (!sameProfile()) throw new Error('转生切点已变化，请重新识别');
+      }
+      // 行动任务写入独立的本地存储。先等普通任务保存，若第二步失败再补写原进度。
+      const applyOperations = result?.operations?.some(row => !row.skip && row.goal.trim());
+      if (applyOperations || changes.operations) {
+        if (quest.progressMode !== mode) throw new Error('请切回同步时的游戏模式');
+        if (applyOperations) changes.operations = quest.operations.apply(result.operations);
+        else quest.operations.undo(changes.operations);
+      }
+    } catch (error) {
+      if (before && sameProfile()) {
+        rollbackCounts?.();
+        for (const [key, previous] of Object.entries(before)) {
+          const updated = staged?.[key] || progress[key];
+          for (const id of updated) if (!previous.has(id)) progress[key].delete(id);
+          for (const id of previous) if (!updated.has(id)) progress[key].add(id);
+        }
+        if (quest.progressMode === mode) refreshQuests();
+        if (saved) {
+          try { await saveQuestCfg(true); }
+          catch (restoreError) { throw new Error(`${error.message}，恢复普通任务失败，请核对进度：${restoreError.message}`); }
+        }
+      }
+      throw error;
+    }
+    if (!changes.operationsOnly && quest.progressMode === mode && sameProfile()) {
+      refreshQuests();
+      if (!result || changes.submissions.length) questInventory.refresh();
+      if ($('#questline-dialog')?.open) qlRender();
+    }
+    return changes;
+  });
+  questItemSubmission = operation.catch(() => {});
+  return operation;
+}
+
+function qsUndo(changes) {
+  return qsWriteTasks(changes);
 }
 
 /** 取消：识别过就回滚这次全部改动；没识别就直接关 */
@@ -6410,11 +6484,12 @@ async function qsCancel() {
         return;
       } finally { questShot.busy = false; qsUpdateActions(); }
     } else {
-      if (questShot.review?.mode !== qsEntryMode('task')) return qsSetStatus('请切回同步时的游戏模式再撤销。', 'bad');
+      if (questShot.review?.mode !== qsEntryMode('task')) return qsTabStatus('请切回同步时的游戏模式再撤销。');
       questShot.busy = true;
+      qsRenderMode();
       try { await qsUndo(questShot.changes); }
-      catch (error) { return qsSetStatus('撤销失败，' + error.message, 'bad'); }
-      finally { questShot.busy = false; }
+      catch (error) { return qsTabStatus('撤销失败，' + error.message); }
+      finally { questShot.busy = false; qsRenderMode(); }
     }
   }
   await qsClose();
@@ -6425,21 +6500,12 @@ async function qsCancel() {
  * 商人页 = 棕→任务栏、蓝→已完成、黑/暗红→失败、状态认不出→不动。
  * 两种模式最后都过一次 qlSyncFromActive()，让任务线跟着任务栏一起对齐。
  */
-async function qsApplyMatched(res) {
-  await questItemSubmission;
-  if (res.gameMode && res.gameMode !== quest.progressMode) throw new Error('游戏模式已切换，请重新识别');
-  const changes = qsEmptyChanges();
-  if (res.operations?.some(row => !row.skip && row.goal.trim())) {
-    changes.operations = quest.operations.apply(res.operations);
-  }
-  if (!res.matched.length) {
-    changes.operationsOnly = true;
-    return changes;
-  }
+function qsApplyMatched(res) {
+  return qsWriteTasks({ ...qsEmptyChanges(), mode: res.gameMode || quest.progressMode, operationsOnly: !res.matched.length }, res);
+}
+
+function qsMatchTasks(res, changes, progress, before) {
   const trader = res.mode === 'trader';
-  const doneBefore = new Set(questLine.done);
-  const ignoredBefore = new Set(questLine.ignored);
-  const failedBefore = new Set(questLine.failed);
   for (const m of res.matched) {
     const status = trader ? (m.status || '') : 'active';
     if (trader && !status) { changes.skipped.push(m.name); continue; }
@@ -6459,21 +6525,14 @@ async function qsApplyMatched(res) {
       changes.added.push(m.id);
     }
   }
-  qlSyncFromActive(); // 任务线同步：在做的第一环之前，按定义都做完了
-  const progress = quest.byMode[quest.progressMode];
+  qlSyncFromActive({ persist: false }); // 本批只提交一次，不能在上交数量写入前先保存推断结果。
   changes.submissions = submissionUpdates(progress, quest.tasksById, res.matched, res.submissions)
     .filter(({row}) => !row.skip && quest.checked.has(row.questId));
-  const rollback = changeSubmissions(progress, changes.submissions);
-  changes.failedMarked = [...questLine.failed].filter(id => !failedBefore.has(id));
-  changes.failedRemoved = [...failedBefore].filter(id => !questLine.failed.has(id));
-  changes.ignoredRemoved = [...ignoredBefore].filter(id => !questLine.ignored.has(id));
-  changes.doneAdded = [...questLine.done].filter((id) => !doneBefore.has(id) && !changes.doneMarked.includes(id));
-  try { await saveQuestCfg(true); }
-  catch (error) { rollback(); throw error; }
-  refreshQuests();
-  if (changes.submissions.length) questInventory.refresh();
-  if ($('#questline-dialog') && $('#questline-dialog').open) qlRender();
-  return changes;
+  changes.failedMarked = [...progress.failed].filter(id => !before.failed.has(id));
+  changes.failedRemoved = [...before.failed].filter(id => !progress.failed.has(id));
+  changes.ignoredRemoved = [...before.ignored].filter(id => !progress.ignored.has(id));
+  changes.skipRemoved = [...before.doneSkip].filter(id => !progress.doneSkip.has(id));
+  changes.doneAdded = [...progress.done].filter(id => !before.done.has(id) && !changes.doneMarked.includes(id));
 }
 
 /** 剧情只预选匹配到的已过步骤，允许逐项取消。 */
@@ -6623,6 +6682,7 @@ async function qsRenderHideoutPreview(res, target) {
   el.appendChild(grid);
   const review = new Map(res.matched.map(hit => [hit.id, { level: hit.level, label: status[hit.status] || '待确认' }]));
   const preview = mountHideoutGrid(grid, facilities, current, { review });
+  grid.addEventListener('click', qsUpdateActions);
   if (!preview.size) {
     const warning = document.createElement('div');
     warning.textContent = '未识别到设施，可取消后重新截图。';
@@ -6634,6 +6694,7 @@ async function qsRenderHideoutPreview(res, target) {
 async function qsApplyHideout() {
   const levels = Object.fromEntries([...questShot.hideoutPreview].filter(([, value]) => value != null));
   const current = (await api.getHideoutLevels())[questShot.hideoutMode] || {};
+  if (qsReviewIssue()) return;
   const before = Object.fromEntries(Object.keys(levels).map(id => [id, current[id] ?? null]));
   if (Object.keys(levels).length) await api.updateHideoutLevels(questShot.hideoutMode, levels);
   questShot.changes = { before, levels };
@@ -6673,6 +6734,7 @@ async function qsOpenReview(entry) {
   }
   if (entry === 'stash') {
     if (questShot.stash.openReview(job)) {
+      questShot.review = { entry, mode: job.mode };
       questShot.stage = 'review';
       questShot.jobs.clear(entry);
       qsRenderMode();
@@ -6706,16 +6768,11 @@ async function qsConfirm() {
   if (questShot.stage === 'applied') { await qsClose(); return; }
   if (questShot.stage === 'review') {
     const job = questShot.review;
-    if (!job || job.mode !== qsEntryMode(job.entry)) {
-      if (questShot.tab === 'story') qsTabStatus('游戏模式已切换，请切回识别时的模式。');
-      else qsSetStatus('游戏模式已切换，请切回识别时的模式。', 'bad');
-      return;
-    }
-    if (job.entry === 'task' && job.prestigeEpoch !== (prestigeEpochs[job.mode] || 0)) {
-      qsSetStatus('转生切点已变更，请关闭后重新收集截图。', 'bad');
-      return;
-    }
+    if (qsReviewIssue()) return qsUpdateActions();
+    qsTabStatus();
     questShot.busy = true;
+    const panel = $('#qs-status');
+    panel.inert = true;
     qsRenderMode();
     try {
       if (job.result.mode === 'story') {
@@ -6727,10 +6784,9 @@ async function qsConfirm() {
         qsRenderResult(job.result, questShot.changes);
       }
     } catch (error) {
-      if (questShot.tab === 'story') qsTabStatus(`同步失败：${error.message || error}`);
-      else qsSetStatus(`同步失败：${error.message || error}`, 'bad');
+      qsTabStatus(`同步失败：${error.message || error}`);
     }
-    finally { questShot.busy = false; qsUpdateActions(); qsRenderMode(); }
+    finally { panel.inert = false; questShot.busy = false; qsRenderMode(); }
     return;
   }
   const entry = qsJobEntry(questShot.tab);
@@ -6747,13 +6803,13 @@ async function qsConfirm() {
     qsSetStatus('请先导入截图，或在游戏中按截图键。', 'bad');
     return;
   }
-  if (questShot.tab === 'story' && questShot.storyMode !== qsEntryMode(entry)) {
+  const mode = qsEntryMode(entry);
+  if (mode !== questShot.storyMode) {
     qsSetStatus('采集期间已切换游戏模式，请切回原模式或取消后重新采集。', 'bad');
     return;
   }
-  const mode = qsEntryMode(entry);
   const epoch = prestigeEpochs[mode] || 0;
-  if (entry === 'task' && (mode !== questShot.storyMode || questShot.prestigeEpoch !== epoch)) {
+  if (entry === 'task' && questShot.prestigeEpoch !== epoch) {
     qsSetStatus('角色或转生切点已变更，请关闭后重新收集截图。', 'bad');
     return;
   }
@@ -6855,7 +6911,6 @@ async function qsMixed(apply) {
           };
         } else if (type === 'hideout') {
           await qsRenderHideoutPreview(result, body);
-          body.addEventListener('click', qsUpdateActions);
           group.issue = () => [...questShot.hideoutPreview.values()].some(level => level != null) ? null : {
             target: body.querySelector('.qs-hideout-grid button'),
             message: '请为至少一个设施选择等级，或取消同步此分类',
@@ -7173,7 +7228,7 @@ function qlEnsureLines() {
  * 只加不减：已经勾上的保持，手动取消过的（skip）跳过 —— 用户的手动选择永远优先。
  * @returns {boolean} 有没有新增
  */
-function qlSyncFromActive() {
+function qlSyncFromActive({ persist = true } = {}) {
   const lines = qlEnsureLines();
   if (!lines.length) return false;
   // 1) **按线推断**：一条线上第一个"还在任务栏里"的环节之前的那些，按定义已经做完了。
@@ -7189,7 +7244,7 @@ function qlSyncFromActive() {
     questLine.done.add(id);
     changed = true;
   }
-  if (changed) {
+  if (changed && persist) {
     saveQuestCfg(true).catch(() => {});
     // 已完成 = 任务列表里默认不显示，推断出新的就得立刻刷（不然关掉弹窗还挂在那儿）
     refreshQuests();

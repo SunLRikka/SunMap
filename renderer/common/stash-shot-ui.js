@@ -101,6 +101,7 @@
     const selectedFiles = new Set();
     let canApply = false;
     let files = [], cards = [], result = null, active = false, capturing = false, busy = false, unsubscribe = null, captureId = null;
+    let captureMode;
     const report = message => { status.textContent = message || ''; onStatus(message || ''); };
     const validCount = input => input.value !== '' && Number.isSafeInteger(Number(input.value)) && Number(input.value) >= 0;
     function reviewIssue(selected = cards.filter(card => card.checked.checked)) {
@@ -318,6 +319,7 @@
     function preview(screenshotIds) {
       if (busy || !capturing || (screenshotIds && !screenshotIds.length)) return;
       const mode = getMode(), roiMode = roi.value;
+      if (mode !== captureMode) return report('采集期间已切换游戏模式，请切回原模式或取消后重新采集。');
       const submitted = jobs.start('stash', mode, async ({ requestId }) => {
         return await api.questInventoryStashPreview({ mode, roiMode, requestId, ...(captureId ? { captureId } : {}), ...(screenshotIds ? { screenshotIds } : {}) });
       });
@@ -388,6 +390,7 @@
         const captureState = state?.active ? state : await api.stashShotStart();
         capturing = !!captureState?.active;
         captureId = captureState?.id;
+        captureMode = captureState?.gameMode ?? getMode();
         syncFiles(captureState);
         return { id: captureId, roiMode: roi.value };
       } catch (error) {
@@ -403,12 +406,13 @@
         if (state?.active) { report('仓库截图仍在处理中，请稍候。'); return false; }
         active = capturing = false;
         captureId = null;
+        captureMode = null;
         if (typeof unsubscribe === 'function') unsubscribe(); unsubscribe = null;
         syncFiles({ files: [] }); clearPreview(); report(''); return true;
       } finally { busy = false; updateButtons(); }
     }
     updateButtons();
-    return { activate, deactivate, refreshCapture, openReview, reviewIssue, openMixed(data) { active = true; showPreview(data); }, apply, scan: () => preview([...selectedFiles]) };
+    return { activate, deactivate, refreshCapture, refreshMode: updateButtons, openReview, reviewIssue, openMixed(data) { active = true; showPreview(data); }, apply, scan: () => preview([...selectedFiles]) };
   }
   root.AquaStashShotUI = { wire };
   if (typeof module !== 'undefined' && module.exports) module.exports = { wire };

@@ -71,7 +71,8 @@ function compactEconomy({ source, fetchedAt, traders, items }) {
   function price(p) {
     if (!p) return p;
     const { base, last, avg, offers, scan, low24, high24, currency, scanHistory, buy, sell } = p;
-    return { base, last, avg, offers, scan, low24, high24, currency, scanHistory, buy, sell };
+    return { base, last, avg, offers, scan, low24, high24, currency, scanHistory, buy, sell,
+      ...(p.wikiFlea?.offers != null ? { wikiFlea:{ offers:p.wikiFlea.offers } } : {}) };
   }
   return { source, fetchedAt, traders, items:items.map(item => {
     const { id, name, short, nameEn, types, cat, propsType, canSacrifice, minFlea, fleaAllowed, p } = item;

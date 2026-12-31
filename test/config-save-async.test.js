@@ -105,3 +105,23 @@ test('卡顿探针在：主进程心跳 + 渲染层 longtask', () => {
   assert.match(mapJs, /\[jank\] 点击 /, '没有逐次点击计时');
   assert.match(mapJs, /addEventListener\('click'[\s\S]{0,80}true\)/, '点击探针没挂在 capture 阶段（会漏掉目标自己的监听器耗时）');
 });
+
+test('设置序列化异常保留待保存状态，定时和退出重试均可恢复', async () => {
+  const { createSettingsWriter } = require('../src/settings-writer');
+  const saved = [], logs = [];
+  let fail = true;
+  const writer = createSettingsWriter({ file: 'synthetic', schedule: () => ({}), cancel() {},
+    serialize() { if (fail) throw Error('serialization'); return 'ok'; },
+    write: async (_, body) => saved.push(body), writeSync: (_, body) => saved.push(body),
+    log: msg => logs.push(msg) });
+  writer.request();
+  await writer.pump();
+  writer.flush();
+  assert.equal(logs.length, 2);
+  assert.deepEqual(saved, []);
+  fail = false;
+  await writer.pump();
+  writer.request();
+  writer.flush();
+  assert.deepEqual(saved, ['ok', 'ok']);
+});

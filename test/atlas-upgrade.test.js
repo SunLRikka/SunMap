@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { cacheSummary, removing } = require('../renderer/common/atlas-cache.js');
+const { cacheSummary, removing, recordReady, inspectCache } = require('../renderer/common/atlas-cache.js');
 const { flightFrame, moveFlight, depthSpan } = require('../renderer/common/atlas-camera.js');
 const { createGround, rasterize, groundHeight, encodeGround, decodeGround, drape, cell } = require('../renderer/common/atlas-ground.js');
 const { terrainLeg, routeGrid } = require('../renderer/common/atlas-route.js');
@@ -34,6 +34,43 @@ test('缓存按地图归属核对完整清单，清单丢块则退回部分缓�
   assert.deepEqual(keep[0].maps,['b']);
   assert.deepEqual(records[2].maps,['a','b']);
   assert.deepEqual(removing(records,null).remove,records.slice(0,4).map(r=>r.key));
+});
+
+test('首次登记新地图前回填旧清单，清理新地图不能丢失旧地图的共享文件', async () => {
+  const shared=['mesh/one','texture/shared'];
+  const blob=data=>new Blob([JSON.stringify(data)]);
+  const files=new Map([
+    ['data/geometry-quality/a/low/manifest.json',blob({sectors:[{sha256:'one'}]})],
+    ['data/model-quality/a/manifest.json',blob({variants:{medium:{textures:{floor:{sha256:'shared'}}}}})],
+    ...shared.map(k=>[k,new Blob(['x'])]), ['ground/b',new Blob(['b'])]
+  ]);
+  const stats=new Map([...files.keys()].map(key=>[key,{key,size:1}]));
+  let reads=0;
+  function reply(value) {
+    const req={result:structuredClone(value)};
+    queueMicrotask(()=>req.onsuccess());
+    return req;
+  }
+  const db={transaction(){
+    const tx={objectStore(name) {
+      const store=name==='stats'?stats:files;
+      return { transaction:tx, getAll:()=>reply([...store.values()]),
+        get(k){ if(name==='files') reads++; return reply(store.get(k)); },
+        put:r=>store.set(r.key,structuredClone(r)), delete:k=>store.delete(k) };
+    }};
+    setImmediate(()=>tx.oncomplete?.());
+    return tx;
+  }};
+  const required=[...shared,'ground/b'];
+  assert.equal(await recordReady(db,'b',required),true);
+  assert.equal(await recordReady(db,'b',required),true);
+  assert.equal(reads,2);
+  await inspectCache(db,'b');
+  for (const key of shared) {
+    assert.equal(files.has(key),true);
+    assert.deepEqual(stats.get(key).maps,['a']);
+  }
+  assert.equal(stats.has('ground/b'),false);
 });
 
 const proj={project:(x,z)=>({x:2*x,y:-2*z}),unproject:(x,y)=>({x:x/2,z:-y/2})};

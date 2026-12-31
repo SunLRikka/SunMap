@@ -82,8 +82,17 @@ export async function inspectCache(db, clear) {
 
 export async function recordReady(db, map, files) {
   if (!db) return false;
-  const tx = db.transaction('stats','readwrite'), stats = tx.objectStore('stats');
-  const entries = new Map((await request(stats.getAll())).map(r => [r.key,r]));
+  const open = () => db.transaction('stats','readwrite').objectStore('stats');
+  const index = rows => new Map(rows.map(r => [r.key,r]));
+  let stats = open();
+  let entries = index(await request(stats.getAll()));
+  // 旧图可能仍引用这些内容寻址文件。先补齐旧归属，避免登记新图后掩盖它们。
+  if (files.some(k => /^(mesh|texture)\//.test(k) && entries.has(k) && !entries.get(k).maps)) {
+    await inspectCache(db);
+    // 读取清单期间原事务已结束，重新核对并发清理和淘汰后的状态。
+    stats = open();
+    entries = index(await request(stats.getAll()));
+  }
   if (!files.every(k => entries.has(k))) return false;
   for (const key of files) {
     const r = entries.get(key);
@@ -92,6 +101,6 @@ export async function recordReady(db, map, files) {
     if (key === 'ground/' + map) r.required = files;
     stats.put(r);
   }
-  await completed(tx);
+  await completed(stats.transaction);
   return true;
 }

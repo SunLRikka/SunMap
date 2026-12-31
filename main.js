@@ -1934,7 +1934,8 @@ async function previewStashShot(e, request, batch) {
         .sort((a, b) => a.time - b.time || a.file.localeCompare(b.file, undefined, { numeric: true }))
         .map(entry => entry.file);
     }
-    if (mode !== currentGameMode()) throw new Error('游戏模式已切换，请重新识别');
+    // 关闭实时识别时不会走 finishSingleShots。提交模式可能已变，不能用旧图覆盖新模式库存。
+    if ((capture && capture.shot.gameMode !== mode) || mode !== currentGameMode()) throw new Error('游戏模式已切换，请重新识别');
     const { table, sellHints } = stashScanTable(mode);
     const results = [];
     const readLabel = createTextReader(1024);
@@ -2854,7 +2855,10 @@ async function questShotRecognize(event, request) {
   if (ocrScanEntries.has(entry)) return { ok: false, error: '此入口正在识别' };
   if (questShot.live) await finishSingleShots(event, questShot.id);
   const capture = detachQuestShot();
-  try { return await recognizeShotGroup(event, request, capture); }
+  try {
+    if (capture.shot.gameMode !== currentGameMode()) return { ok: false, error: '游戏模式已切换，请重新收集' };
+    return await recognizeShotGroup(event, request, capture);
+  }
   finally { await disposeScanCapture(capture); }
 }
 

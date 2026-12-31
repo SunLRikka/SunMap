@@ -162,8 +162,22 @@ function matchItems(index, text) {
   // OCR 把 O 认成 0 时再试一次（`AK-308M-L0K护木` -> `AK-308M-LOK护木`）。
   const exact = index.get(whole) || (wholeOcr !== whole ? index.get(wholeOcr) : null);
   if (exact && (lines.length === 1 || whole.length > 4)) {
-    const items = dedupe(exact);
-    return { items, phrase: items.length === 1 ? items[0].name : firstLine };
+    // 同一个长简称也可能对应不同颜色。后续行只能缩小首行命中范围。
+    let items = dedupe(exact);
+    const accepted = [firstLine];
+    if (items.length > 1 && lines.length > 1) {
+      for (const word of lines.slice(1).join(' ').split(/\s+/)) {
+        const q = foldText(normalizeOcrConfusions(word));
+        if (q.length < 2) continue;
+        const matches = items.filter(it => [it.name, it.short, it.nameEn, it.shortEn]
+          .some(name => name && foldText(name).includes(q)));
+        if (!matches.length || matches.length === items.length) continue;
+        items = matches;
+        accepted.push(word);
+        if (items.length === 1) break;
+      }
+    }
+    return { items, phrase: items.length === 1 ? items[0].name : accepted.join(' ') };
   }
 
   // ② 分词：同时留一份原始写法，最后拼成给「搜」用的短语。
@@ -187,9 +201,8 @@ function matchItems(index, text) {
   //    那批 key，天然就是下一个词的搜索范围。原来每个词都从头扫 1.6 万个 key，
   //    5 个词就是 5 次全表；现在第一个词扫一次全表，后面都只在命中集里筛。
   //    结果与逐个全表扫完全等价（顺序、去重规则都没变）。
-  const active = [];   // 下标
+  const active = [];
   let lastValid = null;
-  let phrase = firstLine;
   let pool = null;     // 候选 key 列表；null = 还没筛过，用全表
   for (let i = 0; i < folded.length; i++) {
     const w = folded[i];
@@ -200,13 +213,12 @@ function matchItems(index, text) {
     }
     if (!next.length) continue; // 这个词一个都搜不到：多半认错了，跳过继续
     pool = next;
-    active.push(i);
-    phrase = active.map((j) => raw[j]).join(' ');
+    active.push(raw[i]);
     const hits = collectItems(next);
     if (hits.length === 1) return { items: hits, phrase: hits[0].name };
     lastValid = hits;
   }
-  return { items: lastValid || [], phrase };
+  return { items: lastValid || [], phrase: active.length ? active.join(' ') : firstLine };
 }
 
 /** 只要物品（老接口，测试和外部调用都在用） */

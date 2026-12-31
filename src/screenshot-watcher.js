@@ -18,7 +18,7 @@ class ScreenshotWatcher {
   }
 
   resetScan() {
-    this.scan = { seen: new Map(), floorMtimeMs: 0, names: new Set(), full: false, running: null };
+    this.scan = { seen: new Map(), confirmed: new Set(), floorMtimeMs: 0, names: new Set(), full: false, running: null };
   }
 
   start() {
@@ -91,11 +91,21 @@ class ScreenshotWatcher {
           const full = scan.full;
           scan.names = new Set();
           scan.full = scan.baseline = false;
-          const names = full ? await fs.promises.readdir(dir).catch(() => [...changed]) : changed;
-          for (const name of names) {
+          const listing = full ? await fs.promises.readdir(dir).catch(() => null) : null;
+          // 只保留最近一次成功列目录时确认过的文件名。时间戳淘汰后也不用每秒重复 stat。
+          const confirmed = listing && new Set();
+          for (const name of listing || changed) {
             if (this.scan !== scan) return;
-            if (initial && scan.names.has(name)) continue;
-            await this.inspect(scan, dir, name, initial);
+            if (!PNG.test(name) || (initial && scan.names.has(name))) continue;
+            if (!scan.seen.has(name) && !(listing && scan.confirmed.has(name))) {
+              await this.inspect(scan, dir, name, initial);
+              if (!scan.seen.has(name)) continue; // 空文件和暂时无法读取的文件留待下次重试。
+            }
+            confirmed?.add(name);
+          }
+          if (confirmed) {
+            scan.confirmed = confirmed;
+            for (const name of scan.seen.keys()) if (!confirmed.has(name)) scan.seen.delete(name);
           }
           if (scan.seen.size > MAX_SEEN) {
             const oldest = [...scan.seen].sort((a, b) => a[1] - b[1]).slice(0, scan.seen.size - MAX_SEEN + TRIM_BATCH);
@@ -111,7 +121,6 @@ class ScreenshotWatcher {
   }
 
   async inspect(scan, dir, name, initial) {
-    if (!PNG.test(name) || scan.seen.has(name)) return;
     const filePath = path.join(dir, name);
     const stat = await fs.promises.stat(filePath).catch(() => null);
     if (this.scan !== scan || (initial && scan.names.has(name)) || !stat?.isFile() || !stat.size) return;
