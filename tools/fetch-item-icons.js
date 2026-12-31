@@ -55,10 +55,12 @@ function itemList() {
   throw new Error('找不到物品 id，请先拉取物品数据');
 }
 
-// 剧情专用物品不在交易物品表中。只补联网图标清单，保留原有基础图鉴的类型和背景字段。
+// 只有从源码维护图标时才读取剧情快照。打包后的刷价进程只调用 syncItemIcons，
+// 由主进程提供包内文件名，不能要求它访问 ASAR 里的 data 目录。
 function includeStoryIcons(items) {
   const { buildStoryItems } = require('../renderer/common/story-items');
-  const stories = buildStoryItems(require('../data/storylines.json'), require('../data/storylines-branches.json'));
+  const readSnapshot = name => JSON.parse(fs.readFileSync(path.join(REPO, 'data', name), 'utf8'));
+  const stories = buildStoryItems(readSnapshot('storylines.json'), readSnapshot('storylines-branches.json'));
   const ids = new Set(items.map(item=>item.id));
   return items.concat([...stories.values()].filter(item=>!ids.has(item.id)));
 }
