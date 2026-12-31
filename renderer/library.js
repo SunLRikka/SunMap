@@ -3267,9 +3267,9 @@ function wireChrome() {
 
   // 详情/藏身处/外链等都用 data-act 委托，innerHTML 换来换去也不用重新绑定
   document.addEventListener('click', function (e) {
+    const el = e.target.closest('[data-act]');
     const openTree = $('#f-category[open]');
     if (openTree && !openTree.contains(e.target)) openTree.open = false;
-    const el = e.target.closest('[data-act]');
     if (!el) return;
     const act = el.getAttribute('data-act');
     if (act === 'price-technical') {
