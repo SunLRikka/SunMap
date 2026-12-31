@@ -67,7 +67,7 @@ test('常规、PvE 的任务用料逐级连到实际配方，工具不计消耗�
     const l=describePrice(m,data.economy.items.find(i=>i.short==='阿波罗').id);
     const html=priceReasonHtml(l,String,true);
     assert.match(html,/price-chain.*data-act="map-detail".*data-act="recipe-detail"/);
-    assert.match(html,/<dialog.*配方反推/);
+    assert.match(html,/<dialog.*任务用料如何推算.*从任务要求的成品逐步反查制作和兑换配方.*条可选路线/);
     assert.doesNotMatch(html.split('<dialog')[0],/计算与 ID|扫描记录|主图等权|成交价未知/);
   }
 });
