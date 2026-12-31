@@ -1,4 +1,4 @@
-// 手册里一件物品可能只挂在末级和直接父级。逐级向上登记，同一分支只计一次。
+import { handbookOrder } from './handbook-order.js';
 const clean = name => String(name || '').replace(/\[!\]/g, '').trim().replaceAll('&','与').replace('Battle Pass','战斗通行证');
 const missing = name => !name || /^[a-f0-9]{24}$/i.test(name);
 const order = new Intl.Collator('zh-CN',{numeric:true});
@@ -11,12 +11,12 @@ export function itemCategories(economy, extras = []) {
   const find = name => [...nodes.values()].find(c => c.name === name);
   const boxes = find('弹药包'), quests = find('任务物品');
   const other = { id:'uncategorized', name:'未分类', children:[], items:new Set() };
-  const keys = new Set(economy.keys?.map(k=>k.id));
+
   const caliber = item => item?.name.match(/^(?:\.\d+\s*[A-Za-z0-9]+|\d+(?:\.\d+)?(?:x|\/)\d+(?:mm)?)/i)?.[0];
   const orphaned = [];
   const examples = new Map();
   for (const it of [...economy.items, ...extras]) {
-    if (keys.has(it.id)) continue;
+
     const groups = [it.cat,...(it.cats || []),it.storyOnly && quests?.id].map(id=>nodes.get(id)).filter(Boolean);
     // 手册里缺名的根节点混有信号弹、弹药包和装备，不能按第一件物品命名整个分支。
     if (!groups.length || groups.every(g=>!g.parent && missing(g.name))) {
@@ -37,9 +37,15 @@ export function itemCategories(economy, extras = []) {
   }
   for (const item of orphaned) {
     const types = item.types || [];
-    const group = types.includes('ammoBox') ? [...nodes.values()].find(n=>n.parent===boxes?.id && n.name===caliber(item)) || boxes :
+    const group = types.includes('glasses') ? find('眼部装备') :
+      types.includes('grenade') ? find('投掷物') :
+      types.includes('keys') ? find('钥匙') :
+      types.includes('mods') ? find(/供弹包|弹匣/.test(item.name) ? '弹匣' : '武器零件与配件') :
+      types.includes('ammo') && !/信号弹/.test(item.name) ? find('弹药') :
+      /已密封|装备箱|Twitch|LATAM/.test(item.name) ? find('密封容器') :
+      types.includes('ammoBox') ? [...nodes.values()].find(n=>n.parent===boxes?.id && n.name===caliber(item)) || boxes :
       types.includes('ammo') && /信号弹/.test(item.name) ? find('26×75毫米 信号弹') :
-      types.includes('rig') ? find('战术胸挂') : types.includes('wearable') && /面具|面罩/.test(item.name) ? find('面部装备') : null;
+      types.includes('rig') ? find('战术胸挂') : types.includes('wearable') && /面具|面罩|面甲/.test(item.name) ? find('面部装备') : null;
     (group || other).items.add(item.id);
   }
   if (other.items.size) nodes.set(other.id,other);
@@ -58,11 +64,37 @@ export function itemCategories(economy, extras = []) {
     if (node.items.size) (nodes.get(node.parent)?.children || roots).push(node);
   }
   const sort = list => {
-    list.sort((a,b)=>order.compare(a.name,b.name));
+    list.sort((a,b)=>(handbookOrder[b.id] ?? -1) - (handbookOrder[a.id] ?? -1) || order.compare(a.name,b.name));
     for (const node of list) sort(node.children);
   };
   sort(roots);
-  return { nodes, roots };
+  const paths = new Map();
+  const visit = (list, parent = []) => {
+    for (const node of list) {
+      const path = [...parent, node];
+      for (const id of node.items) if ((paths.get(id)?.length || 0) < path.length) paths.set(id, path);
+      visit(node.children, path);
+    }
+  };
+  visit(roots);
+  return { nodes, roots, paths };
+}
+
+// 复用手册层级，只统计当前分页或仓库中出现的物品。
+export function categorySubset(tree, rows) {
+  const nodes = new Map();
+  for (const { id } of rows) {
+    for (const node of tree.paths.get(id) || []) {
+      if (!nodes.has(node.id)) nodes.set(node.id, { ...node, items:new Set(), children:[] });
+      nodes.get(node.id).items.add(id);
+    }
+  }
+  const pick = list => list.filter(n=>nodes.has(n.id)).map(node=>{
+    const copy = nodes.get(node.id);
+    copy.children = pick(node.children);
+    return copy;
+  });
+  return { nodes, roots:pick(tree.roots) };
 }
 
 export function categoryTreeHtml(tree, selected, esc) {

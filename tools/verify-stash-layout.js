@@ -55,7 +55,7 @@ async function run() {
     console.log('仓库布局', sizes);
     assert.ok(sizes.w>20 && sizes.h>90 && sizes.count===4 && sizes.options===2 && sizes.ratio>.95);
     assert.equal(await stash('el(".stash-money").textContent'), '₽ 219 634　€ 1 856　$ 3 819');
-    await ready('el(".stash-slot .thumb").naturalWidth===253 && el(".stash-slot .thumb").src.endsWith("-grid.webp")','未加载高清垃圾箱');
+    await ready('el(".stash-slot .thumb").naturalWidth===253 && (el(".stash-slot .thumb").src.endsWith("-grid.webp") || el(".stash-slot .thumb").src.includes("/item-art/"))','未加载高清垃圾箱');
     assert.ok(await stash('!!el(".stash-slot.sell .stash-check.fir") && !!el(".stash-slot.sell .stash-sell")'));
     await stash('el("#fullscreen").click()');
     await ready('!!document.fullscreenElement','仓库未进入全屏');
@@ -87,6 +87,8 @@ async function run() {
     await ready('!!el(".stash-slot.parent")','手动关联未保存');
     await stash('el("[data-close-case]").click();el("[data-filter=sell]").click()');
     assert.ok(await stash('all(".stash-card").length>0 && all(".stash-card").every(c=>c.querySelector(".stash-sale"))'),'卖出筛选异常');
+    await ready('!!el(".stash-vendors .stash-portrait")?.naturalWidth && !!el(".stash-trader option[value=flea]") && !!el("#f-category")','卖出建议缺少商人头像、跳蚤或手册分类');
+    assert.ok(await stash('(()=>{const b=el("[data-vendor]"),id=b.dataset.vendor; b.click();const ok=el(".stash-trader").value===id;el("[data-vendor][aria-pressed=true]").click();return ok&&!el(".stash-trader").value})()'));
     await stash('window.setSelect=(s,v)=>{const e=el(s);e.value=v;e.dispatchEvent(new Event("change",{bubbles:true}))};setSelect(".stash-depth","3");setSelect(".stash-price","unit");setSelect(".stash-trader","direct")');
     assert.ok(await stash('el(".stash-section").open && el(".stash-price").value==="unit" && el(".stash-sale").textContent.includes("卖给")'));
     await stash('el(".stash-card").dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true}))');

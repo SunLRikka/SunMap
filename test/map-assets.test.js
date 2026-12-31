@@ -20,6 +20,12 @@ test('任务图按正文、刷新点和简报解析，封面和历史截图单�
 
 test('地图包清单可复算，仅允许文档中的空白或近透明瓦片缺图', () => {
   const report = audit();
+  const files = require('../package.json').build.files;
+  const covers = fs.readdirSync(path.join(__dirname,'../data/task-shots')).filter(f=>f.endsWith('.webp.webp'));
+  const reserved = new Set(report.result['task-shots'].reservedFiles);
+  assert.ok(covers.length && covers.every(f=>reserved.has(f)), '打包排除的封面不能是运行时攻略配图');
+  for (const name of ['task-shots/*.webp.webp','task-shots/manifest.json','wiki-marker-calibration.json'])
+    assert.ok(files.includes('!data/' + name));
   const expected = [...doc.matchAll(/^\| `([^\x60]+\.png)` \| (全透明|\d+ 个黑色像素，最大不透明度 \d+\/255) \|$/gm)]
     .map(m=>m[1]).sort();
   for (const [dir,stats] of Object.entries(report.result)) {

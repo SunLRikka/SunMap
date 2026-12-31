@@ -523,8 +523,9 @@ function makePeer(url) {
       select(menu, ${JSON.stringify(PEER_NICK)});
       menu.hidePopover();
       const statuses = ['#qc-done','#qc-failed','#qc-ignored'].map(id => $(id));
-      const muted = statuses.every(b => b.disabled && b.title.includes('队友已接') &&
+      const muted = statuses.every(b => b.disabled && b.title.includes('含队友的接取筛选') &&
         getComputedStyle(b).cursor === 'not-allowed' && getComputedStyle(b).borderStyle === 'dashed');
+      const pickerState = { joined, muted, picker:picker.textContent, carry:$('#qcarry-member').textContent, active:$('#qc-peer').classList.contains('active') };
       const chosen = joined && $('#qc-peer').classList.contains('active') && muted
         && picker.textContent.trim() === '0 ▾' && $('#qcarry-member').textContent.includes('我');
       $('#qc-peer').click();
@@ -543,7 +544,7 @@ function makePeer(url) {
         && $('#qcarry-member').textContent.includes(${JSON.stringify(PEER_NICK)});
       $('#route-clear').click();
       const season = window.__view.getLegend().find(g => g.id === 'g-season');
-      return { chosen, enabled, status, safe, badge, markedPeer, season:!!season || window.__view.markerCache.some(m=>m.group.startsWith("season:")) };
+      return { pickerState, chosen, enabled, status, safe, badge, markedPeer, season:!!season || window.__view.markerCache.some(m=>m.group.startsWith("season:")) };
     })()`);
     check('队友已接下个人状态按钮变灰、禁用并可恢复', squad?.chosen && squad?.enabled, JSON.stringify(squad));
     check('指定队友的顺路路线标注圆形队号并禁止代完成', squad?.safe && squad.badge && squad.markedPeer, squad?.status);

@@ -1,3 +1,4 @@
+import { categorySubset, categoryTreeHtml } from './item-categories.js';
 import { stashArtHtml, wireStashArt } from './stash-art.js';
 import { queryTokens, matchText } from './item-search.js';
 import * as flea from './flea-market.js';
@@ -52,18 +53,13 @@ const reason = r => r.canSell ? (r.traderId ? '卖给' : '') + (r.source || '可
 const spotName = p => p.s.tag || p.name;
 const cashText = n => Number(n).toLocaleString('en-US').replace(/,/g, ' ');
 
-const categories = [
-  ['医疗物品','meds','injectors'], ['钥匙','keys'], ['食品饮料','provisions'], ['弹药','ammo','ammoBox'],
-  ['武器配件','mods','pistolGrip','suppressor'], ['武器','gun','grenade'], ['容器','container','backpack'],
-  ['装备','armor','armorPlate','helmet','rig','wearable','glasses','headphones'], ['交换物品','barter'],
-];
 export function stashClassPath(row, depth) {
-  const category = categories.find(([, ...types]) => types.some(t => row.types?.includes(t)))?.[0] || '其他物品';
-  const path = [category];
-  if (category === '钥匙' && depth >= 2) {
-    path.push(row.keyDetails?.maps.join(' / ') || '未收录锁位');
-    if (depth >= 3) path.push(row.keyDetails?.building || '其他建筑');
+  const path = row.handbookPath?.map(node => node.name) || [row.types?.includes('keys') ? '钥匙' : '其他物品'];
+  if (!row.handbookPath && path[0] === '钥匙') {
+    // 旧库存找不到手册分类时，仍可按已收录锁位查找。
+    path.splice(1, Infinity, row.keyDetails?.maps.join(' / ') || '未收录锁位', row.keyDetails?.building || '其他建筑');
   }
+  path.length = Math.min(depth,path.length);
   return path;
 }
 
@@ -154,7 +150,7 @@ export function stashDetailsHtml(row, views, time) {
 
 export function createStashView({ host, notify, link, keep, copy, detail, setQuery, gotoDoor }) {
   let filter = 'all', selected = '', pos = '', batch = '', size = 62, base = -1, opened = -1;
-  let trader = '', restore = null;
+  let trader = '', category = '', restore = null;
   let unit = localStorage.getItem('stash.price') === 'unit';
   let depth = Number(localStorage.getItem('stash.depth')) || 2;
   const folded = new Set();
@@ -166,6 +162,13 @@ export function createStashView({ host, notify, link, keep, copy, detail, setQue
   return function render(snapshot, query, target, revealHidden = false) {
     const { mode, layout, saleStatus, stashBalances: cash, filters: saved, saveFilters } = snapshot;
     const { rows, views, boxes } = stashModel(snapshot, query, () => null);
+    const tree = snapshot.tree && categorySubset(snapshot.tree, rows);
+    const rank = new Map();
+    const collect = nodes => nodes.forEach(n=>{ rank.set(n.id, rank.size); collect(n.children); });
+    if (tree) {
+      collect(tree.roots);
+      for (const row of rows) row.handbookPath = snapshot.tree.paths.get(row.id);
+    }
     const byId = new Map(rows.map(row => [row.id,row]));
     const links = layout?.links || {};
     const attached = new Map(Object.entries(links).map(([i,slot]) => [slot, Number(i)]));
@@ -174,7 +177,7 @@ export function createStashView({ host, notify, link, keep, copy, detail, setQue
     const changed = nextBatch !== batch;
     if (changed) {
       batch = nextBatch;
-      trader = saved?.stashTrader || ''; restore = null;
+      trader = saved?.stashTrader || ''; category = saved?.stashCategory || ''; restore = null;
       filter = saved?.stashFilter || 'all';
       selected = pos = '';
       base = views.findIndex(v => v.kind === 'stash');
@@ -194,7 +197,7 @@ export function createStashView({ host, notify, link, keep, copy, detail, setQue
     if (target) {
       restore = null;
       filter = 'all';
-      selected = target;
+      category = ''; selected = target;
       const spots = byId.get(target)?.spots;
       locate(spots?.find(p => parent(p.index) || views[p.index].kind === 'stash') || spots?.[0]);
       if (!spots) notify('当前模式库存里没有这件物品');
@@ -204,24 +207,37 @@ export function createStashView({ host, notify, link, keep, copy, detail, setQue
       ['custom','自定义保留',rows.filter(r => r.customKeep)],['missing','未定位',rows.filter(r => !r.spots.length)]];
     const traders = new Map(sell.filter(r => r.traderId).map(r => [r.traderId,r.source]));
     if (!filters.some(([id]) => id === filter)) filter = 'all';
-    if (trader && !traders.has(trader) && trader !== 'direct') trader = '';
-    const matches = filters.find(f => f[0] === filter)[2].filter(r => r.matches &&
-      (filter !== 'sell' || !trader || (trader === 'direct' ? !!r.traderId : r.traderId === trader)));
+    if (trader && !traders.has(trader) && !['direct','flea'].includes(trader)) trader = '';
+    const node = tree?.nodes.get(category);
+    const matches = filters.find(f => f[0] === filter)[2].filter(r => r.matches && (!node || node.items.has(r.id)) &&
+      (filter !== 'sell' || !trader || (trader === 'direct' ? !!r.traderId :
+        trader === 'flea' ? !r.traderId : r.traderId === trader)));
     const visible = new Set(matches.map(r => r.id));
     if (!visible.has(selected)) selected = pos = '';
     const tabs = filters.map(([id,name,list]) => `<button data-filter="${id}" aria-pressed="${id === filter}">${name} ${list.length}</button>`).join('');
+    const portrait = r => /^[a-z-]+$/.test(r.traderSlug || '') ?
+      '<img class="stash-portrait" alt="" src="app://data/trader-portraits/'+r.traderSlug+'.webp">' : '';
+    const vendors = filter === 'sell' ? [...traders].map(([id, name]) => {
+      const art = portrait(sell.find(r => r.traderId === id));
+      return art ? '<button type="button" data-vendor="'+esc(id)+'" title="'+esc(name)+'" aria-label="'+esc(name)+
+        '" aria-pressed="'+(trader === id)+'">'+art+'</button>' : '';
+    }).join('') : '';
     const card = r => {
       return `<button class="stash-card" data-item-id="${esc(r.id)}" title="单击定位 · 右键明细">
         ${stashArtHtml({ id:r.id, grid:r.icon, icon:r.icon })}
-        <span><strong data-name title="复制物品名">${esc(r.name)}</strong> ×${r.total}<small class="${r.canSell ? 'stash-sale' : ''}">${esc(reason(r))}</small></span>
+        <span><strong data-name title="复制物品名">${esc(r.name)}</strong> ×${r.total}<small class="${r.canSell ? 'stash-sale' : ''}">${r.canSell ? portrait(r) : ''}${esc(reason(r))}</small></span>
         <span title="${esc(r.saleNote)}">${r.unitPrice ? rub(unit ? r.unitPrice : r.subtotal) : '—'}</span></button>`;
     };
-    const cards = filter === 'sell' ? groupedCards(matches,card,depth,folded) : matches.map(card).join('');
-    const controls = filter === 'sell' ? `<select class="stash-depth" aria-label="卖出建议分类精度">
-      ${['物品分类','细分地图','细分建筑'].map((s,i) => `<option value="${i+1}" ${depth === i+1 ? 'selected' : ''}>${s}</option>`).join('')}
-      </select><select class="stash-trader" aria-label="建议出售渠道"><option value="">全部渠道</option>
-      <option value="direct" ${trader === 'direct' ? 'selected' : ''}>直接卖商人</option>
-      ${[...traders].map(([id,name]) => `<option value="${esc(id)}" ${trader === id ? 'selected' : ''}>卖给${esc(name)}</option>`).join('')}</select>` : '';
+    const positionOf = r => rank.get(r.handbookPath?.[Math.min(depth,r.handbookPath.length)-1]?.id) ?? Infinity;
+    const cards = filter === 'sell' ? groupedCards(matches.sort((a,b)=>positionOf(a)-positionOf(b)),card,depth,folded) : matches.map(card).join('');
+    const categoryMenu = tree ? categoryTreeHtml(tree, node?.id || '', esc) : '';
+    const controls = categoryMenu + (filter === 'sell' ? `<select class="stash-depth" aria-label="卖出建议分组">
+      ${['按大类合并','按子类合并','精细分类'].map((s,i) => `<option value="${i+1}" ${depth === i+1 ? 'selected' : ''}>${s}</option>`).join('')}
+      </select><label class="stash-channel">推荐卖给 <select class="stash-trader" aria-label="推荐出售对象">
+      <option value="">全部</option>
+      <option value="flea" ${trader === 'flea' ? 'selected' : ''}>跳蚤市场（${sell.filter(r=>!r.traderId).length}）</option>
+      <option value="direct" ${trader === 'direct' ? 'selected' : ''}>全部商人</option>
+      ${[...traders].map(([id,name]) => `<option value="${esc(id)}" ${trader === id ? 'selected' : ''}>${esc(name)}</option>`).join('')}</select></label>` : '');
     function grid(index) {
       const v = views[index];
       if (!v) return `<p class="empty">${rows.length ? '没有仓库格子记录，截图识别后可定位物品。' : '点击「截图识别」录入仓库。'}</p>`;
@@ -266,6 +282,7 @@ export function createStashView({ host, notify, link, keep, copy, detail, setQue
     const left = `<div class="stash-tabs">${tabs}</div>
       <div class="stash-sort">${controls}${restore ? '<button data-restore>还原筛选</button>' : ''}
       <label>价格 <select class="stash-price"><option value="total">总价</option><option value="unit" ${unit ? 'selected' : ''}>单价</option></select></label></div>
+      ${vendors ? '<div class="stash-vendors">'+vendors+'</div>' : ''}
       <div class="stash-info"></div>
       <div class="stash-cards">${cards || '<p class="empty">没有符合条件的物品</p>'}</div>`;
     // 右侧点到筛掉的物品只重建左边，外箱留在鼠标下才能接到第二击。
@@ -352,13 +369,25 @@ export function createStashView({ host, notify, link, keep, copy, detail, setQue
       showDetails(byId.get(selected));
     };
     panel.onclick = e => {
+      const menu = host.querySelector('#f-category[open]');
+      if (menu && !menu.contains(e.target)) menu.open = false;
       const b = e.target.closest('button');
       if (!b) return;
       const d = b.dataset, row = byId.get(selected);
-      if ('restore' in d && restore) {
+      if ('vendor' in d) {
+        const select = host.querySelector('.stash-trader');
+        select.value = trader === d.vendor ? '' : d.vendor;
+        select.dispatchEvent(new Event('change', {bubbles:true}));
+      } else if ('category' in d) {
+        e.preventDefault();
+        category = d.category;
+        saveFilters?.({ stashCategory: category });
+        draw();
+        host.querySelector('.stash-cards').scrollTop = 0;
+      } else if ('restore' in d && restore) {
         const prev = restore;
         restore = null;
-        filter = prev.filter; trader = prev.trader;
+        filter = prev.filter; trader = prev.trader; category = prev.category;
         selected = prev.selected; pos = prev.pos;
         setQuery(prev.query);
         render(snapshot, prev.query);
@@ -377,8 +406,8 @@ export function createStashView({ host, notify, link, keep, copy, detail, setQue
         if (!d.pos && e.target.closest('[data-name]')) return copy(byId.get(d.itemId), true);
         if (d.pos && boxes.has(d.pos) && e.detail === 0 && e.isTrusted) return openBox(d.pos);
         if (d.pos && !visible.has(d.itemId)) {
-          restore ||= { filter, trader, query, selected, pos, scroll: cardsBox.scrollTop };
-          filter = 'all'; trader = ''; selected = d.itemId; pos = d.pos;
+          restore ||= { filter, trader, category, query, selected, pos, scroll: cardsBox.scrollTop };
+          filter = 'all'; trader = ''; category = ''; selected = d.itemId; pos = d.pos;
           setQuery('');
           render(snapshot, '', undefined, true);
           return;

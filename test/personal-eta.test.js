@@ -35,3 +35,12 @@ test('地图显示个人快慢区间，样本不足回退，提醒按慢侧预�
   assert.equal(evacuationETA({...s,gameMode:'regular'},map,0),200);
   assert.equal(evacuationETA({...s,raidRole:'scav'},map,0),200);
 });
+
+test('撤离提醒采用当前地图慢侧速度，其他地图回退同模式个人估时', () => {
+  const map = {id:'woods',extracts:[{id:'exit',faction:'pmc',position:{x:600,z:0}}]};
+  const state = {mapId:map.id,position:{x:0,z:0},gameMode:'pve',
+    travelProfile:{mode:'pve',samples:9,slow:2,byMap:{woods:{samples:6,slow:3}}}};
+  assert.equal(evacuationETA(state,map,0),200);
+  state.mapId = map.id = 'shoreline';
+  assert.equal(evacuationETA(state,map,0),300);
+});

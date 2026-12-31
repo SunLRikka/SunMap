@@ -33,6 +33,7 @@ test('意外证人 110 钥匙和剧情行共用参与状态，左勾只接取，
   vm.runInNewContext(cut('const STORY_MODES =', 'function refreshStoryProgressView(') +
     cut('function serializeStoryByMode(', 'function buildStoryIndex(') +
     cut('function storyRaid()', 'function syncStoryPins(') + cut('function setStoryStep(', 'function storyBringHtml(') +
+    cut('function storyObjectives(', 'function showStoryQuestCard(') +
     cut('function renderStoryQuests(', 'function storyProgress(') +
     cut('function carryParticipation(', 'function personalCarryNote('), ctx);
   const row = (inactiveOnly = false) => {

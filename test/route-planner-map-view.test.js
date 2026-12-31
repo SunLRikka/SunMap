@@ -926,3 +926,21 @@ test('海关 17 号仓：默认 13px 上限下，钥匙 Aa 与两份相邻文件
     assert.deepEqual(texts(true, false), original);
   }
 });
+
+test('三类任务的区域、刷新点与队友开关各自计数和定位', async t => {
+  const { view, flush } = await fixture(t);
+  view.setPeers([{id:'b',nick:'队友',pos:{x:20,z:20,y:1}}],{selfId:'a'});
+  const base = { label:'目标', mine:false, peers:['b'], zones:[{x:1,y:0,z:2}], spots:[{x:3,y:0,z:4}] };
+  view.setQuests([{...base,id:'a'}, {...base,id:'b',kind:'story'}, {...base,id:'c',kind:'operation'}]);
+  const entries = () => view.getLegend().find(g=>g.id==='g-quest').items;
+  for (const prefix of ['quest:','quest:story:','quest:operation:']) {
+    assert.equal(entries().find(it=>it.id===prefix+'peer:b').count,1);
+    for (const key of ['spot','zone']) assert.equal(view.markersOfGroup(prefix+key,true).length,1);
+  }
+  view.setMarkerToggles({'quest:operation:peer:b':false,'quest:story:spot':false});
+  flush();
+  assert.equal(view.markersOfGroup('quest:operation:zone',true).length,0);
+  assert.equal(view.markersOfGroup('quest:story:zone',true).length,1);
+  assert.equal(view.markersOfGroup('quest:spot',true).length,1);
+  assert.equal(view.groupVisible('quest:story:spot'),false);
+});

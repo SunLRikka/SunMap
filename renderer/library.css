@@ -669,14 +669,16 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
 .price-chain li + li::before { content:'↓'; display:block; color:var(--accent); }
 .price-reason [data-trial-card] { padding:6px; border:1px solid var(--line); border-radius:5px; }
 
-#f-category { position:relative; max-width:100%; color:var(--text); }
-#f-category > summary { border:1px solid var(--line); border-radius:6px; padding:5px 10px; cursor:pointer; }
-#f-category nav { position:absolute; z-index:15; top:calc(100% + 4px); left:0; width:min(330px,68vw); max-height:55vh; overflow:auto; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:6px; box-shadow:0 10px 24px #0005; }
-#f-category nav summary { color:var(--muted); cursor:pointer; }
-#f-category nav details > div { padding-left:12px; margin-left:6px; border-left:1px solid var(--line); }
-#f-category .category-leaf { padding-left:1.1em; }
-#f-category nav button { color:var(--text); border:0; background:transparent; width:100%; text-align:left; font-size:inherit; padding:5px 8px; }
-#f-category nav summary button { width:calc(100% - 1.35em); }
-#f-category nav button:hover { background:var(--panel2); }
-#f-category nav button[aria-pressed=true] { background:var(--selected); color:var(--accent); }
-#f-category nav small { float:right; color:var(--muted); }
+/* 展开大图详情时保留原表格节点，返回时沿用滚动位置。 */
+.lib-body:has(.wide-item:not(.hidden)) .lib-list { display:none; }
+#detail.wide-item { width:100%; max-width:none; max-height:none; min-width:0; flex:1; border:0; --detail-thumb:clamp(128px,17vw,230px); }
+#detail.wide-item .detail-body { padding:18px max(16px,calc((100% - 1080px) / 2)); font-size:1.12rem; line-height:1.6; }
+#detail .detail-head [data-act="toggle-list"] { margin-left:auto; margin-right:10px; }
+#detail.wide-item .price-reason { font-size:1.06rem; }
+#detail.wide-item .price-reason .price-item img { width:clamp(32px,4vw,56px); height:clamp(32px,4vw,56px); }
+#detail.wide-item .price-material { font-size:1.05rem; padding-block:6px; gap:12px; }
+#detail.wide-item .price-chain .price-evidence > li { padding:12px 16px; }
+#detail.wide-item .price-chain small { display:block; font-size:.98rem; margin:6px 0; }
+#detail .price-technical { width:min(820px,89vw); font-size:1rem; }
+.price-route-audit li { margin:7px 0; }
+.price-route-audit code { color:var(--muted); font-size:.8em; }

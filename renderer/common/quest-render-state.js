@@ -2,7 +2,7 @@ const sorted = values => [...(values || [])].sort();
 
 export function roomQuestRenderSignature(room, peers) {
   const plans = peers.map(peer => [
-    peer.id, peer.pos?.map || peer.map || '', peer.plan?.map || '', sorted(peer.plan?.hidden), sorted(peer.plan?.carried),
+    peer.id, peer.pos?.map || peer.map || '', peer.plan?.map || '', sorted(peer.plan?.hidden), sorted(peer.plan?.carried), sorted(peer.plan?.locations),
   ]).sort(([a], [b]) => a.localeCompare(b));
   const shared = Object.entries(room?.quests || {}).map(([id, tasks]) => [id, sorted(tasks)])
     .sort(([a], [b]) => a.localeCompare(b));

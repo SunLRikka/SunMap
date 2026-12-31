@@ -39,10 +39,17 @@ const item = name => require('../data/economy-dump.json').items.find(i=>i.name =
       r.querySelector('.story-details').click();
       return !!el('.story-card-body .qg-rich') && el('.story-card-body').textContent.includes('新手教程');
     })()`));
-    await map("el('#info-close').click(); searchTask('撤离地点')");
+    await map("el('#info-close').click();searchTask('陨落星辰')");
+    await ready(map,"el('.quest-story-row .story-toggle')?.textContent.includes('陨落星辰')","带攻略图的剧情阶段");
+    await map("el('.quest-story-row .story-details').click()");
+    await ready(map,"el('.story-gallery img')?.naturalWidth>0 && !el('.story-card-body .qg-rich img')","详情列出本地攻略图，正文不重复");
+    await map("el('.story-gallery img').click()");
+    await ready(map,"el('#shot-viewer')?.open && el('#shot-viewer-img').naturalWidth>0","剧情攻略图可点开查看");
+    await map("el('#shot-viewer-close').click();el('#info-close').click();searchTask('撤离地点')");
     await ready(map,"!!el('#quest-operations:not([hidden]) .op-collapse')","行动任务分组");
     await map(`const header=el('.op-head');[...header.querySelectorAll('button')].find(b=>b.textContent==='手动添加').click();
       window.field = label => [...el('.op-form').querySelectorAll('input,select')].find(n=>n.ariaLabel===label);
+      if (getComputedStyle(field('任务类型')).backgroundColor==='rgb(255, 255, 255)') throw Error('手动添加白底');
       field('任务类型').value='撤离地点';field('任务类型').onchange();
       field('地图').value=Object.keys(__quest.dump.maps).find(id=>__quest.dump.maps[id].name==='工厂');
       field('地图').onchange();field('撤离点').value='地下室';field('目标数量').value='3';el('.op-form').requestSubmit()`);
@@ -53,6 +60,8 @@ const item = name => require('../data/economy-dump.json').items.find(i=>i.name =
       el('.op-detail .quest-obj-go').click();return closed && ok;
     })()`));
     await ready(map,"__view.detail?.name==='工厂' && !!__view.questFocus","跨图定位到撤离点");
+    await ready(map,"__view.getLegend().find(g=>g.id==='g-quest').items.some(i=>i.id==='quest:operation:zone' && i.count>0)","行动任务撤离区出现在图例中");
+    report.check('行动任务的图例定位与地图区域一致',await map("!!__view.markersOfGroup('quest:operation:zone',true).find(m=>m.questZone.label.includes('地下室'))"));
     report.check('检测截图键与 F3 冲突',await map("api.checkScreenshotConflict('F3').then(x=>x.state==='conflict' && x.message.includes('截图'))"));
     await map("searchTask('寻物上交')");
     await ready(map,"!!el('.op-head') && !el('.op-card')","行动任务按名称筛选");
@@ -99,6 +108,15 @@ const item = name => require('../data/economy-dump.json').items.find(i=>i.name =
     const lib = await waitForTarget(port,t=>t.url==='app://renderer/library.html');
     const library = code => evaluate(lib.webSocketDebuggerUrl, 'window.el = s=>document.querySelector(s);' + code);
     await ready(library,"!!el('#detail .big')?.naturalWidth && el('#detail .detail-name').textContent.includes('飞行记录仪')","剧情专用物品大图");
+    report.check('物品详情默认宽屏，列表可随时恢复',await library(`(()=>{
+      const list=el('.lib-list'), detail=el('#detail'), btn=el('[data-act=toggle-list]');
+      const wide=!list.offsetWidth && detail.offsetWidth>innerWidth*.9 && el('#detail .big').offsetWidth>=120;
+      btn.click(); const split=list.offsetWidth>0 && btn.textContent==='收起列表'; btn.click();
+      return wide && split && !list.offsetWidth;
+    })()`));
+    await library("el('#detail .big').click()");
+    await ready(library,"el('#shot-viewer')?.open && el('#shot-viewer-img').naturalWidth>0","物品高清图可放大");
+    await library("el('#shot-viewer-close').click();el('[data-act=close-detail]').click()");
     report.check('分类树按层级展示且清除数据占位名', await library(`(()=>{
       el('#f-category').open=true;
       const tree=el('#f-category nav'), ok=tree.querySelector('details details button')&&!/\\[!\\]|[a-f0-9]{24}/.test(tree.textContent);
@@ -106,6 +124,13 @@ const item = name => require('../data/economy-dump.json').items.find(i=>i.name =
       category.click(); return !!ok;
     })()`));
     await ready(library,"el('#f-category > summary').textContent.includes('弹药') && !!el('.lib-table tbody tr[data-idx]')","父分类能筛出后代物品");
+    report.check('宽屏详情关闭后保留原分类、列表和滚动位置',await library(`(()=>{
+      const host=el('#list-host'), row=el('.lib-table tbody tr[data-idx]'), title=el('#f-category summary').textContent;
+      host.scrollTop=200; const top=host.scrollTop;
+      row.click(); document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+      return el('#detail').classList.contains('hidden') && el('.lib-list').offsetWidth>0 &&
+        host.contains(row) && title===el('#f-category summary').textContent && host.scrollTop===top;
+    })()`));
     await open(item('Killa 与 Tagilla 海报'));
     await ready(library,"!!el('.price-reason[open] .estimate-value')","海报固定估值和波动区间");
     report.check('试算实际配方和技术细节隔离',await library(`(()=>{

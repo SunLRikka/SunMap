@@ -22,7 +22,8 @@ function evacuationETA({ position, trail, raidExtracts, mapId, localRoute, raidR
   const route = localRoute?.mapId === mapId ? localRoute : null;
   const side = raidRole || route?.faction || faction;
   // 提醒用个人区间较慢一侧，宁可多预留时间。Scav 不借用 PMC 的速度。
-  const profile = side !== 'scav' && travelProfile?.mode === gameMode && travelProfile ? { ...travelProfile, speed: travelProfile.slow } : null;
+  const matched = travelProfile?.byMap?.[mapId] || travelProfile;
+  const profile = side !== 'scav' && travelProfile?.mode === gameMode && matched ? { ...matched, speed: matched.slow } : null;
   const all = (map.extracts || []).filter(e => e.position);
   const candidates = extractsForMode(all, gameMode)
     .filter(e => raidExtractAllowed(e, { mode: gameMode, raidRole, showPveCoopExtracts }));

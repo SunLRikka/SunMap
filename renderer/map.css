@@ -3056,3 +3056,23 @@ body.quest-open .info-card:has(.boss-wiki-details) { width: min(440px, 100% - va
 .goon-columns section { display:grid; gap:6px; align-content:start; overflow-wrap:anywhere; }
 .goon-columns section > div { padding:5px; border-bottom:1px solid var(--line); }
 .goon-columns .current { color:#f6cc7c; background:#ffb00012; }
+
+/* 三类任务保留各自的折叠状态和操作区，共用一条标题基线。 */
+#quest-stories > summary, #quest-operations .op-head, #quest-side {
+  box-sizing:border-box; min-height:38px; display:flex; align-items:center; gap:6px;
+  font-family:inherit; font-size:14px; font-weight:600; line-height:20px;
+  padding:5px 8px; background:var(--panel2); color:var(--accent); border:0; border-bottom:1px solid var(--line);
+}
+#quest-stories > summary { list-style:none; }
+#quest-stories > summary::before { content:'▶'; }
+#quest-stories[open] > summary::before { content:'▼'; }
+#quest-operations .op-head .op-collapse { font:inherit; min-width:0; }
+#quest-operations .op-head .chip { padding:2px 6px; flex:none; font-size:12px; }
+#quest-operations .op-form { color-scheme:dark; background:var(--panel); grid-template-columns:minmax(0,1fr); }
+#quest-operations .op-form :is(input:not([type=checkbox]),select,textarea,button) {
+  box-sizing:border-box; max-width:100%; min-width:0; font:inherit; color:var(--text);
+  background:var(--panel2); border:1px solid var(--line); border-radius:5px; padding:5px 7px;
+}
+#quest-operations .op-form :is(input,select,textarea,button):focus-visible { outline:1px solid var(--accent); }
+.story-gallery { display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr)); }
+.story-gallery img { display:block; width:100%; max-height:230px; object-fit:contain; cursor:zoom-in; background:var(--bg); }

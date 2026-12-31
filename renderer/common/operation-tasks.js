@@ -93,7 +93,9 @@ export function operationDetails(row, dump) {
   const map = maps.find(([, m]) => location && norm(m.name) === location)?.[0] ||
     (!location || /^任意地(?:图|点)$/.test(location) ? named.length === 1 && named[0][0] || undefined : undefined);
   const scav = /^(?:黑商|Fence)$/i.test(row.trader) || /^Scav/i.test(norm(row.location));
-  const trader = dump?.traders?.find(t => scav ? t.slug === 'fence' : t.name === row.trader);
+  const trader = dump?.traders?.find(t => scav ? t.slug === 'fence' :
+    [t.name,t.id,t.slug,t.nickname,dump.traderDisplay?.(t)].some(n => n && norm(n).toLowerCase() === norm(row.trader).toLowerCase()));
+  const traderName = (trader && dump.traderDisplay?.(trader)) || row.trader;
   const exits = map && (destination || /撤离|逃离/.test(row.title)) ? dump.operationExits?.(map, scav ? 'scav' : 'pmc') || [] : [];
   const goals = row.goal.split(/\r?\n/).filter(Boolean).map(raw => {
     const match = raw.match(/(?:^|\s)(\d+)\s*\/\s*(\d+)\s*$/);
@@ -122,7 +124,7 @@ export function operationDetails(row, dump) {
     const specific = extraction && /撤离点|通过|经由/.test(text) && !/任意撤离点/.test(text);
     return { label, item, pickup:!!pickup, fir, progress, extraction, exit, unresolved: specific && !exit };
   });
-  return { map, exits, location: dump?.maps?.[map]?.name || location || '地点待核对', role: scav ? 'Scav' : 'PMC', trader, goals };
+  return { map, exits, location: dump?.maps?.[map]?.name || location || '地点待核对', role: scav ? 'Scav' : 'PMC', trader, traderName, goals };
 }
 
 // 保留截图原始要求作为重拍时的匹配依据，避免手补缺失数量后生成第二份任务。
@@ -138,9 +140,9 @@ export function operationProgressPatch(row, index, current, count) {
 export function operationNeeds(rows, dump, now) {
   return rows.flatMap(row => {
     if (row.done || row.checked === false || row.expiresAt <= now) return [];
-    const { goals } = operationDetails(row, dump);
+    const { goals, traderName } = operationDetails(row, dump);
     return goals.filter(g => g.item && !g.pickup && g.progress?.remaining).map(g => ({
-      itemId:g.item.id, name:row.trader + ' · ' + row.title, remaining:g.progress.remaining,
+      itemId:g.item.id, name:traderName + ' · ' + row.title, remaining:g.progress.remaining,
       fir:g.fir, expiresAt:row.expiresAt,
     }));
   });
@@ -151,7 +153,7 @@ export function operationHints(rows, dump, now, mapId, role) {
     const d = operationDetails(row, dump);
     if (d.role.toLowerCase() !== role || (d.map ? d.map !== mapId : !/^任意地(?:点|图)$/.test(d.location))) return [];
     return d.goals.filter(g => g.progress?.remaining !== 0).map(g =>
-      row.trader + ' · ' + g.label + (g.progress ? ' · 还差 ' + g.progress.remaining : ''));
+      d.traderName + ' · ' + g.label + (g.progress ? ' · 还差 ' + g.progress.remaining : ''));
   });
 }
 
@@ -225,7 +227,7 @@ export function operationReview(host, result, changes, changed, hooks = {}) {
       head.replaceChildren(check);
       if (d.trader?.slug && hooks.portrait) head.append(hooks.portrait(d.trader));
       head.append(element('strong', row.title), element('span', kinds[row.kind], 'qbadge'),
-        element('span', row.trader, 'qbadge trader'), element('span', d.role, 'qbadge'),
+        element('span', d.traderName, 'qbadge trader'), element('span', d.role, 'qbadge'),
         element('span', d.location, 'qbadge'));
       const time = element('span', '剩 ' + timeLeft(row.expiresAt, Date.now()), 'op-time');
       time.title = '预计到期 ' + new Date(row.expiresAt).toLocaleString();
@@ -328,7 +330,7 @@ function operationForm(dump, save) {
   }
   const type = field('任务类型', selectField('', ['寻物上交','歼灭','撤离地点','搜集','其他'].map(t => [t,t]), '寻物上交'));
   const period = field('周期', cycle({ kind:'daily' }, () => { hours.value = period.value === 'weekly' ? 168 : 24; refresh(); }));
-  const trader = field('商人', selectField('', dump.traders.map(t => t.slug === 'fence' ? ['黑商','黑商 · Scav'] : [t.name,t.name]), dump.traders.find(t=>t.slug==='prapor')?.name || dump.traders[0]?.name));
+  const trader = field('商人', selectField('', dump.traders.map(t => [t.slug === 'fence' ? '黑商' : t.name, (dump.traderDisplay?.(t) || t.name) + (t.slug === 'fence' ? ' · Scav' : '')]), dump.traders.find(t=>t.slug==='prapor')?.name || dump.traders[0]?.name));
   const location = field('地图', selectField('', [['','任意地点'], ...Object.entries(dump.maps).map(([id,m]) => [id,m.name])], ''));
   const exit = field('撤离点', element('select'));
   const goals = element('div', '', 'op-goal-fields');
@@ -547,7 +549,7 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
   function matches(row, d, ui) {
     const q = norm(ui.query).toLowerCase();
     if (q) {
-      const text = ['行动任务', kinds[row.kind] + '任务', row.title, row.trader, d.trader?.nickname, d.role,
+      const text = ['行动任务', kinds[row.kind] + '任务', row.title, row.trader, d.traderName, d.trader?.nickname, d.role,
         d.location, row.goal, ...d.goals.map(g => g.label)].join(' ');
       if (!norm(text).toLowerCase().includes(q)) return false;
       if (ui.searchAll) return true;
@@ -707,7 +709,7 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
     title.className = 'quest-row-name op-inline op-toggle';
     if (d.trader?.slug && hooks.portrait) title.prepend(hooks.portrait(d.trader));
     const badges = element('div', '', 'quest-row-badges');
-    badges.append(element('span', row.trader, 'qbadge trader'), element('span', d.role, 'qbadge'));
+    badges.append(element('span', d.traderName, 'qbadge trader'), element('span', d.role, 'qbadge'));
     if (d.map) {
       const exit = d.goals.find(g => g.exit)?.exit;
       const go = action(d.location + (exit ? ' · ' + exit.name : ''), () => hooks.goto?.(d.map, exitTarget(exit)));
@@ -839,6 +841,10 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
     syncLog() { if (logSignature !== JSON.stringify(logs())) sync(true); },
     host, detailFor,
     refresh: render,
+    activeLocations() {
+      if (!data || current !== mode()) return [];
+      return rows.filter(row => eligible(row) && !inactive(row)).map(row => ({ row, detail:operationDetails(row, data) }));
+    },
     activeForCounts() {
       if (current !== mode()) return [];
       return rows.filter(row => eligible(row) && !inactive(row)).flatMap(row => {

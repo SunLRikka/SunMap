@@ -152,7 +152,7 @@ test('个人速度只取同档明确 PMC，角色缺失、Scav 与异档不能�
   raid(4,'Pve','Usec',3);
   write('application_000', text);
   assert.deepEqual(readHistory(options).profiles, {
-    pve:{samples:6,games:2,speed:3,slow:3,fast:3}, regular:null,
+    pve:{samples:6,games:2,speed:3,slow:3,fast:3,byMap:{customs:{samples:6,games:2,speed:3,slow:3,fast:3}}}, regular:null,
   });
 });
 

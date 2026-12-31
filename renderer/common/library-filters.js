@@ -7,7 +7,7 @@
   const integer = (min, max) => value => Number.isInteger(value) && value >= min && value <= max;
   const option = value => typeof value === 'string' && value.length <= 128 && !/[\u0000-\u001f]/.test(value);
   const fields = {
-    category: option, caliber: option, station: option, trader: option,
+    category: option, ammoCategory: option, gearCategory: option, keysCategory: option, stashCategory: option, caliber: option, station: option, trader: option,
     gearType: value => ['', 'helmet', 'armor', 'rig', 'plate'].includes(value),
     skillGroup: value => ['', 'physical', 'combat', 'practical', 'mental'].includes(value),
     hideoutStatus: value => ['', 'max', 'blocked', 'hide-max', 'hide-blocked'].includes(value),

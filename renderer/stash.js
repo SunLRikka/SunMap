@@ -1,10 +1,13 @@
 import { setupItemPresentation } from './common/item-presentation.js';
 setupItemPresentation();
+import { itemCategories } from './common/item-categories.js';
 import { createStashView } from './common/library-stash.js';
 import './common/library-filters.js';
 import { fleaSearchTerm } from './common/flea-search.js';
 
 const { api } = window;
+const handbook = fetch('app://data/economy-dump.json').then(response=>response.json())
+  .then(data=>itemCategories(data)).catch(()=>null);
 const filterStore = api.getState().then(state => state.config?.libraryFilters).catch(() => ({}))
   .then(raw => globalThis.SunMapLibraryFilters.createLibraryFilterStore(raw, patch => api.setConfig(patch)));
 const host = document.querySelector('#stash');
@@ -42,9 +45,9 @@ function render() {
 async function refresh() {
   const token = ++version;
   try {
-    const [result, forMode] = await Promise.all([api.libraryCollectionState(true), filterStore]);
+    const [result, forMode, tree] = await Promise.all([api.libraryCollectionState(true), filterStore, handbook]);
     if (token !== version) return;
-    snapshot = { ...result, ...forMode(result.mode) };
+    snapshot = { ...result, tree, ...forMode(result.mode) };
     document.querySelector('#mode').textContent = result.mode === 'regular' ? 'PVP' : result.mode.toUpperCase();
     render();
   } catch (error) {

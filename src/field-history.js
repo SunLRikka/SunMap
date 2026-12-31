@@ -113,7 +113,18 @@ function readHistory({ logs, shots, mapIds, scanSales, scanRaids, scanNetwork, r
   }
   const profiles = {};
   for (const mode of new Set(matches.map(r => r.mode))) {
-    profiles[mode] = travelProfile(matches.filter(r => r.mode === mode && r.role === 'pmc'));
+    const eligible = matches.filter(r => r.mode === mode && r.role === 'pmc' && r.shots.length);
+    const profile = travelProfile(eligible);
+    // 每张地图独立过相同的样本门槛，仅传速度摘要，切图不用重读截图目录。
+    if (profile) {
+      const byMap = new Map();
+      for (const raid of eligible) {
+        if (!byMap.has(raid.mapId)) byMap.set(raid.mapId, []);
+        byMap.get(raid.mapId).push(raid);
+      }
+      profile.byMap = Object.fromEntries([...byMap].map(([id,rs])=>[id,travelProfile(rs)]).filter(([,p])=>p));
+    }
+    profiles[mode] = profile;
   }
   return { available: dirs.length > 0, partial, sales: [...sales.values()].sort((a,b) => b.at - a.at), raids: matches, profiles };
 }

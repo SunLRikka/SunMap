@@ -493,3 +493,13 @@ test('角色进度作废时，四个行情页都重新取进度，保留当前�
     assert.equal(detail.scrollTop, 36);
   }
 });
+
+test('同一任务的可选用料集中说明，标出交付成品与数量，空路径不会破坏详情',async()=>{
+  const { priceReasonHtml }=await import('../renderer/common/price-reason.js');
+  const paths=['肥皂','洗发水'].map(label=>({task:'挑衅',steps:[{label:'碱',count:1},{label,count:2}]}));
+  const html=priceReasonHtml({summary:'行情',report:{headline:'估值', paths:[...paths,{steps:[]}]}},escapeHtml,true);
+  assert.match(html,/挑衅 · 2 条可选路线/);
+  assert.match(html,/需要 肥皂 ×2/);
+  assert.match(html,/可选路线　碱 → 洗发水/);
+  assert.match(html,/替代路径不叠加/);
+});

@@ -251,18 +251,35 @@ export function priceReasonHtml(result, escapeHtml, trial = false, names) {
         (Number.isFinite(report.net) ? line('当前挂价扣费后',rub(report.net)) : '')+'</div>';
     }
     const technical = [];
+    const taskRoutes = new Map();
     const paths = report.paths?.map(p => {
+      const target = p.steps?.at(-1);
+      if (!target) return '';
+      const key = p.taskId || p.task;
+      if (!taskRoutes.has(key)) taskRoutes.set(key, { task:p.task, rows:[] });
+      const auditSteps = [];
       const jump = taskLink(p.task,p.taskId,esc,names);
-      const steps = p.steps.map(step => {
+      const steps = p.steps.map((step,index) => {
         const material = itemCell(step.id,step.label+' ×'+step.count,esc,names);
         const r = step.recipe;
         if (!r) return '<li>'+material+'</li>';
-        technical.push('<details><summary>'+esc(p.task)+' · '+esc(step.label)+'</summary>按'+(r.kind==='craft'?'制作':'兑换')+
-          '配方反推，向上取整为 '+esc(r.batches)+' 批。工具不消耗，替代路径不叠加。配方 ID <code>'+esc(r.recipeId || '未收录')+'</code></details>');
+        const product = p.steps[index+1];
+        auditSteps.push('<li>'+esc(step.label)+' ×'+esc(step.count)+' → '+
+          (r.kind==='craft'?'制作':'兑换')+esc(product?.label || '产物')+'，共 '+esc(r.batches)+' 批'+
+          (r.recipeId ? ' <code>'+esc(r.recipeId)+'</code>' : '')+'</li>');
         return '<li>'+material+'<small>需要 '+esc(r.batches)+' 批 · 以下为单批配方</small>'+recipeCard(r,esc,names)+'</li>';
       }).join('');
-      return '<div class="price-chain">'+jump+(p.placement ? ' · 安放' : '')+'<ol class="price-evidence">'+steps+'</ol></div>';
+      const goal = (p.placement ? '安放' : '需要')+' '+esc(target.label)+' ×'+esc(target.count);
+      taskRoutes.get(key).rows.push('<p>'+goal+'</p><ol>'+auditSteps.join('')+'</ol>');
+      return '<div class="price-chain">'+jump+' · '+goal+
+        '<small>可选路线　'+p.steps.map(s=>esc(s.label)).join(' → ')+'</small><ol class="price-evidence">'+steps+'</ol></div>';
     }).join('');
+    if (taskRoutes.size) {
+      technical.push('<section class="price-route-audit"><h4>任务用料如何推算</h4>'+
+        '<p>从任务要求的成品逐步反查制作和兑换配方。可以直接取得成品时，无需收集这些原料。批数向上取整，工具不消耗，替代路径不叠加。</p>'+
+        [...taskRoutes.values()].map(group=>'<details><summary>'+esc(group.task)+' · '+group.rows.length+' 条可选路线</summary>'+
+          group.rows.join('')+'</details>').join('')+'</section>');
+    }
     const anchors = s?.anchors.map(a=>line(a.label,rub(a.value))).join('') || '';
     const math = s ? '<small>'+esc(s.basis || '')+'</small>' : '';
     const source = !s && range ? '同类参考 '+rub(low)+' – '+rub(high)+'。'+(basis || '') : '';
@@ -287,7 +304,7 @@ export function priceReasonHtml(result, escapeHtml, trial = false, names) {
         (balance.alternative ? line('可替代成本',rub(balance.alternative)) : '') +
         (balance.collectible ? line('收藏需求假设 · 上季海报差价的 50%',rub(balance.collectible.extra)) : '') +
         line('校准权重',pct(balance.weight)) + line('净供需修正',pct(balance.adjustment-1)) +
-        '<small>需求和供给按对数加权。盈利按固定快照毛利判断。玩家收藏偏好属于估算，未单独观测。</small></div>');
+        '<small>用途越多，估值越高。来源越多，估值越低。采用对数计算，减少极端值的影响。毛利按快照价格估算。</small></div>');
     }
     const auditBody = anchors+math+vendor+audit+(context?'<small>'+esc(context)+'</small>':'')+technical.join('');
     const button = auditBody ? '<button type="button" data-act="price-technical">技术细节</button>' : '';

@@ -300,12 +300,10 @@ const clickByText = (text) => `(function(){
     !!(keySample && keySample.name && keySample.id), JSON.stringify(keySample));
 
   if (keySample && keySample.name) {
-    // 1) 物品页搜这把钥匙的名字 -> 一条都不该有
+    // 1) 物品分类树与钥匙专页都能查到同一把钥匙
     await evaluate(ws, clickByText('物品')).catch(() => {});
     await sleep(700);
     await evaluate(ws, setQuery(keySample.name)).catch(() => {});
-    // 物品页要过滤 5498 条：固定 sleep 偶尔会量到"表格已清空、空行还没画上"的中间态（这条偶发红过一次），
-    // 改成轮询等空行文字出现，再取一次快照交给断言。
     const readItems = `(function(){
       return { rows: document.querySelectorAll('table tbody tr[data-idx]').length,
                empty: ((document.querySelector('table tbody tr.empty-row') || {}).innerText || '').trim(),
@@ -313,14 +311,11 @@ const clickByText = (text) => `(function(){
     })()`;
     await waitFor(async () => {
       const s = await evaluate(ws, readItems).catch(() => null);
-      return !!s && s.rows === 0 && /没有匹配的物品/.test(s.empty);
+      return !!s && s.rows > 0 && s.text.includes(keySample.name);
     }, 8000);
     const itemsHit = await evaluate(ws, readItems).catch(() => null);
-    rep.check('「物品」页搜这把钥匙的名字 -> 0 行（钥匙不再出现在物品里）',
-      !!itemsHit && itemsHit.rows === 0, itemsHit ? `${itemsHit.rows} 行` : '取不到');
-    rep.check('空列表有指路提示（指向「钥匙」页，不然"搜不到"看着像坏了）',
-      !!itemsHit && /钥匙/.test(itemsHit.empty) && /没有匹配的物品/.test(itemsHit.empty),
-      itemsHit ? (itemsHit.empty || '（空行里没有文字）').slice(0, 70) : '取不到');
+    rep.check('物品页的手册分类中能搜到这把钥匙', itemsHit?.rows > 0 && itemsHit.text.includes(keySample.name),
+      itemsHit ? itemsHit.rows + ' 行' : '取不到');
 
     // 2) 钥匙页搜同一个名字 -> 至少 1 行（搜索词还留着，正好一起验了）
     await evaluate(ws, clickByText('钥匙')).catch(() => {});

@@ -67,6 +67,10 @@ if (files.length) {
   ok(countPrivateUnpacked(unpackedDir) === 0, 'ASAR 解包目录无私人路径或符号链接');
   const dataEntries = files.filter((name) => name.startsWith('/data/'));
   ok(dataEntries.length > 0, 'ASAR 含离线数据与静态资源');
+  ok(!dataEntries.some(name => /^\/data\/(?:task-shots\/(?:.*\.webp\.webp|manifest\.json)|wiki-marker-calibration\.json)$/.test(name)),
+    '排除未展示的历史任务封面、抓图清单和地图校准原始数据');
+  ok(dataEntries.some(name => /^\/data\/task-shots\/.+\.webp$/.test(name)) &&
+    dataEntries.some(name => name.startsWith('/data/storyline-images/')), '保留任务攻略和剧情图片');
   ok(!dataEntries.some((name) => asar.statFile(p, name.slice(1).split('/').join(path.sep)).unpacked)
     && !fs.existsSync(path.join(unpackedDir, 'data')), 'ASAR 内的 data/ 全部归档，无散装 data/');
   for (const entry of ['renderer/library.js', 'renderer/backpack-value-overlay.html', 'renderer/common/route-planner.js',

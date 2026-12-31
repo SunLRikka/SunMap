@@ -43,7 +43,7 @@ test('点「→」定位后自动弹出该点的信息卡（左上角）', () =>
 
 test('任务区域/刷新点也能被箭头取到（它们不在 markerCache 里）', () => {
   const mv = read('renderer/common/map-view.js');
-  assert.match(mv, /if \(groupKey === 'quest:zone' \|\| groupKey === 'quest:spot'\)/,
+  assert.ok(mv.includes('^quest:(?:(story|operation):)?(zone|spot)$'),
     'markersOfGroup 没处理任务组');
   assert.match(mv, /questItem: it, questZone: z/, '任务点没带上 item/zone，弹不出任务卡');
 });

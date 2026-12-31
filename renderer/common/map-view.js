@@ -1,3 +1,4 @@
+import { QUEST_KINDS, questLegendKey } from './quest-locations.js';
 import { pointInPolygon } from './point-in-polygon.js';
 export { pointInPolygon };
 import { addTacticalMarkers, drawPatrolSegments, tacticalGroups } from './tactical-overlay.js';
@@ -262,7 +263,7 @@ export function bossLegendColors(ids) {
  */
 export function legendGroupIdOf(groupKey) {
   const k = String(groupKey || '');
-  if (k === 'quest:mine' || k === 'quest:zone' || k === 'quest:spot' || k.startsWith('quest:peer:')) return 'g-quest';
+  if (/^quest:(?:(?:operation|story):)?(?:mine$|zone$|spot$|peer:)/.test(k)) return 'g-quest';
   if (k === 'player' || k === 'trail') return 'g-player';
   if (k === 'anno') return 'g-anno';
   if (k.startsWith('peer:pos:')) return 'g-room-pos';
@@ -2376,21 +2377,6 @@ export class MapView {
 
   setQuests(items) {
     this.questItems = Array.isArray(items) ? items : [];
-    // 队友勾选任务的图例项：每人一个开关（id = quest:peer:<peerId>）
-    const byPeer = new Map();
-    const counted = new Set();
-    for (const it of this.questItems) {
-      for (const pid of it.peers || []) {
-        const key = `${pid}:${it.id}`;
-        if (counted.has(key)) continue;
-        counted.add(key);
-        if (!pid) continue;
-        const cur = byPeer.get(pid) || { id: pid, count: 0 };
-        cur.count += 1;
-        byPeer.set(pid, cur);
-      }
-    }
-    this.questPeers = byPeer;
     this.#renderOverlay();
   }
 
@@ -2402,14 +2388,14 @@ export class MapView {
 
   #myQuestVisible(item) {
     if (item === this.questPreview) return true;
-    return (item.mine ?? !item.peers?.length) && !this.#off('quest:mine');
+    return (item.mine ?? !item.peers?.length) && !this.#off(questLegendKey(item.kind,'mine'));
   }
 
   #questVisible(item) {
     if (!item) return false;
     const peers = Array.isArray(item.peers) ? item.peers : [];
     if (this.#myQuestVisible(item)) return true;
-    return peers.some((id) => !this.#off(`quest:peer:${id}`));
+    return peers.some((id) => !this.#off(questLegendKey(item.kind,"peer:" + id)));
   }
 
   setLegacyPassPoints(enabled) {
@@ -2558,10 +2544,7 @@ export class MapView {
     this.#renderQuestFocus();
     const items = this.#listedQuests();
     if (!this.proj || !items.length) return;
-    const showZones = !this.#off('quest:zone');
-    const showSpots = !this.#off('quest:spot');
-    const zonePin = this.labelGrid ? markerPin(this.markerPins, 'quest:zone') : 0;
-    const spotPin = this.labelGrid ? markerPin(this.markerPins, 'quest:spot') : 0;
+
     // 任务名称（用户 2026-11-26）：图标正下方的任务名。收集后统一画，方便做距离去重。
     // 任务名称跟随「任务标记」组头的 Aa 开关（用户 2026-11-26：别单独成项，做进 Aa 里）。
     // 默认显示：老存档里没有这个键也算开（只有明确关过才不写）。
@@ -2570,11 +2553,7 @@ export class MapView {
     const op = this.questOpacity;
     // 图例里「任务区域 / 任务物品刷新点」自己的 1x~4x 倍率：
     // 区域多边形保持真实范围，只放大正中心的圆角方块；刷新点圈按自己的倍率放大。
-    const zoneScale = this.markerGroupScale('quest:zone');
-    const spotScale = this.markerGroupScale('quest:spot');
-    // 小地图上的任务标记尺寸调小：区域小框/刷新点圈在雷达上太大会盖住地图
-    const questBox = (this.mini ? QUEST_BOX * 0.6 : QUEST_BOX) * zoneScale;
-    const spotR = (this.mini ? 4 : 6.5) * spotScale;
+
     const currentLayer = this.#resolveFloorLayer();
     const offLayer = point => {
       const layer = this.questFloorSelection(point);
@@ -2590,11 +2569,21 @@ export class MapView {
     // （以前每个任务按 id 分到一个颜色，地图上出现绿圆点/紫圆点，和图例对不上）
     for (const item of items) {
       if (!this.#questVisible(item)) continue;
+      const zoneKey = questLegendKey(item.kind,'zone'), spotKey = questLegendKey(item.kind,'spot');
+      const showZones = !this.#off(zoneKey);
+      const showSpots = !this.#off(spotKey);
+      const zonePin = this.labelGrid ? markerPin(this.markerPins, zoneKey) : 0;
+      const spotPin = this.labelGrid ? markerPin(this.markerPins, spotKey) : 0;
+      const zoneScale = this.markerGroupScale(zoneKey);
+      const spotScale = this.markerGroupScale(spotKey);
+      // 小地图上的任务标记尺寸调小：区域小框/刷新点圈在雷达上太大会盖住地图
+      const questBox = (this.mini ? QUEST_BOX * 0.6 : QUEST_BOX) * zoneScale;
+      const spotR = (this.mini ? 4 : 6.5) * spotScale;
       // 同一张图多个已勾选任务时，syncQuestLayer 会给 item.color；单个任务保持橙色。
       const color = item.color || QUEST_COLOR;
       // 鼠标悬停能看到"是谁勾选的"（自己 + 队友，合并显示时都列出来）
       const showMine = this.#myQuestVisible(item);
-      const visiblePeers = (item.peers || []).filter(id => !this.#off('quest:peer:' + id));
+      const visiblePeers = (item.peers || []).filter(id => !this.#off(questLegendKey(item.kind,'peer:' + id)));
       const who = visiblePeers.map(id => {
         const peer = this.peers.find(p => p.id === id);
         return peer ? (this.memberBadges?.get(id) || '') + peerLegendLabel(peer, this.peers) : '队友';
@@ -4151,11 +4140,12 @@ export class MapView {
     if (groupKey === 'wikiKey' && !unfiltered) list = list.filter(m => keyMatches(m, this.keyFilter));
     // 任务区域 / 刷新点**不在 markerCache 里**（它们单独在 questLayer 里画），
     // 从 questItems 里取；顺带带上 item/zone，点「→」时能弹任务详情卡。
-    if (groupKey === 'quest:zone' || groupKey === 'quest:spot') {
-      const key = groupKey === 'quest:zone' ? 'zones' : 'spots';
+    const match = /^quest:(?:(story|operation):)?(zone|spot)$/.exec(groupKey);
+    if (match) {
+      const key = match[2] === 'zone' ? 'zones' : 'spots';
       const out = [];
       for (const it of this.#listedQuests()) {
-        if (!this.#questVisible(it)) continue;
+        if (it.kind !== match[1] || !this.#questVisible(it)) continue;
         for (const z of it[key] || []) {
           if (!z || !Number.isFinite(z.x) || !Number.isFinite(z.z)) continue;
           out.push({ x: z.x, z: z.z, group: groupKey, questItem: it, questZone: z });
@@ -4687,31 +4677,40 @@ export class MapView {
 
     // 0) 任务标记（玩家勾选的任务：区域 + 物品刷新点）—— 地图上画了就必须在图例里有
     // 只统计"真的会画出来"的那部分（被队友开关关掉的、或者合并后不可见的都不算）
-    const drawn = this.#listedQuests().filter((it) => this.#questVisible(it));
-    const questZones = drawn.reduce((n, it) => n + (it.zones || []).length, 0);
-    const questSpots = drawn.reduce((n, it) => n + (it.spots || []).length, 0);
-    const questItems = [
-      { id: 'quest:zone', label: '任务区域' + (this.questPreview?.zones.length ? ' · 临时定位' : ''), count: questZones, swatch: 'zone', color: '#f59e0b' },
-      { id: 'quest:spot', label: '任务物品刷新点' + (this.questPreview?.spots.length ? ' · 临时定位' : ''), count: questSpots, swatch: 'spot', color: '#f59e0b' },
-      { id: 'quest:mine', label: '我参与的任务', swatch: this.selfBadge ? 'peer' : 'zone',
-        initial: this.selfBadge && carryMarkText(this.selfBadge), color: this.memberColor || SELF_MEMBER_COLOR,
-        count: new Set(drawn.filter(it => this.#myQuestVisible(it)).map(it => it.id)).size },
-    ];
-    // 队友勾选的任务：每人一项「XX勾选的任务」（同一个任务两人都勾了只画一次，计数按任务数）。
-    // 计数只算**真的会画出来**的那些（关掉他那项以后，只被他勾的任务不画了，计数就要跟着掉）
-    for (const [pid] of this.questPeers || []) {
-      const peer = (this.peers || []).find((p) => p && p.id === pid) || null;
-      const name = peer ? peerLegendLabel(peer, this.peers) : pid;
-      const mark = this.memberBadges?.get(pid);
-      const count = this.#off('quest:peer:' + pid) ? 0 :
-        new Set(drawn.filter(it => it.peers?.includes(pid)).map(it => it.id)).size;
-      questItems.push({
-        id: `quest:peer:${pid}`,
-        label: `${name}勾选的任务`,
-        count,
-        swatch: mark ? 'peer' : 'zone', initial: mark && carryMarkText(mark),
-        color: effectiveMemberColor(peer || { id: pid }),
-      });
+    const questItems = [];
+    const listed = this.#listedQuests();
+    for (const [kind, name] of Object.entries(QUEST_KINDS)) {
+      const entries = listed.filter(it => (it.kind || 'side') === kind);
+      if (!entries.length && kind !== 'side') continue;
+      const prefix = name + ' · ';
+      const key = part => questLegendKey(kind,part);
+      const drawn = entries.filter((it) => this.#questVisible(it));
+      const questZones = drawn.reduce((n, it) => n + (it.zones || []).length, 0);
+      const questSpots = drawn.reduce((n, it) => n + (it.spots || []).length, 0);
+      questItems.push(
+        { id: key('zone'), label: prefix + '任务区域' + (kind === 'side' && this.questPreview?.zones.length ? ' · 临时定位' : ''), count: questZones, swatch: 'zone', color: '#f59e0b' },
+        { id: key('spot'), label: prefix + '任务物品刷新点' + (kind === 'side' && this.questPreview?.spots.length ? ' · 临时定位' : ''), count: questSpots, swatch: 'spot', color: '#f59e0b' },
+        { id: key('mine'), label: prefix + '我参与的任务', swatch: this.selfBadge ? 'peer' : 'zone',
+          initial: this.selfBadge && carryMarkText(this.selfBadge), color: this.memberColor || SELF_MEMBER_COLOR,
+          count: new Set(drawn.filter(it => this.#myQuestVisible(it)).map(it => it.id)).size },
+      );
+      // 队友勾选的任务：每人一项「XX勾选的任务」（同一个任务两人都勾了只画一次，计数按任务数）。
+      // 计数只算**真的会画出来**的那些（关掉他那项以后，只被他勾的任务不画了，计数就要跟着掉）
+      for (const pid of new Set(entries.flatMap(it => it.peers || []))) {
+        const peerKey = kind === 'side' ? `quest:peer:${pid}` : key('peer:' + pid);
+        const peer = (this.peers || []).find((p) => p && p.id === pid) || null;
+        const name = peer ? peerLegendLabel(peer, this.peers) : pid;
+        const mark = this.memberBadges?.get(pid);
+        const count = this.#off(peerKey) ? 0 :
+          new Set(drawn.filter(it => it.peers?.includes(pid)).map(it => it.id)).size;
+        questItems.push({
+          id: peerKey,
+          label: prefix + (kind === 'side' ? `${name}勾选的任务` : `${name}参与的任务`),
+          count,
+          swatch: mark ? 'peer' : 'zone', initial: mark && carryMarkText(mark),
+          color: effectiveMemberColor(peer || { id: pid }),
+        });
+      }
     }
     groups.push({ id: 'g-quest', label: '任务标记', items: questItems });
 

@@ -4975,6 +4975,7 @@ function resumeRaidPlan(identity, ts) {
     state.questEpoch++;
     state.questSkipped = questPlan?.hidden || [];
     state.questCarried = questPlan?.carried || [];
+    state.questLocations = questPlan?.locations || [];
     setRaidRoleOverride(saved.role);
     pushQuests();
     appLog('[raid] 同一战局，已恢复本局记录');
@@ -7324,7 +7325,7 @@ async function libraryCollectionState(event, withLayout = false) {
       usage: usageFor(ensureKeyUsageIndex(), id), locations: ensureKeyLocations().get(id)?.locations,
       mapsData, items: econById, mode, tasks: ensureQuestTasks(mode) }) : null;
     return [{ id, name: item?.name || id, total, fir, ...stashEstimate(offer,total,conditions.get(id)),
-      ...(needs ? { ...stashAdvice(needs(id), offer), container: isStashContainer(item), types: item?.types, keyDetails,
+      ...(needs ? { ...stashAdvice(needs(id), offer), traderSlug:econTraders?.[offer.traderId]?.slug, container: isStashContainer(item), types: item?.types, keyDetails,
         short: item?.short, nameEn: item?.nameEn, grid: item?.grid, icon: item?.icon } : {}),
       stackCount: needsStackQuantity(item || {}) ? total : null }];
   });
@@ -9857,7 +9858,8 @@ function setupIpc() {
     if (event.sender !== mainWin?.webContents || plan?.epoch !== state.questEpoch || plan.map !== state.mapId) return false;
     questPlan = require('./server/protocol').sanitizeQuestPlan(plan);
     rememberRaidPlan();
-    broadcast({ questSkipped: questPlan?.hidden || [], questCarried: questPlan?.carried || [] });
+    broadcast({ questSkipped: questPlan?.hidden || [], questCarried: questPlan?.carried || [],
+      questLocations: questPlan?.locations || [] });
     pushQuests();
     return true;
   });
@@ -10726,6 +10728,7 @@ function switchQuestPlan(target) {
   questPlan = saved?.plan || null;
   state.questSkipped = questPlan?.hidden || [];
   state.questCarried = questPlan?.carried || [];
+  state.questLocations = questPlan?.locations || [];
 }
 
 function resetQuestPlan() {
@@ -10740,6 +10743,7 @@ function resetQuestPlan() {
   state.miniGuide = null;
   state.questSkipped = [];
   state.questCarried = [];
+  state.questLocations = [];
   questPlan = null;
   pushQuests();
 }
@@ -10877,7 +10881,8 @@ function pushQuests() {
   if (suppressed.size) for (const task of tasks) {
     for (const o of task.objectives || []) if (suppressed.has(o.id)) hidden.push(o.id);
   }
-  room.sendQuests(ids, { map: state.mapId, hidden, carried: questPlan?.carried });
+  room.sendQuests(ids, { map: state.mapId, hidden, carried: questPlan?.carried,
+    locations: questPlan?.map === state.mapId ? questPlan.locations : [] });
 }
 
 // ---------------------------------------------------------------------------

@@ -240,7 +240,8 @@ test('任务计划支持迟到加入、取消目标和携带状态，清空后�
   let b;
   try {
     assert.ok(w.caps.includes('quest-plan'));
-    const plan = { map: 'shoreline', hidden: ['obj-1'], carried: ['k:key01|key02'] };
+    assert.ok(w.caps.includes('quest-locations'));
+    const plan = { map: 'shoreline', hidden: ['obj-1'], carried: ['k:key01|key02'], locations:['story:' + 'a'.repeat(24)] };
     a.send({ t: 'quests', ids: [T1], plan });
     await a.none('peer-quests');
     const late = await join(url, { nick: 'B', pid: 'peerBBBB' });
@@ -248,7 +249,9 @@ test('任务计划支持迟到加入、取消目标和携带状态，清空后�
     assert.deepEqual(late.w.peers[0].plan, plan);
     a.send({ t: 'quests', ids: [T1], plan: { ...plan, hidden: ['obj-2', 'obj-2', '<bad>'], carried: [] } });
     assert.deepEqual((await b.next('peer-quests')).plan, { ...plan, hidden: ['obj-2'], carried: [] });
-    a.send({ t: 'quests', ids: [T1] });
+    a.send({ t: 'quests', ids: [], plan:{...plan, locations:['escape:pmc','escape:pmc','raw text']} });
+    assert.deepEqual((await b.next('peer-quests')).plan, {map:'shoreline',hidden:[],carried:[],locations:['escape:pmc']});
+    a.send({ t: 'quests', ids: [] });
     assert.equal((await b.next('peer-quests')).plan, undefined);
   } finally {
     a.close(); b?.close();

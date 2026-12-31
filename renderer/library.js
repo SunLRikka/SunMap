@@ -1,7 +1,7 @@
 import { setupItemPresentation } from './common/item-presentation.js';
 setupItemPresentation();
 import { wikiButtonsHtml } from './common/wiki-links.js';
-import { bindReferenceViewer } from './common/phase6-map-ui.js';
+import { bindReferenceViewer, wireLightboxImage } from './common/phase6-map-ui.js';
 import { bossCostume } from './common/boss-costume.js';
 import { buildPovodyrReport, withBossSupplement, povodyrReportHtml } from './common/boss-supplement.js';
 import { loadBossDetails } from './common/boss-wiki-details.js';
@@ -39,7 +39,7 @@ import './common/flea-market.js';
 import { priceAnalysis, chartHtml, comparisonRows } from './common/price-analysis.js';
 import './common/trader-payout.js';
 const { traderOffers } = globalThis.SunMapTraderPayout;
-import { itemCategories, categoryTreeHtml } from './common/item-categories.js';
+import { itemCategories, categoryTreeHtml, categorySubset } from './common/item-categories.js';
 import { priceReasonHtml, bindRecipeTrial } from './common/price-reason.js';
 import { renderCarryOffers } from './common/carry-offers.js';
 import { createLedger } from './common/market-insights-ui.js';
@@ -378,6 +378,11 @@ function currentFilters() {
 function restoreLibraryFilters() {
   const { filters } = currentFilters();
   const field = tabFilter[state.tab];
+  if (['ammo','gear','keys'].includes(state.tab)) {
+    const key = state.tab + 'Category';
+    if (state.temporaryFilter || !filters[key]) delete state.filters[key];
+    else state.filters[key] = filters[key];
+  }
   if (field) {
     let value = state.temporaryFilter ? '' : filters[field] || '';
     // 快照变更可能下架口径、设施等选项。隐藏的无效条件不能继续把整张列表筛空。
@@ -648,16 +653,26 @@ function traderName(value) {
  * 5. 详情面板（物品/弹药/防具/钥匙/藏身处共用）
  * =========================================================================== */
 
+let referenceViewer;
 function showDetail(html) {
   const d = $('#detail');
   const previous = d.querySelector('.market-fee');
   const previousItem = d.querySelector('[data-price-item]')?.dataset;
+  const itemPage = ['items','ammo','gear','keys'].includes(state.tab);
+  if (!itemPage || d.classList.contains('hidden')) d.classList.toggle('wide-item', itemPage);
   d.classList.remove('hidden');
+  const wide = d.classList.contains('wide-item');
   d.innerHTML = '<div class="detail-head"><span>详情</span>' +
+    (itemPage ? '<button type="button" data-act="toggle-list" aria-controls="list-pane" aria-expanded="'+!wide+'">' +
+      (wide ? '展开列表' : '收起列表') + '</button>' : '') +
     '<button type="button" class="detail-close" data-act="close-detail" title="收起详情（Esc）">×</button></div>' +
     '<div class="detail-body">' + html + '</div>';
   // 真正的滚动容器是刚重建的 .detail-body。给外壳写 scrollTop 会强制整张表同步排版。
   wireImages(d);
+  for (const img of d.querySelectorAll('.detail-title img.thumb.big')) {
+    wireLightboxImage(img, (...args) => referenceViewer.open(...args),
+      img.closest('.detail-title').querySelector('.detail-name')?.textContent || '物品大图');
+  }
   updatePriceReason();
   const box = d.querySelector('.market-fee');
   const item = d.querySelector('[data-price-item]')?.dataset;
@@ -1068,6 +1083,7 @@ function listInputs(tab) {
   const inputs = [data.economy, mode, q, pages[tab], sort?.key, sort?.dir, state.communityNames, state.nameSchemes];
   if (PRICE_TABS.includes(tab)) inputs.push(state.playerContexts.get(mode)?.playerStatus?.traders);
   if (tab === 'items') inputs.push(filters.category);
+  if (['ammo','gear','keys'].includes(tab)) inputs.push(filters[tab + 'Category']);
   if (tab === 'ammo') inputs.push(filters.caliber);
   if (tab === 'gear') inputs.push(filters.gearType);
   if (tab === 'keys') inputs.push(state.keyMaps);
@@ -1246,26 +1262,24 @@ const ITEM_COLUMNS = [
 
 /** 物品页参与搜索的字段（顺序无关，命中任一即可） */
 
+function tabCategories(tab, all) {
+  const tree = categorySubset(categoryTree(state.data.economy), all);
+  const selected = tree.nodes.get(state.filters[tab + 'Category']);
+  return {
+    html: categoryTreeHtml(tree, selected?.id || '', escapeHtml),
+    includes: row => !selected || selected.items.has(row.id),
+  };
+}
+
 function renderItems() {
   const all = (state.data.economy?.items || []).concat(storyExtras);
-  // 钥匙一律只留在「钥匙」页（那页有使用次数、用在哪几张图、商人的用途需求，物品页给不了）。
-  //
-  // 判据用**钥匙页实际收录的 id 集合**，不要用 types 里带不带 keys。
-  // 2026-12-01 修：原来按 types 筛，注释写着"实测 259/259 对得上"，但上游后来加了
-  // 「Missam叉车钥匙」——它的 types 带 keys，propsType 却不是 ItemPropertiesKey
-  // （钥匙页是按 propsType 收的）。结果它被物品页排除、钥匙页又没有，
-  // 这件物品在界面上彻底消失。按 id 集合判断，"钥匙页列出的"和"物品页排除的"
-  // 就永远是同一批，数据再怎么变也不会漏。
-  const keyIds = new Set(
-    ((state.data.economy && state.data.economy.keys) || []).map((k) => k.id),
-  );
   const q = queryTokens(state.q);
   const cat = state.filters.category;
   const tree = categoryTree(state.data.economy);
   const category = tree.nodes.get(cat);
   const rows = [];
   for (const it of all) {
-    if (keyIds.has(it.id)) continue;
+
     if (!matchFields(it, ITEM_SEARCH_KEYS, q) &&
         !(storyItems.has(it.id) && matchFields(storyItems.get(it.id), ['search'], q))) continue;
     if (category && category.items.size && !category.items.has(it.id)) continue;
@@ -1273,30 +1287,11 @@ function renderItems() {
   }
   const tools = categoryTreeHtml(tree, category?.items.size ? cat : '', escapeHtml);
   // 搜的正好是钥匙？物品页已经不列钥匙了，空列表要指路 —— 否则"搜不到"看着像功能坏了
-  const keyHit = !!q && ((state.data.economy && state.data.economy.keys) || [])
-    .some(function (k) { return matchFields(k, ['name', 'short', 'id'], q); });
   renderList({
     tabId: 'items', columns: ITEM_COLUMNS, rows: rows, defaultSort: { key: 'perSlot', dir: 'desc' },
     tools: tools, keyOf: function (r) { return r.key; }, selectedKey: state.sel.items,
-    emptyText: keyHit
-      ? '没有匹配的物品。这看着是钥匙 —— 到「钥匙」页看（那儿有使用次数、用在哪几张图、商人需求）。'
-      : '没有匹配的物品。',
+    emptyText: '没有匹配的物品。',
     onSelect: function (r) { state.sel.items = r.key; showItemDetail(r.key); },
-    wire: function (host) {
-      const s = host.querySelector('#f-category');
-      s?.addEventListener('click', event => {
-        const button = event.target.closest('[data-category]');
-        if (!button) return;
-        event.preventDefault();
-        s.open = false;
-        listPages.delete('items');
-        changeLibraryFilter('category',button.dataset.category);
-        render();
-      });
-      s?.addEventListener('focusout', event => {
-        if (event.relatedTarget && !s.contains(event.relatedTarget)) s.open = false;
-      });
-    },
   });
   if (state.sel.items) showItemDetail(state.sel.items);
 }
@@ -1422,7 +1417,9 @@ function renderAmmo() {
   const cal = state.filters.caliber;
   const rows = [];
   let noFlea = 0;
+  const categories = tabCategories('ammo', all);
   for (const a of all) {
+    if (!categories.includes(a)) continue;
     if (cal && a.caliber !== cal) continue;
     if (!matchFields(a, ['name', 'short', 'id'], q)) continue;
     const p = priceRec(a, state.mode) || {};
@@ -1461,7 +1458,7 @@ function renderAmmo() {
     (noFlea ? '<span class="muted">带 * 暂无跳蚤成交价，显示基准价</span>' : '');
   renderList({
     tabId: 'ammo', columns: columns, rows: rows, defaultSort: { key: 'pen', dir: 'desc' },
-    tools: tools, keyOf: function (r) { return r.key; }, selectedKey: state.sel.ammo,
+    tools: categories.html + tools, keyOf: function (r) { return r.key; }, selectedKey: state.sel.ammo,
     emptyText: '没有匹配的弹药。',
     onSelect: function (r) { state.sel.ammo = r.key; showAmmoDetail(r.key); },
     wire: function (host) {
@@ -1503,7 +1500,9 @@ function renderGear() {
   const q = queryTokens(state.q);
   const typeFilter = state.filters.gearType;
   const rows = [];
+  const categories = tabCategories('gear', all);
   for (const g of all) {
+    if (!categories.includes(g)) continue;
     const t = gearTypeOf(g);
     if (typeFilter && t.key !== typeFilter) continue;
     if (!matchFields(g, ['name', 'short', 'id'], q)) continue;
@@ -1539,7 +1538,7 @@ function renderGear() {
   const tools = '<label>类型 ' + selectHtml('f-gear-type', GEAR_TYPES.map(function (t) { return { value: t.key, label: t.label }; }), typeFilter, '全部类型') + '</label>';
   renderList({
     tabId: 'gear', columns: columns, rows: rows, defaultSort: { key: 'cls', dir: 'desc' },
-    tools: tools, keyOf: function (r) { return r.key; }, selectedKey: state.sel.gear,
+    tools: categories.html + tools, keyOf: function (r) { return r.key; }, selectedKey: state.sel.gear,
     emptyText: '没有匹配的防具。',
     onSelect: function (r) { state.sel.gear = r.key; showGearDetail(r.key); },
     wire: function (host) {
@@ -1597,7 +1596,9 @@ function renderKeys() {
   const all = (state.data.economy && state.data.economy.keys) || [];
   const q = queryTokens(state.q);
   const rows = [];
+  const categories = tabCategories('keys', all);
   for (const k of all) {
+    if (!categories.includes(k)) continue;
     if (q) {
       // 除了名字，还能按"用在哪张图"搜（问"海岸线有什么钥匙"比问名字常见得多）
       const maps = keyMapsOf(k.id);
@@ -1633,7 +1634,7 @@ function renderKeys() {
   ];
   renderList({
     tabId: 'keys', columns: columns, rows: rows, defaultSort: { key: 'uses', dir: 'desc' },
-    keyOf: function (r) { return r.key; }, selectedKey: state.sel.keys,
+    tools: categories.html, keyOf: function (r) { return r.key; }, selectedKey: state.sel.keys,
     emptyText: '没有匹配的钥匙。',
     onSelect: function (r) { state.sel.keys = r.key; showKeyDetail(r.key); },
   });
@@ -3268,10 +3269,25 @@ function wireChrome() {
   // 详情/藏身处/外链等都用 data-act 委托，innerHTML 换来换去也不用重新绑定
   document.addEventListener('click', function (e) {
     const el = e.target.closest('[data-act]');
+    const choice = e.target.closest('#f-category [data-category]');
+    if (choice) {
+      e.preventDefault();
+      choice.closest('#f-category').open = false;
+      listPages.delete(state.tab);
+      changeLibraryFilter(state.tab === 'items' ? 'category' : state.tab + 'Category', choice.dataset.category);
+      render();
+      return;
+    }
     const openTree = $('#f-category[open]');
     if (openTree && !openTree.contains(e.target)) openTree.open = false;
     if (!el) return;
     const act = el.getAttribute('data-act');
+    if (act === 'toggle-list') {
+      const wide = $('#detail').classList.toggle('wide-item');
+      el.setAttribute('aria-expanded', String(!wide));
+      el.textContent = wide ? '展开列表' : '收起列表';
+      return;
+    }
     if (act === 'price-technical') {
       el.closest('.price-reason')?.querySelector('dialog.price-technical')?.showModal();
       return;
@@ -3521,7 +3537,7 @@ async function render() {
 }
 
 async function init() {
-  bindReferenceViewer();
+  referenceViewer = bindReferenceViewer();
   // did-finish-load can deliver a settings deep link before getState resolves.
   let booting = true;
   let initialGoto = null;

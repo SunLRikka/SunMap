@@ -36,6 +36,10 @@ test('剧情物品均有离线缩略图和大图，剧情专用道具按任务�
   assert.doesNotMatch(html,/\[!\]|[a-f0-9]{24}/);
   assert.match(html,/弹药 › 弹药包 ›/);
   const ids = new Set(tree.roots.flatMap(c=>[...c.items]));
-  const keys = new Set(economy.keys.map(k=>k.id));
-  for (const i of items.values()) assert.equal(ids.has(i.id), !keys.has(i.id), i.name);
+  for (const i of items.values()) assert.ok(ids.has(i.id), i.name);
+  assert.deepEqual(tree.roots.slice(0,5).map(c=>c.name), ['武器','武器零件与配件','弹药','装备','医疗物品']);
+  const {categorySubset} = await import('../renderer/common/item-categories.js');
+  const keys = categorySubset(tree,economy.keys);
+  assert.equal(keys.roots[0].name,'钥匙');
+  assert.equal(new Set(keys.roots.flatMap(n=>[...n.items])).size,economy.keys.length);
 });

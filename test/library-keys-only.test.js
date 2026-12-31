@@ -1,15 +1,4 @@
-/**
- * 钥匙只留在「钥匙」页 + OCR 查到钥匙直接落到钥匙页。
- *
- * 用户原话（2026-11-11）："钥匙信息窗口的「在资料库打开」，ocr查询钥匙，应该直接跳到
- * 资料库的「钥匙」那一部分，顺便，把所有钥匙类物品全部从「物品」移除，只留在「钥匙」"。
- *
- * 这里守四件事：
- *  1. 数据对得上：economy.keys 的 259 条，在 items 里的 types 都带 `keys`（判据就靠它）；
- *  2. 「物品」页把 types 带 keys 的跳过（不靠名字里有"钥匙"来筛）；
- *  3. `selectById` 先判钥匙 —— 原始 items 里也有这 259 条，先判 items 会把钥匙落到物品页；
- *  4. OCR 浮窗的「搜」在认到钥匙时带 `{ tab: 'keys', id }`，不是只丢一个搜索词。
- */
+// 物品树包含钥匙，按 ID 直达时仍优先显示开锁位置。
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -54,20 +43,11 @@ test('数据：economy.keys 的每一条在 items 里都带 types=keys（判据�
   }
 });
 
-test('「物品」页跳过钥匙（按钥匙页的 id 集合，不按名字、也不只看 types）', () => {
-  const src = read('renderer', 'library.js');
-  const at = src.indexOf('function renderItems()');
-  assert.ok(at > 0, '找不到 renderItems');
-  const body = src.slice(at, at + 1600);
-  // 判据必须是「钥匙页实际收录的 id」：这样"钥匙页列出的"和"物品页排除的"永远同一批。
-  // 只按 types 判会漏 —— types 带 keys 但不在 keys 数组里的物品会两头都看不到
-  // （2026-12-01 的 Missam叉车钥匙 就是这样消失的）。
-  assert.match(body, /const keyIds = new Set\(/,
-    '物品页没有按钥匙页的 id 集合过滤（会漏掉 types=keys 但不在钥匙页的物品）');
-  assert.match(body, /if \(keyIds\.has\(it\.id\)\) continue;/,
-    '物品页没有跳过钥匙页里的物品（钥匙会两边都出现）');
-  // 别用名字筛：门卡/通行证这类"钥匙"名字里不一定有"钥匙"
-  assert.doesNotMatch(body, /it\.name[^\n]*钥匙/, '物品页在按名字里的"钥匙"两个字筛，会漏门卡/通行证');
+test('物品页按统一手册显示钥匙，专页保留使用位置', () => {
+  const src = read('renderer','library.js');
+  const body = src.slice(src.indexOf('function renderItems()'),src.indexOf('function showItemDetail('));
+  assert.doesNotMatch(body, /keyIds\.has/);
+  assert.match(body, /category\.items\.has\(it\.id\)/);
 });
 
 test('按 id 跳转先认钥匙（原始 items 里也有这 259 条）', () => {

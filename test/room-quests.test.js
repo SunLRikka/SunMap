@@ -371,3 +371,22 @@ test('同一地图中的房间成员共享连续编号，其他地图和未接�
   assert.equal(roomQuestNumbers({ ...host, caps: [] }), null);
   assert.deepEqual([...customs({ ...host, selfQuests: [] })], []);
 });
+
+test('只接剧情行动也能同步本图计划，重连重发，关闭共享清空且不携带进入下一房间', t => {
+  const { RoomClient } = require('../src/room-client');
+  const sent=[];
+  const client = new RoomClient({WebSocketImpl:class {}, onLog(){}});
+  client.ws = {readyState:1,send:data=>sent.push(JSON.parse(data)),close(){},terminate(){}};
+  client.startPing = ()=>{};
+  const cfg = {enabled:true,shareQuests:true,roomKey:'abc',nick:'A',peerId:'peerAAAA'};
+  client.cfg = {...cfg};
+  client.state.caps = ['quests','quest-plan','quest-locations'];
+  client.sendQuests([], {map:'woods',locations:['escape:pmc'],hidden:['private']});
+  const first = sent.at(-1);
+  assert.deepEqual(first.plan,{map:'woods',locations:['escape:pmc'],hidden:[],carried:[]});
+  client.onHello();
+  assert.deepEqual(sent.at(-1),first);
+  client.applyConfig({...cfg,enabled:false,shareQuests:false});
+  assert.ok(sent.some(m=>m.t==='quests'&&!m.plan && !m.ids.length));
+  assert.equal(client.flushQuests(),false);
+});
