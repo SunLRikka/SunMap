@@ -122,6 +122,7 @@ if (files.length) {
   ok(hasFile('tools/fetch-market.js'), '清单含 tools/fetch-market.js（交换/制作成本按新价重算）');
   const unpacked = fs.existsSync(p.replace(/app\.asar$/, 'app.asar.unpacked/tools/fetch-economy.js'));
   ok(unpacked, 'tools 解包在 app.asar.unpacked（node 子进程能执行）');
+  ok(fs.existsSync(path.join(unpackedDir, 'src/raid-continuity.js')), '战局历史线程可加载续局识别');
   for (const entry of ['src/backpack-worker.js', 'src/backpack-weight-reader.js', 'src/health-digits.js', 'renderer/common/pointer-art.js',
     'src/price-model-worker.js', 'src/price-model.js', 'src/hideout-names.js',
     'src/stable-price.js', 'src/season-price.js', 'src/task-materials.js', 'src/price-brief.js', 'src/painkillers.json', 'renderer/common/trader-payout.js',

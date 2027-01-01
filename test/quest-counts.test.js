@@ -93,6 +93,16 @@ test('真实下拉和侧栏复用同一统计，筛选、队友选择及短时�
   assert.match(sel.title, /共同支线 1 · 去重合计 5/);
   assert.match(stat.textContent, /匹配 4 · 我已接 4 · 队友 2（本图 我 4 · 队友 2）/);
   assert.match(stat.title, /支线 1 · 剧情 1 · 行动 2/);
+  quest.ui.hidePeerMapCounts = true;
+  context.refreshQuestCounts();
+  assert.match(sel.innerHTML, /海关 4</);
+  assert.doesNotMatch(sel.innerHTML + sel.title, /队友|共同支线|去重合计|4\+2/);
+  assert.equal(context.mapMenuCount('customs').sources.length, 0);
+  assert.equal(context.mapMenuCount('customs').unique, 4);
+  assert.match(stat.textContent,/队友 2/);
+  quest.ui.hidePeerMapCounts = false;
+  context.refreshQuestCounts();
+  assert.match(sel.innerHTML, /海关 4\+2</);
   const old = sel.innerHTML;
   quest.filteredSideCount = 0;
   context.refreshQuestStatLight();

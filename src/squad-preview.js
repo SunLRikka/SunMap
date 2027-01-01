@@ -8,7 +8,7 @@ const BOUNDARIES = new Set(['session-mode','profile-selected','matching-complete
   'game-started','reconnect','transit','matching-cancelled']);
 const TTL = 10 * 60 * 1000;
 
-// 只做选图预告，不改变定位、战局身份和正式核对的待办。Scav 或无法确认的选图也会覆盖旧预告。
+// 预选只提供地图候选，不代表实际开始战局。Scav 或无法确认的选图也会覆盖旧预告。
 function previewEvent(text, lookup, now) {
   let latest;
   for (const { at, body } of records(text)) {
@@ -85,4 +85,14 @@ function createSquadPreview({context, lookup, publish, read = recentPush, now = 
   return { tick, boundary, reset };
 }
 
-module.exports = { previewEvent, recentPush, createSquadPreview };
+// 确认进图仍由游戏日志负责。不能复用进图事件，否则会触发开局提醒并清空队友状态。
+function squadMapPatch(preview, state, mode, lookup, now = Date.now()) {
+  if (!preview || preview.mode !== mode || preview.until <= now || state.raidActive ||
+      state.preflight?.until > now || state.mapId === preview.mapId) return {};
+  const map = lookup(preview.mapId);
+  if (!map) return {};
+  return { mapId:map.id, mapKey:map.key, floor:'auto', lastMapSource:'squad',
+    trail:[], position:null, quaternion:null, headingDeg:null, positionAt:null, lastFile:null };
+}
+
+module.exports = { previewEvent, recentPush, createSquadPreview, squadMapPatch };

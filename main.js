@@ -134,7 +134,7 @@ const { createItemModels } = require('./src/item-model');
 const fieldDefaults = require('./renderer/common/field-contract');
 const { normalizeLibraryFilters } = require('./renderer/common/library-filters');
 const { fieldMapIds, runHistory, createFieldNotes } = require('./src/field-notes');
-const { createSquadPreview } = require('./src/squad-preview');
+const { createSquadPreview, squadMapPatch } = require('./src/squad-preview');
 const { isPng, refreshOverlayPath, readRefreshOverlay, resolveRefreshFile } = require('./src/refresh-data');
 const { foldText } = require('./src/search-fold');
 const { isKeyItem } = require('./src/econ-index');   // 建索引的活已经挪到 src/econ-worker.js
@@ -3672,6 +3672,7 @@ function isGroupScale(n, key) {
 function settingsDefaults() {
   return {
     ...fieldDefaults,
+    autoSquadMap: false,
     // 全新安装时日志目录留空：先按 detectGameDirs() 轮询，全都没有就保持空，
     // 设置页显示「需要手动设置」。截图目录按用户要求固定给 Documents 下那个。
     logsPath: '',
@@ -3928,6 +3929,7 @@ function settingsDefaults() {
       hideAcceptOnLog: true,
       showManualProgressOnLog: false,
       showPeerSync: false,
+      hidePeerMapCounts: false,
       noticeCompletion: false,
       eitherCheckedOnly: false,
       peerCheckedOnly: false,   // 只看队友勾选的（房间共享的勾选）
@@ -4216,7 +4218,7 @@ const state = {
   headingDeg: null,
   positionAt: null,    // 最近一次截图定位的时间戳（用于判断轨迹是不是上一局的）
   trail: [],          // [{x, z, at, file}]
-  lastMapSource: null, // 'logs' | 'manual' | 'screenshot-check'
+  lastMapSource: null, // 'logs' | 'manual' | 'squad' | 'screenshot-check'
   logSummary: null,   // {session, version, lastEvent}
   mapsVersion: null,
   appVersion: null,   // 关于页面显示用（app.getVersion()）
@@ -5183,10 +5185,14 @@ const fieldNotes = createFieldNotes({
   run: options => runHistory(unpackedPath(path.join(__dirname, 'src', 'field-history.js'), app.isPackaged), options),
 });
 const squadPreview = createSquadPreview({
-  context: () => settings?.squadPreview !== false && settings?.carryReminder !== false &&
+  context: () => (settings?.autoSquadMap === true || settings?.squadPreview !== false && settings?.carryReminder !== false) &&
     !state.raidActive && !(state.preflight?.until > Date.now()) && logWatcher?.root === settings?.logsPath && logWatcher?.currentDir?.full || null,
   lookup: code => mapsData.getByRaidCode(code),
-  publish: preview => broadcast({ squadPreview: preview && { ...preview, mode: currentGameMode() } }),
+  publish(preview) {
+    const candidate = preview && { ...preview, mode:currentGameMode() };
+    broadcast({ squadPreview:candidate, ...(settings?.autoSquadMap === true
+      ? squadMapPatch(candidate,state,currentGameMode(),id=>mapsData.getById(id)) : {}) });
+  },
 });
 let fieldTimer, previewTimer, fieldRevision = 0;
 function refreshFieldProfile(delay = 0) {
@@ -5437,7 +5443,7 @@ function applyRaidLogEvent(ev) {
     state.raidMapId = detail?.id ?? null;
     if (!detail) {
       appLog(`UNMAPPED raidCode: ${raidCode} by ${ev.type} (日志里有这张图，但表里没有)`);
-    } else if (detail.id !== state.mapId) {
+    } else if (detail.id !== state.mapId || state.lastMapSource === 'squad') {
       appLog(`map switch -> ${detail.key} (${detail.name}) by ${ev.type} raidCode=${raidCode}`);
       broadcast({ mapId: detail.id, mapKey: detail.key, floor: 'auto', lastMapSource: 'logs' });
     }
@@ -10190,7 +10196,8 @@ function setupIpc() {
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'gameMode')) refreshGameMode();
     if (['raidReview', 'raidNetwork', 'personalEta', 'fleaLedger', 'logsPath', 'screenshotsPath']
       .some(key => Object.hasOwn(patch || {}, key))) refreshFieldProfile(400);
-    if (['squadPreview','carryReminder','logsPath'].some(key => Object.hasOwn(patch || {}, key))) {
+    if (Object.hasOwn(patch || {},'logsPath') || !settings.autoSquadMap &&
+        ['squadPreview','carryReminder'].some(key => Object.hasOwn(patch || {}, key))) {
       squadPreview.reset();
       void squadPreview.tick();
     }
@@ -10351,9 +10358,22 @@ function setupIpc() {
     return false;
   });
   ipcMain.handle('map:list', () => mapsData.listMaps());
-  ipcMain.handle('map:select', (_e, { key, id }) => {
+  ipcMain.handle('map:select', (_e, { key, id, auto }) => {
+    if (auto === true) {
+      settings.autoSquadMap = true;
+      saveSettings();
+      broadcast(squadMapPatch(state.squadPreview,state,currentGameMode(),id=>mapsData.getById(id)));
+      void squadPreview.tick();
+      return state;
+    }
     const detail = key ? mapsData.getByKey(key) : mapsData.getById(id);
     if (detail) {
+      // 只有在地图选择器明确选图才退出自动档，任务跳转和资料库定位不改偏好。
+      if (auto === false && settings.autoSquadMap) {
+        settings.autoSquadMap = false;
+        saveSettings();
+        void squadPreview.tick();
+      }
       // 手动换图：上一张图的定位/轨迹在新图上没有意义（否则会出现横穿地图的假路线）
       const changed = detail.id !== state.mapId;
       broadcast({

@@ -3,11 +3,20 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { previewEvent, recentPush, createSquadPreview } = require('../src/squad-preview');
+const { previewEvent, recentPush, createSquadPreview, squadMapPatch } = require('../src/squad-preview');
 
 const at = new Date(2026,11,30,13,10,10).getTime();
 const map = { id: 'shore', name: '海岸线', extra: 'local' };
 const lookup = code => code === 'Shoreline' && map;
+test('预选跟图不触发开局，拒绝过期、跨模式、已开局和重复事件',()=>{
+  const preview={mapId:'woods',mode:'pve',until:at+900};
+  const patch=(state,change={})=>squadMapPatch({...preview,...change},state,'pve',
+    id=>id==='woods'&&{id,key:id},at);
+  assert.deepEqual(patch({mapId:'customs'}),{mapId:'woods',mapKey:'woods',floor:'auto',
+    lastMapSource:'squad',trail:[],position:null,quaternion:null,headingDeg:null,positionAt:null,lastFile:null});
+  for(const state of [{raidActive:true},{preflight:{until:at+1}},{mapId:'woods'}]) assert.deepEqual(patch(state),{});
+  for(const change of [{until:at},{mode:'regular'},{mapId:'unknown'}]) assert.deepEqual(patch({},change),{});
+});
 const line = (ms, side = 'Pmc', type = 'groupMatchRaidSettings', location = 'Shoreline') =>
   '2026-12-30 13:10:10.'+String(ms).padStart(3, '0')+'|1.4|Info|push|push: ' +
   JSON.stringify({ type, raidSettings: { side, location }, group: 'discard' }, null, 2) + '\n';

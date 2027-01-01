@@ -473,7 +473,7 @@
             <input type="search" id="settings-search" role="combobox" aria-label="搜索全部设置" aria-controls="settings-hits" aria-expanded="false" aria-autocomplete="list" placeholder="搜索设置，如截图、快捷键、队友" autocomplete="off" spellcheck="false" />
             <div id="settings-hits" role="listbox" aria-label="匹配的设置" hidden></div>
           </div>
-          <p class="settings-live">更改自动保存，文字输入后按回车或移开焦点。</p>
+          <p class="settings-live">改动即时生效并自动保存，文字输入后按回车或移开焦点。</p>
         </div>
         <nav class="settings-nav" aria-label="设置分区">
           <button type="button" data-settings-page="general" title="游戏模式、目录、截图和任务" aria-pressed="true">常用</button>
@@ -610,6 +610,7 @@
             <label class="row"><input type="checkbox" id="set-quest-notice"> 截图自动确认附近任务（需开启 OCR，仅限 10 米内唯一匹配的单次目标，其他情况仍用 F8）</label>
             <label class="row"><input type="checkbox" id="set-quest-optional"> 可选目标参与地图和顺路规划</label>
             <label class="row"><input type="checkbox" id="set-quest-peer-sync"> 显示离线队友已接任务的同步时间</label>
+            <label class="row"><input type="checkbox" id="set-hide-peer-map-counts"> 隐藏队友任务数（地图选择菜单）</label>
             <details id="set-quest-choices">
               <summary>任意物品追踪</summary>
               <p class="hint">按当前游戏模式管理。勾选后仅追踪所选物品，清空恢复全部候选。已接任务排在前面。</p>

@@ -3,6 +3,7 @@ import { showSettingsPage } from './settings-live.js';
 // 别名只补用户叫法。名称和页签直接来自现有控件，不维护第二份完整目录。
 const aliases = {
   'set-squad-preview': '组队 队友 选图 本图要带 进图核对',
+  'set-hide-peer-map-counts': '队友 任务数 数量 选图 地图菜单 只看自己',
   'set-raid-shot-routing': '截图分流 自动分类',
   'set-raid-review': '战后 复盘 回放 定位点',
   'set-raid-network': '网络统计 延迟 丢包 RTT',

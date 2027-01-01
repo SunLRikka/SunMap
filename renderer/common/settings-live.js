@@ -114,6 +114,7 @@ export const LIVE_FIELDS = [
   { sel: '#set-quest-notice', path: 'quests.noticeCompletion', kind: 'bool' },
   { sel: '#set-quest-optional', path: 'quests.showOptional', kind: 'bool' },
   { sel: '#set-quest-peer-sync', path: 'quests.showPeerSync', kind: 'bool' },
+  { sel: '#set-hide-peer-map-counts', path: 'quests.hidePeerMapCounts', kind: 'bool' },
   { sel: '#set-track-story', path: 'trackStoryQuests', kind: 'bool' },
   { sel: '#set-shot-reset', path: 'resetAutoShot', kind: 'bool' },
   { sel: '#set-health-position', path: 'healthPosition', kind: 'str' },

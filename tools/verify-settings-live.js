@@ -141,6 +141,13 @@ async function main() {
       !!dlg && dlg.hasClose === true && !dlg.actionTexts.includes('取消') && !dlg.actionTexts.includes('保存'),
       `按钮：${(dlg && dlg.actionTexts || []).join(' / ')}`);
     check('写着"改动即时生效"', !!dlg && /即时生效/.test(dlg.live), (dlg && dlg.live || '').slice(0, 40));
+    const hideCounts = "document.querySelector('#set-hide-peer-map-counts')";
+    check('地图菜单默认保留队友任务数', await mapEval(hideCounts + '.checked') === false);
+    for (const enabled of [true,false]) {
+      await mapEval(hideCounts + '.click()');
+      check('地图菜单隐藏队友任务数写入配置 ' + enabled, await wait(() => mapEval(
+        'window.api.getConfig().then(c=>c.quests.hidePeerMapCounts===' + enabled + ')'), 3000));
+    }
     check('对话框不超出视口宽度（响应式）',
       !!dlg && dlg.width <= dlg.vw * 0.94 + 2 && dlg.overflowX <= 1,
       `宽 ${dlg && Math.round(dlg.width)} / 视口 ${dlg && dlg.vw}，横向溢出 ${dlg && dlg.overflowX}`);

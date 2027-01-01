@@ -333,12 +333,15 @@ async function init() {
   // 地图下拉（用 id 作 value）：SVG 底图与已下瓦片底图的图都能选
   const sel = $('#map-select');
   renderMapSelect();
-  bindMapChoice(sel, $('#map-choice-list'), $('#map-choice-hint'), id => quest.counts?.byMap.get(id));
+  bindMapChoice(sel, $('#map-choice-list'), $('#map-choice-hint'), id =>
+    id === 'auto' ? state.cfg.autoSquadMap && mapMenuCount(currentMapId()) : mapMenuCount(id));
   bindMapChoice($('#floor-select'), $('#floor-choice-list'), $('#floor-choice-hint'));
   $('#st-map').addEventListener('click', () => sel.click());
   $('#st-floor').addEventListener('click', () => $('#floor-select').click());
   bindCarryClearance($('#map-root'), $('#info-card'), $('#quest-carry'), $('#route-summary'));
-  sel.addEventListener('change', () => { if (sel.value) api.selectMap({ id: sel.value }); });
+  sel.addEventListener('change', () => {
+    if (sel.value) api.selectMap(sel.value === 'auto' ? {auto:true} : {id:sel.value, auto:false});
+  });
 
   // 按钮
   // 说明：所有顶栏按钮点完都主动 blur()，避免焦点留在按钮上时按空格/回车（Tab 导航后很容易发生）
@@ -1876,6 +1879,7 @@ function openSettings() {
   $('#set-quest-notice').checked = !!quest.ui?.noticeCompletion;
   $('#set-quest-optional').checked = !!quest.ui?.showOptional;
   $('#set-quest-peer-sync').checked = !!quest.ui?.showPeerSync;
+  $('#set-hide-peer-map-counts').checked = !!quest.ui?.hidePeerMapCounts;
   $('#set-track-story').checked = c.trackStoryQuests === true;
   paintFieldSettings(document, c);
   $('#set-shot-reset').checked = c.resetAutoShot !== false;
@@ -2400,6 +2404,7 @@ function applyPatchToViews(patch) {
     if ('logSync' in patch.quests || 'hideAcceptOnLog' in patch.quests || 'showManualProgressOnLog' in patch.quests) paintLogState();
     if (patch.quests.opacity != null) view.setQuestOpacity(Number(quest.ui.opacity) || 0.18);
     if ('taskColors' in patch.quests) { syncQuestLayer(); syncQuestColorStrips(); }
+    if ('hidePeerMapCounts' in patch.quests) renderMapSelect();
     if ('showPeerSync' in patch.quests) {
       refreshQuests({ roomOnly:true });
       refreshQuestCardForMap(true);
@@ -2453,6 +2458,7 @@ function applyControlNow(sel) {
     quest.ui[key] = value;
     if (key === 'opacity') view.setQuestOpacity(Number(value) || 0.18);
     if (key === 'taskColors') { syncQuestLayer(); syncQuestColorStrips(); }
+    if (key === 'hidePeerMapCounts') renderMapSelect();
     saveQuestCfg(true).catch(() => {});
     state.cfg = mergeSettings(state.cfg, setPath({}, field.path, value));
     return value;
@@ -3326,6 +3332,16 @@ async function applyMainState(s) {
   gameInputUI?.update(s.gameInputHealth, s);
   if (s.config) {
     if (hasConfig) paintFieldSettings(document, s.config, state.cfg);
+    if (hasConfig) {
+      const auto = s.config.autoSquadMap === true;
+      const hide = s.config.quests?.hidePeerMapCounts === true;
+      if (auto !== state.cfg.autoSquadMap || hide !== quest.ui.hidePeerMapCounts) {
+        state.cfg.autoSquadMap = auto;
+        quest.ui.hidePeerMapCounts = hide;
+        $('#set-hide-peer-map-counts').checked = hide;
+        renderMapSelect();
+      }
+    }
     if (hasConfig && Object.hasOwn(s.config, 'trackStoryQuests') && s.config.trackStoryQuests !== state.cfg.trackStoryQuests) {
       state.cfg.trackStoryQuests = s.config.trackStoryQuests;
       $('#set-track-story').checked = s.config.trackStoryQuests === true;
@@ -3637,8 +3653,7 @@ async function applyMainState(s) {
         // 换图了：上张图的闸坐标画到新图上就是一条乱线（坐标空间不同）
         view.clearSwitchLink();
         $('#empty-hint').classList.remove('show');
-        const sel = $('#map-select');
-        if (sel.value !== entry?.id) sel.value = entry?.id || '';
+        renderMapSelect();
         renderFloorPicker();
         renderLegend(); // 立交桥的图例里会多一行「室内地名」，切图时必须重画
       }
@@ -3732,7 +3747,7 @@ async function applyMainState(s) {
   renderGoonStatus();
   if (state.detail) {
     $('#st-map').textContent = `地图: ${mapNameOf(state.detail.id)}`;
-    const source = { logs: '游戏日志', manual: '手动选择', startup: '上次打开', 'screenshot-check': '截图校验' };
+    const source = { logs: '游戏日志', manual: '手动选择', squad: '组队预选', startup: '上次打开', 'screenshot-check': '截图校验' };
     $('#st-source').textContent = '地图来源: ' + (source[s.lastMapSource] || '-');
   }
   // 游戏模式要落进 state：设置里"当前生效"那行、任务卡"需求物资市值"（按 OFF 偏移取价）
@@ -5442,6 +5457,7 @@ const QUEST_UI_DEFAULT = {
   logSync: true,          // 日志识别任务：自动同步任务栏/任务线（默认开）
   pendingCutoff: null,   // 转生弹窗里用户点「删除」时要写的切点 {mode, at}
   eitherCheckedOnly: false, hideAcceptOnLog: true, showManualProgressOnLog:false, noticeCompletion: false, showPeerSync:false,
+  hidePeerMapCounts:false,
   peerCheckedOnly: false, // 只看队友勾选的任务（房间共享的勾选）
   showDone: false,        // 只看已完成的任务（默认关 = 这类不占列表；开了就**只剩**这一类）
   showIgnored: false,     // 用户主动放弃，含旧版未区分原因的标记
@@ -6118,29 +6134,40 @@ function checkedCountByMap() {
     operations:state.cfg.showOperations ? quest.operations?.activeForCounts() : [] });
 }
 
-// 统计和 Wiki 提示保留在 option，悬浮列表和键盘导航读取同一份明细。
+// 只裁剪选图菜单的显示，侧栏统计、队友筛选和同步仍用原始数据。
+function mapMenuCount(id) {
+  const row = quest.counts?.byMap.get(id);
+  return row && quest.ui.hidePeerMapCounts ? { ...row, peer:0, shared:0, unique:row.mine, sources:[] } : row;
+}
+
 function renderMapSelect() {
   const sel = $('#map-select');
   if (!sel) return;
-  const counts = quest.counts = checkedCountByMap();
-  const cur = sel.value;
-  const html = '<option value="">-- 选择地图 --</option>' + state.maps
+  quest.counts = checkedCountByMap();
+  const cur = currentMapId();
+  const auto = state.cfg.autoSquadMap === true;
+  const here = mapMenuCount(cur);
+  const suffix = row => row?.unique ? ' ' + row.mine + (row.sources.length ? '+' + row.peer : '') : '';
+  const label = auto && cur ? '自动 · ' + mapNameOf(cur) + suffix(here) : '自动';
+  const hint = auto && here?.unique ? countHint(here) : '跟随组队预选，进图后以游戏日志为准';
+  const html = '<option value="">-- 选择地图 --</option>' +
+    `<option value="auto" title="${escapeHtml(hint)}">${escapeHtml(label)}</option>` + state.maps
     .filter((m) => m.hasBasemap)
     .map((m) => {
-      const row = counts?.byMap.get(m.id);
-      const tail = row?.unique ? ' ' + row.mine + (row.sources.length ? '+' + row.peer : '') : '';
+      const row = mapMenuCount(m.id);
+      const tail = suffix(row);
       const hints = row?.unique ? [countHint(row)] : [];
       const title = hints.length ? ' title="' + escapeHtml(hints.join('\n')) + '"' : '';
       return `<option value="${escapeHtml(m.id)}" data-name="${escapeHtml(mapNameOf(m.id))}" data-badges="${escapeHtml(row?.sources.map(s=>s.badge).join(' ') || '')}"${title}>${escapeHtml(mapNameOf(m.id))}${tail}</option>`;
     })
     .join('');
-  const here = counts?.byMap.get(cur);
-  sel.title = here?.unique ? [mapNameOf(cur), countHint(here)].join('\n') : '切换地图';
+  sel.title = auto ? hint : here?.unique ? [mapNameOf(cur), countHint(here)].join('\n') : '切换地图';
   // 内容没变就别重建：每次重建都会把用户正在展开的下拉框关掉
-  if (sel.dataset.sig === html) return;
-  sel.dataset.sig = html;
-  sel.innerHTML = html;
-  if (cur) sel.value = cur;
+  if (sel.dataset.sig !== html) {
+    sel.dataset.sig = html;
+    sel.innerHTML = html;
+  }
+  sel.value = auto ? 'auto' : cur || '';
 }
 
 function renderQuestTraderOptions() {
@@ -10346,6 +10373,7 @@ function saveQuestCfg(immediate = false) {
         hideAcceptOnLog: quest.ui.hideAcceptOnLog !== false,
         showManualProgressOnLog: quest.ui.showManualProgressOnLog === true,
         showPeerSync: quest.ui.showPeerSync === true,
+        hidePeerMapCounts: quest.ui.hidePeerMapCounts === true,
         noticeCompletion: quest.ui.noticeCompletion === true,
         eitherCheckedOnly: !!quest.ui.eitherCheckedOnly,
         // 按商人分组（默认开）：关掉就是一张平铺的大列表，行上会补商人名

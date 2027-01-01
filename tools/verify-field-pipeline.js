@@ -111,10 +111,25 @@ async function run() {
     assert.equal(await main("document.querySelector('#squad-preview').dataset.mapId"), idOf('shoreline'));
     assert.match(await main("document.querySelector('#squad-preview strong').textContent"), /海岸线/);
     assert.ok(await main(unchanged), '组队预告误切换主图');
+    async function selectMap(value) {
+      await main(`document.querySelector('#map-select').click();
+        Array.from(document.querySelectorAll('#map-choice-list [role=option]')).find(x=>x.dataset.value===${JSON.stringify(value)}).click()`);
+    }
+    await selectMap('auto');
+    await ready("api.getState().then(s=>s.config.autoSquadMap && s.lastMapSource==='squad' && !s.raidActive && window.__view.detail.key==='shoreline')",'自动档未立即采用有效预选');
+    await main("api.setConfig({squadPreview:false})");
+    push({ ...selection, raidSettings:{side:'Pmc',location:'Woods'} });
+    await ready("window.__view.detail.key==='woods' && document.querySelector('#map-select').selectedOptions[0].textContent.includes('自动 · 森林')",'关闭携带清单影响了自动跟图');
+    await selectMap(idOf('customs'));
+    await ready(unchanged,'手动选择海关失败');
+    await main("api.setConfig({squadPreview:true})");
+    push(selection);
+    await ready(visible,'手动选图后清单失效');
+    assert.ok(await main(unchanged),'预选覆盖了手动选图');
     push({ type: 'groupMatchAbort' });
     await ready('!(' + visible + ')', '组队取消后预告未消失');
     assert.ok(await main(unchanged), '取消预告误切换主图');
-    console.log('通过：跳过旧组队预告，海岸线新预告显示清单，取消后隐藏，主图保持海关');
+    console.log('通过：跳过旧组队预告，自动档跟随海岸线与森林，手动选图后只显示清单');
 
     await main("window.api.openLibrary({tab:'ledger',mode:'pve'})");
     const target = await waitForTarget(port, t => t.url.split(/[?#]/)[0] === 'app://renderer/library.html', 18000);
