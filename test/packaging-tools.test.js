@@ -93,11 +93,12 @@ test('同为 .webp URL 的 Boss 头像按 PNG 标识区分响应类型', () => {
   assert.equal(isPng(Buffer.from([0x89, 0x50])), false);
 });
 
-test('打包保留普通商人与原有 Boss 头像，换装只打入各自独立的矢量新图', () => {
+test('打包保留普通商人与原有 Boss 头像，收录商人贴纸及独立矢量换装图', () => {
   const files = ['birdeye','big-pipe','vengeful-killa'].map(slug => 'data/icons/cos_' + slug + '.svg');
   for (const { slug } of Object.values(require('../data/quests-dump.json').traders)) {
     const dir = 'data/trader-portraits/';
     if (slug !== 'survivor') assert.ok(matches(selectsAppFile,dir + slug + '.webp'));
+    assert.ok(matches(selectsAppFile,dir + 'chibi-' + slug + '.webp'));
     assert.ok(!matches(selectsAppFile,dir + 'cos_' + slug + '.webp'));
     files.push(dir + 'cos_' + slug + '.svg');
   }

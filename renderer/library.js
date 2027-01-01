@@ -1,6 +1,7 @@
 import { setupItemPresentation } from './common/item-presentation.js';
-setupItemPresentation();
-import { wikiButtonsHtml } from './common/wiki-links.js';
+import { itemArt } from './common/item-art.js';
+setupItemPresentation((...args) => referenceViewer.open(...args));
+import { taskWikiOptions, wikiButtonsHtml } from './common/wiki-links.js';
 import { bindReferenceViewer, wireLightboxImage } from './common/phase6-map-ui.js';
 import { bossDetailHtml, bossPortrait, libraryBossRows } from './common/boss-library.js';
 import { mascotActive, syncTraderCostume, traderPortraitUrl } from './common/mascot-portraits.js';
@@ -40,23 +41,31 @@ import './common/flea-market.js';
 import { priceAnalysis, chartHtml, comparisonRows } from './common/price-analysis.js';
 import './common/trader-payout.js';
 const { traderOffers } = globalThis.SunMapTraderPayout;
-import { itemCategories, categoryTreeHtml, categorySubset, categoryView, restoreCategoryView } from './common/item-categories.js';
+import { itemCategories, categoryTreeHtml, categorySubset, categoryView, restoreCategoryView,
+  categoryDepth, categoryDepthHtml, categoryTable } from './common/item-categories.js';
 import { priceReasonHtml, bindRecipeTrial, marketRecipeCard } from './common/price-reason.js';
 import { refreshListPage, refreshDetailBody, preserveReport } from './common/library-refresh.js';
 import { renderCarryOffers } from './common/carry-offers.js';
 import { createLedger } from './common/market-insights-ui.js';
 import './common/field-contract.js';
+import './common/stock-progress.js';
+const stockProgress = globalThis.SunMapStockProgress;
 import './common/ammo-pack-bases.js';
 import { mountLootSources } from './common/loot-sources.js';
+import { containersAt, roomLootLines, roomLootNote } from './common/key-room-loot.js';
 import './common/library-filters.js';
+import './common/craft-favorites.js';
 const { blockedOnFlea, fleaBuyLevel, hasFleaQuote, fleaDisplayPrice, fleaQuote, snapshotOffer, fleaDiscount, feeSourcesHtml, FLEA_MAX_DISCOUNT, fleaProfit, listingOutcome, bestFleaListing } = globalThis.AquaFleaMarket;
 import { cashOfferSnapshotFor, cashOffersFor, offerMissingUnlocks, selectCashOffer, traderIdFor, unlockContext } from './common/offer-unlocks.js';
+import { goalPlan, goalRecipes } from './common/hideout-goal.js';
 import { recipeAccess } from './common/recipe-access.js';
 import { christmasCraftHint, christmasTreeStationId, christmasGate, holidayIds } from './common/christmas-crafts.js';
-import { RUB_ID, hideoutLevelPlan, materialFleaReason, aggregateCollection, collectionProgress, unfinishedLevels, remainingHideoutCost } from './common/library-collection.js';
+import { RUB_ID, hideoutLevelPlan, materialFleaReason, aggregateCollection, collectionProgress, collectionCoverage,
+  collectionAllocation, unfinishedLevels, remainingHideoutCost } from './common/library-collection.js';
 
 import { createRitualUI } from './common/ritual-ui.js';
 import { fleaSearchTerm, fleaCopyHint } from './common/flea-search.js';
+import { stashMoney } from './common/stash-money.js';
 import { mountHideoutGrid } from './common/hideout-grid.js';
 import { bindAppearance } from './common/library-appearance.js';
 
@@ -207,7 +216,7 @@ const TABS = [
   { id: 'gear', label: '防具', dumps: ['economy'], ph: '搜索防具' },
   { id: 'keys', label: '钥匙', dumps: ['economy'], ph: '搜索钥匙' },
   { id: 'collect', label: '收集', dumps: ['economy', 'market'], ph: '搜索物品', group: '基地' },
-  { id: 'hideout', label: '藏身处', dumps: ['economy', 'market'], ph: '搜索模块' },
+  { id: 'hideout', label: '藏身处', dumps: ['economy', 'market'], ph: '搜索设施' },
   { id: 'ritual', label: '仪式圈', dumps: ['economy'], ph: '搜索物品' },
   { id: 'craft', label: '制作', dumps: ['economy', 'market'], ph: '搜索配方', group: '制作交易' },
   { id: 'barter', label: '交换', dumps: ['economy', 'market'], ph: '搜索交换' },
@@ -404,9 +413,12 @@ function restoreLibraryFilters() {
     state.filters[field] = value;
   }
   state.onlyUnlocked = bypass ? false : filters.onlyUnlocked ?? false;
+  state.favoriteCrafts = filters.favoriteCrafts;
+  state.favoriteCraftsOnly = !bypass && filters.favoriteCraftsOnly === true;
   if (bypass && ['craft','barter'].includes(state.tab)) { state.onlyUnlocked = false; state.recipeAccess = 'all'; return; }
   state.recipeAccess = filters.recipeAccess || ((filters.onlyFleaMaterials ?? legacyFleaMaterials) ? 'reachable' : 'all');
   hideDistant = !bypass && (filters.hideDistant ?? legacyHideDistant);
+  state.collectUnfinished = !bypass && !!filters.collectUnfinished;
 }
 function changeLibraryFilter(key, value) {
   state.searchAll = false;
@@ -426,6 +438,13 @@ function collectionLevels() { return state.collection.hideoutLevels?.[state.coll
 const syncAppearance = bindAppearance(document.documentElement, $('#library-theme'), null, patch => api.setConfig(patch));
 function collectionStateChanged(st) {
   if (st?.config) syncAppearance(st.config);
+  if (st?.config) {
+    const refresh = ['hideoutCombineRub','hideoutTopThree'].some(k => typeof st.config[k] === 'boolean' && state[k] !== st.config[k]);
+    for (const key of ['materialPopup','hideoutCombineRub','hideoutTopThree']) {
+      if (typeof st.config[key] === 'boolean') state[key] = st.config[key];
+    }
+    if (refresh && state.tab === 'hideout' && state.collection) render(true);
+  }
   if (typeof st?.config?.libraryWideDetail === 'boolean') {
     state.wideDetail = st.config.libraryWideDetail;
     paintListChoice();
@@ -575,7 +594,12 @@ async function ensureDump(key, refresh = false) {
         }
         // 解锁条件和收集详情只用任务名和链接，不必常驻目标、前置和整份任务物品表。
         state.data[key] = key === 'quests'
-          ? new Map((dump.tasks || []).map(({ id, name, nameEn, wiki }) => [id, { id, name, nameEn, wiki }]))
+          ? new Map((dump.tasks || []).map(({ id, name, nameEn, wiki, trader, prestigeStage, wikiBrief }) => [id, {
+            id, name, nameEn, wiki,
+            ...(trader && { trader }),
+            ...(prestigeStage && { prestigeStage }),
+            ...(wikiBrief && { wikiBrief: { original: wikiBrief.original, provisional: wikiBrief.provisional } }),
+          }]))
           : dump;
       } catch (e) {
         if (state.loading[key] !== request) return;
@@ -627,8 +651,8 @@ function invalidatePriceDumps() {
     noFleaCache = null;
     for (const id of listPages.keys()) if (id !== state.tab) listPages.delete(id);
     paintDataTime();
-    if (PRICE_TABS.includes(state.tab) || OFFER_TABS.includes(state.tab)) return render(true);
-    if (state.tab === 'source' || state.tab === 'ledger') return render();
+    if (PRICE_TABS.includes(state.tab) || OFFER_TABS.includes(state.tab) || collectionTab()) return render(true);
+    if (state.tab === 'source' || state.tab === 'ledger') return render(true);
   });
 }
 
@@ -682,6 +706,7 @@ function traderName(value) {
 
 let referenceViewer;
 function paintListChoice() {
+  if (materialPreview) return;
   const panel = $('#detail'), btn = panel.querySelector('[data-act="toggle-list"]');
   if (!btn) return;
   const wide = state.wideDetail !== false;
@@ -689,7 +714,86 @@ function paintListChoice() {
   btn.setAttribute('aria-expanded', String(!wide));
   btn.textContent = wide ? '展开列表' : '收起列表';
 }
-let detailMarkup;
+let detailMarkup, materialPreview, materialReturn;
+function openMaterialDetail(id) {
+  if (!itemById(id)) return;
+  if (state.materialPopup === false) {
+    const table = $('#list-host .table-wrap');
+    materialReturn = { tab:state.tab, mode:state.mode, q:state.q, query:state.returnQuery, temporary:state.temporaryFilter,
+      nodes:[...$('#list-host').childNodes], scroll:table?.scrollTop || 0, top:$('#detail .detail-body')?.scrollTop || 0,
+      body:[...$('#detail').childNodes], markup:detailMarkup, page:listPages.get(state.tab), economy:state.data.economy };
+    $('#material-back').hidden = false;
+    return onGoto({tab:'items', id, mode:state.collection.mode});
+  }
+  showMaterialPreview(id);
+}
+function returnToMaterials() {
+  const saved = materialReturn;
+  if (!saved) return;
+  materialReturn = null;
+  $('#material-back').hidden = true;
+  ++renderSeq;
+  pendingGoto = null;
+  Object.assign(state, {tab:saved.tab,mode:saved.mode,q:saved.q,returnQuery:saved.query,temporaryFilter:saved.temporary,pendingRowId:null});
+  $('#q').value = saved.q;
+  $('#list-host').replaceChildren(...saved.nodes);
+  if (saved.page) listPages.set(saved.tab,saved.page);
+  const panel = $('#detail');
+  panel.replaceChildren(...saved.body);
+  panel.classList.toggle('hidden',!saved.body.length);
+  detailMarkup = saved.markup;
+  paintTabs(); paintMode(); paintListChoice(); restoreLibraryFilters();
+  $('#q').placeholder = TABS.find(t=>t.id===saved.tab).ph;
+  const table = $('#list-host .table-wrap');
+  if (table) table.scrollTop = saved.scroll;
+  const body = $('#detail .detail-body');
+  if (body) body.scrollTop = saved.top;
+  if (state.collectionDirty || state.data.economy !== saved.economy) render(true);
+}
+function showMaterialPreview(id) {
+  if (materialPreview) return;
+  ++renderSeq;
+  const panel = $('#detail'), dialog = document.createElement('dialog');
+  dialog.className = 'material-preview';
+  dialog.setAttribute('aria-label','物品详情');
+  const placeholder = panel.cloneNode(false);
+  placeholder.removeAttribute('id');
+  const saved = materialPreview = {panel,dialog,placeholder,mode:state.mode,markup:detailMarkup,
+    report:state.priceReportTarget,focus:document.activeElement,top:panel.querySelector('.detail-body')?.scrollTop || 0};
+  panel.replaceWith(placeholder);
+  placeholder.append(...panel.childNodes);
+  document.body.append(dialog);
+  dialog.append(panel);
+  dialog.addEventListener('cancel', e=>{ e.preventDefault(); closeMaterialPreview(); });
+  dialog.addEventListener('click', e=>{ if (e.target===dialog) closeMaterialPreview(); });
+  state.mode = state.collection.mode;
+  state.priceReportTarget = null;
+  dialog.showModal();
+  try { showItemDetail(id); }
+  catch (err) { closeMaterialPreview(); throw err; }
+  panel.classList.add('wide-item');
+  panel.querySelector('[data-act="toggle-list"]')?.remove();
+  panel.querySelector('.detail-close')?.focus();
+}
+function closeMaterialPreview() {
+  const saved = materialPreview;
+  if (!saved) return;
+  materialPreview = null;
+  const { panel,dialog,placeholder } = saved;
+  dialog.close();
+  panel.replaceChildren(...placeholder.childNodes);
+  panel.className = placeholder.className;
+  placeholder.replaceWith(panel);
+  dialog.remove();
+  state.mode = saved.mode;
+  state.priceReportTarget = saved.report;
+  detailMarkup = saved.markup;
+  paintListChoice();
+  const body = panel.querySelector('.detail-body');
+  if (body) body.scrollTop = saved.top;
+  if (saved.focus?.isConnected) saved.focus.focus({preventScroll:true});
+  if (saved.dirty) void render(true);
+}
 function showDetail(html) {
   const d = $('#detail');
   const key = [state.tab, state.mode, state.sel[state.tab]].join(':');
@@ -839,6 +943,7 @@ async function updatePriceReason(preserve = false, redrawChart = false) {
   }
 }
 function hideDetail() {
+  if (materialPreview) return closeMaterialPreview();
   state.priceReportTarget = null;
   const d = $('#detail');
   d.classList.add('hidden');
@@ -860,7 +965,10 @@ function wireImages(root) {
 function fallbackImage(img) {
   if (img.dataset.fallback) {
     img.src = img.dataset.fallback;
-    delete img.dataset.fallback;
+    if (img.dataset.last) {
+      img.dataset.fallback = img.dataset.last;
+      delete img.dataset.last;
+    } else delete img.dataset.fallback;
     return;
   }
   if (img.getAttribute('src') !== LIBRARY_PLACEHOLDER) img.src = LIBRARY_PLACEHOLDER;
@@ -987,9 +1095,10 @@ function sellTableHtml(item) {
 }
 const LIBRARY_PLACEHOLDER = 'app://renderer/common/item-placeholder.svg';
 
-function libraryIconHtml(src, cls = '', fallback = '') {
+function libraryIconHtml(src, cls = '', fallback = '', last = '', short = '') {
   return '<img class="thumb ' + cls + '" loading="lazy" decoding="async" alt="" src="' + escapeHtml(src || LIBRARY_PLACEHOLDER) + '"' +
-    (fallback ? ' data-fallback="' + escapeHtml(fallback) + '"' : '') + ' />';
+    (fallback ? ' data-fallback="' + escapeHtml(fallback) + '"' : '') + (last ? ' data-last="' + escapeHtml(last) + '"' : '') +
+    (short ? ' data-item-short="' + escapeHtml(short) + '"' : '') + ' />';
 }
 
 function itemImageUrl(file) {
@@ -998,8 +1107,9 @@ function itemImageUrl(file) {
 function itemIconHtml(it, cls) {
   const item = it?.id && (!it.icon || (cls === 'big' && !it.grid)) ? itemById(it.id) : it;
   const icon = itemImageUrl(it?.icon || item?.icon);
-  const grid = cls === 'big' && itemImageUrl(it?.grid || item?.grid);
-  return libraryIconHtml(grid || icon, cls, grid ? icon : '');
+  const grid = itemImageUrl(it?.grid || item?.grid);
+  const { sources:[src,fallback,last] } = itemArt(it?.id, cls === 'big' ? item || {} : {}, grid, icon);
+  return libraryIconHtml(src, cls, fallback, last, item?.short || item?.name);
 }
 
 function storyBadge(id) {
@@ -1112,6 +1222,8 @@ function sortRows(rows, sort, columns) {
   });
 }
 
+const tableFolds = new Map();
+function tableDepth(tab) { return categoryDepth(localStorage.getItem('library.' + tab + '.depth'),0); }
 function tableHtml(cfg, slice) {
   const sort = state.sorts[cfg.tabId] || {};
   let head = '<thead><tr>';
@@ -1141,7 +1253,19 @@ function tableHtml(cfg, slice) {
     for (let i = 0; i < slice.length; i++) {
       const r = slice[i];
       const isSel = cfg.selectedKey != null && cfg.keyOf(r) === cfg.selectedKey;
-      body += '<tr tabindex="0"' + (isSel ? ' class="selected"' : '') + ' data-idx="' + i + '">';
+      let hidden = false;
+      const path = cfg.groups?.[i] || [];
+      for (const [level,group] of path.entries()) {
+        const expanded = !cfg.folded.has(group.id);
+        if (cfg.groups[i-1]?.[level] !== group) {
+          body += '<tr class="category-heading" data-level="'+level+'"'+(hidden?' hidden':'')+'><td colspan="'+cfg.columns.length+'">'+
+            '<button type="button" data-fold-category="'+escapeHtml(group.id)+'" aria-expanded="'+expanded+'">'+
+            escapeHtml(group.name)+' · '+group.count+'</button></td></tr>';
+        }
+        if (!expanded) hidden = true;
+      }
+      body += '<tr tabindex="0"' + (isSel ? ' class="selected"' : '') + (hidden?' hidden':'') +
+        (path.length?' data-category-level="'+path.length+'"':'') + ' data-idx="' + i + '">';
       for (const c of cfg.columns) body += '<td class="' + (c.align === 'num' ? 'num' : '') + '">' + c.cell(r) + '</td>';
       body += '</tr>';
     }
@@ -1189,21 +1313,23 @@ function listInputs(tab) {
   const { data, mode, q, filters, pages, sorts } = state;
   const sort = sorts[tab];
   const inputs = [data.economy, mode, q, pages[tab], sort?.key, sort?.dir, state.communityNames, state.nameSchemes];
-  if (PRICE_TABS.includes(tab)) inputs.push(state.playerContexts.get(mode)?.playerStatus?.traders);
+  if (PRICE_TABS.includes(tab)) inputs.push(state.playerContexts.get(mode)?.playerStatus?.traders,tableDepth(tab));
   if (tab === 'items') inputs.push(filters.category);
   if (['ammo','gear','keys'].includes(tab)) inputs.push(filters[tab + 'Category']);
   if (tab === 'ammo') inputs.push(filters.caliber);
   if (tab === 'gear') inputs.push(filters.gearType);
   if (tab === 'keys') inputs.push(state.keyMaps);
+  if (tab === 'craft') inputs.push(state.favoriteCrafts, state.favoriteCraftsOnly);
   if (OFFER_TABS.includes(tab)) inputs.push(data.market, data.quests, data.cashUnlocks,
     state.playerContexts.get(mode), state.onlyUnlocked, state.recipeAccess, filters.station, filters.trader);
   return inputs;
 }
 
 function restoreList(tab) {
+  if (tab === 'hideout' || tab === 'collect') return false;
   const page = listPages.get(tab);
   if (!page || !listInputs(tab).every((value, i) => value === page.inputs[i])) return false;
-  if (state.pendingRowId && !page.ids.includes(state.pendingRowId)) return false;
+  if (state.pendingRowId && (!page.ids.includes(state.pendingRowId) || tableFolds.get(tab)?.size)) return false;
   const host = $('#list-host');
   if (host.firstChild !== page.nodes[0]) host.replaceChildren(...page.nodes);
   host.querySelector('tr.selected')?.classList.remove('selected');
@@ -1223,7 +1349,7 @@ function wireListTable(table, tabId, binding) {
     if (e.target.tagName === 'IMG') fallbackImage(e.target);
   }, true);
   function pick(e) {
-    if (e.target.closest('input, button, select, a')) return;
+    if (e.target.closest('input, button, select, a, summary')) return;
     const tr = e.target.closest('tbody tr[data-idx]');
     if (!tr) return;
     if (e.type === 'keydown') e.preventDefault();
@@ -1232,6 +1358,20 @@ function wireListTable(table, tabId, binding) {
     binding.onSelect(binding.slice[Number(tr.dataset.idx)]);
   }
   table.addEventListener('click', e => {
+    const button = e.target.closest('[data-fold-category]');
+    if (button) {
+      const folded = tableFolds.get(tabId), id = button.dataset.foldCategory;
+      if (folded.has(id)) folded.delete(id); else folded.add(id);
+      button.setAttribute('aria-expanded',String(!folded.has(id)));
+      const closed = [];
+      for (const row of table.tBodies[0].rows) {
+        const level = row.dataset.level;
+        closed.length = Number(level ?? row.dataset.categoryLevel ?? 0);
+        row.hidden = closed.includes(true);
+        if (level != null) closed.push(folded.has(row.querySelector('button').dataset.foldCategory));
+      }
+      return;
+    }
     const th = e.target.closest('th[data-sort]');
     if (th && e.target.closest('select')) return;
     if (th) onSortClick(tabId, th.dataset.sort, th.dataset.dir);
@@ -1254,6 +1394,17 @@ function renderList(cfg) {
   let rows = sortRows(cfg.rows, sort, cfg.columns);
   const matched = rows.length;
   if (cfg.limit && rows.length > cfg.limit) rows = rows.slice(0, cfg.limit);
+  if (PRICE_TABS.includes(tabId)) {
+    const depth = tableDepth(tabId);
+    cfg.tools = categoryDepthHtml(depth) + cfg.tools;
+    if (depth) {
+      const table = categoryTable(categoryTree(state.data.economy),rows,depth,cfg.keyOf);
+      rows = table.rows;
+      if (!tableFolds.has(tabId)) tableFolds.set(tabId,new Set());
+      cfg.folded = tableFolds.get(tabId);
+      cfg.groups = table.paths;
+    }
+  }
   let page = state.pages[tabId] || 1;
   if (state.pendingRowId && (PRICE_TABS.includes(tabId) || OFFER_TABS.includes(tabId))) {
     const index = rows.findIndex(row => cfg.keyOf(row) === state.pendingRowId);
@@ -1264,6 +1415,11 @@ function renderList(cfg) {
   if (page < 1) page = 1;
   state.pages[tabId] = page;
   const slice = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  if (cfg.groups) {
+    cfg.groups = cfg.groups.slice((page - 1) * PAGE_SIZE,page * PAGE_SIZE);
+    const target = state.pendingRowId && cfg.groups[slice.findIndex(r=>cfg.keyOf(r)===state.pendingRowId)];
+    if (target) for (const group of target) cfg.folded.delete(group.id);
+  }
 
   let summary = cfg.summary;
   if (summary == null) {
@@ -1292,7 +1448,7 @@ function renderList(cfg) {
     });
     if (cfg.wire) cfg.wire(host);
   }
-  if (PRICE_TABS.includes(tabId) || OFFER_TABS.includes(tabId)) {
+  if (PRICE_TABS.includes(tabId) || OFFER_TABS.includes(tabId) || tabId === 'collect' || tabId === 'hideout') {
     listPages.set(tabId, { inputs: listInputs(tabId), nodes: [...host.childNodes], ids, html, binding });
     // 控件先变值，异步重画可能被另一次切页取消。这份列表不能再按旧筛选恢复。
     if (!reuse) host.querySelector('.list-tools')?.addEventListener('change', () => listPages.delete(tabId), true);
@@ -1446,9 +1602,13 @@ function bindItemSupply(panel, id, mode) {
   if ($('#key-extra')) loadKeyExtra(id);
   const report = panel.querySelector('.carry-report');
   const actions = {
-    item(itemId) {
-      if (!itemById(itemId)) return appDialog.alert('资料库暂未收录这件材料');
-      onGoto({ tab: 'items', id: itemId, mode });
+    materials(host, rows) {
+      // 携带查询已扣掉预留，不能拿配方页的总库存重新算缺口。
+      host.innerHTML = '<span class="supply-note">仓库可用 / 兑换需要</span>' + recipeItems(rows.map(m => ({
+        item:itemById(m.id), name:m.name, count:m.count, held:m.available, recorded:true, gap:m.lacking,
+        source:!m.lacking ? 'stock' : m.source?.kind === 'buy' ? 'trader' : m.source?.kind === 'flea' ? 'flea' : 'missing',
+        traderId:m.source?.traderId, buyUnit:m.source?.price, reason:'需收集',
+      })), true);
     },
     task: taskId => libraryMapDetail('task', taskId),
     portrait(offer) {
@@ -1871,20 +2031,14 @@ function wireKeyJump(box, keyId) {
   }
 }
 
-/** 商人需求：任务按商人归并成一行，藏身处单独一行（它不是商人，但同属"谁需要它"） */
+/** 开门和上交可能属于同一任务，分开显示用途，复用收集页的商人和任务入口。 */
 function keyNeedRows(info) {
-  const rows = [];
-  const byTrader = new Map();
-  for (const t of (info.tasks || [])) {
-    const who = t.trader || '商人任务';
-    if (!byTrader.has(who)) byTrader.set(who, []);
-    byTrader.get(who).push('「' + t.name + '」×' + t.count + (t.fir ? '（需战局内带出）' : ''));
+  const amount = row => ' ×' + countText(row.count) + (row.fir ? '（需战局内带出）' : '');
+  const rows = (info.tasks || []).map(t => [collectTrader(t), collectTaskLink(t) + amount(t)]);
+  for (const h of info.hideout || []) {
+    const station = h.moduleId ? collectStationLink(h.moduleId, h.module) : escapeHtml(h.module);
+    rows.push(['藏身处', station + ' Lv' + escapeHtml(h.level) + amount(h)]);
   }
-  for (const [who, list] of byTrader) rows.push([escapeHtml(who), escapeHtml(list.join('、'))]);
-  const hideout = (info.hideout || []).map(function (h) {
-    return escapeHtml(h.module) + ' Lv' + h.level + ' ×' + h.count + (h.fir ? '（需战局内带出）' : '');
-  });
-  if (hideout.length) rows.push(['藏身处', hideout.join('、')]);
   return rows;
 }
 
@@ -2003,8 +2157,12 @@ function keyExtraHtml(info) {
         jump = keyJumpButton(r.mapId, r, 'lock') || '<span class="cell-sub">无坐标</span>';
       }
       const floorCell = escapeHtml(floorsOf(r.mapId));
+      const boxes = containersAt(info, r.mapId, r);
+      const loot = boxes.length ? '<details><summary>门后可搜容器</summary>' +
+        roomLootLines(boxes).map(t=>'<div>'+escapeHtml(t)+'</div>').join('') +
+        '<small>'+escapeHtml(roomLootNote)+'</small></details>' : '';
       html += '<tr><td>' + mapCell + power + '</td><td>' + floorCell + '</td>'
-        + '<td>' + escapeHtml(r.text) + '</td>'
+        + '<td>' + escapeHtml(r.text) + loot + '</td>'
         + (canJump ? '<td>' + jump + '</td>' : '') + '</tr>';
     }
     html += '</tbody></table>';
@@ -2013,10 +2171,10 @@ function keyExtraHtml(info) {
   // ---- 商人需求（和"用途"挨着：都是"这把钥匙有什么用"）----
   const needRows = keyNeedRows(info);
   if (info.doors?.length) {
-    html += '<h4>任务开锁</h4><table class="mini-table"><tbody>';
+    html += '<h4>任务开锁</h4><table class="mini-table" data-key-doors><tbody>';
     for (const task of info.doors) {
-      html += '<tr><td>' + escapeHtml(task.trader) + '</td><td><button type="button" class="key-jump" data-act="map-detail" data-kind="task" data-id="' +
-        escapeHtml(task.questId) + '">' + escapeHtml(task.name) + ' ↗</button></td><td>' + escapeHtml(task.status || '') + '</td></tr>';
+      html += '<tr><td>' + collectTrader(task) + '</td><td>' + collectTaskLink(task) +
+        '</td><td>' + escapeHtml(task.status || '') + '</td></tr>';
     }
     html += '</tbody></table>';
   }
@@ -2024,7 +2182,7 @@ function keyExtraHtml(info) {
   if (!needRows.length && !info.doors?.length) {
     html += '<div class="detail-note">暂无已收录的开锁、上交或藏身处需求。</div>';
   } else if (needRows.length) {
-    html += '<table class="mini-table"><thead><tr><th>商人</th><th>需要什么</th></tr></thead><tbody>';
+    html += '<table class="mini-table" data-key-needs><thead><tr><th>商人</th><th>需要什么</th></tr></thead><tbody>';
     for (const r of needRows) html += '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>';
     html += '</tbody></table>';
   }
@@ -2077,130 +2235,190 @@ function planUpgrade(level, modules, now) {
     snapshotOffer(item, mode, now, cannotBuyOnFlea(item) || fleaQuote(item.p?.[mode]).offers === 0));
 }
 
-function upgradeStatus(plan) {
-  if (plan.dependencies.some(dep => dep.current != null)) return '前置设施待满足';
-  if (plan.blocked) return '材料不足';
-  if (plan.dependencies.length) return '待核前置等级';
-  if (plan.checkContainer) return '待查空箱';
-  if (plan.missing) return '待核库存';
-  return plan.rows.length ? '材料数量已够' : '此级无需材料';
+const facilityGoals = new Map();
+let facilityIndex;
+function facilityGoalKey(key) { return state.collection.mode + ':' + key; }
+function goalTarget(key, levels) {
+  const wanted = facilityGoals.get(facilityGoalKey(key));
+  return levels.find(l=>l.level===wanted)?.level || levels[0]?.level || 0;
 }
-
+function goalPicker(key, levels) {
+  if (!levels.length) return '';
+  const current = goalTarget(key,levels);
+  return '<label class="goal-level">目标 <select data-goal="'+escapeHtml(key)+'">'+levels.map((l,i)=>
+    '<option value="'+l.level+'"'+(current===l.level?' selected':'')+'>'+(i ? '' : '下一级 · ')+l.level+' 级</option>').join('')+'</select></label>';
+}
+function planForLevels(levels,modules) {
+  const mode = state.collection.mode, market = state.data.market;
+  if (facilityIndex?.market !== market || facilityIndex.mode !== mode) {
+    facilityIndex = { market,mode,index:goalRecipes(market,mode,recipeMode),tree:christmasTreeStationId(market,mode) };
+  }
+  const now = new Date().toISOString();
+  return goalPlan(levels, {collection:state.collection,index:facilityIndex.index,context:state.offerContext,
+    itemById,combine:state.hideoutCombineRub !== false,planUpgrade:level=>planUpgrade(level,modules,now),
+    gate:(recipe,kind)=>kind==='craft' && facilityIndex.tree && recipe.stationId===facilityIndex.tree && christmasGate(recipe,mode)?.hint});
+}
+function facilityMeter(dep) {
+  if (!dep.mod) return '<span>未知设施 · '+dep.level+' 级</span>';
+  return '<button type="button" class="goal-part" data-act="open-unlock" data-kind="station" data-id="'+
+    escapeHtml(dep.mod.id)+'">'+hideoutIcon(dep.mod)+'<span>'+escapeHtml(hideoutName(dep.mod))+
+    stockProgress({total:dep.current,totalRequired:dep.level},{compact:true})+'</span></button>';
+}
+function gapMeter(item,progress,money = false) {
+  const id = item?.id;
+  return '<div class="goal-part">'+(id && !money ? '<button class="gap-material" type="button" data-act="material-preview" aria-label="'+
+    escapeHtml(item.name)+'" data-id="'+escapeHtml(id)+'">'+itemIconHtml(item)+'</button>' :
+    item ? itemIconHtml(item) : '<strong>'+(money ? '₽' : '？')+'</strong>')+
+    stockProgress(progress,{rub:money,compact:!money,uncapped:money})+'</div>';
+}
+function gapPreview(plan,limit,detail=false) {
+  const parts = plan.dependencies.map(facilityMeter);
+  const cash = plan.budget;
+  const all = detail ? plan.gaps : plan.rows.filter(row=>row.stock.missing && row.req.item!==RUB_ID);
+  for (const row of all) parts.push(gapMeter(row.item,detail && row.separate || row.progress));
+  const amount = detail ? cash : plan.rubles;
+  if (amount && (detail || amount > plan.total)) parts.push(gapMeter(itemById(RUB_ID),{total:plan.total,totalRequired:amount},true));
+  if (!parts.length) return '<span class="goal-ready">'+(plan.missing ? '可直接制作或兑换' : '材料已齐')+'</span>';
+  return '<div class="goal-parts">'+parts.slice(0,limit).join('')+(parts.length>limit ? '<b>+'+(parts.length-limit)+'</b>' : '')+'</div>';
+}
+function editFacility(f) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'edit-facility';
+  dialog.setAttribute('aria-label',f.name+'等级');
+  dialog.innerHTML = '<form method="dialog"><b>设置等级</b><button aria-label="关闭">×</button></form><div></div>';
+  document.body.append(dialog);
+  dialog.onclose = ()=>dialog.remove();
+  mountHideoutGrid(dialog.lastChild,[f],collectionLevels(),{clear:true,stashLocked:state.collection.stashLocked,
+    onChange: (key, value)=>{
+      dialog.close();
+      return collectionAction(mode=>api.updateHideoutLevels(mode,{[key]:value}));
+    }});
+  dialog.showModal();
+}
 function renderHideout() {
   const q = queryTokens(state.q);
-  const rows = [];
-  const modules = new Map(hideoutModules().map(mod => [mod.id, mod]));
+  const rows = [], facilities = [], goals = [];
+  const modules = new Map(hideoutModules().map(mod=>[mod.id,mod]));
   const filter = state.filters.hideoutStatus || '';
-  const now = new Date().toISOString();
   for (const mod of modules.values()) {
-    const nm = hideoutName(mod);
-    if (q && !(matchText(nm, q) || matchText(mod.normalizedName, q))) continue;
-    const levels = unfinishedLevels(mod, collectionLevels());
-    const plan = levels.length ? planUpgrade(levels[0], modules, now) : null;
-    const status = !plan ? 'max' : plan.blocked ? 'blocked' : 'available';
+    const name = hideoutName(mod), key=mod.normalizedName;
+    const current = hideoutCurrentLevel(mod);
+    const levels = unfinishedLevels(mod,collectionLevels());
+    const target = goalTarget(key,levels);
+    const selected = levels.filter(l=>l.level<=target);
+    goals.push(...selected);
+    const plan = levels.length ? planForLevels(selected,modules) : null;
+    const status = !plan ? 'max' : plan.dependencies.length || plan.missing ? 'blocked' : 'available';
+    const maxLevel = Math.max(0,...mod.levels.map(l=>l.level));
+    facilities.push({key,name,icon:facilityIconUrl(mod),maxLevel,locked:!!plan?.dependencies.length && !current});
+    if (q && !(matchText(name,q) || matchText(key,q))) continue;
     if (filter && (filter.startsWith('hide-') ? status === filter.slice(5) : status !== filter)) continue;
-    rows.push({ key: mod.normalizedName, mod, name: nm, status, statusText: plan ? upgradeStatus(plan) : '已升满', levels: levels.length,
-      current: hideoutCurrentLevel(mod), known: Object.hasOwn(collectionLevels(), mod.normalizedName),
-      remaining: hideoutModuleRemaining(mod) });
+    rows.push({key,mod,name,status,levels,current,maxLevel,plan,remaining:plan?.budget || 0});
   }
   const columns = [
-    { key: 'name', label: '模块', sortDir: 'asc', value: r => r.name, cell: r =>
-      '<span class="library-item">' + hideoutIcon(r.mod) + '<span><span class="cell-name">' + escapeHtml(r.name) +
-      '</span></span></span>' },
-    { key: 'status', label: '状态', sortable: false, cell: r =>
-      r.statusText },
-    { key: 'current', label: '已保存等级', sortDir: 'desc', align: 'num', value: r => r.current,
-      cell: r => r.known ? 'Lv ' + r.current : '<span class="muted">未识别（按 Lv 0）</span>' },
-    { key: 'levels', label: '未建等级数', sortDir: 'desc', align: 'num', value: r => r.levels, cell: r => countText(r.levels) },
-    { key: 'remaining', label: '剩余造价', sortDir: 'desc', align: 'num', value: r => r.remaining, cell: r => rub(r.remaining) },
+    {key:'name',label:'设施',sortDir:'asc',value:r=>r.name,cell:r=>'<span class="library-item">'+hideoutIcon(r.mod)+
+      '<span class="cell-name">'+escapeHtml(r.name)+'</span></span>'},
+    {key:'current',label:'等级',value:r=>r.current,cell:r=>stockProgress({totalRequired:r.maxLevel,total:r.current},{compact:true})+goalPicker(r.key,r.levels)},
+    {key:'status',label:'升级缺口',sortable:false,cell:r=>r.plan ? gapPreview(r.plan,state.hideoutTopThree===false ? Infinity : 3) : '已升满'},
+    {key:'remaining',label:'所需卢布',value:r=>r.remaining,cell:r=>r.plan?.budget ? stockProgress({totalRequired:r.plan.budget,total:r.plan.total},{rub:true,uncapped:true}) : '—'},
   ];
-  const tools = collectionTools('hideout', '剩余总造价 <b>' + rub(hideoutRemainingTotal()) + '</b> · ' +
-    escapeHtml(modeLabel(state.collection.mode)) + ' · ' + pmcLabel(state.collection.pmcLevel)) +
-    '<label>状态 ' + selectHtml('f-hideout-status', [
-      { value: 'max', label: '仅已升满' }, { value: 'blocked', label: '仅前置或材料不足' },
-      { value: 'hide-max', label: '隐藏已升满' }, { value: 'hide-blocked', label: '隐藏前置或材料不足' },
-    ], filter, '全部状态') + '</label>';
-  renderList({ tabId: 'hideout', columns, rows, defaultSort: { key: 'remaining', dir: 'desc' }, tools,
-    keyOf: r => r.key, selectedKey: state.sel.hideout, emptyText: '没有匹配的模块。',
-    onSelect: r => { state.sel.hideout = r.key; showHideoutDetail(r.key); } });
-  const grid = document.createElement('div');
-  grid.className = 'library-facilities';
-  $('#list-host .list-tools').after(grid);
-  mountHideoutGrid(grid, rows.map(({ key, name, mod }) => ({
-    key, name, maxLevel: Math.max(0, ...mod.levels.map(lv => lv.level)),
-    icon: facilityIconUrl(mod),
-  })), collectionLevels(), {
-    stashLocked: state.collection.stashLocked,
-    clear: true,
-    onChange: (key, level) => collectionAction(mode => api.updateHideoutLevels(mode, { [key]: level })),
-  });
-  $('#f-hideout-status')?.addEventListener('change', event => {
-    changeLibraryFilter('hideoutStatus', event.currentTarget.value);
-    renderHideout();
-    $('#f-hideout-status')?.focus();
-  });
-  if (rows.some(r => r.key === state.sel.hideout)) showHideoutDetail(state.sel.hideout);
-  else hideDetail();
+  const total = planForLevels(goals,modules);
+  const tools = collectionTools('hideout','<span class="goal-total">剩余总造价'+stockProgress({totalRequired:total.budget,total:total.total},{rub:true,uncapped:true})+'</span>')+
+    '<label>状态 '+selectHtml('f-hideout-status',[
+      {value:'hide-max',label:'未满级'},{value:'available',label:'可升级'},{value:'blocked',label:'有缺口'},
+      {value:'max',label:'已满级'},{value:'hide-blocked',label:'无缺口'}],filter,'全部')+'</label>'+
+    '<label><input type="checkbox" id="facility-all"'+(state.hideoutTopThree===false?' checked':'')+'>显示全部缺口</label>';
+  renderList({tabId:'hideout',columns,rows,defaultSort:{key:'remaining',dir:'desc'},tools,
+    keyOf:r=>r.key,selectedKey:state.sel.hideout,emptyText:'没有匹配的设施。',
+    onSelect:r=>{state.sel.hideout=r.key;showHideoutDetail(r.key);}});
+  const host = $('#list-host');
+  let grid = host.querySelector('.library-facilities');
+  if (!grid) {
+    grid = document.createElement('div');
+    grid.className = 'library-facilities';
+    host.append(grid);
+  }
+  const key = JSON.stringify([facilities,collectionLevels(),state.collection.stashLocked]);
+  if (grid.dataset.state !== key) {
+    grid.dataset.state = key;
+    mountHideoutGrid(grid,facilities,collectionLevels(),{onSelect:editFacility});
+    grid.onwheel = e=>{
+      if (e.deltaX || !e.deltaY || grid.scrollWidth<=grid.clientWidth) return;
+      grid.scrollLeft+=e.deltaY;
+      e.preventDefault();
+    };
+  }
+  listPages.get('hideout').nodes = [...host.childNodes];
+  if (rows.some(r=>r.key===state.sel.hideout)) showHideoutDetail(state.sel.hideout);
+  else if (!$('#detail').classList.contains('hidden')) hideDetail();
 }
-
+function acquisitionLine(opt) {
+  const title = opt.kind==='craft' ? '制作 · '+stationLabel(opt.recipe.stationId) :
+    opt.kind==='barter' ? '兑换 · '+traderName(opt.recipe.traderId || opt.recipe.trader) :
+    opt.kind==='trader' ? traderName(opt.mats[0].traderId) : '跳蚤市场';
+  const text = escapeHtml(title)+' ×'+num(opt.count)+'　'+(opt.price==null?'缺原料':rub(opt.price))+
+    (opt.duration?' · '+escapeHtml(fmtDuration(opt.duration)):'')+(opt.locked?' · 未解锁':'');
+  if (!opt.recipe) return '<span>'+text+'</span>';
+  const mats = opt.mats.map(m=>({item:m.item,count:m.count,name:m.item?.name||m.id,tool:m.tool}));
+  return '<details class="goal-option"><summary>'+text+'</summary>'+recipeItems(mats)+
+    '<button type="button" data-act="recipe-detail" data-kind="'+opt.kind+'" data-id="'+escapeHtml(opt.recipe.id)+'">查看配方 ›</button></details>';
+}
 function showHideoutDetail(norm) {
-  const list = hideoutModules();
-  const mod = list.find(m => m.normalizedName === norm);
+  const list = hideoutModules(), mod = list.find(m=>m.normalizedName===norm);
   if (!mod) { hideDetail(); return; }
-  const modules = new Map(list.map(m => [m.id, m]));
-  const levels = unfinishedLevels(mod, collectionLevels());
-  const now = new Date().toISOString();
-  let html = '<div class="detail-title">' + hideoutIcon(mod, 'big') + '<div><div class="detail-name">' + escapeHtml(hideoutName(mod)) + '</div>' +
-    '<div class="detail-sub">未建 ' + levels.length + ' 级 · 剩余造价 ' + rub(hideoutModuleRemaining(mod)) + '</div></div></div>';
-  if (!levels.length) html += '<div class="detail-note">已建满。</div>';
-  for (const lv of levels) {
-    const plan = planUpgrade(lv, modules, now);
-    const next = lv === levels[0];
-    html += '<section class="level-block"><div class="level-head"><b class="lv-title">' +
-      (next ? '下一级 · ' : '') + '等级 ' + lv.level + '</b>' +
-      '<span>造价 <span class="lv-total">' + rub(hideoutLevelCost(lv)) + '</span>' +
-      (lv.constructionTime ? ' · 建造 ' + escapeHtml(fmtDuration(lv.constructionTime)) : '') + '</span></div>';
-    if (next) {
-      html += '<div class="upgrade-plan" data-upgrade-plan>';
-      for (const dep of plan.dependencies) {
-        const current = dep.current == null ? '等级未记录' : '当前 Lv ' + dep.current;
-        html += dep.mod ? '<button type="button" class="requirement-link" data-act="open-unlock" data-kind="station" data-id="' +
-          escapeHtml(dep.mod.id) + '">需要' + escapeHtml(hideoutName(dep.mod)) + ' Lv ' + dep.level + ' · ' + current + ' ›</button>'
-          : '<span>前置设施未收录 · 需 Lv ' + dep.level + '</span>';
-      }
-      if (plan.missing) {
-        const budget = plan.priced ? '其中 ' + plan.priced + ' 项跳蚤补购约 ' + rub(plan.budget) : '暂无可估价的跳蚤补购项';
-        html += '<b>待补或待核 ' + plan.missing + ' 项 · ' + budget + '</b>';
-      } else if (plan.rows.length) html += '<b>材料数量已够</b>';
-      if (plan.checkContainer) html += '<strong>交容器前请先清空，数量够也可能无法上交。</strong>';
-      if (plan.unrecorded) html += '<span>未记录的材料暂按 0 件估算。</span>';
-      if (plan.priced) html += '<span>只算本级缺口，按最近一次扫描的最低挂价估算。带勾材料、货币和受限项另备。</span>';
-      if (plan.rows.some(r => r.stock.missing === 0 && !r.emptyCheck) && (plan.missing || plan.checkContainer)) {
-        html += '<label><input type="checkbox" data-act="hide-ready"> 只看缺口与待核项</label>';
-      }
-      html += '</div>';
+  const modules = new Map(list.map(m=>[m.id,m]));
+  const levels = unfinishedLevels(mod,collectionLevels()), target = goalTarget(norm,levels);
+  const selected = levels.filter(l=>l.level<=target);
+  const plan = planForLevels(selected,modules);
+  let html = '<div class="detail-title facility-title">'+hideoutIcon(mod,'big')+'<div><div class="detail-name">'+escapeHtml(hideoutName(mod))+
+    '</div>'+goalPicker(norm,levels)+'</div></div>';
+  if (!levels.length) return showDetail(html+'<div class="detail-note">已升满</div>');
+  const only = lsGet('library.hideout.gaps','0')==='1';
+  function section(part,limit,primary) {
+    const time = limit.reduce((sum,lv)=>sum+(lv.constructionTime||0),0);
+    let body = '<section class="level-block facility-stage"><div class="level-head"><b class="lv-title">'+
+      (limit.length>1 ? limit[0].level+' – ' : '')+limit.at(-1).level+' 级</b>'+
+      (time ? '<span>建造 '+escapeHtml(fmtDuration(time))+'</span>' : '')+
+      (primary ? '<label><input type="checkbox" data-act="hide-ready"'+(only?' checked':'')+'>只看缺口</label>' : '')+'</div>'+
+      '<div class="upgrade-plan" data-upgrade-plan>'+gapPreview(part,Infinity,true)+'</div>';
+    for (const r of part.rows) {
+      const money = r.req.item === RUB_ID;
+      const ready = !r.stock.missing;
+      const label = escapeHtml(r.item?.name || (money ? '卢布' : r.req.item));
+      const name = r.item && !r.stock.currency ? '<button type="button" class="upgrade-item" data-act="material-preview" data-id="'+escapeHtml(r.req.item)+'">'+
+        itemIconHtml(r.item)+'<span>'+label+'</span></button>'+copyNameButton(r.item.name,r.item.short) : (r.item?itemIconHtml(r.item):'')+label;
+      const hint = r.req.gold ? '需战局中找到'+(r.options.some(o=>o.kind==='craft')?'或自行制作':'') : r.emptyCheck ? '交付前清空容器' : '';
+      body += '<div class="goal-material'+(ready?' req-done':'')+'"><div>'+name+(hint?'<small>'+hint+'</small>':'')+'</div>'+
+        stockProgress(r.progress,{rub:money,uncapped:money})+'<div class="goal-options">'+r.options.map(acquisitionLine).join('')+
+        (!ready && !r.options.length && !r.stock.currency ? escapeHtml(r.reason||'战局搜集') : '')+'</div></div>';
     }
-    html += '<table class="req-table"><thead><tr><th>材料</th><th>已有 / 需求</th><th class="num">全量估值</th></tr></thead><tbody>';
-    if (!plan.rows.length) html += '<tr><td colspan="3" class="muted">无需材料</td></tr>';
-    for (const { req, item, stock, reason, estimate, emptyCheck } of plan.rows) {
-      const unit = priceById(req.item, state.collection.mode);
-      const balance = stock.held == null ? '—' : num(stock.held);
-      const gap = stock.missing == null ? '未记录余额' : stock.missing ? '还差 ' + num(stock.missing) : emptyCheck ? '需空箱' : '数量够';
-      const ready = stock.missing === 0 && !emptyCheck;
-      const name = item && !stock.currency
-        ? '<button type="button" class="upgrade-item" data-act="item-detail" data-id="' + escapeHtml(req.item) + '">' +
-          escapeHtml(item.name) + '</button>' + copyNameButton(item.name, item.short)
-        : escapeHtml(item?.name || req.item);
-      const hint = stock.fir ? '需战局中找到' : emptyCheck ? '请检查箱内物品' : reason;
-      html += '<tr' + (ready ? ' class="req-done"' : '') + '><td>' + name + fleaBadge(hint) +
-        '</td><td class="stock-gap' + (ready ? ' ready' : '') + '">' + balance + '/' + num(stock.need) + ' · ' + gap +
-        (estimate != null && next ? '<small>补购约 ' + rub(estimate) + '</small>' : '') +
-        '</td><td class="num" title="单价 ' + rub(unit) + '">' + rub(unit * stock.need) + '</td></tr>';
-    }
-    html += '</tbody></table></section>';
+    return body+'</section>';
+  }
+  html += section(plan,selected,true);
+  for (const lv of levels.filter(l=>l.level>target)) {
+    const cumulative = levels.filter(l=>l.level<=lv.level);
+    html += '<details class="goal-later"><summary>升至 '+lv.level+' 级</summary>'+section(planForLevels(cumulative,modules),cumulative,false)+'</details>';
   }
   showDetail(html);
 }
+document.addEventListener('change',e=>{
+  const el=e.target;
+  if (el.matches('[data-act="hide-ready"]')) {
+    lsSet('library.hideout.gaps',el.checked?'1':'0');
+    return;
+  }
+  if (el.id==='f-hideout-status') {
+    changeLibraryFilter('hideoutStatus',el.value);
+    return renderHideout();
+  }
+  if (el.id==='facility-all') {
+    state.hideoutTopThree = !el.checked;
+    void api.setConfig({hideoutTopThree:state.hideoutTopThree});
+  } else if (el.matches('[data-goal]')) {
+    facilityGoals.set(facilityGoalKey(el.dataset.goal),Number(el.value));
+  } else return;
+  void render(true);
+});
 
 /* ---------- 技能与角色进度 ---------- */
 
@@ -2284,7 +2502,7 @@ const UNLOCK_COLUMN = {
       } else if (type === 'task' && /^[a-f0-9]{24}$/i.test(id)) {
         content = '<button type="button" class="requirement-link" data-act="map-detail" data-kind="task" data-id="' +
           escapeHtml(id) + '">' + content + ' ↗</button>';
-        content += wikiButtonsHtml({ type: 'task', id: task?.wikiBrief?.provisional ? null : id, en: task?.wiki }, 'requirement-link');
+        content += wikiButtonsHtml(taskWikiOptions(task || { id }), 'requirement-link');
       }
       return '<li>' + content + '</li>';
     }).join('') + '</ul>';
@@ -2392,6 +2610,10 @@ function recipeCondition(row) {
   const where = row.station ? row.station+' '+row.stationLevel+' 级' : row.trader+' '+row.level+' 级';
   const done = row.taskIds.filter(id => !row.missing.some(m=>m.type==='task' && m.id===id));
   return '<div class="recipe-gate"><b>'+escapeHtml(where)+'</b>'+
+    (row.craftIndex == null ? '' : '<div class="recipe-switch"><button type="button" data-act="favorite-craft" data-mode="'+
+      escapeHtml(state.mode)+'" data-index="'+row.craftIndex+'" data-id="'+escapeHtml(row.recipeId || '')+
+      '" aria-pressed="'+row.favorite+'" title="收藏后，仓库优先满足任务和藏身处需求，其余消耗材料默认保留">'+
+      (row.favorite ? '★ 已收藏' : '☆ 收藏配方')+'</button></div>')+
     (row.station ? '<span>'+escapeHtml(recipeTime(row.duration))+'</span>' : '')+
     (row.missing.length ? UNLOCK_COLUMN.cell(row) : '<span class="unlocked-label">已解锁</span>')+
     done.map(id=>taskShortcut(id,'✓ ')).join('')+'</div>';
@@ -2452,6 +2674,19 @@ function sortPicker(columns, sort, column) {
     ' aria-label="'+hint+'" title="'+hint+'">'+(active ? (sort.dir==='asc'?'▲':'▼') : '↕')+'</button></span>';
 }
 
+function toggleFavoriteCraft({ mode, index, id }) {
+  const crafts = state.data.market?.crafts;
+  const recipe = crafts?.[index];
+  // 切换模式或价格刷新时，旧列表可能还在等新数据，不能把旧行写进新档。
+  if (state.tab !== 'craft' || mode !== state.mode || !recipe || (recipe.id || '') !== id) return;
+  const scope = recipeMode(mode, crafts);
+  if (recipe.mode && recipe.mode !== scope) return;
+  const store = currentFilters();
+  const favoriteCrafts = globalThis.SunMapCraftFavorites.toggleFavorite(crafts, scope, store.filters.favoriteCrafts || [], recipe);
+  store.saveFilters({ favoriteCrafts });
+  renderKeepCollectionScroll();
+}
+
 function renderCraft() { renderRecipes(true); }
 function renderBarter() { renderRecipes(false); }
 function renderRecipes(craft) {
@@ -2465,11 +2700,14 @@ function renderRecipes(craft) {
   const vendors = new Set(), rows = [];
   const treeId = craft && mk.hideout && christmasTreeStationId(mk, state.mode);
   const tableMode = recipeMode(state.mode, entries);
-  for (const recipe of entries) {
+  const favorites = craft && state.favoriteCrafts?.length
+    ? globalThis.SunMapCraftFavorites.favoriteMatches(entries, tableMode, state.favoriteCrafts) : new Map();
+  for (const [index, recipe] of entries.entries()) {
     if (recipe.mode && recipe.mode !== tableMode) continue;
     const vendor = craft ? recipe.stationId : recipe.traderId;
     vendors.add(vendor);
     if (filter && vendor !== filter) continue;
+    if (craft && state.favoriteCraftsOnly && !favorites.has(recipe)) continue;
     const gate = treeId && vendor === treeId ? christmasGate(recipe,state.mode) : null;
     const taskUnlock = gate ? gate.taskUnlock : recipe.taskUnlock;
     const missing = offerMissingUnlocks(tab, gate ? {...recipe, taskUnlock:taskUnlock ?? null} : recipe, context);
@@ -2483,8 +2721,10 @@ function renderRecipes(craft) {
         !materials.rewards.some(r=>matchText(r.name,q)) && !taskIds.some(id=>matchText(state.data.quests?.get(id)?.name || gate?.name || '',q))) continue;
     const duration = recipe.duration || 0;
     const hours = duration / 3600;
-    rows.push({ ...materials, key: recipe.id+'|'+(recipe.mode || 'regular'), taskIds, missing,
-      ...(craft ? {station:name,stationId:vendor,stationLevel:recipe.level,duration,hours,
+    const key = craft ? (recipe.id || 'craft-'+index)+'|'+state.mode : recipe.id+'|'+(recipe.mode || 'regular');
+    rows.push({ ...materials, key, taskIds, missing,
+      ...(craft ? {craftIndex:index,recipeId:recipe.id,favorite:favorites.has(recipe),
+        station:name,stationId:vendor,stationLevel:recipe.level,duration,hours,
         perHour:materials.complete ? materials.profit/(hours || 1) : null}
         : {trader:name,traderId:vendor,level:recipe.level}) });
   }
@@ -2493,6 +2733,8 @@ function renderRecipes(craft) {
   const columns = recipeColumns(craft);
   const defaultSort = {key:craft?'perHour':'profit',dir:'desc'};
   const tools = '<label>'+(craft ? '设施 ' : '商人 ')+selectHtml('f-'+field, options,filter,craft ? '全部设施':'全部商人')+'</label>'+
+    (craft ? '<div class="recipe-switch"><button type="button" data-act="favorite-crafts-only" aria-pressed="'+
+      !!state.favoriteCraftsOnly+'">★ 只看收藏（'+favorites.size+'）</button></div>' : '')+
     materialTools()+'<label for="recipe-sort">排序</label>'+sortPicker(columns,state.sorts?.[tab] || defaultSort);
   const tree = treeId && (filter===treeId || (q && rows.length && rows.every(r=>r.stationId===treeId)));
   const tip = tree ? ' · '+['圣诞晚餐','振奋精神','奢靡假期','非法伐木'].map(name=>
@@ -2502,7 +2744,8 @@ function renderRecipes(craft) {
   hideDetail();
   renderList({tabId:tab, columns, rows, defaultSort,
     selectedKey:state.pendingRowId, summary:'共 '+num(rows.length)+' 条'+tip, tools, keyOf:r=>r.key,
-    emptyText: '暂无匹配配方，试试选择「全部」并取消「仅已解锁」。',
+    emptyText: craft && state.favoriteCraftsOnly ? '没有符合条件的收藏配方，取消「只看收藏」可查看其他配方。' :
+      '暂无匹配配方，试试选择「全部」并取消「仅已解锁」。',
     wire(host) {
       const s = host.querySelector('#f-'+field);
       if (s) s.addEventListener('change',()=>{changeLibraryFilter(field,s.value); render();});
@@ -2642,7 +2885,8 @@ function renderSource() {
   }
   html += '</div>';
   html += '</div>';
-  host.innerHTML = html;
+  if (refreshingPrices) refreshDetailBody(host,html);
+  else host.innerHTML = html;
   hideDetail();
 }
 
@@ -2650,91 +2894,106 @@ function renderSource() {
 
 // 合并两类需求：
 // 由主进程快照及本地需求表只读聚合，每次渲染共用同一投影。
-function priorityText(t) {
-  const tier = ['收藏家 / 长期囤', '当前与临近', '远期任务'][t.priority] || '';
-  return tier + (t.minRemainingPrereqs > 0 ? ' · 差' + t.minRemainingPrereqs + '前置' : '');
+function collectionPriority(task) {
+  if (!task) return '藏身处';
+  return ['Kappa','当前与临近','远期'][task.priority] || '任务';
 }
 
 function collectEntries() {
   const needs = state.collection.taskNeeds;
   const taskNeeds = hideDistant ? Object.fromEntries(Object.entries(needs).map(([id, rows]) =>
     [id, rows.filter(row => row.priority !== 2)])) : needs;
-  return aggregateCollection({ ...state.collection, taskNeeds, modules: hideoutModules(), overrides: collectionOverrides(),
-    priceById: id => priceById(id, state.collection.mode) });
+  return aggregateCollection({ ...state.collection, taskNeeds, modules: hideoutModules(), overrides: collectionOverrides() });
 }
 
-function taskNamesText(tasks) {
-  const names = [];
-  for (const t of tasks) {
-    if (!t) continue;
-    const task = state.data.quests?.get(t.questId) || { id: t.questId, name: t.name };
-    const n = globalThis.AquaDisplayNames.taskName(task);
-    if (n && names.indexOf(n) < 0) names.push(n);
-  }
-  if (!names.length) return '';
-  if (names.length <= 3) return names.join('、');
-  return names.slice(0, 3).join('、') + ' 等 ' + names.length + ' 个';
+function collectProgress(entry, compact = false) {
+  return stockProgress({totalRequired:entry.total,firRequired:entry.firRequired,total:entry.held,fir:entry.firHeld},{compact});
+}
+
+function collectionSummary() {
+  const {mode,pmcLevel,stashBalances} = state.collection;
+  // 搜索和“仅未完成”只缩小下方列表，顶部仍能看见当前需求范围的完整进度。
+  const coverage = collectionCoverage(state.collectionEntries.values(), id => {
+    const item = itemById(id);
+    return materialFleaReason(item,mode,pmcLevel) ? null : currentFleaPrice(item,mode);
+  });
+  const { total,totalRequired,fir,firRequired,purchase,unpriced } = coverage;
+  const bar = (value,need) => stockProgress({total:value,totalRequired:need},{compact:true});
+  const funds = !purchase ? '暂无可补购缺口' : stashBalances?.rub == null ? '未记录余额 / ' + rub(purchase)
+    : stockProgress({total:stashBalances.rub,totalRequired:purchase},{rub:true,uncapped:true});
+  return '<div class="collect-summary"><div><strong>总收集进度</strong>'+bar(total,totalRequired)+'</div>'+
+    '<div class="collect-gold"><strong>带√收集进度</strong>'+bar(fir,firRequired)+'</div>'+
+    '<div><strong>持有卢布 / 可补购缺口</strong>'+funds+
+    (unpriced ? '<small title="未达到购买等级、禁止交易或暂无可靠卢布报价的缺口不计入补购金额">另有 '+num(unpriced)+' 件暂不可估价</small>' : '')+
+    '</div></div>';
+}
+
+function collectTaskLink(row) {
+  const task = state.data.quests?.get(row.questId);
+  const name = escapeHtml(globalThis.AquaDisplayNames.taskName(task || {id:row.questId,name:row.name})) +
+    (row.anyItem?.label ? ' · 任意' + escapeHtml(row.anyItem.label) : '');
+  return row.questId ? '<button type="button" class="requirement-link" data-act="map-detail" data-kind="task" data-id="'+
+    escapeHtml(row.questId)+'">'+name+' ↗</button>' : name;
+}
+
+function collectStationLink(key, fallback) {
+  const mod = hideoutModules().find(m=>m.normalizedName===key);
+  const label = escapeHtml(HIDEOUT_NAMES[key] || fallback || key);
+  // 钥匙详情可先于 market 加载，主进程给的设施代号可以直接定位。
+  if (!mod && !fallback) return label;
+  const target = mod ? 'data-id="' + escapeHtml(mod.id) : 'data-module="' + escapeHtml(key);
+  return '<button type="button" class="requirement-link" data-act="open-unlock" data-kind="station" '+
+    target+'">'+label+' ↗</button>';
+}
+
+function collectLinks(links) {
+  const list = [...new Set(links)];
+  if (!list.length) return '<span class="muted">—</span>';
+  return '<div class="collect-links">'+list.slice(0,3).join('')+
+    (list.length > 3 ? '<details><summary>另 '+(list.length-3)+' 项</summary>'+list.slice(3).join('')+'</details>' : '')+'</div>';
+}
+
+function collectTrader(row) {
+  const trader = row.traderId || state.data.quests?.get(row.questId)?.trader || traderIdFor(row.trader);
+  const slug = state.data.economy?.traders?.[trader]?.slug || traderSlugsById.get(trader);
+  const portrait = traderPortraitUrl(slug);
+  return '<span class="collect-trader">'+(portrait?'<img src="'+escapeHtml(portrait)+'" alt="">':'')+
+    escapeHtml(slug ? traderName(trader) : row.trader || '—')+'</span>';
 }
 
 function inventoryControls(e, basis) {
   const n = basis === 'fir' ? e.firHeld : e.held;
   const disabledMinus = n === 0 || state.collectionBusy ? ' disabled' : '';
   const disabledPlus = state.collectionBusy ? ' disabled' : '';
-  const basisLabel = basis === 'fir' ? 'FIR 库存（同时调整总库存）' : '总库存';
+  const basisLabel = basis === 'fir' ? '带√库存（同时调整总库存）' : '总库存';
   const attrs = ' data-act="collection-adjust" data-item="' + escapeHtml(e.id) + '" data-basis="' + basis + '"';
   return '<span class="inventory-controls"><button type="button"' + attrs + ' data-delta="-1"' + disabledMinus + ' title="' + basisLabel + ' 减少 1">−</button>' +
     '<span>' + countText(n) + '</span><button type="button"' + attrs + ' data-delta="1"' + disabledPlus + ' title="' + basisLabel + ' 增加 1">+</button></span>';
 }
 
-let stashAssetsOpen = false;
-function stashAssetsHtml() {
-  const rows = state.collection.stashRows || [];
-  const balance = state.collection.stashBalances;
-  const fields = [['rub', '卢布 ₽'], ['eur', '欧元 €'], ['usd', '美元 $']];
-  return '<details class="library-stash-assets"' + (stashAssetsOpen ? ' open' : '') + '><summary>仓库总资产 · 物资估值 ' +
-    rub(rows.reduce((total, row) => total + row.subtotal, 0)) + ' · ' +
-    (balance ? fields.map(([key, label]) => label + ' ' + num(balance[key])).join(' / ') : '暂无货币余额快照') +
-    '</summary><div class="library-cash-fields">' + fields.map(([key, label]) =>
-      '<label>' + label + ' <input name="' + key + '" type="number" min="0" step="1" value="' +
-      (balance?.[key] ?? '') + '"></label>').join(' ') +
-    ' <button type="button" data-cash="save">保存余额</button> <button type="button" data-cash="clear">清空余额</button>' +
-    '<span role="status"></span></div><table><thead><tr><th>库存物资</th><th>数量</th><th>单价</th><th>小计</th></tr></thead><tbody>' +
-    rows.map(row => '<tr><td>' + escapeHtml(row.name) + '</td><td>' +
-      (row.stackCount == null ? num(row.total) : '<label>堆叠 <input type="number" min="0" step="1" aria-label="' +
-        escapeHtml(row.name) + '堆叠数量" data-stack="' + escapeHtml(row.id) + '" value="' + row.stackCount + '"></label>') + '</td><td>' +
-      rub(row.unitPrice) + '</td><td>' + rub(row.subtotal) + '</td></tr>').join('') + '</tbody></table></details>';
+function collectCashHtml() {
+  const cash = state.collection.stashBalances;
+  const fields = [['rub','卢布 ₽'],['eur','欧元 €'],['usd','美元 $']];
+  return '<details class="collect-cash"><summary title="编辑仓库余额">'+(stashMoney(cash) || '录入货币余额')+'</summary>'+
+    '<div class="library-cash-fields">'+fields.map(([key,label])=>
+      '<label>'+label+' <input name="'+key+'" type="number" min="0" step="1" value="'+(cash?.[key] ?? '')+'"></label>').join('')+
+    '<button type="button" data-cash="save">保存余额</button><button type="button" data-cash="clear">清空余额</button>'+
+    '<span role="status"></span></div></details>';
 }
 
-function wireStashAssets() {
-  const box = $('#list-host .library-stash-assets');
-  if (!box) return;
-  const mode = state.collection.mode;
-  box.ontoggle = () => { if (box.isConnected) stashAssetsOpen = box.open; };
+async function saveCollectCash(button) {
+  const box = button.closest('.collect-cash');
+  const inputs = [...box.querySelectorAll('input')];
   const status = box.querySelector('[role=status]');
-  const stashRows = new Map((state.collection.stashRows || []).map(row => [row.id, row]));
-  for (const input of box.querySelectorAll('[data-stack]')) input.onchange = async () => {
-    const row = stashRows.get(input.dataset.stack);
-    if (input.value === '' || !input.reportValidity()) { input.value = row.total; return; }
-    input.disabled = true;
-    try {
-      await api.librarySetStashStack({ mode, itemId: row.id, total: input.valueAsNumber,
-        expected: { total: row.total, fir: row.fir } });
-    } catch (error) {
-      input.value = row.total;
-      status.textContent = error.message;
-    } finally { input.disabled = false; }
-  };
-  for (const button of box.querySelectorAll('[data-cash]')) button.onclick = async () => {
-    const inputs = [...box.querySelectorAll('.library-cash-fields input')];
-    const clear = button.dataset.cash === 'clear';
-    if (!clear && inputs.some(input => input.value === '' || !input.reportValidity())) {
-      status.textContent = '请填写三种货币的非负整数余额。';
-      return;
-    }
-    try {
-      await api.setStashBalances(mode, clear ? null : Object.fromEntries(inputs.map(input => [input.name, input.valueAsNumber])));
-    } catch (error) { status.textContent = error.message; }
-  };
+  const clear = button.dataset.cash === 'clear';
+  if (!clear && inputs.some(input => input.value === '' || !input.reportValidity())) {
+    status.textContent = '请填写三种货币的非负整数余额。';
+    return;
+  }
+  try {
+    await api.setStashBalances(state.collection.mode, clear ? null : Object.fromEntries(inputs.map(input=>[input.name,input.valueAsNumber])));
+    box.open = false;
+  } catch (error) { status.textContent = error.message; }
 }
 
 function renderCollect() {
@@ -2742,50 +3001,33 @@ function renderCollect() {
   const rows = [];
   state.collectionEntries = collectEntries();
   for (const e of state.collectionEntries.values()) {
+    if (state.collectUnfinished && e.collected) continue;
     const it = itemById(e.id);
     const name = it ? it.name : e.id;
     if (q && !(matchText(name, q) || (it && matchText(it.short, q)) || matchText(e.id, q))) continue;
     const first = e.tasks[0];
-    const priority = first ? priorityText(first) : '藏身处';
     const rank = (first?.priority ?? 3) * 2 + (first?.fir ? 0 : 1);
-    rows.push({ ...e, priority, rank, key: e.id, it, name, taskText: taskNamesText(e.tasks) });
+    rows.push({ ...e, rank, key:e.id, it, name });
   }
-  const allValue = rows.reduce((sum, r) => sum + r.subtotal, 0);
-  const leftValue = rows.reduce((sum, r) => sum + r.remainingValue, 0);
-  const done = rows.filter(r => r.collected).length;
   const columns = [
-    { key: 'check', label: '收集', sortable: false, cell: r =>
-      '<input type="checkbox" data-act="check-collect" data-item="' + escapeHtml(r.key) + '"' + (r.collected ? ' checked' : '') +
-      ' title="手动覆盖勾选；在详情中恢复自动判断" />' + (r.override !== null ? '<span class="cell-sub">手动</span>' : '') },
-    { key: 'name', label: '物品', sortDir: 'asc', value: r => r.name, cell: r =>
-      itemNameHtml(r.it, r.name, r.it?.short) },
-    { key: 'priority', label: '囤货优先级', sortDir: 'asc', value: r => r.rank,
-      cell: r => escapeHtml(r.priority + (r.tasks[0]?.fir ? ' · 带√' : '')) },
-    { key: 'taskCount', label: '任务需要', sortDir: 'desc', align: 'num', value: r => r.taskCount, cell: r => countText(r.taskCount) },
-    { key: 'taskText', label: '需要任务', sortable: false, cell: r => r.taskText ? escapeHtml(r.taskText) : '<span class="muted">—</span>' },
-    { key: 'hideoutCount', label: '藏身处需要', sortDir: 'desc', align: 'num', value: r => r.hideoutCount, cell: r => countText(r.hideoutCount) },
-    { key: 'total', label: '合计需求', sortDir: 'desc', align: 'num', value: r => r.total, cell: r => countText(r.total) },
-    { key: 'firRequired', label: '其中 FIR', sortDir: 'desc', align: 'num', value: r => r.firRequired, cell: r => countText(r.firRequired) },
-    { key: 'held', label: '库存总数', sortDir: 'desc', align: 'num', value: r => r.held, cell: r => inventoryControls(r, 'total') },
-    { key: 'firHeld', label: 'FIR 库存', sortDir: 'desc', align: 'num', value: r => r.firHeld, cell: r => inventoryControls(r, 'fir') },
-    { key: 'remaining', label: '缺口', sortDir: 'desc', align: 'num', value: r => r.remaining, cell: r => countText(r.remaining) },
-    { key: 'firRemaining', label: 'FIR 缺口', sortDir: 'desc', align: 'num', value: r => r.firRemaining, cell: r => countText(r.firRemaining) },
-    { key: 'unit', label: '单价', sortDir: 'desc', align: 'num', value: r => r.unit, cell: r => rub(r.unit) },
-    { key: 'remainingValue', label: '缺口价值', sortDir: 'desc', align: 'num', value: r => r.remainingValue, cell: r => rub(r.remainingValue) },
+    { key:'check',label:'收集',sortable:false,cell:r=>
+      '<label class="collect-check"><input type="checkbox" data-act="check-collect" data-item="'+escapeHtml(r.key)+'"'+(r.collected?' checked':'')+
+      ' aria-label="标记已收集 '+escapeHtml(r.name)+'" title="手动勾选不改变库存，可在详情恢复自动判断">'+(r.override!==null?'手动':'')+'</label>' },
+    { key:'name',label:'物品',sortDir:'asc',value:r=>r.name,cell:r=>itemNameHtml(r.it,r.name,r.it?.short) },
+    { key:'priority',label:'优先级',sortDir:'asc',value:r=>r.rank,cell:r=>r.tasks[0]?.priority===0 ?
+      '<span class="qbadge kappa" title="优先保留给收藏家任务">Kappa</span>' : collectionPriority(r.tasks[0]) },
+    { key:'remaining',label:'收集数量',sortDir:'desc',value:r=>r.remaining,cell:r=>collectProgress(r,true) },
+    { key:'hideoutCount',label:'藏身处',sortDir:'desc',align:'num',value:r=>r.hideoutCount,cell:r=>countText(r.hideoutCount) },
+    { key:'stations',label:'具体设施',sortable:false,cell:r=>collectLinks(r.hideout.map(h=>collectStationLink(h.module))) },
+    { key:'taskCount',label:'任务',sortDir:'desc',align:'num',value:r=>r.taskCount,cell:r=>countText(r.taskCount) },
+    { key:'tasks',label:'具体任务',sortable:false,cell:r=>collectLinks(r.tasks.map(collectTaskLink)) },
   ];
-  const summary = '涉及物品 ' + num(rows.length) + ' 种 · 总价值 ' + rub(allValue) + ' · 已勾选 ' + done + '/' + rows.length +
-    ' · 缺口价值 ' + rub(leftValue) + ' · ' + escapeHtml(modeLabel(state.collection.mode));
-  renderList({ tabId: 'collect', columns, rows, defaultSort: { key: 'priority', dir: 'asc' },
-    tools: collectionTools('stash', 'FIR 库存优先满足 FIR 需求 · 手动勾选不改变实际缺口') +
-      '<label><input type="checkbox" id="hide-distant"' + (hideDistant ? ' checked' : '') + '> 隐藏远期任务</label>' + stashAssetsHtml(),
-    keyOf: r => r.key, selectedKey: state.sel.collect, summary, emptyText: '没有匹配的收集物品。',
-    onSelect: r => { state.sel.collect = r.key; showCollectDetail(r.key); } });
-  $('#hide-distant').onchange = event => {
-    changeLibraryFilter('hideDistant', event.target.checked);
-    state.pages.collect = 1;
-    renderCollect();
-  };
-  wireStashAssets();
+  renderList({ tabId:'collect', columns, rows, defaultSort:{key:'priority',dir:'asc'},
+    tools:collectionTools('stash','')+
+      '<label><input type="checkbox" id="collect-unfinished"'+(state.collectUnfinished?' checked':'')+'> 仅未完成</label>'+
+      '<label><input type="checkbox" id="hide-distant"'+(hideDistant?' checked':'')+'> 隐藏远期任务</label>'+collectCashHtml(),
+    keyOf:r=>r.key, selectedKey:state.sel.collect, summary:collectionSummary(),emptyText:'没有匹配的收集物品。',
+    onSelect:r=>{ state.sel.collect = r.key; showCollectDetail(r.key); } });
   if (state.sel.collect) showCollectDetail(state.sel.collect);
 }
 
@@ -2801,43 +3043,37 @@ function setCollected(id, on) {
 function showCollectDetail(id) {
   const e = state.collectionEntries.get(id);
   if (!e) { hideDetail(); return; }
-  const it = itemById(id);
-  const name = it ? it.name : id;
+  const it = itemById(id), name = it?.name || id;
+  const allocation = collectionAllocation(e);
+  const progress = row=>stockProgress(allocation.get(row),{compact:true});
   let html = '<div class="detail-title">' + itemIconHtml(it, 'big') +
-    '<div><div class="detail-name">' + escapeHtml(name) + '</div>' +
-    '<div class="detail-sub">' + escapeHtml(it?.short || '') + '</div>' +
-    '</div>' + copyNameButton(name, it?.short) + '</div>';
-  html += statGrid([
-    ['任务需要', countText(e.taskCount)], ['藏身处需要', countText(e.hideoutCount)],
-    ['合计 / FIR', countText(e.total) + ' / ' + countText(e.firRequired)],
-    ['库存总数 / FIR', countText(e.held) + ' / ' + countText(e.firHeld)],
-    ['缺口 / FIR', countText(e.remaining) + ' / ' + countText(e.firRemaining)],
-    ['合计价值', rub(e.subtotal)], ['缺口价值', rub(e.remainingValue)],
-    ['状态', (e.collected ? '已收集' : '未收集') + (e.override === null ? '（自动）' : '（手动）')],
-  ]);
-  html += '<div class="collection-tools detail-actions"><span>总库存 ' + inventoryControls(e, 'total') + '</span><span>FIR 库存 ' +
-    inventoryControls(e, 'fir') + '</span><button type="button" data-act="collection-auto" data-item="' + escapeHtml(id) + '"' +
-    (e.override === null ? ' disabled' : '') + '>恢复自动勾选</button></div>';
-  html += '<h4>任务需求 · ' + escapeHtml(taskNamesText(e.tasks)) + '</h4>';
+    '<div><button type="button" class="detail-name collect-name" data-act="collect-name" data-id="'+escapeHtml(id)+
+    '" title="单击复制物品全名，右键查看物品资料">'+escapeHtml(name)+'</button><span class="collect-copy-feedback" role="status"></span>'+
+    '<div class="detail-sub">'+escapeHtml(it?.short || '')+'</div></div></div>'+
+    '<section class="collect-progress"><h4>收集数量</h4>'+collectProgress(e)+'</section>'+
+    '<div class="collection-tools detail-actions"><span>总库存 '+inventoryControls(e,'total')+'</span><span>带√库存 '+
+    inventoryControls(e,'fir')+'</span><button type="button" data-act="collection-auto" data-item="'+escapeHtml(id)+'"'+
+    (e.override===null?' disabled':'')+'>恢复自动勾选</button></div>';
+  if (e.tasks.length+e.hideout.length>1) {
+    html += '<p class="detail-note">带√需求优先，同类需求按下方顺序分配库存。</p>';
+  }
+  html += '<h4>任务需求</h4>';
   if (!e.tasks.length) html += '<div class="detail-note">没有未完成任务需要这件物品。</div>';
   else {
-    html += '<table class="mini-table"><thead><tr><th>任务</th><th>商人</th><th class="num">数量</th><th>要求</th></tr></thead><tbody>';
-    for (const t of e.tasks) {
-      const task = state.data.quests?.get(t.questId);
-      const taskName = escapeHtml(globalThis.AquaDisplayNames.taskName(task || { id: t.questId, name: t.name || '' }));
-      const label = taskName + ' · ' + escapeHtml(priorityText(t)) + wikiButtonsHtml({ type: 'task', id: t.questId,
-        en: task?.wiki }, 'requirement-link');
-      html += '<tr><td>' + label + '</td><td>' + escapeHtml(t.trader || '—') + '</td>' +
-        '<td class="num">' + countText(t.count) + '</td><td>' + (t.fir ? 'FIR' : '任意') + '</td></tr>';
+    html += '<table class="mini-table collect-needs"><thead><tr><th>任务</th><th>商人</th><th>数量</th></tr></thead><tbody>';
+    for (const row of e.tasks) {
+      const task = state.data.quests?.get(row.questId);
+      const wiki = wikiButtonsHtml(taskWikiOptions(task || {id:row.questId}),'requirement-link');
+      html += '<tr><td>'+collectTaskLink(row)+wiki+'</td><td>'+collectTrader(row)+'</td><td>'+progress(row)+'</td></tr>';
     }
     html += '</tbody></table>';
   }
   html += '<h4>藏身处需求</h4>';
-  if (!e.hideout.length) html += '<div class="detail-note">未建等级不需要这件物品。</div>';
+  if (!e.hideout.length) html += '<div class="detail-note">当前设施升级无需这件物品。</div>';
   else {
-    html += '<table class="mini-table"><thead><tr><th>模块</th><th>等级</th><th class="num">数量</th><th>要求</th></tr></thead><tbody>';
-    for (const h of e.hideout) {
-      html += '<tr><td>' + escapeHtml(HIDEOUT_NAMES[h.module] || h.module) + '</td><td>Lv ' + h.level + '</td><td class="num">' + countText(h.count) + '</td><td>' + (h.fir ? 'FIR' : '任意') + '</td></tr>';
+    html += '<table class="mini-table collect-needs"><thead><tr><th>设施</th><th>等级</th><th>数量</th></tr></thead><tbody>';
+    for (const row of e.hideout) {
+      html += '<tr><td>'+collectStationLink(row.module)+'</td><td>Lv '+countText(row.level)+'</td><td>'+progress(row)+'</td></tr>';
     }
     html += '</tbody></table>';
   }
@@ -2851,6 +3087,7 @@ function renderRitual() {
   const query = queryTokens(state.q);
   ritualUI.draw({
     ...currentFilters(),
+    tree:categoryTree(state.data.economy),
     items: state.data.economy?.items || [], mode: state.mode, modeLabel: modeLabel(),
     matches: name => !query || matchText(name, query),
     openItem: id => onGoto({ tab: 'items', id }),
@@ -3181,7 +3418,8 @@ function paintDataTime() {
     return;
   }
   const t = upstreamDataTime();
-  $('#data-time').textContent = '数据时间: ' + (t ? fmtTime(t) : '未知');
+  const value = '数据时间 ' + (t ? fmtTime(t) : '未知');
+  if ($('#data-time').textContent !== value) $('#data-time').textContent = value;
 }
 
 function leaveLibraryJump() {
@@ -3198,6 +3436,8 @@ function clearLibraryDetail() {
   d.innerHTML = '';
 }
 function switchTab(id) {
+  if (materialReturn && id === materialReturn.tab) return returnToMaterials();
+  if (materialReturn) { materialReturn = null; $('#material-back').hidden = true; }
   if (!TABS.some(function (t) { return t.id === id; })) return;
   if (state.tab !== id || state.temporaryFilter || pendingGoto) {
     leaveLibraryJump();
@@ -3328,6 +3568,7 @@ function selectById(id) {
 }
 function onGoto(o) {
   if (!o) return;
+  if (typeof materialPreview !== 'undefined' && materialPreview) closeMaterialPreview();
   leaveLibraryJump();
   clearLibraryDetail();
   // 窗口刚打开时 economy 还没到，先记下来，等它加载完再跳（见 ensureDump）。
@@ -3446,7 +3687,8 @@ function wireChrome() {
     if (['keys','ammo','gear'].includes(tab)) patch[tab + 'Category'] = '';
     if (OFFER_TABS.includes(tab)) patch.onlyUnlocked = false;
     if (tab === 'craft' || tab === 'barter') patch.recipeAccess = 'all';
-    if (tab === 'collect') patch.hideDistant = false;
+    if (tab === 'craft') patch.favoriteCraftsOnly = false;
+    if (tab === 'collect') { patch.hideDistant = false; patch.collectUnfinished = false; }
     if (tab === 'ledger') Object.assign(patch,{ledgerCurrency:'',ledgerSlot:null,ledgerSoonOnly:false});
     if (tab === 'ritual') ritualUI.clearExcluded();
     if (Object.keys(patch).length) currentFilters().saveFilters(patch);
@@ -3460,9 +3702,17 @@ function wireChrome() {
   q.addEventListener('input', debounce(search, 200));
   q.addEventListener('search', search);
   document.addEventListener('error', fallbackPathImage, true);
+  document.addEventListener('contextmenu', event => {
+    const name = event.target.closest('.collect-name');
+    if (!name) return;
+    event.preventDefault();
+    openMaterialDetail(name.dataset.id);
+  });
 
   // 详情/藏身处/外链等都用 data-act 委托，innerHTML 换来换去也不用重新绑定
   document.addEventListener('click', function (e) {
+    const cash = e.target.closest('.collect-cash [data-cash]');
+    if (cash) { saveCollectCash(cash); return; }
     const el = e.target.closest('[data-act]');
     const choice = e.target.closest('#f-category [data-category]');
     if (choice) {
@@ -3474,6 +3724,14 @@ function wireChrome() {
     }
     if (!el) return;
     const act = el.getAttribute('data-act');
+    if (act === 'collect-name') {
+      const status = el.nextElementSibling;
+      const feedback = text => { status.textContent = text; setTimeout(()=>{ status.textContent = ''; },1400); };
+      navigator.clipboard.writeText(el.textContent).then(()=>feedback('已复制'),()=>feedback('复制失败'));
+      return;
+    }
+    if (act === 'material-back') return returnToMaterials();
+    if (act === 'material-preview') return openMaterialDetail(el.dataset.id);
     if (act === 'toggle-list') {
       state.wideDetail = !$('#detail').classList.contains('wide-item');
       paintListChoice();
@@ -3499,6 +3757,15 @@ function wireChrome() {
     }
     if (act === 'recipe-dir') {
       onSortClick(state.tab,state.sorts[state.tab].key);
+      return;
+    }
+    if (act === 'favorite-craft') {
+      toggleFavoriteCraft(el.dataset);
+      return;
+    }
+    if (act === 'favorite-crafts-only' && state.tab === 'craft') {
+      changeLibraryFilter('favoriteCraftsOnly', !state.favoriteCraftsOnly);
+      render().then(()=>$('#list-host [data-act="favorite-crafts-only"]')?.focus());
       return;
     }
     if (act === 'recipe-access') {
@@ -3527,6 +3794,7 @@ function wireChrome() {
       return;
     }
     if (act === 'item-detail') {
+      if (collectionTab() && !materialPreview) return openMaterialDetail(el.dataset.id);
       onGoto({ tab: 'items', id: el.dataset.id, mode: state.tab === 'hideout' ? state.collection.mode : state.mode });
       return;
     }
@@ -3551,6 +3819,8 @@ function wireChrome() {
       const id = el.getAttribute('data-id');
       if (el.getAttribute('data-kind') !== 'station') {
         switchTab('player-status');
+      } else if (el.dataset.module) {
+        onGoto({ tab: 'hideout', hideoutModule: el.dataset.module });
       } else {
         const mod = hideoutModules().find(module => module.id === id);
         if (mod) onGoto({ tab: 'hideout', hideoutModule: mod.normalizedName });
@@ -3579,6 +3849,17 @@ function wireChrome() {
     }
   });
   document.addEventListener('change', function (e) {
+    if (state.tab==='collect' && e.target.matches('#hide-distant,#collect-unfinished')) {
+      changeLibraryFilter(e.target.id==='hide-distant'?'hideDistant':'collectUnfinished',e.target.checked);
+      renderCollect();
+      return;
+    }
+    if (e.target.matches('.list-tools > .category-depth') && PRICE_TABS.includes(state.tab)) {
+      localStorage.setItem('library.' + state.tab + '.depth', e.target.value);
+      state.pages[state.tab] = 1;
+      render();
+      return;
+    }
     if (e.target.matches('[data-act="recipe-sort"],[data-act="column-sort"]')) {
       const option = e.target.selectedOptions[0];
       if (option?.value) setListSort(state.tab,option.value,option.dataset.dir);
@@ -3620,6 +3901,7 @@ function showMissing(key, tab) {
 
 const categoryViews = new Map();
 async function render(priceUpdate = false) {
+  if (materialPreview) { materialPreview.dirty = true; return; }
   const seq = ++renderSeq;
   // 跳转可能发生在不读经济快照的页签，也可能发生在前一次请求尚未返回时。
   if (pendingGoto) {
@@ -3679,7 +3961,7 @@ async function render(priceUpdate = false) {
       hideDetail();
       const mode = state.mode;
       // 切换模式和关闭账本时立即撤下旧记录。配方或任务快照缺失也能核对本地货款。
-      if (host.firstElementChild?.dataset.mode !== mode || !state.fleaLedger) {
+      if (host.firstElementChild?.dataset.mode !== mode || (!state.fleaLedger && !priceUpdate)) {
         host.innerHTML = '<div class="placeholder">正在读取行情…</div>';
       }
       const [notes, market, requirements, baseline] = await Promise.all([
@@ -3688,8 +3970,13 @@ async function render(priceUpdate = false) {
       if (seq !== renderSeq) return;
       ledger.draw(host, { ...currentFilters(), searchAll:!!bypassLibraryFilters(), mode, modeLabel: modeLabel(), notes, enabled: state.fleaLedger, priceReasons: state.priceReasons, priceContext: priceReasonContext(mode), economy: state.data.economy,
         market, requirements, baseline, query: state.q, itemById, escapeHtml, fmtTime, fleaQuote, blockedOnFlea: cannotBuyOnFlea,
-        traderName, hideoutName, refresh: render });
+        traderName, hideoutName, refresh: render }, priceUpdate === true);
       return;
+    }
+    // 直接进收集页也要能解析任务 Wiki。索引缺失时仍允许查看库存，用分类页兜底。
+    if (tab.id === 'collect' && !state.data.quests) {
+      await ensureDump('quests');
+      if (seq !== renderSeq) return;
     }
     if (collectionTab() && state.collectionDirty) {
       const snapshot = await api.libraryCollectionState();
@@ -3703,8 +3990,8 @@ async function render(priceUpdate = false) {
       paintMode();
     }
     const offers = OFFER_TABS.includes(tab.id);
-    if (offers || PRICE_TABS.includes(tab.id) || tab.id === 'player-status' || tab.id === 'skills') {
-      const mode = state.mode;
+    if (offers || tab.id === 'hideout' || PRICE_TABS.includes(tab.id) || tab.id === 'player-status' || tab.id === 'skills') {
+      const mode = tab.id === 'hideout' ? state.collection.mode : state.mode;
       // Preserve the manual draft when state or prices update in the background.
       const editing = tab.id === 'player-status' && mountedPlayerEditor?.mode === mode && mountedPlayerEditor.element.parentElement === host;
       if (!state.playerContexts.has(mode) && !editing) {
@@ -3716,7 +4003,7 @@ async function render(priceUpdate = false) {
       }
       const context = state.playerContexts.get(mode);
       if (context) state.communityNames = context.communityNames !== false;
-      if (offers) {
+      if (offers || tab.id === 'hideout') {
         await Promise.all([ensureDump('quests'), ensureDump('cashUnlocks')]);
         if (seq !== renderSeq) return;
         state.offerContext = context ? unlockContext(context, hideoutModules()) : null;

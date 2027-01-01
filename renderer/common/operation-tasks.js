@@ -1,10 +1,14 @@
+import * as objective from './operation-objective.js';
+const { operationIcons } = globalThis.AquaOperationIcons || objective.default;
+
 // 个人行动任务仅保存在本机当前模式。普通任务的前置推断、房间与导出都不消费这些记录。
 const kinds = { daily: '日常', weekly: '周常' };
 const key = mode => 'sunmap.operations.v1.' + mode;
 const clean = value => String(value || '').trim();
 // 只有行尾独立的计数才忽略已完成数量。型号、口径、距离和要求总数都属于任务条件。
-const cleanGoal = goal => clean(goal).replace(/(\d+\s*\/\s*\d+)\s*\n\s*Q\s*$/, '$1');
-const objectiveKey = s => s.replace(/(^|[ \t])\d+[ \t]*\/[ \t]*(\d+)[ \t]*$/gm, '$1/$2').replace(/\s+/g, '');
+const cleanGoal = goal => operationIcons(clean(goal)).goal.replace(/(\d+\s*\/\s*\d+)\s*\n\s*Q\s*$/, '$1');
+const objectiveKey = s => cleanGoal(s).replace(/(^|[ \t])\d+[ \t]*\/[ \t]*(\d+)[ \t]*$/gm, '$1/$2').replace(/\s+/g, '')
+  .replace(/(Scav|PMC干员)[:：]?(?=从(?:高于|低于)|命中)/gi, '$1:');
 
 export function addOperationItems(dump, items) {
   if (!dump) return;
@@ -13,26 +17,51 @@ export function addOperationItems(dump, items) {
   catalogs.delete(dump);
 }
 
-export function sameOperation(a, b) {
+function sameHeader(a, b) {
   return a.trader === b.trader && a.title === b.title && a.location === b.location &&
-    objectiveKey(a.originalGoal ?? a.goal) === objectiveKey(b.originalGoal ?? b.goal) && Math.abs(a.expiresAt - b.expiresAt) < 120000;
+    Math.abs(a.expiresAt - b.expiresAt) < 120000;
+}
+
+export function sameOperation(a, b) {
+  return sameHeader(a, b) && objectiveKey(a.originalGoal ?? a.goal) === objectiveKey(b.originalGoal ?? b.goal);
+}
+
+function counterpart(rows, item) {
+  const exact = rows.find(r => sameOperation(r, item));
+  if (exact) return exact;
+  const candidates = rows.filter(r => sameHeader(r, item));
+  return candidates.length === 1 && (candidates[0].summaryOnly || item.summaryOnly) ? candidates[0] : undefined;
+}
+
+export function operationSelected(row) {
+  return !row.skip && !!(clean(row.goal) || row.summaryOnly && clean(row.trader) && clean(row.title) && clean(row.location));
 }
 
 export function mergeOperations(previous, incoming, now) {
   const rows = previous.filter(row => row.expiresAt > now);
-  for (const raw of incoming) {
+  const accepted = incoming.filter(raw => operationSelected(raw) && Object.hasOwn(kinds, raw.kind) &&
+    Number.isFinite(raw.takenAt) && Number.isFinite(raw.expiresAt) && raw.expiresAt > now &&
+    raw.takenAt <= now + 60000 && raw.expiresAt > raw.takenAt && raw.expiresAt - raw.takenAt <= 7 * 86400000);
+  for (const raw of accepted) {
     const { takenAt, expiresAt, kind } = raw;
-    if (raw.skip || !Object.hasOwn(kinds, kind) || !clean(raw.goal) ||
-        !Number.isFinite(takenAt) || !Number.isFinite(expiresAt) || expiresAt <= now ||
-        takenAt > now + 60000 || expiresAt <= takenAt || expiresAt - takenAt > 7 * 86400000) continue;
     const item = { kind, takenAt, expiresAt, title: clean(raw.title).slice(0, 180), location: clean(raw.location).slice(0, 25),
       trader: clean(raw.trader).slice(0, 25), goal: cleanGoal(raw.goal), done: false };
-    const i = rows.findIndex(r => sameOperation(r, item));
-    if (i < 0) rows.push(item);
-    else if (rows[i].takenAt <= takenAt) {
-      // 周常最后一天的倒计时也不带“天”。重拍时沿用已确认的周期。
-      if (!raw.corrected) item.kind = rows[i].kind;
-      rows[i] = { ...item, done: rows[i].done, checked: rows[i].checked, paused: rows[i].paused };
+    if (raw.squadShared || operationIcons(raw.goal).squadShared) item.squadShared = true;
+    if (!item.goal && raw.summaryOnly) item.summaryOnly = true;
+    if (!item.goal && !item.summaryOnly) continue;
+    const prior = counterpart(rows, item);
+    // 同一天同商人可能发两条同名任务。整批先比对目标，避免先读到的一条抢走简卡。
+    if (item.summaryOnly && rows.some(row => sameHeader(row, item) && !row.summaryOnly)) continue;
+    if (!prior || (prior.summaryOnly && !item.summaryOnly &&
+        accepted.some(other => clean(other.goal) && sameHeader(other, item) && !sameOperation(other, item)))) {
+      rows.push(item);
+    } else if (!item.summaryOnly && (prior.summaryOnly || prior.takenAt <= takenAt)) {
+      // 周常最后一天也只显示时分秒。简卡补全沿用已确认的周期和本地操作。
+      if (!raw.corrected) item.kind = prior.kind;
+      if (prior.squadShared) item.squadShared = true;
+      rows[rows.indexOf(prior)] = { ...item, done:prior.done, checked:prior.checked, paused:prior.paused };
+    } else if (item.summaryOnly && prior.summaryOnly && raw.corrected) {
+      rows[rows.indexOf(prior)] = { ...prior, kind };
     }
   }
   return rows;
@@ -104,6 +133,8 @@ function catalog(dump) {
 
 // 用截图上的进度作为已交数。仓库里有同名物品不代表已经交给商人。
 export function operationDetails(row, dump) {
+  const icons = operationIcons(row.goal);
+  const squadShared = !!row.squadShared || icons.squadShared;
   const location = norm(row.location).replace(/^(?:Scav|PMC)/i, '');
   const maps = Object.entries(dump?.maps || {});
   // “工厂大门”等出口本身也含地图名。只认独立地图字段或撤离指令中的地点。
@@ -119,16 +150,23 @@ export function operationDetails(row, dump) {
     [t.name,t.id,t.slug,t.nickname,dump.traderDisplay?.(t)].some(n => n && norm(n).toLowerCase() === norm(row.trader).toLowerCase()));
   const traderName = (trader && dump.traderDisplay?.(trader)) || row.trader;
   const exits = map && (destination || /撤离|逃离/.test(row.title)) ? dump.operationExits?.(map, scav ? 'scav' : 'pmc') || [] : [];
-  const goals = row.goal.split(/\r?\n/).filter(Boolean).map(raw => {
+  const lines = icons.goal.split(/\r?\n/).filter(Boolean);
+  // 黑商的第二行是同一批战利品的撤离条件，只有第一行能改计数。保留两行原文，不合并不同类别。
+  const carry = scav && row.title === '寻物并撤离' && lines.length === 2 &&
+    norm(lines[1]).match(/^携带指定类别的战局内发现物品撤离:(.+)$/)?.[1];
+  const singleRaid = carry && norm(lines[0].replace(/\s+\d+\s*\/\s*\d+\s*$/, '')) === '在单场战局中找到指定类别的物品:' + carry;
+  const goals = (singleRaid ? lines.slice(0, 1) : lines).map(raw => {
     const match = raw.match(/(?:^|\s)(\d+)\s*\/\s*(\d+)\s*$/);
     const progress = match && +match[2] > 0 && +match[1] <= +match[2] && +match[2] <= 99999
       ? { current:+match[1], count:+match[2], remaining:+match[2] - +match[1] } : null;
+    if (singleRaid) return { label:'单局收集' + carry + '类物品，带齐后幸存撤离', singleRaid:true, pickup:true, progress };
     const text = norm(progress ? raw.slice(0, match.index) : raw);
     const handover = text.match(/^(?:上交|移交|提交)(在战局中找到(?:或合成)?的)?(?:物品)?[:：]?(.+)$/);
     const pickup = text.match(/^(?:收集|搜集|拾取|在战局中找到)(?:物品)?[:：]?(.+)$/);
     const name = handover?.[2] || pickup?.[1];
     const item = name && catalog(dump).get(name.replace(/马保路香烟/g, '马宝路香烟'));
-    const kill = text.match(/^(?:消灭|击杀|淘汰)(?:任意|目标:?)?([^:]+)(?::(.*))?$/);
+    const kill = text.replace(/(Scav|PMC干员)(?=从(?:高于|低于)|命中)/i, '$1:')
+      .match(/^(?:消灭|击杀|淘汰)(?:任意|目标:?)?([^:]+)(?::(.*))?$/);
     const fir = !!handover?.[1];
     const label = item ? item.name + (fir ? ' · 战局中找到或合成' : '') :
       kill ? '击杀 ' + kill[1] + (kill[2] ? ' · ' + kill[2].replace(/^从高于(\d+)米的距离$/, '$1 米外') : '') :
@@ -143,10 +181,17 @@ export function operationDetails(row, dump) {
         (!/\d$/.test(key) || !/\d/.test(text[at + key.length]));
     })) : [];
     const exit = hits.length === 1 ? hits[0] : null;
-    const specific = extraction && /撤离点|通过|经由/.test(text) && !/任意撤离点/.test(text);
-    return { label, item, pickup:!!pickup, fir, progress, extraction, exit, unresolved: specific && !exit };
+    const place = extraction && map && norm(dump.maps[map].name);
+    const where = place ? text.replace('从地点' + place, '从地点').replace('从' + place, '从地点') : text;
+    const anyExit = extraction && !exit && /任意撤离点|^(?:以幸存状态|成功|生存并)?(?:从地点)?(?:撤离点)?撤离$/.test(where);
+    const specific = extraction && !anyExit && (/撤离点|通过|经由|从地点.+撤离/.test(text) || hits.length > 1);
+    // 只给无计数的纯撤离补一次。击杀、上交和未读清的分数仍由玩家核对。
+    const once = (anyExit || exit || specific) && !/[/／]/.test(text);
+    return { label:anyExit ? '幸存撤离' : label, item, pickup:!!pickup, fir,
+      progress:progress || (once ? { current:0, count:1, remaining:1 } : null),
+      extraction, anyExit, exit, unresolved: specific && !exit };
   });
-  return { map, exits, location: dump?.maps?.[map]?.name || location || '地点待核对', role: scav ? 'Scav' : 'PMC', trader, traderName, goals };
+  return { map, exits, location: dump?.maps?.[map]?.name || location || '地点待核对', role: scav ? 'Scav' : 'PMC', trader, traderName, squadShared, goals };
 }
 
 // 保留截图原始要求作为重拍时的匹配依据，避免手补缺失数量后生成第二份任务。
@@ -197,8 +242,8 @@ function exitGoal(name) {
 }
 
 function exitPicker(row, d, goal, index, change) {
-  const select = selectField('指定撤离点', [['', goal.unresolved ? '核对撤离点' : '未指定撤离点'], ['any', '任意撤离点'],
-    ...d.exits.map(e => [e.id, e.name])], goal.exit?.id || '');
+  const select = selectField('指定撤离点', [...(goal.unresolved ? [['', '核对撤离点']] : []), ['any', '任意撤离点'],
+    ...d.exits.map(e => [e.id, e.name])], goal.exit?.id || (goal.unresolved ? '' : 'any'));
   select.onchange = () => {
     if (!select.value) { select.value = goal.exit?.id || ''; return; }
     const lines = row.goal.split(/\r?\n/).filter(Boolean);
@@ -209,16 +254,40 @@ function exitPicker(row, d, goal, index, change) {
   return select;
 }
 
+// 普通任务和剧情共用同一个核对入口。只向尚未打开的行动任务批次追加截图。
+export function queueOperationReview(jobs, packet) {
+  const { mode, prestigeEpoch, image, operations } = packet;
+  if (!operations?.length) return false;
+  let job = jobs.get('task');
+  const result = job?.result || { ok:true, mode:'character', gameMode:mode, matched:[], images:0,
+    operations:[], operationSources:[], operationBatch:true };
+  if (job && (job.phase !== 'ready' || !result.operationBatch || job.mode !== mode ||
+      job.prestigeEpoch !== prestigeEpoch || result.images >= 16)) return false;
+  const number = ++result.images;
+  const imageIndex = result.operationSources.length;
+  for (const [i,row] of operations.entries()) {
+    result.operationSources.push({ number, operationIndex:result.operations.length,
+      ...(i ? { imageIndex } : { image, preview:true }) });
+    result.operations.push(row);
+  }
+  if (!job) {
+    if (!jobs.start('task', mode, () => result)) return false;
+    jobs.get('task').prestigeEpoch = prestigeEpoch;
+  }
+  return true;
+}
+
 export function operationReview(host, result, changes, changed, hooks = {}) {
   const rows = result.operations || [];
   const sources = result.operationSources || [];
   function sourceButton(source, detail) {
+    const image = sources[source.imageIndex] || source;
     const label = '#' + source.number;
-    const button = action(label, () => hooks.showCapture?.(source.image,
-      label + (source.preview ? ' · 缩略图' : '') + ' · ' + detail, button));
+    const button = action(label, () => hooks.showCapture?.(image.image,
+      label + (image.preview ? ' · 缩略图' : '') + ' · ' + detail, button));
     button.className = 'chip op-source';
     button.title = '查看第 ' + source.number + ' 张截图';
-    button.disabled = !source.image;
+    button.disabled = !image.image;
     return button;
   }
   function warning(source, reason) {
@@ -244,8 +313,8 @@ export function operationReview(host, result, changes, changed, hooks = {}) {
   for (const source of sources) {
     const raw = rows[source.operationIndex];
     if (!raw) continue;
-    const row = result.operations.find(item => sameOperation(item, raw));
-    if (!row) warning(source, raw.expiresAt <= Date.now() ? '任务已到期' : '截图时间与倒计时不一致');
+    const row = counterpart(result.operations, raw);
+    if (!row) warning(source, raw.expiresAt <= Date.now() ? '任务已到期' : raw.summaryOnly ? '请展开同名任务核对目标' : '截图时间与倒计时不一致');
     else {
       if (!byRow.has(row)) byRow.set(row, []);
       byRow.get(row).push(source);
@@ -258,7 +327,7 @@ export function operationReview(host, result, changes, changed, hooks = {}) {
   list.append(title);
   host.append(list);
   function selection() {
-    title.textContent = '行动任务 · 已选 ' + result.operations.filter(r => !r.skip && clean(r.goal)).length + '/' + result.operations.length;
+    title.textContent = '行动任务 · 已选 ' + result.operations.filter(operationSelected).length + '/' + result.operations.length;
   }
   for (const row of result.operations) {
     const box = element('div', '', 'op-review scan-task');
@@ -279,6 +348,7 @@ export function operationReview(host, result, changes, changed, hooks = {}) {
       head.append(element('strong', row.title), element('span', kinds[row.kind], 'qbadge'),
         element('span', d.traderName, 'qbadge trader'), element('span', d.role, 'qbadge'),
         element('span', d.location, 'qbadge'));
+      if (d.squadShared) head.append(element('span', '👥 小队共享', 'quest-squad-badge'));
       const time = element('span', '剩 ' + timeLeft(row.expiresAt, Date.now()), 'op-time');
       time.title = '预计到期 ' + new Date(row.expiresAt).toLocaleString();
       head.append(time);
@@ -303,7 +373,7 @@ export function operationReview(host, result, changes, changed, hooks = {}) {
           line.append(image);
         }
         line.append(element('span', goal.label));
-        if (goal.extraction) {
+        if (goal.extraction && !goal.anyExit) {
           if (goal.unresolved) line.append(element('span', '请核对地图和撤离点', 'warn'));
           if (d.exits.length) line.append(exitPicker(row, d, goal, index, value => {
             row.goal = value;
@@ -321,7 +391,8 @@ export function operationReview(host, result, changes, changed, hooks = {}) {
         }
         preview.append(line);
       }
-      if (!d.goals.length) preview.append(element('span', '请补充任务目标', 'warn'));
+      if (!d.goals.length) preview.append(element('span', row.summaryOnly ?
+        '先保存倒计时，展开任务再截图可补全目标' : '请补充任务目标', row.summaryOnly ? 'muted' : 'warn'));
       selection();
     }
     check.onchange = () => { row.skip = !check.checked; selection(); changed(); };
@@ -344,7 +415,7 @@ export function operationReview(host, result, changes, changed, hooks = {}) {
 }
 
 export function canApplyTasks(result) {
-  return !!(result?.matched?.some(m => !m.skip && (result.mode !== 'trader' || !!m.status)) || result?.operations?.some(row => !row.skip && clean(row.goal)));
+  return !!(result?.matched?.some(m => !m.skip && (result.mode !== 'trader' || !!m.status)) || result?.operations?.some(operationSelected));
 }
 
 // 截图没有游戏任务 ID。筛选隐藏、手动完成的同商人任务也会造成歧义，不能因此自动勾中另一行。
@@ -530,7 +601,7 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
     rows = live;
     for (const old of previous) {
       if (live.includes(old)) continue;
-      const next = live.find(r => sameOperation(old, r));
+      const next = counterpart(live, old);
       for (const set of [skipped, expanded]) if (set.delete(old) && next) set.add(next);
       hooks.updated?.(old, next || null);
     }
@@ -558,7 +629,8 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
       loaded = saved.filter(row => row && Object.hasOwn(kinds, row.kind) && typeof row.goal === 'string' &&
         Number.isFinite(row.takenAt) && Number.isFinite(row.expiresAt));
     } catch {}
-    const normalized = loaded.map(r => ({ ...r, goal: cleanGoal(r.goal) }));
+    const normalized = loaded.map(r => ({ ...r, goal: cleanGoal(r.goal),
+      ...(operationIcons(r.goal).squadShared ? { squadShared:true } : {}) }));
     const now = Date.now(), next = applyNotices(normalized, now);
     if (next !== normalized || normalized.some((r,i) => r.goal !== loaded[i].goal || r.expiresAt <= now)) store(next);
     else adopt(normalized);
@@ -572,7 +644,7 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
     store(copy);
   }
   const inactive = row => row.paused || skipped.has(row);
-  const eligible = row => !row.done && row.checked !== false && row.expiresAt > Date.now();
+  const eligible = row => !row.summaryOnly && !row.done && row.checked !== false && row.expiresAt > Date.now();
   function raidControls(row, idx) {
     if (!eligible(row)) return null;
     const wrap = element('div', '', 'quest-row-participation');
@@ -600,14 +672,14 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
     const q = norm(ui.query).toLowerCase();
     if (q) {
       const text = ['行动任务', kinds[row.kind] + '任务', row.title, row.trader, d.traderName, d.trader?.nickname, d.role,
-        d.location, row.goal, ...d.goals.map(g => g.label)].join(' ');
+        d.location, row.goal, d.squadShared ? '小队共享' : '', ...d.goals.map(g => g.label)].join(' ');
       if (!norm(text).toLowerCase().includes(q)) return false;
       if (ui.searchAll) return true;
     }
     // 行动任务只在本机保存，不能作为队友已接或共同已接的证据。
     if (ui.peerCheckedOnly) return false;
     if (ui.inactiveOnly) return !row.done && row.checked !== false && inactive(row);
-    if (ui.squadOnly || ui.requirementTier) return false;
+    if (ui.squadOnly && !d.squadShared || ui.requirementTier) return false;
     if (ui.showDone || ui.showFailed || ui.showIgnored) {
       if (!ui.showDone || !row.done) return false;
     } else if (row.done || ((ui.checkedOnly || ui.eitherCheckedOnly) && row.checked === false)) return false;
@@ -684,7 +756,7 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
         item.className = 'quest-item-link';
         label.append(goal.pickup ? '搜集 ' : '上交 ', item, goal.fir ? ' · 战局中找到或合成' : '');
       } else label.textContent = goal.label;
-      if (goal.extraction) {
+      if (goal.extraction && !goal.anyExit) {
         const point = exitTarget(goal.exit);
         if (point) {
           const go = action('定位 · ' + goal.exit.name, () => hooks.goto?.(d.map, point));
@@ -748,6 +820,18 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
     const checked = !row.done && row.checked !== false;
     card.classList.toggle('checked', checked);
     const main = element('div', '', 'quest-row-main');
+    if (row.summaryOnly) {
+      main.classList.add('op-summary');
+      const title = element('span', d.traderName, 'quest-row-name');
+      if (d.trader?.slug && hooks.portrait) title.prepend(hooks.portrait(d.trader));
+      const time = element('span', row.done ? '已完成' : timeLeft(row.expiresAt, now), 'op-time');
+      time.title = '预计到期 ' + new Date(row.expiresAt).toLocaleString();
+      clocks.push({ time, row, active:!row.done });
+      main.append(title, cycle(row, kind => update(idx, { kind })), element('span', row.title, 'qbadge'), time,
+        action('补截图', openShots), action('移除', () => update(idx)));
+      card.append(main);
+      return card;
+    }
     const box = element('input');
     box.type = 'checkbox';
     box.checked = checked;
@@ -760,6 +844,7 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
     if (d.trader?.slug && hooks.portrait) title.prepend(hooks.portrait(d.trader));
     const badges = element('div', '', 'quest-row-badges');
     badges.append(element('span', d.traderName, 'qbadge trader'), element('span', d.role, 'qbadge'));
+    if (d.squadShared) badges.append(element('span', '👥 小队共享', 'quest-squad-badge'));
     if (d.map) {
       const exit = d.goals.find(g => g.exit)?.exit;
       const go = action(d.location + (exit ? ' · ' + exit.name : ''), () => hooks.goto?.(d.map, exitTarget(exit)));
@@ -774,7 +859,8 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
     const detail = detailFor(row, d, now);
     const sub = d.goals.length > 1 ? d.goals.length + ' 项目标' :
       d.goals.map(g => (g.exit ? '从指定撤离点撤离' : g.label) + (g.progress ? ' ' + g.progress.current + '/' + g.progress.count : '')).join('');
-    text.append(title, element('div', sub, 'quest-row-sub'), badges);
+    const summary = element('div', sub, d.goals[0]?.singleRaid ? 'quest-row-sub op-single-raid' : 'quest-row-sub');
+    text.append(title, summary, badges);
     const actions = element('div', '', 'quest-row-actions');
     function toggle() {
       if (!expanded.delete(row)) expanded.add(row);
@@ -860,7 +946,7 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
     }
     body.append(limits);
     if (draft) body.append(draft);
-    if (!rows.some(row => row.expiresAt > now)) body.append(element('div', '接取后，在角色或商人页逐个展开任务，截全倒计时、目标和奖励标题。', 'op-hint'));
+    if (!rows.some(row => row.expiresAt > now)) body.append(element('div', '在角色页截一张行动任务列表可录入倒计时，展开任务再截图可补全目标。', 'op-hint'));
     for (const kind of Object.keys(kinds)) {
       const group = visible.filter(entry => entry.row.kind === kind).sort((a, b) => a.row.expiresAt - b.row.expiresAt);
       if (!group.length) continue;
@@ -947,7 +1033,8 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
       const restored = rows.flatMap(row => {
         const applied = change.after.find(r => sameOperation(r, row));
         if (!applied || JSON.stringify(applied) !== JSON.stringify(row)) return [row];
-        return change.before.filter(r => sameOperation(r, row));
+        const prior = counterpart(change.before, row);
+        return prior && counterpart(change.after, prior) === applied ? [prior] : [];
       });
       store(restored);
     },

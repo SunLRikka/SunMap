@@ -16,7 +16,7 @@ export function operationLocations(rows, map, role) {
       if (g.pickup && g.item?.id) refs.set('item:' + g.item.id, row);
       if (!detail.map || !g.extraction || g.unresolved) continue;
       if (g.exit) refs.set('exit:' + side + ':' + g.exit.id, row);
-      else if (/任意撤离点|^(?:以幸存状态|成功|生存并)?撤离$/.test(g.label))
+      else if (g.anyExit || /任意撤离点|^(?:以幸存状态|成功|生存并)?撤离$/.test(g.label))
         refs.set('escape:' + side, row);
     }
   }

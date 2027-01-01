@@ -8,6 +8,7 @@ const { createCustomQuestProgressStore } = require('../src/custom-quest-progress
 const { LIVE_FIELDS, patchFor, readLiveValue, paintBackpackSettings, paintExtractPreferences, paintFieldSettings } = require('../renderer/common/settings-live');
 const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
 const map = fs.readFileSync(path.join(__dirname, '../renderer/map.js'), 'utf8');
+const itemModel = fs.readFileSync(path.join(__dirname, '../renderer/common/item-3d.js'), 'utf8');
 const get = (obj, key) => key.split('.').reduce((v, k) => v?.[k], obj);
 
 function part(source, start, end) {
@@ -55,7 +56,8 @@ function paint(cfg) {
     return controls.get(sel);
   }
   const ctx = vm.createContext({
-    $, document: { createElement, querySelector: $ }, state: { cfg, maps: [] }, quest: { ui: cfg.quests },
+    $, document: { createElement, querySelector: $, getElementById: id => $('#' + id) }, state: { cfg, maps: [] }, quest: { ui: cfg.quests },
+    queueMicrotask, refreshChoiceSettings() {},
     api: { mascotAvatarClick: async () => {} }, gameInputUI: null, normMode: () => 'pve',
     offFloorOf: c => c.offFloorStyle, paintBackpackSettings, paintExtractPreferences, paintFieldSettings,
     s: { config: cfg, displays: [{ id: 42 }] },
@@ -64,6 +66,7 @@ function paint(cfg) {
     'refreshImeGuard', 'syncCarryPreferences', 'applyMiniSettingsDisabled', 'renderOcrHotkey', 'renderMiniHotkey',
     'syncAppearance', 'renderPlayerSettings', 'renderHideoutLevels', 'renderRoomStatus', 'renderRoomColors',
     'refreshServerStatus', 'syncRangeVals', 'showSettingsPage']) ctx[name] = () => {};
+  vm.runInContext(part(itemModel, 'const dependency =', 'export function bindItemModelSettings').replace('export function', 'function'), ctx);
   vm.runInContext(part(map, 'function openSettings()', '\n}\n') + '\n}\n' +
     part(map, 'function profileStashLocked()', 'async function renderHideoutLevels') +
     'openSettings();' + part(map, 'function openAbout()', '  mirrorSettings.refresh()') + '} openAbout();' +
@@ -76,7 +79,7 @@ function sample(field, initial, dir) {
     backpackDropIcon:'cross', backpackDropPosition:'center',
     backpackNeedIcon:'down', backpackNeedPosition:'top-right', backpackNeedColor:'#008b83',
     logsPath: path.join(dir, 'logs'), screenshotsPath: path.join(dir, 'screens'),
-    routeDisplayMode: 'direction',
+    routeDisplayMode: 'direction', itemInspectMode: 'model',
     updateProxyMode: 'manual', updateProxyAddress: 'http://localhost:1234', gameMode: 'pvps',
     facilityOrder: 'built', healthPosition: 'top', raidWarningMode: 'fixed', offFloorStyle: 'hide',
     miniGuidePosition: 'left', nearbyGuidePosition: 'center', miniShape: 'square', miniDisplayId: '42', miniAvoidStyle: 'fade', miniAvoidKey: 'P',

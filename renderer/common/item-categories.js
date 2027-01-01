@@ -94,10 +94,89 @@ export function categorySubset(tree, rows) {
     copy.children = pick(node.children);
     return copy;
   });
-  return { nodes, roots:pick(tree.roots) };
+  return { nodes, roots:pick(tree.roots), paths:tree.paths };
 }
 
-export function categoryTreeHtml(tree, selected, esc) {
+const depths = ['直接散开','按大类合并','按子类合并','精细分类'];
+export function categoryDepth(value, fallback = 2) {
+  return /^[0-3]$/.test(String(value)) ? Number(value) : fallback;
+}
+
+export function categoryDepthHtml(depth, scope) {
+  const attrs = scope === 'stash' ? 'class="category-depth stash-depth" aria-label="仓库分组"' :
+    'class="category-depth" aria-label="物品分组"';
+  return '<select '+attrs+'>' +
+    depths.map((name,i)=>'<option value="'+i+'"'+(i===depth?' selected':'')+'>'+name+'</option>').join('') + '</select>';
+}
+
+// 分页前先把同组物品排在一起。页首跨组时重新带出标题，行号仍只对应该页的物品。
+export function categoryTable(tree, rows, depth, idOf) {
+  const ordered = [], paths = [];
+  function visit(groups, parents) {
+    for (const {node,rows,children} of groups) {
+      const path = node ? [...parents,{id:node.id,name:node.name,count:rows.length}] : parents;
+      if (children.length) visit(children,path);
+      else for (const row of rows) { ordered.push(row); paths.push(path); }
+    }
+  }
+  visit(categoryGroups(tree,rows,depth,idOf),[]);
+  return { rows:ordered, paths };
+}
+
+// 一级只取手册大类。物品同时属于多条路径时沿用手册已选的最深路径，避免重复计价。
+// 按手册顺序合并，组内沿用调用方的价格或名称排序。返回的叶组可直接用于卡片或分页表格。
+const ranks = new WeakMap();
+export function categoryGroups(tree, rows, depth, idOf = row => row.id, fallback) {
+  if (!depth || !rows.length) return [{ rows, children:[] }];
+  let rank = tree && ranks.get(tree);
+  if (!rank) {
+    rank = new Map();
+    const collect = nodes => nodes.forEach(n=>{ rank.set(n.id, rank.size); collect(n.children); });
+    if (tree) { collect(tree.roots); ranks.set(tree,rank); }
+  }
+  const root = { groups:new Map() };
+  for (const row of rows) {
+    const path = tree?.paths.get(idOf(row)) || fallback?.(row) || [{ id:'uncategorized', name:'未分类' }];
+    let branch = root;
+    for (let level = 0; level < depth; level++) {
+      const node = path[level];
+      if (!branch.groups.has(node?.id)) branch.groups.set(node?.id, { node, rows:[], groups:new Map() });
+      branch = branch.groups.get(node?.id);
+      branch.rows.push(row);
+      // 物品可能直接挂在含子类的父分类下，保留无标题的叶组，避免漏掉这部分行。
+      if (!node) break;
+    }
+  }
+  function finish(parent) {
+    const groups = [...parent.groups.values()];
+    return groups.sort((a,b)=>(rank.get(a.node?.id) ?? Infinity) - (rank.get(b.node?.id) ?? Infinity))
+      .map(g=>({ node:g.node, rows:g.rows, children:finish(g) }));
+  }
+  return finish(root);
+}
+
+export function appendCategoryGroups(host, groups, folded, appendRows) {
+  for (const {node, rows, children} of groups) {
+    let content = host;
+    if (node) {
+      const section = document.createElement('details'), heading = document.createElement('summary');
+      section.className = 'category-section';
+      section.dataset.section = node.id;
+      section.open = !folded.has(node.id);
+      section.ontoggle = () => {
+        if (section.isConnected) section.open ? folded.delete(node.id) : folded.add(node.id);
+      };
+      heading.textContent = node.name + ' · ' + rows.length;
+      section.append(heading);
+      host.append(section);
+      content = section;
+    }
+    if (children.length) appendCategoryGroups(content,children,folded,appendRows);
+    else appendRows(content,rows);
+  }
+}
+
+export function categoryTreeHtml(tree, selected, esc, id = 'f-category') {
   const current = tree.nodes.get(selected);
   const path = [];
   for (let node = current; node; node=tree.nodes.get(node.parent)) path.unshift(node);
@@ -108,8 +187,40 @@ export function categoryTreeHtml(tree, selected, esc) {
     if (!node.children.length) return '<div class="category-leaf">'+own+'</div>';
     return '<details'+(path.includes(node)?' open':'')+'><summary>'+own+'</summary><div>'+node.children.map(branch).join('')+'</div></details>';
   }
-  return '<details id="f-category" open><summary hidden>分类　'+esc(path.map(n=>n.name).join(' › ') || '全部分类')+
+  return '<details class="item-category-tree" id="'+esc(id)+'" open><summary hidden>分类　'+esc(path.map(n=>n.name).join(' › ') || '全部分类')+
     '</summary><nav aria-label="物品分类">'+button('','全部分类')+tree.roots.map(branch).join('')+'</nav></details>';
+}
+
+export function categoryBrowser(scope, initial = 2) {
+  const key = scope + '.depth';
+  const folded = new Set();
+  let depth = categoryDepth(globalThis.localStorage?.getItem(key),initial), selected = '';
+  function draw(filters, host, tree, all, rows, appendRows, onChange) {
+    const subset = categorySubset(tree,all);
+    const current = subset.nodes.get(selected);
+    selected = current?.id || '';
+    const view = categoryView(filters.querySelector('.item-category-tree'));
+    const esc = text => String(text).replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+    filters.innerHTML = categoryDepthHtml(depth) + categoryTreeHtml(subset,selected,esc,scope+'-category');
+    restoreCategoryView(filters.querySelector('.item-category-tree'),view);
+    const depthSelect = filters.querySelector('.category-depth');
+    depthSelect.onchange = () => {
+      depth = categoryDepth(depthSelect.value);
+      localStorage.setItem(key,String(depth));
+      onChange();
+    };
+    filters.onclick = event => {
+      const choice = event.target.closest('[data-category]');
+      if (!choice) return;
+      event.preventDefault();
+      selected = choice.dataset.category;
+      onChange();
+    };
+    const filtered = current ? rows.filter(r=>current.items.has(r.id)) : rows;
+    host.replaceChildren();
+    appendCategoryGroups(host,categoryGroups(tree,filtered,depth),folded,appendRows);
+  }
+  return { draw, reset: () => { selected=''; } };
 }
 
 // 每次重新筛选都会重建分类控件。用手册 ID 保存展开状态，不把上次列表的 DOM 引用留在内存里。

@@ -2,7 +2,7 @@
 
 本次读取 SPT 5.0.1-RELEASE，兼容客户端 1.3.5.1.48982。共扫描 245 份服务端 JSON、Unity 构建清单中的 704 个 Locations 场景，解析其中 189 个 AI、任务、节日或含钥匙门候选的场景。仅按地图 ID 对照 SunMap 的 13 张主图，排除活动变体、训练图和重复难度。没有运行游戏、加载用户档案或修改安装目录。
 
-**本次导出**　7 张图有数据。6 张图共 69 棵圣诞树（6 棵活动主树、63 棵装饰树），3 个 BOSS 驻留候选、6 个侦察护卫站位候选、6 条巡逻节点序列（18 个节点），推荐架枪线 0 条。已确认的是场景位置。静态数据无法证明未惊动时的停留概率、时间、当前战局是否启用或运行时寻路轨迹。
+**本次导出**　7 张图有数据。6 张图共 69 棵圣诞树（6 棵活动主树、63 棵装饰树），3 个 BOSS 驻留候选、6 个侦察护卫站位候选、6 条巡逻节点序列（18 个节点）。已确认的是场景位置。静态数据无法证明未惊动时的停留概率、时间、当前战局是否启用或运行时寻路轨迹。
 
 | 地图 | 服务端目录 | AI / 树场景 level | 刷新配置 / 出生点 | BotZone / PatrolPoint | 圣诞树 | 驻留 / 护卫 / 路径 |
 |---|---|---|---|---|---|---|
@@ -36,7 +36,8 @@
 - 节日树来自 NewYear_Event 下含 TreeInteractive 碰撞组件的 Christmas_Pine 模型根。主树还要求位于 INTERACTIVE_Light 下且距独立 ChristmasTreePoI 不足 1 米。69 个树根在保存的层级中未激活。静态 3D 地形没有运行游戏的活动环境逻辑，无法保证显示这些物件。使用独立覆盖层，无法据此断言一定由动态 Prefab 创建。
 - 森林 level42 的 bossKojaniy（Shturman）与 followerKojaniy 对应 ZoneWoodCutter。区内 18 个出生点中 6 个允许 Boss。已解析 4 条有效普通路线（Patrol (1) ×5、Patrol.reserve ×5、Patrol ×8、ZoneWoodCutter.Auto.15.reserved ×3）。没有专属角色绑定。KojaniyTargetLoot 是战利品目标，因此森林的驻留、护卫和专属路径均留空。
 - 只接受启用的 BotZone 所引用的 PatrolWay / PatrolWayWithName，再按其序列化引用顺序读取启用的 PatrolPoint。储备站 BossGluhar 与 Scout 分别匹配同区 bossGluhar 和 Supports 中的 followerGluharScout。单节点仅作驻留候选，多节点只作路线。立交桥只取 Boss_Killa_way 的 BossWay1，剔除 alarm。街区只收录同区唯一配置为 bossKolontay 的 Patrol_Boss。灯塔 BossGluhar 模板与当地刷新配置不符，AIPlaceInfoLogicZryachiy 是区域，街区 AIPlaceInfoLogicBoar 的位置未指明个体，均不做驻留标记。
-- 节点之间的虚线表示序列顺序。未连接无关点位，未生成架枪建议。若要确认未惊动行为，需要 UnityExplorer 或只读战局记录器同步记录角色、警觉状态、选中路线与实际停留，跨局核验后再补。架枪线仍需人工确认视线和遮挡。
+- 本轮核对 315 条有效 AI 场景巡逻配置，按角色归属收录 bossKilla（1 条，8 个节点）、bossGluhar（3 条，6 个节点）、bossKolontay（2 条，4 个节点）。Gluhar 的节点含具名侦察护卫，信息卡标明具体角色。虚线只连接同一路径的相邻节点，箭头表示场景顺序。
+- 立交桥 ZoneTagilla 的 9 处出生位中有 6 处允许普通 Bot。区内 Patrol 没有角色绑定，不能据此认定为 Tagilla 的巡逻节点。其他 Boss 同样不从出生区或普通 Bot 的通用路径推断巡逻。
 
 ## 与 SunMap 快照交叉核对
 
@@ -61,6 +62,16 @@
 共 114 / 148 个撤离触发器、226 / 230 个带钥匙门匹配。待核门锁按钥匙 ID 分列为 海关 6aa2f73005eae7bedb0ad83e、6aa2f6565d82e97ee9076820；塔科夫街区 63a39e0f64283b5e9c56b282；码头 68a4b745b63e97cc5a056a07。车尾箱不参与。
 
 任务按任务 ID、目标 ID 配对 422 / 431 个带判定区目标。已配对的 528 个判定区中，370 个在同图 ExperienceTrigger 或 PlaceItemTrigger 找到同名标识，294 个中心距离小于 1 米。待核目标示例为 6760470877d1b7790af5de11（1.8 米）、675c1c980fd114390c638b89（6.9 米）、675c14f54662a2fae349dbb9（1.0 米）。触发器原点、碰撞盒中心和多边形中心可能不同，差异不直接判为错误。
+
+## 本机物品模型检视
+
+默认点开物品图片显示大图。在「设置 → 功能开关 → 物品检视 · 本机 3D 模型」选择自己的 SPT 根目录，检测通过后会切为优先 3D。目录应同时包含 SPT 数据库和 `EscapeFromTarkov_Data`。可随时改回「查看大图」或断开目录。断开只清除连接与内存缓存，不修改游戏文件。
+
+在 Windows 上使用安装在标准目录的 Python。实测 Python 3.11 与 UnityPy 1.25.4，若缺少组件，在自己的 Python 环境中运行 `py -3.11 -m pip install UnityPy==1.25.4`，回到设置点击「重新检测」并选「优先查看 3D 模型」。仅检视模型需要 Python、UnityPy 和 WebGL 2。
+
+点开资料库或仓库检视中的物品图片时，读取器按物品 ID 查找 `database/templates/items.json` 的 `_props.Prefab.path`，再按 `StreamingAssets/Windows/Windows.json` 定位本地网格和贴图。读取器仅在本机执行，不启动游戏和 SPT，不外发、打包或导出模型。拖动旋转，滚轮缩放，双击复位，点「看大图」可随时切换。
+
+当前显示静态基础物品，不含额外枪械装配、骨骼动画或游戏材质特效。依赖不全、仅有蒙皮网格、模型超限或渲染失败时回退大图。可设 `SUNMAP_SPT_MODEL_TEST` 为本机 SPT 根目录并运行 `node --test test/item-model.test.js` 验证 Salewa 与 AK-74N，默认测试不读取任何游戏目录。
 
 ## 复现
 

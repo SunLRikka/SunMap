@@ -140,6 +140,38 @@ for (const [method, key] of [['renderCraft', 'crafts'], ['renderBarter', 'barter
     ctx[method]();
     assert.match(cell('profit'), /库存未知/);
     assert.match(cell('mats'), /库存读取失败/);
+    if (key === 'barters') {
+      assert.doesNotMatch(result.tools + cell('unlock'), /favorite-craft/);
+      return;
+    }
+    assert.match(cell('unlock'), /data-act="favorite-craft"[^>]+aria-pressed="false"/);
+    const { createLibraryFilterStore } = require('../renderer/common/library-filters');
+    const writes = [];
+    const store = createLibraryFilterStore({}, patch => writes.push(patch));
+    state.tab = 'craft';
+    ctx.SunMapCraftFavorites = require('../renderer/common/craft-favorites');
+    ctx.currentFilters = () => store(state.mode);
+    ctx.renderKeepCollectionScroll = () => {
+      Object.assign(state, ctx.currentFilters().filters);
+      ctx.renderCraft();
+    };
+    const target = { mode:'pve', index:'0', id:recipe.id };
+    ctx.toggleFavoriteCraft({ ...target, mode:'regular' });
+    ctx.toggleFavoriteCraft({ ...target, id:'stale' });
+    assert.equal(writes.length, 0);
+    ctx.toggleFavoriteCraft(target);
+    assert.equal(writes[0].libraryFilters.pve.favoriteCrafts.length, 1);
+    assert.match(cell('unlock'), /data-act="favorite-craft"[^>]+aria-pressed="true"/);
+    state.data.market.crafts.push({ ...recipe, id:'other', require:[] });
+    state.favoriteCraftsOnly = true;
+    ctx.renderCraft();
+    assert.match(result.tools, /data-act="favorite-crafts-only" aria-pressed="true"/);
+    assert.equal(result.rows.length, 1);
+    assert.equal(result.rows[0].recipeId, recipe.id);
+    ctx.toggleFavoriteCraft(target);
+    assert.equal(result.rows.length, 0);
+    assert.equal(writes.at(-1).libraryFilters.pve.favoriteCrafts.length, 0);
+    assert.match(result.emptyText, /取消「只看收藏」/);
   });
 }
 
@@ -157,18 +189,19 @@ test('藏身处按当前模式及 FIR 口径计算库存，余额单列，详情
   collection.stashBalances = { rub: 3 };
   assert.equal(hideoutStock({ ...req, item: RUB_ID }, collection).missing, 2);
   let html;
-  const ctx = { state: { collection }, ...await helpers, ...await import('../renderer/common/flea-search.js'),
+  const ctx = { state: { collection, data:{market:{}} }, ...await helpers, ...await import('../renderer/common/hideout-goal.js'),
+    stockProgress:require('../renderer/common/stock-progress'), itemIconHtml:()=>'<img>', lsGet:()=>'0', recipeMode:m=>m,christmasTreeStationId:()=>null, ...await import('../renderer/common/flea-search.js'),
     hideoutModules: () => [{ normalizedName: 'module' }], unfinishedLevels: () => [{ level: 2, requirements: [req] }],
     collectionLevels: () => ({}), hideoutName: () => '设施', hideoutIcon: () => '', hideoutModuleRemaining: () => 20,
     hideoutLevelCost: () => 20, priceById: () => 4, itemById: () => sample, showDetail: value => { html = value; } };
   vm.runInNewContext(format + section('function fleaBadge(', 'function materialTools(') +
     section('function planUpgrade(', 'function renderHideout(') + section('function copyNameButton(', 'function recipeItems(') +
-    section('function showHideoutDetail(', 'function renderPlayerStatus(') + "showHideoutDetail('module')", ctx);
-  assert.match(html, /2\/5 · 还差 3/);
+    section('function acquisitionLine(', "document.addEventListener('change',e=>") + "showHideoutDetail('module')", ctx);
+  assert.match(html, /2 \/ 5.*还缺 3/);
   assert.match(html, /跳蚤需 PMC Lv 25/);
   assert.match(html, /材料&lt;一&gt;/);
   assert.match(html, /data-act="copy-name"/);
-  assert.match(html, /data-act="item-detail"/);
+  assert.match(html, /data-act="material-preview"/);
 });
 
 test('单级补购只计当前模式可买的缺口，带勾材料、货币和箱内物品另核', async () => {

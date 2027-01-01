@@ -102,7 +102,7 @@ const row = { itemId: 'valuable', perSlot: 30000, advice: 'value', bounds: { x: 
 const bag = { status: 'inventory', phase: 'final', rows: [row], imageSize: { width: 1920, height: 1080 }, display };
 
 test('宝物按单格三倍计算，排除低可信、缺价、已忽略保险、越界和临时估值', () => {
-  assert.deepEqual(treasureMarks(bag, display), [{ art: 'chest', left: 199.5, top: 39, size: 81, below: false }]);
+  assert.deepEqual(treasureMarks(bag, display), [{ art: 'coin', left: 199.5, top: 39, size: 81, below: false }]);
   for (const attrs of [{ perSlot: 29999 }, { insured: true }, { perSlot: null }, { itemId: '' }, { advice: 'low' },
     { advice: 'keep', needsReview: true }, { bounds: { ...row.bounds, x: 1919 } }]) {
     assert.deepEqual(treasureMarks({ ...bag, rows: [{ ...row, ...attrs }] }, display), []);
@@ -203,7 +203,30 @@ test('优先庆祝单格最值钱的三件，同位置不叠放，顶部物品�
   const marks = treasureMarks({ ...bag, rows }, display);
   assert.deepEqual(marks.map(m => m.left), [609.5, 399.5, 199.5]);
   assert.ok(marks.every(m => m.top === 80 && m.below));
-  assert.equal(new Set(marks.map(m => m.art)).size, 3);
+  assert.ok(marks.every(m=>m.art==='coin'));
+  for (const [fields,art] of [[{perSlot:150000},'ruby'],[{advice:'keep'},'chest'],[{advice:'keep',requirements:[{}]},'checklist']]) {
+    assert.equal(treasureMarks({...bag,rows:[{...row,...fields}]},display)[0].art,art);
+  }
+});
+
+test('局内定位按物品和格子去重，未送达不计入，新局重置', () => {
+  const {hud,grids}=hudFixture();
+  const shot=(itemId='valuable',x=200,startedAt=1)=>hud.show({context:{valid:true,session:'same',startedAt},
+    payload:{...bag,rows:[{...row,itemId,bounds:{...row.bounds,x}}]}});
+  shot();
+  shot();
+  grids.at(-1).webContents.emit('did-finish-load');
+  assert.equal(grids.at(-1).payload.treasure.length,1);
+  hud.refresh(display);
+  assert.equal(grids.at(-1).payload.treasure.length,1);
+  const count=grids.length;
+  shot('valuable',204);
+  assert.equal(grids.length,count);
+  shot('other');
+  shot('valuable',280);
+  shot('valuable',200,2);
+  assert.equal(grids.length,count+3);
+  hud.close();
 });
 
 function hudFixture() {

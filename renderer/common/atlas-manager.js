@@ -2,7 +2,7 @@ import { atlasId } from './atlas-math.js';
 import { atlasClient } from './atlas-client.js';
 
 // 仅用于联网前估算，实际总数以本次清单为准。
-const estimates = {"factory":1,"streets":65,"ground_zero":26,"customs":63,"woods":176,"shoreline":158,"interchange":114,"reserve":42,"lighthouse":121,"terminal":55,"labs":8,"labyrinth":4,"icebreaker":4};
+const estimates = {"factory":1,"streets":65,"ground_zero":26,"customs":63,"woods":176,"shoreline":158,"interchange":114,"reserve":42,"lighthouse":121,"terminal":55,"labs":8,"labyrinth":4,"icebreaker":4,"end_of_line":28};
 export function atlasManager(view, maps, warn, enter) {
   const el=s=>document.querySelector(s);
   const top=el('#rm-3d'), dialog=el('#atlas-confirm'), list=el('#atlas-cache');
@@ -24,9 +24,11 @@ export function atlasManager(view, maps, warn, enter) {
   }
   function paint() {
     const here=current();
-    top.textContent=job ? '3D 加载中 '+job.percent+'%' : '3D';
+    top.textContent=job ? job.percent+'%' : '3D';
     top.setAttribute('aria-busy',String(!!job));
-    top.title=job ? title(job.id)+' · 后台加载中' : prepared?.id===here ? '已就绪，点击切换' : '打开三维地图';
+    top.title=job ? title(job.id)+' · 3D '+(job.offline?'本地加载':'后台加载')+' '+job.percent+'%' :
+        prepared?.id===here ? '3D 已就绪，点击切换' : '打开三维地图';
+    top.setAttribute('aria-label',top.title);
     if(prepared?.id===here) top.dataset.ready='1';
     else delete top.dataset.ready;
     clearAll.disabled=busy();
@@ -51,6 +53,7 @@ export function atlasManager(view, maps, warn, enter) {
     try {
       const data=await inspect();
       if(token===revision) { stats=data; paint(); }
+      return data;
     } catch(error) { warn('缓存状态不可用 · '+error.message); }
   }
   function discard() {
@@ -77,22 +80,21 @@ export function atlasManager(view, maps, warn, enter) {
     paint();
     enter(scene);
   }
-  async function start(id,offline,auto) {
+  async function start(id,offline,automatic) {
     if(busy()) return;
     discard();
     el('#atlas-notice').hidden=true;
     const token=++switching;
     const controller=new AbortController();
-    job={id,controller,percent:0};
+    job={id,controller,offline,percent:0};
     paint();
     try {
       const {prepareScene}=await import('./atlas-prepare.js');
       prepared=await prepareScene(id,offline,controller.signal,percent=>{
         if(job?.id===id && job.percent!==percent){ job.percent=percent; paint(); }
       });
-      if (prepared.persisted) broken.delete(id);
       if(current()===id) view.refreshRouteTerrain?.();
-      if (auto && current()===id && switching===token) activate();
+      if (offline && current()===id && switching===token) activate();
       else {
         const action=current()===id ? activate : null;
         warn(title(id)+' 3D 地图已就绪'+(action?'，点击切换':'，切回该图后点 3D')+
@@ -100,10 +102,8 @@ export function atlasManager(view, maps, warn, enter) {
       }
     } catch(error) {
       if(!controller.signal.aborted) {
-        if(offline) {
-          // 失效的登记不能使按钮永远困在仅本地读取的重试中。
-          broken.add(id);
-          warn('本机缓存不完整，请再次点击 3D 补齐 · '+error.message);
+        if(error.invalidCache) {
+          if(!automatic && current()===id && switching===token) offerDownload(id,true);
         } else warn(title(id)+' 3D 加载失败，再点 3D 重试 · '+error.message);
       }
     } finally {
@@ -112,19 +112,21 @@ export function atlasManager(view, maps, warn, enter) {
       await refresh();
     }
   }
-  const broken=new Set();
   async function request(automatic=false) {
     const id=current();
     if(!id || clearing || view.scene) return;
     if(prepared?.id===id) return activate();
     if(job) return warn(title(job.id)+' 3D 正在后台加载 · '+job.percent+'%');
     const token=++switching;
-    await refresh();
+    const data=await refresh();
     if(token!==switching || id!==current() || busy()) return;
-    if(stats[id]?.ready && !broken.has(id)) return start(id,true,true);
+    if(data?.[id]?.ready || data?.[id]?.checkLocal) return start(id,true,automatic);
     if(automatic) return;
+    offerDownload(id,!!data?.[id]);
+  }
+  function offerDownload(id,partial) {
     pending=id;
-    el('#atlas-estimate').textContent=title(id)+' · 预计 '+(estimates[id] || '若干')+' 个区块。下载和装配可能需要几分钟，期间可继续使用 2D 地图。';
+    el('#atlas-estimate').textContent=title(id)+(partial?' · 本地缓存不完整':'')+' · 预计 '+(estimates[id] || '若干')+' 个区块。下载和装配可能需要几分钟，期间可继续使用 2D 地图。';
     dialog.showModal();
   }
   el('#atlas-start').onclick=()=>{

@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="common/player-bar.css" />
   <link rel="stylesheet" href="common/flea-fees.css" />
   <link rel="stylesheet" href="common/hideout-grid.css" />
+<link rel="stylesheet" href="common/stock-progress.css" />
   <link rel="stylesheet" href="common/app-dialog.css" />
   <script src="common/app-dialog.js"></script>
 </head>
@@ -24,6 +25,7 @@
     <!-- 分组和页签由 library.js 的 TABS 统一生成。 -->
     <nav id="tabs" class="tabs" aria-label="资料库分类导航"></nav>
     <div class="controls">
+    <button type="button" id="material-back" data-act="material-back" hidden>‹ 返回材料</button>
       <select id="library-theme" aria-label="资料库主题"><option value="dark">深色主题</option><option value="wiki">Wiki 浅色主题</option></select>
       <input id="q" type="search" aria-label="搜索当前页签" placeholder="搜索物品" autocomplete="off" />
       <label id="library-search-scope" title="输入搜索词时暂时忽略本页筛选，清除搜索词后恢复"><input type="checkbox" id="library-search-all">搜索全部</label>

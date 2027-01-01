@@ -13,7 +13,7 @@ export function stashArtHtml(item, slot) {
   const [src = placeholder, second, third] = sources;
   const fallback = (second ? ' data-icon="' + second + '"' : '') + (third ? ' data-last="' + third + '"' : '');
   const print = labeled ? ' data-print="' + labeled + '"' : '';
-  const attrs = (bg ? ' data-item-bg="' + bg + '"' : '') + (special ? ' data-special="1"' : '');
+  const attrs = (id ? ' data-stash-id="' + id + '"' : '') + (bg ? ' data-item-bg="' + bg + '"' : '') + (special ? ' data-special="1"' : '');
   const axis = Math.sign(slot?.w - slot?.h) || 0;
   return '<span class="stash-art"' + attrs + '><img class="thumb" alt="" loading="lazy" decoding="async" data-axis="' +
     axis + '"' + fallback + print + (src === labeled ? ' data-has-print' : '') + ' src="' + src + '"></span>';

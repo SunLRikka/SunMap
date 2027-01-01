@@ -22,6 +22,39 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf-8');
 const html = read('renderer/map.html');
 const css = read('renderer/map.css');
 
+test('状态栏按地图、楼层、角色和来源分工，快捷入口保持按钮语义', () => {
+  const bar = html.match(/<aside class="statusbar">([\s\S]*?)<\/aside>/)[1];
+  assert.doesNotMatch(bar, /st-exfil|最近撤离/);
+  for (const name of ['mode','map','floor','log','shot','goon']) {
+    assert.ok(bar.includes('<button type="button" id="st-' + name + '"'));
+  }
+  for (const name of ['map','floor']) {
+    const control = name + '-choice-list';
+    assert.equal(html.split('id="' + control + '"').length, 2);
+    assert.equal(html.split('aria-controls="' + control + '"').length, 3);
+  }
+  assert.match(bar, /本局角色[\s\S]*st-role-auto[\s\S]*st-role-value/);
+  assert.match(bar, /status-location[\s\S]*st-pos[\s\S]*st-heading[\s\S]*st-source">地图来源/);
+  assert.match(css, /\.status-location\s*\{[^}]*margin-left:\s*auto/);
+});
+
+test('楼层自动标记与实际名称分开更新，进入分层图后沿用其选择状态', () => {
+  const source = read('renderer/map.js');
+  const code = source.slice(source.indexOf('function renderFloorStatus()'), source.indexOf('function pickFloor('));
+  const badge = {}, display = {}, view = { floor:'auto' };
+  const render = require('node:vm').runInNewContext(code + '\nrenderFloorStatus', {
+    view, currentFloor: ()=>'2楼', $: id=>id === '#st-floor-auto' ? badge : display,
+  });
+  render();
+  assert.deepEqual([badge.textContent,display.textContent],['自动','2楼']);
+  view.floor = 'Second_Floor';
+  render();
+  assert.deepEqual([badge.textContent,display.textContent],['','2楼']);
+  view.atlasLevels = {selected:'auto',label:'地下1层'};
+  render();
+  assert.deepEqual([badge.textContent,display.textContent],['自动','地下1层']);
+});
+
 test('主窗口：两个浮窗挂在 #workarea 下，不在地图容器里', () => {
   const iWork = html.indexOf('id="workarea"');
   const iQuest = html.indexOf('id="quest-panel"');

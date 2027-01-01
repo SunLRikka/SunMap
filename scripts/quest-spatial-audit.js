@@ -8,6 +8,7 @@ const { orderGuideSpots } = require('../renderer/common/quest-guide-points');
 const { vehicles } = require('./quest-vehicle-evidence');
 const snapshot = require('../data/atlas-deltas.json');
 const guides = require('../data/task-guides.json').guides;
+const markedRooms = require('../src/marked-room-zones.json');
 const locations = { 'ground-zero':'sandbox', factory:'factory4_day', customs:'bigmap', reserve:'rezervbase',
   'streets-of-tarkov':'tarkovstreets', 'the-lab':'laboratory', 'the-labyrinth':'labyrinth' };
 const xyz = ({x,y,z}) => ({x,y,z});
@@ -52,19 +53,21 @@ function shapeMatches(p,box) {
   });
 }
 
-function inspect(spt, dir) {
+function inspect(spt, dir, taskIds) {
   const db = path.join(spt,'SPT_Runtime/SPT_Data/database');
   const quests=read(path.join(db,'templates/quests.json'));
   const scenes=read(path.join(dir,'scenes.json'));
-  const bodies=vehicles(dir,scenes);
+  let bodies;
   const {dump}=audit();
   orderGuideSpots(dump.tasks,guides);
   const catalog=new Map(maps.listMaps().map(m=>[m.id,{...m,loc:locations[m.key] || m.key}]));
   const records=[], results=[], loot=new Map();
   const used = new Set();
   const ambulance = snapshot.records.find(r=>r.source.car).objectiveId;
-  for (const t of dump.tasks) for (const o of t.objectives) {
-    const c=quests[t.id]?.conditions.AvailableForFinish.find(x=>x.id===o.id);
+  const tasks=taskIds ? dump.tasks.filter(t=>taskIds.has(t.id)) : dump.tasks;
+  for (const t of tasks) for (const o of t.objectives) {
+    const condition=markedRooms[o.id]?.condition || o.id;
+    const c=quests[t.id]?.conditions.AvailableForFinish.find(x=>x.id===condition);
     const tags=triggers(c);
     if (!o.spots?.length && !o.zones?.length) results.push({task:t.id,objective:o.id,status:'无空间记录'});
     for (const kind of ['spot','zone']) for (const p of o[kind+'s'] || []) {
@@ -105,6 +108,7 @@ function inspect(spt, dir) {
       if(!loot.has(m.loc)) loot.set(m.loc,lootIndex(path.join(db,'locations',m.loc,'looseLoot.json')));
       const candidates=loot.get(m.loc).get(o.item)||[];
       if(o.id===ambulance) {
+        bodies ||= vehicles(dir,scenes);
         const [v,next]=bodies.slice().sort((a,b)=>horizontal(p,a.center)-horizontal(p,b.center));
         if (!v || horizontal(p,v.source.car)>10 || !next || horizontal(p,next.center)<30 ||
             used.has(v) || !v.approach) {

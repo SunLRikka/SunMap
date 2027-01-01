@@ -747,25 +747,25 @@ test('定位无朝向时显示手选出口，OO 漏识别仍保留，切回自�
   const exits = ['东门', '西门'].map((name, i) => ({ name, id: name, faction: 'pmc', position: { x: i * 40 + 10, z: 0, y: 0 } }));
   const { view } = await fixture(t, exits);
   const source = require('node:fs').readFileSync(require.resolve('../renderer/map.js'), 'utf8');
-  const status = {}, ctx = { view, ...require('../renderer/common/extract-eligibility'), state: { raidRole: 'pmc' }, routeActive: true, directMarker: null, routeEnd: exits[0].position,
-    $: sel => sel === '#st-exfil' ? status : { value: 'pmc' }, travelText: () => '' };
+  const ctx = { view, state: { raidRole: 'pmc' }, routeActive: true, directMarker: null, routeEnd: exits[0].position,
+    $: sel => { assert.equal(sel,'#route-faction'); return { value: 'pmc' }; } };
   require('node:vm').runInNewContext(source.slice(source.indexOf('function updateTravelStatus('), source.indexOf('let quickBusy')), ctx);
+  const highlighted = (name, meters) => {
+    const near = ctx.updateTravelStatus({});
+    assert.equal(view.nearestExfil, near.marker);
+    assert.deepEqual([near.label, near.meters], [name, meters]);
+  };
   view.setPlayer({ x: 0, y: 0, z: 0 }, null);
-  ctx.updateTravelStatus({});
-  assert.match(status.textContent, /指定撤离 东门 · 10米/);
+  highlighted('东门',10);
   ctx.directMarker = { x: 4, z: 5, label: '圣诞树' };
-  ctx.updateTravelStatus({});
-  assert.doesNotMatch(status.textContent, /指定撤离|圣诞树/);
+  highlighted('东门',10);
   ctx.directMarker = null;
   view.setRaidContext({ raidRole: 'pmc', raidExtracts: { mapId: view.detail.id, entries: [{ id: '西门', status: 'available' }] } });
-  ctx.updateTravelStatus({});
-  assert.match(status.textContent, /指定撤离 东门 · 10米/);
+  highlighted('东门',10);
   ctx.routeEnd = undefined;
-  ctx.updateTravelStatus({});
-  assert.match(status.textContent, /最近撤离 西门 · 50米/);
+  highlighted('西门',50);
   view.setPlayer({ x: 48, y: 0, z: 0 }, null);
-  ctx.updateTravelStatus({});
-  assert.match(status.textContent, /西门 · 2米/);
+  highlighted('西门',2);
 });
 
 test('地图任务点依图例显示共同参与人的队号，隐藏或重连不混淆任务编号', async t => {
@@ -900,27 +900,88 @@ test('SPT 实际点位在同一覆盖层独立过滤，默认无巡逻线、关�
   const group = key=>view.overlaySvg.querySelectorAll('.map-marker').filter(n=>n.aquaMarker.group===key);
   const lines = ()=>view.overlaySvg.querySelectorAll('.tactical-segment');
   const legend = view.getLegend().find(g=>g.id==='g-threat');
-  assert.deepEqual(legend.items.map(i=>i.label),['BOSS 驻留点','护卫常见站位','巡逻路径与推荐架枪线']);
+  const patrol='patrol:glukhar';
+  assert.deepEqual(legend.items.map(i=>i.id),[patrol,'bossStay','guardPost']);
+  assert.match(legend.items[0].label,/巡逻节点/);
   assert.equal(group('bossStay').length,points.bossStays.length);
   assert.equal(group('bossStay')[0].querySelector('image').getAttribute('href'),'app://data/icons/tactical-star.svg');
   assert.ok(group('guardPost')[0].querySelector('circle'));
   const measured = detail.fieldNotes.filter(p => p.kind === 'holiday');
   assert.deepEqual(group('fieldHoliday').map(n => n.aquaMarker.searchRadius), measured.map(p => p.radius));
-  assert.equal(view.groupVisible('patrol'),false);
+  assert.equal(view.groupVisible(patrol),false);
   assert.equal(lines().length,0);
   view.setMarkerToggles({bossStay:false,fieldHoliday:false,patrol:true});
   flush();
   assert.equal(group('bossStay').length+group('fieldHoliday').length,0);
   assert.equal(group('guardPost').length,points.guardPosts.length);
-  assert.equal(group('patrol').length,points.patrolRoutes.flatMap(r=>r.points).length);
+  assert.equal(group(patrol).length,points.patrolRoutes.flatMap(r=>r.points).length);
   assert.equal(lines().length,points.patrolRoutes.reduce((n,r)=>n+r.points.length-1,0));
   for (const seg of lines()) {
     assert.ok(seg.getAttribute('stroke-dasharray'));
     assert.doesNotMatch(seg.getAttribute('transform'),/NaN|Infinity/);
   }
-  view.setMarkerToggles({guardPost:false,patrol:false});
+  view.setMarkerToggles({guardPost:false,[patrol]:false,'patrol:killa':true});
   flush();
-  assert.equal(lines().length+group('guardPost').length+group('patrol').length,0);
+  assert.equal(lines().length+group('guardPost').length+group(patrol).length,0);
+  assert.equal(view.groupVisible('patrol:killa'),true);
+  view.setMarkerToggles({patrol:false,[patrol]:true});
+  flush();
+  assert.equal(group(patrol).length,points.patrolRoutes.flatMap(r=>r.points).length);
+});
+
+test('海关的自定义地名与改名独立显示，机枪默认不受其它楼层过滤，AGS 照常过滤', async t => {
+  const { view, flush } = await fixture(t, []);
+  const { mapLandmarkKey } = await import('../renderer/common/map-callouts.js');
+  const { id, key, svgLayer, layers, bounds, transform, stationaryWeapons, labels } =
+    require('../data/maps-dump.json').maps.find(m=>m.detail.key==='customs').detail;
+  const source = labels.find(l=>l.text==='主播房');
+  const detail = { id, key, svgLayer, layers, bounds, transform, stationaryWeapons, labels };
+  await view.setMap(detail, null);
+  // 放大到图标免避让的比例，避免把同一建筑上的相邻机枪合并。
+  view.refScale = view.view.scale / 4;
+  view.setMarkerToggles({ label:false, weapon:true });
+  view.setOffFloorStyle('hide');
+  view.setFloor(svgLayer);
+  const local = {id:'gpu',map:id,x:566,y:2,z:-55,floor:svgLayer,name:'显卡房',origin:'local'};
+  const aliases = [local,{...local,id:'room',target:mapLandmarkKey(source),name:'二楼北侧'}];
+  assert.equal(view.setCallouts(aliases),true);
+  assert.equal(view.setCallouts(aliases),false);
+  flush();
+  const names = () => view.markerEls.filter(el => el.aquaMarker.group==='callout').map(el=>el.querySelector('text').textContent);
+  assert.deepEqual(names(),['显卡房']);
+  assert.equal(view.getLegend().find(g=>g.id==='g-label').items.find(i=>i.id==='callout').count,2);
+  const guns = () => view.markerEls.filter(el=>el.aquaMarker.group==='weapon').map(el=>el.aquaMarker);
+  assert.equal(guns().length,3);
+  assert.ok(guns().every(m=>m.machineGun && !m.offFloor));
+  view.setMapPreferences({machineGunNormal:false});
+  flush();
+  assert.equal(guns().length,0);
+  view.setFloor('Second_Floor');
+  flush();
+  assert.deepEqual(names(),['二楼北侧']);
+  assert.ok(guns().some(m=>!m.machineGun));
+  view.setCallouts([]);
+  const regular = ['label','labelUpper'].flatMap(k=>view.markersOfGroup(k));
+  assert.equal(regular.filter(m=>/^[3467]号仓库$/.test(m.label) && view.floorForMarker(m)===svgLayer).length,4);
+  const room = regular.find(m=>m.label==='主播房');
+  assert.equal(view.floorForMarker(room),'Second_Floor');
+  assert.ok(room.z<source.position[1]);
+});
+
+test('海关货运车厢覆盖化学品 1 的所有已知刷点，矩形统一在抽象图坐标中投影', () => {
+  const { railcars } = require('../renderer/common/customs-structures.js');
+  const task = require('../data/quests-dump.json').tasks.find(t=>t.id==='5979f9ba86f7740f6c3fe9f2');
+  const spots = task.objectives.flatMap(o=>o.spots);
+  assert.equal(spots.length,3);
+  const inCar = (ring,{x,z}) => {
+    const signs = ring.map(([a,b],i) => {
+      const [c,d] = ring[(i+1)%ring.length];
+      return Math.sign((x-a)*(d-b)-(z-b)*(c-a));
+    });
+    return signs.every(v=>v===signs[0]);
+  };
+  assert.equal(new Set(railcars.map(([id])=>id)).size,railcars.length);
+  assert.equal(railcars.filter(([,ring])=>spots.every(spot=>inCar(ring,spot))).length,1);
 });
 
 test('海关 17 号仓：默认 13px 上限下，钥匙 Aa 与两份相邻文件独立显示，文字避让不移动图标', async t => {

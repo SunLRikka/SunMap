@@ -58,6 +58,9 @@ const BUNDLE_TO_RAIDCODE = {
   // 不登记的话每次进图都刷一条 UNKNOWN map bundle
   icebreaker_preset: 'Icebreaker',
   icebreaker: 'Icebreaker',
+  end_of_line_preset: 'End_of_line',
+  end_of_line: 'End_of_line',
+  endofline: 'End_of_line',
 };
 
 // ---------------------------------------------------------------------------
@@ -112,6 +115,8 @@ const RAIDCODE_TO_MAPKEY = {
   // 破冰船（2026-11-26）：日志里的 raidCode 是首字母大写的 Icebreaker，
   // 原来表里没有 → getByRaidCode 返回 null → 主进程 TypeError 崩溃
   Icebreaker: 'icebreaker',
+  End_of_line: 'endofline',
+  EndOfLine: 'endofline',
 };
 
 // ---------------------------------------------------------------------------
@@ -135,6 +140,7 @@ const EVENT_RAIDCODE_RE = /_event$/i;
 // 地图 key → 仓库 data/maps/ 下的 SVG 文件名（与 maps-dump 的 svgPath basename 对应）
 const MAPKEY_TO_SVG = {
   terminal: 'Terminal.svg',
+  endofline: 'EndOfLine.svg',
   streets: 'StreetsOfTarkov.svg',
   groundZero: 'GroundZero.svg',
   groundZero21: 'GroundZero.svg',

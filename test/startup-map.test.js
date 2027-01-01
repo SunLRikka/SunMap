@@ -41,5 +41,6 @@ test('中心区这张图真的存在（key 拼错就永远落不到）', () => {
 
 test('界面：启动来源显示「上次打开」而不是一个破折号', () => {
   const js = read('renderer/map.js');
-  assert.match(js, /s\.lastMapSource === 'startup' \? '上次打开'/, '来源没显示上次打开');
+  assert.match(js, /startup:\s*'上次打开'/, '启动来源缺少上次打开');
+  assert.match(js, /#st-source.*地图来源.*source\[s\.lastMapSource\]/, '底栏没有按来源显示地图识别结果');
 });

@@ -21,6 +21,8 @@ async function run() {
     const map = code=>evaluate(started.target.webSocketDebuggerUrl,code);
     const taskId = Object.keys(tasks).find(id=>tasks[id].name==='装有可疑物质的容器');
     const knife = items.find(it=>it.name==='杀手锋刃');
+    const sausage = items.find(it=>it.name.includes('咸狗'));
+    const labels = require('../data/item-labels/ch.json');
     await map('api.openLibrary(' + JSON.stringify({ tab:'items', id:taskId }) + ')');
     const target = await waitForTarget(port,t=>t.url==='app://renderer/library.html',20000);
     const lib = code=>evaluate(target.webSocketDebuggerUrl,code);
@@ -30,17 +32,82 @@ async function run() {
     await ready("!!document.querySelector('#list-host tr[data-idx]')", '资料库就绪');
     await lib('window.el=s=>document.querySelector(s)');
     await ready("el('#detail .detail-name')?.textContent==='装有可疑物质的容器' && !el('#item-supply')", '任务道具按 ID 直达，不展示市场渠道');
-    for (const item of [knife, { id:taskId, ...tasks[taskId] }]) {
+    for (const item of [knife, { id:taskId, ...tasks[taskId] }, sausage]) {
       await lib("el('#q').value=" + JSON.stringify(item.name) + ";el('#q').dispatchEvent(new Event('input',{bubbles:true}))");
       await ready("document.querySelectorAll('table tbody tr[data-idx]').length===1 && el('tr[data-idx] .cell-name')?.textContent===" + JSON.stringify(item.name), item.name+' 可按名称唯一检索');
       await lib("el('tr[data-idx]').click()");
       await ready("el('#detail [data-inspect-item]')?.dataset.inspectItem==='" + item.id + "' && el('#detail img')?.naturalWidth>0", item.name+' 详情载入图片');
+      if (item.id === taskId) {
+        await ready(`el('#detail .detail-title .item-picture')?.dataset.gameLabel===${JSON.stringify(item.short)}`,'无交易记录的任务道具沿用本地简称');
+      }
+      if (item === sausage) {
+        const src='app://data/item-art/'+item.id+'.webp';
+        await lib("el('#detail.wide-item [data-act=toggle-list]')?.click()");
+        const localized = `['tr[data-idx]','#detail .detail-title'].every(s=>{
+          const frame=el(s+' .item-picture');
+          return frame?.dataset.gameLabel===${JSON.stringify(labels[item.id])} && frame.querySelector('img').src===${JSON.stringify(src)}
+            && getComputedStyle(frame,'::after').content!=='none' && frame.offsetWidth>0;
+        })`;
+        await ready(localized,'列表和详情复用香肠原图及右上角中文简称');
+        const language = code => map(`(()=>{
+          const select = document.querySelector('[data-item-language]');
+          select.value = ${JSON.stringify(code)};
+          select.dispatchEvent(new Event('change'));
+        })()`);
+        await language('original');
+        await ready(`['tr[data-idx]','#detail .detail-title'].every(s=>{
+          const frame = el(s+' .item-picture');
+          return frame && !frame.dataset.gameLabel && frame.querySelector('img').src===${JSON.stringify(src)};
+        })`,'设置仅看原图后已打开的资料库同步隐藏简称');
+        await language('ch');
+        await ready(localized,'切回中文后列表和详情恢复简称');
+        await lib("el('#detail .detail-title img').click()");
+        await ready(`el('#shot-viewer.item-lightbox[open] [data-item-photo]')?.src===${JSON.stringify(src)}
+          && el('#shot-viewer-img').getBoundingClientRect().width>innerWidth*.25 && !el('#shot-viewer .item-picture')`,'大图无缩略图角标，居中放大');
+        await lib("el('#shot-viewer-close').click()");
+      }
       await lib("el('#detail [data-inspect-item]').click()");
       await ready("el('.game-inspect[open] p')?.textContent===" + JSON.stringify(descriptions[item.id]) +
-        " && el('.game-inspect img')?.naturalWidth>0 && el('.game-inspect img').src.startsWith('app://data/item-icons/" + item.id + "')",
+        " && el('.game-inspect img')?.naturalWidth>0 && ['item-icons','item-art'].some(dir=>el('.game-inspect img').src.startsWith('app://data/'+dir+'/" + item.id + "'))",
         item.name+' 检视显示真实本地图和中文说明');
+      if (item === sausage) {
+        await lib("el('.game-inspect .inspect-stage img').click()");
+        await ready("!!el('#shot-viewer.item-lightbox[open]') && !!el('.game-inspect[open]')", '检视内可继续放大');
+        await lib("el('#shot-viewer-close').click()");
+        await ready("!el('#shot-viewer[open]') && !!el('.game-inspect[open]')", '关闭大图返回检视');
+      }
       await lib("el('.game-inspect').close()");
     }
+    await lib(`window.tab=name=>el('.tab[data-tab="'+name+'"]').click();
+      window.depth=(selector,value)=>{const e=el(selector+' .category-depth');e.value=value;e.dispatchEvent(new Event('change',{bubbles:true}))};
+      el('#library-clear-filters').click()`);
+    for (const [tab,name] of Object.entries({items:'物品',ammo:'弹药',gear:'防具',keys:'钥匙'})) {
+      await lib("tab('"+tab+"')");
+      await ready(`!!el('.tab.active[data-tab=${tab}]') && !!el('.list-tools .category-depth') && !!el('tr[data-idx]')`,name+'页提供仓库分组');
+      await lib("depth('.list-tools',3)");
+      await ready(`!!el('tr.category-heading') && el('.list-tools .category-depth').value==='3'`,name+'页可精细分类');
+      const toggle = await lib(`(()=>{
+        const b=el('[data-fold-category]'),row=el('tr[data-idx]');
+        b.click();
+        if(!row.hidden) return false;
+        b.click();
+        return !row.hidden && row.dataset.idx==='0';
+      })()`);
+      if (!report.check(name+'页折叠和恢复分组后物品索引正确',toggle)) throw Error(name);
+      await lib("depth('.list-tools',0)");
+      await ready("!el('tr.category-heading') && !!el('tr[data-idx]')",name+'页可恢复散开');
+    }
+    await lib("tab('ritual')");
+    await ready("!!el('.ritual-rules > summary')",'仪式圈限制清单已载入');
+    await lib("el('.ritual-rules > summary').click()");
+    const {ordinary,sixHourRewards}=require('../renderer/common/ritual-exclusions');
+    const ids=[...Object.values(ordinary).flat(),...sixHourRewards].flatMap(r=>r.slice(2)).sort();
+    await ready(`!!el('.ritual-rule-list details') && JSON.stringify([...document.querySelectorAll('[data-ritual-item]')].map(b=>b.dataset.ritualItem).sort())===${JSON.stringify(JSON.stringify(ids))} &&
+      [...document.querySelectorAll('[data-ritual-item] img')].every(img=>img.naturalWidth>0 && !img.src.includes('placeholder'))`,'普通献祭及六小时限制逐项提供本地图、分组和对应跳转');
+    await lib("depth('.ritual-browser',0)");
+    await ready("!el('.ritual-rule-list details') && !!el('.ritual-rule-list [data-ritual-item]')",'仪式圈清单可散开');
+    const id=await lib("(()=>{ const b=el('.ritual-rule-list [data-ritual-item]'); b.click(); return b.dataset.ritualItem; })()");
+    await ready(`!!el('.tab.active[data-tab=items]') && el('#detail [data-inspect-item]')?.dataset.inspectItem==='${id}'`,'排除项按模板直达资料库详情');
   } catch (e) {
     report.check('隔离验收',false,e.message);
     console.error(profile.read('electron.log').slice(-1200));

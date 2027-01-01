@@ -575,9 +575,17 @@ export function peerQuestIndex(quests) {
   return { ids, byTask, byPeer };
 }
 
-export function hideQuestAccept(ui, diagnostic) {
-  return ui?.hideAcceptOnLog !== false && ui?.logSync !== false &&
+function questLogManaging(ui, diagnostic) {
+  return ui?.logSync !== false &&
     ['watching', 'recovered'].includes(diagnostic?.state) && diagnostic.lastReadAt > 0 && !diagnostic.lastError;
+}
+
+export function hideQuestAccept(ui, diagnostic) {
+  return ui?.hideAcceptOnLog !== false && questLogManaging(ui, diagnostic);
+}
+
+export function hideQuestProgressActions(ui, diagnostic) {
+  return ui?.showManualProgressOnLog !== true && questLogManaging(ui, diagnostic);
 }
 
 const progressFilters = ['eitherCheckedOnly', 'checkedOnly', 'peerCheckedOnly', 'inactiveOnly', 'showDone', 'showIgnored', 'showFailed'];
@@ -611,6 +619,10 @@ export function filterTasks(tasks, tradersById, opts = {}) {
   for (const task of tasks) {
     if (traderId && task.trader !== traderId) continue;
     if (levelMax && (task.level || 0) > levelMax) continue;
+    // 「击杀区」同时筛选任务。多图任务不能凭另一张图的击杀目标，把本图放置任务也选进来。
+    if (showKill && !task.objectives?.some(o => typeGroup(o.type) === 'kill' &&
+      (!optionalObjective(o) || opts.showOptional) && (!mapOnly || !mapId || objectiveOnMap(o,mapId) ||
+        isAnyMapObjective(o) || (!o.maps?.length && !o.zones?.length && !o.spots?.length)))) continue;
     let blocked = null;
     if (squadOnly) {
       if (!task.squadShared) continue;
@@ -759,16 +771,21 @@ export function compactObjectiveModel(model, mapId) {
 /** 一行任务的摘要信息（副标题用） */
 export function taskSummary(task, mapId, mapsIndex = null, opts = {}) {
   const loc = taskLocation(task, mapId, opts);
+  const active = (task.objectives || []).filter(o => opts.showOptional || !optionalObjective(o));
+  const kill = active.some(o => typeGroup(o.type) === 'kill');
+  const any = active.some(isAnyMapObjective);
+  const located = active.some(o => o.zones?.length || o.spots?.length);
   const parts = [];
   if (loc.zones.length) parts.push(`${loc.zones.length} 个地点`);
   if (loc.spots.length) parts.push(`${loc.spots.length} 个刷新点`);
-  if (!loc.zones.length && !loc.spots.length) parts.push(`${loc.totalObjectives} 个目标（无地点）`);
+  if (!loc.zones.length && !loc.spots.length) parts.push(`${loc.totalObjectives} 个目标` + (kill ? '' : '（无地点）'));
   if (opts.showOptional && [...loc.zones, ...loc.spots].some(p => p.optional)) parts.push('◇ 可选点位');
-  if (task.objectives?.some(isAnyMapObjective)) {
+  if (any) {
     parts.push('任意地图');
   } else if (mapsIndex && mapId && task.maps) {
     const names = task.maps.map((m) => (mapsIndex[m] && mapsIndex[m].name) || null).filter(Boolean);
-    if (names.length) parts.push(names.length > 3 ? `${names.length} 张地图` : names.join('/'));
+    if (names.length && (located || names.length <= 3))
+      parts.push(names.length > 3 ? `${names.length} 张地图` : names.join('/'));
   }
   return parts.join(' · ');
 }

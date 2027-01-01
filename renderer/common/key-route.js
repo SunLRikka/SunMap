@@ -67,7 +67,9 @@ export function addRouteKeys(route, step, adjust = p => p, mapId) {
     if (!isRoutePoint(door)) continue;
     const dest = adjust(door);
     if (plan.found) {
-      const index = stops.findIndex(p=>plan.objectiveIds.includes(p.objectiveId));
+      // 办公室和室内硬盘共用一扇门，距离排序可能先排到硬盘。
+      const inside = plan.keyPickup?.insideId;
+      const index = stops.findIndex(p=>plan.objectiveIds.includes(p.objectiveId) || (inside && p.objectiveId === inside));
       if (index >= 0) places.push({index, t:1, point:{...candidates[0],...adjust(candidates[0])}});
       continue;
     }

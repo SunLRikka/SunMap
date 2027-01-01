@@ -108,7 +108,7 @@ function buildKeySpawnResult(maps, keyIds) {
         if (list.some((p) => p.mapId === mapId && Math.hypot(p.x - x, p.z - z) <= DEDUP_M)) continue;
         const { ordinal, locationHint } = point.wikiDetails || {};
         list.push({ mapId, mapName, x, y, z, highValue: point.highValue === true,
-          ...(ordinal && { ordinal, locationHint }) });
+          ...(ordinal && { ordinal }), ...(locationHint && { locationHint }) });
         idx.set(id, list);
       }
     }

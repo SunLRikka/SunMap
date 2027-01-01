@@ -4,7 +4,7 @@ export function atlasId(detail) {
   if (!detail || detail.id?.startsWith('halloween-')) return null;
   const key = detail.key;
   return ({ 'streets-of-tarkov': 'streets', 'the-lab': 'labs', 'the-labyrinth': 'labyrinth',
-    'ground-zero': 'ground_zero' })[key] || (/^(factory|customs|woods|shoreline|interchange|reserve|lighthouse|terminal|icebreaker)$/.test(key) ? key : null);
+    'ground-zero': 'ground_zero', endofline:'end_of_line' })[key] || (/^(factory|customs|woods|shoreline|interchange|reserve|lighthouse|terminal|icebreaker)$/.test(key) ? key : null);
 }
 
 export const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));

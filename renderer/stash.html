@@ -7,8 +7,9 @@
   <title>仓库 · 林瞳阳地图</title>
   <link rel="stylesheet" href="common/item-categories.css" />
   <link rel="stylesheet" href="common/library-stash.css">
-  <link rel="stylesheet" href="common/flea-fees.css">
+  <link rel="stylesheet" href="common/item-pointer.css">
   <link rel="stylesheet" href="common/stash-art.css">
+  <link rel="stylesheet" href="common/shot-viewer.css">
 </head>
 <body>
   <div class="stash-title-strip">仓库 · 林瞳阳地图</div>
@@ -16,10 +17,18 @@
     <h1>仓库</h1><b id="mode"></b>
     <input id="q" type="search" autocomplete="off" aria-label="搜索仓库" placeholder="搜索物品、简称或容器标签  Ctrl+F">
     <button id="shot">截图识别</button>
-    <button id="fullscreen" title="F11 切换全屏，Esc 退出">全屏 F11</button>
+    <button id="fullscreen" data-hint="F11 切换全屏，Esc 退出">全屏 F11</button>
   </header>
   <main id="stash" aria-label="当前模式的仓库">正在读取库存…</main>
   <div id="message" role="status" hidden></div>
+  <dialog id="shot-viewer" class="shot-viewer hidden" aria-label="物品图片查看器">
+    <img id="shot-viewer-img" alt="">
+    <div class="shot-viewer-bar">
+      <span id="shot-viewer-caption"></span>
+      <span class="shot-viewer-hint">滚轮缩放 · 拖动平移 · 点击空白或按 Esc 关闭</span>
+      <button id="shot-viewer-close" type="button" aria-label="关闭大图">×</button>
+    </div>
+  </dialog>
   <script type="module" src="stash.js"></script>
 </body>
 </html>

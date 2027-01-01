@@ -45,7 +45,7 @@ test('物品和钥匙详情共用双语按钮、详情校验和分类回退', as
 test('靠 document 上的 data-act 委托，不单独绑事件（innerHTML 会整块换）', () => {
   const body = fnBody('showKeyDetail');
   assert.doesNotMatch(body, /addEventListener\('click'/, '详情里别单独绑 click，重画后就失效了');
-  assert.match(SRC, /document\.addEventListener\('click', function \(e\) \{\s*const el = e\.target\.closest\('\[data-act\]'\)/,
+  assert.match(SRC, /document\.addEventListener\('click', function \(e\) \{[^]{0,170}const el = e\.target\.closest\('\[data-act\]'\)/,
     'document 上的 data-act 委托没了');
   assert.match(SRC, /else if \(act === 'open-url'\) \{\s*e\.preventDefault\(\);\s*api\.openExternal\(el\.getAttribute\('data-url'\)\);/,
     'open-url 分支没了（或者没走 api.openExternal）');

@@ -58,14 +58,15 @@ export function lockToggleKey(marker) {
   return 'lock:' + (marker.keyId || 'unknown');
 }
 
-export function buildKeyMenu(markers, selection, onChange, onJump, nameToggle) {
+export function buildKeyMenu(markers, selection, onChange, onJump, nameToggle, doors = false) {
   const choices = keyChoices(markers);
   const menu = document.createElement('details');
   menu.className = nameToggle ? 'lock-menu' : 'key-menu';
+  if (doors) menu.classList.add('free-door-menu');
   const title = document.createElement('summary');
   const input = document.createElement('input');
   input.type = 'search';
-  input.placeholder = '查找钥匙 / 房号';
+  input.placeholder = doors ? '查找门名 / 房号' : '查找钥匙 / 房号';
   input.setAttribute('aria-label', input.placeholder);
   const all = document.createElement('button');
   all.type = 'button';
@@ -74,7 +75,8 @@ export function buildKeyMenu(markers, selection, onChange, onJump, nameToggle) {
   const rows = [];
   const selected = new Set(choices.filter(item => !selection || selection.has(item.id)).map(item => item.id));
   const sync = () => {
-    title.textContent = selected.size !== choices.length ? `已选 ${selected.size} / ${choices.length} 种` : `全部 ${choices.length} 种钥匙`;
+    title.textContent = doors ? `门名 ${selected.size} / ${choices.length}` :
+      selected.size !== choices.length ? `已选 ${selected.size} / ${choices.length} 种` : `全部 ${choices.length} 种钥匙`;
     for (const { line, row, box } of rows) {
       line.hidden = !row.textContent.toLowerCase().includes(input.value.trim().toLowerCase());
       box.checked = selected.has(box.value);

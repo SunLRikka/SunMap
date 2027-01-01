@@ -34,6 +34,19 @@ async function fixture(t) {
   return state;
 }
 
+test('记住合法队号，更新记录时清掉无效标记，忘记后不再返回', async t => {
+  const f=await fixture(t);
+  f.history.receive(cfg,{...peer,memberMark:'甲'},100);
+  await f.reload();
+  assert.equal(f.history.offline(cfg,[])[0].memberMark,'甲');
+  f.history.receive(cfg,{...peer,memberMark:'123'},200);
+  await f.reload();
+  const [saved]=f.history.offline(cfg,[]);
+  assert.equal('memberMark' in saved,false);
+  assert.equal(f.history.forget(cfg,[],saved),true);
+  assert.deepEqual(f.history.offline(cfg,[]),[]);
+});
+
 test('离线任务跨重启保留，按服务端、房间、口令、角色和模式隔离，只写白名单字段', async t => {
   const f = await fixture(t);
   f.history.receive(cfg, { ...peer, pos: { x: 12 }, map: 'forest', extracts: ['exit'], carried: ['food'] }, 100);
@@ -121,7 +134,8 @@ test('离线队友仅供任务列表规划，隐藏已完成目标，不参与�
   const members = offlineQuestMembers(room, 'pve');
   assert.equal(members.length, 1);
   assert.match(members[0].name, /甲.*离线/);
-  assert.match(members[0].sync, /^\d{4}-\d\d-\d\d \d\d:\d\d$/);
+  assert.equal(members[0].sync, undefined);
+  assert.match(offlineQuestMembers(room,'pve',true)[0].sync, /^\d{4}-\d\d-\d\d \d\d:\d\d$/);
   assert.notEqual(roomQuestRenderSignature(room, []), roomQuestRenderSignature({ ...room, offlineQuests:[] }, []));
   const tasks = peer.quests.map((id, i) => ({ id, name:id, maps:['woods'], objectives:[{ id:i ? 'done1' : 'pending1', type:'shoot', maps:['woods'] }] }));
   const quest = { tasksById:new Map(tasks.map(t=>[t.id,t])), listPeers:new Map(members.map(m=>[m.peerId,m])) };
@@ -182,7 +196,7 @@ test('回环房间中离场保留任务，重入用新清单覆盖，未见过�
 test('离线记录在队友选择器标注时间，清除只作用于本地，不触发路线或共享变更', async t => {
   const f = await fixture(t);
   f.history.receive(cfg, peer, 1000);
-  const members = () => offlineQuestMembers({ offlineQuests:f.history.offline(cfg, []) }, 'pve');
+  const members = () => offlineQuestMembers({ offlineQuests:f.history.offline(cfg, []) }, 'pve', true);
   function element(id) {
     return { id, children:[], dataset:{ showCount:String(id === 'quest-peers') },
       addEventListener(type, fn) { this[type] = fn; }, setAttribute() {}, matches() { return false; },

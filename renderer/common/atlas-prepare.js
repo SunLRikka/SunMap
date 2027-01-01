@@ -7,14 +7,22 @@ export async function prepareScene(id, offline, signal, report) {
   const canvas=document.createElement('canvas');
   canvas.className='atlas-canvas atlas-model';
   const model=createModel(canvas);
-  let client, cached=0;
+  let client, cached=0, invalidCache=false;
+  async function read(action,params) {
+    try { return await client.read(action,params); }
+    catch (error) {
+      // 显卡或纹理上传失败时重新下载没有帮助。只把离线读模型失败交给补齐提示。
+      if (offline && !signal.aborted) invalidCache=true;
+      throw error;
+    }
+  }
   const idle=()=>new Promise(resolve=>setTimeout(resolve,0));
   const stop=()=>client?.close();
   signal.addEventListener('abort',stop,{once:true});
   try {
     signal.throwIfAborted();
     client=atlasClient(id);
-    const {data}=await client.read('manifest',{offline});
+    const {data}=await read('manifest',{offline});
     const sectors=sceneSectors(data);
     async function batch(items,load,start,end,concurrency) {
       let last;
@@ -25,7 +33,7 @@ export async function prepareScene(id, offline, signal, report) {
       if(!await run()) throw Error(last?.error || '加载中止');
     }
     await batch(sectors,async sector=>{
-      const block=await client.read('sector',{sector});
+      const block=await read('sector',{sector});
       signal.throwIfAborted();
       try {
         await model.upload(sector.id,block,data.materials,idle);
@@ -37,7 +45,7 @@ export async function prepareScene(id, offline, signal, report) {
       if(mat?.file && mat.hash) files.set(mat.file,mat.hash);
     }
     await batch(files,async ([file,hash])=>{
-      const {bitmap}=await client.read('image',{path:'data/model-quality/'+id+'/'+file,hash});
+      const {bitmap}=await read('image',{path:'data/model-quality/'+id+'/'+file,hash});
       try { signal.throwIfAborted(); model.texture(file,bitmap); }
       finally { bitmap.close(); }
       await idle();
@@ -49,6 +57,7 @@ export async function prepareScene(id, offline, signal, report) {
     return {id,model,canvas,ground,persisted,sectors,bounds:data.bounds,dispose:()=>model.destroy()};
   } catch(error) {
     model.destroy();
+    if (invalidCache) error.invalidCache=true;
     throw error;
   } finally { signal.removeEventListener('abort',stop); stop(); }
 }

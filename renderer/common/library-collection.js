@@ -142,3 +142,38 @@ export function aggregateCollection({ mode, inventory, hideoutLevels, taskNeeds,
   }
   return entries;
 }
+
+// 缺口中的带勾部分不能靠买入补齐。逐物品封顶，避免多余库存抵消其他物品的缺口。
+export function collectionCoverage(entries, quote) {
+  const result = { total:0, totalRequired:0, fir:0, firRequired:0, purchase:0, unpriced:0 };
+  for (const e of entries) {
+    result.totalRequired += e.total;
+    result.total += e.total - e.remaining;
+    result.firRequired += e.firRequired;
+    result.fir += e.firRequired - e.firRemaining;
+    const missing = e.remaining - e.firRemaining;
+    if (missing <= 0) continue;
+    const price = quote(e.id);
+    if (Number.isSafeInteger(price) && price > 0) result.purchase += price * missing;
+    else result.unpriced += missing;
+  }
+  return result;
+}
+
+// 同一份库存只分配一次。先满足带勾需求，再用余量补不限来源的需求。
+// 同一要求内沿用任务优先级和设施等级的既有顺序，保留列表、详情与合计的一致性。
+export function collectionAllocation(entry) {
+  const rows = [...entry.tasks,...entry.hideout];
+  const allocations = new Map();
+  let held = entry.held, fir = entry.firHeld;
+  for (const strict of [true,false]) {
+    for (const row of rows) {
+      if (!!row.fir !== strict) continue;
+      const total = Math.min(row.count,strict ? fir : held);
+      held -= total;
+      if (strict) fir -= total;
+      allocations.set(row,{ totalRequired:row.count, total, firRequired:strict?row.count:0, fir:strict?total:0 });
+    }
+  }
+  return allocations;
+}

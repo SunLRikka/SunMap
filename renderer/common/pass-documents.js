@@ -1,6 +1,28 @@
 // S1 与 S2 的分类名相同。旧图例开关、旧物品 ID 和同 key 的活动图都不能复用。
 export const PASS_GROUPS = ['test', 'pmc', 'medical', 'employee', 'finances', 'project', 'blueprints', 'technical']
   .map(type => 'season2:' + type);
+export const DOCUMENT_GROUPS = PASS_GROUPS.flatMap(id=>[id.replace('season2:', 'season1:'),id]);
+
+export function passRowParents(host,items,folds) {
+  const families = new Map(), parents = new Map();
+  for (const item of items) {
+    if (!item.passFamily) continue;
+    if (!families.has(item.passFamily)) {
+      const group = document.createElement('details');
+      group.className = 'legend-quest-kind legend-pass-family';
+      group.dataset.family = item.passFamily;
+      group.open = !folds.isClosed('documents',item.passFamily);
+      const title = document.createElement('summary');
+      title.textContent = item.familyLabel;
+      title.onclick = e=>{ e.preventDefault(); group.open=folds.toggle('documents',item.passFamily); };
+      group.append(title);
+      host.append(group);
+      families.set(item.passFamily,group);
+    }
+    parents.set(item.id,families.get(item.passFamily));
+  }
+  return parents;
+}
 
 // 视频只补充本图的搜寻路线，标题数字、旧赛季位置均不能作为当前文件的坐标或类型。
 const videos = new Map([
@@ -32,7 +54,7 @@ export function passPoints(data, detail) {
 }
 
 // 文件类型会跨季变更，旧点只保留位置。按三维邻近去重，以免上下层被压成一个点。
-export function legacyPassPoints(archive, detail, current, images = new Map()) {
+export function legacyPassPoints(archive, detail, current, images = new Map(), overlapping = []) {
   const map = archive?.maps?.[detail.id];
   if (archive?.season !== 1 || !current?.length || map?.key !== detail.key || !Array.isArray(map.points)) return [];
   const [[a,b],[c,d]] = detail.bounds;
@@ -48,6 +70,11 @@ export function legacyPassPoints(archive, detail, current, images = new Map()) {
       ? 'app://data/' + p.imageLocal : null;
     const matches = current.filter(q => nearby(p,q));
     if (matches.length) {
+      // 同地不同赛季可能换了文件。只有当前季相邻图标全部关闭时才画旧点。
+      if (type.itemId === p.itemId && DOCUMENT_GROUPS.includes('season1:'+p.type) && !overlapping.some(o=>o.uuid===p.uuid)) {
+        overlapping.push({x:p.x,y:p.y,z:p.z,uuid:p.uuid,legacyItem:type,image,
+          coveredBy:[...new Set(matches.map(q=>'season2:'+q.type))]});
+      }
       if (image) for (const q of matches) {
         const distance = Math.hypot(p.x-q.x,p.y-q.y,p.z-q.z);
         if (distance <= 1) pairs.push({ p, q, image, distance });
@@ -76,7 +103,8 @@ export async function loadMapsWithPass() {
   for (const { detail } of maps.maps) {
     const images = new Map();
     detail.passDocuments = passPoints(pass, detail);
-    detail.passReferences = legacyPassPoints(archive, detail, detail.passDocuments, images);
+    detail.passOverlaps = [];
+    detail.passReferences = legacyPassPoints(archive, detail, detail.passDocuments, images, detail.passOverlaps);
     for (const doc of detail.passDocuments) if (images.has(doc.uuid)) {
       doc.referenceImage = images.get(doc.uuid);
       const old = archive.maps[detail.id].points.find(p=>'app://data/' + p.imageLocal === doc.referenceImage);

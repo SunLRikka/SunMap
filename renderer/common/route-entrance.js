@@ -44,6 +44,8 @@ export function routingPoint(p) {
   const door=p.entrancePoint;
   if (entrancePoint && door.portal && (door.source==='auto-spt-door' ||
       (door.source==='auto-lock' && door.locked===false))) entrancePoint.portal=door.portal;
+  if (entrancePoint && door.source==='auto-lock' && door.locked===false && door.keyId)
+    entrancePoint.carriedKey=door.keyId;
   return {...coords(p), ...(entrancePoint && {entrancePoint}), ...(p.passage && {passage:p.passage})};
 }
 

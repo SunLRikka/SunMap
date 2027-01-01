@@ -3,6 +3,7 @@
 const { currentPrestigeTask } = require('../renderer/common/prestige-tasks');
 const { blockedOnFlea, fleaBuyLevel } = require('../renderer/common/flea-market');
 const lockKeys = require('../data/task-lock-keys.json');
+const { taskChoices, selectedChoices } = require('./quest-choices');
 const indices = new WeakMap();
 const nameKey = name => String(name).normalize('NFKC').replace(/\s*\(PV[EP]\)$/i, '').trim();
 const rank = { fir: 4, plain: 3, key: 2, pool: 1 };
@@ -42,7 +43,8 @@ function demandIndex(tasks) {
       const group = o.anyItem || anyItemGroup(o);
       const pool = group || ids.size > 1 || o.optional || /任意|任选/.test(o.text);
       const fir = o.foundInRaid || o.fir || /战局[中内](?:找到|带出)|found in raid/i.test(o.text);
-      for (const id of ids) add(id, { task, o, type: pool ? 'pool' : fir ? 'fir' : 'plain', fir: !!fir, group });
+      const choice = group && taskChoices(task).find(g => g.objectiveId === o.id || g.findId === o.id);
+      for (const id of ids) add(id, { task, o, type: pool ? 'pool' : fir ? 'fir' : 'plain', fir: !!fir, group, choice });
     }
   }
   const index = { byItem, byId, byName };
@@ -62,9 +64,9 @@ function taskAllowed(task, { mode, faction, edition, prestigeLevel }) {
 }
 
 // 任选组扣整组库存。库存缺行表示没有该物品，缺少候选清单或未能读取库存则无法确认。
-function poolRemaining(o, count, fir, stock) {
-  const ids = new Set(o.itemIds);
-  if (!stock || ids.size < 2 || !Number.isSafeInteger(count)) return null;
+function poolRemaining(o, count, fir, stock, selected) {
+  const ids = new Set(selected?.length ? selected : o.itemIds);
+  if (!stock || (!selected?.length && ids.size < 2) || !Number.isSafeInteger(count)) return null;
   for (const id of ids) {
     if (!id) return null;
     if (!Object.hasOwn(stock, id)) continue;
@@ -115,7 +117,9 @@ function taskDemands(tasks, itemId, summaryRows, options) {
     for (const entry of entries) {
       const { o, group, keys } = entry;
       const type = pairedFir && entry === handIns[0] ? 'fir' : entry.type;
-      const fir = type === 'fir' || entry.fir;
+      const selected = entry.choice && selectedChoices(entry.choice, options.choices);
+      if (selected?.length && !selected.includes(itemId)) continue;
+      const fir = type === 'fir' || entry.fir || entry.choice?.fir;
       if (options.showEasyFir === false && group?.lowDifficulty && fir) continue;
       if (completed.has(o.id)) continue;
       if (type === 'key') doors.push(keys);
@@ -127,11 +131,10 @@ function taskDemands(tasks, itemId, summaryRows, options) {
       const old = rows.get(task.id);
       put(task, type, Math.max(old?.category === type ? old.count : 0, totals[type]), !!fir, group);
       if (type === 'pool' && o.type === 'giveItem' && !o.optional) {
-        pools.push({ fir: !!fir, poolRemaining: poolRemaining(o, count, fir, options.stock) });
+        pools.push({ fir: !!fir, poolRemaining: poolRemaining(o, count, fir, options.stock, selected) });
       }
     }
-    // 例如「化学品 - 1」的 220 钥匙同时用于开门和上交。每任务只占一行，
-    // 但上交优先级较高时仍需保留未完成的开门用途，供查价筛选回退。
+    // 上交和开门分开判断。只有另一个未完成目标明确使用该钥匙时才保留开门用途。
     const row = rows.get(task.id);
     // 同一任务仍只显示一行，背包保护需逐组核对，避免后一组已满把先前的金勾缺口覆盖。
     if (row?.category === 'pool') {
@@ -183,4 +186,4 @@ function peerTaskDemands(tasks, itemId, room, display) {
   return rows;
 }
 
-module.exports = { peerTaskDemands, taskDemands, fleaAccess, anyItemGroup };
+module.exports = { peerTaskDemands, taskDemands, fleaAccess, anyItemGroup, taskAllowed };

@@ -178,12 +178,14 @@ test('资料库的钥匙详情也按同一套规则过滤（不能只有浮窗�
   const body = fnBody(main, 'keyInfo');
   assert.ok(body, '找不到 keyInfo');
   // 任务需求按当前模式取数，做完的不再提示。
-  assert.match(body, /tasks:\s*reqDump \? filterTaskNeeds\(taskNeedsFor\(reqDump, mode, id\), doneTaskNames\(mode\)\)/,
-    'keyInfo 的任务需求没按已完成过滤');
+  assert.match(body, /ignored = demandExcludedIds\(mode\)/);
+  assert.match(body, /handIns = reqDump \? taskNeedSummaryFor\(\{[^}]*itemId: id, mode,[^}]*doneIds: ignored, completedObjectives: completed, submittedCounts: submitted/,
+    'keyInfo 的交付需求没按已完成任务、目标和已交数量过滤');
+  assert.match(body, /tasks: handIns\.map\(row => \(\{ \.\.\.row, \.\.\.questLink\(row\) \}\)\)/, '交付条目保留任务和商人 ID');
   // 藏身处需求：建到的不再提示，且必须是「先过滤（normalizedName）再翻中文名」
   assert.match(body, /filterHideoutNeeds\(hideoutNeedsFor\(hideoutNeedIndex, id\), effectiveHideoutLevels\(mode\)\)/,
     'keyInfo 的藏身处需求没按当前模式的设施等级过滤');
-  assert.match(body, /\.map\(\(h\) => \(\{ \.\.\.h, module: hideoutName\(h\.module\) \}\)\)/,
+  assert.match(body, /\.map\(\(h\) => \(\{ \.\.\.h, moduleId: h\.module, module: hideoutName\(h\.module\) \}\)\)/,
     'keyInfo 必须在过滤之后再翻中文名（反了就永远匹配不上）');
 });
 

@@ -1,15 +1,18 @@
 import { setupItemPresentation } from './common/item-presentation.js';
-setupItemPresentation();
+import { bindReferenceViewer } from './common/phase6-map-ui.js';
+setupItemPresentation(bindReferenceViewer().open);
 import { itemCategories } from './common/item-categories.js';
 import { createStashView } from './common/library-stash.js';
-import { syncTraderCostume } from './common/mascot-portraits.js';
+import { mascotActive, syncTraderCostume } from './common/mascot-portraits.js';
 import './common/library-filters.js';
 import { fleaSearchTerm } from './common/flea-search.js';
 
 const { api } = window;
 const handbook = fetch('app://data/economy-dump.json').then(response=>response.json())
   .then(data=>itemCategories(data)).catch(()=>null);
+let companion = false;
 const filterStore = api.getState().then(state => {
+  companion = mascotActive(state.config);
   syncTraderCostume(state.config, document);
   return state.config?.libraryFilters;
 }).catch(() => ({}))
@@ -18,6 +21,23 @@ const host = document.querySelector('#stash');
 const search = document.querySelector('#q');
 const message = document.querySelector('#message');
 const fullscreen = document.querySelector('#fullscreen');
+// 列表图标、名称和卡片空白区各自有动作，按实际命中的元素显示提示。
+const hint = document.createElement('div');
+hint.className = 'stash-hint';
+hint.setAttribute('role', 'tooltip');
+const hideHint = () => hint.remove();
+document.addEventListener('pointerover', event => {
+  const art = event.target.closest('.stash-card .stash-art');
+  const owner = event.target.closest('[data-hint]');
+  if (!owner || !owner.dataset.hint) return hideHint();
+  hint.textContent = art ? '打开物品资料 · ' + owner.querySelector('[data-name]').textContent : owner.dataset.hint;
+  (owner.closest('dialog') || document.body).append(hint);
+  hint.style.left = Math.max(8,Math.min(event.clientX + 14,innerWidth - hint.offsetWidth - 8)) + 'px';
+  hint.style.top = (event.clientY + 20 + hint.offsetHeight <= innerHeight - 8 ?
+    event.clientY + 20 : Math.max(8,event.clientY - hint.offsetHeight - 12)) + 'px';
+});
+for (const type of ['pointerout','pointerdown','keydown','scroll']) document.addEventListener(type,hideHint,true);
+window.addEventListener('blur', hideHint);
 let snapshot, next, timer, version = 0;
 function notify(text) {
   message.textContent = text;
@@ -27,7 +47,7 @@ function notify(text) {
 }
 const report = error => notify(error.message || '操作失败，请重试');
 const draw = createStashView({
-  host, notify,
+  host, notify, companion: () => companion,
   setQuery: value => { search.value = value; },
   link: request => api.libraryLinkStash(request).catch(report),
   keep: request => api.keepStashItem(request).catch(err => { report(err); return false; }),
@@ -40,10 +60,10 @@ const draw = createStashView({
   gotoDoor: (row, door) => api.gotoMap({ id:door.mapId, x:door.x, z:door.z,
     group:'lock', keyId:row.id, keyName:row.name }).catch(report),
 });
-function render() {
+function render(refresh = false) {
   if (!snapshot) return;
   if (next) search.value = next.q || '';
-  draw(snapshot, search.value, next?.id);
+  draw(snapshot, search.value, next?.id, { refresh: refresh && !next });
   next = null;
 }
 async function refresh() {
@@ -52,8 +72,10 @@ async function refresh() {
     const [result, forMode, tree] = await Promise.all([api.libraryCollectionState(true), filterStore, handbook]);
     if (token !== version) return;
     snapshot = { ...result, tree, ...forMode(result.mode) };
-    document.querySelector('#mode').textContent = result.mode === 'regular' ? 'PVP' : result.mode.toUpperCase();
-    render();
+    const mode = document.querySelector('#mode');
+    const label = result.mode === 'regular' ? 'PVP' : result.mode.toUpperCase();
+    if (label !== mode.textContent) mode.textContent = label;
+    render(true);
   } catch (error) {
     if (token !== version) return;
     if (!snapshot) host.textContent = '库存读取失败，请重新打开仓库。';
@@ -69,6 +91,7 @@ function schedule() {
 // 日志也能切换角色，不能只监听手动改设置。
 let lastMode;
 api.onState(({ gameMode, config }) => {
+  if (config) companion = mascotActive(config);
   syncTraderCostume(config, document);
   if (gameMode && gameMode !== lastMode && gameMode !== snapshot?.mode) schedule();
   lastMode = gameMode;
@@ -77,7 +100,7 @@ api.onQuestInventoryChanged(schedule);
 api.onLibraryCollectionChanged(schedule);
 api.onPricesUpdated(schedule);
 api.onStashGoto(target => { next = target; refresh(); });
-search.oninput = render;
+search.oninput = () => render();
 document.querySelector('#shot').onclick = async () => {
   if (document.fullscreenElement) await document.exitFullscreen();
   api.openCollectionShot('stash').catch(report);

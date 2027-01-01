@@ -66,6 +66,12 @@ if (files.length) {
   ok(!files.some(privateEntry), 'ASAR 无本机日志、配置、库存、截图样本或迁移备份路径');
   ok(countPrivateUnpacked(unpackedDir) === 0, 'ASAR 解包目录无私人路径或符号链接');
   const dataEntries = files.filter((name) => name.startsWith('/data/'));
+  const {chibiInstalled} = require('../renderer/common/mascot-portraits.js');
+  const approved = Object.values(require('../data/quests-dump.json').traders).map(t=>'/data/trader-portraits/chibi-'+t.slug+'.webp');
+  const chibi = dataEntries.filter(name=>name.startsWith('/data/trader-portraits/chibi-'));
+  ok(chibiInstalled ? approved.length===16 && chibi.length===approved.length && approved.every(f=>chibi.includes(f)) :
+    chibi.length===0, '商人换装素材与已启用的整套资源一致');
+  ok(hasFile('tools/item-art-aliases.json') && hasFile('renderer/common/stock-progress.js'), '物品共图索引与收集进度组件完整');
   ok(dataEntries.length > 0, 'ASAR 含离线数据与静态资源');
   ok(!dataEntries.some(name => /^\/data\/trader-portraits\/cos_.*\.webp$/i.test(name)),
     '排除旧版商人换装头像');
@@ -110,7 +116,7 @@ if (files.length) {
   ok(hasFile('tools/fetch-market.js'), '清单含 tools/fetch-market.js（交换/制作成本按新价重算）');
   const unpacked = fs.existsSync(p.replace(/app\.asar$/, 'app.asar.unpacked/tools/fetch-economy.js'));
   ok(unpacked, 'tools 解包在 app.asar.unpacked（node 子进程能执行）');
-  for (const entry of ['src/backpack-worker.js', 'src/backpack-weight-reader.js', 'src/health-digits.js',
+  for (const entry of ['src/backpack-worker.js', 'src/backpack-weight-reader.js', 'src/health-digits.js', 'renderer/common/pointer-art.js',
     'src/price-model-worker.js', 'src/price-model.js', 'src/hideout-names.js',
     'src/stable-price.js', 'src/season-price.js', 'src/task-materials.js', 'src/price-brief.js', 'src/painkillers.json', 'renderer/common/trader-payout.js',
     'src/price-report.js', 'src/price-constraints.js', 'src/price-evidence.js', 'src/price-ritual.js',
@@ -119,6 +125,11 @@ if (files.length) {
     'renderer/common/market-demand.js', 'renderer/common/ritual-plan.js', 'renderer/common/ritual-exclusions.js']) {
     ok(fs.existsSync(path.join(unpackedDir, entry)), '估价线程可加载 ' + entry);
   }
+  ok(fs.existsSync(path.join(unpackedDir, 'src/item-model.py')), '本机物品三维检视脚本已解包');
+  const navigation = fs.readdirSync(path.join(import.meta.dirname, '..', 'data/navigation')).filter(f => f.endsWith('.gz'));
+  ok(navigation.length >= 13 && navigation.every(f => hasFile('data/navigation/' + f)), '地图分层通行数据完整');
+  ok(hasFile('renderer/common/operation-objective.js'), '行动任务图标和目标解析可加载');
+  ok(hasFile('data/map-end-of-line.json') && hasFile('data/maps/EndOfLine.svg'), '末路点位和矢量图完整');
   ok(hasFile('data/market-supply.json'), '清单含物资产出权重');
   ok(hasFile('data/loot-sources.json.gz'), '清单含物品容器与散落位置索引');
   ok(hasFile('data/market-task-supplement.json'), '清单含任务放置需求');

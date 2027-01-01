@@ -85,6 +85,8 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
   const cooldown = createHealthCooldown(() => performance.now());
   let mascotTimer;
   let mascotUntil = 0;
+  let treasureRaid;
+  const markedItems = [];
 
   function destroy(kind) {
     const window = windows.get(kind);
@@ -147,6 +149,11 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
       return;
     }
     window.win.webContents.send(channel, forDisplay(current.payload, kind));
+    if (kind === 'grid' && current.newMarks?.length && current.payload.treasure?.length) {
+      markedItems.push(...current.newMarks);
+      current.shownMarks = [...(current.shownMarks || []), ...current.newMarks];
+      current.newMarks = null;
+    }
     if (!window.shown) {
       window.shown = true;
       window.win.showInactive();
@@ -345,7 +352,15 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
     const gridValid = capturedRevision === gridRevision && fileCreatedAt >= gridClearedAt;
     const health = current.payload.status === 'health';
     const active = gridValid && Date.now() < mascotUntil;
-    const treasure = active ? treasureMarks(forDisplay(current.payload), display) : [];
+    const {session,startedAt} = current.context;
+    const raid = session && startedAt ? JSON.stringify([session,startedAt]) : null;
+    if (raid && raid !== treasureRaid) { treasureRaid = raid; markedItems.length = 0; }
+    // OCR 边框有数像素抖动。只在图层送达后记住，当前截图自身的重新计价仍保留提示。
+    const matches = (m,p) => m.id === p.id && Math.abs(m.x-p.x)<.007 && Math.abs(m.y-p.y)<.007;
+    const seen = pos => !!raid && markedItems.some(m => matches(m,pos) && !current.shownMarks?.includes(m));
+    const selected = [];
+    const treasure = active ? treasureMarks(forDisplay(current.payload), display,seen,selected) : [];
+    current.newMarks = raid ? selected.filter(p=>!markedItems.some(m=>matches(m,p))) : null;
     if (treasure.length || current.payload.treasure) current.payload.treasure = treasure;
     if (current.loadAlert) {
       const show = active && display.mascotHealth && display.mascotHealthStatuses?.['page-burden'] !== false;

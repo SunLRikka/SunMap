@@ -23,7 +23,9 @@ const MV = fs.readFileSync(path.join(ROOT, 'renderer/common/map-view.js'), 'utf-
 test('导入底图时把所有 <title> 删掉（否则鼠标一划就弹制图备注）', () => {
   const at = MV.indexOf('#buildBase(svgText) {');
   assert.ok(at > 0, '找不到 #buildBase');
-  const body = MV.slice(at, at + 2200);
+  const end = MV.indexOf('#buildRasterBase() {', at);
+  assert.ok(end > at, '找不到下一个函数');
+  const body = MV.slice(at, end);
   assert.match(body, /clone\.querySelectorAll\('title'\)/, '没有清理底图里的 <title>');
   assert.match(body, /t\.remove\(\)/, '找到了 <title> 却没删');
   // 必须在 appendChild(clone) 之前删：挂进 DOM 之后再删会闪一下气泡

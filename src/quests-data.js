@@ -181,6 +181,9 @@ function applyQuestWikiMetadata(dump, dataDir) {
   if (Array.isArray(dump.tasks)) dump.tasks = dump.tasks.filter(currentQuest);
   const briefs = fs.existsSync(path.join(dataDir, 'task-briefs.json')) ? require('../data/task-briefs.json') : {};
   for (const task of dump.tasks || []) {
+    // 「化学品 - 1」按攻略的刷点标记编号，必须先匹配坐标，再调整同一组的展示顺序。
+    const spotGuides = briefs.spotGuides?.[task.id];
+    if (spotGuides) applySpotGuides(task, spotGuides);
     correctQuestObjectives(task);
     // 同一任务的 Wiki 详情优先，包括已核对且没有共享目标的空列表。
     const wikiShared = squad.wiki[task.id];
@@ -208,8 +211,6 @@ function applyQuestWikiMetadata(dump, dataDir) {
       }
       task.wikiBrief = brief;
     }
-    const spotGuides = briefs.spotGuides?.[task.id];
-    if (spotGuides) applySpotGuides(task, spotGuides);
     const options = briefs.keyOptions?.[task.id];
     const plantMarkers = briefs.plantMarkers?.[task.id];
     if (brief || options || plantMarkers) for (const objective of task.objectives || []) {

@@ -37,6 +37,12 @@ export function entranceCandidates(detail, doors = []) {
 export function matchEntrance(detail, candidates, objective, point) {
   if (point?.entrancePoint || !valid(point) || point.indoor === false || objective.indoor === false ||
       ['shoot', 'mark'].includes(objective.type)) return null;
+  const passage = detail.roomPassages?.find(p => p.objective === objective.id && p.at[0] === point.x &&
+    p.at[1] === point.y && p.at[2] === point.z);
+  if (passage) {
+    const [x,y,z] = passage.entrance;
+    return {x,y,z,source:'scene-passage',label:passage.name};
+  }
   const text = [objective.text, point.label].join(' ');
   // 「危机四伏塔科夫」只在门口踩点，不能把玩家引向阔剑所在房间的门内。
   if (outdoors.test(text) || /找到阔剑地雷/.test(text)) return null;

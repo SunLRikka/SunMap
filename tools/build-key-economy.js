@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { load } = require('../src/quests-data');
 const { meanDraws } = require('./build-market-supply');
+const { matchDoor } = require('../src/lock-rooms');
 const root = path.resolve(__dirname,'..');
 const read = file=>JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));
 const data = name=>read(path.join(root,'data',name+'.json'));
@@ -36,6 +37,59 @@ function targetContainer(item,map) {
   if (map === 'interchange' && /^(?:Goshan|IDEA|OLI) cash register key$/i.test(item.nameEn)) return 'cash-register';
   if (map === 'shoreline' && / safe key$/i.test(item.nameEn)) return 'safe';
   return null;
+}
+
+// 保留同图、同模板的完整分母。用物品序号压缩长表，不能只用展示出来的几个例子估价。
+function roomPools(db, maps, items, templates) {
+  const snapshot = data('lock-rooms');
+  const ids = [], indexes = new Map(), tables = {}, rooms = {};
+  const names = new Map(items.map(i=>[i.id,i.name]));
+  const index = id => {
+    if (!indexes.has(id)) { indexes.set(id,ids.length); ids.push(id); }
+    return indexes.get(id);
+  };
+  const pending = new Set(Object.keys(snapshot.maps));
+  for (const folder of fs.readdirSync(path.join(db,'locations'))) {
+    const dir = path.join(db,'locations',folder);
+    if (!fs.existsSync(path.join(dir,'base.json'))) continue;
+    const id = read(path.join(dir,'base.json'))._Id;
+    if (!pending.delete(id)) continue;
+    const pools = read(path.join(dir,'staticLoot.json'));
+    const map = maps.get(id);
+    for (const door of snapshot.maps[id]?.doors || []) {
+      const lock = matchDoor(map,door);
+      if (!lock) throw new Error('门坐标有变，请更新房间快照 '+door.key);
+      const counts = {};
+      for (const [tpl,x,y,z] of door.containers || []) {
+        const box = map.lootContainers.find(c=>c.lootContainer.id===tpl && c.position.x===x &&
+          c.position.y===y && c.position.z===z);
+        if (!box) throw new Error('房间容器有变，请更新房间快照 '+door.key);
+        const key = map.key+'-'+tpl;
+        counts[key] = (counts[key]||0)+1;
+        if (tables[key]) continue;
+        const pool = pools[tpl];
+        const draws = meanDraws(pool.itemcountDistribution);
+        const entries = pool.itemDistribution.filter(i=>i.relativeProbability>0)
+          .sort((a,b)=>b.relativeProbability-a.relativeProbability);
+        const sum = entries.reduce((s,i)=>s+i.relativeProbability,0);
+        if (!(draws>0 && sum>0)) throw new Error('房间容器池为空 '+key);
+        const examples = entries.map(i=>names.get(i.tpl)).filter(Boolean).slice(0,3);
+        tables[key] = {name:box.lootContainer.name,examples,draws,sum,
+          weights:entries.flatMap(i=>[index(i.tpl),i.relativeProbability])};
+      }
+      if (Object.keys(counts).length) (rooms[door.key] ||= []).push({
+        mapId:id,map:map.name,x:door.at[0],z:door.at[2],counts,
+      });
+    }
+  }
+  if (pending.size) throw new Error('SPT 房间资料不完整');
+  // 通行钥匙可开多扇房门，其中一间的收益不能推广到其他房间。
+  for (const [id,list] of Object.entries(rooms)) {
+    const locks = [...maps.values()].filter(m=>snapshot.maps[m.id])
+      .flatMap(m=>m.locks).filter(l=>l.key?.id===id);
+    if (locks.length===1 && list.length===1) list[0].single=true;
+  }
+  return {rooms,tables,ids,rubles:templates['5449016a4bdc2d6f028b456f']._props.StackMinRandom};
 }
 
 function buildKeyEconomy(db) {
@@ -72,14 +126,15 @@ function buildKeyEconomy(db) {
       return [tpl,Number((draws*relativeProbability/sum*min).toPrecision(8))];
     });
   }
-  return {tasks,noLimit,containers,pools};
+  return {tasks,noLimit,containers,pools,roomData:roomPools(db,maps,items,templates)};
 }
 
 if (require.main === module) {
   const db = path.resolve(process.argv.slice(2).find(arg=>!arg.startsWith('--')) || path.join(root,'../SPT/SPT_Runtime/SPT_Data/database'));
   const table = buildKeyEconomy(db);
   const file = path.join(root,'src/key-economy-data.json');
-  const body = JSON.stringify(table,null,2)+'\n';
+  const body = JSON.stringify(table,null,2).replace(/"weights": \[([\s\d,\.]+)\]/g,
+    (_m,values)=>'"weights": ['+values.replace(/\s/g,'')+']')+'\n';
   if (process.argv.includes('--check')) {
     if (body !== fs.readFileSync(file,'utf8').replace(/\r\n/g,'\n')) throw new Error('需要更新钥匙用途');
   } else fs.writeFileSync(file,body);

@@ -73,7 +73,8 @@ function offerCard(offer, actions, button) {
   if (offer.unknownBatch) card.append(line('note','兑换比例待核对，以游戏为准'));
   if (!offer.materials) return card;
   const list = line('materials');
-  for (const item of offer.materials) {
+  if (actions.materials) actions.materials(list, offer.materials);
+  else for (const item of offer.materials) {
     const row = line('material');
     const name = button(item.short || item.name, '资料库 · ' + item.name, () => actions.item(item.id));
     name.prepend(carryArt(item.id,item.name));

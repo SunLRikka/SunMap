@@ -13,7 +13,7 @@ function seed(profile) {
   const box = econ.find(i => i.name === '幸运Scav垃圾箱');
   const item = econ.find(i => i.name === 'X光检查室钥匙');
   const spare = econ.find(i => i.name.includes('盖革') && i.name.includes('计数器'));
-  const manual = econ.find(i => i.nameEn === 'Pile of meds');
+  const manual = econ.find(i => i.name.startsWith('2A2-'));
   const rows = [box,item,spare,manual].map(({id})=>({itemId:id,total:1,fir:0}));
   for (const r of rows) inventory.byMode.pve[r.itemId]={total:1,fir:0};
   const layout = snapshotLayout([box,item].map((it,i)=>({
@@ -32,9 +32,14 @@ async function run() {
   const intro = require('../data/quests-dump.json').tasks.find(t=>t.name==='介绍');
   const woods = intro.objectives.find(o=>o.spots.length).spots[0].map;
   const vet = require('../data/quests-dump.json').tasks.find(t=>t.name==='兽医也是医');
-  const profile = makeProfile('stash-layout-', {gameMode:'pve',goonAlert:false,gameInputSetupDone:true,autoUpdateCheck:false,carryReminder:false,
+  const { applyQuestsOverlay, createQuestCatalog } = require('../src/quests-data');
+  const q = require('../data/quests-dump.json');
+  applyQuestsOverlay(q, require('node:path').join(__dirname, '../data'));
+  const food = createQuestCatalog(q.tasks).forMode('pve').find(t=>/赚点快钱.*2.*PVE/i.test(t.name));
+  const chem = ['化学品 - 1','化学品 - 2'].map(name => q.tasks.find(t => t.name === name));
+  const profile = makeProfile('stash-layout-', {gameMode:'pve',goonAlert:false,gameInputSetupDone:true,autoUpdateCheck:false,carryReminder:false,mascotBossUnlocked:true,
     stashBalancesByMode:{pve:{rub:219634,eur:1856,usd:3819}},playerStatusByMode:{pve:{pmcLevel:1}},
-    quests:{filtersRev:2,checkedOnly:true,byMode:{pve:{done:[intro.id],checked:[vet.id]}}}});
+    quests:{filtersRev:2,checkedOnly:true,byMode:{pve:{done:[intro.id],checked:[vet.id,food.id,chem[0].id]}}}});
   let app;
   try {
     const {item,box,manual} = seed(profile);
@@ -55,7 +60,24 @@ async function run() {
     console.log('仓库布局', sizes);
     assert.ok(sizes.w>20 && sizes.h>90 && sizes.count===4 && sizes.options===2 && sizes.ratio>.95);
     assert.equal(await stash('el(".stash-money").textContent'), '₽ 219 634　€ 1 856　$ 3 819');
-    await ready('el(".stash-slot .thumb").naturalWidth===253 && (el(".stash-slot .thumb").src.endsWith("-grid.webp") || el(".stash-slot .thumb").src.includes("/item-art/"))','未加载高清垃圾箱');
+    await verifyStashRefresh(stash);
+    await ready('el(".stash-slot .thumb").naturalWidth>=253 && el(".stash-slot .thumb").naturalHeight>=253 && el(".stash-slot .thumb").src.includes("/item-art/")','未加载高清垃圾箱');
+    assert.ok(await stash(`(() => {
+      const card=all('.stash-card').find(c=>c.dataset.itemId===${JSON.stringify(manual.id)}), icon=card.querySelector('.thumb');
+      const caption=el('.stash-slot [data-item-label]');
+      if (el('.stash-card[title],.stash-card [title],.stash-slot[title],.stash-slot [title]') || !caption) return false;
+      icon.dispatchEvent(new PointerEvent('pointerover',{bubbles:true}));
+      if(!el('.stash-hint')?.textContent.includes('打开物品资料 · 2A2-')) return false;
+      caption.dispatchEvent(new PointerEvent('pointerover',{bubbles:true}));
+      if(!el('.stash-hint')?.textContent.includes('幸运Scav垃圾箱')) return false;
+      caption.dispatchEvent(new PointerEvent('pointerout',{bubbles:true}));
+      const cards=all('.stash-card');
+      return !el('.stash-hint') && new Set(cards.map(c=>c.offsetHeight)).size===1 &&
+        cards.some(c=>!c.querySelector('.stash-amount small')) && card.querySelector('.stash-amount small')?.textContent.includes('Lv 30');
+    })()`),'自绘提示信息、单双价等高或跳蚤等级异常');
+    await stash(`all('.stash-card').find(c=>c.dataset.itemId===${JSON.stringify(manual.id)}).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true}))`);
+    await ready('el(".stash-details[open] .stash-effects p")?.textContent.includes("TerraGroup") && el(".stash-effects div") && el(".stash-quotes").textContent.includes("净价")','未加载消耗品原版说明、使用效果或跳蚤报价');
+    await stash('el(".stash-details").close()');
     assert.ok(await stash('!!el(".stash-slot.sell .stash-check.fir") && !!el(".stash-slot.sell .stash-sell")'));
     await stash('el("#fullscreen").click()');
     await ready('!!document.fullscreenElement','仓库未进入全屏');
@@ -90,7 +112,12 @@ async function run() {
     assert.ok(await stash('!!el(".stash-case .stash-slot .stash-check.task")'), '已接开锁任务没有金勾');
     await stash('el(".stash-case .stash-slot").click();el("[data-detail]").click()');
     assert.ok(await stash('!!el(".stash-left .stash-info [data-detail]") && all(".stash-left .stash-info button").length===3 && !el(".stash-card[aria-pressed=true]").innerText.includes("第 11 行")'));
-    assert.ok(await stash('el(".stash-details[open]").textContent.includes("第 11 行") && !el(".stash-info").textContent.includes("行")'));
+    assert.ok(await stash(`(() => {
+      const detail = el('.stash-details[open]'), spot = detail.querySelector('[data-spot]');
+      return !/第 [0-9]+ 行|图 [0-9]+|容器 [0-9]+|理论最高|上次识别/.test(detail.textContent) &&
+        spot.textContent.includes('素材+任务') && !!spot.querySelector('.stash-art img') &&
+        !!el('.case-title .stash-art img') && !!detail.querySelector('.stash-quotes img.stash-portrait');
+    })()`),'明细缺少箱图、用户标签或商人头像，或仍显示技术信息');
     assert.ok(await stash('el(".stash-details [data-door]")?.textContent.includes("塔科夫街区")'));
     await stash('el("[data-inspect-item]").click()');
     await ready('el(".game-inspect[open]")?.textContent.includes("X光检查室钥匙") && !!el(".game-inspect p")','未打开仓库原版详情');
@@ -106,7 +133,13 @@ async function run() {
     await cdp(target.webSocketDebuggerUrl,['mousePressed','mouseReleased'].map(type=>
       ['Input.dispatchMouseEvent',{type,...closePoint,button:'left',clickCount:1}]));
     await ready('!el(".game-inspect") && !!el(".stash-details[open]")','检视关闭未返回原仓库详情');
-    await stash('el("[data-spot]").click();window.bindTo=i=>{const b=el(".stash-bind");b.selectedIndex=i;b.dispatchEvent(new Event("change",{bubbles:true}))};bindTo(0)');
+    await stash('el("[data-spot]").click()');
+    await ready(`(() => {
+      const cell=el('.stash-case .stash-slot.focused'), tip=el('.item-pointer');
+      return !!cell && tip?.dataset.itemId===cell.dataset.itemId && tip.dataset.effect==='need' &&
+        !!tip.querySelector('img.item-pointer-mascot')?.naturalWidth;
+    })()`,'定位后未指向当前容器内的任务物品');
+    await stash('window.bindTo=i=>{const b=el(".stash-bind");b.selectedIndex=i;b.dispatchEvent(new Event("change",{bubbles:true}))};bindTo(0)');
     await ready('el(".stash-bind")?.selectedIndex===0 && !el(".stash-slot.parent")','未解除关联');
     await stash('bindTo(1)');
     await ready('!!el(".stash-slot.parent")','手动关联未保存');
@@ -132,8 +165,8 @@ async function run() {
     assert.ok(await stash('el(".stash-details[open]").textContent.includes("回收")'));
     await stash('el(".stash-details").close()');
     console.log('PASS 货币顺序、临时定位与恢复、原版详情、商人筛选和右键估价');
-    await stash('el(".stash-card").click();el("[data-keep]").click()');
-    await ready('el("[data-filter=custom]").textContent.includes("1") && !el(".stash-sale")','自定义保留未从可卖移除');
+    await stash('window.kept=el(".stash-card").dataset.itemId;el(".stash-card").click();el("[data-keep]").click()');
+    await ready('el("[data-filter=custom]").textContent.includes("1") && !all(".stash-card").some(c=>c.dataset.itemId===kept)','自定义保留未从可卖移除');
     assert.equal(await stash('!!el("[data-keep]")'),false,'筛选后残留了已隐藏物品的操作栏');
     assert.ok(await waitFor(()=> {
       try { return JSON.parse(profile.read('settings.json')).stashKeepByMode?.pve?.length === 1; }
@@ -142,6 +175,22 @@ async function run() {
     await stash('location.reload()');
     await ready('document.querySelector("[data-filter=custom]")?.textContent.includes("1")','保留未持久化');
     await stash('window.el=s=>document.querySelector(s);el("[data-filter=custom]").click();el(".stash-card").click();el("[data-tags]").click()');
+    await stash(`(()=>{
+      const edit=el('.stash-labels input');
+      edit.value='正在编辑的标签';edit.focus();edit.setSelectionRange(1,4);
+      window.editing={edit,card:el('.stash-card'),modal:el('.stash-details')};
+    })()`);
+    try {
+      await ev('api.setStashBalances("pve",{rub:219635,usd:3819,eur:1856})');
+      await ready('el(".stash-money").textContent.includes("219 635")','仓库未收到后台刷新');
+      assert.ok(await stash(`editing.card===el('.stash-card[aria-pressed=true]') &&
+        editing.modal===el('.stash-details[open]') && editing.edit===document.activeElement &&
+        editing.edit.value==='正在编辑的标签' && editing.edit.selectionStart===1 && editing.edit.selectionEnd===4`),
+        '后台刷新丢失自定义保留、标签草稿或光标');
+    } finally {
+      await ev('api.setStashBalances("pve",{rub:219634,usd:3819,eur:1856})');
+      await ready('el(".stash-money").textContent.includes("219 634")','未还原隔离验证余额');
+    }
     await stash('el(".stash-labels input").value="急救，常备，常备";el(".stash-labels button").click()');
     await ready('el(".stash-card small")?.textContent==="急救 · 常备"','保留标签未保存或未去重');
     assert.ok(await stash(`(() => {
@@ -173,6 +222,7 @@ async function run() {
     const library=await waitForTarget(port,t=>t.url==='app://renderer/library.html');
     const lib=expr=>evaluate(library.webSocketDebuggerUrl,expr);
     assert.ok(await waitFor(()=>lib('document.querySelector(".tab") && !document.querySelector(".tab[data-tab=stash]")'),8000));
+    await verifyCollection(lib,ev);
     const cottage = require('../data/economy-dump.json').items.find(i=>i.name==='别墅后门钥匙');
     await ev('api.openLibrary({tab:"keys",id:'+JSON.stringify(cottage.id)+'})');
     assert.ok(await waitFor(()=>lib(`(()=>{const el=document.querySelector('#key-extra');
@@ -205,10 +255,186 @@ async function run() {
     await ev('document.querySelector("#qc-restore").click()');
     assert.ok(await ev('!!document.querySelector("#qc-checked.active") && !document.querySelector("#qc-done.active") && document.querySelector("#qc-restore").hidden'));
     console.log('PASS 资料库跳已完成任务后保留本局已带并一键恢复筛选');
+    await verifyQuestKey(ev,lib,chem);
+    await verifyQuestChoices(ev,food,vet);
   } finally {
     app?.kill();
     if (app) await sleep(1000);
     profile.cleanup();
   }
+}
+
+async function verifyStashRefresh(stash) {
+  const result = await stash(`(async()=>{
+    const {createStashView}=await import('app://renderer/common/library-stash.js');
+    const state=await api.libraryCollectionState(true);
+    const host=document.createElement('div');
+    host.style.cssText='position:fixed;left:-4000px;width:1200px;height:320px';
+    document.body.append(host);
+    try {
+      const draw=createStashView({host});
+      const get=selector=>host.querySelector(selector);
+      const snapshot=high=>({...state,sellFirst:false,stashRows:state.stashRows.map((r,i)=>{
+        const currentPrice=high&&!i?901234:1000+i;
+        return {...r,canSell:true,currentPrice,currentTotal:currentPrice,vendorPrice:currentPrice};
+      })});
+      draw(snapshot(false),'');
+      const cards=get('.stash-cards'), grid=get('.stash-scroll');
+      const row=[...cards.querySelectorAll('.stash-card')].find(item=>item.dataset.itemId===state.stashRows[0].id);
+      const img=row.querySelector('img'), slot=get('.stash-slot');
+      const prev=cards.firstElementChild;
+      row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
+      cards.style.maxHeight='56px'; grid.style.maxHeight='90px';
+      cards.scrollTop=42;grid.scrollTop=85;
+      const offset=[cards.scrollTop,grid.scrollTop], detail=get('.stash-details[open]'), amount=row.querySelector('.stash-amount b');
+      const old=amount.textContent;
+      draw(snapshot(true),'',null,{refresh:true});
+      return {
+        order:prev!==row && cards.querySelector('.stash-card')===row && prev.isConnected,
+        node:img===row.querySelector('img') && slot===get('.stash-slot') && amount===row.querySelector('.stash-amount b'),
+        quote:old!==amount.textContent && amount.textContent.replace(/[^0-9]/g,'')==='901234' &&
+          detail===get('.stash-details[open]') && detail.querySelector('.stash-quotes strong').textContent.replace(/[^0-9]/g,'')==='901234',
+        scroll:offset.every(n=>n>0) && cards.scrollTop===offset[0] && grid.scrollTop===offset[1],
+        selected:row.getAttribute('aria-pressed')==='true'
+      };
+    } finally { host.querySelector('dialog')?.close();host.remove(); }
+  })()`);
+  assert.deepEqual(result,{order:true,node:true,quote:true,scroll:true,selected:true});
+  console.log('PASS 模拟报价变化原位改价、重排、复用图标、保留滚动与右键明细');
+}
+
+async function verifyQuestKey(ev,lib,[first,second]) {
+  const key = require('../data/economy-dump.json').keys.find(k => k.name === '宿舍220房间钥匙');
+  const customs = first.objectives.flatMap(o=>o.maps)[0];
+  const row = `#quest-list .quest-row[data-task-id="${first.id}"]`;
+  const ready = async (expr,reason) => assert.ok(await waitFor(()=>lib(expr),8000),reason);
+  const selected = `document.querySelector('#detail [data-key-id]')?.dataset.keyId==='${key.id}' &&
+    document.querySelector('#detail [data-price-item]')?.dataset.mode==='pve'`;
+  const card = `document.querySelector('#info-card')?.dataset.taskId`;
+  await ev(`api.gotoMap({id:'${customs}'})`);
+  assert.ok(await waitFor(()=>ev(`window.__view.detail.id==='${customs}' && !!document.querySelector('${row}')`),8000),'任务列表未出现化学品 - 1');
+  await ev(`(()=>{const r=document.querySelector('${row}');if(!r.querySelector('.quest-detail'))r.querySelector('.quest-row-name').click()})()`);
+  const link = scope => `[...document.querySelectorAll('${scope} .qi-heading .qi-name')].find(b=>b.textContent.includes('220'))`;
+  assert.ok(await waitFor(()=>ev(`!!${link(row)}`),5000),'任务列表缺少 220 钥匙名称');
+  await ev(`${link(row)}.click()`);
+  await ready(`${selected} && ['doors','needs'].every((type,i)=>{
+    const links=[...document.querySelectorAll('[data-key-'+type+'] [data-kind=task]')];
+    const t=links[0]?.closest('tr')?.querySelector('.collect-trader');
+    return links.length===1 && links[0].dataset.id===['${second.id}','${first.id}'][i] && t?.textContent.trim() && t.querySelector('img')?.naturalWidth;
+  })`,'220 任务开锁应为化学品 - 2，上交应为化学品 - 1，均须显示商人图和名称');
+  await lib(`document.querySelector('#item-supply > summary').click()`);
+  const offer = '#item-supply details.supply-offer';
+  await ready(`!!document.querySelector('${offer} .recipe-item')`,'钥匙的兑换配方没有使用统一图卡');
+  await lib(`document.querySelector('${offer} summary').click()`);
+  await ready(`(()=>{ const cards=[...document.querySelectorAll('${offer} .recipe-item')];
+    return cards.length===3 && cards.every(c=>c.querySelector('img')?.naturalWidth && c.querySelector('.copy-name') &&
+      c.querySelector('b').textContent.includes(' / ') && c.getBoundingClientRect().width > 0);
+  })()`,'钥匙兑换材料缺少图片、可用和需要数量或复制入口');
+  const material = await lib(`(()=>{const b=document.querySelector('${offer} [data-act=item-detail]');b.click();return b.dataset.id})()`);
+  await ready(`document.querySelector('#detail [data-inspect-item]')?.dataset.inspectItem==='${material}'`,'兑换材料未跳到物品详情');
+  await ev(`document.querySelector('${row} .quest-detail-btn').click()`);
+  assert.ok(await waitFor(()=>ev(`${card}==='${first.id}' && !!${link('#info-card')}`),5000),'详情未显示上交钥匙');
+  await ev(`${link('#info-card')}.click()`);
+  await ready(`${selected} && !!document.querySelector('[data-key-doors] [data-kind=task]')`,'任务详情点击名称未打开相应钥匙');
+  for (const [type,task] of [['doors',second],['needs',first]]) {
+    await lib(`document.querySelector('[data-key-${type}] [data-kind=task]').click()`);
+    assert.ok(await waitFor(()=>ev(`${card}==='${task.id}'`),8000),type + ' 未跳回对应任务卡');
+  }
+  console.log('PASS 宿舍 220 钥匙在列表与任务详情中可打开，开锁和上交商人及任务准确，兑换图卡材料可跳转');
+}
+
+async function verifyQuestChoices(ev,food,vet) {
+  const card = 'document.querySelector("#info-card .quest-inventory")';
+  const settings = 'document.querySelector("#set-quest-choices")';
+  const drink = food.objectives.find(o=>o.anyItem?.label==='饮品');
+  const panel = card + '.querySelector(\'.qi-choice-group[data-objective-id="' + drink.id + '"]\')';
+  const target = settings + '.querySelector(\'.qi-choice-task[data-choice-key="' + food.id + '/' + drink.id + '"]\')';
+  const all = food.objectives.reduce((sum,o)=>sum+o.itemIds.length,0);
+  for (const task of [vet,food]) {
+    await ev(`window.__view.onQuestClick({id:${JSON.stringify(task.id)}}, null)`);
+    assert.ok(await waitFor(()=>ev(`${card}?.querySelectorAll(".qi-choice")?.length===${task === food ? all : task.objectives.find(o=>o.anyItem).itemIds.length}`),7000),'任务详情未显示全部候选');
+    await ev(`${card}.open=true`);
+  }
+  assert.ok(await waitFor(()=>ev(`(()=>{const host=${card}; return host.querySelectorAll('.qi-choice-group').length===2 &&
+    [...host.querySelectorAll('.qi-choice')].every(tile=>tile.querySelector('img')?.naturalWidth && tile.querySelector('.qi-choice-name')?.textContent &&
+      tile.scrollWidth<=tile.clientWidth+1);})()`),8000),'饮品食物候选缺图、缺名称或排版溢出');
+  await ev(`[...${panel}.querySelectorAll('.qi-choice-check')].slice(0,2).forEach(button=>button.click())`);
+  assert.ok(await waitFor(()=>ev(`${panel}.querySelector('.qi-choice-hint').textContent.includes('已选 2 种')`),5000),'多选追踪未生效');
+  await ev(`${panel}.querySelector('.qi-choice-stock button:last-child').click()`);
+  assert.ok(await waitFor(()=>ev(`${panel}.querySelector('.qi-progress').textContent.includes('还缺 4')`),5000),'候选带勾库存未计入组缺口');
+  await ev(`document.querySelector('#btn-settings').click(); ${settings}.open=true`);
+  assert.ok(await waitFor(()=>ev(`${target}?.querySelector('summary').textContent.includes('已选 2 种')`),5000),'设置追踪与任务详情不一致');
+  await ev(`${target}.open=true`);
+  assert.ok(await waitFor(()=>ev(`${target}.querySelectorAll('.qi-choice-check:checked').length===2`),5000));
+  await ev(`${target}.querySelector('.qi-choice-check').click()`);
+  assert.ok(await waitFor(()=>ev(`${panel}.querySelector('.qi-choice-hint').textContent.includes('已选 1 种') &&
+    ${panel}.querySelector('.qi-progress').textContent.includes('还缺 5')`),5000),'设置取消追踪后未同步排除库存');
+  await ev(`document.querySelector('#settings-dialog').close(); ${panel}.querySelector('.qi-submitted').click()`);
+  assert.ok(await waitFor(()=>ev(`window.__quest.completedObjectives.has(${JSON.stringify(drink.id)})`),5000),'上交未保存到本项');
+  await ev(`document.querySelector('#btn-settings').click(); ${settings}.open=true`);
+  assert.ok(await waitFor(()=>ev(`!!${target}?.closest('.qi-choice-done:not([open])') &&
+    [...${settings}.querySelectorAll('.qi-choice-settings-body > .qi-choice-task')].some(el=>el.textContent.includes('任意食物'))`),5000),'单项完成未归入折叠，或食物被联动隐藏');
+  console.log('PASS 任意医疗、饮品与食物图文候选、独立多选、带勾库存、设置双向联动与已完成收集');
+}
+
+async function verifyCollection(lib,ev) {
+  await lib(`window.el=s=>document.querySelector(s);window.all=s=>[...document.querySelectorAll(s)];
+    window.tab=name=>el('.tab[data-tab="'+name+'"]').click();tab('collect')`);
+  const ready = async expr=>assert.ok(await waitFor(()=>lib(expr),10000),expr);
+  await ready(`el('.collect-cash .stash-money')?.textContent==='₽ 219 634　€ 1 856　$ 3 819' &&
+    !!el('#collect-unfinished') && !!el('.collect-summary .stock-progress') && !!el('.collect-links [data-kind=task]')`);
+  assert.ok(await lib(`all('.collect-links').every(group=>group.querySelectorAll(':scope > button').length<=3) &&
+    all('.collect-check').every(el=>getComputedStyle(el).whiteSpace==='nowrap') &&
+    all('tr[data-idx]').every(row=>row.querySelector('.stock-bar')) && !!el('.qbadge.kappa')`));
+  const id = await lib(`(()=>{
+    const row=all('tr[data-idx]').find(tr=>tr.querySelector('[data-kind=task]') && !tr.querySelector('input').checked);
+    const check=row.querySelector('input');
+    check.click();
+    return check.dataset.item;
+  })()`);
+  const checkSelector = 'input[data-act=check-collect][data-item="'+id+'"]';
+  await ready(`el('${checkSelector}')?.checked`);
+  await lib("el('#collect-unfinished').click()");
+  await ready(`el('#collect-unfinished').checked && !el('${checkSelector}') && !el('input[data-act=check-collect]:checked')`);
+  await lib("el('#collect-unfinished').click()");
+  await ready(`!!el('${checkSelector}')`);
+  await lib(`el('${checkSelector}').closest('tr').click()`);
+  await ready(`el('#detail .collect-name')?.dataset.id==='${id}' && el('.collect-trader img')?.naturalWidth>0 &&
+    !!el('.collect-needs .stock-bar') && !/合计价值|缺口价值|单价|状态/.test(el('#detail').innerText)`);
+  const copied = await lib(`(async()=>{
+    const name=el('.collect-name'),clipboard=navigator.clipboard;
+    const original=Object.getOwnPropertyDescriptor(clipboard,'writeText');
+    let text;
+    try {
+      Object.defineProperty(clipboard,'writeText',{configurable:true,value:async v=>{text=v;}});
+      name.click();
+      return text===name.textContent;
+    } finally {
+      if (original) Object.defineProperty(clipboard,'writeText',original); else delete clipboard.writeText;
+    }
+  })()`);
+  assert.ok(copied,'收集详情单击物品全名复制');
+  await lib(`el('.collect-name').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
+  await ready(`el('.material-preview[open] [data-inspect-item]')?.dataset.inspectItem==='${id}'`);
+  await lib("el('.material-preview .detail-close').click()");
+  await ready(`el('#detail .collect-name')?.dataset.id==='${id}'`);
+  const quest = await lib(`(()=>{const b=el('.collect-needs [data-kind=task]'); b.click();return b.dataset.id})()`);
+  assert.ok(await waitFor(()=>ev('document.querySelector("#info-card")?.dataset.taskId==='+JSON.stringify(quest)),8000),'收集页任务跳到对应任务');
+  await lib("el('#detail .detail-close').click()");
+  const station = await lib(`(()=>{const b=el('.collect-links [data-kind=station]');b.click();return b.textContent.split(' ↗')[0]})()`);
+  await ready(`!!el('.tab.active[data-tab=hideout]') && el('#detail .detail-name')?.textContent.includes(${JSON.stringify(station)})`);
+  console.log('PASS 收集页进度、货币、筛选、商人头像、复制、右键详情、任务和设施跳转');
+  await lib("tab('craft')");
+  await ready(`!!el('[data-act=favorite-craft][aria-pressed=false]')`);
+  const index=await lib(`(()=>{const b=el('[data-act=favorite-craft][aria-pressed=false]'); b.click();return b.dataset.index})()`);
+  await ready(`!!el('[data-act=favorite-craft][data-index="${index}"][aria-pressed=true]')`);
+  await lib("el('[data-act=favorite-crafts-only]').click()");
+  await ready(`el('[data-act=favorite-crafts-only]')?.getAttribute('aria-pressed')==='true' &&
+    all('[data-act=favorite-craft]').length===1 && el('[data-act=favorite-craft]').dataset.index==='${index}'`);
+  await lib("el('[data-act=favorite-craft]').click()");
+  await ready("!el('[data-act=favorite-craft]') && !!el('.empty-row')");
+  await lib("el('[data-act=favorite-crafts-only]').click()");
+  await ready("!!el('[data-act=favorite-craft][aria-pressed=false]')");
+  console.log('PASS 制作页收藏、只看收藏、取消收藏与恢复全部');
 }
 run().catch(error=>{console.error(error);process.exitCode=1;});

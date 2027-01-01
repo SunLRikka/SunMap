@@ -27,7 +27,7 @@ async function run() {
     await ev('frEl("#field-review .fr-close").click()');
     const mapId = require('../data/maps-dump.json').maps.find(m=>m.detail.key==='woods').detail.id;
     await ev('api.gotoMap({id:'+JSON.stringify(mapId)+'})');
-    await ready('window.__view.detail?.key==="woods" && __view.getLegend().some(g=>g.items.some(it=>it.id==="passReference"))','S1 未与 S2 单独分组');
+    await ready('window.__view.detail?.key==="woods" && __view.getLegend().some(g=>g.items.some(it=>it.id.startsWith("season1:") && it.icon))','S1 未与 S2 单独分组');
     const wiki = new Map(require('../data/economy-dump.json').items.map(i=>[i.id,i.wiki]));
     const checkCard = async (condition, seasons) => {
       const marker = `__view.markerCache.find(m=>m._el?.isConnected && ${condition})`;
@@ -47,7 +47,7 @@ async function run() {
         ['中文 Wiki','https://www.eftarkov.com/item/'+id], ['英文 Wiki',wiki.get(id)]]));
     };
     assert.equal(await ev("api.itemWiki('invalid')"),null);
-    for (const [condition,seasons] of [['m.group==="passReference"',['S1']], ['m.passType',['S2','S1']]]) {
+    for (const [condition,seasons] of [['m.group.startsWith("season1:")',['S1']], ['m.passType',['S2','S1']]]) {
       await checkCard('m.legacyImage && '+condition,seasons);
       await ready('frEl("#info-card figure img")?.naturalWidth>0 && frEl("#info-card figcaption").textContent.includes("S1 实拍视角")','旧赛季图未标注原始视角');
       await ev('frEl("#info-card figure img").click()');
@@ -55,7 +55,7 @@ async function run() {
       await ev('frEl("#shot-viewer-close").click();frEl("#info-close").click()');
     }
     await ev('api.setConfig({raidReview:false,legacyPassPoints:false})');
-    await ready('frEl("#btn-field-review").textContent==="战局网络" && !__view.getLegend().some(g=>g.items.some(it=>it.id==="passReference"))','单关核对或旧点无效');
+    await ready('frEl("#btn-field-review").textContent==="战局网络" && !__view.getLegend().some(g=>g.items.some(it=>it.id.startsWith("season1:") && it.icon))','单关核对或旧点无效');
     assert.ok(await ev('!__view.markerCache.some(m=>m.legacyImage || m.legacyItem)'));
     await checkCard('m.passType',['S2']);
     await ev('frEl("#info-close").click()');

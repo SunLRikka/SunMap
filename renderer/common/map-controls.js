@@ -4,7 +4,7 @@ import { sharingPeers, roomMemberBadges } from './quest-members.js';
 // 设置入口始终保留。业务层仍控制地图模式、联机和教程的可用性。
 export const toolbarButtons = {
   'room-chip':'房间状态', 'quest-shot-add':'截图识别', 'tutorial-entry':'教程',
-  'rm-sat':'卫星图', 'rm-svg':'抽象图', 'rm-3d':'3D',
+  'rm-sat':'卫星图', 'rm-svg':'抽象图', 'rm-3d':'3D', 'rm-atlas-2d':'2D 分层图',
   'btn-mini':'小地图雷达', 'btn-legend':'图例', 'btn-quests':'任务栏',
   'btn-measure':'尺子', 'btn-draw':'画板', 'btn-route':'规划顺路路线', 'route-leader':'队长与跟随',
   'btn-import':'导入截图', 'btn-map-callout':'自定义地名', 'btn-stash':'仓库',

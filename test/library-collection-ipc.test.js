@@ -142,6 +142,38 @@ test('资料库和地图编辑商人等级后只刷新同模式 F3', () => {
   assert.equal(updates.at(-1).regular.traders[jaeger].level, 3);
 });
 
+test('制作收藏只通知当前模式的仓库，取消最后一条也刷新推荐', async () => {
+  const { normalizeLibraryFilters, createLibraryFilterStore } = require('../renderer/common/library-filters');
+  const { toggleFavorite } = require('../renderer/common/craft-favorites');
+  const recipe = { id:'a', stationId:'b', mode:'regular', reward:[{item:'out'}], require:[{item:'in',count:1}] };
+  const messages = [];
+  const ctx = vm.createContext({ ...require('../src/stash-shot-needs'), settings:{}, currentGameMode:()=> 'pvps',
+    stashWin:{isDestroyed:()=>false,webContents:{send:channel=>messages.push(channel)}},
+    reqDump:{}, craftRecipes:[recipe], econById:new Map(), ensureQuestTasks:()=>[{id:'q'}],
+    demandExcludedIds:()=>new Set(), inventoryCompletedObjectives:()=>new Set(), inventorySubmittedCounts:()=>({}),
+    hideoutNeedIndex:new Map([['other',[]]]), effectiveHideoutLevels:()=>({}) });
+  vm.runInContext(main.slice(main.indexOf('function stashRecommendations('),main.indexOf('const stashResetEpochs')),ctx);
+  const notify = main.match(/if \(Array\.isArray\(patch\?\.libraryFilters[^\n]+\{[^]*?\n    \}/)[0];
+  const store = createLibraryFilterStore({}, patch => {
+    ctx.patch = patch;
+    ctx.settings.libraryFilters = normalizeLibraryFilters(ctx.settings.libraryFilters,patch.libraryFilters);
+    vm.runInContext(notify,ctx);
+  });
+  const needs = mode => ctx.stashRecommendations(mode,{},{other:[]})('in');
+  const favoriteCrafts = toggleFavorite([recipe],'regular',[],recipe);
+  await store('regular').saveFilters({favoriteCrafts});
+  await store('pvps').saveFilters({favoriteCraftsOnly:true});
+  assert.deepEqual(messages,[]);
+  assert.ok(needs('pvps').canSell);
+  await store('pvps').saveFilters({favoriteCrafts});
+  assert.ok(needs('pvps').craftMaterial);
+  assert.deepEqual(messages,['library:collection-changed']);
+  await store('pvps').saveFilters({favoriteCrafts:[]});
+  assert.ok(needs('pvps').canSell);
+  assert.ok(needs('regular').craftMaterial);
+  assert.deepEqual(messages,['library:collection-changed','library:collection-changed']);
+});
+
 test('自定义保留仅允许仓库主框修改当前角色已有物品，保留其他模式', () => {
   const f = fixture();
   const frame = { url:'app://renderer/stash.html' };

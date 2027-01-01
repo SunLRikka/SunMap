@@ -3,6 +3,8 @@ import { isEditableKeyEvent } from './keyboard-input.js';
 // UI 数据适配：不依赖主进程或地图全局状态。
 import { requiredMaps, locationsByMap, mapBringList } from './quest-filter.js';
 import { peerColor } from './room.js';
+import { localItemImage } from './item-art.js';
+import { mountItem3D } from './item-3d.js';
 
 export function safeWikiLink(value) {
   if (typeof value !== 'string') return null;
@@ -83,7 +85,7 @@ const MAP_KEYWORDS = {
   'ground-zero': ['中心区', '零号地区', '零号地带'], 'streets-of-tarkov': ['塔科夫街区', '街区'],
   interchange: ['立交桥', '商场'], reserve: ['储备站', '储备基地'], 'the-lab': ['实验室'],
   shoreline: ['海岸线', '海岸'], customs: ['海关'], woods: ['森林'], factory: ['工厂'],
-  lighthouse: ['灯塔'], 'the-labyrinth': ['迷宫'], icebreaker: ['破冰船'], terminal: ['码头'],
+  lighthouse: ['灯塔'], 'the-labyrinth': ['迷宫'], icebreaker: ['破冰船'], terminal: ['码头'], endofline:['末路'],
 };
 
 /** 精确地图 ID 优先；别把主图别名误导到共享 key 的活动图。 */
@@ -397,7 +399,7 @@ export function bindReferenceViewer() {
     dialog.querySelector('#shot-viewer-caption'), dialog.querySelector('#shot-viewer-close'), window);
   document.addEventListener('mousedown', event => {
     if (event.button !== 1 || dialog.open) return;
-    const img = event.target.closest('img.guide-avatar, img[src*="mascots/"], img[src*="cos_"], img[src$="guide.png"], img.trader-portrait');
+    const img = event.target.closest('img.guide-avatar, img[src*="mascots/"], img[src*="cos_"], img[src*="/trader-portraits/chibi-"], img[src$="guide.png"], img.trader-portrait');
     if (!img || !img.src) return;
     event.preventDefault();
     event.stopPropagation();
@@ -409,6 +411,14 @@ export function bindReferenceViewer() {
 
 export function createReferenceLightbox(dialog, image, caption, closeButton, win) {
   let scale = 1, tx = 0, ty = 0, drag = null, trigger = null;
+  let disposeItem;
+  function clearItem() {
+    if (!disposeItem) return;
+    disposeItem();
+    disposeItem = null;
+    dialog.classList.remove('item-lightbox');
+    image.removeAttribute('data-item-photo');
+  }
   const apply = () => { image.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`; };
   const reset = () => { scale = 1; tx = ty = 0; apply(); };
   const zoom = factor => { scale = Math.max(0.4, Math.min(8, scale * factor)); apply(); };
@@ -420,6 +430,7 @@ export function createReferenceLightbox(dialog, image, caption, closeButton, win
   const close = () => {
     if (!dialog.open) return;
     endDrag();
+    clearItem();
     dialog.close();
     dialog.classList.add('hidden');
     image.removeAttribute('src');
@@ -429,6 +440,7 @@ export function createReferenceLightbox(dialog, image, caption, closeButton, win
   const display = (url, text, source) => {
     if (!url) return;
     endDrag();
+    clearItem();
     reset();
     trigger = source || dialog.ownerDocument.activeElement;
     image.referrerPolicy = 'no-referrer';
@@ -438,6 +450,12 @@ export function createReferenceLightbox(dialog, image, caption, closeButton, win
     dialog.classList.remove('hidden');
     if (!dialog.open) dialog.showModal();
     closeButton.focus({ preventScroll: true });
+    const item = localItemImage(url);
+    if (item) {
+      dialog.classList.add('item-lightbox');
+      image.setAttribute('data-item-photo','');
+      disposeItem = mountItem3D(dialog, { id:item.id, src:url, name:text });
+    }
   };
   dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
   dialog.addEventListener('click', event => {
@@ -447,7 +465,7 @@ export function createReferenceLightbox(dialog, image, caption, closeButton, win
   closeButton.addEventListener('click', close);
   dialog.addEventListener('wheel', event => {
     event.preventDefault(); event.stopPropagation();
-    if (event.deltaY) zoom(event.deltaY < 0 ? 1.15 : 1 / 1.15);
+    if (event.deltaY && !dialog.classList.contains('item-3d-active')) zoom(event.deltaY < 0 ? 1.15 : 1 / 1.15);
   }, { passive: false });
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'mousemove', 'mouseup', 'dblclick']) {
     dialog.addEventListener(type, event => event.stopPropagation());
@@ -471,6 +489,8 @@ export function createReferenceLightbox(dialog, image, caption, closeButton, win
   win.addEventListener('keydown', event => {
     if (isEditableKeyEvent(event)) return;
     if (!dialog.open && !consumedKeys.has(event.key)) return;
+    if (dialog.open && disposeItem && event.key !== 'Escape' && (event.key === 'Tab' ||
+        dialog.classList.contains('item-3d-active') || event.target?.closest?.('button') && event.target !== closeButton)) return;
     event.stopImmediatePropagation();
     consumedKeys.add(event.key);
     if (!dialog.open) { event.preventDefault(); return; }

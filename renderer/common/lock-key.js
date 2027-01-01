@@ -26,7 +26,7 @@ export const VEHICLE_KEY_RE = /(车钥匙|后备箱|卡车|轿车|货车|越野�
  * 而这把钥匙只开工厂的门 —— 上游 door 也有错挂，光靠"门锁一律信"挡不住。
  */
 export const KEY_NAME_MAP_HINTS = [
-  [/工厂/, 'factory'],
+  [/(?<!废弃)工厂/, 'factory'],
   [/海关/, 'customs'],
   [/森林/, 'woods'],
   [/立交桥/, 'interchange'],

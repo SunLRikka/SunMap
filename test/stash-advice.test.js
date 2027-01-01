@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { stashOffer, stashAdvice, stashEstimate } = require('../src/stash-assets');
 const { stashNeedLookup } = require('../src/stash-shot-needs');
 const { stashKeyDetails } = require('../src/stash-key-details');
-const { listingOutcome, fleaProfit } = require('../renderer/common/flea-market');
+const { listingOutcome } = require('../renderer/common/flea-market');
 const { resolveSlotItem } = require('../src/stash-shot');
 const items = new Map(require('../data/economy-dump.json').items.map(i => [i.id, i]));
 
@@ -30,34 +30,72 @@ test('卖出比较商人和跳蚤净价，区分购买与上架等级，情报�
   assert.equal(stashAdvice({canSell:true},quote(25)).canSell,false);
 });
 
-test('仓库单件明细展示理论最高到手和折扣，不计入估值、余量或卖出建议', async () => {
+test('当前最高卖价与解锁净价分开，明细展示商人、跳蚤报价与扣费，不再试算理论峰值', async () => {
   const { stashDetailsHtml } = await import('../renderer/common/library-stash.js');
   const price = { base:10000, last:10000, offers:2, sell:[{t:'a',p:3000},{t:'b',p:5000}] };
   const item = { id:'sample', minFlea:15, p:{ pve:price, pvps:price } };
-  const pricing = { pmcLevel:25, intelligence:3, management:10 };
+  const pricing = { pmcLevel:25, intelligence:3, management:10, traderName:()=>'Skier', traders:{b:{name:'滑雪者'}} };
   const offer = stashOffer(item,'pve',pricing);
-  const peak = fleaProfit(price.base,5000,3,10);
-  const rub = n => n.toLocaleString('zh-CN') + ' ₽';
-  const render = row => stashDetailsHtml({ spots:[], total:1, fir:0, ...row },[]);
+  const render = row => stashDetailsHtml({ spots:[], total:1, fir:0, traderSlug:'skier', ...row });
   const html = render(offer);
-  assert.match(html,/单件理论最高到手.*减免 33%/s);
-  for (const text of [rub(peak.net), '对应挂价 ' + rub(peak.price), '手续费 ' + rub(peak.fee),
-    '比商人回收多得 ' + rub(peak.gain), '仅扣手续费，未含成本，不计入仓库估值']) assert.ok(html.includes(text),text);
+  assert.doesNotMatch(html,/理论最高到手|手续费试算|Skier/);
+  assert.match(html,/skier\.webp.*滑雪者 回收.*5,000 ₽.*跳蚤市场.*Lv 15 已解锁.*10,000 ₽.*手续费 670 ₽.*净价 9,330 ₽/s);
   assert.equal(offer.unitPrice,9330);
+  assert.equal(offer.currentPrice,9330);
+  assert.equal(offer.vendorId,'b');
+  assert.equal(offer.traderId,null);
+  assert.equal(offer.futurePrice,null);
   assert.deepEqual(stashOffer(item,'pve',{...pricing,priceOnly:true}), {unitPrice:9330});
   const damaged = stashEstimate(offer,1,[{count:1,condition:{current:50,max:100}}]);
   assert.equal(damaged.subtotal,4665);
-  assert.match(render(damaged),/满耐久单件理论最高到手/);
+  assert.match(render(damaged),/当前均价 4,665 ₽.*按余量估算/s);
   const low = stashOffer(item,'pve',{...pricing,pmcLevel:10});
   assert.equal(low.unitPrice,5000);
-  assert.match(render(low),/理论最高到手.*跳蚤上架需 15 级/s);
+  assert.equal(low.futurePrice,9330);
+  assert.match(render(low),/Lv 15 解锁.*净价 9,330 ₽.*每件可多得 4,330 ₽/s);
+  const used = stashEstimate(low,2,[{count:1,condition:{current:50,max:100}},{count:1}]);
+  assert.deepEqual([used.currentPrice,used.currentTotal,used.futurePrice,used.futureTotal],[3750,7500,6998,13995]);
+  const stronger = { ...price,sell:[{t:'b',p:9650}] };
+  assert.equal(stashOffer({...item,p:{pve:stronger}},'pve',{...pricing,pmcLevel:1}).futurePrice,null);
+  for (const pmcLevel of [null,-1,'15']) {
+    const pending=stashOffer(item,'pve',{...pricing,pmcLevel});
+    assert.equal(pending.futurePrice,null);
+    assert.equal(pending.currentPrice,5000);
+  }
   for (const hidden of [stashOffer(item,'pvps',pricing), stashOffer({...item,types:['noFlea']},'pve',pricing),
-    stashOffer({...item,p:{pve:{...price,base:null}}},'pve',pricing)]) assert.doesNotMatch(render(hidden),/理论最高到手/);
+    stashOffer({...item,p:{pve:{...price,base:null}}},'pve',pricing)]) assert.doesNotMatch(render(hidden),/净价|理论最高到手/);
   const empty = stashOffer({...item,p:{pve:{...price,sell:[],offers:0}}},'pve',pricing);
   assert.equal(empty.unitPrice,0);
   assert.equal(stashAdvice({canSell:true},empty).canSell,false);
-  assert.match(render(empty),/理论最高到手.*跳蚤暂无挂单/s);
+  assert.match(render(empty),/暂无挂单/);
   assert.doesNotMatch(render(empty),/比商人回收/);
+});
+
+test('资产稳定参考价不替换当前卖价或解锁后的报价，报价和商人筛选使用同一来源', async () => {
+  const { stashModel } = await import('../renderer/common/library-stash.js');
+  const item={id:'sample',minFlea:15,p:{pve:{base:10000,last:10000,offers:2,sell:[{t:'b',p:9500}]}}};
+  const pricing={pmcLevel:25,stable:{sample:15000}};
+  const sale=stashOffer(item,'pve',pricing);
+  assert.ok(sale.unitPrice>sale.currentPrice);
+  assert.equal(sale.traderId,'b');
+  const row={id:item.id,...stashEstimate(sale,2),total:2,canSell:true};
+  const model=stashModel({stashRows:[row],saleStatus:'ready'},'',()=>null).rows[0];
+  assert.equal(model.valuation,row.subtotal);
+  assert.equal(model.subtotal,19000);
+  assert.equal(model.unitPrice,9500);
+});
+
+test('原版消耗品描述与效果按物品 ID 匹配，食物、药物和针剂包含数值与持续时间', async () => {
+  const { effectLines } = await import('../renderer/common/item-effects.js');
+  const effects = require('../data/item-effects.json'), descriptions = require('../data/item-labels/description.json');
+  const lines = name => effectLines(effects[[...items.values()].find(i=>i.name.includes(name)).id]).join(' ');
+  assert.match(lines('盒装燕麦片'),/能量/);
+  assert.match(lines('安乃近止痛药'),/治疗疼痛.*持续 \d+ 秒/);
+  assert.match(lines('2A2-'),/生效.*持续 \d+ 秒/);
+  for (const [id,props] of Object.entries(effects)) {
+    assert.match(descriptions[id],/[\p{Script=Han}]/u);
+    assert.ok(effectLines(props).length >= (props.stimEffects?.length || 0));
+  }
 });
 
 function needs(extra = {}) {

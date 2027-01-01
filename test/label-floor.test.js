@@ -36,7 +36,7 @@ test('渲染层用地名自带的高度区间，不再写死 0', () => {
   const src = fs.readFileSync(path.join(REPO, 'renderer', 'common', 'map-view.js'), 'utf8');
   const landmarks = src.match(/for \(const lb of placeLabels\) \{([\s\S]*?)\n    \}/)?.[1] || '';
   assert.match(landmarks, /const height = labelHeight\(lb\);/);
-  assert.match(landmarks, /push\(isUpperLabel\(lb\) \? 'labelUpper' : 'label', x, z, height/, '地名标记的高度又写死了');
+  assert.match(landmarks, /push\(callout \? 'callout' : isUpperLabel\(lb\) \? 'labelUpper' : 'label', x, z, height/, '地名标记的高度又写死了');
   assert.doesNotMatch(src, /push\('label', x, z, 0,/, '地名标记的高度又写死成 0 了');
   assert.match(src, /function labelHeight\(lb\)/, 'labelHeight 没了');
 });
@@ -114,11 +114,11 @@ test('开关走 markerToggles 同一条通道（落盘 / 雷达同步 / 图例�
   // 分组与图例
   assert.match(view, /labelUpper: \{ label: '室内地名'/, 'MARKER_GROUPS 里没有室内地名');
   assert.match(view, /if \(isLabelGroup\(k\)\) return 'g-label'/, '室内地名没归到「地名」大类');
-  assert.match(view, /items: \['label', 'labelUpper'\]/, '图例里没列出室内地名（画了就必须在图例里）');
+  assert.match(view, /items: \['label', 'labelUpper', 'callout'\]/, '图例里没列出室内或自定义地名');
   // 图例那一行的勾选框：走和其它标记组完全一样的通道
   assert.match(mapJs, /api\.setConfig\(\{ markerToggles: toggles \}\)/, '改动没有写进配置');
   assert.match(mapJs, /view\.setMarkerToggles\(toggles\)/, '改动没有立刻应用到视图');
-  assert.match(mapJs, /\['label', 'labelUpper', 'roomLabel'\]\.includes\(it\.id\)/, '室内地名那一行没给「Aa」字形（它不是图标组）');
+  assert.match(mapJs, /\['label', 'labelUpper', 'roomLabel', 'callout'\]\.includes\(it\.id\)/, '地名图例缺少「Aa」字形');
   // 老存档没有 labelUpper 这个键时跟着「地名」走（否则升级后突然冒出一屏店名）
   assert.match(view, /if \(key === 'labelUpper' && this\.markerToggles && !\('labelUpper' in this\.markerToggles\)\)/,
     '没有"老存档跟着地名走"的兜底');

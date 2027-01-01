@@ -1,4 +1,5 @@
 import * as flea from './flea-market.js';
+import { roomLootLines } from './key-room-loot.js';
 const { recipeValue } = flea.default || globalThis.AquaFleaMarket;
 const rub = value => Math.round(value).toLocaleString('zh-CN') + ' ₽';
 const priceInput = n => Number.isSafeInteger(n) && n > 0 ? String(n) : '';
@@ -332,7 +333,8 @@ export function priceReasonHtml(result, escapeHtml, trial = false, names) {
       line('满耐久',key.unlimited ? '不限次数' : key.uses ? key.uses+' 次' : '次数未收录')+
       (key.perUseCost ? line('按当前挂价每次开锁',rub(key.perUseCost)) : '')+
       (key.tasks || []).map(t=>'<div>'+taskLink(t.name,t.taskId,esc,names)+(t.alternative?' · 任选钥匙':' · 任务开锁')+'</div>').join('')+
-      (loot ? '<h4>'+esc(loot.room)+' · '+(loot.kind === 'container'?'容器估算':'社区记录')+'</h4>'+
+      (loot ? '<h4>'+esc(loot.room)+' · '+(loot.kind === 'sample'?'社区记录':'容器估算')+'</h4>'+
+        roomLootLines(loot.boxes || []).map(text=>'<div>'+esc(text)+'</div>').join('')+
         loot.items.map(i=>'<div class="price-material">'+itemCell(i.id,i.name,esc,names)+'<span>×'+esc(i.count)+'</span><span>'+rub(i.unit*i.count)+'</span></div>').join('')+
         line('每次带出后回收参考',rub(loot.perUse))+
         (Number.isFinite(key.netPerUse) ? line('扣除钥匙成本后每次',rub(key.netPerUse))+line('用完满耐久合计',rub(key.netTotal)) : '')+

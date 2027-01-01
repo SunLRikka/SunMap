@@ -12,11 +12,14 @@ function questPurchaseGroups(items, lookup, mode) {
   const groups = new Map();
   for (const row of items) {
     if (!row.objectiveId || row.submitted || row.firOnly) continue;
-    const item = lookup(row.itemId);
-    if (item?.types?.includes('quest') || item?.types?.includes('questItem') || item?.questItem === true) continue;
-    const group = groups.get(row.objectiveId) || { count: row.questCount - (row.submittedCount || 0), options: [] };
-    group.options.push({ itemId: row.itemId, name: row.name, unitPrice: purchaseUnitPrice(item, mode) });
-    groups.set(row.objectiveId, group);
+    for (const option of row.options || [row]) {
+      if (row.selected?.length && !option.tracked) continue;
+      const item = lookup(option.itemId);
+      if (item?.types?.includes('quest') || item?.types?.includes('questItem') || item?.questItem === true) continue;
+      const group = groups.get(row.objectiveId) || { count: row.questCount - (row.submittedCount || 0), options: [] };
+      group.options.push({ itemId: option.itemId, name: option.name, unitPrice: purchaseUnitPrice(item, mode) });
+      groups.set(row.objectiveId, group);
+    }
   }
   return [...groups.values()];
 }

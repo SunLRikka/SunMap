@@ -6,6 +6,152 @@ const { evaluate, waitFor, sleep } = require('./lib/cdp');
 const { makeProfile } = require('./lib/suite');
 const { nextFreePort } = require('./verify-all');
 
+// 在隔离实例里对照原始建筑和锁房层。新版 SVG 若自行补回了活动房，应从本地清单剔除。
+function auditCabins() {
+  const v = window.__view, svg = v.baseSvg;
+  const marker = v.markersOfGroup('wikiKey', true).find(m => m.sourceId === 'wiki:6acf125b28795a91065d9201');
+  const p = svg.createSVGPoint();
+  const result = { counts: [], hit: [], overlap: [] };
+  for (const floor of [v.baseLayer, 'Second_Floor']) {
+    v.setFloor(floor);
+    const all = [...svg.querySelectorAll('[data-local-plan] [data-cabin]')];
+    const current = el => getComputedStyle(el).display !== 'none' && !el.hasAttribute('data-floor-context');
+    const visible = all.filter(el => current(el.parentNode));
+    result.counts.push(visible.length);
+    const existing = [...svg.querySelectorAll('#Buildings *,#Buildings-1 *,#Buildings-2 *,[data-lock-plan] path,#Customs_Warehouse_Interiors *')]
+      .filter(el => el.isPointInFill && el.getAttribute('fill') !== 'none' &&
+        current(el.closest('svg > g')))
+      .map(el => [el, el.getScreenCTM().inverse()]);
+    for (const shape of visible) {
+      const id = shape.getAttribute('data-cabin');
+      p.x = marker.x; p.y = marker.z;
+      if (shape.isPointInFill(p)) result.hit.push(id);
+      const [a,b,,c] = shape.getAttribute('d').slice(1,-1).split('L').map(pair=>pair.split(',').map(Number));
+      const matrix = shape.getScreenCTM();
+      let covered = 0;
+      for (let i = 0; i < 5; i++) for (let j = 0; j < 5; j++) {
+        const q = k => a[k] + (b[k]-a[k])*(i+.5)/5 + (c[k]-a[k])*(j+.5)/5;
+        p.x = q(0); p.y = q(1);
+        const point = p.matrixTransform(matrix);
+        if (existing.some(([el,inverse]) => el.isPointInFill(point.matrixTransform(inverse)))) covered++;
+      }
+      if (covered >= 5) result.overlap.push(id);
+    }
+  }
+  v.setFloor(v.baseLayer);
+  return result;
+}
+
+async function verifyStatusBar(ev, ready) {
+  assert.ok(await ev(`(() => {
+    const rect = s => el(s).getBoundingClientRect();
+    const mid = s => rect(s).top + rect(s).height/2;
+    return !el('#st-exfil') && el('#st-role').textContent.includes('本局角色') &&
+      Math.abs(mid('#st-role')-mid('#st-goon')) < 1 && el('#st-source').textContent.includes('地图来源') &&
+      Math.abs(rect('.statusbar').right-rect('.status-location').right-14) < 1;
+  })()`));
+  for (const [button, target] of [['st-mode','set-mode-title'],['st-log','set-logs'],['st-shot','set-shots']]) {
+    await ev(`(() => {
+      const card = el('#${target}').closest('.settings-card');
+      if (!card.classList.contains('collapsed')) card.querySelector('h3').click();
+      el('#${button}').click();
+    })()`);
+    await ready(`el('#settings-dialog').open && document.activeElement===el('#${target}') &&
+      !document.activeElement.closest('.collapsed') && document.activeElement.getClientRects().length`);
+    if (button === 'st-mode') {
+      assert.ok(await ev(`(() => {
+        const mode = el('#set-mode-bar'), title = mode.querySelector(':scope > h3.sec-toggle');
+        if (!title || Math.abs(title.getBoundingClientRect().right-mode.getBoundingClientRect().right)>20) return false;
+        title.click();
+        const folded = title.getClientRects().length && !mode.querySelector('.mode-switch').getClientRects().length;
+        title.click();
+        const resets = [...el('#settings-dialog').querySelectorAll('.settings-card-reset')];
+        return folded && resets.length>0 && resets.every(button => {
+          const card = button.parentElement;
+          if (!card.matches('.settings-card')) return false;
+          const header = card.querySelector(':scope > h3.sec-toggle');
+          if (!header) return false;
+          const open = !card.classList.contains('collapsed');
+          if (open) header.click();
+          const hidden = getComputedStyle(button).display === 'none';
+          if (open) header.click();
+          return hidden;
+        });
+      })()`));
+    }
+    await ev("el('#settings-dialog').close()");
+  }
+  await ev("el('#raid-role').value='scav'; el('#raid-role').dispatchEvent(new Event('change'))");
+  await ready("el('#st-role-value').textContent==='Scav' && !el('#st-role-auto').textContent && !el('#st-mode').textContent.includes('Scav')");
+  await ev("el('#raid-role').value=''; el('#raid-role').dispatchEvent(new Event('change'))");
+  await ready("el('#st-role-auto').textContent==='自动' && !!el('#st-role-value').textContent");
+  for (const key of ['Second_Floor','auto']) {
+    await ev("el('#st-floor').click()");
+    await ready("!el('#floor-choice-list').hidden && document.activeElement===el('#floor-select')");
+    await ev(`el('#floor-choice-list [data-value="${key}"]').click()`);
+    await ready(`el('#floor-choice-list').hidden && v.floor==='${key}'`);
+    assert.equal(await ev("el('#st-floor-auto').textContent"),key==='auto' ? '自动' : '');
+    assert.equal(await ev("el('#st-floor-value').textContent"),key==='auto' ? '1楼' : '2楼');
+  }
+  console.log('PASS 底栏对齐、设置定位、折叠内恢复默认、角色与楼层手动切换和自动标签');
+}
+
+async function verifyEndOfLine(ev, ready) {
+  await ev(`el('#st-map').click()`);
+  await ready(`!el('#map-choice-list').hidden`);
+  assert.equal(await ev(`(() => {
+    const options = [...el('#map-select').options].filter(o => o.dataset.name === '末路');
+    if (options.length !== 1) return false;
+    const row = [...el('#map-choice-list').children].find(el => el.dataset.value === options[0].value);
+    if (!row || !row.textContent.includes('末路')) return false;
+    row.click();
+    return true;
+  })()`), true);
+  await ready(`v.detail.key==='endofline' && v.baseSvg?.querySelector('#Upper_Helix') && el('#map-select').value===v.detail.id`);
+  const floors = ['Ground_Level','Service_Level','Second_Floor','Third_Floor','Lower_Helix','Fourth_Floor','Upper_Helix','Fifth_Floor'];
+  const choices = `[...el('#floor-select').options].map(o=>o.value)`;
+  assert.deepEqual(await ev(choices), ['auto',...floors]);
+  assert.ok(await ev(`[...el('#floor-select').options].every(o=>!o.textContent.includes('其他楼层'))`));
+  assert.deepEqual(await ev(`(() => {
+    const sel = el('#floor-select');
+    const select = key => { sel.value = key; sel.dispatchEvent(new Event('change',{bubbles:true})); };
+    const shown = [...sel.options].slice(1).map(o => {
+      select(o.value);
+      return [...v.baseSvg.children].filter(g=>g.localName==='g' && getComputedStyle(g).display!=='none' &&
+        g.getBBox().width>0 && g.getBBox().height>0).map(g=>g.id).join(',');
+    });
+    select('auto');
+    return shown;
+  })()`), floors);
+  assert.ok(await ev(`!el('#rm-atlas-2d').hidden && !el('#rm-3d').hidden`));
+  // 只截取隔离实例发给加载线程的首次请求。离线验收不应为验证入口再次下载整套模型。
+  await ev(`window.endRequests = []; window.endPost = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (msg,...args) {
+      if (msg.map !== 'end_of_line' || !['manifest','json'].includes(msg.action))
+        return window.endPost.call(this,msg,...args);
+      endRequests.push([msg.action, msg.path || '']);
+      if (msg.action==='manifest') queueMicrotask(()=>this.onmessage?.({data:{id:msg.id,error:'离线验收已截停'}}));
+    }`);
+  try {
+    await ev(`el('#rm-atlas-2d').click()`);
+    await ready(`v.atlasLevels?.items.length===11 && v.satellite && endRequests.length===1`);
+    assert.deepEqual(await ev(choices), ['auto','b5','b4','b3','b2','b1','first','l2','l3','l4','l5','l6']);
+    assert.deepEqual(await ev('endRequests[0]'), ['json','images/map-floors/end_of_line/registration.json']);
+    await ev(`el('#rm-svg').click()`);
+    await ready(`!v.atlasLevels && !v.satellite && v.baseSvg?.querySelector('#Upper_Helix')`);
+    assert.deepEqual(await ev(choices), ['auto',...floors]);
+    await ev(`el('#rm-3d').click()`);
+    await ready(`el('#atlas-confirm').open`);
+    assert.match(await ev(`el('#atlas-estimate').textContent`), /末路.*28 个区块/);
+    await ev(`el('#atlas-start').click()`);
+    await ready(`endRequests.some(([action])=>action==='manifest')`);
+    assert.equal(await ev('!!v.scene'),false);
+  } finally {
+    await ev('Worker.prototype.postMessage = window.endPost; delete window.endPost; delete window.endRequests;');
+  }
+  console.log('PASS 末路下拉切图、8 个矢量楼层、11 层分层图与 28 区块 3D 加载入口');
+}
+
 async function run() {
   const profile = makeProfile('atlas-', { gameInputSetupDone:true, gameImeGuard:false,
     miniVisible:false, autoShowMap:false, autoUpdateCheck:false, goonAlert:false, minimizeToTray:false });
@@ -31,10 +177,21 @@ async function run() {
     assert.equal(await ev("v.measurePoints.length"),1);
     await ev("hit();v.setMeasureMode(false);tap(2,'mousedown');tap(2,'mouseup');el('#btn-map-callout').click();hit()");
     assert.equal(await ev("el('#callout-dialog').open"),true);
-    await ev("el('#callout-dialog').close();el('#legend-scale-all').click()");
+    await ev("el('#callout-name').value='显卡房';el('#callout-save').click()");
+    await ready(`el('#legend-body [data-group="callout"]')?.checked && el('.map-marker[data-group="callout"] text')?.textContent==='显卡房'`);
+    await ev(`el('#legend-body [data-group="callout"]').click()`);
+    await ready(`!el('.map-marker[data-group="callout"]')`);
+    await ev(`el('#legend-body [data-group="callout"]').click()`);
+    await ready(`el('.map-marker[data-group="callout"] text')?.textContent==='显卡房'`);
+    await ev("el('#legend-scale-all').click()");
     assert.equal(await ev("v.markerGroupScale('fieldHoliday')"),2);
     await ev("el('#legend-scale-reset').click();el('#btn-settings').click()");
     await ready("el('#settings-dialog').open");
+    assert.equal(await ev("el('#set-machine-gun-normal').checked"),true);
+    await ev("el('#set-machine-gun-normal').click()");
+    await ready("v.machineGunNormal===false");
+    await ev("el('#set-machine-gun-normal').click()");
+    await ready("v.machineGunNormal===true");
     await ev("el('[data-settings-page=map]').click();el('[data-scene=radar]').click();el('#set-range-rings').click()");
     await ready("!el('.sp-map').hidden && el('#sp-range-rings')?.querySelectorAll('circle').length===16");
     await ev("window.rangeValue=(id,n)=>{const input=el('#set-range-'+id);input.value=n;input.dispatchEvent(new Event('input',{bubbles:true}))};rangeValue('step',100);rangeValue('max',330)");
@@ -49,7 +206,20 @@ async function run() {
     await sleep(250);
     assert.equal(await ev("!!v.scene || !!el('.atlas-canvas')"),false);
     console.log('PASS 2D、测距环、尺子、地名、批量倍率及快速切换');
-    if (!live) return;
+    if (!live) {
+      const customs = require('../data/maps-dump.json').maps.find(m=>m.detail.key==='customs').detail.id;
+      await ev('api.gotoMap({id:'+JSON.stringify(customs)+'})');
+      await ready('v.detail.key==="customs" && v.baseSvg?.querySelector("[data-local-plan] [data-railcars]")');
+      assert.equal(await ev(`v.baseSvg.querySelector('[data-railcars]').getAttribute('d').split('Z').length-1`),36);
+      assert.deepEqual(await ev('('+auditCabins.toString()+')()'), { counts:[11,1], hit:['16:2719'], overlap:[] });
+      await ev("v.setFloor(v.baseLayer);v.setMarkerToggles({label:true,labelUpper:true,weapon:true})");
+      await ready("v.markersOfGroup('label').filter(m=>/^[3467]号仓库$/.test(m.label) && v.floorForMarker(m)===v.baseLayer).length===4");
+      assert.equal(await ev("v.markersOfGroup('label').some(m=>m.label==='主播房' && v.floorForMarker(m)==='Second_Floor')"),true);
+      console.log('PASS 海关活动房分层与去重、Tarcone 钥匙落位、仓库楼层、车厢、自定义地名及机枪设置');
+      await verifyStatusBar(ev,ready);
+      await verifyEndOfLine(ev,ready);
+      return;
+    }
     await ev("v.setViewport({...v.getViewport(),...(()=>{const p=v.proj.project(-45,-45);return {cx:p.x,cy:p.y,scale:45}})()})");
     const show3D = async () => {
       await ev("el('#rm-3d').click()");
@@ -150,7 +320,28 @@ async function run() {
     assert.ok(await ev("JSON.stringify(v.getViewport())===JSON.stringify(beforeSat)"));
     await ready("+el('.atlas-canvas')?.dataset.density>=4",35000);
     console.log('PASS 卫星图保留视野，已加载细节瓦片，密度', await ev("+el('.atlas-canvas').dataset.density"));
-    if (satelliteOnly) return;
+    if (satelliteOnly) {
+      const customs = require('../data/maps-dump.json').maps.find(m=>m.detail.key==='customs').detail.id;
+      await ev('api.gotoMap({id:'+JSON.stringify(customs)+'})');
+      await ready("v.detail?.key==='customs' && !v.scene");
+      await ev(`el('#rm-svg').click()`);
+      await ready("v.el.dataset.base==='svg' && !v.satellite");
+      await ev(`(()=>{
+        const p=v.proj.project(184,150);
+        v.setViewport({cx:p.x,cy:p.y,scale:12,rot:0});
+        window.dormView=v.getViewport();
+        el('#rm-atlas-2d').click();
+      })()`);
+      await ready("!!el('.atlas-canvas[data-floor=first]')?.dataset.ready",35000);
+      assert.deepEqual(await ev("[...el('#floor-select').options].map(o=>o.value)"),['auto','b1','first','l2','l3','l4']);
+      for (const floor of ['l2','l3']) {
+        await ev("el('#floor-select').value='"+floor+"';el('#floor-select').dispatchEvent(new Event('change'))");
+        await ready("!!el('.atlas-canvas[data-floor="+floor+"]')?.dataset.ready",35000);
+        assert.ok(await ev("JSON.stringify(v.getViewport())===JSON.stringify(dormView) && !v.scene"));
+      }
+      console.log('PASS 海关宿舍原站 2D 多楼层底图与视野一致');
+      return;
+    }
     await ev("el('#rm-svg').click();api.setConfig({atlasContainers:true})");
     await ready("!!v.atlasContainers?.length",35000);
     console.log('PASS 模型、缓存、平移、旋转、释放、高清卫星图、补充容器',await ev('v.atlasContainers.length'));

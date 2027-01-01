@@ -226,16 +226,23 @@ test('同一件物品重取价格说明时保留现有内容，未变化不重�
   assert.deepEqual(writes, ['', '旧报告','新报告']);
 });
 
-test('列表用小图，详情找本地大图，丢失时依次退回缩略图和占位图', () => {
+test('资料库列表与详情优先无字原图，旧图按占格回退，缺图使用占位图', async () => {
+  const { itemArt } = await import('../renderer/common/item-art.js');
   const { itemIconHtml, wireImages } = vm.runInNewContext(
     helpers('const LIBRARY_PLACEHOLDER', 'function storyBadge(') +
     helpers('function wireImages(', 'function statGrid(') + '({ itemIconHtml, wireImages })',
-    { escapeHtml, itemById: () => ({ icon: 'small.webp', grid: 'full.webp' }) });
+    { escapeHtml, itemArt, itemById: () => ({ icon: 'small.webp', grid: 'full.webp',w:2,h:1 }) });
   const item = { id: 'gear' };
   assert.match(itemIconHtml(item), /src="app:\/\/data\/item-icons\/small.webp"/);
-  assert.doesNotMatch(itemIconHtml(item), /full.webp/);
+  assert.match(itemIconHtml(item), /data-fallback="app:\/\/data\/item-icons\/full.webp"/);
   assert.match(itemIconHtml(item, 'big'), /src="app:\/\/data\/item-icons\/full.webp" data-fallback="app:\/\/data\/item-icons\/small.webp"/);
   assert.doesNotMatch(itemIconHtml({ grid: '../other', icon: 'i.webp' }, 'big'), /other/);
+  const sausage = require('../data/economy-dump.json').items.find(i=>i.name.includes('咸狗'));
+  for (const cls of ['', 'big']) {
+    const html = itemIconHtml(sausage,cls);
+    assert.ok(html.includes('src="app://data/item-art/'+sausage.id+'.webp"'));
+    assert.ok(html.includes(sausage.icon) && html.includes(sausage.grid));
+  }
   const img = {
     src: 'full.webp', dataset: { fallback: 'small.webp' }, getAttribute(key) { return this[key]; },
     addEventListener(type, fn) { this[type] = fn; },
@@ -245,6 +252,10 @@ test('列表用小图，详情找本地大图，丢失时依次退回缩略图�
   assert.equal(img.src, 'small.webp');
   img.error();
   assert.match(img.src, /item-placeholder.svg/);
+  img.dataset={fallback:'grid.webp',last:'small.webp'};
+  img.error(); assert.equal(img.src,'grid.webp');
+  img.error(); assert.equal(img.src,'small.webp');
+  img.error(); assert.match(img.src,/item-placeholder.svg/);
 });
 
 test('异步任务用料路径优先本地图标，缺图用大图或公共占位，保留点击目标', async () => {

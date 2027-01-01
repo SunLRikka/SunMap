@@ -6,12 +6,13 @@ const { atlasUrl, fetchAtlas } = require('../src/atlas-source');
 const { makeProjection } = require('../src/projection');
 const math = import('../renderer/common/atlas-math.js');
 const tools = import('../renderer/common/map-tools.js');
-const maps = require('../data/maps-dump.json').maps;
+const maps = require('../src/maps-data').load(require.resolve('../data/maps-dump.json')).maps;
 
 test('图源仅开放指定地图的数据、瓦片、材质与有界分块，不转发脚本或其他域名', async () => {
   const { atlasId } = await math;
   const ids = maps.map(m=>atlasId(m.detail)).filter(Boolean);
-  assert.equal(new Set(ids).size,13);
+  assert.equal(new Set(ids).size,14);
+  assert.ok(ids.includes('end_of_line'));
   for (const id of ids) {
     const path = '/data/geometry-quality/'+id+'/low/manifest.json';
     assert.equal(atlasUrl(path),'https://tarkovlootmap.com'+path);

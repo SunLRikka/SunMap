@@ -142,6 +142,9 @@ contextBridge.exposeInMainWorld('api', {
   onLibraryMapDetail: cb => ipcRenderer.on('library:map-detail', (_event, target) => cb(target)),
   itemWiki: id => ipcRenderer.invoke('items:wiki',id),
   inspectItem: id => ipcRenderer.invoke('item:inspect', id),
+  setupItemModels: action => ipcRenderer.invoke('item-model:setup', action),
+  readItemModel: id => ipcRenderer.invoke('item-model:read', id),
+  cancelItemModel: () => ipcRenderer.send('item-model:cancel'),
   openStash: target => ipcRenderer.invoke('stash:open', target),
   onStashGoto: cb => ipcRenderer.on('stash:goto', (_event, target) => cb(target)),
   stashTotals: mode => ipcRenderer.invoke('stash:totals', mode),
@@ -251,6 +254,7 @@ contextBridge.exposeInMainWorld('api', {
   },
   // 沙盒 preload 只加载 electron。通道字面量与共享契约由无界面测试校对。
   questInventoryQuest: ({ mode, questId }) => ipcRenderer.invoke('quest-inventory:quest', { mode, questId }),
+  questInventoryChoices: request => ipcRenderer.invoke('quest-inventory:choices', request),
   carryRequestNeeds: () => ipcRenderer.invoke('quest-inventory:carry-request-needs'),
   ocrInventoryAdjust: ({ mode, itemId, action, basis }) => ipcRenderer.invoke('ocr:inventory-adjust', { mode, itemId, action, ...(basis !== undefined ? { basis } : {}) }),
   questInventoryStashPreview: ({ mode, roiMode, screenshotIds, requestId, captureId }) => ipcRenderer.invoke('quest-inventory:stash-preview', { mode, roiMode, screenshotIds, requestId, captureId }),
@@ -279,6 +283,11 @@ contextBridge.exposeInMainWorld('api', {
     const h = (_e, f) => cb(f);
     ipcRenderer.on('quest-shot:file', h);
     return () => ipcRenderer.removeListener('quest-shot:file', h);
+  },
+  onOperationShot: (cb) => {
+    const h = (_e, packet) => cb(packet);
+    ipcRenderer.on('quest-shot:operations', h);
+    return () => ipcRenderer.removeListener('quest-shot:operations', h);
   },
   onOcrScanProgress: (cb) => {
     const h = (_e, p) => cb(p);

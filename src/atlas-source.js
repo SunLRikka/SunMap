@@ -1,7 +1,7 @@
 'use strict';
 
 // 只代理公开地图资源。禁止把远端脚本、HTML 或重定向带进 app:// 的特权源。
-const maps = 'factory|streets|ground_zero|customs|woods|shoreline|interchange|reserve|lighthouse|terminal|labs|labyrinth|icebreaker';
+const maps = 'factory|streets|ground_zero|customs|woods|shoreline|interchange|reserve|lighthouse|terminal|labs|labyrinth|icebreaker|end_of_line';
 const sector = 's_-?\\d{1,4}_-?\\d{1,4}';
 const allow = [
   new RegExp('^/data/geometry-quality/(' + maps + ')/low/(manifest|sectors/' + sector + ')\\.json$'),

@@ -241,7 +241,7 @@ test('map wiring mounts inventory in both existing task entry points', () => {
   const map = fs.readFileSync(path.join(root, 'renderer/map.js'), 'utf8');
   const card = map.slice(map.indexOf('function showQuestCard('), map.indexOf('function openReferenceImage('));
   const detail = map.slice(map.indexOf('function questDetail('));
-  assert.match(card, /const inventoryPanel = asPeer \? document\.createComment\([^)]+\) : questInventory\.create\(task\.id,\s*\{\s*onRows/);
+  assert.match(card, /const inventoryPanel = asPeer \? document\.createComment\([^)]+\) : questInventory\.create\(task\.id,\s*\{\s*collapsible:\s*true,\s*onRows/);
   assert.match(detail, /if \(!peerPerspective\(task\.id\)\) \{[^}]*wrap\.append\(questInventory\.create\(task\.id,\s*\{\s*onRows/);
   assert.match(card, /(?:inventoryAnchor\.before|focus\.container\.after)\(inventoryPanel\)/);
   assert.match(map, /async function applyMainState\(s\)[\s\S]*?if \(s\.gameMode !== undefined\) questInventory\.setMode\(s\.gameMode\)/);
@@ -589,7 +589,9 @@ test('market value groups pick the lowest quoted substitute and disclose missing
     { count: 3, options: [{ itemId: 'd', name: '<无报价>', unitPrice: null }] },
   ];
   let purchases = { groups };
-  const f = await fixture({ questInventoryQuest: async ({ mode, questId }) => ({ mode, questId, items: [], purchases }) });
+  const opened = [];
+  const f = await fixture({ openLibrary: payload => opened.push(payload),
+    questInventoryQuest: async ({ mode, questId }) => ({ mode, questId, items: [], purchases }) });
   f.inventory.setMode('pve');
   const panel = f.mount();
   await tick();
@@ -601,9 +603,11 @@ test('market value groups pick the lowest quoted substitute and disclose missing
   assert.equal(section.hidden, false);
   assert.match(title.textContent, /₽5,000（另有 1 组未报价）/);
   assert.deepEqual(prices, ['×2 · ₽3,000', '×1 · ₽2,000', '×3 · 暂无报价']);
-  const options = panel.querySelectorAll('.qi-purchase-options').map(el => el.textContent);
+  const options = panel.querySelectorAll('.qi-purchase-options').map(el => el.children.map(c => c.textContent).join(''));
   assert.match(options[0], /高价零件.*替代零件.*缺价替代（单价未知）/);
   assert.equal(options[2], '<无报价>（单价未知）');
+  section.querySelectorAll('.quest-item-link')[1].click();
+  assert.deepEqual(opened, [{ tab:'items', id:'b', mode:'pve' }]);
   section.open = true;
   purchases = { groups: [groups[2]] };
   f.inventory.refresh();

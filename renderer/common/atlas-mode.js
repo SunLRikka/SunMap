@@ -2,6 +2,7 @@ import { checkAtlasSectors } from './atlas-offset.js';
 import { atlasManager } from './atlas-manager.js';
 import { mountScene } from './atlas-scene.js';
 import { atlasId } from './atlas-math.js';
+import { atlasLevels } from './atlas-floors.js';
 
 // 3D 模式独立于已有的 2D 偏好。手动点过一次 3D 不会改变下次启动的默认值。
 export function atlasMode(view, cfg, changed, refreshLegend, refreshFloors, maps) {
@@ -24,8 +25,10 @@ export function atlasMode(view, cfg, changed, refreshLegend, refreshFloors, maps
   function leave() {
     manager?.cancelSwitch();
     sequence++;
-    if (view.satellite) {
-      view.satellite.close();
+    const hadLevels = !!view.atlasLevels;
+    view.atlasLevels = null;
+    if (view.satellite || hadLevels) {
+      view.satellite?.close();
       view.satellite = null;
       view.setAtlasFloors();
       refreshFloors();
@@ -40,15 +43,16 @@ export function atlasMode(view, cfg, changed, refreshLegend, refreshFloors, maps
   function select(next, remote = false) {
     mode = next;
     view.el.dataset.base = next;
-    view.svg.style.visibility = next === '3d' || (next === 'tiles' && (remote || !view.tiles)) ? 'hidden' : '';
+    view.svg.style.visibility = next === '3d' || next === 'atlas2d' || (next === 'tiles' && (remote || !view.tiles)) ? 'hidden' : '';
     changed();
   }
   async function show(next, online = true, prepared = null) {
     if (next === '3d' && !prepared) return manager.request();
+    const selected = view.atlasLevels?.selected;
     leave();
     const id = atlasId(view.detail);
     const token = sequence;
-    const remote = next === 'tiles' && id && online && cfg().atlasSatellite !== false;
+    const remote = next === 'atlas2d' || next === 'tiles' && id && online && cfg().atlasSatellite !== false;
     notice.hidden = true;
     select(next, remote);
     if (!id) return;
@@ -60,10 +64,14 @@ export function atlasMode(view, cfg, changed, refreshLegend, refreshFloors, maps
         warn((view.tiles ? '已使用本地卫星瓦片' : '卫星图未加载，点卫星图重试') + ' · ' + error.message);
       } else {
         select(view.tiles ? 'tiles' : 'svg');
-        warn('3D 未加载 · ' + error.message);
+        warn((next === 'atlas2d' ? '2D 分层图' : '3D') + '未加载 · ' + error.message);
       }
     };
     try {
+      if (next === '3d' || next === 'atlas2d') {
+        view.atlasLevels = atlasLevels(view, id, selected);
+        refreshFloors();
+      }
       if (next === '3d') {
         checkAtlasSectors(view.detail?.id, prepared.sectors);
         view.scene = mountScene(view,prepared,controls,failed);

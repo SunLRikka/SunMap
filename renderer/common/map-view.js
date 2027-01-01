@@ -2,7 +2,7 @@ import { lootContainerName } from './loot-names.js';
 import { QUEST_KINDS, questLegendKey } from './quest-locations.js';
 import { pointInPolygon } from './point-in-polygon.js';
 export { pointInPolygon };
-import { addTacticalMarkers, drawPatrolSegments, tacticalGroups } from './tactical-overlay.js';
+import { addTacticalMarkers, drawPatrolSegments, tacticalGroups, withPatrolGroups } from './tactical-overlay.js';
 import { keyMatches, lockToggleKey } from './wiki-guides.js';
 import { bossCostume, bossKey } from './boss-costume.js';
 import { mascotActive } from './mascot-portraits.js';
@@ -32,13 +32,17 @@ import { carryMarkText } from './carry-members.js';
 import { effectiveMemberColor, extractHighlight, extractMarkerIds, memberColorValue, raidExtractStatuses, SELF_MEMBER_COLOR, TEAM_EXTRACT_COLOR } from './phase6-map-ui.js';
 import { floorLabelAtPoint, floorAtPoint, markerOnFloor } from './floor-names.js';
 import { aligned } from './atlas-offset.js';
+import { abstractLockPoint, appendLockPlans } from './lock-rooms.js';
+import { appendLocalPlans } from './local-svg.js';
+import { freeDoorMarkers } from './free-doors.js';
+import { accessEdges } from './indoor-route.js';
 import { flightVisible, sameMarker } from './atlas-flight-labels.js';
 import { bossGroundZone } from './atlas-zones.js';
 import { appendDirection, routeMode } from './route-direction.js';
 import { routingPoint, viaEntrances, withEntrance } from './route-entrance.js';
 import { atlasId } from './atlas-math.js';
 import { atlasClient } from './atlas-client.js';
-import { PASS_GROUPS } from './pass-documents.js';
+import { DOCUMENT_GROUPS as PASS_GROUPS } from './pass-documents.js';
 import { drape, groundHeight } from './atlas-ground.js';
 import { mergeExtractFactions, isCooperativeExtract, raidExtractAllowed, forceRaidExtract, seasonCheck, seasonExitHint } from './extract-merge.js';
 import { drawRings } from './map-tools.js';
@@ -55,6 +59,7 @@ export const MARKER_COLORS = {
   boss: '#f87171',
   spawn: '#a78bfa', spawn_pmc: '#a78bfa', spawn_scav: '#c084fc', spawn_all: '#818cf8',
   lock: '#fbbf24',
+  freeDoor: '#52dbc3',
   switch: '#fb923c',
   hazard: '#f472b6',
   weapon: '#94a3b8',
@@ -132,6 +137,7 @@ export const MARKER_GROUPS = {
   spawn_all: { label: '共用出生点', color: '#818cf8' },
   spawn: { label: '出生点', color: '#a78bfa' },   // 拆分前的旧键：只为老配置的开关迁移留着
   lock: { label: '钥匙锁', color: '#fbbf24' },
+  freeDoor: { label: '无钥匙门', color: '#52dbc3' },
   switch: { label: '开关', color: '#fb923c' },
   hazard: { label: '危险', color: '#f472b6' },
   weapon: { label: '固定武器', color: '#94a3b8' },
@@ -151,7 +157,7 @@ export const MARKER_GROUPS = {
   // 室内地名：立交桥商场里的店名（IDEA / Goshan / OLI …）、工厂·实验室楼上的办公室/红卡。
   // 与户外地名分成两个组，才能"只关店名、留下车库·发电站"。判据见 isUpperLabel()。
   labelUpper: { label: '室内地名', color: 'rgba(255,255,255,0.75)' },
-  callout: { label: '自定义报点', color: '#60d8ff' },
+  callout: { label: '自定义地名', color: '#60d8ff' },
   roomLabel: { label: '房间号', color: '#f8fafc' },
 };
 
@@ -273,12 +279,12 @@ export function legendGroupIdOf(groupKey) {
   if (k.startsWith('peer:anno:')) return 'g-room-anno';
   if (k === 'extract_pmc' || k === 'extract_scav' || k === 'extract_shared' || k === 'transit' || k === 'btrStop') return 'g-extract';
   if (isBossGroup(k) || k === 'spawn' || k.startsWith('spawn_')) return 'g-threat';
-  if (k === 'lock' || k.startsWith('lock:') || k === 'switch') return 'g-access';
+  if (k === 'lock' || k.startsWith('lock:') || k === 'freeDoor' || k.startsWith('freeDoor:') || k === 'switch') return 'g-access';
   if (k === 'hazard' || k === 'weapon') return 'g-hazard';
   if (fieldKeys.includes(k)) return 'g-field';
   if (PASS_GROUPS.includes(k) || k === 'passReference') return 'g-pass';
   if (k.startsWith('loot:') || k === 'loose' || k === 'atlasContainer') return 'g-loot';
-  if (k === 'sniperScav' || k === 'cultist' || Object.hasOwn(tacticalGroups, k)) return 'g-threat';
+  if (k === 'sniperScav' || k === 'cultist' || k.startsWith('patrol:') || Object.hasOwn(tacticalGroups, k)) return 'g-threat';
   if (k === 'wikiTask' || k === 'wikiOther') return 'g-wiki-guides';
   if (k === 'wikiDoll') return 'g-wiki-doll';
   if (k === 'wikiKey') return 'g-wiki-key';
@@ -294,7 +300,7 @@ export function legendGroupIdOf(groupKey) {
  * 分开只是为了能单独关掉室内那一批（立交桥 63 条店名会把地图糊住）。
  */
 export function isLabelGroup(groupKey) {
-  return groupKey === 'label' || groupKey === 'labelUpper' || groupKey === 'roomLabel';
+  return groupKey === 'label' || groupKey === 'labelUpper' || groupKey === 'roomLabel' || groupKey === 'callout';
 }
 
 /**
@@ -308,7 +314,7 @@ export function isLabelGroup(groupKey) {
  */
 export function labelToggleOff(labelToggles, groupKey) {
   if (!labelToggles || typeof labelToggles !== 'object') return false;
-  if (typeof groupKey === 'string' && groupKey.startsWith('lock:') && typeof labelToggles[groupKey] === 'boolean') return !labelToggles[groupKey];
+  if (/^(lock|freeDoor):/.test(groupKey) && typeof labelToggles[groupKey] === 'boolean') return !labelToggles[groupKey];
   const gid = legendGroupIdOf(groupKey);
   return gid ? labelToggles[gid] === false : false;
 }
@@ -629,6 +635,9 @@ const FLOOR_ORDINAL_ZH = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 
 export function floorOrdinal(name) {
   const s = String(name == null ? '' : name).trim().toLowerCase();
   if (!s) return null;
+  // 末路的 1M 检修层跨过海拔零点。按显式层号插入夹层，避免被高度排序放到一层之前。
+  const numbered = s.match(/^(\d+)([fm])\s*·/);
+  if (numbered) return Number(numbered[1]) + (numbered[2] === 'm' ? .5 : 0);
   if (FLOOR_BASEMENT_RE.test(s)) return 0;
   // "2nd Floor" / "2 层" / "level 2"
   const digit = s.match(/(\d+)\s*(?:st|nd|rd|th)?\s*(?:floor|level|层|楼)/) || s.match(/(?:floor|level|层|楼)\s*(\d+)/);
@@ -1325,14 +1334,19 @@ export class MapView {
     hint('正在核对地形');
     try {
       const points=route.points.map(routingPoint);
-      const {data}=await client.read('route',{points,hazards:this.detail.hazards});
+      const {data}=await client.read('route',{points,hazards:this.detail.hazards,
+        navigation:this.detail.freeDoors && this.detail.key,
+        doors:accessEdges(this.detail,this.freeDoorNames?.[this.detail.id])});
       if (route!==this.#route || route.client!==client) return;
       route.legs=data.legs;
       route.uncertain=data.uncertain;
+      route.crossings=data.crossings;
       this.onRadarPath?.(this.detail.id, route.points, data.legs[0] || data.uncertain?.[0] || preview, !data.legs[0]);
-      const mode=data.terrain?'地形绕行参考':'仅避已知危险区';
+      const mode=data.sampled?'同层绕行参考':data.terrain?'地形绕行参考':'仅避已知危险区';
+      const next=data.crossings?.[0]?.[0];
       hint(route.legs.every(p=>!p) ? '未确认通路 · 灰线仅示方向' :
-        mode+(route.legs.includes(null)?' · 灰线仅示方向':''));
+        mode+(route.legs.includes(null)?' · 灰线仅示方向':'')+
+        (next?' · 途经'+next.name+'，如关门可直接打开':''));
       route.onTerrain?.(route.legs);
       this.#renderOverlay();
     } catch {
@@ -1561,6 +1575,8 @@ export class MapView {
     this.floors = orderFloors([...local, ...extra.map(l => ({
       key: l.svgLayer, name: l.name, title: l.name, extents: l.extents,
     }))]);
+    // 3D 跟随玩家换层时底下的 SVG 也可能换了层，返回本地图时按原选择恢复。
+    if (!supports && this.detail) this.#applyFloor();
   }
 
   #buildFloors() {
@@ -1638,6 +1654,8 @@ export class MapView {
       // reserve 底图整体往北（屏幕上方）偏约 25m，往南（y 增大）移回。
       const BASE_OFFSET = { reserve: { dx: 0, dy: 25 * (this.detail.transform?.[2] || 1) } };
       const boff = BASE_OFFSET[this.detail.key] || { dx: 0, dy: 0 };
+      appendLocalPlans(clone, this.detail, this.proj, this.px, boff);
+      appendLockPlans(clone, this.detail, this.proj, this.px, boff);
       clone.setAttribute('x', this.px.minX + boff.dx);
       clone.setAttribute('y', this.px.minY + boff.dy);
       clone.setAttribute('width', this.px.width);
@@ -1785,6 +1803,7 @@ export class MapView {
 
   /** 解析当前应显示的楼层 svgLayer 名（算法在 pickFloorLayer，那边能单测） */
   #resolveFloorLayer() {
+    if (this.atlasLevels) return this.atlasLevels.layer ?? this.baseLayer;
     return pickFloorLayer({
       floor: this.floor,
       baseLayer: this.baseLayer,
@@ -2444,16 +2463,27 @@ export class MapView {
 
   setCallouts(entries) {
     const signature = JSON.stringify(entries);
-    if (signature === this.calloutsSignature) return;
+    if (signature === this.calloutsSignature) return false;
     this.calloutsSignature = signature;
     this.callouts = entries;
     this.markerCache = null;
     this.#renderOverlay();
+    return true;
   }
 
   /** 注入地图名索引供转移点使用。 */
   setMapNames(map) {
     this.mapNames = map instanceof Map ? map : null;
+    this.#renderOverlay();
+  }
+
+  setFreeDoorNames(names) {
+    if (this.freeDoorNames === names) return;
+    const id = this.detail?.id;
+    const changed = JSON.stringify(this.freeDoorNames?.[id]) !== JSON.stringify(names?.[id]);
+    this.freeDoorNames = names;
+    if (!changed) return;
+    this.markerCache = null;
     this.#renderOverlay();
   }
 
@@ -2473,9 +2503,11 @@ export class MapView {
 
   /** 某个图例开关是否被关掉（缺省 = 显示；"地图上出现什么，图例里就必须有什么"这条约束靠它统一） */
   #off(key) {
+    if (key.startsWith('season1:')) return (this.markerToggles?.[key] ?? this.markerToggles?.passReference) === false;
     if (this.lootFocus?.group === key) return false;
-    if (key === 'patrol') return this.markerToggles?.patrol !== true;
+    if (key === 'patrol' || key.startsWith('patrol:')) return (this.markerToggles?.[key] ?? this.markerToggles?.patrol) !== true;
     if (key.startsWith('lock:')) return (this.markerToggles?.[key] ?? this.markerToggles?.lock) === false;
+    if (key === 'freeDoor' || key.startsWith('freeDoor:')) return (this.markerToggles?.[key] ?? this.markerToggles?.freeDoor) !== true;
     if (key === 'extract_scav' && this.markerToggles?.extract_scav == null) return this.raidContext?.raidRole !== 'scav';
     if (key === 'wikiTask' || key === 'wikiOther' || key.startsWith('season:')) return true;
     // 室内地名是后加的分组，老存档里没有这个键：**跟着「地名」走**。
@@ -2566,11 +2598,8 @@ export class MapView {
     // 这里只清自己画的那两种，别把标记渲染刚放进去的 .map-marker 一起清了。
     this.questMarkLayer.querySelectorAll('.quest-dot, .quest-spot, .quest-name, .quest-focus').forEach((o) => o.remove());
     if (this.raidContext?.raidRole === 'scav') return;
-    if (clean) {
-      if (!selected || selected.group==='quest:focus') this.#renderQuestFocus(selected || this.questFocus);
-      return;
-    }
-    this.#renderQuestFocus();
+    if (!clean) this.#renderQuestFocus();
+    else if (!selected || selected.group==='quest:focus') this.#renderQuestFocus(selected || this.questFocus);
     const items = this.#listedQuests();
     if (!this.proj || !items.length) return;
 
@@ -2609,6 +2638,8 @@ export class MapView {
       for (const rawZone of zone ? item.zones : []) {
         const { ownerTip, label:taskLabel, owners, pin:zonePin } = zone;
         const z=this.scene ? aligned(this.detail.id,rawZone,this.atlasPreview) : rawZone;
+        const y = z === rawZone ? groundHeight(this.scene?.ground,z.x,z.z,z.y) : z.y;
+        if (clean && !flightVisible(z,this.scene.camera.eye,this.scene.flightRadius,y)) continue;
         const offFloor = offLayer(z);
         const pc = this.proj.project(z.x, z.z);
         // 地点标记（小框）在圆盘内才画；区域另按"整块包围盒是否压到圆盘"判定
@@ -2644,7 +2675,8 @@ export class MapView {
           }
         }
         if (!boxNear) continue;
-        const sc = this.#worldToScreen(pc.x, pc.y, z === rawZone ? groundHeight(this.scene?.ground,z.x,z.z,z.y) : z.y);
+        const sc = this.#worldToScreen(pc.x, pc.y, y);
+        if (sc.behind) continue;
         if (this.labelGrid && !this.labelGrid.quest(sc.x, sc.y, questBox, zonePin)) continue;
         // 地点标记 = 橘色半透明小框（可点，用来弹详情卡）
         const box = document.createElementNS(ns(), 'rect');
@@ -2683,7 +2715,9 @@ export class MapView {
         const pr = this.proj.project(pos.x, pos.z);
         if (cullR > 0 && Math.hypot(pr.x - this.view.cx, pr.y - this.view.cy) > cullR + questBox) continue;
         const y = pos === sp ? groundHeight(this.scene?.ground,sp.x,sp.z,sp.y) : pos.y;
+        if (clean && !flightVisible(pos,this.scene.camera.eye,this.scene.flightRadius,y)) continue;
         const s = this.#worldToScreen(pr.x, pr.y, y);
+        if (s.behind) continue;
         if (this.labelGrid && !this.labelGrid.quest(s.x, s.y, spotR * 2, spotPin)) continue;
         // 刷新点 = 橘色虚线圈（和图例 swatch 同款，里面不再点实心小点）
         const c = document.createElementNS(ns(), 'circle');
@@ -2800,13 +2834,15 @@ export class MapView {
   setMapPreferences(config) {
     const costumes = mascotActive(config) && config.mascotBoss === true;
     const normal = config.sniperScavNormal === true;
+    const gunNormal = config.machineGunNormal !== false;
     const areas = config.bossAreas || {};
     const pins = config.markerPins || {};
-    if (JSON.stringify(this.bossAreas) === JSON.stringify(areas) && this.costumes === costumes && this.sniperScavNormal === normal &&
+    if (JSON.stringify(this.bossAreas) === JSON.stringify(areas) && this.costumes === costumes && this.sniperScavNormal === normal && this.machineGunNormal === gunNormal &&
         JSON.stringify(this.markerPins) === JSON.stringify(pins)) return;
     this.bossAreas = areas;
     this.markerPins = pins;
     this.sniperScavNormal = normal;
+    this.machineGunNormal = gunNormal;
     if (this.costumes !== costumes) {
       this.costumes = costumes;
       this.markerCache = null;
@@ -2825,7 +2861,7 @@ export class MapView {
       for (const key of Object.keys(MARKER_GROUPS)) {
         // labelUpper 不进默认值：老存档没有这个键时要跟着「地名」走（见 #off 的兜底），
         // 先填个 true 就再也分不出"没设置过"和"用户打开的"了。
-        if (key !== 'labelUpper' && key !== 'extract_scav') defaults[key] = !['wikiOther', 'wikiTask', 'patrol'].includes(key);
+        if (key !== 'labelUpper' && key !== 'extract_scav') defaults[key] = !['wikiOther', 'wikiTask', 'patrol', 'freeDoor'].includes(key);
       }
       // 老配置里出生点还是一个整体开关（spawn）：拆成 PMC/Scav/共用之后，
       // 三个新键跟着它走 —— 否则"关着出生点"的用户升级后突然满屏都是点。
@@ -2901,6 +2937,7 @@ export class MapView {
 
   /** 标记 -> 图标文件名（无则 null） */
   #iconFor(m) {
+    if (m.legacyItem && m.group.startsWith('season1:')) return 'season_' + m.legacyItem.type + '.webp';
     if (m.passType) return 'season_' + m.passType.type + '.webp';
     if (m.group === 'fieldHoliday') return 'christmas-tree.svg';
     if (m.group === 'bossStay') return 'tactical-star.svg';
@@ -2918,6 +2955,7 @@ export class MapView {
       return has('spawn_boss') ? 'spawn_boss.png' : null;
     }
     if (m.group === 'lock') return this.keyMarkerIcon(m.group);
+    if (m.group === 'freeDoor') return 'free-door.svg';
     if (m.group === 'switch') return has('switch') ? 'switch.png' : null;
     if (m.group === 'hazard') return has('hazard') ? 'hazard.png' : null;
     if (m.group === 'weapon') return has('stationarygun') ? 'stationarygun.png' : null;
@@ -3018,12 +3056,12 @@ export class MapView {
   /** 是否显示名称标签（相对参考缩放判定，随缩放大小时标尺变化） */
   #labelVisible(m) {
     if (this.mini) return false;
-    if (m.group === 'lock' ? this.#textOff(lockToggleKey(m)) : this.#textOff(m.group)) return false;
+    if (this.#textOff(m.group === 'lock' ? lockToggleKey(m) : m.doorToggle || m.group)) return false;
     if (markerPin(this.markerPins, m.group) && !isLabelGroup(m.group) && m.group !== 'loose' && !m.group.startsWith('spawn')) return true;
     if (m.group === 'loose' || isLabelGroup(m.group) || m.group.startsWith('spawn')) return false;
     const always = ['extract_pmc', 'extract_scav', 'extract_shared', 'transit'];
     if (always.includes(m.group) || isBossGroup(m.group)) return true;
-    if (m.passType || m.group === 'btrStop' || m.group === 'wikiKey') return true;
+    if (m.passType || m.legacyItem || m.group === 'btrStop' || m.group === 'wikiKey') return true;
     // 物资/锁/开关/危险/武器等：放大到参考缩放的 0.6 倍后显示标签，避免密集区域重叠
     const ref = this.refScale || this.view.scale;
     return this.view.scale >= ref * 0.6;
@@ -3251,7 +3289,8 @@ export class MapView {
     const areas = [];
     let visible = this.#visibleMarkers();
     if (clean) {
-      visible = visible.filter(m=>flightVisible(m,aligned(this.detail.id,m,this.atlasPreview),this.scene.camera.eye,focus));
+      visible = visible.filter(m=>sameMarker(m,focus) ||
+        flightVisible(aligned(this.detail.id,m,this.atlasPreview),this.scene.camera.eye,this.scene.flightRadius));
       if (focus && focus.group!=='quest:focus' && !visible.some(m=>sameMarker(m,focus))) visible.push(focus);
     }
     const markers = grid ? orderVisibleMarkers(visible, this.markerPins, this.mini) : visible;
@@ -3304,7 +3343,7 @@ export class MapView {
       zone.classList.add('boss-area');
       frag.appendChild(zone);
     }
-    if (!clean && !this.#off('patrol')) {
+    if (!clean && this.detail.patrolRoutes?.length) {
       drawPatrolSegments(frag, markers, p => {
         const pos = this.proj.project(p.x, p.z);
         return this.#worldToScreen(pos.x, pos.y, p.y);
@@ -3322,7 +3361,7 @@ export class MapView {
       // "地名"没有图标、标记本身就是那行字：关掉它的文字就没什么可画的了（图例里对它只给
       // "整类隐藏"的提示，不给 Aa 开关；这里兜住手改配置 / 雷达直接画文字两条路）。
       if (isLabelGroup(m.group) && this.#textOff(m.group)) continue;
-      const pos = this.scene ? aligned(this.detail.id,m,this.atlasPreview) : m;
+      const pos = this.scene ? aligned(this.detail.id,m,this.atlasPreview) : this.tiles || this.atlasLevels ? m : abstractLockPoint(m);
       const px = this.proj.project(pos.x, pos.z);
       const s = this.#worldToScreen(px.x, px.y, pos.y);
       if (s.behind) continue;
@@ -3334,7 +3373,7 @@ export class MapView {
       // 只裁 loot：撤离点（带 outline，轮廓可能中心在屏幕外但边还在屏内）、地名、
       // 任务点、锁、Boss、开关这些数量少（几十个），而且外部逻辑会按 `m._el` 找它们
       // （验收脚本点钥匙图标就是走这条）—— 裁掉会让它们"看不见也点不着"。
-      if (!m.outline && !m.searchRadius && (this.scene || String(m.group || '').startsWith('loot:'))) {
+      if (!m.outline && !m.searchRadius && (this.scene || m.group === 'freeDoor' || String(m.group || '').startsWith('loot:'))) {
         const rw = this._rect ? this._rect.width : 0;
         const rh = this._rect ? this._rect.height : 0;
         if (rw && rh && (s.x < -100 || s.y < -100 || s.x > rw + 100 || s.y > rh + 100)) continue;
@@ -3349,7 +3388,7 @@ export class MapView {
       // 海关 17 号仓：项目、财务文件离 110 钥匙只有两三米。先留各自的真实位置，再为名字找空位。
       const normal = grid && !this.mini && !this.scene && !m.offFloor && !pin;
       const keyIcon = normal && m.group === 'wikiKey';
-      const nearKey = normal && (m.passType || m.group === 'passReference') &&
+      const nearKey = normal && (m.passType || m.legacyItem || m.group === 'passReference') &&
         keyIcons.find(k => Math.abs(k.x - s.x) < k.width && Math.abs(k.y - s.y) < k.height);
       if (grid && !focusedKey && !isLabelGroup(m.group)) {
         // Keep every exit and any specifically selected key. Thin secondary icons only
@@ -3476,7 +3515,7 @@ export class MapView {
           dy = Math.max(top, Math.min(vh - 5, s.y + dy)) - s.y;
         }
         if (grid && !grid.rotated(s.x + dx, s.y + dy - (m.roomLabel ? 0 : fsLabel * .5),
-          labelWidth, labelHeight, roomLayout?.angle, pin)) continue;
+          labelWidth, labelHeight, roomLayout?.angle, pin) && !m.callout) continue;
         const style = mapLabelStyle(fsLabel);
         text.setAttribute('x', String(dx));
         text.setAttribute('y', String(dy));
@@ -3484,7 +3523,7 @@ export class MapView {
         text.setAttribute('font-size', String(fsLabel));
         text.setAttribute('font-weight', m.roomLabel ? '500' : '600');
         text.setAttribute('font-family', '"Microsoft YaHei", "Segoe UI", sans-serif');
-        text.setAttribute('fill', style.fill);
+        text.setAttribute('fill', m.callout ? m.color : style.fill);
         text.setAttribute('stroke', style.stroke);
         text.setAttribute('stroke-width', String(roomLayout?.strokeWidth ?? style.strokeWidth));
         text.setAttribute('stroke-linejoin', 'round');
@@ -4046,6 +4085,18 @@ export class MapView {
       if (direct) line.setAttribute('data-direction','1');
       if (a.x === b.x && a.y === b.y) continue;
       line.setAttribute('class', `route-planner-leg${a.otherFloor || b.otherFloor ? ' route-other-floor' : ''}`);
+      const doorIcons=[];
+      for (const door of this.#route.crossings?.[i-1] || []) {
+        const pr=this.proj.project(door.x,door.z);
+        const s=this.#worldToScreen(pr.x,pr.y,door.y);
+        if (s.behind || a.otherFloor || b.otherFloor) continue;
+        const icon=document.createElementNS(NS,'image');
+        icon.setAttribute('class','route-door');
+        icon.setAttribute('href','app://data/icons/free-door.svg');
+        icon.setAttribute('width','17'); icon.setAttribute('height','17');
+        icon.setAttribute('x',String(s.x-8.5)); icon.setAttribute('y',String(s.y-8.5));
+        doorIcons.push(icon);
+      }
       line.setAttribute('x1', String(a.x));
       line.setAttribute('y1', String(a.y));
       line.setAttribute('x2', String(b.x));
@@ -4055,6 +4106,7 @@ export class MapView {
       fragment.appendChild(underlay);
       fragment.appendChild(line);
       if (direct) appendDirection(fragment,a,b,from,to);
+      for (const icon of doorIcons) fragment.appendChild(icon);
     }
     visible.forEach((screen, i) => {
       if (!screen) return;
@@ -4161,6 +4213,7 @@ export class MapView {
     if (groupKey === 'wikiDoll' && !unfiltered) list = list.filter(m => dollMatches(m, this.dollCategories));
     if (groupKey === 'wikiKey' && !unfiltered) list = list.filter(m => keyMatches(m, this.keyFilter));
     if (groupKey === 'lock' && !unfiltered) list = list.filter(m => !this.#off(lockToggleKey(m)));
+    if (groupKey === 'freeDoor' && !unfiltered) list = list.filter(m => !this.#off(m.doorToggle));
     // 任务区域 / 刷新点**不在 markerCache 里**（它们单独在 questLayer 里画），
     // 从 questItems 里取；顺带带上 item/zone，点「→」时能弹任务详情卡。
     const match = /^quest:(?:(story|operation):)?(zone|spot)(?::peer:(.+))?$/.exec(groupKey);
@@ -4295,8 +4348,9 @@ export class MapView {
         && m.y === this.revealedSwitch.marker.y;
       const forced = revealedSwitch || (m.extractIds && (m.extractIds.some(id => statuses?.has(id)) ||
         (end?.x === m.x && end.z === m.z)));
-      if (!forced && this.#off(m.group === 'lock' ? lockToggleKey(m) : m.group)) continue;
+      if (!forced && this.#off(m.group === 'lock' ? lockToggleKey(m) : m.doorToggle || m.group)) continue;
       if (m.group === 'wikiKey' && !keyMatches(m, this.keyFilter)) continue;
+      if (m.coveredBy?.some(group=>!this.#off(group))) continue;
       if (m.group === 'wikiDoll' && !dollMatches(m, this.dollCategories)) continue;
       // 楼层：先判定"在不在当前层"，再决定藏起来还是虚线淡显（cache 里的对象是复用的，先清标记）
       // 只有撤离点/转移点/BTR 豁免（见 FLOOR_ALWAYS_GROUPS 的注释）；
@@ -4306,7 +4360,9 @@ export class MapView {
       if (m.callout && currentFloor && this.#markerFloorLayer(m) !== currentFloor) continue;
       if (m.roomLabel && !roomLabelOnFloor(m, currentFloor, this.baseLayer)) continue;
       if (m.roomLabel && !markerPin(this.markerPins, m.group) && !roomLabelAtZoom(this.view.scale, this.refScale)) continue;
-      if (!forced && floorTarget && !(this.sniperScavNormal && m.group === 'sniperScav') && !FLOOR_ALWAYS_GROUPS.has(m.group) &&
+      const sameStyle = (this.sniperScavNormal && m.group === 'sniperScav') ||
+        (this.machineGunNormal !== false && m.machineGun);
+      if (!forced && floorTarget && !sameStyle && !FLOOR_ALWAYS_GROUPS.has(m.group) &&
           !markerOnFloor({ floor: this.floor, player: this.player, marker: m, markerLayer: this.#markerFloorLayer(m), currentLayer: floorTarget })) {
         if (this.offFloorStyle !== 'ghost') continue;
         m.offFloor = true;
@@ -4553,10 +4609,15 @@ export class MapView {
           shortLabel: nameIsId ? '钥匙' : keyNameRaw,
           keyId: l.key?.id || null,
           keyShort: l.key?.shortName || null,
+          abstractDoor: l.abstractDoor,
           wikiDetails: l.wikiDetails,
           lockType: l.lockType || 'door',
           needsPower: l.needsPower === true,
         });
+    }
+    for (const marker of freeDoorMarkers(detail, this.freeDoorNames)) {
+      const d = marker.door;
+      push('freeDoor', d.x, d.z, d.y, '无需钥匙即可开门', marker);
     }
     for (const sw of detail.switches || []) {
       const q = p(sw.position) || p(sw);
@@ -4607,10 +4668,18 @@ export class MapView {
         sourceId: lc.id, keyItems: group === 'wikiKey' ? lc.items : undefined,
         dollCategories: group === 'wikiDoll' ? dollCategoriesForPoint(lc) : undefined });
     }
-    for (const w of detail.stationaryWeapons || []) push('weapon', w.position.x, w.position.z, w.position.y, `固定武器: ${w.stationaryWeapon?.name}`, { shortLabel: w.stationaryWeapon?.name });
-    if (this.legacyPassPoints !== false) for (const doc of detail.passReferences || []) {
-      push('passReference', doc.x, doc.z, doc.y, 'S1 文件参考点', {
-        sourceId: doc.uuid, shortLabel: 'S1 参考', floorText: this.#floorText(doc), legacyImage: doc.image, legacyItem:doc.legacyItem,
+    for (const w of detail.stationaryWeapons || []) {
+      // 固定武器还包含 AGS 榴弹发射器，按 NSV 的物品 ID 区分，切语言后仍有效。
+      const machineGun = w.stationaryWeapon?.id === '5cdeb229d7f00c000e7ce174';
+      push('weapon', w.position.x, w.position.z, w.position.y, `固定武器: ${w.stationaryWeapon?.name}`,
+        { shortLabel: w.stationaryWeapon?.name, machineGun });
+    }
+    if (this.legacyPassPoints !== false) for (const doc of [...(detail.passReferences || []),...(detail.passOverlaps || [])]) {
+      const family = 'season1:'+doc.legacyItem?.type;
+      const kind = PASS_GROUPS.includes(family) && doc.legacyItem;
+      push(kind ? family : 'passReference', doc.x, doc.z, doc.y, kind ? 'S1 · '+kind.name : 'S1 文件参考点', {
+        sourceId: doc.uuid, shortLabel: kind ? 'S1 '+kind.shortName : 'S1 参考', floorText: this.#floorText(doc), legacyImage: doc.image, legacyItem:doc.legacyItem,
+        coveredBy:doc.coveredBy, color:kind?.color || '#a0b4c8',
         fieldSource: 'kaedeori 第一赛季记录 · 第二赛季能否刷新及文件类型待核实',
       });
     }
@@ -4634,7 +4703,7 @@ export class MapView {
     const placeLabels = globalThis.AquaDisplayNames.landmarkLabels(detail.id, detail.labels || [], this.communityNames);
     for (const lb of placeLabels) {
       const [x, z] = lb.position;
-      const landmarkKey = mapLandmarkKey(lb);
+      const landmarkKey = mapLandmarkKey(lb.sourceLabel || lb);
       const override = overrides.get(landmarkKey);
       const color = override ? (override.origin === 'host' ? '#fbbf24' : '#60d8ff') : 'rgba(255,255,255,0.75)';
       // Room and landmark heights come from the upstream interval. Keep the two legend groups.
@@ -4644,17 +4713,17 @@ export class MapView {
       let callout;
       if (override) {
         usedOverrides.add(override.id);
-        const floor = this.#markerFloorLayer({ x, y: height, z, wikiFloorLayer });
+        const floor = this.#markerFloorLayer({ x, y: height, z, wikiFloorLayer, wikiHeightEstimated: lb.wikiHeightEstimated });
         callout = { ...override, x, y: height, z, floor: floor || undefined };
       }
-      push(isUpperLabel(lb) ? 'labelUpper' : 'label', x, z, height, callout?.name || defaultName,
-        { color, size: 'label', landmarkKey, defaultName, callout, wikiFloorLayer,
+      push(callout ? 'callout' : isUpperLabel(lb) ? 'labelUpper' : 'label', x, z, height, callout?.name || defaultName,
+        { color, size: 'label', landmarkKey, defaultName, callout, wikiFloorLayer, wikiHeightEstimated: lb.wikiHeightEstimated,
           wikiDetails: lb.wikiMarkerId ? { wikiZh: 'https://www.eftarkov.com/map/' + detail.id + '?marker=' + lb.wikiMarkerId } : null });
     }
     for (const entry of callouts) {
       if (usedOverrides.has(entry.id)) continue;
       const color = entry.origin === 'host' ? '#fbbf24' : '#60d8ff';
-      push('callout', entry.x, entry.z, entry.y, entry.name, { callout: entry, color, shortLabel: entry.name });
+      push('callout', entry.x, entry.z, entry.y, entry.name, { callout: entry, color, size: 'label', shortLabel: entry.name });
     }
     for (const room of roomLabelMarkers(detail.roomLabels)) {
       const name = globalThis.AquaDisplayNames.locationName(detail.id, room.label, this.communityNames);
@@ -4833,13 +4902,13 @@ export class MapView {
     for (const it of bossItems) it.color = bossColors.get(it.id) || it.color;
     groups.push({
       id: 'g-threat', label: 'Boss · 出生点',
-      items: [...bossItems, ...Object.keys(tacticalGroups).map(entry).filter(Boolean),
+      items: [...withPatrolGroups(bossItems,this.detail,counts), ...Object.keys(tacticalGroups).map(entry).filter(Boolean),
         ...['sniperScav', 'cultist', 'boss', 'spawn_pmc', 'spawn_scav', 'spawn_all'].map(entry).filter(Boolean)],
     });
     // 3) 钥匙锁 · 开关（开门/机关）
     groups.push({
       id: 'g-access', label: '钥匙锁 · 开关',
-      items: ['lock', 'switch'].map(entry).filter(Boolean),
+      items: ['lock', 'freeDoor', 'switch'].map(entry).filter(Boolean),
     });
     // 4) 危险 · 固定武器
     groups.push({
@@ -4853,12 +4922,16 @@ export class MapView {
     });
 
     const pass = PASS_GROUPS.filter(id => counts[id]).map(id => {
-      const kind = this.markerCache.find(m => m.group === id).passType;
+      const marker = this.markerCache.find(m => m.group === id);
+      const kind = marker.passType || marker.legacyItem;
+      const current = this.markerCache.find(m=>m.passType?.type===kind.type)?.passType;
+      const familyLabel = (current || kind).name.replace('（第二赛季）', '');
       const icons = this.#legendIcons(id);
-      return { id, label: kind.name.replace('（第二赛季）', ''), count: counts[id], color: kind.color, icon: icons[0], icons };
+      const season = marker.passType ? 'S2' : 'S1';
+      return { id, label: familyLabel+' · '+season, subtitle:season, familyLabel, passFamily:kind.type, count: counts[id], color: kind.color, icon: icons[0], icons };
     });
     if (counts.passReference) pass.push(entry('passReference'));
-    if (pass.length) groups.push({ id: 'g-pass', label: 'S2 通行证文件', items: pass });
+    if (pass.length) groups.push({ id: 'g-pass', label: '通行证文件', items: pass });
 
     // 6) 物资箱 · 散落物资
     const loot = [entry('atlasContainer')].filter(Boolean);
@@ -4876,7 +4949,7 @@ export class MapView {
     groups.push({ id: 'g-wiki-key', label: MARKER_GROUPS.wikiKey.label, items: [entry('wikiKey')].filter(Boolean) });
 
     // 7) 地名（户外 + 室内；室内那行只在真有室内地名时才出现 —— entry 计数为 0 会返回 null）
-    groups.push({ id: 'g-label', label: '地名', items: ['label', 'labelUpper'].map(entry).filter(Boolean) });
+    groups.push({ id: 'g-label', label: '地名', items: ['label', 'labelUpper', 'callout'].map(entry).filter(Boolean) });
     const rooms = entry('roomLabel');
     if (rooms) groups.push({ id: 'g-room-label', label: '房间号', items: [rooms] });
 

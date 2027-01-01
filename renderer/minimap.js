@@ -407,6 +407,7 @@ async function applyState(s, superseded) {
     autoZoom = { enabled: s.config.miniMapAutoZoom, defaultZoom: s.config.miniMapDefaultZoom,
       indoorZoom: s.config.miniMapIndoorZoom };
     view.setMarkerToggles(s.config.markerToggles);
+    view.setFreeDoorNames(s.config.freeDoorNames);
     // 图例大类里"关掉文字"的：雷达上这一类只留图标（与主窗口共用同一份开关）
     view.setLabelToggles(s.config.labelToggles);
     // 其它楼层的标记与主窗口一致（all / ghost / hide；老配置只有 showAllMarkers 也认）

@@ -12,8 +12,10 @@ async function dispatchShot(context, consumers, remove) {
   if (popup && !isAutoScreenshot) targets.push('popup');
   else if (isAutoScreenshot && !popup && isInRaid && context.hasPosition && foreground === true
       && isCursorShowing === true && consumers.refreshBackpack) targets.push('refreshBackpack');
-  else if (!isInRaid && !isAutoScreenshot && foreground !== false && consumers.handover) targets.push('handover');
-  else if (isInRaid && foreground === true && !isAutoScreenshot) {
+  else if (!isInRaid && !isAutoScreenshot && foreground !== false) {
+    if (consumers.handover) targets.push('handover');
+    if (foreground === true && consumers.operations) targets.push('operations');
+  } else if (isInRaid && foreground === true && !isAutoScreenshot) {
     if (isCursorShowing === true) targets.push('backpack');
     if (isCursorShowing === false) targets.push('hud', 'health');
   }

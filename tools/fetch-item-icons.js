@@ -20,6 +20,7 @@
  *   node tools/fetch-item-icons.js [--jobs=16] [--limit=100] [--force]
  *   --upstream=文件  使用指定的 regular-items.json 读取预设资源名和备用检视图地址
  *   node tools/fetch-item-icons.js --base  单独维护本图要带、仓库用的无字原图
+ *   node tools/fetch-item-icons.js --art-manifest  只按落盘原图更新清单，不联网
  */
 const fs = require('fs');
 const path = require('path');
@@ -200,26 +201,39 @@ async function syncBaseImages(items) {
   async function worker() {
     while (next < selected.length) {
       const { id, short } = selected[next++];
-      const file = path.join(dir, id + '.webp');
+      const file = path.join(dir, (artAliases[id] || id) + '.webp');
       if (fs.existsSync(file) && validWebp(fs.readFileSync(file))) continue;
       const result = await download(ASSETS + '/' + id + '-base-image.webp', file);
       if (result.status !== 'ok') console.warn('[base]', short, id, result.status);
     }
   }
   await Promise.all(Array.from({ length: Math.min(8, JOBS) }, worker));
+  writeArtManifest(items, dir);
+}
+
+const artAliases = require('./item-art-aliases.json');
+function writeArtManifest(items, dir) {
   const files = fs.readdirSync(dir).filter(name => /^[0-9a-f]{24}\.webp$/.test(name)).sort();
   const colors = new Map(items.map(i => [i.id, /^[a-z]+$/.test(i.bg) && i.bg]));
   const backgrounds = Object.fromEntries(files.map(f => [f.slice(0,24), colors.get(f.slice(0,24)) || 'default']));
+  for (const [id, source] of Object.entries(artAliases)) {
+    if (!colors.has(id) || !backgrounds[source] || Object.hasOwn(artAliases,source) || backgrounds[id]) throw Error('物品共图索引无效 '+id);
+    backgrounds[id] = colors.get(id) || 'default';
+  }
   const special = items.filter(i => i.types.includes('specialSlot')).map(i => i.id).sort();
-  const source = '// 由 node tools/fetch-item-icons.js --base 生成。\n' +
+  const source = '// 由 node tools/fetch-item-icons.js --art-manifest 生成。\n' +
     'export const backgrounds = ' + JSON.stringify(backgrounds,null,2) + ';\n' +
+    'export const artAliases = ' + JSON.stringify(artAliases,null,2) + ';\n' +
     'export const specialSlots = new Set(' + JSON.stringify(special,null,2) + ');\n';
-  replaceFile(path.join(REPO,'renderer/common/item-art-data.js'), source);
+  const file = path.join(REPO,'renderer/common/item-art-data.js');
+  if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== source) replaceFile(file, source);
   console.log('[base] 已收录', files.length, '张无字原图');
 }
 
 module.exports = { syncItemIcons, validWebp, includeStoryIcons };
-if (require.main === module) {
+if (require.main === module && process.argv.includes('--art-manifest')) {
+  writeArtManifest(itemList(), path.join(REPO, 'data', 'item-art'));
+} else if (require.main === module) {
   const sync = process.argv.includes('--base') ? syncBaseImages : syncItemIcons;
   const items = itemList();
   const file = arg('upstream', path.join(REPO, 'build/upstream/regular-items.json'));

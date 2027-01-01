@@ -44,3 +44,36 @@ test('进度后的孤立 Q 不影响下一项目标，保留物品型号、单�
   assert.equal(readObjective('上交型号\nQ\n0/1\n奖励'), '上交型号 Q 0/1');
   assert.equal(readObjective('击杀 Scav\n从高于\n40\n米\n命中头部\n1/3\n奖励'), '击杀 Scav 从高于 40 米 命中头部 1/3');
 });
+
+test('三人图标与准星分开识别，OCR 换行和粘连都能还原击杀对象、距离和共享标签', async () => {
+  const { parseOperation } = require('../src/operation-shot');
+  const { operationDetails, mergeOperations } = await import('../renderer/common/operation-tasks.js');
+  const input = { title:'歼灭', badge:'任意地点 进行中', clock:'15:57:12', takenAt:123 };
+  for (const objective of ['💯\n田\n消灭Scav：从高于80米的距离\n0/7', '💯 田 消灭Scav从高于80米的距离 0/7']) {
+    const row = parseOperation({ ...input, objective });
+    const detail = operationDetails(row, {});
+    assert.equal(row.squadShared, true);
+    assert.doesNotMatch(row.goal, /💯|田/);
+    assert.equal(detail.goals[0].label, '击杀 Scav · 80 米外');
+    assert.equal(detail.goals[0].progress.count, 7);
+    assert.equal(operationDetails({ ...row, goal:objective.replace(/\n/g,' '), squadShared:false }, {}).squadShared, true);
+  }
+  assert.equal(parseOperation({ ...input, objective:'8\n日\n消灭任意PMC干员：命中胸腔或胃部\n0/2' }).squadShared, true);
+  assert.ok(!parseOperation({ ...input, objective:'田 消灭Scav 0/7' }).squadShared);
+  const old = parseOperation({ ...input, objective:'💯 田 消灭Scav从高于80米的距离 0/7' });
+  const newShot = parseOperation({ ...input, objective:'消灭Scav：从高于80米的距离 1/7' });
+  const saved = mergeOperations([], [old,newShot], input.takenAt);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].squadShared, true);
+  assert.match(saved[0].goal, /1\/7$/);
+  for (const scale of [1, .75, .5]) {
+    const width = 2560 * scale, height = 1440 * scale;
+    const pixels = Buffer.alloc(width * height * 4);
+    for (const [x,y] of [[809,841],[799,845],[820,845],[809,856]]) {
+      pixels[4*(Math.floor(y*scale)*width + Math.floor(x*scale))+1] = 180;
+    }
+    const texts = ['歼灭', input.clock, '消灭Scav 0/7\n奖励'];
+    const row = await recognizeOperation({ ...input, pixels, width, height, selected:{y:555,h:84}, read:async()=>texts.shift() });
+    assert.equal(row.squadShared, true);
+  }
+});

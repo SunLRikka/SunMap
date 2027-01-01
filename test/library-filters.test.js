@@ -12,9 +12,9 @@ function section(start, end) {
 }
 
 test('筛选白名单保留 0、false、取消筛选，拒绝未识别字段、类型和越界值', () => {
-  const valid = { ledgerSoonOnly: false, ledgerSlot: 0, ledgerCurrency: 'USD', ritualLimit: 5, ritualThreshold: 0,
+  const valid = { collectUnfinished:true, ledgerSoonOnly: false, ledgerSlot: 0, ledgerCurrency: 'USD', ritualLimit: 5, ritualThreshold: 0,
     stashFilter: 'all', stashTrader: '', onlyUnlocked: true, gearType: 'rig', hideoutStatus: 'hide-blocked', recipeAccess: 'ready' };
-  const invalid = { ledgerSoonOnly: 1, ledgerSlot: 6, ledgerCurrency: '<bad>', ritualLimit: 0, ritualThreshold: 2000001,
+  const invalid = { collectUnfinished:'true', ledgerSoonOnly: 1, ledgerSlot: 6, ledgerCurrency: '<bad>', ritualLimit: 0, ritualThreshold: 2000001,
     stashFilter: 'dummy', stashTrader: {}, onlyUnlocked: 'false', gearType: 'invalid', hideoutStatus: 'DROP',
     skillGroup: 'unknown', category: 'x'.repeat(129), station: null, q: '临时', id: 'item', draftName: '草稿', recipeAccess:'invalid' };
   assert.deepEqual(normalizeLibraryFilters({ pve: valid, other: valid }, { pve: invalid, regular: invalid, pvps: [] }), { pve: valid });

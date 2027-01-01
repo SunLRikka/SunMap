@@ -4,7 +4,7 @@ const path = require('node:path');
 
 const fields = {
   'event-points.json': ['eventPoints'],
-  'boss-tactical-points.json': ['bossStays', 'guardPosts', 'patrolRoutes', 'sightLines'],
+  'boss-tactical-points.json': ['bossStays', 'guardPosts', 'patrolRoutes'],
 };
 
 function validateLayer(layer, file) {
@@ -24,13 +24,14 @@ function validateLayer(layer, file) {
     if (!id || !map || Object.keys(map).some(k => !fields[file].includes(k))) throw Error('无效地图字段 ' + id);
     for (const field of fields[file]) {
       if (!Array.isArray(map[field])) throw Error('缺少点位数组 ' + field);
-      const route = field === 'patrolRoutes' || field === 'sightLines';
+      const route = field === 'patrolRoutes';
       for (const p of map[field]) {
         check(p, route);
         if (field === 'eventPoints' ? !['mainTree','tree'].includes(p.kind) : !p.bossId || !p.zone) {
           throw Error('缺少点位归属 ' + p.id);
         }
         if (route) {
+          if (!/^[a-z0-9_-]+$/.test(p.bossKey || '')) throw Error('路径缺少 Boss 图例归属 ' + p.id);
           if (!Array.isArray(p.points) || p.points.length < 2) throw Error('路径缺少节点 ' + p.id);
           for (const pt of p.points) check(pt);
         }

@@ -244,14 +244,14 @@ async function main() {
       sel.value = 'Second Level';
       sel.dispatchEvent(new Event('change', { bubbles: true }));
       await new Promise(r => setTimeout(r, 200));
-      const st = document.querySelector('#st-floor').textContent;
+      const st = document.querySelector('#st-floor-value').textContent;
       const gs = [...document.querySelectorAll('.raster-base g[data-layer]')];
       return { st, gs: gs.map(g => [g.getAttribute('data-layer'), g.getAttribute('display')]) };
     })()`);
     check('选到二层后只显示二层', floors && floor && Array.isArray(floor.gs)
       && floor.gs.find(([k]) => k === 'Second Level')?.[1] !== 'none'
       && floor.gs.find(([k]) => k === '一层')?.[1] === 'none', JSON.stringify(floor && floor.gs));
-    check('状态栏楼层立刻跟着变（不等下一次广播）', floor && floor.st === '楼层: Second Level', floor && floor.st);
+    check('状态栏楼层立刻跟着变（不等下一次广播）', floor && floor.st === '2楼', floor && floor.st);
 
     // 手动选的层必须扛得住后续的状态广播（以前主进程那份一直是 auto，会把它按回去）
     await sleep(1500);

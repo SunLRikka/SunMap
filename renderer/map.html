@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' app:; script-src 'self' app:; style-src 'self' 'unsafe-inline'; img-src 'self' app: data: https:; media-src 'self' app: https://www.eftarkov.com; connect-src 'self' app:" />
   <link rel="stylesheet" href="common/item-presentation.css">
+  <link rel="stylesheet" href="common/item-categories.css">
   <title>林瞳阳地图</title>
   <link rel="stylesheet" href="common/shot-viewer.css" />
   <link rel="stylesheet" href="common/drop-mark.css" />
@@ -61,6 +62,7 @@
         <button type="button" id="rm-sat" title="卫星图 · 使用高清图源或本地卫星瓦片">卫星图</button>
         <button type="button" id="rm-svg" title="抽象图：矢量地图（默认）">抽象图</button>
         <button type="button" id="rm-3d" title="加载 Tarkov Loot Map 整张立体模型">3D</button>
+        <button type="button" id="rm-atlas-2d" title="Tarkov Loot Map · 3D 地图的 2D 分层图，按楼层加载">2D 分层</button>
       </span>
       <label>地图
         <select id="map-select" title="切换地图" aria-controls="map-choice-list" aria-haspopup="listbox" aria-expanded="false"></select>
@@ -68,8 +70,10 @@
       <div id="map-choice-list" class="map-choice-list" role="listbox" aria-label="选择地图" hidden></div>
       <div id="map-choice-hint" class="map-choice-hint" role="tooltip" hidden></div>
       <label id="floor-picker" class="hidden">楼层
-        <select id="floor-select" title="切换楼层"></select>
+        <select id="floor-select" title="切换楼层" aria-controls="floor-choice-list" aria-haspopup="listbox" aria-expanded="false"></select>
       </label>
+      <div id="floor-choice-list" class="map-choice-list" role="listbox" aria-label="选择楼层" hidden></div>
+      <div id="floor-choice-hint" class="map-choice-hint" role="tooltip" hidden></div>
     </div>
     <div class="controls">
       <button type="button" id="btn-field-review" hidden aria-haspopup="dialog">战局回顾</button>
@@ -176,8 +180,13 @@
       <div id="atlas-controls" hidden>
         <button type="button" data-fly>自由飞行</button>
         <button type="button" data-flight-labels hidden>显示全部标注</button>
+        <label hidden title="按飞行视角到图例点位的距离筛选，1–3500 米">图例范围 <input data-flight-radius type="number" min="1" max="3500" required aria-label="自由飞行图例显示距离（米）"> 米</label>
         <span data-hint title="左键拖动平移 · 右键拖动旋转和俯仰 · 滚轮缩放 · R 复位">3D · 右拖旋转</span>
-        <label>剖切 <input type="range" step="0.5" aria-label="剖切高度"><span data-ceiling>完整</span></label>
+        <label data-section>剖切 <input type="range" step="0.05" aria-label="剖切高度">
+          <input type="number" data-ceiling step="0.05" aria-label="剖切高度（米）" placeholder="完整"> 米
+        </label>
+        <button type="button" data-section-reset title="按视野中心的楼层高度重算剖切">按楼层</button>
+        <button type="button" data-section-full title="取消全图高度上限，保留当前视角">完整</button>
         <button type="button" data-reset title="复位视角 (R)">复位</button>
         <output></output>
       </div>
@@ -264,7 +273,7 @@
         <div class="quest-chips">
           <button class="chip active" id="qc-map" title="只显示当前地图有内容的任务">本图</button>
           <button class="chip active" id="qc-loc" title="只显示能在地图上画出来的任务">有地点</button>
-          <button class="chip" id="qc-kill" title="击杀类目标给的是刷怪区，默认不画（很大很糊）">击杀区</button>
+          <button class="chip" id="qc-kill" title="只看含击杀目标的任务，并在地图上显示已知击杀区">击杀区</button>
           <button class="chip" id="qc-squad" title="查看含小队共享目标的任务，无需组队或接取，也包含已完成的任务">小队共享</button>
           <button type="button" class="chip active" id="qc-restore" title="本次跳转临时调整了筛选，点击恢复跳转前的条件" hidden>↶ 恢复筛选</button>
           <button class="chip" id="qc-optional" title="让可选目标参与本图筛选、地图标记和顺路规划">可选点位</button>
@@ -356,20 +365,22 @@
 
   <aside class="statusbar">
     <strong id="raid-clock" hidden></strong>
-    <span id="st-mode">模式: -</span>
-    <label id="st-role">本局 <select id="raid-role" aria-label="本局身份" title="仅本局生效，返回自动可重新按日志和撤离点判断">
-      <option value="">自动</option><option value="pmc">PMC</option><option value="scav">Scav</option>
-    </select></label>
-    <span id="st-map">地图: -</span>
-
-    <span id="st-source">识别: -</span>
-    <span id="st-floor">楼层: -</span>
-    <span id="st-pos">位置: -</span>
-    <span id="st-heading">朝向: -</span>
-    <span id="st-log">日志: -</span>
-    <span id="st-shot">截图: -</span>
+    <button type="button" id="st-mode" title="打开游戏模式设置" aria-haspopup="dialog">模式: -</button>
+    <button type="button" id="st-map" title="切换地图" aria-haspopup="listbox" aria-controls="map-choice-list">地图: -</button>
+    <button type="button" id="st-floor" title="切换楼层" aria-haspopup="listbox" aria-controls="floor-choice-list">楼层 <span class="status-auto" id="st-floor-auto"></span><span id="st-floor-value">-</span></button>
+    <label id="st-role">本局角色 <span class="status-auto" id="st-role-auto">自动</span><span id="st-role-value">待识别</span>
+      <select id="raid-role" aria-label="本局角色" title="仅本局生效，返回自动可重新按日志和撤离点判断">
+        <option value="">自动</option><option value="pmc">PMC</option><option value="scav">Scav</option>
+      </select>
+    </label>
     <button type="button" id="st-goon" class="goon-status" data-confidence="unknown" title="查看三狗报告" aria-haspopup="dialog">三狗</button>
-    <span id="st-exfil">最近撤离: -</span>
+    <button type="button" id="st-log" title="打开游戏日志目录设置" aria-haspopup="dialog">日志: -</button>
+    <button type="button" id="st-shot" title="打开截图目录设置" aria-haspopup="dialog">截图: -</button>
+    <div class="status-location">
+      <span id="st-pos">位置: -</span>
+      <span id="st-heading">朝向: -</span>
+      <span id="st-source">地图来源: -</span>
+    </div>
   </aside>
 
 
@@ -466,11 +477,9 @@
           <button type="button" data-settings-link="field">设置战局与交易 →</button>
         </div>
         <div class="settings-row2">
-          <section class="settings-mode" id="set-mode-bar">
-            <div class="settings-mode-head">
-              <h3>游戏模式</h3>
-              <span id="set-game-mode-now" class="settings-mode-now"></span>
-            </div>
+          <section class="settings-card settings-mode" id="set-mode-bar">
+            <h3 id="set-mode-title">游戏模式</h3>
+            <span id="set-game-mode-now" class="settings-mode-now"></span>
             <div class="mode-switch" role="group" aria-label="游戏模式（跳蚤价格按此显示）">
               <button type="button" class="mode-btn" data-mode="auto" title="读游戏日志自动判断（Session mode）；日志认不出时默认 PVE">自动（默认 PVE）</button>
               <button type="button" class="mode-btn" data-mode="pve" title="PVE（离线）价格">PVE</button>
@@ -489,6 +498,22 @@
             <h3>功能开关</h3>
             <label class="row"><input type="checkbox" id="set-mini-radar" /> 小地图</label>
             <label class="row"><input type="checkbox" id="set-ocr-enabled" /> 识物与资料库刷新</label>
+            <details class="atlas-options" id="item-model-options">
+              <summary>物品检视 · 本机 3D 模型</summary>
+              <label class="row">点击物品图片时
+                <select id="set-item-inspect-mode">
+                  <option value="image">查看大图</option>
+                  <option value="model">优先查看 3D 模型</option>
+                </select>
+              </label>
+              <p class="hint">选择包含 SPT 数据库和游戏文件的根目录。仅按需读取静态模型，武器不含额外装配。未收录时显示大图。</p>
+              <div class="dir-row">
+                <button type="button" id="set-item-model-pick">选择 SPT 目录…</button>
+                <button type="button" id="set-item-model-check">重新检测</button>
+                <button type="button" id="set-item-model-clear">断开</button>
+              </div>
+              <p class="hint" id="item-model-status" role="status"></p>
+            </details>
             <label class="row"><input type="checkbox" id="set-backpack-value" /> 局内背包截图估值（打开背包或搜刮界面后按游戏截图键）</label>
             <label class="row"><input type="checkbox" id="set-handover-value" /> 局外商人上交估价（打开上交弹窗后按游戏截图键，Esc 收起）</label>
             <div class="hint" id="set-mini-radar-off" hidden>小地图已停用，相关快捷键和自动开关暂停。</div>
@@ -562,9 +587,19 @@
             <h3>任务与剧情</h3>
             <label class="row"><input type="checkbox" id="set-track-story"> 跟踪剧情当前阶段（任务栏、地图和本图要带）</label>
             <label class="row"><input type="checkbox" id="set-operations"> 显示并识别行动任务（实验性）</label>
+            <div class="hint">局外截取角色行动任务列表或商人任务详情后，可在「核对结果」中批量保存。展开任务再截图可补齐目标。</div>
             <label class="row"><input type="checkbox" id="set-hide-quest-accept"> 日志正常时隐藏支线任务的手动接取勾选</label>
+            <label class="row"><input type="checkbox" id="set-show-quest-progress"> 日志正常时显示取消接取和整项任务完成按钮</label>
             <label class="row"><input type="checkbox" id="set-quest-notice"> 截图自动确认附近任务（需开启 OCR，仅限 10 米内唯一匹配的单次目标，其他情况仍用 F8）</label>
             <label class="row"><input type="checkbox" id="set-quest-optional"> 可选目标参与地图和顺路规划</label>
+            <label class="row"><input type="checkbox" id="set-quest-peer-sync"> 显示离线队友已接任务的同步时间</label>
+            <details id="set-quest-choices">
+              <summary>任意物品追踪</summary>
+              <p class="hint">按当前游戏模式管理。勾选后仅追踪所选物品，清空恢复全部候选。已接任务排在前面。</p>
+              <input type="search" class="qi-search" placeholder="搜索任务或物品" aria-label="搜索任意收集任务或物品">
+              <div class="qi-status" role="status"></div>
+              <div class="qi-choice-settings-body"></div>
+            </details>
             <div class="ql-ctl">
               <label class="row"><input type="checkbox" id="show-trader" /> 任务详情显示商人头像</label>
               <button type="button" id="set-log-sync" class="ql-sync active" title="日志识别任务：自动读游戏日志里的任务通知来同步任务栏和任务线。点一下可暂停/恢复">日志识别任务：开</button>
@@ -627,6 +662,9 @@
           <section class="settings-card">
             <h3>跳蚤市场</h3>
             <label class="row"><input type="checkbox" id="set-library-wide-detail" /> 资料库打开详情时收起列表</label>
+            <label class="row"><input type="checkbox" id="set-material-popup" /> 在子窗口查看藏身处和收集材料，关闭后跳转到物品页</label>
+            <label class="row"><input type="checkbox" id="set-hideout-combine-rub" /> 卢布进度计入可购买、制作和兑换的藏身处材料</label>
+            <label class="row"><input type="checkbox" id="set-hideout-top-three" /> 藏身处列表只列前三项缺口</label>
             <label class="row"><input type="checkbox" id="set-library-week-chart" /> 物价图默认看 7 天（关闭后看 24 小时）</label>
             <label class="row"><input type="checkbox" id="set-price-reasons" /> 在资料库和 F3 查价中解释物品价格</label>
             <p class="hint">用商人交换、制作和交付需求解释涨跌。展开资料库中的说明可查看估算区间。</p>
@@ -696,7 +734,7 @@
             <label class="row">临近任务最多差 <input id="nearQuestLimit" type="number" min="0" max="999" value="3" style="width:65px"> 个前置</label>
             <label class="row"><input type="checkbox" id="trackNonFir"> 收集清单跟踪不带√需求</label>
             <label class="row"><input type="checkbox" data-carry-pref="carryReminder"> 不提示本图要带（免打扰）</label>
-            <label class="row" title="仓库和本图要带使用无字原图及 SPT 的本地化简称。缺少译名时用中文，只有带字原图时保留原图。">物品图简称语言 <select data-item-language></select></label>
+            <label class="row" title="物品缩略图优先使用无字原图和本地化简称。缺少译名时用中文，只有带字原图时保留原图。">物品图简称语言 <select data-item-language></select></label>
             <button type="button" id="settings-player-status">在资料库打开</button>
           </section>
           <section class="settings-card">
@@ -801,6 +839,7 @@
             </details>
             <label class="row row-check"><input type="checkbox" id="set-pve-coop-extracts" /> PvE 模式下显示合作撤离点</label>
             <label class="row row-check"><input type="checkbox" id="set-sniper-normal" /> 狙击手 Scav 始终按当前楼层样式显示</label>
+            <label class="row row-check"><input type="checkbox" id="set-machine-gun-normal" /> 机枪始终按当前楼层样式显示</label>
             <details class="atlas-options">
               <summary>顶部工具栏按钮显示管理</summary>
               <p class="hint">取消勾选即可隐藏按钮，快捷键仍可用。设置入口始终保留。</p>
@@ -1267,6 +1306,7 @@
       <div id="mascot-costumes" role="group" aria-label="林瞳阳换装" hidden>
         <button type="button" id="mascot-boss" aria-pressed="false">Boss 换装 · 关</button>
         <button type="button" id="mascot-trader" aria-pressed="false">商人换装 · 关</button>
+        <select id="mascot-trader-style" aria-label="商人换装风格" hidden><option value="chibi">Q 版贴纸</option><option value="vector">矢量头像</option></select>
       </div>
       </header>
       <details class="about-group" open>
@@ -1578,10 +1618,10 @@
   <script type="module" src="map.js"></script>
   <aside id="squad-preview" hidden aria-live="polite" aria-label="组队预选地图携带清单"></aside>
   <dialog id="carry-request" aria-labelledby="cr-title">
-    <header><strong id="cr-title">提出需求</strong><button id="cr-close" aria-label="关闭">×</button></header>
-    <nav><button data-source="hideout">藏身处</button><button data-source="task">已接任务</button>
+    <header id="cr-handle"><strong id="cr-title">提出需求</strong><small>拖动标题栏移动，双击复位</small><button id="cr-close" aria-label="关闭">×</button></header>
+    <nav class="cr-tools"><button data-source="hideout">藏身处</button><button data-source="task">已接任务</button>
       <input type="search" id="cr-search" placeholder="搜物品、设施或任务" aria-label="搜索当前需求"></nav>
-    <div id="cr-items"></div>
+    <div class="cr-browser"><aside id="cr-filters" class="category-filters" aria-label="需求物品分类"></aside><div id="cr-items"></div></div>
     <div id="cr-pending"></div>
     <footer><span id="cr-status" role="status"></span><label>数量 <input id="cr-count" type="number" min="1" step="1" required></label>
       <button id="cr-send" disabled>提出需求</button></footer>

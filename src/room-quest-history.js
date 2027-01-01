@@ -24,6 +24,8 @@ function snapshot(scope, mode, peer, at) {
   const quests = sanitizeQuestIds(peer.quests);
   if (!quests?.length || !validPeer(peer.id) || !isMode(mode) || !Number.isSafeInteger(at) || at <= 0) return null;
   return { scope, mode, id: peer.id, nick: normNick(peer.nick), at, quests,
+    ...(typeof peer.memberMark === 'string' && /^[0-9A-Z\p{Script=Han}]$/u.test(peer.memberMark) &&
+      { memberMark:peer.memberMark }),
     hidden: sanitizeQuestPlan({ hidden: peer.hidden })?.hidden || [] };
 }
 

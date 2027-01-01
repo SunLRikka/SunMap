@@ -36,6 +36,20 @@ test('缓存按地图归属核对完整清单，清单丢块则退回部分缓�
   assert.deepEqual(removing(records,null).remove,records.slice(0,4).map(r=>r.key));
 });
 
+test('旧模型缺少派生地形时先离线校验，已登记但缺贴图的缓存不能直接进入 3D', () => {
+  const files = [
+    { key:'data/geometry-quality/a/low/manifest.json',size:1 },
+    { key:'data/model-quality/a/manifest.json',size:1 },
+    { key:'mesh/a',size:1,maps:['a'] },
+  ];
+  assert.deepEqual(cacheSummary(files).a,{bytes:3,ready:false,checkLocal:true});
+  assert.equal(cacheSummary(files.slice(1)).a.checkLocal,undefined);
+  files.push({ key:'ground/a',size:1,required:['mesh/a','texture/a'] });
+  assert.deepEqual(cacheSummary(files).a,{bytes:4,ready:false});
+  files.push({ key:'texture/a',size:1,maps:['a'] });
+  assert.deepEqual(cacheSummary(files).a,{bytes:5,ready:true});
+});
+
 test('首次登记新地图前回填旧清单，清理新地图不能丢失旧地图的共享文件', async () => {
   const shared=['mesh/one','texture/shared'];
   const blob=data=>new Blob([JSON.stringify(data)]);

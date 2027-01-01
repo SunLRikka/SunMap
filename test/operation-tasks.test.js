@@ -177,6 +177,43 @@ test('撤离任务只匹配本图同阵营出口，单独目标能提取地图�
   assert.equal(goal({...row,goal:'上交物品：工厂撤离点钥匙 0/1'}).extraction,false);
 });
 
+test('未指定出口默认任意点幸存一次，进度可修改，已指定的出口和次数优先', async () => {
+  const { operationDetails, operationProgressPatch } = await board;
+  const { operationLocations } = await import('../renderer/common/quest-locations.js');
+  const dump = { maps:{customs:{name:'海关'}}, operationExits:()=>[{id:'dorm',name:'宿舍'}] };
+  const row = parseOperation({ ...detail, title:'撤离地点', badge:'海关 进行中', objective:'贝\n以幸存状态从地点撤离\n奖励' });
+  for (const text of [row.goal, '以幸存状态撤离', '从任意撤离点撤离', '以幸存状态从海关撤离']) {
+    const d = operationDetails({ ...row, goal:text }, dump);
+    const goal = d.goals[0];
+    assert.equal(goal.label, '幸存撤离');
+    assert.equal(goal.anyExit, true);
+    assert.deepEqual(goal.progress, { current:0, count:1, remaining:1 });
+    assert.ok(operationLocations([{ row, detail:d }], 'customs', 'pmc').has('escape:pmc'));
+  }
+  const complete = operationDetails({ ...row, ...operationProgressPatch(row, 0, 1, 1) }, dump);
+  assert.equal(operationLocations([{ row, detail:complete }], 'customs', 'pmc').size, 0);
+  assert.equal(operationDetails({ ...row, goal:'以幸存状态从地点撤离 1/4' }, dump).goals[0].progress.remaining, 3);
+  assert.equal(operationDetails({ ...row, goal:'通过宿舍撤离点撤离' }, dump).goals[0].exit.id, 'dorm');
+});
+
+test('黑商单局寻物与携带同类物品撤离共用进度，不为第二行补数量或预留库存', async () => {
+  const { operationDetails, operationNeeds, operationHints, operationProgressPatch } = await board;
+  const row = parseOperation({ ...detail, title:'寻物并撤离', trader:'黑商',
+    objective:'V\n在单场战局中找到指定类别的物品：急救包\n0/7\n携带指定类别的战局内发现物品撤离：急救包\n奖励' });
+  const dump = { items:{med:'急救包'} };
+  const { goals } = operationDetails(row, dump);
+  assert.equal(goals.length, 1);
+  assert.match(goals[0].label, /单局.*急救包.*带齐.*幸存撤离/);
+  assert.deepEqual(goals[0].progress, { current:0, count:7, remaining:7 });
+  assert.equal(operationHints([row], dump, now, 'any', 'scav').length, 1);
+  assert.deepEqual(operationNeeds([row], dump, now), []);
+  const edit = { ...row, ...operationProgressPatch(row, 0, 5, 7) };
+  assert.equal(operationDetails(edit, dump).goals[0].progress.remaining, 2);
+  assert.match(edit.goal, /5\/7\n携带指定类别/);
+  const other = { ...row, goal:row.goal.replace(/急救包$/, '饮料') };
+  assert.equal(operationDetails(other, dump).goals.length, 2);
+});
+
 test('经济快照可补行动物品，同名不猜，拾取不误作上交库存需求',async()=>{
   const {addOperationItems,operationDetails,operationNeeds} = await board;
   const dump = {items:{}};

@@ -111,10 +111,7 @@
       badge.style.left = px(offset.x + left);
       badge.style.top = px(offset.y + top);
       badge.style.width = px(size);
-      const image = document.createElement('img');
-      image.src = `./mascots/${art}.png`;
-      image.alt = '';
-      badge.append(image);
+      badge.append(globalThis.SunMapPointer.pointerMascot(art));
       fragment.append(badge);
     }
     if (payload?.status === 'inventory' && payload.display?.mascotTreasure) {

@@ -368,6 +368,7 @@ async function objectiveHarness(guide = null) {
     openReferenceImage() {}, currentMapId: () => state.map, focusWorld: (x, z) => calls.push(['focus', x, z]),
     typeLabel: t => t, mapNameOf: id => id, questItemName: id => id, questOwnersOf: () => new Set(), peerPerspective: () => false,
     questCarryForTask: () => ({ empty: true }), questInventory: { create: () => { const panel = doc.createElement('div'); panel.className = 'test-inventory-panel'; return panel; } },
+    ...await import('../renderer/common/quest-card.js'), questCards: { mount() {} },
     guideOf: () => guide, questRewardsHtml, demandRowsHtml, zhWikiUrl: () => 'https://example.test/', escapeHtml: String,
     wireBringRows() {}, questBringHtml: () => '', questValueHtml: () => '', wireGuideContent(card, task, mapId, guide, focus) { card.guideFocus = focus; },
     syncQuestLayer() {}, renderTaskRoute() {}, renderQuestCarry() {}, saveQuestCfg() { calls.push(['save']); return Promise.resolve(); }, refreshQuests() { calls.push(['refresh']); },
@@ -865,6 +866,20 @@ test('目标行攻略按钮打开对应地图的图文并高亮原目标段落',
   assert.equal(doc.card.scrollTop, 0);
 });
 
+
+test('列表与详情用同一入口查看钥匙，点击普通物品仍打开物品资料', async () => {
+  const { ctx, task, doc, calls } = await objectiveHarness();
+  ctx.quest.dump.keyIds = new Set(['room-key']);
+  task.objectives[1].itemIds = ['room-key', 'part'];
+  const panel = ctx.questObjectives(task, 'mapD'); doc.root.appendChild(panel);
+  const [key, part] = panel.querySelectorAll('.quest-item-link');
+  key.click();
+  assert.deepEqual(calls.at(-1), ['library','keys','room-key']);
+  part.click();
+  assert.deepEqual(calls.at(-1), ['library','items','part']);
+  ctx.openQuestCatalogItem('alternative-key', true);
+  assert.deepEqual(calls.at(-1), ['library','keys','alternative-key']);
+});
 
 test('提交物品目标与隐藏地点独立，手动完成并撤销，目标物品链接打开资料库', async () => {
   const { ctx, task, doc, calls } = await objectiveHarness();

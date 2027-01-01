@@ -12,10 +12,46 @@ const samples = {
     contents:[['5c0530ee86f774697952d952',4],['69bb435ff609db77390b0e25',1]]},
 };
 
+function roomContents(id) {
+  const {rooms,tables} = data.roomData;
+  return (rooms[id] || []).map(({mapId,x,z,counts})=>({
+    mapId,x,z,
+    containers:Object.entries(counts).map(([key,count])=>{
+      const {name,examples} = tables[key];
+      return {name,count,examples};
+    })
+  }));
+}
+
+function roomEstimate(rows, id, uses) {
+  const {rooms,tables,ids,rubles} = data.roomData;
+  const entry = rooms[id]?.[0];
+  // 同一把钥匙的各扇门不一定通向同一个房间，不能合计也不能任选最高值。
+  if (!entry?.single) return null;
+  let value = 0;
+  const boxes = [];
+  for (const [key,count] of Object.entries(entry.counts)) {
+    const {name,draws,sum,weights,examples} = tables[key];
+    let weighted = 0;
+    for (let i=0; i<weights.length; i+=2) {
+      const tpl = ids[weights[i]];
+      const unit = tpl === '5449016a4bdc2d6f028b456f' ? rubles : rows.get(tpl)?.sell;
+      if (valid(unit)) weighted += unit * weights[i+1];
+    }
+    value += count * draws * weighted / sum;
+    boxes.push({name,count,examples});
+  }
+  const perUse = Math.floor(value);
+  if (!valid(perUse * uses)) return null;
+  return {room:entry.map+' · 门后容器',kind:'room',uses,items:[],boxes,perUse,total:perUse * uses,
+    source:'SPT 场景门与房间范围、地图容器坐标、SPT 同图同类容器物资池',
+    note:'假设所列容器都在场，按抽取权重和商人回收价试算。未计散落物和无报价物品。容器可能缺席、为空或已被搜过。'};
+}
+
 function openingLoot(rows, id, uses) {
   if (!valid(uses)) return null;
   const example = samples[id], container = data.containers[id];
-  if (!example && !container) return null;
+  if (!example && !container) return roomEstimate(rows,id,uses);
   const items = [];
   let perUse = 0;
   if (example) {
@@ -58,4 +94,4 @@ function indexKeyEconomy(rows, keys, mode, rubles) {
   }
 }
 
-module.exports = {indexKeyEconomy,openingLoot};
+module.exports = {indexKeyEconomy,openingLoot,roomContents};

@@ -29,6 +29,7 @@ function setup() {
   };
   const ctx = {
     state, $: () => host, PAGE_SIZE: 100, num: String, sortRows: rows => rows, tableHtml() {}, pagerHtml() {},
+    categoryDepthHtml:()=>'', tableDepth:()=>0, tableFolds:new Map(),
     onSortClick: (...args) => sorts.push(args), isEditableKeyEvent: e => e.editable, LIBRARY_PLACEHOLDER: 'fallback',
     hideDetail() {}, showItemDetail: id => details.push(id), showAmmoDetail() {}, showGearDetail() {}, showKeyDetail() {},
     DUMPS: { economy:{file:'economy'}, market: { file: 'market' }, quests: { file: 'quests' } }, render() {}, pendingGoto: null,
@@ -99,9 +100,17 @@ test('来源只依赖经济快照，资料库任务索引保留双语名称和 W
   const expected = { id: 'q', name: '任务', nameEn: 'Quest', wiki: 'entry' };
   const pending = ensureDump('quests');
   await Promise.resolve();
-  requests[0].resolve({ ok: true, json: async () => ({ tasks: [{ ...expected, objectives: [{}] }] }) });
+  const prestige = { id: 'p', nameEn: 'New Beginning', prestigeStage: 5 };
+  const event = { id: 'e'.repeat(24), wikiBrief: { provisional: true, original: 'Event', checklist: [{}] } };
+  requests[0].resolve({ ok: true, json: async () => ({ tasks: [{ ...expected, objectives: [{}] }, prestige, event] }) });
   const index = await pending;
   assert.deepEqual({ ...index.get('q') }, expected);
+  const { taskWikiOptions, wikiLinks } = await import('../renderer/common/wiki-links.js');
+  assert.match(wikiLinks(taskWikiOptions(index.get('p')))[1].url, /New_Beginning_\(Prestige_5\)$/);
+  const [zh, en] = wikiLinks(taskWikiOptions(index.get(event.id)));
+  assert.equal(zh.fallback, true);
+  assert.match(en.url, /\/wiki\/Event$/);
+  assert.equal(index.get(event.id).wikiBrief.checklist, undefined);
 });
 
 test('资料库返回同一页复用列表，按当前跳转目标重画详情，控件改过即失效', () => {

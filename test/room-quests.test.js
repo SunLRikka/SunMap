@@ -235,7 +235,7 @@ test('接线：服务端 / 客户端 / 渲染层三处都要接上（任何一�
   assert.ok(mj.includes('ownersOf'), '主窗口要按任务合并勾选人');
   assert.ok(mj.includes('mine: owners.has(') && mj.includes('peers,'), '要把 mine/peers 交给渲染层');
   assert.ok(mj.includes('roomQuestRenderSignature'), '队友勾选变了才重算');
-  assert.ok(mj.includes('已接：<b>'), '卡片上要写谁勾选了');
+  assert.ok(mj.includes('rows.push(questOwnerHtml(owners))'), '卡片上要写谁勾选了');
 
   // 任务列表：筛选 + 角标 + 展开看具体是谁
   assert.ok(html.includes('id="qc-peer"'), '筛选区要有「队友勾」chip');
@@ -246,8 +246,8 @@ test('接线：服务端 / 客户端 / 渲染层三处都要接上（任何一�
   assert.ok(mj.includes('peerQuestIndex('), '要用 peerQuestIndex 建索引');
   assert.ok(mj.includes('peerCheckedOnly: Boolean(quest.ui.peerCheckedOnly),'), '筛选状态要存进配置');
   assert.ok(mj.includes('qbadge mine'), '自己的勾选要有「我」角标');
-  assert.ok(mj.includes('qbadge peer'), '队友的勾选要有名字角标');
-  assert.ok(mj.includes('questShortName') || mj.includes('peerShortName'), '角标名字要截断（长昵称不能撑爆布局）');
+  assert.ok(mj.includes('qbadge peer'), '队友的勾选要有队号角标');
+  assert.ok(mj.includes("escapeHtml(peer.badge || '队友')"), '列表用稳定队号，长昵称仅在详情和悬停显示');
   assert.ok(mj.includes("mine.textContent = '已接 你'") && mj.includes('name.append(\' \', mine)'), '本人接取合并到标题行');
   assert.ok(mj.includes('questOwnersText(owners)'), '明细要写具体是谁');
   assert.ok(mj.includes('countLabel(here)') && mj.includes('countHint(here)'), '统计行和悬浮详情需合并所选队友的任务数');

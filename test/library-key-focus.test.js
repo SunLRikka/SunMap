@@ -10,7 +10,7 @@ const view = read('renderer/common/map-view.js');
 const main = read('main.js');
 
 test('每个有坐标的刷点和锁点都能独立定位，坐标缺失不生成假按钮', () => {
-  const ctx = vm.createContext({});
+  const ctx = vm.createContext({...require('../renderer/common/key-room-loot')});
   vm.runInContext(lib.slice(lib.indexOf('function escapeHtml('), lib.indexOf('function offersCell(')) +
     lib.slice(lib.indexOf('function countText('), lib.indexOf('function pctInt(')) +
     lib.slice(lib.indexOf('function keyJumpButton('), lib.indexOf('function fmtCoord(')), ctx);

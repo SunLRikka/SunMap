@@ -34,6 +34,8 @@ const localized = new Map(Object.entries({ ...FLOOR_ZH, Roof: '屋顶', Basement
   'First Floor': '一层', 'Underground Level': '地下层' }).map(([key, label]) => [normalize(key), label]));
 export function floorLabel(name) {
   const key = String(name == null ? '' : name);
+  // 末路的 1M、3M、4M 是夹层编号，后面已经是中文地名，不能整项替换为“其他楼层”。
+  if (/^\d+[FM]\s*·\s*[\u4e00-\u9fff]/i.test(key)) return key;
   return localized.get(normalize(key)) || (/[a-z]/i.test(key) ? '其他楼层' : key);
 }
 

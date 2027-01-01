@@ -22,9 +22,10 @@ test('4×4 幸运 Scav 垃圾箱优先使用足够覆盖默认格子的本地原
   const box = require('../data/economy-dump.json').items.find(i => i.nameEn === 'Lucky Scav Junk box');
   const grid = webpSize(box.grid), icon = webpSize(box.icon);
   assert.ok(grid.every((side, i) => side >= 4 * 58 && side > icon[i]));
-  assert.deepEqual(webpSize(box.id + '.webp', 'item-art'), grid);
+  assert.ok(webpSize(box.id + '.webp', 'item-art').every((side, i) => side >= grid[i]));
   for (const data of [box, { id: box.id }]) {
     const html = stashArtHtml(data, { w: 4, h: 4 });
+    assert.ok(html.includes('data-stash-id="' + box.id + '"'));
     assert.ok(html.includes('src="app://data/item-art/' + box.id + '.webp"'));
     assert.ok(html.includes('data-icon="app://data/item-icons/' + box.grid + '"'));
     assert.match(html, /<img class="thumb" alt="" loading="lazy" decoding="async"/);
@@ -108,13 +109,13 @@ test('长语言角标缩小并保留完整悬停文字，切回短名恢复字�
 });
 
 test('无字原图清单和资源一致，摄像头的 SPEC 及颜色来自游戏物品信息', async () => {
-  const { backgrounds, specialSlots } = await import('../renderer/common/item-art-data.js');
+  const { backgrounds, specialSlots, artAliases } = await import('../renderer/common/item-art-data.js');
   const { validWebp } = require('../tools/fetch-item-icons');
   const dir = path.resolve(__dirname,'../data/item-art');
-  assert.deepEqual(Object.keys(backgrounds).map(id => id+'.webp').sort(),fs.readdirSync(dir).sort());
+  assert.deepEqual(Object.keys(backgrounds).filter(id=>!artAliases[id]).map(id => id+'.webp').sort(),fs.readdirSync(dir).sort());
   for (const id of Object.keys(backgrounds)) {
     assert.match(id,/^[a-f0-9]{24}$/);
-    const b = fs.readFileSync(path.join(dir,id+'.webp'));
+    const b = fs.readFileSync(path.join(dir,(artAliases[id]||id)+'.webp'));
     assert.ok(validWebp(b));
     assert.ok(b.toString('ascii',12,16) === 'VP8L' ? b[24] & 16 : b[20] & 16, id+' 缺少透明通道');
   }
@@ -123,7 +124,8 @@ test('无字原图清单和资源一致，摄像头的 SPEC 及颜色来自游�
   for (const name of ['ComTac 2','6B47','Gzhel-K','物流办公室','摄像头','布洛芬']) {
     const it = items.find(i=>i.short===name);
     assert.equal(backgrounds[it.id],it.bg,name);
-    assert.deepEqual(webpSize(it.id+'.webp','item-art'),webpSize(it.grid));
+    const grid = webpSize(it.grid);
+    assert.ok(webpSize(it.id+'.webp','item-art').every((side, i) => side >= grid[i]), name);
     if (name==='摄像头') {
       const html=(await art).stashArtHtml(it,it);
       assert.match(html,/data-special="1"/);

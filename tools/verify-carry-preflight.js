@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { launchReady } = require('./lib/spawn-electron');
 const { makeProfile } = require('./lib/suite');
-const { evaluate, waitFor, sleep, screenshot } = require('./lib/cdp');
+const { cdp, evaluate, waitFor, sleep, screenshot } = require('./lib/cdp');
 const { nextFreePort } = require('./verify-all');
 const { createRoomServer } = require('../server/server');
 const { PROTO, roomKey } = require('../server/protocol');
@@ -59,6 +59,28 @@ async function run() {
     if (out) await screenshot(url,path.join(out,'carry-limit.png'));
     await ev("el('#qcarry-request').click()");
     await ready("!!el('#cr-items button')");
+    await ready("!!el('#cr-filters [data-category]') && !!el('#cr-items .category-section') && el('#cr-items img')?.naturalWidth>0");
+    const bounds = () => ev(`(()=>{
+      const box=el('#carry-request'),r=box.getBoundingClientRect(),h=el('#cr-handle').getBoundingClientRect();
+      return {x:r.left,y:r.top,w:r.width,h:r.height,bar:h.top+h.height/2};
+    })()`);
+    const start = await bounds();
+    const drag = (x,y,dx,dy) => cdp(url,[
+      ['Input.dispatchMouseEvent',{type:'mousePressed',button:'left',buttons:1,x,y,clickCount:1}],
+      ['Input.dispatchMouseEvent',{type:'mouseMoved',button:'left',buttons:1,x:x+dx,y:y+dy}],
+      ['Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',x:x+dx,y:y+dy,clickCount:1}],
+    ]);
+    assert.ok(await ev(`getComputedStyle(el('#carry-request')).resize==='both' &&
+      el('#cr-items img').offsetWidth>=64 && parseFloat(getComputedStyle(el('#cr-items button')).fontSize)>=16`));
+    await drag(start.x+start.w-5,start.y+start.h-5,-70,-50);
+    const resized = await bounds();
+    assert.ok(resized.w<start.w && resized.h<start.h,JSON.stringify({start,resized}));
+    await drag(resized.x+48,resized.bar,30,20);
+    const moved = await bounds();
+    assert.ok(moved.x>resized.x && moved.y>resized.y,JSON.stringify({resized,moved}));
+    await ev(`(()=>{const select=el('#cr-filters select');select.value='0';select.dispatchEvent(new Event('change'));})()`);
+    await ready("!el('#cr-items .category-section') && !!el('#cr-items button')");
+    console.log('PASS 提出需求可拖动、双向缩放，高清图文及仓库分组可散开');
     assert.ok(await ev(`(() => {
       const button=all('#cr-items button').find(b=>b.title.includes('每人每局可丢'));
       if(!button) return false;

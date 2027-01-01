@@ -91,7 +91,9 @@ test('C1 所有设置模块都能折叠，状态落 localStorage', () => {
   // 2026-11-26：功能开关块在 .settings-row2 里，也要能折叠
   assert.match(mapJs, /document\.querySelectorAll\('\.settings-mode, \.settings-grid > \.settings-card, \.settings-row2 > \.settings-card'\)/);
   assert.match(css, /\.settings-card\.collapsed > :not\(h3\)/, '卡片折叠没隐藏内容');
-  assert.match(css, /\.settings-mode\.collapsed > :not\(\.settings-mode-head\)/, '模式条折叠会把标题一起藏掉');
+  assert.match(html, /<section class="settings-card settings-mode" id="set-mode-bar">\s*<h3 id="set-mode-title">游戏模式<\/h3>/);
+  assert.match(mapJs, /button\.className = 'settings-card-reset';[\s\S]{0,350}card\.append\(button\)/);
+  assert.doesNotMatch(html, /settings-mode-head/);
   assert.match(mapJs, /localStorage\.setItem\(KEY, JSON\.stringify\(saved\)\)/, '折叠状态没记住');
   assert.match(mapJs, /h\.firstChild && h\.firstChild\.textContent\.trim\(\)/, '房间标题里会变的 span 会污染 key');
 });

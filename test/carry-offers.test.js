@@ -88,17 +88,22 @@ async function librarySupply(t, fetch) {
     keyFlea: () => ({ target: { protect: true, buy: 15 } }),
     openLibraryMapDetail: async ({ kind, id }) => { opened.push([kind, id]); return true; },
   };
-  const bind = vm.runInNewContext(library.slice(library.indexOf('function uniqueItemOffers('),
+  const cards = library.slice(library.indexOf('function recipeItems('), library.indexOf('function recipeSummary('));
+  const bind = vm.runInNewContext(cards + library.slice(library.indexOf('function uniqueItemOffers('),
     library.indexOf('function showItemDetail(')) + 'bindItemSupply', {
       api, state, document, renderCarryOffers, traderPortraitUrl:slug=>`app://data/trader-portraits/${slug}.webp`, refreshingPrices:false, recipeMode:mode=>mode, $:()=>null, ensureDump:async()=>({}), mountLootSources:async()=>false, itemById: id => ({ id }),
-      onGoto: ({ tab, id, mode }) => opened.push([tab, id, mode]),
+      escapeHtml:String, countText:String, itemIconHtml:() => '<img>', copyNameButton:() => '<button>复制</button>',
+      traderName:id => id, rub:n => n+' ₽',
     });
   bind(panel, 'target', 'pve');
   return { panel, report, state, opened, lookups };
 }
 
 test('资料库展开后复用获取渠道，去除重复配方，保留不同前置和批次，可跳转材料与任务', async t => {
-  const materials = ['wire', 'bulb'].map(id => ({ id, name: id, count: 1, lacking: 0 }));
+  const materials = [
+    { id:'wire', name:'电线', count:1, available:2, lacking:0 },
+    { id:'bulb', name:'灯泡', count:3, available:1, lacking:2, source:{kind:'buy', traderId:'商人', price:1200} },
+  ];
   const one = { kind:'barter', name:'商人', slug:'mechanic', level:2, tasks:[{ id:'task', name:'前置' }], materials };
   const sources = [one, { ...one, materials: materials.slice().reverse() }, { ...one, level:3 },
     { ...one, reward:2 }, { ...one, tasks:[] }, { ...one, name:'其他商人' }];
@@ -114,8 +119,10 @@ test('资料库展开后复用获取渠道，去除重复配方，保留不同�
   assert.equal(recipes.length, 5);
   assert.ok(recipes.every(row => row.tagName === 'details' && !row.open));
   recipes[0].find('task').onclick();
-  recipes[0].find('materials').childNodes[0].childNodes[0].onclick();
-  assert.deepEqual(opened, [['task', 'task'], ['items', 'wire', 'pve']]);
+  assert.deepEqual(opened, [['task', 'task']]);
+  const cards = recipes[0].find('materials').innerHTML;
+  assert.match(cards, /recipe-item recipe-mat stock.*data-act="item-detail" data-id="wire".*<img>.*电线.*2 \/ 1.*齐备.*复制/);
+  assert.match(cards, /recipe-item recipe-mat trader.*data-id="bulb".*1200 ₽.*1 \/ 3.*缺 2 · 商人直购/);
   assert.equal(state.filters.category, 'food', '材料跳转交给 onGoto 临时放开筛选，保留原分类');
   assert.equal(sources.length, 6);
 });

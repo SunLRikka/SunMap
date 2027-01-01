@@ -182,6 +182,7 @@ function taskHarness() {
   }
   switchMode('pve');
   const context = {
+    operationSelected:require('../renderer/common/operation-tasks').operationSelected,
     ...helpers, quest, questLine, questItemSubmission: Promise.resolve(), prestigeEpochs: {}, prestigeDone: new Set(),
     saveQuestCfg: async () => { saved.push(structuredClone(byMode)); },
     blockPrestigeTask: () => false, qgHoldFresh() {}, qlStepOf() {}, qlMarkPrereqs() {}, qlRepaintSoon() {},

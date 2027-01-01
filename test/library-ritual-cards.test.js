@@ -34,6 +34,18 @@ async function ritualFixture(t, writeText) {
   return createRitualUI;
 }
 
+test('普通献祭按模板分别建立资料库跳转，缺失条目保留原名', async t => {
+  await ritualFixture(t);
+  const { ritualRuleItems } = await import('../renderer/common/ritual-ui.js');
+  const {ordinary,sixHourRewards} = require('../renderer/common/ritual-exclusions');
+  const items = new Map(require('../data/economy-dump.json').items.map(item=>[item.id,item]));
+  const rules = [...Object.values(ordinary).flat(),...sixHourRewards];
+  const {available,missing} = ritualRuleItems(rules,items);
+  assert.deepEqual(available.map(row=>row.id),rules.flatMap(rule=>rule.slice(2)));
+  assert.deepEqual(missing,rules.filter(r=>r.length===2).map(r=>r[0]));
+  assert.ok(available.every(row=>row.name===items.get(row.id).name && items.get(row.id).icon));
+});
+
 test('仪式圈按模式保存阈值和总件数，零阈值有效，切档不带入临时方案', async t => {
   const createRitualUI = await ritualFixture(t);
   const { createLibraryFilterStore } = require('../renderer/common/library-filters');

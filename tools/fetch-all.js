@@ -13,6 +13,7 @@ const { io } = require('socket.io-client');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { checkLocalSvg } = require('./check-local-svg');
 
 const REPO = path.join(__dirname, '..');
 const BASE = 'https://member.kaedeori.com';
@@ -70,23 +71,34 @@ const LANG = arg('lang', 'zh');
     maps.push({ id: m.id, name: m.name, detail: res.data });
     console.log('[map]', m.name, 'bounds=', JSON.stringify(res.data.bounds), 'svg=', res.data.svgPath ? 'yes' : 'no');
   }
-  fs.writeFileSync(path.resolve(REPO, OUT), JSON.stringify({ fetchedAt: new Date().toISOString(), source: BASE, version: VERSION, gameMode: GAME_MODE, lang: LANG, maps }, null, 2));
-  console.log('[data] saved ->', OUT);
-
   const svgDir = path.resolve(REPO, arg('svgDir', path.join('data', 'maps')));
-  fs.mkdirSync(svgDir, { recursive: true });
-  const seen = new Set();
+  const svgs = new Map();
   for (const m of maps) {
     const svg = m.detail.svgPath;
     if (!svg) continue;
     const file = svg.split('/').pop();
-    if (seen.has(file)) continue;
-    seen.add(file);
+    if (svgs.has(file)) continue;
     const rsp = await fetch(svg);
     if (!rsp.ok) { console.warn('[svg] FAIL', file, rsp.status); continue; }
-    fs.writeFileSync(path.join(svgDir, file), Buffer.from(await rsp.arrayBuffer()));
+    svgs.set(file, Buffer.from(await rsp.arrayBuffer()));
     console.log('[svg]', file);
   }
+
+  // 地图表和 SVG 必须先一起通过核对。两个目标都在隔离目录时允许留样，便于检查上游新图。
+  const outFile = path.resolve(REPO, OUT);
+  const samePath = (a, b) => path.relative(a, b) === '';
+  try {
+    checkLocalSvg(maps, file => svgs.get(file));
+  } catch (error) {
+    if (samePath(outFile, path.join(REPO, 'data', 'maps-dump.json')) ||
+        samePath(svgDir, path.join(REPO, 'data', 'maps'))) throw error;
+    console.warn('[local-svg] 暂存待复核', error.message);
+  }
+  fs.mkdirSync(svgDir, { recursive: true });
+  fs.mkdirSync(path.dirname(outFile), { recursive: true });
+  for (const [file, svg] of svgs) fs.writeFileSync(path.join(svgDir, file), svg);
+  fs.writeFileSync(outFile, JSON.stringify({ fetchedAt: new Date().toISOString(), source: BASE, version: VERSION, gameMode: GAME_MODE, lang: LANG, maps }, null, 2));
+  console.log('[data] saved ->', OUT);
 
   if (process.argv.includes('--tiles')) {
     // 无 SVG 的地图（实验室/冰船/迷宫）：瓦片底图交给 tools/fetch-tiles.js。

@@ -1,5 +1,5 @@
 // 原生 option 的 title 在系统菜单里不能悬停。保留 select 作为地图、统计和 change 事件的唯一来源。
-export function bindMapChoice(select, list, hint) {
+export function bindMapChoice(select, list, hint, counts = () => null) {
   const doc = select.ownerDocument, win = doc.defaultView;
   let index = -1, hovering = false;
   const clamp = (n, low, high) => Math.max(low, Math.min(n, high));
@@ -18,10 +18,38 @@ export function bindMapChoice(select, list, hint) {
     }
     preview(select, select.options[select.selectedIndex]);
   }
+  function part(parent, type, label) {
+    const el = doc.createElement('span');
+    el.className = type;
+    el.textContent = label;
+    parent.append(el);
+    return el;
+  }
+  function chart(stats) {
+    hint.replaceChildren();
+    const size = Math.max(stats.mine, stats.peer, 1);
+    const line = (label,total,values) => {
+      const line = part(hint,'map-count-line','');
+      part(line,'',label);
+      const track = part(line,'map-count-bar','');
+      for (const [kind,n] of values) if (n) part(track,kind,'').style.width = (100*n/size)+'%';
+      part(line,'',total);
+    };
+    const kinds = [['支线',stats.side],['剧情',stats.story],['行动',stats.operation]];
+    line('我',stats.mine,kinds.map(([,n],i)=>['map-count-'+i,n]));
+    const keys = part(hint,'map-count-keys','');
+    kinds.forEach(([name,n],i)=>part(keys,'map-count-'+i,name+' '+n));
+    if (!stats.sources.length) return;
+    line('队友',stats.peer,[['map-count-0',stats.peer]]);
+    for (const s of stats.sources) part(hint,'map-count-member',(s.badge || '')+' '+s.name+' · '+s.count);
+    part(hint,'map-count-total','共同支线 '+stats.shared+'　去重合计 '+stats.unique);
+  }
   function preview(row, option) {
     hint.hidden = !option?.title;
     if (hint.hidden) { select.removeAttribute('aria-describedby'); return; }
-    hint.textContent = option.title;
+    const stats = counts(option.value);
+    if (stats) chart(stats);
+    else hint.textContent = option.title;
     select.setAttribute('aria-describedby', hint.id);
     const box = row.getBoundingClientRect();
     const bounds = list.hidden ? box : list.getBoundingClientRect();
@@ -62,7 +90,19 @@ export function bindMapChoice(select, list, hint) {
       row.setAttribute('role', 'option');
       row.setAttribute('aria-selected', String(option.selected));
       if (!option.value || option.disabled) row.setAttribute('aria-disabled', 'true');
-      row.textContent = option.textContent;
+      const stats = counts(option.value);
+      if (stats && option.dataset.name) {
+        part(row,'map-choice-name',option.dataset.name);
+        const bars = part(row,'map-choice-members','');
+        const actor = (badge,n) => {
+          const tag = part(bars,'map-choice-actor','');
+          part(tag,'map-choice-badge',badge);
+          part(tag,'',n);
+        };
+        actor('我',stats.mine);
+        for (const source of stats.sources) actor(source.badge || source.name,source.count);
+        row.setAttribute('aria-label', option.dataset.name + ' ' + (option.title || '无任务'));
+      } else row.textContent = option.textContent;
       row.onpointerenter = () => highlight(i, false);
       row.onclick = () => commit(i);
       return row;

@@ -47,7 +47,10 @@ async function run() {
     await ready(lib,'normal()','三名增补 Boss 默认使用原版头像');
     await ready(map,"russian()?.src.endsWith('/prapor.webp') && russian().naturalWidth>0",'任务列表默认使用俄商原版头像');
     await map("el('#mascot-trader').click()");
-    await ready(map,"russian()?.src.endsWith('/cos_prapor.svg') && russian().naturalWidth>0",'已挂载的任务头像切换为矢量换装');
+    const sticker = await map("(async()=>{const {chibiInstalled}=await import('./common/mascot-portraits.js');return {installed:chibiInstalled,hidden:el('#mascot-trader-style').hidden}})()");
+    report.check('只提供已安装的商人换装风格',sticker.hidden === !sticker.installed);
+    const activeFile = sticker.installed ? '/chibi-prapor.webp' : '/cos_prapor.svg';
+    await ready(map,"russian()?.src.endsWith('"+activeFile+"') && russian().naturalWidth>0",'已挂载的任务头像随换装即时切换');
     await map('russian().click()');
     await ready(map,"el('#shot-viewer[open] #shot-viewer-img')?.src===russian().src",'任务列表商人头像可原图放大');
     await map("el('#shot-viewer-close').click()");
@@ -58,10 +61,11 @@ async function run() {
       return (await Promise.all(slugs.map(async slug=>{
         const img=new Image();img.src=traderPortraitUrl(slug);
         try {await img.decode()} catch {return slug}
-        return img.src==='app://data/trader-portraits/cos_'+slug+'.svg' ? '' : slug;
+        const file = ${sticker.installed} ? 'chibi-'+slug+'.webp' : 'cos_'+slug+'.svg';
+        return img.src==='app://data/trader-portraits/'+file ? '' : slug;
       }))).filter(Boolean);
     })()`);
-    report.check('16 位商人均可加载新 SVG',Object.keys(traders).length===16 && !bad.length,bad.join(','));
+    report.check('16 位商人均可加载所选风格',Object.keys(traders).length===16 && !bad.length,bad.join(','));
     await map("el('#mascot-boss').click()");
     await ready(lib,"bosses.every(b=>thumb(b)?.src.endsWith('/icons/cos_'+b.slug+'.svg'))",'三名 Boss 列表换装使用各自的 SVG');
     for (const [index,b] of bosses.entries()) {

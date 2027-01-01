@@ -195,7 +195,7 @@ async function verifyBosses(ws, rep) {
     const readTab = `(function(){
       if (document.querySelector('#tabs .active')?.textContent.trim() !== ${JSON.stringify(w)}) return null;
       if (${w === '跳蚤账本'} && !document.querySelector('.ledger [data-ledger="item"] option')) return null;
-      if (${w === '收集'} && !document.querySelector('.library-stash-assets')) return null;
+      if (${w === '收集'} && !document.querySelector('.collect-summary')) return null;
       const t = document.body.innerText || '';
       return { len: t.length, rows: document.querySelectorAll('table tbody tr').length };
     })()`;
@@ -208,20 +208,29 @@ async function verifyBosses(ws, rep) {
     }, w === '仪式圈' ? 8000 : 5000);
     const info = await evaluate(ws, readTab).catch(() => null);
     if (w === '收集') {
-      rep.check('收集页可识别仓库截图，展开总资产可核对库存估值和三种货币余额', await evaluate(ws, `(() => {
+      rep.check('收集页展示三项进度、未完成筛选、截图识别和紧凑货币余额', await evaluate(ws, `(() => {
         const shot = document.querySelector('.collection-tools [data-act="collection-shot"][data-tab="stash"]');
-        const box = document.querySelector('.library-stash-assets');
+        const box = document.querySelector('.collect-cash');
         const summary = box?.querySelector('summary');
         if (!shot || shot.disabled || !shot.textContent.includes('仓库截图识别') || !summary) return false;
         const wasOpen = box.open;
         try {
           if (!wasOpen) summary.click();
-          return box.open && /仓库总资产.*物资估值/.test(summary.textContent) &&
+          return box.open && !!document.querySelector('#collect-unfinished') &&
             ['rub', 'usd', 'eur'].every(code => box.querySelector('input[name="' + code + '"]')?.offsetWidth > 0) &&
-            [...box.querySelectorAll('th')].map(th => th.textContent).join('/') === '库存物资/数量/单价/小计';
+            document.querySelectorAll('.collect-summary strong').length === 3 &&
+            [...document.querySelectorAll('.lib-table thead th')].map(th => th.textContent.trim().split(' ')[0]).join('/') ===
+              '收集/物品/优先级/收集数量/藏身处/具体设施/任务/具体任务';
         } finally {
           if (box.open !== wasOpen) summary.click();
         }
+      })()`));
+    }
+    if (w === '制作') {
+      rep.check('制作页提供按模式收藏和只看收藏入口', await evaluate(ws, `(() => {
+        const toggle = document.querySelector('[data-act="favorite-crafts-only"]');
+        const favorite = document.querySelector('[data-act="favorite-craft"]');
+        return !!toggle && !!favorite?.dataset.mode && !!favorite?.dataset.id && favorite.hasAttribute('aria-pressed');
       })()`));
     }
     if (w === '藏身处') {
@@ -240,8 +249,35 @@ async function verifyBosses(ws, rep) {
         rep.check('点击前置设施查看对应的建造清单', !!await waitFor(() => evaluate(ws,
           "document.querySelector('#detail .detail-name')?.textContent.includes('情报中心')"), 5000));
       }
+      rep.check('藏身处目标、缺口记忆、报价局部刷新及材料子窗保留原页',await evaluate(ws,`(async()=>{
+        const el=s=>document.querySelector(s);
+        const wait=async pred=>{for(let i=0;i<100;i++){if(pred())return true;await new Promise(r=>setTimeout(r,50))}return false};
+        const picker=el('#detail [data-goal]');
+        if(!picker || picker.options.length<2 || picker.selectedIndex!==0) return false;
+        const last=picker.options.length-1;
+        const only=el('#detail [data-act="hide-ready"]');
+        if(!only.checked)only.click();
+        picker.selectedIndex=last;
+        picker.dispatchEvent(new Event('change',{bubbles:true}));
+        if(!await wait(()=>el('#detail [data-goal]')?.selectedIndex===last && !el('#detail .goal-later')))return false;
+        const row=el('#list-host tr[data-idx]'), thumb=el('.library-facilities img');
+        const item=el('#detail .upgrade-item'), stage=el('#detail .level-block');
+        if(!item || !row || !thumb || !stage || !el('#detail [data-act="hide-ready"]').checked) return false;
+        item.click();
+        if(!await wait(()=>el('dialog.material-preview[open] .detail-close')))return false;
+        el('dialog.material-preview .detail-close').click();
+        if(!await wait(()=>el('#detail .level-block')===stage))return false;
+        const lib=await import('./library.js');
+        await lib.invalidatePriceDumps();
+        const retained=el('#list-host tr[data-idx]')===row && el('.library-facilities img')===thumb && el('#detail .level-block')===stage;
+        el('#detail [data-act="hide-ready"]').click();
+        el('.library-facilities [data-hideout]').click();
+        const single=el('dialog.edit-facility[open]')?.querySelectorAll('[data-hideout]').length===1;
+        el('dialog.edit-facility[open]')?.close();
+        return retained && single;
+      })()`));
       rep.check('圣诞树使用设施图标', !!await waitFor(() => evaluate(ws,
-        'document.querySelector(".library-facilities [data-hideout=christmas-tree] img")?.naturalWidth === 44'), 5000));
+        'document.querySelector(".library-facilities [data-hideout=christmas-tree] img")?.naturalWidth === 42'), 5000));
     }
     if (w === 'BOSS') {
       await evaluate(ws, setQuery('Povodyr'));
@@ -297,28 +333,29 @@ async function verifyBosses(ws, rep) {
   })()`).catch(() => false);
   const heads = await waitFor(async () => {
     const h = await evaluate(ws,
-      `[...document.querySelectorAll('#detail .detail-body h4')].map(function (e) { return (e.textContent || '').trim(); })`,
+      `[...document.querySelectorAll('#detail .detail-body h4,#item-supply>summary')].map(function (e) { return (e.textContent || '').trim(); })`,
     ).catch(() => null);
     // 价格先画出来，获取和任务要等 keyInfo 返回。
-    return h?.some(title => title.startsWith('获取方式')) ? h : null;
+    return h?.some(title => title.startsWith('开锁位置')) ? h : null;
   }, 8000, 300);
   rep.check('钥匙页能点开详情（详情里有小标题）', !!keysTab && !!opened && !!heads,
     heads ? heads.join(' → ') : '没等到 #detail 里的 h4');
-  const iGet = (heads || []).findIndex((h) => h.startsWith('获取方式'));
-  const iUse = (heads || []).findIndex((h) => h.startsWith('使用位置'));
+  const iGet = (heads || []).findIndex((h) => h.startsWith('获取渠道'));
+  const iUse = (heads || []).findIndex((h) => h.startsWith('开锁位置'));
   // 首行随快照变化。单纯开门的钥匙只有「任务开锁」，上交或设施所需的钥匙另列「商人需求」。
   const keyData = await evaluate(ws, `(async () => {
     const id = document.querySelector('#detail [data-key-id]').dataset.keyId;
     const mode = document.querySelector('#mode-switch .active').dataset.mode;
     const info = await window.api.keyInfo(id, mode);
-    const links = [...document.querySelectorAll('#key-extra [data-act="map-detail"][data-kind="task"]')];
+    const links = [...document.querySelectorAll('#key-extra [data-key-doors] [data-act="map-detail"][data-kind="task"]')];
     const counts = new Map(info.spawns.map(g => [g.mapId, g.points.length]));
     for (const loc of info.spawnLocations) if (!counts.has(loc.mapId)) counts.set(loc.mapId, loc.count || 1);
     return {
       spawn: [...counts.values()].reduce((a, b) => a + b, 0),
       tasks: info.doors.length,
       linksMatch: links.length === info.doors.length && info.doors.every(task =>
-        links.some(link => link.dataset.id === task.questId && link.textContent.includes(task.name))),
+        links.some(link => link.dataset.id === task.questId && link.textContent.includes(task.name) &&
+          (!task.traderId || link.closest('tr').querySelector('.collect-trader img')?.src))),
       needs: info.tasks.length + info.hideout.length,
     };
   })()`);
@@ -456,9 +493,10 @@ async function verifyBosses(ws, rep) {
   const handIn = await evaluate(ws, `(async () => {
     for (const id of ${JSON.stringify(keyIds)}) {
       const info = await window.api.keyInfo(id, 'regular');
-      if (info?.tasks.length) {
+      const task = info?.tasks.find(t => t.questId && t.traderId);
+      if (task) {
         await window.api.openLibrary({ tab: 'keys', id, mode: 'regular' });
-        return { id, task: info.tasks[0].name };
+        return { id, task };
       }
     }
   })()`);
@@ -466,10 +504,13 @@ async function verifyBosses(ws, rep) {
     if (document.querySelector('#detail [data-key-id]')?.dataset.keyId !== ${JSON.stringify(handIn.id)}) return false;
     const sections = [...document.querySelectorAll('#detail .detail-body h4')];
     const need = sections.findIndex(h => h.textContent === '商人需求');
-    const use = sections.findIndex(h => h.textContent.startsWith('使用位置'));
+    const use = sections.findIndex(h => h.textContent.startsWith('开锁位置'));
     const flea = sections.findIndex(h => h.textContent.startsWith('跳蚤市场'));
-    return use >= 0 && need > use && flea > need &&
-      sections[need].nextElementSibling?.querySelector('tbody')?.innerText.includes(${JSON.stringify(handIn.task)});
+    const task = ${JSON.stringify(handIn.task)};
+    const link = document.querySelector('[data-key-needs] [data-kind=task][data-id="' + task.questId + '"]');
+    const trader = link?.closest('tr')?.querySelector('.collect-trader');
+    return use >= 0 && need > use && flea > need && link?.textContent.includes(task.name) &&
+      !!trader?.textContent.trim() && !!trader.querySelector('img')?.naturalWidth;
   })()`)));
 
   // ---- 在卖（跳蚤挂单数）：用户要求"能不能查询跳蚤内有几个在卖？放资料库里就好，
@@ -510,6 +551,8 @@ async function verifyBosses(ws, rep) {
   const drink = dump.items.find(item => item.short === '私酒');
   rep.check('物品页含私酒样本', !!drink);
   if (drink) {
+    const art = 'item-art/' + drink.id + '.webp';
+    const hasArt = require('node:fs').existsSync(path.join(__dirname, '..', 'data', art));
     const reasonsEnabled = await evaluate(ws, '(async () => (await window.api.getState()).config.priceReasons !== false)()');
     await evaluate(ws, setQuery(drink.id));
     const picked = await waitFor(() => evaluate(ws, `(() => {
@@ -567,8 +610,8 @@ async function verifyBosses(ws, rep) {
       audit?.querySelector('.price-history > summary')?.click();
       const quote = report?.routes?.[1] && window.AquaFleaMarket.recipeValue(report.routes[1], 35000, 280000);
       const result = {
-        images: row.width >= 44 && big.width >= 82 && row.src.endsWith(${JSON.stringify(drink.icon)}) &&
-          big.src.endsWith(${JSON.stringify(drink.grid)}),
+        images: row.width >= 44 && big.width >= 82 && row.src.endsWith(${JSON.stringify(hasArt ? art : drink.icon)}) &&
+          big.src.endsWith(${JSON.stringify(hasArt ? art : drink.grid)}),
         reason: ${reasonsEnabled} ? closed && reason.open && technicalHidden && audit?.open && /THICC/i.test(audit.innerText) &&
           (report.stable ? summary?.innerText.includes(report.stable.mid.toLocaleString('zh-CN')+' ₽') &&
             /波动参考.*₽/s.test(summary.innerText) : /同类参考.*₽/.test(audit.innerText)) &&

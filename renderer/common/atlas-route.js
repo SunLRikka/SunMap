@@ -1,13 +1,26 @@
 import { cell, createGround, groundHeight } from './atlas-ground.js';
 import { coords, viaEntrances } from './route-entrance.js';
+import { crossedDoors, floorGrid, restrictLocks } from './indoor-route.js';
 
 // 进屋和离屋都经过入口。低模封住窄门时保留已求得的绕行段，整段标灰且不冒充已确认里程。
-export function terrainRoute(grid,hazards,points) {
+export function terrainRoute(grid,hazards,points,rows=null,doors=[]) {
   const stops=points.flatMap(p=>[p,coords(p.entrancePoint),...(p.passage?.via || [])].filter(Boolean));
   // 不在地形缓存里永久开洞，切换钥匙、入口或战局时重新求证。
   const base = grid && { ...grid, walls:grid.walls.slice(), islands:null };
   const g=routeGrid(base,hazards,stops);
   if (grid) for (const p of points) verifyDoorCell(g,p.entrancePoint);
+  const allowed=points.map(p=>p.entrancePoint).filter(p=>p?.carriedKey && !p.locked);
+  if (g && !g.flat) restrictLocks(g,doors,allowed);
+  let sampled=false;
+  function segment(a,b) {
+    const local=floorGrid(rows,a,b);
+    if (!local) return terrainLeg(g,a,b);
+    sampled=true;
+    routeGrid(local,hazards,[a,b]);
+    restrictLocks(local,doors,allowed);
+    // 有同层数据但两点不连通时保留灰线，不让地面投影穿过楼板或上锁房间。
+    return terrainLeg(local,a,b);
+  }
   const uncertain={};
   const legs=points.slice(1).map((to,i)=>{
     const chain=viaEntrances(points[i],to);
@@ -16,21 +29,22 @@ export function terrainRoute(grid,hazards,points) {
       uncertain[i]=chain;
       return null;
     }
-    if(chain.length<=2) return terrainLeg(g,points[i],to);
+    if(chain.length<=2) return segment(points[i],to);
     // 单层栅格无法证明上下楼可通行，保留实测转折点并标灰。
     let complete=!to.passage;
     const path=[chain[0]];
     for(let j=1;j<chain.length;j++) {
       const crossing=to.passage && Math.abs(chain[j-1].y-chain[j].y)>3;
-      const segment=!crossing && terrainLeg(g,chain[j-1],chain[j]);
-      if(segment) path.push(...segment.slice(1));
+      const pathPart=!crossing && segment(chain[j-1],chain[j]);
+      if(pathPart) path.push(...pathPart.slice(1));
       else { complete=false; path.push(chain[j]); }
     }
     if(complete) return path;
     uncertain[i]=path;
     return null;
   });
-  return {terrain:!!grid,legs,uncertain};
+  const crossings=legs.map(path=>crossedDoors(path,doors));
+  return {terrain:!!grid || sampled,sampled,legs,uncertain,crossings};
 }
 
 // 低模可能把窄门封成一格墙。只放通有场景组件、同层且门两侧都有连续落脚面的这一格。
@@ -119,16 +133,16 @@ export function terrainLeg(g,a,b,limit=180000) {
       if (!g.flat && Number.isFinite(p.y) && Math.abs(p.y-floor[origin]/100)>3) return -1;
       return origin;
     }
-    const radius=Math.ceil(3/step);
+    const radius=Math.ceil((g.indoor ? 1.6 : 3)/step);
     let best=-1, distance=Infinity;
     for(let v=-radius;v<=radius;v++) for(let u=-radius;u<=radius;u++) {
       const k=origin+v*w+u, dist=u*u+v*v;
       if (dist>radius*radius || origin%w+u<0 || origin%w+u>=w || !valid(k)) continue;
-      if (!g.flat && Number.isFinite(p.y) && Math.abs(p.y-floor[k]/100)>3) continue;
+      if (!g.flat && Number.isFinite(p.y) && Math.abs(p.y-floor[k]/100)>(g.indoor ? 1.85 : 3)) continue;
       const length=Math.max(Math.abs(u),Math.abs(v));
       let unsafe=false;
       for (let j=1;j<length;j++) {
-        if (walls[origin+Math.round(v*j/length)*w+Math.round(u*j/length)]&4) { unsafe=true; break; }
+        if (walls[origin+Math.round(v*j/length)*w+Math.round(u*j/length)]&(g.indoor ? 5 : 4)) { unsafe=true; break; }
       }
       if(unsafe) continue;
       const score=dist + (sizes[labels[k]]<25 ? radius*radius : 0);

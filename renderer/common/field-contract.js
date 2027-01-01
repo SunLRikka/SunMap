@@ -10,6 +10,7 @@
     raidShotRouting: true, raidReview: true, squadPreview: true,
     fleaLedger: true, personalEta: true, raidNetwork: true, legacyPassPoints: true,
     priceReasons: true, libraryWideDetail: true, libraryWeekChart: true,
+    materialPopup: true, hideoutCombineRub: true, hideoutTopThree: true,
   });
   if (typeof module !== 'undefined' && module.exports) module.exports = defaults;
   else globalThis.SunMapFieldDefaults = defaults;

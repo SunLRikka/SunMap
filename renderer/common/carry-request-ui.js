@@ -1,15 +1,21 @@
 import { carryArt } from './item-art.js';
 import { carryRequests, carryRequestRecord, newCarryRequestToken } from './carry-request.js';
 import { readDiscardLimits, discardHint } from './discard-limits.mjs';
+import { itemCategories, categoryBrowser } from './item-categories.js';
+import { bindDialogGeometry } from './dialog-geometry.js';
 
 function matchingRequest(requests, row) {
   return requests.find(r => r.itemId === row.itemId && r.source === row.source && r.fir === (row.fir === true));
 }
 
-export function bindCarryRequest(dialog, { read, context, save, itemName }) {
+export function bindCarryRequest(dialog, { read, context, save, itemName, catalog }) {
   const $ = id => dialog.querySelector('#cr-' + id);
   let source = 'hideout', selected, rows, opened, limits;
   const send = $('send'), qty = $('count'), status = $('status');
+  const filters = $('filters');
+  const browser = categoryBrowser('cr');
+  const place = $('handle') && bindDialogGeometry(dialog,$('handle'),'carry-request.bounds');
+  let tree, previousCatalog;
   function current() {
     const now = context();
     return dialog.open && now.epoch === opened.epoch && now.mode === opened.mode && now.room === opened.room &&
@@ -57,8 +63,15 @@ export function bindCarryRequest(dialog, { read, context, save, itemName }) {
     const q = $('search').value.toLowerCase().trim();
     for (const tab of dialog.querySelectorAll('[data-source]')) tab.setAttribute('aria-pressed', String(source === tab.dataset.source));
     if (!rows) { list.textContent = '正在核对当前缺口…'; return; }
-    for (const row of rows) {
-      if (row.source !== source || ![row.name, row.label, row.fir ? '金勾' : ''].join(' ').toLowerCase().includes(q)) continue;
+    const all = rows.filter(row=>row.source === source);
+    const filtered = all.filter(row=>[row.name,row.label,row.fir?'金勾':''].join(' ').toLowerCase().includes(q));
+    if (tree) browser.draw(filters,list,tree,all,filtered,append,draw);
+    else append(list,filtered);
+    if (!list.childElementCount) list.textContent = q ? '没有匹配的需求' : '当前没有待补物品';
+    function append(parent, group) {
+      for (const row of group) parent.append(itemButton(row));
+    }
+    function itemButton(row) {
       const button = document.createElement('button');
       button.type = 'button';
       const text = document.createElement('span'), detail = document.createElement('small'), missing = document.createElement('b');
@@ -74,12 +87,12 @@ export function bindCarryRequest(dialog, { read, context, save, itemName }) {
         choose(row);
       };
       button.append(carryArt(row.itemId, row.name), text, missing);
-      list.append(button);
+      return button;
     }
-    if (!list.childElementCount) list.textContent = q ? '没有匹配的需求' : '当前没有待补物品';
   }
   for (const tab of dialog.querySelectorAll('[data-source]')) tab.onclick = () => {
     source = tab.dataset.source;
+    browser.reset();
     $('search').value = '';
     draw();
   };
@@ -106,14 +119,21 @@ export function bindCarryRequest(dialog, { read, context, save, itemName }) {
     $('title').textContent = '提出需求 · ' + snapshot.mapName;
     $('search').value = '';
     rows = null;
+    browser.reset();
     dialog.showModal();
+    place?.();
     drawOwn();
     draw();
     try {
-      const [result, rules] = await Promise.all([read(),readDiscardLimits()]);
+      const [result, rules, data] = await Promise.all([read(),readDiscardLimits(),catalog?.().catch(()=>null)]);
       if (snapshot !== opened || !dialog.open) return;
       if (!current() || result.mode !== snapshot.mode) return dialog.close();
-      rows = result.rows;
+      rows = result.rows.map(r=>({...r,id:r.itemId}));
+      if (previousCatalog !== data) {
+        previousCatalog = data;
+        tree = data && itemCategories(data);
+      }
+      if (filters) filters.hidden = !tree;
       limits = rules;
       drawOwn();
       draw();

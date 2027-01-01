@@ -116,7 +116,7 @@ test('接线：地图上每一处写字都要过同一道闸（标记 / 雷达�
   // 1) 主窗口标记药丸
   const lv = src.indexOf('#labelVisible(m) {');
   assert.ok(lv > 0, '找不到 #labelVisible');
-  assert.ok(/#textOff\(m\.group\)/.test(src.slice(lv, lv + 400)), '标记文字没有过文字闸');
+  assert.ok(/#textOff\(m\.group === 'lock' \? lockToggleKey\(m\) : m\.doorToggle \|\| m\.group\)/.test(src.slice(lv, lv + 400)), '标记文字没有过文字闸');
   // 2) 雷达的"给谁写名字"集合
   const ms = src.indexOf('#miniLabelSet(markers) {');
   assert.ok(ms > 0 && /#textOff/.test(src.slice(ms, ms + 400)), '雷达药丸没有过文字闸');

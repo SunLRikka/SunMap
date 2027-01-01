@@ -6,20 +6,17 @@
     "56f40101d2720b2a4d8b45d6": {
       "bossStays": [],
       "guardPosts": [],
-      "patrolRoutes": [],
-      "sightLines": []
+      "patrolRoutes": []
     },
     "5704e554d2720bac5b8b456e": {
       "bossStays": [],
       "guardPosts": [],
-      "patrolRoutes": [],
-      "sightLines": []
+      "patrolRoutes": []
     },
     "5704e3c2d2720bac5b8b4567": {
       "bossStays": [],
       "guardPosts": [],
-      "patrolRoutes": [],
-      "sightLines": []
+      "patrolRoutes": []
     },
     "5714dbc024597771384a510d": {
       "bossStays": [],
@@ -133,16 +130,15 @@
               "confidence": "high",
               "evidence": "level66#1151 · ZoneCenterBot/Boss_Killa_way/P.ZoneCenterBot Boss_Killa_way 7"
             }
-          ]
+          ],
+          "bossKey": "killa"
         }
-      ],
-      "sightLines": []
+      ]
     },
     "5b0fc42d86f7744a585f9105": {
       "bossStays": [],
       "guardPosts": [],
-      "patrolRoutes": [],
-      "sightLines": []
+      "patrolRoutes": []
     },
     "5704e5fad2720bc05b8b4567": {
       "bossStays": [
@@ -339,7 +335,8 @@
               "confidence": "medium",
               "evidence": "level136#2876 · ZoneBarrack/PatrolScout_1.2/P.ZoneBarrack PatrolScout_1.2 1"
             }
-          ]
+          ],
+          "bossKey": "glukhar"
         },
         {
           "bossId": "bossGluhar",
@@ -377,7 +374,8 @@
               "confidence": "high",
               "evidence": "level136#1607 · ZoneBarrack/PatrolBoss/P.ZoneBarrack PatrolBoss 1"
             }
-          ]
+          ],
+          "bossKey": "glukhar"
         },
         {
           "bossId": "bossGluhar",
@@ -415,16 +413,15 @@
               "confidence": "medium",
               "evidence": "level136#3576 · ZoneBarrack/PatrolScout_1.1/P.ZoneBarrack PatrolScout_1.1 1"
             }
-          ]
+          ],
+          "bossKey": "glukhar"
         }
-      ],
-      "sightLines": []
+      ]
     },
     "5704e4dad2720bb55b8b4567": {
       "bossStays": [],
       "guardPosts": [],
-      "patrolRoutes": [],
-      "sightLines": []
+      "patrolRoutes": []
     },
     "5714dc692459777137212e12": {
       "bossStays": [],
@@ -466,7 +463,8 @@
               "confidence": "medium",
               "evidence": "level212#8038 · ZoneClimova/Patrol_Boss/P.ZoneClimova Patrol_Boss 1"
             }
-          ]
+          ],
+          "bossKey": "kollontay"
         },
         {
           "bossId": "bossKolontay",
@@ -504,40 +502,35 @@
               "confidence": "medium",
               "evidence": "level212#3416 · ZoneMvd/Patrol_Boss/P.ZoneMvd Patrol_Boss 1"
             }
-          ]
+          ],
+          "bossKey": "kollontay"
         }
-      ],
-      "sightLines": []
+      ]
     },
     "653e6760052c01c1c805532f": {
       "bossStays": [],
       "guardPosts": [],
-      "patrolRoutes": [],
-      "sightLines": []
+      "patrolRoutes": []
     },
     "55f2d3fd4bdc2d5f408b4567": {
       "bossStays": [],
       "guardPosts": [],
-      "patrolRoutes": [],
-      "sightLines": []
+      "patrolRoutes": []
     },
     "6733700029c367a3d40b02af": {
       "bossStays": [],
       "guardPosts": [],
-      "patrolRoutes": [],
-      "sightLines": []
+      "patrolRoutes": []
     },
     "65cc8f81a9aac3e77d0cfd3e": {
       "bossStays": [],
       "guardPosts": [],
-      "patrolRoutes": [],
-      "sightLines": []
+      "patrolRoutes": []
     },
     "69af492a4819ea4ba10a69c5": {
       "bossStays": [],
       "guardPosts": [],
-      "patrolRoutes": [],
-      "sightLines": []
+      "patrolRoutes": []
     }
   }
 }

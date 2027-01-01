@@ -55,7 +55,7 @@ export function questCounts({ tasksById, members, stages = [], operations = [], 
   function summary(row) {
     const mine = row.side.size + row.story.size + row.operation;
     const shared = [...row.peer].filter(id => row.side.has(id)).length;
-    const sources = peers.map(p => ({ name:p.name, count:row.sources.get(p.peerId) || 0 }));
+    const sources = peers.map(p => ({ name:p.name, badge:p.badge, count:row.sources.get(p.peerId) || 0 }));
     return { mine, side:row.side.size, story:row.story.size, operation:row.operation,
       peer:row.peer.size, shared, unique:mine + row.peer.size - shared, sources };
   }

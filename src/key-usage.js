@@ -37,7 +37,7 @@ const VEHICLE_KEY_RE = /(车钥匙|后备箱|卡车|轿车|货车|越野车|快�
  * 海关 198.9, -1.8, -146.2 那扇 door 锁挂的是工厂紧急出口钥匙，而这把钥匙只开工厂的门。
  */
 const KEY_NAME_MAP_HINTS = [
-  [/工厂/, 'factory'],
+  [/(?<!废弃)工厂/, 'factory'],
   [/海关/, 'customs'],
   [/森林/, 'woods'],
   [/立交桥/, 'interchange'],

@@ -165,6 +165,19 @@ test('S1 旧点独立标注，忽略旧分类和截图，同层近点让位于�
   assert.ok(fixedLegendGroup('passReference'));
 });
 
+test('文档按类型成对列出 S1/S2，保留重叠点及遮盖它的全部新季分类', () => {
+  const { DOCUMENT_GROUPS } = require('../renderer/common/pass-documents');
+  assert.deepEqual(DOCUMENT_GROUPS, PASS_GROUPS.flatMap(k=>[k.replace('season2:', 'season1:'), k]));
+  const detail = {id:'a',key:'woods',bounds:[[10,10],[-10,-10]]};
+  const point = {x:1,y:2,z:3,type:'project',itemId:'a',uuid:'example'};
+  const old = {season:1,types:{a:{type:'project',itemId:'a'}},maps:{a:{key:'woods',points:[point]}}};
+  const overlap = [];
+  const now = [ {...point,type:'pmc'}, {...point,type:'test'}, {...point,type:'test'} ];
+  assert.deepEqual(legacyPassPoints(old,detail,now,new Map(),overlap),[]);
+  assert.deepEqual(overlap[0].coveredBy,['season2:pmc','season2:test']);
+  assert.equal(overlap[0].legacyItem.type,'project');
+});
+
 test('附近 S1 参考图仅限一米内互为唯一最近邻，不使用外部地址或改写 S2 数据', () => {
   const detail = { id:'main', key:'woods', bounds:[[10,10],[-10,-10]] };
   const old = (x,n) => ({itemId:'old',type:'test',x,y:0,z:0,uuid:n.repeat(32),imageLocal:'season-images/'+n.repeat(32)+'.webp'});

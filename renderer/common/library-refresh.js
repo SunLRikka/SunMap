@@ -1,14 +1,36 @@
 // 行情后台更新时，模板中的空槽已经由用户操作或异步请求填充，不能按空模板清掉。
-const live = '[data-price-item], [data-chart], #item-supply, #key-extra, [data-fee-result]';
+const live = '[data-price-item], [data-chart], #item-supply, #key-extra, [data-fee-result], [data-standing], [data-demand-model], .stash-info, .stash-effects, dialog.stash-details';
+
+export { patch as refreshNode };
+
+function sameImage(a,b) {
+  return !!a && !!b && a.getAttribute('src')===b.getAttribute('src') &&
+    a.getAttribute('data-axis')===b.getAttribute('data-axis') &&
+    a.getAttribute('alt')===b.getAttribute('alt') && a.className===b.className;
+}
 
 function patch(node, fresh) {
   if (node.isEqualNode(fresh)) return;
+  // 图片加载后会套上中文角标。报价刷新保留原图和已绑定的旋转、回退处理。
+  if (fresh.nodeName==='IMG') {
+    if (node.nodeName==='IMG' && sameImage(node,fresh)) return;
+    if (node.classList?.contains('item-picture')) {
+      const id = node.dataset.iconLabel;
+      if (sameImage(node.querySelector('img'),fresh) || (id && fresh.src.includes('/'+id+'-'))) return;
+    }
+  }
   if (node.nodeType !== fresh.nodeType || node.nodeName !== fresh.nodeName) {
     node.replaceWith(fresh);
     return;
   }
   if (node.nodeType === 3) { node.data = fresh.data; return; }
   if (node.nodeType !== 1) return;
+  if (node.matches('.stash-art') && fresh.matches('.stash-art')) {
+    const img = node.querySelector('img'), next = fresh.querySelector('img');
+    if (node.dataset.stashId && node.dataset.stashId===fresh.dataset.stashId && img?.dataset.axis===next?.dataset.axis) return;
+    if (sameImage(img,next)) return;
+  }
+  if (node.dataset.itemLabel && node.dataset.itemLabel===fresh.dataset.itemLabel) return;
   if (node.matches(live) && fresh.matches(live)) return;
   for (const name of node.getAttributeNames()) {
     if (name === 'open' && node.tagName === 'DETAILS') continue;
@@ -48,7 +70,8 @@ export function refreshListPage(host, page, html, ids) {
   const rows = new Map(page.ids.map((id,i)=>[id,body.rows[i]]));
   // 价格排序后行号会变化。保留仍在本页的物品行，委托事件按新的 data-idx 取最新数据。
   const next = fresh.querySelector('tbody');
-  if (page.ids.length && ids.length && rows.size === page.ids.length && new Set(ids).size === ids.length) {
+  if (!body.querySelector('.category-heading') && !next.querySelector('.category-heading') &&
+      page.ids.length && ids.length && rows.size === page.ids.length && new Set(ids).size === ids.length) {
     const keep = new Set(ids);
     for (const [id,row] of rows) if (!keep.has(id)) row.remove();
     for (const [i, row] of [...next.rows].entries()) {

@@ -108,11 +108,12 @@ export function mountSatellite(view, map, fail, refreshFloors) {
   }
   function update(rect,name) {
     if (dead || !reg || !rect.width || !rect.height) return;
-    const next = layerName(reg.floors, name, map);
+    const next = view.atlasLevels?.active ?? layerName(reg.floors, name, map);
     const key = [next,name,rect.width,rect.height,...Object.values(view.view)].join('|');
     if (key === last) return;
     if (next !== floor) clear();
     last = key; floor = next; serial++;
+    canvas.dataset.floor = next || '';
     canvas.hidden = !next;
     view.svg.style.visibility = !next && view.tiles ? '' : 'hidden';
     if (!next) {
@@ -131,7 +132,7 @@ export function mountSatellite(view, map, fail, refreshFloors) {
   client.read('json',{path:root+'registration.json'}).then(({data})=>{
     if (dead) return;
     reg = data;
-    view.setAtlasFloors(key => layerName(reg.floors, key, map));
+    if (!view.atlasLevels) view.setAtlasFloors(key => layerName(reg.floors, key, map));
     refreshFloors();
     view.invalidate();
     client.read('json',{path:root+'tiles.json'}).then(({data})=>{ if (!dead) { tiles=data; schedule(); } }).catch(err=>{ if (!dead) reportMissing(root+'tiles.json',err); });

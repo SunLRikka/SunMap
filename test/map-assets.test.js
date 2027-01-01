@@ -33,7 +33,11 @@ test('地图包清单可复算，仅允许文档中的空白或近透明瓦片�
     assert.deepEqual(stats.candidates,[],dir);
     assert.equal(stats.matched+stats.reserved,stats.files,dir);
   }
-  assert.equal(report.legacy + report.nearby,report.result['season-images'].matched);
+  assert.equal(report.legacy + report.covered, report.result['season-images'].matched);
+  assert.equal(report.nearby, report.nearbyCovered);
+  assert.deepEqual([report.legacy, report.covered, report.nearby], [204,149,139]);
+  assert.ok(doc.includes(`${report.legacy} 张用于独立参考点，${report.covered} 张用于与第二赛季重叠的旧点`));
+  assert.ok(doc.includes(`其中 ${report.nearby} 张`));
   assert.ok(doc.includes(table(report)), '请重新运行 node tools/audit-map-assets.js 更新地图资源清单');
 });
 

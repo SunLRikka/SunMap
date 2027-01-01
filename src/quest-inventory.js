@@ -7,6 +7,7 @@ const { MODES, QUEST_INVENTORY_FILENAME, emptyQuestInventory } = require('./ques
 const { recipeMode } = require('./game-mode');
 const { foldText } = require('./search-fold');
 const { currentPrestigeTask } = require('../renderer/common/prestige-tasks');
+const { taskChoices, choiceItem, allocateChoices } = require('./quest-choices');
 
 const BACKUP_FILES = ['settings.json', 'annotations.json', 'state.json'];
 const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
@@ -166,9 +167,15 @@ function ensureBackup(backupDir, sources) {
     writeSynced(path.join(stage, 'manifest.json'), JSON.stringify(manifest, null, 2));
     verifyBackup(stage, sources);
     // Stage is never treated as a completed backup. Publish the whole directory in one rename.
-    try { fs.renameSync(stage, backupDir); } catch (e) {
-      if (!fs.existsSync(backupDir)) throw e;
-      verifyBackup(backupDir, sources);
+    // Windows 有时会在写完清单后短暂占用目录。只重试首次备份的原子改名，
+    // 不重写原始文件，不覆盖已有备份。持续占用时仍中止迁移。
+    for (let attempt = 0; ; attempt++) {
+      try { fs.renameSync(stage, backupDir); break; }
+      catch (error) {
+        if (fs.existsSync(backupDir)) break;
+        if (attempt >= 3 || !['EPERM', 'EBUSY', 'EACCES'].includes(error.code)) throw error;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10 * (attempt + 1));
+      }
     }
     verifyBackup(backupDir, sources);
     return true;
@@ -251,7 +258,7 @@ function createQuestInventoryStore(userDataDir) {
   }
   // Apply the completion and its exact consumptions in one atomic write. A retry
   // cannot consume inventory twice, and undo never creates items that were absent.
-  function reconcileDoneIn(value, { mode, before, after, dump, tasks }) {
+  function reconcileDoneIn(value, { mode, before, after, dump, tasks, choices }) {
     checkMode(mode);
     const previous = doneSet(before), next = doneSet(after);
     const added = [...next].filter(id => !previous.has(id));
@@ -280,20 +287,27 @@ function createQuestInventoryStore(userDataDir) {
     const completingSet = new Set(completing);
     for (const questId of completing) ledger[questId] = {};
     if (completing.length) dirty = true;
+    function consume(itemId, row) {
+      const stock = stockAt(slice, itemId);
+      const total = Math.min(row.count, row.fir ? stock.fir : stock.total);
+      if (!total) return;
+      const fir = row.fir ? total : Math.max(0, total - (stock.total - stock.fir));
+      change(itemId, { total: -total, fir: -fir });
+      const consumed = ledger[row.questId];
+      const prior = stockAt(consumed, itemId);
+      consumed[itemId] = { total: prior.total + total, fir: prior.fir + fir };
+    }
     for (const itemId of Object.keys(table)) {
       if (!validId(itemId) || !own(slice, itemId)) continue;
       const rows = resolvedRows(table, itemId, index).map(({ display }) => display)
         .filter(row => completingSet.has(row.questId));
       // 同一批完成的任务先扣 FIR，再用非 FIR 满足普通需求，必要时才使用剩余 FIR。
-      for (const row of rows.sort((a, b) => Number(b.fir) - Number(a.fir))) {
-        const stock = stockAt(slice, itemId);
-        const total = Math.min(row.count, row.fir ? stock.fir : stock.total);
-        const fir = row.fir ? total : Math.max(0, total - (stock.total - stock.fir));
-        if (!total) continue;
-        change(itemId, { total: -total, fir: -fir });
-        const consumed = ledger[row.questId];
-        const prior = stockAt(consumed, itemId);
-        consumed[itemId] = { total: prior.total + total, fir: prior.fir + fir };
+      for (const row of rows.sort((a, b) => Number(b.fir) - Number(a.fir))) consume(itemId, row);
+    }
+    const groups = completing.flatMap(id => taskChoices(index.byId.get(id)));
+    for (const group of groups.sort((a, b) => Number(b.fir) - Number(a.fir))) {
+      for (const [itemId, count] of allocateChoices(group, choices, slice, group.count, true)) {
+        consume(itemId, { questId: group.questId, fir: group.fir, count });
       }
     }
     return { dirty, changes: [...changed].map(itemId => resultFor(mode, itemId, stockAt(slice, itemId))) };
@@ -435,7 +449,10 @@ function resolvedRows(table, itemId, index) {
       entry.display.questId = candidates[i];
     }
   }
-  return resolved;
+  // 旧表常把任意组的总数挂在第一种物品上，转生任务则每个候选各挂一份。
+  // 具体任务和候选集明确时，统一交给分组逻辑处理。
+  return resolved.filter(({ candidates }) => !candidates.length || !candidates.every(id =>
+    taskChoices(index.byId.get(id)).some(group => group.ids.includes(itemId))));
 }
 function doneSet(doneIds) {
   return doneIds instanceof Set ? doneIds : new Set(Array.isArray(doneIds) ? doneIds : []);
@@ -512,7 +529,7 @@ function summarizeResolved(resolved, itemId, done, slice, index, completedObject
   // Retain unresolved rows. For an ambiguous row, only all candidate IDs completed is sufficient.
   const rows = subtractCompletedObjectives(resolved, itemId, index, doneSet(completedObjectives), submittedCounts, done)
     .filter(({ candidates, display }) => display.count > 0 && (!candidates.length || !candidates.every((id) => done.has(id))))
-    .map(({ display }) => display).sort((a, b) => b.count - a.count);
+    .map(({ display }) => display).concat(index.planned?.get(itemId) || []).sort((a, b) => b.count - a.count);
   const { total, fir } = stockAt(slice, itemId);
   const totalRequired = rows.reduce((sum, row) => sum + row.count, 0);
   const firRequired = rows.reduce((sum, row) => sum + (row.fir ? row.count : 0), 0);
@@ -521,21 +538,42 @@ function summarizeResolved(resolved, itemId, done, slice, index, completedObject
   return { rows, totalRequired, firRequired, total, fir, held: total, remaining, firRemaining };
 }
 
-function taskNeedSummaryFor({ dump, tasks, mode, prestigeLevel, itemId, doneIds, completedObjectives, submittedCounts = {}, inventory }) {
+function addChoiceNeeds(index, mode, prestigeLevel, choices, slice, done, completed, submittedCounts) {
+  const planned = new Map();
+  for (const task of index.byId.values()) {
+    if (done.has(task.id) || !currentPrestigeTask(task, mode, prestigeLevel)) continue;
+    for (const group of taskChoices(task)) {
+      if (completed.has(group.objectiveId)) continue;
+      const submitted = submittedCounts[group.objectiveId];
+      const count = group.count - (validCount(submitted) ? submitted : 0);
+      for (const [id, n] of allocateChoices(group, choices, slice, count)) {
+        const rows = planned.get(id) || [];
+        rows.push({ questId: task.id, name: task.name, trader: task.traderName || '', count: n, fir: group.fir, anyItem: { label: group.label } });
+        planned.set(id, rows);
+      }
+    }
+  }
+  return planned;
+}
+
+function taskNeedSummaryFor({ dump, tasks, mode, prestigeLevel, itemId, doneIds, completedObjectives, submittedCounts = {}, inventory, choices }) {
   const table = requirementsTable(dump, mode);
   const slice = validateInventory(inventory ?? emptyQuestInventory()).byMode[mode];
   const index = taskIndex(tasks, mode, prestigeLevel);
-  return summarizeResolved(resolvedRows(table, itemId, index), itemId, doneSet(doneIds), slice, index, completedObjectives, submittedCounts);
+  const done = doneSet(doneIds), completed = doneSet(completedObjectives);
+  index.planned = addChoiceNeeds(index, mode, prestigeLevel, choices, slice, done, completed, submittedCounts);
+  return summarizeResolved(resolvedRows(table, itemId, index), itemId, done, slice, index, completed, submittedCounts);
 }
 
 /** 批量读取与单个物品相同的需求行，避免为每个物品重复构建任务索引和校验库存。 */
-function allTaskNeedRowsFor({ dump, tasks, mode, prestigeLevel, doneIds, completedObjectives, submittedCounts = {}, inventory }) {
+function allTaskNeedRowsFor({ dump, tasks, mode, prestigeLevel, doneIds, completedObjectives, submittedCounts = {}, inventory, choices }) {
   const table = requirementsTable(dump, mode);
   const slice = validateInventory(inventory ?? emptyQuestInventory()).byMode[mode];
   const index = taskIndex(tasks, mode, prestigeLevel);
   const done = doneSet(doneIds);
   const completed = doneSet(completedObjectives);
-  const ids = new Set([...Object.keys(table), ...index.prestigeRows.keys()]);
+  index.planned = addChoiceNeeds(index, mode, prestigeLevel, choices, slice, done, completed, submittedCounts);
+  const ids = new Set([...Object.keys(table), ...index.prestigeRows.keys(), ...index.planned.keys()]);
   return Object.fromEntries([...ids].map(itemId => [itemId,
     summarizeResolved(resolvedRows(table, itemId, index), itemId, done, slice, index, completed, submittedCounts).rows,
   ]));
@@ -556,7 +594,7 @@ function remainingTaskNeedsFor(options) {
   return remaining.sort((a, b) => b.count - a.count);
 }
 
-function questInventoryFor({ dump, tasks, mode, prestigeLevel, questId, doneIds, completedObjectives, submittedCounts = {}, inventory, itemNameById }) {
+function questInventoryFor({ dump, tasks, mode, prestigeLevel, questId, doneIds, completedObjectives, submittedCounts = {}, inventory, itemNameById, choices }) {
   const table = requirementsTable(dump, mode);
   const slice = validateInventory(inventory ?? emptyQuestInventory()).byMode[mode];
   const index = taskIndex(tasks, mode, prestigeLevel);
@@ -609,6 +647,9 @@ function questInventoryFor({ dump, tasks, mode, prestigeLevel, questId, doneIds,
     }
     for (const [fir, count] of unmatched) add(count, fir);
   }
+  for (const group of taskChoices(task)) items.push(choiceItem(group, {
+    choices, stock: slice, itemNameById, done, completed, submittedCounts,
+  }));
   return { mode, questId, items };
 }
 

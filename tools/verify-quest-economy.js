@@ -65,6 +65,33 @@ const item = name => require('../data/economy-dump.json').items.find(i=>i.name =
     report.check('检测截图键与 F3 冲突',await map("api.checkScreenshotConflict('F3').then(x=>x.state==='conflict' && x.message.includes('截图'))"));
     await map("searchTask('寻物上交')");
     await ready(map,"!!el('.op-head') && !el('.op-card')","行动任务按名称筛选");
+    report.check('同一截图多条行动任务可分别核对，简卡补齐、重拍与撤销均保留正确状态',await map(`(async()=>{
+      const {operationReview,canApplyTasks}=await import('app://renderer/common/operation-tasks.js');
+      const host=document.createElement('div');
+      const takenAt=Date.now(), board=__quest.operations;
+      const card={kind:'daily',title:'寻物上交',location:'任意地点',trader:'医生',summaryOnly:true,goal:'',takenAt,expiresAt:takenAt+18000000};
+      const result={operations:[card,{...card,trader:'俄商'}],operationSources:[
+        {number:1,operationIndex:0,image:'mock'}, {number:1,operationIndex:1,imageIndex:0}]};
+      let preview;
+      operationReview(host,result,null,()=>{}, {dump:__quest.dump,showCapture:image=>{preview=image}});
+      const checks=host.querySelectorAll('input[type=checkbox]');
+      host.querySelectorAll('.op-source')[1].click();
+      if (preview!=='mock' || !canApplyTasks(result) || checks.length!==2) throw Error(JSON.stringify({preview,canApply:canApplyTasks(result),checks:checks.length}));
+      checks[1].checked=false;
+      checks[1].dispatchEvent(new Event('change'));
+      const first=board.apply(result.operations);
+      const visible=()=>document.querySelectorAll('.op-card .op-summary').length;
+      const summary=visible()===1 && el('.op-summary .op-time') && !el('.op-card .quest-row-participation');
+      const filled=board.apply([{...card,summaryOnly:false,goal:'上交物品:绷带 1/2'}]);
+      const repeat=board.apply([card]);
+      const intact=!visible() && !!el('.op-card .quest-row-participation') && document.querySelectorAll('.op-card').length===1;
+      board.undo(repeat);
+      board.undo(filled);
+      const restored=visible()===1;
+      board.undo(first);
+      if (!(summary && intact && restored && !el('.op-card'))) throw Error(JSON.stringify({summary:!!summary,intact,restored,empty:!el('.op-card'),first:first.after.length,filled:filled.after.length}));
+      return true;
+    })()`));
     report.check('识别核对可校正地图，再按地图选择指定出口',await map(`(async()=>{
       const {operationReview}=await import('app://renderer/common/operation-tasks.js');
       const host=document.createElement('div');

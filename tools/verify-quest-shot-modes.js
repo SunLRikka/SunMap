@@ -235,6 +235,41 @@ const check = report.check;
   })()`);
   check('多行目标完整保存、勾选写入、模式隔离、切回与撤销', JSON.stringify(demo) === '[true,2,1,0,1,true,0]', JSON.stringify(demo));
 
+  const operation = await ev(`(async () => {
+    const { mountOperations, operationReview } = await import('./common/operation-tasks.js');
+    const nonce = 'verify-goals-' + crypto.randomUUID(), key = 'sunmap.operations.v1.' + nonce;
+    const now = Date.now(), sample = { kind:'daily', location:'任意地点', takenAt:now, expiresAt:now + 3600000 };
+    const host = document.createElement('div'), review = document.createElement('div');
+    const dump = {maps:{customs:{name:'海关'}},operationExits:()=>[{id:'dorms',name:'宿舍'}]};
+    const list = [
+      {...sample, trader:'维和者', title:'歼灭', goal:'💯 田 消灭Scav从高于80米的距离 0/7'},
+      {...sample, trader:'俄商', title:'撤离地点', location:'海关', goal:'以幸存状态从地点撤离'},
+      {...sample, trader:'黑商', title:'寻物并撤离', goal:'在单场战局中找到指定类别的物品:急救包 0/7\\n携带指定类别的战局内发现物品撤离:急救包'},
+    ];
+    try {
+      const ui = {};
+      localStorage.setItem(key, JSON.stringify([list[0]]));
+      const desk = mountOperations(host, () => nonce, () => {}, {dump:()=>dump, filters:()=>ui});
+      operationReview(review, {operations:list}, null, () => {}, {dump});
+      desk.apply(list.slice(1));
+      const cards = [...host.querySelectorAll('.op-card')];
+      const titles = cards.map(card=>card.querySelector('.quest-row-sub')?.textContent);
+      const counts = cards.map(card=>card.querySelector('.op-target')?.value);
+      const ok = review.querySelectorAll('.scan-op-goal').length===3 && !!review.querySelector('.quest-squad-badge') &&
+        !review.querySelector('[aria-label="指定撤离点"]') && !host.querySelector('[aria-label="指定撤离点"]') &&
+        !host.textContent.includes('请补目标数量') && !host.textContent.includes('💯') && host.querySelectorAll('.op-target').length===3;
+      ui.squadOnly = true;
+      desk.refresh();
+      return {ok, titles, counts, shared:host.querySelectorAll('.op-card').length===1 && !!host.querySelector('.quest-squad-badge')};
+    } finally {
+      localStorage.removeItem(key);
+      if (localStorage.getItem(key) !== null) throw Error('行动任务验证档未清理');
+    }
+  })()`);
+  check('行动任务显示共享击杀、默认一次撤离及黑商同局找齐并撤离', operation.ok && operation.shared &&
+    operation.titles.some(s=>s.includes('80 米外')) && operation.titles.some(s=>s.includes('单局') && s.includes('幸存撤离')) &&
+    operation.counts.sort().join() === '1,7,7', JSON.stringify(operation));
+
   report.finish();
 })().catch((e) => {
   console.error('验收脚本出错:', e.message);

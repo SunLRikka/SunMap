@@ -21,6 +21,8 @@ test('楼层中文名：未知英文回退中文，空值给空串', async () =>
   assert.strictEqual(floorLabel('Ground_Level'), '地面层');
   assert.strictEqual(floorLabel('Underground'), '地下');
   assert.strictEqual(floorLabel('Weird Deck'), '其他楼层');
+  assert.strictEqual(floorLabel('1M · 检修层'), '1M · 检修层');
+  assert.strictEqual(floorLabel('2F · 实验区'), '2F · 实验区');
   assert.strictEqual(floorLabel('Ground floor'), '地面层');
   assert.strictEqual(floorLabel('Roof'), '屋顶');
   assert.strictEqual(floorLabel('Basement'), '地下层');

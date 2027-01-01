@@ -26,6 +26,23 @@ const detailOf = (key) => {
   return hit.detail;
 };
 
+test('末路在地图清单中只出现一次，地面和七个叠层按楼层与夹层排列', async () => {
+  const db = require('../src/maps-data');
+  const { maps } = db.load(require.resolve('../data/maps-dump.json'));
+  const rows = maps.filter(m=>m.detail.key === 'endofline');
+  assert.strictEqual(rows.length, 1);
+  const d = rows[0].detail;
+  const list = db.listMaps().filter(m=>m.id === d.id);
+  assert.strictEqual(list.length, 1);
+  assert.ok(list[0].hasBasemap && list[0].hasSvg && list[0].name === '末路');
+  const { svgLayerGroups, svgFloors } = await load();
+  const groups = svgLayerGroups(read('data/maps/EndOfLine.svg'));
+  const expected = ['Ground_Level','Service_Level','Second_Floor','Third_Floor','Lower_Helix',
+    'Fourth_Floor','Upper_Helix','Fifth_Floor'];
+  assert.deepStrictEqual(groups.map(g=>g.name), expected);
+  assert.deepStrictEqual(svgFloors(d.svgLayer,d.layers,groups).map(f=>f.key), expected);
+});
+
 test('svgLayerGroups 认出储备站的 keep-with 叠加层', async () => {
   const { svgLayerGroups } = await load();
   const groups = svgLayerGroups(read('data/maps/Reserve.svg'));

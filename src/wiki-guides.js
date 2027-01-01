@@ -83,6 +83,7 @@ function attachMapGuides(detail, guides) {
       const item = old || { id, source: 'eftarkov.com', name: g.name };
       Object.assign(item, { position: g.position, wikiFloorLayer: g.wikiFloorLayer, wikiKind: g.kind,
         items: g.items?.length ? g.items : item.items, wikiDetails: { ...item.wikiDetails, ...g } });
+      if (g.wikiHeightEstimated === false) item.wikiHeightEstimated = false;
       if (!old) (detail.lootLoose ??= []).push(item);
       continue;
     }

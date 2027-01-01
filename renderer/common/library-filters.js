@@ -12,10 +12,14 @@
     skillGroup: value => ['', 'physical', 'combat', 'practical', 'mental'].includes(value),
     hideoutStatus: value => ['', 'max', 'blocked', 'hide-max', 'hide-blocked'].includes(value),
     onlyUnlocked: flag, onlyFleaMaterials: flag, recipeAccess: value => ['all', 'ready', 'reachable'].includes(value), hideDistant: flag,
+    favoriteCraftsOnly: flag, collectUnfinished: flag,
+    favoriteCrafts: value => Array.isArray(value) && value.length <= 1024 && value.every(ref =>
+      ref && Object.keys(ref).length === 3 && option(ref.id) && [ref.output, ref.inputs].every(s =>
+        typeof s === 'string' && s.length > 0 && s.length <= 4096)),
     ledgerCurrency: value => ['', 'RUB', 'EUR', 'USD'].includes(value),
     ledgerSlot: value => value === null || integer(0, 5)(value), ledgerSoonOnly: flag,
     ritualThreshold: integer(0, 2000000), ritualLimit: integer(1, 5),
-    stashFilter: value => ['all', 'sell', 'keep', 'custom', 'missing'].includes(value),
+    stashFilter: value => ['all', 'sell', 'keep', 'craft', 'custom', 'missing'].includes(value),
     // 单选沿用旧值。自选渠道只存稳定 ID，空数组表示用户主动全部熄灭。
     stashTrader: value => option(value) || (Array.isArray(value) && value.length <= 32 &&
       value.every(id => option(id) && id.length > 0)),

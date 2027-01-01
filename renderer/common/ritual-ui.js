@@ -3,11 +3,29 @@ import './ritual-plan.js';
 import { fleaSearchTerm, fleaCopyHint } from './flea-search.js';
 export { fleaSearchTerm };
 import { jsonTransfer } from './json-transfer.mjs';
+import { categoryBrowser } from './item-categories.js';
+import { carryArt } from './item-art.js';
 const { ordinary, sixHourRewards, MAX_ITEMS, normalizeThreshold, normalizeRitualPresets, planRitual, priceRitualPreset } = globalThis.AquaRitualPlan;
+
+// 同名排除规则可能对应多种信号弹或多个任务模板。逐个按模板打开，未收录的节日礼物保留原名。
+export function ritualRuleItems(rules, itemById) {
+  const available = [], missing = [];
+  for (const [label, , ...ids] of rules) {
+    if (!ids.length) missing.push(label);
+    for (const id of ids) {
+      const item = itemById.get(id);
+      if (item) available.push({id,name:item.name,label});
+      else missing.push(label);
+    }
+  }
+  return {available,missing:[...new Set(missing)]};
+}
 
 export function createRitualUI(api, host, render) {
   const money = value => Number.isFinite(value) ? `${Math.round(value).toLocaleString('zh-CN')} ₽` : '—';
   const excluded = new Set();
+  const rulesBrowser = categoryBrowser('ritual');
+  let rulesOpen = false;
   let threshold = 400000, limit = MAX_ITEMS, activePresetId = null, draftName = '', notice = '', saving = false;
   let presets = [], presetsKey = '[]', levels = {}, shownMode, lastPlan;
   function observe(config) {
@@ -54,7 +72,7 @@ export function createRitualUI(api, host, render) {
     } catch (error) { notice = `保存失败：${error.message || error}`; }
     finally { saving = false; render(); }
   }
-  function draw({ items, mode, modeLabel, matches, iconUrl, openItem, filters = {}, saveFilters }) {
+  function draw({ items, mode, modeLabel, matches, iconUrl, openItem, tree, filters = {}, saveFilters }) {
     if (shownMode !== mode) {
       shownMode = mode;
       threshold = filters.ritualThreshold ?? 400000;
@@ -178,13 +196,40 @@ export function createRitualUI(api, host, render) {
     const count = Object.values(ordinary).flat().length;
     rules.append(make('summary', '普通献祭排除项（' + count + ' 项）与 6 小时奖励限制'));
     rules.append(make('p', '以下物品可以献祭，但只可能在 14 小时奖励中出现。', 'ritual-summary'));
-    rules.append(make('p', sixHourRewards.map(([label]) => label).join('、'), 'ritual-rewards'));
-    rules.append(make('p', '普通方案参考 Cultist Circle Calculator 社区清单，并额外排除任务物品、钥匙和门禁卡等。Labrys 研发记录可用于特殊配方，出售前请核对。', 'ritual-summary'));
-    for (const [group, rows] of Object.entries(ordinary)) {
-      const row = make('div');
-      row.append(make('strong', group), make('span', rows.map(([label]) => label).join('、')));
-      rules.append(row);
+    function cards(parent,rows,className='ritual-rule-cards') {
+      const grid = make('div','',className);
+      for (const row of rows) {
+        const link = button('',()=>openItem(row.id),'ritual-rule-item');
+        link.dataset.ritualItem = row.id;
+        link.append(carryArt(row.id,row.name),make('span',row.name));
+        grid.append(link);
+      }
+      parent.append(grid);
     }
+    const rewards = ritualRuleItems(sixHourRewards,itemById);
+    cards(rules,rewards.available,'ritual-rule-cards ritual-rewards');
+    rules.append(make('p', '普通方案参考 Cultist Circle Calculator 社区清单，并额外排除任务物品、钥匙和门禁卡等。Labrys 研发记录可用于特殊配方，出售前请核对。', 'ritual-summary'));
+    const exclusion = ritualRuleItems(Object.values(ordinary).flat(),itemById);
+    const browser = make('section','','ritual-browser'), catalog = make('aside','','category-filters');
+    const list = make('div','','ritual-rule-list');
+    browser.append(catalog,list);
+    rules.append(browser);
+    const missing = [...exclusion.missing,...rewards.missing];
+    if (missing.length) rules.append(make('p','资料库暂未收录　'+missing.join('、'),'ritual-summary'));
+    function drawExclusions() {
+      const rows = exclusion.available;
+      const filtered = rows.filter(row=>matches(row.name) || matches(row.label));
+      if (tree) rulesBrowser.draw(catalog,list,tree,rows,filtered,cards,drawExclusions);
+      else cards(list,filtered);
+      if (!filtered.length) list.textContent = '没有匹配的排除项';
+    }
+    rules.open = rulesOpen;
+    rules.ontoggle = () => {
+      if (!rules.isConnected) return;
+      rulesOpen = rules.open;
+      if (rulesOpen && !list.childElementCount) drawExclusions();
+    };
+    if (rulesOpen) drawExclusions();
     UI.append(rules);
     const saved = make('section', '', 'ritual-saved');
     const form = make('form');

@@ -23,7 +23,31 @@ test('SPT 导出点有来源与三轴，主树唯一，候选与巡逻节点分�
   assert.ok(all('guardPosts').every(p=>p.tag==='Scout' && p.role==='followerGluharScout'));
   assert.ok(all('patrolRoutes').length>0);
   assert.ok(all('patrolRoutes').every(r=>r.points.every((p,i)=>p.evidence.endsWith(' '+i))));
-  assert.equal(all('sightLines').length,0);
+  assert.ok(layers.every(m=>!Object.hasOwn(m,'sightLines')));
+  const details = require('../data/maps-dump.json').maps.map(m=>m.detail);
+  for (const [id,layer] of Object.entries(tactical.maps)) {
+    const detail=details.find(d=>d.id===id);
+    for (const route of layer.patrolRoutes) {
+      assert.equal(route.bossKey,detail.bosses.find(b=>b.boss.id===route.bossId).boss.normalizedName);
+    }
+  }
+});
+
+test('巡逻节点按 Boss 独立归类，保留驻留和护卫分组，不读取旧架枪条目',async()=>{
+  const {withPatrolGroups,addTacticalMarkers}=await import('../renderer/common/tactical-overlay.js');
+  const detail={patrolRoutes:all('patrolRoutes'),sightLines:all('patrolRoutes')};
+  const counts={};
+  addTacticalMarkers(detail,group=>{counts[group]=(counts[group]||0)+1;},true);
+  assert.deepEqual(counts,{'patrol:glukhar':6,'patrol:killa':8,'patrol:kollontay':4});
+  const bosses=['tagilla','killa','glukhar','kollontay'].map(slug=>({id:'boss:'+slug,label:slug}));
+  const items=withPatrolGroups(bosses,detail,counts);
+  assert.deepEqual(items.map(i=>i.id),['boss:tagilla','boss:killa','patrol:killa','boss:glukhar','patrol:glukhar','boss:kollontay','patrol:kollontay']);
+  for (const [i,item] of items.entries()) if (item.parentBoss) {
+    assert.equal(items[i-1].id,item.parentBoss);
+    assert.equal(item.label,'巡逻节点');
+    assert.equal(item.count,counts[item.id]);
+  }
+  assert.ok(withPatrolGroups([],detail,counts).every(it=>it.label.endsWith(' · 巡逻节点')));
 });
 
 test('踏勘与社区搜索区优先于整张 SPT 导出，未踏勘图明确标候选', async () => {
@@ -86,6 +110,8 @@ test('具名路线仍须同区同角色，警报、禁用、无护卫配置不�
   assert.equal(classifyWay(way,[]),null);
   assert.equal(classifyWay({...way,active:false},spawn),null);
   assert.equal(classifyWay({...way,path:'ZoneCenterBot/Patrol_Killa_alarm1'},spawn),null);
+  const shared = {zone:'ZoneTagilla',path:'ZoneTagilla/Patrol',active:true,component:'PatrolWay',points:[{},{}]};
+  assert.equal(classifyWay(shared,[{BossName:'bossTagilla',BossZone:shared.zone}]),null);
   const scout = {...way,zone:'ZoneBarrack',path:'ZoneBarrack/PatrolScout_1.1',tag:'Scout'};
   const gluhar = {BossName:'bossGluhar',BossZone:scout.zone};
   assert.equal(classifyWay(scout,[gluhar]),null);

@@ -35,6 +35,52 @@ function expanded(scale = 1, clock = '3天00:38:13', badge = '进行中！') {
   ];
 }
 
+test('列表能同时读取多条已接任务，不用邻行时钟和模糊头像补卡', () => {
+  for (const scale of [1, .75, .5]) {
+    const img = frame(scale);
+    const lines = expanded(scale);
+    const shift = (line, text, dy) => ({...line, text, box:line.box.map(([x,y])=>[x,y+dy*scale])});
+    lines.push(shift(lines[6], '海关', -137));
+    // 第一行只有文字没有头像，不得按下方商人补录。
+    assert.equal(ops.parseOperationPage({ ...img, lines, takenAt }).length, 1);
+    const stride = img.width * 4;
+    img.pixels.copy(img.pixels, stride * Math.floor(468*scale), stride * Math.floor(605*scale), stride * Math.floor(725*scale));
+    const read = values => ops.parseOperationPage({ ...img, lines:values, takenAt });
+    const result = read(lines);
+    assert.equal(result.length, 2);
+    assert.equal(result[0].goal.endsWith('4/11'), true);
+    assert.deepEqual(result[1], {title:'寻物上交', location:'海关', goal:'', trader:'滑雪者', summaryOnly:true,
+      kind:'daily', takenAt, expiresAt:takenAt+83221000});
+    assert.equal(read(lines.filter(r=>r.text !== '进行中')).length, 1);
+    assert.equal(read(lines.filter(r=>r.text !== '行动任务'))[0].incomplete, true);
+    const collapsed = read(lines.filter(r=>r.text !== '目标'));
+    assert.equal(collapsed.filter(r=>r.summaryOnly).length, 2);
+    assert.equal(canApplyTasks({operations:collapsed}), true);
+    const collision = lines.map(r=>r.text === '海关' ? {...r,text:'任意地点'} :
+      r.text === '3天00:38:13' ? {...r,text:'23:07:01'} : r);
+    assert.match(read(collision).find(r=>r.incomplete).reason, /分别展开/);
+  }
+});
+
+test('简卡可由商人详情补齐，先后顺序不覆盖进度、周期或小队共享', () => {
+  const card = ops.parseOperationPage({...frame(), lines:expanded().slice(0,9), takenAt})[0];
+  const full = {...card, goal:'上交香烟 2/11', summaryOnly:false, squadShared:true, takenAt:takenAt+1000};
+  const stored = {...card, done:true, checked:false, paused:true};
+  const [joined] = mergeOperations([stored], [full], takenAt+1000);
+  assert.equal(joined.summaryOnly, undefined);
+  assert.deepEqual([joined.done, joined.checked, joined.paused, joined.squadShared], [true,false,true,true]);
+  assert.deepEqual(mergeOperations([joined],[{...card,takenAt:takenAt+2000}],takenAt+2000),[joined]);
+  assert.equal(mergeOperations([], [full,card], takenAt+1000).length,1);
+  assert.equal(mergeOperations([], [{...card,trader:''},{...card,location:''},{...card,skip:true}],takenAt).length,0);
+  for (const diff of [{location:'海关'}, {trader:'医生'}, {expiresAt:card.expiresAt + 120000}]) {
+    assert.equal(mergeOperations([card], [{...full,...diff}], takenAt+1000).length,2);
+  }
+  const another = {...full,goal:'上交绷带 1/3'};
+  const two = mergeOperations([stored],[full,another],takenAt+1000);
+  assert.deepEqual(two.map(r=>!!r.done),[true,false,false]);
+  assert.equal(mergeOperations([full,another], [card], takenAt+1000).length,2);
+});
+
 test('角色行动任务按展开行取商人、状态、倒计时和目标，不借相邻行，不收奖励', () => {
   for (const scale of [1, .75, .5]) {
     const img = frame(scale);
@@ -112,11 +158,13 @@ test('自动、角色和商人入口复用行动核对，预读后关开关、�
       { shot:{ mode, files, gameMode:'pve' } });
     settings.showOperations = true;
     const result = await run(file, { ...file, path:'closed' }, { ...file, gameMode:'pvp' });
-    assert.equal(result.operations.length, 1);
-    assert.equal(result.operationIncomplete, 2);
+    assert.equal(result.operations.length, 2);
+    assert.equal(result.operations[1].summaryOnly, true);
+    assert.equal(mergeOperations([], result.operations, takenAt).length, 1);
+    assert.equal(result.operationIncomplete, 1);
     assert.deepEqual(Array.from(result.operationSources, source => source.number), [1,2,3]);
     assert.equal(result.operationSources[0].operationIndex,0);
-    assert.match(result.operationSources[1].reason,/目标/);
+    assert.equal(result.operationSources[1].operationIndex, 1);
     assert.match(result.operationSources[2].reason,/模式/);
     assert.equal(result.matched.length, 0);
     assert.equal(result.gameMode, 'pve');
@@ -126,4 +174,54 @@ test('自动、角色和商人入口复用行动核对，预读后关开关、�
     assert.equal(blocked.operationDisabled, 1);
     assert.equal(canApplyTasks(blocked), false);
   }
+});
+
+test('前台局外手动截图自动进入核对，跨档、跨转生、已打开的批次与无关画面不写入', async () => {
+  const { createOperationWatch, readOperationScreen } = require('../src/operation-watch');
+  const { dispatchShot } = require('../src/shot-pipeline');
+  const { createScanJobs } = require('../renderer/common/ocr-scan-jobs');
+  const { queueOperationReview } = require('../renderer/common/operation-tasks');
+  const path = require('node:path');
+  const img = frame(.5);
+  const jobs = createScanJobs({ makeId:()=> 'operations' });
+  const opts = { mode:'pve', foreground:true, directory:'shots', prestigeEpoch:7, isInRaid:false };
+  const info = { file:'new.png', path:path.join(opts.directory,'new.png'), fileCreatedAt:Date.now() };
+  const found = [];
+  let valid=true, reads=0, deleted=0, run=0;
+  const watch = createOperationWatch({
+    eligible:()=>valid,
+    readImage:async () => {
+      reads++;
+      return { isEmpty:()=>false, getSize:()=>img, toBitmap:()=>img.pixels, resize:()=>({toJPEG:()=>Buffer.from('jpeg')}) };
+    },
+    readText:async ()=>'行动任务', readLines:async ()=>expanded(.5).slice(0,9),
+    log:assert.fail, publish:packet=>found.push(packet),
+  });
+  const dispatch = change => dispatchShot({...opts,...change}, { operations:s=>{run++;return watch(info,s);} },()=>deleted++);
+  for(const change of [{popup:true},{isInRaid:true},{isAutoScreenshot:true},{foreground:false},{foreground:null}]) await dispatch(change);
+  await watch({...info,file:'../new.png'},opts);
+  assert.deepEqual([reads,run,deleted],[0,0,0]);
+  await dispatch({});
+  assert.equal(found.length,1);
+  assert.equal(found[0].operations[0].summaryOnly,true);
+  assert.equal(deleted,0);
+  const stale = watch(info,opts);
+  valid=false;
+  await stale;
+  assert.equal(found.length,1);
+  assert.deepEqual(await readOperationScreen(frame(.5,false),assert.fail,assert.fail),[]);
+  const packet=found[0];
+  assert.equal(queueOperationReview(jobs,packet),true);
+  await jobs.get('task').finished;
+  for (const diff of [{mode:'regular'},{prestigeEpoch:8}]) assert.equal(queueOperationReview(jobs,{...packet,...diff}),false);
+  assert.equal(queueOperationReview(jobs,packet),true);
+  const result=jobs.get('task').result;
+  assert.equal(result.images,2);
+  assert.deepEqual(result.operationSources.map(s=>s.operationIndex),[0,1]);
+  assert.equal(mergeOperations([],result.operations,Date.now()).length,1);
+  jobs.clear('task');
+  jobs.start('task','pve',()=>({mode:'story'}),'story');
+  await jobs.get('task').finished;
+  assert.equal(queueOperationReview(jobs,packet),false);
+  assert.equal(jobs.get('task').result.mode,'story');
 });

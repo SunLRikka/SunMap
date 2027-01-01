@@ -16,9 +16,9 @@ def cross(u, v):
     return y*c-z*b, z*a-x*c, x*b-y*a
 
 
-def world(transforms):
+def world(transforms, local=(0., 0., 0.)):
     # Transform 链从叶到根。仅相加 localPosition 会错放旋转、缩放过的活动预制体。
-    v = (0., 0., 0.)
+    v = local
     for t in transforms:
         s, r, b = t.m_LocalScale, t.m_LocalRotation, t.m_LocalPosition
         v = [s.x*v[0], s.y*v[1], s.z*v[2]]

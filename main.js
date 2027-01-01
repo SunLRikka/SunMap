@@ -130,6 +130,7 @@ const { MAPKEY_TO_SVG } = require('./src/constants');
 const { clampToWorkArea, dragTarget, defaultPos, clampMiniSize, resizeAroundCenter } = require('./src/mini-geometry');
 const { placePopup } = require('./src/popup-position');
 const { unpackedPath } = require('./src/paths');
+const { createItemModels } = require('./src/item-model');
 const fieldDefaults = require('./renderer/common/field-contract');
 const { normalizeLibraryFilters } = require('./renderer/common/library-filters');
 const { fieldMapIds, runHistory, createFieldNotes } = require('./src/field-notes');
@@ -150,7 +151,7 @@ const { recognizeStoryImage } = require('./src/story-shot');
 const { taskEvidence } = require('./src/quest-shot-evidence');
 const { buildQuestIndex, matchQuestLines, leftHalfBox, questListBox } = require('./src/quest-shot');
 const { traderSubmissions, mergeSubmissions } = require('./src/quest-shot-submissions');
-const { recognizeOperation, operationTabSelected, confirmOperationTab, operationListBox, parseCharacterOperation } = require('./src/operation-shot');
+const { recognizeOperation, operationTabSelected, confirmOperationTab, operationListBox, parseOperationPage } = require('./src/operation-shot');
 const { createTextReader } = require('./src/ocr-crop-cache');
 const { detectRows, traderListBox, traderStatusBox, statusFromBadge, statusOfClass, CLASS } = require('./src/quest-shot-rows');
 const { migrateQuestFilters } = require('./src/quest-filters');
@@ -184,7 +185,7 @@ const { replacementRows } = require('./src/stash-review');
 const { isCurrency, isQuestItem, needsStackQuantity, recognizeStashImage, mergeStashResults } = require('./src/stash-shot');
 const { loadStashItemIcon } = require('./src/stash-shot-icons');
 const { createBackpackPurchaseLookup, cashOffers, purchaseConditions } = require('./src/backpack-purchase');
-const { stashNeedLookup, isStashContainer } = require('./src/stash-shot-needs');
+const { stashNeedLookup, isStashContainer, buildCraftMaterialIndex } = require('./src/stash-shot-needs');
 const { createStashLayouts, snapshotLayout } = require('./src/stash-layout');
 const { QUEST_INVENTORY_FILENAME, IPC_QUEST_INVENTORY_QUEST, IPC_QUEST_INVENTORY_ADJUST,
   IPC_QUEST_INVENTORY_CHANGED, MODES: INVENTORY_MODES } = require('./src/quest-inventory-contract');
@@ -1477,6 +1478,7 @@ function findItemsByText(text) {
 // market-dump 的 hideout.modules：藏身处升级需求（不需要 FIR）
 let reqDump = null;
 let hideoutNeedIndex = null;
+let craftRecipes = [];
 let hideoutModules = null;   // market-dump.hideout.modules 原样留着：设置页要按它列"设施等级"下拉框
 let needsLoaded = false;
 // 交换配方（market-dump.barters）按"产出物品"翻过来：拿它查"这把钥匙怎么来的"
@@ -1535,6 +1537,7 @@ function ensureNeedsIndex() {
       const mkt = addHolidayTree(readJsonRetry(mktFile));
       hideoutModules = (mkt && mkt.hideout && mkt.hideout.modules) || [];
       hideoutNeedIndex = buildHideoutIndex(hideoutModules);
+      craftRecipes = Array.isArray(mkt?.crafts) ? mkt.crafts : [];
       barterByReward = new Map();
       hasSeasonBarters = !!mkt?.barters?.some(b => b?.mode === 'pvps');
       conversionIndex = buildConversionIndex(mkt);
@@ -1553,6 +1556,7 @@ function ensureNeedsIndex() {
     }
   } catch (e) {
     hideoutNeedIndex = null;
+    craftRecipes = [];
     hideoutModules = null;
     barterByReward = null;
     hasSeasonBarters = false;
@@ -1643,6 +1647,7 @@ function clearEconIndexes() {
   needsLoaded = false;
   reqDump = null;
   hideoutNeedIndex = null;
+  craftRecipes = [];
   hideoutModules = null;
   barterByReward = null;
   hasSeasonBarters = false;
@@ -1684,6 +1689,7 @@ function needsOfItem(itemId, mode, { backpack = false } = {}) {
   try {
     inventory = questInventoryStore.read();
     if (reqDump) taskSummary = taskNeedSummaryFor({ dump: reqDump, tasks: ensureQuestTasks(mode), mode, prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0, itemId,
+      choices: settings.questChoicesByMode?.[mode],
       doneIds: inventoryDoneIds(mode), completedObjectives: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode), inventory });
   } catch (e) {
     inventoryUnavailable = true;
@@ -1694,7 +1700,7 @@ function needsOfItem(itemId, mode, { backpack = false } = {}) {
   const rawTasks = taskDemands(ensureQuestTasks(mode), itemId, baseRows, { prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0,
     mode, edition: settings.questEdition, faction: settings.questFaction,
     stock: inventoryUnavailable ? null : inventory.byMode[mode] || {},
-    showEasyFir: backpack || settings.f3Display?.easyFir !== false,
+    showEasyFir: backpack || settings.f3Display?.easyFir !== false, choices: settings.questChoicesByMode?.[mode],
     done: demandExcludedIds(mode), completed: inventoryCompletedObjectives(mode), submitted: inventorySubmittedCounts(mode),
   });
   const tasks = !rawTasks.length || backpack ? rawTasks : planTaskNeeds({ rows: rawTasks }, ensureQuestTasks(mode),
@@ -1798,6 +1804,42 @@ async function readCarryRequestNeeds(e) {
     hideoutIndex: hideoutNeedIndex, levels: effectiveHideoutLevels(mode), items: econById, itemNames: questItemNames });
 }
 
+function questInventoryChoices(e, request) {
+  const { mode } = inventoryRequest(e, { ...request, scope: 'choices' }, 'scope');
+  const { taskChoices, updateChoices, choiceItem } = require('./src/quest-choices');
+  const { taskAllowed } = require('./src/item-demand');
+  const choices = settings.questChoicesByMode?.[mode];
+  const tasks = ensureQuestTasks(mode);
+  if (request.questId !== undefined) {
+    const task = tasks.find(t => t.id === request.questId);
+    const next = updateChoices(task, choices, request);
+    settings.questChoicesByMode = { ...settings.questChoicesByMode, [mode]: next };
+    saveSettings();
+    refreshOcrInventory({ mode, reset: true });
+    notifyLibraryCollectionChanged(mode);
+    for (const win of [mainWin, bigmapWin]) {
+      if (win && !win.isDestroyed()) win.webContents.send(IPC_QUEST_INVENTORY_CHANGED, { mode, choiceQuestId: task.id });
+    }
+    return true;
+  }
+  ensureEconIndex();
+  const { checked, ignored } = questSlice(settings, mode);
+  const active = new Set(checked), dismissed = new Set(ignored);
+  const context = { choices, stock: questInventoryStore.read().byMode[mode], done: inventoryDoneIds(mode),
+    completed: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode),
+    itemNameById: id => questItemNames?.[id] || econById?.get(id)?.name };
+  const filters = { mode, prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0,
+    edition: settings.questEdition, faction: settings.questFaction };
+  const groups = [];
+  for (const task of tasks) {
+    if (!taskAllowed(task, filters) || dismissed.has(task.id)) continue;
+    for (const group of taskChoices(task)) groups.push({
+      ...choiceItem(group, context), questId: task.id, questName: task.name, checked: active.has(task.id),
+    });
+  }
+  return groups;
+}
+
 function readQuestInventory(e, request) {
   const { mode, questId } = inventoryRequest(e, request, 'questId');
   ensureNeedsIndex();
@@ -1809,8 +1851,10 @@ function readQuestInventory(e, request) {
   ensureEconIndex();
   noteEconUsed();
   const result = questInventoryFor({ dump: reqDump, tasks, mode, prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0, questId, doneIds: inventoryDoneIds(mode),
+    choices: settings.questChoicesByMode?.[mode],
     completedObjectives: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode), inventory: questInventoryStore.read(), itemNameById: id => questItemNames?.[id] || lookup(id)?.name });
   for (const row of result.items) {
+    if (row.options) continue;
     const names = [lookup(row.itemId)?.icon, row.itemId + '-icon.webp', row.itemId + '.webp'];
     row.icon = names.find(name => /^[a-zA-Z0-9_-]+\.webp$/.test(name || '')
       && fs.existsSync(path.join(DATA_DIR, 'item-icons', name))) || null;
@@ -1825,7 +1869,8 @@ function adjustQuestInventory(e, request) {
   if (!['total', 'fir', 'nonFir'].includes(basis)) throw new Error('Invalid inventory basis');
   ensureNeedsIndex();
   const table = reqDump?.modes?.[recipeMode(mode, !!reqDump?.modes?.pvps)];
-  if (!table || !Object.prototype.hasOwnProperty.call(table, itemId)) throw new Error('Unknown task inventory item');
+  if (!table || !Object.hasOwn(table, itemId) && !ensureQuestTasks(mode).some(task =>
+    task.objectives?.some(o => o.anyItem && o.itemIds?.includes(itemId)))) throw new Error('Unknown task inventory item');
   const changed = questInventoryStore.adjust({ mode, itemId, delta, basis });
   notifyInventoryChanged(changed);
   return changed;
@@ -1835,7 +1880,10 @@ function adjustQuestInventory(e, request) {
 // 仓库单项在后台待核对时，自动分类仍能预览仓库。分开保存库存基线和布局，确认时只消费对应批次。
 const stashPreviews = new Map();
 function stashRecommendations(mode, inventory, taskRows) {
+  const favorites = settings.libraryFilters?.[mode]?.favoriteCrafts;
   return stashNeedLookup({ dump: reqDump, tasks: ensureQuestTasks(mode), mode, inventory, taskRows,
+    choices: settings.questChoicesByMode?.[mode],
+    craftMaterials: favorites?.length ? buildCraftMaterialIndex(craftRecipes, mode, favorites, econById) : null,
     done: demandExcludedIds(mode), completed: inventoryCompletedObjectives(mode), submitted: inventorySubmittedCounts(mode),
     prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0, faction: settings.questFaction, edition: settings.questEdition,
     hideoutIndex: hideoutNeedIndex, levels: effectiveHideoutLevels(mode), enabled: settings.stashSellHints !== false,
@@ -2039,7 +2087,8 @@ function reconcileQuestInventoryProgress(previousQuests, onlyMode) {
   if (!requests.length) return null;
   ensureNeedsIndex();
   const catalog = ensureQuestCatalog();
-  return questInventoryStore.reconcileDoneBatch(requests.map(request => ({ ...request, dump: reqDump, tasks: catalog.forMode(request.mode, settings) })));
+  return questInventoryStore.reconcileDoneBatch(requests.map(request => ({ ...request, dump: reqDump,
+    choices: settings.questChoicesByMode?.[request.mode], tasks: catalog.forMode(request.mode, settings) })));
 }
 
 function notifyInventoryChanged(changed) {
@@ -2244,9 +2293,17 @@ function keyInfo(id, modeArg) {
     prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0 })
     .filter(r => r.category === 'key' || r.opensDoor);
   const done = inventoryDoneIds(mode), ignored = demandExcludedIds(mode);
-  const pending = new Set(taskDemands(catalog, id, [], { mode, done: ignored, completed: inventoryCompletedObjectives(mode),
-    submitted: inventorySubmittedCounts(mode), prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0 })
+  const completed = inventoryCompletedObjectives(mode), submitted = inventorySubmittedCounts(mode);
+  const prestigeLevel = settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0;
+  const pending = new Set(taskDemands(catalog, id, [], { mode, done: ignored, completed, submitted, prestigeLevel })
     .filter(r => r.category === 'key' || r.opensDoor).map(r => r.questId));
+  // 需求快照可能只有同名任务，沿用库存的交付物和任务 ID 匹配规则，避免点进另一个任务。
+  const handIns = reqDump ? taskNeedSummaryFor({ dump: reqDump, tasks: catalog, itemId: id, mode, prestigeLevel,
+    choices: settings.questChoicesByMode?.[mode], doneIds: ignored, completedObjectives: completed, submittedCounts: submitted }).rows : [];
+  function questLink({ questId, name, trader }) {
+    const traderId = catalog.find(t => t.id === questId)?.trader || '';
+    return { questId: questId || '', name, traderId, trader: traderName(traderId, trader) };
+  }
   return {
     mode,
     // 钥匙自己的名字：卡片上「在资料库中打开」要把它填进资料库的搜索框
@@ -2258,6 +2315,7 @@ function keyInfo(id, modeArg) {
     fleaAccess: fleaAccess(item, null, false, mode),
     wikiEn: item?.wiki,
     usage,
+    roomContents: require('./src/key-economy').roomContents(id),
     groups: groupByMap(usage),
     // eftarkov 的开锁地点 / 刷点（地图 / 楼层 / 这张图几处）：上游 locks 没有楼层，
     // 也不含保险箱那类锁，渲染层拿它补"楼层"列和"上游没坐标的那几处"。
@@ -2297,19 +2355,17 @@ function keyInfo(id, modeArg) {
       note: KEY_ACQUIRE_NOTES[id] || null,
       spots: KEY_ACQUIRE_SPOTS[id] || [],
     },
-    // 任务需求：已完成的任务不再提示（和 OCR 浮窗同一套过滤 —— 资料库里也不该再劝你留）
-    // 赛季活动的交付数量可能不同，旧快照由 taskNeedsFor 回退到常驻表。
     doors: doors.map(({ questId, name }) => ({
-      questId, name, trader: traderName(catalog.find(t => t.id === questId)?.trader),
+      ...questLink({ questId, name }),
       status: done.has(questId) ? '已完成' : ignored.has(questId) ? '不想做' : !pending.has(questId)
         ? '目标已完成' : settings.quests?.byMode?.[mode]?.checked?.includes(questId) ? '已接' : '',
     })),
-    tasks: reqDump ? filterTaskNeeds(taskNeedsFor(reqDump, mode, id), doneTaskNames(mode)) : [],
+    tasks: handIns.map(row => ({ ...row, ...questLink(row) })),
     // 藏身处需求：已经建到的等级同样不再提示。过滤必须用 normalizedName（filterHideoutNeeds 的 key），
     // 所以先过滤再翻中文名 —— 反过来查表就永远匹配不上。
     hideout: hideoutNeedIndex
       ? filterHideoutNeeds(hideoutNeedsFor(hideoutNeedIndex, id), effectiveHideoutLevels(mode))
-        .map((h) => ({ ...h, module: hideoutName(h.module) }))
+        .map((h) => ({ ...h, moduleId: h.module, module: hideoutName(h.module) }))
       : [],
   };
 }
@@ -2715,8 +2771,8 @@ async function scanQuestFile(mode, f, taskIndex, readRow, onRow, check, frame) {
     const raw = await paddleRequest(JSON.stringify({ file: f.path, box: operationListBox(width, height) }), 60000);
     check?.();
     const pixels = frame?.pixels ?? (await readScanImage(f.path)).toBitmap();
-    const operation = parseCharacterOperation({ width, height, pixels, takenAt: f.takenAt, lines: JSON.parse(raw)?.lines });
-    return { operation: operation || { incomplete: true } };
+    const operationRows = parseOperationPage({ width, height, pixels, takenAt: f.takenAt, lines: JSON.parse(raw)?.lines });
+    return { operation: operationRows[0], operationRows };
   }
   if (mode === 'trader') {
     let operation;
@@ -2973,19 +3029,6 @@ async function recognizeShotGroup(event, request, capture) {
         hideoutCards.push(...data);
       } else if (data.operation) {
         const source = { number:request.shotNumbers?.[i] || i + 1, image:f.thumb || '', preview:true };
-        if (data.operation.disabled) {
-          operationDisabled++;
-          source.reason = '行动任务识别已关闭，请在设置中开启后重新导入';
-        } else if (data.operation.skip) {
-          operationSkipped++;
-          source.reason = '未确认已接取，请截全「进行中」状态';
-        } else if (data.operation.incomplete || differentMode) {
-          operationIncomplete++;
-          source.reason = differentMode ? '截图所属模式与当前档案不同' : data.operation.reason || '未读到行动任务页签，请展开任务后再截图';
-        } else {
-          source.operationIndex = operations.length;
-          operations.push(data.operation);
-        }
         if (f.thumb && sourceBytes < 24 * 1024 * 1024) {
           try {
             const raw = await fs.promises.readFile(f.path);
@@ -3000,7 +3043,25 @@ async function recognizeShotGroup(event, request, capture) {
             }
           } catch { /* 已有缩略图，不让预览失败抹掉识别结果。 */ }
         }
-        operationSources.push(source);
+        // 一张图的所有行动任务共用一份预览，避免重复读取、跨进程传输同一张原图。
+        const imageIndex = operationSources.length;
+        for (const operation of data.operationRows || [data.operation]) {
+          const entry = operationSources.length === imageIndex ? source : { number:source.number, imageIndex };
+          if (operation.disabled) {
+            operationDisabled++;
+            entry.reason = '行动任务识别已关闭，请在设置中开启后重新导入';
+          } else if (operation.skip) {
+            operationSkipped++;
+            entry.reason = '未确认已接取，请截全「进行中」状态';
+          } else if (operation.incomplete || differentMode) {
+            operationIncomplete++;
+            entry.reason = differentMode ? '截图所属模式与当前档案不同' : operation.reason || '未读到行动任务页签，请展开任务后再截图';
+          } else {
+            entry.operationIndex = operations.length;
+            operations.push(operation);
+          }
+          operationSources.push(entry);
+        }
       } else if (mode === 'trader') {
         if (!data.rows.length) failed++;
         for (const row of data.rows) { lines.push(row); lineSources.push(i); }
@@ -3248,6 +3309,7 @@ function resetPriceCaches() {
   needsLoaded = false;
   reqDump = null;
   hideoutNeedIndex = null;
+  craftRecipes = [];
   warmEconIndex(true);
   appLog('价格已刷新：索引在后台重建（内容没变则沿用）');
 }
@@ -3613,6 +3675,8 @@ function settingsDefaults() {
     // 设置页显示「需要手动设置」。截图目录按用户要求固定给 Documents 下那个。
     logsPath: '',
     screenshotsPath: DEFAULT_SCREENSHOTS_DIR,
+    itemInspectMode: 'image',
+    itemModelDir: '',
     // OCR 查价快捷键（Electron accelerator 写法，设置页可改）
     ocrHotkey: OCR_HOTKEY_DEFAULT,
     // 小地图雷达**总开关**（用户 2026-11-21）：关掉后 miniVisible / 快捷键 / 自动居中 /
@@ -3771,7 +3835,9 @@ function settingsDefaults() {
     // 图例里单独调的倍率（用户 2026-11-15）：marker group key -> 1~4。没调过的类不出现。
     markerGroupScales: {},
     markerPins: {},
+    freeDoorNames: {},
     sniperScavNormal: false,
+    machineGunNormal: true,
     showPveCoopExtracts: false,
     extractPreferences: { greenFlare: false, redRebel: false, noBackpack: false, factoryKey: false },
     mascotCompanions: false,
@@ -3785,6 +3851,7 @@ function settingsDefaults() {
     mascotPaused: false,
     mascotBoss: false,
     mascotTrader: false,
+    mascotTraderStyle: 'chibi',
     showTrader: true,
     markerMinSize: 4,           // 图标最小像素（缩小时图标不低于此，避免看不见）
     markerMaxSize: 13,          // 图标最大像素（放大时图标不超过此，避免挡完地图）
@@ -3858,6 +3925,8 @@ function settingsDefaults() {
       showKill: false,          // 显示击杀/刷怪区（默认关：区域很大很糊）
       showDone: false,          // 只看已完成的任务（默认关 = 这类不进列表；开了列表里就只剩这一类）
       hideAcceptOnLog: true,
+      showManualProgressOnLog: false,
+      showPeerSync: false,
       noticeCompletion: false,
       eitherCheckedOnly: false,
       peerCheckedOnly: false,   // 只看队友勾选的（房间共享的勾选）
@@ -7452,6 +7521,7 @@ async function libraryCollectionState(event, withLayout = false) {
   ensureNeedsIndex();
   if (!reqDump) throw new Error('Collection requirements unavailable');
   const taskNeeds = allTaskNeedRowsFor({ dump: reqDump, tasks: ensureQuestTasks(), mode, prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0,
+    choices: settings.questChoicesByMode?.[mode],
     doneIds: demandExcludedIds(mode), completedObjectives: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode), inventory });
   // 仓库使用全部未完成需求，收集清单的规划筛选不应影响任务金勾。
   if (!withLayout) planTaskNeeds(taskNeeds, ensureQuestTasks(), { done: inventoryDoneIds(mode),
@@ -7473,7 +7543,7 @@ async function libraryCollectionState(event, withLayout = false) {
       usage: usageFor(ensureKeyUsageIndex(), id), locations: ensureKeyLocations().get(id)?.locations,
       mapsData, items: econById, mode, tasks: ensureQuestTasks(mode) }) : null;
     return [{ id, name: item?.name || id, total, fir, ...stashEstimate(offer,total,conditions.get(id)),
-      ...(needs ? { ...stashAdvice(needs(id), offer), keepLabels: settings.stashKeepLabelsByMode?.[mode]?.[id], traderSlug:econTraders?.[offer.traderId]?.slug, container: isStashContainer(item), types: item?.types, keyDetails,
+      ...(needs ? { ...stashAdvice(needs(id), offer), keepLabels: settings.stashKeepLabelsByMode?.[mode]?.[id], traderSlug:econTraders?.[offer.vendorId || offer.traderId]?.slug, container: isStashContainer(item), types: item?.types, keyDetails,
         short: item?.short, nameEn: item?.nameEn, grid: item?.grid, icon: item?.icon } : {}),
       stackCount: needsStackQuantity(item || {}) ? total : null }];
   });
@@ -8055,6 +8125,21 @@ const raidScreenshotJob = createRaidScreenshotJob({
   log: message => appLog(`[backpack] ${message}`),
 });
 
+const watchOperations = require('./src/operation-watch').createOperationWatch({
+  eligible: context => !reallyQuit && !questShot && !inRaidNow() && settings.ocrEnabled !== false &&
+    settings.showOperations === true && context.mode === currentGameMode() && context.session === raidSession &&
+    context.directory === settings.screenshotsPath && context.prestigeEpoch === (state.prestigeEpochs[context.mode] || 0) &&
+    !!mainWin && !mainWin.isDestroyed(),
+  readImage: async info => {
+    const bytes = await readCompleteRaidPng(info.path, info.fileCreatedAt);
+    return bytes && nativeImage.createFromBuffer(bytes);
+  },
+  readText: runOcrFile,
+  readLines: async (file, box) => JSON.parse(await paddleRequest(JSON.stringify({ file, box }), 60000))?.lines,
+  publish: packet => mainWin.webContents.send('quest-shot:operations', packet),
+  log: message => appLog('[operation-shot] ' + message),
+});
+
 const handoverJob = createRaidScreenshotJob({
   eligible: canAnalyzeHandover,
   analyze: async (bytes, context, signal) => {
@@ -8286,6 +8371,7 @@ function showOcrPriceWin(payload) {
 }
 
 function ocrPriceHtml() {
+  const stockProgress = require('./renderer/common/stock-progress');
   // 同一套渲染供背包和 F3 使用。内嵌随包发行的静态文件，也兼容 data: 窗口。
   const hintCss = fs.readFileSync(path.join(__dirname, 'renderer/common/profitable-conversion-view.css'), 'utf8');
   const hintScript = fs.readFileSync(path.join(__dirname, 'renderer/common/profitable-conversion-view.js'), 'utf8');
@@ -8417,6 +8503,7 @@ function ocrPriceHtml() {
       if(!p.priceClock) return '';
       return '<span class="at" title="跳蚤价格数据时间 ' + esc(p.priceAt || '') + '">' + esc(p.priceClock) + '</span>';
     }
+    ${stockProgress.toString()}
     async function updatePriceReason(p, fitWindow){
       // 同一物品也会因切换模式、重新查价或关闭说明而刷新，旧请求必须在所有分支失效。
       var request = ++reasonRequest;
@@ -8603,19 +8690,7 @@ function ocrPriceHtml() {
       if (nr.length || nd.inventory || nd.inventoryUnavailable) {
         var nb = [], demandRows = [];
         if (nd.inventory?.totalRequired) {
-          var iv = nd.inventory;
-          var complete = iv.remaining === 0;
-          var required = iv.totalRequired, gold = iv.firRequired || 0, any = required - gold;
-          // 带勾库存先填限定格，多出的才能补不限格。普通库存再多也不能抵带勾缺口。
-          var goldHeld = Math.min(gold, iv.fir || 0);
-          var anyHeld = Math.min(any, Math.max(0, iv.total - goldHeld));
-          function segment(cls, held, need) {
-            return need ? '<span class="'+cls+'" style="flex:'+need+'"><i style="width:'+(held / need * 100)+'%"></i></span>' : '';
-          }
-          nb.push('<div class="need inventory'+(complete?' complete':'')+'"><div class="stock-split"><span>收集 '+(goldHeld+anyHeld)+' / '+required+'</span><span>'+
-            (complete ? '已集齐' : '还缺 '+iv.remaining)+'</span></div><div class="stock-bar">'+segment('fir',goldHeld,gold)+segment('any',anyHeld,any)+'</div>'+
-            (gold ? '<div class="stock-split"><span class="fir">带√ '+goldHeld+' / '+gold+'</span>'+
-              (any ? '<span class="any">不限 '+anyHeld+' / '+any+'</span>' : '')+'</div>' : '')+'</div>');
+          nb.push(stockProgress(nd.inventory, { ocr:true }));
         } else if (nd.inventoryUnavailable) nb.push('<div class="need inventory">仓库库存读取失败</div>');
         // 只改变展示顺序，点击跳转仍然使用原始行号。
         var order = nr.map(function(_, i){ return i; });
@@ -9412,6 +9487,7 @@ function scheduleUpdateCheck() {
 
 function setupIpc() {
   ipcMain.handle(IPC_QUEST_INVENTORY_QUEST, readQuestInventory);
+  ipcMain.handle('quest-inventory:choices', questInventoryChoices);
   ipcMain.handle('quest-inventory:carry-request-needs', readCarryRequestNeeds);
   ipcMain.handle(IPC_QUEST_INVENTORY_ADJUST, adjustQuestInventory);
   ipcMain.handle('quest-inventory:stash-preview', (event, request) => previewStashShot(event, request));
@@ -9490,6 +9566,36 @@ function setupIpc() {
   });
   ipcMain.handle('library:collection-state', libraryCollectionState);
   ipcMain.handle('stash:open', (_event, target) => { openStash(target); return true; });
+  const itemModels = createItemModels({ packaged: app.isPackaged });
+  app.on('will-quit', itemModels.clear);
+  ipcMain.handle('item-model:setup', async (event, action) => {
+    if (event.sender !== mainWin?.webContents || event.senderFrame !== event.sender.mainFrame ||
+        event.senderFrame?.url !== 'app://renderer/map.html') throw Error('请从主窗口管理物品模型');
+    let root = settings.itemModelDir;
+    if (action === 'pick') {
+      const picked = await dialog.showOpenDialog(mainWin, { title: '选择本机 SPT 根目录', properties: ['openDirectory'] });
+      if (picked.canceled || !picked.filePaths.length) return null;
+      root = picked.filePaths[0];
+    } else if (action === 'clear') root = '';
+    else if (action !== 'check') return null;
+    itemModels.clear();
+    const result = root ? await itemModels.read(event.sender, root, 'check') : { status: 'empty' };
+    if (!result || result.status === 'folder') return { status: 'folder', root: settings.itemModelDir };
+    if (action !== 'check') {
+      settings.itemModelDir = root;
+      settings.itemInspectMode = root && result.status === 'ready' ? 'model' : 'image';
+      saveSettings();
+      broadcast({ config: settings });
+    }
+    return { status: result.status, root, mode: settings.itemInspectMode };
+  });
+  ipcMain.handle('item-model:read', (event, id) => {
+    if (event.sender === stashWin?.webContents) verifyStashSender(event);
+    else verifyLibrarySender(event);
+    if (settings.itemInspectMode !== 'model' || !settings.itemModelDir || id === 'check') return null;
+    return itemModels.read(event.sender, settings.itemModelDir, id);
+  });
+  ipcMain.on('item-model:cancel', event => itemModels.cancel(event.sender));
   ipcMain.handle('item:inspect', async (event, id) => {
     if (event.sender === stashWin?.webContents) verifyStashSender(event);
     else verifyLibrarySender(event);
@@ -9782,6 +9888,13 @@ function setupIpc() {
     },
   });
   ipcMain.handle('config:set', (_e, patch) => {
+    if (Object.hasOwn(patch || {}, 'itemModelDir') && patch.itemModelDir && patch.itemModelDir !== settings.itemModelDir) {
+      throw Error('请通过选择文件夹设置物品模型来源');
+    }
+    if (Object.hasOwn(patch || {}, 'itemInspectMode') && !['image', 'model'].includes(patch.itemInspectMode)) {
+      throw Error('无效的物品检视模式');
+    }
+    if (patch?.itemInspectMode === 'image' || patch?.itemModelDir === '') itemModels.clear();
     for (const key of Object.keys(fieldDefaults)) {
       if (Object.hasOwn(patch || {}, key) && typeof patch[key] !== 'boolean') throw Error('战局设置无效');
     }
@@ -10001,6 +10114,10 @@ function setupIpc() {
     if (['squadPreview','carryReminder','logsPath'].some(key => Object.hasOwn(patch || {}, key))) {
       squadPreview.reset();
       void squadPreview.tick();
+    }
+    // 收藏只改本地仓库分类，无需触发房间设施共享或重载整张资料库。
+    if (Array.isArray(patch?.libraryFilters?.[currentGameMode()]?.favoriteCrafts) && stashWin && !stashWin.isDestroyed()) {
+      stashWin.webContents.send('library:collection-changed');
     }
     if (['gameMode', 'stashSellHints', 'stashSellFirst', 'backpackKeepFood', 'backpackFoodExceptions',
       'questFaction', 'questEdition', 'playerStatusByMode', 'operationNeedsByMode', 'showOperations']
@@ -10801,6 +10918,7 @@ function handleWatchedScreenshot(info, position) {
   if (!automatic && !capture) ++backpackShotRevision;
   const context = { ...backpackContext(info.dir), isAutoScreenshot: automatic, hasPosition: !!position,
     popup: !!capture, fileCreatedAt: info.fileCreatedAt };
+  const operationEpoch = settings.showOperations === true ? state.prestigeEpochs[context.mode] || 0 : null;
   const refreshOpenBag = automatic && backpackHud.canRefreshInventory(context);
   lastShotReceipt = { at: info.at || Date.now(), automatic: !!automatic,
     status: capture ? 'collecting' : !position ? 'no-coordinates' : !context.isInRaid ? 'no-raid' : 'position' };
@@ -10821,6 +10939,7 @@ function handleWatchedScreenshot(info, position) {
   }
   void probe.then(snapshot => dispatchShot({ ...context, ...snapshot }, {
     popup: () => copy,
+    operations: operationEpoch == null ? null : shot => watchOperations(info, { ...shot, prestigeEpoch:operationEpoch }),
     handover: () => canAnalyzeHandover(context) && handoverJob.consume(info.dir, info.file, { ...context, handover: true },
       file => readCompleteRaidPng(file, info.fileCreatedAt)),
     notice: notice?.consume,

@@ -36,7 +36,7 @@ test('核对网格超限默认跳过，零级可选且不即时写入', async ()
 });
 
 test('设置、核对、资料库使用相同网格', () => {
-  for (const [file, count] of [['map', 2], ['library', 1]]) {
+  for (const [file, count] of [['map', 2], ['library', 2]]) {
     assert.equal(fs.readFileSync('renderer/' + file + '.js', 'utf8').match(/mountHideoutGrid\(/g).length, count);
   }
 });

@@ -2,13 +2,26 @@
 #qcarry-body .carry-art { display:block; position:relative; height:54px; min-width:0; pointer-events:none; }
 #map-root > #quest-carry .qcarry-chip .carry-art { grid-row:1 / -1; height:64px; }
 #qcarry-body .carry-art img { display:block; }
+.item-picture,[data-icon-label] { position:relative; }
+.item-picture { display:inline-grid; flex:none; vertical-align:middle; min-width:0; }
+.item-picture:has(> img[hidden]) { display:none; }
+.item-picture[data-item-bg] > img.thumb { background:transparent; }
+.recipe-output .item-picture { grid-row:span 2; }
+.ritual-copy .item-picture { width:100%; }
+[data-icon-label][data-game-label]::after,
 #qcarry-body .carry-art[data-game-label]:not(.has-print)::after, .stash-grid .stash-slot small[data-item-label] {
   color:#c5cfd4; background:transparent; -webkit-text-stroke:2px #080909; paint-order:stroke fill;
   font:11px/14px Bender, Bahnschrift, SimSun, 'Noto Sans SC', sans-serif;
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right; box-sizing:border-box;
   position:absolute; right:0; top:0; padding:0 2px; pointer-events:none; width:100%;
 }
+[data-icon-label][data-game-label]::after,
 #qcarry-body .carry-art[data-game-label]:not(.has-print)::after { content:attr(data-game-label); }
+[data-icon-label][data-game-label]::after { font-size:10px; line-height:1.14; }
+.detail-title [data-icon-label][data-game-label]::after,.ritual-copy [data-icon-label][data-game-label]::after {
+  font-size:13px; padding:3px 4px;
+}
+:is(.price-item,.qg-rich,.qi-item,.supply-material,.item) [data-icon-label][data-game-label]::after { font-size:8px; }
 .stash-grid .stash-slot small[data-item-label] { font-size:clamp(10px,calc(var(--cell) * .18),14px); }
 .stash-grid .stash-slot small[data-item-label].long-caption { font-size:clamp(9px,calc(var(--cell) * .15),11px); }
 .stash-grid .stash-slot:has(em) small[data-item-label], .stash-grid .stash-slot:has(small[data-item-label]:not(:empty)) em {
@@ -19,7 +32,7 @@
 }
 .stash-grid .stash-slot .stash-art .thumb.stash-roll { object-fit:cover; }
 /* 只给透明原图补游戏的格子底色。原版带色图保留原有背景。 */
-:is(.carry-art,.stash-art)[data-item-bg] {
+:is(.carry-art,.stash-art,.item-picture)[data-item-bg] {
   background:repeating-linear-gradient(135deg,#0001,#0001 1px,transparent 1px,transparent 3px),var(--item-tone,#272725);
   box-shadow:inset 0 0 0 1px #ffffff29;
 }
@@ -80,7 +93,7 @@ dialog.game-inspect {
 }
 .game-inspect .inspect-stage img {
   width:100%; height:100%; min-width:0; min-height:0; object-fit:contain;
-  pointer-events:none; user-select:none; -webkit-user-drag:none; filter:drop-shadow(2px 4px 4px #000a);
+  user-select:none; -webkit-user-drag:none; filter:drop-shadow(2px 4px 4px #000a);
 }
 .game-inspect dl {
   margin:0; display:grid; grid-template-columns:minmax(6em,34%) 1fr; gap:1px;

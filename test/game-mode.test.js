@@ -95,7 +95,7 @@ test('主进程：配置能锁 pvps，配方和任务优先按当前模式查需
   assert.match(js, /state\.gameModeLogs = detectGameMode\(\);/, 'refreshGameMode 没有每次覆盖判定缓存');
   // 交换配方使用快照内的模式，兼容旧数据。
   assert.match(js, /const rm = recipeMode\(mode, hasSeasonBarters\);[\s\S]{0,200}b\.mode === rm/, 'bartersFor 没走 recipeMode');
-  assert.match(js, /taskNeedsFor\(reqDump, mode, id\)/, '任务需求未传当前模式');
+  assert.match(js, /taskNeedSummaryFor\(\{ dump: reqDump, tasks: catalog, itemId: id, mode, prestigeLevel/, '钥匙任务需求未传当前模式和转生阶段');
 });
 
 test('资料库：顶栏三个模式按钮 + 只有两套的表都走 recipeMode', () => {
@@ -114,7 +114,7 @@ test('资料库：顶栏三个模式按钮 + 只有两套的表都走 recipeMode
   assert.match(js, /saved === 'pve' \|\| saved === 'regular' \|\| saved === 'pvps'/, '初始化不认上次的 pvps');
   // Boss 沿用常驻表。配方、交换和任务需求有赛季数据时优先取本档。
   assert.match(js, /const entries = \(craft \? mk\.crafts : mk\.barters\)/);
-  assert.match(js, /const tableMode = recipeMode\(state\.mode, entries\);[\s\S]{0,120}recipe\.mode !== tableMode/, '制作和交换共用模式选择');
+  assert.match(js, /const tableMode = recipeMode\(state\.mode, entries\);[\s\S]{0,330}recipe\.mode !== tableMode/, '制作和交换共用模式选择');
   assert.match(js, /dump\.modes\[recipeMode\(state\.mode\)\]/, 'BOSS 表没走 recipeMode');
   assert.match(src('src/quest-inventory.js'), /recipeMode\(mode, !!dump\?\.modes\?\.pvps\)/, '主进程任务需求表未区分赛季');
   assert.match(js, /api\.libraryCollectionState\(\)/, '收集页未读取当前模式的主进程任务需求');
@@ -169,7 +169,7 @@ test('设置页最上面有模式选择按钮（用户原话：加一个模式�
   assert.match(js, /e\.target\.closest\('\.mode-btn'\)/, '模式按钮没走事件委托');
   // 5) 「当前生效」那行要能在设置页开着时自己刷新（点完按钮立刻看到结果）
   assert.match(js, /function renderGameModeNow\(\)/, '没有 renderGameModeNow');
-  assert.ok(/if \(dlg && dlg\.open\) renderGameModeNow\(\);/.test(js), '设置页开着时「当前生效」不刷新');
+  assert.ok(/if \(dlg && dlg\.open\)\s*\{?\s*renderGameModeNow\(\);/.test(js), '设置页开着时「当前生效」不刷新');
 });
 
 test('渲染层：applyMainState 必须把 gameMode 落进 state', () => {

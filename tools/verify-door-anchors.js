@@ -147,6 +147,89 @@ async function run() {
     await ready("range.value==='100' && getComputedStyle(el('.sp-nearby-stage .nearby-spawn-image')).opacity==='1'");
     assert.ok(await saved(100));
     console.log('PASS 透明度预览、持久化与双击恢复');
+    const customs = require('../data/maps-dump.json').maps.find(m=>m.detail.key==='customs');
+    await ev(`el('#settings-dialog').close();api.gotoMap({id:${JSON.stringify(customs.id)}})`);
+    await ready("v.detail?.key==='customs' && !!el('.free-door-menu') && !!v.baseSvg?.querySelector('[data-lock-plan]')");
+    const distances = await ev(`(async () => {
+      const doors=v.markersOfGroup('lock',true).filter(m=>m.keyId==='5da743f586f7744014504f72');
+      v.setFloor('Ground_Level');
+      const plan = v.baseSvg.querySelector('g[data-lock-plan][data-layer="Ground_Level"]');
+      const p=v.proj.project(565,-55);
+      v.setViewport({cx:p.x,cy:p.y,scale:v.refScale*25});
+      for(let i=0;v._overlayTimer && i<50;i++) await new Promise(resolve=>setTimeout(resolve,20));
+      return doors.map(m=>{
+        const [[x,z],[x1,z1]]=m.abstractDoor.edge;
+        const icon=v.markerEls.find(el=>el.aquaMarker?.x===m.x && el.aquaMarker?.z===m.z);
+        if (!icon || !plan) return -1;
+        const a=new DOMPoint((x+x1)/2,(z+z1)/2).matrixTransform(plan.getScreenCTM());
+        const b=new DOMPoint().matrixTransform(icon.getScreenCTM());
+        return Math.hypot(a.x-b.x,a.y-b.y);
+      });
+    })()`);
+    assert.equal(distances.length,2);
+    assert.ok(distances.every(n=>Number.isFinite(n)&&n>=0&&n<.5),JSON.stringify(distances));
+    console.log('PASS 海关 USEC 仓库两扇门图标均对齐实际门洞');
+    const worker = await ev(`(async () => {
+      const {atlasClient}=await import('./common/atlas-client.js');
+      const {accessEdges}=await import('./common/indoor-route.js');
+      const w=atlasClient('customs');
+      try {
+        const {data}=await w.read('route',{navigation:'customs',doors:accessEdges(v.detail),
+          points:[{x:181.791,y:6.85,z:170.147},{x:170.79,y:6.88,z:172}]});
+        return [data.sampled, data.legs[0]?.length>2, data.crossings[0].map(d=>d.name)];
+      } finally {w.close();}
+    })()`);
+    assert.deepEqual(worker,[true,true,['311 房']]);
+    console.log('PASS 海关三楼 311 房到厨房自动绕墙、经过门口');
+    assert.ok(await ev(`(() => {
+      const menu=el('.free-door-menu');
+      menu.open=true;
+      const search=menu.querySelector('input[type=search]');
+      search.value='311 房';search.dispatchEvent(new Event('input'));
+      const rows=menu.querySelectorAll('.lock-option:not([hidden])');
+      if (rows.length!==1) return false;
+      const box=rows[0].querySelector('input');
+      if (box.checked) return false;
+      box.click();rows[0].querySelector('.legend-goto').click();
+      return v.markersOfGroup('freeDoor').some(m=>m.shortLabel==='311 房');
+    })()`));
+    await ready("el('.free-door-name input')?.placeholder==='311 房'");
+    await ev(`el('.free-door-name input').value='我的 311 门';el('.free-door-name').requestSubmit()`);
+    await ready("v.markersOfGroup('freeDoor').some(m=>m.shortLabel==='我的 311 门') && el('.free-door-menu').textContent.includes('我的 311 门')");
+    assert.ok(await ev("api.getConfig().then(c=>Object.values(c.freeDoorNames[v.detail.id]).includes('我的 311 门'))"));
+    await ev("el('.free-door-name button[type=button]').click()");
+    await ready("v.markersOfGroup('freeDoor').some(m=>m.shortLabel==='311 房') && !el('.free-door-name input').value");
+    assert.ok(await ev("api.getConfig().then(c=>!Object.values(c.freeDoorNames[v.detail.id]).length)"));
+    console.log('PASS 无钥匙门默认关闭、搜索、单选、定位、改名与恢复');
+    const uses = await ev(`(async () => {
+      const {tasks,doors} = await api.keyInfo('5780cfa52459777dfb276eb1','pve');
+      const ok = (row,name) => row.name===name && row.traderId && row.trader &&
+        row.traderId===__quest.tasksById.get(row.questId)?.trader;
+      return [tasks.some(r=>ok(r,'化学品 - 1') && r.count===1 && !r.fir),
+        doors.some(r=>ok(r,'化学品 - 2')),doors.some(r=>r.name==='化学品 - 1')];
+    })()`);
+    assert.deepEqual(uses,[true,true,false]);
+    console.log('PASS 220 钥匙在化学品第一阶段交付、第二阶段开门，显示对应任务和商人');
+    await ev(`for (const id of ['#qc-checked','#qc-loc']) if (el(id).classList.contains('active')) el(id).click();
+      if (el('#quest-search-all').checked) el('#quest-search-all').click();
+      window.findChemical = () => el('#quest-list .quest-row[data-task-id="5979f9ba86f7740f6c3fe9f2"]');
+      window.searchTasks = q => {el('#quest-q').value=q;el('#quest-q').dispatchEvent(new Event('input'));};
+      searchTasks('化学品 - 1')`);
+    await ready("!!findChemical() && document.querySelectorAll('#quest-list .quest-row').length===1");
+    await ev(`window.firstRow=findChemical();
+      if (!firstRow.querySelector('.quest-detail')) firstRow.querySelector('.quest-row-main').click();
+      window.firstDetail=firstRow.querySelector('.quest-detail');
+      window.firstGroup=firstRow.parentElement;
+      searchTasks('化学品 - 1 ')`);
+    await sleep(300);
+    assert.ok(await ev("!!firstDetail && firstRow.parentElement===firstGroup && firstDetail.isConnected"));
+    await ev("searchTasks('化学品')");
+    await ready("document.querySelectorAll('#quest-list .quest-row').length>1");
+    assert.ok(await ev("findChemical()===firstRow && firstDetail.isConnected"));
+    await ev("searchTasks('')");
+    await ready("document.querySelectorAll('#quest-list .quest-row').length>10");
+    assert.ok(await ev("findChemical()===firstRow && firstDetail.isConnected"));
+    console.log('PASS 搜索同结果保留分组，扩大与清空搜索后仍复用已展开行和详情');
   } catch (error) {
     if (ev) console.error(await ev(`JSON.stringify({mode:__quest.progressMode,active:__quest.checked.size,
       plans:window.historyPlans?.length, status:el('#route-status').textContent,

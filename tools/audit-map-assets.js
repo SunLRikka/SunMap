@@ -37,7 +37,7 @@ function taskImages(guides, spawn, briefs) {
 function dependencies() {
   const db = load(path.join(data,'maps-dump.json'));
   const current = snapshot('season-2'), archive = snapshot('season-documents');
-  const maps = new Set(), tiles = new Set(), legacy = new Set(), nearby = new Set();
+  const maps = new Set(), tiles = new Set(), legacy = new Set(), covered = new Set(), nearby = new Set();
   for (const detail of db.byId.values()) {
     if (detail.svgPath) maps.add(path.basename(detail.svgPath));
     for (const layer of detail.layers || []) if (layer.image) maps.add(layer.image);
@@ -49,9 +49,11 @@ function dependencies() {
         tiles.add(`${dir}/${layout.zoom}/${x}/${y}.png`);
       }
     }
-    const images = new Map();
-    const refs = legacyPassPoints(archive, detail, passPoints(current,detail), images);
+    const images = new Map(), overlaps = [];
+    const refs = legacyPassPoints(archive, detail, passPoints(current,detail), images, overlaps);
     for (const p of refs) if (p.image) legacy.add(path.basename(p.image));
+    // 关闭本季同位置的标记后会显示旧点，即使它没有通过一米内互为最近邻的借图条件。
+    for (const p of overlaps) if (p.image) covered.add(path.basename(p.image));
     for (const image of images.values()) nearby.add(path.basename(image));
   }
   // 实验室的抽象图还会通过嵌套 image 加载三份楼层底图。
@@ -79,15 +81,16 @@ function dependencies() {
   for (const f of manifest) if (source.includes(f)) usedIcons.add(f);
   for (const type of Object.values(current.types)) usedIcons.add('season_' + type.type + '.webp');
   return {
-    maps, tiles, icons: usedIcons, 'task-shots':tasks.shots, 'season-images':new Set([...legacy,...nearby]),
+    maps, tiles, icons: usedIcons, 'task-shots':tasks.shots, 'season-images':new Set([...legacy,...covered,...nearby]),
     'storyline-images':stories, 'storyline-icons':icons,
     historical:{icons:manifest,'task-shots':new Set([...tasks.covers,...tasks.archived]),'season-images':season},
-    legacy:legacy.size, nearby:nearby.size,
+    legacy:legacy.size, covered:covered.size, nearby:nearby.size,
+    nearbyCovered:[...nearby].filter(image=>covered.has(image)).length,
   };
 }
 
 function audit() {
-  const { historical, legacy, nearby, ...references } = dependencies();
+  const { historical, legacy, covered, nearby, nearbyCovered, ...references } = dependencies();
   const result = {};
   for (const [dir,used] of Object.entries(references)) {
     const here = path.join(data,dir);
@@ -111,7 +114,7 @@ function audit() {
       duplicateBytes:bytes(duplicates.flatMap(g=>g.slice(1))),
     };
   }
-  return { result, legacy, nearby };
+  return { result, legacy, covered, nearby, nearbyCovered };
 }
 
 function table(report) {

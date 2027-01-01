@@ -63,6 +63,8 @@ th:nth-child(n + 2):nth-last-child(n + 2), .numeric { text-align: right; white-s
 #filters { display: flex; flex-wrap: wrap; gap: 4px 8px; padding: 4px; -webkit-app-region: no-drag; }
 #filters label { white-space: nowrap; }
 .item img { width: 30px; height: 30px; object-fit: contain; float: left; margin-right: 5px; }
+.item .item-picture { float:left; margin-right:5px; }
+.item .item-picture img { margin:0; }
 .item div { overflow: hidden; }
 small { display: block; }
 .purchase-quote { font-size: 10px; }

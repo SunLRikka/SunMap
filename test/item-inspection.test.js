@@ -3,6 +3,19 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const presentation = import('../renderer/common/item-presentation.js');
 
+test('物品角标只匹配本地稳定 ID，旧版带字格图不叠加简称', async () => {
+  const { localItemImage } = await import('../renderer/common/item-art.js');
+  const item=require('../data/economy-dump.json').items.find(i=>i.name.includes('咸狗'));
+  const icon='app://data/item-icons/'+item.icon;
+  const photo=localItemImage(icon);
+  assert.equal(photo.id,item.id);
+  assert.equal(photo.original,'app://data/item-art/'+item.id+'.webp');
+  assert.equal(localItemImage(photo.original).printed,false);
+  assert.equal(localItemImage('app://data/item-icons/'+item.grid).printed,true);
+  for(const src of ['https://data/item-icons/'+item.icon,icon+'?fake',icon+'/../other.webp',
+    'app://data/trader-portraits/'+item.icon,'app://data/item-icons/../'+item.icon]) assert.equal(localItemImage(src),null);
+});
+
 test('物品检视优先本地中文说明与无字原图，不重复展示英文名', async () => {
   const { inspectionData } = await presentation;
   const item = { id:'ordinary', name:'钥匙', nameEn:'Key', short:'Key', w:1, h:1, weight:0.015, minFlea:20,

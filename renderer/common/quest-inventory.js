@@ -1,4 +1,5 @@
 import { QUEST_MODES } from './quest-progress.js';
+import { choiceGrid } from './quest-choices-ui.js';
 
 const labels = { regular: 'PVP', pve: 'PVE', pvps: 'PVPS' };
 const progressLabels = { all: '全部进度', collecting: '待收集', ready: '可提交', submitted: '已交' };
@@ -11,7 +12,7 @@ const rowKey = item => typeof item.key === 'string' && item.key ? item.key : ite
 const searchText = value => value.normalize('NFKC').toLowerCase();
 
 // 主地图和独立大地图各有一份。库存改动由主进程确认。
-export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {}) {
+export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openItem } = {}) {
   let mode = null;
   let generation = 0;
   let disposed = false;
@@ -53,9 +54,10 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
     return Array.from(doc.querySelectorAll('.quest-inventory'), host => panels.get(host)).filter(Boolean);
   }
 
-  function create(questId, { onRows, compact = false } = {}) {
-    const host = el('section', 'quest-inventory');
-    const title = el('h5', 'qi-title');
+  function create(questId, { onRows, compact = false, collapsible = false } = {}) {
+    const host = el(collapsible ? 'details' : 'section', 'quest-inventory');
+    if (collapsible) host.dataset.questSection = 'items';
+    const title = el(collapsible ? 'summary' : 'h5', 'qi-title');
     const status = el('div', 'qi-status');
     status.setAttribute('role', 'status');
     const retry = el('button', 'qi-retry', '重新读取');
@@ -123,6 +125,18 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
     if (!disposed) mountedPanels().forEach(readSoon);
   }
 
+  function itemLink(id, name) {
+    const link = el('button', 'qi-name quest-item-link', name);
+    link.type = 'button';
+    link.title = '在资料库查看详情';
+    link.addEventListener('click', e => {
+      e.stopPropagation();
+      if (openItem) openItem(id);
+      else api.openLibrary?.({ tab: 'items', id, mode });
+    });
+    return link;
+  }
+
   function addRow(p, item) {
     const row = el('div', 'qi-item');
     const heading = el('div', 'qi-heading');
@@ -130,10 +144,7 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
     icon.alt = '';
     icon.loading = 'lazy';
     icon.addEventListener('error', () => { icon.hidden = true; });
-    const name = el('button', 'qi-name quest-item-link');
-    name.type = 'button';
-    name.title = '在物品资料库打开';
-    name.addEventListener('click', e => { e.stopPropagation(); api.openLibrary?.({ tab: 'items', id: item.itemId }); });
+    const name = itemLink(item.itemId, item.name);
     const progress = el('span', 'qi-progress');
     heading.append(icon, name);
     const countLine = el('div', 'qi-count-line');
@@ -192,8 +203,13 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
     const submission = el('div', 'qi-submission');
     submission.append(submitLabel, partial);
     editor.append(stock, controls);
-    row.append(heading, countLine, editor, submission);
-    const r = { row, name, icon, counts, firBadge, stock, progress, submitLabel, checkbox, partial, partialValue, partialTotal, decrement, increment, item, iconFile: undefined,
+    const choices = item.options && choiceGrid(api, mode, p.questId, item, (...args) => adjust(p, ...args));
+    if (choices) {
+      row.classList.toggle('qi-choice-group', true);
+      row.dataset.objectiveId = item.objectiveId;
+      row.append(el('strong', 'qi-choice-label', item.name), countLine, submission, choices.host);
+    } else row.append(heading, countLine, editor, submission);
+    const r = { row, name, icon, counts, firBadge, stock, progress, submitLabel, checkbox, partial, partialValue, partialTotal, decrement, increment, item, choices, iconFile: undefined,
       minus: nonFir.minus, plus: nonFir.plus, nonFirValue: nonFir.value,
       firMinus: fir.minus, firPlus: fir.plus, firValue: fir.value };
     checkbox.addEventListener('change', e => { e.stopPropagation(); void submit(p, r, checkbox.checked); });
@@ -226,12 +242,13 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
     let visible = 0;
     for (const r of p.rows.values()) {
       const item = r.item;
-      const searchMatch = !query || searchText(item.name).includes(query) || searchText(item.itemId).includes(query);
+      const match = !query || searchText(item.name).includes(query);
+      const searchMatch = r.choices ? r.choices.filter(match ? '' : query) : match || searchText(item.itemId).includes(query);
       r.row.hidden = !searchMatch || (p.filter.value !== 'all' && r.state !== p.filter.value);
       if (!r.row.hidden) visible++;
     }
     p.filters.hidden = !p.rows.size;
-    p.search.hidden = p.rows.size <= 3;
+    p.search.hidden = p.rows.size <= 3 && ![...p.rows.values()].some(row => row.choices);
     p.noMatches.textContent = !query && p.filter.value === 'collecting'
       ? '没有待收集的物品，切换进度可查看其他物品。' : '没有符合筛选条件的物品';
     p.noMatches.hidden = p.rows.size === 0 || visible > 0;
@@ -252,16 +269,18 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
     for (const { count, options } of groups) {
       const row = el('li', 'qi-purchase-group');
       let best = Infinity;
-      const alternatives = options.map(option => {
+      const alternatives = el('span', 'qi-purchase-options');
+      options.forEach((option, index) => {
+        if (index) alternatives.append(el('span', '', ' / '));
         const label = option?.name || option?.itemId || '物品';
-        if (!isPrice(option?.unitPrice)) return `${label}（单价未知）`;
-        best = Math.min(best, option.unitPrice);
-        return `${label}（₽${rubles.format(option.unitPrice)}/件）`;
+        const priced = isPrice(option?.unitPrice);
+        if (priced) best = Math.min(best, option.unitPrice);
+        alternatives.append(option?.itemId ? itemLink(option.itemId, label) : el('span', '', label),
+          el('span', '', priced ? `（₽${rubles.format(option.unitPrice)}/件）` : '（单价未知）'));
       });
       const subtotal = best * count;
       const priceText = isPrice(subtotal) ? `₽${rubles.format(subtotal)}` : '暂无报价';
-      row.append(el('span', 'qi-purchase-total', `×${count} · ${priceText}`),
-        el('span', 'qi-purchase-options', alternatives.join(' / ')));
+      row.append(el('span', 'qi-purchase-total', `×${count} · ${priceText}`), alternatives);
       nodes.push(row);
       if (isPrice(subtotal)) {
         total += subtotal;
@@ -281,6 +300,7 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
       const previous = p.rows.get(key);
       const r = previous?.item.itemId === item.itemId ? previous : addRow(p, item);
       r.item = item;
+      r.choices?.update(item);
       r.name.textContent = item.name;
       const iconFile = isIcon(item.icon) ? item.icon : null;
       if (r.iconFile !== iconFile) {
@@ -310,7 +330,7 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
     if (p.list.children.length !== nodes.length || nodes.some((node, i) => node !== p.list.children[i])) {
       p.list.replaceChildren(...nodes);
     }
-    if (rows.size <= 3) p.search.value = '';
+    if (rows.size <= 3 && !items.some(item => item.options)) p.search.value = '';
     p.rows = rows;
     p.loaded = true;
     p.readFailed = false;
@@ -362,7 +382,8 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
   }
 
   function panelsForItem(itemId) {
-    return mountedPanels().filter(p => !p.loaded || [...p.rows.values()].some(row => row.item.itemId === itemId));
+    return mountedPanels().filter(p => !p.loaded || [...p.rows.values()].some(({item}) =>
+      item.itemId === itemId || item.options?.some(o => o.itemId === itemId)));
   }
 
   function submissionKey(p, item) {
@@ -408,7 +429,8 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
     mountedPanels().forEach(updateSubmissionControls);
     try {
       // 同一目标可有多行库存，先等这些物品已排队的数量修改落定。
-      const itemIds = new Set([...p.rows.values()].filter(row => row.item.objectiveId === objectiveId).map(row => row.item.itemId));
+      const itemIds = new Set([...p.rows.values()].filter(row => row.item.objectiveId === objectiveId)
+        .flatMap(({ item }) => item.options?.map(o => o.itemId) || [item.itemId]));
       await Promise.all([...itemIds].map(itemId => writes.get(`${mode}:${itemId}`)));
       if (disposed || generation !== at) return;
       if (await setSubmitted(p.questId, objectiveId, value) === false) throw new Error('submission rejected');
@@ -425,6 +447,10 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
 
   // changed 和 adjust 应答都可能到达。以最新查询为准，旧应答不会倒灌持有量。
   function changed(message) {
+    if (message?.mode === mode && message.choiceQuestId) {
+      mountedPanels().filter(p => p.questId === message.choiceQuestId).forEach(readSoon);
+      return;
+    }
     if (message?.mode === mode && message.reset) {
       generation++;
       writes.clear();

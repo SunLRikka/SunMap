@@ -87,6 +87,11 @@ test('钥匙按完整耐久摊销，房内、任务和未知三类不混算，C-
     assert.equal(register.uses,40);
     assert.equal(register.loot.total,40*register.loot.perUse);
     assert.equal(register.netPerUse,register.loot.perUse-register.perUseCost);
+    const room=describePrice(m,'591382d986f774465a6413a7').report.key;
+    assert.equal(room.loot.kind,'room');
+    assert.equal(room.loot.boxes[0].name,'保险箱');
+    assert.equal(room.loot.total,room.uses*room.loot.perUse);
+    assert.equal(describePrice(m,'68c165f1903341d88b092b2a').report.key.loot,null);
     const door=describePrice(m,'5448ba0b4bdc2d02308b456c').report.key;
     assert.ok(door.tasks.length);
     assert.equal(door.loot,null);

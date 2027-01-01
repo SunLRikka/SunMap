@@ -40,7 +40,8 @@ test('圣诞树制作表在未核实活动条件时不标已解锁，基础配�
   let table;
   const context = vm.createContext({
     ...await helpers, ...offers, ...await import('../renderer/common/recipe-access.js'), state,
-    wikiButtonsHtml: () => '', queryTokens: () => null, recipeMode: mode => mode,
+    ...await import('../renderer/common/wiki-links.js'), AquaDisplayNames: require('../renderer/common/display-names'),
+    queryTokens: () => null, recipeMode: mode => mode,
     materialFleaReason: () => '', priceById: () => 10, itemById: () => null,
     escapeHtml: String, num: String, stationLabel: String, ZH_COLLATOR: new Intl.Collator(),
     selectHtml: () => '', materialTools: () => '', offerTools: () => '', hideDetail() {},
@@ -52,6 +53,11 @@ test('圣诞树制作表在未核实活动条件时不标已解锁，基础配�
   assert.match(table.summary, /圣诞晚餐.*振奋精神.*奢靡假期.*非法伐木.*SJ6/);
   assert.match(cell(table.rows[0]), /已解锁/);
   assert.match(cell(table.rows[1]), /振奋精神/);
+  const { tasks } = require('../src/quests-data').load(require.resolve('../data/quests-dump.json'));
+  const review = tasks.find(t => t.name === '真实评价');
+  state.data.quests = new Map([[review.id, review]]);
+  const gated = { ...table.rows[1], taskIds: [review.id], missing: [{ type: 'task', id: review.id }] };
+  assert.match(cell(gated), /真实评价.*\/wiki\/Honest_Review".*英文 Wiki/);
   assert.match(cell(table.rows[2]), /待核实/);
   state.onlyUnlocked = true;
   context.renderCraft();

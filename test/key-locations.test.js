@@ -104,7 +104,8 @@ test('上游没有锁点的钥匙：wiki 标记点换算出的坐标能点定位
 
 test('资料库：有 world 坐标的条目要渲染定位按钮', () => {
   const lib = read('renderer/library.js');
-  const ctx = { chanceSpotsText: require('../renderer/common/key-chance').chanceSpotsText };
+  const ctx = { chanceSpotsText: require('../renderer/common/key-chance').chanceSpotsText,
+    ...require('../renderer/common/key-room-loot') };
   require('node:vm').runInNewContext(lib.slice(lib.indexOf('function escapeHtml('), lib.indexOf('function offersCell(')) +
     lib.slice(lib.indexOf('function countText('), lib.indexOf('function pctInt(')) +
     lib.slice(lib.indexOf('function keyJumpButton('), lib.indexOf('function fmtCoord(')), ctx);

@@ -1,6 +1,6 @@
 import { CALLOUT_STORAGE, LOCAL_CALLOUT_MAX, ROOM_CALLOUT_MAX, normalizeLocalCallout, readLocalCallouts, roomCalloutScope, shareSavedHostCallouts, visibleCallouts } from './map-callouts.js';
 
-export function bindMapCallouts({ view, getRoom, showHostCallouts, send }) {
+export function bindMapCallouts({ view, getRoom, showHostCallouts, send, refreshLegend }) {
   const get = id => document.getElementById(id);
   const button = get('btn-map-callout');
   const dialog = get('callout-dialog');
@@ -71,7 +71,7 @@ export function bindMapCallouts({ view, getRoom, showHostCallouts, send }) {
         findLocal: id => local.find(entry => entry.id === id), send });
     }
     button.disabled = !map;
-    view.setCallouts(visibleCallouts(local, room, map, showHostCallouts()));
+    if (view.setCallouts(visibleCallouts(local, room, map, showHostCallouts()))) refreshLegend();
     if (!dialog.open || !editing?.scope || editing.scope === roomCalloutScope(room)) return;
     share.hidden = true;
     unshare.hidden = true;

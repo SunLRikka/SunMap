@@ -38,19 +38,48 @@ export function sharingPeers(room) {
 }
 
 // 只供任务筛选和选图统计使用。携带、顺路和快捷完成仍然从在线房间取成员。
-export function offlineQuestMembers(room, mode) {
+export function offlineQuestMembers(room, mode, showSync = false) {
   const live = new Set([room?.self?.id, ...(room?.peers || []).map(p => p.id)]);
   const saved = (room?.offlineQuests || []).filter(p => p.mode === mode && !live.has(p.id) && p.quests?.length);
+  // 先固定在线编号，再为本机保存的离线记录分配空号。不能因筛选顺序或历史记录改变在线队号。
+  const occupied = new Set(roomMemberBadges(room?.self?.id,room?.peers,room?.self?.memberMark).values());
+  // 在线自动分配的②也占用手填的 2。离线记录不能让队友在口头报号时碰号。
+  for (const badge of occupied) if (/^[①-⑳]$/.test(badge)) occupied.add(String(badge.codePointAt(0)-0x245f));
+  const marks = new Map();
+  const ordered = [...saved].sort((a,b)=>a.id < b.id ? -1 : a.id === b.id ? 0 : 1);
+  for (const p of ordered) if (p.memberMark && !occupied.has(p.memberMark)) {
+    occupied.add(p.memberMark);
+    marks.set(p.id,p.memberMark);
+  }
+  let n=0;
+  for (const p of ordered) if (!marks.has(p.id)) {
+    let badge;
+    do { n++; badge=n<=20 ? String.fromCodePoint(0x245f+n) : '['+n+']'; }
+    while (occupied.has(badge) || occupied.has(String(n)));
+    marks.set(p.id,badge);
+  }
   return saved.map(p => {
     const at = new Date(p.at);
     const pad = n => String(n).padStart(2, '0');
     const sync = at.getFullYear() + '-' + pad(at.getMonth()+1) + '-' + pad(at.getDate()) +
       ' ' + pad(at.getHours()) + ':' + pad(at.getMinutes());
     const nick = peerLabel(p, saved);
-    return { id: 'peer:' + p.id, peerId: p.id, nick, name: nick + '（离线）', sync,
+    return { id: 'peer:' + p.id, peerId: p.id, nick, name: nick + '（离线）', badge:marks.get(p.id),
+      ...(showSync && {sync}),
       saved: { id: p.id, scope: p.scope, at: p.at, mode },
       options: { checked: new Set(p.quests), hiddenObjectives: new Set(p.hidden) } };
   });
+}
+
+// 详情逐人独立成行。地图和图例的短标签仍用同一组编号，不能把同步时间挤进标签。
+export function questOwnerLines(owners, peers, selfBadge, nameOf, badgeOf) {
+  const people=[];
+  for (const pid of owners) {
+    if (!pid) { people.push({badge:selfBadge || '',name:'你'}); continue; }
+    const peer=peers?.get(pid);
+    people.push({badge:peer?.badge || badgeOf?.get(pid) || '',name:peer?.name || nameOf(pid),sync:peer?.sync});
+  }
+  return people.sort((a,b)=>a.badge.localeCompare(b.badge,'zh',{numeric:true}));
 }
 
 export function selectedMembers(members, ids) {
@@ -138,7 +167,7 @@ export function memberPicker(button, label, all, onChange, mine = false, trackin
   });
   function update(members) {
     const ids = tracking.ids;
-    const next = JSON.stringify([ids && [...ids], members.map(m => [m.id, m.name, m.badge, m.saved])]);
+    const next = JSON.stringify([ids && [...ids], members.map(m => [m.id, m.name, m.badge, m.saved, m.sync])]);
     const chosen = selectedMembers(members, ids);
     button.hidden = !members.some(m => m.id !== 'self');
     if (signature !== next) {
@@ -174,7 +203,8 @@ export function memberPicker(button, label, all, onChange, mine = false, trackin
         clear.textContent = '清除';
         clear.title = '清除' + m.name + '在当前房间和模式下的任务记录';
         clear.addEventListener('click', () => forget(m.saved));
-        info.append('同步于 ' + m.sync, clear);
+        if (m.sync) info.append('同步于 ' + m.sync);
+        info.append(clear);
         menu.append(info);
       }
       if (showCount) {

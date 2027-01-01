@@ -60,25 +60,30 @@ function stashOffer(item, mode, { status, pmcLevel = status?.pmcLevel, intellige
   const level = access.list;
   const { referenceSell } = fleaQuote(prices);
   const ask = Number.isSafeInteger(prices?.last) ? Math.min(prices.last, referenceSell || 0) : 0;
-  const blocked = access.blocked ? '跳蚤禁售' : access.season ? '赛季交易待核对'
-    : !level || !pmcLevel ? '上架等级待核对' : pmcLevel < level ? '跳蚤上架需 ' + level + ' 级'
-    : !hasFleaQuote(prices, true) || ask <= 0 ? '跳蚤暂无挂单' : '';
+  const known = Number.isSafeInteger(level) && level > 0 && Number.isSafeInteger(pmcLevel) && pmcLevel > 0;
+  const locked = known && pmcLevel < level;
+  const unavailable = access.blocked ? '不可交易' : access.season ? '赛季交易待核对'
+    : !hasFleaQuote(prices, true) || ask <= 0 ? '暂无挂单' : '';
+  const blocked = unavailable || (!known ? '上架等级待核对' : locked ? '跳蚤上架需 ' + level + ' 级' : '');
   const discount = fleaDiscount(intelligence, management);
-  const listing = blocked ? null : listingOutcome(prices.feeBase ?? prices.base, ask, discount.level, discount.extra);
+  // 未达到上架等级也可比较行情，但只有当前能上架的报价才能影响卖出建议和资产估值。
+  const listing = unavailable ? null : listingOutcome(prices.feeBase ?? prices.base, ask, discount.level, discount.extra);
   const fee = listing?.fee;
-  const reference = listing && stable?.[item.id];
+  const reference = !blocked && listing && stable?.[item.id];
   const estimated = reference && listingOutcome(prices.feeBase ?? prices.base, reference, discount.level, discount.extra);
-  const net = estimated || listing;
-  const market = net && net.net > (best?.p || 0);
-  const unitPrice = market ? net.net : best?.p || 0;
+  // 物资总估值仍与收集清单共用稳定参考价，出售渠道只比较实际回收价与当前挂价扣费后的净额。
+  const vendorPrice = best?.p || 0;
+  const unitPrice = Math.max(vendorPrice, blocked ? 0 : (estimated || listing)?.net || 0);
   if (priceOnly) return { unitPrice };
-  const trader = best ? traderName(best.t) : '';
-  // 只在打开单件明细时搜索理论峰值，避免刷新仓库时逐件求解。估值和卖出建议始终用上面的报价。
-  const fleaParams = !access.blocked && !access.season && Number.isSafeInteger(prices?.base) && prices.base > 0 &&
-    (prices.currency == null || prices.currency === 'RUB')
-    ? { base:prices.feeBase ?? prices.base, traderPrice:best?.p, intelligence, management, blocked } : null;
-  return { unitPrice, source: market ? (estimated ? '稳定估值扣费后' : '跳蚤净价') : trader || '无报价', traderId: !market && best ? best.t : null,
-    fleaParams,
+  const label = best ? traderName(best.t) : '';
+  const trader = /[\p{Script=Han}]/u.test(label) ? label : traders?.[best?.t]?.name || label;
+  const market = !blocked && listing?.net > vendorPrice;
+  const currentPrice = market ? listing.net : vendorPrice;
+  const futurePrice = locked && listing?.net > currentPrice ? listing.net : null;
+  return { unitPrice, currentPrice, futurePrice, source: market ? '跳蚤净价' : trader || '无报价',
+    traderId: !market && best ? best.t : null, vendorId: best?.t, vendorName: trader, vendorPrice,
+    flea: { level, locked, unlocked: known && !locked, unavailable,
+      price: unavailable ? null : ask, fee, net: listing?.net },
     saleNote: [estimated ? '参考挂价 '+reference.toLocaleString('zh-CN')+' ₽，扣费后 '+estimated.net.toLocaleString('zh-CN')+' ₽' : '',
       blocked || (fee != null ? '跳蚤挂价 ' + ask.toLocaleString('zh-CN') + ' ₽，每件扣费约 ' +
       fee.toLocaleString('zh-CN') + ' ₽' : '跳蚤手续费待核对'),
@@ -86,7 +91,7 @@ function stashOffer(item, mode, { status, pmcLevel = status?.pmcLevel, intellige
 }
 
 function stashAdvice(need, offer) {
-  if (need.canSell && !offer.unitPrice) return { ...need, canSell: false, keepReason: '暂无可确认的卖价' };
+  if (need.canSell && !(offer.currentPrice ?? offer.unitPrice)) return { ...need, canSell: false, keepReason: '暂无可确认的卖价' };
   return need;
 }
 
@@ -105,7 +110,9 @@ function conditionIndex(views) {
 }
 
 function stashEstimate(offer,total,slots) {
-  const full = { ...offer, subtotal:stashSubtotal(offer.unitPrice,total) };
+  const full = { ...offer, subtotal:stashSubtotal(offer.unitPrice,total),
+    currentTotal:stashSubtotal(offer.currentPrice ?? offer.unitPrice,total),
+    futureTotal:offer.futurePrice ? stashSubtotal(offer.futurePrice,total) : null };
   if (!slots || slots.length !== total || slots.some(s=>s.count !== 1 || s.uncertain ||
     s.recorded != null && s.recorded !== total)) return full;
   const known = slots.filter(s => validCondition(s.condition));
@@ -119,7 +126,11 @@ function stashEstimate(offer,total,slots) {
   }
   if (known.length < total) groups.set('未识别',total-known.length);
   const subtotal = Math.round(equivalent * offer.unitPrice);
+  const currentTotal = Math.round(equivalent * (offer.currentPrice ?? offer.unitPrice));
+  const futureTotal = offer.futurePrice ? Math.round(equivalent * offer.futurePrice) : null;
   return {...offer,subtotal,fullUnitPrice:offer.unitPrice,unitPrice:Math.round(subtotal/total),
+    fullCurrentPrice:offer.currentPrice ?? offer.unitPrice,
+    currentTotal,currentPrice:Math.round(currentTotal/total),futureTotal,futurePrice:futureTotal ? Math.round(futureTotal/total) : null,
     conditionText:[...groups].map(([label,n])=>label+' ×'+n).join('　'),
     saleNote:offer.saleNote+' · 满耐久单价，按余量比例估算，实际售价以游戏为准'+
       (known.length < total ? '。未识别的按整件估算' : '')};

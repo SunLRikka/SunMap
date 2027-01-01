@@ -3,9 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src app:; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src app:; connect-src 'self' app://data; object-src 'none'">
   <title>局内背包估值</title>
   <link rel="stylesheet" href="backpack-value-overlay.css">
+  <link rel="stylesheet" href="common/item-presentation.css">
+  <script type="module" src="backpack-item-images.js"></script>
   <link rel="stylesheet" href="common/handover.css">
   <script src="common/handover.js" defer></script>
   <link rel="stylesheet" href="common/profitable-conversion-view.css">

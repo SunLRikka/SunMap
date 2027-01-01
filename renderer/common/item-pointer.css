@@ -1,0 +1,22 @@
+.item-pointer {
+  --tint: #9adcfa;
+  position: fixed; z-index: 10001; display: flex; align-items: center; gap: 8px;
+  max-width: min(390px, 88vw); padding: 7px 11px;
+  border: 1px solid var(--tint); border-radius: 7px; background: #101d29f7;
+  box-shadow: 0 4px 15px #0009; pointer-events: none;
+  font: 600 13px/1.4 system-ui; color: #eef4fc;
+}
+.item-pointer[data-effect="sell"] { --tint: #72e1b4; }
+.item-pointer[data-effect="need"] { --tint: #ffd367; }
+.item-pointer b { color: var(--tint); white-space: nowrap; }
+.item-pointer span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item-pointer-mascot { width: 62px; height: 62px; flex: none; object-fit: contain; }
+.item-pointer::after {
+  content: ''; position: absolute; top: 100%; left: calc(var(--arrow) - 7px);
+  border-top: 8px solid var(--tint); border-inline: 7px solid transparent;
+}
+.item-pointer.below::after { top: auto; bottom: 100%; transform: rotate(180deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .item-pointer-mascot { animation: point-item .65s ease-in-out 3; }
+  @keyframes point-item { 50% { translate: 0 -5px; } }
+}

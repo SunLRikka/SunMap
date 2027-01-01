@@ -1,15 +1,12 @@
-import * as data from './progress-data.js';
 import { appendWikiButtons } from './wiki-links.js';
 import { itemArt } from './item-art.js';
+import { readItemLabels, setupItemThumbnails } from './item-thumbnails.js';
+import { wireLightboxImage } from './phase6-map-ui.js';
 
-const { languages } = globalThis.SunMapProgress || data.default;
-const languageKey = 'sunmap.item-language';
-const read = async name => {
-  const response = await fetch('app://data/item-labels/' + name + '.json');
-  if (!response.ok) throw Error('未收录');
-  return response.json();
-};
 let descriptions;
+export function itemDescriptions() {
+  return descriptions ||= readItemLabels('description').catch(() => ({}));
+}
 function node(tag, text) {
   const el = document.createElement(tag);
   if (text != null) el.textContent = text;
@@ -30,7 +27,7 @@ export function inspectionData(item, localized) {
   return { category, description, size, weight, flea, sources };
 }
 
-async function inspect(id) {
+async function inspect(id, openImage) {
   if (!/^[a-f0-9]{24}$/i.test(id)) return;
   if (document.querySelector('.game-inspect[open]')) return;
   const dialog = node('dialog');
@@ -50,7 +47,7 @@ async function inspect(id) {
   document.body.append(dialog);
   dialog.showModal();
   const [item,detail] = await Promise.all([window.api.inspectItem(id).catch(() => null),
-    descriptions ||= read('description').catch(() => ({}))]);
+    itemDescriptions()]);
   if (!dialog.open) return;
   if (!item) { title.textContent = '暂无物品资料'; return; }
   const { category, description, size, weight, flea, sources } = inspectionData(item, detail[id]);
@@ -65,6 +62,7 @@ async function inspect(id) {
   };
   image.onerror = next;
   next();
+  if (openImage) wireLightboxImage(image,openImage,item.name);
   const info = node('dl'), footer = node('footer');
   title.textContent = item.name;
   title.title = item.name;
@@ -85,45 +83,23 @@ export function applyItemCaption(el, text) {
   } else {
     text ||= '';
     if (el.textContent !== text) el.textContent = text;
-    el.title = text;
+    if (!el.closest?.('.stash-slot')) el.title = text;
     // 不逐格读取 scrollWidth，避免大仓库重绘时反复触发布局。
     el.classList.toggle('long-caption', text.length >= 9);
   }
 }
 
-export function setupItemPresentation() {
-  const select = document.querySelector('[data-item-language]');
-  if (select) {
-    for (const [id,label] of Object.entries(languages)) select.add(new Option(label,id));
-    select.add(new Option('仅看原图','original'));
-    select.onchange = () => {
-      localStorage.setItem(languageKey,select.value);
-      update();
-    };
-  }
+export function setupItemPresentation(openImage) {
   const selector = '[data-item-label]';
   const root = document.querySelector('#qcarry-body') || document.querySelector('#stash') || document.querySelector('#list-host');
-  let captions = {}, version = 0;
+  let captions = {};
   function apply(el) {
     applyItemCaption(el, captions[el.dataset.itemLabel]);
   }
-  async function update() {
-    const requested = localStorage.getItem(languageKey);
-    const language = requested === 'original' || Object.hasOwn(languages,requested) ? requested : 'ch';
-    if (select) select.value = language;
-    const ticket = ++version;
-    document.documentElement.classList.toggle('item-no-labels', language === 'original');
-    if (language === 'original') {
-      captions = {};
-      document.querySelectorAll(selector).forEach(apply);
-      return;
-    }
-    const labels = await read(language).catch(() => ({}));
-    const fallback = language === 'ch' ? {} : await read('ch').catch(() => ({}));
-    if (ticket !== version) return;
-    captions = { ...fallback, ...labels };
+  setupItemThumbnails(labels => {
+    captions = labels;
     document.querySelectorAll(selector).forEach(apply);
-  }
+  });
   // 仅监听物品区域的新增节点。全图 MutationObserver 会把地图拖动和任务列表重绘也卷进来。
   if (root) {
     new MutationObserver(records => {
@@ -133,11 +109,9 @@ export function setupItemPresentation() {
         child.querySelectorAll(selector).forEach(apply);
       }
     }).observe(root,{ subtree:true,childList:true });
-    window.addEventListener('storage',event => { if (event.key === languageKey) update(); });
-    update();
   }
   document.addEventListener('click', event => {
     const id = event.target.closest('[data-inspect-item]')?.dataset.inspectItem;
-    if (id) inspect(id);
+    if (id) inspect(id,openImage);
   });
 }

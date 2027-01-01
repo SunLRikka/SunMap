@@ -1,3 +1,4 @@
+import { refreshDetailBody } from './library-refresh.js';
 import { priceReasonHtml, marketRecipeCard, recipeCard } from './price-reason.js';
 import { wikiButtonsHtml } from './wiki-links.js';
 import { ledgerStandingHtml } from './flea-standing.js';
@@ -52,14 +53,20 @@ export function createLedger(load, priceInsight = globalThis.api?.priceInsight, 
     const reason = root?.querySelector?.('[data-demand-model]');
     if (!selected || !reason || root.dataset.mode !== mode || priceReasons === false || !priceInsight) return;
     const seq = ++reasonSeq;
-    reason.replaceChildren();
+    const requested = selected;
     try {
       const info = await priceInsight({ mode, itemId: selected });
       if (seq !== reasonSeq || host.firstElementChild !== root || !info) return;
-      reason.innerHTML = priceReasonHtml(info, escapeHtml, false, priceContext);
+      if (selected !== requested) return;
+      const html = priceReasonHtml(info, escapeHtml, false, priceContext);
+      if (html === reason._lastReport) return;
+      if (reason._lastReport && reason.childElementCount) refreshDetailBody(reason,html);
+      else reason.innerHTML = html;
+      reason._lastReport = html;
     } catch {}
   }
-  function draw(host, context) {
+  function draw(host, context, priceUpdate = false) {
+    const prior = selected;
     const {mode, modeLabel, notes, enabled, economy, query, itemById, escapeHtml, fmtTime, refresh} = context;
     const { filters = {}, saveFilters } = context;
     const scopeKey = mode + (context.searchAll ? ':all' : '');
@@ -128,7 +135,9 @@ export function createLedger(load, priceInsight = globalThis.api?.priceInsight, 
       '<select aria-label="当地成交时段" data-ledger="slot">' + Array.from({length: 6}, (_, i) => option(i, currentSlot, slotName(i))).join('') + '</select></div>';
     const body = item ? controls + insightHtml(item, sales, context, now, currentSlot, unit)
       : '<p class="ledger-empty">没有匹配物品，请调整顶部搜索词。</p>';
-    host.innerHTML = '<div class="ledger" data-mode="' + mode + '">' + ledger + '<section class="ledger-insight"><div class="ledger-nav"><button data-ledger="fold">全部折叠</button><button data-ledger="top">回到顶部</button></div>' + body + '</section></div>';
+    const html = '<div class="ledger" data-mode="' + mode + '">' + ledger + '<section class="ledger-insight"><div class="ledger-nav"><button data-ledger="fold">全部折叠</button><button data-ledger="top">回到顶部</button></div>' + body + '</section></div>';
+    if (priceUpdate && prior === selected && host.firstElementChild?.dataset.mode === mode) refreshDetailBody(host,html);
+    else host.innerHTML = html;
     const root = host.firstElementChild;
     void refreshStanding(host, mode, false);
     void refreshReason(host, context);

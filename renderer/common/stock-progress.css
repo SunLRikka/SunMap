@@ -1,0 +1,11 @@
+.stock-progress { min-width:112px; line-height:1.35; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.stock-progress .stock-split { display:flex; justify-content:space-between; gap:6px; flex-wrap:wrap; }
+.stock-progress .stock-split .any { color:#7dd3fc; }
+.stock-progress .stock-split .fir { color:#facc60; }
+.stock-progress .stock-bar { display:flex; height:7px; gap:2px; overflow:hidden; border-radius:3px; margin:4px 0; }
+.stock-progress .stock-bar > span { background:#354152; }
+.stock-progress .stock-bar i { height:100%; background:#55b7e6; display:block; }
+.stock-progress .stock-bar .fir i { background:#f4bb4f; }
+.stock-progress .stock-gap { color:var(--muted,#adb8c8); font-size:.92em; }
+[data-library-theme="wiki"] .stock-split .fir { color:#945a00; }
+[data-library-theme="wiki"] .stock-split .any { color:#01578f; }

@@ -120,7 +120,7 @@ test('PvE 已二转只为三转囤货，F3、估值和批量需求隔离同名�
   assert.deepEqual(ids(taskNeedSummaryFor(regularInput).rows), [regular.find(t => t.prestigeStage === 3).id]);
 });
 
-test('关闭普通任务物资跟踪仍可反查所有任务开门钥匙，包括化学品 1 的双用途钥匙', () => {
+test('关闭普通任务物资跟踪仍可反查所有任务开门钥匙，化学品 1 只上交而化学品 2 才开锁', () => {
   const { planTaskNeeds } = require('../src/quest-planning');
   const catalog = data.createQuestCatalog(q.tasks);
   for (const mode of ['pve','regular','pvps']) {
@@ -130,16 +130,18 @@ test('关闭普通任务物资跟踪仍可反查所有任务开门钥匙，包�
       const rows = taskDemands(all, id, [], {...options,mode,completed});
       return planTaskNeeds({rows}, all, {checked}, {trackNonFir:false}).rows;
     };
+    const key220='5780cfa52459777dfb276eb1';
+    const rows=taskDemands(all,key220,[],{...options,mode});
+    const handIn=rows.find(r=>r.questId==='5979f9ba86f7740f6c3fe9f2');
+    assert.ok(handIn && handIn.category==='plain' && handIn.count===1 && !handIn.opensDoor && !handIn.doorStatus);
+    assert.ok(!find(key220).some(r=>r.questId===handIn.questId));
+    assert.ok(find(key220).some(r=>r.questId==='597a0b2986f77426d66c0633' && r.category==='key'));
     for (const task of all) {
       for (const o of task.objectives || []) {
         for (const key of o.requiredKeys?.flat() || []) {
           const row = find(key).find(r => r.questId === task.id);
           assert.ok(row && (row.category === 'key' || row.fir), [mode,task.name,q.items[key]].join(' '));
           assert.equal(row.minRemainingPrereqs, 0);
-          if (task.name === '化学品 - 1') {
-            assert.equal(row.opensDoor, true);
-            assert.equal(find(key,new Set([o.id])).some(r => r.questId === task.id), false);
-          }
         }
       }
     }

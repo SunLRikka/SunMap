@@ -1,19 +1,22 @@
 import { cameraFrame, clamp } from './atlas-math.js';
 import { flightFrame, flightKeys, depthSpan, overlayTransform } from './atlas-camera.js';
 import { groundHeight } from './atlas-ground.js';
-import { flightLabelsAll, saveFlightLabels } from './atlas-flight-labels.js';
+import { flightLabelsAll, saveFlightLabels, flightRadius, saveFlightRadius } from './atlas-flight-labels.js';
 
 export function mountScene(view, prepared, controls, fail) {
   const {canvas,model,bounds,ground}=prepared;
   const controller=new AbortController(), {signal}=controller;
-  const height=controls.querySelector('input'), flight=controls.querySelector('[data-fly]');
+  const height=controls.querySelector('input[type=range]'), flight=controls.querySelector('[data-fly]');
+  const cut=controls.querySelector('[data-ceiling]'), levels=view.atlasLevels;
+  const byFloor=controls.querySelector('[data-section-reset]'), full=controls.querySelector('[data-section-full]');
   const labels=controls.querySelector('[data-flight-labels]');
-  let allLabels=flightLabelsAll();
+  const distance=controls.querySelector('[data-flight-radius]');
+  let allLabels=flightLabelsAll(), radius=flightRadius();
+  distance.value=radius;
   const status=controls.querySelector('output'), hint=controls.querySelector('[data-hint]');
   const camera={yaw:0,pitch:.55,elevation:0,speed:6};
-  const ys=(view.detail.lootContainers || []).map(c=>c.position?.y).filter(Number.isFinite).sort((a,b)=>a-b);
-  const base=ys[Math.floor(ys.length/2)] || 0;
   const startScale=view.view.scale;
+  let sectionKey;
   let frame, overlayFrame, key, ceiling=9999, timer, moving=false, dead=false, orbit, lastOverlay=0;
   function change() {
     moving=true;
@@ -25,11 +28,13 @@ export function mountScene(view, prepared, controls, fail) {
     view.invalidate();
   }
   const stop=flightKeys(camera,()=>frame,change,signal);
-  const paint=()=>{ if(!dead && frame) model.draw(frame,ceiling); };
+  const paint=()=>{ if(!dead && frame) model.draw(frame,camera.eye ? 9999 : ceiling); };
   function describe() {
     labels.hidden=!camera.eye;
-    labels.textContent=allLabels?'纯净飞行':'显示全部标注';
-    labels.title=allLabels?'切换到纯净飞行':'纯净飞行中，仅显示选中点和 12 米内的同类刷点';
+    cut.parentElement.hidden=byFloor.hidden=full.hidden=!!camera.eye;
+    distance.parentElement.hidden=!camera.eye || allLabels;
+    labels.textContent=allLabels?'仅看附近':'显示全部标注';
+    labels.title=allLabels?'仅显示附近勾选的图例和选中点':'显示勾选的图例，不限距离';
     flight.textContent=camera.eye?'轨道俯视':'自由飞行';
     flight.setAttribute('aria-pressed',String(!!camera.eye));
     hint.textContent=camera.eye?'飞行 · WASD 移动 · Q/E 升降 · 拖动转向 · 滚轮调速':'3D · 右拖旋转';
@@ -43,6 +48,25 @@ export function mountScene(view, prepared, controls, fail) {
     if(!saved) status.textContent+=' · 偏好仅本次生效';
     view.invalidate();
   };
+  distance.onchange=()=>{
+    if(!distance.validity.valid) { distance.value=radius; return; }
+    radius=distance.valueAsNumber;
+    const saved=saveFlightRadius(radius);
+    describe();
+    if(!saved) status.textContent+=' · 偏好仅本次生效';
+    view.invalidate();
+  };
+  distance.addEventListener('keydown',e=>{ if(e.key==='Enter') distance.blur(); },{signal});
+  function restartFlight() {
+    // 飞行帧的 at 始终跟着眼睛走，复位须重新取轨道视野中心。
+    stop();
+    const at=view.proj.unproject(view.view.cx,view.view.cy);
+    camera.eye={...at,y:groundHeight(ground,at.x,at.z,camera.elevation)+1.7};
+    camera.yaw=orbit.yaw;
+    camera.pitch=Math.PI/2;
+    view.follow=false;
+    describe();
+  }
   function exitFlight() {
     stop();
     camera.eye=null;
@@ -54,26 +78,39 @@ export function mountScene(view, prepared, controls, fail) {
     if(camera.eye) exitFlight();
     else if(frame) {
       orbit={yaw:camera.yaw,pitch:camera.pitch};
-      camera.eye={...frame.at,y:groundHeight(ground,frame.at.x,frame.at.z,frame.elevation)+1.7};
-      camera.pitch=Math.PI/2;
-      view.follow=false;
-      describe();
+      restartFlight();
     }
     view.invalidate();
   };
-  height.min=Math.floor(Math.max(-160,bounds.min[1]));
-  height.max=Math.ceil(bounds.max[1])+1;
-  height.oninput=()=>{
+  height.min=cut.min=Math.floor(bounds.min[1]);
+  height.max=cut.max=Math.ceil(bounds.max[1])+1;
+  function setCut(value) {
+    height.value=value;
     ceiling=+height.value>=+height.max ? 9999 : +height.value;
-    controls.querySelector('[data-ceiling]').textContent=ceiling===9999?'完整':ceiling+' m';
+    cut.value=ceiling===9999?'':ceiling.toFixed(2);
+    full.setAttribute('aria-pressed',String(ceiling===9999));
     key=null;
     view.invalidate();
-  };
+  }
+  function applyFloor() {
+    sectionKey=levels.active+'/'+levels.revision;
+    const section=levels.section(ground);
+    // 地面由当前视野中心确定。用远处玩家或全图容器中位高度会让放大的建筑移出屏幕。
+    camera.elevation=section.elevation;
+    setCut(section.ceiling);
+  }
+  height.oninput=()=>setCut(height.value);
+  cut.onchange=()=>setCut(Number.isFinite(cut.valueAsNumber)?cut.valueAsNumber:height.value);
+  cut.addEventListener('keydown',e=>{ if(e.key==='Enter') cut.blur(); },{signal});
+  byFloor.onclick=applyFloor;
+  full.onclick=()=>setCut(height.max);
   function reset() {
-    exitFlight();
-    camera.yaw=0; camera.pitch=.55;
-    height.value=height.max;
-    height.oninput();
+    if(camera.eye) restartFlight();
+    else {
+      camera.yaw=0; camera.pitch=.55;
+      describe();
+    }
+    applyFloor();
   }
   controls.querySelector('[data-reset]').onclick=reset;
   canvas.addEventListener('webglcontextlost',()=>{ if(!dead) fail(Error('GPU 上下文已释放')); },{signal});
@@ -84,8 +121,10 @@ export function mountScene(view, prepared, controls, fail) {
     canvas,camera,ground,reset,change,
     zones(list) { if(model.zones(ground,list)) { key=null; view.invalidate(); } },
     get frame(){ return frame; },
+    get ceiling(){ return camera.eye ? 9999 : ceiling; },
     get flying(){ return !!camera.eye; },
     get cleanFlight(){ return !!camera.eye && !allLabels; },
+    get flightRadius(){ return radius; },
     skipOverlay() {
       const now=performance.now();
       const style=view.overlaySvg.style;
@@ -102,7 +141,7 @@ export function mountScene(view, prepared, controls, fail) {
     update(rect) {
       const {width,height}=rect;
       if (!width || !height || dead) return;
-      camera.elevation=Number.isFinite(view.player?.y)?view.player.y:base;
+      if (sectionKey!==levels.active+'/'+levels.revision) applyFloor();
       frame=camera.eye?flightFrame(view.view,view.proj,width,height,camera)
         : cameraFrame(view.view,view.proj,width,height,camera);
       if (!camera.eye) frame.far=depthSpan(bounds,frame);
@@ -119,7 +158,7 @@ export function mountScene(view, prepared, controls, fail) {
     pixel(x,y,pick) {
       if(!frame) return null;
       if(pick && (frame.focal || frame.sp>0)) {
-        const hit=model.draw(frame,ceiling,{x:Math.floor(x/frame.width*canvas.width),
+        const hit=model.draw(frame,camera.eye ? 9999 : ceiling,{x:Math.floor(x/frame.width*canvas.width),
           y:canvas.height-1-Math.floor(y/frame.height*canvas.height)});
         paint();
         return hit==null ? null : frame.pixel(x,y,hit);
@@ -151,7 +190,8 @@ export function mountScene(view, prepared, controls, fail) {
       controller.abort();
       view.overlaySvg.style.transform=view.overlaySvg.style.transformOrigin='';
       if (view.view.scale>60) view.view.scale=Math.min(60,startScale);
-      controls.querySelector('[data-reset]').onclick=flight.onclick=labels.onclick=height.oninput=null;
+      controls.querySelector('[data-reset]').onclick=flight.onclick=labels.onclick=height.oninput=distance.onchange=null;
+      byFloor.onclick=full.onclick=cut.onchange=null;
       view.overlaySvg.classList.remove('clean-flight');
       view.atlasPreview=null;
       prepared.dispose();

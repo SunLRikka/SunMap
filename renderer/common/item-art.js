@@ -1,10 +1,19 @@
-import { backgrounds, specialSlots } from './item-art-data.js';
+import { backgrounds, specialSlots, artAliases } from './item-art-data.js';
 
 // -grid 自带英文，-icon 和 base-image 都是无字原图。项目 S2 的备用图也没有角标。
 const projectS2 = '6aede7f52510c33996f99bd6';
+export function localItemImage(src) {
+  const match = /^app:\/\/data\/(item-art|item-icons)\/([a-f0-9]{24})(-icon|-grid)?\.webp$/.exec(src);
+  if (!match) return null;
+  const [,directory,id,kind] = match;
+  const bg = backgrounds[id];
+  const original = bg ? 'app://data/item-art/' + (artAliases[id] || id) + '.webp' : '';
+  return { id, bg, original, printed:directory === 'item-icons' && kind === '-grid' && id !== projectS2 };
+}
+
 export function itemArt(id, { w, h } = {}, grid, icon) {
   const bg = Object.hasOwn(backgrounds, id) && backgrounds[id];
-  const base = bg && 'app://data/item-art/' + id + '.webp';
+  const base = bg && 'app://data/item-art/' + (artAliases[id] || id) + '.webp';
   const useIcon = !w || w * h === 1;
   const sources = [...new Set([base, useIcon && icon, grid, icon].filter(Boolean))];
   const labeled = id !== projectS2 && grid !== icon ? grid : '';

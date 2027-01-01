@@ -5,6 +5,42 @@ const fs = require('node:fs');
 const { createStashLayouts, snapshotLayout } = require('../src/stash-layout');
 const { mergeStashResults } = require('../src/stash-shot');
 
+test('行情刷新按物品、格位与折叠组复用节点，移除过期行时不挪动其他行', async () => {
+  const { refreshStashRows } = await import('../renderer/common/library-stash.js');
+  const moves = [];
+  function branch(dataset, children = []) {
+    const host = {
+      dataset, children, isEqualNode: () => true,
+      get firstElementChild() { return children[0] || null; },
+      get nextElementSibling() { return this.parent.children[this.parent.children.indexOf(this) + 1] || null; },
+      remove() { this.parent.children.splice(this.parent.children.indexOf(this), 1); },
+      insertBefore(node, cursor) {
+        moves.push(node.dataset);
+        node.remove();
+        children.splice(cursor ? children.indexOf(cursor) : children.length, 0, node);
+        node.parent = host;
+      },
+    };
+    for (const node of children) node.parent = host;
+    return host;
+  }
+  const card = (itemId, pos) => branch({itemId, pos});
+  const a = card('x', '0:1:1'), b = card('x', '0:1:3'), c = card('y');
+  const group = branch({section:'上交'}, [c,a,b]);
+  const host = branch({}, [group]);
+  const fresh = rows => branch({}, [branch({section:'上交'}, rows)]);
+  refreshStashRows(host, fresh([card('x','0:1:1'),card('x','0:1:3')]));
+  assert.deepEqual(moves, []);
+  assert.equal(host.firstElementChild, group);
+  assert.equal(group.firstElementChild, a);
+  const d = card('z');
+  refreshStashRows(host, fresh([card('x','0:1:3'),card('x','0:1:1'),d]));
+  assert.equal(group.children[0], b);
+  assert.equal(group.children[1], a);
+  assert.equal(group.children[2], d);
+  assert.deepEqual(moves, [b.dataset,d.dataset]);
+});
+
 test('仓库按模式和批次恢复分类、商人，缺失商人及临时跳转不回写偏好', async t => {
   const { createStashView } = await import('../renderer/common/library-stash.js');
   const { createLibraryFilterStore } = require('../renderer/common/library-filters');
@@ -40,6 +76,15 @@ test('仓库按模式和批次恢复分类、商人，缺失商人及临时跳�
   show('regular', 4);
   assert.match(host.innerHTML, /value="doctor" selected/);
   assert.deepEqual(patches, [{regular:{stashFilter:'sell'}},{regular:{stashTrader:'doctor'}}]);
+  const material = {...sale,id:'m',name:'配方耗材',craftMaterial:true};
+  panel.onclick({target:{closest:()=>({dataset:{filter:'craft'}})}});
+  show('regular', 5, [sale,material]);
+  assert.match(host.innerHTML,/data-filter="craft" aria-pressed="true">配方材料 1/);
+  assert.match(host.innerHTML,/data-item-id="m"/);
+  assert.doesNotMatch(host.innerHTML,/data-item-id="a"|class="stash-sale"/);
+  panel.onclick({target:{closest:()=>({dataset:{filter:'keep'}})}});
+  assert.match(host.innerHTML,/data-item-id="m"/);
+  assert.doesNotMatch(host.innerHTML,/data-item-id="a"/);
 });
 
 test('仓库跨筛选搜索只临时放宽分类和出售对象，清空筛选一次重置本模式', async t => {
@@ -128,6 +173,22 @@ test('旧版仅数量可查看，禁用时不误推，可搜索容器并定位�
   assert.equal(live.rows[0].spots.length,2);
   assert.equal(live.rows[0].canSell,true);
   assert.deepEqual(live.rows.map(r=>r.matches),[true,false]);
+});
+
+test('容器截图先导入也能显示外箱图片与标签，隐藏截图号和行列，名称及标签均可搜索',async()=>{
+  const {stashModel,stashDetailsHtml}=await import('../renderer/common/library-stash.js');
+  const stashRows=[{id:'a',name:'药品',total:1,subtotal:10},{id:'b',name:'医疗物品箱',grid:'box.webp',total:1,subtotal:1,container:true}];
+  const layout={links:{0:'1:0:0'},views:[
+    {kind:'container',frame:7,slots:[{id:'a',x:2,y:3,count:1}]},
+    {kind:'stash',slots:[{id:'b',x:0,y:0,count:1,tag:'日常医疗<箱>'}]},
+  ]};
+  for (const query of ['医疗物品箱','日常医疗']) {
+    const {rows}=stashModel({stashRows,layout},query,()=>null);
+    assert.equal(rows[0].matches,true);
+    const html=stashDetailsHtml(rows[0]);
+    assert.match(html,/data-spot="0:2:3".*box\.webp.*日常医疗&lt;箱&gt;/s);
+    assert.doesNotMatch(html,/容器 1|图 7|第 4 行|第 3 列|上次识别|<箱>/);
+  }
 });
 
 test('同批标签两端均唯一才关联，允许用户更改或解除，重新加载不再自动覆盖', t => {

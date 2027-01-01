@@ -335,6 +335,12 @@ function load(dumpPath, opts = {}) {
   const raw = JSON.parse(fs.readFileSync(dumpPath, 'utf-8'));
   const maps = raw.maps;
   const dataRoot = opts.dataRoot || path.dirname(dumpPath);
+  // 旧快照还没有末路。整库更新一旦包含该图，以新快照为准，绝不重复合并图例。
+  const endPath = path.join(dataRoot, 'map-end-of-line.json');
+  if (!maps.some(m=>m.detail?.key === 'endofline' || m.id === '6abfb97d7cf98258c40ebf11') && fs.existsSync(endPath)) {
+    const end = JSON.parse(fs.readFileSync(endPath, 'utf8')).maps?.[0];
+    if (end?.detail?.key === 'endofline' && fs.existsSync(path.join(dataRoot, 'maps', 'EndOfLine.svg'))) maps.push(end);
+  }
   const manual = applyOverlay(maps, dataRoot, opts.overlayPath || OVERLAY_FILE);
   applyWoodsUnderground(maps, dataRoot);
   applyOverlay(maps, dataRoot, 'custom_markers.json');
@@ -373,6 +379,11 @@ function load(dumpPath, opts = {}) {
   const bossFixes = applyBossFixes(maps, dataRoot);
   // BOSS 精确点位（必须在 bossFixes 之后：修正层可能删掉某些 boss，点位表只管坐标）
   const bossPoints = applyBossPoints(maps, dataRoot);
+  require('./lock-rooms').attachLockRooms(maps);
+  const freeDoors = require('../data/free-doors.json').maps;
+  for (const { detail } of maps) {
+    if (freeDoors[detail.id]) detail.freeDoors = freeDoors[detail.id];
+  }
   require('./wiki-guides').loadGuides(maps, dataRoot);
   const byId = new Map();
   const byKey = new Map();
@@ -486,7 +497,7 @@ function findByName(name) {
 
 /** 列出全部地图（用于下拉选择 / 小地图列表） */
 const WIKI_MAP_ORDER = new Map(['ground-zero', 'factory', 'customs', 'woods', 'lighthouse', 'shoreline',
-  'interchange', 'reserve', 'streets-of-tarkov', 'the-lab', 'icebreaker', 'the-labyrinth', 'terminal']
+  'interchange', 'reserve', 'streets-of-tarkov', 'the-lab', 'icebreaker', 'the-labyrinth', 'terminal', 'endofline']
   .map((key, index) => [key, index]));
 
 function listMaps() {

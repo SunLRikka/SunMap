@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {flightVisible, flightLabelsAll, saveFlightLabels} = require('../renderer/common/atlas-flight-labels.js');
+const {flightVisible, sameMarker, flightLabelsAll, saveFlightLabels, flightRadius, saveFlightRadius} = require('../renderer/common/atlas-flight-labels.js');
 const {aligned, offsetKey, selectAtlasMarker} = require('../renderer/common/atlas-offset.js');
 const {bossGroundZone, drawZone} = require('../renderer/common/atlas-zones.js');
 const {createGround, cell} = require('../renderer/common/atlas-ground.js');
@@ -42,23 +42,36 @@ function storage() {
 const eye = {x:0,y:2,z:0};
 const selected = {group:'wikiKey',sourceId:'fixture',x:100,y:2,z:0};
 
-test('纯净飞行保留选中点，按三维距离和同类过滤图标，忽略重绘后的对象变化',()=>{
-  for(const group of ['extract_pmc','label','wikiTask','boss:test','lock','quest:spot']) {
-    assert.equal(flightVisible({group},eye,eye,null),false,group);
+test('自由飞行对勾选的各类图例统一按相机三维距离过滤，包含 50 米边界',()=>{
+  for(const group of ['extract_pmc','label','wikiTask','boss:test','lock','quest:spot','wikiKey','wikiDoll','loose']) {
+    const point={x:30,y:2,z:40,group};
+    assert.ok(flightVisible(point,eye),group);
+    assert.equal(flightVisible({...point,y:3},eye),false,group);
+    assert.equal(flightVisible(point,eye,49),false,group);
+    assert.ok(flightVisible(point,{...eye,x:2},49),group);
   }
-  assert.ok(flightVisible({...selected},selected,eye,selected));
-  const near={...selected,x:12,sourceId:'other'};
-  assert.ok(flightVisible(near,near,eye,selected));
-  assert.equal(flightVisible(near,{...near,y:3},eye,selected),false);
-  assert.equal(flightVisible(near,{...near,x:12.05},eye,selected),false);
-  assert.equal(flightVisible({group:'wikiDoll'},eye,eye,selected),false);
-  assert.ok(flightVisible({group:'loose'},eye,eye,null));
-  assert.equal(flightVisible(near,{x:0,z:0},eye,null),false);
+  assert.ok(flightVisible({x:0,z:50},eye));
+  assert.equal(flightVisible({x:0,z:50},eye,50,5),false);
+  assert.equal(flightVisible({x:0,z:50.01},eye),false);
+  assert.ok(sameMarker({...selected},selected));
+  assert.equal(sameMarker({...selected,sourceId:'other'},selected),false);
 });
 
-test('自由飞行显示偏好默认纯净，双向持久化并容忍存储不可用',()=>{
+test('自由飞行默认显示附近，记住图例距离和显示全部偏好，容忍损坏或不可用的存储',()=>{
   const store=storage();
   assert.equal(flightLabelsAll(store),false);
+  assert.equal(flightRadius(store),50);
+  for (const metres of [1,3500,25]) {
+    assert.ok(saveFlightRadius(metres,store));
+    assert.equal(flightRadius(store),metres);
+  }
+  for (const invalid of [0,-1,2.1,3501,NaN,Infinity]) {
+    assert.equal(saveFlightRadius(invalid,store),false);
+    assert.equal(flightRadius(store),25);
+    assert.equal(flightRadius({localStorage:{getItem:()=>String(invalid)}}),50);
+  }
+  assert.equal(saveFlightRadius(40,{}),false);
+  assert.equal(flightRadius({}),50);
   for(const all of [true,false]) {
     assert.ok(saveFlightLabels(all,store));
     assert.equal(flightLabelsAll(store),all);

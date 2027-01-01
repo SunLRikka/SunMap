@@ -89,6 +89,10 @@ test('救援行动以一楼科学家尸体为取钥匙点，随后去二楼门�
   const lock = detail.locks.find(l => l.key.id === keyPickup.keyId).position;
   assert.deepEqual([found.groups[0].door.x,found.groups[0].door.z], [lock.x,lock.z]);
   assert.deepEqual(found.tasks,tasks);
+  const reverse = [tasks[1],tasks[0]];
+  const dest = addRouteKeys({tasks:reverse, points:[body,...reverse]}, found);
+  assert.equal(dest.tasks[0].kind, 'door');
+  assert.equal(dest.tasks[1].objectiveId, keyPickup.insideId);
   assert.equal(mapBringList([task],mapId,{...opts,hiddenObjectives:new Set([office.id])}).keys.length,0);
 });
 

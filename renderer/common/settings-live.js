@@ -23,6 +23,7 @@ export const FIELD_SETTINGS = [
   ['fleaLedger', 'flea-ledger'], ['personalEta', 'personal-eta'], ['raidNetwork', 'raid-network'],
   ['legacyPassPoints', 'legacy-pass-points'], ['priceReasons', 'price-reasons'],
   ['libraryWideDetail', 'library-wide-detail'], ['libraryWeekChart', 'library-week-chart'],
+  ['materialPopup', 'material-popup'], ['hideoutCombineRub', 'hideout-combine-rub'], ['hideoutTopThree', 'hideout-top-three'],
 ].map(([path, id]) => ({ sel: '#set-' + id, path, kind: 'bool' }));
 
 export function paintFieldSettings(doc, config, target) {
@@ -63,6 +64,7 @@ export const LIVE_FIELDS = [
   { sel: '#set-prefer-factory-key', path: 'extractPreferences.factoryKey', kind: 'bool' },
   { sel: '#set-pve-coop-extracts', path: 'showPveCoopExtracts', kind: 'bool' },
   { sel: '#set-sniper-normal', path: 'sniperScavNormal', kind: 'bool' },
+  { sel: '#set-machine-gun-normal', path: 'machineGunNormal', kind: 'bool' },
   { sel: '#set-offfloor', path: 'offFloorStyle', kind: 'str' },
   { sel: '#set-default-3d', path: 'default3D', kind: 'bool' },
   { sel: '#set-atlas-satellite', path: 'atlasSatellite', kind: 'bool' },
@@ -108,8 +110,10 @@ export const LIVE_FIELDS = [
   { sel: '#set-auto-delete', path: 'autoDeleteScreenshots', kind: 'bool' },
   { sel: '#set-operations', path: 'showOperations', kind: 'bool' },
   { sel: '#set-hide-quest-accept', path: 'quests.hideAcceptOnLog', kind: 'bool' },
+  { sel: '#set-show-quest-progress', path: 'quests.showManualProgressOnLog', kind: 'bool' },
   { sel: '#set-quest-notice', path: 'quests.noticeCompletion', kind: 'bool' },
   { sel: '#set-quest-optional', path: 'quests.showOptional', kind: 'bool' },
+  { sel: '#set-quest-peer-sync', path: 'quests.showPeerSync', kind: 'bool' },
   { sel: '#set-track-story', path: 'trackStoryQuests', kind: 'bool' },
   { sel: '#set-shot-reset', path: 'resetAutoShot', kind: 'bool' },
   { sel: '#set-health-position', path: 'healthPosition', kind: 'str' },
@@ -124,6 +128,7 @@ export const LIVE_FIELDS = [
   { sel: '#set-mini-radar', path: 'miniRadar', kind: 'bool' },
   // 功能开关（用户 2026-11-26）：识物（含资料库刷新）、低性能模式
   { sel: '#set-ocr-enabled', path: 'ocrEnabled', kind: 'bool' },
+  { sel: '#set-item-inspect-mode', path: 'itemInspectMode', kind: 'str' },
   { sel: '#set-backpack-strategy', path: 'backpackStrategy', kind: 'str' },
   { sel: '#set-prefer-manual', path: 'backpackPreferManual', kind: 'bool' },
   { sel: '#set-backpack-value', path: 'backpackValueEnabled', kind: 'bool' },
@@ -241,6 +246,7 @@ export const LIVE_FIELDS = [
 
 /** 设置页里"只做事、不写配置"的控件（选了目录、打开文件夹、按下按键捕获…） */
 export const LIVE_ACTIONS = [
+  '#set-item-model-pick', '#set-item-model-check', '#set-item-model-clear',
   '#edit-route-hud',
   '#f3-preview-toggle',
   '#atlas-clear', '#toolbar-reset',

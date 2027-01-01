@@ -7,7 +7,7 @@ export function isModelFile(key) {
 }
 
 export function cacheSummary(records) {
-  const maps = {}, keys = new Set(records.map(r => r.key));
+  const maps = {}, keys = new Map(records.map(r => [r.key,r]));
   for (const r of records) {
     if (!isModelFile(r.key)) continue;
     for (const map of r.maps || [mapOfFile(r.key)]) {
@@ -16,6 +16,12 @@ export function cacheSummary(records) {
       info.bytes += r.size;
       if (r.required?.length && r.required.every(k => keys.has(k))) info.ready = true;
     }
+  }
+  // 旧缓存或被淘汰的派生地形可能没有完成登记。两份清单齐全时，先尝试完全离线装配，
+  // 仍须逐块校验模型和贴图，通过后才能标记为已缓存。
+  for (const [id,info] of Object.entries(maps)) {
+    if (!keys.get('ground/'+id)?.required?.length && keys.has('data/geometry-quality/'+id+'/low/manifest.json')
+        && keys.has('data/model-quality/'+id+'/manifest.json')) info.checkLocal=true;
   }
   return maps;
 }

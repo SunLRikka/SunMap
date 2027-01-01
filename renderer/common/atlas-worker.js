@@ -4,6 +4,7 @@ import { packIndices } from './atlas-gl.js';
 import { inspectCache, request, recordReady, isModelFile } from './atlas-cache.js';
 import { createGround, encodeGround, decodeGround, rasterize } from './atlas-ground.js';
 import { terrainRoute } from './atlas-route.js';
+import { loadWalkRows } from './indoor-route.js';
 import { previewIndices } from './atlas-lod.js';
 let ground, styles, owner, localOnly;
 const required = new Set();
@@ -135,13 +136,14 @@ async function geometry(id, map, part) {
 
 let manifest;
 const base = map => 'data/geometry-quality/' + map + '/low/';
-async function run({ id, map, action, path, sector, hash, clear, offline, points, hazards }) {
+async function run({ id, map, action, path, sector, hash, clear, offline, points, hazards, navigation, doors }) {
   if (action === 'cache') return { data:await inspectCache(await database, clear) };
   const key = 'ground/' + map;
   if (action === 'route') {
     const db = await database;
     const grid = db && await decodeGround(await request(db.transaction('files').objectStore('files').get(key)));
-    return { data:terrainRoute(grid,hazards,points) };
+    const rows=await loadWalkRows(navigation).catch(()=>null);
+    return { data:terrainRoute(grid,hazards,points,rows,doors) };
   }
   if (action === 'finish') {
     await cached(key, () => encodeGround(ground), false, true);

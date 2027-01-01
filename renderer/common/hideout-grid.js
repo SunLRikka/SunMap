@@ -16,7 +16,7 @@ export function orderFacilities(facilities, levels, builtFirst = false) {
     (rank.get(a.key) ?? Infinity) - (rank.get(b.key) ?? Infinity) || a.key.localeCompare(b.key));
 }
 
-export function mountHideoutGrid(host, facilities, levels, { builtFirst, review, clear, onChange, stashLocked }) {
+export function mountHideoutGrid(host, facilities, levels, { builtFirst, review, clear, onChange, stashLocked, onSelect }) {
   const doc = host.ownerDocument;
   const draft = new Map();
   host.replaceChildren();
@@ -25,7 +25,7 @@ export function mountHideoutGrid(host, facilities, levels, { builtFirst, review,
     if (review && !review.has(f.key)) continue;
     const hit = review?.get(f.key);
     const initial = hit ? hit.level : levels[f.key];
-    const tile = doc.createElement('div');
+    const tile = doc.createElement(onSelect ? 'button' : 'div');
     tile.className = 'facility-tile';
     tile.dataset.hideout = f.key;
     const icon = doc.createElement('img');
@@ -36,6 +36,16 @@ export function mountHideoutGrid(host, facilities, levels, { builtFirst, review,
     const badge = doc.createElement('span');
     const buttons = doc.createElement('div');
     tile.append(icon, name, badge, buttons);
+    if (onSelect) {
+      buttons.remove();
+      tile.type = 'button';
+      tile.onclick = () => onSelect(f);
+      tile.dataset.status = !initial ? 'unbuilt' : initial >= f.maxLevel ? 'max' : 'built';
+      badge.textContent = initial ? 'Lv ' + initial : initial == null ? '未记录' : '未建';
+      if (f.locked) badge.textContent = '🔒 ' + badge.textContent;
+      host.append(tile);
+      continue;
+    }
     const values = Array.from({ length: f.maxLevel + 1 }, (_, i) => i);
     if (review || clear) values.push(null);
     function mark(value) {

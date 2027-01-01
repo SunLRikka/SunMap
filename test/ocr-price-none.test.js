@@ -84,7 +84,8 @@ function loadPopup(api = {}) {
   const open = src.indexOf('<script>');
   const close = src.indexOf('</script>', open);
   assert.ok(open > 0 && close > open, '浮窗里找不到 <script> 段');
-  const code = src.slice(open + '<script>'.length, close);
+  const code = src.slice(open + '<script>'.length, close)
+    .replace('${stockProgress.toString()}', require('../renderer/common/stock-progress').toString());
 
   const els = Object.create(null);
   const el = (id) => {
@@ -521,14 +522,14 @@ test('行序：跳蚤价 → 24h均价 → 收购价 → 商人售价', () => {
 
 test('双用途物品切换显示类别，开门提示不重复计入上交数量', () => {
   const popup = loadPopup();
-  const payload = { name:'220', needs:{rows:[{kind:'task',category:'plain',opensDoor:true,count:1,text:'化学品 - 1',questId:'q'}]} };
+  const payload = { name:'测试钥匙', needs:{rows:[{kind:'task',category:'plain',opensDoor:true,count:1,text:'双用途示例',questId:'q'}]} };
   popup.emit({ ...payload, display:{plain:false} });
-  assert.match(popup.rows(), />任务开锁<.*化学品 - 1/);
-  assert.doesNotMatch(popup.rows(), /化学品 - 1 ×/);
+  assert.match(popup.rows(), />任务开锁<.*双用途示例/);
+  assert.doesNotMatch(popup.rows(), /双用途示例 ×/);
   popup.emit({ ...payload, display:{plain:false,key:false} });
-  assert.doesNotMatch(popup.rows(), /化学品 - 1/);
+  assert.doesNotMatch(popup.rows(), /双用途示例/);
   popup.emit({ ...payload, display:{key:false} });
-  assert.match(popup.rows(), /化学品 - 1 ×1/);
+  assert.match(popup.rows(), /双用途示例 ×1/);
 });
 
 test('F3 记忆需求排序时保留筛选和原始跳转，不重写缓存行', () => {

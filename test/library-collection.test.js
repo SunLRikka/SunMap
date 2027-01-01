@@ -50,6 +50,30 @@ test('收集聚合在当前模式合并任务和未建等级，全部需求共�
   assert.deepEqual({ ...input, priceById: undefined }, before);
 });
 
+test('收集页分配带勾库存不重复，可补购总额排除纯带勾缺口和无报价物品', async () => {
+  const { aggregateCollection, collectionCoverage, collectionAllocation } = await helper;
+  const input = fixture();
+  const quotes = [];
+  const quote = id=>{ quotes.push(id); return id==='part'?100:null; };
+  const summary = () => collectionCoverage(aggregateCollection(input).values(),quote);
+  assert.deepEqual(summary(),{ total:7,totalRequired:12,fir:2,firRequired:7,purchase:0,unpriced:0 });
+  assert.deepEqual(quotes,[]);
+  input.inventory.byMode.regular = {part:{total:3,fir:2}};
+  assert.deepEqual(summary(),{ total:3,totalRequired:12,fir:2,firRequired:7,purchase:200,unpriced:2 });
+  assert.deepEqual(quotes,['part','bolts']);
+  const entry = aggregateCollection(input).get('part');
+  const assigned = collectionAllocation(entry);
+  assert.deepEqual([...entry.tasks,...entry.hideout].map(row=>assigned.get(row).total),[2,1,0,0]);
+  assert.deepEqual([...entry.tasks,...entry.hideout].map(row=>assigned.get(row).fir),[2,0,0,0]);
+  for (let held=0;held<=12;held++) for(let fir=0;fir<=held;fir++) {
+    input.inventory.byMode.regular.part = {total:held,fir};
+    const e = aggregateCollection(input).get('part');
+    const rows = [...collectionAllocation(e).values()];
+    assert.equal(rows.reduce((sum,r)=>sum+r.total,0),e.total-e.remaining);
+    assert.equal(rows.reduce((sum,r)=>sum+r.fir,0),e.firRequired-e.firRemaining);
+  }
+});
+
 test('库存数量和 FIR 数量分别约束缺口，手动勾选独立于实际缺口', async () => {
   const { aggregateCollection } = await helper;
   const input = fixture();

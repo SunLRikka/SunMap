@@ -240,6 +240,26 @@ test('empty install publishes no backup marker and later creates a real original
   assert.equal(isProtected(path.relative(root, path.join(backupDir, 'source-0', 'settings.json'))), true);
   assert.equal(isProtected(path.relative(root, `${backupDir}.tmp-example/source-0/settings.json`)), true);
 });
+test('首次备份仅重试瞬时目录占用，持续占用会中止且不改写原始配置', (t) => {
+  const dir = temp(t);
+  const file = path.join(dir,'settings.json');
+  fs.writeFileSync(file,'original');
+  const store = createQuestInventoryStore(dir);
+  const rename = fs.renameSync;
+  let attempts = 0;
+  t.mock.method(fs,'renameSync',(from,to) => {
+    if (++attempts <= 5) throw Object.assign(new Error('locked'), {code:'EPERM'});
+    rename(from,to);
+  });
+  assert.throws(() => store.prepare(), /locked/);
+  assert.equal(attempts,4);
+  assert.equal(fs.readFileSync(file,'utf8'),'original');
+  assert.deepEqual(fs.readdirSync(path.join(dir,'backups')),[]);
+  const {backupDir} = store.prepare();
+  assert.equal(attempts,6);
+  assert.equal(fs.readFileSync(path.join(backupDir,'source-0','settings.json'),'utf8'),'original');
+});
+
 test('backup failure and corrupted backup block inventory writes, preserve source bytes', (t) => {
   const dir = path.join(temp(t), 'profile');
   fs.mkdirSync(dir);

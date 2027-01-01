@@ -80,8 +80,9 @@ test('markersOfGroup：按距玩家由近到远排（没有玩家时保持原顺
   const mv = read('renderer/common/map-view.js');
   const at = mv.indexOf('markersOfGroup(groupKey, unfiltered = false) {');
   assert.ok(at > 0, '没有 markersOfGroup');
-  // 2026-11-15：函数里又加了「任务区域/刷新点从 questItems 取」的分支，窗口放宽到 1600
-  const seg = mv.slice(at, at + 1600);
+  const end = mv.indexOf('setMarkerSizeLimits(min, max) {', at);
+  assert.ok(end > at, '找不到下一个函数');
+  const seg = mv.slice(at, end);
   assert.ok(seg.includes('m.group === groupKey'), '没有按 group 过滤');
   assert.ok(seg.includes('Number.isFinite(m.x)'), '没有过滤掉坐标无效的标记');
   assert.ok(/Math\.hypot\(a\.x - me\.x, a\.z - me\.z\)/.test(seg), '没有按距玩家排序');

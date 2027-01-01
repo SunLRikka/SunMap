@@ -401,7 +401,8 @@ test('「商人分组」是开关：默认开、排在击杀区右边、状态�
   // 关掉分组时要走平铺分支，并且行上补商人名（否则看不出任务是谁给的）
   assert.match(js, /quest\.ui\.groupByTrader === false/, '没有平铺分支');
   assert.match(js, /renderRow\(t, \{ showTrader: true \}\)/, '平铺时行上没补商人名');
-  assert.match(js, /questRow\(task, mapId, options, row, suppressed\)/, '复用任务行时未透传平铺选项与本轮隐藏目标');
+  assert.match(js, /questRow\(task, mapId, options, undefined, suppressed\)/, '新建任务行时未透传平铺选项与本轮隐藏目标');
+  assert.match(js, /rows\.get\(task\)\.refreshPeerInfo\?\.\(suppressed\)/, '复用任务行时要检查队友状态与本轮隐藏目标');
   assert.match(js, /qbadge trader/, '缺少商人角标样式类');
 });
 
@@ -445,7 +446,7 @@ test('地图下拉：每张地图后面跟"已勾选任务数"', async () => {
 test('地图下拉的渲染：名字后面拼数量、只在勾选变化时重建', () => {
   const js = fs.readFileSync(path.join(ROOT, 'renderer', 'map.js'), 'utf-8');
   assert.match(js, /function renderMapSelect\(/, '没有 renderMapSelect');
-  assert.match(js, /const tail = row\?\.unique \? '（' \+ countLabel\(row\) \+ '）' : ''/, '地图名后需按本人和队友显示已接数');
+  assert.match(js, /const tail = row\?\.unique \? ' ' \+ row\.mine \+ \(row\.sources\.length \? '\+' \+ row\.peer : ''\) : ''/, '地图名后需按本人和队友显示已接数');
   assert.match(js, /if \(sel\.dataset\.sig === html\) return/, '内容没变也重建会把展开的下拉框关掉');
   // 勾选/筛选变化后要跟着刷新。锚点别用 `const drawn = syncQuestLayer();`：
   // refreshQuests 现在分了 listOnly 分支，那行已经不在函数开头了（见下面的断言）

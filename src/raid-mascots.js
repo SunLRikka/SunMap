@@ -2,6 +2,7 @@
 
 const signatures = require('./raid-effect-signatures');
 const { PARTS } = require('./health-page');
+const { pointerArt } = require('../renderer/common/pointer-art');
 
 const bodyStatuses = [
   ['arms', '双臂'], ['arm-l', '左臂'], ['arm-r', '右臂'], ['legs', '腿部'],
@@ -36,6 +37,7 @@ function normalizeMascotSettings(settings) {
   settings.mascotHealthStatuses = Object.fromEntries(healthStatuses.map(({ id, enabled }) =>
     [id, typeof selected?.[id] === 'boolean' ? selected[id] : enabled]));
   settings.mascotBossUnlocked = settings.mascotBossUnlocked === true;
+  settings.mascotTraderStyle = settings.mascotTraderStyle === 'vector' ? 'vector' : 'chibi';
   settings.mascotPaused = settings.mascotPaused === true;
   for (const key of MASCOT_SWITCHES) settings[key] = settings.mascotBossUnlocked && settings[key] === true;
 }
@@ -215,7 +217,7 @@ function canValue(settings) {
     Boolean(settings.backpackGridEnabled || settings.backpackHudEnabled || mascotEnabled(settings, 'mascotTreasure'));
 }
 
-function treasureMarks(payload, display) {
+function treasureMarks(payload, display, seen = ()=>false, selected = []) {
   const cutoff = display.backpackValueThreshold * 3;
   if (display.mascotTreasure !== true || !Number.isFinite(cutoff) || cutoff <= 0 ||
       payload.status !== 'inventory' || payload.phase === 'provisional') return [];
@@ -229,10 +231,14 @@ function treasureMarks(payload, display) {
   for (const row of sorted) {
     const { x, y, w, h } = row.bounds || {};
     if (![x, y, w, h, width, height].every(Number.isFinite) || x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > width || y + h > height) continue;
+    const location = {id:row.itemId,x:x/height,y:y/height};
+    if (seen(location)) continue;
     const left = Math.max(0, Math.min(width - size, x + (w - size) / 2));
     const top = y >= size ? y - size : y + h;
     if (top + size > height || marks.some(m => Math.abs(m.left - left) < size && Math.abs(m.top - top) < size)) continue;
-    marks.push({ art: ['chest', 'ruby', 'coin'][marks.length], left, top, size, below: top > y });
+    selected.push(location);
+    const effect = row.advice === 'keep' && row.requirements?.length ? 'need' : row.advice;
+    marks.push({ art: pointerArt(row.perSlot,effect), left, top, size, below: top > y });
     if (marks.length === 3) break;
   }
   return marks;

@@ -66,7 +66,29 @@
     return (communityNames === false ? names?.original : names?.community) || fallback || names?.original || '';
   }
 
+  // 零高度在海关部分仓库会被判作地下层。来源对象用于匹配玩家之前为这些点保存的别名。
+  const customsId = '56f40101d2720b2a4d8b45d6';
+  const warehouseNames = new Map([['三号仓库', '3号仓库'], ['4号仓', '4号仓库'], ['7号仓', '7号仓库']]);
+  function customsLabels(upstream) {
+    const result = upstream.map(label => {
+      const displayName = warehouseNames.get(label.text);
+      if (displayName) return { ...label, displayName, wikiFloorLayer: '__base__', wikiHeightEstimated: true };
+      if (label.text === '主播房') {
+        // USEC 仓库北侧夹层的容器群在 x 559–574、z -91 至 -78，高度约 7 米。
+        return { ...label, sourceLabel: label, position: [565, -82], bottom: 7, top: 7,
+          wikiFloorLayer: 'Second_Floor', wikiHeightEstimated: true };
+      }
+      return label;
+    });
+    const building = upstream.find(label => label.text === '主播房');
+    if (building && !upstream.some(label => label.text === '6号仓库')) {
+      result.push({ ...building, text: '6号仓库', bottom: 2, top: 2, wikiFloorLayer: '__base__', wikiHeightEstimated: true });
+    }
+    return result;
+  }
+
   function landmarkLabels(mapId, upstream, communityNames = true) {
+    if (mapId === customsId) return customsLabels(upstream);
     if (mapId !== streetsId || communityNames === false || originalNames) return upstream;
     return [
       ...upstream.map(label => {
@@ -188,6 +210,7 @@
   function locationName(mapId, name, communityNames = true, localized = name) {
     const custom = activeNames.get(placeKey(mapId, name));
     if (custom) return custom;
+    if (mapId === customsId && communityNames && !originalNames && warehouseNames.has(name)) return warehouseNames.get(name);
     if (communityNames && !originalNames && mapId === streetsId && streetsAliases.has(name)) {
       const [wikiTitle, , alias = wikiTitle] = streetsAliases.get(name);
       return alias;

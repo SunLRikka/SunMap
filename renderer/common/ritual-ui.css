@@ -32,7 +32,15 @@
 .ritual-rules { margin-top: 10px; padding: 10px; border: 1px solid var(--line); line-height: 1.55; }
 .ritual-rules summary { cursor: pointer; font-weight: 600; }
 .ritual-rules .ritual-rewards { color: var(--accent); }
-.ritual-rules > div { display: grid; grid-template-columns: 9em 1fr; gap: 12px; border-top: 1px solid var(--line); margin-top: 7px; padding-top: 7px; }
+.ritual-browser { display:grid; grid-template-columns:clamp(155px,23%,246px) minmax(0,1fr); gap:12px; height:clamp(345px,60vh,720px); margin-top:12px; }
+.ritual-rule-list { overflow:auto; overscroll-behavior:contain; }
+.ritual-rule-cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,224px),1fr)); gap:8px; margin:6px 0 12px; }
+.ritual-rules .ritual-rule-item {
+  display:grid; grid-template-columns:64px minmax(0,1fr); gap:10px; padding:7px; align-items:center;
+  text-align:left; line-height:1.4; white-space:normal; overflow-wrap:anywhere; min-width:0;
+}
+.ritual-rule-item .carry-art,.ritual-rule-item img { display:block; width:64px; height:64px; object-fit:contain; }
+.ritual-rule-item:hover { border-color:var(--accent); }
 .ritual-saved { margin-top: 16px; }
 .ritual-saved form, .ritual-preset-row { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
 .ritual-preset-row span { color: var(--muted); }

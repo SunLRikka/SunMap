@@ -79,7 +79,7 @@ test('真实下拉和侧栏复用同一统计，筛选、队友选择及短时�
   const quest = { dump:{}, tasksById, ui:{}, progressMode:'pve', filteredSideCount:2, lastDrawn:1,
     pickPeers:{selection:() => chosen}, operations:{activeForCounts:() => operations,host:{querySelectorAll:() => [1]}} };
   const context = vm.createContext({ ...stats, quest, questLine:{}, selectedMembers, story:{progressMode:'pve'},
-    state:{ raidRole:'pmc', cfg:{showOperations:true}, maps:mapIds.map(id => ({id,hasBasemap:true})) },
+    state:{ raidRole:'pmc', cfg:{showOperations:true}, maps:mapIds.map(id => ({id,hasBasemap:true,wikiHint:'英文 Wiki · 人数 10–12'})) },
     $:id=>({'#map-select':sel,'#quest-stat':stat,'#quest-stories':{querySelectorAll:() => [1]}})[id],
     currentMapId:() => sel.value, mapNameOf:id=>id==='customs'?'海关':'森林',
     questMembers:() => [actor(['same']), actor(['same','more'],[],'a','<队友>')],
@@ -87,8 +87,9 @@ test('真实下拉和侧栏复用同一统计，筛选、队友选择及短时�
   vm.runInContext(cut('function checkedCountByMap()', 'function renderQuestTraderOptions()') +
     cut('function refreshQuestCounts()', 'const reviewedLegacyModes'),context);
   context.refreshQuestCounts();
-  assert.match(sel.innerHTML, /海关（我 4 · 队友 2）/);
+  assert.match(sel.innerHTML, /海关 4\+2</);
   assert.match(sel.innerHTML, /&lt;队友&gt;/);
+  assert.doesNotMatch(sel.innerHTML + sel.title, /英文 Wiki|人数/);
   assert.match(sel.title, /共同支线 1 · 去重合计 5/);
   assert.match(stat.textContent, /匹配 4 · 我已接 4 · 队友 2（本图 我 4 · 队友 2）/);
   assert.match(stat.title, /支线 1 · 剧情 1 · 行动 2/);

@@ -349,14 +349,15 @@ function makePeer(url) {
         if (!r) return null;
         return {
           mine: !!r.querySelector('.qbadge.mine:not([hidden])'),
-          peers: [...r.querySelectorAll('.qbadge.peer')].map((e) => e.textContent.trim() + '|' + e.title),
+          peers: [...r.querySelectorAll('.qbadge.peer')].map((e) => e.textContent.trim()),
+          expected: window.__view.memberBadges.get(${JSON.stringify(PEER_PID)}),
           rowChecked: r.classList.contains('checked'),
         };
       };
       return { shared: read(${JSON.stringify(mine.id)}), peerOnly: read(${JSON.stringify(peerOnly.id)}) };
     })()`);
-    check('列表里"我 + 队友都勾"的行：有「我」角标 + 队友昵称角标',
-      !!badges.shared && badges.shared.mine && badges.shared.peers.length === 1 && badges.shared.peers[0].includes(PEER_NICK),
+    check('共同已接的任务同时显示本人和队友编号',
+      !!badges.shared && badges.shared.mine && badges.shared.peers.length === 1 && badges.shared.peers[0]==='已接 '+badges.shared.expected,
       JSON.stringify(badges.shared));
     check('列表里"只队友勾"的行：没有「我」角标，但有队友角标、且行不显示为已勾选',
       !!badges.peerOnly && badges.peerOnly.mine === false && badges.peerOnly.peers.length === 1 && badges.peerOnly.rowChecked === false,
@@ -368,12 +369,11 @@ function makePeer(url) {
       if (!row) return null;
       row.querySelector('.quest-row-main').dispatchEvent(new MouseEvent('click', { bubbles: true }));
       await new Promise((r) => setTimeout(r, 400));
-      const owner = row.querySelector('.quest-detail .quest-owner');
-      return { owner: owner ? owner.textContent.replace(/\\s+/g, ' ').trim() : null, all: row.querySelector('.quest-detail') ? row.querySelector('.quest-detail').textContent.slice(0, 80) : null };
+      return [...row.querySelectorAll('.quest-detail .quest-owner')].map(e=>e.textContent);
     })()`);
-    check('展开明细写着"谁勾选：你 + 阿甘"',
-      !!detail && !!detail.owner && detail.owner.includes('你') && detail.owner.includes(PEER_NICK),
-      JSON.stringify(detail && detail.owner));
+    check('展开明细逐行显示你和阿甘',
+      detail?.length===2 && detail.some(name=>name.includes('你')) && detail.some(name=>name.includes(PEER_NICK)),
+      JSON.stringify(detail));
 
     // ---------------------------------------------------------------- 「队友勾选」筛选
     const chipState = () => ev(`(() => ({
@@ -685,10 +685,23 @@ function makePeer(url) {
       document.querySelector('#btn-route').click();
       return document.querySelector('#route-status').textContent;
     })()`);
-    check('即使已到楼上，仍先引导到科学家尸体', pickup?.includes('科学家尸体'), pickup);
+    check('已到楼上不强制折返远处搜钥匙', pickup?.includes('阔剑地雷') && !pickup.includes('科学家尸体'), pickup);
+    await ev("document.querySelector('#route-clear').click()");
+    const onPath = await ev(`(() => {
+      const task = __quest.tasksById.get(${JSON.stringify(ground.ids[0])});
+      const {point} = task.objectives.find(o=>o.keyPickup).keyPickup;
+      const destination = __quest.tasksById.get(${JSON.stringify(ground.ids[1])}).objectives
+        .flatMap(o=>o.zones).find(p=>p.map===${JSON.stringify(ground.map)});
+      __view.setPlayer({x:point.x+(point.x-destination.x)*.02, y:point.y, z:point.z+(point.z-destination.z)*.02});
+      document.querySelector('#btn-route').click();
+      return document.querySelector('#route-status').textContent;
+    })()`);
+    check('钥匙在前往下个目标的沿途且位于门锁前才优先搜',onPath?.includes('科学家尸体'),onPath);
     await ev("document.querySelector('#route-complete').click()");
-    check('确认取钥匙后导航到办公室门锁，保留队友进度', await waitFor(() => ev(
-      "document.querySelector('#route-status').textContent.includes('去开门') && __quest.carried.size > 0")));
+    const unlocked = await waitFor(() => ev(
+      "document.querySelector('#route-status').textContent.includes('去开门') && __quest.carried.size > 0"));
+    check('确认取钥匙后导航到办公室门锁，保留队友进度',unlocked,
+      await ev("JSON.stringify({status:document.querySelector('#route-status').textContent, keys:__quest.carried.size,found:__quest.keyRoutes.map(k=>k.found)})"));
     await ev("document.querySelector('#route-clear').click()");
     peer.send({t:'quests',ids:[ground.garage]});
     await sleep(600);

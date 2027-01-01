@@ -61,6 +61,15 @@ const streetXray = {
 };
 
 function alignKeyGuide(guide, mapId) {
+  // 海关的 Wiki 换算点偏到墙外。SPT bigmap 的 spawnpointsForced 仅这一处匹配，
+  // 与两栋活动房中的床头柜对齐。上游调整位置后保留新值，等待重新校核。
+  if (mapId === '56f40101d2720b2a4d8b45d6' && guide.kind === 'key' &&
+      guide.id === '6acf125b28795a91065d9201' && guide.items?.some(item => item.id === '5780d0532459777a5108b9a2') &&
+      guide.position?.x === -176.334 && guide.position.y === 0 && guide.position.z === -43.647) {
+    const locationHint = '海关两栋并排的活动房中，短边开门的那栋，进屋后床头柜旁';
+    return { ...guide, position: { x: -176.8239, y: 1.5524, z: -44.6875 },
+      locationHint, description: locationHint, wikiHeightEstimated: false };
+  }
   if (mapId !== '5714dc692459777137212e12' || guide.kind !== 'key' ||
       !guide.items?.some(item => item.id === '64ccc246ff54fb38131acf29')) return guide;
   const fix = streetXray[guide.id];
