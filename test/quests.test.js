@@ -443,11 +443,10 @@ test('地图下拉：每张地图后面跟"已勾选任务数"', async () => {
   assert.strictEqual(checkedCountByMap(quests.tasks, ['nope'], {}).size, 0);
 });
 
-test('地图下拉的渲染：名字后面拼数量、只在勾选变化时重建', () => {
+test('任务筛选刷新地图下拉，搜索复用已有地图结果', () => {
   const js = fs.readFileSync(path.join(ROOT, 'renderer', 'map.js'), 'utf-8');
   assert.match(js, /function renderMapSelect\(/, '没有 renderMapSelect');
-  assert.match(js, /const tail = row\?\.unique \? ' ' \+ row\.mine \+ \(row\.sources\.length \? '\+' \+ row\.peer : ''\) : ''/, '地图名后需按本人和队友显示已接数');
-  assert.match(js, /if \(sel\.dataset\.sig === html\) return/, '内容没变也重建会把展开的下拉框关掉');
+  // 下拉显示数量和重复写入由 quest-counts.test.js 执行实际渲染逻辑检查。
   // 勾选/筛选变化后要跟着刷新。锚点别用 `const drawn = syncQuestLayer();`：
   // refreshQuests 现在分了 listOnly 分支，那行已经不在函数开头了（见下面的断言）
   const fnStart = js.indexOf('function refreshQuests(');

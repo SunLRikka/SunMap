@@ -135,7 +135,7 @@ test('定位不变时，收到雷达距离变更就更新 IPC，重复广播不�
       [{ ...p('A', 50, 0), isSpawn: true, mapId: 'map', images: ['a'] }] };
   require('node:vm').runInNewContext(part('const radarGuide =', 'async function routeCommand(') +
     part('function renderTaskRoute(', 'function refreshRouteOptions()') +
-    'function broadcast() {' + part('  const routePositionKey =', '  // 3) 楼层') + '}', ctx);
+    'function broadcast(checkMarkerArrival = false) {' + part('  const routePositionKey =', '  // 3) 楼层') + '}', ctx);
   ctx.broadcast();
   cfg.miniSpawnGuide = true;
   ctx.broadcast();

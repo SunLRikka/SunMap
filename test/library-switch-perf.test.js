@@ -193,6 +193,8 @@ test('自动刷新只在最新快照到达后更新当前页，等待和失败�
   await initial;
   const previous = state.data.economy;
   const renders = [];
+  const ritualPrices = [];
+  ctx.ritualUI = { pricesChanged: () => ritualPrices.push(state.data.economy.items[0].amount) };
   ctx.render = patch=>renders.push(patch);
   const stale = invalidatePriceDumps();
   const latest = invalidatePriceDumps();
@@ -204,6 +206,7 @@ test('自动刷新只在最新快照到达后更新当前页，等待和失败�
   requests[1].resolve(reply(3));
   await stale;
   assert.deepEqual(renders, [true]);
+  assert.deepEqual(ritualPrices, [2], '旧快照不能再通知仪式圈');
   assert.equal(state.data.economy.items[0].amount, 2);
   const retry = invalidatePriceDumps();
   await Promise.resolve();

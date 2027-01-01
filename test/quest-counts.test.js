@@ -74,7 +74,10 @@ test('切换 Scav 后只计当前角色能参与的行动，不沿用 PMC 任务
 test('真实下拉和侧栏复用同一统计，筛选、队友选择及短时提示不会留下旧数量', () => {
   const js = readFileSync(require.resolve('../renderer/map.js'), 'utf8');
   const cut = (first,last) => js.slice(js.indexOf(first), js.indexOf(last, js.indexOf(first)));
-  const sel = {dataset:{},value:'customs'}, stat = {dataset:{}};
+  let writes = 0, options = '';
+  const sel = {dataset:{},value:'customs',
+    set innerHTML(html) { writes++; options = html; }, get innerHTML() { return options; }
+  }, stat = {dataset:{}};
   let chosen = null;
   const quest = { dump:{}, tasksById, ui:{}, progressMode:'pve', filteredSideCount:2, lastDrawn:1,
     pickPeers:{selection:() => chosen}, operations:{activeForCounts:() => operations,host:{querySelectorAll:() => [1]}} };
@@ -88,6 +91,8 @@ test('真实下拉和侧栏复用同一统计，筛选、队友选择及短时�
     cut('function refreshQuestCounts()', 'const reviewedLegacyModes'),context);
   context.refreshQuestCounts();
   assert.match(sel.innerHTML, /海关 4\+2</);
+  context.refreshQuestCounts();
+  assert.equal(writes, 1, '重复广播不能重建正在展开的下拉菜单');
   assert.match(sel.innerHTML, /&lt;队友&gt;/);
   assert.doesNotMatch(sel.innerHTML + sel.title, /英文 Wiki|人数/);
   assert.match(sel.title, /共同支线 1 · 去重合计 5/);
@@ -95,6 +100,7 @@ test('真实下拉和侧栏复用同一统计，筛选、队友选择及短时�
   assert.match(stat.title, /支线 1 · 剧情 1 · 行动 2/);
   quest.ui.hidePeerMapCounts = true;
   context.refreshQuestCounts();
+  assert.equal(writes, 2);
   assert.match(sel.innerHTML, /海关 4</);
   assert.doesNotMatch(sel.innerHTML + sel.title, /队友|共同支线|去重合计|4\+2/);
   assert.equal(context.mapMenuCount('customs').sources.length, 0);

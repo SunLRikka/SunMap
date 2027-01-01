@@ -264,8 +264,10 @@ test('主进程：dt 统一成毫秒、切点按模式生效、默认不删文�
 
 test('剧情进度可以一键清空本模式（老存档迁移把三个模式灌成一样的）', () => {
   const html = read('renderer/map.html');
-  assert.match(html, /class="settings-danger"[\s\S]*?id="story-reset"/, '设置危险区没有剧情清空入口');
+  const danger = html.match(/<section\b[^>]*class="[^"]*\bsettings-danger\b[^"]*"[^>]*>([\s\S]*?)<\/section>/);
+  assert.match(danger?.[1] || '', /<button\b[^>]*id="story-reset"/, '设置危险区没有剧情清空入口');
   const js = read('renderer/map.js');
+  assert.match(js, /\$\('#story-reset'\)\.addEventListener\('click', clearSettingsStory\)/);
   assert.match(js, /story\.checked\.clear\(\);/, '没有真的清空');
   assert.match(js, /清空 \$\{label\} 模式下的剧情进度/, '确认文案没说清是哪个模式');
   // 只能清当前模式：story.checked 是 byMode[mode] 的引用，clear() 才不会动别的模式
