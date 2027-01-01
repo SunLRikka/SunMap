@@ -42,7 +42,7 @@ import { mountSquadPreview } from './common/squad-preview.js';
 import { mountFieldReview } from './common/field-review.js';
 import { MapView, MARKER_GROUPS, makeProjection, isNewLocation, rightPinSignature, bossGroupKey } from './common/map-view.js';
 import { bindSettingsPreview } from './common/settings-preview.js';
-import { bindSettingsDiscovery } from './common/settings-discovery.js';
+import { bindSettingsDiscovery, revealSetting } from './common/settings-discovery.js';
 import { operationLocations, mapQuestLocations } from './common/quest-locations.js';
 import { participationState, optionalObjective, requiredMaps, questNumbers, roomQuestNumbers, roomQuestNumberQuery, compactObjectiveModel, questLocationGroups, questPanelWidth, filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, formatBringKeys, peerQuestIndex } from './common/quest-filter.js';
 import { questCounts, countLabel, countHint } from './common/quest-counts.js';
@@ -426,6 +426,7 @@ async function init() {
     const dialog = $('#settings-dialog');
     if (!dialog.open) openSettings();
     showSettingsPage(dialog, 'value');
+    revealSetting($('#price-value'));
     $('#price-mode').value = normMode(mode);
     $('#price-filter').checked = false;
     $('#price-picker').hidden = false;
@@ -458,7 +459,7 @@ async function init() {
     openSettings();
     focusSetting(edit.dataset.settingsTarget);
   });
-  $('#settings-profile-link').addEventListener('click', () => showSettingsPage(settingsDialog, 'levels'));
+  $('#settings-profile-link').addEventListener('click', () => focusSetting('set-log-prestige'));
   for (const button of settingsDialog.querySelectorAll('[data-settings-page]')) {
     button.addEventListener('click', () => showSettingsPage(settingsDialog, button.dataset.settingsPage));
   }
@@ -1603,11 +1604,10 @@ function paintGuideKeys(cfg) {
 
 function applyMiniSettingsDisabled() {
   const radar = $('#set-mini-radar');
-  const body = $('#mini-settings-body');
   const hint = $('#set-mini-radar-off');
   if (!radar) return;
   const off = !radar.checked;
-  if (body) {
+  for (const body of document.querySelectorAll('#mini-settings-body, #radar-guide-settings')) {
     for (const el of body.querySelectorAll('input, button, select')) el.disabled = off;
   }
   if (hint) hint.hidden = !off;
@@ -1758,6 +1758,7 @@ function openSettings() {
   $('#set-shots').value = c.screenshotsPath || '';
   $('#set-always-show-import').checked = c.alwaysShowImport === true;
   $('#set-mini-spawn-guide').checked = c.miniSpawnGuide === true;
+  $('#set-mini-guide-opacity').value = c.miniGuideOpacity ?? 80;
   $('#set-mini-guide-position').value = c.miniGuidePosition || 'center';
   $('#set-mini-guide-size').value = c.miniGuideSize ?? 180;
   $('#set-mini-guide-x').value = c.miniGuideX ?? 0;
@@ -2491,7 +2492,10 @@ function scheduleLive(sel, immediate) {
 /** 滑块右边那个当前值（实时生效时最需要"我到底调到了多少"） */
 function updateRangeVal(el) {
   const b = el.nextElementSibling;
-  if (b && b.classList.contains('range-val')) b.textContent = el.value;
+  if (!b?.classList.contains('range-val')) return;
+  const opacity = el.id.endsWith('-opacity');
+  b.textContent = opacity ? Math.round(el.valueAsNumber * (Number(el.max) <= 1 ? 100 : 1)) + '%' : el.value;
+  if (opacity) el.setAttribute('aria-valuetext', b.textContent);
 }
 function syncRangeVals() {
   for (const el of document.querySelectorAll('#settings-dialog input[type=range]')) updateRangeVal(el);
@@ -3062,6 +3066,7 @@ function blockPrestigeTask(id) {
       openSettings();
       showSettingsPage($('#settings-dialog'), 'levels');
       const button = $('#set-log-prestige');
+      revealSetting(button);
       button.scrollIntoView({ block: 'center' });
       button.focus();
       prestigePanel.open();
@@ -5145,6 +5150,7 @@ $('#room-disconnect').addEventListener('click', async () => {
 function openRoomSettings() {
   openSettings();
   showSettingsPage($('#settings-dialog'), 'room');
+  revealSetting($('#room-join-mode'));
 }
 $('#room-chip').addEventListener('click', openRoomSettings);
 
@@ -14242,11 +14248,32 @@ init().catch((e) => {
 function initSettingsCollapse() {
   const KEY = 'tarkov-settings-collapsed';
   let saved = {};
-  try { saved = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch {}
-  // .settings-row2 里的卡片（功能开关）也要能折叠 —— 它不在 .settings-grid 下（用户 2026-11-26）
-  const cards = document.querySelectorAll('.settings-mode, .settings-grid > .settings-card, .settings-row2 > .settings-card');
+  try {
+    const value = JSON.parse(localStorage.getItem(KEY));
+    if (value && typeof value === 'object' && !Array.isArray(value)) saved = value;
+  } catch {}
+  const dialog = document.querySelector('#settings-dialog');
+  const all = dialog.querySelector('#settings-fold-all');
+  const cards = dialog.querySelectorAll('[data-settings-panel] .settings-card');
+  const current = () => dialog.querySelector('[data-settings-panel]:not([hidden])');
+  const remember = () => {
+    try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch {}
+  };
+  const groups = new Map();
+  dialog.refreshFolds = () => {
+    all.textContent = current()?.querySelector('.settings-card:not(.collapsed)') ? '收起本页' : '展开本页';
+  };
+  all.onclick = () => {
+    const panel = current();
+    if (!panel) return;
+    const close = !!panel.querySelector('.settings-card:not(.collapsed)');
+    for (const card of panel.querySelectorAll('.settings-card')) groups.get(card)?.(close);
+    remember();
+    dialog.refreshFolds();
+    dialog.scrollTop = 0;
+  };
   for (const card of cards) {
-    const h = card.querySelector('h3');
+    const h = card.querySelector(':scope > h3');
     if (!h) continue;
     const k = card.id || card.dataset.sec ||
       (h.firstChild && h.firstChild.textContent.trim()) || h.textContent.trim();
@@ -14267,11 +14294,25 @@ function initSettingsCollapse() {
       caret.textContent = on ? '▶' : '▼';
       saved[k] = on;
     };
-    apply(saved[k] ?? card.hasAttribute('data-collapsed'));
+    apply(typeof saved[k] === 'boolean' ? saved[k] : card.hasAttribute('data-collapsed'));
+    groups.set(card, apply);
     h.addEventListener('click', () => {
       apply(!card.classList.contains('collapsed'));
-      try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch {}
+      remember();
+      dialog.refreshFolds();
     });
   }
+  // 只记设置本身，避免把动态生成的玩家、房间或任务内容当作键。
+  for (const fold of dialog.querySelectorAll('.settings-panel details')) {
+    const id = fold.id || fold.querySelector('[id]')?.id;
+    if (!id) continue;
+    const key = 'fold:' + id;
+    if (typeof saved[key] === 'boolean') fold.open = !saved[key];
+    fold.addEventListener('toggle', () => {
+      saved[key] = !fold.open;
+      remember();
+    });
+  }
+  dialog.refreshFolds();
 }
 initSettingsCollapse();

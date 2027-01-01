@@ -44,7 +44,7 @@ test('默认 logSync=true，按钮可暂停，主进程广播按模式快照', (
  */
 test('设置页按目录、任务与剧情、角色档案分组提供日志识别和转生管理', () => {
   const html = read('renderer/map.html');
-  const dirs = html.indexOf('<h3>目录</h3>');
+  const dirs = html.indexOf('<h3>游戏目录与截图键</h3>');
   const start = html.indexOf('<h3>任务与剧情</h3>');
   assert.ok(dirs > 0 && dirs < start, '先配置游戏目录，再开启任务同步');
   const paths = html.slice(dirs, html.indexOf('</section>', dirs));

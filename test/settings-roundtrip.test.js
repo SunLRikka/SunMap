@@ -279,7 +279,7 @@ test('独立控件与主图快捷开关经增量合并和退出写回，保留�
 
 test('地图交互阈值的出厂值、异常旧档、边界和独立补丁往返一致', async t => {
   const dir = freshDir(t);
-  const fields = ['miniGuideSize', 'miniGuideX', 'miniGuideY', 'nearbyGuideSize', 'nearbyGuideX', 'nearbyGuideY', 'miniSpawnRadius', 'keyHighlightSec', 'raidShotWindowSec']
+  const fields = ['miniGuideSize', 'miniGuideX', 'miniGuideY', 'miniGuideOpacity', 'nearbyGuideSize', 'nearbyGuideX', 'nearbyGuideY', 'miniSpawnRadius', 'keyHighlightSec', 'raidShotWindowSec']
     .map(key => LIVE_FIELDS.find(f => f.path === key));
   const initial = boot(dir).settings;
   const raw = {};
@@ -305,6 +305,10 @@ test('地图交互阈值的出厂值、异常旧档、边界和独立补丁往�
 test('雷达参考图旧默认宽度只升级一次，自选宽度保留，前台限制和页签记忆可持久切换', async t => {
   const dir = freshDir(t);
   const file = path.join(dir, 'settings.json');
+  fs.writeFileSync(file, JSON.stringify({ miniOpacity: .45 }));
+  assert.equal(boot(dir).settings.miniGuideOpacity, 45);
+  fs.writeFileSync(file, JSON.stringify({ miniOpacity: .45, miniGuideOpacity: 92 }));
+  assert.equal(boot(dir).settings.miniGuideOpacity, 92);
   fs.writeFileSync(file, JSON.stringify({ miniGuideSize: 65 }));
   assert.equal(boot(dir).settings.miniGuideSize, 65);
   fs.writeFileSync(file, JSON.stringify({ miniGuideSize: 78, miniGuidePosition: 'left' }));

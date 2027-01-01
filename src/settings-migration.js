@@ -15,6 +15,7 @@ function stripRetiredSettings(source) {
       ...['miniGuideX', 'miniGuideY', 'nearbyGuideX', 'nearbyGuideY'].map(key => [key + suffix, -65535, 65535, 0]),
     ]),
     ['miniSpawnRadius', 15, 150, 50],
+    ['miniGuideOpacity', 20, 100, 80],
     ['keyHighlightSec', 1, 60, 12],
     ['raidShotWindowSec', 1, 10, 5],
   ]) {

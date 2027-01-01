@@ -1,6 +1,6 @@
 'use strict';
 
-const { radarGuideRect, guidePreset } = require('../renderer/common/guide-layout');
+const { radarGuideRect, guidePreset, radarGuideOpacity } = require('../renderer/common/guide-layout');
 
 // 雷达本身会被 Windows 裁成圆形，放大它还会改变位置记忆、鼠标命中和缩放中心。
 // 图片用独立的无焦点子窗，只有附近确实有图时才创建，跟随原窗的移动、避让和穿透状态。
@@ -44,7 +44,9 @@ function attachRadarGuide(owner, { BrowserWindow, screen, preload, read, log }) 
       child.setBounds(bounds, false);
       lastBounds = nextBounds;
     }
-    const opacity = owner.getOpacity();
+    // 仅在避让或静默验收期间受主窗限制，平时攻略图可比雷达更清晰。
+    const parentOpacity = owner.getOpacity();
+    const opacity = Math.min(radarGuideOpacity(cfg), avoiding || parentOpacity === 0 ? parentOpacity : 1);
     if (lastOpacity !== opacity) child.setOpacity(lastOpacity = opacity);
     const ignore = !!(cfg.miniClickThrough || avoiding);
     if (lastIgnore !== ignore) child.setIgnoreMouseEvents(lastIgnore = ignore);

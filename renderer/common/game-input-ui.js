@@ -1,5 +1,6 @@
 import { directoryError, mountTutorials } from './tutorials.js';
 import { beginKeyCapture, screenshotKeys } from './keyboard-input.js';
+import { revealSetting } from './settings-discovery.js';
 
 const $ = id => document.getElementById(id);
 const DEFAULT_KEY = 'PrintScreen';
@@ -275,7 +276,9 @@ export function initGameInputUI({ api, openSettings, openDir, getConfig, openRoo
   $('game-input-settings').onclick = () => {
     if (later && !health?.setupDone) return showSetup(health);
     openSettings();
-    $(health?.logs.status !== 'ok' ? 'set-logs' : health?.shots.status !== 'ok' ? 'set-shots' : 'set-game-shot-key').focus();
+    const target = $(health?.logs.status !== 'ok' ? 'set-logs' : health?.shots.status !== 'ok' ? 'set-shots' : 'set-game-shot-key');
+    revealSetting(target);
+    target.focus();
   };
   $('game-input-open-shots').onclick = () => openDir(health.shots.path);
   $('game-input-dismiss').onclick = () => {

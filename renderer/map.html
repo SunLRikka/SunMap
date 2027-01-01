@@ -474,7 +474,8 @@
             <input type="search" id="settings-search" role="combobox" aria-label="搜索全部设置" aria-controls="settings-hits" aria-expanded="false" aria-autocomplete="list" placeholder="搜索设置，如截图、快捷键、队友" autocomplete="off" spellcheck="false" />
             <div id="settings-hits" role="listbox" aria-label="匹配的设置" hidden></div>
           </div>
-          <p class="settings-live">改动即时生效并自动保存，文字输入后按回车或移开焦点。</p>
+          <p class="settings-live">改动即时生效并保存，文字输入后按回车或移开焦点。</p>
+          <button type="button" id="settings-fold-all">收起本页</button>
         </div>
         <nav class="settings-nav" aria-label="设置分区">
           <button type="button" data-settings-page="general" title="游戏模式、目录、截图和任务" aria-pressed="true">常用</button>
@@ -516,30 +517,14 @@
             <h3>功能开关</h3>
             <label class="row"><input type="checkbox" id="set-mini-radar" /> 小地图</label>
             <label class="row"><input type="checkbox" id="set-ocr-enabled" /> 识物与资料库刷新</label>
-            <details class="atlas-options" id="item-model-options">
-              <summary>物品检视 · 本机 3D 模型</summary>
-              <label class="row">点击物品图片时
-                <select id="set-item-inspect-mode">
-                  <option value="image">查看大图</option>
-                  <option value="model">优先查看 3D 模型</option>
-                </select>
-              </label>
-              <p class="hint">选择包含 SPT 数据库和游戏文件的根目录。仅按需读取静态模型，武器不含额外装配。未收录时显示大图。</p>
-              <div class="dir-row">
-                <button type="button" id="set-item-model-pick">选择 SPT 目录…</button>
-                <button type="button" id="set-item-model-check">重新检测</button>
-                <button type="button" id="set-item-model-clear">断开</button>
-              </div>
-              <p class="hint" id="item-model-status" role="status"></p>
-            </details>
             <label class="row"><input type="checkbox" id="set-backpack-value" /> 局内背包截图估值（打开背包或搜刮界面后按游戏截图键）</label>
             <label class="row"><input type="checkbox" id="set-handover-value" /> 局外商人上交估价（打开上交弹窗后按游戏截图键，Esc 收起）</label>
             <div class="hint" id="set-mini-radar-off" hidden>小地图已停用，相关快捷键和自动开关暂停。</div>
           </section>
         </div>
         <div class="settings-grid">
-          <section class="settings-card">
-            <h3>目录</h3>
+          <section class="settings-card" data-collapsed>
+            <h3>游戏目录与截图键</h3>
             <div class="hint">Steam 日志 …\Escape from Tarkov\build\Logs<br>截图 文档\Escape from Tarkov\Screenshots</div>
             <label>游戏日志目录 <input id="set-logs" type="text" /></label>
             <div class="hint warn" id="set-logs-need" hidden>需要手动设置游戏日志目录。</div>
@@ -553,24 +538,33 @@
               <button type="button" id="set-shots-open" title="在资源管理器里打开这个目录">打开文件夹</button>
             </div>
             <div class="hint">游戏日志用于切图和判断游戏模式。「日志识别任务」默认开启，按模式同步接取、完成和失败。位置和朝向来自游戏截图文件名。</div>
-            <div class="row">
-              <label>游戏内截图键 <input id="set-game-shot-key" type="text" placeholder="PrintScreen" readonly /></label>
-              <button type="button" id="set-game-shot-key-capture">捕获</button>
-              <button type="button" id="shot-conflict-check">检测按键冲突</button>
-            </div>
-            <div class="row">
-              <span class="hint" id="shot-conflict-result" role="status"></span>
-            </div>
-            <div class="row">
-              <button id="set-confirm-shot-key" type="button">确认截图键</button>
-              <button id="set-check-game-input" type="button">检查目录和键位</button>
-              <button id="set-open-game-setup" type="button">打开设置引导</button>
-            </div>
-            <label class="row" title="按 O 后在此时间内收到的游戏截图可用于校时，双击 O 还会识别撤离点">O / OO 截图接收时限（秒） <input id="set-raid-shot-window" type="number" min="1" max="10" step="1" /></label>
-            <div class="hint" id="set-game-input-status" role="status"></div>
+            <details class="settings-fold">
+              <summary>截图键与按键冲突</summary>
+              <div class="row">
+                <label>游戏内截图键 <input id="set-game-shot-key" type="text" placeholder="PrintScreen" readonly /></label>
+                <button type="button" id="set-game-shot-key-capture">捕获</button>
+                <button type="button" id="shot-conflict-check">检测按键冲突</button>
+              </div>
+              <div class="row">
+                <span class="hint" id="shot-conflict-result" role="status"></span>
+              </div>
+              <div class="row">
+                <button id="set-confirm-shot-key" type="button">确认截图键</button>
+                <button id="set-check-game-input" type="button">检查目录和键位</button>
+                <button id="set-open-game-setup" type="button">打开设置引导</button>
+              </div>
+              <label class="row" title="按 O 后在此时间内收到的游戏截图可用于校时，双击 O 还会识别撤离点">O / OO 截图接收时限（秒） <input id="set-raid-shot-window" type="number" min="1" max="10" step="1" /></label>
+              <div class="hint" id="set-game-input-status" role="status"></div>
+            </details>
           </section>
-          <section class="settings-card">
+          <section class="settings-card" data-collapsed>
             <h3>截图识别与清理</h3>
+            <label class="row"><input type="checkbox" id="set-remember-recognition-tab" /> 截图识别记住上次打开的页签</label>
+            <div class="hint">关闭时默认打开「自动分类」。从剧情、藏身处等专用入口打开时，直接进入对应页签。</div>
+            <label class="row"><input type="checkbox" id="set-auto-delete" /> 自动删除已处理的截图</label>
+            <div class="hint">清理已处理的坐标截图和已复制的弹窗截图。手动导入的原件始终保留。</div>
+            <label class="row"><input type="checkbox" id="set-raid-shot-routing" /> 按局内、局外分流截图</label>
+            <p class="hint">自动分类会跳过能确认的 2560×1440 局内体力条画面。手动导入仍会识别。</p>
             <details class="settings-fold">
               <summary>高级 · 实验性自动截图</summary>
               <label class="row"><input id="set-experimental-shot" type="checkbox" /> 启用自动截图</label>
@@ -580,14 +574,10 @@
               <label class="row">最长间隔（秒） <input id="set-experimental-shot-max" type="number" min="4" max="120" step="1" /></label>
               <div class="hint">在两端之间随机取值，最短 3 秒。默认 6～10 秒。</div>
               <div class="hint warn" id="set-experimental-shot-status" role="status"></div>
+              <label class="row"><input type="checkbox" id="set-shot-reset" /> 手动截图后重置自动截图计时器</label>
             </details>
-            <label class="row"><input type="checkbox" id="set-remember-recognition-tab" /> 截图识别记住上次打开的页签</label>
-            <div class="hint">关闭时默认打开「自动分类」。从剧情、藏身处等专用入口打开时，直接进入对应页签。</div>
-            <label class="row"><input type="checkbox" id="set-auto-delete" /> 自动删除已处理的截图</label>
-            <div class="hint">清理已处理的坐标截图和已复制的弹窗截图。手动导入的原件始终保留。</div>
-            <label class="row"><input type="checkbox" id="set-shot-reset" /> 手动截图后重置自动截图计时器</label>
           </section>
-          <section class="settings-card">
+          <section class="settings-card" data-collapsed>
             <h3>战局时长与状态</h3>
             <label class="row">健康提示位置 <select id="set-health-position"><option value="radar">雷达旁边</option><option value="top">左上角</option><option value="bottom">左下角</option></select></label>
             <figure class="sp-inline" id="health-preview">
@@ -601,17 +591,30 @@
             <label class="row"><input type="checkbox" id="set-keep-trail" /> 保留上一局轨迹复盘</label>
             <details class="raid-minutes-settings"><summary>各图战局时长（分钟，下局生效）</summary><div id="raid-minutes"></div><button type="button" id="raid-minutes-reset">恢复默认时长</button></details>
           </section>
-          <section class="settings-card">
+          <section class="settings-card" data-collapsed>
             <h3>任务与剧情</h3>
             <label class="row"><input type="checkbox" id="set-track-story"> 跟踪剧情当前阶段（任务栏、地图和本图要带）</label>
             <label class="row"><input type="checkbox" id="set-operations"> 显示并识别行动任务（实验性）</label>
             <div class="hint">局外截取角色行动任务列表或商人任务详情后，可在「核对结果」中批量保存。展开任务再截图可补齐目标。</div>
-            <label class="row"><input type="checkbox" id="set-hide-quest-accept"> 日志正常时隐藏支线任务的手动接取勾选</label>
-            <label class="row"><input type="checkbox" id="set-show-quest-progress"> 日志正常时显示取消接取和整项任务完成按钮</label>
             <label class="row"><input type="checkbox" id="set-quest-notice"> 截图自动确认附近任务（需开启 OCR，仅限 10 米内唯一匹配的单次目标，其他情况仍用 F8）</label>
             <label class="row"><input type="checkbox" id="set-quest-optional"> 可选目标参与地图和顺路规划</label>
-            <label class="row"><input type="checkbox" id="set-quest-peer-sync"> 显示离线队友已接任务的同步时间</label>
-            <label class="row"><input type="checkbox" id="set-hide-peer-map-counts"> 隐藏队友任务数（地图选择菜单）</label>
+            <details class="settings-fold">
+              <summary>日志管理与手动操作</summary>
+              <label class="row"><input type="checkbox" id="set-hide-quest-accept"> 日志正常时隐藏支线任务的手动接取勾选</label>
+              <label class="row"><input type="checkbox" id="set-show-quest-progress"> 日志正常时显示取消接取和整项任务完成按钮</label>
+              <div class="ql-ctl">
+                <button type="button" id="set-log-sync" class="ql-sync active" title="日志识别任务：自动读游戏日志里的任务通知来同步任务栏和任务线。点一下可暂停/恢复">日志识别任务：开</button>
+                <button type="button" id="set-log-refresh" title="重新读取近期任务通知，补记任务进度">重新读取</button>
+                <button type="button" id="settings-profile-link">前往角色与档案设置 →</button>
+              </div>
+              <div class="hint" id="set-log-state" role="status" aria-live="polite">等待任务日志…</div>
+            </details>
+            <details class="settings-fold">
+              <summary>任务列表与队友</summary>
+              <label class="row"><input type="checkbox" id="show-trader" /> 任务详情显示商人头像</label>
+              <label class="row"><input type="checkbox" id="set-quest-peer-sync"> 显示离线队友已接任务的同步时间</label>
+              <label class="row"><input type="checkbox" id="set-hide-peer-map-counts"> 隐藏队友任务数（地图选择菜单）</label>
+            </details>
             <details id="set-quest-choices">
               <summary>任意物品追踪</summary>
               <p class="hint">按当前游戏模式管理。勾选后仅追踪所选物品，清空恢复全部候选。已接任务排在前面。</p>
@@ -619,15 +622,9 @@
               <div class="qi-status" role="status"></div>
               <div class="qi-choice-settings-body"></div>
             </details>
-            <div class="ql-ctl">
-              <label class="row"><input type="checkbox" id="show-trader" /> 任务详情显示商人头像</label>
-              <button type="button" id="set-log-sync" class="ql-sync active" title="日志识别任务：自动读游戏日志里的任务通知来同步任务栏和任务线。点一下可暂停/恢复">日志识别任务：开</button>
-              <button type="button" id="set-log-refresh" title="重新读取近期任务通知，补记任务进度">重新读取</button>
-              <button type="button" id="settings-profile-link">前往角色与档案设置 →</button>
-            </div>
-            <div class="hint" id="set-log-state" role="status" aria-live="polite">等待任务日志…</div>
+
           </section>
-          <section class="settings-card">
+          <section class="settings-card" data-collapsed>
             <h3>输入法助手</h3>
             <label class="row"><input type="checkbox" id="set-game-ime-guard" disabled /> 临时修复游戏中误触中文输入法（Windows）</label>
             <label class="row"><input type="checkbox" id="set-game-ime-raid-only" /> 仅在战局内屏蔽中文输入法</label>
@@ -638,7 +635,7 @@
             <div class="hint" id="ime-status" role="status">助手为可选下载，校验通过后可手动开启。</div>
             <div class="hint">仅在塔科夫位于前台且鼠标指针隐藏时，尝试关闭游戏窗口的中文输入法。需要在此状态下打中文时请取消勾选。</div>
           </section>
-          <section class="settings-card">
+          <section class="settings-card" data-collapsed>
             <h3>提示与行为</h3>
             <label class="row"><input type="checkbox" id="set-sound" /> 匹配与进图提示音</label>
             <label class="row"><input type="checkbox" id="set-raid-stall-alerts" /> 日志检测匹配/加载卡死提示</label>
@@ -660,17 +657,14 @@
             <h3>选图与进局</h3>
             <label class="row"><input type="checkbox" id="set-squad-preview" /> 组队选图时提前提示要带什么</label>
             <p class="hint">组队预选 PMC 地图时按「本图要带」预览。开启携带免打扰后不提示。</p>
-            <label class="row"><input type="checkbox" id="set-raid-shot-routing" /> 按局内、局外分流截图</label>
-            <p class="hint">自动分类会跳过能确认的 2560×1440 局内体力条画面。手动导入仍会识别。</p>
+            <button type="button" data-settings-target="set-raid-shot-routing">截图分流设置 →</button>
           </section>
           <section class="settings-card">
             <h3>地图与撤离</h3>
             <label class="row"><input type="checkbox" id="set-personal-eta" /> 按个人移动速度估算撤离用时</label>
             <p class="hint">至少需要 2 局 PMC、5 段连续一分钟的定位记录。样本不足时沿用通用估时。</p>
-            <label class="row"><input type="checkbox" id="set-legacy-pass-points" /> 显示 S1 通行证候选点</label>
-            <p class="hint">旧赛季点位仅供搜索参考，当前赛季不保证刷新。</p>
           </section>
-          <section class="settings-card">
+          <section class="settings-card" data-collapsed>
             <h3>战局回顾</h3>
             <label class="row"><input type="checkbox" id="set-raid-review" /> 回顾已结束的战局</label>
             <p class="hint">用截图站位核对附近的文件和容器。可手动导出脱敏反馈和合并朋友的记录。</p>
@@ -678,12 +672,8 @@
             <p class="hint">有记录时显示该局延迟、丢包等信息。</p>
             <button type="button" id="settings-open-review">打开战局回顾 →</button>
           </section>
-          <section class="settings-card">
+          <section class="settings-card" data-collapsed>
             <h3>跳蚤市场</h3>
-            <label class="row"><input type="checkbox" id="set-library-wide-detail" /> 资料库打开详情时收起列表</label>
-            <label class="row"><input type="checkbox" id="set-material-popup" /> 在子窗口查看藏身处和收集材料，关闭后跳转到物品页</label>
-            <label class="row"><input type="checkbox" id="set-hideout-combine-rub" /> 卢布进度计入可购买、制作和兑换的藏身处材料</label>
-            <label class="row"><input type="checkbox" id="set-hideout-top-three" /> 藏身处列表只列前三项缺口</label>
             <label class="row"><input type="checkbox" id="set-library-week-chart" /> 物价图默认看 7 天（关闭后看 24 小时）</label>
             <label class="row"><input type="checkbox" id="set-price-reasons" /> 在资料库和 F3 查价中解释物品价格</label>
             <p class="hint">用商人交换、制作和交付需求解释涨跌。展开资料库中的说明可查看估算区间。</p>
@@ -695,48 +685,60 @@
       </div>
 
       <div class="settings-panel" data-settings-panel="hotkeys" hidden>
-        <div id="hotkey-board"></div>
         <div id="hotkey-conflict" class="hint bad" role="alert"></div>
         <div id="hotkey-errors" class="hint bad" role="status"></div>
           <section class="settings-card" data-sec="hotkeys">
             <h3>快捷键设置</h3>
+            <details class="settings-fold">
+              <summary>快捷键分布图</summary>
+              <div id="hotkey-board"></div>
+            </details>
             <label class="row"><input type="checkbox" id="set-game-only-hotkeys" /> 仅在塔科夫位于前台时捕获快捷键</label>
             <div class="hint">切到其他软件或地图窗口时释放游戏快捷键。关闭后恢复桌面快捷键。</div>
-            <p class="hint">查跳蚤价 / 24h 均价 / 收购价 / 商人售价</p>
-            <label class="row">识物查价
-              <input id="set-ocr-hotkey" type="text" placeholder="F3" />
-              <button type="button" id="set-ocr-capture" title="点这里，然后按下你想用的组合键">捕获</button>
-            </label>
-            <div class="hint" id="set-ocr-hint"></div>
-            <label class="row">大地图开关 <input id="set-bigmap-hotkey" type="text" placeholder="Shift+F10" />
-              <button type="button" id="set-bigmap-hotkey-capture" title="点这里，然后按下你想用的键（默认 Shift+F10）">捕获</button>
-            </label>
-            <label class="row">小地图开关 <input id="set-mini-hotkey" type="text" placeholder="F6" />
-              <button type="button" id="set-mini-hotkey-capture" title="点这里，然后按下你想用的键（默认 F6）">捕获</button>
-            </label>
-            <div class="hint" id="set-mini-hotkey-hint"></div>
-            <label class="row">顺路路线开关 <input id="set-route-toggle" type="text" placeholder="F7"><button type="button" id="set-route-toggle-capture">捕获</button></label>
-            <div class="hint" id="set-route-toggle-hint"></div>
-            <label class="row">处理当前目标 <input id="set-route-complete" type="text" placeholder="F8"><button type="button" id="set-route-complete-capture">捕获</button></label>
-            <div class="hint" id="set-route-complete-hint"></div>
-            <label class="row">跳过当前刷点 <input id="set-route-inspect" type="text" placeholder="Shift+F8"><button type="button" id="set-route-inspect-capture">捕获</button></label>
-            <div class="hint" id="set-route-inspect-hint"></div>
-            <label class="row">本局不参与当前子目标 <input id="set-route-inactive" type="text" placeholder="F10"><button type="button" id="set-route-inactive-capture">捕获</button></label>
-            <div class="hint" id="set-route-inactive-hint"></div>
-            <label class="row">路线仅撤离 <input id="set-route-exit-only" type="text" placeholder="F9"><button type="button" id="set-route-exit-only-capture">捕获</button></label>
-            <div class="hint" id="set-route-exit-only-hint"></div>
-            <label class="row">攻略图显隐 <input id="set-guide-toggle" type="text" placeholder="Shift+F5"><button type="button" id="set-guide-toggle-capture">捕获</button></label>
-            <div class="hint" id="set-guide-toggle-hint"></div>
-            <label class="row">攻略图 A / B <input id="set-guide-preset" type="text" placeholder="Shift+F6"><button type="button" id="set-guide-preset-capture">捕获</button></label>
-            <div class="hint" id="set-guide-preset-hint"></div>
-            <label class="row"><input type="checkbox" id="set-mini-size-keys" /> 启用小键盘 + / - 调节雷达大小</label>
-            <label class="row">雷达变大 <input id="set-mini-size-up" type="text" placeholder="小键盘 +" />
-              <button type="button" id="set-mini-size-up-capture">捕获</button>
-            </label>
-            <label class="row">雷达变小 <input id="set-mini-size-down" type="text" placeholder="小键盘 -" />
-              <button type="button" id="set-mini-size-down-capture">捕获</button>
-            </label>
             <div class="hint">点击「捕获」后按下新快捷键，按 Esc 取消。</div>
+            <details class="settings-fold">
+              <summary>查价与地图开关</summary>
+              <p class="hint">查跳蚤价 / 24h 均价 / 收购价 / 商人售价</p>
+              <label class="row">识物查价
+                <input id="set-ocr-hotkey" type="text" placeholder="F3" />
+                <button type="button" id="set-ocr-capture" title="点这里，然后按下你想用的组合键">捕获</button>
+              </label>
+              <div class="hint" id="set-ocr-hint"></div>
+              <label class="row">大地图开关 <input id="set-bigmap-hotkey" type="text" placeholder="Shift+F10" />
+                <button type="button" id="set-bigmap-hotkey-capture" title="点这里，然后按下你想用的键（默认 Shift+F10）">捕获</button>
+              </label>
+              <label class="row">小地图开关 <input id="set-mini-hotkey" type="text" placeholder="F6" />
+                <button type="button" id="set-mini-hotkey-capture" title="点这里，然后按下你想用的键（默认 F6）">捕获</button>
+              </label>
+              <div class="hint" id="set-mini-hotkey-hint"></div>
+            </details>
+            <details class="settings-fold">
+              <summary>顺路路线与目标</summary>
+              <label class="row">顺路路线开关 <input id="set-route-toggle" type="text" placeholder="F7"><button type="button" id="set-route-toggle-capture">捕获</button></label>
+              <div class="hint" id="set-route-toggle-hint"></div>
+              <label class="row">处理当前目标 <input id="set-route-complete" type="text" placeholder="F8"><button type="button" id="set-route-complete-capture">捕获</button></label>
+              <div class="hint" id="set-route-complete-hint"></div>
+              <label class="row">跳过当前刷点 <input id="set-route-inspect" type="text" placeholder="Shift+F8"><button type="button" id="set-route-inspect-capture">捕获</button></label>
+              <div class="hint" id="set-route-inspect-hint"></div>
+              <label class="row">本局不参与当前子目标 <input id="set-route-inactive" type="text" placeholder="F10"><button type="button" id="set-route-inactive-capture">捕获</button></label>
+              <div class="hint" id="set-route-inactive-hint"></div>
+              <label class="row">路线仅撤离 <input id="set-route-exit-only" type="text" placeholder="F9"><button type="button" id="set-route-exit-only-capture">捕获</button></label>
+              <div class="hint" id="set-route-exit-only-hint"></div>
+            </details>
+            <details class="settings-fold">
+              <summary>攻略图与雷达大小</summary>
+              <label class="row">攻略图显隐 <input id="set-guide-toggle" type="text" placeholder="Shift+F5"><button type="button" id="set-guide-toggle-capture">捕获</button></label>
+              <div class="hint" id="set-guide-toggle-hint"></div>
+              <label class="row">攻略图 A / B <input id="set-guide-preset" type="text" placeholder="Shift+F6"><button type="button" id="set-guide-preset-capture">捕获</button></label>
+              <div class="hint" id="set-guide-preset-hint"></div>
+              <label class="row"><input type="checkbox" id="set-mini-size-keys" /> 启用小键盘 + / - 调节雷达大小</label>
+              <label class="row">雷达变大 <input id="set-mini-size-up" type="text" placeholder="小键盘 +" />
+                <button type="button" id="set-mini-size-up-capture">捕获</button>
+              </label>
+              <label class="row">雷达变小 <input id="set-mini-size-down" type="text" placeholder="小键盘 -" />
+                <button type="button" id="set-mini-size-down-capture">捕获</button>
+              </label>
+            </details>
           </section>
       </div>
 
@@ -750,10 +752,12 @@
             <label class="row">PvE 阵营 <select id="pveFaction"><option>USEC</option><option>BEAR</option></select></label>
             <label class="row">PvP 阵营 <select id="pvpFaction"><option>USEC</option><option>BEAR</option></select></label>
             <p class="hint" id="stash-floor" hidden>仓库保底 Lv 4，归零和转生后保留。</p>
-            <label class="row">临近任务最多差 <input id="nearQuestLimit" type="number" min="0" max="999" value="3" style="width:65px"> 个前置</label>
-            <label class="row"><input type="checkbox" id="trackNonFir"> 收集清单跟踪不带√需求</label>
-            <label class="row"><input type="checkbox" data-carry-pref="carryReminder"> 不提示本图要带（免打扰）</label>
-            <label class="row" title="物品缩略图优先使用无字原图和本地化简称。缺少译名时用中文，只有带字原图时保留原图。">物品图简称语言 <select data-item-language></select></label>
+            <details class="settings-fold">
+              <summary>任务跟踪与携带提醒</summary>
+              <label class="row">临近任务最多差 <input id="nearQuestLimit" type="number" min="0" max="999" value="3" style="width:65px"> 个前置</label>
+              <label class="row"><input type="checkbox" id="trackNonFir"> 收集清单跟踪不带√需求</label>
+              <label class="row"><input type="checkbox" data-carry-pref="carryReminder"> 不提示本图要带（免打扰）</label>
+            </details>
             <button type="button" id="settings-player-status">在资料库打开</button>
           </section>
           <section class="settings-card">
@@ -770,12 +774,41 @@
       </div>
 
       <div class="settings-panel" data-settings-panel="appearance" hidden>
-        <section class="settings-card">
-          <h3>资料库与仪式圈</h3>
-          <label class="row">主题 <select id="set-library-theme"><option value="dark">深色主题</option><option value="wiki">Wiki 浅色主题</option></select></label>
-          <label class="row">资料库字号（px，推荐 14） <input type="number" id="set-library-font-size" min="12" max="40" step="1" value="14" /></label>
-          <div id="library-preview"><div><strong>仪式圈 · 实时预览</strong>献祭阈值　400,000 ₽</div></div>
-        </section>
+        <div class="settings-grid">
+          <section class="settings-card">
+            <h3>资料库外观</h3>
+            <label class="row">主题 <select id="set-library-theme"><option value="dark">深色主题</option><option value="wiki">Wiki 浅色主题</option></select></label>
+            <label class="row">资料库字号（px，推荐 14） <input type="number" id="set-library-font-size" min="12" max="40" step="1" value="14" /></label>
+            <label class="row" title="物品缩略图优先使用无字原图和本地化简称。缺少译名时用中文，只有带字原图时保留原图。">物品图简称语言 <select data-item-language></select></label>
+            <div id="library-preview"><div><strong>仪式圈 · 实时预览</strong>献祭阈值　400,000 ₽</div></div>
+          </section>
+          <section class="settings-card" data-collapsed>
+            <h3>物品详情与检视</h3>
+            <label class="row"><input type="checkbox" id="set-library-wide-detail" /> 资料库打开详情时收起列表</label>
+            <label class="row"><input type="checkbox" id="set-material-popup" /> 在子窗口查看藏身处和收集材料，关闭后跳转到物品页</label>
+            <details class="atlas-options" id="item-model-options">
+              <summary>物品检视 · 本机 3D 模型</summary>
+              <label class="row">点击物品图片时
+                <select id="set-item-inspect-mode">
+                  <option value="image">查看大图</option>
+                  <option value="model">优先查看 3D 模型</option>
+                </select>
+              </label>
+              <p class="hint">选择包含 SPT 数据库和游戏文件的根目录。仅按需读取静态模型，武器不含额外装配。未收录时显示大图。</p>
+              <div class="dir-row">
+                <button type="button" id="set-item-model-pick">选择 SPT 目录…</button>
+                <button type="button" id="set-item-model-check">重新检测</button>
+                <button type="button" id="set-item-model-clear">断开</button>
+              </div>
+              <p class="hint" id="item-model-status" role="status"></p>
+            </details>
+          </section>
+          <section class="settings-card" data-collapsed>
+            <h3>藏身处与收集</h3>
+            <label class="row"><input type="checkbox" id="set-hideout-combine-rub" /> 卢布进度计入可购买、制作和兑换的藏身处材料</label>
+            <label class="row"><input type="checkbox" id="set-hideout-top-three" /> 藏身处列表只列前三项缺口</label>
+          </section>
+        </div>
       </div>
       <div class="settings-panel" data-settings-panel="map" hidden>
         <aside id="display-preview" aria-label="地图、雷达与路线实时预览">
@@ -835,10 +868,105 @@
         </aside>
         <div class="settings-grid">
           <section class="settings-card">
+            <h3>小地图雷达</h3>
+            <div id="mini-settings-body">
+              <label class="row"><input type="checkbox" id="set-mini" /> 显示小地图</label>
+              <label class="row"><input type="checkbox" id="set-auto-show-map" /> 匹配时打开雷达，战局结束时关闭</label>
+              <label class="row">显示在
+                <select id="set-mini-display">
+                  <option value="">跟随窗口位置（默认）</option>
+                </select>
+              </label>
+              <label class="row">雷达不透明度 <input type="range" id="set-mini-opacity" min="0.2" max="1" step="0.05" /></label>
+              <label class="row">雷达窗口大小 <input type="range" id="set-mini-size" min="180" max="560" step="10" /></label>
+              <label class="row">雷达形状 <select id="set-mini-shape"><option value="circle">圆形</option><option value="square">方形</option></select></label>
+              <details class="settings-fold">
+                <summary>居中、缩放与导航</summary>
+                <label class="row"><input type="checkbox" id="set-mini-auto-center" /> 定位后自动居中</label>
+                <label class="row"><input type="checkbox" id="set-mini-auto-zoom" /> 雷达自动缩放</label>
+                <label class="row">默认倍率 <input type="number" id="set-mini-default-zoom" min="0.5" max="4" step="0.05" /></label>
+                <label class="row">室内及刷点群倍率 <input type="number" id="set-mini-indoor-zoom" min="0.5" max="4" step="0.05" /></label>
+                <label class="row"><input type="checkbox" id="set-mini-route-terrain"> 小雷达跟随主地图显示避障折线（灰线仅示方向，关闭后只指向下一站）</label>
+                <label class="row"><input type="checkbox" id="set-mini-nearest-extract"> 未规划路线时，小雷达按撤离偏好指向最近的合适出口</label>
+              </details>
+              <details class="settings-fold">
+                <summary>鼠标与按键避让</summary>
+                <label class="row"><input type="checkbox" id="set-mini-avoid" /> 游戏前台显示指针时避让</label>
+                <label class="row">避让方式 <select id="set-mini-avoid-style"><option value="hide">完全隐藏</option><option value="fade">半透明并穿透鼠标</option></select></label>
+                <label class="row">避让键（字母或数字）<input id="set-mini-avoid-key" type="text" maxlength="1" placeholder="O"></label>
+                <div class="hint">单击避让 5 秒，双击 8 秒。避让期间使用雷达开关键或拖拽可临时恢复。</div>
+              </details>
+            </div>
+          </section>
+          <section class="settings-card" data-collapsed>
+            <h3>雷达攻略图</h3>
+            <div id="radar-guide-settings">
+              <label class="row"><input type="checkbox" id="set-mini-spawn-guide" /> 附近刷点提醒 · 雷达显示攻略图</label>
+              <label class="row">攻略图不透明度 <input type="range" id="set-mini-guide-opacity" min="20" max="100" step="1" value="80" /></label>
+              <label class="row">攻略图触发距离（米） <input id="set-mini-spawn-radius" type="number" min="15" max="150" step="1" /></label>
+              <button type="button" class="edit-guide" id="edit-radar-guide">雷达攻略图 · 调整大小和位置</button>
+              <div class="hint guide-keys"></div>
+              <details class="settings-fold">
+                <summary>布局 A · 尺寸与位置</summary>
+                <label class="row">A · 图片位置 <select id="set-mini-guide-position">
+                  <option value="top">上方</option><option value="bottom">下方</option>
+                  <option value="left">左侧</option><option value="right">右侧</option><option value="center">居中</option>
+                </select></label>
+                <label class="row">A · 图宽（雷达的 %） <input id="set-mini-guide-size" type="number" min="40" max="65535" step="1" /></label>
+                <label class="row">横向偏移（像素）<input id="set-mini-guide-x" type="number" min="-65535" max="65535" step="1"></label>
+                <label class="row">纵向偏移（像素）<input id="set-mini-guide-y" type="number" min="-65535" max="65535" step="1"></label>
+                <div class="hint">正数向右、向下，负数向左、向上。默认居中覆盖雷达，超出屏幕时自动收回。</div>
+              </details>
+              <details class="settings-fold">
+                <summary>翻图与操作按钮</summary>
+                <div class="row" style="flex-wrap:wrap">显示按钮
+                  <label><input type="checkbox" id="set-mini-guide-prev" /> 上一图</label>
+                  <label><input type="checkbox" id="set-mini-guide-next" /> 下一图</label>
+                  <label><input type="checkbox" id="set-mini-guide-point" /> 下一点</label>
+                  <label><input type="checkbox" id="set-mini-guide-inspect" /> 已搜</label>
+                </div>
+                <div class="hint">优先提示顺路下一站。主键盘 − / = 或未占用的小键盘 − / + 翻图，Shift + = 跳到下一刷点，反引号（&#96;）标记本局已搜。隐藏按钮或开启点击穿透后仍可用快捷键。</div>
+              </details>
+            </div>
+          </section>
+          <section class="settings-card" data-collapsed>
+            <h3>大地图顺路提示</h3>
+            <div>
+              <label class="row"><input type="checkbox" id="set-nearby-reminders" /> 主地图显示附近刷点提醒</label>
+              <label class="row">附近刷点图不透明度 <input id="set-nearby-guide-opacity" type="range" min="30" max="100" step="1" value="100"></label>
+              <button type="button" class="edit-guide" id="edit-map-guide">主图攻略图 · 调整大小和位置</button>
+              <div class="hint guide-keys"></div>
+              <details class="settings-fold">
+                <summary>布局 A · 尺寸与位置</summary>
+                <label class="row">A · 主图位置 <select id="set-nearby-guide-position">
+                  <option value="top-left">左上</option><option value="top-right">右上</option>
+                  <option value="bottom-left">左下</option><option value="bottom-right">右下</option><option value="center">居中</option>
+                </select></label>
+                <label class="row">主图卡宽（像素，最大地图宽）<input id="set-nearby-guide-size" type="number" min="200" max="65535" step="1"></label>
+                <label class="row">横向偏移（像素）<input id="set-nearby-guide-x" type="number" min="-65535" max="65535" step="1"></label>
+                <label class="row">纵向偏移（像素）<input id="set-nearby-guide-y" type="number" min="-65535" max="65535" step="1"></label>
+              </details>
+            </div>
+          </section>
+          <section class="settings-card" data-collapsed>
             <h3>定位与显示</h3>
-            <label class="row row-check"><input type="checkbox" id="set-always-show-import" /> 常显导入截图按钮</label>
             <label class="row row-check"><input type="checkbox" id="set-auto-zoom" /> 定位后自动缩放</label>
-            <label class="row">资料库钥匙刷点与锁点高亮（秒） <input id="set-key-highlight" type="number" min="1" max="60" step="1" /></label>
+            <label class="row"><input type="checkbox" id="set-auto-floor" /> 按玩家高度切换楼层</label>
+            <label class="row">地图透明度 <input type="range" id="set-map-opacity" min="0.2" max="1" step="0.05" /></label>
+            <label class="row">任务区域透明度 <input type="range" id="set-quest-opacity" min="0.05" max="0.6" step="0.01" /></label>
+            <label class="row"><input type="checkbox" id="set-raid-immersive" /> 局内沉浸模式 · 自动收起任务和图例</label>
+            <div class="hint">主地图和全屏大地图均生效。点击两侧箭头可临时展开，离局恢复原布局。</div>
+            <label class="row"><input type="checkbox" id="set-bigmap-resident" /> 大地图常驻内存，加快打开速度</label>
+            <label class="row row-check"><input type="checkbox" id="set-always-show-import" /> 常显导入截图按钮</label>
+            <details class="atlas-options">
+              <summary>顶部工具栏按钮显示管理</summary>
+              <p class="hint">取消勾选即可隐藏按钮，快捷键仍可用。设置入口始终保留。</p>
+              <div id="toolbar-options"></div>
+              <button id="toolbar-reset" type="button">全部显示</button>
+            </details>
+          </section>
+          <section class="settings-card" data-collapsed>
+            <h3>图例与标记</h3>
             <label class="row row-check"><input type="checkbox" id="set-task-colors" /> 用不同颜色区分任务</label>
             <label class="row">其它楼层的标记
               <select id="set-offfloor" title="物资箱/标记不在当前楼层时怎么画">
@@ -847,38 +975,58 @@
                 <option value="hide">隐藏</option>
               </select>
             </label>
-            <details class="settings-fold" id="extract-preferences">
-              <summary>撤离偏好 · <span id="extract-preference-summary">仅稳定出口</span></summary>
-              <div class="hint">顺路路线、雷达和动态预警优先选符合下列条件的出口。没有匹配时选稳定出口。手选终点优先。</div>
-              <label class="row row-check"><input type="checkbox" id="set-prefer-flare" /> 已带绿色信号弹</label>
-              <label class="row row-check"><input type="checkbox" id="set-prefer-red-rebel" /> 已带红镐和伞绳，撤离时不穿护甲背心</label>
-              <label class="row row-check"><input type="checkbox" id="set-prefer-no-backpack" /> 撤离时可以不带背包</label>
-              <label class="row row-check"><input type="checkbox" id="set-prefer-factory-key" /> 已带工厂紧急出口钥匙</label>
-              <div class="hint">跨局保留，换装备后请调整。仍需核对本局列表。绿信号弹要在发射区朝天打，等游戏提示「可通行」。</div>
+            <label class="row">资料库钥匙刷点与锁点高亮（秒） <input id="set-key-highlight" type="number" min="1" max="60" step="1" /></label>
+            <details class="settings-fold">
+              <summary>玩家标记</summary>
+              <label class="row">大地图个人标大小 <input type="range" id="set-player-marker-size" min="0.4" max="3" step="0.1" /></label>
+              <div class="hint">仅调整自己在大地图上的标记。放大地图时，个人标有像素上限。</div>
+              <label class="row">小地图个人标样式
+                <select id="set-mini-player-style"><option value="arrow">箭头</option><option value="avatar">头像</option></select>
+              </label>
+              <div class="hint">多人混战建议用箭头防遮挡。</div>
+              <label class="row">自定义头像 <input id="set-player-avatar" type="file" accept="image/png,image/jpeg,image/webp" /></label>
+              <div class="row"><button type="button" id="set-player-avatar-reset">恢复默认头像</button><span id="player-avatar-status" role="status"></span></div>
             </details>
-            <label class="row row-check"><input type="checkbox" id="set-pve-coop-extracts" /> PvE 模式下显示合作撤离点</label>
-            <label class="row row-check"><input type="checkbox" id="set-sniper-normal" /> 狙击手 Scav 始终按当前楼层样式显示</label>
-            <label class="row row-check"><input type="checkbox" id="set-machine-gun-normal" /> 机枪始终按当前楼层样式显示</label>
-            <details class="atlas-options">
-              <summary>顶部工具栏按钮显示管理</summary>
-              <p class="hint">取消勾选即可隐藏按钮，快捷键仍可用。设置入口始终保留。</p>
-              <div id="toolbar-options"></div>
-              <button id="toolbar-reset" type="button">全部显示</button>
+            <details class="settings-fold">
+              <summary>图标与文字大小</summary>
+              <label class="row">标记大小 <input type="range" id="set-marker-scale" min="0.4" max="3" step="0.1" /></label>
+              <label class="row">图标最小大小 <input type="range" id="set-marker-min" min="2" max="40" step="1" /></label>
+              <label class="row">图标最大大小 <input type="range" id="set-marker-max" min="8" max="120" step="1" /></label>
+              <label class="row">图标与地名文字大小 <input type="range" id="set-label-scale" min="0.1" max="4" step="0.1" /></label>
+              <label class="row">图标名字大小 <input type="range" id="set-marker-label-scale" min="0.4" max="3" step="0.1" /></label>
             </details>
-            <details class="atlas-options">
-              <summary>3D 地图与高清卫星图</summary>
-              <label class="row"><input type="checkbox" id="set-default-3d" /> 有完整缓存时默认进入 3D</label>
-              <div class="hint">3D 整图加载后显示，资源缓存在本机。切图或回到 2D 时释放模型。</div>
-              <label class="row"><input type="checkbox" id="set-atlas-satellite" /> 卫星图优先使用高清图源</label>
-              <label class="row"><input type="checkbox" id="set-atlas-containers" /> 补充 Tarkov Loot Map 容器点位</label>
-              <p class="hint">图源为 Tarkov Loot Map。首次使用联网，缓存到本机，最多 1.5 GiB。整图可能下载数百 MB，请预留足够内存和显存。</p>
+            <details class="settings-fold">
+              <summary>楼层与赛季图例</summary>
+              <label class="row row-check"><input type="checkbox" id="set-sniper-normal" /> 狙击手 Scav 始终按当前楼层样式显示</label>
+              <label class="row row-check"><input type="checkbox" id="set-machine-gun-normal" /> 机枪始终按当前楼层样式显示</label>
+              <label class="row"><input type="checkbox" id="set-legacy-pass-points" /> 显示 S1 通行证候选点</label>
+              <p class="hint">旧赛季点位仅供搜索参考，当前赛季不保证刷新。</p>
             </details>
-            <details class="atlas-options">
-              <summary>3D 地图缓存管理</summary>
-              <p class="hint">各图用量包含共用材质。清理只移除模型、材质和派生地形，不影响截图或微调。当前视图保留到退出。</p>
-              <div id="atlas-cache"></div>
-              <button type="button" id="atlas-clear">清空全部 3D 缓存</button>
+            <label class="row"><input type="checkbox" id="set-community-names" /> 使用社区叫法</label>
+            <details class="settings-fold" id="name-schemes">
+              <summary>译名方案（Boss、地名、任务名）</summary>
+              <label class="row">正在使用 <select id="name-scheme-active"></select></label>
+              <label class="row">方案名称 <input id="name-scheme-title" maxlength="48" placeholder="输入名称可另存为新方案"></label>
+              <label class="row">添加条目 <select id="name-entry-kind">
+                <option value="boss">Boss</option><option value="place">地名</option><option value="task">任务名</option>
+              </select><input id="name-entry-filter" type="search" maxlength="48" placeholder="搜索名称"><select id="name-entry-pick" aria-label="选择条目"></select>
+                <button id="name-entry-add" type="button">加入编辑区</button>
+              </label>
+              <textarea id="name-scheme-text" rows="6" maxlength="160000" spellcheck="false"
+                        aria-label="译名映射文本" placeholder="每行一个对应关系，例如 boss/reshala = 沙拉哥"></textarea>
+              <p>可粘贴文本或导入 TXT。每个译名最多 48 字，每套最多 1,000 条。</p>
+              <div class="row">
+                <button id="name-scheme-save" type="button">保存并使用</button>
+                <button id="name-scheme-import" type="button">导入 TXT</button>
+                <button id="name-scheme-export" type="button">导出 TXT</button>
+                <button id="name-scheme-delete" type="button">删除方案</button>
+                <input id="name-scheme-file" type="file" accept=".txt,text/plain" hidden>
+                <span id="name-scheme-status" role="status"></span>
+              </div>
             </details>
+          </section>
+          <section class="settings-card" data-collapsed>
+            <h3>顺路、测距与撤离</h3>
             <details class="atlas-options">
               <summary>规划顺路路线</summary>
               <label class="row">显示模式
@@ -904,131 +1052,57 @@
               <label class="row">间隔（米）<input type="number" id="set-range-step" min="10" max="1000" /></label>
               <label class="row">最远（米）<input type="number" id="set-range-max" min="10" max="3000" /></label>
             </details>
-            <label class="row"><input type="checkbox" id="set-auto-floor" /> 按玩家高度切换楼层</label>
-            <label class="row">地图透明度 <input type="range" id="set-map-opacity" min="0.2" max="1" step="0.05" /></label>
-            <label class="row">任务区域透明度 <input type="range" id="set-quest-opacity" min="0.05" max="0.6" step="0.01" /></label>
+            <details class="settings-fold" id="extract-preferences">
+              <summary>撤离偏好 · <span id="extract-preference-summary">仅稳定出口</span></summary>
+              <div class="hint">顺路路线、雷达和动态预警优先选符合下列条件的出口。没有匹配时选稳定出口。手选终点优先。</div>
+              <label class="row row-check"><input type="checkbox" id="set-prefer-flare" /> 已带绿色信号弹</label>
+              <label class="row row-check"><input type="checkbox" id="set-prefer-red-rebel" /> 已带红镐和伞绳，撤离时不穿护甲背心</label>
+              <label class="row row-check"><input type="checkbox" id="set-prefer-no-backpack" /> 撤离时可以不带背包</label>
+              <label class="row row-check"><input type="checkbox" id="set-prefer-factory-key" /> 已带工厂紧急出口钥匙</label>
+              <div class="hint">跨局保留，换装备后请调整。仍需核对本局列表。绿信号弹要在发射区朝天打，等游戏提示「可通行」。</div>
+            </details>
+            <label class="row row-check"><input type="checkbox" id="set-pve-coop-extracts" /> PvE 模式下显示合作撤离点</label>
             <details class="settings-fold">
-              <summary>玩家标记</summary>
-              <label class="row">大地图个人标大小 <input type="range" id="set-player-marker-size" min="0.4" max="3" step="0.1" /></label>
-              <div class="hint">仅调整自己在大地图上的标记。放大地图时，个人标有像素上限。</div>
-              <label class="row">小地图个人标样式
-                <select id="set-mini-player-style"><option value="arrow">箭头</option><option value="avatar">头像</option></select>
-              </label>
-              <div class="hint">多人混战建议用箭头防遮挡。</div>
-              <label class="row">自定义头像 <input id="set-player-avatar" type="file" accept="image/png,image/jpeg,image/webp" /></label>
-              <div class="row"><button type="button" id="set-player-avatar-reset">恢复默认头像</button><span id="player-avatar-status" role="status"></span></div>
-            </details>
-            <label class="row">标记大小 <input type="range" id="set-marker-scale" min="0.4" max="3" step="0.1" /></label>
-            <label class="row">图标最小大小 <input type="range" id="set-marker-min" min="2" max="40" step="1" /></label>
-            <label class="row">图标最大大小 <input type="range" id="set-marker-max" min="8" max="120" step="1" /></label>
-            <label class="row">图标与地名文字大小 <input type="range" id="set-label-scale" min="0.1" max="4" step="0.1" /></label>
-            <label class="row">图标名字大小 <input type="range" id="set-marker-label-scale" min="0.4" max="3" step="0.1" /></label>
-            <label class="row"><input type="checkbox" id="set-community-names" /> 使用社区叫法</label>
-            <details class="settings-fold" id="name-schemes">
-              <summary>译名方案（Boss、地名、任务名）</summary>
-              <label class="row">正在使用 <select id="name-scheme-active"></select></label>
-              <label class="row">方案名称 <input id="name-scheme-title" maxlength="48" placeholder="输入名称可另存为新方案"></label>
-              <label class="row">添加条目 <select id="name-entry-kind">
-                <option value="boss">Boss</option><option value="place">地名</option><option value="task">任务名</option>
-              </select><input id="name-entry-filter" type="search" maxlength="48" placeholder="搜索名称"><select id="name-entry-pick" aria-label="选择条目"></select>
-                <button id="name-entry-add" type="button">加入编辑区</button>
-              </label>
-              <textarea id="name-scheme-text" rows="6" maxlength="160000" spellcheck="false"
-                        aria-label="译名映射文本" placeholder="每行一个对应关系，例如 boss/reshala = 沙拉哥"></textarea>
-              <p>可粘贴文本或导入 TXT。每个译名最多 48 字，每套最多 1,000 条。</p>
-              <div class="row">
-                <button id="name-scheme-save" type="button">保存并使用</button>
-                <button id="name-scheme-import" type="button">导入 TXT</button>
-                <button id="name-scheme-export" type="button">导出 TXT</button>
-                <button id="name-scheme-delete" type="button">删除方案</button>
-                <input id="name-scheme-file" type="file" accept=".txt,text/plain" hidden>
-                <span id="name-scheme-status" role="status"></span>
-              </div>
-            </details>
-            <label class="row"><input type="checkbox" id="set-raid-immersive" /> 局内沉浸模式 · 自动收起任务和图例</label>
-            <div class="hint">主地图和全屏大地图均生效。点击两侧箭头可临时展开，离局恢复原布局。</div>
-            <label class="row">局外本图要带
-              <select id="set-carry-position">
-                <option value="sidebar">任务栏底部</option>
-                <option value="top">顶部居中</option>
-              </select>
-            </label>
-            <label class="row">局内本图要带
-              <select id="set-carry-raid-position">
-                <option value="hide">自动隐藏</option>
-                <option value="corner">收至左下角，点击展开</option>
-                <option value="sidebar">任务栏底部</option>
-                <option value="top">顶部居中</option>
-              </select>
-            </label>
-            <label class="row">本图要带 · 跳蚤解锁提示
-              <select id="set-carry-access">
-                <option value="auto">仅在无法直接获取时显示</option>
-                <option value="always">始终显示等级（库存优先）</option>
-                <option value="never">不显示</option>
-              </select>
-            </label>
-            <label class="row"><input type="checkbox" id="set-bigmap-resident" /> 大地图常驻内存，加快打开速度</label>
-          </section>
-          <section class="settings-card">
-            <h3>小地图雷达</h3>
-            <div id="mini-settings-body">
-              <label class="row"><input type="checkbox" id="set-mini" /> 显示小地图</label>
-              <label class="row">显示在
-                <select id="set-mini-display">
-                  <option value="">跟随窗口位置（默认）</option>
+              <summary>本图要带</summary>
+              <label class="row">局外本图要带
+                <select id="set-carry-position">
+                  <option value="sidebar">任务栏底部</option>
+                  <option value="top">顶部居中</option>
                 </select>
               </label>
-              <label class="row">整体透明度 <input type="range" id="set-mini-opacity" min="0.2" max="1" step="0.05" /></label>
-              <label class="row">雷达窗口大小 <input type="range" id="set-mini-size" min="180" max="560" step="10" /></label>
-              <label class="row">雷达形状 <select id="set-mini-shape"><option value="circle">圆形</option><option value="square">方形</option></select></label>
-              <label class="row"><input type="checkbox" id="set-mini-auto-center" /> 定位后自动居中</label>
-              <label class="row"><input type="checkbox" id="set-mini-route-terrain"> 小雷达跟随主地图显示避障折线（灰线仅示方向，关闭后只指向下一站）</label>
-              <label class="row"><input type="checkbox" id="set-mini-nearest-extract"> 未规划路线时，小雷达按撤离偏好指向最近的合适出口</label>
-              <label class="row"><input type="checkbox" id="set-mini-spawn-guide" /> 附近刷点提醒 · 雷达显示攻略图</label>
-              <label class="row">攻略图触发距离（米） <input id="set-mini-spawn-radius" type="number" min="15" max="150" step="1" /></label>
-              <button type="button" class="edit-guide" id="edit-radar-guide">雷达攻略图 · 调整大小和位置</button>
-              <div class="hint guide-keys"></div>
-              <label class="row">A · 图片位置 <select id="set-mini-guide-position">
-                <option value="top">上方</option><option value="bottom">下方</option>
-                <option value="left">左侧</option><option value="right">右侧</option><option value="center">居中</option>
-              </select></label>
-              <label class="row">A · 图宽（雷达的 %） <input id="set-mini-guide-size" type="number" min="40" max="65535" step="1" /></label>
-              <label class="row">横向偏移（像素）<input id="set-mini-guide-x" type="number" min="-65535" max="65535" step="1"></label>
-              <label class="row">纵向偏移（像素）<input id="set-mini-guide-y" type="number" min="-65535" max="65535" step="1"></label>
-              <div class="hint">正数向右、向下，负数向左、向上。默认居中覆盖雷达，超出屏幕时自动收回。</div>
-              <div class="row" style="flex-wrap:wrap">显示按钮
-                <label><input type="checkbox" id="set-mini-guide-prev" /> 上一图</label>
-                <label><input type="checkbox" id="set-mini-guide-next" /> 下一图</label>
-                <label><input type="checkbox" id="set-mini-guide-point" /> 下一点</label>
-                <label><input type="checkbox" id="set-mini-guide-inspect" /> 已搜</label>
-              </div>
-              <div class="hint">优先提示顺路下一站。主键盘 − / = 或未占用的小键盘 − / + 翻图，Shift + = 跳到下一刷点，反引号（&#96;）标记本局已搜。隐藏按钮或开启点击穿透后仍可用快捷键。</div>
-              <label class="row"><input type="checkbox" id="set-mini-auto-zoom" /> 雷达自动缩放</label>
-              <label class="row"><input type="checkbox" id="set-mini-avoid" /> 游戏前台显示指针时避让</label>
-              <label class="row">避让方式 <select id="set-mini-avoid-style"><option value="hide">完全隐藏</option><option value="fade">半透明并穿透鼠标</option></select></label>
-              <label class="row">避让键（字母或数字）<input id="set-mini-avoid-key" type="text" maxlength="1" placeholder="O"></label>
-              <div class="hint">单击避让 5 秒，双击 8 秒。避让期间使用雷达开关键或拖拽可临时恢复。</div>
-              <label class="row">默认倍率 <input type="number" id="set-mini-default-zoom" min="0.5" max="4" step="0.05" /></label>
-              <label class="row">室内及刷点群倍率 <input type="number" id="set-mini-indoor-zoom" min="0.5" max="4" step="0.05" /></label>
-            </div>
+              <label class="row">局内本图要带
+                <select id="set-carry-raid-position">
+                  <option value="hide">自动隐藏</option>
+                  <option value="corner">收至左下角，点击展开</option>
+                  <option value="sidebar">任务栏底部</option>
+                  <option value="top">顶部居中</option>
+                </select>
+              </label>
+              <label class="row">本图要带 · 跳蚤解锁提示
+                <select id="set-carry-access">
+                  <option value="auto">仅在无法直接获取时显示</option>
+                  <option value="always">始终显示等级（库存优先）</option>
+                  <option value="never">不显示</option>
+                </select>
+              </label>
+            </details>
           </section>
-          <section class="settings-card">
-            <h3>大地图顺路提示</h3>
-            <div>
-              <label class="row"><input type="checkbox" id="set-nearby-reminders" /> 主地图显示附近刷点提醒</label>
-              <label class="row">附近刷点图不透明度 <input id="set-nearby-guide-opacity" type="range" min="30" max="100" step="1" value="100"></label>
-              <button type="button" class="edit-guide" id="edit-map-guide">主图攻略图 · 调整大小和位置</button>
-              <div class="hint guide-keys"></div>
-              <label class="row">A · 主图位置 <select id="set-nearby-guide-position">
-                <option value="top-left">左上</option><option value="top-right">右上</option>
-                <option value="bottom-left">左下</option><option value="bottom-right">右下</option><option value="center">居中</option>
-              </select></label>
-              <label class="row">主图卡宽（像素，最大地图宽）<input id="set-nearby-guide-size" type="number" min="200" max="65535" step="1"></label>
-              <label class="row">横向偏移（像素）<input id="set-nearby-guide-x" type="number" min="-65535" max="65535" step="1"></label>
-              <label class="row">纵向偏移（像素）<input id="set-nearby-guide-y" type="number" min="-65535" max="65535" step="1"></label>
-              <label class="row"><input type="checkbox" id="set-auto-show-map" /> 匹配时打开，战局结束时关闭</label>
-            </div>
+          <section class="settings-card" data-collapsed>
+            <h3>地图图源与缓存</h3>
+            <details class="atlas-options">
+              <summary>3D 地图与高清卫星图</summary>
+              <label class="row"><input type="checkbox" id="set-default-3d" /> 有完整缓存时默认进入 3D</label>
+              <div class="hint">3D 整图加载后显示，资源缓存在本机。切图或回到 2D 时释放模型。</div>
+              <label class="row"><input type="checkbox" id="set-atlas-satellite" /> 卫星图优先使用高清图源</label>
+              <label class="row"><input type="checkbox" id="set-atlas-containers" /> 补充 Tarkov Loot Map 容器点位</label>
+              <p class="hint">图源为 Tarkov Loot Map。首次使用联网，缓存到本机，最多 1.5 GiB。整图可能下载数百 MB，请预留足够内存和显存。</p>
+            </details>
+            <details class="atlas-options">
+              <summary>3D 地图缓存管理</summary>
+              <p class="hint">各图用量包含共用材质。清理只移除模型、材质和派生地形，不影响截图或微调。当前视图保留到退出。</p>
+              <div id="atlas-cache"></div>
+              <button type="button" id="atlas-clear">清空全部 3D 缓存</button>
+            </details>
           </section>
         </div>
       </div>
@@ -1037,18 +1111,41 @@
         <div class="settings-grid">
           <section class="settings-card">
             <h3>估值与保护</h3>
-            <label class="row"><input type="checkbox" id="set-stash-sell-hints" /> 仓库识别提示可卖物品和保留原因</label>
-            <label class="row"><input type="checkbox" id="set-stash-sell-first" /> 核对时将可卖物品单独置顶</label>
-            <div class="hint">下次识别时按当前模式全部未完成任务和藏身处后续升级判断，不受 F3 显示条数限制。自用、制作和交换请自行留足。</div>
             <label class="row">单价依据 <select id="set-backpack-strategy">
               <option value="stable">稳定估值</option><option value="latest">最新报价</option><option value="average">市场均价</option>
               <option value="lower">最新与均价取低</option><option value="low24">24 小时低价</option>
               <option value="trader">仅商人收购价</option></select></label>
             <label class="row"><input type="checkbox" id="set-prefer-manual">优先使用本模式手动单价</label>
+            <label class="row backpack-threshold" for="set-backpack-threshold">低价值阈值
+              <span class="threshold-price">
+                <input type="number" id="set-backpack-threshold" min="0" max="1000000" step="1000" aria-label="低价值阈值，每格卢布" />
+                <strong id="backpack-threshold-amount" aria-hidden="true"></strong>
+              </span><span>₽ / 格</span>
+            </label>
+            <details class="settings-fold">
+              <summary>任务、藏身处与物品保护</summary>
+              <label class="row"><input type="checkbox" id="set-backpack-task-item" /> 保护任务专用物品</label>
+              <label class="row"><input type="checkbox" id="set-backpack-money" /> 保护货币</label>
+              <small>跳蚤购买限制只在价格旁说明。游戏愿望标记不会自动保留物品，需要额外留存时请在仓库设为「自定义保留」。</small>
+              <label class="row"><input type="checkbox" id="set-backpack-key" /> 背包估值提示任务开门钥匙</label>
+              <div class="hint">仓库已有可用钥匙时只标注已有。开锁和上交的需求分开计算。</div>
+              <label class="row"><input type="checkbox" id="set-backpack-task" /> 保留任务缺口物品</label>
+              <label class="row"><input type="checkbox" id="set-backpack-hideout" /> 保留藏身处缺口物品</label>
+              <label class="row"><input type="checkbox" id="set-backpack-protect-fir" /> 保护尚有任务或藏身处缺口的带√物品</label>
+              <label class="row"><input type="checkbox" id="set-backpack-protect-non-fir" /> 同时保护接受不带√物品的缺口</label>
+            </details>
+            <label class="row"><input type="checkbox" id="set-backpack-ignore-insured" /> 忽略已投保物品（带保险橙框/盾牌）</label>
+            <label class="row"><input type="checkbox" id="set-backpack-keep-food" /> 留着吃喝 · 忽略食物和饮料</label>
+            <details id="food-options">
+              <summary>吃喝例外 · <span id="food-count">0</span> 项按普通物品估值</summary>
+              <div class="hint">默认全部忽略，不计入总价。勾选要估值的物品，仍应用其他保护策略。</div>
+              <div class="row"><input id="set-food-query" type="search" placeholder="搜索食物或饮料" /><button id="food-clear" type="button">清空例外</button></div>
+              <div id="food-items"></div>
+            </details>
             <details><summary>估值忽略名单</summary>
               <div id="ignored-transfer"></div><div id="ignored-items"></div>
             </details>
-            <details id="price-editor" open><summary>维护手动价</summary>
+            <details id="price-editor"><summary>维护手动价</summary>
               <div class="row">
                 <select id="price-plan" aria-label="当前手动价方案"></select>
                 <input id="price-plan-name" maxlength="60" placeholder="方案名称">
@@ -1074,13 +1171,10 @@
               <div id="price-rows"></div>
               <small id="price-status" role="status"></small>
             </details>
-            <label class="row backpack-threshold" for="set-backpack-threshold">低价值阈值
-              <span class="threshold-price">
-                <input type="number" id="set-backpack-threshold" min="0" max="1000000" step="1000" aria-label="低价值阈值，每格卢布" />
-                <strong id="backpack-threshold-amount" aria-hidden="true"></strong>
-              </span><span>₽ / 格</span>
-            </label>
-            <label class="row"><input type="checkbox" id="set-backpack-close-tab" /> 按 Tab 关闭估值 HUD</label>
+          </section>
+          <section class="settings-card" data-collapsed>
+            <h3>低价提示与格内标记</h3>
+            <label class="row"><input type="checkbox" id="set-backpack-warn-low" /> 提示低于单格阈值的物品</label>
             <label class="row"><input type="checkbox" id="set-backpack-grid" /> 在物品格内标出建议丢弃的物品</label>
             <div class="row" id="drop-options">
               <span class="drop-preview" aria-label="丢弃标记预览"><span class="drop-mark"></span></span>
@@ -1089,23 +1183,6 @@
               <label>大小 <input type="range" id="set-backpack-drop-size" min="20" max="75" step="1" /> <output for="set-backpack-drop-size"></output></label>
             </div>
             <small>红色标记表示低价且无需保留。制作、交换收益仅供参考。收益提示和列表筛选都不影响格内标记。</small>
-            <label class="row"><input type="checkbox" id="set-backpack-hud" /> 显示右下角估值 HUD</label>
-            <label class="row"><input type="checkbox" id="set-backpack-ignore-insured" /> 忽略已投保物品（带保险橙框/盾牌）</label>
-            <label class="row"><input type="checkbox" id="set-backpack-keep-food" /> 留着吃喝 · 忽略食物和饮料</label>
-            <details id="food-options">
-              <summary>吃喝例外 · <span id="food-count">0</span> 项按普通物品估值</summary>
-              <div class="hint">默认全部忽略，不计入总价。勾选要估值的物品，仍应用其他保护策略。</div>
-              <div class="row"><input id="set-food-query" type="search" placeholder="搜索食物或饮料" /><button id="food-clear" type="button">清空例外</button></div>
-              <div id="food-items"></div>
-            </details>
-            <label class="row"><input type="checkbox" id="set-backpack-task-item" /> 保护任务专用物品</label>
-            <label class="row"><input type="checkbox" id="set-backpack-money" /> 保护货币</label>
-            <small>跳蚤购买限制只在价格旁说明。游戏愿望标记不会自动保留物品，需要额外留存时请在仓库设为「自定义保留」。</small>
-            <label class="row"><input type="checkbox" id="set-backpack-key" /> 背包估值提示任务开门钥匙</label>
-            <div class="hint">仓库已有可用钥匙时只标注已有。开锁和上交的需求分开计算。</div>
-            <label class="row"><input type="checkbox" id="set-backpack-task" /> 保留任务缺口物品</label>
-            <label class="row"><input type="checkbox" id="set-backpack-hideout" /> 保留藏身处缺口物品</label>
-            <label class="row"><input type="checkbox" id="set-backpack-warn-low" /> 提示低于单格阈值的物品</label>
             <label class="row"><input type="checkbox" id="set-backpack-warn-low-needs" /> 单独标记低价、无需√的任务和藏身处材料</label>
             <small>需开启低价提示。仍有缺口但没有其他保留理由时，提示可考虑丢弃。需求详情留在「自留」中，开启格内标记后也会显示圆形标记。</small>
             <div class="row" id="need-options" hidden>
@@ -1115,12 +1192,18 @@
               <label>大小 <input type="range" id="set-backpack-need-size" min="20" max="75" step="1" /> <output for="set-backpack-need-size"></output></label>
               <label>颜色 <input type="color" id="set-backpack-need-color" value="#ffd25d" /></label>
             </div>
-            <label class="row"><input type="checkbox" id="set-backpack-protect-fir" /> 保护尚有任务或藏身处缺口的带√物品</label>
-            <label class="row"><input type="checkbox" id="set-backpack-protect-non-fir" /> 同时保护接受不带√物品的缺口</label>
             <label class="row"><input type="checkbox" id="set-profitable-conversion-hints" /> 显示有利可图的转换提示</label>
           </section>
-          <section class="settings-card">
+          <section class="settings-card" data-collapsed>
+            <h3>仓库卖出建议</h3>
+            <label class="row"><input type="checkbox" id="set-stash-sell-hints" /> 仓库识别提示可卖物品和保留原因</label>
+            <label class="row"><input type="checkbox" id="set-stash-sell-first" /> 核对时将可卖物品单独置顶</label>
+            <div class="hint">下次识别时按当前模式全部未完成任务和藏身处后续升级判断，不受 F3 显示条数限制。自用、制作和交换请自行留足。</div>
+          </section>
+          <section class="settings-card" data-collapsed>
             <h3>悬浮窗显示</h3>
+            <label class="row"><input type="checkbox" id="set-backpack-hud" /> 显示右下角估值 HUD</label>
+            <label class="row"><input type="checkbox" id="set-backpack-close-tab" /> 按 Tab 关闭估值 HUD</label>
             <label class="row">估值 HUD 缩放 <input type="range" id="set-backpack-scale" min="0.75" max="1.5" step="0.05" /></label>
             <figure class="sp-inline" id="hud-preview">
               <div class="sp-hud" aria-hidden="true"><table></table></div>
@@ -1134,17 +1217,19 @@
             </select></label>
             <div class="hint">点击估值表头可改排序，自动记住排序和筛选。“可舍弃优先”先列未受保护的低价物品。</div>
             <div class="row">列表类别 <label><input type="checkbox" id="set-backpack-filter-keep" /> 自留</label> <label><input type="checkbox" id="set-backpack-filter-low" /> 低价</label> <label><input type="checkbox" id="set-backpack-filter-value" /> 常规</label> <label><input type="checkbox" id="set-backpack-filter-review" /> 待确认</label></div>
-            <div class="hint">HUD 显示列</div>
-            <label class="row"><input type="checkbox" id="set-backpack-slots" /> 占格</label>
-            <label class="row"><input type="checkbox" id="set-backpack-cell" /> 单格价</label>
-            <label class="row"><input type="checkbox" id="set-backpack-icon" /> 物品图片</label>
-            <label class="row"><input type="checkbox" id="set-backpack-advice" /> 建议与原因</label>
-            <label class="row"><input type="checkbox" id="set-backpack-unit" /> 物品单价</label>
-            <label class="row"><input type="checkbox" id="set-backpack-total" /> 物品总价</label>
-            <label class="row"><input type="checkbox" id="set-backpack-source" /> 价格来源</label>
-            <label class="row"><input type="checkbox" id="set-backpack-needs" /> 任务与藏身处需求</label>
+            <details class="settings-fold">
+              <summary>HUD 显示列</summary>
+              <label class="row"><input type="checkbox" id="set-backpack-slots" /> 占格</label>
+              <label class="row"><input type="checkbox" id="set-backpack-cell" /> 单格价</label>
+              <label class="row"><input type="checkbox" id="set-backpack-icon" /> 物品图片</label>
+              <label class="row"><input type="checkbox" id="set-backpack-advice" /> 建议与原因</label>
+              <label class="row"><input type="checkbox" id="set-backpack-unit" /> 物品单价</label>
+              <label class="row"><input type="checkbox" id="set-backpack-total" /> 物品总价</label>
+              <label class="row"><input type="checkbox" id="set-backpack-source" /> 价格来源</label>
+              <label class="row"><input type="checkbox" id="set-backpack-needs" /> 任务与藏身处需求</label>
+            </details>
           </section>
-          <section class="settings-card" id="f3-settings">
+          <section class="settings-card" data-collapsed id="f3-settings">
             <h3>F3 查价显示</h3>
             <div class="f3-layout">
               <div class="f3-options">
@@ -1157,11 +1242,13 @@
                   <div id="f3-brief-fields"></div>
                   <div class="hint">保留主价和交易限制。点浮窗「详情」可查看其他已启用的内容。</div>
                 </fieldset>
-                <h4>可用信息与需求筛选</h4>
-                <div id="f3-fields"></div>
-                <label class="row">需求版本 <select id="demand-edition"><option value="">全部</option><option value="eod">黑边</option><option value="standard">非黑边</option></select></label>
-                <label class="row">需求阵营 <select id="demand-side"><option value="">全部</option><option>BEAR</option><option>USEC</option></select></label>
-                <div class="hint">队友开启共享后可查看同模式下的需求。价格说明可在「战局与交易」中开关。</div>
+                <details class="settings-fold">
+                  <summary>可用信息与需求筛选</summary>
+                  <div id="f3-fields"></div>
+                  <label class="row">需求版本 <select id="demand-edition"><option value="">全部</option><option value="eod">黑边</option><option value="standard">非黑边</option></select></label>
+                  <label class="row">需求阵营 <select id="demand-side"><option value="">全部</option><option>BEAR</option><option>USEC</option></select></label>
+                  <div class="hint">队友开启共享后可查看同模式下的需求。价格说明可在「战局与交易」中开关。</div>
+                </details>
               </div>
               <figure class="sp-inline" id="f3-preview">
                 <div class="sp-tools"><strong>查价预览</strong><button id="f3-preview-toggle" type="button" aria-expanded="true">收起</button></div>
@@ -1235,45 +1322,53 @@
             <ol id="room-diagnostics" aria-live="polite" hidden></ol>
             <div id="room-roster" hidden></div>
             <label class="row"><input type="checkbox" id="set-room-enabled" /> 启用房间</label>
-            <label class="row"><input type="checkbox" data-carry-pref="privateQuests"> 不同步自己的任务</label>
-            <label class="row"><input type="checkbox" id="set-room-pos" /> 共享我的位置与轨迹（手动截图时更新）</label>
-            <label class="row"><input type="checkbox" id="set-room-anno" /> 共享我画的标注</label>
-            <label class="row"><input type="checkbox" id="set-room-quests" /> 共享我勾选的任务</label>
-            <div class="hint">在「队友已接」「本图要带」或「顺路」中选择队友，三处同步。只有已共享任务的队友可选。</div>
-            <div class="hint">队长同时开启位置和任务共享后可共享路线，队员可暂停跟随。</div>
-            <label class="row"><input type="checkbox" id="set-room-hideout" /> 共享我的藏身处材料需求给队友（F3）</label>
-            <div class="hint">仅共享当前模式下还需要的物品、数量和对应设施，不发送仓库清单或截图。</div>
-            <label class="row"><input type="checkbox" id="set-host-callouts" /> 显示队长共享报点</label>
-            <div class="hint">当你是队长时，最近保存的 48 个报点会同步到房间。</div>
-            <div class="room-colors">
-              <div class="room-color-row">
-                <label for="set-member-color">我的颜色</label>
-                <input id="set-member-color" type="color" />
-                <button id="set-member-color-reset" type="button">恢复默认</button>
-              </div>
-              <div id="room-color-hint" class="hint" role="status">我的颜色会自动同步给队友，并用于地图标注。纯绿表示全队可撤离。</div>
-            </div>
-            <div class="server-box">
-              <h4>本机服务端 · 高级设置</h4>
-              <label class="row"><input type="checkbox" id="set-server-auto" /> 启动应用时自动开房</label>
-              <div class="room-row">
-                <label>服务端端口 <input id="set-server-port" type="number" min="1" max="65535" /></label>
-                <div class="room-actions">
-                  <button type="button" id="server-start">启动服务端</button>
-                  <button type="button" id="server-stop">停止</button>
+            <details class="settings-fold">
+              <summary>位置、任务与物品共享</summary>
+              <label class="row"><input type="checkbox" data-carry-pref="privateQuests"> 不同步自己的任务</label>
+              <label class="row"><input type="checkbox" id="set-room-pos" /> 共享我的位置与轨迹（手动截图时更新）</label>
+              <label class="row"><input type="checkbox" id="set-room-anno" /> 共享我画的标注</label>
+              <label class="row"><input type="checkbox" id="set-room-quests" /> 共享我勾选的任务</label>
+              <div class="hint">在「队友已接」「本图要带」或「顺路」中选择队友，三处同步。只有已共享任务的队友可选。</div>
+              <div class="hint">队长同时开启位置和任务共享后可共享路线，队员可暂停跟随。</div>
+              <label class="row"><input type="checkbox" id="set-room-hideout" /> 共享我的藏身处材料需求给队友（F3）</label>
+              <div class="hint">仅共享当前模式下还需要的物品、数量和对应设施，不发送仓库清单或截图。</div>
+              <label class="row"><input type="checkbox" id="set-host-callouts" /> 显示队长共享报点</label>
+              <div class="hint">当你是队长时，最近保存的 48 个报点会同步到房间。</div>
+            </details>
+            <details class="settings-fold">
+              <summary>队员颜色</summary>
+              <div class="room-colors">
+                <div class="room-color-row">
+                  <label for="set-member-color">我的颜色</label>
+                  <input id="set-member-color" type="color" />
+                  <button id="set-member-color-reset" type="button">恢复默认</button>
                 </div>
+                <div id="room-color-hint" class="hint" role="status">我的颜色会自动同步给队友，并用于地图标注。纯绿表示全队可撤离。</div>
               </div>
-              <div id="server-state" class="room-hint">未启动</div>
-              <div id="server-addr" class="hint"></div>
-              <div id="server-log" class="server-log" aria-label="本机房间服务器日志" hidden></div>
-              <div class="hint">本机填写 127.0.0.1，局域网队友填写上方的内网地址。</div>
-            </div>
+            </details>
+            <details class="settings-fold">
+              <summary>本机服务端 · 高级设置</summary>
+              <div class="server-box">
+                <label class="row"><input type="checkbox" id="set-server-auto" /> 启动应用时自动开房</label>
+                <div class="room-row">
+                  <label>服务端端口 <input id="set-server-port" type="number" min="1" max="65535" /></label>
+                  <div class="room-actions">
+                    <button type="button" id="server-start">启动服务端</button>
+                    <button type="button" id="server-stop">停止</button>
+                  </div>
+                </div>
+                <div id="server-state" class="room-hint">未启动</div>
+                <div id="server-addr" class="hint"></div>
+                <div id="server-log" class="server-log" aria-label="本机房间服务器日志" hidden></div>
+                <div class="hint">本机填写 127.0.0.1，局域网队友填写上方的内网地址。</div>
+              </div>
+            </details>
           </section>
         </div>
       </div>
 
       <div class="settings-panel" data-settings-panel="danger" hidden>
-        <section class="settings-danger" aria-labelledby="settings-danger-title">
+        <section class="settings-card settings-danger" data-collapsed aria-labelledby="settings-danger-title">
           <h3 id="settings-danger-title">危险操作</h3>
           <button type="button" id="price-clear">清空所有模式手动估值</button>
           <p>仅清空当前模式的进度。操作无法撤销，请在确认时核对模式。</p>

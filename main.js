@@ -3700,6 +3700,7 @@ function settingsDefaults() {
     // null = 跟随窗口位置；填显示器 id = 固定在这个屏
     miniDisplayId: null,
     miniOpacity: 0.8,            // 雷达整体透明度（默认"有一点点透明"）
+    miniGuideOpacity: 80,        // 攻略图是独立窗口，A/B 共用不透明度（百分比）
     miniRotate: false,           // 雷达是否随角色朝向旋转（默认 false = 固定地图方向）
     // 点击穿透固定开启（设置项 2026-11-15 删除）：雷达不挡游戏鼠标，右下角「解锁」小条仍可临时恢复操作
     miniClickThrough: true,
@@ -3985,6 +3986,10 @@ function loadSettings() {
   let merged = defaults;
   try {
     const raw = stripRetiredSettings(readJsonObject(SETTINGS_FILE));
+    // 升级前攻略图跟随雷达。仅在首次读旧档时沿用旧亮度，之后分别保存。
+    if (raw.miniGuideOpacity == null && Number.isFinite(raw.miniOpacity)) {
+      raw.miniGuideOpacity = Math.round(Math.min(1, Math.max(.2, raw.miniOpacity)) * 100);
+    }
     if (raw.carryPosition === 'raid') {
       raw.carryPosition = 'sidebar';
       raw.carryRaidPosition ??= 'top';

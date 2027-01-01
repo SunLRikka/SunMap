@@ -36,7 +36,11 @@
       [prefix + 'Y' + suffix]: Math.round(rect.y) - Math.round(anchor.y + (anchor.height - rect.height) / 2),
     };
   }
-  const api = { radarGuideRect, guidePreset, guidePlacement };
+  function radarGuideOpacity(config) {
+    const n = config.miniGuideOpacity;
+    return Number.isFinite(n) ? clamp(n, 20, 100) / 100 : .8;
+  }
+  const api = { radarGuideRect, guidePreset, guidePlacement, radarGuideOpacity };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else Object.assign(globalThis, api);
 })();

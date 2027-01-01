@@ -88,8 +88,8 @@ test('B3 标点跨窗口广播：preload / 主进程 / 主窗口 / 雷达全接�
 // ── C 设置页布局 ────────────────────────────────────────────────────
 test('C1 所有设置模块都能折叠，状态落 localStorage', () => {
   assert.match(mapJs, /function initSettingsCollapse\(\)/);
-  // 2026-11-26：功能开关块在 .settings-row2 里，也要能折叠
-  assert.match(mapJs, /document\.querySelectorAll\('\.settings-mode, \.settings-grid > \.settings-card, \.settings-row2 > \.settings-card'\)/);
+  // 独立的快捷键、危险操作和常用开关都要涵盖，不能依赖网格层级。
+  assert.match(mapJs, /dialog\.querySelectorAll\('\[data-settings-panel\] \.settings-card'\)/);
   assert.match(css, /\.settings-card\.collapsed > :not\(h3\)/, '卡片折叠没隐藏内容');
   assert.match(html, /<section class="settings-card settings-mode" id="set-mode-bar">\s*<h3 id="set-mode-title">游戏模式<\/h3>/);
   assert.match(mapJs, /button\.className = 'settings-card-reset';[\s\S]{0,350}card\.append\(button\)/);
@@ -98,12 +98,13 @@ test('C1 所有设置模块都能折叠，状态落 localStorage', () => {
   assert.match(mapJs, /h\.firstChild && h\.firstChild\.textContent\.trim\(\)/, '房间标题里会变的 span 会污染 key');
 });
 
-test('C2 快捷键集中设置，且紧跟在「目录」模块后面', () => {
-  const dirAt = html.indexOf('<h3>目录</h3>');
+test('C2 快捷键按用途分组，在目录设置与地图显示之间', () => {
+  const dirAt = html.indexOf('<h3>游戏目录与截图键</h3>');
   const mergedAt = html.indexOf('快捷键设置');
   const posAt = html.indexOf('<h3>定位与显示</h3>');
   assert.ok(dirAt > 0 && mergedAt > 0 && posAt > 0);
-  assert.ok(dirAt < mergedAt && mergedAt < posAt, '合并模块没有紧跟目录（= 目录右边）');
+  assert.ok(dirAt < mergedAt && mergedAt < posAt);
+  assert.match(html.slice(mergedAt, posAt), /查价与地图开关[\s\S]*顺路路线与目标[\s\S]*攻略图与雷达大小/);
   for (const id of ['set-ocr-hotkey', 'set-ocr-capture', 'set-bigmap-hotkey', 'set-mini-hotkey', 'set-mini-size-up', 'set-mini-size-down']) {
     assert.ok(html.includes(`id="${id}"`), `合并时丢了 ${id}`);
   }

@@ -20,6 +20,7 @@ const fields = [
   ['backpack-cell', 'backpackHudShowPerSlot', true, false],
   ['stash-sell-hints', 'stashSellHints', true, false],
   ['mini-guide-size', 'miniGuideSize', 180, 250],
+  ['mini-guide-opacity', 'miniGuideOpacity', 80, 59],
   ['mini-guide-position', 'miniGuidePosition', 'center', 'right'],
   ['mini-guide-x', 'miniGuideX', 0, -122],
   ['mini-guide-y', 'miniGuideY', 0, 80],
@@ -105,7 +106,8 @@ async function exerciseMixedReview() {
     setLevel(51);
     const elite = !meter.hidden && meter.textContent.includes('精英') && meter.querySelector('progress').position === 1;
     setLevel(3);
-    const skillMeter = incomplete && elite && !meter.hidden && meter.textContent.includes('14.25 / 40') && meter.textContent.includes('还差 25.75');
+    const skillMeter = incomplete && elite && !meter.hidden && meter.textContent.includes('14.25 / 40') &&
+      strength.querySelector('.progress-delta').textContent.includes('还差 25.75');
     const merged = panel.querySelectorAll('.player-review-source').length===1 &&
       panel.querySelectorAll('.trader-tile').length===1 && panel.querySelectorAll('[name=apply]').length===4 &&
       strength?.querySelector('progress')?.max===40 && strength.querySelector('progress').value===14.25 &&
@@ -132,7 +134,7 @@ async function exerciseMixedReview() {
       el.getBoundingClientRect().bottom <= dialog.querySelector('.qs-actions').getBoundingClientRect().top;
     const located = bottom > 600 && dialog.scrollTop < bottom && visible(first) &&
       shadow.activeElement === first && first.classList.contains('mixed-invalid') &&
-      !group.alert.hidden && group.alert.textContent.includes('PMC') && !saves && !applying;
+      !group.alert.hidden && group.alert.textContent.includes('请勾选要保存的结果') && !saves && !applying;
     dialog.scrollTop = dialog.scrollHeight;
     dialog.querySelector('.qs-locate')?.click();
     const viaHint = dialog.scrollTop < bottom && visible(first) && shadow.activeElement === first;
@@ -188,7 +190,7 @@ async function run(profile, restart) {
     if (await exec('window.api.getConfig().then(c => c.logsPath)') !== profile.logs) throw Error('配置目录不符');
     await exec("window.addEventListener('error', e => window.settingsIssue = e.message + ' at ' + e.lineno); document.querySelector('#btn-settings').click()");
     if (!await waitFor(() => exec("document.querySelector('#settings-dialog').open"))) throw Error('设置未打开 ' + await exec('window.settingsIssue'));
-    await exec("document.querySelector('[data-settings-page=hotkeys]').click()");
+    await exec("document.querySelector('[data-settings-page=hotkeys]').click(); document.querySelector('#set-ocr-capture').closest('details').open=true");
     const hotkey = async (code, key) => exec(`(() => {
       document.querySelector('#set-ocr-capture').click();
       document.querySelector('#set-ocr-hotkey').dispatchEvent(new KeyboardEvent('keydown', {
@@ -213,8 +215,10 @@ async function run(profile, restart) {
         const el = $('#set-' + id);
         const page = el.closest('[data-settings-panel]').dataset.settingsPanel;
         $('[data-settings-page="' + page + '"]').click();
-        const fold = el.closest('details');
-        if (fold && !fold.open) fold.querySelector('summary').click();
+        el.closest('.settings-card.collapsed')?.querySelector('h3').click();
+        for (let p = el.parentElement; p; p = p.parentElement) {
+          if (p.matches('details:not([open])')) p.querySelector('summary').click();
+        }
         if (el.disabled || !el.getClientRects().length) throw Error(id + ' 不可用');
         values[key] = el.type === 'checkbox' ? el.checked : el.tagName === 'SELECT' ? el.value : el.valueAsNumber;
         if (${restart}) continue;
@@ -262,9 +266,10 @@ async function run(profile, restart) {
     }
     await exec("window.api.openLibrary({tab: 'craft'})");
     const lib = await waitForTarget(port, t => t.url.endsWith('/library.html'));
-    const selector = 'document.querySelector(\'[data-act="only-flea-materials"]\')';
+    const selector = 'document.querySelector(\'[data-act="recipe-access"][data-value="reachable"]\')';
     if (!lib || !await waitFor(() => evaluate(lib.webSocketDebuggerUrl, '!!' + selector), 15000)) throw Error('材料筛选未就绪');
-    report.check(label + ' 资料库材料筛选', await evaluate(lib.webSocketDebuggerUrl, selector + '.checked') === restart);
+    report.check(label + ' 资料库可补齐材料筛选', await evaluate(lib.webSocketDebuggerUrl,
+      selector + '.getAttribute("aria-pressed")') === String(restart));
     if (!restart) await evaluate(lib.webSocketDebuggerUrl, selector + '.click()');
     report.check('配置写盘', await waitFor(() => {
       const c = JSON.parse(profile.read('settings.json'));

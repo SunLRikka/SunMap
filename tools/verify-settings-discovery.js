@@ -36,8 +36,9 @@ async function run() {
     assert.equal(await ev(`(() => {
       el('[data-settings-link=field]').click();
       const page = el('[data-settings-panel=field]');
-      const active = page.querySelectorAll('input:checked');
-      return !page.hidden && active.length === ${Object.keys(defaults).length} &&
+      const active = ${JSON.stringify(Object.keys(defaults))}.every(k =>
+        el('#set-' + k.replace(/[A-Z]/g, c => '-' + c.toLowerCase()))?.checked);
+      return !page.hidden && active &&
         page.scrollWidth <= page.clientWidth + 1;
     })()`), true);
     assert.equal(await ev(`(() => {
@@ -68,7 +69,33 @@ async function run() {
       findSetting('日志路径'); searchKey('Enter');
       return document.activeElement === el('#set-logs') && !el('#set-legacy-pass-points').checked;
     })()`), true);
-    console.log('PASS 设置跨页搜索、折叠展开、键盘导航、开关回读');
+    const issues = await ev(`(() => {
+      const errors = [];
+      const all = el('#settings-fold-all');
+      for (const tab of document.querySelectorAll('[data-settings-page]')) {
+        tab.click();
+        const page = el('[data-settings-panel]:not([hidden])');
+        const cards = [...page.querySelectorAll('.settings-card')];
+        if (!page.offsetWidth || page.querySelector('[data-settings-panel]')) errors.push(tab.textContent + ' 页签嵌套');
+        if (!cards.length || cards.some(c => !c.querySelector(':scope > h3.sec-toggle'))) errors.push(tab.textContent + ' 不能折叠');
+        if (all.textContent === '收起本页') all.click();
+        if (!cards.every(c => c.classList.contains('collapsed') && !c.querySelector('.settings-card-reset')?.offsetHeight)) errors.push(tab.textContent + ' 恢复默认');
+        all.click();
+        if (cards.some(c => c.classList.contains('collapsed')) || page.scrollWidth > page.clientWidth + 2) errors.push(tab.textContent + ' 展开或溢出 ' + page.scrollWidth + '/' + page.clientWidth);
+        all.click();
+      }
+      return errors;
+    })()`);
+    assert.deepEqual(issues, [], '按页开合且无水平溢出');
+    for (const [phrase, id] of [['雷达攻略图透明度','set-mini-guide-opacity'], ['匹配时打开','set-auto-show-map'],
+      ['手动截图后','set-shot-reset'], ['队友任务数','set-hide-peer-map-counts'], ['定位后自动居中','set-mini-auto-center']]) {
+      assert.equal(await ev(`(() => {
+        findSetting('${phrase}'); searchKey('Enter');
+        const target = el('#${id}');
+        return document.activeElement===target && !!target.getClientRects().length && !target.closest('.collapsed, details:not([open])');
+      })()`), true, phrase);
+    }
+    console.log('PASS 设置跨页搜索、各分区批量开合、键盘导航、开关回读');
   } finally {
     if (app?.alive) { app.kill(); await sleep(1000); }
     profile.cleanup();

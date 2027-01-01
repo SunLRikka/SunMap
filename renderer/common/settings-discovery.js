@@ -17,6 +17,10 @@ const aliases = {
   'set-room-quests': '队员 队友 本图要带 顺路 任务共享',
   'set-member-mark': '编号 我的编号 自定义编号 队伍编号 小队编号 队员编号 玩家编号 号码 本图要带 共享钥匙 昵称首字',
   'set-mini-radar': '雷达 小地图',
+  'set-mini-opacity': '雷达透明度 小地图透明度 整体透明度',
+  'set-auto-show-map': '自动开关 自动打开 自动关闭 匹配时打开 战局结束时关闭 小地图 雷达',
+  'set-mini-guide-opacity': '雷达攻略图透明度 攻略图片透明度 不透明度 小地图',
+  'set-nearby-guide-opacity': '大地图攻略图透明度 附近刷点图',
   'set-route-hud-enabled': '游戏内 顺路 导航 下一站 路线提示 居中 画布',
   'set-ocr-enabled': 'OCR 查价 识别',
 };
@@ -54,11 +58,21 @@ function collect(dialog) {
       const name = caption(el) || control.getAttribute('aria-label');
       if (!name) continue;
       const card = el.closest('.settings-card, .settings-mode');
-      const section = caption(card?.querySelector('h3'));
+      const fold = el.closest('details');
+      const section = [caption(card?.querySelector('h3')), !el.matches('summary') && caption(fold?.querySelector('summary'))]
+        .filter(Boolean).join(' · ');
       entries.push({ name, page, pageName, section, id: control.id, control, el, hint: el.title || control.title });
     }
   }
   return entries;
+}
+
+// 搜索、状态栏和功能入口都要先打开目标的上级分组，再测量位置或移交焦点。
+export function revealSetting(el) {
+  for (let parent = el?.parentElement; parent && !parent.matches('[data-settings-panel]'); parent = parent.parentElement) {
+    if (parent.matches('details')) parent.open = true;
+    if (parent.matches('.settings-card.collapsed')) parent.querySelector(':scope > h3.sec-toggle')?.click();
+  }
 }
 
 export function bindSettingsDiscovery(dialog, { ledger, review }) {
@@ -81,10 +95,7 @@ export function bindSettingsDiscovery(dialog, { ledger, review }) {
     showSettingsPage(dialog, entry.page);
     const { el, control } = entry;
     const card = el.closest('.settings-card, .settings-mode');
-    if (card?.classList.contains('collapsed')) card.querySelector('h3.sec-toggle')?.click();
-    for (let parent = el.parentElement; parent && parent !== dialog; parent = parent.parentElement) {
-      if (parent.matches('details')) parent.open = true;
-    }
+    revealSetting(el);
     // 房间加入和创建等有自己的显示条件。跳到该组，不改模式，不触发任何业务按钮。
     highlighted = el.getClientRects().length ? el : card?.querySelector('h3') || el;
     highlighted.classList.add('settings-match');

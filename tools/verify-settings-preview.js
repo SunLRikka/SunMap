@@ -155,7 +155,8 @@ async function run() {
     assert.equal(await ev('api.getConfig().then(c=>c.logsPath)'), profile.logs);
     // 滑块松手会触发 change，立即提交最后一个值。只发 input 时，先前的配置广播可能在节流期把 320 写回 220。
     await ev("window.el = selector => document.querySelector(selector); window.setSample = (id,v) => {" +
-      " const input = el('#set-'+id); if(input.type==='range') input.focus({preventScroll:true});" +
+      " const input = el('#set-'+id); input.closest('.settings-card.collapsed')?.querySelector('h3').click();" +
+      " if(input.closest('details')) input.closest('details').open=true; if(input.type==='range') input.focus({preventScroll:true});" +
       " input.value = v; input.dispatchEvent(new Event('input',{bubbles:true}));" +
       " if(input.type==='range') input.dispatchEvent(new Event('change',{bubbles:true})); }; " +
       "window.page = name => el('[data-settings-page='+name+']').click(); el('#btn-settings').click()");
@@ -176,7 +177,9 @@ async function run() {
     assert.equal(editing, 'hidden');
     await ready("api.getConfig().then(c=>c.backpackValueThreshold===40000)");
     assert.ok(await ev("amount.textContent==='40,000' && getComputedStyle(amount).visibility==='visible' && parseFloat(getComputedStyle(amount).fontSize)>18 && amount.offsetWidth>0 && amount.scrollWidth<=amount.clientWidth"));
-    await ev(`window.f3Door = () => el('[data-f3-field="key"]'); f3Door().closest('#f3-settings').scrollIntoView({block:'nearest'})`);
+    await ev(`window.f3Door = () => el('[data-f3-field="key"]');
+      el('#f3-settings.collapsed h3')?.click(); f3Door().closest('details').open=true;
+      f3Door().closest('#f3-settings').scrollIntoView({block:'nearest'})`);
     assert.ok(await ev("f3Door().checked && el('#set-backpack-key').checked"), '两种查价默认都提示开门钥匙');
     await ev("f3Door().click()");
     await ready("api.getConfig().then(c=>c.f3Display.key===false && c.backpackProtectKeys!==false)");
@@ -224,6 +227,15 @@ async function run() {
     await ev("setSample('mini-size',400);setSample('mini-guide-size',85)");
     await ready("api.getConfig().then(c=>c.miniSize===400 && el('#set-mini-size').value==='400')");
     await ready("el('#mini-guide-image').naturalWidth > 0 && el('.sp-radar').getBoundingClientRect().width > 0");
+    await ev("setSample('mini-opacity',.45);setSample('mini-guide-opacity',91)");
+    await ready("api.getConfig().then(c=>c.miniGuideOpacity===91 && c.miniOpacity===.45)");
+    assert.deepEqual(await ev("['.sp-radar','.sp-disc','#mini-guide'].map(s=>getComputedStyle(el(s)).opacity)"),
+      ['1','0.45','0.91'], '主预览中雷达与攻略图的不透明度独立');
+    assert.deepEqual(await ev("['mini','mini-guide'].map(s=>el('#set-'+s+'-opacity').nextElementSibling.textContent)"),
+      ['45%','91%'], '两侧读数统一为百分比');
+    await ev("el('#set-mini-guide-opacity').nextElementSibling.dispatchEvent(new MouseEvent('dblclick'))");
+    await ready("api.getConfig().then(c=>c.miniGuideOpacity===80 && c.miniOpacity===.45 && el('#mini-guide').style.opacity==='0.8')");
+    await ev("setSample('mini-guide-opacity',91)");
     for (const pos of ['top','bottom','left','right','center']) {
       const sample = await ev("setSample('mini-guide-position','" + pos + "');(() => {" +
         "const a=el('.sp-radar').getBoundingClientRect(), b=el('#mini-guide').getBoundingClientRect();" +
@@ -275,6 +287,8 @@ async function run() {
     assert.ok(await waitFor(() => radar("!!document.querySelector('.guide-bar') && document.querySelector('#mini-guide-image').naturalWidth>0"), 6000));
     const w = preview.webSocketDebuggerUrl;
     const before = await radar("document.querySelector('#mini-guide').getBoundingClientRect().toJSON()");
+    assert.deepEqual(await radar("['#radar-disc','#mini-guide'].map(s=>getComputedStyle(document.querySelector(s)).opacity)"),
+      ['0.45','0.91'], '拖动编辑器与雷达攻略图预览一致');
     await drag(w,'#mini-guide',-48,50);
     const after = await radar("document.querySelector('#mini-guide').getBoundingClientRect().toJSON()");
     assert.ok(Math.abs(after.x-before.x+48)<2 && Math.abs(after.y-before.y-50)<2, '实屏移动攻略图');

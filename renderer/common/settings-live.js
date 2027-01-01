@@ -46,6 +46,7 @@ export const LIVE_FIELDS = [
   // ---- 定位与显示 ----
   { sel: '#set-always-show-import', path: 'alwaysShowImport', kind: 'bool' },
   { sel: '#set-mini-spawn-guide', path: 'miniSpawnGuide', kind: 'bool' },
+  { sel: '#set-mini-guide-opacity', path: 'miniGuideOpacity', kind: 'int', min: 20, max: 100, fallback: 80 },
   { sel: '#set-mini-guide-position', path: 'miniGuidePosition', kind: 'str' },
   { sel: '#set-mini-guide-size', path: 'miniGuideSize', kind: 'int', min: 40, max: 65535, fallback: 180 },
   { sel: '#set-mini-guide-x', path: 'miniGuideX', kind: 'int', min: -65535, max: 65535, fallback: 0 },
@@ -247,6 +248,7 @@ export const LIVE_FIELDS = [
 
 /** 设置页里"只做事、不写配置"的控件（选了目录、打开文件夹、按下按键捕获…） */
 export const LIVE_ACTIONS = [
+  '#settings-fold-all',
   '#set-item-model-pick', '#set-item-model-check', '#set-item-model-clear',
   '#edit-route-hud',
   '#f3-preview-toggle',
@@ -416,6 +418,7 @@ export function showSettingsPage(dialog, page) {
     button.setAttribute('aria-pressed', String(button.dataset.settingsPage === page));
   }
   dialog.querySelector('#settings-reset-status').textContent = '';
+  dialog.refreshFolds?.();
   dialog.refreshPreview?.(page);
   dialog.scrollTop = 0;
 }

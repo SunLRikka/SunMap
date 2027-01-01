@@ -10,7 +10,8 @@ if (data) {
   const screenBox = { ...area, x: 0, y: 0 };
   positionBox(stage, screenBox);
   radar.style.borderRadius = config.miniShape === 'square' ? '8px' : '50%';
-  radar.style.opacity = card.style.opacity = config.miniOpacity;
+  radar.style.opacity = config.miniOpacity;
+  card.style.opacity = globalThis.radarGuideOpacity(config);
   for (const [i, field] of ['Prev', 'Next', 'Point', 'Inspect'].entries()) {
     card.querySelectorAll('button')[i].hidden = config['miniGuide' + field] === false;
   }

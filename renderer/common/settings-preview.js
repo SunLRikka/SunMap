@@ -205,7 +205,9 @@ export function bindSettingsPreview(dialog, getAvatar, saveRouteHud) {
     const shift = ' translate(' + ((size - w) / 2 - left) + 'px,' + ((size - h) / 2 - top) + 'px)';
     radar.style.transform = read('mini-spawn-guide') ? 'scale(' + scale + ')' + shift : 'scale(' + r.scale + ')';
     radar.style.setProperty('--radar-unit', r.size / 100 + 'px');
-    radar.style.opacity = read('mini-opacity');
+    // 两个窗口各自合成透明度，父级只负责缩放和定位。
+    $('.sp-disc').style.opacity = read('mini-opacity');
+    guide.style.opacity = globalThis.radarGuideOpacity({ miniGuideOpacity: read('mini-guide-opacity') });
     $('.sp-disc').style.borderRadius = read('mini-shape') === 'circle' ? '50%' : '8px';
     radar.querySelector('.sp-tile').style.backgroundSize = 100 * r.zoom + '%';
     const avatar = $('.sp-avatar');
@@ -280,6 +282,12 @@ export function bindSettingsPreview(dialog, getAvatar, saveRouteHud) {
     paint();
   }
   for (const event of ['focusin', 'input', 'change']) dialog.addEventListener(event, follow);
+  dialog.addEventListener('click', ({ target }) => {
+    if (page !== 'map') return;
+    const card = target.closest('.sec-toggle')?.closest('.settings-card:not(.collapsed)');
+    const sample = card?.querySelector('#set-mini, #set-mini-guide-opacity, #set-nearby-guide-opacity, #set-map-opacity, #set-offfloor, #set-range-rings');
+    if (sample) follow({ target: sample });
+  });
   dialog.refreshPreview = paint;
   const header = $('.settings-header');
   const resize = new ResizeObserver(() => {

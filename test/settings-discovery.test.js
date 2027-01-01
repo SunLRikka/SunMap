@@ -8,6 +8,20 @@ const { FIELD_SETTINGS, LIVE_FIELDS, paintFieldSettings, patchFor } = require('.
 const { findSettings } = require('../renderer/common/settings-discovery.js');
 const html = fs.readFileSync(path.join(__dirname, '../renderer/map.html'), 'utf8');
 
+test('雷达开关、雷达攻略图和大地图提醒各有独立分组，物品详情与设施归资料库', () => {
+  const card = title => html.split('<h3>' + title + '</h3>')[1].split('</section>')[0];
+  assert.match(card('小地图雷达'), /id="set-auto-show-map"/);
+  assert.match(card('小地图雷达'), /id="set-mini-opacity"/);
+  assert.match(card('雷达攻略图'), /id="set-mini-guide-opacity"/);
+  assert.match(card('大地图顺路提示'), /id="set-nearby-guide-opacity"/);
+  assert.doesNotMatch(card('大地图顺路提示'), /set-auto-show-map|set-mini-/);
+  assert.doesNotMatch(card('跳蚤市场'), /set-library-wide-detail|set-material-popup|set-hideout-/);
+  const library = html.split('data-settings-panel="appearance"')[1].split('data-settings-panel=')[0];
+  for (const field of ['set-library-wide-detail', 'set-material-popup', 'set-hideout-top-three', 'set-item-inspect-mode']) {
+    assert.ok(library.includes('id="' + field + '"'), field);
+  }
+});
+
 test('设置分区一一对应，战局功能与共享契约、表单、即时保存和其他窗口回填一致', () => {
   const ids = type => [...html.matchAll(new RegExp('data-settings-' + type + '="([^"]+)"', 'g'))].map(m => m[1]);
   assert.deepEqual(ids('page'), ids('panel'));
