@@ -5,7 +5,8 @@ export { fleaSearchTerm };
 import { jsonTransfer } from './json-transfer.mjs';
 import { categoryBrowser } from './item-categories.js';
 import { carryArt } from './item-art.js';
-const { ordinary, sixHourRewards, MAX_ITEMS, normalizeThreshold, normalizeRitualPresets, planRitual, priceRitualPreset } = globalThis.AquaRitualPlan;
+import { createRitualCheckout } from './ritual-checkout.js';
+const { ordinary, sixHourRewards, MAX_ITEMS, normalizeThreshold, normalizeRitualPresets, planRitual, priceRitualPreset, ritualValue, purchaseSummary } = globalThis.AquaRitualPlan;
 
 // 同名排除规则可能对应多种信号弹或多个任务模板。逐个按模板打开，未收录的节日礼物保留原名。
 export function ritualRuleItems(rules, itemById) {
@@ -28,6 +29,22 @@ export function createRitualUI(api, host, render) {
   let rulesOpen = false;
   let threshold = 400000, limit = MAX_ITEMS, activePresetId = null, draftName = '', notice = '', saving = false;
   let presets = [], presetsKey = '[]', levels = {}, shownMode, lastPlan;
+  let snapshot, refreshButton, stock = null, reading = false, request = 0;
+  const fixed = new Map();
+  const checkout = createRitualCheckout({api,make,button,money,purchaseSummary});
+  function pricesChanged() {
+    if (snapshot) snapshot.stale = true;
+    if (refreshButton) refreshButton.textContent = '刷新方案 · 有新价格';
+  }
+  function clearExcluded() {
+    excluded.clear();
+    fixed.clear();
+    stock = null;
+    request++;
+    reading = false;
+    activePresetId = null;
+    notice = '';
+  }
   function observe(config) {
     if (!config) return false;
     const nextPresets = normalizeRitualPresets(config.ritualPresets);
@@ -72,13 +89,37 @@ export function createRitualUI(api, host, render) {
     } catch (error) { notice = `保存失败：${error.message || error}`; }
     finally { saving = false; render(); }
   }
-  function draw({ items, mode, modeLabel, matches, iconUrl, openItem, tree, filters = {}, saveFilters }) {
+  function draw({ items:liveItems, mode, modeLabel, matches, iconUrl, openItem, tree, filters = {}, saveFilters }) {
     if (shownMode !== mode) {
       shownMode = mode;
       threshold = filters.ritualThreshold ?? 400000;
       limit = filters.ritualLimit ?? MAX_ITEMS;
-      activePresetId = null;
-      excluded.clear();
+      clearExcluded();
+      snapshot = null;
+    }
+    // 经济快照后台整体替换。配方、方案报价与搜索始终用进入时这份，直到玩家点刷新。
+    snapshot ||= {items:liveItems, stale:false};
+    const items = snapshot.items;
+    if (items !== liveItems) snapshot.stale = true;
+    const reserved = [...fixed.values()].reduce((n,v)=>n+v,0);
+    async function loadStock(refresh) {
+      const serial = ++request;
+      reading = true;
+      notice = '正在核对仓库…';
+      render();
+      try {
+        const rows = await api.ritualStock(mode);
+        if (serial !== request) return;
+        stock = new Map(rows.map(r=>[r.id,r]));
+        activePresetId = null;
+        notice = stock.size ? '' : '暂无可参与献祭的推荐卖出物品';
+        if (refresh) snapshot = null;
+        lastPlan = null;
+      } catch (error) {
+        if (serial === request) notice = error.message || '无法读取仓库';
+      } finally {
+        if (serial === request) { reading = false; render(); }
+      }
     }
     // 载入保存方案只供本次查看，手动改动条件时才写入当前模式。
     function updateThreshold(value) {
@@ -90,9 +131,9 @@ export function createRitualUI(api, host, render) {
     const pmcLevel = levels[mode] ?? null;
     const itemById = new Map(items.map(item => [item.id, item]));
     const active = presets.find(preset => preset.id === activePresetId);
-    const key = JSON.stringify([mode, pmcLevel, threshold, limit, [...excluded]]);
+    const key = JSON.stringify([mode, pmcLevel, threshold, limit, [...excluded], [...fixed], !!stock]);
     if (lastPlan?.items !== items || lastPlan.key !== key) {
-      lastPlan = { items, key, result: planRitual({ items, mode, pmcLevel, threshold, limit, excluded }) };
+      lastPlan = { items, key, result: planRitual({ items, mode, pmcLevel, threshold, limit, excluded, fixed, stock:stock || new Map() }) };
     }
     const plan = active ? priceRitualPreset(active, itemById, mode, pmcLevel) : lastPlan.result;
     const UI = make('section', '', 'ritual-ui');
@@ -111,8 +152,9 @@ export function createRitualUI(api, host, render) {
       const label = make('label', '', 'ritual-limit-choice');
       const radio = make('input');
       Object.assign(radio, { type: 'radio', name: 'ritual-item-limit', value: count, checked: count === limit });
+      radio.disabled = count < reserved && !active;
       radio.addEventListener('change', () => {
-        limit = count;
+        limit = Math.max(count,reserved);
         saveFilters?.({ ritualLimit: limit });
         activePresetId = null;
         render();
@@ -130,18 +172,97 @@ export function createRitualUI(api, host, render) {
       tiers.append(tier);
     }
     settings.append(thresholdLabel, range, tiers, choices, resetButton);
+    refreshButton = button(snapshot.stale ? '刷新方案 · 有新价格' : '刷新方案',()=>{
+      if (stock) return loadStock(true);
+      snapshot = lastPlan = null;
+      notice = '';
+      render();
+    },'ritual-refresh');
+    refreshButton.disabled = reading;
+    settings.append(refreshButton);
     if (active) settings.append(button('返回自动方案', () => { activePresetId = null; render(); }));
     UI.append(settings);
+    if (!active) {
+      const supply = make('section','','ritual-supply');
+      const toggle = button('仓库推荐卖出' + (stock ? ' · 已参与' : ' · 未参与'),()=>{
+        if (!stock) return loadStock(false);
+        stock = null;
+        notice = '';
+        render();
+      },'ritual-stock');
+      toggle.setAttribute('aria-pressed',String(!!stock));
+      toggle.disabled = reading;
+      toggle.title = '只用仓库中建议卖出的数量，按当前可卖净价和跳蚤购入价比价';
+      const search = make('input','','ritual-find');
+      search.type = 'search';
+      search.placeholder = '加自备物品，如沙拉';
+      search.setAttribute('aria-label','搜索自备物品');
+      search.disabled = reserved >= limit;
+      const results = make('div','','ritual-options');
+      search.addEventListener('input',()=>{
+        const q = search.value.trim().toLowerCase();
+        results.replaceChildren();
+        if (!q) return;
+        for (const item of items) {
+          if (fixed.has(item.id) || ![item.name,item.short,item.nameEn,item.id].some(s=>s?.toLowerCase().includes(q))) continue;
+          const value = ritualValue(item,mode);
+          if (!value.base) continue;
+          const add = button(item.name+'　'+money(value.base),()=>{
+            fixed.set(item.id,1);
+            excluded.delete(item.id);
+            notice = '';
+            render();
+          });
+          const img = make('img');
+          img.alt = '';
+          img.src = iconUrl(item) || 'app://renderer/common/item-placeholder.svg';
+          add.prepend(img);
+          results.append(add);
+          if (results.childElementCount===12) break;
+        }
+        if (!results.childElementCount) results.append(make('span','没有匹配的可献祭物品'));
+      });
+      search.addEventListener('keydown',e=>{
+        if (e.key==='Enter') results.querySelector('button')?.click();
+        if (e.key==='Escape') { e.stopPropagation(); search.value=''; results.replaceChildren(); }
+      });
+      const controls = make('div','','ritual-supply-controls');
+      controls.append(search,toggle,make('span', '自备 '+reserved+' / '+limit+' 件'));
+      supply.append(controls,results);
+      for (const [id,count] of fixed) {
+        const item = itemById.get(id);
+        const group = make('div','','ritual-fixed');
+        function change(n) {
+          if (!n) fixed.delete(id);
+          else fixed.set(id,Math.max(1,Math.min(limit-reserved+count,n)));
+          render();
+        }
+        const minus = button('−',()=>change(count-1)), plus = button('+',()=>change(count+1));
+        plus.disabled = reserved >= limit;
+        const icon = make('img');
+        icon.alt = '';
+        icon.src = iconUrl(item) || 'app://renderer/common/item-placeholder.svg';
+        const quantity = input('number',count,1,limit-reserved+count);
+        quantity.setAttribute('aria-label',item.name+' 自备件数');
+        quantity.addEventListener('change',()=>change(Math.round(Number(quantity.value))||count));
+        group.append(icon,make('strong',item.name),minus,quantity,plus,button('移除',()=>change(0)));
+        supply.append(group);
+      }
+      UI.append(supply);
+    }
     const affordability = pmcLevel === null ? 'PMC 等级未设置，已排除有等级要求的物品' : `PMC Lv ${pmcLevel}`;
     const hasIncompatible = plan?.items.some(row => row.incompatible);
     const base = plan ? `基准价 ${money(plan.baseSum)}${plan.over < 0 ? `（还差 ${money(-plan.over)}）` : ''}` : '';
-    const cost = plan?.costSum == null ? '跳蚤成本不可用' : `跳蚤成本 ${money(plan.costSum)}`;
-    UI.append(make('p', `${modeLabel} · ${affordability} · ${plan ? `${base} · ${cost} · ${plan.qty} 件 / ${MAX_ITEMS} 件` : '当前条件下没有达标方案'}`, 'ritual-summary'));
+    const budget = purchaseSummary(plan);
+    const cost = plan?.costSum == null ? '跳蚤成本不可用' : '预计补购 '+money(budget.cash) +
+      (budget.stock ? ' · 仓库折价 '+money(budget.stock)+' · 合计 '+money(plan.costSum) : '');
+    UI.append(make('p', `${modeLabel} · ${affordability} · ${plan ? `${base} · ${cost} · ${plan.qty} 件 / ${limit} 件` : '当前条件下没有达标方案'}`, 'ritual-summary'));
     UI.lastElementChild.title = '跳蚤成本优先使用 24 小时均价，缺失时使用当前最低价';
     if (hasIncompatible) UI.append(make('p', '此方案含普通献祭排除项，可返回自动方案重新计算。', 'ritual-notice'));
     const status = make('p', notice, 'ritual-notice');
     status.setAttribute('role', 'status');
     UI.append(status);
+    checkout.draw(UI,plan,mode);
     if (plan) {
       const slots = make('div', '', 'ritual-slots');
       for (const row of plan.items) {
@@ -165,11 +286,13 @@ export function createRitualUI(api, host, render) {
           img.addEventListener('error', () => { if (sources.length) img.src = sources.shift(); });
           img.src = sources.shift();
           copy.prepend(img);
-          card.append(copy, make('strong', row.reason || '成本 ' + money(row.cost), 'ritual-cost'),
+          const price = row.source==='owned' ? '自备 · 无需购买' : row.source==='stock' ? '仓库 · 可卖 '+money(row.cost) : '跳蚤成本 '+money(row.cost);
+          card.append(copy, make('strong', row.reason || price, 'ritual-cost'),
             make('span', '基准价 ' + money(row.base), 'ritual-base'));
           const actions = make('div', '', 'ritual-actions');
           actions.append(button('详情', () => openItem(row.id)));
-          if (!active) actions.append(button('临时排除', () => { excluded.add(row.id); render(); }));
+          if (!active && row.source!=='owned') actions.append(button('临时排除', () => { excluded.add(row.id); render(); }));
+          if (!active && !row.source) actions.append(button('已备',()=>{ fixed.set(row.id,1); render(); }));
           card.append(actions);
           if (row.noSixHourReward) card.append(make('small', '可献祭，不出现在 6 小时奖励中', 'ritual-base'));
           slots.append(card);
@@ -244,8 +367,10 @@ export function createRitualUI(api, host, render) {
     form.addEventListener('submit', event => {
       event.preventDefault();
       if (saveButton.disabled || !draftName.trim()) return;
+      const counts = new Map();
+      for (const row of plan.items) counts.set(row.id,(counts.get(row.id)||0)+row.count);
       const preset = { id: crypto.randomUUID(), name: draftName.trim(), threshold, limit,
-        items: plan.items.map(row => ({ itemId: row.id, count: row.count })) };
+        items: [...counts].map(([itemId,count])=>({itemId,count})) };
       draftName = '';
       void save([...presets, preset], `已保存「${preset.name}」`);
     });
@@ -254,7 +379,7 @@ export function createRitualUI(api, host, render) {
     for (const preset of presets) {
       const priced = priceRitualPreset(preset, itemById, mode, pmcLevel);
       const row = make('div', '', 'ritual-preset-row');
-      const load = button(preset.name, () => { activePresetId = preset.id; threshold = preset.threshold; limit = preset.limit; render(); });
+      const load = button(preset.name, () => { clearExcluded(); activePresetId = preset.id; threshold = preset.threshold; limit = preset.limit; render(); });
       load.setAttribute('aria-pressed', String(preset.id === activePresetId));
       const remove = button('删除', () => { void save(presets.filter(other => other.id !== preset.id), `已删除「${preset.name}」`); });
       remove.disabled = saving;
@@ -267,5 +392,5 @@ export function createRitualUI(api, host, render) {
     UI.append(saved);
     host.replaceChildren(UI);
   }
-  return { draw, observe, clearExcluded() { excluded.clear(); activePresetId = null; } };
+  return { draw, observe, clearExcluded, pricesChanged, leave:checkout.leave };
 }

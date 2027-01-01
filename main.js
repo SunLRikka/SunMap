@@ -173,6 +173,7 @@ const { recognizeTraderStatusCrops } = require('./src/trader-status-ocr');
 const { prepareOcrFrame, centerOcrFrame, prepareTraderOcrFrame, mapOcrBox } = require('./src/ocr-frame');
 const { traderName: resolveTraderName, readNameSchemes } = require('./renderer/common/display-names');
 const { normalizeRitualPresets, ritualValue } = require('./renderer/common/ritual-plan');
+const { ritualStock, walletFromScreen, createReceiptMonitor } = require('./src/ritual-shopping');
 const { loadStoryItems, pendingStoryUses } = require('./renderer/common/story-items');
 const { buildConversionIndex, bestConversionHint, withBackpackConversionHints } = require('./src/profitable-conversions');
 const { recognizeHideoutBar, hasCompleteBuiltArea, completeHideoutReview } = require('./src/hideout-shot');
@@ -7410,6 +7411,66 @@ function verifyLibrarySender(event) {
       event.senderFrame.url !== 'app://renderer/library.html') throw new Error('Invalid library sender');
 }
 
+async function scanRitualWallet(shot, names) {
+  const io = fs.promises;
+  const bytes = shot.imported ? await io.readFile(shot.path) : await readCompleteRaidPng(shot.path,shot.fileCreatedAt);
+  if (!bytes) return null;
+  const image = nativeImage.createFromBuffer(bytes);
+  if (image.isEmpty()) return null;
+  if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) await initPaddleOcr();
+  if (!paddleProc || !paddleReady) throw Error('OCR 未就绪');
+  await io.mkdir(QUEST_SHOT_TMP_ROOT,{recursive:true});
+  const scratch = await io.mkdtemp(path.join(QUEST_SHOT_TMP_ROOT,'ritual-'));
+  const file = path.join(scratch,'wallet.png');
+  try {
+    await io.writeFile(file,image.toPNG(),{flag:'wx'});
+    const result = JSON.parse(await paddleRequest(JSON.stringify({file}),60000));
+    return walletFromScreen({lines:result.lines,...image.getSize()},names);
+  } finally {
+    await io.unlink(file).catch(()=>{});
+    await io.rmdir(scratch).catch(()=>{});
+  }
+}
+let ritualReceipts;
+function getRitualReceipts() {
+  return ritualReceipts ??= createReceiptMonitor({
+  scan:scanRitualWallet,
+  current: job => libraryWin && !libraryWin.isDestroyed() && libraryWin.webContents === job.owner &&
+    job.mode === currentGameMode() && job.dir === settings.screenshotsPath && settings.ocrEnabled !== false,
+  publish(job,result) {
+    job.owner.send('ritual:wallet',{token:job.token,...result});
+    if (!result.amount || VERIFY_QUIET || libraryWin.isFocused()) return;
+    const { Notification } = require('electron');
+    if (Notification.isSupported()) new Notification({title:'仪式圈 · 采购核对',
+      body:'卢布减少 ' + result.amount.toLocaleString('zh-CN') + ' ₽，请核对本次采购'}).show();
+  },
+  });
+}
+
+async function ritualReceiptRequest(event,{action,mode,token,ids}={}) {
+  verifyLibrarySender(event);
+  if (action === 'stop') { ritualReceipts?.stop(); return; }
+  if (mode !== currentGameMode()) throw Error('请切到当前游戏模式');
+  if (settings.ocrEnabled === false) throw Error('截图识别已关闭，可手动填入整包实付');
+  if (!Array.isArray(ids) || !ids.length || ids.length>5 || typeof token!=='string' || token.length>80) throw Error('采购清单无效');
+  ensureEconIndex();
+  const names = ids.flatMap(id=>[econById?.get(id)?.name,econById?.get(id)?.nameEn]).filter(Boolean);
+  if (!names.length) throw Error('找不到采购物品');
+  if (action==='watch') {
+    getRitualReceipts().start({owner:event.sender,dir:settings.screenshotsPath,mode,token,names});
+    return;
+  }
+  if (action!=='import') throw Error('未知采购操作');
+  const pick = await dialog.showOpenDialog(libraryWin,{title:'选择跳蚤市场余额截图',properties:['openFile'],
+    filters:[{name:'截图',extensions:['png','jpg','jpeg','bmp']}]});
+  if (pick.canceled || !pick.filePaths[0]) return {canceled:true};
+  const file = pick.filePaths[0], stat = await fs.promises.stat(file);
+  if (!stat.isFile() || stat.size>64*1024*1024) throw Error('请选择不超过 64 MB 的图片');
+  const result = await scanRitualWallet({path:file,imported:true},names);
+  if (!result) throw Error('未读到跳蚤余额，请选择含顶部三种货币的完整页面');
+  return result;
+}
+
 let traderStatusScanRunning = false;
 function verifyTraderStatusSender(event) {
   const win = [mainWin, bigmapWin].find(candidate => candidate && !candidate.isDestroyed() &&
@@ -9569,6 +9630,20 @@ function setupIpc() {
     return event.sender === mainWin?.webContents ? playerProgressContext(mode) : recipeProgressContext(mode);
   });
   ipcMain.handle('library:collection-state', libraryCollectionState);
+  ipcMain.handle('ritual:receipt',ritualReceiptRequest);
+  ipcMain.handle('ritual:stock',(event,mode)=>{
+    verifyLibrarySender(event);
+    if (mode!==currentGameMode()) throw Error('请切到当前游戏模式查看仓库');
+    ensureNeedsIndex();
+    ensureEconIndex();
+    if (!reqDump || !econById) throw Error('正在加载仓库资料');
+    if (settings.stashSellHints===false) throw Error('仓库的卖出建议已关闭');
+    const inventory = questInventoryStore.read(), needs = stashRecommendations(mode,inventory);
+    if (!needs.ready) throw Error('暂无完整的仓库需求资料');
+    const stock = inventory.byMode[mode];
+    return ritualStock({mode,inventory:stock,needs,items:econById,pricing:stashPricing(mode),
+      conditions:conditionIndex(stashLayouts.get(mode,stock)?.views)});
+  });
   ipcMain.handle('stash:open', (_event, target) => { openStash(target); return true; });
   const itemModels = createItemModels({ packaged: app.isPackaged });
   app.on('will-quit', itemModels.clear);
@@ -10922,6 +10997,7 @@ function handleWatchedScreenshot(info, position) {
   if (!automatic && !capture) ++backpackShotRevision;
   const context = { ...backpackContext(info.dir), isAutoScreenshot: automatic, hasPosition: !!position,
     popup: !!capture, fileCreatedAt: info.fileCreatedAt };
+  if (!automatic && !capture && !context.isInRaid) void ritualReceipts?.enqueue(info);
   const operationEpoch = settings.showOperations === true ? state.prestigeEpochs[context.mode] || 0 : null;
   const refreshOpenBag = automatic && backpackHud.canRefreshInventory(context);
   lastShotReceipt = { at: info.at || Date.now(), automatic: !!automatic,

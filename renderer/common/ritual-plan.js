@@ -104,25 +104,48 @@
     return summarize(preset.items.map(({ itemId, count }) => ({ name: itemId, ...quote(itemById.get(itemId), mode, pmcLevel), id: itemId, count })), preset.threshold);
   }
 
-  function planRitual({ items, mode, pmcLevel, threshold, limit, excluded = new Set() }) {
+  // 自备件数是精确值。仓库可售品按放弃的净卖价参与比价，不占补购预算。
+  function planRitual({ items, mode, pmcLevel, threshold, limit, excluded = new Set(), fixed = new Map(), stock = new Map() }) {
     threshold = normalizeThreshold(threshold);
     limit = normalizeLimit(limit);
+    const owned = [];
+    for (const [id,count] of fixed) {
+      const item = items.find(item=>item.id === id);
+      if (!item || !validPrice(count) || count > limit || excluded.has(id)) return null;
+      const row = quote(item, mode, pmcLevel);
+      if (!row.base || row.incompatible) return null;
+      owned.push({ ...row, source:'owned', count, reason:null, cost:0 });
+    }
+    const initial = summarize(owned,threshold);
+    if (initial.qty > limit) return null;
+    if (initial.qty && initial.over >= 0) return initial;
+    limit -= initial.qty;
+    if (!limit) return null;
+    const remaining = threshold-initial.baseSum;
     const candidates = [];
     for (const item of items) {
-      if (!item?.id || excluded.has(item.id)) continue;
+      if (!item?.id || excluded.has(item.id) || fixed.has(item.id)) continue;
       const row = quote(item, mode, pmcLevel);
-      if (row.reason || row.cost < row.base * .10 || (row.offers != null && row.offers < 5)) continue;
-      candidates.push(row);
+      const market = !row.reason && row.cost >= row.base * .10 && (row.offers == null || row.offers >= 5);
+      const supply = stock.get(item.id);
+      if (row.base && !row.incompatible && validPrice(supply?.count) && validPrice(supply.cost) &&
+          (!market || supply.cost <= row.cost)) {
+        for (let i=0; i<Math.min(supply.count,limit); i++)
+          candidates.push({ ...row, source:'stock', cost:supply.cost, reason:null });
+      }
+      if (market) candidates.push(row);
     }
     // Per count, keep only states that improve either cost or actual base value.
     // As each candidate is visited, ascending counts permit repeated copies.
     // There is no price rounding at the boundary (notably for 350,001 ₽).
-    candidates.sort((a, b) => a.cost / a.base - b.cost / b.base);
+    candidates.sort((a, b) => a.cost / a.base - b.cost / b.base || Number(b.source==='stock')-Number(a.source==='stock'));
     const fronts = Array.from({ length: limit + 1 }, () => []);
     fronts[0] = [{ base: 0, cost: 0 }];
     let best;
     for (const item of candidates) {
-      for (let count = 1; count <= limit; count++) {
+      // 仓库每件只访问一次，倒序扩展避免同一件重复占格。跳蚤仍可重复购入。
+      for (let step=1; step<=limit; step++) {
+        const count = item.source === 'stock' ? limit-step+1 : step;
         const previous = fronts[count - 1];
         const existing = fronts[count];
         const next = [];
@@ -135,7 +158,7 @@
             if (cost >= cheapest) continue;
             const state = { base, cost, item, prior: b };
             cheapest = cost;
-            if (base >= threshold) best = state;
+            if (base >= remaining) best = state;
             else if (count < limit) next.push(state);
           } else {
             i++;
@@ -150,12 +173,32 @@
     if (!best) return null;
     const plan = new Map();
     for (let entry = best; entry?.item; entry = entry.prior) {
-      const row = plan.get(entry.item.id) || { ...entry.item, count: 0 };
+      const key = (entry.item.source || 'market') + '/' + entry.item.id;
+      const row = plan.get(key) || { ...entry.item, count: 0 };
       row.count++;
-      plan.set(row.id, row);
+      plan.set(key, row);
     }
-    return summarize([...plan.values()].sort((a, b) => b.cost * b.count - a.cost * a.count), threshold);
+    return summarize([...owned,...[...plan.values()].sort((a, b) => b.cost * b.count - a.cost * a.count)], threshold);
   }
 
-  return { ordinary, sixHourRewards, exclusionReason, ritualValue, MAX_ITEMS, normalizeLimit, normalizeThreshold, normalizeRitualPresets, planRitual, priceRitualPreset };
+  function purchaseSummary(plan, purchases = new Map()) {
+    const rows = [], totals = { cash:0, stock:0, paid:0, used:0, extra:0, missing:0 };
+    for (const item of plan?.items || []) {
+      if (item.source === 'owned') continue;
+      if (item.source === 'stock') { totals.stock += item.cost*item.count; continue; }
+      totals.cash += (item.cost || 0)*item.count;
+      const entry = purchases.get(item.id);
+      const valid = validPrice(entry?.qty) && validPrice(entry.amount) && entry.qty<=99999 && entry.amount<=9999999999;
+      const qty = valid ? entry.qty : 0, paid = valid ? entry.amount : 0;
+      const extra = Math.max(0,qty-item.count);
+      totals.paid += paid;
+      totals.used += extra ? Math.round(paid*item.count/qty) : paid;
+      totals.extra += extra;
+      totals.missing += Math.max(0,item.count-qty);
+      rows.push({ ...item, qty, paid, extra });
+    }
+    return { ...totals, rows };
+  }
+
+  return { ordinary, sixHourRewards, exclusionReason, ritualValue, MAX_ITEMS, normalizeLimit, normalizeThreshold, normalizeRitualPresets, planRitual, priceRitualPreset, purchaseSummary };
 });

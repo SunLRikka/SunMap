@@ -651,6 +651,7 @@ function invalidatePriceDumps() {
     noFleaCache = null;
     for (const id of listPages.keys()) if (id !== state.tab) listPages.delete(id);
     paintDataTime();
+    ritualUI.pricesChanged();
     if (PRICE_TABS.includes(state.tab) || OFFER_TABS.includes(state.tab) || collectionTab()) return render(true);
     if (state.tab === 'source' || state.tab === 'ledger') return render(true);
   });
@@ -3913,6 +3914,7 @@ async function render(priceUpdate = false) {
     applyGoto(next);
   }
   let tab = TABS.filter(function (t) { return t.id === state.tab; })[0] || TABS[0];
+  if (tab.id !== 'ritual') ritualUI.leave();
   paintTabs();
   paintMode();
   paintDataTime();

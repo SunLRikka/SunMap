@@ -45,3 +45,20 @@
 .ritual-saved form, .ritual-preset-row { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
 .ritual-preset-row span { color: var(--muted); }
 .ritual-preset-row button[aria-pressed=true] { border-color: var(--accent); }
+.ritual-supply, .ritual-checkout { background:var(--panel); padding:10px 12px; margin-top:8px; border:1px solid var(--line); border-radius:8px; }
+.ritual-supply-controls, .ritual-fixed, .ritual-toolbar, .ritual-options { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.ritual-supply-controls span, .ritual-tip, .ritual-order span { color:var(--muted); font-size:.9em; }
+.ritual-find { flex:1; min-width:180px; max-width:340px; }
+.ritual-supply input, .ritual-checkout input { background:var(--panel2); border:1px solid var(--line); border-radius:5px; padding:6px 8px; color:inherit; min-width:0; }
+.ritual-refresh, .ritual-stock[aria-pressed=true], .ritual-watch { color:var(--accent); border-color:var(--accent); }
+.ritual-options:not(:empty), .ritual-fixed, .ritual-toolbar, .ritual-tip { margin-top:8px; }
+.ritual-options button { display:flex; align-items:center; gap:6px; }
+.ritual-options img, .ritual-fixed img { width:36px; height:36px; object-fit:contain; }
+.ritual-fixed input { width:4.5rem; }
+.ritual-checkout summary { cursor:pointer; font-weight:600; color:var(--accent); font-variant-numeric:tabular-nums; }
+.ritual-order { display:grid; grid-template-columns:minmax(120px,1fr) 100px 140px minmax(120px,1fr); align-items:center; gap:10px; padding-top:8px; }
+.ritual-toolbar input { width:10rem; }
+.ritual-result:not(:empty) { margin-top:8px; color:var(--accent); }
+@media (max-width:760px) {
+  .ritual-order { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+}

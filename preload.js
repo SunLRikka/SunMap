@@ -151,6 +151,13 @@ contextBridge.exposeInMainWorld('api', {
   carrySupply: (mode, ids) => ipcRenderer.invoke('carry:supply', mode, ids),
   keepStashItem: request => ipcRenderer.invoke('stash:keep', request),
   libraryCollectionState: withLayout => ipcRenderer.invoke('library:collection-state', withLayout === true),
+  ritualStock: mode => ipcRenderer.invoke('ritual:stock',mode),
+  ritualReceipt: request => ipcRenderer.invoke('ritual:receipt',request),
+  onRitualWallet: cb => {
+    const handler = (_,result) => cb(result);
+    ipcRenderer.on('ritual:wallet',handler);
+    return () => ipcRenderer.removeListener('ritual:wallet',handler);
+  },
   libraryLinkStash: request => ipcRenderer.invoke('library:stash-link', request),
   getProgressContext: (mode) => ipcRenderer.invoke('player-progress:get', mode),
   recognizeTraderStatus: token => ipcRenderer.invoke('player-progress:scan', token),

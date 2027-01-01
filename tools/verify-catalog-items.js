@@ -114,6 +114,28 @@ async function run() {
     }
     await lib("tab('ritual')");
     await ready("!!el('.ritual-rules > summary')",'仪式圈限制清单已载入');
+    await lib(`(()=>{const q=el('.ritual-find'); q.value='沙拉'; q.dispatchEvent(new Event('input')); el('.ritual-options button').click()})()`);
+    await ready("el('.ritual-fixed strong')?.textContent.includes('沙拉')",'支持搜索并固定自备沙拉');
+    await lib("el('.ritual-fixed input').value=2; el('.ritual-fixed input').dispatchEvent(new Event('change'))");
+    await ready("document.querySelectorAll('.ritual-fixed').length===1 && [...document.querySelectorAll('.ritual-cost')].filter(c=>c.textContent.includes('自备')).length===2", '自备件数与献祭格一致');
+    await lib(`(()=>{ const bill=el('.ritual-checkout');bill.open=true;
+      const fields=bill.querySelectorAll('.ritual-order input');
+      fields[0].value='8'; fields[1].value='160000'; fields[1].dispatchEvent(new Event('input'));
+      window.pinnedSlots=el('.ritual-slots');
+    })()`);
+    await lib("(async()=>{const mod=await import('app://renderer/library.js');await mod.invalidatePriceDumps()})()");
+    await ready("el('.ritual-slots')===window.pinnedSlots && el('.ritual-checkout summary').textContent.includes('160,000') && el('.ritual-checkout summary').textContent.includes('多买') && el('.ritual-refresh').textContent.includes('有新价格')",'后台更新不会替换献祭格和整包账单');
+    await lib("el('.ritual-refresh').click()");
+    await ready("el('.ritual-slots')!==window.pinnedSlots && el('.ritual-refresh').textContent==='刷新方案' && el('.ritual-fixed input').value==='2'",'手动刷新只更新报价并保留自备件数');
+    await lib(`(()=>{const bill=el('.ritual-checkout');bill.open=true;
+      const bar=bill.querySelector('.ritual-toolbar');bar.querySelector('button:last-child').click();
+      bar.querySelectorAll('input').forEach((e,i)=>{e.value=i?'580000':'700000';e.dispatchEvent(new Event('input'))});
+      [...bar.querySelectorAll('button')].find(b=>b.textContent.includes('确认实付')&&!b.hidden).click();
+    })()`);
+    await ready("el('.ritual-checkout summary').textContent.includes('本次实付 120,000')",'核对余额后确认本单实付');
+    await lib("el('.ritual-stock').click()");
+    await ready("el('.ritual-stock').getAttribute('aria-pressed')==='true' && !el('.ritual-stock').disabled",'仓库参与开关读取当前模式推荐卖出清单');
+    await lib("el('.ritual-stock').click();el('.ritual-fixed button:last-child').click()");
     await lib("el('.ritual-rules > summary').click()");
     const {ordinary,sixHourRewards}=require('../renderer/common/ritual-exclusions');
     const ids=[...Object.values(ordinary).flat(),...sixHourRewards].flatMap(r=>r.slice(2)).sort();
