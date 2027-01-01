@@ -7,7 +7,15 @@ export function ringDistances(step, max) {
   list.push(max);
   return list;
 }
-export function drawRings(svg, player, distances, screen, id = 'range-rings') {
+export function syncRangeRings(view, config) {
+  const key = config?.rangeRings === true ? [config.rangeStep,config.rangeMax].join('/') : '';
+  if (view.rangeKey === key) return;
+  view.rangeKey = key;
+  view.ranges = key ? ringDistances(config.rangeStep,config.rangeMax) : null;
+  view.invalidate();
+}
+
+export function drawRings(svg, player, distances, screen, id = 'range-rings', viewport = null) {
   const ns = 'http://www.w3.org/2000/svg';
   svg.querySelector('#' + id)?.remove();
   if (!player || !distances?.length || ![player.x,player.z].every(Number.isFinite)) return;
@@ -19,6 +27,15 @@ export function drawRings(svg, player, distances, screen, id = 'range-rings') {
   const group = document.createElementNS(ns,'g');
   group.id = id; group.setAttribute('class', 'range-rings'); group.setAttribute('pointer-events','none');
   const matrix = 'matrix('+[a,b,c,d,origin.x,origin.y].join(' ')+')';
+  // 雷达通常只有 55 米半径。用视口四角到玩家的世界距离剔除整圈都在画布外的远环。
+  const det = a*d-b*c;
+  if (viewport && det) {
+    const far = Math.max(...[0,viewport.width].flatMap(x=>[0,viewport.height].map(y=>{
+      const dx=x-origin.x, dy=y-origin.y;
+      return Math.hypot(d*dx-c*dy,a*dy-b*dx)/Math.abs(det);
+    })));
+    distances = distances.filter(r=>r<=far+1);
+  }
   let previous = -100;
   for (const r of distances) {
     const circle = document.createElementNS(ns,'circle');

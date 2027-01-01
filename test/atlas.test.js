@@ -127,6 +127,24 @@ test('测距环默认十六圈，非法输入有界，非整倍数停在玩家�
   assert.equal(ringDistances(.0001,1e9).length,300);
 });
 
+test('雷达和主图同步测距环，重复状态不重画，关闭清空',async()=>{
+  const {syncRangeRings}=await tools;
+  for (const mini of [true,false]) {
+    let changes=0;
+    const view={mini,invalidate(){changes++;}};
+    const bag={rangeRings:true,rangeStep:40,rangeMax:40};
+    syncRangeRings(view,bag);
+    assert.deepEqual(view.ranges,[40]);
+    syncRangeRings(view,{...bag});
+    assert.equal(changes,1);
+    syncRangeRings(view,{...bag,rangeStep:20});
+    assert.deepEqual(view.ranges,[20,40]);
+    syncRangeRings(view,{...bag,rangeRings:false});
+    assert.equal(view.ranges,null);
+    assert.equal(changes,3);
+  }
+});
+
 test('图例按组批量放大，不覆盖玩家、队友或另一组的倍率，可单独调整及恢复',async()=>{
   const {batchScales}=await tools;
   const items=['loot:bag','loose','player','peer:pos:x'].map(id=>({id}));

@@ -1,0 +1,4 @@
+.range-rings circle { fill: none; stroke: #a4e4f7; opacity: .46; stroke-width: 1; }
+.range-rings circle.major { stroke-width: 1.5; opacity: .75; }
+.range-rings text { font: 600 11px sans-serif; fill: #c7f4ff; stroke: #0a141d; stroke-width: 3px; paint-order: stroke; text-anchor: middle; }
+#mini-root .range-rings text { text-anchor: end; transform: translateX(-3px); }

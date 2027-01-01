@@ -181,7 +181,7 @@ import { updateProgress } from './common/update-progress.js';
 import { mountAlignment, selectAtlasMarker, attachTaskDeltas, activeDelta, aligned, routeTarget } from './common/atlas-offset.js';
 import { atlasId } from './common/atlas-math.js';
 import { atlasMode } from './common/atlas-mode.js';
-import { ringDistances, batchScales } from './common/map-tools.js';
+import { syncRangeRings, batchScales } from './common/map-tools.js';
 import { bindQuestCard, descriptionParagraphs } from './common/quest-card.js';
 const view = new MapView($('#map-root'), { scaleStore: createScaleStore(window.localStorage) });
 const questCards = bindQuestCard($('#info-card'), {
@@ -2288,8 +2288,7 @@ function syncMapTools() {
   const c = state.cfg || {};
   view.rulerMode = c.rulerMode === 'manual' ? 'manual' : 'player';
   $('#ruler-mode').value = view.rulerMode;
-  view.ranges = c.rangeRings === true ? ringDistances(c.rangeStep,c.rangeMax) : null;
-  view.invalidate();
+  syncRangeRings(view,c);
 }
 
 function applyPatchToViews(patch) {

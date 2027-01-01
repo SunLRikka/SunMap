@@ -3228,12 +3228,12 @@ export class MapView {
 
   #paintOverlayInner() {
     this.labelGrid = new LabelGrid();
-    if (!this.mini && (this.ranges || this._hadRings)) {
+    if (this.ranges || this._hadRings) {
       this._hadRings = !!this.ranges;
       drawRings(this.overlaySvg,this.player,this.ranges,(x,z) => {
         const p = this.proj.project(x,z);
         return this.#worldToScreen(p.x,p.y,this.player.y);
-      });
+      }, 'range-rings', this.mini ? this._rect : null);
     }
     this.#renderAnnos();
     this.#renderPeers();

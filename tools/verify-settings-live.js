@@ -437,6 +437,22 @@ async function main() {
     check('定位后玩家在雷达圆心',
       !!c2 && Math.abs(c2.dx) < 0.5 && Math.abs(c2.dy) < 0.5,
       c2 ? `偏移 ${c2.dx.toFixed(2)},${c2.dy.toFixed(2)}` : '读不到');
+    await mapEval('window.api.setConfig({rangeRings:true,rangeStep:40,rangeMax:40})');
+    const radarRing = () => miniEval(`(()=> {
+      const root=document.querySelector('#mini-root'), circles=root.querySelectorAll('#range-rings circle');
+      const c=circles[0];
+      if (!c) return false;
+      const r=c.getBoundingClientRect(), b=root.getBoundingClientRect(), style=getComputedStyle(c);
+      return circles.length===1 && style.fill==='none' && style.stroke!=='none' && Number(style.opacity)>0 &&
+        root.querySelector('#range-rings text')?.textContent==='40m' &&
+        Math.abs(r.x+r.width/2-b.x-b.width/2)<1 && Math.abs(r.y+r.height/2-b.y-b.height/2)<1 &&
+        Math.abs(r.width/b.width-40/window.__mini.radiusM())<0.03;
+    })()`);
+    check('雷达实时显示以玩家为圆心、比例正确的 40 米测距环', await wait(radarRing,5000,150)===true);
+    await mapEval('window.api.setConfig({rangeStep:20})');
+    check('修改间隔后同步两圈',await wait(()=>miniEval("document.querySelectorAll('#range-rings circle').length===2"),5000,150)===true);
+    await mapEval('window.api.setConfig({rangeRings:false,rangeStep:50,rangeMax:800})');
+    check('关闭时同步移除雷达测距环',await wait(()=>miniEval("!document.querySelector('#range-rings')"),5000,150)===true);
     // ---------------------------------------------------------------- 用户报的第 1 条
     // Ctrl 平移过圆盘里的地图 -> 视野偏移；别的状态推送不能把它撤销
     await miniEval(`(window.__mini.setPan(120, 60), true)`);

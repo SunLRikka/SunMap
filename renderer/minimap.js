@@ -6,6 +6,7 @@
 import { isEditableKeyEvent, wireLocalHotkeys } from './common/keyboard-input.js';
 wireLocalHotkeys(window, key => window.api.localHotkey(key));
 import { loadMapsWithPass } from './common/pass-documents.js';
+import { syncRangeRings } from './common/map-tools.js';
 import { MapView, metersToScreen, panCenterAfterDrag, filterAnnosForMini, isNewLocation, rightPinSignature } from './common/map-view.js';
 import { questLocationGroups, questsFingerprint, tasksForMode } from './common/quest-filter.js';
 import { checkedOf, progressOf, suppressedObjectives } from './common/quest-progress.js';
@@ -379,6 +380,7 @@ async function applyState(s, superseded) {
     if (superseded()) return;
   } else fallbackConfig = Promise.resolve(s.config);
   renderRadarGuide(s);
+  syncRangeRings(view,s.config);
   view.setLegacyPassPoints(s.config?.legacyPassPoints);
   view.setRaidContext({ raidRole: s.raidRole ?? null, mode: s.gameMode,
     showPveCoopExtracts: s.config?.showPveCoopExtracts, raidExtracts: s.raidExtracts, extractPreferences: s.config?.extractPreferences });
