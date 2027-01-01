@@ -91,7 +91,8 @@ async function verifyMapLayout(ev, ready, port) {
 
 async function verifyCustomsSupply(base) {
   const dump = require('../data/quests-dump.json');
-  const checked = ['水瓶座行动', '化学品 - 1', '金色失物', '愿者上钩', '急先锋', '向导',
+  // 第一阶段只需上交 220 钥匙，第二阶段才需要带进宿舍开门。
+  const checked = ['水瓶座行动', '化学品 - 2', '金色失物', '愿者上钩', '急先锋', '向导',
     '火线速递', '损失惨重', '情报就是力量'].map(name => dump.tasks.find(t => t.name === name).id);
   const item = name => Object.keys(dump.items).find(id => (dump.items[id].name || dump.items[id]) === name);
   const map = require('../data/maps-dump.json').maps.find(m => m.detail.key === 'customs').detail.id;
@@ -118,7 +119,9 @@ async function verifyCustomsSupply(base) {
       window.tile=name=>el('#qcarry-body .qcarry-chip[aria-label*="'+name+'"]');
       api.gotoMap({id:${JSON.stringify(map)}})`);
     await ready(`__view.detail?.key==='customs' && tile('206')?.innerText.includes('双层宿舍楼') &&
-      tile('220')?.innerText.includes('三层宿舍楼') && tile('拖车停车场')?.innerText.includes('工棚钥匙')`);
+      tile('220')?.innerText.includes('三层宿舍楼') && tile('303')?.innerText.includes('三层宿舍楼')`);
+    assert.ok(await ev("tile('303').dataset.tasks.includes('金色失物') && !tile('拖车停车场')"),
+      '金色失物的两处目标都在 303 室，不应再要求工棚钥匙');
     const card = item('TerraGroup实验室访问钥匙卡');
     const prices = await ev(`api.carrySupply('pve', ['${card}']).then(data=>data['${card}'].offers)`);
     assert.ok(prices.some(s => s.includes('大妈') && s.includes('₽')), '实验室白卡缺少大妈报价');

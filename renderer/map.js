@@ -531,7 +531,7 @@ async function init() {
       button.disabled = true;
       try {
         const cfg = await api.getConfig();
-        const patch = name === 'radar' ? await api.previewRadar() : await editMapGuide(cfg, settingsDialog);
+        const patch = name === 'radar' ? await api.previewRadar() : await editMapGuide(cfg, settingsDialog, state.guidePresetB);
         if (!patch || !settingsDialog.open) return;
         await api.setConfig(patch);
         Object.assign(state.cfg, patch);
@@ -722,7 +722,12 @@ async function init() {
     if (['request','cancel','decline'].includes(op)) api.roomRoute(op, id);
     if (op === 'follow') api.roomRoute('follow', id === 'on');
   };
-  $('#quest-focus-route').addEventListener('click', startTaskRoute);
+  $('#quest-focus-route').addEventListener('click', () => {
+    if (!state.detail || view.drawMode) return;
+    directMarker = null;
+    $('#route-exit-only').checked = false;
+    startTaskRoute();
+  });
   $('#route-clear').addEventListener('click', () => state.leaderRoute ? api.roomRoute('follow', false) : clearTaskRoute());
   $('#raid-role').onchange = async event => {
     const ok = await api.setRaidRole(event.target.value || null, state.questEpoch).catch(() => false);
@@ -1587,8 +1592,9 @@ function syncModeButtons() {
  */
 function paintGuideKeys(cfg) {
   const key = name => cfg.hotkeyEnabled?.[name] === false ? '未启用' : cfg[name];
+  const current = (state.guidePresetB ? 'B' : 'A') + (state.guideHidden ? '（已隐藏）' : '');
   for (const el of document.querySelectorAll('.guide-keys')) {
-    el.textContent = '显隐 ' + key('guideToggleHotkey') + ' · 切换 A/B ' + key('guidePresetHotkey') + ' · 在「快捷键」中修改';
+    el.textContent = '当前 ' + current + ' · 切换 A/B ' + key('guidePresetHotkey') + ' · 显隐 ' + key('guideToggleHotkey') + ' · 在「快捷键」中修改';
   }
 }
 
@@ -3524,7 +3530,7 @@ async function applyMainState(s) {
       quest.hiddenObjectives = new Set(s.questSkipped ?? quest.hiddenObjectives);
       quest.carried = new Set(s.questCarried ?? quest.carried);
       const target = selectedQuestTarget && quest.tasksById?.get(selectedQuestTarget.taskId)?.objectives?.[selectedQuestTarget.index];
-      if (target && quest.hiddenObjectives.has(target.id)) clearQuestLocation(false);
+      if (target && quest.hiddenObjectives.has(target.id)) clearQuestLocation(false, true);
       state.roomQuestsSig = null;
     }
   }
@@ -3692,6 +3698,7 @@ async function applyMainState(s) {
   if (state.guidePresetB !== !!s.guidePresetB || state.guideHidden !== !!s.guideHidden) {
     state.guidePresetB = !!s.guidePresetB;
     state.guideHidden = !!s.guideHidden;
+    if ($('#settings-dialog').open) paintGuideKeys(s.config || state.cfg);
     nearbySpawnCard?.setLayout(globalThis.guidePreset(state.cfg, state.guidePresetB));
     $('#nearby-spawn-card').classList.toggle('guide-suppressed', state.guideHidden);
   }
@@ -10735,7 +10742,7 @@ function rememberTaskRoute(enabled = state.cfg?.routeTracking?.enabled === true)
   const point = t?.point;
   api.saveRouteMemory({
     ...prefs, epoch: state.questEpoch, map: currentMapId(), members: quest.pickRoute.selection(),
-    target: enabled && t && { taskId: t.taskId, index: t.index, mapId: t.mapId,
+    target: enabled && t && !t.preview && { taskId: t.taskId, index: t.index, mapId: t.mapId,
       point: point && { x: point.x, y: point.y, z: point.z, markerId: point.markerId } },
     start: (enabled || directMarker) && !isRoutePoint(view.player) ? routeStart : null,
     markers: [...routeMarkers.values()], direct: directMarker,
@@ -10858,7 +10865,8 @@ function remainingRouteTaskPoints(mapId, selfOnly = false, manual = false) {
   for (const task of quest.dump?.tasks || []) {
     if (skippedRouteTasks.has(task.id)) continue;
     const checked = members.some(m => m.options.checked.has(task.id));
-    const selected = !selfOnly && self && !questLine.done.has(task.id) && selectedQuestTarget?.mapId === mapId && selectedQuestTarget.taskId === task.id
+    const selected = !selfOnly && self && selectedQuestTarget?.mapId === mapId && selectedQuestTarget.taskId === task.id &&
+      !selectedQuestTarget.preview && !questLine.done.has(task.id)
       ? selectedQuestTarget : null;
     if (!checked && !selected) continue;
     let owners;
@@ -10887,6 +10895,8 @@ function remainingRouteTaskPoints(mapId, selfOnly = false, manual = false) {
         target = { ...point, x, y, z, original:{ x:point.x, y:point.y, z:point.z } };
       }
       const stop = { ...routePoint(target, ordinal == null || count === 1 ? label : `${label} · 点位${ordinal}`),
+        // 临时路线在完成当前定位后要接续到原始标记，不能用校正后的落脚点反查。
+        ...(selected && routeActive && !self.options.checked.has(task.id) && { routeFocus:{ index, point } }),
         ...(target.original && { original:target.original }),
         ...(point.camera && { camera:point.camera }),
         ...(manual && selfOnly && objective?.type === 'visit' && !optionalObjective(objective) &&
@@ -10906,16 +10916,17 @@ function remainingRouteTaskPoints(mapId, selfOnly = false, manual = false) {
     (task.objectives || []).forEach((objective, index) => {
       if (!objective || (!quest.ui.showOptional && optionalObjective(objective))) return;
       owners = routeOwners(members, task.id, objective.id);
-      if (selected?.index === index && !self.options.hiddenObjectives.has(objective.id) && !owners.includes(self)) owners.unshift(self);
+      // 定位决定高亮哪一处。开启顺路时临时纳入整项任务，不改变已接列表和队友进度。
+      const focused = selected?.index === index;
+      if (selected && (routeActive || focused) && !self.options.hiddenObjectives.has(objective.id) && !owners.includes(self)) owners.unshift(self);
       if (!owners.length) return;
-      if (checked || selected?.index === index) {
-        const { zones, spots } = taskLocation({ objectives: [objective] }, mapId, { showKill: quest.ui.showKill, showOptional: quest.ui.showOptional });
-        zones.forEach((point, ordinal) => add(point, objective, index, false, ordinal + 1, zones.length));
-        spots.forEach((point, ordinal) => add(point, objective, index, true, ordinal + 1, spots.length));
-      }
-      if (selected?.index === index) {
-        const spot = objective.spots?.find(candidate => candidate === selected.point);
-        add(selected.point, objective, index, Boolean(spot));
+      const { zones, spots } = taskLocation({ objectives: [objective] }, mapId, { showKill: quest.ui.showKill, showOptional: quest.ui.showOptional });
+      zones.forEach((point, ordinal) => add(point, objective, index, false, ordinal + 1, zones.length));
+      spots.forEach((point, ordinal) => add(point, objective, index, true, ordinal + 1, spots.length));
+      // 恢复路线时定位坐标是副本，不能因引用不同把同坐标的独立刷点再加一遍。
+      if (focused && selected.point && owners.includes(self) && !spots.some(p =>
+        p.x === selected.point.x && p.z === selected.point.z && (p.y ?? null) === (selected.point.y ?? null))) {
+        add(selected.point, objective, index, false);
       }
     });
   }
@@ -11332,7 +11343,7 @@ function syncQuestLayer() {
   const focusedObjective = focusedTask?.objectives?.[selectedQuestTarget.index];
   if (focusedObjective && !selectedQuestTarget.preview && (quest.hiddenObjectives.has(focusedObjective.id) || quest.pausedObjectives?.has(focusedObjective.id) || quest.completedObjectives?.has(focusedObjective.id) ||
       pendingQuestItemPickups(focusedTask, focusedObjective.id, quest.completedObjectives).length)) {
-    clearQuestLocation();
+    clearQuestLocation(true, true);
   }
   // 谁勾了这个任务：'' = 我，其它是队友的 peerId
   const ownersOf = new Map();
@@ -12192,8 +12203,28 @@ function syncQuestLocationButtons(remember = true) {
   renderTaskRoute(remember);
 }
 
-function clearQuestLocation(cancelPending = true) {
+function advanceQuestLocation() {
+  const t = selectedQuestTarget;
+  if (!routeActive || !t || t.preview || quest.checked.has(t.taskId) || questLine.done.has(t.taskId)) return false;
+  const hidden = questSuppressedObjectives();
+  const next = quickStops.find(p => p.routeFocus && p.taskId === t.taskId && p.mapId === t.mapId &&
+    !p.peerOnly && !hidden.has(p.objectiveId));
+  if (!next) return false;
+  const { index, point } = next.routeFocus;
+  const task = quest.tasksById.get(t.taskId);
+  const objective = task?.objectives[index];
+  if (!objective || objective.id !== next.objectiveId) return false;
+  selectedQuestTarget = { taskId:t.taskId, index, mapId:t.mapId, point, key:questLocationKey(t.mapId, point, task, { index }) };
+  view.setQuestFocus({ ...(view.scene ? aligned(t.mapId, point) : point), label:objective.text || task.name });
+  highlightQuestTarget(task, { index, objective }, t.mapId);
+  syncQuestLocationButtons();
+  return true;
+}
+
+function clearQuestLocation(cancelPending = true, continueRoute = false) {
   if (cancelPending) pendingQuestTarget = null;
+  // 自动移除已完成的定位时接续同一任务，手动清除仍退出临时跟踪。
+  if (continueRoute && advanceQuestLocation()) return;
   const preview = view.questPreview;
   selectedQuestTarget = null;
   highlightQuestTarget(null, null, null);

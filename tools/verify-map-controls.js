@@ -9,6 +9,32 @@ const { cdp, evaluate, waitFor, sleep } = require('./lib/cdp');
 const { makeProfile } = require('./lib/suite');
 const { nextFreePort } = require('./verify-all');
 
+async function checkFocusedRoute(ev, ready) {
+  await ev(`el('#settings-dialog').close();
+    if (!el('#quest-search-all').checked) el('#quest-search-all').click();
+    el('#quest-q').value = '美味香肠';
+    el('#quest-q').dispatchEvent(new Event('input'));
+    window.shops = __quest.dump.tasks.find(t=>t.name==='美味香肠');
+    window.shopRow = () => el('#quest-list .quest-row[data-task-id="'+shops.id+'"]');
+    window.shopStops = () => plans.at(-1).tasks.filter(p=>p.taskId===shops.id);
+    window.shopObjective = () => shopRow().querySelector('.quest-obj[data-objective-index="1"]')`);
+  await ready('!!shopRow()');
+  await ev("shopRow().querySelector('.quest-row-main').click()");
+  await ready('!!shopObjective()?.querySelector("[data-quest-location]")');
+  await ev(`if (!el('#route-exit-only').checked) el('#route-exit-only').click();
+    shopObjective().querySelector('[data-quest-location]').click();
+    el('#quest-focus-route').click()`);
+  await ready('shopStops().length===4 && !el("#route-exit-only").checked');
+  assert.deepEqual(await ev('shopStops().map(p=>p.objectiveId).sort()'),
+    await ev("shops.objectives.filter(o=>o.type==='visit').map(o=>o.id).sort()"));
+  assert.ok(await ev('!__quest.checked.has(shops.id) && matchRoute(false)'));
+  await ev("shopObjective().querySelector('.quest-obj-complete').click()");
+  await ready('shopStops().length===3 && shopStops().every(p=>p.objectiveId!==shops.objectives[1].id)');
+  await ev("el('#quest-focus-clear').click()");
+  await ready('shopStops().length===0 && matchRoute(false)');
+  console.log('PASS 临时定位四家商店，完成一处保留三处，清除定位仍保留已接任务');
+}
+
 async function checkToolbar(ws, ev) {
   const original = await ev('({width:innerWidth,height:innerHeight,deviceScaleFactor:devicePixelRatio,mobile:false})');
   await ev("el('#toolbar-more').click()");
@@ -145,6 +171,7 @@ async function run() {
     peer.disconnect();
     await ready("all('#room-roster > div').length===1 && el('#room-roster b').parentElement.textContent.includes('（我）')");
     console.log('PASS 真实房间玩家列表、统一移交与退房递补');
+    await checkFocusedRoute(ev, ready);
   } catch (error) {
     if(ev) console.error(await ev(`JSON.stringify({room:el('#room-roster')?.innerText,small:window.copied,
       status:el('#route-status')?.textContent,points:window.plans?.at(-1)?.points?.length,

@@ -49,9 +49,9 @@ async function run() {
     await ev("openTaskCard('5c51aac186f77432ea65c552')");
     await ready('el("#info-card").textContent.includes("女武神海报") && el("#info-card").textContent.includes("Vvedenskaya poster")', '收藏家缺失海报');
     await ev("openTaskCard('6a88255e8636c03a2d09ba37')");
-    await ready('all("#info-card [data-key-info]").length === 6', '六把符号钥匙未分行');
+    await ready('all("#info-card .qg-demand[data-key-info]").length === 6', '六把符号钥匙未分行');
     assert.ok(await ev(`(() => {
-      const keys = all('#info-card [data-key-info]');
+      const keys = all('#info-card .qg-demand[data-key-info]');
       return new Set(keys.map(k => k.offsetTop)).size === 6 && keys.every(k => k.scrollWidth <= k.clientWidth + 1)
         && keys.filter(k => k.textContent.includes('3 选 1')).length === 3
         && keys.filter(k => k.textContent.includes('2 选 1')).length === 2;

@@ -167,6 +167,38 @@ async function hotkeyFixture(active, player, tasks, detail) {
   return { ctx, quest, notices };
 }
 
+test('从美味香肠的任一商店规划，四处都入线，临时定位不修改已接任务或快捷完成范围', async () => {
+  const task = structuredClone(require('../data/quests-dump.json').tasks.find(t => t.name === '美味香肠'));
+  const visits = task.objectives.filter(o => o.type === 'visit');
+  const point = visits[1].zones[0], map = point.map;
+  const start = { x: 0, z: 0 };
+  const { ctx, quest } = await hotkeyFixture(true, start, [task], { id:map });
+  quest.checked.clear();
+  ctx.selectedQuestTarget = { taskId:task.id, mapId:map, index:1, point };
+  const plan = () => ctx.planRoute({ start, tasks:ctx.remainingRouteTaskPoints(map) }).tasks;
+  const ids = () => plan().map(p => p.objectiveId).sort();
+  assert.equal(visits.length, 4);
+  assert.deepEqual(ids(), [visits[1].id]);
+  vm.runInContext('routeActive = active', ctx);
+  assert.deepEqual(ids(), visits.map(o => o.id).sort());
+  assert.equal(quest.checked.size, 0);
+  assert.equal(ctx.remainingRouteTaskPoints(map, true, true).length, 0);
+  assert.equal(ctx.remainingRouteTaskPoints('other').length, 0);
+  ctx.selectedQuestTarget.preview = true;
+  assert.deepEqual(ids(), []);
+  ctx.selectedQuestTarget.preview = false;
+  ctx.handleRouteStop(plan().find(p => p.objectiveId === visits[0].id), 'inspect');
+  assert.deepEqual(ids(), visits.slice(1).map(o => o.id).sort());
+  quest.completedObjectives.add(visits[1].id);
+  quest.pausedObjectives.add(visits[2].id);
+  assert.deepEqual(ids(), [visits[3].id]);
+  quest.hiddenObjectives.add(visits[3].id);
+  assert.deepEqual(ids(), []);
+  quest.hiddenObjectives.clear();
+  ctx.selectedQuestTarget = null;
+  assert.deepEqual(ids(), []);
+});
+
 async function customsHotkeyFixture(active, player, action = 'inspect') {
   const dump = {tasks:structuredClone(require('../data/quests-dump.json').tasks.filter(t => ['猎人必修课', '收视灵药'].includes(t.name)))};
   require('../src/quests-data').applyQuestsOverlay(dump, require('node:path').resolve(__dirname,'../data'));
@@ -504,11 +536,16 @@ test('攻略图显隐与 A/B 独立切换，恢复原预设，不夺取用户已
     'applyGuideHotkeys()', { settings, GUIDE_HOTKEY_DEFAULTS, state, syncSystemHotkeysForForeground() {},
     miniWin, miniHidden:false, miniAlive:()=>true, miniLog() {}, exemptMiniAvoidance:()=>events.push('exempt'), miniReassert:()=>events.push('top'),
     broadcast(patch) { Object.assign(state,patch); }, applyHotkey(k, input, _, action) { actions[input] = action; } });
+  const map = read('renderer/map.js'), hints = [{}, {}];
+  const paint = vm.runInNewContext(map.slice(map.indexOf('function paintGuideKeys('), map.indexOf('function applyMiniSettingsDisabled(')) +
+    'paintGuideKeys', { state, document:{querySelectorAll:()=>hints} });
   for (const flag of [true,false]) {
     actions['Shift+F5']();
     assert.equal(state.guideHidden, flag);
     actions['Shift+F6']();
     assert.equal(state.guidePresetB, flag);
+    paint(settings);
+    for (const hint of hints) assert.match(hint.textContent, flag ? /当前 B（已隐藏）/ : /当前 A ·/);
   }
   assert.deepEqual(events,['exempt','top','paint','exempt','top','paint']);
   assert.equal(settings.miniVisible,true);
@@ -519,6 +556,8 @@ test('攻略图显隐与 A/B 独立切换，恢复原预设，不夺取用户已
   settings.ocrHotkey = 'Shift+F6';
   migrateMapHotkeys(settings);
   assert.equal(isHotkeyEnabled(settings,'guidePresetHotkey'),false);
+  paint(settings);
+  assert.match(hints[0].textContent, /切换 A\/B 未启用/);
 });
 
 test('两人同在 ZB-014，水和口粮各按一次 F8。只推定同目标的近处队友，撤销只恢复末次', async () => {

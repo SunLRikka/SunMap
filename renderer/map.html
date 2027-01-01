@@ -983,13 +983,13 @@
               <label class="row"><input type="checkbox" id="set-mini-nearest-extract"> 未规划路线时，小雷达按撤离偏好指向最近的合适出口</label>
               <label class="row"><input type="checkbox" id="set-mini-spawn-guide" /> 附近刷点提醒 · 雷达显示攻略图</label>
               <label class="row">攻略图触发距离（米） <input id="set-mini-spawn-radius" type="number" min="15" max="150" step="1" /></label>
-              <button type="button" class="edit-guide" id="edit-radar-guide">在雷达屏幕上拖动预览 · A / B</button>
+              <button type="button" class="edit-guide" id="edit-radar-guide">雷达攻略图 · 调整大小和位置</button>
               <div class="hint guide-keys"></div>
               <label class="row">A · 图片位置 <select id="set-mini-guide-position">
                 <option value="top">上方</option><option value="bottom">下方</option>
                 <option value="left">左侧</option><option value="right">右侧</option><option value="center">居中</option>
               </select></label>
-              <label class="row">图宽（雷达的 %，最大屏宽） <input id="set-mini-guide-size" type="number" min="40" max="65535" step="1" /></label>
+              <label class="row">A · 图宽（雷达的 %） <input id="set-mini-guide-size" type="number" min="40" max="65535" step="1" /></label>
               <label class="row">横向偏移（像素）<input id="set-mini-guide-x" type="number" min="-65535" max="65535" step="1"></label>
               <label class="row">纵向偏移（像素）<input id="set-mini-guide-y" type="number" min="-65535" max="65535" step="1"></label>
               <div class="hint">正数向右、向下，负数向左、向上。默认居中覆盖雷达，超出屏幕时自动收回。</div>
@@ -1014,7 +1014,7 @@
             <div>
               <label class="row"><input type="checkbox" id="set-nearby-reminders" /> 主地图显示附近刷点提醒</label>
               <label class="row">附近刷点图不透明度 <input id="set-nearby-guide-opacity" type="range" min="30" max="100" step="1" value="100"></label>
-              <button type="button" class="edit-guide" id="edit-map-guide">在当前地图上拖动预览 · A / B</button>
+              <button type="button" class="edit-guide" id="edit-map-guide">主图攻略图 · 调整大小和位置</button>
               <div class="hint guide-keys"></div>
               <label class="row">A · 主图位置 <select id="set-nearby-guide-position">
                 <option value="top-left">左上</option><option value="top-right">右上</option>

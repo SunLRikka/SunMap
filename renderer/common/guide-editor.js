@@ -7,12 +7,13 @@ export function positionBox(el, box) {
 }
 
 // 编辑的是一份草稿，只有保存时才将两套预设一次交给 config:set。
-export function guideEditor({ host, stage, card, config, finish, radar, paint, work }) {
+export function guideEditor({ host, stage, card, config, finish, radar, paint, work, activeB = false }) {
   const bar = document.createElement('div');
   bar.className = 'guide-bar';
   const prefix = radar ? 'miniGuide' : 'nearbyGuide';
   const draft = {};
-  let useB = false;
+  // 游戏里切到全屏 B 后，预览要能直接调整眼前的图片，不能默认改掉小窗 A。
+  let useB = activeB;
   const key = field => prefix + field + (useB ? 'B' : '');
   const action = (name, label, run) => {
     const b = document.createElement('button');
@@ -20,8 +21,8 @@ export function guideEditor({ host, stage, card, config, finish, radar, paint, w
     return b;
   };
   bar.append('拖动定位 · 右下角缩放');
-  const a = action('a', 'A', () => { useB = false; draw(); });
-  const b = action('b', 'B', () => { useB = true; draw(); });
+  const a = action('a', activeB ? 'A' : 'A · 使用中', () => { useB = false; draw(); });
+  const b = action('b', activeB ? 'B · 使用中' : 'B', () => { useB = true; draw(); });
   const out = document.createElement('output');
   bar.append(out);
   if (radar) {
@@ -31,12 +32,14 @@ export function guideEditor({ host, stage, card, config, finish, radar, paint, w
       layer.textContent = front ? '调整图片' : '调整雷达';
     });
   }
-  action('fit', '铺满宽度', () => {
-    draft[key('Size')] = radar ? Math.ceil(stage.clientWidth * 100 / radar.offsetWidth) : stage.clientWidth;
-    draft[key('Position')] = 'center';
+  function resize(size, position) {
+    draft[key('Size')] = size;
+    draft[key('Position')] = position;
     draft[key('X')] = draft[key('Y')] = 0;
     draw();
-  });
+  }
+  action('small', '小窗', () => resize(radar ? 100 : 360, radar ? 'center' : 'bottom-right'));
+  action('fit', '铺满宽度', () => resize(radar ? Math.ceil(stage.clientWidth * 100 / radar.offsetWidth) : stage.clientWidth, 'center'));
   action('reset', '撤销当前调整', () => {
     for (const part of ['Size', 'X', 'Y', 'Position']) delete draft[key(part)];
     draw();
@@ -106,7 +109,7 @@ export function guideEditor({ host, stage, card, config, finish, radar, paint, w
   return () => measure.disconnect();
 }
 
-export function editMapGuide(cfg, settings) {
+export function editMapGuide(cfg, settings, activeB) {
   return new Promise(resolve => {
     const host = document.createElement('dialog');
     host.id = 'map-editor';
@@ -148,6 +151,6 @@ export function editMapGuide(cfg, settings) {
     sample.update([{ label: '化学品 - 4 · 在海关找到装有化学品的载具', spawnKey: 'chemical-4',
       imageUrl: document.querySelector('#mini-guide-image').getAttribute('src'), meters: 12, sameFloor: true }]);
     const paint = bindNearbyLayout(card);
-    cleanup = guideEditor({ host, stage, card, config: cfg, finish, paint });
+    cleanup = guideEditor({ host, stage, card, config: cfg, finish, paint, activeB });
   });
 }

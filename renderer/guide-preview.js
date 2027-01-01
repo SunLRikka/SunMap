@@ -21,6 +21,6 @@ if (data) {
     stage.style.setProperty('--radar-unit', box.width / 100 + 'px');
     positionBox(card, globalThis.radarGuideRect(box, screenBox, cfg));
   }
-  guideEditor({ host: document.body, stage, card, config, finish, radar, paint,
+  guideEditor({ host: document.body, stage, card, config, finish, radar, paint, activeB:data.activeB,
     work: { ...work, originX: area.x, originY: area.y } });
 }

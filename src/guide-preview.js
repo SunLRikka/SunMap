@@ -29,7 +29,7 @@ function radarPatch(result, target) {
 }
 
 // 独立的编辑层只接收示例和几何设置。取消、主窗关闭、渲染崩溃都必须恢复原雷达。
-function registerGuidePreview({ ipcMain, BrowserWindow, screen, preload, owner, radar, read, restore }) {
+function registerGuidePreview({ ipcMain, BrowserWindow, screen, preload, owner, radar, read, activeB, restore }) {
   let pending;
   ipcMain.handle('guide:preview-data', event => pending?.win.webContents === event.sender ? pending.data : null);
   ipcMain.on('guide:finish-preview', (event, result) => {
@@ -44,7 +44,7 @@ function registerGuidePreview({ ipcMain, BrowserWindow, screen, preload, owner, 
     const mini = radar();
     const cfg = read();
     const target = radarTarget(cfg, screen, mini?.getBounds());
-    const data = { target, config: Object.fromEntries(Object.entries(cfg)
+    const data = { target, activeB: activeB(), config: Object.fromEntries(Object.entries(cfg)
       .filter(([key]) => /^mini(Guide|Size$|Shape$|Opacity$|DefaultZoom$)/.test(key))) };
     const win = new BrowserWindow({ ...target.area, frame: false, show: false, transparent: true,
       backgroundColor: '#00000000', resizable: false, movable: false, maximizable: false, minimizable: false,

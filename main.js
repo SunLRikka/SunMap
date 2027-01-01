@@ -9880,7 +9880,7 @@ function setupIpc() {
   });
   require('./src/guide-preview').registerGuidePreview({ ipcMain, BrowserWindow, screen,
     preload: path.join(__dirname, 'preload.js'), owner: () => mainWin,
-    radar: () => miniAlive() ? miniWin : null, read: () => settings,
+    radar: () => miniAlive() ? miniWin : null, read: () => settings, activeB: () => !!state.guidePresetB,
     restore: () => {
       if (!miniAlive()) return;
       miniWin.setOpacity(VERIFY_QUIET || avoiding === 'hide' ? 0 : avoiding ? .25 : Math.max(.2, Math.min(1, Number(settings.miniOpacity) || .8)));

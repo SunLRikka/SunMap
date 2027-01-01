@@ -75,6 +75,13 @@ test('同坐标不同标记独立排查和撤销，旧版跳过键仍生效，�
   assert.deepEqual([a.x,a.y,a.z],[b.x,b.y,b.z]);
   assert.notEqual(a.spawnKey,b.spawnKey);
   assert.notEqual(a.imageUrl,b.imageUrl);
+  const task = ctx.quest.dump.tasks[0];
+  const index = task.objectives.findIndex(o=>o.id===a.objectiveId);
+  const point = task.objectives[index].spots.find(p=>p.x===a.x && p.z===a.z && p.markerId);
+  ctx.selectedQuestTarget = { mapId:a.mapId, taskId:a.taskId, index,
+    point:{x:point.x, y:point.y, z:point.z, markerId:point.markerId} };
+  assert.equal(ctx.remainingRouteTaskPoints(a.mapId).filter(p=>p.objectiveId===a.objectiveId).length,10,
+    '恢复已定位的同坐标刷点时，不能额外生成没有标记编号的站点');
   const oldKey = p=>ctx.taskSpawnKey(p.mapId,p.taskId,p.objectiveId,p);
   assert.equal(first.spawnKey,oldKey(first));
   ctx.next(a);

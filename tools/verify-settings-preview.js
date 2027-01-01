@@ -249,14 +249,25 @@ async function run() {
     await cdp(ws,[['Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false}]]);
     await sleep(250);
     await ev('api.setConfig({nearbyGuidePosition:"center",nearbyGuideSize:540,miniGuideSize:80,miniGuidePosition:"center",miniGuideX:0,miniGuideY:0})');
+    assert.equal(await ev("[...document.querySelectorAll('.guide-keys')].filter(n=>n.textContent.includes('当前 A') && n.textContent.includes('Shift+F6')).length"), 2);
     await ev("el('#edit-map-guide').click()");
     await ready("el('#map-editor .nearby-spawn-image')?.naturalWidth > 0");
     await sleep(250);
     const mapLeft = await ev("el('#map-editor .nearby-spawn-card').offsetLeft");
     await drag(ws,'#map-editor .nearby-spawn-image',-50,0);
     assert.ok(Math.abs(await ev("el('#map-editor .nearby-spawn-card').offsetLeft") - mapLeft + 50) < 2, '拖动主图卡');
-    await ev("el('#map-editor [data-act=b]').click();el('#map-editor [data-act=fit]').click();el('#map-editor [data-act=save]').click()");
+    await ev("el('#map-editor [data-act=b]').click();el('#map-editor [data-act=small]').click()");
+    await ready("el('#map-editor .nearby-spawn-card').offsetWidth===360");
+    await ev("el('#map-editor [data-act=fit]').click();el('#map-editor [data-act=save]').click()");
     await ready("api.getConfig().then(c=>!el('#map-editor') && c.nearbyGuideSizeB===el('#map-root').clientWidth)");
+    // 静默实例不发送系统快捷键。以 B 为当前方案进入共用编辑器，核对缩回小窗只修改 B。
+    await ev(`(async()=>{
+      const {editMapGuide}=await import('./common/guide-editor.js');
+      window.editB=editMapGuide(await api.getConfig(),el('#settings-dialog'),true);
+    })()`);
+    await ready("el('#map-editor [data-act=b]')?.getAttribute('aria-pressed')==='true'");
+    await ev("el('#map-editor [data-act=small]').click();el('#map-editor [data-act=save]').click()");
+    assert.deepEqual(await ev('editB'),{nearbyGuideSizeB:360,nearbyGuidePositionB:'bottom-right',nearbyGuideXB:0,nearbyGuideYB:0});
     await ev("el('#edit-radar-guide').click()");
     const preview = await waitForTarget(livePort, t => t.url === 'app://renderer/guide-preview.html', 12000);
     assert.ok(preview, '隔离雷达现场预览窗口');
@@ -277,6 +288,9 @@ async function run() {
     const dims = await radar("(()=>{ const get=s=>document.querySelector(s);get('[data-act=b]').click(); get('[data-act=fit]').click();return [get('#mini-guide').offsetWidth,innerWidth,get('#radar-disc').offsetWidth] })()");
     assert.equal(dims[0],dims[1]);
     assert.equal(dims[2],await ev('api.getConfig().then(c=>c.miniSize)'));
+    assert.equal(await radar(`(()=>{const get=s=>document.querySelector(s); get('[data-act=small]').click();
+      return get('#mini-guide').offsetWidth})()`),dims[2], '全屏攻略图能一键缩至雷达宽度');
+    await radar("document.querySelector('[data-act=fit]').click()");
     await radar("setTimeout(()=>document.querySelector('[data-act=save]').click(),30)");
     await ready("api.getConfig().then(c=>c.miniGuideSizeB===Math.ceil(" + dims[1] + "*100/c.miniSize))");
     const saved = await ev("api.getConfig().then(c=>[c.miniPos.x,c.miniGuideSize,c.miniGuideSizeB])");
