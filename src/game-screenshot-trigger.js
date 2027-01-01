@@ -67,8 +67,8 @@ public static class SunMapScreenshot {
     var at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     // 背包、搜刮和菜单都能在游戏前台显示鼠标。按键前重查，光标状态未知时也跳过本次。
     var cursor = new CURSORINFO { size = Marshal.SizeOf(typeof(CURSORINFO)) };
-    if (Held(0x09) || !GetCursorInfo(ref cursor) || cursor.flags != 0) return;
-    if (GetForegroundWindow() != hwnd || at > expiresAt) return;
+    if (Held(0x09) || Held(0x46) || Held(0x1b) || !GetCursorInfo(ref cursor) || cursor.flags != 0) return;
+    if (GetForegroundWindow() != hwnd || DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() > expiresAt) return;
     if (SendInput((uint)keys.Length, keys, Marshal.SizeOf(typeof(INPUT))) == keys.Length)
       Console.WriteLine("sent " + at);
   }
@@ -118,6 +118,7 @@ function startKeyWorker(onSent) {
 }
 
 const SCREENSHOT_WRITE_MS = 8_000;
+const MENU_TRANSITION_MS = 2_000;
 
 function createScreenshotTrigger({ getContext, makeWorker = startKeyWorker, random = Math.random,
   now = Date.now, schedule = setTimeout, cancel = clearTimeout }) {
@@ -126,6 +127,15 @@ function createScreenshotTrigger({ getContext, makeWorker = startKeyWorker, rand
   let signature;
   let sent;
   let opening;
+  let pauseUntil = -Infinity;
+  // Tab、交互和退出菜单的按键可能比光标切换早几帧。仅推迟自动定位，不拦截游戏输入。
+  function noteMenuKey(code, keys) {
+    if (!signature || code == null || (code !== keys.Tab && code !== keys.F && code !== keys.Escape)) return;
+    pauseUntil = now() + MENU_TRANSITION_MS;
+  }
+  function pausedAt(time) {
+    return time < pauseUntil;
+  }
   function stop() {
     if (timer != null) cancel(timer);
     timer = null;
@@ -151,7 +161,7 @@ function createScreenshotTrigger({ getContext, makeWorker = startKeyWorker, rand
       timer = null;
       const time = now();
       opening = null;
-      if (JSON.stringify(getContext()) === next && (!sent || time - sent.at >= SCREENSHOT_WRITE_MS)
+      if (!pausedAt(time) && JSON.stringify(getContext()) === next && (!sent || time - sent.at >= SCREENSHOT_WRITE_MS)
           && (!priority || (time <= priority.until && priority.pending()))) {
         // 只在助手尚未就绪时短暂等待。一旦交给前台检查，即使游戏失焦，也不再补按。
         if (worker?.press(key.vk, time + 350, key.shift) === false && priority && time + 150 <= priority.until) {
@@ -185,7 +195,7 @@ function createScreenshotTrigger({ getContext, makeWorker = startKeyWorker, rand
     timer = null;
     sync();
   }
-  return { sync, stop, takeAutomaticShot, resetTimer, prioritizeOpening };
+  return { sync, stop, takeAutomaticShot, resetTimer, prioritizeOpening, noteMenuKey, pausedAt };
 }
 
 // 匹配和退局事件可能被同局重连逻辑暂存。按键模拟不能等待下一条战局标识。

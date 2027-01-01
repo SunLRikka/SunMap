@@ -223,43 +223,6 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
     });
   }
 
-  function visibleWindow(kind) {
-    const window = windows.get(kind);
-    return window?.shown && !window.win.isDestroyed() && window.win.isVisible() ? window : null;
-  }
-
-  function canRefreshInventory(context) {
-    const origin = current?.context;
-    if (!context?.isAutoScreenshot || !context.hasPosition || context.popup || !context.isInRaid || !origin?.isInRaid ||
-        !origin.session || !origin.startedAt || !origin.mode || !origin.map || !origin.directory ||
-        origin.isAutoScreenshot || origin.handover || current.payload.status !== 'inventory' ||
-        current.payload.phase !== 'final' || !eligible(origin) || origin.hudRevision !== revision ||
-        origin.gridRevision !== gridRevision || !Number.isFinite(context.fileCreatedAt) ||
-        !(context.fileCreatedAt > (current.refreshedAt ?? origin.fileCreatedAt))) return false;
-    // 保留这次手动截图的身份。切局、换图、手动重拍、按 Tab 或滚轮清过格子后都不能接上旧结果。
-    if (!['session','startedAt','mode','map','directory','hudRevision','gridRevision','shotRevision']
-        .every(key => origin[key] === context[key])) return false;
-    return !!(visibleWindow('hud') || (current.payload.display?.backpackGridEnabled && visibleWindow('grid')));
-  }
-
-  function refreshInventory({context, payload, valuation}) {
-    if (payload?.status !== 'inventory' || payload.phase !== 'final' || !canRefreshInventory(context)) return false;
-    const grid = visibleWindow('grid'), hud = visibleWindow('hud');
-    const before = current.payload.gridLayout?.bounds, after = payload.gridLayout?.bounds;
-    const display = current.payload.display;
-    // 透明层绑在原来的显示器上。几何信息丢失或换屏时只能清掉旧标，不能从自动帧新建窗口。
-    const sameScreen = before && after && ['x','y','width','height'].every(key => before[key] === after[key]);
-    clearTimeout(mascotTimer);
-    mascotUntil = 0;
-    provisional = null;
-    current = { context: current.context, refreshedAt: context.fileCreatedAt, valuation, payload: { ...payload, display } };
-    if (grid && !display?.backpackGridEnabled) destroy('grid');
-    else if (grid && !sameScreen) clearGrid();
-    else if (grid) send(grid, 'grid');
-    if (hud) send(hud, 'hud');
-    return true;
-  }
-
   function canShowAutoHealth(context, alerts, display) {
     return !current && context.isAutoScreenshot && context.healthOnly && context.hasPosition && context.isInRaid &&
       !context.popup && context.gridRevision === gridRevision && context.fileCreatedAt >= gridClearedAt &&
@@ -398,7 +361,7 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
   }
 
   return { show, close, clearGrid, containsHudPoint, dismissFrom, sentByHud, manualPriceTarget, closeIfIneligible, refresh,
-    canShowAutoHealth, canRefreshInventory, refreshInventory, revision: () => revision,
+    canShowAutoHealth, revision: () => revision,
     gridRevision: () => gridRevision, isHudWindow: win => !!win && win === windows.get('hud')?.win };
 }
 

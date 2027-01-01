@@ -10,8 +10,6 @@ async function dispatchShot(context, consumers, remove) {
   const { isInRaid, isCursorShowing, isAutoScreenshot, foreground, popup } = context;
   const targets = [];
   if (popup && !isAutoScreenshot) targets.push('popup');
-  else if (isAutoScreenshot && !popup && isInRaid && context.hasPosition && foreground === true
-      && isCursorShowing === true && consumers.refreshBackpack) targets.push('refreshBackpack');
   else if (!isInRaid && !isAutoScreenshot && foreground !== false) {
     if (consumers.handover) targets.push('handover');
     if (foreground === true && consumers.operations) targets.push('operations');

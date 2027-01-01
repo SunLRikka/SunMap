@@ -11,7 +11,34 @@ const { createScreenshotTrigger, screenshotInterval, virtualKey } = require('../
 test('自动截图在最终按键前确认光标隐藏，Tab 按下、可见或读取失败均不发送',()=>{
   const worker=fs.readFileSync(require.resolve('../src/game-screenshot-trigger'),'utf8');
   const body=worker.slice(worker.indexOf('public static void TryPress'),worker.indexOf('Console.WriteLine("sent'));
-  assert.match(body,/Held\(0x09\) \|\| !GetCursorInfo\(ref cursor\) \|\| cursor.flags != 0\) return;[\s\S]*GetForegroundWindow\(\) != hwnd[\s\S]*SendInput\(/);
+  assert.match(body,/Held\(0x09\) \|\| Held\(0x46\) \|\| Held\(0x1b\) \|\| !GetCursorInfo\(ref cursor\) \|\| cursor.flags != 0\) return;[\s\S]*GetForegroundWindow\(\) != hwnd[\s\S]*SendInput\(/);
+});
+
+test('开包、搜刮和退出菜单时提前暂停，松键后留两秒，跳过的自动截图不补按', () => {
+  const keys = {Tab:15, F:33, Escape:1};
+  let clock = 1000, timer;
+  const sent = [];
+  const trigger = createScreenshotTrigger({
+    getContext:()=>({key:'KeyM',min:6,max:10}), now:()=>clock, random:()=>0.5,
+    makeWorker:()=>({press:key=>sent.push(key),stop(){}}),
+    schedule:(fn,ms)=>(timer={fn,ms}), cancel:()=>{timer=null;},
+  });
+  trigger.sync();
+  for (const code of Object.values(keys)) {
+    clock += timer.ms - 300;
+    trigger.noteMenuKey(code,keys);
+    clock += 300;
+    trigger.noteMenuKey(code,keys);
+    timer.fn();
+    assert.equal(trigger.pausedAt(clock+1999),true);
+    assert.equal(trigger.pausedAt(clock+2000),false);
+    assert.equal(timer.ms,8000);
+    assert.deepEqual(sent,[]);
+  }
+  clock += timer.ms;
+  trigger.noteMenuKey(17,keys);
+  timer.fn();
+  assert.deepEqual(sent,[77]);
 });
 
 test('背包首图等候闲置索引重建，收起或换图后丢弃，失败仍报告',async()=>{
@@ -24,7 +51,7 @@ test('背包首图等候闲置索引重建，收起或换图后丢弃，失败�
     let current=true, uses=0, waits=0;
     const frame={isEmpty:()=>false,getSize:()=>({width:960,height:540}),toBitmap:()=>Buffer.alloc(1)};
     const ctx=vm.createContext({path, Buffer,performance, __dirname, app:{}, unpackedPath:v=>v,
-      settings:{},canValue:()=>true,canAnalyzeBackpack:()=>current,
+      settings:{},mascotEnabled:()=>false,canValue:()=>true,canAnalyzeBackpack:()=>current,
       raidShotImage:()=>frame,centerOcrFrame:v=>v,locateBackpackGrid:async()=>null,
       scanInWorker:async()=>({pixels:frame.toBitmap(),detection:{status:'inventory'}}),
       econById:null,econByText:null,econLoading:false,econLoaded:false, appLog(){},
@@ -38,7 +65,7 @@ test('背包首图等候闲置索引重建，收起或换图后丢弃，失败�
         resolve();
       }});
     vm.runInContext(code,ctx);
-    const result=await ctx.runBackpackAnalysis(null,{isAutoScreenshot:true},signal);
+    const result=await ctx.runBackpackAnalysis(null,{isAutoScreenshot:false},signal);
     assert.equal(uses,1);
     assert.equal(waits,1);
     if (outcome==='ok') assert.equal(result,'ready');
@@ -148,7 +175,7 @@ test('watcher dispatch keeps automatic, manual and recognition screenshots on th
   let automatic = true;
   const calls = [];
   const context = vm.createContext({
-    path, screenshotTrigger: { takeAutomaticShot: () => automatic, resetTimer() {} },
+    path, screenshotTrigger: { takeAutomaticShot: () => automatic, resetTimer() {}, pausedAt:()=>false },
     ...require('../src/shot-pipeline'), readWindowState: key => key === 'foreground',
     inRaidNow: () => true, deleteRaidScreenshot() {},
     observeGameInput: (_info, pos) => calls.push(['health', pos]),
@@ -156,7 +183,8 @@ test('watcher dispatch keeps automatic, manual and recognition screenshots on th
     ritualReceipts: { enqueue: () => calls.push('receipt') },
     raidExtractCapture: { consume: () => calls.push('extract') },
     currentGameMode: () => 'pve', state: {}, settings: {}, raidSession: 'test', raidSeenAt: 10,
-    backpackHud: { canRefreshInventory: () => false, revision: () => 0, gridRevision: () => 0 }, backpackShotRevision: 0,
+    backpackHud: { revision: () => 0, gridRevision: () => 0 }, backpackShotRevision: 0,
+    applyPosition: () => calls.push('position'), mascotEnabled:()=>false,
     canAnalyzeBackpack: shot => shot.isInRaid && !shot.isAutoScreenshot,
     raidScreenshotJob: { consume: (dir, file, shot) => calls.push(['backpack', dir, file, shot.isInRaid, shot.healthOnly]) },
   });
@@ -165,10 +193,18 @@ test('watcher dispatch keeps automatic, manual and recognition screenshots on th
   const shot = { dir: directory, file: 'screen.png', fileCreatedAt: 50, at: 55 };
   const receipt = () => ({ ...vm.runInContext('lastShotReceipt', context) });
   const position = { x: 2 };
-  assert.notEqual(context.handleWatchedScreenshot(shot, position), false);
-  assert.deepEqual(receipt(), { at: 55, automatic: true, status: 'position' });
+  context.settings.screenshotsPath=directory;
+  context.settings.experimentalScreenshot=true;
+  assert.equal(context.handleWatchedScreenshot(shot, position), false);
   await new Promise(setImmediate);
+  assert.equal(vm.runInContext('lastShotReceipt',context), null);
   assert.deepEqual(calls.splice(0), [['health', null]]);
+  context.readWindowState = () => true;
+  assert.equal(context.handleWatchedScreenshot(shot, position), false);
+  await new Promise(setImmediate);
+  assert.deepEqual(receipt(), { at: 55, automatic: true, status: 'position' });
+  assert.deepEqual(calls.splice(0), [['health', null],'position','extract']);
+  context.readWindowState = key => key === 'foreground';
   automatic = false;
   assert.notEqual(context.handleWatchedScreenshot(shot, position), false);
   await new Promise(setImmediate);

@@ -123,36 +123,36 @@ test('新截图在估值忙碌时排队，非背包关闭 HUD 且旧结果不会
   assert.deepEqual(events, [['read', 'bag.png'], ['read', 'outside.png'], ['close']]);
 });
 
-test('自动背包帧只在空闲时参与，丢空仍刷新，未识别、健康页和失败不弹窗也不留样', async () => {
+test('自动帧不能读取背包，自动状态检查遇到手动帧时让位', async () => {
   const events = [];
   const job = createRaidScreenshotJob({
-    read: () => Buffer.from('screenshot'), eligible: () => true,
+    read: () => {events.push('read'); return Buffer.from('screenshot');}, eligible: () => true,
     analyze: (_bytes, context) => context.result,
-    publish: () => events.push('show'), publishRefresh: ({payload}) => events.push(payload.rows.length),
+    publish: () => events.push('show'), publishAutoHealth: () => events.push('health'),
     onNonBackpack: () => events.push('close'), onNoItems: () => events.push('notice'),
     retainFailure: () => events.push('retained'),
   });
   const auto = result => job.consume('screens','auto.png',{isAutoScreenshot:true,result});
   for (const result of [{nonBackpack:true,noItems:true},{failed:true},{payload:{status:'health'}},
     {payload:{status:'inventory',rows:[]}}]) await auto(result);
-  assert.deepEqual(events,[0]);
+  assert.deepEqual(events,[]);
   const bag = {payload:{status:'inventory',rows:[{}]}};
   for (const firstAuto of [false,true]) {
     const old = deferred();
-    const first = job.consume('screens','first.png',{isAutoScreenshot:firstAuto,result:old.promise});
+    const first = job.consume('screens','first.png',{isAutoScreenshot:firstAuto,healthOnly:firstAuto,result:old.promise});
     await tick();
-    const next = job.consume('screens','second.png',{isAutoScreenshot:!firstAuto,result:bag});
-    old.resolve(bag);
+    const next = job.consume('screens','second.png',{isAutoScreenshot:!firstAuto,healthOnly:!firstAuto,result:bag});
+    old.resolve(firstAuto ? {payload:{status:'health',alerts:[{art:'tremor'}]}} : bag);
     await Promise.all([first,next]);
   }
-  assert.deepEqual(events,[0,'show','show']);
+  assert.deepEqual(events,['read','show','read','read','show']);
 });
 
 test('自动定位仅交付左上角状态，无结果时不弹窗、不留样、不关闭手动估值', async () => {
   const events = [];
   const job = createRaidScreenshotJob({
     read: () => Buffer.alloc(1), eligible: () => true, analyze: (_, context) => context.result,
-    publish: () => events.push('manual'), publishRefresh: ({payload}) => events.push(payload.alerts[0].art),
+    publish: () => events.push('manual'), publishAutoHealth: ({payload}) => events.push(payload.alerts[0].art),
     onNonBackpack: () => events.push('close'), retainFailure: () => events.push('retained'),
   });
   for (const result of [null, {failed:true}, {payload:{status:'inventory'}}, {payload:{status:'health',healthTargets:[{}]}},

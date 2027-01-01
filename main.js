@@ -6017,6 +6017,7 @@ function bindInputHook() {
   const guideKeysHeld = new Set();
   const isCtrlKey = (code) => code === UiohookKey.Ctrl || code === UiohookKey.CtrlRight || code === 29 || code === 3613;
   uIOhook.on('keydown', (e) => {
+    screenshotTrigger.noteMenuKey(e.keycode, UiohookKey);
     // 字母热键不走 globalShortcut，靠这里触发。
     // 按住反引号只处理一次，避免键盘自动重复把整组刷点全部标完。
     if (!guideKeysHeld.has(e.keycode)) {
@@ -6038,6 +6039,7 @@ function bindInputHook() {
     hideOcrPriceWin();
   });
   uIOhook.on('keyup', (e) => {
+    screenshotTrigger.noteMenuKey(e.keycode, UiohookKey);
     guideKeysHeld.delete(e.keycode);
     if (avoidHeld === e.keycode) avoidHeld = null;
     if (e.keycode === UiohookKey.O) raidExtractHotkey.keyup();
@@ -7880,8 +7882,8 @@ function backpackSkipReason(context) {
 function canAnalyzeBackpack(context) {
   if (backpackSkipReason(context)) return false;
   if (!context.isAutoScreenshot) return true;
-  if (context.healthOnly) return mascotEnabled(settings, 'mascotHealth') && backpackHud.canShowAutoHealth(context);
-  return canValue(settings) && backpackHud.canRefreshInventory(context);
+  return context.healthOnly && !screenshotTrigger.pausedAt(context.fileCreatedAt) &&
+    mascotEnabled(settings, 'mascotHealth') && backpackHud.canShowAutoHealth(context);
 }
 
 function canAnalyzeHandover(context) {
@@ -8019,6 +8021,7 @@ async function healthShotResult(original, imageSize, context, alerts, page) {
 }
 
 async function runBackpackAnalysis(bytes, context, signal) {
+  if (context.isAutoScreenshot && !context.healthOnly) return;
   const started = performance.now();
   const original = raidShotImage(bytes);
   if (original.isEmpty()) return { reason: '图片解码失败', failed: true };
@@ -8031,7 +8034,7 @@ async function runBackpackAnalysis(bytes, context, signal) {
     if (alerts.length) return healthShotResult(original, { width, height }, context, alerts, false);
     return;
   }
-  const options = { health: !context.isAutoScreenshot && mascotEnabled(settings, 'mascotHealth'), inventory: !context.healthOnly && canValue(settings),
+  const options = { health: mascotEnabled(settings, 'mascotHealth'), inventory: !context.healthOnly && canValue(settings),
     healthShowAll: settings.mascotHealthShowAll !== false,
     excludedEquipment: context.excludedEquipment, inRaid: context.isInRaid };
   const frame = { width, height, pixels: source.toBitmap() };
@@ -8098,7 +8101,7 @@ async function runBackpackAnalysis(bytes, context, signal) {
       pricing: { strategy: settings.backpackStrategy, preferManual: settings.backpackPreferManual,
         manual: settings.backpackPrices, status: settings.playerStatusByMode?.[context.mode], traders: econTraders },
       backpackIgnoreInsured: settings.backpackIgnoreInsured,
-      onProvisional: context.isAutoScreenshot ? undefined : provisional => {
+      onProvisional: provisional => {
         if (!signal?.aborted && canValue(settings) && canAnalyzeBackpack(context)) backpackHud.show({ payload: decorate(provisional), context });
       },
       ocrBox: async box => {
@@ -8107,7 +8110,7 @@ async function runBackpackAnalysis(bytes, context, signal) {
       },
     });
     if (!canValue(settings)) return { reason: '背包估值已关闭', nonBackpack: true };
-    if (!context.isAutoScreenshot && !signal?.aborted && canAnalyzeBackpack(context)) broadcast({ recentBackpack: { mode: context.mode,
+    if (!signal?.aborted && canAnalyzeBackpack(context)) broadcast({ recentBackpack: { mode: context.mode,
       ids: [...new Set(payload.rows.map(row => row.itemId).filter(Boolean))] } });
     return { payload: decorate(payload), context, valuation };
   } finally {
@@ -8196,13 +8199,11 @@ function prepareQuestNotice(info, position, context) {
 const raidScreenshotJob = createRaidScreenshotJob({
   retainFailure: retainFailedScreenshot,
   eligible: canAnalyzeBackpack, analyze: runBackpackAnalysis, publish: backpackHud.show,
-  publishRefresh: async (result, signal) => {
+  publishAutoHealth: async (result, signal) => {
     // 识别期间可能切换页面、切出游戏或手动重拍，显示前再看一次。
     const snapshot = await windowSnapshot(readWindowState);
     if (signal.aborted || snapshot.foreground !== true || !canAnalyzeBackpack(result.context)) return;
-    if (result.context.healthOnly) {
-      if (snapshot.isCursorShowing === false) backpackHud.show(result);
-    } else if (snapshot.isCursorShowing === true) backpackHud.refreshInventory(result);
+    if (snapshot.isCursorShowing === false) backpackHud.show(result);
   },
   onNonBackpack: () => backpackHud.close({ invalidate: false }),
   onNoItems: () => {
@@ -11036,7 +11037,28 @@ function handleWatchedScreenshot(info, position) {
     popup: !!capture, fileCreatedAt: info.fileCreatedAt };
   if (!automatic && !capture && !context.isInRaid) void ritualReceipts?.enqueue(info);
   const operationEpoch = settings.showOperations === true ? state.prestigeEpochs[context.mode] || 0 : null;
-  const refreshOpenBag = automatic && backpackHud.canRefreshInventory(context);
+  const probe = windowSnapshot(readWindowState);
+  if (automatic) {
+    // 游戏落盘时可能刚打开搜刮页。自动帧先复核再定位，避免提前更新路线、识别任务或刷新背包。
+    void probe.then(snapshot => {
+      if (snapshot.foreground !== true || snapshot.isCursorShowing !== false || !position || !context.isInRaid ||
+          capture || questShot || !settings.experimentalScreenshot || !inRaidNow() || context.session !== raidSession || context.startedAt !== raidSeenAt ||
+          context.shotRevision !== backpackShotRevision || context.directory !== settings.screenshotsPath ||
+          screenshotTrigger.pausedAt(info.fileCreatedAt) || state.positionAt > info.at) {
+        if (context.isInRaid && position && !capture) return deleteRaidScreenshot(info);
+        return;
+      }
+      applyPosition({ ...position, ...info });
+      routeWatchedScreenshot(info, position, context, capture, operationEpoch, probe);
+    }).catch(error => appLog('[shots] ' + error.message));
+    return false;
+  }
+  routeWatchedScreenshot(info, position, context, capture, operationEpoch, probe);
+  return context.isInRaid && !capture;
+}
+
+function routeWatchedScreenshot(info, position, context, capture, operationEpoch, probe) {
+  const automatic = context.isAutoScreenshot;
   lastShotReceipt = { at: info.at || Date.now(), automatic: !!automatic,
     status: capture ? 'collecting' : !position ? 'no-coordinates' : !context.isInRaid ? 'no-raid' : 'position' };
   if (!automatic && settings.resetAutoShot !== false) screenshotTrigger.resetTimer();
@@ -11044,7 +11066,6 @@ function handleWatchedScreenshot(info, position) {
   const notice = settings.quests?.noticeCompletion === true && settings.ocrEnabled !== false && state.raidRole !== 'scav'
     ? prepareQuestNotice(info, position, context) : null;
   const hud = !capture && (!automatic || settings.experimentalScreenshot) ? raidExtractCapture.consume(info, automatic, notice?.read) : null;
-  const probe = windowSnapshot(readWindowState);
   const copy = capture && !automatic && capture.originalDir && info.dir === path.resolve(capture.originalDir)
     ? questShotTakeFile(info.file) : false;
   function analyze(healthOnly) {
@@ -11063,9 +11084,7 @@ function handleWatchedScreenshot(info, position) {
     notice: notice?.consume,
     hud: () => hud,
     health: () => analyze(true), autoHealth: () => analyze(true), backpack: () => analyze(false),
-    refreshBackpack: refreshOpenBag ? () => analyze(false) : null,
   }, async () => { await hud; return deleteRaidScreenshot(info); })).catch(error => appLog('[shots] ' + error.message));
-  return context.isInRaid && !capture;
 }
 
 async function initializeGameInputHealth() {

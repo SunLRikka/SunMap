@@ -35,7 +35,7 @@ async function readCompleteRaidPng(file, createdAt) {
 }
 
 /** enqueue 保留布尔接口，consume 等到分析和失败留样都结束。 */
-function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publish, publishRefresh, onNonBackpack, onNoItems, retainFailure, log }) {
+function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publish, publishAutoHealth, onNonBackpack, onNoItems, retainFailure, log }) {
   let job = null;
   let pending = null;
   function enqueue(dir, name, context, finish, readInput = read) {
@@ -46,7 +46,7 @@ function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publis
     }
     if (!eligible(context)) { report('跳过：当前不可估值'); return false; }
     // 自动帧可以让位给手动截图，不能打断手动识别或顶掉已排队的截图。
-    if (context.isAutoScreenshot && (!publishRefresh || job)) return false;
+    if (context.isAutoScreenshot && (!context.healthOnly || !publishAutoHealth || job)) return false;
     if (job && !onNonBackpack) { report('跳过：上张截图仍在分析'); return false; }
     const file = path.join(dir, name);
     const readPromise = Promise.resolve().then(() => readInput(file)).catch(() => {
@@ -75,12 +75,9 @@ function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publis
       const result = await analyze(bytes, context, current.controller.signal);
       if (current.controller.signal.aborted) { report('跳过：已有更新截图'); return; }
       if (context.isAutoScreenshot) {
-        // 背包刚好丢空也需要更新。其他页面、识别失败都不弹提示、不关闭用户手动打开的列表。
-        const usable = context.healthOnly
-          ? result?.payload?.status === 'health' && result.payload.alerts?.length
-          : result?.payload?.status === 'inventory';
-        if (usable && !result.reason && !result.failed && eligible(context)) {
-          await publishRefresh(result, current.controller.signal);
+        if (result?.payload?.status === 'health' && result.payload.alerts?.length &&
+            !result.reason && !result.failed && eligible(context)) {
+          await publishAutoHealth(result, current.controller.signal);
         }
         return;
       }

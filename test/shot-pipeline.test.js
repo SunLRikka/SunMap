@@ -17,7 +17,7 @@ test('隐藏指针只读 HUD 和健康，失败留样完成后才删', async () 
   }, () => calls.push('delete'));
   assert.deepEqual(calls, ['hud', 'retained', 'delete']);
 });
-test('只有同局前台、鼠标可见且有坐标的自动截图能请求原地刷新，不能触发新估值或健康提醒', async () => {
+test('背包或搜刮时即使有自动帧延迟写入也不能刷新估值或触发提醒', async () => {
   const events = [];
   const consumers = Object.fromEntries(['popup','health','hud','backpack','handover','refreshBackpack'].map(key =>
     [key, async () => { await new Promise(setImmediate); events.push(key); }]));
@@ -26,7 +26,7 @@ test('只有同局前台、鼠标可见且有坐标的自动截图能请求原�
     {isCursorShowing:false},{isCursorShowing:null}]) await dispatchShot({...base,...change},consumers,()=>{});
   assert.deepEqual(events,[]);
   await dispatchShot(base,consumers,()=>events.push('deleted'));
-  assert.deepEqual(events,['refreshBackpack','deleted']);
+  assert.deepEqual(events,['deleted']);
 });
 test('仅已有坐标的前台自动定位帧进入状态检查，识别结束才清理', async () => {
   const events = [];

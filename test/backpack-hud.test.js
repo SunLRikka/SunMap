@@ -165,62 +165,38 @@ function activeBag(display = {}) {
   return {windows,hud,open,ready,next,origin};
 }
 
-test('自动帧只更新已经可见的手动估值，丢烟清掉旧叉，清空背包不新建任何窗口', () => {
+test('背包打开时自动帧既不改动已有行也不弹出新窗口，手动重拍仍能更新', () => {
   for (const display of [{},{backpackHudEnabled:false},{backpackGridEnabled:false}]) {
-    const {windows,hud,open,ready,next} = activeBag(display);
+    const {windows,hud,open,ready,next,origin} = activeBag(display);
     hud.show(next);
     assert.equal(windows.length,0);
-    assert.equal(hud.refreshInventory(next),false);
-    open();
-    assert.equal(hud.refreshInventory(next),false);
-    ready();
+    open(); ready();
     const count = windows.length;
-    assert.equal(hud.refreshInventory(next),true);
-    assert.equal(hud.refreshInventory(next),false);
-    assert.equal(hud.refreshInventory({...next,context:{...next.context,fileCreatedAt:300},payload:{...next.payload,rows:[]}}),true);
+    hud.show(next);
+    hud.show({...next,context:{...next.context,healthOnly:true},payload:{
+      status:'health',alerts:[{art:'thirsty'}],display:{mascotHealth:true}}});
     assert.equal(windows.length,count);
     for (const {win} of windows) {
-      assert.deepEqual(win.sent,[['cigarette','med'],['med'],[]]);
+      assert.deepEqual(win.sent,[['cigarette','med']]);
       assert.ok(!win.destroyed);
     }
+    hud.show({...next,context:{...origin,fileCreatedAt:300}});
+    assert.deepEqual(windows.find(({win})=>!win.destroyed && win.sent.length)?.win.sent.at(-1) ?? [],display.backpackHudEnabled===false ? [] : ['med']);
     hud.close();
   }
 });
 
-test('手动帧优先，失焦隐藏、Tab、滚轮和切换截图来源都不能复活旧格子', () => {
-  const {windows,hud,open,ready,next,origin} = activeBag();
-  open({phase:'provisional'}); ready();
-  assert.equal(hud.refreshInventory(next),false);
-  open();
-  assert.equal(hud.canRefreshInventory(next.context),true);
-  for (const change of [{isAutoScreenshot:false},{isInRaid:false},{hasPosition:false},{popup:true},
-    {fileCreatedAt:100},{fileCreatedAt:undefined},{directory:'elsewhere'},{mode:'regular'},{map:'woods-2'},
-    {session:'new'},{startedAt:20},{hudRevision:1},{gridRevision:1},{shotRevision:2}]) {
-    assert.equal(hud.canRefreshInventory({...next.context,...change}),false,JSON.stringify(change));
-  }
-  for (const change of [{status:'health'},{status:'handover'},{phase:'provisional'}]) {
-    assert.equal(hud.refreshInventory({...next,payload:{...next.payload,...change}}),false);
-  }
-  for (const {win} of windows) win.visible=false;
-  assert.equal(hud.refreshInventory(next),false);
-  for (const {win} of windows) win.visible=true;
-  hud.clearGrid();
-  assert.equal(hud.refreshInventory(next),false);
-  assert.equal(hud.refreshInventory({...next,context:{...next.context,gridRevision:hud.gridRevision()}}),false);
-  hud.close({pressedAt:origin.fileCreatedAt+50});
-  assert.equal(hud.refreshInventory(next),false);
-  assert.equal(windows.length,2);
-  assert.ok(windows.every(({win})=>win.destroyed));
-});
-
-test('刷新中按下的 Tab 仍按手动开窗时间判断，跨屏只撤下已无法定位的格子', () => {
+test('Tab 或滚动清屏后延迟自动帧不能重建旧格子', () => {
   const {windows,hud,open,ready,next} = activeBag();
   open(); ready();
-  assert.equal(hud.refreshInventory({...next,payload:{...next.payload,gridLayout:null}}),true);
+  hud.clearGrid();
+  hud.show(next);
+  assert.equal(windows.length,2);
   assert.ok(windows[0].win.destroyed);
-  assert.deepEqual(windows[1].win.sent.at(-1),['med']);
   hud.close({pressedAt:150});
-  assert.ok(windows[1].win.destroyed);
+  hud.show(next);
+  assert.ok(windows.every(({win})=>win.destroyed));
+  assert.equal(windows.length,2);
 });
 
 test('列表隐藏低价时格内仍显示丢弃建议，同时遵守手动忽略和吃喝保护', () => {

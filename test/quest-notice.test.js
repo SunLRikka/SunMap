@@ -81,7 +81,7 @@ function pipeline() {
   const frameData = frame(1280, 720);
   frameData.icon();
   const state = { mapId: 'woods', raidMapId: 'woods', raidRole: 'pmc', prestigeEpochs: {}, trail: [] };
-  const settings = { screenshotsPath: __dirname, quests: { noticeCompletion: true } };
+  const settings = { screenshotsPath: __dirname, experimentalScreenshot:true, quests: { noticeCompletion: true } };
   const ctx = vm.createContext({
     ...require('../src/shot-pipeline'), ...require('../src/quest-notice'), ...require('../src/backpack-value-crops'),
     path, fs, performance, Date: { now: () => 10000 }, QUEST_SHOT_TMP_ROOT: __dirname, settings, state,
@@ -89,10 +89,10 @@ function pipeline() {
     importedScreenshotOriginals: new Set(),
     currentGameMode: () => 'pve', inRaidNow: () => true, mascotEnabled: () => true, paddleReady: true,
     mainWin: { isDestroyed: () => false, webContents: { send: (name, msg) => messages.push([name, { ...msg }]) } },
-    screenshotTrigger: { takeAutomaticShot: () => false, resetTimer() {} }, readWindowState: () => true,
+    screenshotTrigger: { takeAutomaticShot: () => false, resetTimer() {}, pausedAt:()=>false }, readWindowState: () => true,
     observeGameInput() {}, appLog() {}, saveSettings() {}, pushPosition() {},
     broadcast: patch => Object.assign(state, patch), setImmediate: fn => pending.push(fn),
-    backpackHud: { canRefreshInventory: () => false, revision: () => 1, gridRevision: () => 1 }, canAnalyzeBackpack: () => true,
+    backpackHud: { revision: () => 1, gridRevision: () => 1 }, canAnalyzeBackpack: () => true,
     raidExtractCapture: { consume: (_info, _automatic, read) => read?.() },
     raidScreenshotJob: { consume: (_dir, _name, _ctx, read) => read?.() },
     deleteRaidScreenshot: () => calls.push('cleanup'),
@@ -134,6 +134,26 @@ test('同一张 PNG 只读一次，定位和清理无需等待 OCR，手动和�
     assert.equal(fs.existsSync(path.dirname(crop)), false);
     assert.deepEqual(messages, [['quest:notice', { ...location, at: info.at, mode: 'pve', mapId: 'woods',
       kind: 'objective', title: '生存者之路-省吃俭用' }]]);
+  }
+});
+
+test('自动帧落盘时打开背包、搜刮、失焦、换局或被手动截图抢先，不进定位和识别', async () => {
+  for (const change of [
+    ctx=>{ctx.readWindowState=key=>key==='foreground';},ctx=>{ctx.readWindowState=()=>null;},
+    ctx=>{ctx.readWindowState=key=>key==='mouse';},ctx=>{ctx.screenshotTrigger.pausedAt=()=>true;},
+    ctx=>{ctx.raidSession='new';},ctx=>{ctx.backpackShotRevision++;},ctx=>{ctx.settings.experimentalScreenshot=false;},
+  ]) {
+    const {ctx,take,calls,pending} = pipeline();
+    ctx.screenshotTrigger.takeAutomaticShot=()=>true;
+    const before = ctx.readWindowState;
+    const pendingProbe = key=>Promise.resolve().then(()=>(ctx.readWindowState===pendingProbe ? before : ctx.readWindowState)(key));
+    ctx.readWindowState=pendingProbe;
+    const capture=take();
+    change(ctx);
+    await capture;
+    assert.equal(ctx.state.positionAt,undefined,String(change));
+    assert.deepEqual(calls,['cleanup'],String(change));
+    assert.deepEqual(pending,[]);
   }
 });
 
