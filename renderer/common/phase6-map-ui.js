@@ -450,7 +450,7 @@ export function createReferenceLightbox(dialog, image, caption, closeButton, win
     dialog.classList.remove('hidden');
     if (!dialog.open) dialog.showModal();
     closeButton.focus({ preventScroll: true });
-    const item = localItemImage(url);
+    const item = localItemImage(url, source?.dataset?.artId);
     if (item) {
       dialog.classList.add('item-lightbox');
       image.setAttribute('data-item-photo','');

@@ -9599,7 +9599,7 @@ function setupIpc() {
   ipcMain.handle('item:inspect', async (event, id) => {
     if (event.sender === stashWin?.webContents) verifyStashSender(event);
     else verifyLibrarySender(event);
-    if (typeof id !== 'string' || !/^[a-f0-9]{24}$/i.test(id)) return null;
+    if (typeof id !== 'string' || !/^(?:[a-f0-9]{24}|customdogtags12345678910)$/i.test(id)) return null;
     await waitForEconIndex();
     const item = econById?.get(id);
     if (!item) return null;

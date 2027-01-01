@@ -1,5 +1,5 @@
 import { appendWikiButtons } from './wiki-links.js';
-import { itemArt } from './item-art.js';
+import { itemArt, isItemArtId } from './item-art.js';
 import { readItemLabels, setupItemThumbnails } from './item-thumbnails.js';
 import { wireLightboxImage } from './phase6-map-ui.js';
 
@@ -28,7 +28,7 @@ export function inspectionData(item, localized) {
 }
 
 async function inspect(id, openImage) {
-  if (!/^[a-f0-9]{24}$/i.test(id)) return;
+  if (!isItemArtId(id)) return;
   if (document.querySelector('.game-inspect[open]')) return;
   const dialog = node('dialog');
   dialog.className = 'game-inspect';
@@ -55,6 +55,7 @@ async function inspect(id, openImage) {
   stage.className = 'inspect-stage';
   stage.append(image);
   image.draggable = false;
+  image.dataset.artId = id;
   image.alt = item.name;
   const next = () => {
     if (!sources.length) image.onerror = null;

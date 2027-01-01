@@ -32,11 +32,26 @@ async function run() {
     await ready("!!document.querySelector('#list-host tr[data-idx]')", '资料库就绪');
     await lib('window.el=s=>document.querySelector(s)');
     await ready("el('#detail .detail-name')?.textContent==='装有可疑物质的容器' && !el('#item-supply')", '任务道具按 ID 直达，不展示市场渠道');
-    for (const item of [knife, { id:taskId, ...tasks[taskId] }, sausage]) {
+    const relief = items.find(it=>it.name==='老兵浅浮雕');
+    const dorm = items.find(it=>it.name==='宿舍306房间钥匙');
+    const aliases = require('./item-art-aliases.json');
+    for (const item of [knife, { id:taskId, ...tasks[taskId] }, relief, dorm, sausage]) {
       await lib("el('#q').value=" + JSON.stringify(item.name) + ";el('#q').dispatchEvent(new Event('input',{bubbles:true}))");
       await ready("document.querySelectorAll('table tbody tr[data-idx]').length===1 && el('tr[data-idx] .cell-name')?.textContent===" + JSON.stringify(item.name), item.name+' 可按名称唯一检索');
       await lib("el('tr[data-idx]').click()");
       await ready("el('#detail [data-inspect-item]')?.dataset.inspectItem==='" + item.id + "' && el('#detail img')?.naturalWidth>0", item.name+' 详情载入图片');
+      const original='app://data/item-art/'+(aliases[item.id]||item.id)+'.webp';
+      await ready(`(()=>{const img=el('#detail .detail-title img');return img?.src===${JSON.stringify(original)}
+        && Math.max(img.naturalWidth,img.naturalHeight)>=512})()`,item.name+' 使用高清原图');
+      if (item === dorm) {
+        await ready(`el('#detail .detail-title .item-picture')?.dataset.gameLabel===${JSON.stringify(labels[item.id])}`,'共图钥匙保留各自房号');
+      }
+      if (item === relief) {
+        await lib("el('#detail .detail-title img').click()");
+        await ready(`(()=>{const img=el('#shot-viewer[open] #shot-viewer-img');
+          return img?.naturalWidth===1024 && img.naturalHeight===1024 && getComputedStyle(img).objectFit==='contain'})()`,'放大时按原比例呈现 SPT 浮雕正面');
+        await lib("el('#shot-viewer-close').click()");
+      }
       if (item.id === taskId) {
         await ready(`el('#detail .detail-title .item-picture')?.dataset.gameLabel===${JSON.stringify(item.short)}`,'无交易记录的任务道具沿用本地简称');
       }
@@ -68,7 +83,7 @@ async function run() {
       }
       await lib("el('#detail [data-inspect-item]').click()");
       await ready("el('.game-inspect[open] p')?.textContent===" + JSON.stringify(descriptions[item.id]) +
-        " && el('.game-inspect img')?.naturalWidth>0 && ['item-icons','item-art'].some(dir=>el('.game-inspect img').src.startsWith('app://data/'+dir+'/" + item.id + "'))",
+        " && el('.game-inspect img')?.naturalWidth>0 && el('.game-inspect img').src===" + JSON.stringify(original),
         item.name+' 检视显示真实本地图和中文说明');
       if (item === sausage) {
         await lib("el('.game-inspect .inspect-stage img').click()");

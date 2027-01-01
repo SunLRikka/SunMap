@@ -72,6 +72,12 @@ if (files.length) {
   ok(chibiInstalled ? approved.length===16 && chibi.length===approved.length && approved.every(f=>chibi.includes(f)) :
     chibi.length===0, '商人换装素材与已启用的整套资源一致');
   ok(hasFile('tools/item-art-aliases.json') && hasFile('renderer/common/stock-progress.js'), '物品共图索引与收集进度组件完整');
+  const art = new Set(dataEntries.filter(name=>name.startsWith('/data/item-art/')));
+  const aliases = require('./item-art-aliases.json');
+  const catalog = await require('./fetch-item-icons.js').artCatalog();
+  const expected = new Set(catalog.map(({id})=>'/data/item-art/'+(aliases[id] || id)+'.webp'));
+  ok(art.size === expected.size && [...expected].every(file=>art.has(file)),
+    '资料库全部物品、任务道具与剧情物品均有离线原图');
   ok(dataEntries.length > 0, 'ASAR 含离线数据与静态资源');
   ok(!dataEntries.some(name => /^\/data\/trader-portraits\/cos_.*\.webp$/i.test(name)),
     '排除旧版商人换装头像');

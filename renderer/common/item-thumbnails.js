@@ -1,4 +1,5 @@
 import { localItemImage } from './item-art.js';
+import { extraLabels } from './item-art-data.js';
 import * as data from './progress-data.js';
 
 const { languages } = globalThis.SunMapProgress || data.default;
@@ -22,13 +23,14 @@ export function setupItemThumbnails(onLabels) {
   function loaded(img) {
     if (img.tagName !== 'IMG' || !img.isConnected) return;
     const src = img.getAttribute('src');
-    const photo = localItemImage(src);
+    const photo = localItemImage(src, img.dataset.artId);
     if (!photo || img.closest('.stash-slot,.qcarry-chip,.inspect-stage,.shot-viewer')) return;
     let frame = img.parentElement;
     // 主列表和仓库提供自己的回退链。其余入口在获得原图之前保留能显示的旧图。
     if (photo.original && src !== photo.original && tried.get(img) !== src &&
         !frame.matches('.stash-art,.carry-art') && !img.matches('.thumb')) {
       tried.set(img,src);
+      img.dataset.artId = photo.id;
       img.src = photo.original;
       return;
     }
@@ -80,7 +82,7 @@ export function setupItemThumbnails(onLabels) {
       const labels = await readItemLabels(language).catch(() => ({}));
       const fallback = language === 'ch' ? {} : await readItemLabels('ch').catch(() => ({}));
       if (ticket !== version) return;
-      captions = { ...fallback, ...labels };
+      captions = { ...extraLabels, ...fallback, ...labels };
     }
     document.querySelectorAll('[data-icon-label]').forEach(caption);
     onLabels?.(captions || {});

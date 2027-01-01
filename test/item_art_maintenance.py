@@ -38,6 +38,28 @@ class ArtTests(unittest.TestCase):
         paths.start()
         self.addCleanup(paths.stop)
 
+    def test_spt_front(self):
+        sheet = Image.new('RGBA', (2048, 2048))
+        sheet.putpixel((0, 0), (255, 0, 0, 255))
+        sheet.putpixel((10, 12), (240, 20, 0, 255))
+        sheet.putpixel((1024+12, 10), (0, 80, 20, 255))
+        sheet.putpixel((50, 1024+50), (250, 60, 0, 255))
+        raw = art.veteran_front(sheet)
+        front = art.decode(raw)
+        self.assertEqual(front.size, (1024, 1024))
+        self.assertEqual(front.getbbox(), (10, 10, 13, 13))
+        self.assertEqual(front.getpixel((10, 12)), (240, 20, 0, 255))
+        self.assertEqual(front.getpixel((12, 10)), (0, 80, 20, 255))
+        with self.assertRaises(ValueError):
+            art.veteran_front(front)
+        with patch.object(art, 'download') as fetch, patch.object(art, 'veteran_from_spt', return_value=raw) as local:
+            art.sync([stub(art.VETERAN)], options(limit=1))
+            local.assert_not_called()
+            art.sync([stub(art.VETERAN)], options(limit=1, spt=self.dir))
+            local.assert_called_once_with(self.dir)
+            fetch.assert_not_called()
+            self.assertEqual((self.dir / (art.VETERAN+'.webp')).read_bytes(), raw)
+
     def test_validate(self):
         self.assertEqual(art.decode(sample).getbbox(), (87, 129, 953, 395))
         self.assertFalse(art.matches(dict(w=1, h=1), art.decode(sample)))
@@ -91,6 +113,16 @@ class ArtTests(unittest.TestCase):
             wait.assert_called_once_with(5)
             self.assertEqual(fetch.call_count, 2)
             self.assertEqual(list(self.dir.glob('*.webp')), [self.dir / (second + '.webp')])
+
+    def test_preset_asset_name(self):
+        prefix = 'https://assets.tarkov.dev/'
+        with patch.object(art, 'source_names', return_value={first: (prefix+'weapon_5-512.webp', prefix+second+'-8x.webp')}):
+            self.assertEqual(art.asset_name(first, False), 'weapon_5-512.webp')
+            self.assertEqual(art.asset_name(first, True), second+'-8x.webp')
+            self.assertEqual(art.asset_name(second, False), second+'-512.webp')
+        for invalid in ('https://example.org/x-512.webp', prefix+'../x-512.webp', prefix+'x-8x.webp', prefix+art.VETERAN+'-512.webp'):
+            with patch.object(art, 'source_names', return_value={first:(invalid,None)}), self.assertRaises(ValueError):
+                art.asset_name(first, False)
 
     def test_trusted_sources(self):
         with patch.object(art, 'HTTPSConnection') as connect:

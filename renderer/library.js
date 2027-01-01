@@ -1095,9 +1095,10 @@ function sellTableHtml(item) {
 }
 const LIBRARY_PLACEHOLDER = 'app://renderer/common/item-placeholder.svg';
 
-function libraryIconHtml(src, cls = '', fallback = '', last = '', short = '') {
+function libraryIconHtml(src, cls = '', fallback = '', last = '', short = '', artId = '') {
   return '<img class="thumb ' + cls + '" loading="lazy" decoding="async" alt="" src="' + escapeHtml(src || LIBRARY_PLACEHOLDER) + '"' +
     (fallback ? ' data-fallback="' + escapeHtml(fallback) + '"' : '') + (last ? ' data-last="' + escapeHtml(last) + '"' : '') +
+    (artId ? ' data-art-id="' + escapeHtml(artId) + '"' : '') +
     (short ? ' data-item-short="' + escapeHtml(short) + '"' : '') + ' />';
 }
 
@@ -1109,7 +1110,7 @@ function itemIconHtml(it, cls) {
   const icon = itemImageUrl(it?.icon || item?.icon);
   const grid = itemImageUrl(it?.grid || item?.grid);
   const { sources:[src,fallback,last] } = itemArt(it?.id, cls === 'big' ? item || {} : {}, grid, icon);
-  return libraryIconHtml(src, cls, fallback, last, item?.short || item?.name);
+  return libraryIconHtml(src, cls, fallback, last, item?.short || item?.name, it?.id);
 }
 
 function storyBadge(id) {

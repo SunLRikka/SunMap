@@ -9,6 +9,10 @@ const item = { grid: 'case-grid.webp', icon: 'case-icon.webp' };
 // 只看 WebP 文件头即可确认格子原图的分辨率，无需启动 Electron。
 function webpSize(file, dir = 'item-icons') {
   const b = fs.readFileSync(path.join(__dirname, '../data', dir, file));
+  return webpDimensions(b);
+}
+
+function webpDimensions(b) {
   switch (b.toString('ascii', 12, 16)) {
     case 'VP8L': return [(b.readUInt16LE(21) & 0x3fff) + 1, ((b.readUInt32LE(21) >>> 14) & 0x3fff) + 1];
     case 'VP8X': return [b.readUIntLE(24, 3) + 1, b.readUIntLE(27, 3) + 1];
@@ -88,10 +92,21 @@ test('项目 S2 横幅上的卷筒实际为竖向，横放才转；其他同尺�
   const docs = require('../data/economy-dump.json').items;
   const project = docs.find(i=>i.short==='项目 S2');
   const technical = docs.find(i=>i.short==='技术 S2');
-  const portrait = await mount({w:1,h:2},true,512,350,project);
+  const portrait = await mount({w:1,h:2},true,258,512,project);
+  assert.equal(portrait.classList['stash-roll'],false);
+  assert.equal(portrait.classList.rotated,false);
+  // 只有高清图失败并回退至旧横幅后才需要按卷筒方向裁切。
+  function failToBanner(image) {
+    image.dispatchEvent(new Event('error'));
+    image.naturalWidth = 512;
+    image.naturalHeight = 350;
+    image.dispatchEvent(new Event('load'));
+    return image;
+  }
+  failToBanner(portrait);
   assert.equal(portrait.classList['stash-roll'],true);
   assert.equal(portrait.classList.rotated,false);
-  assert.equal((await mount({w:2,h:1},true,512,350,project)).classList.rotated,true);
+  assert.equal(failToBanner(await mount({w:2,h:1},true,258,512,project)).classList.rotated,true);
   assert.equal((await mount({w:1,h:2},true,512,350,technical)).classList['stash-roll'],false);
   assert.equal((await mount({w:1,h:2},true,64,127,project)).classList['stash-roll'],false);
   assert.equal((await mount(undefined,true,512,350,project)).classList['stash-roll'],false);
@@ -114,10 +129,12 @@ test('无字原图清单和资源一致，摄像头的 SPEC 及颜色来自游�
   const dir = path.resolve(__dirname,'../data/item-art');
   assert.deepEqual(Object.keys(backgrounds).filter(id=>!artAliases[id]).map(id => id+'.webp').sort(),fs.readdirSync(dir).sort());
   for (const id of Object.keys(backgrounds)) {
-    assert.match(id,/^[a-f0-9]{24}$/);
+    assert.match(id,/^(?:[a-f0-9]{24}|customdogtags12345678910)$/);
     const b = fs.readFileSync(path.join(dir,(artAliases[id]||id)+'.webp'));
     assert.ok(validWebp(b));
     assert.ok(b.toString('ascii',12,16) === 'VP8L' ? b[24] & 16 : b[20] & 16, id+' 缺少透明通道');
+    assert.ok(Math.max(...webpDimensions(b)) >= 512, id+' 检视图长边不足 512 像素');
+    if (id === '6a91b5142f7e57600b0a4ccc') assert.deepEqual(webpDimensions(b), [1024,1024]);
   }
   const items = require('../data/economy-dump.json').items;
   assert.deepEqual(specialSlots,new Set(items.filter(i=>i.types.includes('specialSlot')).map(i=>i.id)));

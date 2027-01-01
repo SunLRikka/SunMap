@@ -1,4 +1,4 @@
-import { itemArt } from './item-art.js';
+import { itemArt, isItemArtId } from './item-art.js';
 
 const placeholder = 'app://renderer/common/item-placeholder.svg';
 const localImage = file => typeof file === 'string' && /^[\w-]+\.webp$/.test(file)
@@ -6,7 +6,7 @@ const localImage = file => typeof file === 'string' && /^[\w-]+\.webp$/.test(fil
 
 export function stashArtHtml(item, slot) {
   // 旧库存可能只保留了物品 ID。格子图按实际占格导出，4×4 垃圾箱用小图会从 64px 放大。
-  const id = /^[a-f0-9]{24}$/i.test(item?.id) ? item.id : '';
+  const id = isItemArtId(item?.id) ? item.id : '';
   const grid = localImage(item?.grid ?? (id && id + '-grid.webp'));
   const icon = localImage(item?.icon ?? (id && id + '-icon.webp'));
   const { bg, special, sources, labeled } = itemArt(id, slot, grid, icon);
@@ -16,7 +16,7 @@ export function stashArtHtml(item, slot) {
   const attrs = (id ? ' data-stash-id="' + id + '"' : '') + (bg ? ' data-item-bg="' + bg + '"' : '') + (special ? ' data-special="1"' : '');
   const axis = Math.sign(slot?.w - slot?.h) || 0;
   return '<span class="stash-art"' + attrs + '><img class="thumb" alt="" loading="lazy" decoding="async" data-axis="' +
-    axis + '"' + fallback + print + (src === labeled ? ' data-has-print' : '') + ' src="' + src + '"></span>';
+    axis + '"' + (id ? ' data-art-id="' + id + '"' : '') + fallback + print + (src === labeled ? ' data-has-print' : '') + ' src="' + src + '"></span>';
 }
 
 export function wireStashArt(root) {
