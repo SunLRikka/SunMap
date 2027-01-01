@@ -5951,7 +5951,7 @@ function initQuests() {
     }
     // 手动改选在临时跳转结束后也应保留。
     if (quest.jumpFilters) quest.jumpFilters.peers = quest.pickPeers.selection();
-    quest.pickRoute(questMembers());
+    quest.pickRoute(questMembers(currentMapId()));
     lastQuestListRender = null;
     renderMapSelect();
     refreshQuests({ listOnly: true });
@@ -10508,6 +10508,13 @@ async function routeCommand(command, undoId, recognizedPoint = null) {
     return;
   }
   if (quickBusy) return;
+  if (!recognizedPoint && routeActive && !state.leaderRoute && quickStops[0]?.kind === 'story') {
+    if (command === 'complete') return api.routeNotice('剧情进度请在剧情任务中确认，单个点位可用「已排查」');
+    if (command === 'inactive') {
+      handleRouteStop(quickStops[0], 'task');
+      return api.routeNotice('本局已跳过当前剧情阶段');
+    }
+  }
   if (!recognizedPoint && routeActive && !state.leaderRoute && quickStops[0]?.kind === 'loot') {
     if (command === 'inspect') {
       handleRouteStop(quickStops[0], 'inspect');
@@ -10600,7 +10607,7 @@ async function routeCommand(command, undoId, recognizedPoint = null) {
       }
       return api.routeNotice(point.kind === 'search' ? '请在顺路栏确认是否找到钥匙' : '请在顺路栏确认已到门口');
     }
-    if (!point?.objectiveId || point.mapId !== currentMapId()) return api.routeNotice(routeActive
+    if ((!point?.objectiveId && !(command === 'inspect' && point?.kind === 'story')) || point.mapId !== currentMapId()) return api.routeNotice(routeActive
       ? '路线中没有待完成的任务目标' : '本图没有本人已接且可完成的目标');
     if (command === 'inspect') {
       if (!point.spawnKey) return;
@@ -10843,14 +10850,22 @@ async function completeRouteObjective(point) {
   }
 }
 
-function questMembers() {
+function questMembers(routeMapId = null) {
   const selfId = state.room?.self?.id;
   const badges = roomMemberBadges(selfId, state.room?.peers, state.room?.self?.memberMark);
   const members = [{ id: 'self', name: '我', badge: badges.get(selfId), color: memberColorValue(state.cfg?.memberColor) || SELF_MEMBER_COLOR,
     options: { checked: quest.checked, doneIds: questLine.done, hiddenObjectives: questSuppressedObjectives() } }];
-  for (const peer of sortPeers(sharingPeers(state.room))) {
+  const peers = sharingPeers(state.room);
+  // 只共享剧情的队友没有支线 ID，也应出现在本图顺路的成员选择里。
+  if (routeMapId && view.detail?.id === routeMapId && state.room?.peers?.length) {
+    const storyPeers = new Set((view.questItems || []).filter(r => r.kind === 'story').flatMap(r => r.peers));
+    for (const peer of state.room.peers) {
+      if (peer.id !== selfId && peer.sharing?.tasks !== false && storyPeers.has(peer.id) && !peers.includes(peer)) peers.push(peer);
+    }
+  }
+  for (const peer of sortPeers(peers)) {
     members.push({ id: 'peer:' + peer.id, peerId: peer.id, name: peerNameOf(peer.id), badge: badges.get(peer.id), color: effectiveMemberColor(peer),
-      options: { checked: new Set(state.room.quests[peer.id]), hiddenObjectives: peerObjectiveMask(peer, quest.peerSkipped) } });
+      options: { checked: new Set(state.room.quests?.[peer.id]), hiddenObjectives: peerObjectiveMask(peer, quest.peerSkipped) } });
   }
   return members;
 }
@@ -10859,7 +10874,7 @@ function remainingRouteTaskPoints(mapId, selfOnly = false, manual = false) {
   // 已排查只从导航移除，不能吞掉刚触发的目标。明确跳过的点仍不参与快捷完成。
   const excluded = key => routeStopDecisions.has(key) && !(manual && selfOnly && routeStopDecisions.get(key) === 'inspect');
   let keys;
-  const members = selfOnly ? questMembers().filter(m => m.id === 'self') : quest.pickRoute(questMembers());
+  const members = selfOnly ? questMembers().filter(m => m.id === 'self') : quest.pickRoute(questMembers(mapId));
   const self = members.find(m => m.id === 'self');
   const points = new Map();
   for (const task of quest.dump?.tasks || []) {
@@ -10877,7 +10892,8 @@ function remainingRouteTaskPoints(mapId, selfOnly = false, manual = false) {
       if (excluded(baseKey)) return;
       const sharedSpot = isSpawn && point.markerId && objective.spots?.some(p => p.map === mapId &&
         p.markerId && p.markerId !== point.markerId && p.x === point.x && p.y === point.y && p.z === point.z);
-      const spawnKey = sharedSpot ? baseKey + ':' + point.markerId : baseKey;
+      // 续局只保留六字段的定位键，标记编号必须写在键内。
+      const spawnKey = sharedSpot ? taskSpawnKey(mapId, task.id, objective.id + ':' + point.markerId, point) : baseKey;
       if ((sharedSpot && excluded(spawnKey)) || points.has(spawnKey)) return;
       const shared = owners.some(m => m.peerId);
       const marks = shared ? memberMarks(owners) : '';
@@ -10920,7 +10936,9 @@ function remainingRouteTaskPoints(mapId, selfOnly = false, manual = false) {
       const focused = selected?.index === index;
       if (selected && (routeActive || focused) && !self.options.hiddenObjectives.has(objective.id) && !owners.includes(self)) owners.unshift(self);
       if (!owners.length) return;
-      const { zones, spots } = taskLocation({ objectives: [objective] }, mapId, { showKill: quest.ui.showKill, showOptional: quest.ui.showOptional });
+      // 手动指定击杀目标时，仅为这一目标展开本图全部候选区域，不改变其他任务的筛选。
+      const showKill = quest.ui.showKill || (focused && selected.point && routeActive && owners.includes(self));
+      const { zones, spots } = taskLocation({ objectives: [objective] }, mapId, { showKill, showOptional: quest.ui.showOptional });
       zones.forEach((point, ordinal) => add(point, objective, index, false, ordinal + 1, zones.length));
       spots.forEach((point, ordinal) => add(point, objective, index, true, ordinal + 1, spots.length));
       // 恢复路线时定位坐标是副本，不能因引用不同把同坐标的独立刷点再加一遍。
@@ -10929,6 +10947,26 @@ function remainingRouteTaskPoints(mapId, selfOnly = false, manual = false) {
         add(selected.point, objective, index, false);
       }
     });
+  }
+  // 剧情图层已按已接、分支、当前阶段和本局参与筛过。只排查点位，不把剧情写进支线完成记录。
+  // 行动任务的随机物资与任选撤离点是候选，不能把所有可能的点串成必经路线。
+  if (!selfOnly && view.detail?.id === mapId && routeActive) {
+    for (const row of view.questItems || []) {
+      if (row.kind !== 'story' || skippedRouteTasks.has(row.id)) continue;
+      const owners = members.filter(m => m.id === 'self' ? row.mine : row.peers.includes(m.peerId));
+      if (!owners.length) continue;
+      const marks = owners.some(m => m.peerId) && memberMarks(owners);
+      const locations = [...row.zones, ...row.spots];
+      locations.forEach((point, index) => {
+        if (!isRoutePoint(point)) return;
+        const spawnKey = taskSpawnKey(mapId, row.id, row.stage.step.objId, point);
+        if (excluded(spawnKey) || points.has(spawnKey)) return;
+        const label = (marks ? marks + ' ' : '') + row.label + (locations.length > 1 ? ' · 点位' + (index + 1) : '');
+        const target = routeTarget(mapId, point, view.scene || state.cfg?.routeUseDelta);
+        points.set(spawnKey, { ...routePoint(target, label), kind:'story', spawnKey, taskId:row.id,
+          taskName:row.stage.sl.name, mapId, peerOnly:!owners.includes(self), isSpawn:row.stage.item });
+      });
+    }
   }
   return [...points.values()];
 }
@@ -11108,7 +11146,7 @@ function startTaskRoute() {
   }
   setTaskRouteVisible(true);
   rememberTaskRoute(directMarker ? undefined : true);
-  quest.pickRoute(questMembers());
+  quest.pickRoute(questMembers(currentMapId()));
   if (!routeStart) refreshRouteOptions();
   if (isRoutePoint(view.player)) {
     routeStart = routePoint(view.player, '当前位置');
@@ -12205,10 +12243,12 @@ function syncQuestLocationButtons(remember = true) {
 
 function advanceQuestLocation() {
   const t = selectedQuestTarget;
-  if (!routeActive || !t || t.preview || quest.checked.has(t.taskId) || questLine.done.has(t.taskId)) return false;
+  if (!routeActive || !t || t.preview || t.mapId !== currentMapId() || quest.checked.has(t.taskId) || questLine.done.has(t.taskId)) return false;
   const hidden = questSuppressedObjectives();
-  const next = quickStops.find(p => p.routeFocus && p.taskId === t.taskId && p.mapId === t.mapId &&
-    !p.peerOnly && !hidden.has(p.objectiveId));
+  const eligible = p => p.routeFocus && p.taskId === t.taskId && p.mapId === t.mapId &&
+    !p.peerOnly && !hidden.has(p.objectiveId);
+  // 尚未选起点或上次规划时还缺钥匙，旧路线可能没有下一站。沿用当前参与和跳过规则重新找。
+  const next = quickStops.find(eligible) || remainingRouteTaskPoints(t.mapId).find(eligible);
   if (!next) return false;
   const { index, point } = next.routeFocus;
   const task = quest.tasksById.get(t.taskId);

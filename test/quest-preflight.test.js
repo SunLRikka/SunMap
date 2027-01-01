@@ -53,7 +53,7 @@ async function preflight({ mine = true, peer = true, count = 1, keys = [] } = {}
     publishQuestPlan() { published.push([...quest.carried]); },
     syncKeySearch() {}, refreshQuests() {}, refreshQuestCardForMap() {},
   });
-  vm.runInContext(cut('function questMembers()', 'function remainingRouteTaskPoints(') +
+  vm.runInContext(cut('function questMembers(', 'function remainingRouteTaskPoints(') +
     cut('function storyRaid()', 'function syncStoryPins(') +
     cut('let shownPreflight', 'function updateCarried('), ctx);
   const sync = () => {

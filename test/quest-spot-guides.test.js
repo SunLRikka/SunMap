@@ -88,6 +88,8 @@ test('同坐标不同标记独立排查和撤销，旧版跳过键仍生效，�
   await ctx.routeCommand('inspect');
   assert.ok(!ctx.stops().some(p=>p.spawnKey===a.spawnKey));
   assert.ok(ctx.stops().some(p=>p.spawnKey===b.spawnKey));
+  const saved = require('../src/raid-resume').sanitizeRouteResume({ map:a.mapId, decisions:[...ctx.decisions] },a.mapId);
+  assert.deepEqual(saved.decisions,[[a.spawnKey,'skip']], '重开后仍能区分同坐标的两张照片');
   await ctx.routeCommand('undo',ctx.undoId);
   assert.equal(ctx.stops().length,10);
   ctx.decisions.set(oldKey(a),'skip');
