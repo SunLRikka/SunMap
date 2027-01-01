@@ -182,8 +182,8 @@ const need = [
   'alertLeadSec', 'set-alert-lead',
   // 2.1.1：队友共享勾选任务（合并显示 + 「XX勾选的任务」图例 + 悬停看是谁勾的）
   'quest:peer:', 'peer-quests', 'sendQuests', 'shareQuests', 'set-room-quests', 'questsFingerprint',
-  // 2.1.1：任务列表里能看出是谁勾的（我/队友角标）+「队友勾选」筛选 + 展开看具体是谁
-  'qc-peer', 'peerQuestIndex', 'peerCheckedOnly', '队友勾选', 'qbadge mine', 'quest-owner',
+  // 核验实际筛选按钮与队友角标，压缩时会移除历史名称所在的注释。
+  'qc-peer', 'peerQuestIndex', 'peerCheckedOnly', '队友已接</button>', 'qbadge mine', 'quest-owner',
   // 2.1.1：任务明细里的「进图要带」黄色高亮
   '进图要带', 'questBringList', 'quest-bring',
   // 2.1.1：设置页目录按钮

@@ -5,6 +5,8 @@ const fs = process.versions.electron ? require('original-fs') : require('node:fs
 const crypto = require('node:crypto');
 const path = require('node:path');
 const { isProtected } = require('./update-apply');
+const { BLOCK, blockOptions } = require('./update-compression');
+const deflate = require('node:util').promisify(require('node:zlib').deflateRaw);
 const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const validLength = n => Number.isSafeInteger(n) && n >= 0 && n <= 2 ** 31;
 
@@ -34,7 +36,7 @@ async function restoreZip({ delta, dest, root, from, to, sha256, size, signal })
     const len = (await read(input, 0, 4)).readUInt32LE();
     if (len > 4 * 1024 * 1024) throw new Error('delta-header');
     const m = JSON.parse((await read(input, 4, len)).toString());
-    if (m.format !== 1 || m.from !== from || m.to !== to || m.sha256 !== sha256 || !sha256 ||
+    if (![1,2].includes(m.format) || m.from !== from || m.to !== to || m.sha256 !== sha256 || !sha256 ||
         !validLength(size) || m.size !== size || !Array.isArray(m.files) || m.files.length > 500 ||
         !Array.isArray(m.ops) || m.ops.length > 60000) throw new Error('delta-version');
     // realpath expands Windows short names and junctions. Compare both sides
@@ -55,18 +57,26 @@ async function restoreZip({ delta, dest, root, from, to, sha256, size, signal })
     output = await fs.promises.open(part, 'wx');
     const hash = crypto.createHash('sha256');
     let written = 0;
-    for (const [index, offset, count] of m.ops) {
-      if (!validLength(count) || !validLength(offset) || written + count > size ||
+    for (const op of m.ops) {
+      if (!Array.isArray(op) || (op.length !== 3 && !(m.format === 2 && op.length === 5))) throw new Error('delta-range');
+      const [index, offset, count, compressed, last] = op;
+      const repack = op.length === 5;
+      if (repack && (index < 0 || !count || count > BLOCK || typeof last !== 'boolean' ||
+          !validLength(compressed) || !compressed || compressed > BLOCK * 2)) throw new Error('delta-range');
+      if (!validLength(count) || !validLength(offset) || written + (repack ? compressed : count) > size ||
           !Number.isInteger(index) || (index !== -1 && !sources[index])) throw new Error('delta-range');
       const src = index === -1 ? input : await fs.promises.open(sources[index], 'r');
       try {
         for (let n = 0; n < count;) {
           signal?.throwIfAborted();
-          const buf = await read(src, offset + n + (index === -1 ? 4 + len : 0), Math.min(count - n, 1024 * 1024));
+          const raw = await read(src, offset + n + (index === -1 ? 4 + len : 0), Math.min(count - n, BLOCK));
+          // 只在增量包明确指示时重建本地压缩块。异步压缩，整包仍须匹配签名清单。
+          const buf = repack ? await deflate(raw, blockOptions(last)) : raw;
+          if (repack && buf.length !== compressed) throw new Error('delta-integrity');
           await output.writeFile(buf);
           hash.update(buf);
           written += buf.length;
-          n += buf.length;
+          n += raw.length;
         }
       } finally { if (src !== input) await src.close(); }
     }

@@ -21,8 +21,7 @@
  * - Node 22 自带 `zlib.crc32` + `deflateRawSync`，写一个最小 zip 写入器只有一百多行，
  *   格式固定、可审计，也不会因为依赖升级而突然改变产物字节。
  *
- * 产出的 zip 用 **deflate** 压缩；`resources/app.asar` 本身已是压缩过的归档，
- * 再压收益很小，但仍按统一规则处理（体积只多几十字节）。
+ * 保留 ASAR 的原始条目边界供增量更新复用。大型运行库分块压缩成标准 Deflate 流。
  *
  * ## 用法
  *
@@ -40,6 +39,7 @@ const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
 const { PROTECTED } = require('../src/update-apply');
+const { BLOCK, compressible, blockOptions } = require('../src/update-compression');
 const { verifyOcrResources, formatRuntimeSize } = require('./verify-ocr-runtime');
 
 const ROOT = path.join(__dirname, '..');
@@ -110,7 +110,7 @@ function verifyInstallFileCount(files) {
  * 写一个 zip 文件。
  *
  * 结构：每文件一个 Local File Header + 数据，最后中央目录 + End of Central Directory。
- * 字段严格按 PKZIP APPNOTE 2.0，不做 zip64（单文件 <100MB、总大小 <4GB 时不需要）。
+ * 字段严格按 PKZIP APPNOTE 2.0，不做 zip64。
  *
  * @param {Array<{abs:string, rel:string}>} files
  * @param {string} outFile
@@ -119,9 +119,17 @@ function verifyInstallFileCount(files) {
 function visitFileBlocks(file, consume) {
   const fd = fs.openSync(file, 'r');
   try {
-    const block = Buffer.allocUnsafe(1024 * 1024);
-    let n;
-    while ((n = fs.readSync(fd, block, 0, block.length, null))) consume(block.subarray(0, n));
+    const block = Buffer.allocUnsafe(BLOCK);
+    const size = fs.fstatSync(fd).size;
+    for (let pos = 0; pos < size; pos += BLOCK) {
+      const count = Math.min(BLOCK, size - pos);
+      for (let n = 0; n < count;) {
+        const read = fs.readSync(fd, block, n, count - n, null);
+        if (!read) throw Error('ZIP 输入文件被截断');
+        n += read;
+      }
+      consume(block.subarray(0, count), pos + count === size);
+    }
   } finally { fs.closeSync(fd); }
 }
 
@@ -139,18 +147,15 @@ function writeZip(files, outFile, opts = {}) {
       const { abs, rel } = files[i];
       const size = fs.statSync(abs).size;
       const nameBuf = Buffer.from(rel, 'utf8');
-      // 小于 1KB 的已压缩格式（webp/png 等）直接 store，省下压缩开销；其余用 deflate
+      const blocked = compressible(rel, size);
       const isPrecompressed = /\.(webp|png|jpg|jpeg|gif|mp4|woff2?|asar|pak|dll|exe|zip)$/i.test(rel);
-      // ASAR、运行时和大型 DLL 按块计算 CRC 和写出，沿用原 ZIP 头与压缩选择。
-      const useDeflate = !isPrecompressed && size > 1024;
-      const stream = !useDeflate && size >= 4 * 1024 * 1024;
+      const useDeflate = blocked || (!isPrecompressed && size > 1024);
+      const stream = blocked || (!useDeflate && size >= 4 * BLOCK);
       const data = stream ? null : fs.readFileSync(abs);
-      const body = useDeflate ? zlib.deflateRawSync(data, { level: 6 }) : data;
+      const body = useDeflate && !stream ? zlib.deflateRawSync(data, { level: 6 }) : data;
       const method = useDeflate ? 8 : 0;
-      const compSize = stream ? size : body.length;
-      let crc = 0;
-      if (stream) visitFileBlocks(abs, block => { crc = zlib.crc32(block, crc) >>> 0; });
-      else crc = zlib.crc32(data) >>> 0;
+      let compSize = stream ? 0 : body.length;
+      let crc = stream ? 0 : zlib.crc32(data) >>> 0;
       const local = Buffer.alloc(30);
       local.writeUInt32LE(0x04034b50, 0);       // 签名
       local.writeUInt16LE(20, 4);               // 解压所需版本
@@ -166,8 +171,18 @@ function writeZip(files, outFile, opts = {}) {
 
       fs.writeSync(fd, local);
       fs.writeSync(fd, nameBuf);
-      if (stream) visitFileBlocks(abs, block => fs.writeFileSync(fd, block));
-      else fs.writeFileSync(fd, body);
+      if (stream) {
+        // 先留出本地文件头，按块写出并计算校验值，最后定位回填，无需再读一遍大文件。
+        visitFileBlocks(abs, (block, last) => {
+          crc = zlib.crc32(block, crc) >>> 0;
+          const encoded = blocked ? zlib.deflateRawSync(block, blockOptions(last)) : block;
+          compSize += encoded.length;
+          fs.writeFileSync(fd, encoded);
+        });
+        local.writeUInt32LE(crc, 14);
+        local.writeUInt32LE(compSize, 18);
+        if (fs.writeSync(fd, local, 14, 8, offset + 14) !== 8) throw Error('ZIP 文件头写入不完整');
+      } else fs.writeFileSync(fd, body);
 
       central.push({ rel, nameBuf, method, crc, compSize, size, offset });
       offset += local.length + nameBuf.length + compSize;

@@ -23,7 +23,7 @@ test('真实发行 ZIP 入口排除运行过的便携目录和旧备份，保留
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, content);
   }
-  for (const rel of ['tools/make-release-zip.js', 'tools/verify-ocr-runtime.js', 'src/update-apply.js']) {
+  for (const rel of ['tools/make-release-zip.js', 'tools/verify-ocr-runtime.js', 'src/update-apply.js', 'src/update-compression.js']) {
     put(rel, fs.readFileSync(path.join(root, rel)));
   }
   const version = '0.0.0-private-fixture';

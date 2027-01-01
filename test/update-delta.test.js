@@ -122,12 +122,17 @@ test('分块构建、增量还原和安装线程保留大文件内容与桥接�
   const f = fixture(t);
   const { prepareInstall } = require('../src/update-apply');
   const block = Buffer.alloc(5 * 1024 * 1024 + 71, 13);
-  for (const dir of [f.root, f.next]) fs.writeFileSync(path.join(dir, 'main.dll'), block);
+  for (const dir of [f.root, f.next]) {
+    fs.writeFileSync(path.join(dir, 'main.dll'), block);
+    // 旧版补丁只能复用未压缩文件。补上可复用的本地文件，验证新旧两种 ZIP 条目共存。
+    fs.writeFileSync(path.join(dir, 'runtime.dll'), block.subarray(0, 16384));
+  }
   fs.writeFileSync(path.join(f.next, 'resources', 'app.pak'), 'bridge');
   const zip = f.dest + '.zip';
   writeZip(walk(f.next), zip);
   const manifest = buildDelta(f.root, zip, f.from, f.to, f.delta);
   assert.ok(manifest);
+  assert.equal(manifest.format,1);
   await restoreZip({ ...f, ...manifest });
   assert.ok(fs.readFileSync(f.dest).equals(fs.readFileSync(zip)));
   const staging = f.dest + '.stage';

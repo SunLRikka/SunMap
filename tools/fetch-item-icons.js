@@ -235,7 +235,8 @@ function writeArtManifest(items, dir) {
     backgrounds[id] = colors.get(id) || 'default';
   }
   const special = items.filter(i => i.types.includes('specialSlot')).map(i => i.id).sort();
-  const labels = require('../data/item-labels/ch.json');
+  // 仅源码维护时读取，发行版的独立刷价进程不依赖 ASAR 内的角标文件。
+  const labels = JSON.parse(fs.readFileSync(path.join(REPO,'data/item-labels/ch.json'), 'utf8'));
   const extraLabels = Object.fromEntries(items.filter(i => !labels[i.id]).map(i => [i.id, i.short || i.name]));
   const source = '// 由 node tools/fetch-item-icons.js --art-manifest 生成。\n' +
     'export const backgrounds = ' + JSON.stringify(backgrounds,null,2) + ';\n' +

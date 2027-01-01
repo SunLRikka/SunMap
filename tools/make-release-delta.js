@@ -5,6 +5,9 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { openZip, entryOffset, readZipEntries, extractEntry, isProtected } = require('../src/update-apply');
 const { digest, restoreZip } = require('../src/update-delta');
+const { compareVersions } = require('../src/update-check');
+const { BLOCK, compressible, blockOptions } = require('../src/update-compression');
+const { deflateRawSync } = require('node:zlib');
 
 // Index individual ASAR members so a header change or shifted files do not
 // invalidate hundreds of MB of identical maps, icons and offline references.
@@ -35,21 +38,26 @@ function buildFromArchive(root, bytes, from, to, dest) {
   }
   const entries = readZipEntries(bytes);
   const files = [], ops = [], chunks = [];
-  let cursor = 0, payload = 0;
+  let cursor = 0, payload = 0, format = 1;
+  // 已发布的客户端只能直接复制区间。首次升级仍发 v1，之后才能重建压缩块。
+  const canRepack = compareVersions(from, '3.9.8') >= 0;
   function add(index, offset, count) {
     if (!count) return;
     const prev = ops.at(-1);
-    if (prev && prev[0] === index && prev[1] + prev[2] === offset) prev[2] += count;
+    if (prev?.length === 3 && prev[0] === index && prev[1] + prev[2] === offset) prev[2] += count;
     else ops.push([index, offset, count]);
   }
-  function copy(pos, index, offset, count) {
+  function copy(pos, index, offset, count, encoded) {
     if (pos < cursor || pos + count > bytes.length) throw new Error('overlapping ranges');
     if (pos > cursor) {
       chunks.push([cursor, pos]);
       add(-1, payload, pos - cursor);
       payload += pos - cursor;
     }
-    add(index, offset, count);
+    if (encoded) {
+      format = 2;
+      ops.push([index,offset,encoded.raw,count,encoded.last]);
+    } else add(index, offset, count);
     cursor = pos + count;
   }
   for (const entry of entries) {
@@ -66,8 +74,33 @@ function buildFromArchive(root, bytes, from, to, dest) {
     const appFile = /^resources\/app(?:\.asar(?:\.unpacked\/.*)?|\/(?:boot\.cjs|package\.json))$/i.test(sourceName);
     const licenseFile = sourceName === 'resources/LICENSE-SunMap.txt';
     if (before !== after && !appFile && !licenseFile && !/^[^/]+\.exe$/i.test(name)) return null;
-    if (entry.method !== 0 || !src) continue;
+    if (!src) continue;
     const pos = entryOffset(bytes, entry);
+    if (entry.method !== 0) {
+      if (!compressible(name, target.length)) continue;
+      if (before !== after && /\.exe$/i.test(name)) {
+        let changed = 0;
+        for (let i = 0; i < target.length; i += 65536) {
+          const part = target.subarray(i, i + 65536);
+          if (!part.equals(src.subarray(i, i + part.length))) changed += part.length;
+        }
+        if (changed > BLOCK) return null;
+      }
+      if (!canRepack) continue;
+      let at = pos;
+      for (let offset = 0; offset < target.length; offset += BLOCK) {
+        const part = target.subarray(offset, offset+BLOCK);
+        const last = offset + part.length === target.length;
+        const encoded = deflateRawSync(part, blockOptions(last));
+        const end = at + encoded.length;
+        if (end > pos + entry.compSize || !encoded.equals(bytes.slice(at, end))) break;
+        if (before === after || part.equals(src.subarray(offset, offset+part.length))) {
+          copy(at, index, offset, encoded.length, {raw:part.length, last});
+        }
+        at = end;
+      }
+      continue;
+    }
     if (before === after) copy(pos, index, 0, src.length);
     else if (sourceName === 'resources/app.asar') {
       const previous = new Map(asarRanges(src).map(r => [r.sha, r.offset]));
@@ -94,7 +127,7 @@ function buildFromArchive(root, bytes, from, to, dest) {
   copy(bytes.length, -1, 0, 0);
   const hash = createHash('sha256');
   visit(0, bytes.length, block => hash.update(block));
-  const manifest = { format: 1, from, to, size: bytes.length, sha256: hash.digest('hex'), files, ops };
+  const manifest = { format, from, to, size: bytes.length, sha256: hash.digest('hex'), files, ops };
   const header = Buffer.from(JSON.stringify(manifest));
   if (files.length > 500 || ops.length > 60000 || header.length > 4 * 1024 * 1024 ||
       4 + header.length + payload >= bytes.length) return null;
