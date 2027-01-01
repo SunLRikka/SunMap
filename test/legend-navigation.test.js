@@ -58,7 +58,20 @@ test('图例可以直接选圣诞树、查看与加入顺路，重排保留选�
   }
 });
 
-test('直接导航只连目标，转顺路与已选任务和撤离点一起重排，图例不进入 F8 完成队列', async () => {
+test('图例到达严格区分同层五米自动和三十米手动，不按平面距离跨层确认', async () => {
+  const {markerArrivalBlocker} = await import('../renderer/common/legend-navigation.js');
+  const player = {x:0,z:0,y:2,floor:'one'}, floor = p => p.floor;
+  const check = (patch, auto) => markerArrivalBlocker({...player,x:3,z:4,...patch}, player, floor, auto);
+  assert.equal(check({},true),'');
+  assert.match(check({x:3.01},true),/5 米/);
+  assert.equal(check({x:30,z:0},false),'');
+  assert.match(check({x:30},false),/30 米/);
+  assert.match(check({floor:'two'},true),/楼层/);
+  assert.match(check({y:5.1},false),/楼层/);
+  assert.match(markerArrivalBlocker(player,null,floor,true),/定位/);
+});
+
+test('直接和顺路图例都能用 F8 确认，自动到达后立即按 F8 不会完成附近任务', async () => {
   const $ = controls(), routes = [];
   const start = {x:0,z:0}, exit = {x:400,z:0,exitKey:'end',label:'出口'};
   const task = {x:10,z:0,taskId:'task',objectiveId:'goal',label:'任务'};
@@ -75,7 +88,10 @@ test('直接导航只连目标，转顺路与已选任务和撤离点一起重�
     view:{player:start, setRoute:()=>true},
   });
   const cut = (a,b) => source.slice(source.indexOf(a),source.indexOf(b,source.indexOf(a)));
-  vm.runInContext(cut('let routeActive = false;', 'async function completeRouteObjective(') +
+  const messages=[];
+  ctx.api.routeNotice = msg => messages.push(msg);
+  vm.runInContext('let quickBusy = false;' + cut('async function routeCommand(', 'let routeActive = false;') +
+    cut('let routeActive = false;', 'async function completeRouteObjective(') +
     cut('function showRouteLocation(', 'function showLeaderRoute(') +
     cut('function setTaskRouteVisible(', 'function clearTaskRoute(') +
     cut('function routePoint(', 'function selectRouteEnd(') +
@@ -112,6 +128,26 @@ test('直接导航只连目标，转顺路与已选任务和撤离点一起重�
   const back = $('#route-markers').children.find(b=>b.textContent === '返回原路线');
   back.onclick();
   assert.deepEqual(Array.from(routes.at(-1).points,p=>p.label),['当前位置','实测通道','出口']);
+  await ctx.routeCommand('complete');
+  assert.match(messages.at(-1),/30 米/);
+  ctx.view.player={x:25,z:50};
+  await ctx.routeCommand('complete');
+  assert.deepEqual(Array.from(routes.at(-1).points,p=>p.label),['当前位置','出口']);
+  ctx.navigateMarker(passage,false);
+  assert.equal($('#route-complete').textContent,'确认到达');
+  assert.equal($('#route-inspect').hidden,true);
+  await ctx.routeCommand('complete');
+  assert.deepEqual(Array.from(routes.at(-1).points,p=>p.label),['当前位置','出口']);
+  ctx.navigateMarker(passage,true);
+  ctx.state.raidRole = 'pmc';
+  ctx.renderTaskRoute();
+  assert.equal(vm.runInContext('routeMarkers.size',ctx),1,'界面重绘不能充当定位');
+  ctx.renderTaskRoute(false,true);
+  assert.equal(vm.runInContext('routeMarkers.size',ctx),0);
+  assert.deepEqual(Array.from(routes.at(-1).points,p=>p.label),['当前位置','任务','出口']);
+  assert.equal($('#route-inspect').hidden,false);
+  await ctx.routeCommand('complete');
+  assert.match(messages.at(-1),/已到达.*实测通道/);
 });
 
 test('未定位时连续加两个图例只等待一次手选起点，换目标不清空已选点', async () => {

@@ -11,6 +11,20 @@ export function markerName(marker) {
   return marker.shortLabel || marker.label || '地图标记';
 }
 
+// 用实际导航坐标判断到达，移除时仍用校准前的标记键。楼层信息缺失时高度差也要单独限制。
+export function markerArrivalBlocker(point, player, floor, automatic = false) {
+  if (!Number.isFinite(player?.x) || !Number.isFinite(player?.z)) return '请先截图定位';
+  const meters = Math.hypot(point.x - player.x, point.z - player.z);
+  const radius = automatic ? 5 : 30;
+  if (!Number.isFinite(meters) || meters > radius) return '靠近至 ' + radius + ' 米内再确认到达';
+  const from = floor(player), to = floor(point);
+  if ((from != null && to != null && from !== to) ||
+      (Number.isFinite(player.y) && Number.isFinite(point.y) && Math.abs(player.y - point.y) > 3)) {
+    return '图例点与定位高度不符，请确认所在楼层';
+  }
+  return '';
+}
+
 // 位置变动、地图重绘时按原坐标保持选择，不能用重新排序后的序号做导航。
 export function bindLegendNavigation($, view, preview, navigate) {
   const button = $('#legend-navigate'), panel = $('#legend-destination');

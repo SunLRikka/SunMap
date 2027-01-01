@@ -61,7 +61,7 @@ import { isRoutePoint } from './common/route-planner-contract.js';
 import { bindEntrancePicker, withEntrance } from './common/route-entrance.js';
 import { attachEntrances } from './common/door-anchors.js';
 import { routeMode } from './common/route-direction.js';
-import { bindLegendNavigation, fixedLegendGroup, markerKey, markerName } from './common/legend-navigation.js';
+import { bindLegendNavigation, fixedLegendGroup, markerKey, markerName, markerArrivalBlocker } from './common/legend-navigation.js';
 import { DOLL_CATEGORIES, taskSpawnKey } from './common/fieldfix-contract.js';
 import { shortLocation, orderGuideSpots, indexGuidePoints, mountGuidePoints, compactPointButtons, candidatePoints, candidateGroups, candidatePicker, mountCandidates } from './common/quest-guide-points.js';
 import { buildKeyMenu, nearestTaskGuide, spawnJump } from './common/wiki-guides.js';
@@ -2033,7 +2033,7 @@ function renderOcrHotkey() {
 
 function renderMiniHotkey() {
   renderHotkeyHint('#set-route-toggle-hint', '#set-route-toggle', state.routeToggleHotkey, '开关顺路路线');
-  renderHotkeyHint('#set-route-complete-hint', '#set-route-complete', state.routeCompleteHotkey, '定位 30 米内优先处理顺路下一站。下一站太远或楼层不符时，检查 10 米内的本人目标。队友独有目标仅本机隐藏。');
+  renderHotkeyHint('#set-route-complete-hint', '#set-route-complete', state.routeCompleteHotkey, '30 米内确认当前目标。顺路图例同层 5 米内自动到达。任务太远或楼层不符时，检查 10 米内的本人目标。队友独有目标仅本机隐藏。');
   renderHotkeyHint('#set-route-inspect-hint', '#set-route-inspect', state.routeInspectHotkey, '仅跳过顺路当前刷点，继续排查其他位置，不勾完成');
   renderHotkeyHint('#set-route-inactive-hint', '#set-route-inactive', state.routeInactiveHotkey, '仅本局跳过当前子目标的所有刷点，不影响其他目标和队友进度');
   renderHotkeyHint('#set-guide-toggle-hint', '#set-guide-toggle', state.guideToggleHotkey, '隐藏或恢复附近刷点攻略图');
@@ -3666,6 +3666,7 @@ async function applyMainState(s) {
 
 
   // 2) 玩家位置（切图期间也能更新）
+  let checkMarkerArrival = false;
   if (isRoutePoint(s.position) && view.detail) {
     const prev = view.player;
     const isNewPos = !prev || Math.abs(prev.x - s.position.x) > 0.001 || Math.abs(prev.z - s.position.z) > 0.001;
@@ -3673,6 +3674,7 @@ async function applyMainState(s) {
     // 所以站着没动、坐标一样也算（和雷达共用同一套判定）。
     const nextPosAt = (s.positionAt != null && Number.isFinite(Number(s.positionAt))) ? Number(s.positionAt) : null;
     const isNewLocationEvent = isNewLocation(lastPosAt, nextPosAt, prev, s.position, true);
+    checkMarkerArrival = isNewLocationEvent && s.raidMapId === currentMapId() && !BIGMAP;
     if (nextPosAt != null) lastPosAt = nextPosAt;
     view.setPlayer(s.position, s.quaternion, s.headingDeg);
     view.setTrail(s.trail);
@@ -3726,13 +3728,13 @@ async function applyMainState(s) {
   // 开关和距离等主进程接收配置后再重算，避免首张攻略图被旧开关拒收。路线回写不触发重算。
   const routePositionKey = view.player && JSON.stringify([currentMapId(), view.player.x, view.player.y, view.player.z, view.speed,
     state.cfg.miniSpawnGuide, state.cfg.miniSpawnRadius, state.raidRole, state.questEpoch]);
-  if (routePositionKey !== lastRoutePositionKey) {
+  if (routePositionKey !== lastRoutePositionKey || (checkMarkerArrival && routeActive && routeMarkers.size)) {
     lastRoutePositionKey = routePositionKey;
     if (routeActive && isRoutePoint(view.player)) {
       view.cancelRouteStartPick('position');
       routeStart = routePoint(view.player, '当前位置');
     }
-    renderTaskRoute();
+    renderTaskRoute(false, checkMarkerArrival);
   }
 
   // 3) 楼层（默认"自动"：按玩家高度自己切；手动选过就一直是那个层，直到你说自动）
@@ -10536,6 +10538,14 @@ async function routeCommand(command, undoId, recognizedPoint = null) {
     return;
   }
   if (quickBusy) return;
+  if (!recognizedPoint && command === 'complete' && routeActive && !state.leaderRoute) {
+    // 刚自动经过图例时，紧跟着的 F8 不能落到重排后的任务上。
+    const recent = state.lastMarkerArrival;
+    if (recent && recent.epoch === state.questEpoch && recent.map === currentMapId() && Date.now() - recent.at < 2000)
+      return api.routeNotice('已到达 · ' + recent.label);
+    const marker = quickStops[0] || directMarker;
+    if (marker?.legendKey) return confirmMarkerArrival(marker);
+  }
   if (!recognizedPoint && routeActive && !state.leaderRoute && quickStops[0]?.kind === 'story') {
     if (command === 'complete') return api.routeNotice('剧情进度请在剧情任务中确认，单个点位可用「已排查」');
     if (command === 'inactive') {
@@ -10715,7 +10725,22 @@ const routeStopDecisions = new Map();
 const skippedRouteTasks = new Set();
 
 function markerDestination(m) {
-  return { ...routePoint(m, markerName(m)), locationHint:m.wikiDetails?.description, group: m.group, sourceId:m.sourceId || m.label };
+  const point = { ...routePoint(m, markerName(m)), locationHint:m.wikiDetails?.description, group: m.group, sourceId:m.sourceId || m.label };
+  return { ...point, legendKey: markerKey(point) };
+}
+
+function confirmMarkerArrival(point) {
+  const blocked = markerArrivalBlocker(point, view.player, p => routeFloorKey(state.detail, p));
+  if (blocked) return api.routeNotice(blocked);
+  if (directMarker) {
+    directMarker = null;
+    if (!state.cfg?.routeTracking?.enabled) {
+      clearTaskRoute('arrived');
+      return api.routeNotice('已到达 · ' + point.label);
+    }
+  } else if (!routeMarkers.delete(point.legendKey)) return;
+  renderTaskRoute(true);
+  return api.routeNotice('已到达 · ' + point.label);
 }
 
 function navigateMarker(marker, via) {
@@ -10740,7 +10765,13 @@ function renderMarkerStops() {
   $('#route-summary').classList.toggle('direct', !!directMarker);
   const points = directMarker ? [directMarker] : [...routeMarkers.values()];
   box.hidden = !points.length;
-  if (!points.length) return;
+  if (!points.length) {
+    if (box.dataset.points) {
+      delete box.dataset.points;
+      box.replaceChildren();
+    }
+    return;
+  }
   const resume = directMarker && state.cfg?.routeTracking?.enabled;
   const signature = JSON.stringify([!!directMarker, !!resume, points]);
   if (box.dataset.points === signature) return;
@@ -10860,6 +10891,7 @@ function handleRouteStop(point, action) {
 }
 
 async function completeRouteObjective(point) {
+  if (point?.legendKey) return routeCommand('complete');
   if (point?.kind === 'search' && point.carryKey && point.mapId === currentMapId()) {
     updateCarried(point.carryKey, 1);
     return;
@@ -11195,7 +11227,7 @@ function startTaskRoute() {
   }
 }
 
-function renderTaskRoute(remember = false) {
+function renderTaskRoute(remember = false, checkMarkerArrival = false) {
   if (!state.detail) return;
   if (remember) rememberTaskRoute();
   const mapId = currentMapId();
@@ -11207,10 +11239,24 @@ function renderTaskRoute(remember = false) {
   if (state.leaderRoute?.mapId === mapId) showLeaderRoute(state.leaderRoute, tasks);
   else if (routeActive) {
     const { extracts, faction } = refreshRouteOptions();
-    renderMarkerStops();
     const exitOnly = $('#route-exit-only').checked;
     const adjust = p => (view.scene || state.cfg?.routeUseDelta) ? routeTarget(mapId, p, true) : p;
     const loot = lootRoute.plan(routeStart, tasks, routeStopDecisions, exitOnly || directMarker);
+    if (checkMarkerArrival && !directMarker && !exitOnly && !loot.only && routeMarkers.size) {
+      const floor = p => routeFloorKey(state.detail, p);
+      let arrived;
+      for (const [key, marker] of routeMarkers) {
+        if (markerArrivalBlocker(adjust(marker), view.player, floor, true)) continue;
+        routeMarkers.delete(key);
+        arrived = marker;
+      }
+      if (arrived) {
+        state.lastMarkerArrival = { at: Date.now(), map: mapId, epoch: state.questEpoch, label: arrived.label };
+        rememberTaskRoute();
+        api.routeNotice('已到达 · ' + arrived.label);
+      }
+    }
+    renderMarkerStops();
     const step = routeStart && !exitOnly && !directMarker && !loot.only && state.raidRole !== 'scav' && quest.keyRoutes?.length
       ? keyRouteStep({ plans: quest.keyRoutes, tasks, start: routeStart, mapId, decisions: routeStopDecisions,
         spawns: view.markersOfGroup('wikiKey', true), locks: view.markersOfGroup('lock', true) }) : null;
@@ -11306,7 +11352,8 @@ function drawRoutePlan(plan, mapId, exhausted = [], lootOnly = false) {
   automatic.textContent = !directMarker && routeEnd === undefined && plan.end?.label ? '自动 · ' + plan.end.label : '自动选出口';
   const next = plan.points[1]?.passage && state.cfg?.routeDisplayMode !== 'direction'
     ? withEntrance(plan.points[1]) : plan.points[1];
-  nextRouteStop = next?.spawnKey ? next : null;
+  const legend = !!next?.legendKey;
+  nextRouteStop = next?.spawnKey || legend ? next : null;
   const brief = showRouteLocation(next);
   view.renderEntrancePicker?.();
   $('#route-progress').hidden = !nextRouteStop;
@@ -11314,16 +11361,17 @@ function drawRoutePlan(plan, mapId, exhausted = [], lootOnly = false) {
   const search = nextRouteStop?.kind === 'search';
   const door = nextRouteStop?.kind === 'door';
   if (finish) {
-    finish.hidden = !search && (!nextRouteStop?.objectiveId || nextRouteStop.peerOnly);
-    finish.textContent = search ? '已找到钥匙' : '完成目标';
+    finish.hidden = !legend && !search && (!nextRouteStop?.objectiveId || nextRouteStop.peerOnly);
+    finish.textContent = legend ? '确认到达' : search ? '已找到钥匙' : '完成目标';
   }
   const pickup = search && nextRouteStop.pickup;
+  $('#route-inspect').hidden = legend;
   $('#route-inspect').textContent = pickup ? '跳过取钥匙' : search ? '没找到，换一处' : door ? '已到门口' : '已排查';
   $('#route-inspect').title = pickup ? '门已开或从隔壁翻窗进入，跳过本局取钥匙，不会登记持钥' :
     door ? '继续规划剩余任务，不会标记任务完成' : '将当前刷点标为已搜，本局不再规划';
   $('#route-inactive').hidden = !nextRouteStop?.peerOnly || !nextRouteStop.objectiveId;
-  $('#route-skip-task').hidden = search || door || nextRouteStop?.kind === 'loot';
-  $('#route-skip').hidden = search || door;
+  $('#route-skip-task').hidden = legend || search || door || nextRouteStop?.kind === 'loot';
+  $('#route-skip').hidden = legend || search || door;
   $('#route-reset-stops').hidden = !routeStopDecisions.size && !skippedRouteTasks.size && !quest.peerSkipped?.size;
   $('#route-reset-stops').textContent = exhausted.length ? '钥匙未找到 · 重置排查' : '重置排查';
   $('#route-reset-stops').title = exhausted.length ? exhausted.join('、') + '的已知刷点已排查完，点击重新排查' : '重新规划所有已排查和已跳过的点';

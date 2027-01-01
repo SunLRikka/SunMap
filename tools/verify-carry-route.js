@@ -277,6 +277,34 @@ async function verifyRestaurant(ev, ready, shots, id) {
   console.log('PASS 白鲸餐厅第 2 处是酒吧吧台，第 3 处是三楼厨房四个水槽右边的橱柜');
 }
 
+async function verifyMarkerArrival(ev, ready, shots) {
+  const point = await ev(`(() => {
+    if (el('#legend-destination').hidden) el('#legend-navigate').click();
+    const category=el('#legend-category'), select=el('#legend-point');
+    for (const opt of category.options) {
+      category.value=opt.value; category.dispatchEvent(new Event('change'));
+      const option = [...select.options].find(o => JSON.parse(o.value).slice(1).every(Number.isFinite));
+      if (!option) continue;
+      select.value=option.value;
+      const [,x,y,z]=JSON.parse(option.value);
+      return {x,y,z};
+    }
+  })()`);
+  assert.ok(point, '没有可定位的图例点');
+  writeShot(shots, {...point,x:point.x+2});
+  await ready(`Math.abs(__view.player.x-(${point.x}+2))<0.1`,'图例附近未定位');
+  await ev("el('#legend-direct').click()");
+  await ready("!el('#route-complete').hidden && el('#route-complete').textContent==='确认到达' && el('#route-inspect').hidden",'图例未显示独立确认入口');
+  await ev("el('#route-complete').click()");
+  await ready("el('#route-summary').hidden",'确认到达后仍在直接导航');
+  await ev("el('#legend-via').click()");
+  await ready("!!el('#route-markers button')",'没有加入顺路图例');
+  writeShot(shots, {...point,x:point.x+1});
+  await ready(`Math.abs(__view.player.x-(${point.x}+1))<0.1 && !el('#route-markers button')`,'经过同层图例没有自动到达');
+  await ev("el('#route-clear').click()");
+  console.log('PASS 图例确认到达和顺路自动到达');
+}
+
 async function run() {
   const base = Number(process.argv.find(a => a.startsWith('--port='))?.split('=')[1] || 9478);
   await verifyCustomsSupply(base);
@@ -459,6 +487,7 @@ async function run() {
         await ev("stage3().querySelector('.quest-ignore-btn').click()");
         await ready(`api.getConfig().then(c=>c.quests.byMode.pve.ignored.includes('${stageId}') && !c.quests.byMode.pve.done.includes('${stageId}'))`, '三转任务未按 ID 保存不想做');
         await verifyRestaurant(ev, ready, profile.shots, tasks.find(t=>t.name==='好吃到上瘾').id);
+        await verifyMarkerArrival(ev, ready, profile.shots);
         await ev(`window.outsidePanels=[el('#quest-panel').inert,el('#legend-panel').inert];
           api.setConfig({raidImmersive:true,carryPosition:'sidebar',carryRaidPosition:'top'})`);
         await ready("el('#quest-panel').inert && el('#legend-panel').inert && !!el('#map-root > #quest-carry')", '未进入局内布局');
