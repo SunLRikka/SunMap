@@ -105,7 +105,7 @@ const { windowSnapshot, dispatchShot, healthAnchor } = require('./src/shot-pipel
 const { analyzeBackpackImage, bestBackpackPrice } = require('./src/backpack-value');
 const { handoverGrid, recognizeHandover, adviseHandover } = require('./src/handover');
 const { canValue, mascotEnabled, normalizeMascotSettings, MASCOT_SWITCHES,
-  DEFAULT_HEALTH_COOLDOWN, healthStatuses } = require('./src/raid-mascots');
+  DEFAULT_HEALTH_COOLDOWN, healthStatuses, detectHudEffects } = require('./src/raid-mascots');
 const { scanFrame, scanInWorker } = require('./src/backpack-worker');
 const { BACKPACK_RESULT_CHANNEL, BACKPACK_DISMISS_CHANNEL, DEFAULT_BACKPACK_SETTINGS, normalizeBackpackSettings, migrateBackpackFilters } = require('./src/backpack-value-contract');
 const { stripRetiredSettings } = require('./src/settings-migration');
@@ -7878,8 +7878,10 @@ function backpackSkipReason(context) {
 }
 
 function canAnalyzeBackpack(context) {
-  return !backpackSkipReason(context) && (!context.isAutoScreenshot ||
-    (canValue(settings) && backpackHud.canRefreshInventory(context)));
+  if (backpackSkipReason(context)) return false;
+  if (!context.isAutoScreenshot) return true;
+  if (context.healthOnly) return mascotEnabled(settings, 'mascotHealth') && backpackHud.canShowAutoHealth(context);
+  return canValue(settings) && backpackHud.canRefreshInventory(context);
 }
 
 function canAnalyzeHandover(context) {
@@ -8004,6 +8006,18 @@ async function locateBackpackGrid(originalSize, context, healthOnly = false) {
   } catch { return null; }
 }
 
+async function healthShotResult(original, imageSize, context, alerts, page) {
+  const display = backpackDisplaySettings();
+  if (context.isAutoScreenshot && !backpackHud.canShowAutoHealth(context, alerts, display)) return;
+  const gridLayout = await locateBackpackGrid(original.getSize(), context, true);
+  if (!gridLayout) return { reason: '无法确定状态提示位置', nonBackpack: true, failed: true };
+  const radar = miniAlive() && miniWin.isVisible() ? miniWin.getBounds() : null;
+  const scale = screen.getDisplayMatching(gridLayout.bounds).scaleFactor;
+  gridLayout.healthAnchor = healthAnchor(settings.healthPosition, radar, gridLayout.bounds, gridLayout.client, scale);
+  return { context, payload: { status: 'health', ...(page ? { healthTargets: alerts } : { alerts }),
+    imageSize, gridLayout, display: backpackDisplaySettings() } };
+}
+
 async function runBackpackAnalysis(bytes, context, signal) {
   const started = performance.now();
   const original = raidShotImage(bytes);
@@ -8012,6 +8026,11 @@ async function runBackpackAnalysis(bytes, context, signal) {
   // blends their colors, then map every OCR crop to the 1080p frame.
   const source = centerOcrFrame(original);
   const { width, height } = source.getSize();
+  if (context.isAutoScreenshot && context.healthOnly) {
+    const alerts = detectHudEffects(source);
+    if (alerts.length) return healthShotResult(original, { width, height }, context, alerts, false);
+    return;
+  }
   const options = { health: !context.isAutoScreenshot && mascotEnabled(settings, 'mascotHealth'), inventory: !context.healthOnly && canValue(settings),
     healthShowAll: settings.mascotHealthShowAll !== false,
     excludedEquipment: context.excludedEquipment, inRaid: context.isInRaid };
@@ -8033,16 +8052,7 @@ async function runBackpackAnalysis(bytes, context, signal) {
   const pixels = Buffer.from(scanned.pixels.buffer, scanned.pixels.byteOffset, scanned.pixels.byteLength);
   if (alerts) {
     if (page && !alerts.length) return { reason: '健康页没有可确认的提示', nonBackpack: true };
-    if (alerts.length) {
-      const gridLayout = await locateBackpackGrid(original.getSize(), context, true);
-      if (!gridLayout) return { reason: '无法确定状态提示位置', nonBackpack: true, failed: true };
-      const radar = miniAlive() && miniWin.isVisible() ? miniWin.getBounds() : null;
-      const scale = screen.getDisplayMatching(gridLayout.bounds).scaleFactor;
-      gridLayout.healthAnchor = healthAnchor(settings.healthPosition, radar, gridLayout.bounds, gridLayout.client, scale);
-      return { context, payload: { status: 'health', ...(page ? { healthTargets: alerts } : { alerts }),
-        imageSize: { width, height }, gridLayout,
-        display: backpackDisplaySettings() } };
-    }
+    if (alerts.length) return healthShotResult(original, { width, height }, context, alerts, page);
   }
   if (context.healthOnly || !canValue(settings)) return { reason: '未检测到身体异常', nonBackpack: true };
   if (!detection || signal?.aborted) return { reason: '背包估值已取消' };
@@ -8187,10 +8197,12 @@ const raidScreenshotJob = createRaidScreenshotJob({
   retainFailure: retainFailedScreenshot,
   eligible: canAnalyzeBackpack, analyze: runBackpackAnalysis, publish: backpackHud.show,
   publishRefresh: async (result, signal) => {
-    // 识别期间可能关包、切出游戏或手动重拍，落到已有窗口前再看一次。
+    // 识别期间可能切换页面、切出游戏或手动重拍，显示前再看一次。
     const snapshot = await windowSnapshot(readWindowState);
-    if (!signal.aborted && snapshot.foreground === true && snapshot.isCursorShowing === true &&
-        canAnalyzeBackpack(result.context)) backpackHud.refreshInventory(result);
+    if (signal.aborted || snapshot.foreground !== true || !canAnalyzeBackpack(result.context)) return;
+    if (result.context.healthOnly) {
+      if (snapshot.isCursorShowing === false) backpackHud.show(result);
+    } else if (snapshot.isCursorShowing === true) backpackHud.refreshInventory(result);
   },
   onNonBackpack: () => backpackHud.close({ invalidate: false }),
   onNoItems: () => {
@@ -11038,9 +11050,10 @@ function handleWatchedScreenshot(info, position) {
   function analyze(healthOnly) {
     if (healthOnly && !mascotEnabled(settings, 'mascotHealth')) return;
     if (context.shotRevision !== backpackShotRevision) return;
-    if (!canAnalyzeBackpack(context)) return;
+    const shot = { ...context, healthOnly };
+    if (!canAnalyzeBackpack(shot)) return;
     const read = notice?.read || (automatic ? file => readCompleteRaidPng(file, info.fileCreatedAt) : undefined);
-    return raidScreenshotJob.consume(info.dir, info.file, { ...context, healthOnly }, read);
+    return raidScreenshotJob.consume(info.dir, info.file, shot, read);
   }
   void probe.then(snapshot => dispatchShot({ ...context, ...snapshot }, {
     popup: () => copy,
@@ -11049,7 +11062,7 @@ function handleWatchedScreenshot(info, position) {
       file => readCompleteRaidPng(file, info.fileCreatedAt)),
     notice: notice?.consume,
     hud: () => hud,
-    health: () => analyze(true), backpack: () => analyze(false),
+    health: () => analyze(true), autoHealth: () => analyze(true), backpack: () => analyze(false),
     refreshBackpack: refreshOpenBag ? () => analyze(false) : null,
   }, async () => { await hud; return deleteRaidScreenshot(info); })).catch(error => appLog('[shots] ' + error.message));
   return context.isInRaid && !capture;

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
-const { detectHealth, canValue, treasureMarks, createHealthCooldown, normalizeMascotSettings,
+const { detectHealth, detectHudEffects, canValue, treasureMarks, createHealthCooldown, normalizeMascotSettings,
   MASCOT_SWITCHES } = require('../src/raid-mascots');
 const signatures = require('../src/raid-effect-signatures');
 const { createBackpackHud } = require('../src/backpack-hud');
@@ -84,6 +84,15 @@ test('健康状态使用连续的纵向槽位，跳过未知图标与横向背�
   const [effect] = effects;
   assert.deepEqual([effect.art,effect.label], ['relief','止痛生效']);
   assert.ok(Math.abs(effect.y - 42) <= 2);
+  for (const [slot, art] of ['pain', 'boost', 'debuff', 'thirsty', 'tremor'].entries()) draw(148, 55 + slot * 23, art);
+  const cropped = detectHudEffects({ getSize: () => frame, crop({x,y,width,height}) {
+    assert.equal(x + y, 0);
+    assert.ok(width <= 200 && height <= 250);
+    return { toBitmap: () => Buffer.concat(Array.from({length:height}, (_, i) =>
+      frame.pixels.subarray(i * frame.width * 4, (i * frame.width + width) * 4))) };
+  } });
+  assert.deepEqual(cropped, detectHealth(frame));
+  assert.deepEqual(cropped.slice(-2).map(a => a.label), ['脱水', '颤栗']);
 });
 
 test('23 个状态各自对应有效的局部特征和透明头像', () => {
@@ -249,6 +258,27 @@ function hudFixture() {
   });
   return { grids, hud };
 }
+
+test('自动定位只显示当前战局可用的状态，不能覆盖已有窗口或重复扣冷却', () => {
+  const { hud, grids } = hudFixture();
+  const context = { valid:true, isAutoScreenshot:true, healthOnly:true, isInRaid:true, hasPosition:true, fileCreatedAt:10, gridRevision:0 };
+  const alerts = [{art:'thirsty'}, {art:'tremor'}];
+  const display = { mascotHealth:true, mascotHealthCooldownMinutes:5, mascotHealthStatuses:{thirsty:false} };
+  const payload = { status:'health', alerts, display };
+  for (const patch of [{popup:true},{isInRaid:false},{healthOnly:false},{hasPosition:false},{gridRevision:1}]) {
+    hud.show({context:{...context,...patch},payload});
+  }
+  hud.show({context,payload:{...payload,healthTargets:alerts}});
+  assert.equal(grids.length,0);
+  hud.show({context,payload});
+  assert.equal(hud.canShowAutoHealth(context),false);
+  grids[0].webContents.emit('did-finish-load');
+  assert.deepEqual(grids[0].payload.alerts,[alerts[1]]);
+  hud.close({invalidate:false});
+  assert.equal(hud.canShowAutoHealth(context,alerts,display),false);
+  hud.show({context,payload});
+  assert.equal(grids.length,1);
+});
 
 test('独立健康提示到时消失，新截图替换旧计时器，清屏后不恢复旧标记', t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });

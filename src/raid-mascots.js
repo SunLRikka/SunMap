@@ -181,7 +181,21 @@ function statusEffects(read) {
 
 function detectHealth({ pixels, width, height }) {
   if (!Number.isInteger(width) || !Number.isInteger(height) || height < 540 || width < height || pixels?.length !== width * height * 4) return [];
+  return readHud(pixels, width, height / 1080);
+}
+
+// 自动定位帧只复制左上角。采样坐标和提示位置仍按完整画面的高度换算。
+function detectHudEffects(image) {
+  const { width, height } = image.getSize();
+  if (height < 540 || width < height) return [];
   const scale = height / 1080;
+  const area = { x: 0, y: 0, width: Math.ceil(180 * scale), height: Math.ceil(244 * scale) };
+  const pixels = image.crop(area).toBitmap();
+  if (pixels.length !== area.width * area.height * 4) return [];
+  return readHud(pixels, area.width, scale);
+}
+
+function readHud(pixels, width, scale) {
   const read = (x, y) => {
     const at = (Math.round(y * scale) * width + Math.round(x * scale)) * 4;
     return [pixels[at + 2], pixels[at + 1], pixels[at]];
@@ -244,5 +258,5 @@ function treasureMarks(payload, display, seen = ()=>false, selected = []) {
   return marks;
 }
 
-module.exports = { detectHealth, canValue, treasureMarks, mascotEnabled, normalizeMascotSettings,
+module.exports = { detectHealth, detectHudEffects, canValue, treasureMarks, mascotEnabled, normalizeMascotSettings,
   MASCOT_SWITCHES, DEFAULT_HEALTH_COOLDOWN, healthStatuses, createHealthCooldown };

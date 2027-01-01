@@ -28,6 +28,18 @@ test('只有同局前台、鼠标可见且有坐标的自动截图能请求原�
   await dispatchShot(base,consumers,()=>events.push('deleted'));
   assert.deepEqual(events,['refreshBackpack','deleted']);
 });
+test('仅已有坐标的前台自动定位帧进入状态检查，识别结束才清理', async () => {
+  const events = [];
+  const base = { isAutoScreenshot:true, hasPosition:true, isInRaid:true, foreground:true, isCursorShowing:false };
+  const consumers = { autoHealth:async () => { await Promise.resolve(); events.push('effects'); },
+    health:()=>events.push('manual'), backpack:()=>events.push('bag') };
+  for (const change of [{popup:true},{hasPosition:false},{isInRaid:false},{foreground:false},{isCursorShowing:null},{isCursorShowing:true}]) {
+    await dispatchShot({...base,...change},consumers,()=>{});
+  }
+  await dispatchShot(base,consumers,()=>events.push('delete'));
+  assert.deepEqual(events,['effects','delete']);
+});
+
 test('局外只收激活弹窗，自动、失焦及未知状态不新开估值', async () => {
   const calls = [];
   for (const patch of [{ isInRaid: false }, { isInRaid: false, popup: true }, { isAutoScreenshot: true },

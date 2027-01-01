@@ -76,7 +76,10 @@ function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publis
       if (current.controller.signal.aborted) { report('跳过：已有更新截图'); return; }
       if (context.isAutoScreenshot) {
         // 背包刚好丢空也需要更新。其他页面、识别失败都不弹提示、不关闭用户手动打开的列表。
-        if (result?.payload?.status === 'inventory' && !result.reason && !result.failed && eligible(context)) {
+        const usable = context.healthOnly
+          ? result?.payload?.status === 'health' && result.payload.alerts?.length
+          : result?.payload?.status === 'inventory';
+        if (usable && !result.reason && !result.failed && eligible(context)) {
           await publishRefresh(result, current.controller.signal);
         }
         return;

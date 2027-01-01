@@ -148,6 +148,20 @@ test('自动背包帧只在空闲时参与，丢空仍刷新，未识别、健�
   assert.deepEqual(events,[0,'show','show']);
 });
 
+test('自动定位仅交付左上角状态，无结果时不弹窗、不留样、不关闭手动估值', async () => {
+  const events = [];
+  const job = createRaidScreenshotJob({
+    read: () => Buffer.alloc(1), eligible: () => true, analyze: (_, context) => context.result,
+    publish: () => events.push('manual'), publishRefresh: ({payload}) => events.push(payload.alerts[0].art),
+    onNonBackpack: () => events.push('close'), retainFailure: () => events.push('retained'),
+  });
+  for (const result of [null, {failed:true}, {payload:{status:'inventory'}}, {payload:{status:'health',healthTargets:[{}]}},
+    {payload:{status:'health',alerts:[{art:'thirsty'}]}}]) {
+    await job.consume('screens','auto.png',{isAutoScreenshot:true,healthOnly:true,result});
+  }
+  assert.deepEqual(events,['thirsty']);
+});
+
 test('手动背包截图界面不匹配或格子为空时记录原因并给出短提示', async () => {
   const events = [];
   const job = createRaidScreenshotJob({

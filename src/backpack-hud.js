@@ -144,6 +144,7 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
       window.shown = true;
       window.win.showInactive();
       cooldown.record(shown);
+      if (current.context.isAutoScreenshot) log?.('自动定位已显示状态 · ' + shown.map(a => a.art).join(','));
       mascotTimer = setTimeout(() => close({ invalidate: false, keepCycle: true }), 5500);
       mascotTimer.unref?.();
       return;
@@ -259,8 +260,15 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
     return true;
   }
 
+  function canShowAutoHealth(context, alerts, display) {
+    return !current && context.isAutoScreenshot && context.healthOnly && context.hasPosition && context.isInRaid &&
+      !context.popup && context.gridRevision === gridRevision && context.fileCreatedAt >= gridClearedAt &&
+      (!alerts || cooldown.available(alerts, display).length > 0);
+  }
+
   function show(result) {
-    if (result.context?.isAutoScreenshot) return;
+    if (result.context?.isAutoScreenshot && (result.payload?.status !== 'health' ||
+        !result.payload.alerts?.length || result.payload.healthTargets || !canShowAutoHealth(result.context))) return;
     // 按 Tab 前已拍、之后才触发文件监听的截图拿到的是新 revision，仍要按拍摄时间排除。
     if (result.context?.fileCreatedAt <= closedAt || !eligible(result.context)) return;
     const { payload } = result;
@@ -390,7 +398,7 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
   }
 
   return { show, close, clearGrid, containsHudPoint, dismissFrom, sentByHud, manualPriceTarget, closeIfIneligible, refresh,
-    canRefreshInventory, refreshInventory, revision: () => revision,
+    canShowAutoHealth, canRefreshInventory, refreshInventory, revision: () => revision,
     gridRevision: () => gridRevision, isHudWindow: win => !!win && win === windows.get('hud')?.win };
 }
 
