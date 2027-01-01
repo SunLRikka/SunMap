@@ -20,8 +20,15 @@ public static class SunMapScreenshot {
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
   [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+  [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CURSORINFO info);
   [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
   [DllImport("user32.dll")] static extern uint SendInput(uint count, INPUT[] inputs, int size);
+  [StructLayout(LayoutKind.Sequential)]
+  struct CURSORINFO {
+    public int size, flags;
+    public IntPtr cursor;
+    public int x, y;
+  }
   [StructLayout(LayoutKind.Sequential)]
   struct KEYBDINPUT {
     public ushort vk, scan;
@@ -58,6 +65,9 @@ public static class SunMapScreenshot {
       ? new[] { Key(0xa0, false), Key(key, false), Key(key, true), Key(0xa0, true) }
       : new[] { Key(key, false), Key(key, true) };
     var at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    // 背包、搜刮和菜单都能在游戏前台显示鼠标。按键前重查，光标状态未知时也跳过本次。
+    var cursor = new CURSORINFO { size = Marshal.SizeOf(typeof(CURSORINFO)) };
+    if (Held(0x09) || !GetCursorInfo(ref cursor) || cursor.flags != 0) return;
     if (GetForegroundWindow() != hwnd || at > expiresAt) return;
     if (SendInput((uint)keys.Length, keys, Marshal.SizeOf(typeof(INPUT))) == keys.Length)
       Console.WriteLine("sent " + at);

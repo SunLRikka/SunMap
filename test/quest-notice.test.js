@@ -85,7 +85,7 @@ function pipeline() {
   const ctx = vm.createContext({
     ...require('../src/shot-pipeline'), ...require('../src/quest-notice'), ...require('../src/backpack-value-crops'),
     path, fs, performance, Date: { now: () => 10000 }, QUEST_SHOT_TMP_ROOT: __dirname, settings, state,
-    raidSeenAt: 100, raidSession: 'raid', reallyQuit: false, questShot: null, backpackShotRevision: 0,
+    raidSeenAt: 100, raidSession: 'raid', reallyQuit: false, questShot: null, backpackShotRevision: 0, ritualReceipts:null,
     importedScreenshotOriginals: new Set(),
     currentGameMode: () => 'pve', inRaidNow: () => true, mascotEnabled: () => true, paddleReady: true,
     mainWin: { isDestroyed: () => false, webContents: { send: (name, msg) => messages.push([name, { ...msg }]) } },

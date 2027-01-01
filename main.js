@@ -1443,10 +1443,10 @@ async function warmEconIndex(force = false) {
 }
 
 // 主动打开详情时可以等首次后台索引，避免启动时把「尚在加载」显示成物品缺失。
-async function waitForEconIndex() {
+async function waitForEconIndex(signal) {
   if (ensureEconIndex()) return;
   const until = Date.now() + 4500;
-  while (!econLoaded && econLoading && Date.now() < until) {
+  while (!econLoaded && econLoading && !signal?.aborted && Date.now() < until) {
     await new Promise(resolve => setTimeout(resolve, 40));
   }
 }
@@ -8054,7 +8054,11 @@ async function runBackpackAnalysis(bytes, context, signal) {
     gridLayout.healthAnchor = healthAnchor(settings.healthPosition, radar, gridLayout.bounds, gridLayout.client, scale);
   }
   if (!canValue(settings) || !canAnalyzeBackpack(context)) return { reason: '背包估值已取消' };
-  if (!ensureEconIndex() || !econByText) return { reason: '物价索引不可用', failed: true };
+  // 闲置回收后首张图会触发后台重建，保留这张图到索引就绪，并再次核对战局和截图。
+  noteEconUsed();
+  await waitForEconIndex(signal);
+  if (signal?.aborted || !canAnalyzeBackpack(context)) return { reason: '背包估值已取消' };
+  if (!econByText || !econById) return { reason: '物价索引不可用', failed: true };
   const io = fs.promises;
   await io.mkdir(QUEST_SHOT_TMP_ROOT, { recursive: true });
   const scratch = await io.mkdtemp(path.join(QUEST_SHOT_TMP_ROOT, 'bag-'));
@@ -9637,12 +9641,13 @@ function setupIpc() {
   });
   ipcMain.handle('library:collection-state', libraryCollectionState);
   ipcMain.handle('ritual:receipt',ritualReceiptRequest);
-  ipcMain.handle('ritual:stock',(event,mode)=>{
+  ipcMain.handle('ritual:stock',async (event,mode)=>{
     verifyLibrarySender(event);
+    await waitForEconIndex();
     if (mode!==currentGameMode()) throw Error('请切到当前游戏模式查看仓库');
     ensureNeedsIndex();
-    ensureEconIndex();
     if (!reqDump || !econById) throw Error('正在加载仓库资料');
+    noteEconUsed();
     if (settings.stashSellHints===false) throw Error('仓库的卖出建议已关闭');
     const inventory = questInventoryStore.read(), needs = stashRecommendations(mode,inventory);
     if (!needs.ready) throw Error('暂无完整的仓库需求资料');

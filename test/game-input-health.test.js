@@ -8,6 +8,45 @@ const vm = require('node:vm');
 const { directoryHealth, createInputActivity, normalizeGameInputSettings } = require('../src/game-input-health');
 const { createScreenshotTrigger, screenshotInterval, virtualKey } = require('../src/game-screenshot-trigger');
 
+test('自动截图在最终按键前确认光标隐藏，Tab 按下、可见或读取失败均不发送',()=>{
+  const worker=fs.readFileSync(require.resolve('../src/game-screenshot-trigger'),'utf8');
+  const body=worker.slice(worker.indexOf('public static void TryPress'),worker.indexOf('Console.WriteLine("sent'));
+  assert.match(body,/Held\(0x09\) \|\| !GetCursorInfo\(ref cursor\) \|\| cursor.flags != 0\) return;[\s\S]*GetForegroundWindow\(\) != hwnd[\s\S]*SendInput\(/);
+});
+
+test('背包首图等候闲置索引重建，收起或换图后丢弃，失败仍报告',async()=>{
+  const main=fs.readFileSync(path.join(__dirname,'../main.js'),'utf8');
+  const start=main.indexOf('async function runBackpackAnalysis(');
+  const code=main.slice(main.indexOf('async function waitForEconIndex('),main.indexOf('function ensureEconIndex('))+
+    main.slice(start,main.indexOf('  const io = fs.promises;',start))+'return econByText; }';
+  for (const outcome of ['ok','cancel','abort','error']) {
+    const signal={aborted:false};
+    let current=true, uses=0, waits=0;
+    const frame={isEmpty:()=>false,getSize:()=>({width:960,height:540}),toBitmap:()=>Buffer.alloc(1)};
+    const ctx=vm.createContext({path, Buffer,performance, __dirname, app:{}, unpackedPath:v=>v,
+      settings:{},canValue:()=>true,canAnalyzeBackpack:()=>current,
+      raidShotImage:()=>frame,centerOcrFrame:v=>v,locateBackpackGrid:async()=>null,
+      scanInWorker:async()=>({pixels:frame.toBitmap(),detection:{status:'inventory'}}),
+      econById:null,econByText:null,econLoading:false,econLoaded:false, appLog(){},
+      ensureEconIndex(){ctx.econLoading=true;return false;},noteEconUsed(){uses++;},
+      setTimeout(resolve) {
+        waits++;
+        ctx.econLoading=false;
+        if (outcome!=='error') {ctx.econLoaded=true;ctx.econByText='ready';ctx.econById=new Map();}
+        signal.aborted=outcome==='abort';
+        current=outcome!=='cancel';
+        resolve();
+      }});
+    vm.runInContext(code,ctx);
+    const result=await ctx.runBackpackAnalysis(null,{isAutoScreenshot:true},signal);
+    assert.equal(uses,1);
+    assert.equal(waits,1);
+    if (outcome==='ok') assert.equal(result,'ready');
+    else if (outcome==='error') assert.equal(result.failed,true);
+    else assert.equal(result.reason,'背包估值已取消');
+  }
+});
+
 test('手动检查同时回报目录、监听与截图键，路径或键位已变化时不沿用旧结果', async () => {
   const { describeInputCheck } = await import('../renderer/common/game-input-ui.js');
   const form = { logs: 'D:/Tarkov/Logs', shots: 'E:/Screenshots', key: 'KeyM' };
@@ -114,6 +153,7 @@ test('watcher dispatch keeps automatic, manual and recognition screenshots on th
     inRaidNow: () => true, deleteRaidScreenshot() {},
     observeGameInput: (_info, pos) => calls.push(['health', pos]),
     appLog() {}, questShot: null, questShotTakeFile: () => calls.push('recognition'),
+    ritualReceipts: { enqueue: () => calls.push('receipt') },
     raidExtractCapture: { consume: () => calls.push('extract') },
     currentGameMode: () => 'pve', state: {}, settings: {}, raidSession: 'test', raidSeenAt: 10,
     backpackHud: { canRefreshInventory: () => false, revision: () => 0, gridRevision: () => 0 }, backpackShotRevision: 0,
@@ -143,6 +183,7 @@ test('watcher dispatch keeps automatic, manual and recognition screenshots on th
   assert.equal(receipt().status, 'no-raid');
   assert.equal(context.handleWatchedScreenshot(shot, null), false);
   assert.equal(receipt().status, 'no-coordinates');
+  assert.deepEqual(calls.filter(x=>x==='receipt'), ['receipt','receipt']);
 });
 
 test('截图符号在捕获、配置回读、快捷键对照和自动截图之间保持物理按键与 Shift', async () => {
