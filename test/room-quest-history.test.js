@@ -147,7 +147,7 @@ test('离线队友仅供任务列表规划，隐藏已完成目标，不参与�
   assert.deepEqual([...quest.peerIdx.ids], ['questB']);
   const filtered = filterTasks(tasks, new Map(), { peerCheckedOnly:true, peerChecked:quest.peerIdx.ids, showKill:true, locationOnly:false });
   assert.deepEqual(filtered.map(t => t.id), ['questB']);
-  assert.match(js, /function questMembers\(\)[\s\S]*?sharingPeers\(state.room\)/);
+  assert.match(js, /function questMembers\([^)]*\)[\s\S]*?sharingPeers\(state.room\)/);
   for (const name of ['questMembers', 'remainingRouteTaskPoints', 'publishQuestPlan', 'syncQuestLayer']) {
     const start = js.indexOf('function ' + name + '(');
     assert.ok(start > 0);

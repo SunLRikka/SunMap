@@ -321,7 +321,7 @@ test('接线：底栏挂在任务列表最下面、每次 refreshQuests 都重�
   assert.match(js, /memberCarryForMap[^}]*\} from '\.\/common\/phase6-map-ui\.js'/, '要复用按成员汇总的携带算法');
   assert.ok(html.includes('id="qcarry-member"'), '要能切换全队和单个成员的视角');
   assert.ok(/function refreshQuests[\s\S]{0,2000}?renderQuestCarry\(\)/.test(js), 'refreshQuests 里要重算（勾选/取消勾选/切图都走它）');
-  assert.ok(/function questMembers\(\)[\s\S]{0,1200}?hiddenObjectives: questSuppressedObjectives\(\)/.test(js), '渲染时要带上目标级取消勾选');
+  assert.ok(/function questMembers\([^)]*\)[\s\S]{0,1200}?hiddenObjectives: questSuppressedObjectives\(\)/.test(js), '渲染时要带上目标级取消勾选');
   assert.ok(js.includes('carryOpen'), '收起状态要能记在本机');
   assert.ok(js.includes('applyCarryCollapsed'), '收起/展开要有单独的实现');
 

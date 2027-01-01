@@ -20,12 +20,14 @@ function sanitizeRouteResume(input, map) {
   for (const row of list(input.decisions)) {
     if (!Array.isArray(row) || !['inspect', 'skip', 'peer-skip'].includes(row[1]) ||
         typeof row[0] !== 'string' || row[0].length > 512) continue;
+    // 同坐标的不同攻略标记在六字段坐标键后追加标记 ID，续局时两者都要保留。
+    const marker = row[0].match(/:[0-9a-f]{24}$/i)?.[0] || '';
     let key;
-    try { key = JSON.parse(row[0]); } catch { continue; }
+    try { key = JSON.parse(marker ? row[0].slice(0, -marker.length) : row[0]); } catch { continue; }
     if (!Array.isArray(key) || key.length !== 6 || key[0] !== map || !id(key[1]) ||
         !(id(key[2]) || Number.isInteger(key[2])) || !coord(key[3]) ||
         !(key[4] === null || coord(key[4])) || !coord(key[5])) continue;
-    decisions.push([JSON.stringify(key), row[1]]);
+    decisions.push([JSON.stringify(key) + marker, row[1]]);
   }
   const t = input.target;
   const target = t?.mapId === map && id(t.taskId) && Number.isInteger(t.index) && t.index >= 0

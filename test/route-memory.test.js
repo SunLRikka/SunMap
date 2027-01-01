@@ -29,6 +29,13 @@ test('顺路记忆只保留本图的必要字段，过滤无效点、其他地�
   assert.equal(resume.sanitizeRouteResume(route, 'other'), null);
 });
 
+test('同坐标标记续局只接受本图完整坐标键与合法标记编号', () => {
+  const marked = key + ':' + 'a'.repeat(24);
+  const decisions = [marked, key + ':bad', marked + ':extra', marked.replace(map, 'other'), marked + '0']
+    .map(k => [k, 'inspect']);
+  assert.deepEqual(resume.sanitizeRouteResume({map, decisions}, map).decisions, [[marked,'inspect']]);
+});
+
 function host(settings) {
   const state = { gameMode: 'pve', mapId: map, raidMapId: map, questEpoch: 0 };
   const sender = {};

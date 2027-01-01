@@ -10892,8 +10892,7 @@ function remainingRouteTaskPoints(mapId, selfOnly = false, manual = false) {
       if (excluded(baseKey)) return;
       const sharedSpot = isSpawn && point.markerId && objective.spots?.some(p => p.map === mapId &&
         p.markerId && p.markerId !== point.markerId && p.x === point.x && p.y === point.y && p.z === point.z);
-      // 续局只保留六字段的定位键，标记编号必须写在键内。
-      const spawnKey = sharedSpot ? taskSpawnKey(mapId, task.id, objective.id + ':' + point.markerId, point) : baseKey;
+      const spawnKey = sharedSpot ? baseKey + ':' + point.markerId : baseKey;
       if ((sharedSpot && excluded(spawnKey)) || points.has(spawnKey)) return;
       const shared = owners.some(m => m.peerId);
       const marks = shared ? memberMarks(owners) : '';
@@ -11146,7 +11145,7 @@ function startTaskRoute() {
   }
   setTaskRouteVisible(true);
   rememberTaskRoute(directMarker ? undefined : true);
-  quest.pickRoute(questMembers(currentMapId()));
+  quest.pickRoute(questMembers(state.detail.id));
   if (!routeStart) refreshRouteOptions();
   if (isRoutePoint(view.player)) {
     routeStart = routePoint(view.player, '当前位置');
