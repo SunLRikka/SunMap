@@ -107,7 +107,7 @@ function parseLogLine(line) {
   const connection = line.match(/TRACE-NetworkGame(Create|Reconnect)\b/i);
   if (connection && !/\[Transit\]/i.test(line)) {
     const reconnect = connection[1].toLowerCase() === 'reconnect';
-    const raidCode = line.match(/\bLocation:\s*([A-Za-z0-9_]+)/i)?.[1];
+    const raidCode = line.match(/\bLocation["']?\s*[:=]\s*["']?([A-Za-z0-9_]+)/i)?.[1];
     const sid = line.match(/\bSid:\s*([A-Za-z0-9_.-]{8,160})(?=[\s,']|$)/i)?.[1];
     const shortId = line.match(/\bshortId:\s*([A-Za-z0-9]{6})(?=[\s,']|$)/i)?.[1]?.toUpperCase();
     const raidRole = logRaidRole(line);
@@ -116,6 +116,10 @@ function parseLogLine(line) {
         ...(raidRole && { raidRole }), ...(raidCode && { raidCode }), ...((sid || shortId) && {
           raidIdentity: { ...(sid && { sid }), ...(shortId && { shortId }) },
         }) };
+    }
+    // 部分连接行只带角色，不能凭空生成新的地图或战局。
+    if (raidRole || /\bprofileStatus["']?\s*[:=].*\bProfileId\b/i.test(line)) {
+      return { type: 'raid-role', ts, ...(raidRole && { raidRole }) };
     }
   }
 

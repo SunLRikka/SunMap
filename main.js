@@ -5396,6 +5396,10 @@ function applyRaidLogEvent(ev) {
       broadcast({ raidRole: ev.raidRole, ...(ev.raidRole === 'scav' && { preflight: null, localRoute: null }) });
     }
   }
+  if (ev.type === 'game-started') {
+    appLog('[raid] 本局角色=' + (state.raidRole || '待识别') +
+      ' 来源=' + (state.raidRoleOverride ? '手动' : loggedRaidRole ? '日志' : state.raidRole ? '撤离点' : '等待撤离点'));
+  }
   // 角色行可能晚于场景。PMC 一旦确认就把待核对的清单发送出去，不能等下一条进场日志。
   if (ev.type === 'raid-role') {
     if (state.raidRole === 'pmc' && raidPreflightReady) {

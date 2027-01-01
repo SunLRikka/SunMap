@@ -3366,6 +3366,7 @@ async function applyMainState(s) {
     const name = actual === 'scav' ? 'Scav' : actual === 'pmc' ? 'PMC' : '待识别';
     $('#st-role-auto').textContent = role.value ? '' : '自动';
     $('#st-role-value').textContent = name;
+    $('#st-role-value').dataset.role = actual || '';
     role.options[0].textContent = role.value ? '自动' : '自动 · ' + name;
   }
   if (Object.hasOwn(s, 'raidExtracts')) state.raidExtracts = s.raidExtracts;

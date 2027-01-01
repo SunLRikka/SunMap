@@ -17,6 +17,10 @@ function log(text) {
 }
 
 test('玩家角色来自进局行，迟到的同局角色可补录，战局结束清除', () => {
+  assert.equal(log('TRACE-NetworkGameCreate profileStatus: {"Location":"bigmap", "IsScav":true}').raidRole, 'scav');
+  assert.equal(log('TRACE-NetworkGameCreate Side=PMC').raidRole, 'pmc');
+  assert.equal(log('BotSpawn IsScav:true'), null);
+  assert.equal(log('PlayerSpawnEvent:1 IsScav:true').raidRole, undefined);
   for (const [side, role] of [['Savage', 'scav'], ['Scav', 'scav'], ['Usec', 'pmc'], ['Bear', 'pmc']]) {
     const event = log(`TRACE-NetworkGameCreate profileStatus: 'Location: TarkovStreets, Sid: server-raid-123, Side: ${side}'`);
     assert.equal(event.raidRole, role);

@@ -380,7 +380,7 @@
 
   <aside class="statusbar">
     <strong id="raid-clock" hidden></strong>
-    <button type="button" id="st-mode" title="打开游戏模式设置" aria-haspopup="dialog">模式: -</button>
+    <div class="status-primary">
     <button type="button" id="st-map" title="切换地图" aria-haspopup="listbox" aria-controls="map-choice-list">地图: -</button>
     <button type="button" id="st-floor" title="切换楼层" aria-haspopup="listbox" aria-controls="floor-choice-list">楼层 <span class="status-auto" id="st-floor-auto"></span><span id="st-floor-value">-</span></button>
     <label id="st-role">本局角色 <span class="status-auto" id="st-role-auto">自动</span><span id="st-role-value">待识别</span>
@@ -389,9 +389,11 @@
       </select>
     </label>
     <button type="button" id="st-goon" class="goon-status" data-confidence="unknown" title="查看三狗报告" aria-haspopup="dialog">三狗</button>
-    <button type="button" id="st-log" title="打开游戏日志目录设置" aria-haspopup="dialog">日志: -</button>
-    <button type="button" id="st-shot" title="打开截图目录设置" aria-haspopup="dialog">截图: -</button>
+    </div>
     <div class="status-location">
+      <button type="button" id="st-mode" title="打开游戏模式设置" aria-haspopup="dialog">模式: -</button>
+      <button type="button" id="st-log" title="打开游戏日志目录设置" aria-haspopup="dialog">日志: -</button>
+      <button type="button" id="st-shot" title="打开截图目录设置" aria-haspopup="dialog">截图: -</button>
       <span id="st-pos">位置: -</span>
       <span id="st-heading">朝向: -</span>
       <span id="st-source">地图来源: -</span>

@@ -12,6 +12,8 @@ const fs = require('fs');
 const path = require('path');
 const { SESSION_DIR_RE } = require('./constants');
 const { parseLogLine } = require('./parsers');
+const { createProfileTracker } = require('./raid-role');
+const { createRaidContinuity } = require('./raid-continuity');
 const { RaidStallAlerts } = require('./raid-stall-alerts');
 
 const APPLICATION_LOG = /(?:^| )application(?:_\d+)?\.log$/i;
@@ -21,6 +23,27 @@ const LOG_TIMESTAMP = /^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?)[| ]/;
 const POLL_INTERVAL = 700; // ms
 const BACKFILL_BYTES = 2 * 1024 * 1024; // 启动时回补解析的字节数
 const SYNC_SCAN_BYTES = 8 * 1024 * 1024; // 启动定位"当前地图"时最多回扫的字节数
+
+// 长会话里选档行可能早于 2 MB 回补窗口。向前分块只找最后一次选档，不重放上一局。
+function seedProfile(fd, end, track) {
+  const floor = Math.max(0, end - (SYNC_SCAN_BYTES - BACKFILL_BYTES));
+  let suffix = '';
+  for (let to = end; to > floor;) {
+    const from = Math.max(floor, to - 65536);
+    const buf = Buffer.alloc(to - from);
+    const n = fs.readSync(fd, buf, 0, buf.length, from);
+    const text = buf.toString('utf8', 0, n) + suffix;
+    const start = from === 0 ? 0 : text.indexOf('\n') + 1;
+    const lines = text.slice(start).match(/^.*\|application\|\s*(?:CompleteSelectedProfile|PrepareSelectedProfileLocally)\b.*$/gim);
+    if (lines) {
+      const line = lines.at(-1);
+      track(line, parseLogLine(line));
+      return;
+    }
+    suffix = text.slice(0, start || text.length).slice(0, 1024);
+    to = from;
+  }
+}
 
 class LogWatcher {
   /**
@@ -122,7 +145,7 @@ class LogWatcher {
       // 切换会话：关闭旧尾巴，打开最新会话（回补最近 2MB 历史）
       this.closeTails();
       this.currentDir = latest;
-      this.trackProfile = require('./raid-role').createProfileTracker();
+      this.trackProfile = createProfileTracker();
       this.stallAlerts.reset();
       this.openMissing(latest, true);
       this.needSync = latest.full;
@@ -161,12 +184,12 @@ class LogWatcher {
         const stat = fs.statSync(full);
         const application = APPLICATION_LOG.test(name);
         const liveFrom = !this.started || stat.birthtimeMs < this.startedAt ? stat.size : 0;
-        const mapFrom = backfill && application ? Math.max(0, stat.size - BACKFILL_BYTES) : stat.size;
+        const mapFrom = backfill && application ? Math.max(0, stat.size - BACKFILL_BYTES) : liveFrom;
         // Read one byte before the live boundary to recognize an unfinished historical line.
         const phaseFrom = !this.started && application ? Math.max(0, stat.size - BACKFILL_BYTES) : liveFrom;
         const pos = Math.min(Math.max(0, liveFrom - 1), mapFrom, phaseFrom);
         const fd = fs.openSync(full, 'r');
-        this.tails.set(name, { full, fd, pos, liveFrom, mapFrom, application, at: null });
+        this.tails.set(name, { full, fd, pos, liveFrom, mapFrom, application, at: null, seed: application && pos > 0 });
         this.buffers.set(name, Buffer.alloc(0));
         if (application) {
           this.needSync = dir.full;
@@ -194,35 +217,46 @@ class LogWatcher {
   syncLastMap(dirFull) {
     let files;
     try {
-      files = fs.readdirSync(dirFull).filter((n) => /(?:^| )application_\d+\.log$/i.test(n));
+      files = fs.readdirSync(dirFull).filter(n => APPLICATION_LOG.test(n)).sort();
     } catch {
       return;
     }
     let best = null;
+    const track = createProfileTracker();
+    const continuity = createRaidContinuity();
+    let role = null;
     for (const name of files) {
       const full = path.join(dirFull, name);
       let size;
       try { size = fs.statSync(full).size; } catch { continue; }
       const from = Math.max(0, size - SYNC_SCAN_BYTES);
-      let buf;
+      let buf, fd;
       try {
-        const fd = fs.openSync(full, 'r');
+        fd = fs.openSync(full, 'r');
         buf = Buffer.alloc(size - from);
         fs.readSync(fd, buf, 0, buf.length, from);
-        fs.closeSync(fd);
       } catch {
         continue;
+      } finally {
+        if (fd !== undefined) fs.closeSync(fd);
       }
-      const lines = buf.toString('utf8').split('\n');
-      for (let i = lines.length - 1; i >= 0; i--) {
-        const ev = parseLogLine(lines[i]);
-        if (!ev?.raidCode) continue;
-        if (ev.type !== 'scene-preset' && ev.type !== 'network-game-create' && ev.type !== 'reconnect') continue;
-        if (!best || (ev.ts || 0) >= (best.ts || 0)) best = ev;
-        break; // 每个文件只看最后一条地图行
+      // 回扫也要按时间顺序比较档案。离局后仍能恢复地图，但不应恢复那一局的角色。
+      for (const line of buf.toString('utf8').split('\n')) {
+        const ev = parseLogLine(line);
+        track(line, ev);
+        if (!ev || ev.type === 'transit-status') continue;
+        for (const event of continuity.feed(ev)) {
+          if (['profile-selected', 'matching-start', 'matching-completed', 'network-game-create'].includes(event.type)) role = null;
+          if (event.raidRole) role = event.raidRole;
+          if (event.raidCode && (!best || (event.ts || 0) >= (best.ts || 0))) best = event;
+        }
       }
     }
-    if (best) this.onEvent(best);
+    if (best) {
+      if (role) best.raidRole = role;
+      else delete best.raidRole;
+      this.onEvent(best);
+    }
   }
 
   readTails() {
@@ -232,11 +266,16 @@ class LogWatcher {
       let size;
       try { size = fs.fstatSync(t.fd).size; } catch { continue; }
       if (size < t.pos) {
+        if (t.application) this.trackProfile = createProfileTracker();
         t.pos = 0;
         t.liveFrom = 0;
         t.mapFrom = 0;
         t.at = null;
         this.buffers.set(name, Buffer.alloc(0));
+      }
+      if (t.seed) {
+        t.seed = false;
+        try { seedProfile(t.fd, t.pos, this.trackProfile); } catch { /* 文件被替换，等下一次选档 */ }
       }
       if (size <= t.pos) continue;
       const readLen = Math.min(size - t.pos, 512 * 1024);
@@ -256,7 +295,8 @@ class LogWatcher {
         offset = end + 1;
         if (!line.trim()) continue;
         const ev = t.application ? parseLogLine(line) : null;
-        if (ev) this.trackProfile?.(line, ev);
+        if (t.application) this.trackProfile(line, ev);
+        if (ev?.type === 'raid-role' && !ev.raidRole) continue;
         const stamp = line.match(LOG_TIMESTAMP)?.[1];
         if (stamp) t.at = Date.parse(stamp.replace(' ', 'T'));
         const at = ev?.ts ?? (Number.isFinite(t.at) ? t.at : now);

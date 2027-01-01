@@ -38,6 +38,60 @@ function logPath(root) {
   return path.join(root, SESSION, LOGNAME);
 }
 
+const primary = 'a'.repeat(24);
+const scav = 'b'.repeat(24);
+const log = text => '2026-09-18 21:30:00.000|Info|application|' + text + '\n';
+const selected = log('CompleteSelectedProfile ProfileId: ' + primary);
+const connect = id => log('TRACE-NetworkGameCreate profileStatus: "Location: bigmap, Profileid: ' + id + '"');
+
+test('日志晚建、同目录重开及截断，角色跟随本局，选档编号不会对外传播', () => {
+  const root = makeRoot();
+  const { w, events } = startWatcher(root);
+  try {
+    fs.writeFileSync(logPath(root), selected + connect(scav));
+    w.scan();
+    assert.deepEqual(events.filter(e=>e.raidCode).map(e=>e.raidRole), ['scav']);
+    w.setRoot(root);
+    assert.equal(events.at(-1).raidRole, 'scav');
+    fs.appendFileSync(logPath(root), selected + connect(primary));
+    w.scan();
+    assert.equal(events.at(-1).raidRole, 'pmc');
+    fs.writeFileSync(logPath(root), connect(scav));
+    w.scan();
+    assert.equal(events.at(-1).raidRole, undefined);
+    fs.appendFileSync(logPath(root), log('PrepareSelectedProfileLocally ProfileId: ' + primary) +
+      log('TRACE-NetworkGameCreate profileStatus: {"ProfileId":"' + scav + '"}'));
+    w.scan();
+    assert.equal(events.at(-1).type, 'raid-role');
+    assert.equal(events.at(-1).raidRole, 'scav');
+    assert.ok(!JSON.stringify(events).includes(primary) && !JSON.stringify(events).includes(scav));
+  } finally {
+    w.stop();
+    fs.rmSync(root, { recursive:true, force:true });
+  }
+});
+
+test('超长会话从回补窗口之前恢复选档和角色，离局后只找回地图', () => {
+  const root = makeRoot();
+  const noise = fillerLine(0).repeat(22000);
+  fs.writeFileSync(logPath(root), selected + noise + connect(scav) + noise);
+  const { w, events } = startWatcher(root);
+  try {
+    assert.equal(events.find(e=>e.raidCode)?.raidRole, 'scav');
+    for (let i=0; i<5; i++) w.scan();
+    fs.appendFileSync(logPath(root), connect(scav));
+    w.scan();
+    assert.equal(events.at(-1).raidRole, 'scav');
+    fs.appendFileSync(logPath(root), selected);
+    w.setRoot(root);
+    assert.equal(events.at(-1).raidCode, 'bigmap');
+    assert.equal(events.at(-1).raidRole, undefined);
+  } finally {
+    w.stop();
+    fs.rmSync(root, { recursive:true, force:true });
+  }
+});
+
 function startWatcher(root) {
   const events = [];
   const statuses = [];

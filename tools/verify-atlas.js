@@ -47,6 +47,10 @@ async function verifyStatusBar(ev, ready) {
     const rect = s => el(s).getBoundingClientRect();
     const mid = s => rect(s).top + rect(s).height/2;
     return !el('#st-exfil') && el('#st-role').textContent.includes('本局角色') &&
+      Math.abs(rect('.status-primary').left + rect('.status-primary').right -
+        rect('.statusbar').left - rect('.statusbar').right) < 2 &&
+      el('.statusbar').scrollWidth <= el('.statusbar').clientWidth &&
+      ['mode','log','shot'].every(id => el('#st-'+id).closest('.status-location')) &&
       Math.abs(mid('#st-role')-mid('#st-goon')) < 1 && el('#st-source').textContent.includes('地图来源') &&
       Math.abs(rect('.statusbar').right-rect('.status-location').right-14) < 1;
   })()`));
@@ -82,7 +86,7 @@ async function verifyStatusBar(ev, ready) {
     await ev("el('#settings-dialog').close()");
   }
   await ev("el('#raid-role').value='scav'; el('#raid-role').dispatchEvent(new Event('change'))");
-  await ready("el('#st-role-value').textContent==='Scav' && !el('#st-role-auto').textContent && !el('#st-mode').textContent.includes('Scav')");
+  await ready("el('#st-role-value').textContent==='Scav' && el('#st-role-value').dataset.role==='scav' && !el('#st-role-auto').textContent && !el('#st-mode').textContent.includes('Scav')");
   await ev("el('#raid-role').value=''; el('#raid-role').dispatchEvent(new Event('change'))");
   await ready("el('#st-role-auto').textContent==='自动' && !!el('#st-role-value').textContent");
   for (const key of ['Second_Floor','auto']) {

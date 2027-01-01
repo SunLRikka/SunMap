@@ -36,6 +36,8 @@ test('状态栏按地图、楼层、角色和来源分工，快捷入口保持�
   assert.match(bar, /本局角色[\s\S]*st-role-auto[\s\S]*st-role-value/);
   assert.match(bar, /status-location[\s\S]*st-pos[\s\S]*st-heading[\s\S]*st-source">地图来源/);
   assert.match(css, /\.status-location\s*\{[^}]*margin-left:\s*auto/);
+  assert.match(bar, /status-primary[\s\S]*st-map[\s\S]*st-floor[\s\S]*st-role[\s\S]*st-goon[\s\S]*status-location[\s\S]*st-mode/);
+  assert.match(css, /\.statusbar button:not\(:disabled\):hover[^}]*text-decoration: none/);
 });
 
 test('楼层自动标记与实际名称分开更新，进入分层图后沿用其选择状态', () => {
