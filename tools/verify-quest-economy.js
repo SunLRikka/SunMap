@@ -45,7 +45,20 @@ const item = name => require('../data/economy-dump.json').items.find(i=>i.name =
     await ready(map,"el('.story-gallery img')?.naturalWidth>0 && !el('.story-card-body .qg-rich img')","详情列出本地攻略图，正文不重复");
     await map("el('.story-gallery img').click()");
     await ready(map,"el('#shot-viewer')?.open && el('#shot-viewer-img').naturalWidth>0","剧情攻略图可点开查看");
-    await map("el('#shot-viewer-close').click();el('#info-close').click();searchTask('撤离地点')");
+    await map("el('#shot-viewer-close').click();el('#info-close').click();searchTask('在森林找到通讯基站下的设备')");
+    await ready(map,"el('.quest-story-row .story-toggle')?.textContent.includes('Boreas')","通过寻找设备定位到 Boreas");
+    await map("el('.quest-story-row .story-details').click()");
+    const repair = require('../data/storylines.json').storylines.find(s=>s.name==='Boreas').steps.find(s=>s.title==='在森林修复通讯基站下的设备');
+    const point = require('../data/story-point-fixes.json')[repair.objId][repair.map.markerId];
+    await ready(map,`(() => {
+      const card=el('.story-card-body'), images=card?.querySelectorAll('.story-gallery img');
+      return images?.length===2 && [...images].every(i=>i.naturalWidth>0) &&
+        !card.textContent.includes('一套工具') && card.querySelector('.story-jump')?.textContent.includes('定位');
+    })()`,"寻找设备的详情显示两张现场图和定位，未提前要求工具");
+    await map("el('.story-card-body .story-jump').click()");
+    await ready(map,`__view.detail?.id==='${repair.map.mapId}' && __view.storyPin?.x===${point.worldX} &&
+      __view.storyPin.z===${point.worldZ}`,"寻找设备跳转到下一步核准的基站位置");
+    await map("el('#info-close').click();searchTask('撤离地点')");
     await ready(map,"!!el('#quest-operations:not([hidden]) .op-collapse')","行动任务分组");
     await map(`const header=el('.op-head');[...header.querySelectorAll('button')].find(b=>b.textContent==='手动添加').click();
       window.field = label => [...el('.op-form').querySelectorAll('input,select')].find(n=>n.ariaLabel===label);

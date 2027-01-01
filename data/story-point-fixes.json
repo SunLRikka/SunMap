@@ -797,6 +797,56 @@
    "wikiFloorLayer": "__base__"
   }
  },
+ "_entrances": {
+  "6ab78fa520b52098973d0112": {
+   "mapId": "5714dc692459777137212e12",
+   "markerId": "6b0f2218f3bfde89173d8501",
+   "worldX": 145.19,
+   "worldY": 4.14,
+   "worldZ": -36.15,
+   "wikiFloorLayer": "Second_Floor"
+  },
+  "6ab8c7bcbcf37d34a924c316": {
+   "mapId": "69af492a4819ea4ba10a69c5",
+   "markerId": "6abcec29025330c008c13d01",
+   "worldX": -5.25,
+   "worldY": 35.64,
+   "worldZ": 28.39,
+   "wikiFloorLayer": "Officers' Deck"
+  },
+  "6ab86f5379628da6aaae8502": {
+   "mapId": "56f40101d2720b2a4d8b45d6",
+   "markerId": "6abc78174cfc00ecf698a701",
+   "worldX": 231.09,
+   "worldY": 0.91,
+   "worldZ": 159.44,
+   "wikiFloorLayer": "Ground_Level"
+  },
+  "6ab8324dab21830706a3ca06": {
+   "mapId": "5714dc692459777137212e12",
+   "markerId": "6abcde1493b56724a87b1801",
+   "worldX": -57.49,
+   "worldY": 10.27,
+   "worldZ": -145.65,
+   "wikiFloorLayer": "Third_Floor"
+  },
+  "6ab88f0eca4953da69d73f03": {
+   "mapId": "5704e554d2720bac5b8b456e",
+   "markerId": "6abcaba128bfe7ad4cebba01",
+   "worldX": -197.04,
+   "worldY": -5.96,
+   "worldZ": -79.97,
+   "wikiFloorLayer": "Underground_Level"
+  },
+  "6aba365a262ef12b8fcd5905": {
+   "mapId": "55f2d3fd4bdc2d5f408b4567",
+   "markerId": "6abc6959000f70483f525501",
+   "worldX": -20.43,
+   "worldY": -1.52,
+   "worldZ": 44.06,
+   "wikiFloorLayer": "Basement"
+  }
+ },
  "_manual": {
   "6ab8c58e3b2a387d2b35fd05": {
    "6ab8d738f8b26407a6927201": {

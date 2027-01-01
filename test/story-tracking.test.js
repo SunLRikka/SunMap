@@ -6,6 +6,65 @@ const load = async () => import('../renderer/common/story-quests.js');
 const read = name => fs.readFileSync(require.resolve('../' + name), 'utf8');
 const data = name => JSON.parse(read('data/' + name + '.json'));
 
+test('通讯基站先找再修，沿用标定点与现场图，保持自己的物品、编号、进度和分支', async () => {
+  const { prepareStorylines } = await load();
+  const { stageMaps } = await import('../renderer/common/story-stage-maps.js');
+  const sl = data('storylines').storylines.find(s => s.name === 'Boreas');
+  const find = sl.steps.find(s => s.title === '在森林找到通讯基站下的设备');
+  const repair = sl.steps.find(s => s.title === '在森林修复通讯基站下的设备');
+  const before = structuredClone(find);
+  const setup = () => prepareStorylines({storylines:[sl]}, null, data('story-point-fixes'));
+  setup();
+  const [target] = stageMaps(find);
+  assert.deepEqual(target, {...repair.map, reference:'定位'});
+  assert.deepEqual(find.relatedImages, repair.images);
+  assert.equal(find.relatedImages.length,2);
+  const { relatedImages, relatedMaps, ...raw } = find;
+  assert.deepEqual(raw,before);
+  assert.ok(!find.items.length && repair.items.length);
+  setup();
+  assert.deepEqual(stageMaps(find),[target]);
+  const own = {...repair.map,worldX:1, markerId:'local'};
+  find.maps.push(own);
+  assert.deepEqual(stageMaps(find),[own]);
+  find.maps.length = 0;
+  sl.steps = [find];
+  setup();
+  assert.ok(stageMaps(find)[0].mapOnly);
+  assert.equal(find.relatedImages, undefined);
+});
+
+test('同地点入口与附近分别标注，随机候选不进入必走路线，跨图和交付步骤不继承', async () => {
+  const { prepareStorylines } = await load();
+  const { stageMaps } = await import('../renderer/common/story-stage-maps.js');
+  const fixes = data('story-point-fixes');
+  const {storylines} = prepareStorylines(data('storylines'),data('storylines-branches'),fixes);
+  const ship = storylines.find(s => s.name === 'Boreas').steps;
+  const [door] = stageMaps(ship[48]);
+  assert.equal(door.reference,'入口');
+  assert.equal(door.wikiFloorLayer, "Officers' Deck");
+  for (const step of ship.slice(49,52)) {
+    assert.deepEqual(stageMaps(step),[door]);
+    assert.equal(step.relatedImages,undefined);
+  }
+  assert.equal(ship[47].relatedMaps,undefined);
+  assert.deepEqual(stageMaps(ship[52]),[]);
+  assert.deepEqual(ship[28].relatedImages,ship[29].images);
+  assert.equal(stageMaps(ship[28])[0].wikiFloorLayer,'Gym/Canteen');
+  const corpse = storylines.find(s=>s.name.includes('迷宫')).steps.find(t=>t.title==='调查科学家的尸体');
+  assert.ok(stageMaps(corpse)[0].mapOnly);
+  assert.equal(stageMaps(corpse,true).filter(p=>p.reference==='候选').length,6);
+  for (const sl of storylines) for (const route of [sl,...sl.variants||[]]) for (const step of route.steps) {
+    if (step.relatedMaps) {
+      const ids = stageMaps({...step,relatedMaps:null}).map(m=>m.mapId);
+      for (const p of step.relatedMaps) {
+        assert.ok(ids.includes(p.mapId) && p.wikiFloorLayer && [p.worldX,p.worldZ].every(Number.isFinite),step.title);
+      }
+    }
+    for (const image of step.relatedImages||[]) assert.ok(fs.existsSync('data/'+image),image);
+  }
+});
+
 test('先装配分支再校准，原路线和每个变体的首个位置及所有刷新点一致', async () => {
   const { prepareStorylines } = await load();
   const fixes = data('story-point-fixes');

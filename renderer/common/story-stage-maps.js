@@ -168,9 +168,71 @@ const additions = {
   '6aba47f219138d9d4b759503': '海岸线', // 抵达港口码头的入库通道
 };
 
-// 同图若有原始点位就全部保留。mapOnly 仅用于地图筛选与切图，不能交给坐标转换。
-export function stageMaps(step) {
-  const points = step?.maps?.length ? step.maps : step?.map ? [step.map] : [];
+// 核实过的同场景引用。按来源阶段 ID 和目标阶段 ID 查找，顺序调整或分支缺少来源时不向相邻步骤猜点。
+const locationLinks = [
+  ['定位', '6ab8c58ecbb0946790f09f03', '6ab8c58e3e241c10fd066202'], // 通讯基站设备
+  ['定位', '6ab8c6a5c2498a7f4c332a0d', '6ab8c6a523b9bcc3ce963214', '6ab8c7bcc855d97b976f850a'], // 气垫船
+  ['定位', '6ab8c6a53f419611d2d35e0f', '6ab8c7bcaa04995ff2361006', '6ab8c7bcb81a988ebe404c1f', '6ab8c7bcecc5c3ed81997627'], // 返回医务室找幸存者
+  ['入口', '6ab8c6a5c521a4bfe1ceac10', '6ab8c7bc58a3473e79df520c'], // 轮机舱
+  ['配图', '6ab8c7bcac2c68470d2c7703', '6ab8c7bc4cb7f9757e93d602', '6ab8c7bc306ea6f54e3f0b0d', '6ab8c7bce5c5f5e5aa63470e'], // 炸药门近景
+  ['入口', '6ab8c6a5d7dc301a6776da11', '6ab8c7bc4cb7f9757e93d602', '6ab8c7bcac2c68470d2c7703', '6ab8c7bcb241bf45d9a34d04', '6ab8c7bc306ea6f54e3f0b0d', '6ab8c7bce5c5f5e5aa63470e'], // 上层建筑入口，与 SZ-1 开门标记相距不到 1 米
+  ['配图', '6ab8c7bcd357ba187669fc10', '6ab8c7bc9afb2295ef60d50f'], // 密码锁
+  ['配图', '6ab8c7bcd606b5cb6d11a711', '6ab8c7bc89e7c7bc80f31a13'], // 上层甲板
+  ['配图', '6ab8c6a585be5e65eff9c80e', '6ab8c7bcdb45c8b5b0210701', '6ab8c7bc58ade882f661cb0b'], // 登船
+  ['入口', '6ab8c7bcbcf37d34a924c316', '6ab8c7bc5611b32cdc0c3e17', '6ab8c7bc9e38e011482ccc18', '6ab8c7bc260ee0a74053f619'], // C-1 舱室
+  ['附近', '6ab78fa57e00e39f80251d02', '6ab790907b7fa8061572f901'], // 勒热夫斯基的车
+  ['附近', '6ab78fa59cde102948f6da08', '6ab78fa5db1205f8de371609', '6ab78fa5030c688ce5879b0a'], // 疗养院 A.P. 房间
+  ['入口', '6ab78fa5fc84db541ca59c10', '6ab78fa50183da157485c811'], // A.P. 公寓
+  ['入口', '6ab78fa520b52098973d0112', '6ab78fa531c6f18d9c56f613', '6ab78fa582c515bda85ad714', '6ab78fa5f2c3984e9d8af315', '6ab78fa57d07442e9f85a916'], // A.P. 隐藏办公室
+  ['附近', '6ab8324d14472450b8c4b70a', '6ab8324d14d4519d5614b30b', '6ab8324daa6911233b71900c'], // Sordi 塔楼
+  ['附近', '6ab8324d313969d71433960d', '6ab8324d39279ffb563f2c0e'], // 森林世界之眼
+  ['附近', '6ab864062dedb687c5e59901', '6ab8324dec0757b37811950f'], // 灯塔世界之眼
+  ['入口', '6ab86f5332a3d10ff98ee104', '6ab86f5312d2817a0f526705'], // 同伙的公寓
+  ['入口', '6ab86f53ac22c5bcfbf37209', '6ab86f53b65754a449562f0a'], // 阿纳斯塔西娅的公寓
+  ['附近', '6ab86f530c37fe587e65e30f', '6ab86f5349f44353498e7f10'], // Reshala 的窝棚
+  ['候选', '6ab88f0efe034d2473ae1f09', '6ab88f0e3b2393003232030a'], // 白大褂附近的六个候选地点，仅供查看
+  ['入口', '6ab88f0e39ce25826cc0be0b', '6ab88f0e506eeeed4b40a80c'], // 上锁的办公室
+];
+
+const originalMaps = step => step?.maps?.length ? step.maps : step?.map ? [step.map] : [];
+
+export function linkStoryLocations(steps, doors = {}) {
+  const byId = new Map(steps.map(s => [s.objId, s]));
+  for (const step of steps) {
+    delete step.relatedMaps;
+    delete step.relatedImages;
+    const door = doors[step.objId];
+    if (!door || originalMaps(step).length) continue;
+    const map = stageMaps(step).find(m => m.mapId === door.mapId);
+    if (map) step.relatedMaps = [{ ...door, mapName: map.mapName, reference: '入口' }];
+  }
+  for (const [kind, sourceId, ...targets] of locationLinks) {
+    const source = byId.get(sourceId);
+    if (!source) continue;
+    const locations = stageMaps(source);
+    for (const id of targets) {
+      const step = byId.get(id);
+      if (!step || step.kind === 'choice' || originalMaps(step).length) continue;
+      const maps = new Set(stageMaps(step).map(m => m.mapId));
+      const shared = locations.filter(p => maps.has(p.mapId));
+      if (!shared.length) continue;
+      // 仅关联现场图，不能把后一步的携带物、攻略正文、分支或进度带到当前步骤。
+      if (!step.images?.length && !step.relatedImages && source.images?.length) {
+        const images = source.images.filter(path => /^storyline-images\/[\w.-]+$/.test(path));
+        if (images.length) step.relatedImages = images;
+      }
+      if (kind === '配图' || step.relatedMaps) continue;
+      const points = shared.filter(m => !m.mapOnly && Number.isFinite(m.worldX) && Number.isFinite(m.worldZ));
+      if (points.length) step.relatedMaps = points.map(p => ({ ...p, reference: kind }));
+    }
+  }
+}
+
+// 候选地点只在详情中展示。不能把随机刷新的多个位置都当成必走路线。
+export function stageMaps(step, includeCandidates = false) {
+  const original = originalMaps(step);
+  const points = original.length || !step?.relatedMaps ? original
+    : step.relatedMaps.filter(p => includeCandidates || p.reference !== '候选');
   const names = additions[step?.objId];
   if (typeof names !== 'string') return points;
   const extra = names.split(' ')

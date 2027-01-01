@@ -12,6 +12,16 @@ const { validPoint } = require('../src/wiki-guide-schema');
 const { writeJsonAtomicSync } = require('../src/json-file');
 const file = path.join(__dirname, '../data/story-point-fixes.json');
 
+// 只有明确要求进入房间的阶段可借用门锁。按阶段、钥匙、地图和 Wiki 门标记的稳定 ID 交叉核对。
+const storyDoors = [
+  ['6ab78fa520b52098973d0112', '68c14b734a7e0bada00f8fd4', '5714dc692459777137212e12', '6b0f2218f3bfde89173d8501'], // 重新编码后的 A.P. 公寓门锁钥匙卡 (绿)
+  ['6ab8c7bcbcf37d34a924c316', '69bb3f278af9f360ee010a7a', '69af492a4819ea4ba10a69c5', '6abcec29025330c008c13d01'], // C-1 舱室钥匙卡
+  ['6ab86f5379628da6aaae8502', '59136e1e86f774432f15d133', '56f40101d2720b2a4d8b45d6', '6abc78174cfc00ecf698a701'], // 宿舍110房间钥匙
+  ['6ab8324dab21830706a3ca06', '68e96180901b9b10270f1eed', '5714dc692459777137212e12', '6abcde1493b56724a87b1801'], // 邪教受害者公寓钥匙
+  ['6ab88f0eca4953da69d73f03', '679b9716597ba2ed120c3d3f', '5704e554d2720bac5b8b456e', '6abcaba128bfe7ad4cebba01'], // Knossos LLC 设施钥匙
+  ['6aba365a262ef12b8fcd5905', '66acd6702b17692df20144c0', '55f2d3fd4bdc2d5f408b4567', '6abc6959000f70483f525501'], // TerraGroup 仓库钥匙卡
+];
+
 function verifySource(detail, config, transform, point, guide) {
   const { markerId, layer, x, y, w, h } = point;
   const source = config.markers.find(m => m.id === markerId);
@@ -79,6 +89,19 @@ function buildStoryFixes({
     }
   }
   if (cache) assert.ok(verified, '指定目录中没有对应的地图缓存');
+  const stages = new Map([...stories, ...Object.values(variants).flat()].flatMap(s => s.steps.map(t => [t.objId, t])));
+  fixes._entrances = {};
+  for (const [id, key, mapId, markerId] of storyDoors) {
+    const step = stages.get(id);
+    if (!step || step.maps.some(m => m.mapId === mapId)) continue;
+    assert.ok(step.items.some(k => k.id === key), '剧情门锁需求已变更 ' + id);
+    const locks = details.get(mapId).locks.filter(l => l.lockType === 'door' && l.key?.id === key);
+    const guide = guides[mapId].find(g => g.id === markerId && g.kind === 'other');
+    const p = locks[0]?.position;
+    assert.ok(locks.length === 1 && guide?.wikiFloorLayer && p && [p.x,p.y,p.z].every(Number.isFinite) &&
+      Math.hypot(p.x - guide.position.x, p.z - guide.position.z) <= 4, '请重新核对剧情入口 ' + id);
+    fixes._entrances[id] = { mapId, markerId, worldX: p.x, worldY: p.y, worldZ: p.z, wikiFloorLayer: guide.wikiFloorLayer };
+  }
   fixes._manual = manual;
   fixes._offset = { x: 0, z: 0 };
   return { fixes, total, unique: seen.size, verified };

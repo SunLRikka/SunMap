@@ -4516,7 +4516,7 @@ function showStoryQuestCard(sl, step, steps, index, objectives) {
   body.innerHTML = '<section class="quest-detail">' + objectives + '</section><div class="qg-rich"></div>' +
     '<div class="info-actions"><button class="story-full">查看完整剧情</button></div>';
   const guide = body.querySelector('.qg-rich');
-  const pictures = new Set(step.images || []);
+  const pictures = new Set(step.relatedImages || step.images || []);
   if (step.guideHtml) {
     // 剧情快照只复用攻略排版和本地配图，不让外部标签触发额外请求。
     const template = document.createElement('template');
@@ -9426,8 +9426,9 @@ function personalMapQuests(mapId) {
       const steps = [storyVisibleSteps(sl), sl.steps, ...(sl.variants || []).map(v => v.steps)]
         .find(list => list?.includes(step)) || [step];
       const points = stageMaps(step).filter(p => p.mapId === mapId && !p.mapOnly);
-      return { sl, step, steps, index:steps.indexOf(step), label:sl.name + ' · ' + step.title,
-        item:['item','key'].includes(step.kind), points:storyWorldPoints(points,step.title) };
+      const title = storyLocationTitle(step, points[0]);
+      return { sl, step, steps, index:steps.indexOf(step), label:sl.name + ' · ' + title,
+        item:!points[0]?.reference && ['item','key'].includes(step.kind), points:storyWorldPoints(points,title) };
     }
   });
   const locations = result.filter(r => r.mine).map(r => r.id).sort();
@@ -9865,16 +9866,20 @@ function renderStoryList() {
   }
 }
 
+function storyLocationTitle(step, point) {
+  return point?.reference && point.reference !== '定位' ? step.title + ' · ' + point.reference : step.title;
+}
+
 function storyJumps(s) {
-  const maps = stageMaps(s);
+  const maps = stageMaps(s, true);
   const mapGroups = storyPointGroups(maps);
   return mapGroups.map(([mapId, group]) => {
     const points = group.filter(m => !m.mapOnly).map(m => ({
       x: m.x, y: m.y, w: m.w, h: m.h, floor: m.floor, wikiFloorLayer: m.wikiFloorLayer,
       worldX: m.worldX, worldY: m.worldY, worldZ: m.worldZ,
     }));
-    const payload = { mapId, name: group[0].mapName, title: s.title, points };
-    const place = (points.length ? '定位 · ' : '查看地图 · ') + (group[0].mapName || mapNameOf(mapId));
+    const payload = { mapId, name: group[0].mapName, title: storyLocationTitle(s, group[0]), points };
+    const place = (points.length ? group[0].reference || '定位' : '查看地图') + ' · ' + (group[0].mapName || mapNameOf(mapId));
     const label = points.length > 1 ? `${place}（${points.length} 处）` : place;
     const floors = [...new Set(points.map(m => m.floor).filter(Boolean))].join('、');
     const tip = points.length ? [place, floors].filter(Boolean).join(' · ') : '仅确认了地图，暂无精确点位';
@@ -9904,7 +9909,9 @@ function renderStorySteps(sl) {
       : '';
     // 攻略正文：guideHtml 是**构建期白名单清洗过**的富文本（只留 p/br/strong/em/ul/li/img，
     // 属性全剥），所以这里可以安全 innerHTML；图片路径换成 app:// 协议，并挂上放大用的 data-shot。
-    const shots = (s.images || []).map(storyAsset);
+    const shots = (s.relatedImages || s.images || []).map(storyAsset);
+    const related = s.relatedImages?.length ? '<div class="story-guide rich">' + s.relatedImages.map(p =>
+      `<img src="${storyAsset(p)}" alt="位置参考" loading="lazy" data-shot="${escapeHtml(p)}">`).join('') + '</div>' : '';
     const guide = s.guideHtml
       ? `<div class="story-guide rich">${s.guideHtml.replace(/<img src="([^"]+)"/g, (m, p) => `<img src="${storyAsset(p)}" alt="" loading="lazy" data-shot="${escapeHtml(p)}"`)}</div>`
       : (s.guide ? `<div class="story-guide">${escapeHtml(s.guide)}</div>` : '');
@@ -9917,7 +9924,7 @@ function renderStorySteps(sl) {
       <div class="story-body">
         <div class="story-step-title">${escapeHtml(s.title)}${badge ? `<span class="story-kind">${badge}</span>` : ''}${jump}</div>
         ${storyBringHtml(s, visibleSteps)}
-        ${guide}
+        ${guide}${related}
         ${items}${opts}
       </div>
     </div>`;

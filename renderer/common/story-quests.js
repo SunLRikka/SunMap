@@ -1,5 +1,5 @@
 import { queryTokens, matchText } from './item-search.js';
-import { stageMaps } from './story-stage-maps.js';
+import { stageMaps, linkStoryLocations } from './story-stage-maps.js';
 import { storyGearForStep } from './story-gear.js';
 
 // 默认路线也是一个变体。等三份快照都到齐再挂载，避免第一次定位用未经校准的像素。
@@ -16,6 +16,7 @@ export function prepareStorylines(data, branches, fixes) {
           if (f) Object.assign(m, f);
         }
       }
+      linkStoryLocations(route.steps || [], fixes?._entrances);
     }
   }
   return data;
