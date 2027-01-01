@@ -3,8 +3,17 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { lessons, tutorialProgress, tutorialStep } = require('../renderer/common/tutorials');
+const { lessons, tutorialProgress, tutorialStep, tutorialTarget } = require('../renderer/common/tutorials');
 const { SUITES } = require('../tools/verify-all');
+test('任务跟做在日志接取或完成后指向同一行任务名，未接时仍指向勾选框', () => {
+  const name = {}, row = { querySelector: sel => sel === '.quest-row-name' ? name : null };
+  const box = { matches: sel => sel === '.quest-check-hit input', closest: () => row, checked: false };
+  assert.equal(tutorialTarget(box).next, box);
+  assert.deepEqual(tutorialTarget({...box,checked:true}), { next: name, synced: true, completed: false });
+  row.querySelector = sel => sel === '.quest-row-name' ? name : sel === '.quest-row-done.on' ? {} : null;
+  assert.deepEqual(tutorialTarget(box), { next: name, synced: false, completed: true });
+});
+
 test('旧课程 ID 保留，每一步都配离线实图，实操使用业务控件', () => {
   const old = ['setup','tasks','scan','carry','story','price'];
   assert.deepEqual(lessons.map(([id]) => id), old);

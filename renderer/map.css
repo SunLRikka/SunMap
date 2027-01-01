@@ -73,21 +73,25 @@ body {
 
 /* ---------- 顶栏 ---------- */
 .topbar {
-  display: flex; align-items: center; justify-content: space-between;
-  flex-wrap: wrap; gap: 6px 10px;
+  --bar-gap: 14px;
+  display: grid; flex: none; align-items: center;
+  grid-template-areas: "brand library map actions";
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  gap: 6px var(--bar-gap);
   padding: 7px 12px; border-bottom: 1px solid var(--line);
   background: var(--panel);
   position: relative;
 }
-/* 每组优先排在同一行。缩放后若一组已经宽过整个窗口，允许组内换行。 */
+.topbar > .quick-shot { grid-area: library; }
 .topbar-center {
-  position: relative;
-  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 26px;
+  grid-area: map; position: relative; min-width: 0;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px;
 }
 .topbar-center, .topbar .controls { max-width: 100%; }
-.topbar-center label { white-space: nowrap; }
-.topbar-center select { max-width: 150px; }
-.brand { display: flex; align-items: center; gap: 8px; margin-right: auto; min-width: 0; }
+.topbar-center label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.topbar-center select { max-width: 150px; height: 30px; text-overflow: ellipsis; }
+.brand { grid-area: brand; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.brand > .guide-avatar { height: 36px; width: 36px; }
 /* 缩放调到 150% 时窗口内容变宽，标题先被压缩/省略，**缩放控件必须留在屏幕上**
    （用户 2026-11-26：被遮住就改不回来了） */
 .brand h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -105,8 +109,7 @@ body {
 .brand h1 { font-size: 14px; font-weight: 600; }
 .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); padding: 1px 7px; border-radius: 999px; }
 
-.controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: 1 1 auto; justify-content: flex-end; min-width: 0; }
-.controls label { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; }
+.controls { grid-area: actions; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
 select, input[type=text], input[type=password], .op-review textarea {
   background: var(--panel2); color: var(--text);
   border: 1px solid var(--line); border-radius: 6px;
@@ -470,7 +473,6 @@ body.bigmap #route-summary { margin-top: 68px; }
   #route-summary, .quest-focus-actions { --route-quest-gutter: 0px; --route-legend-gutter: 0px; }
 }
 @media (max-width: 640px) {
-  .topbar .controls:has(> #btn-route) { flex: 1 1 100%; justify-content: flex-start; }
   #route-summary {
     width: calc(100% - 16px); margin-top: 8px;
     gap: 5px; padding: 5px 6px;
@@ -819,9 +821,6 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
   background: rgba(34, 211, 238, 0.10);
 }
 .settings-form #set-log-state { margin: 0 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-/* 中间区恢复可伸缩居中（2026-11-24 回退：margin-left:auto 会把按钮组挤重叠） */
-.topbar-center { flex: 0 0 auto; min-width: 0; }
-.topbar .controls { flex: 0 0 auto; }
 
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .dialog-actions .dialog-left { margin-right: auto; }
@@ -2352,10 +2351,11 @@ body.hide-log-progress #qg-done,
 
 /* ---------- 手动标注工具条（常驻顶栏第二行，不再悬浮在地图上） ---------- */
 .anno-bar {
-  flex-basis: 100%; width: 100%;
-  padding: 6px 0 0; margin-top: 6px;
+  grid-column: 1 / -1; width: 100%;
+  padding: 6px 0 0;
   border-top: 1px dashed var(--line);
 }
+#anno-collapse { margin-left: auto; }
 .anno-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .anno-tag { font-size: 12px; color: var(--accent); font-weight: 600; margin-right: 2px; }
 .anno-tool, .anno-widths button, #anno-undo, #anno-clear, #anno-cancel {
@@ -2511,11 +2511,11 @@ body.bigmap #bigmap-floors button.active {
 }
 
 /* ---------- 卫星图 / 抽象图切换（用户 2026-11-24） ---------- */
-/* 绝对定位：不参与布局，切不切换都不会让「地图」选择框左右移动（用户 2026-11-24） */
-.topbar-center { position: relative; }
-/* 回到流内、放在地图下拉框右边：切换时只有「楼层」会动，地图框不动，也不压别的按钮 */
-.render-mode { display: inline-flex; gap: 0; white-space: nowrap; margin-right: 8px; }
-.render-mode.hidden { visibility: hidden; }
+.render-mode {
+  display: inline-flex; white-space: nowrap; padding: 2px; gap: 1px;
+  background: #0e141e; border: 1px solid var(--line); border-radius: 8px;
+}
+.render-mode.hidden { display: none; }
 #ruler-mode { max-width: 62px; padding: 3px; }
 #atlas-controls, #atlas-notice {
   position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%); z-index: 9;
@@ -2559,14 +2559,12 @@ svg.clean-flight > :not(.marker-layer,.quest-mark-layer) { display:none; }
   .legend-head:not(:hover,:focus-within) #legend-scale-all { opacity: 0; }
 }
 .render-mode button {
-  padding: 3px 9px; font-size: 12px; cursor: pointer;
-  background: rgba(30, 41, 59, 0.9); color: #94a3b8;
-  border: 1px solid rgba(148, 163, 184, 0.35);
+  padding: 0 8px; height: 24px; font-size: 12px; border-radius: 5px;
+  background: transparent; color: #a6b6ca; border: 1px solid transparent;
 }
-.render-mode button:first-child { border-radius: 6px 0 0 6px; }
-.render-mode button:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
+.render-mode button:enabled:hover { background: #233040; color: white; }
+.render-mode button:disabled { opacity: .45; cursor: default; }
 #rm-3d { flex: none; box-sizing: border-box; width: 3em; padding-inline: 0; font-variant-numeric: tabular-nums; }
-#rm-atlas-2d { font-size: 12px; border-left: 1px dashed var(--line); }
 .render-mode button.on { background: rgba(34, 211, 238, 0.2); color: #67e8f9; border-color: rgba(34, 211, 238, 0.7); }
 
 /* 启动兜底：主进程卡住时显示"正在加载…"，别给用户一个纯黑窗口（用户 2026-11-25） */
@@ -3060,7 +3058,9 @@ body.bigmap #st-role { display:none; }
 .qcarry-packed .carry-choice label { color: var(--accent); }
 
 .quick-shot, .quest-search { display: flex; align-items: center; gap: 5px; }
-#quest-shot-add { font-size: 14px; font-weight: 600; padding: 7px 13px; color: #adf7ff; background: #103542; border-color: #21859b; }
+#quest-shot-add { font-weight: 600; color: #adf7ff; background: #103542; border-color: #21859b; }
+#quest-shot-add:hover { background: #174757; border-color: var(--accent); }
+.mascot-active #quest-shot-add::before { width: 22px; height: 22px; }
 .quest-head, .quest-tools { flex-shrink: 0; }
 @media (max-height: 560px) {
   .quest-tools { max-height: 34%; overflow-y: auto; }
@@ -3185,9 +3185,88 @@ body.quest-open .info-card:has(.boss-wiki-details) { width: min(440px, 100% - va
 #ime-status, #ime-source { overflow-wrap:anywhere; }
 #ime-status { color:#b9cbdc; }
 
+/* 入口沿用同一组按钮和快捷键。业务隐藏与玩家隐藏都不能留下空组。 */
 .topbar [data-toolbar-hidden],
-.topbar .render-mode:not(:has(button:not([data-toolbar-hidden]))),
-.topbar .quick-shot:not(:has(button:not([hidden],[data-toolbar-hidden]))) { display: none !important; }
+.topbar :is(.render-mode,.quick-shot,#toolbar-menu section,.ruler-pair):not(:has(button:not([hidden],[data-toolbar-hidden]))),
+.controls:not(:has(#toolbar-menu button:not([hidden],[data-toolbar-hidden]))) #toolbar-more { display: none !important; }
+.topbar :is(.quick-shot,.controls,.toolbar-end) > button {
+  height: 30px; font-size: 13px; padding: 0 9px;
+}
+.topbar :is(.quick-shot,.controls,.toolbar-end) > button:not(.active,.warn,:hover) {
+  background: transparent; border-color: transparent;
+}
+.topbar :is(.quick-shot,.controls,.toolbar-end) > button:hover { background-color: #203042; }
+.topbar :is(button,select):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.controls #route-leader { height: 30px; max-width: 128px; text-overflow: ellipsis; }
+.toolbar-end { display: flex; gap: 4px; align-items: center; }
+.brand:has(+ .quick-shot > button:not([data-toolbar-hidden])) {
+  border-right: 1px solid var(--line); padding-right: var(--bar-gap);
+}
+.controls:has(> :is(button,select):not([hidden],[data-toolbar-hidden])) .toolbar-end {
+  margin-left: 5px; padding-left: 8px; border-left: 1px solid var(--line);
+}
+#btn-settings, #toolbar-more { display: inline-flex; align-items: center; gap: 6px; }
+#btn-settings svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+#toolbar-more { anchor-name: --more; position: relative; }
+#toolbar-more::after {
+  content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.controls:has(#toolbar-menu:popover-open) #toolbar-more { color: var(--accent); background: #0e2a30; border-color: #247485; }
+.controls:has(#toolbar-menu:popover-open) #toolbar-more::after { transform: translateY(2px) rotate(225deg); }
+.controls:has(#toolbar-menu :is(.active,[aria-pressed=true])) #toolbar-more::before {
+  content: ""; position: absolute; right: 0; top: 0; width: 6px; height: 6px;
+  border-radius: 50%; background: var(--accent);
+}
+#toolbar-menu {
+  position: fixed; position-anchor: --more; inset: auto;
+  position-area: bottom span-left; justify-self: end; align-self: start;
+  margin: 6px 0 8px; width: min(224px, 95vw); max-height: calc(100% - 14px);
+  padding: 6px; overflow-y: auto; overscroll-behavior: contain;
+  color: var(--text); background: var(--panel); border: 1px solid #35445a;
+  border-radius: 10px; box-shadow: 0 10px 30px #0008;
+}
+#toolbar-menu section:has(button:not([hidden],[data-toolbar-hidden])) ~ section { border-top: 1px solid var(--line); margin-top: 5px; padding-top: 5px; }
+#toolbar-menu h2 { padding: 5px 10px; font-size: 12px; font-weight: 500; color: #98aec2; }
+#toolbar-menu button {
+  height: 32px; width: 100%; padding-inline: 10px; text-align: left; font-size: 13px;
+}
+#toolbar-menu button:not(.active,[aria-pressed=true],:hover) { background: transparent; border-color: transparent; }
+#toolbar-menu button:hover { background: #203042; }
+.ruler-pair { display: flex; gap: 5px; align-items: center; }
+.ruler-pair select { flex: none; }
+
+/* 中等宽度时先省去重复的标题与字段名。再窄时按整组换行，给联机昵称留出空间。 */
+@media (max-width: 1700px) {
+  .brand h1, .topbar-center label > span { display: none; }
+  .topbar { --bar-gap: 9px; padding-inline: 8px; }
+  .topbar :is(.quick-shot,.controls,.toolbar-end) > button { font-size: 12px; padding-inline: 6px; }
+  .topbar-center { gap: 6px; }
+  .render-mode button { padding-inline: 5px; }
+  .controls #route-leader { max-width: 108px; }
+}
+@media (max-width: 1380px) {
+  .brand > .guide-avatar, #btn-settings svg { display: none; }
+  .topbar-center #map-select { max-width: 132px; }
+  .topbar-center #floor-select { max-width: 106px; }
+}
+@media (max-width: 1270px) {
+  .topbar {
+    grid-template-areas: "brand map" "library actions";
+    grid-template-columns: auto minmax(0, 1fr); padding-block: 5px;
+  }
+  .topbar .brand:has(+ .quick-shot > button) { border: 0; padding: 0; }
+  .topbar-center { justify-content: flex-end; }
+}
+@media (max-width: 720px) {
+  .topbar { --bar-gap: 4px; padding-inline: 5px; }
+  .topbar :is(.quick-shot,.controls,.toolbar-end) > button { padding-inline: 4px; }
+  .topbar :is(.controls,.quick-shot,.toolbar-end) { gap: 2px; }
+  .controls #route-leader { max-width: 94px; }
+  .topbar-center #map-select { max-width: 112px; }
+  .topbar-center #floor-select { max-width: 94px; }
+  .render-mode button { padding-inline: 3px; }
+}
 #toolbar-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px,1fr)); gap: 6px; margin: 8px 0; }
 #toolbar-options label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
 #room-roster { padding: 10px; margin-block: 8px; border: 1px solid var(--line); border-radius: 6px; }

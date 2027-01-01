@@ -3,7 +3,7 @@
  * 手动标注（画笔/路径/直线/箭头/椭圆/矩形/橡皮）验收。
  *
  * 全程用 CDP 合成鼠标事件（不碰系统光标），画在海关上：
- *   1) 工具条常驻顶栏（不再有「标注」开关与「完成」按钮）-> 点工具即进入标注
+ *   1) 从顶栏的「更多」展开画板，点工具即进入标注
  *   2) 六种工具都能落笔；椭圆 = 对角拖拽内接椭圆，按住 Shift = 正圆
  *   3) 图例里有「我的标注」，能一键隐藏/显示，计数跟着走
  *   4) 橡皮点掉一笔、撤销一笔
@@ -113,6 +113,10 @@ function check(name, ok, detail) {
 
 /** 页面里注入的合成绘制助手（mousedown 打在地图舞台上，move/up 打在 window 上，跟真实操作一致） */
 const HELPERS = `(() => {
+  if (document.querySelector('#anno-bar').hidden) {
+    document.querySelector('#toolbar-more').click();
+    document.querySelector('#btn-draw').click();
+  }
   const stage = () => document.querySelector('.mapstage');
   window.__drawDrag = (x1, y1, x2, y2, steps = 8, shift = false) => {
     stage().dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: x1, clientY: y1, button: 0, shiftKey: shift }));
@@ -159,8 +163,7 @@ const ANNO_STATE = `(() => {
     width: v.drawMode ? v.drawMode.width : null,
     annos: (v.annos || []).length,
     dom: document.querySelectorAll('.anno-layer .anno-item, .anno-layer .anno-draft').length,
-    // 工具条常驻顶栏：不再有 hidden，且必须是 .topbar 的后代
-    barVisible: Boolean(bar) && !bar.classList.contains('hidden'),
+    barVisible: Boolean(bar?.checkVisibility()),
     barInTopbar: Boolean(bar && bar.closest('.topbar')),
     hasExitButton: Boolean(document.querySelector('#anno-exit')),
     hasAnnoToggle: Boolean(document.querySelector('#btn-anno')),
@@ -259,9 +262,8 @@ const LAST_BBOX = `(() => {
     })()`);
     await sleep(400);
 
-    // 1) 工具条常驻顶栏（没有「标注」开关、没有那行说明、没有旧「完成」按钮）：点工具就进入标注
     let st0 = await ev(ANNO_STATE);
-    check('工具条常驻顶栏（没有「标注」开关与「完成」按钮）',
+    check('从「更多」展开画板后工具条位于顶栏',
       st0.barVisible && st0.barInTopbar && !st0.hasExitButton && !st0.hasAnnoToggle,
       JSON.stringify({ visible: st0.barVisible, inTopbar: st0.barInTopbar, exit: st0.hasExitButton, toggle: st0.hasAnnoToggle }));
     check('没有多余的提示行（用户要求删掉）', !st0.hasHint, `#anno-hint=${st0.hasHint}`);
@@ -389,7 +391,10 @@ const LAST_BBOX = `(() => {
     const clearedAll = await ev('window.api.getAnnotations()');
     check('清空后本图没标注了（其它图不受影响）', countFor(clearedAll, mapId) === 0, `本图 ${countFor(clearedAll, mapId)} 笔 / 键=${Object.keys(clearedAll).join(',')}`);
 
-    // 10) 退出标注：点「取消」（等价于 Esc / 再点一次当前工具），工具条照旧常驻
+    // 重载后画板已收起，页面里的绘图助手也需要重新注入。
+    await ev(HELPERS);
+    await ev(`window.__pickTool('pen')`);
+    check('重载后仍能从「更多」开始画笔标注', (await ev(ANNO_STATE)).active);
     await ev(`document.querySelector('#anno-cancel').click()`);
     await sleep(300);
     const exited = await ev(ANNO_STATE);

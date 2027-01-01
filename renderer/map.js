@@ -312,6 +312,11 @@ async function init() {
     state.cfg.hiddenToolbarButtons = hiddenToolbarButtons;
     api.setConfig({ hiddenToolbarButtons }).catch(() => storyToast('工具栏设置保存失败'));
   });
+  // 换测距起点后还要能点尺子。执行按钮操作时先收起菜单，再由原入口打开对话框。
+  const tools = $('#toolbar-menu');
+  tools.addEventListener('click', event => {
+    if (event.target.closest('button') && tools.matches(':popover-open')) tools.hidePopover();
+  }, true);
   applyNameScheme();
   bindNameSchemes({
     getConfig: () => state.cfg.nameSchemes,
@@ -4875,6 +4880,15 @@ goonDialog.querySelector('[data-refresh]').addEventListener('click', async event
 
 window.addEventListener('keydown', event => {
   if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+  // 优先关闭最上层菜单，保留进行中的测距、路线和任务详情。
+  const menu = $('#toolbar-menu:popover-open');
+  if (menu) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    menu.hidePopover();
+    $('#toolbar-more').focus({ preventScroll: true });
+    return;
+  }
   if (['map-select','floor-select'].includes(event.target?.id) && event.target.getAttribute('aria-expanded') === 'true') return;
   const close = document.querySelector('#info-card:not(.hidden) .quest-card-header #info-close');
   if (!close) return;
@@ -5267,6 +5281,7 @@ function currentAnnos() {
 }
 
 async function initAnnos() {
+  $('#anno-collapse').addEventListener('click', () => $('#btn-draw').click());
   $('#btn-draw').addEventListener('click', event => {
     const bar = $('#anno-bar');
     bar.hidden = !bar.hidden;

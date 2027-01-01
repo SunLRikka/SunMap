@@ -5,9 +5,48 @@ const fs = require('node:fs');
 const { createRoomServer } = require('../server/server');
 const { RoomClient } = require('../src/room-client');
 const { launchReady } = require('./lib/spawn-electron');
-const { evaluate, waitFor, sleep } = require('./lib/cdp');
+const { cdp, evaluate, waitFor, sleep } = require('./lib/cdp');
 const { makeProfile } = require('./lib/suite');
 const { nextFreePort } = require('./verify-all');
+
+async function checkToolbar(ws, ev) {
+  const original = await ev('({width:innerWidth,height:innerHeight,deviceScaleFactor:devicePixelRatio,mobile:false})');
+  await ev("el('#toolbar-more').click()");
+  try {
+    // 600 × 373 对应最小主窗口开启 150% 缩放，菜单必须能滚到最后一项。
+    for (const [width,height,rows] of [[1920,1032,1],[1280,720,1],[900,560,2],[600,373,2]]) {
+      await cdp(ws,[['Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false}]]);
+      const result=await ev(`(() => {
+        const popup=el('#toolbar-menu'), menu=popup.getBoundingClientRect();
+        const trigger=el('#toolbar-more').getBoundingClientRect();
+        const buttons=all('.topbar :is(button,select)').filter(b=>b.checkVisibility()&&!popup.contains(b));
+        const pos=buttons.map(b=>b.getBoundingClientRect());
+        return { width:innerWidth, rows:new Set(pos.map(r=>Math.round(r.y+r.height/2))).size,
+          menu:menu.top>=trigger.bottom && menu.right<=innerWidth && menu.left>=0 && menu.bottom<=innerHeight &&
+            (popup.scrollHeight<=popup.clientHeight || getComputedStyle(popup).overflowY==='auto'),
+          clipped:buttons.filter((b,i)=>pos[i].left<0||pos[i].right>innerWidth||
+            !b.contains(document.elementFromPoint(pos[i].x+pos[i].width/2,pos[i].y+pos[i].height/2))).map(b=>b.id) };
+      })()`);
+      assert.deepEqual(result,{width,rows,menu:true,clipped:[]});
+    }
+  } finally {
+    // 每次 cdp 调用都会重开连接，Electron 不会从新会话清除上一次的视口覆盖。
+    await cdp(ws,[['Emulation.setDeviceMetricsOverride',original],['Emulation.clearDeviceMetricsOverride',{}]]);
+    await ev("el('#toolbar-menu').hidePopover()");
+    assert.deepEqual(await ev('[innerWidth,innerHeight,devicePixelRatio]'),[original.width,original.height,original.deviceScaleFactor]);
+  }
+  await ev("el('#toolbar-more').click();el('#ruler-mode').click()");
+  assert.ok(await ev("el('#ruler-mode').checkVisibility()"),'选择测距起点时菜单保持展开');
+  await ev("el('#btn-measure').click()");
+  assert.ok(await ev("v.measureMode && !el('#toolbar-menu:popover-open')"),'进入测距后自动收起');
+  await ev("el('#toolbar-more').click();document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',cancelable:true,bubbles:true}))");
+  assert.ok(await ev("v.measureMode && !el('#toolbar-menu:popover-open') && document.activeElement===el('#toolbar-more')"),'Esc 只关闭菜单并恢复焦点');
+  await ev("el('#toolbar-more').click();el('#btn-measure').click();el('#toolbar-more').click();el('#btn-draw').click()");
+  assert.ok(await ev("!v.measureMode && !el('#toolbar-menu:popover-open') && el('#anno-collapse').checkVisibility()"),'画板可从菜单展开');
+  await ev("el('#anno-collapse').click()");
+  assert.ok(await ev("el('#anno-bar').hidden && el('#btn-draw').getAttribute('aria-expanded')==='false'"),'标注行可直接收起');
+  console.log('PASS 联机顶栏分组、紧凑窗口菜单、测距、Esc 和画板收起');
+}
 
 async function run() {
   // 「急诊室的故事」在三处物品坐标之外还补入了五处地标。按同一任务的快照逐点验，不能依赖表顺序。
@@ -54,6 +93,7 @@ async function run() {
     await ready("v.detail?.id===spots[0].map && !!el('#qcarry-body .qcarry-chip')");
     await ev("if (!el('#btn-quests').classList.contains('active')) el('#btn-quests').click()");
     await ready("api.getState().then(s=>s.room?.status==='online')");
+    await checkToolbar(result.target.webSocketDebuggerUrl,ev);
     console.log('主界面',await ev('scan(".topbar")'),'任务栏',await ev('scan("#quest-panel")'));
     await ev(`window.tile=()=>el('#qcarry-body .qcarry-chip');
       Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text}}});
@@ -85,11 +125,11 @@ async function run() {
     await ready("el('#settings-dialog').open");
     await ev(`window.box=el('#toolbar-options input[value="btn-measure"]');
       box.closest('details').open=true;box.click();el('#set-route-delta').click()`);
-    await ready('matchRoute(true) && !el("#btn-measure").checkVisibility() && !el("#ruler-mode").checkVisibility()');
+    await ready('matchRoute(true) && el("#btn-measure").hasAttribute("data-toolbar-hidden") && el("#ruler-mode").hasAttribute("data-toolbar-hidden")');
     await ready("api.getConfig().then(c=>c.hiddenToolbarButtons.includes('btn-measure')&&c.routeUseDelta)");
     console.log('设置页',await ev('scan("#settings-dialog")'));
     await ev(`el('#toolbar-reset').click();el('#set-route-delta').click()`);
-    await ready('matchRoute(false)&&el("#btn-measure").checkVisibility()&&el("#btn-settings").checkVisibility()');
+    await ready('matchRoute(false)&&!el("#btn-measure").hasAttribute("data-toolbar-hidden")&&el("#btn-settings").checkVisibility()');
     await ready('api.getConfig().then(c=>c.hiddenToolbarButtons.length===0 && !c.routeUseDelta)');
     console.log('PASS',expected.length,'处任务点可选反哺、还原和工具栏即时隐藏恢复');
     peer.applyConfig({...room, nick:'玩家乙',peerId:'peerB'});
@@ -97,7 +137,10 @@ async function run() {
     await ready("all('#room-roster > div').length===2 && !!el('#room-roster button')");
     assert.ok(await ev("el('#room-roster b').parentElement.textContent.includes('（我）')"));
     await ev("el('#room-roster button').click()");
-    await ready("el('#room-roster b').parentElement.textContent.includes('玩家乙') && !el('#room-roster button')");
+    // 移交后原队长作为普通成员仍能申请，顶栏和名册应指向同一个新队长。
+    await ready(`el('#room-roster b').parentElement.textContent.includes('玩家乙') &&
+      el('#route-leader').selectedOptions[0]?.textContent.includes('玩家乙') &&
+      all('#room-roster button').length===1 && el('#room-roster button').textContent==='申请队长'`);
     assert.ok(await waitFor(()=>peer.state.leaderId==='peerB'&&peer.state.hostId==='peerB'&&!!peer.state.calloutScope));
     peer.disconnect();
     await ready("all('#room-roster > div').length===1 && el('#room-roster b').parentElement.textContent.includes('（我）')");

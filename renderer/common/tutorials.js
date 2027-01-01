@@ -67,6 +67,14 @@ export function tutorialStep(saved, id) {
   return course && Number.isInteger(value) && value >= 0 && value < course[4].length ? value : 0;
 }
 
+// 日志接取后勾选框会隐藏。按任务名判断这一行能否引导，避免跳到下一条未接任务。
+export function tutorialTarget(el) {
+  const row = el.matches('.quest-check-hit input') && el.closest('.quest-row');
+  const synced = !!row && el.checked;
+  const completed = !!row && !!row.querySelector('.quest-row-done.on');
+  return { next: synced || completed ? row.querySelector('.quest-row-name') : el, synced, completed };
+}
+
 export function mountTutorials(config, openSetup) {
   const get = id => document.getElementById(id);
   const dialog = get('tutorial-dialog'), entry = get('tutorial-entry'), list = get('tutorial-list');
@@ -199,12 +207,12 @@ export function mountTutorials(config, openSetup) {
           node.showPopover();
         }
       }
-      let next = [...document.querySelectorAll(current.target)].find(el => top.contains(el) && visible(el));
-      // 日志已勾选的任务不能再引导玩家点一次，也不能改指列表里的下一项。
-      const row = next?.matches('.quest-check-hit input') && next.closest('.quest-row');
-      const synced = row && next.checked;
-      const completed = row && row.querySelector('.quest-row-done.on');
-      if (completed || synced) next = row.querySelector('.quest-row-name');
+      let focus;
+      for (const el of top.querySelectorAll(current.target)) {
+        const candidate = tutorialTarget(el);
+        if (visible(candidate.next)) { focus = candidate; break; }
+      }
+      const { next, synced, completed } = focus || {};
       if (next && next !== target) next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       target = next;
       const rect = target?.getBoundingClientRect();

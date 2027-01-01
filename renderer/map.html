@@ -49,14 +49,22 @@
       </label>
       <button id="room-chip" class="room-chip hidden" title="房间联机状态（点击打开设置）">房间: 未联机</button>
     </div>
-    <!-- 地图 / 楼层 挪到顶栏正中间（用户 2026-11-15：放右边不顺手） -->
+    <div class="quick-shot" role="group" aria-label="物品与识别">
+      <button class="recognition-entry" id="quest-shot-add" title="识别任务、剧情、藏身处、仓库和商人截图">截图识别</button>
+      <button id="btn-stash" title="查看已录入的库存、推荐卖出和容器位置">仓库</button>
+      <button id="btn-library" title="离线资料：物品与价格、弹药、藏身处、BOSS">资料库</button>
+    </div>
     <div class="topbar-center">
-      <!-- 卫星图只有一层时的说明（用户 2026-11-25）：放在「卫星图/抽象图」按钮左边，
-           立交桥/海岸线的瓦片源只有地面层，切到卫星图就只剩一层 -->
-      <div class="quick-shot">
-          <button class="recognition-entry" id="quest-shot-add" title="识别任务、剧情、藏身处、仓库和商人截图">截图识别</button>
-          <button type="button" id="tutorial-entry" title="打开新手教程" hidden>教程</button>
-      </div>
+      <label><span>地图</span>
+        <select id="map-select" aria-label="地图" title="切换地图" aria-controls="map-choice-list" aria-haspopup="listbox" aria-expanded="false"></select>
+      </label>
+      <div id="map-choice-list" class="map-choice-list" role="listbox" aria-label="选择地图" hidden></div>
+      <div id="map-choice-hint" class="map-choice-hint" role="tooltip" hidden></div>
+      <label id="floor-picker" class="hidden"><span>楼层</span>
+        <select id="floor-select" aria-label="楼层" title="切换楼层" aria-controls="floor-choice-list" aria-haspopup="listbox" aria-expanded="false"></select>
+      </label>
+      <div id="floor-choice-list" class="map-choice-list" role="listbox" aria-label="选择楼层" hidden></div>
+      <div id="floor-choice-hint" class="map-choice-hint" role="tooltip" hidden></div>
       <span id="floor-hint" class="floor-hint hidden"></span>
       <span id="render-mode-switch" class="render-mode hidden">
         <button type="button" id="rm-sat" title="卫星图 · 使用高清图源或本地卫星瓦片">卫星图</button>
@@ -64,34 +72,40 @@
         <button type="button" id="rm-3d" title="加载 Tarkov Loot Map 整张立体模型">3D</button>
         <button type="button" id="rm-atlas-2d" title="Tarkov Loot Map · 3D 地图的 2D 分层图，按楼层加载">2D 分层</button>
       </span>
-      <label>地图
-        <select id="map-select" title="切换地图" aria-controls="map-choice-list" aria-haspopup="listbox" aria-expanded="false"></select>
-      </label>
-      <div id="map-choice-list" class="map-choice-list" role="listbox" aria-label="选择地图" hidden></div>
-      <div id="map-choice-hint" class="map-choice-hint" role="tooltip" hidden></div>
-      <label id="floor-picker" class="hidden">楼层
-        <select id="floor-select" title="切换楼层" aria-controls="floor-choice-list" aria-haspopup="listbox" aria-expanded="false"></select>
-      </label>
-      <div id="floor-choice-list" class="map-choice-list" role="listbox" aria-label="选择楼层" hidden></div>
-      <div id="floor-choice-hint" class="map-choice-hint" role="tooltip" hidden></div>
     </div>
     <div class="controls">
-      <button type="button" id="btn-field-review" hidden aria-haspopup="dialog">战局回顾</button>
+      <button id="btn-quests" class="toggle active" title="任务栏（Alt+1）">任务栏</button>
+      <button id="btn-legend" class="toggle active" title="标记点图例（Alt+2）">图例</button>
       <button id="btn-mini" class="toggle" title="显示/隐藏圆形小地图">小地图雷达</button>
-      <button id="btn-legend" class="toggle active" title="标记点图例，可配置图钉显示">图例</button>
-      <button id="btn-quests" class="toggle active" title="查看日志同步的任务、搜索目标或手动补记">任务栏</button>
-      <button id="btn-measure" class="toggle" title="尺子 · 从玩家测距，未定位时手选两点。右键落定，Esc 清除">尺子</button>
-      <select id="ruler-mode" aria-label="测距起点" title="尺子起点"><option value="player">从我</option><option value="manual">两点</option></select>
-      <button id="btn-draw" title="展开或收起地图标注工具" class="toggle" type="button" aria-expanded="false" aria-controls="anno-bar">画板</button>
       <button id="btn-route" class="toggle" aria-pressed="false" title="按直线距离排序本图任务点">顺路</button>
       <select id="route-leader" aria-label="顺路路线队长与跟随设置" hidden></select>
-      <button id="btn-import" title="从本地截图文件导入位置">导入截图</button>
-      <button id="btn-map-callout" type="button" aria-pressed="false" title="点此后左键选位置或已有地名，右键取消">自定义地名</button>
-      <button id="btn-stash" title="查看已录入的库存、推荐卖出和容器位置">仓库</button>
-      <button id="btn-library" title="离线资料：物品与价格、弹药、藏身处、BOSS">资料库</button>
-      <button id="btn-settings" title="高级设置">设置</button>
-      <button id="btn-bigmap" title="大地图：几乎全屏显示（Esc 关闭）">大地图</button>
-      <button id="btn-about" title="关于林瞳阳地图、检查版本与问题反馈">关于</button>
+      <div class="toolbar-end">
+        <button id="btn-settings" title="设置">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg>设置</button>
+        <button type="button" id="toolbar-more" popovertarget="toolbar-menu" title="更多地图工具、战局和帮助">更多</button>
+      </div>
+      <div id="toolbar-menu" popover="auto" role="group" aria-label="更多操作">
+        <section>
+          <h2>地图工具</h2>
+          <div class="ruler-pair">
+            <button id="btn-measure" class="toggle" title="从玩家测距，未定位时手选两点。右键落定，Esc 清除">尺子</button>
+            <select id="ruler-mode" aria-label="测距起点" title="尺子起点"><option value="player">从我</option><option value="manual">两点</option></select>
+          </div>
+          <button id="btn-draw" title="展开或收起地图标注工具" class="toggle" type="button" aria-expanded="false" aria-controls="anno-bar">画板</button>
+          <button id="btn-map-callout" type="button" aria-pressed="false" title="点此后左键选位置或已有地名，右键取消">自定义地名</button>
+          <button id="btn-bigmap" title="大地图：几乎全屏显示（Esc 关闭）">大地图</button>
+        </section>
+        <section>
+          <h2>战局</h2>
+          <button type="button" id="btn-field-review" hidden aria-haspopup="dialog">战局回顾</button>
+          <button id="btn-import" title="从本地截图文件导入位置">导入截图</button>
+        </section>
+        <section>
+          <h2>帮助</h2>
+          <button type="button" id="tutorial-entry" title="打开新手教程" hidden>教程</button>
+          <button id="btn-about" title="关于林瞳阳地图、检查版本与问题反馈">关于</button>
+        </section>
+      </div>
     </div>
     <!-- 手动标注工具条：常驻顶栏第二行（不悬浮在地图上；点工具即进入标注，「取消」/ Esc / 再点一次退出） -->
     <div id="anno-bar" class="anno-bar" hidden>
@@ -114,6 +128,7 @@
         <span id="anno-transfer"></span>
         <button id="anno-clear" title="清空本图所有标注">清空</button>
         <button id="anno-cancel" title="取消当前草稿并退出（Esc）：保留已保存标注" disabled>取消</button>
+        <button id="anno-collapse" type="button" title="收起地图标注工具">收起画板</button>
       </div>
     </div>
   </header>

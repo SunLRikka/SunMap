@@ -8,7 +8,7 @@ export const toolbarButtons = {
   'btn-mini':'小地图雷达', 'btn-legend':'图例', 'btn-quests':'任务栏',
   'btn-measure':'尺子', 'btn-draw':'画板', 'btn-route':'规划顺路路线', 'route-leader':'队长与跟随',
   'btn-import':'导入截图', 'btn-map-callout':'自定义地名', 'btn-stash':'仓库',
-  'btn-library':'资料库', 'btn-bigmap':'大地图', 'btn-about':'关于',
+  'btn-library':'资料库', 'btn-bigmap':'大地图', 'btn-field-review':'战局回顾与网络', 'btn-about':'关于',
 };
 
 export function mountToolbar(root, initial, save) {

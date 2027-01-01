@@ -4,6 +4,23 @@ const assert = require('node:assert/strict');
 const { mountToolbar, toolbarButtons, roomRoster } = require('../renderer/common/map-controls');
 const { RoomClient } = require('../src/room-client');
 
+test('顶栏常用入口直达，更多菜单复用可配置的原按钮且不重复注册', () => {
+  const html = require('node:fs').readFileSync(require.resolve('../renderer/map.html'), 'utf8');
+  const bar = html.match(/<header class="topbar">([\s\S]*?)<\/header>/)[1];
+  const [main, rest] = bar.split('<div id="toolbar-menu"');
+  const menu = rest.split('id="anno-bar"')[0];
+  assert.match(main, /id="toolbar-more" popovertarget="toolbar-menu"/);
+  assert.match(menu, /popover="auto"/);
+  for (const id of ['btn-settings','btn-quests','btn-legend','btn-mini','btn-route','btn-stash','btn-library',
+    'map-select','floor-select','set-ui-scale','quest-shot-add','route-leader']) {
+    assert.ok(main.includes('id="' + id + '"'), id);
+  }
+  for (const id of ['btn-measure','btn-draw','btn-map-callout','btn-bigmap','btn-field-review','btn-import','tutorial-entry','btn-about']) {
+    assert.ok(menu.includes('id="' + id + '"') && toolbarButtons[id], id);
+  }
+  for (const id of Object.keys(toolbarButtons)) assert.equal(html.split('id="' + id + '"').length, 2, id);
+});
+
 test('顶栏只接受登记的按钮，设置始终可达，隐藏尺子和全部恢复同时更新起点选择', t => {
   const controls = new Map(), rows = [], saved = [];
   const document = {
