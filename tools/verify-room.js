@@ -109,9 +109,10 @@ function check(name, ok, detail) {
   const ws = t.webSocketDebuggerUrl;
   const ev = (expr) => cdp(ws, [['Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true }]]).then((r) => r[0]);
   // 截图只是留证据：窗口被挡住时 Chromium 不出帧会卡住，失败也不该影响验收
-  const shot = async (file) => {
+  const shot = async (file, target = ws) => {
+    if (process.env.TAKOV_VERIFY_NO_SCREENSHOTS === '1') return;
     try {
-      const data = await cdp(ws, [['Page.captureScreenshot', { format: 'png' }]], 8000);
+      const data = await cdp(target, [['Page.captureScreenshot', { format: 'png' }]], 8000);
       if (typeof data[0] === 'string') {
         fs.mkdirSync(ART, { recursive: true });
         fs.writeFileSync(path.join(ART, file), Buffer.from(data[0], 'base64'));
@@ -188,13 +189,16 @@ function check(name, ok, detail) {
       return true;
     })()`);
     await ev(`document.querySelector('#room-test').click()`);
-    let hint = '';
+    let probe;
     for (let i = 0; i < 40; i++) {
-      hint = await ev(`document.querySelector('#room-hint').textContent`);
-      if (/连接成功|失败/.test(hint)) break;
+      probe = await ev(`(() => {
+        const hint = document.querySelector('#room-hint');
+        return {ok:hint.classList.contains('ok'), bad:hint.classList.contains('bad'), text:hint.textContent};
+      })()`);
+      if (probe.ok || probe.bad) break;
       await sleep(150);
     }
-    check('「测试连接」探活成功（/healthz）', /连接成功/.test(hint), hint);
+    check('「测试连接」探活成功（/healthz）', probe.ok && /服务可用.*单房间上限/.test(probe.text), probe.text);
     await shot('room-settings.png');
 
     // 3a) 在设置页里勾「启用房间」就开通（即时生效，不用点保存）
@@ -392,7 +396,9 @@ function check(name, ok, detail) {
           const cx = rect.width / 2, cy = rect.height / 2;
           const mark = document.querySelector('.peer-mark[data-off-range="1"]');
           if (!mark) return { found: false };
-          const peer = v.peers[0];
+          const peer = v.peers.find(p => p.id === mark.dataset.peer);
+          // 上一帧的队友也可能已在圆外。等新位置和它对应的图标都刷新再量方位。
+          if (!peer?.pos || Math.hypot(peer.pos.x - ${bx + 400}, peer.pos.z - ${bz + 400}) > 0.1) return { found: false };
           const p = v.getProjection().project(peer.pos.x, peer.pos.z);
           const vp = v.getViewport();
           const dx = p.x - vp.cx, dy = p.y - vp.cy;
@@ -416,7 +422,7 @@ function check(name, ok, detail) {
             radius: circle.getAttribute('r'),
           };
         })()`);
-        if (geom && geom.found) break;
+        if (geom?.found && Math.abs(((geom.gotBearing - geom.wantBearing + 540) % 360) - 180) < 2) break;
         await sleep(150);
       }
       check('雷达：队友出范围后被钳到圆边（不再画到窗口外）',
@@ -427,18 +433,7 @@ function check(name, ok, detail) {
         geom && geom.found ? `期望 ${Math.round(geom.wantBearing)}°，实际 ${geom.gotBearing}°` : '-');
       check('雷达：出范围标记带朝外箭头 + 虚线边框（一眼看出他在外面）',
         !!geom && geom.found && geom.hasChevron && !!geom.dashed, geom && geom.found ? `chevron=${geom.hasChevron} dash=${geom.dashed}` : '-');
-      {
-        try {
-          const data = await cdp(miniWs, [['Page.captureScreenshot', { format: 'png' }]], 8000);
-          if (typeof data[0] === 'string') {
-            fs.mkdirSync(ART, { recursive: true });
-            fs.writeFileSync(path.join(ART, 'room-radar-offrange.png'), Buffer.from(data[0], 'base64'));
-            console.log('      截图 -> test-artifacts/room-radar-offrange.png');
-          }
-        } catch (e) {
-          console.log(`      （雷达截图跳过：${e.message}）`);
-        }
-      }
+      await shot('room-radar-offrange.png', miniWs);
 
       // 回到范围内：不该再有出范围标记
       peer.setPosition({ map: useMap, x: bx, y: 0, z: bz, hdg: 0, ts: Date.now() });
@@ -601,23 +596,31 @@ function check(name, ok, detail) {
 
     // 6f) 反向：我画的标注要能同步给队友（带稳定 id）
     const selfId = (await ev(`window.api.roomStatus()`)).self.id;
-    await ev(`document.querySelector('.anno-tool[data-tool="pen"]').click()`);
-    await sleep(300);
-    const drawn = await ev(`(() => {
+    // 画笔松开左键只留下草稿，右键才会提交。再次点击工具会丢弃草稿。
+    const drawStroke = `(fromX, fromY, toX, toY) => {
+      if (document.querySelector('#anno-bar').hidden) {
+        document.querySelector('#toolbar-more').click();
+        document.querySelector('#btn-draw').click();
+      }
+      const pen = document.querySelector('.anno-tool[data-tool="pen"]');
+      if (!pen.classList.contains('active')) pen.click();
       const stage = document.querySelector('.mapstage');
       const r = stage.getBoundingClientRect();
-      const x1 = r.left + r.width * 0.3, y1 = r.top + r.height * 0.3;
-      const x2 = r.left + r.width * 0.5, y2 = r.top + r.height * 0.5;
+      const x1 = r.left + r.width * fromX, y1 = r.top + r.height * fromY;
+      const x2 = r.left + r.width * toX, y2 = r.top + r.height * toY;
+      const before = window.__view.annos.length;
       stage.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: x1, clientY: y1, button: 0 }));
       for (let i = 1; i <= 8; i++) {
         const t = i / 8;
         window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: x1 + (x2 - x1) * t, clientY: y1 + (y2 - y1) * t }));
       }
       window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: x2, clientY: y2, button: 0 }));
+      stage.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: x2, clientY: y2, button: 2 }));
+      window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: x2, clientY: y2, button: 2 }));
       const list = window.__view.annos;
-      return { count: list.length, lastId: list.length ? list[list.length - 1].id : null };
-    })()`);
-    await ev(`document.querySelector('.anno-tool[data-tool="pen"]').click()`); // 再点一次同一个工具 = 退出标注
+      return list.length === before + 1 ? list.at(-1).id : null;
+    }`;
+    const drawn = { lastId: await ev(`(${drawStroke})(0.3, 0.3, 0.5, 0.5)`) };
     check('画完一笔后本地有了稳定 id', !!drawn.lastId && /^[A-Za-z0-9_-]{1,40}$/.test(drawn.lastId), String(drawn.lastId));
     let mine = null;
     for (let i = 0; i < 40; i++) {
@@ -732,20 +735,7 @@ function check(name, ok, detail) {
     //     渲染层要 600ms 防抖才把标注同步给主进程，所以进房那一刻主进程手里根本没有这一笔。
     //     以前补发是主进程做的，正好漏掉这一笔；现在由渲染层在"变成 online"那一刻补发。
     const offlineId = await ev(`(() => {
-      document.querySelector('.anno-tool[data-tool="pen"]').click();
-      const stage = document.querySelector('.mapstage');
-      const r = stage.getBoundingClientRect();
-      const x1 = r.left + r.width * 0.2, y1 = r.top + r.height * 0.25;
-      const x2 = r.left + r.width * 0.35, y2 = r.top + r.height * 0.4;
-      stage.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: x1, clientY: y1, button: 0 }));
-      for (let i = 1; i <= 6; i++) {
-        const t = i / 6;
-        window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: x1 + (x2 - x1) * t, clientY: y1 + (y2 - y1) * t }));
-      }
-      window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: x2, clientY: y2, button: 0 }));
-      document.querySelector('.anno-tool[data-tool="pen"]').click(); // 退出标注
-      const list = window.__view.annos;
-      const id = list.length ? list[list.length - 1].id : null;
+      const id = (${drawStroke})(0.2, 0.25, 0.35, 0.4);
       // 立刻进房（不等防抖）
       document.querySelector('#set-room-enabled').checked = true;
       document.querySelector('#room-connect').click();

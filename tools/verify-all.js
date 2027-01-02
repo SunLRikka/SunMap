@@ -120,6 +120,7 @@ const SUITES = [
   { id: 'room', title: '房间联机界面（进房/队友图例/离场清理）', script: 'verify-room.js', kind: 'attach', group: 'ui', timeoutMs: 240000 },
   { id: 'library', title: '资料库窗口（14 个页签 / 搜索 / PVP-PVE-PVPS 切换）', script: 'verify-library.js', kind: 'attach', group: 'ui', timeoutMs: 300000 },
   { id: 'about', title: '关于页面', script: 'verify-about.js', kind: 'attach', group: 'ui' },
+  { id: 'sunmap', title: '主地图、任务栏、小队与来源入口', script: 'verify-sunmap.js', kind: 'attach', group: 'ui' },
   { id: 'annotations', title: '手动标注（六种工具/椭圆/撤销/图例）', script: 'verify-annotations.js', kind: 'attach', group: 'ui' },
   { id: 'map-pin', title: '地图手势（右键标点 / 中键拖动）', script: 'verify-map-pin.js', kind: 'attach', group: 'ui', timeoutMs: 240000 },
   { id: 'quests', title: '任务侧边栏（搜索/勾选/详情/一键切图）', script: 'verify-quests.js', kind: 'attach', group: 'ui' },

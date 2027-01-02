@@ -4,7 +4,9 @@
 
 **[下载 Windows x64 免安装版](https://github.com/SunLRikka/SunMap/releases/latest)**　·　[升级与迁移](#更新与迁移)　·　[更新日志](CHANGELOG.md)　·　[反馈问题](https://github.com/SunLRikka/SunMap/issues)
 
-《逃离塔科夫》的地图和任务助手。进局自动切图，按游戏截图键看自己在哪。出发前核对要带的钥匙和任务物品，局内跟队友规划顺路目标，捡到东西按 <kbd>F3</kbd> 看该留还是卖。
+**《逃离塔科夫》地图与小队战局助手。** 出发前核对钥匙和任务物品，进局按游戏截图键定位，和队友一起规划顺路目标。搜到物资按 <kbd>F3</kbd> 看该留还是卖，回到仓库再翻看战局回顾。
+
+林瞳阳地图基于 [淼图（Aquamap）](https://github.com/Watermiao1/Aquamap) 的源码继续开发，由 SunLRikka 独立维护。感谢上游作者与贡献者。[查看项目沿革与开发记录](docs/project-history.md)
 
 [![Build & Release (Windows)](https://github.com/SunLRikka/SunMap/actions/workflows/build.yml/badge.svg)](https://github.com/SunLRikka/SunMap/actions/workflows/build.yml)
 [![License MITNC-1.0 + MIT](https://img.shields.io/badge/license-MITNC--1.0%20%2B%20MIT-blue.svg)](LICENSE)
@@ -20,7 +22,7 @@
 
 确认游戏目录和截图键后，主地图会在局外询问是否开启自动截图。选「保持手动」或取消授权后不再提醒。想改选时，到「设置 → 常用 → 截图识别与清理 → 高级 · 实验性自动截图」。自动截图仅在局内且游戏在前台时触发，默认间隔 6～10 秒。打开背包后要估值，仍需手动按游戏截图键。
 
-点顶栏「教程」，选一节后点「带我操作」。也可以直接看[首次设置图解](docs/地图与组队.md#第一局先找到自己)。
+点顶栏「更多 → 教程」，选一节后点「带我操作」。也可以直接看[首次设置图解](docs/地图与组队.md#第一局先找到自己)。
 
 ### 局内速查
 

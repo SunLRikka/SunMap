@@ -1,0 +1,165 @@
+/* 地图数据、队员颜色和告警各有业务含义。品牌色只用于窗口、导航和面板。 */
+:root {
+  --sun: #ffc778;
+  --sun-edge: #ad8049;
+  --tide: #80dfcc;
+  --coast: #36565f;
+  --contours: url('./sunmap-contours.svg') right center / auto 100% no-repeat;
+}
+:is(.topbar, .statusbar, .quest-panel, .legend-panel, .info-card, #route-summary,
+    .room-card, .quest-member-menu, #squad-preview, #leader-quests, #carry-request,
+    #about-dialog, #tutorial-dialog, #game-input-setup) {
+  --panel: #11212a;
+  --panel2: #1b303b;
+  --line: #304651;
+  --text: #e6f0f1;
+  --muted: #a1b7bf;
+  --accent: var(--tide);
+  color: var(--text);
+}
+
+/* 靠窗框一侧沿用 Windows 标题按钮底色，窄屏收起工具栏头像时仍保留标识。 */
+.has-window-strip .window-strip-band {
+  background: linear-gradient(95deg, #203741, #101822 48%);
+  border-bottom-color: #354851;
+}
+.has-window-strip .window-strip {
+  padding-left: 12px;
+  color: var(--sun);
+  font-weight: 650;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+}
+.window-strip::before, .about-brand small::before {
+  content: ""; display: inline-block; flex: none; width: 22px; height: 22px;
+  vertical-align: middle; background: url('./sunmap-mark.svg') center / contain no-repeat;
+}
+.window-strip span { color: #f1faf7; letter-spacing: .06em; }
+.topbar {
+  background: linear-gradient(105deg, #1b313b, #11212a 36%, #101c26);
+  border-bottom-color: var(--coast);
+}
+.brand h1 { color: #ffdfab; letter-spacing: .04em; }
+.brand .guide-avatar { background: #ffc77818; border-radius: 50%; }
+.topbar select, #quest-q { background-color: #0d1b23; border-color: #385361; }
+.topbar #map-select { color: var(--sun); font-weight: 650; }
+.topbar .render-mode button.on, .topbar .controls > .toggle.active:not(.warn),
+.controls:has(#toolbar-menu:popover-open) #toolbar-more {
+  color: #ffe0af; border-color: #956e42; background: #392e24;
+  box-shadow: inset 0 -2px var(--sun-edge);
+}
+.topbar .quick-shot > #quest-shot-add:not(:hover) {
+  background: #193c3d; color: #a0f6df; border-color: #366762;
+}
+#toolbar-menu { background: #12242e; border-color: var(--coast); }
+#toolbar-menu h2 { color: #abc1c7; letter-spacing: .08em; }
+#toolbar-menu #tutorial-entry { color: var(--sun); font-weight: 650; }
+#toolbar-menu #tutorial-entry::before {
+  content: ""; display: inline-block; width: 16px; height: 16px; margin-right: 6px;
+  background: url('./sunmap-mark.svg') center / contain no-repeat; vertical-align: -3px;
+}
+.statusbar { background: #101f28; color: var(--muted); }
+.statusbar #raid-clock { font-family: Consolas, monospace; letter-spacing: .04em; }
+
+/* 主地图保持原有可用面积。纹理限于短标题，避免妨碍地名和长列表阅读。 */
+.quest-panel, .legend-panel { background: #0d1b23f5; }
+.quest-panel { border-right-color: var(--coast); }
+.legend-panel { border-left-color: var(--coast); }
+.quest-head, .legend-head {
+  background: var(--contours), linear-gradient(100deg, #213945, #17303a);
+  border-bottom: 1px solid #36535e;
+}
+.legend-head { margin: -10px -12px 8px; padding: 8px 12px 7px; }
+@media (max-width: 1180px) {
+  .legend-head { margin-inline: -6px; padding-inline: 6px; }
+}
+.quest-title, .legend-head > span { color: #fff0cf; font-weight: 650; }
+.panel-symbol {
+  width: 16px; height: 16px; margin-right: 5px; vertical-align: -3px;
+  stroke: var(--sun); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; fill: none;
+}
+.panel-edge { background: #19313b; border-color: var(--coast); color: var(--tide); }
+.panel-edge:hover { color: var(--sun); border-color: var(--sun-edge); }
+.legend-panel .legend-group { background-color: #1c313c; }
+.legend-panel .legend-group:hover { background-color: #26434d; }
+.legend-panel .legend-item:not(.loot-highlight):hover { background-color: #80dfcc12; }
+.info-card, #route-summary {
+  background-color: #10212af7; border-color: var(--coast);
+  box-shadow: inset 3px 0 var(--sun-edge), 0 6px 18px #0006;
+}
+.info-card h4, #route-status { color: #ffe1b2; }
+
+.quest-tools { background: #132630; }
+.quest-chips .chip { border-radius: 5px; color: #bacbd1; }
+.quest-chips .chip:hover { border-color: var(--tide); color: #fff; }
+.quest-chips .chip.active {
+  background: #254747; color: #b3f8e5; border-color: #518c82;
+  box-shadow: inset 0 -2px #437972;
+}
+.quest-trader-head { background: #203641; border-left-color: var(--sun); }
+.quest-trader-head:hover { background: #2b4550; }
+.quest-trader-count { color: #bed0d4; }
+.quest-row.checked { background: #173337; }
+.quest-row.checked .quest-row-name { color: #a1efda; }
+.quest-row:not(.hot):has(> .quest-detail) { box-shadow: inset 2px 0 var(--sun); background: #19303b; }
+.quest-row:hover { background-color: #213d47; }
+.qcarry-head { background: #1b333d; }
+.qcarry-head:hover { background: #23424b; }
+.qcarry-title { color: var(--sun); }
+
+/* 队号由房间状态提供，不用列表序号或颜色替代。 */
+.room-card, #squad-preview, .quest-member-menu, #leader-quests, #carry-request {
+  background-color: #11252c; border-color: #38605e;
+}
+.room-chip.online, .room-state.online { color: #a1f8db; background: #143d37; border-color: #3d8572; }
+.room-state::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
+.team-layers > summary { background: #1a393a; color: #a1f8db; border-radius: 5px; }
+.team-layers[open] > summary { box-shadow: inset 2px 0 var(--tide); }
+#leader-quests header, #cr-handle { padding-bottom: 8px; border-bottom: 1px solid var(--coast); color: var(--sun); }
+#leader-quests summary { background: #1b343e; }
+#leader-quests details[open] summary { background: #214644; box-shadow: inset 2px 0 var(--tide); }
+#leader-quests input, #carry-request input { accent-color: var(--tide); }
+#leader-quests .leader-search > *, #carry-request :is(input,select) { background: #0d1b23; border-color: #385361; }
+.room-card > h3 {
+  background: var(--contours), linear-gradient(105deg, #1c4142, #18313a);
+  padding: 4px 10px; border-radius: 7px; color: #e7f9f3;
+}
+.room-card .room-entry { gap: 4px; padding: 4px; background: #0b1b21; border-radius: 9px; }
+.room-card .room-entry button:not(:hover,[aria-pressed="true"]) { background: transparent; border-color: transparent; }
+.room-card .room-entry button[aria-pressed="true"] {
+  color: #b3ffe7; border-color: #498a80; background: #214644; font-weight: 650;
+}
+#room-roster { border-color: #3a605f; background: #0e2027; }
+#room-roster > strong { color: var(--tide); overflow-wrap: anywhere; }
+#room-roster > div { flex-wrap: wrap; padding: 6px 0; border-top: 1px solid var(--line); }
+#room-roster > div > span { flex-basis: 9em; min-width: 0; }
+#room-roster b { color: var(--sun); }
+.quest-member-menu label:has(input:checked) { color: #b3ffe7; background: #214644; }
+.quest-member-menu input { accent-color: var(--tide); }
+#squad-preview strong { color: var(--sun); }
+:is(#quest-peers, #route-members, #qcarry-member) { border-color: #447c77; color: #a4ebd9; background: #193938; }
+
+.about-header, #tutorial-dialog > .learn-head, #game-input-setup .learn-head {
+  background: var(--contours), linear-gradient(100deg, #11212a 12%, #203943);
+  border-bottom: 1px solid var(--coast);
+}
+.about-title { flex-wrap: wrap; gap: 8px 14px; }
+.about-brand { display: grid; gap: 3px; }
+.about-brand small { color: var(--sun); font-weight: 650; text-transform: uppercase; letter-spacing: .16em; }
+.about-brand small::before { margin-right: 6px; vertical-align: -5px; }
+.about-brand b { font-size: 21px; letter-spacing: .06em; }
+.about-brand span { color: #bdd0d5; font-size: 12px; }
+#about-origin { margin: 12px 0; font-size: 13px; line-height: 1.8; color: #c7d8dd; }
+#about-origin a { color: var(--tide); text-underline-offset: 3px; white-space: nowrap; }
+#about-origin a:hover { color: var(--sun); }
+.about-group { background: #152932; }
+#tutorial-dialog .learn-head small, #game-input-setup .learn-head small { color: var(--sun); }
+#tutorial-list .learn-card { background: #172e38; border-color: #34515b; }
+#tutorial-list .learn-card:is(:hover,:focus-visible) { border-color: var(--sun); background: #203b46; }
+#tutorial-list .learn-card > small { color: var(--tide); }
+@media (max-height: 560px), (max-width: 520px) {
+  #about-dialog .about-header { position: static; }
+  .about-title .guide-avatar { width: 64px; height: 64px; }
+  .about-brand b { font-size: 17px; }
+  .panel-symbol { display: none; }
+}

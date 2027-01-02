@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
+const { checkBrand } = require('../tools/lib/brand-check');
 
 const ROOT = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf-8');
@@ -88,10 +89,15 @@ test('关于弹窗：版本号 / 本项目地址 / 问题反馈 / 功能简介�
   assert.match(main, /ipcMain\.handle\('diag:export-log'/);
 });
 
-test('品牌入口移除旧项目链接，赞助使用本项目的爱发电页面', () => {
+test('关于页明确标出直接上游，升级、反馈和赞助保留 SunMap 入口', () => {
   for (const file of ['renderer/map.html', 'renderer/splash.html', 'package.json', 'server/package.json', '.github/workflows/build.yml']) {
-    const contents = read(file).replace(/<ul class="about-feats" id="third-party-sources">[\s\S]*?<\/ul>/, '');
-    assert.doesNotMatch(contents, /Aqua ?Map|淼图|原项目地址|二次开发|1048014387|ifdian|Water_?miao|NepPure/i, file);
+    assert.ok(checkBrand(file, read(file)), file);
+  }
+  const html = read('renderer/map.html');
+  assert.match(html, /<p id="about-origin">.*淼图（Aquamap）.*独立维护.*SunLRikka\/SunMap\/blob\/main\/docs\/project-history\.md/);
+  assert.ok(html.indexOf('id="about-origin"') < html.indexOf('class="about-group"'));
+  for (const invalid of [html.replace('id="about-origin"', ''), html.replace('独立维护', 'ifdian'), html + '淼图']) {
+    assert.equal(checkBrand('renderer/map.html', invalid), false);
   }
   assert.match(read('.github/FUNDING.yml'), /https:\/\/ifdian\.net\/a\/SunLRikka/);
   assert.match(read('main.js'), /shell\.openExternal\('https:\/\/ifdian\.net\/a\/SunLRikka'\)/);
@@ -101,14 +107,17 @@ test('品牌入口移除旧项目链接，赞助使用本项目的爱发电页�
   assert.equal(pkg.build.appId, 'com.sunlrikka.sunmap');
 });
 
-test('README 仅在末尾致谢保留来源，随包保留上游 MIT 原文和双方版权', () => {
+test('README 首屏和末尾致谢展示来源，随包保留上游 MIT 原文和双方版权', () => {
   const doc = read('README.md').trim();
   const credits = doc.match(/^## 致谢 \/ Credits\r?\n([\s\S]*)/m);
   assert.ok(credits, 'README 包含致谢');
   assert.doesNotMatch(credits[1], /^#{1,2}\s/m, '致谢放在 README 末尾');
   assert.ok(credits[1].includes('[Aquamap](https://github.com/Watermiao1/Aquamap)'));
   assert.ok(credits[1].includes('[tarkov-offline-map](https://github.com/NepPure/tarkov-offline-map)'));
-  assert.doesNotMatch(doc.slice(0, credits.index), /Aqua ?Map|淼图|原项目地址|二次开发|1048014387|Water_?miao|NepPure/i);
+  const intro = doc.slice(0, doc.indexOf('\n## '));
+  const origin = '[淼图（Aquamap）](https://github.com/Watermiao1/Aquamap)';
+  assert.ok(intro.includes(origin) && intro.includes('(docs/project-history.md)'));
+  assert.doesNotMatch(doc.slice(0, credits.index).replace(origin, ''), /Aqua ?Map|淼图|原项目地址|二次开发|1048014387|Water_?miao|NepPure/i);
   assert.match(read('LICENSE'), /Copyright \(c\) 2026 NepPure\r?\nCopyright \(c\) 2026 SunLRikka/);
   assert.ok(JSON.parse(read('package.json')).build.extraResources.some(r => r.from === 'LICENSE' && r.to === 'LICENSE-SunMap.txt'));
 });

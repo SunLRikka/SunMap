@@ -10,6 +10,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
+const { checkBrand } = require('./lib/brand-check.js');
 const p = process.argv[2];
 const buf = fs.readFileSync(p);
 const unpackedDir = p.replace(/app\.asar$/, 'app.asar.unpacked');
@@ -35,9 +36,11 @@ const hasFile = (suffix) => files.some((f) => f === suffix || f.endsWith(`/${suf
 if (files.length) {
   for (const entry of ['renderer/map.html', 'renderer/splash.html', 'package.json']) {
     const text = asar.extractFile(p, entry).toString('utf8');
-    const brandContent = text.replace(/<ul class="about-feats" id="third-party-sources">[\s\S]*?<\/ul>/, '');
-    ok(text.includes('林瞳阳地图') && !/淼图|Aqua ?Map|原项目地址|二次开发|1048014387|ifdian|Water_?miao|NepPure/i.test(brandContent),
+    ok(text.includes('林瞳阳地图') && checkBrand(entry, text),
       `${entry} 使用 SunMap 品牌且没有旧推广入口`);
+  }
+  for (const asset of ['sunmap.css', 'sunmap-mark.svg', 'sunmap-contours.svg']) {
+    ok(hasFile('renderer/common/' + asset), '地图外观资源齐全 · ' + asset);
   }
   const guideArt = ['camera', 'gear', 'pack', 'room', 'story', 'success', 'tasks'].map(name => `renderer/guides/${name}.png`);
   for (const entry of [...guideArt, 'renderer/guide.png', 'src/tray-icon.js', 'data/wiki-guides.json', 'src/wiki-guides.js',

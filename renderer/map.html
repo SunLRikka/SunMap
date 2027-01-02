@@ -28,6 +28,7 @@
   <link rel="stylesheet" href="common/quest-requirements.css" />
   <link rel="stylesheet" href="common/app-dialog.css" />
   <link rel="stylesheet" href="common/interaction.css" />
+  <link rel="stylesheet" href="common/sunmap.css" />
   <script defer src="common/interaction.js"></script>
 </head>
 <body>
@@ -283,7 +284,7 @@
     <aside id="quest-panel" class="quest-panel">
       <div id="quest-grip" role="separator" aria-orientation="vertical" aria-label="调整任务栏宽度" tabindex="0"></div>
       <div class="quest-head">
-        <span class="quest-title">任务</span>
+        <span class="quest-title"><svg class="panel-symbol" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 5l2 2 4-4m-6 11 2 2 4-4m3-7h7m-7 9h7"/></svg>任务</span>
         <div class="quest-head-actions">
           <button id="quest-collapse-details" type="button" title="收起所有任务详情，保留当前筛选和分组">收起详情</button>
           <button id="questline-open" title="按系列和前置关系查看任务，可逐项或整条标记完成">任务线</button>
@@ -368,7 +369,7 @@
     <button id="legend-edge" class="panel-edge" type="button" aria-controls="legend-panel" title="图例（Alt+2）">›</button>
     <aside id="legend-panel" class="legend-panel">
       <div class="legend-head">
-        <span title="左侧勾选切换显示，Aa 切换文字。图钉依次切换强显、优先、普通。">标记点图例</span>
+        <span title="左侧勾选切换显示，Aa 切换文字。图钉依次切换强显、优先、普通。"><svg class="panel-symbol" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 6l8-4 8 4-8 4zM2 10l8 4 8-4M2 14l8 4 8-4"/></svg>标记点图例</span>
         <div class="legend-actions">
           <button id="legend-scale-all" class="legend-zoom" title="统一调整本图图例大小，玩家与队友位置独立设置">1x</button>
           <button id="legend-scale-reset" title="重置全部图例倍率">重置</button>
@@ -448,11 +449,11 @@
     </form>
   </dialog>
   <dialog id="tutorial-dialog" aria-labelledby="tutorial-title">
-    <header class="learn-head"><img src="./guides/tasks.png" alt=""><div><small>林瞳阳地图 · 入门手册</small><h2 id="tutorial-title">新手教程</h2></div>
+    <header class="learn-head"><img src="./guides/tasks.png" alt=""><div><small>林瞳阳地图 · 战局手册</small><h2 id="tutorial-title">新手教程</h2></div>
       <button type="button" id="tutorial-close" aria-label="关闭教程">关闭</button></header>
     <div id="tutorial-list"></div>
     <section id="tutorial-detail"></section>
-    <footer class="learn-buttons"><button type="button" id="tutorial-sources">资料来源与致谢</button>
+    <footer class="learn-buttons"><button type="button" id="tutorial-sources">项目来源与致谢</button>
       <button type="button" id="tutorial-skip">跳过全部</button></footer>
   </dialog>
 
@@ -1464,7 +1465,7 @@
         <button id="mascot-avatar" type="button" title="戳戳林瞳阳" aria-label="戳戳林瞳阳">
           <img class="guide-avatar" src="./guides/gear.png" alt="" draggable="false">
         </button>
-        <b>林瞳阳地图</b>
+        <div class="about-brand"><small>SunMap</small><b>林瞳阳地图</b><span>地图定位 · 任务规划 · 小队协作</span></div>
         <span id="about-ver" class="about-ver">v-</span>
       </div>
       <div id="mascot-costumes" role="group" aria-label="林瞳阳换装" hidden>
@@ -1473,6 +1474,7 @@
         <select id="mascot-trader-style" aria-label="商人换装风格" hidden><option value="chibi">Q 版贴纸</option><option value="vector">矢量头像</option></select>
       </div>
       </header>
+      <p id="about-origin">基于 <a href="https://github.com/Watermiao1/Aquamap">淼图（Aquamap）</a> 的源码继续开发，由 SunLRikka 独立维护。<a href="https://github.com/SunLRikka/SunMap/blob/main/docs/project-history.md">查看项目沿革与开发记录</a></p>
       <details class="about-group" open>
         <summary id="upd-heading">版本管理</summary>
         <section class="about-updates" aria-labelledby="upd-heading">
@@ -1554,7 +1556,7 @@
       <details class="about-group" id="about-sources">
         <summary>项目介绍与素材来源</summary>
         <button type="button" id="about-sponsor">爱发电赞助</button>
-        <p class="about-desc">林瞳阳地图 (SunMap) 是《逃离塔科夫》的第三方地图工具，支持日志同步任务、截图定位、离线识别与小队协作。</p>
+        <p class="about-desc">林瞳阳地图 (SunMap) 是《逃离塔科夫》的第三方地图工具。截图定位、日志同步任务、小地图和房间联机等功能继承自上游。分支后，我们加入了任务顺路规划、队友物资需求提醒和战局回顾。</p>
         <ul class="about-feats">
           <li><b>日志识图与截图定位</b>　进局时根据游戏日志自动切图。在局内按<b>游戏截图键</b>手动截图后，从文件名读取坐标和朝向。</li>
           <li><b>悬浮小地图</b>：可拖动的圆形雷达置顶在游戏上，支持滚轮缩放与点击穿透</li>
