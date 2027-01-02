@@ -140,6 +140,31 @@ test('剧情补记保存与撤销仅影响本轮勾选项，保存失败、分�
   assert.deepEqual([...state.checked], [key(1)]);
 });
 
+test('陨落星辰按上交勾选补电路板，找到电池不算已交，撤销保留已交工具', async () => {
+  const { buildStoryShotPlan, applyStoryShot, undoStoryShot } = await logic;
+  const sl = storylines.find(s => s.name === '陨落星辰');
+  const keys = sl.steps.map(s => sl.id + ':' + s.objId);
+  const checked = new Set(keys.slice(0, 10));
+  const ctx = context({ checked, progressMode: 'pve' });
+  const main = ['将物品上交给Prapor：充电电池 0/3', '将物品上交给Prapor：印刷电路板', '将物品上交给Prapor：工具', '和 Prapor 见面'];
+  const rows = main.map((text, i) => ({ type: 'main', text, status: i ? 'checked' : 'unchecked' }));
+  rows.push({ type: 'optional', text: '在战局中找到物品：充电电池 1/3', status: 'unchecked' });
+  const shot = { ...evidence(main, [], [sl.name]), rows };
+  const plan = buildStoryShotPlan([shot], ctx);
+  const [group] = plan.groups;
+  assert.deepEqual(group.rows.map(r => r.matches.map(m => m.number)), [[11], [12], [10], [9], []]);
+  assert.deepEqual(group.candidates.map(c => c.key), [keys[11]]);
+  const change = await applyStoryShot(plan, new Set(keys), ctx, async () => {});
+  assert.deepEqual([...checked], [...keys.slice(0, 10), keys[11]]);
+  await undoStoryShot(change, ctx, async () => {});
+  assert.deepEqual([...checked], keys.slice(0, 10));
+  for (const title of [main[1], sl.steps[11].title]) {
+    const partial = evidence([title], [], [sl.name]);
+    const [g] = buildStoryShotPlan([partial], context()).groups;
+    assert.deepEqual(g.candidates.map(c => c.key), keys.slice(0, 9));
+  }
+});
+
 test('实拍塔科夫之旅按像素判定七个框，只补记第 1 至 4 步', async () => {
   const { inflateSync } = require('node:zlib');
   const { recognizeStoryImage } = require('../src/story-shot');

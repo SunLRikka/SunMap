@@ -151,8 +151,9 @@ const check = report.check;
       for (let i = 0; i < 100; i++) {
         const snapshot = await (tab === 'stash' ? window.api.stashShotState() : window.api.questShotState());
         const scan = document.querySelector('.qs-actions [data-action=scan]');
+        const background = document.querySelector('.qs-actions [data-action=background]');
         if (snapshot.mode === mode && snapshot.active && snapshot.live?.total === 0 &&
-            live.checked && !live.disabled && option.getClientRects().length > 0 && scan?.disabled &&
+            live.checked && !live.disabled && option.getClientRects().length > 0 && scan?.disabled && background?.disabled &&
             scan.textContent === '结束收集并核对') {
           result.push(snapshot.id);
           break;
@@ -162,7 +163,7 @@ const check = report.check;
     }
     return new Set(result).size === Object.keys(RECOGNITION_TABS).length;
   })()`);
-  check('全部截图页都能显示实时收集开关，各自持有独立队列，空批次不可核对', !!st1.live && liveModes === true);
+  check('全部截图页都有实时收集开关，空批次不能核对或后台识别', !!st1.live && liveModes === true);
 
   // 取消：会话要真的关掉，不然会一直收玩家之后的每一张截图
   await ev(`document.querySelector('.qs-actions [data-action=close]').click()`);

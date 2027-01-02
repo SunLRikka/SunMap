@@ -6,6 +6,27 @@ const load = async () => import('../renderer/common/story-quests.js');
 const read = name => fs.readFileSync(require.resolve('../' + name), 'utf8');
 const data = name => JSON.parse(read('data/' + name + '.json'));
 
+test('陨落星辰三种材料同属一行，按任意顺序上交均只跟踪剩余目标', async () => {
+  const { storyQuestRows, currentStoryStages } = await load();
+  const sl = data('storylines').storylines.find(s => s.name === '陨落星辰');
+  const steps = sl.steps;
+  const targets = steps.slice(9, 12);
+  for (let mask = 0; mask < 8; mask++) {
+    const checked = new Set([...steps.slice(0, 9), ...targets.filter((_, i) => mask & (1 << i))]);
+    const args = [[sl], () => steps, (_, s) => checked.has(s)];
+    const current = currentStoryStages(...args).map(row => row.step);
+    const pending = targets.filter(s => !checked.has(s));
+    assert.deepEqual(current, pending.length ? pending : [steps[12]]);
+    const rows = storyQuestRows(...args, { mapOnly:false, locationOnly:false }, null, false);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].step, current[0]);
+    for (const target of targets) {
+      const [row] = storyQuestRows(...args, {query:target.items[0].name}, null, true);
+      assert.equal(row.current, !checked.has(target));
+    }
+  }
+});
+
 test('通讯基站先找再修，沿用标定点与现场图，保持自己的物品、编号、进度和分支', async () => {
   const { prepareStorylines } = await load();
   const { stageMaps } = await import('../renderer/common/story-stage-maps.js');

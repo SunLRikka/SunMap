@@ -21,6 +21,59 @@ const main = functions('main.js', ['questShotRecognize', 'finishSingleShots', 'p
 const map = functions('renderer/map.js', ['qsConfirm', 'qsOptions', 'qsReviewIssue', 'qsUpdateActions',
   'qsEntryMode', 'qsEntryPending', 'qsJobEntry', 'qsTabStatus', 'qsSetStatus', 'qsApplyHideout']);
 
+test('转后台后，前一批完成不能自动打开核对、解锁新批次或重复提交', async () => {
+  const script = functions('renderer/map.js', ['qsSubmitted', 'qsMinimize', 'qsDispatch', 'qsGuard']);
+  for (const tab of ['story', 'task', 'hideout', 'stash']) {
+    const { context, questShot } = reviewHarness(tab);
+    const gate = Promise.withResolvers();
+    const entry = shell.RECOGNITION_TABS[tab].queue;
+    const job = { phase:'running', finished:gate.promise };
+    Object.assign(questShot, { stage:'recognizing', live:{}, captureId:'first', jobs:{get:()=>job} });
+    let closes = 0;
+    context.qsClose = () => { closes++; };
+    context.qsOpenReview = () => assert.fail('旧任务不应弹出核对');
+    script.runInNewContext(context);
+    const running = context.qsSubmitted(entry);
+    assert.equal(questShot.busy, true);
+    await context.qsDispatch('background');
+    assert.equal(closes, 1);
+    assert.equal(questShot.busy, false);
+    Object.assign(questShot, {busy:true, captureId:'second', waiting:{}, stage:'recognizing'});
+    job.phase = 'ready';
+    gate.resolve();
+    await running;
+    assert.equal(questShot.busy, true);
+    assert.equal(questShot.captureId, 'second');
+    assert.equal(closes, 1);
+  }
+});
+
+test('自动分类、角色和上交估价收起与恢复沿用原批次，核对中禁止收起', async () => {
+  const script = functions('renderer/map.js', ['qsOpen', 'qsMinimize', 'qsGuard', 'qsDispatch']);
+  for (const tab of ['auto', 'traders', 'handover']) {
+    const { context, questShot } = reviewHarness(tab);
+    const dlg = { open:true, close() { this.open = false; }, show() { this.open = true; } };
+    context.$ = () => dlg;
+    context.qsOpeningTab = () => 'task';
+    Object.assign(questShot, { stage:'recognizing', busy:true, captureId:'same' });
+    script.runInNewContext(context);
+    await context.qsDispatch('background');
+    assert.equal(dlg.open, false);
+    assert.equal(questShot.background, true);
+    assert.equal(questShot.busy, true);
+    Object.assign(questShot, { stage:'review', busy:false });
+    context.qsUpdateActions();
+    assert.equal(dlg.open, false);
+    await context.qsDispatch('restore');
+    assert.equal(questShot.tab, tab);
+    assert.equal(questShot.stage, 'review');
+    assert.equal(questShot.captureId, 'same');
+    await context.qsDispatch('background');
+    assert.equal(dlg.open, true);
+    assert.equal(questShot.background, false);
+  }
+});
+
 test('采集后切换模式，实时和普通批次均在 OCR 前释放，不生成新模式预览', async () => {
   for (const entry of ['task', 'hideout', 'stash']) for (const live of [false, true]) {
     const sender = {}, event = { sender };

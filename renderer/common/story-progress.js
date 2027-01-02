@@ -1,5 +1,19 @@
 'use strict';
 
+// 陨落星辰的三项交付可以任意排序。沿用各自的存档键，按目标 ID 识别所有分支，
+// 不把其他相邻的物品步骤（例如先回收再交付飞行记录仪）也当作并行。
+const praporDeliveries = new Map([
+  ['6ab719d922f5548ae9952d0a', '工具'],
+  ['6ab719d90c7f407c07c1820b', '充电电池'],
+  ['6ab719d927ab3d59ca09380c', '印刷电路板'],
+]);
+
+export function storyParallelGroup(steps, index) {
+  if (!praporDeliveries.has(steps[index]?.objId)) return null;
+  const indices = steps.flatMap((s, i) => praporDeliveries.has(s.objId) ? [i] : []);
+  return { title: '向 Prapor 上交物品', indices };
+}
+
 /**
  * 剧情步骤勾选的**级联规则**（纯函数，方便单测）。
  *
@@ -13,20 +27,23 @@
  * （剧情有分支变体，会藏掉一部分步骤）。用原始 index 比大小会跳过用户眼前那几行，
  * 也可能把已经藏起来的步骤算进去。调用方传进来的 pos 就是渲染时的下标。
  *
- * @param {number} stepCount 当前可见步骤总数
+ * @param {object[]|number} steps 当前可见步骤；纯顺序列表也可只传总数
  * @param {number} pos 被点的那一步在可见列表里的下标
  * @param {boolean} on true = 勾选（往前全部完成）；false = 取消（往后全部取消）
  * @returns {number[]} 需要跟着改的下标（不含 pos 自己）
  */
-export function storyCascadeTargets(stepCount, pos, on) {
-  const n = Number(stepCount);
+export function storyCascadeTargets(steps, pos, on) {
+  const n = Array.isArray(steps) ? steps.length : Number(steps);
   const p = Number(pos);
   const out = [];
   if (!Number.isInteger(n) || !Number.isInteger(p) || p < 0 || p >= n) return out;
+  const group = Array.isArray(steps) && storyParallelGroup(steps, p);
+  const first = group ? group.indices[0] : p;
+  const last = group ? group.indices.at(-1) : p;
   if (on) {
-    for (let i = 0; i < p; i++) out.push(i);
+    for (let i = 0; i < first; i++) out.push(i);
   } else {
-    for (let i = p + 1; i < n; i++) out.push(i);
+    for (let i = last + 1; i < n; i++) out.push(i);
   }
   return out;
 }
@@ -73,8 +90,18 @@ function visibleBoundary(sl, steps, choices) {
   return { index:steps.length };
 }
 
+function goalPositions(steps, text) {
+  const signature = goalSignature(text);
+  return steps.flatMap((step, i) => {
+    if (goalSignature(step.title) === signature) return [i];
+    // 游戏把“在战局中找到”单列为可选目标，只有上交行能证明已交付。
+    const item = praporDeliveries.get(step.objId);
+    return item && signature === goalSignature('将物品上交给 Prapor：' + item) ? [i] : [];
+  });
+}
+
 function storyShotChapter(group, sl, steps, checked, choices) {
-  const positions = text => steps.flatMap((s, i) => goalSignature(s.title) === goalSignature(text) ? [i] : []);
+  const positions = text => goalPositions(steps, text);
   const hits = group.main.map(positions);
   // 核对时要区分没有对应步骤和同名步骤；只有唯一命中才有确定的目标编号。
   group.matchNumbers = hits.map(p => p.map(i => i + 1));
@@ -82,7 +109,8 @@ function storyShotChapter(group, sl, steps, checked, choices) {
   group.candidates = [];
   if (!hits.some(p => p.length === 1)) return '没有唯一匹配的主要目标，请手动核对剧情页。';
   // 多图或并行目标只推到最早一条之前。即使某个标题重复，也不能越过它的第一次出现。
-  const boundary = Math.min(...hits.flat());
+  const earliest = Math.min(...hits.flat());
+  const boundary = storyParallelGroup(steps, earliest)?.indices[0] ?? earliest;
   const variants = sl.variants || [];
   if (group.main.some((text, i) => !hits[i].length && variants.some(v =>
     v.steps.some(s => storyShotText(s.title) === storyShotText(text))))) return '目标与当前路线冲突，请核对分支。';
@@ -117,13 +145,8 @@ function goalSignature(text) {
 function explicitStoryShotChapter(group, sl, steps, checked) {
   const suggestions = new Map();
   const protectedSteps = new Set();
-  const matchable = row => {
-    const signature = goalSignature(row.text);
-    return row.text ? steps.flatMap((step, i) => goalSignature(step.title) === signature
-      ? [{ number: i + 1, title: step.title }] : []) : [];
-  };
   for (const row of group.rows) {
-    row.matches = matchable(row);
+    row.matches = row.text ? goalPositions(steps, row.text).map(i => ({ number: i + 1, title: steps[i].title })) : [];
     if (row.type !== 'main' || row.status !== 'checked') {
       for (const match of row.matches) protectedSteps.add(match.number);
       continue;

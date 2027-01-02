@@ -74,6 +74,27 @@ test('opening review prevents discarding that result while other entries stay in
   assert.equal(jobs.get('task'), undefined);
   finishReview();
   await opening;
+  // 自动分类收起后独占核对入口，原有结果和随后完成的队列结果都应保留。
+  const inline = panel.children.at(-1);
+  let restores = 0;
+  panel.setInline('自动分类', 'running', () => restores++);
+  assert.equal(panel.children[2].hidden, true);
+  assert.equal(inline.children[1].textContent, '查看进度');
+  jobs.start('task', 'pve', async () => ({ items: [] }), 'story');
+  await finish();
+  assert.equal(panel.children[0].hidden, true);
+  panel.setInline('自动分类', 'ready', () => restores++);
+  assert.equal(inline.children[1].textContent, '核对结果');
+  assert.equal(restores, 0);
+  inline.children[1].onclick();
+  assert.equal(restores, 1);
+  panel.setInline('');
+  assert.equal(inline.hidden, true);
+  assert.equal(panel.children[0].hidden, false);
+  assert.equal(panel.children[2].hidden, false);
+  assert.equal(jobs.get('task').tab, 'story');
   discard.click();
   assert.equal(jobs.get('stash'), undefined);
+  discardTask.click();
+  assert.equal(panel.hidden, true);
 });

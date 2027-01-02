@@ -199,7 +199,35 @@ test('切页或关闭中断预读，等待当前请求后不再发通知或处�
   await assert.rejects(queue.finish(), /取消/);
 });
 
-test('自动分类结束时收齐已经开始复制的最后一张，不接下一批，也不重复提交', async () => {
+test('剧情转后台后立刻收集另一批，前批等齐末张与预读，不读取或清理新会话', async () => {
+  const gate = Promise.withResolvers();
+  const { ctx, shot, event, start } = singleCapture('story', { scanQuestFile: () => gate.promise });
+  let released;
+  Object.assign(ctx, {
+    ocrScanEntries: new Set(),
+    detachQuestShot() { const shot = ctx.questShot; ctx.questShot = null; return { shot }; },
+    recognizeShotGroup: (_, __, capture) => capture.shot.files.map(f => f.prepared.data),
+    disposeScanCapture(capture) { released = capture.shot; },
+  });
+  await start();
+  const copying = Promise.withResolvers();
+  shot.writes = new Set([copying.promise.then(() => {
+    const last = {path:'last'};
+    shot.files.push(last);
+    shot.live.add(last);
+  })]);
+  const result = ctx.questShotRecognize(event, { entry:'task', captureId:shot.id });
+  assert.equal(ctx.questShot, null);
+  const next = ctx.questShot = { id:'next', mode:'auto', files:[] };
+  copying.resolve();
+  gate.resolve('本批证据');
+  assert.deepEqual(await result, ['本批证据', '本批证据']);
+  assert.equal(released, shot);
+  assert.equal(ctx.questShot, next);
+  assert.deepEqual(next.files, []);
+});
+
+test('自动分类等待后台队列时先停收，提交仍收齐复制中的最后一张，不重复提交', async () => {
   const source = require('node:fs').readFileSync('main.js', 'utf8');
   const fn = name => {
     const start = source.indexOf('async function ' + name + '(');
@@ -218,9 +246,12 @@ test('自动分类结束时收齐已经开始复制的最后一张，不接下�
     detachQuestShot() { context.questShot = null; return { shot }; },
     recognizeMixedShots: (_, capture) => capture.shot.files,
   };
-  const api = require('node:vm').runInNewContext(fn('questShotTakeFile') + '\n' + fn('questShotRecognize') +
-    '\n({ take: questShotTakeFile, submit: () => questShotRecognize({}, {entry:"auto"}) })', context);
-  const last = api.take('last'), result = api.submit();
+  const api = require('node:vm').runInNewContext([fn('questShotTakeFile'), fn('finishSingleShots'), fn('questShotRecognize')].join('\n') +
+    '\n({ take: questShotTakeFile, freeze: () => finishSingleShots({}, questShot.id), submit: () => questShotRecognize({}, {entry:"auto"}) })', context);
+  const last = api.take('last');
+  await api.freeze();
+  assert.equal(await api.take('while waiting'), false);
+  const result = api.submit();
   assert.equal((await api.submit()).ok, false);
   assert.equal(await api.take('next'), false);
   gate.resolve();

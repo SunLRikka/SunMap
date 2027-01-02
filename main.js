@@ -2007,12 +2007,12 @@ async function previewStashShot(e, request, batch) {
           (request.captureId != null && request.captureId !== questShot.id)) throw new Error('截图会话已失效，请重新收集');
       const captured = new Set(questShot.files.map(f => f.name));
       if (ids.some(id => !captured.has(id))) throw new Error('截图会话中没有选中的文件');
-      await finishSingleShots(e, questShot.id);
+      capture = detachQuestShot();
+      await finishSingleShots(e, capture.shot.id, capture);
       const selected = new Set(ids);
       // 等待末张写完时沿用新图默认勾选规则，不把之前手动取消的图片加回来。
-      batch = questShot.files.filter(file => selected.has(file.name) || !captured.has(file.name));
+      batch = capture.shot.files.filter(file => selected.has(file.name) || !captured.has(file.name));
       files = batch.map(file => file.path);
-      capture = detachQuestShot();
     } else {
       const picked = await dialog.showOpenDialog({ title: '选择仓库截图', properties: ['openFile', 'multiSelections'], filters: [{ name: '截图', extensions: ['png', 'jpg', 'jpeg', 'bmp'] }] });
       if (picked.canceled || !picked.filePaths.length) return null;
@@ -2707,7 +2707,7 @@ async function copyQuestShot(capture, fileName, importedPath) {
   } catch (e) {
     appLog(`[quest-shot] 生成缩略图失败：${e.message}`);
   }
-  if (capture !== questShot || (importedPath && !thumb)) {
+  if ((capture !== questShot && !capture.submitted) || (importedPath && !thumb)) {
     await fs.promises.unlink(dst).catch(() => {});
     return false;
   }
@@ -2715,9 +2715,9 @@ async function copyQuestShot(capture, fileName, importedPath) {
   const file = { ...entry, takenAt, imported: !!importedPath, path: dst, gameMode: capture.gameMode, raidHud, operationTab };
   capture.files.push(file);
   appLog(`[quest-shot] 收到第 ${idx} 张：${fileName} (${w}x${h})`);
-  if (capture.mode === 'stash') {
+  if (capture.mode === 'stash' && capture === questShot) {
     try { if (stashShotOwner && !stashShotOwner.isDestroyed()) stashShotOwner.send('stash-shot:file', entry); } catch {}
-  } else if (mainWin && !mainWin.isDestroyed()) {
+  } else if (capture === questShot && mainWin && !mainWin.isDestroyed()) {
     try { mainWin.webContents.send('quest-shot:file', entry); } catch {}
   }
   capture.live?.add(file);
@@ -2929,22 +2929,24 @@ async function setLiveShots(event, id, enabled, roiMode = 'auto') {
 }
 
 // 等复制中的末张进队后再封存结果。只给当前批次的文件附证据，沿用普通提交的合并和核对。
-async function finishSingleShots(event, id) {
+async function finishSingleShots(event, id, capture) {
   verifyStashShotSender(event);
-  const shot = questShot;
-  if (!shot || shot.id !== id || shot.mode === 'auto' || shot.finishing ||
-      (shot.mode === 'stash' && stashShotOwner !== event.sender)) throw new Error('截图会话已切换');
-  if (shot.gameMode !== currentGameMode()) {
-    await questShotStop();
-    throw new Error('游戏模式已切换，请重新收集');
-  }
-  // 关闭实时识别只省去预读，末张仍可能在复制或生成缩略图。
+  const shot = capture?.shot || questShot;
+  if (!shot || shot.id !== id || shot.finishing ||
+      (!capture && shot.mode === 'stash' && stashShotOwner !== event.sender)) throw new Error('截图会话已切换');
+  // 转后台后允许立即开始下一批。旧批次只等自己已经收到的文件，不能再停止或读取新的收集会话。
+  shot.submitted = !!capture;
   shot.finishing = true;
+  // 自动分类等待其他 OCR 队列时先停止收图，复制中的末张由提交入口等齐。
+  if (shot.mode === 'auto') return;
+  // 关闭实时识别只省去预读，末张仍可能在复制或生成缩略图。
   if (shot.writes?.size) await Promise.allSettled(shot.writes);
-  const results = await shot.live?.finish();
-  if (shot !== questShot) throw new Error('截图会话已切换');
-  if (shot.gameMode !== currentGameMode()) {
-    await questShotStop();
+  const wrongMode = shot.gameMode !== currentGameMode();
+  if (wrongMode && capture) await shot.live?.cancel?.();
+  const results = wrongMode ? null : await shot.live?.finish();
+  if (!capture && shot !== questShot) throw new Error('截图会话已切换');
+  if (wrongMode || shot.gameMode !== currentGameMode()) {
+    if (!capture) await questShotStop();
     throw new Error('游戏模式已切换，请重新收集');
   }
   if (shot.mode === 'handover') {
@@ -2956,7 +2958,7 @@ async function finishSingleShots(event, id) {
     }
     return { ...questShotSnapshot(), handover };
   }
-  if (!results) return questShotSnapshot();
+  if (!results) return capture ? undefined : questShotSnapshot();
   let reused = 0;
   for (const file of shot.files) {
     const saved = results.get(file);
@@ -2964,7 +2966,7 @@ async function finishSingleShots(event, id) {
   }
   appLog('[quest-shot] 边收集边识别 ' + shot.mode + '：复用 ' + reused + '/' + shot.files.length + ' 张');
   shot.live = null;
-  return questShotSnapshot();
+  if (!capture) return questShotSnapshot();
 }
 
 async function questShotRecognize(event, request) {
@@ -2974,19 +2976,23 @@ async function questShotRecognize(event, request) {
   if (!questShot.files.length) return { ok: false, error: '还没有截到图' };
   if (questShot.mode === 'auto' && request?.entry === 'auto') {
     const shot = questShot;
-    if (shot.finishing) return { ok: false, error: '正在结束收集' };
+    if (shot.recognizing) return { ok: false, error: '正在结束收集' };
     // 已经收到文件事件的最后一张可能还在复制或生成缩略图。冻结入口，再等本批写完。
-    shot.finishing = true;
+    shot.recognizing = shot.finishing = true;
     if (shot.writes?.size) await Promise.allSettled(shot.writes);
     if (shot !== questShot) return { ok: false, error: '截图会话已切换' };
     return recognizeMixedShots(event, detachQuestShot(), request.requestId);
   }
   const entry = questShot.mode === 'hideout' ? 'hideout' : 'task';
-  if (request?.entry !== entry) return { ok: false, error: '截图入口已切换，请重新收集' };
+  if (request?.entry !== entry || !['character', 'trader', 'story', 'hideout'].includes(questShot.mode)) {
+    return { ok: false, error: '截图入口已切换，请重新收集' };
+  }
   if (ocrScanEntries.has(entry)) return { ok: false, error: '此入口正在识别' };
-  await finishSingleShots(event, questShot.id);
   const capture = detachQuestShot();
-  try { return await recognizeShotGroup(event, request, capture); }
+  try {
+    await finishSingleShots(event, capture.shot.id, capture);
+    return await recognizeShotGroup(event, request, capture);
+  }
   finally { await disposeScanCapture(capture); }
 }
 
@@ -10852,7 +10858,7 @@ function setupIpc() {
     return stashShotOwner === e.sender ? removeCollectedShot(name, true, token) : emptyShotSnapshot();
   });
   ipcMain.handle('quest-shot:live', setLiveShots);
-  ipcMain.handle('quest-shot:finish', finishSingleShots);
+  ipcMain.handle('quest-shot:finish', (event, id) => finishSingleShots(event, id));
   ipcMain.handle('quest-shot:ocr', questShotRecognize);
   ipcMain.handle('hideout-levels:get', allEffectiveLevels);
   ipcMain.handle('hideout-levels:update', (_e, { mode, levels }) => {

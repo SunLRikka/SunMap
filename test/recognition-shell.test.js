@@ -97,7 +97,7 @@ test('注册表生成全部面板入口，仅挂载一次浮条，底栏无遗�
     assert.equal(footerActions(tab, 'collecting', { files: 1, live: false }).at(-1).label, '开始识别');
     assert.equal(deferred, true);
     assert.equal(nodes.get('.qs-lead').textContent.split('\n').length, 2);
-    assert.deepEqual(nodes.get('.qs-actions').children.map(n => n.dataset.action), ['import', 'close', 'scan']);
+    assert.deepEqual(nodes.get('.qs-actions').children.map(n => n.dataset.action), ['import', 'close', 'background', 'scan']);
     render(tab, tab, 'review', { count: 1 });
     assert.equal(deferred, true);
     assert.deepEqual(nodes.get('.qs-actions').children.map(n => n.dataset.action), ['close', 'apply']);
@@ -119,7 +119,7 @@ for (const [tab, meta] of Object.entries(RECOGNITION_TABS)) {
     assert.equal(meta.guide.length, 2);
     assert.match(meta.guide[0], /游戏截图键.*导入截图/);
     const states = {
-      idle: ['close', 'start'], collecting: ['import', 'close', 'scan'], recognizing: ['close'],
+      idle: ['close', 'start'], collecting: ['import', 'close', 'background', 'scan'], recognizing: ['close'],
       review: ['close', 'apply'], applied: meta.undo ? ['undo', 'clear', 'close'] : ['clear', 'close'],
     };
     for (const [stage, ids] of Object.entries(states)) {
@@ -136,6 +136,16 @@ for (const [tab, meta] of Object.entries(RECOGNITION_TABS)) {
       }
     }
     assert.ok(footerActions(tab, 'collecting', { files: 0 }).at(-1).disabled);
+    const background = options => footerActions(tab, 'collecting', options).find(a => a.id === 'background');
+    assert.ok(background({ files: 0 }).disabled);
+    assert.equal(background({ files: 1 }).disabled, false);
+    const running = { busy: true, canMinimize: true };
+    assert.deepEqual(footerActions(tab, 'recognizing', running), [{id:'background',label:'转到后台',disabled:false}]);
+    for (const state of Object.keys(states)) {
+      assert.equal(leaveGuard(state, 'minimize', running), state === 'recognizing' ? 'allow' : 'block');
+      assert.equal(leaveGuard(state, 'minimize', { ...running, switching: true }), 'block');
+      assert.equal(leaveGuard(state, 'minimize', { busy: true }), 'block');
+    }
     assert.ok(footerActions(tab, 'review', { count: 1, canApply: false }).at(-1).disabled);
     const locate = { count: 1, canApply: false, canLocate: true };
     assert.equal(footerActions(tab, 'review', locate).at(-1).disabled, tab !== 'auto');

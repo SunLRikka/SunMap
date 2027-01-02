@@ -52,7 +52,7 @@ test('识别提交先卸下采集会话，后续 stop 不删除正在读取的�
 test('前端也挡住：识别中确认/取消都不许再触发', () => {
   const js = fs.readFileSync(path.join(ROOT, 'renderer/map.js'), 'utf-8');
   for (const fn of ['qsConfirm', 'qsCancel']) {
-    const start = js.indexOf(`async function ${fn}()`);
+    const start = js.indexOf(`async function ${fn}(`);
     assert.ok(start > 0, `找不到 ${fn}`);
     const head = js.slice(start, start + 220);
     assert.match(head, /if \(questShot\.busy \|\| questShot\.switching[^;]*\) return;/, `${fn} 没有挡住识别中或切换中的重复调用`);

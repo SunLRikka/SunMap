@@ -324,7 +324,7 @@
       description.append(remove, replace);
       cards.push(card);
     }
-    function preview(screenshotIds) {
+    function preview(screenshotIds, background) {
       if (busy || !capturing || (screenshotIds && !screenshotIds.length)) return;
       const mode = getMode(), roiMode = roi.value;
       if (mode !== captureMode) return report('采集期间已切换游戏模式，请切回原模式或取消后重新采集。');
@@ -334,7 +334,7 @@
       if (!submitted) return;
       capturing = false;
       clearPreview();
-      void onSubmitted();
+      void onSubmitted(background);
     }
     function openReview(job) {
       if (!active || job.phase !== 'ready' || result) return false;
@@ -421,7 +421,7 @@
     }
     updateButtons();
     return { activate, deactivate, refreshCapture, refreshMode: updateButtons, openReview, reviewIssue, setAll,
-      openMixed(data) { active = true; showPreview(data); }, apply, scan: () => preview([...selectedFiles]) };
+      openMixed(data) { active = true; showPreview(data); }, apply, scan: background => preview([...selectedFiles], background) };
   }
   root.AquaStashShotUI = { wire };
   if (typeof module !== 'undefined' && module.exports) module.exports = { wire };

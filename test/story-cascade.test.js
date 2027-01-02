@@ -18,6 +18,23 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf-8');
 
+test('陨落星辰四条路线的三项上交互不级联，见面和等待仍是前后置', async () => {
+  const { storyCascadeTargets, storyParallelGroup } = await import('../renderer/common/story-progress.js');
+  const sl = require('../data/storylines.json').storylines.find(s => s.name === '陨落星辰');
+  for (const { steps } of [sl, ...require('../data/storylines-branches.json').variants[sl.id]]) {
+    const group = steps.filter(s => s.title.includes('将战局中找到的物品上交给 Prapor')).map(s => steps.indexOf(s));
+    assert.deepStrictEqual(group, [9, 10, 11]);
+    for (const pos of group) {
+      assert.deepStrictEqual(storyParallelGroup(steps, pos).indices, group);
+      assert.deepStrictEqual(storyCascadeTargets(steps, pos, true), steps.slice(0, 9).map((_, i) => i));
+      assert.deepStrictEqual(storyCascadeTargets(steps, pos, false), steps.slice(12).map((_, i) => i + 12));
+    }
+    assert.deepStrictEqual(storyCascadeTargets(steps, 12, true).slice(-3), group);
+    assert.deepStrictEqual(storyCascadeTargets(steps, 8, false).slice(0, 3), group);
+    assert.ok(storyCascadeTargets(steps, 7, true).includes(6));
+  }
+});
+
 test('勾选第 N 步：前面全部跟着完成', async () => {
   const { storyCascadeTargets } = await import('../renderer/common/story-progress.js');
   assert.deepStrictEqual(storyCascadeTargets(5, 3, true), [0, 1, 2]);

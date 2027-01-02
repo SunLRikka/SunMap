@@ -1,6 +1,7 @@
 import { queryTokens, matchText } from './item-search.js';
 import { stageMaps, linkStoryLocations } from './story-stage-maps.js';
 import { storyGearForStep } from './story-gear.js';
+import { storyParallelGroup } from './story-progress.js';
 
 // 默认路线也是一个变体。等三份快照都到齐再挂载，避免第一次定位用未经校准的像素。
 export function prepareStorylines(data, branches, fixes) {
@@ -22,13 +23,20 @@ export function prepareStorylines(data, branches, fixes) {
   return data;
 }
 
-// 先定当前阶段，再按地图过滤。局外对话和未作出的抉择都不能被后续某个有点位的步骤越过。
+// 先定当前阶段，再按地图过滤。并行阶段只跟踪尚未交付的目标，全部完成后才进入下一阶段。
+function currentIndices(steps, done) {
+  const first = steps.findIndex((_, i) => !done(i));
+  if (first < 0) return [];
+  return storyParallelGroup(steps, first)?.indices.filter(i => !done(i)) ?? [first];
+}
+
 export function currentStoryStages(lines, visibleSteps, isDone) {
   const rows = [];
   for (const sl of lines || []) {
     const steps = visibleSteps(sl);
-    const index = steps.findIndex(s => !isDone(sl, s));
-    if (index >= 0) rows.push({ sl, steps, index, step: steps[index] });
+    for (const index of currentIndices(steps, i => isDone(sl, steps[i]))) {
+      rows.push({ sl, steps, index, step: steps[index] });
+    }
   }
   return rows;
 }
@@ -68,17 +76,17 @@ export function storyQuestRows(lines, visibleSteps, isDone, ui, mapId, searchAll
     const steps = visibleSteps(sl);
     const completed = steps.map(s => isDone(sl, s));
     const done = completed.filter(Boolean).length;
-    const next = completed.indexOf(false);
+    const pending = currentIndices(steps, i => completed[i]);
     const enrolled = accepted?.has(sl.id) ?? done > 0;
     if (!searchAll && (ui.checkedOnly || ui.eitherCheckedOnly) && !enrolled) continue;
-    const key = next >= 0 && storyStageId(sl, steps[next]);
-    const hidden = next >= 0 && accepted?.has(sl.id) !== false && (skipped.has(key) || paused.has(key));
+    const keys = pending.map(i => storyStageId(sl, steps[i]));
+    const hidden = accepted?.has(sl.id) !== false && keys.some(key => skipped.has(key) || paused.has(key));
     if (!searchAll && Boolean(ui.inactiveOnly) !== hidden) continue;
     if (!searchAll && (ui.showDone || ui.showIgnored || ui.showFailed
       ? !ui.showDone || done !== steps.length : done === steps.length)) continue;
     const matches = [];
     for (const [index, step] of steps.entries()) {
-      if ((!tokens.length && !ui.showDone || ui.inactiveOnly) && index !== next) continue;
+      if ((!tokens.length && !ui.showDone || ui.inactiveOnly) && !pending.includes(index)) continue;
       const maps = stageMaps(step);
       const here = ui.mapOnly !== false && mapId ? maps.filter(m => m.mapId === mapId) : maps;
       if (!searchAll && !ui.inactiveOnly && ui.mapOnly !== false && mapId && !here.length) continue;
@@ -87,9 +95,11 @@ export function storyQuestRows(lines, visibleSteps, isDone, ui, mapId, searchAll
         ...(step.items || []).map(i => i.name)].join(' '), tokens)) continue;
       matches.push(index);
     }
-    const index = matches.includes(next) ? next : matches[0];
-    if (index != null) rows.push({ sl, steps, step: steps[index], index, done, enrolled, current: index === next,
-      skipped: hidden && index === next, paused: hidden && index === next && paused.has(key) });
+    const index = matches.find(i => pending.includes(i)) ?? matches[0];
+    if (index == null) continue;
+    const current = pending.includes(index);
+    rows.push({ sl, steps, step: steps[index], index, done, enrolled, current, parallel: storyParallelGroup(steps, index),
+      skipped: hidden && current, paused: hidden && current && keys.some(key => paused.has(key)) });
   }
   return rows;
 }

@@ -86,10 +86,30 @@
         } finally { review.disabled = discard.disabled = false; }
       });
     }
+    const inline = document.createElement('div');
+    const message = document.createElement('span');
+    message.setAttribute('role', 'status');
+    const restore = document.createElement('button');
+    restore.type = 'button';
+    inline.append(message, restore);
+    inline.hidden = true;
+    panel.append(inline);
+    function refresh() {
+      // 自动分类等仍在使用唯一的核对面板，其他待核对作业等它释放后再显示。
+      for (const [entry, { row }] of rows) row.hidden = !inline.hidden || !jobs.get(entry);
+      panel.hidden = inline.hidden && [...rows.values()].every(row => row.row.hidden);
+    }
+    panel.setInline = (label, phase, onRestore) => {
+      if (!label && inline.hidden) return;
+      inline.hidden = !label;
+      message.textContent = label + ' · ' + (phase === 'running' ? '识别中' : phase === 'ready' ? '识别完成' : '识别未完成');
+      restore.textContent = phase === 'running' ? '查看进度' : phase === 'ready' ? '核对结果' : '查看详情';
+      restore.onclick = onRestore;
+      refresh();
+    };
     jobs.onChange(entry => {
       const job = jobs.get(entry);
       const { row, status, review, discard } = rows.get(entry);
-      row.hidden = !job;
       if (job) {
         const label = labelFor(job);
         review.setAttribute('aria-label', `核对${label}识别结果`);
@@ -100,7 +120,7 @@
         discard.textContent = job.phase === 'error' ? '关闭' : '丢弃';
         discard.setAttribute('aria-label', `${discard.textContent}${label}识别结果`);
       }
-      panel.hidden = [...rows.values()].every(row => row.row.hidden);
+      refresh();
     });
     return panel;
   }

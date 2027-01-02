@@ -104,7 +104,7 @@ import { createQuestInventory } from './common/quest-inventory.js';
 import { mountChoiceSettings } from './common/quest-choices-ui.js';
 import { createQuestRequirementPanel, isQuestAvailable } from './common/quest-requirements.js';
 import { questRewardsHtml } from './common/quest-rewards.js';
-import { storyCascadeTargets, storyPointGroups, buildStoryShotPlan, setManualStoryStep, applyStoryShot, undoStoryShot } from './common/story-progress.js';
+import { storyCascadeTargets, storyParallelGroup, storyPointGroups, buildStoryShotPlan, setManualStoryStep, applyStoryShot, undoStoryShot } from './common/story-progress.js';
 import { isEditableKeyEvent, wireLocalHotkeys, beginKeyCapture } from './common/keyboard-input.js';
 import { appendWikiDetails, groupTasksByMap, questObjectiveModel, wireLightboxImage, bindReferenceViewer, groupGuideImages, objectiveMapGroups, resolveQuestPoint, createQuestMapResolver, normalizeQuestMaps, guideNavigationTarget, taskCarryForMap, effectiveMemberColor, memberColorValue, memberCarryForMap, extractMarkerIds, raidExtractStatuses, raidExtractStatus, SELF_MEMBER_COLOR } from './common/phase6-map-ui.js';
 
@@ -4630,12 +4630,33 @@ function storyObjectives(sl, step, steps, index) {
       '</div></div></div></div>' + storyBringHtml(step, steps);
 }
 
+function storyParallelHtml(sl, steps, parallel, editable) {
+  const { indices, title } = parallel;
+  const done = indices.filter(i => storyStepDone(sl, steps[i])).length;
+  return `<section class="story-parallel">
+    <div class="story-step-title">${indices[0] + 1}–${indices.at(-1) + 1}　${escapeHtml(title)}
+      <span class="story-kind">顺序不限</span><span class="story-parallel-count">${done} / ${indices.length}</span>
+    </div>
+    ${indices.map(i => {
+      const step = steps[i];
+      const on = storyStepDone(sl, step);
+      const control = editable
+        ? `<label class="story-check"><input type="checkbox" data-obj="${escapeHtml(storyKey(sl, step))}" aria-label="${escapeHtml(step.title)}"${on ? ' checked' : ''}><small>${on ? '已上交' : '待上交'}</small></label>`
+        : `<button class="story-stage-link" data-story-stage="${escapeHtml(sl.id)}" data-story-obj="${escapeHtml(step.objId)}">${on ? '已上交' : '待上交'}</button>`;
+      const items = (step.items || []).map(item => questItemLink(item.id, item.name) + ' × ' + escapeHtml(String(item.count)));
+      return `<div class="story-step${on ? ' done' : ''}" data-pos="${i}">${control}<div class="story-items">${items.join('、') || escapeHtml(step.title)}</div></div>`;
+    }).join('')}
+  </section>`;
+}
+
 function showStoryQuestCard(sl, step, steps, index, objectives) {
   const portrait = document.createElement('img');
   portrait.src = storyAsset(sl.icon);
   portrait.className = 'trader-portrait';
   portrait.alt = '';
-  const body = personalQuestCard(sl.name, '剧情任务 · 第 ' + (index + 1) + ' / ' + steps.length + ' 阶段', portrait, 'story-card-body');
+  const parallel = storyParallelGroup(steps, index);
+  const subtitle = parallel ? '剧情任务 · ' + parallel.title : '剧情任务 · 第 ' + (index + 1) + ' / ' + steps.length + ' 阶段';
+  const body = personalQuestCard(sl.name, subtitle, portrait, 'story-card-body');
   body.innerHTML = '<section class="quest-detail">' + objectives + '</section><div class="qg-rich"></div>' +
     '<div class="info-actions"><button class="story-full">查看完整剧情</button></div>';
   const guide = body.querySelector('.qg-rich');
@@ -6442,7 +6463,9 @@ function ensureQuestData() {
 // ---------------------------------------------------------------------------
 const questShot = {
   files: [],        // [{name, thumb, w, h}]（顺序即截图顺序）
-  busy: false,      // 正在识别：按钮全禁用，避免连点
+  busy: false,
+  waiting: null,    // 仅前台等待的队列作业可以自动进入核对
+  background: false, // 直接在原页生成核对表单的批次，收起后保留面板
   stage: 'idle',
   stashState: {},
   mode: 'character',// 'character' | 'trader' | 'hideout' | 'story'
@@ -6823,6 +6846,9 @@ function qsOptions() {
   const issue = questShot.stage === 'review' && qsReviewIssue();
   return {
     busy: busy || switching || questShot.importing || questShot.changingLive || (stash && stashState.busy),
+    background: questShot.background,
+    canMinimize: questShot.stage === 'recognizing' && busy && !switching &&
+      !questShot.background && (!!questShot.waiting || !qsJobEntry(tab)),
     live: !!questShot.live,
     files: stash ? stashState.selected : files.length,
     showOperations: state.cfg.showOperations === true,
@@ -6929,6 +6955,13 @@ function qsRememberTab(tab) {
 async function qsOpen(requestedTab, requestedMode) {
   const tab = qsOpeningTab(requestedTab);
   const dlg = $('#quest-shot-dialog');
+  if (questShot.background) {
+    // 恢复同一批次；不再启动收集或把正在核对的表单替换成其他分页。
+    if (!dlg.open) dlg.show();
+    questShot.background = false;
+    qsRenderMode();
+    return;
+  }
   if (!dlg || questShot.busy || questShot.switching || questShot.importing) return;
   if (dlg.open) {
     if (typeof requestedTab === 'string') await qsSwitchTab(tab, requestedMode);
@@ -7335,7 +7368,7 @@ async function qsUndoHideout() {
 
 async function qsOpenReview(entry) {
   const job = questShot.jobs.get(entry);
-  if (job?.phase !== 'ready' || questShot.switching || questShot.busy || questShot.importing) return;
+  if (job?.phase !== 'ready' || questShot.background || questShot.switching || questShot.busy || questShot.importing) return;
   if ($('#quest-shot-dialog').open && !await qsMayLeave('background')) {
     qsTabStatus('请先处理当前批次，再打开后台识别结果。');
     return;
@@ -7383,7 +7416,7 @@ async function qsOpenReview(entry) {
   }
 }
 
-async function qsConfirm() {
+async function qsConfirm(background = false) {
   if (questShot.busy || questShot.switching || !['task', 'story', 'hideout'].includes(questShot.tab)) return;
   if (questShot.stage === 'applied') { await qsClose(); return; }
   if (questShot.stage === 'review') {
@@ -7439,26 +7472,42 @@ async function qsConfirm() {
   // must not call stop against the next entry's capture session.
   questShot.capturing = false;
   questShot.captureGeneration++;
-  await qsSubmitted(entry);
+  await qsSubmitted(entry, background);
 }
 
-// 实时收集结束后在原页核对。关闭实时识别时仍提交后台，保留原来的并行操作。
-async function qsSubmitted(entry) {
-  if (!questShot.live) return qsClose();
+// 转后台后队列继续持有结果。旧作业完成时不能解除新批次的忙态或抢回窗口。
+async function qsSubmitted(entry, background = false) {
+  if (background || !questShot.live) return qsClose();
   const job = questShot.jobs.get(entry);
   const id = questShot.captureId;
+  questShot.waiting = job;
   questShot.busy = true;
   qsTabStatus('正在汇总已收截图，等待剩余识别完成…');
   qsRenderMode();
-  try { await job.finished; }
-  finally { questShot.busy = false; qsRenderMode(); }
+  await job.finished;
+  if (questShot.waiting !== job) return;
+  questShot.waiting = null;
+  questShot.busy = false;
+  qsRenderMode();
   if (id !== questShot.captureId || questShot.jobs.get(entry) !== job || !$('#quest-shot-dialog').open) return;
   questShot.captureId = questShot.live = null;
   qsTabStatus(job.error || '');
   if (job.phase === 'ready') await qsOpenReview(entry);
 }
 
-async function qsMixed(apply) {
+function qsMinimize() {
+  if (qsGuard('minimize') !== 'allow') return;
+  if (questShot.waiting) {
+    questShot.waiting = null;
+    questShot.busy = false;
+    return qsClose();
+  }
+  questShot.background = true;
+  $('#quest-shot-dialog').close();
+  qsUpdateActions();
+}
+
+async function qsMixed(apply, background = false) {
   if (apply && questShot.mixed.revealIssue()) return;
   const mode = questShot.storyMode;
   const verify = () => {
@@ -7479,16 +7528,17 @@ async function qsMixed(apply) {
       return;
     }
     if (!questShot.files.length) return;
+    questShot.stage = 'recognizing';
+    qsRenderMode();
+    if (background) qsMinimize();
     const waiting = questShot.jobs.waitForRunning();
     if (waiting) {
-      qsRenderMode();
       qsTabStatus('正在等待后台识别完成，随后会自动开始本批识别。');
+      await api.questShotFinish(questShot.captureId);
       await waiting;
       verify();
       qsTabStatus();
     }
-    questShot.stage = 'recognizing';
-    qsRenderMode();
     qsSetStatus(questShot.live ? '正在汇总已收截图，等待剩余识别完成…' : '正在分类并识别 ' + questShot.files.length + ' 张截图…');
     const requestId = questShot.autoRequest = crypto.randomUUID();
     const output = await api.questShotOcr({ entry: 'auto', requestId, captureId: questShot.captureId });
@@ -7593,6 +7643,8 @@ async function qsMixed(apply) {
 }
 
 async function qsDispatch(action) {
+  if (action === 'restore' && questShot.background) return qsOpen();
+  if (action === 'background' && questShot.stage === 'recognizing') return qsMinimize();
   if (qsOptions().busy) return;
   const { tab, stage, stash } = questShot;
   if (action === 'close') {
@@ -7630,14 +7682,17 @@ async function qsDispatch(action) {
     finally { questShot.switching = false; qsRenderMode(); }
     return;
   }
-  if (action === 'scan' && stage === 'collecting') {
-    if (tab === 'auto') return qsMixed(false);
-    if (tab === 'stash') return stash.scan();
+  if ((action === 'scan' || action === 'background') && stage === 'collecting') {
+    if (!qsOptions().files) return;
+    const background = action === 'background';
+    if (tab === 'auto') return qsMixed(false, background);
+    if (tab === 'stash') return stash.scan(background);
     if (tab === 'traders' || tab === 'handover') {
       const id = questShot.captureId;
       questShot.busy = true;
       questShot.stage = 'recognizing';
       qsRenderMode();
+      if (background) qsMinimize();
       try {
         const batch = await api.questShotFinish(id);
         if (batch.id !== id || questShot.captureId !== id) return;
@@ -7664,7 +7719,7 @@ async function qsDispatch(action) {
       }
       return;
     }
-    return qsConfirm();
+    return qsConfirm(background);
   }
   if (action === 'locate' && tab === 'auto' && stage === 'review') return questShot.mixed.revealIssue();
   if (action === 'apply' && stage === 'review') {
@@ -7758,7 +7813,7 @@ function wireQuestShot() {
   questShot.stash = window.AquaStashShotUI?.wire({
     groupScanRows,
     api, getMode: () => qsEntryMode('stash'), panel: $('#stash-shot-panel'),
-    jobs: questShot.jobs, onSubmitted: () => qsSubmitted('stash'),
+    jobs: questShot.jobs, onSubmitted: background => qsSubmitted('stash', background),
     onRoiChange: roiMode => {
       questShot.stashRoi = roiMode;
       if (questShot.live) return qsSetLive(true);
@@ -9609,8 +9664,8 @@ function trackedStoryStages() {
     });
 }
 
-function changeStoryParticipation(id, action) {
-  const persistent = setParticipation(storyRaid().hidden, story.paused, [id], action);
+function changeStoryParticipation(ids, action) {
+  const persistent = setParticipation(storyRaid().hidden, story.paused, ids, action);
   if (persistent) saveStoryCfg(true).catch(() => showQuestNotice('保存剧情暂停状态失败'));
   else refreshStoryTracking();
 }
@@ -9694,7 +9749,7 @@ async function openStoryStage(storyId, objId) {
 }
 
 function setStoryStep(sl, visibleSteps, pos, on) {
-  for (const index of [pos, ...storyCascadeTargets(visibleSteps.length, pos, on)]) {
+  for (const index of [pos, ...storyCascadeTargets(visibleSteps, pos, on)]) {
     const step = visibleSteps[index];
     if (!step || step.kind === 'choice') continue;
     const key = storyKey(sl, step);
@@ -9780,7 +9835,7 @@ function renderStoryQuests() {
   head.textContent = '剧情任务（' + rows.length + '）';
   group.append(head);
   group.ontoggle = () => { if (group.isConnected && !search) storiesExpanded = group.open; };
-  for (const { sl, steps, step, index, done, current, skipped, paused, enrolled } of rows) {
+  for (const { sl, steps, step, index, done, current, skipped, paused, enrolled, parallel } of rows) {
     const row = document.createElement('div');
     row.className = 'quest-story-row quest-row' + (enrolled ? ' checked' : '');
     row.dataset.storyId = sl.id;
@@ -9789,7 +9844,7 @@ function renderStoryQuests() {
     const status = paused ? '已暂停多局' : skipped ? '本局已跳过' : current ? '' : storyStepDone(sl, step) ? '已完成' : '后续阶段';
     const id = storyStageId(sl, step);
     const expanded = story.expandedStages ??= new Set();
-    const objectives = storyObjectives(sl, step, steps, index);
+    const objectives = parallel ? storyParallelHtml(sl, steps, parallel, false) : storyObjectives(sl, step, steps, index);
     row.innerHTML = '<div class="quest-row-main">' +
       '<label class="quest-check-hit"><input class="story-accept" type="checkbox" title="接取剧情任务" aria-label="接取剧情任务" ' +
       (enrolled ? 'checked ' : '') + (!tracking || done >= steps.length ? 'disabled' : '') + '></label>' +
@@ -9819,6 +9874,7 @@ function renderStoryQuests() {
       saveStoryCfg();
     };
     if (active) {
+      const ids = parallel ? parallel.indices.map(i => storyStageId(sl, steps[i])) : [id];
       const actions = row.querySelector('.story-actions');
       const label = document.createElement('label');
       label.className = 'quest-participation';
@@ -9826,22 +9882,22 @@ function renderStoryQuests() {
       include.type = 'checkbox';
       include.checked = !skipped;
       include.className = 'quest-task-skip';
-      include.onchange = () => changeStoryParticipation(id, include.checked ? 'resume' : 'skip');
+      include.onchange = () => changeStoryParticipation(ids, include.checked ? 'resume' : 'skip');
       label.append(include, '本局参与');
       const pause = document.createElement('button');
       pause.type = 'button';
       pause.className = 'quest-pause' + (paused ? ' paused' : '');
       pause.textContent = paused ? '恢复参与' : skipped ? '恢复本局' : '暂停多局';
-      pause.onclick = () => changeStoryParticipation(id, skipped ? 'resume' : 'pause');
+      pause.onclick = () => changeStoryParticipation(ids, skipped ? 'resume' : 'pause');
       actions.append(label, pause);
       if (!skipped) {
         const complete = document.createElement('button');
         complete.type = 'button';
         complete.className = 'quest-row-done story-complete';
-        complete.textContent = step.kind === 'choice' ? '选择路线' : '完成';
-        complete.title = '完成当前阶段';
+        complete.textContent = parallel ? '勾选' : step.kind === 'choice' ? '选择路线' : '完成';
+        complete.title = parallel ? '分别勾选已上交的物品' : '完成当前阶段';
         complete.onclick = () => {
-          if (step.kind === 'choice') return openStoryStage(sl.id, step.objId);
+          if (parallel || step.kind === 'choice') return openStoryStage(sl.id, step.objId);
           expanded.delete(id);
           setStoryStep(sl, steps, index, true);
           saveStoryCfg();
@@ -10131,6 +10187,8 @@ function renderStorySteps(sl) {
 
   const visibleSteps = storyVisibleSteps(sl);
   box.innerHTML = visibleSteps.map((s, visibleIndex) => {
+    const parallel = storyParallelGroup(visibleSteps, visibleIndex);
+    if (parallel) return visibleIndex === parallel.indices[0] ? storyParallelHtml(sl, visibleSteps, parallel, true) : '';
     const on = storyStepDone(sl, s);
     const badge = STORY_KIND[s.kind] || '';
     const items = (s.items || []).length
@@ -10181,7 +10239,13 @@ function renderStorySteps(sl) {
       const isOn = storyStepDone(sl, step);
       const input = row.querySelector('input[data-obj]');
       if (input) input.checked = isOn;
+      const status = row.querySelector('.story-check small');
+      if (status) status.textContent = isOn ? '已上交' : '待上交';
       row.classList.toggle('done', isOn);
+    }
+    for (const group of box.querySelectorAll('.story-parallel')) {
+      group.querySelector('.story-parallel-count').textContent =
+        group.querySelectorAll('.story-step.done').length + ' / ' + group.querySelectorAll('.story-step').length;
     }
     const p = storyProgress(sl);
     if (prog) prog.textContent = `${p.done} / ${p.total}`;
@@ -14068,7 +14132,7 @@ function carryParticipation(data, id, mapId) {
   const current = () => epoch === state.questEpoch && mapId === currentMapId();
   if (id.startsWith('story:')) return action => {
     if (current() && trackedStoryStages().some(({ sl, step }) => storyStageId(sl, step) === id)) {
-      changeStoryParticipation(id, action);
+      changeStoryParticipation([id], action);
     }
   };
   const targets = data.taskObjectives?.get(id);

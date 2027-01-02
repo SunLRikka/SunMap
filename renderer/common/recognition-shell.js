@@ -24,7 +24,9 @@ export function recognitionState({ stage, pending, capturing }) {
   return capturing ? 'collecting' : 'idle';
 }
 
-export function leaveGuard(state, intent, { busy, switching, files = 0 } = {}) {
+export function leaveGuard(state, intent, { busy, switching, files = 0, canMinimize } = {}) {
+  // 转后台只收起正在识别的窗口，不得绕过导入、切页或写入时的保护。
+  if (intent === 'minimize') return state === 'recognizing' && canMinimize && !switching ? 'allow' : 'block';
   if (busy || switching) return 'block';
   if (intent === 'clear') return state === 'applied' ? 'allow' : 'block';
   // 完成后可主动切换，后台作业仍不能抢走尚可撤销的结果。
@@ -34,15 +36,16 @@ export function leaveGuard(state, intent, { busy, switching, files = 0 } = {}) {
   return 'allow';
 }
 
-export function footerActions(tab, state, { busy, files, canApply = true, canLocate = false, count, ready, live } = {}) {
+export function footerActions(tab, state, { busy, files, canApply = true, canLocate = false, count, ready, live, canMinimize } = {}) {
   const meta = RECOGNITION_TABS[tab];
   const button = (id, label, disabled = false) => ({ id, label, disabled: !!busy || disabled });
   const close = button('close', '关闭');
   switch (state) {
     case 'idle': return [close, button('start', '开始收集')];
-    case 'collecting': return [button('import', '导入截图'), close,
+    case 'collecting': return [button('import', '导入截图'), close, button('background', '后台识别', !files),
       button('scan', live ? '结束收集并核对' : '开始识别', !files)];
     case 'recognizing':
+      if (canMinimize) return [{ id: 'background', label: '转到后台', disabled: false }];
       if (!ready) return [close];
       return tab === 'stash' ? [button('restart', '重新收集'), close, button('review', '核对结果')]
         : [close, button('review', '核对结果')];
@@ -78,11 +81,14 @@ export function mountRecognitionShell(dialog, jobs, wireStatus, onReview, dispat
   });
   let previous = '', previousGuide, previousOperations;
   return (tab, mode, state, options) => {
+    const meta = RECOGNITION_TABS[tab];
+    // 没有独立队列的分页要保留原来的核对表单，由同一条状态栏提供返回入口。
+    status.setInline?.(options.background ? meta.label : '', options.busy ? 'running' : state === 'review' ? 'ready' : 'error',
+      () => dispatch('restore'));
     // 完成条保留作业，弹窗关闭或本批清空后再露出。仓库取消勾选不等于清空截图。
     status.classList.toggle('scan-deferred', dialog.open && leaveGuard(state, 'background', {
       ...options, files: options.collected ?? options.files,
     }) !== 'allow');
-    const meta = RECOGNITION_TABS[tab];
     if (live) {
       live.hidden = state !== 'collecting';
       dialog.querySelector('#qs-live').disabled = !!options.busy;
@@ -107,6 +113,7 @@ export function mountRecognitionShell(dialog, jobs, wireStatus, onReview, dispat
       button.type = 'button';
       button.dataset.action = id;
       if (id === 'import') button.className = 'qs-import';
+      if (id === 'background') button.title = '收起窗口，识别完成后在地图底部核对结果';
       if (id === 'clear') button.title = '保留已同步的数据和截图原件，在当前页开始新一批收集';
       button.textContent = label;
       button.disabled = disabled;
