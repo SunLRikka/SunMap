@@ -35,6 +35,22 @@ test('极限偏移和超大图始终在当前副屏内，宽图的左右位置�
   }
 });
 
+test('雷达掉到游戏后面时重置置顶标记，手动关闭后不再置顶', () => {
+  const code = require('node:fs').readFileSync(require.resolve('../main.js'), 'utf8');
+  const levels = [];
+  let top = true;
+  const ctx = { miniAlive: () => true, miniHidden: false, miniLog: assert.fail,
+    miniWin:{isVisible:()=>true, moveTop(){ top=false; }, isAlwaysOnTop:()=>top,
+      setAlwaysOnTop(value) { levels.push(value); top=value; }} };
+  require('node:vm').runInNewContext(code.slice(code.indexOf('function miniReassert()'),code.indexOf('let miniWdLast')),ctx);
+  ctx.miniReassert();
+  assert.equal(top,true);
+  assert.deepEqual(levels,[true,false,true]);
+  ctx.miniHidden = true;
+  ctx.miniReassert();
+  assert.equal(levels.length,3);
+});
+
 test('攻略图子窗按需创建，绑定移动、锁定、避让、换局和销毁，不干扰雷达本体', () => {
   let child, creates = 0, sends = 0;
   class Window extends EventEmitter {
@@ -67,7 +83,13 @@ test('攻略图子窗按需创建，绑定移动、锁定、避让、换局和�
   const state = { position: {}, mapId: 'a', questEpoch: 2 };
   const settings = { miniSpawnGuide: true, miniGuideSize: 200 };
   const ctx = { state, settings };
+  let reveals = 0;
   const controller = attachRadarGuide(owner, { BrowserWindow: Window, read: () => ctx,
+    onGuideEnd: win => {
+      assert.equal(win, owner);
+      assert.equal(child.isVisible(), false);
+      reveals++;
+    },
     screen: { getDisplayMatching: () => ({ workArea: area }) }, log: assert.fail });
   owner.showInactive();
   assert.equal(creates, 0);
@@ -129,6 +151,27 @@ test('攻略图子窗按需创建，绑定移动、锁定、避让、换局和�
   assert.equal(child.isVisible(), false);
   owner.showInactive();
   assert.equal(child.isVisible(), true);
+  assert.equal(reveals, 0, '避让、手动切换攻略图和隐藏雷达不触发恢复');
+  settings.miniVisible = true;
+  const guide = state.miniGuide;
+  state.miniGuide = null;
+  controller.update();
+  controller.update();
+  assert.equal(reveals, 1, '完成任务后只在攻略图消失时恢复原雷达');
+  assert.ok(owner.isVisible());
+  for (const [key, value] of [['miniVisible',false],['miniRadar',false],['miniVisible',true]]) {
+    state.miniGuide = guide;
+    controller.update();
+    settings[key] = value;
+    if (value) ctx.avoiding = 'hide';
+    state.miniGuide = null;
+    controller.update();
+    assert.equal(reveals,1, '不打断关闭或避让');
+    settings[key] = true;
+    ctx.avoiding = null;
+  }
+  state.miniGuide = guide;
+  controller.update();
   state.questEpoch++;
   controller.update();
   assert.equal(child.isVisible(), false);

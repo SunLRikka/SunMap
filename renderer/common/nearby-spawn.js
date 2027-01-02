@@ -18,6 +18,15 @@ export function nearbyTaskSpawns({ position, detail, points = [], radius = 90, l
   }).sort((a, b) => Number(b.sameFloor) - Number(a.sameFloor) || a.meters - b.meters).slice(0, limit);
 }
 
+// 在同一片刷点里走几步，距离排名和顺路下一站都可能变。保留原来的翻页顺序，
+// 用新点位对象刷新米数。当前点离开范围或被排查后，再按新的距离和路线选首点。
+function keepNearbyOrder(previous, points, current) {
+  if (!current || !points.some(p => p.spawnKey === current.spawnKey && p.mapId === current.mapId)) return points;
+  const rank = new Map(previous.map((p, i) => [p.spawnKey, i]));
+  const order = p => rank.get(p.spawnKey) ?? previous.length;
+  return [...points].sort((a, b) => order(a) - order(b));
+}
+
 // 卡片的实际高度取决于标题换行、图片比例和按钮。等异步排版完成再夹回地图内，避免拖动偏移后找不到操作区。
 export function bindNearbyLayout(root) {
   const resize = new ResizeObserver(entries => {
@@ -42,7 +51,7 @@ export function bindNearbyLayout(root) {
 }
 
 /** Keep the selected image and focused controls stable across player updates. */
-export function createNearbySpawnCard(root, { openImage, onInspect, onSkip, onSkipTask, onSnooze, onDisable } = {}) {
+export function createNearbySpawnCard(root, { openImage, onInspect, onSkip, onSkipTask, onSnooze, onDisable, onPoint } = {}) {
   const doc = root.ownerDocument;
   function make(tag, className, text) {
     const el = doc.createElement(tag);
@@ -90,12 +99,13 @@ export function createNearbySpawnCard(root, { openImage, onInspect, onSkip, onSk
       media.replaceChildren();
       return;
     }
-    if (selectedKey && point.spawnKey !== selectedKey) selectedKey = null;
+    if (point.spawnKey !== selectedKey) activeImage = null;
+    selectedKey = point.spawnKey;
     label.textContent = point.label;
     meta.textContent = `${index + 1}/${items.length} · ${Math.round(point.meters)} 米${point.sameFloor ? ' · 同层' : ''}`;
     prev.disabled = next.disabled = items.length < 2;
     inspect.disabled = typeof onInspect !== 'function';
-    if (!selectedKey || !point.images?.includes(activeImage)) activeImage = null;
+    if (!point.images?.includes(activeImage)) activeImage = null;
     const src = safeWikiImage(activeImage || point.imageUrl);
     const key = JSON.stringify([point.spawnKey, src, point.label]);
     if (key === previewKey) return;
@@ -120,6 +130,7 @@ export function createNearbySpawnCard(root, { openImage, onInspect, onSkip, onSk
     activeImage = null;
     selectedKey = items[(current + step + items.length) % items.length].spawnKey;
     draw();
+    onPoint?.(selectedKey);
   }
   prev.addEventListener('click', () => cycle(-1));
   next.addEventListener('click', () => cycle(1));
@@ -134,7 +145,10 @@ export function createNearbySpawnCard(root, { openImage, onInspect, onSkip, onSk
   bindAction(skipTask, onSkipTask);
   draw();
   return {
-    update(points) { items = points; draw(); },
+    update(points) {
+      items = keepNearbyOrder(items, points, items.find(p => p.spawnKey === selectedKey));
+      draw();
+    },
     cycle,
     showPage(page) {
       if (!page || !items.some(item => item.spawnKey === page.point.spawnKey)) return;
@@ -185,7 +199,7 @@ export function guideSpawnImages(html, mapId, text, ordinal, count, markerId, ta
 
 // 一个刷点可以有多张不同角度的图，翻页按图，排查按刷点。手动翻图后定位广播不抢回第一页。
 export function createRadarGuide() {
-  let pages = [], selected = null;
+  let pages = [], selected = null, spots = [];
   function current() {
     return selected || pages[0];
   }
@@ -194,13 +208,21 @@ export function createRadarGuide() {
       const nearby = nearbyTaskSpawns({ position, detail, points, radius, limit: Infinity });
       const target = nearby.findIndex(p => p.spawnKey === next?.spawnKey);
       if (target > 0) nearby.unshift(...nearby.splice(target, 1));
+      const prior = current();
+      spots = keepNearbyOrder(spots, nearby, prior?.point);
       // 同一张图可能对应多个点，排查和切点仍需各自的坐标。无图也保留一个空页。
-      pages = nearby.flatMap(point => {
+      pages = spots.flatMap(point => {
         const images = [...new Set(point.images?.filter(Boolean))];
         return (images.length ? images : [null]).map(src => ({ point, src }));
       });
-      if (selected) selected = pages.find(page => page.src === selected.src &&
-        page.point.spawnKey === selected.point.spawnKey) || null;
+      const sameSpot = page => prior && page.point.spawnKey === prior.point.spawnKey && page.point.mapId === prior.point.mapId;
+      selected = pages.find(page => sameSpot(page) && page.src === prior.src) || pages.find(sameSpot) || null;
+    },
+    selectPoint(key) {
+      const page = pages.find(p => p.point.spawnKey === key);
+      if (!page) return false;
+      selected = page;
+      return true;
     },
     cycle(step) {
       const page = current();

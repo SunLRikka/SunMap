@@ -779,6 +779,9 @@ async function init() {
   });
   nearbySpawnCard = createNearbySpawnCard($('#nearby-spawn-card'), {
     openImage: openReferenceImage,
+    onPoint: key => {
+      if (radarGuide.selectPoint(key)) publishRadarGuide();
+    },
     onInspect: point => handleRouteStop(point, 'inspect'),
     onSkip: point => handleRouteStop(point, 'skip'),
     onSkipTask: point => handleRouteStop(point, 'task'),
@@ -11498,7 +11501,7 @@ function renderTaskRoute(remember = false, checkMarkerArrival = false) {
   const tasks = state.raidRole !== 'scav' && (((nearbySpawnCard || state.cfg?.miniSpawnGuide) && view.player) || routeActive)
     ? remainingRouteTaskPoints(mapId) : [];
   if (nearbySpawnCard) nearbySpawnCard.update(nearbyTimer || state.cfg.nearbyReminders === false ? [] : nearbyTaskSpawns({
-    position: view.player, detail: state.detail, points: tasks.filter(point => point.isSpawn || point.plantGuide),
+    position: view.player, detail: state.detail, limit: Infinity, points: tasks.filter(point => point.isSpawn || point.plantGuide),
   }));
   if (state.leaderRoute?.mapId === mapId) showLeaderRoute(state.leaderRoute, tasks);
   else if (routeActive) {

@@ -109,7 +109,9 @@ async function run() {
     await ev(`row().querySelectorAll('.quest-obj-list .quest-obj-point')[7].click()`);
     await sleep(450);
     assert.ok(await ev(aligned(8)), '从侧栏打开第八处失败');
-    await ev('el("#info-close").click(); el("#btn-settings").click(); el("#settings-profile-link").click()');
+    await ev(`el("#info-close").click(); el("#btn-settings").click();
+      window.unfold = node => { const d = node.closest('details'); if (d && !d.open) d.querySelector('summary').click(); };
+      unfold(el('#settings-profile-link')); el('#settings-profile-link').click(); unfold(el('#nearQuestLimit'))`);
     assert.ok(await ev('el("#set-log-prestige").checkVisibility() && el("#nearQuestLimit").checkVisibility()'));
     await ev(`el('#nearQuestLimit').value = '8'; el('#nearQuestLimit').dispatchEvent(new Event('change'));
       el('[data-settings-page=room]').click(); el('[data-settings-panel=room] [data-carry-pref=privateQuests]').click();
@@ -194,6 +196,11 @@ async function run() {
       ['Input.dispatchKeyEvent',{type:'keyUp',code,key:code==='Equal'?'=':'-'}],
     ]);
     await checkPage(1,'定位');
+    const otherSpot = await ev('(({x,y,z}) => ({x,y,z}))(spots[1])');
+    writeShot(profile.shots, otherSpot);
+    await ready(`Math.abs(__view.player.x-${otherSpot.x})<.01 && Math.abs(__view.player.z-${otherSpot.z})<.01`, '第二处定位未更新');
+    await checkPage(1,'走到相邻点');
+    assert.equal(await current(),first,'靠近另一点时不能抢走当前页');
     for (const [code, pages] of [['Equal',[2,3,4,1]], ['Minus',[4,3,2,1]]]) {
       for (const index of pages) {
         await keypress(code);
@@ -213,6 +220,14 @@ async function run() {
     await photo("document.querySelector('[data-command=guide-inspect]').click()");
     assert.ok(await waitFor(async () => (await current()) !== second), '本局已搜未更新');
     assert.ok(await ev("task.objectives.every(o => !__quest.completedObjectives.has(o.id))"), '已搜不应完成任务');
+    await ready('api.getState().then(s => !!s.miniGuide)', '排查一处后应保留另一处攻略图');
+    const restores = () => profile.read('mini.log').split('\n').filter(l => l.includes('guide end: visible=true top=true')).length;
+    await ev('api.setMiniGuide(null)');
+    assert.ok(await waitFor(() => photo('document.hidden')), '结束攻略图后子窗未隐藏');
+    await ready('api.miniStatus().then(s => s.enabled && s.alive && s.visible && !s.crashed)', '收起攻略图后雷达窗口丢失');
+    assert.ok(await waitFor(() => radar('!document.hidden && !!window.__view?.player && document.querySelector("#mini-guide-marker").hidden')), '收起后同一雷达未显示本人定位');
+    assert.ok(await waitFor(() => restores() >= 2), '收图未主动恢复置顶');
+    console.log('PASS 攻略图收起时原雷达保持定位并恢复置顶');
     await ev("el('#raid-role').value = 'scav'; el('#raid-role').dispatchEvent(new Event('change'))");
     await ready("api.getState().then(s => s.raidRole === 'scav' && !s.miniGuide)", '手动 Scav 未生效');
     assert.ok(await waitFor(() => photo('document.hidden')), 'Scav 仍显示 PMC 攻略图');
@@ -239,6 +254,7 @@ async function run() {
     await ready('all("#qc-focus .quest-numbers button").length===8 && !el(".quest-point-nav") && __view.detail.id===fuelMap', '离开街区后没有原地预览八个候选点');
     console.log('PASS 燃油危机分区与照片、跨图定位已完成目标、还原图例和异图八点预览');
   } catch (error) {
+    if (app) console.error(profile.read('mini.log').split('\n').filter(l => /guide end|reassert failed|hide|closed/.test(l)).slice(-8).join('\n'));
     if (app) console.error(profile.read('app.log').split('\n').filter(l => /raid|场景|map switch|shots|watcher|LogEvent|地图|进图/.test(l)).slice(-9).join('\n'));
     throw error;
   } finally {

@@ -174,8 +174,8 @@ test('附近卡片可切换和放大对应的图，实时刷新不会丢失已�
   const { createNearbySpawnCard } = await nearby;
   const doc = { createElement: tag => new Element(tag, doc) };
   const root = doc.createElement('aside');
-  const inspected = [], opened = [], skipped = [], skippedTask = [];
-  const card = createNearbySpawnCard(root, { onInspect: point => inspected.push(point), openImage: (...args) => opened.push(args),
+  const inspected = [], opened = [], skipped = [], skippedTask = [], selected = [];
+  const card = createNearbySpawnCard(root, { onPoint: key => selected.push(key), onInspect: point => inspected.push(point), openImage: (...args) => opened.push(args),
     onSkip: point => skipped.push(point), onSkipTask: point => skippedTask.push(point) });
   const photo = 'app://data/task-shots/example.webp';
   const [a, b] = [{ ...p('A', 1, 0), meters: 1, imageUrl: 'javascript:bad' }, { ...p('B', 2, 0), meters: 2, imageUrl: photo }];
@@ -184,7 +184,12 @@ test('附近卡片可切换和放大对应的图，实时刷新不会丢失已�
   card.update([a, b]);
   assert.equal(label.textContent, 'A');
   assert.equal(media.children[0].tag, 'span');
+  card.update([b,{...a,meters:3}]);
+  assert.equal(label.textContent,'A');
+  assert.match(meta.textContent,/^1\/2 · 3 米/);
+  assert.deepEqual(selected,[]);
   actions.children[1].dispatch('click');
+  assert.deepEqual(selected,['B']);
   const image = media.children[0];
   assert.equal(image.src, photo);
   image.dispatch('click');
@@ -278,6 +283,10 @@ test('雷达全为同图时翻页和 Shift 切点都可用，连续无图点也�
   guide.nextPoint();
   assert.equal(guide.preview(2).spawnKey, 'p1');
   update([[], undefined, ['A']]);
+  assert.equal(guide.preview(2).spawnKey, 'p1', '点位仍在时，图片缺失也保留已选位置');
+  assert.equal(guide.preview(2).src, null);
+  guide.cycle(-1);
+  assert.equal(guide.preview(2).spawnKey, 'p0');
   assert.equal(guide.preview(2).src, null);
   guide.cycle(1);
   assert.equal(guide.preview(2).spawnKey, 'p1');

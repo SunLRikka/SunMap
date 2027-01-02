@@ -4,7 +4,7 @@ const { radarGuideRect, guidePreset, radarGuideOpacity } = require('../renderer/
 
 // 雷达本身会被 Windows 裁成圆形，放大它还会改变位置记忆、鼠标命中和缩放中心。
 // 图片用独立的无焦点子窗，只有附近确实有图时才创建，跟随原窗的移动、避让和穿透状态。
-function attachRadarGuide(owner, { BrowserWindow, screen, preload, read, log }) {
+function attachRadarGuide(owner, { BrowserWindow, screen, preload, read, log, onGuideEnd }) {
   let child, ready = false, lastBounds, lastPayload, lastOpacity, lastIgnore;
   function update() {
     if (owner.isDestroyed()) return;
@@ -14,7 +14,13 @@ function attachRadarGuide(owner, { BrowserWindow, screen, preload, read, log }) 
     if (!g || state.guideHidden || !cfg?.miniSpawnGuide || !state.position || state.raidRole === 'scav' ||
         g.mapId !== state.mapId || g.epoch !== state.questEpoch || !owner.isVisible() ||
         avoiding === 'hide' || (cfg.miniClickThrough && onBar)) {
-      if (child?.isVisible()) child.hide();
+      if (child?.isVisible()) {
+        // Windows 收起置顶子窗时可能让仍然可见的雷达落到游戏后面。只在实际收图时恢复一次。
+        const reveal = !g && state.position && state.raidRole !== 'scav' && !avoiding &&
+          !state.guideHidden && settings.miniVisible && settings.miniRadar !== false && owner.isVisible();
+        child.hide();
+        if (reveal && !owner.isDestroyed()) onGuideEnd?.(owner);
+      }
       return;
     }
     const b = owner.getBounds();

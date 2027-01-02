@@ -51,9 +51,38 @@ test('钱包的总览不占刷点，数据重排后地板、桌面、桌下和�
   const radar = ctx.createRadarGuide();
   for (const [i,stop] of stops.entries()) {
     radar.update({position:stop, detail:ctx.state.detail, points:stops, next:stop});
+    assert.ok(radar.selectPoint(stop.spawnKey));
     assert.equal(radar.preview(2).src,'app://data/task-shots/'+shots[i]+'.webp');
     assert.ok(radar.preview(2).label.endsWith('点位'+(i+1)));
   }
+});
+
+test('工欲善其事四处刷点，移动和路线重排不换图，手动切点后也不抢回', () => {
+  const ctx = route(raw('工欲善其事'));
+  const stops = ctx.stops();
+  assert.equal(stops.length,4);
+  const radar = ctx.createRadarGuide();
+  const move = (position, points=stops) => {
+    radar.update({position, detail:ctx.state.detail, points, next:position});
+    return radar.preview(2);
+  };
+  const first = move(stops[0]);
+  assert.equal(first.spawnKey,stops[0].spawnKey);
+  assert.ok(first.src);
+  for (const spot of stops) {
+    const page = move(spot,[...stops].reverse());
+    assert.deepEqual([page.spawnKey,page.src,page.index],[first.spawnKey,first.src,first.index]);
+    assert.equal(page.meters,Math.round(Math.hypot(first.x-spot.x,first.z-spot.z)));
+  }
+  radar.nextPoint();
+  const picked = radar.preview(2);
+  assert.notEqual(picked.spawnKey,first.spawnKey);
+  const held = move(stops[0]);
+  assert.deepEqual([held.spawnKey,held.src,held.index],[picked.spawnKey,picked.src,picked.index]);
+  assert.equal(radar.selectPoint('removed'),false);
+  assert.equal(move(stops[0],stops.filter(p=>p.spawnKey!==picked.spawnKey)).spawnKey,first.spawnKey);
+  assert.equal(move({x:0,y:0,z:0}),null);
+  assert.equal(move(stops[3]).spawnKey,stops[3].spawnKey);
 });
 
 test('多点拾取拒绝跨地图、跨高度、不同物品或冲突标记，不能退回按序号猜图', () => {

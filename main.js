@@ -6234,6 +6234,11 @@ function miniReassert() {
     if (miniHidden || !miniWin.isVisible()) return;
     miniWin.setAlwaysOnTop(true, 'screen-saver');
     miniWin.moveTop();
+    // 收起攻略子窗时，Windows 偶尔会让雷达仍可见但丢失置顶。强制一次层级切换再恢复。
+    if (!miniWin.isAlwaysOnTop()) {
+      miniWin.setAlwaysOnTop(false);
+      miniWin.setAlwaysOnTop(true, 'screen-saver');
+    }
   } catch (e) { miniLog('reassert failed: ' + e.message); }
 }
 
@@ -7334,6 +7339,13 @@ function createMiniWindow(reason = 'startup') {
   miniWin.guideCard = require('./src/radar-guide-window').attachRadarGuide(miniWin, {
     BrowserWindow, screen, preload: path.join(__dirname, 'preload.js'), log: miniLog,
     read: () => ({ state, settings, avoiding, onBar: miniUnlockOnBar }),
+    onGuideEnd: owner => {
+      if (owner !== miniWin || !miniAlive() || !settings.miniVisible || settings.miniRadar === false || avoiding) return;
+      if (!owner.isVisible()) owner.showInactive();
+      miniReassert();
+      owner.webContents.invalidate();
+      miniLog('guide end: visible=' + owner.isVisible() + ' top=' + owner.isAlwaysOnTop());
+    },
   });
   miniIgnoreMouse = false;
   try { miniWin.setFocusable(false); } catch {}
