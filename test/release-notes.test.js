@@ -126,6 +126,7 @@ test('接线：workflow 用这个脚本拼正文（body_path），server workflo
   const build = fs.readFileSync(path.join(ROOT, '.github/workflows/build.yml'), 'utf-8');
   assert.ok(/node tools\/release-notes\.js/.test(build), 'build.yml 没有调用 release-notes.js');
   assert.ok(/body_path:/.test(build), 'build.yml 没有用 body_path 传正文（那就带不上 CHANGELOG）');
+  assert.match(build, /3\.2\.3 及以上版本从「关于」检查更新，3\.0\.0 至 3\.2\.2 从「设置」检查更新/);
   const server = fs.readFileSync(path.join(ROOT, '.github/workflows/server.yml'), 'utf-8');
   assert.ok(!/body_path:/.test(server) && !/generate_release_notes/.test(server),
     'server.yml 只管挂资产，碰正文会把 build.yml 写好的 changelog 覆盖掉');
