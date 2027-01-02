@@ -144,11 +144,15 @@ test('手动价图标查物品、名称复制，保留选用和修改按钮；�
     replaceChildren(...nodes){ this.children=nodes; },querySelector:s=>get(s),focus(){}});
   const get = s=>nodes[s] ||= create(s);
   const item = { id:'a'.repeat(24),name:'长名称的物品',short:'物品',icon:'item-icon.webp' };
+  const next = { ...item, id:'b'.repeat(24), name:'另一件物品' };
+  const lookups = new Map(), rendered = [];
   get('#price-mode').value = 'pve';
   const context = { document:{createElement:create}, $:get, state:{cfg:{backpackPrices:{pve:{[item.id]:123}}}},
     pricePlans:()=>[], loadPriceCatalog:async()=>({items:[item],byId:new Map([[item.id,item]])}),
     queryTokens:()=>['物品'],matchFields:()=>true,lastMainState:null,ITEM_SEARCH_KEYS:[],
-    quest:{dump:{wikiItems:{[item.id]:item}}},taskWikiItemIcon:it=>it.icon,appendWikiButtons(){} };
+    api:{itemWiki:id=>new Promise(resolve=>lookups.set(id,resolve))},
+    quest:{dump:{wikiItems:{[item.id]:item,[next.id]:next}}},taskWikiItemIcon:it=>it.icon,
+    appendWikiButtons(slot, opts){rendered.push([opts.id,opts.en]);} };
   vm.runInNewContext(cut('function priceItemLabel(', 'function paintFoodOptions(') +
     cut('async function renderManualPrices(', 'const mirrorSettings =') +
     cut('function openQuestCatalogItem(', 'async function openLibraryMapDetail('),context);
@@ -166,6 +170,18 @@ test('手动价图标查物品、名称复制，保留选用和修改按钮；�
   context.openQuestCatalogItem(item.id);
   assert.equal(get('h3').dataset.itemCopy,item.name);
   assert.equal(get('img').dataset.itemDetail,item.id);
+  const first = get('[data-item-wiki]').children[0];
+  context.openQuestCatalogItem(next.id);
+  const current = get('[data-item-wiki]').children[0];
+  assert.notEqual(current,first);
+  first.isConnected=false;
+  current.isConnected=true;
+  lookups.get(next.id)('next');
+  lookups.get(item.id)('previous');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(rendered,[[next.id,'next']]);
+  assert.equal(get('h3').dataset.itemCopy,next.name);
+  assert.equal(get('img').dataset.itemDetail,next.id);
 });
 
 test('设置搜索与手动价长名称允许换行，物品图标不被长名称压扁', () => {
