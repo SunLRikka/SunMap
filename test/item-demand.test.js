@@ -1,13 +1,26 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { taskDemands, fleaAccess } = require('../src/item-demand');
+const { taskDemands, storyDeliveryDemands, fleaAccess } = require('../src/item-demand');
 const { valueBackpackRows } = require('../src/backpack-value');
 const data = require('../src/quests-data');
 const q = require('../data/quests-dump.json');
 data.applyQuestsOverlay(q, require('node:path').join(__dirname, '../data'));
 const tasks = data.createQuestCatalog(q.tasks).forMode('pve');
 const options = { mode: 'pve', done: new Set(), completed: new Set(), submitted: {} };
+test('剧情需求只取选中路线明确的上交，不重复计算拾取、现金和开锁', () => {
+  const {buildStoryItems} = require('../renderer/common/story-items');
+  const step = (objId,title,kind='item') => ({objId,title,kind,items:[{id:'x',name:'样品',count:1}]});
+  const items = buildStoryItems({storylines:[{id:'s',name:'章节',steps:[
+    step('a','找到样品'),step('b','把现金交给商人'),step('c','交给商人','key'),
+  ]}]},{variants:{s:[{when:{path:'ok'},steps:[step('d','将样品交给商人')]}]}});
+  const profile = {choices:{path:'ok'}};
+  const uses = mode => storyDeliveryDemands(items.get('x'),{byMode:{pve:profile}},mode);
+  assert.deepEqual(uses('regular'),[]);
+  assert.deepEqual(uses('pve'),[{name:'剧情 · 章节 · 上交',count:1,fir:false}]);
+  profile.checked=['s:d'];
+  assert.deepEqual(uses('pve'),[]);
+});
 test('任意食物和饮品按组计数，关闭低难度提醒仍保留指定需求和其他任务', () => {
   const task = tasks.find(t => /赚点快钱.*2.*PVE/i.test(t.name));
   assert.deepEqual(task.objectives.map(o => o.anyItem.label).sort(), ['食物', '饮品']);

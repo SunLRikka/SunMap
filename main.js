@@ -164,7 +164,7 @@ const { blockedOnFlea, fleaQuote, fleaDisplayPrice, fleaProfit } = require('./re
 const { traderOffers } = require('./renderer/common/trader-payout');
 const { squadNeeds, peerNeedRows, backpackPeerHints } = require('./src/squad-needs');
 const { hideoutShortages, trackedPeers, peerHideoutDemands } = require('./src/squad-hideout');
-const { peerTaskDemands, taskDemands, fleaAccess } = require('./src/item-demand');
+const { peerTaskDemands, taskDemands, storyDeliveryDemands, fleaAccess } = require('./src/item-demand');
 const { carryRequestNeeds } = require('./src/carry-request-needs');
 const { hideoutName } = require('./src/hideout-names');
 const { createHideoutLevelStore } = require('./src/hideout-level-store');
@@ -1710,6 +1710,8 @@ function needsOfItem(itemId, mode, { backpack = false } = {}) {
   const tasks = !rawTasks.length || backpack ? rawTasks : planTaskNeeds({ rows: rawTasks }, ensureQuestTasks(mode),
     { done: inventoryDoneIds(mode), checked: settings.quests?.byMode?.[mode]?.checked,
       faction: profileKey(settings, mode).faction }, settings, { includeAccepted: true, mode }).rows;
+  // 「陨落星辰」的电池等交付独立于商人任务，需在合并扣库存前加入，避免同一批带勾库存被抵扣两次。
+  if (backpack) tasks.push(...storyDeliveryDemands(econById?.get(itemId), settings.story, mode));
   // 行动任务不在常规任务库里。与仓库使用同一份勾选进度，和常规上交、设施一起扣库存。
   const timed = backpack && settings.showOperations && settings.operationNeedsByMode?.[mode];
   if (Array.isArray(timed)) for (const row of timed) {
@@ -3747,7 +3749,7 @@ function isGroupScale(n, key) {
 function settingsDefaults() {
   return {
     ...fieldDefaults,
-    autoRaidMap: true,          // 既有用户默认跟随进图日志，组队预选仍由地图下拉中的“自动”启用。
+    autoRaidMap: true,          // 默认跟随进图日志，组队预选由「更多」里的独立选项启用。
     autoSquadMap: false,
     // 全新安装时日志目录留空：先按 detectGameDirs() 轮询，全都没有就保持空，
     // 设置页显示「需要手动设置」。截图目录按用户要求固定给 Documents 下那个。
@@ -8716,7 +8718,7 @@ function ocrPriceHtml() {
     .compact .brief-extra, .compact .needs:not(:has(> :not(.brief-extra))) { display: none !important; }
     .compact #rows > .row:first-child .v:not(.none-v) { font-size: 18px; }
     ${hintCss}
-  </style></head><body><div class="card">
+  </style><link rel="stylesheet" href="common/sunmap-frame.css"></head><body class="price-page"><div class="card">
     <div class="head"><div class="title" id="t"></div>
       <button class="lib-btn" id="price-details" aria-controls="rows inventory-controls conversion-hint" hidden>详情</button>
       <button class="lib-btn" id="price-report" title="在资料库打开此物品的详细价格报告" hidden>报告</button>

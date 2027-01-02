@@ -20,7 +20,7 @@ import { keyRouteStep, doorFor, addRouteKeys } from './common/key-route.js';
 import { loadLootSources, lootGroups } from './common/loot-sources.js';
 import { containersAt, roomLootLines, roomLootNote } from './common/key-room-loot.js';
 import { createLootRoute } from './common/loot-route.js';
-import { compactCarryGroup, carryPreview, carryHelpContext, carryHelp, carryAssistChoices, carryAssistToggle, carryShortage, personalCarryStatus, keyUsers, carriedCount, setCarriedCount, carrySatisfied, selectedCarry, hasKeyChoice, keyChoiceState, teamEntrance, setCarryOnly, keyFleaHint, carryTaskLabel, carryFleaLabel } from './common/quest-carry-view.js';
+import { compactCarryGroup, carryPreview, carryHelpContext, carryHelp, carryAssistChoices, carryAssistToggle, carryShortage, carryStatusText, personalCarryStatus, keyUsers, carriedCount, setCarriedCount, carrySatisfied, selectedCarry, hasKeyChoice, keyChoiceState, teamEntrance, setCarryOnly, keyFleaHint, carryTaskLabel, carryFleaLabel } from './common/quest-carry-view.js';
 import { updateRaidClock } from './common/raid-clock.js';
 import { jsonTransfer } from './common/json-transfer.mjs';
 import { prepareStorylines, storyQuestRows, currentStoryStages, storyCarryForMap, storyStageId, storyCarryLimit, storySelection } from './common/story-quests.js';
@@ -337,12 +337,14 @@ async function init() {
   // 地图下拉（用 id 作 value）：SVG 底图与已下瓦片底图的图都能选
   const sel = $('#map-select');
   renderMapSelect();
-  bindMapChoice(sel, $('#map-choice-list'), $('#map-choice-hint'), id => id !== 'auto' && mapMenuCount(id));
+  bindMapChoice(sel, $('#map-choice-list'), $('#map-choice-hint'), mapMenuCount);
   bindMapChoice($('#floor-select'), $('#floor-choice-list'), $('#floor-choice-hint'));
   $('#st-map').addEventListener('click', () => sel.click());
   $('#st-floor').addEventListener('click', () => $('#floor-select').click());
-  $('#st-map-auto').onclick = () => api.selectMap({ auto: state.cfg.autoRaidMap === false });
-  $('#st-floor-auto').onclick = () => api.setConfig({ autoFloor: state.cfg.autoFloor === false });
+  $('#map-auto').onclick = $('#st-map-auto').onclick = () => api.selectMap({ auto: state.cfg.autoRaidMap === false });
+  $('#floor-auto').onclick = $('#st-floor-auto').onclick = () => api.setConfig({ autoFloor: state.cfg.autoFloor === false });
+  $('#auto-squad-map').onchange = e => e.target.checked
+    ? api.selectMap({ auto: true, squad: true }) : api.setConfig({ autoSquadMap: false });
   $('#st-role-auto').onclick = () => chooseRaidRole(null, lastMainState?.autoRaidRole === false);
   $('#st-mode-auto').onclick = () => api.setConfig({ gameMode: state.cfg.gameMode === 'auto' ? state.gameMode : 'auto' });
   $('#status-mode').onchange = event => {
@@ -352,10 +354,7 @@ async function init() {
   };
   bindCarryClearance($('#map-root'), $('#info-card'), $('#quest-carry'), $('#route-summary'));
   sel.addEventListener('change', () => {
-    if (sel.value === 'auto') {
-      sel.value = currentMapId() || '';
-      api.selectMap({ auto: true, squad: true });
-    } else if (sel.value) api.selectMap({ id: sel.value });
+    if (sel.value) api.selectMap({ id: sel.value });
   });
 
   // 按钮
@@ -367,7 +366,7 @@ async function init() {
       e.currentTarget.blur();
     });
   };
-  // 楼层下拉：默认停在"自动"（跟着玩家高度走），手动选层会同时上报主进程
+  // 选择器只显示当前图层，跟随下一次定位的开关单独显示。
   $('#floor-select').addEventListener('change', (e) => pickFloor(e.currentTarget.value));
   // 「固定地图方向」现在是**永久**的（用户 2026-11-12："永久固定地图方向，永远正北"）。
   // 顶栏那颗按钮留着当状态提示、且 disabled：不再接受点击，也不再写 rotateWithHeading。
@@ -3651,6 +3650,7 @@ async function applyMainState(s) {
   $('#st-mode-value').textContent = modeLabel(extractMode);
   renderStatusAuto('mode', state.cfg.gameMode === 'auto', '游戏模式日志');
   renderStatusAuto('map', state.cfg.autoRaidMap !== false, state.cfg.autoSquadMap ? '进图日志或组队预选' : '进图日志');
+  $('#auto-squad-map').checked = state.cfg.autoSquadMap === true;
   const extractSig = JSON.stringify([state.raidExtracts, state.raidRole, extractMode, state.cfg.showPveCoopExtracts, state.cfg.extractPreferences]);
   if (extractSig !== state.raidExtractsSig) {
     state.raidExtractsSig = extractSig;
@@ -4004,10 +4004,13 @@ async function loadMapDetail(entry, mapKey, switching = 0) {
 /** 楼层的显示名：破冰船那种英文甲板名给中文，其余原样（映射表在 common/floor-names.js） */
 
 function renderStatusAuto(key, enabled, evidence) {
-  const button = $('#st-' + key + '-auto');
-  button.setAttribute('aria-pressed', String(enabled));
-  button.title = enabled ? '自动已开启，手选后收到新的' + evidence + '时再更新。点击关闭'
+  const title = enabled ? '自动已开启，手选后收到新的' + evidence + '时再更新。点击关闭'
     : '自动已关闭，点击恢复跟随' + evidence;
+  for (const button of [$('#st-' + key + '-auto'), $('#' + key + '-auto')]) {
+    if (!button) continue;
+    button.setAttribute('aria-pressed', String(enabled));
+    button.title = title;
+  }
 }
 
 function nextStatusFloor(view, s, previous) {
@@ -4027,26 +4030,13 @@ function nextStatusFloor(view, s, previous) {
 function renderFloorPicker() {
   if (state.cfg.autoFloor === false && view.atlasLevels?.selected === 'auto') view.atlasLevels.select(view.atlasLevels.active);
   renderFloorStatus();
-  const wrap = $('#floor-picker');
   const sel = $('#floor-select');
   const hint = $('#floor-hint');
   const layers = view.atlasLevels?.items || view.floors || [];
-  wrap.classList.toggle('hidden', layers.length <= 1);
-  $('#st-floor').disabled = layers.length <= 1;
-  $('#st-floor').title = layers.length <= 1 ? '当前地图只有一个楼层' : '切换楼层';
-  if (layers.length <= 1) {
-    const only = layers[0];
-    sel.disabled = true;
-    sel.innerHTML = only
-      ? `<option value="${escapeHtml(only.key)}">${escapeHtml(floorLabel(only.name))}</option>`
-      : '<option value="auto">自动</option>';
-  } else {
-    sel.disabled = false;
-    sel.innerHTML =
-      '<option value="auto">自动（按你所在高度）</option>' +
-      layers.map((l) => `<option value="${escapeHtml(l.key)}" title="${escapeHtml(floorLabel(l.name))}">${escapeHtml(floorLabel(l.name))}</option>`).join('');
-    syncFloorPicker();
-  }
+  sel.disabled = $('#st-floor').disabled = layers.length <= 1;
+  sel.title = $('#st-floor').title = !layers.length ? '暂无楼层信息' : layers.length === 1 ? '当前地图只有一个楼层' : '切换楼层';
+  sel.innerHTML = layers.map(l => `<option value="${escapeHtml(l.key)}" title="${escapeHtml(floorLabel(l.name))}">${escapeHtml(floorLabel(l.name))}</option>`).join('');
+  syncFloorPicker();
   // 卫星图只有一层、但抽象图其实有多层（立交桥/海岸线：瓦片源只做了地面层）：
   // 在「卫星图/抽象图」按钮左边给条说明（用户 2026-11-25）。
   if (hint) {
@@ -4060,7 +4050,6 @@ function renderFloorPicker() {
       hint.textContent = '';
     }
   }
-  renderBigmapHead();
 }
 
 /**
@@ -4119,11 +4108,13 @@ function isInterchangeMap() {
 /** 把下拉框对齐到当前楼层（'auto' 或某个图层 key） */
 function syncFloorPicker() {
   const sel = $('#floor-select');
-  if (!sel || !sel.options.length) return;
-  const want = view.atlasLevels?.selected || view.floor || 'auto';
-  const auto = sel.querySelector('option[value="auto"]');
-  if (auto) auto.textContent = '自动 · ' + (view.atlasLevels?.label || currentFloor(view.detail, view.player));
-  sel.value = [...sel.options].some((o) => o.value === want) ? want : 'auto';
+  if (!sel) return;
+  const want = view.atlasLevels?.active || pickFloorLayer(view);
+  sel.value = want || '';
+  if (sel.selectedIndex < 0 && sel.options.length) {
+    sel.value = view.baseLayer || '';
+    if (sel.selectedIndex < 0) sel.selectedIndex = 0;
+  }
   renderBigmapHead();   // 楼层变了（换图/自动切层/别处选了层）头部高亮跟着走
 }
 
@@ -4830,7 +4821,7 @@ function showQuestCard(item, zone, rebuild = false) {
       select:point => inspectQuestPoint(task, point),
       locate:({point,objective}) => navigateQuestObjective(point.map, point, task,
         model.entries.find(e => e.objective.id === objective.id), false),
-      lightbox:(image,caption) => wireLightboxImage(image, openReferenceImage, caption),
+      lightbox:(image,caption,series) => wireLightboxImage(image, openReferenceImage, caption, series),
     });
   }
   const pointGuide = !cameras && !candidates && here && nearestTaskGuide(state.detail?.wikiGuides, task.id, zone);
@@ -6376,8 +6367,7 @@ function renderMapSelect() {
   const cur = currentMapId();
   const here = mapMenuCount(cur);
   const suffix = row => row?.unique ? ' ' + row.mine + (row.sources.length ? '+' + row.peer : '') : '';
-  const html = '<option value="">-- 选择地图 --</option>' +
-    '<option value="auto" title="跟随组队预选，进图后以游戏日志为准">自动跟随组队预选</option>' + state.maps
+  const html = '<option value="">-- 选择地图 --</option>' + state.maps
     .filter((m) => m.hasBasemap)
     .map((m) => {
       const row = mapMenuCount(m.id);
@@ -12609,6 +12599,14 @@ function questRow(task, mapId, opts = {}, row = document.createElement('div'), s
   name.textContent = task.prestigeStage ? `${task.name}（${task.prestigeStage}转）` : task.name;
   const links = wikiLinks(taskWikiOptions(task, guideOf(task.id)?.provisional));
   name.title = [name.textContent, ...links.filter(link => !link.fallback).map(link => link.url)].join('\n');
+  // 还没展开任务时就提醒玩家，避免把同局踩点拆成几次跑图。
+  if (task.sameRaid) {
+    const badge = document.createElement('span');
+    badge.className = 'qbadge same-raid';
+    badge.textContent = task.sameRaid.transfer ? '同场转移' : '同局完成';
+    badge.title = task.sameRaid.hint;
+    name.append(' ', badge);
+  }
   if (task.squadShared) {
     const badge = document.createElement('strong');
     badge.className = 'quest-squad-badge';
@@ -13013,7 +13011,7 @@ function questObjectives(task, mapId, focus = null) {
   panel.append(toolbar);
   if (task.sameRaid) {
     const note = document.createElement('small');
-    note.className = 'quest-obj-prerequisite';
+    note.className = 'quest-obj-prerequisite same-raid';
     note.textContent = task.sameRaid.hint;
     panel.append(note);
   }
@@ -13109,7 +13107,8 @@ function questObjectives(task, mapId, focus = null) {
       const label = document.createElement('label');
       label.className = 'quest-obj-complete-label';
       const completeText = document.createElement('span');
-      completeText.textContent = task.sameRaid && !o.optional ? '本局完成' : '已完成';
+      completeText.textContent = doneBox.disabled ? '先完成本局必选目标' :
+        task.sameRaid && !o.optional ? '本局完成' : '已完成';
       label.append(doneBox, completeText);
       let input;
       const submit = async value => {
@@ -14136,7 +14135,7 @@ function carryControl(data, key, mapId, carriedBy, memberId = 'self', required =
         publishQuestPlan();
         renderQuestCarry();
       };
-      search.title = '移入已满足，顺路先去刷点，确认找到后再去门锁。实际刷新以游戏为准';
+      search.title = '从待带清单移到局里搜。确认找到后再规划开门或任务目标，实际刷新以游戏为准';
       search.append(toggle, '局里搜 · ' + (data.keyPickup?.label || '仅顺路且在门锁前搜钥匙'));
       const locate = document.createElement('button');
       locate.type = 'button';
@@ -14380,6 +14379,7 @@ function renderQuestCarry() {
   const summary = document.createElement('summary');
   packed.append(summary);
   let packedCount = 0;
+  let searchingCount = 0;
   let remaining = 0;
   const previous = new Map([...body.querySelectorAll('details.qcarry-row')].map(el => [el.dataset.group,el.open]));
 
@@ -14389,6 +14389,7 @@ function renderQuestCarry() {
     const carried = chips.filter(row => row.dataset.carried === 'true');
     remaining += pending.length;
     packedCount += carried.length;
+    searchingCount += carried.filter(row => row.dataset.search === 'true').length;
     const legend = key === 'keys' ? people.map(p => p.id === state.room.self.id ? { ...p, editMark:true } : p) : [];
     if (pending.length) frag.appendChild(compactCarryGroup(label, pending, color, key, previous, legend, owner));
     if (carried.length) packed.appendChild(compactCarryGroup(label, carried, color, 'packed:' + key, previous, legend, owner));
@@ -14452,13 +14453,13 @@ function renderQuestCarry() {
 
   body.innerHTML = '';
   body.appendChild(frag);
+  const packedStatus = carryStatusText(packedCount, searchingCount);
   if (packedCount && !quest.ui.hideCarryMet) {
-    const searching = quest.keyRoutes.filter(k => !k.found).length;
-    summary.textContent = `已满足 ${packedCount}` + (searching ? ` · 局里搜 ${searching}` : '') + ' · 可撤销';
+    summary.textContent = packedStatus + ' · 可撤销';
     body.appendChild(packed);
   }
   carryPreview(body, $('#qcarry-expand'), $('#qcarry-only').hidden || quest.ui.carryOnly);
-  count.textContent = [remaining || packedCount ? `待带 ${remaining} · 已满足 ${packedCount}` : '',
+  count.textContent = [remaining || packedCount ? `待带 ${remaining} · ${packedStatus}` : '',
     prepared.length ? '备货 ' + prepared.length : ''].filter(Boolean).join(' · ');
   applyCarryCollapsed();
 }

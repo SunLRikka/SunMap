@@ -1,11 +1,4 @@
 /* 地图数据、队员颜色和告警各有业务含义。品牌色只用于窗口、导航和面板。 */
-:root {
-  --sun: #ffc778;
-  --sun-edge: #ad8049;
-  --tide: #80dfcc;
-  --coast: #36565f;
-  --contours: url('./sunmap-contours.svg') right center / auto 100% no-repeat;
-}
 :is(.topbar, .statusbar, .quest-panel, .legend-panel, .info-card, #route-summary,
     .room-card, .quest-member-menu, #squad-preview, #leader-quests, #carry-request,
     #about-dialog, #tutorial-dialog, #game-input-setup) {
@@ -20,7 +13,7 @@
 
 /* 靠窗框一侧沿用 Windows 标题按钮底色，窄屏收起工具栏头像时仍保留标识。 */
 .has-window-strip .window-strip-band {
-  background: linear-gradient(95deg, #203741, #101822 48%);
+  background: var(--sunmap-titlebar);
   border-bottom-color: #354851;
 }
 .has-window-strip .window-strip {
@@ -43,6 +36,23 @@
 .brand .guide-avatar { background: #ffc77818; border-radius: 50%; }
 .topbar select, #quest-q { background-color: #0d1b23; border-color: #385361; }
 .topbar #map-select { color: var(--sun); font-weight: 650; }
+.topbar .picker-pair { display: inline-flex; align-items: center; gap: 3px; }
+.picker-pair .status-auto {
+  height: 28px; padding: 0 5px; font-size: 12px; color: var(--muted);
+  background: #0e1d25; border: 1px solid #455865; border-radius: 5px;
+}
+.picker-pair .status-auto[aria-pressed="true"] { color: var(--tide); background: #193a39; border-color: #509588; }
+.picker-pair .status-auto:hover { border-color: currentColor; }
+.squad-map-option { display: flex; align-items: center; gap: 4px; font-size: 12px; cursor: pointer; }
+.squad-map-option input { accent-color: var(--tide); }
+@media (max-width: 720px) {
+  .topbar-center #map-select { max-width: 94px; }
+  .topbar-center #floor-select { max-width: 80px; }
+  .topbar-center .picker-pair .status-auto { padding-inline: 3px; }
+  .topbar .topbar-center { gap: 4px; }
+  .topbar .render-mode button { font-size: 12px; padding-inline: 3px; }
+  .topbar :is(.controls,.quick-shot,.toolbar-end) > button { padding-inline: 3px; }
+}
 .topbar .render-mode button.on, .topbar .controls > .toggle.active:not(.warn),
 .controls:has(#toolbar-menu:popover-open) #toolbar-more {
   color: #ffe0af; border-color: #956e42; background: #392e24;
@@ -106,6 +116,65 @@
 .qcarry-head { background: #1b333d; }
 .qcarry-head:hover { background: #23424b; }
 .qcarry-title { color: var(--sun); }
+#map-root > #quest-carry[data-placement=top]:not(.folded) {
+  background: #10212ae6; border-color: var(--coast); color: #e6f0f1;
+}
+.carry-pop, .map-choice-list, .map-choice-hint {
+  background: #10212af7; border-color: var(--coast); color: #e6f0f1;
+}
+.carry-pop.interactive > :first-child { color: var(--sun); }
+.carry-pop .carry-actions label:has(input:checked), #route-complete:enabled {
+  background: #214644; color: #aff8e3; border-color: #518c82;
+}
+.carry-pop .carry-actions label { border-radius: 4px; }
+#route-summary #route-location { color: var(--sun); }
+#route-summary #route-name { color: #bfd7db; }
+#route-summary #route-complete:enabled:hover { color: #10262a; background: var(--tide); }
+:is(#quest-shot-dialog, #settings-dialog, #quest-carry, .carry-pop, #route-summary, .quest-objectives) input {
+  accent-color: var(--tide);
+}
+
+/* 「同事」等同局任务的约束原来和辅助说明一样灰，撤离条件也容易看漏。 */
+.quest-row-name .qbadge.same-raid {
+  color: #ffe3b2; background: #382d20; border: 1px solid #966e3e;
+  border-radius: 4px; white-space: nowrap;
+}
+.quest-obj-prerequisite.same-raid {
+  display: block; margin: 6px 0; padding: 7px 9px; font-size: 13px; line-height: 1.55;
+  color: #ffe3b2; background: #382d20; border-left: 3px solid var(--sun); border-radius: 4px;
+}
+.quest-obj-complete-label:has(:disabled:not(:checked)) { color: var(--sun); cursor: not-allowed; }
+.quest-obj-complete-label input:disabled { cursor: not-allowed; }
+.quest-obj-complete-label:has(:checked) { color: var(--tide); }
+
+.settings-header {
+  background: var(--sunmap-heading); border-bottom-color: var(--coast);
+  margin-inline: -20px; padding-inline: 20px;
+}
+@media (max-width: 760px) {
+  .settings-header { margin-inline: -12px; padding-inline: 12px; }
+}
+.settings-header h2, .settings-card h3.sec-toggle, .settings-mode h3.sec-toggle,
+.qs-wrap > h2, .ql-head h2, .story-head h2, .prestige-header h2,
+#carry-check h3, #goon-reports header strong, #app-dialog h2 { color: #ffe1b2; }
+.settings-panel .settings-card:not(.collapsed) { background: #162c36; border-color: var(--coast); }
+.settings-panel .settings-card.collapsed { background: #12252e; }
+.settings-panel .settings-card:not(.collapsed) .sec-caret { color: var(--tide); }
+.settings-nav button[aria-pressed=true]:not([data-settings-page=danger]),
+.qs-tabs .qs-tab.active, .qs-modes .qs-mode.active, .ql-views .ql-seg.active, .ql-filters .ql-chip.active {
+  color: #b3f8e5; background: #254747; border-color: #518c82; box-shadow: inset 0 -2px #437972;
+}
+.qs-wrap > h2, .story-head, .ql-head, .prestige-header {
+  background: var(--sunmap-heading); border-radius: 6px; padding: 6px 9px;
+}
+.qs-lead { color: #c3d7db; }
+.qs-submissions { background: #102129; }
+.qs-submissions label:has(input:checked) { background: #183636; color: #c3faec; }
+#quest-shot-dialog .qs-actions { border-top: 1px solid var(--coast); }
+#quest-shot-dialog .qs-actions button:is([data-action=apply],[data-action=scan]):enabled,
+#carry-apply:enabled { background: var(--tide); color: #10262a; border-color: var(--tide); font-weight: 650; }
+#quest-shot-dialog .qs-actions button:is([data-action=apply],[data-action=scan]):enabled:hover,
+#carry-apply:enabled:hover { background: #b3f8e5; }
 
 /* 队号由房间状态提供，不用列表序号或颜色替代。 */
 .room-card, #squad-preview, .quest-member-menu, #leader-quests, #carry-request {

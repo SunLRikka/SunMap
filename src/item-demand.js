@@ -4,6 +4,7 @@ const { currentPrestigeTask } = require('../renderer/common/prestige-tasks');
 const { blockedOnFlea, fleaBuyLevel } = require('../renderer/common/flea-market');
 const lockKeys = require('../data/task-lock-keys.json');
 const { taskChoices, selectedChoices } = require('./quest-choices');
+const { pendingStoryUses } = require('../renderer/common/story-items');
 const indices = new WeakMap();
 const nameKey = name => String(name).normalize('NFKC').replace(/\s*\(PV[EP]\)$/i, '').trim();
 const rank = { fir: 4, plain: 3, key: 2, pool: 1 };
@@ -186,4 +187,10 @@ function peerTaskDemands(tasks, itemId, room, display) {
   return rows;
 }
 
-module.exports = { peerTaskDemands, taskDemands, fleaAccess, anyItemGroup, taskAllowed };
+function storyDeliveryDemands(item, story, mode) {
+  return pendingStoryUses(item, story, mode)
+    .filter(use => use.delivery && Number.isSafeInteger(use.count) && use.count > 0)
+    .map(use => ({ name: '剧情 · ' + use.name + ' · 上交', count: use.count, fir: use.delivery.fir }));
+}
+
+module.exports = { peerTaskDemands, taskDemands, storyDeliveryDemands, fleaAccess, anyItemGroup, taskAllowed };

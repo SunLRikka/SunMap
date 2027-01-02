@@ -87,6 +87,7 @@ function makeProfile() {
     screenshotsPath: shots,
     logsPath: logs,
     sound: false,
+    mapRenderMode: 'tiles', gameInputSetupDone: true, gameImeGuard: false, autoUpdateCheck: false,
     autoDeleteScreenshots: false,
     markerToggles: null,       // 全部标记打开，截图里才看得到东西
     miniVisible: false,        // 小地图从"关"开始，才能验证勾上真的会开
@@ -223,18 +224,18 @@ async function main() {
         probe && probe.ok >= 40 && probe.bad <= 16, JSON.stringify(probe));
     }
 
-    // 楼层下拉：默认"自动"，一层/二层/技术层都在里面
+    // 楼层下拉：只列实际楼层，默认开启自动跟随
     const floors = await ev(`({
       shown: !document.querySelector('#floor-picker').classList.contains('hidden'),
-      value: document.querySelector('#floor-select').value,
+      value: document.querySelector('#floor-select').value, auto: document.querySelector('#floor-auto').ariaPressed,
       opts: [...document.querySelectorAll('#floor-select option')].map(o => o.textContent),
     })`);
     check('楼层是下拉框且默认"自动"',
-      floors && floors.shown === true && floors.value === 'auto', JSON.stringify(floors));
+      floors && floors.shown === true && floors.auto === 'true' && !!floors.value && floors.value !== 'auto', JSON.stringify(floors));
     // 顺序按高度从下到上（技术层在最底层），别写死"一层/二层/技术层" ——
     // 2026-11-12 验出脚本断言过时：实际是 自动,技术层,一层,二层，产品排序是对的
-    check('楼层选项 = 自动 + 一层/二层/技术层（按高度排）',
-      floors && floors.opts.length === 4 && floors.opts[0] === '自动（按你所在高度）'
+    check('楼层选项 = 一层/二层/技术层（按高度排）',
+      floors && floors.opts.length === 3
         && ['一层', '二层', '技术层'].every((x) => floors.opts.includes(x)),
       (floors && floors.opts || []).join(','));
 
@@ -256,7 +257,7 @@ async function main() {
     // 手动选的层必须扛得住后续的状态广播（以前主进程那份一直是 auto，会把它按回去）
     await sleep(1500);
     const held = await ev(`(async () => ({
-      value: document.querySelector('#floor-select').value,
+      value: document.querySelector('#floor-select').value, auto: document.querySelector('#floor-auto').ariaPressed,
       floor: window.__view.floor,
       state: (await window.api.getState()).floor,
     }))()`);
@@ -265,14 +266,10 @@ async function main() {
       JSON.stringify(held));
 
     // ---------------------------------------------------------------- 3) 截图（人工核对底图与标记是否对齐）
-    // 先把楼层选回"自动"再截：上面刚切到二层，不然截出来的二层看着像"底图没画出来"
-    await ev(`(() => {
-      const sel = document.querySelector('#floor-select');
-      sel.value = 'auto';
-      sel.dispatchEvent(new Event('change', { bubbles: true }));
-      return true;
-    })()`);
-    await sleep(400);
+    await ev("document.querySelector('#floor-auto').click()");
+    await waitFor(() => ev("document.querySelector('#floor-auto').ariaPressed==='false'"), 3000);
+    await ev("document.querySelector('#floor-auto').click()");
+    await waitFor(() => ev("window.__view.floor==='auto'"), 3000);
     const labShot = await shot('verify-lab-full.png');
     const zoomShot = await ev(`(() => {
       const d = window.__view.detail;
@@ -306,11 +303,11 @@ async function main() {
         // 先等下拉真的换成破冰船的 17 项（切图是异步的，立刻读会拿到上一张图的选项）
         const pick = await waitFor(async () => {
           const o = await ev(`[...document.querySelectorAll('#floor-select option')].map(o => o.textContent)`);
-          return Array.isArray(o) && o.length === 17 ? o : null;
+          return Array.isArray(o) && o.length === 16 ? o : null;
         }, 8000, 250) || [];
         // 名字按高度从下到上排（不写死整串顺序，那会随底图高度数据变动）
-        check('破冰船楼层下拉 = 自动 + 16 层甲板（中文名、按高度从下到上）',
-          pick.length === 17 && pick[0].startsWith('自动') && pick[16] === '舰桥顶'
+        check('破冰船楼层下拉 = 16 层甲板（中文名、按高度从下到上）',
+          pick.length === 16 && pick[15] === '舰桥顶'
           && ['控制室', '轮机舱', '医务室'].every((x) => pick.includes(x)),
           pick.join(' / '));
         console.log(`      · 破冰船截图 ${await shot('verify-icebreaker.png')}`);
@@ -320,6 +317,8 @@ async function main() {
     // 有 SVG 的图不能被瓦片逻辑带坏：切到海关，底图仍是 SVG，楼层下拉照旧
     const customsId = byKey('customs').id;
     await ev(`window.api.selectMap({ id: ${JSON.stringify(customsId)} })`);
+    await waitFor(() => ev("window.__viewDebug?.detailKey==='customs' && !document.querySelector('#rm-svg').disabled"), 8000);
+    await ev("document.querySelector('#rm-svg').click()");
     let svgState = null;
     for (let i = 0; i < 40; i++) {
       svgState = await ev(`({
@@ -327,31 +326,32 @@ async function main() {
         tiles: window.__viewDebug && window.__viewDebug.tiles,
         svg: document.querySelectorAll('.world > svg').length,
         shown: !document.querySelector('#floor-picker').classList.contains('hidden'),
-        value: document.querySelector('#floor-select').value,
+        value: document.querySelector('#floor-select').value, auto: document.querySelector('#floor-auto').ariaPressed,
         opts: [...document.querySelectorAll('#floor-select option')].map(o => o.textContent),
       })`);
       // 底图换过来之后下拉才跟着重建：只等 key 会读到上一张图（破冰船 17 层）的选项
       if (svgState && svgState.key === 'customs' && svgState.svg >= 1
-          && svgState.opts && svgState.opts.length === 6 && svgState.opts.includes('地下')) break;
+          && svgState.opts && svgState.opts.length === 4 && svgState.opts.includes('地下')) break;
       await sleep(250);
     }
     check('海关仍走 SVG 底图（没被瓦片逻辑带坏）',
       svgState && svgState.tiles === null && svgState.svg >= 1, JSON.stringify(svgState));
-    check('海关楼层下拉 = 自动 + 地下/一~四层（默认自动，按高度排）',
-      svgState && svgState.shown === true && svgState.value === 'auto'
-      && svgState.opts.length === 6 && svgState.opts[0] === '自动（按你所在高度）'
-      && ['地下', '一层', '二层', '三层', '四层'].every((x) => svgState.opts.includes(x)),
+    check('海关抽象图楼层下拉只列地下和一至三层',
+      svgState && svgState.shown === true && svgState.auto === 'true' && !!svgState.value && svgState.value !== 'auto'
+      && svgState.opts.length === 4
+      && ['地下', '一层', '二层', '三层'].every((x) => svgState.opts.includes(x)),
       (svgState && svgState.opts || []).join(','));
 
-    // 只有一层的图（迷宫/森林/灯塔）不该占着这块地方
+    // 单层图仍显示层名，保留下一张地图要用的跟随开关。
     const labyId = byKey('the-labyrinth').id;
     await ev(`window.api.selectMap({ id: ${JSON.stringify(labyId)} })`);
     await sleep(900);
     const single = await ev(`({
       key: window.__viewDebug && window.__viewDebug.detailKey,
-      hidden: document.querySelector('#floor-picker').classList.contains('hidden'),
+      fixed: document.querySelector('#floor-select').disabled && document.querySelector('#floor-select').options.length === 1,
+      visible: document.querySelector('#floor-auto').checkVisibility(),
     })`);
-    check('只有一层的地图把楼层下拉收起来', single && single.key === 'the-labyrinth' && single.hidden === true, JSON.stringify(single));
+    check('单层图显示固定楼层与独立自动按钮', single && single.key === 'the-labyrinth' && single.fixed && single.visible, JSON.stringify(single));
 
     // ---------------------------------------------------------------- 4) 设置页的小地图开关
     await ev(`window.api.selectMap({ id: ${JSON.stringify(labId)} })`);

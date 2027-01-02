@@ -194,6 +194,58 @@ test('任选缺口未知时待核对，已确认足够、任务关闭或不符�
   assert.equal(value(needs).advice, 'low');
 });
 
+test('陨落星辰三项独立交付算入背包缺口，普通任务完成仍留带勾电池，凑齐或上交后解除', () => {
+  const { buildStoryItems } = require('../renderer/common/story-items');
+  const { buildEconIndex } = require('../src/econ-index');
+  const { emptyQuestInventory } = require('../src/quest-inventory-contract');
+  const stories = buildStoryItems(require('../data/storylines.json'), require('../data/storylines-branches.json'));
+  const econById = buildEconIndex(require('../data/economy-dump.json'), stories).byId;
+  const inventory = emptyQuestInventory();
+  const profile = { checked: [], choices:{} };
+  const ctx = { ...require('../src/item-demand'), ...require('../src/ocr-needs'), ...require('../src/quest-inventory'),
+    settings:{ story:{ byMode:{ pve:profile } } }, ensureNeedsIndex(){}, noteEconUsed(){},
+    reqDump:{ modes:{ regular:{}, pve:{} } }, hideoutNeedIndex:new Map(), hideoutName:id=>id, econById,
+    questInventoryStore:{ read:()=>inventory }, inventoryDoneIds:()=>new Set(), inventoryCompletedObjectives:()=>new Set(),
+    inventorySubmittedCounts:()=>({}), demandExcludedIds:()=>new Set(), ensureQuestTasks:()=>[], effectiveHideoutLevels:()=>({}) };
+  const src = fs.readFileSync(require.resolve('../main.js'), 'utf8');
+  const part = (a,b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)));
+  vm.runInNewContext(part('function needsOfItem(', 'function inventoryDoneIds(') +
+    part('function backpackNeeds(', 'async function scanHandover('), ctx);
+  const battery = '590a358486f77429692b2790';
+  const demand = () => ctx.backpackNeeds(battery,mode);
+  const batteryItem = {...econById.get(battery),p:item.p};
+  const advice = (fir,policy) => valueBackpackRows({
+    mode, threshold:50000, policy:{backpackWarnLowNeeds:true,...policy},
+    occurrences:[{...occurrence,item:batteryItem,fir}], getNeeds:ctx.backpackNeeds,
+  }).rows[0];
+  assert.equal(advice('confirmed').advice,'keep');
+  assert.equal(advice('confirmed').lowNeed,undefined);
+  assert.equal(advice('pending').firPending,true);
+  assert.equal(advice('unknown').advice,'keep');
+  assert.equal(advice('absent').advice,'low');
+  assert.equal(advice('confirmed',{backpackProtectTasks:false}).advice,'low');
+  for (const [name, count] of [['可充电电池',3],['一套工具',2],['印制电路板',5]]) {
+    const entry = [...econById.values()].find(i=>i.name===name);
+    const needs = ctx.backpackNeeds(entry.id,mode);
+    assert.equal(needs.inventory.firRemaining,count);
+    assert.equal(needs.rows.length,1);
+    assert.match(needs.rows[0].text,/剧情.*陨落星辰/);
+  }
+  inventory.byMode.pve[battery] = {total:7,fir:2};
+  assert.equal(demand().inventory.firRemaining,1);
+  assert.equal(advice('confirmed').advice,'keep');
+  inventory.byMode.pve[battery].fir = 3;
+  assert.equal(advice('confirmed').advice,'low');
+  ctx.hideoutNeedIndex.set(battery, [{module:'workbench',level:1,count:1,fir:true}]);
+  assert.equal(demand().inventory.firRemaining,1);
+  assert.equal(advice('confirmed').advice,'keep');
+  ctx.hideoutNeedIndex.clear();
+  delete inventory.byMode.pve[battery];
+  profile.checked.push(econById.get(battery).storyUses.find(u=>u.name==='陨落星辰').key);
+  assert.equal(advice('confirmed').advice,'low');
+  assert.equal(ctx.backpackNeeds(battery,'regular').inventory.firRemaining,3);
+});
+
 test('背包只保留本模式有效行动任务的合计缺口，独立于 F3 筛选和自定义保留', () => {
   const src = fs.readFileSync(require.resolve('../main.js'), 'utf8');
   const part = (a,b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)));

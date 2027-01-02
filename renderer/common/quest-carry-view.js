@@ -1,5 +1,11 @@
 import { carryMembers, carryOwner } from './carry-members.js';
 
+// 局里搜和已携带共用一个折叠区。计数按清单格分开，避免折叠后把准备去找的钥匙看成已带。
+export function carryStatusText(packed, searching) {
+  return [searching ? '局里搜 ' + searching : '', packed > searching || !searching ? '已满足 ' + (packed - searching) : '']
+    .filter(Boolean).join(' · ');
+}
+
 export function setCarryOnly(panel, button, enabled) {
   panel.classList.toggle('quest-carry-only', enabled);
   button.setAttribute('aria-expanded', String(!enabled));

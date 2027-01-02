@@ -39,7 +39,7 @@ if (files.length) {
     ok(text.includes('林瞳阳地图') && checkBrand(entry, text),
       `${entry} 使用 SunMap 品牌且没有旧推广入口`);
   }
-  for (const asset of ['sunmap.css', 'sunmap-mark.svg', 'sunmap-contours.svg']) {
+  for (const asset of ['sunmap.css', 'sunmap-frame.css', 'sunmap-mark.svg', 'sunmap-contours.svg']) {
     ok(hasFile('renderer/common/' + asset), '地图外观资源齐全 · ' + asset);
   }
   const guideArt = ['camera', 'gear', 'pack', 'room', 'story', 'success', 'tasks'].map(name => `renderer/guides/${name}.png`);

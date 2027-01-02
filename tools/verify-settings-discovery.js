@@ -36,8 +36,8 @@ async function run() {
     assert.equal(await ev(`(() => {
       el('[data-settings-link=field]').click();
       const page = el('[data-settings-panel=field]');
-      const active = ${JSON.stringify(Object.keys(defaults))}.every(k =>
-        el('#set-' + k.replace(/[A-Z]/g, c => '-' + c.toLowerCase()))?.checked);
+      const active = Object.entries(${JSON.stringify(defaults)}).every(([k, enabled]) =>
+        el('#set-' + k.replace(/[A-Z]/g, c => '-' + c.toLowerCase()))?.checked === enabled);
       return !page.hidden && active &&
         page.scrollWidth <= page.clientWidth + 1;
     })()`), true);

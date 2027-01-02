@@ -1,0 +1,71 @@
+/* 只给窗口和导航上色。地图标记、掉落稀有度、交易收益和警告保留各自的含义。 */
+:root {
+  --sun: #ffc778;
+  --sun-edge: #ad8049;
+  --tide: #80dfcc;
+  --coast: #36565f;
+  --contours: url('./sunmap-contours.svg') right center / auto 100% no-repeat;
+  --sunmap-heading: var(--contours), linear-gradient(105deg, #203a46, #142932);
+  --sunmap-titlebar: linear-gradient(95deg, #203741, #101822 48%);
+}
+
+/* 预览内的资料库有独立的深浅主题，避免把深色窗口变量重新施加到预览上。 */
+:is(.review-page, .stash-page, .value-page, .price-page),
+:where(html:not([data-library-theme])) dialog:not(.shot-viewer) {
+  --panel: #11212a;
+  --panel2: #1b303b;
+  --line: #304b55;
+  --text: #e6f0f1;
+  --muted: #a1b7bf;
+  --accent: var(--tide);
+  --selected: #214644;
+}
+:root[data-library-theme="wiki"] {
+  --sun: #894b0b;
+  --sun-edge: #a46724;
+  --coast: #a4c9c6;
+  --sunmap-heading: var(--contours), linear-gradient(105deg, #fff, #e1f2ef);
+  --sunmap-titlebar: linear-gradient(95deg, #d6eae9, #f1f4f7 48%);
+}
+.library-title-strip, .stash-title-strip {
+  background: var(--sunmap-titlebar);
+  color: var(--sun);
+  letter-spacing: .06em;
+  font-weight: 650;
+}
+.library-title-strip::before, .stash-title-strip::before, #field-review header strong::before {
+  content: ""; display: inline-block; width: 20px; height: 20px; margin-right: 7px;
+  background: url('./sunmap-mark.svg') center / contain no-repeat; vertical-align: -5px;
+}
+html[data-library-theme] .topbar, .stash-page > header, #field-review header, .value-page header {
+  background: var(--sunmap-heading); border-bottom-color: var(--coast);
+}
+html[data-library-theme] .tab-group:has(.tab.active) .tab-group-name,
+.stash-page h1, .value-page h1, #field-review header strong, .price-page .title { color: var(--sun); }
+html[data-library-theme] .tab.active, #field-review button[aria-pressed=true] {
+  background: var(--selected); color: var(--accent);
+  box-shadow: inset 0 -2px var(--accent); font-weight: 650;
+}
+html[data-library-theme] .lib-detail { border-left-color: var(--coast); }
+html[data-library-theme] .detail-title { border-bottom: 1px solid var(--line); }
+html[data-library-theme] .table-wrap { border-color: var(--coast); }
+.stash-page, .review-page { background: #0d1b23; color: var(--text); }
+.stash-page :is(button, select, input), .value-page #dismiss {
+  background: var(--panel2); border-color: var(--coast); border-radius: 5px;
+}
+.stash-page #q { background: #0b1921; }
+.stash-page #shot, .stash-page .stash-section > summary, #field-review footer {
+  background: var(--panel2); color: var(--tide);
+}
+.stash-page button:hover, .value-page #dismiss:hover { background: #254747; border-color: var(--tide); }
+#field-review .fr-ending, #field-review details { background: #142932; }
+#field-review .fr-row:hover { background: #80dfcc0c; }
+#field-review .fr-picker select { background: #0b1921; border-color: var(--coast); }
+.price-page .card {
+  background: #10212af5; border-color: var(--coast); color: var(--text);
+  box-shadow: inset 3px 0 var(--sun-edge), 0 4px 18px #0007;
+}
+.price-page .head { background: var(--contours); }
+.price-page .lib-btn { color: var(--tide); border-color: var(--coast); background: var(--panel2); }
+.price-page .lib-btn:hover { color: white; background: #254747; border-color: var(--tide); }
+.price-page .row .k, .price-page .none { color: var(--muted); }

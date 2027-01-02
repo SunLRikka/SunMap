@@ -18,17 +18,17 @@
     #mini-root {
       position: absolute; inset: 0;
       /* 不透明圆形底盘：即使底图/玩家还没绘制，雷达也始终可见（透明窗口一旦不重绘就会"看着消失"） */
-      background: radial-gradient(circle at 50% 50%, rgba(11,14,19,0.90) 0%, rgba(11,14,19,0.95) 72%, rgba(6,8,12,0.98) 100%);
+      background: radial-gradient(circle at 50% 50%, rgba(13,27,35,0.90) 0%, rgba(13,27,35,0.95) 72%, rgba(6,8,12,0.98) 100%);
       border-radius: 50%;
       overflow: hidden;
       clip-path: circle(50% at 50% 50%);
-      box-shadow: inset 0 0 0 2px rgba(34,211,238,0.35), inset 0 0 24px rgba(0,0,0,0.55);
+      box-shadow: inset 0 0 0 2px rgba(128,223,204,0.58), inset 0 0 24px rgba(0,0,0,0.55);
     }
     /* 方形雷达（用户 2026-11-22）：去掉圆形裁剪，改成圆角矩形 */
     body.square #mini-root {
       border-radius: 10px;
       clip-path: none;
-      background: linear-gradient(180deg, rgba(11,14,19,0.92) 0%, rgba(6,8,12,0.97) 100%);
+      background: linear-gradient(180deg, rgba(13,27,35,0.92) 0%, rgba(6,8,12,0.97) 100%);
     }
     .route-planner-leg { stroke: #5ee4ff; stroke-width: 2.25; stroke-dasharray: 5 4; stroke-linecap: round; }
     .route-planner-leg-underlay { stroke: #08131d; stroke-width: 4; }
@@ -47,15 +47,15 @@
     #mini-nav-arrow { fill: #5ee4ff; stroke: #08131d; stroke-width: 2; stroke-linejoin: round; }
     #mini-nav-caption {
       position: absolute; left: 50%; bottom: 12%; transform: translateX(-50%);
-      max-width: 72%; padding: 3px 5px; border: 1px solid #43879b; border-radius: 5px;
+      max-width: 72%; padding: 3px 5px; border: 1px solid #528a81; border-radius: 5px;
       pointer-events:none; z-index:7; text-align:center;
       overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-      color: #c3f5ff; background: rgba(8,19,29,.94); font: 600 clamp(9px,3.4vw,12px) system-ui, sans-serif;
+      color: #ffe0af; background: #10212af2; font: 600 clamp(9px,3.4vw,12px) system-ui, sans-serif;
     }
     body.square #mini-nav-caption { bottom: 6%; }
     #mini-nav-caption > div { overflow:hidden; text-overflow:ellipsis; }
     #mini-nav-info { white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
-    body.dragging #mini-root { box-shadow: inset 0 0 0 2px rgba(34,211,238,0.85), inset 0 0 24px rgba(0,0,0,0.55); }
+    body.dragging #mini-root { box-shadow: inset 0 0 0 2px rgba(128,223,204,0.95), inset 0 0 24px rgba(0,0,0,0.55); }
     /* Ctrl + 拖动 = 平移圆盘里的地图：用琥珀色圆环区分"这次动的是地图，不是窗口" */
     body.panning #mini-root { box-shadow: inset 0 0 0 2px rgba(251,191,36,0.9), inset 0 0 24px rgba(0,0,0,0.55); }
     body.panning, body.panning .mapstage, body.panning .map-marker { cursor: grabbing; }

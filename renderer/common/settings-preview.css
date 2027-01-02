@@ -23,11 +23,11 @@
 .sp-route-card {
   display:grid; grid-template-columns:minmax(0,1fr); align-content:center; gap:3px; position:absolute;
   transform-origin:top left; box-sizing:border-box; width:460px; height:72px; padding:0 14px;
-  border:1px solid #58646c; border-left:4px solid #ecc36f; border-radius:8px;
-  background:#111a24eb; color:#e6ebf1; font:500 16px/1.32 "Microsoft YaHei UI",sans-serif;
+  border:1px solid #42746f; border-left:4px solid #ffc778; border-radius:8px;
+  background:#10212af2; color:#b5eddf; font:500 16px/1.32 "Microsoft YaHei UI",sans-serif;
   cursor:grab; user-select:none; touch-action:none;
 }
-.sp-route-card strong { color:#ffdb90; font-size:19px; }
+.sp-route-card strong { color:#ffe0af; font-size:19px; }
 .sp-route-card > * { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .sp-route-card:active { cursor:grabbing; }
 .sp-route-card:focus-visible { outline:4px solid var(--accent); }
@@ -73,7 +73,7 @@
 .sp-layout.top b { top: 6px; bottom: auto; left: 50%; transform: translateX(-50%); }
 .sp-layout.immersive span, .sp-layout b[hidden] { display: none; }
 .sp-nearby-stage { position:absolute; top:50%; left:50%; outline:2px solid #81a2b6; }
-.sp-disc, .sp-small-radar { border:2px solid #72d5dc; }
+.sp-disc, .sp-small-radar { border:2px solid #80dfcc; }
 .sp-disc .sp-tile { filter:brightness(.78); }
 .sp-inline { margin:0 0 10px; background:#101924; }
 #health-preview { display:flex; align-items:center; gap:12px; padding:6px 9px; }

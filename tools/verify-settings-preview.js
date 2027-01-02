@@ -161,7 +161,7 @@ async function run() {
       " if(input.type==='range') input.dispatchEvent(new Event('change',{bubbles:true})); }; " +
       "window.page = name => el('[data-settings-page='+name+']').click(); el('#btn-settings').click()");
     await ready("el('#settings-dialog').open");
-    assert.equal(await ev("getComputedStyle(el('#ime-source')).color === 'rgb(34, 211, 238)' && el('#ime-source').href.endsWith('/releases/tag/v1.0.0') && !!el('#set-ime-local')"),true);
+    assert.equal(await ev("getComputedStyle(el('#ime-source')).color === 'rgb(128, 223, 204)' && el('#ime-source').href.endsWith('/releases/tag/v1.0.0') && !!el('#set-ime-local')"),true);
     assert.equal(await ev("el('#set-game-ime-raid-only').checked && !el('#set-game-ime-guard').checked"), true);
     await ev("el('#set-game-ime-raid-only').click()");
     await ready("api.getConfig().then(c=>!c.gameImeRaidOnly && !c.gameImeGuard)");

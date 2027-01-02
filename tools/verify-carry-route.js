@@ -373,6 +373,7 @@ async function run() {
         await ready('!row() && !!tile()', '恢复后清单或筛选未更新');
         await ev("el('#qc-inactive').click(); openCarry(); all('.carry-pop label').find(l => l.textContent.includes('局里搜')).querySelector('input').click()");
         await ready('!!el(".qcarry-packed [data-search=true]") && __quest.carried.size === 0', '局里搜未移出待带或被当作真持钥');
+        assert.ok(await ev('el("#qcarry-count").textContent.includes("局里搜 1")'), '收起清单仍要提示本局需要搜钥匙');
         await ready('window.api.checkGameInput().then(v => v && v.lastShot === null)', '初次监听不应回报历史截图');
         fs.writeFileSync(path.join(profile.shots, 'no-coordinates.png'), 'fixture');
         await ready("window.api.checkGameInput().then(v => v?.lastShot?.status === 'no-coordinates')", '未提示截图文件名缺少坐标');

@@ -374,7 +374,10 @@ export function guideNavigationTarget(model, mapId, text, marker, coordinates = 
 }
 
 /** 缩略图兼容键盘，阻断外层链接和任务/地图的点击处理。 */
-export function wireLightboxImage(image, openImage, caption = image.alt || '参考配图') {
+// 在点击时取当前攻略里的图片，避免把其他任务、奖励图标和玩家截图串进来。
+const imageSeries = new WeakMap();
+export function wireLightboxImage(image, openImage, caption = image.alt || '参考配图', series) {
+  if (series) imageSeries.set(image, series);
   image.classList.add('lightbox-trigger');
   image.tabIndex = 0;
   image.setAttribute('role', 'button');
@@ -411,6 +414,42 @@ export function bindReferenceViewer() {
 
 export function createReferenceLightbox(dialog, image, caption, closeButton, win) {
   let scale = 1, tx = 0, ty = 0, drag = null, trigger = null;
+  let pages = [], index = 0;
+  const control = (tag, name, label) => {
+    const node = dialog.ownerDocument.createElement(tag);
+    node.className = 'shot-viewer-' + name;
+    node.hidden = true;
+    if (tag === 'button') {
+      node.type = 'button';
+      node.title = label;
+      node.setAttribute('aria-label', label);
+    } else node.setAttribute('aria-live', 'polite');
+    dialog.append(node);
+    return node;
+  };
+  const prev = control('button', 'prev', '上一张');
+  const next = control('button', 'next', '下一张');
+  const counter = control('span', 'counter');
+  prev.textContent = '‹';
+  next.textContent = '›';
+  const hint = dialog.querySelector('.shot-viewer-hint');
+  const oldHint = hint?.textContent;
+  function setPages(url, source) {
+    const series = imageSeries.get(source);
+    const parent = source?.closest?.('.wiki-details, .story-gallery, .qg-rich');
+    const rows = series || parent?.querySelectorAll('img.lightbox-trigger') || [];
+    const unique = new Map();
+    for (const entry of rows) {
+      if (!entry || entry.hidden || entry.style?.display === 'none') continue;
+      const src = safeWikiImage(typeof entry === 'string' ? entry : entry.currentSrc || entry.src);
+      if (src && !unique.has(src)) unique.set(src, entry.alt || source.alt || '参考配图');
+    }
+    pages = unique.size > 1 && unique.has(url) ? [...unique] : [];
+    index = pages.findIndex(([src]) => src === url);
+    prev.hidden = next.hidden = counter.hidden = !pages.length;
+    counter.textContent = pages.length ? (index + 1) + ' / ' + pages.length : '';
+    if (hint) hint.textContent = pages.length ? '← → 翻图 · 滚轮缩放 · 拖动平移 · Esc 关闭' : oldHint;
+  }
   let disposeItem;
   function clearItem() {
     if (!disposeItem) return;
@@ -427,17 +466,30 @@ export function createReferenceLightbox(dialog, image, caption, closeButton, win
     drag = null;
     image.classList.remove('dragging');
   };
+  function turn(step) {
+    if (!pages.length) return;
+    endDrag();
+    reset();
+    index = (index + step + pages.length) % pages.length;
+    const [url, text] = pages[index];
+    image.src = url;
+    image.alt = caption.textContent = text;
+    counter.textContent = (index + 1) + ' / ' + pages.length;
+  }
+  prev.addEventListener('click', () => turn(-1));
+  next.addEventListener('click', () => turn(1));
   const close = () => {
     if (!dialog.open) return;
     endDrag();
     clearItem();
     dialog.close();
+    setPages(null, null);
     dialog.classList.add('hidden');
     image.removeAttribute('src');
     if (trigger?.isConnected) trigger.focus({ preventScroll: true });
     trigger = null;
   };
-  const display = (url, text, source) => {
+  const display = (url, text, source, capture = false) => {
     if (!url) return;
     endDrag();
     clearItem();
@@ -451,6 +503,7 @@ export function createReferenceLightbox(dialog, image, caption, closeButton, win
     if (!dialog.open) dialog.showModal();
     closeButton.focus({ preventScroll: true });
     const item = localItemImage(url, source?.dataset?.artId);
+    setPages(url, item || capture ? null : source);
     if (item) {
       dialog.classList.add('item-lightbox');
       image.setAttribute('data-item-photo','');
@@ -494,15 +547,25 @@ export function createReferenceLightbox(dialog, image, caption, closeButton, win
     event.stopImmediatePropagation();
     consumedKeys.add(event.key);
     if (!dialog.open) { event.preventDefault(); return; }
-    if (event.key === 'Tab') { event.preventDefault(); closeButton.focus(); return; }
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      const buttons = pages.length ? [closeButton, prev, next] : [closeButton];
+      const active = buttons.indexOf(dialog.ownerDocument.activeElement);
+      buttons[(active + (event.shiftKey ? -1 : 1) + buttons.length) % buttons.length].focus();
+      return;
+    }
     event.preventDefault();
+    if (pages.length && (event.key === 'Enter' || event.key === ' ') && [prev, next].includes(event.target)) {
+      turn(event.target === prev ? -1 : 1);
+      return;
+    }
     switch (event.key) {
       case 'Escape': case 'Enter': case ' ': close(); break;
       case '+': case '=': zoom(1.15); break;
       case '-': zoom(1 / 1.15); break;
       case '0': reset(); break;
-      case 'ArrowLeft': tx -= 40; apply(); break;
-      case 'ArrowRight': tx += 40; apply(); break;
+      case 'ArrowLeft': if (pages.length) turn(-1); else { tx -= 40; apply(); } break;
+      case 'ArrowRight': if (pages.length) turn(1); else { tx += 40; apply(); } break;
       case 'ArrowUp': ty -= 40; apply(); break;
       case 'ArrowDown': ty += 40; apply(); break;
     }
@@ -516,7 +579,7 @@ export function createReferenceLightbox(dialog, image, caption, closeButton, win
   // 用户截图仅从核对面板传入，不能放宽第三方攻略和 Wiki 配图的 URL 校验。
   const open = (src, text, source) => display(safeWikiImage(src), text, source);
   const openCapture = (src, text, source) => {
-    if (typeof src === 'string' && /^data:image\/(?:png|jpeg|webp);base64,/.test(src)) display(src, text, source);
+    if (typeof src === 'string' && /^data:image\/(?:png|jpeg|webp);base64,/.test(src)) display(src, text, source, true);
   };
   return { open, openCapture, close };
 }

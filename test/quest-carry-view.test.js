@@ -2,6 +2,14 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
+test('本图要带折叠前后都不把局里搜计成已满足', async () => {
+  const { carryStatusText } = await import('../renderer/common/quest-carry-view.js');
+  assert.equal(carryStatusText(1, 1), '局里搜 1');
+  assert.equal(carryStatusText(4, 2), '局里搜 2 · 已满足 2');
+  assert.equal(carryStatusText(1, 0), '已满足 1');
+  assert.equal(carryStatusText(0, 0), '已满足 0');
+});
+
 test('解锁角标只提示仍需解锁的物品，可选始终显示或关闭，仓库按钮始终优先', async () => {
   const { carryAccessLabel } = await import('../renderer/common/carry-grid.js');
   const locked = {buy:25,protected:true};

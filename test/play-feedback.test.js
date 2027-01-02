@@ -115,6 +115,10 @@ test('海关两把钥匙均有独立 Wiki 刷点，缺机械钥匙仅关联怀�
   const { keyMatches } = await import('../renderer/common/wiki-guides.js');
   const { bossArea, resolveBossSpawns } = await import('../renderer/common/map-view.js');
   const locations = detail.lootLoose.filter(p => p.wikiKind === 'key');
+  const machinery = locations.find(p => p.wikiDetails?.id === '6aba9a40bb32d19a5cf57901');
+  assert.match(machinery.wikiDetails.description, /三层宿舍楼 205 .*衣服/);
+  assert.doesNotMatch(machinery.wikiDetails.description, /百分百|必刷/);
+  assert.ok(machinery.wikiDetails.images.length);
   for (const id of ['5780d0532459777a5108b9a2', '5937ee6486f77408994ba448']) {
     assert.ok(locations.some(p => keyMatches({ keyItems: p.items }, new Set([id])) && Number.isFinite(p.position.x)));
   }

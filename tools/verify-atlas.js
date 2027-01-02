@@ -91,14 +91,31 @@ async function verifyStatusBar(ev, ready) {
   await ready("el('#st-role-auto').ariaPressed==='false' && el('#st-role-value').textContent==='Scav'");
   await ev("el('#st-role-auto').click()");
   await ready("el('#st-role-auto').ariaPressed==='true' && !!el('#st-role-value').textContent");
-  for (const key of ['Second_Floor','auto']) {
-    await ev("el('#st-floor').click()");
-    await ready("!el('#floor-choice-list').hidden && document.activeElement===el('#floor-select')");
-    await ev(`el('#floor-choice-list [data-value="${key}"]').click()`);
-    await ready(`el('#floor-choice-list').hidden && v.floor==='${key}'`);
-    assert.equal(await ev("el('#st-floor-auto').ariaPressed"),'true');
-    assert.equal(await ev("el('#st-floor-value').textContent"),key==='auto' ? '1楼' : '2楼');
+  async function synced(key, value) {
+    const top = "el('#"+key+"-auto')", bottom = "el('#st-"+key+"-auto')";
+    await ready(top+".ariaPressed==='"+value+"' && "+bottom+".ariaPressed==='"+value+"' && "+top+".title==="+bottom+".title");
   }
+  assert.equal(await ev("el('#auto-squad-map').checked || !!el('#map-select option[value=auto]')"),false);
+  await ev("el('#map-auto').click()");
+  await synced('map',false);
+  await ev("el('#st-map-auto').click()");
+  await synced('map',true);
+  assert.equal(await ev("el('#auto-squad-map').checked"),false);
+  await ev("el('#auto-squad-map').click()");
+  await ready("el('#map-auto').title.includes('组队预选')");
+  await ev("el('#auto-squad-map').click()");
+  await ready("!el('#map-auto').title.includes('组队预选')");
+  await ev("el('#st-floor').click()");
+  await ready("!el('#floor-choice-list').hidden && document.activeElement===el('#floor-select')");
+  await ev("el('#floor-choice-list [data-value=Second_Floor]').click()");
+  await ready("el('#floor-choice-list').hidden && v.floor==='Second_Floor' && el('#floor-select').value===v.floor");
+  await synced('floor',true);
+  assert.equal(await ev("el('#st-floor-value').textContent"), '2楼');
+  await ev("el('#st-floor-auto').click()");
+  await synced('floor',false);
+  await ev("el('#floor-auto').click()");
+  await synced('floor',true);
+  await ready("v.floor==='auto' && el('#st-floor-value').textContent==='1楼' && el('#floor-select').value===v.baseLayer");
   console.log('PASS 底栏对齐、设置定位、折叠内恢复默认、角色与楼层手动切换和自动标签');
 }
 
@@ -116,17 +133,17 @@ async function verifyEndOfLine(ev, ready) {
   await ready(`v.detail.key==='endofline' && v.baseSvg?.querySelector('#Upper_Helix') && el('#map-select').value===v.detail.id`);
   const floors = ['Ground_Level','Service_Level','Second_Floor','Third_Floor','Lower_Helix','Fourth_Floor','Upper_Helix','Fifth_Floor'];
   const choices = `[...el('#floor-select').options].map(o=>o.value)`;
-  assert.deepEqual(await ev(choices), ['auto',...floors]);
+  assert.deepEqual(await ev(choices), floors);
   assert.ok(await ev(`[...el('#floor-select').options].every(o=>!o.textContent.includes('其他楼层'))`));
   assert.deepEqual(await ev(`(() => {
     const sel = el('#floor-select');
     const select = key => { sel.value = key; sel.dispatchEvent(new Event('change',{bubbles:true})); };
-    const shown = [...sel.options].slice(1).map(o => {
+    const shown = [...sel.options].map(o => {
       select(o.value);
       return [...v.baseSvg.children].filter(g=>g.localName==='g' && getComputedStyle(g).display!=='none' &&
         g.getBBox().width>0 && g.getBBox().height>0).map(g=>g.id).join(',');
     });
-    select('auto');
+    select(v.baseLayer);
     return shown;
   })()`), floors);
   assert.ok(await ev(`!el('#rm-atlas-2d').hidden && !el('#rm-3d').hidden`));
@@ -141,11 +158,11 @@ async function verifyEndOfLine(ev, ready) {
   try {
     await ev(`el('#rm-atlas-2d').click()`);
     await ready(`v.atlasLevels?.items.length===11 && v.satellite && endRequests.length===1`);
-    assert.deepEqual(await ev(choices), ['auto','b5','b4','b3','b2','b1','first','l2','l3','l4','l5','l6']);
+    assert.deepEqual(await ev(choices), ['b5','b4','b3','b2','b1','first','l2','l3','l4','l5','l6']);
     assert.deepEqual(await ev('endRequests[0]'), ['json','images/map-floors/end_of_line/registration.json']);
     await ev(`el('#rm-svg').click()`);
     await ready(`!v.atlasLevels && !v.satellite && v.baseSvg?.querySelector('#Upper_Helix')`);
-    assert.deepEqual(await ev(choices), ['auto',...floors]);
+    assert.deepEqual(await ev(choices), floors);
     await ev(`el('#rm-3d').click()`);
     await ready(`el('#atlas-confirm').open`);
     assert.match(await ev(`el('#atlas-estimate').textContent`), /末路.*28 个区块/);
@@ -339,7 +356,7 @@ async function run() {
         el('#rm-atlas-2d').click();
       })()`);
       await ready("!!el('.atlas-canvas[data-floor=first]')?.dataset.ready",35000);
-      assert.deepEqual(await ev("[...el('#floor-select').options].map(o=>o.value)"),['auto','b1','first','l2','l3','l4']);
+      assert.deepEqual(await ev("[...el('#floor-select').options].map(o=>o.value)"),['b1','first','l2','l3','l4']);
       for (const floor of ['l2','l3']) {
         await ev("el('#floor-select').value='"+floor+"';el('#floor-select').dispatchEvent(new Event('change'))");
         await ready("!!el('.atlas-canvas[data-floor="+floor+"]')?.dataset.ready",35000);

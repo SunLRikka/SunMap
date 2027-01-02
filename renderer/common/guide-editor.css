@@ -6,7 +6,7 @@ body.guide-workspace, dialog#map-editor {
   max-width:none; max-height:none; background:rgb(5 14 21 / 20%); overflow:hidden;
   color:#e3f6ff; font:14px system-ui,sans-serif; user-select:none;
 }
-.guide-workspace [data-drag] { cursor:move; outline:2px solid #34e2f2; touch-action:none; }
+.guide-workspace [data-drag] { cursor:move; outline:2px solid #80dfcc; touch-action:none; }
 .guide-workspace [data-drag] > :not(.guide-grip) { pointer-events:none; }
 .guide-workspace #radar-disc { inset:auto; box-sizing:border-box; z-index:2; }
 .guide-workspace #mini-guide-image { min-height:0; height:100%; }
@@ -22,12 +22,12 @@ body.guide-workspace, dialog#map-editor {
 .guide-bar {
   position:fixed; z-index:99; display:flex; align-items:center; justify-content:center; gap:7px;
   flex-wrap:wrap; top:12px; left:50%; transform:translateX(-50%); width:max-content; max-width:95vw;
-  border:1px solid #48606f; background:#101a25f5; border-radius:10px; padding:9px 12px;
+  border:1px solid #36565f; background:#11212af5; border-radius:10px; padding:9px 12px;
   box-shadow:0 4px 18px #0007; font:13px system-ui,sans-serif;
 }
-.guide-bar output { font-variant-numeric:tabular-nums; min-width:115px; text-align:center; color:#98d8e5; }
-.guide-bar button, .edit-guide { padding:6px 11px; border:1px solid #415565; border-radius:6px; background:#1d2d3d; color:#d5efff; cursor:pointer; }
-.guide-bar button[aria-pressed=true], .guide-bar button:hover, button.edit-guide { color:#81f6ff; background:#133746; border-color:#26adbf; }
-.guide-bar [data-act=save] { color:#081c24; background:#4de0ea; font-weight:600; }
+.guide-bar output { font-variant-numeric:tabular-nums; min-width:115px; text-align:center; color:#ffc778; }
+.guide-bar button, .edit-guide { padding:6px 11px; border:1px solid #415565; border-radius:6px; background:#1b303b; color:#d5efff; cursor:pointer; }
+.guide-bar button[aria-pressed=true], .guide-bar button:hover, button.edit-guide { color:#b3f8e5; background:#254747; border-color:#518c82; }
+.guide-bar [data-act=save] { color:#081c24; background:#80dfcc; font-weight:600; }
 .guide-bar [data-act=save]:hover { color:white; }
 button.edit-guide { margin:6px 0; }

@@ -28,6 +28,7 @@
   <link rel="stylesheet" href="common/quest-requirements.css" />
   <link rel="stylesheet" href="common/app-dialog.css" />
   <link rel="stylesheet" href="common/interaction.css" />
+  <link rel="stylesheet" href="common/sunmap-frame.css" />
   <link rel="stylesheet" href="common/sunmap.css" />
   <script defer src="common/interaction.js"></script>
 </head>
@@ -59,14 +60,20 @@
       <button id="btn-library" title="离线资料：物品与价格、弹药、藏身处、BOSS">资料库</button>
     </div>
     <div class="topbar-center">
-      <label><span>地图</span>
-        <select id="map-select" aria-label="地图" title="切换地图" aria-controls="map-choice-list" aria-haspopup="listbox" aria-expanded="false"></select>
-      </label>
+      <div class="picker-pair">
+        <label><span>地图</span>
+          <select id="map-select" aria-label="地图" title="切换地图" aria-controls="map-choice-list" aria-haspopup="listbox" aria-expanded="false"></select>
+        </label>
+        <button type="button" class="status-auto" id="map-auto" aria-label="自动切换地图" aria-pressed="true">自动</button>
+      </div>
       <div id="map-choice-list" class="map-choice-list" role="listbox" aria-label="选择地图" hidden></div>
       <div id="map-choice-hint" class="map-choice-hint" role="tooltip" hidden></div>
-      <label id="floor-picker" class="hidden"><span>楼层</span>
-        <select id="floor-select" aria-label="楼层" title="切换楼层" aria-controls="floor-choice-list" aria-haspopup="listbox" aria-expanded="false"></select>
-      </label>
+      <div id="floor-picker" class="picker-pair">
+        <label><span>楼层</span>
+          <select id="floor-select" aria-label="楼层" title="切换楼层" aria-controls="floor-choice-list" aria-haspopup="listbox" aria-expanded="false"></select>
+        </label>
+        <button type="button" class="status-auto" id="floor-auto" aria-label="自动切换楼层" aria-pressed="true">自动</button>
+      </div>
       <div id="floor-choice-list" class="map-choice-list" role="listbox" aria-label="选择楼层" hidden></div>
       <div id="floor-choice-hint" class="map-choice-hint" role="tooltip" hidden></div>
       <span id="floor-hint" class="floor-hint hidden"></span>
@@ -101,6 +108,7 @@
         </section>
         <section>
           <h2>战局</h2>
+          <label class="squad-map-option" title="开启时会同时开启地图自动切换。进图后以游戏日志为准"><input type="checkbox" id="auto-squad-map">跟随组队预选地图</label>
           <button type="button" id="btn-field-review" hidden aria-haspopup="dialog">战局回顾</button>
           <button id="btn-import" title="从本地截图文件导入位置">导入截图</button>
         </section>

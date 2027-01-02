@@ -139,7 +139,7 @@ export function mountCameraGuide(host, entries, selected, { select, locate, ligh
     const image=add(frame,'img');
     image.alt=n+' 号机位 · '+buttons[index].textContent;
     image.src=urls[index];
-    lightbox(image,image.alt);
+    lightbox(image,image.alt,urls.map((src,i)=>({src,alt:n+' 号机位 · '+buttons[i].textContent})));
   }
   if (urls.length) show(0);
 }

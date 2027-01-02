@@ -28,6 +28,10 @@
             if (!use) {
               const maps = [...new Set((step.maps || [step.map]).map(m => m?.mapName).filter(Boolean))];
               use = { key, name: sl.name, title: step.title, count: item.count, maps, conditions, pages: [] };
+              // 快照没有独立的交付和带勾字段。只认物品步骤中明确的交付，排除开锁、阅读、拾取和现金。
+              if (step.kind === 'item' && /上交|交给|交付/.test(step.title) && !step.title.includes('现金')) {
+                use.delivery = { fir: /战局[中内](?:找到|获取|带出)/.test(step.title) };
+              }
               uses.push(use);
             }
             if (!use.pages.includes(page)) use.pages.push(page);

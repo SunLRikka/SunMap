@@ -675,6 +675,35 @@ test('玩偶和钥匙 Wiki 图片、任务配图支持点击和键盘 Lightbox�
   assert.deepEqual(calls.at(-1), [guideImg.src, '攻略截图', guideImg]);
 });
 
+test('攻略从点击位置开始循环翻页，过滤非法及重复地址、复位缩放，单图和玩家截图不串图', async () => {
+  const { createReferenceLightbox, wireLightboxImage } = await import('../renderer/common/phase6-map-ui.js');
+  const doc = referenceDom(), node = name => doc.createElement(name);
+  const dialog = node('dialog'), win = node('window'), img = node('img'), ref = node('img');
+  const viewer = createReferenceLightbox(dialog, img, node('span'), node('button'), win);
+  const a = 'app://data/task-shots/a.webp', b = 'app://data/task-shots/b.webp';
+  ref.src = b;
+  wireLightboxImage(ref, viewer.open, '现场', [a, 'file:///secret.jpg', b, a]);
+  ref.dispatch('click');
+  const [prev, next, count] = dialog.children;
+  assert.equal(count.textContent, '2 / 2');
+  win.dispatch('keydown',{ key:'+' });
+  win.dispatch('keydown',{ key:'ArrowRight' });
+  assert.match(img.style.transform,/scale\(1\)/);
+  assert.equal(img.src,a);
+  assert.equal(count.textContent,'1 / 2');
+  prev.dispatch('click');
+  assert.equal(img.src,b);
+  next.dispatch('click');
+  assert.equal(img.src,a);
+  viewer.close();
+  assert.equal(doc.activeElement,ref);
+  viewer.open(a, '单张', node('img'));
+  assert.ok(prev.hidden && next.hidden && count.hidden);
+  viewer.openCapture('data:image/png;base64,QQ==', '用户截图', ref);
+  win.dispatch('keydown',{ key:'ArrowLeft' });
+  assert.ok(count.hidden && img.src.startsWith('data:image/png'));
+});
+
 test('顶层 Lightbox：放大缩小、拖动、键盘复位、空白和 ESC 关闭、焦点恢复', async () => {
   const { createReferenceLightbox } = await import('../renderer/common/phase6-map-ui.js');
   const doc = referenceDom(), win = doc.createElement('window');

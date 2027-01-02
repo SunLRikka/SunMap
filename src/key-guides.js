@@ -61,6 +61,12 @@ const streetXray = {
 };
 
 function alignKeyGuide(guide, mapId) {
+  // 攻略配图能帮助认出衣服，但不能保证到达时钥匙还在。
+  if (mapId === '56f40101d2720b2a4d8b45d6' && guide.kind === 'key' &&
+      guide.id === '6aba9a40bb32d19a5cf57901' && guide.items?.some(item => item.id === '5937ee6486f77408994ba448')) {
+    const locationHint = '三层宿舍楼 205 室，查看挂在墙上的衣服';
+    return { ...guide, locationHint, description: locationHint };
+  }
   // 海关的 Wiki 换算点偏到墙外。SPT bigmap 的 spawnpointsForced 仅这一处匹配，
   // 与两栋活动房中的床头柜对齐。上游调整位置后保留新值，等待重新校核。
   if (mapId === '56f40101d2720b2a4d8b45d6' && guide.kind === 'key' &&

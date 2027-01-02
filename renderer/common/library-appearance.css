@@ -1,13 +1,13 @@
 [data-library-theme="dark"] {
   color-scheme: dark;
-  --selected: #0e2a30;
-  --bg: #0b0e13;
-  --panel: #141922;
-  --panel2: #1b2230;
-  --line: #2a3444;
-  --text: #d7e0ea;
-  --muted: #8b98a8;
-  --accent: #22d3ee;
+  --selected: #214644;
+  --bg: #0d1b23;
+  --panel: #11212a;
+  --panel2: #1b303b;
+  --line: #304b55;
+  --text: #e6f0f1;
+  --muted: #a1b7bf;
+  --accent: #80dfcc;
   --green: #4ade80;
   --yellow: #fbbf24;
   --red: #f87171;
@@ -16,12 +16,12 @@
   color-scheme: light;
   --bg: #f1f4f7;
   --panel: #ffffff;
-  --panel2: #eef3fa;
-  --line: #c9d4e0;
+  --panel2: #eaf3f3;
+  --line: #c0d4d6;
   --text: #232e3b;
   --muted: #516274;
-  --accent: #235f9b;
-  --selected: #dcecff;
+  --accent: #12665e;
+  --selected: #d6efea;
   --green: #126538;
   --yellow: #875400;
   --red: #af3037;

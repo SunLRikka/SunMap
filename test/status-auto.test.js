@@ -80,6 +80,47 @@ test('组队预选需明确开启，重新选择同图不清除刚选的楼层�
   assert.equal(state.position.x, 1);
 });
 
+test('地图与楼层两处自动按钮同态同提示，角色仍只有底栏入口', () => {
+  const buttons = {};
+  const render = vm.runInNewContext(fn(map, 'renderStatusAuto') + '\nrenderStatusAuto', { $: sel => buttons[sel] });
+  for (const key of ['floor','map','role']) {
+    const create = () => ({setAttribute(name, value) { this[name] = value; }});
+    const bottom = buttons['#st-' + key + '-auto'] = create();
+    const top = key === 'role' ? null : buttons['#' + key + '-auto'] = create();
+    for (const enabled of [true, false]) {
+      render(key, enabled, '日志');
+      for (const button of [bottom, top].filter(Boolean)) {
+        assert.equal(button['aria-pressed'], String(enabled));
+        assert.equal(button.title, bottom.title);
+        assert.ok(button.title.includes(enabled ? '已开启' : '已关闭'));
+      }
+    }
+  }
+});
+
+test('楼层选择器显示实际层，兼容未定位、Atlas、切图与单层', () => {
+  const view = { baseLayer:'ground',floor:'auto' };
+  const sel = {options:['basement','ground'],selectedIndex:-1,
+    set value(v) { this.selectedIndex = this.options.indexOf(v); },
+    get value() { return this.options[this.selectedIndex]; }};
+  const sync = vm.runInNewContext(fn(map, 'syncFloorPicker') + '\nsyncFloorPicker', {
+    view, $: () => sel, pickFloorLayer:v => v.floor === 'auto' ? v.baseLayer : v.floor, renderBigmapHead() {},
+  });
+  sync();
+  assert.equal(sel.value,'ground');
+  view.atlasLevels = { selected:'auto', active:'b1' };
+  sel.options = ['first','b1'];
+  sync();
+  assert.equal(sel.value,'b1');
+  view.atlasLevels = null;
+  sel.options = ['only'];
+  sync();
+  assert.equal(sel.value,'only');
+  sel.options = [];
+  sync();
+  assert.equal(sel.selectedIndex,-1);
+});
+
 test('普通广播不覆盖手选楼层，同坐标的新截图恢复自动，关闭自动时锁定当前楼层', () => {
   const { ctx, state, settings } = status();
   const next = vm.runInNewContext(fn(map, 'nextStatusFloor') + '\nnextStatusFloor', { pickFloorLayer: () => 'ground' });

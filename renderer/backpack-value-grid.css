@@ -21,8 +21,8 @@ body { margin: 0; overflow: hidden; pointer-events: none; }
 }
 .health-toast {
   flex: none; display: flex; align-items: center; gap: 10px; min-height: 48px;
-  padding: 3px 12px 3px 6px; border: 1px solid rgb(255 255 255 / 25%); border-radius: 18px;
-  background: rgb(15 23 42 / 90%); color: #fff;
+  padding: 3px 12px 3px 6px; border: 1px solid #42746f; border-radius: 18px;
+  background: #10212af2; color: #fff;
   box-shadow: 0 2px 8px rgb(0 0 0 / 45%); font: 600 14px/1.35 system-ui;
 }
 .health-toast img { width: 48px; height: 48px; flex: none; object-fit: contain; }

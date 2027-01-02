@@ -223,15 +223,16 @@ test('卫星图只有一层时给提示（立交桥/海岸线瓦片源只有地�
   assert.ok(js.includes('svgLayerCount > 1'), '没区分「抽象图本来就只有一层」的图（工厂不该弹提示）');
 });
 
-test('单层隐藏楼层选择器，切换卫星或抽象地图后刷新提示', () => {
+test('单层只禁用选层，不隐藏自动开关，切换卫星或抽象地图后刷新提示', () => {
   const js = read('renderer/map.js');
   const start = js.indexOf('function renderFloorPicker()');
   const end = js.indexOf('function renderBigmapHead');
   assert.ok(start > 0 && end > start, '找不到 renderFloorPicker');
   const fn = js.slice(start, end);
-  assert.ok(fn.includes("wrap.classList.toggle('hidden', layers.length <= 1)"));
-  assert.ok(fn.includes('sel.disabled = true'));
-  assert.ok(fn.includes('renderBigmapHead()'), '没刷新大地图楼层按钮');
+  assert.ok(fn.includes("sel.disabled = $('#st-floor').disabled = layers.length <= 1"));
+  assert.doesNotMatch(fn, /option value="auto"|wrap\.classList\.toggle\('hidden'/);
+  assert.ok(fn.includes('syncFloorPicker()'), '没刷新当前楼层');
+  assert.match(js, /function syncFloorPicker\(\)[^]*?renderBigmapHead\(\);/, '没刷新大地图楼层按钮');
   // loadMapDetail 内部必须刷一次：切卫星/抽象图走的就是这条路径
   const ld = js.slice(js.indexOf('async function loadMapDetail'), start);
   assert.ok(ld.includes('renderFloorPicker()'), 'loadMapDetail 没刷新楼层选择器（切模式提示不更新）');

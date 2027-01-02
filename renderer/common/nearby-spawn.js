@@ -120,7 +120,7 @@ export function createNearbySpawnCard(root, { openImage, onInspect, onSkip, onSk
     img.loading = 'lazy';
     img.referrerPolicy = 'no-referrer';
     img.addEventListener('error', () => { if (img.parentNode === media) media.replaceChildren(empty()); }, { once: true });
-    if (typeof openImage === 'function') wireLightboxImage(img, openImage, img.alt);
+    if (typeof openImage === 'function') wireLightboxImage(img, openImage, img.alt, point.images);
     img.src = src;
     media.replaceChildren(img);
   }
