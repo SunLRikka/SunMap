@@ -302,6 +302,7 @@ function createRoomServer(opts = {}) {
   function peerPublic(peer) {
     const out = { id: peer.id, nick: peer.nick, map: peer.map || null };
     if (peer.routeCap) out.routeCap = true;
+    if (peer.personalRouteCap) out.personalRouteCap = true;
     if (peer.sharing) out.sharing = peer.sharing;
     if (peer.pos) out.pos = peer.pos;
     if (peer.extracts != null) out.extracts = peer.extracts;
@@ -338,7 +339,10 @@ function createRoomServer(opts = {}) {
     const id = leader?.id || null;
     if (room.leaderId === id) return;
     room.leaderId = id;
-    for (const member of room.peers.values()) member.questGrant = null;
+    for (const member of room.peers.values()) {
+      member.questGrant = null;
+      member.personalRouteSent = false;
+    }
     room.transferred = !!next;
     room.leaderRequests.length = 0;
     room.squadRoute = null;
@@ -352,8 +356,25 @@ function createRoomServer(opts = {}) {
     broadcast(room, { t: 'room-route', ...routeState(room) });
   }
 
+  // 个人路线只单发给现任队长，既不进全队快照也不落盘。换队长后由仍在独走的客户端补发。
+  function relayPersonalRoute(peer, route) {
+    const room = peer.room;
+    const leader = room.peers.get(room.leaderId);
+    if (!peer.personalRouteCap || !leader?.personalRouteCap || leader === peer) return;
+    if (route === null) {
+      if (!peer.personalRouteSent) return;
+    } else {
+      if (!peer.sharing?.position || !peer.sharing.tasks) return;
+      route = P.normalizeLocalRoute(route, peer.map);
+      if (!route) return;
+    }
+    peer.personalRouteSent = !!route;
+    send(leader.ws, { t:'peer-route', id:peer.id, route });
+  }
+
   function withdrawRoute(peer) {
     const room = peer.room;
+    if (peer.personalRouteSent) relayPersonalRoute(peer, null);
     if (room.leaderId !== peer.id || !room.squadRoute) return;
     room.squadRoute = null;
     publishRoute(room);
@@ -363,6 +384,7 @@ function createRoomServer(opts = {}) {
     const room = peer.room;
     if (!peer.routeCap || room.peers.get(peer.id) !== peer || peer.ws.readyState !== 1) return;
     const isLeader = room.leaderId === peer.id;
+    if (msg.op === 'personal' && msg.leader === room.leaderId) return relayPersonalRoute(peer, msg.route);
     if (P.LEADER_OPS.includes(msg.op)) {
       if (msg.op === 'request') {
         if (isLeader || room.leaderRequests.includes(peer.id)) return;
@@ -469,6 +491,7 @@ function createRoomServer(opts = {}) {
     const peer = {
       id: pid,
       routeCap: m.routeCap === true,
+      personalRouteCap: m.routeCap === true && m.personalRouteCap === true,
       questEditCap: m.questEditCap === true,
       hideoutCap: m.hideoutCap === true, hideout: null,
       nick,

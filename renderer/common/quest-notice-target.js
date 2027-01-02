@@ -17,7 +17,9 @@ export function noticeTarget(notice, { tasks, progress, points, floor }) {
   const local = pending.filter(o => [...(o.spots || []), ...(o.zones || [])].some(p => p.map === notice.mapId && near(p)));
   if (local.length !== 1) return null;
   // 同任务的击杀、收集等无坐标目标也能在此刻触发相同黄字。只有明确属于别图才排除。
+  // 「邪教」找到线人时仍要求幸存撤离。无坐标的撤离结算不会在局内触发同一条到点通知。
   if (notice.kind === 'objective' && pending.some(o => o !== local[0] && !localTypes.has(o.type) &&
+      !(o.type === 'extract' && !o.zones?.length && !o.spots?.length) &&
       (!o.maps?.length || o.maps.includes(notice.mapId)))) return null;
   const [objective] = local;
   if (!localTypes.has(objective.type) || objective.count > 1 || objective.optional ||

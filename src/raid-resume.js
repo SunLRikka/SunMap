@@ -45,6 +45,16 @@ function sanitizeRouteResume(input, map) {
     start: point(input.start), end: id(input.end) ? input.end : 'auto' };
 }
 
+function savedExtracts(value, map) {
+  if (!value || value.mapId !== map || !Array.isArray(value.entries)) return null;
+  const validId = id => typeof id === 'string' && id.length > 0 && id.length <= 160;
+  const entries = value.entries.slice(0, 128)
+    .filter(row => validId(row?.id) && ['available','conditional','unavailable'].includes(row.status))
+    .map(({ id, status }) => ({ id, status }));
+  const transitIds = Array.isArray(value.transitIds) ? value.transitIds.slice(0, 128).filter(validId) : [];
+  return entries.length ? { mapId:map, entries, ...(transitIds.length && { transitIds }) } : null;
+}
+
 function readRaidResume(saved, key, map, now) {
   if (!key || saved?.key !== key || !Number.isFinite(saved.at) || now < saved.at || now - saved.at > 90 * 60_000) return null;
   const plan = sanitizeQuestPlan(saved.plan);
@@ -52,6 +62,8 @@ function readRaidResume(saved, key, map, now) {
   const role = ['scav','pmc'].includes(saved.role) ? saved.role : null;
   const route = sanitizeRouteResume(saved.route, map);
   const locked = saved.autoRole === false;
-  return plan || role || route || locked ? { plan, role, ...(locked && { autoRole: false }), ...(route && { route }) } : null;
+  const extracts = savedExtracts(saved.extracts, map);
+  return plan || role || route || locked || extracts ? { plan, role, ...(locked && { autoRole: false }),
+    ...(route && { route }), ...(extracts && { extracts }) } : null;
 }
 module.exports = { raidKey, readRaidResume, sanitizeRouteResume };

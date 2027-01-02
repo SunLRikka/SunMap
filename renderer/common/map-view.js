@@ -2167,6 +2167,36 @@ export class MapView {
     const a = degrees * Math.PI / 180 + this.scene.camera.yaw + this.view.rot;
     return Math.atan2(Math.sin(a) * this.scene.frame.cp, Math.cos(a)) * 180 / Math.PI;
   }
+  #drawPersonalRoute(peer, fragment) {
+    const route = peer.personalRoute;
+    if (this.mini || !route || route.mapId !== this.detail?.id || this.#peerOff(peer.id, 'pos')) return;
+    const points = route.points.map(p => {
+      const q = this.proj.project(p.x, p.z);
+      return this.#worldToScreen(q.x, q.y, p.y);
+    });
+    const group = document.createElementNS(NS, 'g');
+    group.setAttribute('class', 'peer-personal-route');
+    group.setAttribute('data-peer', peer.id);
+    group.setAttribute('pointer-events', 'none');
+    const line = document.createElementNS(NS, 'polyline');
+    line.setAttribute('points', points.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
+    line.setAttribute('fill', 'none');
+    line.setAttribute('stroke', effectiveMemberColor(peer));
+    line.setAttribute('stroke-width', '2.5');
+    line.setAttribute('stroke-dasharray', '11 5 2 5');
+    group.appendChild(line);
+    const next = document.createElementNS(NS, 'g');
+    next.setAttribute('transform', `translate(${points[1].x} ${points[1].y})`);
+    const member = this.mapMembers?.find(m => m.id === peer.id);
+    if (member) drawMemberMark(next, member, 8);
+    if (!this.#textOff('peer:pos:' + peer.id)) {
+      const label = peerLabel(peer, this.peers) + ' → ' + (route.points[1].label || '下一站');
+      next.appendChild(labelPill(shortText(label, 24), -14, 10, true));
+    }
+    group.appendChild(next);
+    fragment.appendChild(group);
+  }
+
   #renderPeers() {
     if (!this.overlaySvg) return;
     // 覆盖层被重建过（换图）时把两个层补回来
@@ -2187,6 +2217,8 @@ export class MapView {
     const now = Date.now();
     const trailFrag = document.createDocumentFragment();
     const frag = document.createDocumentFragment();
+    // 手选起点也能独立规划，不要求队友已经有截图定位。队员路线不接管队长的导航和雷达。
+    for (const peer of this.peers) if (peer?.personalRoute) this.#drawPersonalRoute(peer, frag);
 
     for (const peer of this.peers) {
       if (!peer || !peer.pos) continue;

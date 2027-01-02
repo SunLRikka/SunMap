@@ -472,6 +472,30 @@ test('开局实时帧只读到一行后仍可用自动截图补全，不丢转�
   assert.equal(f.controller.opening(1000),undefined);
 });
 
+test('同局重连只读到一行时保留其余撤离点和转移点，手动 OO 可替换列表', async t => {
+  const f = await fixture(t,{read:async()=>shotPng});
+  f.setAuto(true);
+  const other = {id:'exit',status:'conditional'};
+  const previous = {mapId:'customs',entries:[{id:'gate',status:'unavailable'},other],transitIds:['factory']};
+  f.controller.opening(1000,previous);
+  f.live();
+  await until(()=>f.published.length===1);
+  f.advance(2200);
+  await f.controller.consume({dir:f.directory,path:path.join(f.directory,'auto.png'),at:3200},true);
+  const full = {...gate,entries:[...gate.entries,other],transitIds:['factory']};
+  assert.deepEqual(f.published,[full,full]);
+  assert.equal(previous.entries[0].status,'unavailable');
+  f.press();
+  f.live();
+  await until(()=>f.published.length===3);
+  assert.deepEqual(f.published[2],gate);
+  f.advance(12000);
+  f.controller.opening(15300,{...previous,mapId:'woods'});
+  f.live();
+  await until(()=>f.published.length===4);
+  assert.deepEqual(f.published[3],gate);
+});
+
 test('同一战局重连再进场可接新图，过期 OO 不阻塞，拒绝旧图和重复进场日志', async t => {
   const f = await fixture(t,{read:async()=>shotPng});
   f.setAuto(true);

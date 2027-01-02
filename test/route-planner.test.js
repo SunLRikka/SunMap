@@ -5,6 +5,19 @@ const planner = import('../renderer/common/route-planner.js');
 const point = (x, z, extra) => ({ x, z, ...extra });
 const distance = (a, b) => Math.hypot(b.x - a.x, b.z - a.z);
 
+test('指定下一站按刷点标识去重，重新排序时保留同位置的另一目标和指定出口', async () => {
+  const { planRoute } = await planner;
+  const start = point(0, 0), end = point(100, 20);
+  const near = point(2, 0, {spawnKey:'near'});
+  const first = point(65, 5, {spawnKey:'far'});
+  const other = {...first,spawnKey:'other'};
+  const tasks = [near, first, other];
+  const plan = planRoute({start, first:{...first}, tasks, end});
+  assert.deepEqual(plan.points, [start, first, other, near, end]);
+  assert.deepEqual(planRoute({start, first, tasks, end, exitOnly:true}).points, [start, end]);
+  assert.equal(planRoute({start, first:{...first,entrancePoint:{locked:true}}, tasks:[near], end}).points[1], near);
+});
+
 function exhaustive(from, tasks, terminal) {
   if (!tasks.length) return terminal(from);
   return Math.min(...tasks.map((to, i) => distance(from, to)

@@ -5234,8 +5234,9 @@ function rememberRaidPlan() {
   const role = state.raidRoleOverride;
   const route = state.routeResume;
   const locked = state.autoRaidRole === false;
-  if (role || locked || questPlan || route) settings.raidResume = { key: currentRaidKey, at: Date.now(), plan: questPlan, role,
-    ...(locked && { autoRole: false }), ...(route && { route }) };
+  const extracts = state.raidExtracts?.mapId === state.raidMapId ? state.raidExtracts : null;
+  if (role || locked || questPlan || route || extracts) settings.raidResume = { key: currentRaidKey, at: Date.now(), plan: questPlan, role,
+    ...(locked && { autoRole: false }), ...(route && { route }), ...(extracts && { extracts }) };
   else if (settings.raidResume?.key === currentRaidKey) delete settings.raidResume;
   else return;
   saveSettings();
@@ -5265,6 +5266,7 @@ function resumeRaidPlan(identity, ts) {
     state.questSkipped = questPlan?.hidden || [];
     state.questCarried = questPlan?.carried || [];
     state.questLocations = questPlan?.locations || [];
+    if (saved.extracts) broadcast({ raidExtracts: saved.extracts });
     setRaidRoleOverride(saved.role, saved.autoRole !== false);
     pushQuests();
     appLog('[raid] 同一战局，已恢复本局记录');
@@ -5398,7 +5400,8 @@ function applyRaidLogEvent(ev) {
   if (ev.type === 'game-spawned' && !countdownSeen) {
     countdownSeen = true;
     raidSeenAt = Date.now();
-    resetRaidExtracts();
+    // 重启后同局备份已在网络握手时恢复，紧接着的 GameSpawned 不应再清掉它。
+    if (!currentRaidKey || settings.raidResume?.key !== currentRaidKey || !settings.raidResume.extracts) resetRaidExtracts();
     enteredMap = false;
   }
   // 保留进场标志，手动截图处理和大地图热键也依赖它。
@@ -5413,7 +5416,7 @@ function applyRaidLogEvent(ev) {
   if (ev.type === 'game-started' && enteredMap && Number.isFinite(ev.ts)
       && Math.abs(Date.now() - ev.ts) < 60_000) {
     screenshotConfirmedRaid = raidSeenAt;
-    const pending = raidExtractCapture.opening(ev.ts);
+    const pending = raidExtractCapture.opening(ev.ts, state.raidExtracts);
     if (pending) screenshotTrigger.prioritizeOpening(ev.ts, pending);
     else screenshotTrigger.sync();
   }
@@ -8458,7 +8461,6 @@ const raidExtractCapture = createRaidExtractCapture({
     }
     const inferred = inferRaidRole(raidExtracts.entries, extractsForMode(map?.extracts, state.gameMode));
     const { raidRole, raidRoleOverride } = hudRaidRole(state, loggedRaidRole, inferred);
-    const release = state.raidRoleOverride && !raidRoleOverride;
     const becameScav = raidRole === 'scav' && state.raidRole !== 'scav';
     if (becameScav) {
       raidPreflight.reset();
@@ -8466,7 +8468,7 @@ const raidExtractCapture = createRaidExtractCapture({
     }
     broadcast({ ...ocrRaid, raidExtracts, raidRole, raidRoleOverride,
       ...(becameScav && { preflight: null, localRoute: null }) });
-    if (release) rememberRaidPlan();
+    if (!fallback) rememberRaidPlan();
     if (fallback) syncRaidActivity();
   },
   log: message => appLog(`[extracts] ${message}`),
@@ -11154,7 +11156,10 @@ function setupIpc() {
     const sender = event.senderFrame;
     if (!sender || sender.parent || !['app://renderer/map.html', 'app://renderer/map.html?bigmap=1'].includes(sender.url)) return false;
     if (ocrOnlyRaid) applyLogEvent({ type: 'profile-selected', ts: Date.now() });
-    else resetRaidExtracts();
+    else {
+      resetRaidExtracts();
+      rememberRaidPlan();
+    }
     return true;
   });
   ipcMain.handle('route:hud', (event, data) => {

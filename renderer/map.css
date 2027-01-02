@@ -478,8 +478,8 @@ body.bigmap #route-summary { margin-top: 68px; }
 .nearby-spawn-image { display: block; width: 100%; max-height: max(100px, calc(var(--map-height) - 160px)); object-fit: contain; }
 .nearby-spawn-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 
-#route-end { min-width: 0; flex: 1 1 13em; text-overflow: ellipsis; }
-.route-summary :is(#route-end, #route-faction) {
+#route-end, #route-next { min-width: 0; flex: 1 1 13em; text-overflow: ellipsis; }
+.route-summary :is(#route-end, #route-faction, #route-next) {
   border: 1px solid #3e6474; border-radius: 7px; padding: 5px 7px; background: #132734; color: #cfedf3; cursor: pointer;
 }
 .route-summary select:focus-visible, :is(.key-menu, .lock-menu) :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

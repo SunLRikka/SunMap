@@ -8,10 +8,12 @@ const locationKey = ({ x, z, y, floor }) => JSON.stringify([
   x, z, Number.isFinite(y) ? y : null, Number.isFinite(y) ? null : floor ?? null,
 ]);
 
+const stopKey = point => typeof point.spawnKey === 'string' && point.spawnKey ? 'spawn:' + point.spawnKey : locationKey(point);
+
 function uniquePoints(points, seen = new Set()) {
   return points.filter(point => {
     if (!isRoutePoint(point) || point.entrancePoint?.locked) return false;
-    const key = typeof point.spawnKey === 'string' && point.spawnKey ? `spawn:${point.spawnKey}` : locationKey(point);
+    const key = stopKey(point);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -216,8 +218,9 @@ export function planRoute({ start, first, tasks = [], extracts = [], faction = '
   const fixed = isRoutePoint(end) ? end : null;
   const seen = new Set([locationKey(start)]);
   // 只有调用者明确固定首站才改变起点。可选的钥匙刷点在正常路线排好后再筛选。
-  const origin = !exitOnly && isRoutePoint(first) ? first : start;
-  if (origin !== start) seen.add(locationKey(origin));
+  const origin = !exitOnly && isRoutePoint(first) && !first.entrancePoint?.locked ? first : start;
+  // 同坐标可有多个子目标。指定首站只去掉该刷点本身，不能在剩余路线里再走一次。
+  if (origin !== start) seen.add(stopKey(origin));
   if (fixed) seen.add(locationKey(fixed));
   const stops = uniquePoints(!exitOnly && Array.isArray(tasks) ? tasks : [], seen);
   const side = String(faction).toLowerCase() === 'scav' ? 'scav' : 'pmc';

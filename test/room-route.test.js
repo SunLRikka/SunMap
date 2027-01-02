@@ -34,6 +34,78 @@ async function setup(t) {
   };
 }
 
+test('独立路线仅当前队长可见，恢复跟随、隐私、换图和新局均撤回，不能修改全队路线', async t => {
+  const join = await setup(t);
+  const leader = await join('lead1'), member = await join('user2');
+  const personal = {mapId:'woods',points:[{x:15,z:8},{x:22,z:3,label:'个人目标'}]};
+  const read = c => c.snapshot().peers.find(p => p.id === 'user2')?.personalRoute;
+  assert.ok(leader.syncRoute(route));
+  await until(() => member.followedRoute('woods'));
+  assert.equal(member.syncRoute(personal),false);
+  member.routeControl('follow',false);
+  const publish = async () => {
+    assert.ok(member.syncRoute(personal));
+    assert.equal(member.syncRoute(personal),false);
+    await until(() => read(leader));
+    assert.deepEqual(read(leader),personal);
+  };
+  await publish();
+  const late = await join('late3');
+  assert.equal(read(late),undefined);
+  assert.deepEqual(late.followedRoute('woods'),route);
+  member.routeControl('follow',true);
+  await until(() => !read(leader));
+  assert.deepEqual(member.followedRoute('woods'),route);
+  member.routeControl('follow',false);
+  for (const setting of [{sharePos:false},{shareQuests:false},{privateQuests:true}]) {
+    await publish();
+    member.applyConfig({...member.config,...setting});
+    await until(() => !read(leader));
+    assert.equal(member.syncRoute(personal),false);
+    member.applyConfig(member.config);
+  }
+  await publish();
+  member.newRaid();
+  await until(() => !read(leader));
+  await publish();
+  member.setMap('customs');
+  await until(() => !read(leader));
+  member.setMap('woods');
+  await publish();
+  assert.equal(read(late),undefined);
+  assert.deepEqual(late.followedRoute('woods'),route);
+  assert.ok(leader.routeControl('transfer','late3'));
+  await until(() => [leader,member,late].every(c => c.state.leaderId === 'late3'));
+  assert.equal(read(leader),undefined);
+  assert.ok(member.syncRoute(personal));
+  await until(() => read(late));
+  assert.equal(read(leader),undefined);
+  member.connect();
+  await until(() => member.state.status === 'online' && !read(late));
+  assert.equal(member.state.followLeader,false);
+  assert.ok(member.syncRoute(personal));
+  await until(() => read(late));
+  member.disconnect();
+  await until(() => !read(late));
+});
+
+test('旧房间或旧队长不接收个人路线，其他成员忽略伪造路线', () => {
+  const c = new RoomClient();
+  c.cfg = {sharePos:true,shareQuests:true};
+  c.routeReady = true;
+  c.myMap = 'woods';
+  c.send = () => assert.fail('不能发送个人路线');
+  const leader = {id:'lead1',map:'woods',routeCap:true};
+  Object.assign(c.state,{status:'online',self:{id:'user2'},leaderId:leader.id,peers:[leader],caps:['route-leader'],followLeader:false});
+  assert.equal(c.syncRoute(route),false);
+  c.state.caps.push('personal-route');
+  assert.equal(c.syncRoute(route),false);
+  leader.personalRouteCap = true;
+  leader.sharing = {position:true,tasks:true};
+  c.onMessage(JSON.stringify({t:'peer-route',id:leader.id,route}));
+  assert.equal(leader.personalRoute,undefined);
+});
+
 test('首位成员统一管理报点和路线，迟加入、暂停跟随、换图、隐私、断线顺延及移交', async t => {
   const join = await setup(t);
   const host = await join('host1'), captain = await join('lead2');

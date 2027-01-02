@@ -49,7 +49,7 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFac
     }, delay);
   }
   // 进场列表短暂出现，沿用 OO 的前台校验和裁剪。日志回放、重复事件不能抢占手动识别。
-  function opening(at) {
+  function opening(at, previous) {
     const context = getContext();
     if (!context?.auto || context.fallback || !Number.isFinite(at) || Math.abs(now() - at) > 3000) return;
     const id = JSON.stringify([context.session, context.mapId, context.startedAt]);
@@ -60,6 +60,11 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFac
     lastOpening = { id, at };
     begin(false, at);
     const job = active;
+    // 海岸线重连时 HUD 可能只剩一行「码头的船」。只补同局已识别的行，手动 OO 仍从空表开始。
+    if (previous?.mapId === job.mapId) {
+      job.liveEntries = previous.entries;
+      job.liveTransits = previous.transitIds;
+    }
     log('进场 · map=' + job.mapId + ' · 日志延迟 ' + (job.at - at) + 'ms');
     return () => current(job) && !job.fileAttempts;
   }
@@ -183,8 +188,8 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, getFac
         for (const row of entries) rows.set(row.id, row);
         const ids = [...new Set([...(job.liveTransits || []), ...(transitIds || [])])];
         if (live && job.opening) {
-          job.liveEntries = entries;
-          job.liveTransits = transitIds;
+          job.liveEntries = [...rows.values()];
+          job.liveTransits = ids;
         }
         publish({ mapId: job.mapId, entries: [...rows.values()], ...(ids.length ? { transitIds: ids } : {}) },
           { at, seconds, fallback: job.fallback });

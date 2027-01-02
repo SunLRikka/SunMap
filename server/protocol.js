@@ -21,7 +21,7 @@ const PROTO = 2; // 协议大版本：不一致直接拒（客户端会提示"�
  * 新客户端连老服务端 = 该功能静默关闭，老客户端连新服务端 = 忽略不认识的字段。
  * quests = 允许客户端共享"我勾选的任务"（整份任务 id 列表，服务端只做校验与转发）。
  */
-const CAPS = ['quests', 'raid-context', 'callouts', 'quest-plan', 'quest-locations', 'quest-assist', 'carry-request', 'route-leader', 'hideout-needs', 'hideout-levels', 'room-leader', 'share-status', 'member-mark', 'leader-request', 'quest-edit'];
+const CAPS = ['quests', 'raid-context', 'callouts', 'quest-plan', 'quest-locations', 'quest-assist', 'carry-request', 'route-leader', 'hideout-needs', 'hideout-levels', 'room-leader', 'share-status', 'member-mark', 'leader-request', 'quest-edit', 'personal-route'];
 // 申请人身份来自连接。队长同意走原 transfer；仅在线的小队成员可在 welcome/room-route 看到申请。
 const LEADER_OPS = Object.freeze(['request', 'cancel', 'decline']);
 function leadershipState(frame) {

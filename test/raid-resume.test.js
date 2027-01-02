@@ -88,11 +88,23 @@ test('本局恢复仅匹配完整战局编号、地图、模式及时限，复�
   assert.equal(readRaidResume(saved,key,'other',2000),null);
 });
 
+test('仅有撤离点也能独立恢复，隔离不同战局、模式、地图和过期记录', () => {
+  const key = raidKey(identity,'pve',map);
+  const extracts = {mapId:map,entries:[{id:'dock',status:'conditional'},{id:'tunnel',status:'available'}],transitIds:['factory']};
+  const saved = {key,at:1000,extracts:{...extracts,entries:[...extracts.entries,null,{id:'x',status:'unknown'}]}};
+  assert.deepEqual(readRaidResume(saved,key,map,2000).extracts,extracts);
+  for (const other of [raidKey({sid:'another-server'},'pve',map),raidKey(identity,'regular',map),null])
+    assert.equal(readRaidResume(saved,other,map,2000),null);
+  assert.equal(readRaidResume(saved,key,'other',2000),null);
+  assert.equal(readRaidResume(saved,key,map,1001+90*60_000),null);
+});
+
 test('程序重启同局回读一次，重复连接不清已搜点，主动重置后不再恢复', () => {
   const source = fs.readFileSync(require.resolve('../main.js'),'utf8');
   const body = source.slice(source.indexOf('function forgetRaidPlan('),source.indexOf('let ocrOnlyRaid'));
   const now = Date.now();
-  const settings = {raidResume:{key:raidKey(identity,'pve',map),at:now,plan,role:'scav'}};
+  const extracts = {mapId:map,entries:[{id:'gate',status:'available'}]};
+  const settings = {raidResume:{key:raidKey(identity,'pve',map),at:now,plan,role:'scav',extracts}};
   const state = {gameMode:'pve',mapId:map,raidMapId:map,questEpoch:4};
   const ctx = { settings,state,raidKey,readRaidResume,questPlan:null,currentRaidKey:null,
     mapsData:{getById(){}},raidPreflight:{reset(){}},broadcast: patch => Object.assign(state,patch),
@@ -103,6 +115,11 @@ test('程序重启同局回读一次，重复连接不清已搜点，主动重�
   assert.deepEqual(state.questSkipped,plan.hidden);
   assert.deepEqual(state.questCarried,plan.carried);
   assert.equal(state.raidRoleOverride,'scav');
+  assert.deepEqual(state.raidExtracts,extracts);
+  assert.deepEqual(settings.raidResume.extracts,extracts);
+  state.raidExtracts = null;
+  ctx.rememberRaidPlan();
+  assert.equal(settings.raidResume.extracts,undefined);
   ctx.resumeRaidPlan(identity,now);
   assert.equal(state.questEpoch,5);
   ctx.forgetRaidPlan();

@@ -597,6 +597,7 @@ class RoomClient {
     const id = typeof msg.leaderId === 'string' && /^[A-Za-z0-9_-]{4,40}$/.test(msg.leaderId) ? msg.leaderId : null;
     if (id !== this.state.leaderId) {
       this.lastRouteSent = null;
+      for (const peer of this.state.peers) delete peer.personalRoute;
       this.delegation.reset();
       this.state.leaderId = id;
       this.delegation.flush();
@@ -609,6 +610,7 @@ class RoomClient {
     const { status, caps, leaderId, self } = this.state;
     if (status !== 'online' || !caps.includes('route-leader')) return false;
     if (op === 'follow' && typeof target === 'boolean') {
+      if (target && leaderId !== self?.id) this.syncRoute(null);
       this.setState({ followLeader: target });
       return true;
     }
@@ -631,12 +633,17 @@ class RoomClient {
 
   // 只上传本机产生的路线。跟随路线不写入本机路线或恢复存档，移交队长时不会回传旧线。
   syncRoute(local, privateQuests = false) {
-    const { status, caps, leaderId, self } = this.state;
-    if (!this.routeReady || status !== 'online' || !caps.includes('route-leader') || !leaderId || leaderId !== self?.id) return false;
+    const { status, caps, leaderId, self, followLeader, peers } = this.state;
+    if (!this.routeReady || status !== 'online' || !caps.includes('route-leader') || !leaderId || !self) return false;
+    const personal = leaderId !== self.id;
+    if (personal && (followLeader || !caps.includes('personal-route') ||
+        !peers.some(p => p.id === leaderId && p.personalRouteCap))) return false;
     let route = this.cfg.sharePos && this.cfg.shareQuests && !privateQuests ? P.normalizeLocalRoute(local, this.myMap) : null;
     if (route && Buffer.byteLength(JSON.stringify(route)) > P.LIMITS.FRAME_MAX - 256) route = null;
     const key = route && JSON.stringify(route);
-    if (key === this.lastRouteSent || !this.send({ t: 'route', op: 'set', route })) return false;
+    if (key === this.lastRouteSent || !this.send(personal
+      ? { t:'route', op:'personal', leader:leaderId, route }
+      : { t:'route', op:'set', route })) return false;
     this.lastRouteSent = key;
     return true;
   }
@@ -711,7 +718,7 @@ class RoomClient {
       room: this.cfg.roomKey,
       nick: this.cfg.nick,
       pid: this.cfg.peerId,
-      routeCap: true, hideoutCap: true, questEditCap:true,
+      routeCap: true, personalRouteCap:true, hideoutCap: true, questEditCap:true,
       ver: this.cfg.ver,
       ...(quests.length ? { quests } : {}),
       ...(this.cfg.shareQuests && this.myPlan ? { plan: this.myPlan } : {}),
@@ -780,7 +787,7 @@ class RoomClient {
         this.state.self = m.self ? { id: m.self.id, nick: m.self.nick } : null;
         this.state.roomHint = null;
         this.state.serverVersion = typeof m.ver === 'string' ? m.ver.slice(0,32) : null;
-        this.state.caps = Array.isArray(m.caps) ? m.caps.filter((c) => typeof c === 'string').slice(0, 16) : [];
+        this.state.caps = Array.isArray(m.caps) ? m.caps.filter((c) => typeof c === 'string').slice(0, 32) : [];
         this.state.peers = (m.peers || []).map((p) => normalizePeer(p, this.now()));
         this.state.annos = normalizeAnnos(m.annos);
         this.state.quests = welcomePeerQuests(this.state.peers, m.quests, this.state.self?.id);
@@ -807,6 +814,20 @@ class RoomClient {
         this.onHideout();
         return;
       }
+      case 'peer-route': {
+        if (this.state.status !== 'online' || !this.state.caps.includes('personal-route') ||
+            !this.state.leaderId || this.state.leaderId !== this.state.self?.id) return;
+        const peer = this.state.peers.find(p => p.id === m.id);
+        if (!peer?.personalRouteCap) return;
+        if (m.route === null) delete peer.personalRoute;
+        else {
+          const route = P.normalizeLocalRoute(m.route, peer.map);
+          if (!route || !peer.sharing?.position || !peer.sharing.tasks) return;
+          peer.personalRoute = route;
+        }
+        this.emit();
+        return;
+      }
       case 'room-route': {
         if (this.state.status !== 'online' || !this.state.caps.includes('route-leader')) return;
         this.readRoute(m);
@@ -827,6 +848,8 @@ class RoomClient {
         if (this.peerHideouts.delete(p.id)) this.onHideout();
         const known = this.state.peers.find(peer => peer.id === p.id);
         const joined = normalizePeer(p, this.now());
+        // 同一成员 ID 直接替换连接时没有换队长事件，新连接仍需要当前个人路线。
+        if (joined.id === this.state.leaderId) this.lastRouteSent = null;
         if (!Object.hasOwn(p, 'plan') && known?.plan) joined.plan = known.plan;
         const knownIds = this.state.quests[p.id];
         joined.quests = Array.isArray(p.quests) ? joined.quests : (knownIds || []);
@@ -859,6 +882,7 @@ class RoomClient {
         const peer=this.state.peers.find(p=>p.id===m.id);
         if (!peer) return;
         peer.sharing=sharing;
+        if (!sharing.position || !sharing.tasks) delete peer.personalRoute;
         if (!sharing.position) peer.pos=null;
         if (!sharing.tasks) {
           this.delegation.grants.delete(m.id);
@@ -942,7 +966,10 @@ class RoomClient {
       if (p.id !== id) return p;
       hit = true;
       const next = { ...p, ...patch };
-      if (next.map !== p.map || patch.pos === null) return patchRaidContext(next, { extracts: null });
+      if (next.map !== p.map || patch.pos === null) {
+        delete next.personalRoute;
+        return patchRaidContext(next, { extracts: null });
+      }
       return next;
     });
     if (!hit) {
@@ -1042,6 +1069,7 @@ function sameTarget(a, b) {
 function normalizePeer(p, at) {
   const peer = { id: p.id, nick: p.nick, map: p.map || null, pos: p.pos || null, at, quests: sanitizeQuestIds(p.quests) || [] };
   if (p.routeCap === true) peer.routeCap = true;
+  if (p.personalRouteCap === true) peer.personalRouteCap = true;
   const sharing=P.sharingState(p.sharing);
   if (sharing) peer.sharing=sharing;
   const plan = P.sanitizeQuestPlan(p.plan);

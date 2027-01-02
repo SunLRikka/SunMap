@@ -33,6 +33,23 @@ test('地堡同地点的水与口粮不能凭标题猜，剩下唯一目标时�
   assert.equal(noticeTarget(notice, f), null);
 });
 
+test('邪教的到点通知只确认找到线人，幸存撤离仍需独立完成', async () => {
+  const { noticeTarget } = await targets;
+  const cult = require('../data/quests-dump.json').tasks.find(t => t.name === '邪教');
+  const visit = cult.objectives.find(o => o.type === 'visit');
+  const zone = visit.zones[0];
+  const marker = { ...zone, taskId:cult.id, objectiveId:visit.id, mapId:zone.map };
+  const n = { ...marker, kind:'objective', title:cult.name };
+  const f = { ...fixture(), tasks:[cult], points:()=>[marker] };
+  f.progress.checked = new Set([cult.id]);
+  f.progress.completedObjectives.clear();
+  assert.equal(noticeTarget(n, f), marker);
+  assert.equal(noticeTarget({...n,kind:'requirements'}, f), null);
+  assert.equal(noticeTarget({...n,x:n.x+11}, f), null);
+  f.progress.completedObjectives.add(visit.id);
+  assert.equal(noticeTarget(n, f), null);
+});
+
 test('同任务悬而未决的无坐标击杀也可能触发黄字，不能借脚下访问点代勾', async () => {
   const { noticeTarget } = await targets;
   const f = fixture();

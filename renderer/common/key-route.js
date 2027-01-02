@@ -58,7 +58,7 @@ function project(a, b, point) {
 }
 
 // 先排未锁目标和出口，门锁仅作截止位置。仅剩一道锁、又没有出口时才借门的方向判断顺路。
-export function addRouteKeys(route, step, adjust = p => p, mapId) {
+export function addRouteKeys(route, step, adjust = p => p, mapId, first = null) {
   if (!route || !step?.groups.length) return route;
   const stops = [...route.tasks];
   const start = route.points[0];
@@ -82,7 +82,8 @@ export function addRouteKeys(route, step, adjust = p => p, mapId) {
       if (away < 4) break;
     }
     let best;
-    for (let i = 0; i<until && !best; ++i) {
+    // 手选首站前不插入可选的搜钥匙绕路。上面的必经开门步骤仍保留。
+    for (let i = first ? 1 : 0; i<until && !best; ++i) {
       const a = path[i], b = path[i+1];
       for (const candidate of candidates) {
         const point = {...candidate,...adjust(candidate)};

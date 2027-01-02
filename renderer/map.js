@@ -741,7 +741,12 @@ async function init() {
     e.target.selectedIndex = 0;
     if (op === 'transfer') api.roomRoute('transfer', id);
     if (['request','cancel','decline'].includes(op)) api.roomRoute(op, id);
-    if (op === 'follow') api.roomRoute('follow', id === 'on');
+    if (op === 'follow') id === 'on' ? api.roomRoute('follow', true) : startPersonalRoute();
+  };
+  $('#route-next').onchange = e => {
+    if (!routeActive || state.leaderRoute) return;
+    routeNextKey = e.target.value;
+    renderTaskRoute();
   };
   $('#quest-focus-route').addEventListener('click', () => {
     if (!state.detail || view.drawMode) return;
@@ -749,7 +754,7 @@ async function init() {
     $('#route-exit-only').checked = false;
     startTaskRoute();
   });
-  $('#route-clear').addEventListener('click', () => state.leaderRoute ? api.roomRoute('follow', false) : clearTaskRoute());
+  $('#route-clear').addEventListener('click', () => state.leaderRoute ? startPersonalRoute() : clearTaskRoute());
   $('#raid-role').onchange = event => chooseRaidRole(event.target.value || null);
   async function chooseRaidRole(role, auto) {
     const ok = await api.setRaidRole(role, state.questEpoch, auto).catch(() => false);
@@ -11052,6 +11057,7 @@ async function saveRouteStoryStep(key, complete) {
 }
 
 let routeActive = false;
+let routeNextKey = '';
 let directMarker = null;
 const routeMarkers = new Map();
 let routeMemoryEpoch = null;
@@ -11404,6 +11410,12 @@ function toggleTaskRoute() {
   routeActive ? clearTaskRoute() : startTaskRoute();
 }
 
+async function startPersonalRoute() {
+  if (!await api.roomRoute('follow', false)) return;
+  // 成员筛选也用于本图要带和队友需求，脱离跟随只切换导航来源。
+  startTaskRoute();
+}
+
 function syncRouteLeader(s) {
   const room = state.room;
   const selector = $('#route-leader');
@@ -11417,7 +11429,7 @@ function syncRouteLeader(s) {
   const canShare = !state.cfg.privateQuests && state.cfg.room?.shareQuests !== false && state.cfg.room?.sharePos !== false;
   const requests = room?.caps?.includes('leader-request') ? room.leaderRequests || [] : null;
   const signature = supported && JSON.stringify([id, name, requests, room.hostId, room.followLeader, state.roomMembersSig, canShare,
-    peers.map(p => p.routeCap), room.squadRoute?.mapId, currentMapId()]);
+    peers.map(p => [p.routeCap, p.personalRouteCap]), room.squadRoute?.mapId, currentMapId()]);
   if (signature !== state.leaderMenuKey) {
     state.leaderMenuKey = signature;
     selector.replaceChildren();
@@ -11425,12 +11437,17 @@ function syncRouteLeader(s) {
       const paused = mine ? !canShare : room.followLeader === false;
       const pending = requests?.includes(room.self?.id);
       const hint = mine && requests?.length ? ' · ' + requests.length + ' 人申请' : pending ? ' · 申请中' : '';
-      selector.add(new Option('队长 · ' + name + hint + (paused ? '（暂停）' : ''), ''));
+      selector.add(new Option('队长 · ' + name + hint + (paused ? (mine ? '（暂停）' : '（独走）') : ''), ''));
       if (id && !mine && requests) selector.add(new Option(pending ? '撤回申请' : '申请成为队长', pending ? 'cancel' : 'request'));
       selector.title = !id ? '等待服务端指定队长。共享路线需要同时开启位置和任务共享。'
         : mine ? '队长可移交给在线成员。关闭位置或任务共享时暂停发送路线。'
         : room.squadRoute && room.squadRoute.mapId !== currentMapId() ? '队长在其他地图，切到同图后跟随' : '跟随队长的顺路路线，可随时暂停';
-      if (id && !mine) selector.add(new Option(paused ? '恢复跟随' : '暂停跟随', paused ? 'follow:on' : 'follow:off'));
+      if (id && !mine) {
+        const shared = canShare && room.caps.includes('personal-route') && leader?.personalRouteCap;
+        selector.title = (paused ? '正在独立规划，可恢复跟随。' : selector.title + '。') +
+          (shared ? '独走时个人路线仅队长可见。' : '个人路线仅本机可见。');
+        selector.add(new Option(paused ? '恢复跟随' : '脱离跟随 · 个人顺路', paused ? 'follow:on' : 'follow:off'));
+      }
       if (mine || (id && !leader?.routeCap && room.hostId === room.self?.id)) {
         if (!mine) selector.add(new Option('由我接任', 'transfer:' + room.self.id));
         for (const p of sortPeers(peers)) if (p.routeCap && p.id !== id) {
@@ -11449,7 +11466,7 @@ function syncRouteLeader(s) {
   state.leaderRouteKey = key;
   if (!previous && !incoming) return;
   $('#route-summary').classList.toggle('following', !!incoming);
-  $('#route-clear').textContent = incoming ? '停止跟随' : '清除路线';
+  $('#route-clear').textContent = incoming ? '改走个人路线' : '清除路线';
   if (incoming) view.cancelRouteStartPick('replaced');
   else if (previous) view.clearRoute('leader-change');
   setTaskRouteVisible(routeActive);
@@ -11522,6 +11539,8 @@ function clearTaskRoute(reason) {
     routeMarkers.clear();
   }
   quickStops = [];
+  routeNextKey = '';
+  $('#route-next').hidden = true;
   routeStart = null;
   // 「仅规划任务」是模式，关闭时只解除具体出口。
   if (reason !== 'position-lost' && routeEnd !== null) routeEnd = undefined;
@@ -11631,13 +11650,17 @@ function renderTaskRoute(remember = false, checkMarkerArrival = false) {
         spawns: view.markersOfGroup('wikiKey', true), locks: view.markersOfGroup('lock', true) }) : null;
     const terrainMap = state.cfg?.routeDisplayMode === 'direction' ? null : mapId;
     const waypoints = loot.only ? [] : [...(step?.tasks || tasks), ...[...routeMarkers.values()].map(adjust)];
+    waypoints.push(...loot.stops.map(adjust));
+    const first = !directMarker && !exitOnly && routeNextKey
+      ? waypoints.find(p => (p.spawnKey || p.legendKey) === routeNextKey && !p.entrancePoint?.locked) : null;
+    if (!first) routeNextKey = '';
     const plan = routeStart && planRoute(directMarker
       ? { start: routeStart, end: adjust(directMarker), mapId: terrainMap }
       : { start: routeStart, mapId: terrainMap,
-        tasks: [...waypoints, ...loot.stops.map(adjust)],
+        tasks: waypoints, first,
         extracts, faction, end: loot.only ? null : routeEnd, exitOnly,
         extractPreferences: state.cfg?.extractPreferences });
-    if (plan) drawRoutePlan(addRouteKeys(plan,step,p=>routePoint(adjust(p),p.label),terrainMap), mapId, step?.exhausted, loot.only);
+    if (plan) drawRoutePlan(addRouteKeys(plan,step,p=>routePoint(adjust(p),p.label),terrainMap,first), mapId, step?.exhausted, loot.only);
     else { quickStops = []; nextRouteStop = null; $('#route-progress').hidden = true; publishRouteHud(null); }
   }
   if (api.setMiniGuide) {
@@ -11716,6 +11739,19 @@ function refreshRouteOptions() {
 
 function drawRoutePlan(plan, mapId, exhausted = [], lootOnly = false) {
   quickStops = plan.points.slice(1);
+  const picker = $('#route-next');
+  const choices = plan.tasks.filter(p => !p.carryKey && (p.spawnKey || p.legendKey));
+  picker.hidden = choices.length < 2 && !routeNextKey;
+  if (!picker.hidden) {
+    const rows = choices.map(p => [p.spawnKey || p.legendKey, p.label]);
+    const key = JSON.stringify(rows);
+    if (picker.dataset.options !== key) {
+      picker.dataset.options = key;
+      picker.replaceChildren(new Option('下一站 · 自动安排', ''), ...rows.map(([id, label], i) =>
+        new Option(`${i+1} · ${label}`, id)));
+    }
+    picker.value = routeNextKey;
+  }
   // 自动规划会把终点计入总路程。让玩家看得到这次为何先往远处走。
   const automatic = $('#route-end').options[0];
   automatic.textContent = !directMarker && routeEnd === undefined && plan.end?.label ? '自动 · ' + plan.end.label : '自动选出口';

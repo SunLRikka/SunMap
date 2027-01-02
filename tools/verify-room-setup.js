@@ -9,6 +9,7 @@ const {cdp,evaluate,waitFor,sleep}=require('./lib/cdp');
 const {randomUUID}=require('node:crypto');
 const port=Number(process.argv.find(a=>a.startsWith('--port='))?.split('=')[1]||9462);
 const apps=[],profiles=[];
+const routes = process.argv.includes('--loopback') && process.argv.includes('--routes');
 const signed = process.argv.includes('--loopback') && process.argv.includes('--signed');
 const identity = require('./lib/quest-test-identity');
 const keys = signed && require('node:crypto').generateKeyPairSync('ed25519');
@@ -21,7 +22,8 @@ async function freePort() {
   return n;
 }
 async function open(i) {
-  const checked=process.argv.includes('--loopback') ? [require('../data/quests-dump.json').tasks.find(t=>t.name==='损失惨重').id] : [];
+  const checked=process.argv.includes('--loopback') ? require('../data/quests-dump.json').tasks
+    .filter(t=>routes ? ['邪教','同事','礼节性拜访'].includes(t.name) : t.name==='损失惨重').map(t=>t.id) : [];
   const profile=makeProfile('room-setup-',{gameInputSetupDone:true,serverAutoStart:false,autoUpdateCheck:false,
     ...(i && {room:{}}),experimentalScreenshot:false,
     ...(signed && !i && {room:{enabled:false,peerId:identity.id}}),
@@ -32,15 +34,15 @@ async function open(i) {
     fs.writeFileSync(profile.path('test-key.pub'),publicKey);
     if (!i) fs.writeFileSync(profile.path('leader-identity.pem'), keys.privateKey.export({type:'pkcs8',format:'pem'}),{flag:'wx'});
   }
-  if (i && !process.argv.includes('--loopback')) {
+  if (routes || (i && !process.argv.includes('--loopback'))) {
     // 必须有进场记录。回放两分钟前的合成日志，避免触发开局按键。
     const session='2027.01.02_9-00-14_1.1.5.1.47473';
     const dir=path.join(profile.logs,'log_'+session);
     fs.mkdirSync(dir);
     const stamp=new Date(Date.now()-new Date().getTimezoneOffset()*60000-120000).toISOString().slice(0,23).replace('T',' ');
     fs.writeFileSync(path.join(dir,session+' application_000.log'),[
-      'scene preset path:maps/woods_preset.bundle rcid:woods.scenespreset.asset',
-      "TRACE-NetworkGameCreate profileStatus: 'Location: Woods, Sid: server-raid-test, Side: Usec'",
+      routes ? 'scene preset path:maps/shoreline_preset.bundle rcid:shoreline.scenespreset.asset' : 'scene preset path:maps/woods_preset.bundle rcid:woods.scenespreset.asset',
+      `TRACE-NetworkGameCreate profileStatus: 'Location: ${routes ? 'Shoreline' : 'Woods'}, Sid: server-raid-test, Side: Usec'`,
       'GameSpawned:73(0.5) real:82.94(0.59) diff:9.94',
       'GameStarted:110.54(11.72) real:121.37(12.02) diff:10.83',
     ].map(msg=>stamp+'|1.1.5.1.47473|Info|application|'+msg+'\n').join(''));
@@ -241,6 +243,45 @@ async function verifyQuestEdits(a,b) {
   console.log('PASS 队长从任务栏和本图要带调整队友参与，整项与逐项恢复、关闭授权及保留共享');
 }
 
+// node tools/verify-room-setup.js --loopback --routes
+async function verifyPersonalRoutes(a,b) {
+  for (const page of [a,b]) {
+    await page.ev(`el('settings-close').click();
+      window.shore=__quest.dump.tasks.find(t=>t.name==='邪教').objectives[0].maps[0];
+      window.chooseRoute=(id,value)=>{const e=el(id);e.value=value;e.dispatchEvent(new Event('change'))};
+      window.pickSecond=()=>chooseRoute('route-next',el('route-next').options[2].value);
+      window.nextPoint=async()=>JSON.stringify((await api.getState()).localRoute?.points[1]);
+      api.selectMap({id:shore})`);
+    await page.ready("__view.detail?.id===shore && __quest.checked.size>=3",'顺路测试地图或任务没有载入');
+    const x = page === a ? 5.1 : 55.1;
+    fs.writeFileSync(path.join(page.shots,`2027-01-02[14-13]_${x}, 2.00, 43.00_0.01518, 0.90924, -0.03197, 0.41476 (0).png`),'fixture');
+    await page.ready(`__view.player?.x===${x}`,'未收到本机模拟定位');
+  }
+  await a.ev("el('btn-route').click()");
+  await a.ready("el('route-next').getBoundingClientRect().width>0 && el('route-next').options.length>2",'队长没有下一站选项');
+  await b.ready("el('route-summary').classList.contains('following')",'队员没有跟随');
+  const before=await b.ev('nextPoint()');
+  await a.ev('pickSecond()');
+  await b.ready(`nextPoint().then(n=>n && n!==${JSON.stringify(before)})`,'队长调整后队员下一站没变');
+  const team=await a.ev('nextPoint()');
+  assert.equal(await b.ev('nextPoint()'),team);
+  await b.ev("el('route-clear').click()");
+  await b.ready("!el('route-summary').classList.contains('following') && el('route-next').getClientRects().length && el('route-next').options.length>2",'队员未能独立规划');
+  const layer="document.querySelector('.peer-personal-route')";
+  await a.ready(layer+"?.querySelector('polyline')?.points?.length>2",'队长没有看到队员路线');
+  const old=await b.ev('nextPoint()');
+  await b.ev('pickSecond()');
+  await b.ready(`nextPoint().then(n=>n && n!==${JSON.stringify(old)})`,'个人下一站未更新');
+  const own=await b.ev('nextPoint()');
+  await a.ready(`api.roomStatus().then(r=>JSON.stringify(r.peers[0].personalRoute?.points[1])===${JSON.stringify(own)})`,'队长未收到队员新的下一站');
+  assert.equal(await a.ev('nextPoint()'),team,'个人顺路覆盖了全队路线');
+  await b.ev("chooseRoute('route-leader','follow:on')");
+  await b.ready("el('route-summary').classList.contains('following')",'恢复跟随失败');
+  await a.ready('!'+layer,'队长地图上仍有队员的旧路线');
+  assert.equal(await b.ev('nextPoint()'),team);
+  console.log('PASS 队长指定下一站、队员独立规划、队长查看路线、个人改道、恢复跟随、清除旧路线');
+}
+
 async function loopback(a,b) {
   if (signed) Object.assign(require('../server/protocol'),identity.testIdentity(publicKey));
   const service=require('../server/server').createRoomServer({host:'127.0.0.1',port:0,persist:false,logLevel:'error',roomSquadsJson:''});
@@ -254,6 +295,7 @@ async function loopback(a,b) {
       await page.ready("api.roomStatus().then(r=>r.status==='online' && r.caps.includes('leader-request'))",'本机服务握手失败');
     }
     assert.ok(await b.ev("el('room-copy').disabled"),'独立回环服务不能把本机回环地址发给队友');
+    if (routes) return await verifyPersonalRoutes(a,b);
     await verifyLeadership(a,b);
     await verifyQuestEdits(a,b);
     await verifyMemberMark(a,b);

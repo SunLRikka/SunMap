@@ -2,7 +2,7 @@
 
 服务名和 `/healthz` 返回的 `name` 为 `sunmap-server`。迁移时请同步修改镜像地址和依赖服务名的监控规则，保留原有数据卷、房间配置及端口。协议与标注格式不变。
 
-2.9.4 新增 `hideout-levels` 和 `quest-edit`。队友可共享藏身处设施等级，队长可在成员授权范围内调整共享任务。使用这两项功能时，队长和队员均需更新客户端。
+2.9.4 新增 `hideout-levels`、`quest-edit` 和 `personal-route`。队友可共享藏身处设施等级，队长可在成员授权范围内调整共享任务。队员脱离跟随后，可让队长看到个人路线。使用这些功能时，队长和队员均需更新客户端。
 
 2.9.3 新增 `quest-locations`。开启任务共享后，本图的剧情阶段、行动撤离目标和搜集物品按标识同步，地图位置由客户端本地解析。旧版客户端可继续共享支线。
 
@@ -256,6 +256,8 @@ room.example.com {
 | ↑ | `raid-context{extracts?,memberColor?}` — 仅在 `caps` 含 `raid-context` 时发。`extracts` 为当前地图可用点 ID（最多 64 个），空数组表示已识别且无可用点。`null` 清除对应字段。 |
 | ↑ | `callout{op:"set",callout}` / `callout{op:"del",id}` — 仅在 `caps` 含 `callouts` 时可用。每条包含 `id,map,name,x,y,z`，可选 `floor,target`。队长连接每秒最多 12 次操作，单房间最多 48 条。 |
 | ↑ | `route{op:"request"\|"cancel"}` — 服务端声明 `leader-request` 时可申请或撤回。申请人以当前连接为准。 |
+| ↑ | `route{op:"personal",leader,route}` — 双端在握手中声明 `personalRouteCap` 且队员同时共享位置和任务时，仅向现任队长发送独立路线。恢复跟随时用 `null` 撤回。 |
+| ↓ | `peer-route{id,route}` — 仅队长收到，发送人取连接身份。换图、开新局、关闭任一共享或离房时清除。服务端不存路线副本，重连或移交后由独立规划的队员重新发送。 |
 | ↑ | `route{op:"decline"\|"transfer",target}` — 仅队长可以拒绝申请、批准或直接移交。批准和直接移交均使用 `transfer`。 |
 | ↓ | `welcome{proto,ver,caps,self,peers[],annos{},quests{},hostId?,callouts?,leaderId,squadRoute,leaderRequests[],squadName,defaultLeaderId}` — 进房快照 |
 | ↓ | `room-route{leaderId,squadRoute,leaderRequests[],squadName,defaultLeaderId}` — 当前组的队长、路线、申请人 ID 列表、组名和默认队长。原组名称为空，未设默认队长时其 ID 为 `null`。 |
