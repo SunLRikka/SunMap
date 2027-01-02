@@ -664,6 +664,9 @@ test('当前 C# 执行器支持便携和 AppData 用户数据路径', actualUpda
     assert.equal(read(outside, 'keep/sentinel'), 'outside');
     assert.ok(fs.existsSync(path.join(outside, 'empty')));
     assert.ok(fs.existsSync(path.join(target, oldData, 'tiles/factory/0.bin')));
-    assert.ok(fs.existsSync(path.join(target, rel)));
+    // existsSync 会尝试穿过目录联接。系统禁止跟随时，即使刚创建成功也会返回 false。
+    const link = path.join(target, rel);
+    assert.ok(fs.lstatSync(link).isSymbolicLink());
+    assert.equal(path.resolve(fs.readlinkSync(link)), outside);
   });
 });

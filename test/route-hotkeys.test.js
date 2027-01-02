@@ -93,6 +93,8 @@ test('未开顺路时 F8 只完成本人最近的已接目标，稳定信号五�
   const ctx = vm.createContext({
     ...await import('../renderer/common/quest-progress.js'),
     ...await import('../renderer/common/quest-filter.js'),
+    ...await import('../renderer/common/quest-locations.js'),
+    hideoutMode:()=> 'pve',
     ...await import('../renderer/common/quest-members.js'),
     ...await import('../renderer/common/quest-item-dependencies.mjs'),
     ...await import('../renderer/common/fieldfix-contract.js'),

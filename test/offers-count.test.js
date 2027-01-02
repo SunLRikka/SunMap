@@ -88,20 +88,25 @@ test('表格：物品页和钥匙页都有「在卖」这一列，排在价格�
   assert.ok(iFlea > 0 && iOffers > iFlea, '「在卖」应该排在「当前跳蚤价」后面');
 });
 
-test('详情：跳蚤那一块也写「在卖（挂单数）」，且买不到的显示破折号', () => {
+test('详情显示市场挂单数和过期提示，禁售物品仅显示回收与基准价', async () => {
+  const { comparisonRows } = await import('../renderer/common/price-analysis.js');
   const src = read('renderer', 'library.js');
   const at = src.indexOf('function fleaBlockHtml');
   const body = src.slice(at, src.indexOf('\n}',at)+2);
   const render = require('node:vm').runInNewContext('(' + body + ')', {
     state:{mode:'pve'}, chartWindow:24, cannotBuyOnFlea: item => item.blocked,
+    comparisonRows, sellLabel:offer=>offer.t,
     ...require('../renderer/common/flea-market'), sellOffers:require('../renderer/common/trader-payout').traderOffers,
     marketChart:()=>'', changeHtml:()=>'', fmtTime:()=>'', escapeHtml:String, num:String, rub:String,
   });
   const p = {pve:{offers:128,last:50000}};
   assert.match(render({p}),/在卖（挂单数）<\/span><strong>128</);
   const blocked = render({p,blocked:true});
-  assert.match(blocked,/在卖（挂单数）<\/span><strong>—</);
-  assert.doesNotMatch(blocked,/报价数|128|50000|市场扫描时间/);
+  assert.match(blocked,/不可在跳蚤上架.*暂无商人回收报价/);
+  assert.doesNotMatch(blocked,/在卖|挂单数|当前最低价|报价数|128|50000|市场扫描时间|data-chart/);
+  const recovery = render({blocked:true,p:{pve:{...p.pve,base:42000,sell:[{t:'A',p:9000},{t:'B',p:20000}]}}});
+  assert.match(recovery,/商人最高回收 <b>20000<\/b> · B.*基准价 42000/);
+  assert.doesNotMatch(recovery,/在卖|挂单数|当前最低价|128|50000|data-chart/);
   const scan = new Date(Date.now() - 49 * 3600000).toISOString();
   const thin = render({p:{pve:{last:1200, offers:2, scan, updated:new Date().toISOString()}}});
   assert.match(thin, /当前最低价<b title="仅 2 个挂单[^"]*超过 48 小时[^"]*">1200</);

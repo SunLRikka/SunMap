@@ -95,7 +95,10 @@ test('资料库接线：搜索一律走 foldText', () => {
   // 每个页签的查询串都要拆词（漏一个页签就会出现"这个页签搜不到"）
   const folded = (js.match(/const q = queryTokens\(state\.q\);/g) || []).length;
   // 制作与交换共用 renderRecipes，因此两个入口只拆一次。
-  assert.match(js, /function renderCraft.*renderRecipes\(true\).*\nfunction renderBarter.*renderRecipes\(false\).*\nfunction renderRecipes[^]*?const q = queryTokens/);
+  assert.match(js, /function renderCraft\(\)\s*\{\s*renderRecipes\(true\)/);
+  assert.match(js, /function renderBarter\(\)\s*\{\s*renderRecipes\(false\)/);
+  const recipes = js.slice(js.indexOf('function renderRecipes(')).split('\n}')[0];
+  assert.match(recipes, /const q = queryTokens\(state\.q\);/);
   assert.ok(folded >= 11, `只有 ${folded} 个页签拆了查询串`);
   assert.ok(!/const q = foldText\(state\.q\)/.test(js), '还有页签在用"整串"查询（多词搜不到）');
   assert.ok(!/state\.q\.trim\(\)\.toLowerCase\(\)/.test(js), '还有页签在用老的 toLowerCase 查询串');

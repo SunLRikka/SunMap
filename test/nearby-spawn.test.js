@@ -125,7 +125,11 @@ test('雷达刷点默认 50 米，原地修改距离可立即显示或清空边�
 test('定位不变时，收到雷达距离变更就更新 IPC，重复广播不回写', async () => {
   const { createRadarGuide } = await nearby;
   const src = require('node:fs').readFileSync(require.resolve('../renderer/map.js'), 'utf8');
-  const part = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)));
+  const part = (a,b) => {
+    const start = src.indexOf(a), end = src.indexOf(b,start);
+    assert.ok(start >= 0 && end > start, '找不到雷达逻辑边界 ' + a + ' / ' + b);
+    return src.slice(start,end);
+  };
   const sent = [];
   const cfg = { miniSpawnGuide: false, miniSpawnRadius: 50, nearbyReminders: false };
   const ctx = { state: { cfg, detail, questEpoch: 1 }, view: { player: p('player', 0, 0) },
@@ -135,7 +139,7 @@ test('定位不变时，收到雷达距离变更就更新 IPC，重复广播不�
       [{ ...p('A', 50, 0), isSpawn: true, mapId: 'map', images: ['a'] }] };
   require('node:vm').runInNewContext(part('const radarGuide =', 'async function routeCommand(') +
     part('function renderTaskRoute(', 'function refreshRouteOptions()') +
-    'function broadcast(checkMarkerArrival = false) {' + part('  const routePositionKey =', '  // 3) 楼层') + '}', ctx);
+    'function broadcast(checkMarkerArrival = false) {' + part('  const routePositionKey =', '  const floor = nextStatusFloor(') + '}', ctx);
   ctx.broadcast();
   cfg.miniSpawnGuide = true;
   ctx.broadcast();
