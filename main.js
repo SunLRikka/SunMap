@@ -9817,8 +9817,8 @@ function setupIpc() {
     await waitForEconIndex();
     const item = econById?.get(id);
     if (!item) return null;
-    const {name,short,nameEn,w,h,weight,grid,icon,types,minFlea,wiki,bg,description,categoryName,storyOnly,taskOnly} = item;
-    return { id,name,short,nameEn,w,h,weight,grid,icon,types,minFlea,wiki,bg,description,storyOnly,taskOnly,
+    const {name,short,nameEn,w,h,weight,storage,grid,icon,types,minFlea,wiki,bg,description,categoryName,storyOnly,taskOnly} = item;
+    return { id,name,short,nameEn,w,h,weight,storage,grid,icon,types,minFlea,wiki,bg,description,storyOnly,taskOnly,
       categoryName: categoryName || (storyOnly ? '剧情道具' : undefined), blocked:blockedOnFlea(item) };
   });
   ipcMain.handle('stash:keep', keepStashItem);

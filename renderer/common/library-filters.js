@@ -8,7 +8,7 @@
   const option = value => typeof value === 'string' && value.length <= 128 && !/[\u0000-\u001f]/.test(value);
   const fields = {
     category: option, ammoCategory: option, gearCategory: option, keysCategory: option, stashCategory: option, caliber: option, station: option, trader: option,
-    gearType: value => ['', 'helmet', 'armor', 'rig', 'plate'].includes(value),
+    gearType: value => ['', 'helmet', 'armor', 'rig', 'backpack', 'plate'].includes(value),
     skillGroup: value => ['', 'physical', 'combat', 'practical', 'mental'].includes(value),
     hideoutStatus: value => ['', 'max', 'blocked', 'hide-max', 'hide-blocked'].includes(value),
     onlyUnlocked: flag, onlyFleaMaterials: flag, recipeAccess: value => ['all', 'ready', 'reachable'].includes(value), hideDistant: flag,

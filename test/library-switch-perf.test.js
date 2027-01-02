@@ -33,6 +33,7 @@ function setup() {
     onSortClick: (...args) => sorts.push(args), isEditableKeyEvent: e => e.editable, LIBRARY_PLACEHOLDER: 'fallback',
     hideDetail() {}, showItemDetail: id => details.push(id), showAmmoDetail() {}, showGearDetail() {}, showKeyDetail() {},
     DUMPS: { economy:{file:'economy'}, market: { file: 'market' }, quests: { file: 'quests' } }, render() {}, pendingGoto: null,
+    loadContainerLayouts:async()=>({}), completeEquipment() {},
     SunMapStoryItems:{ loadStoryItems:async()=>new Map() }, SunMapAmmoPacks:{applyAmmoPackBases() {}}, paintDataTime() {},
     noFleaCache: { src: state.data.economy },
     fetch: () => new Promise((resolve, reject) => requests.push({ resolve, reject })),
@@ -98,7 +99,7 @@ test('整表委托保留缓存行的选中、排序和图标回退，行内控�
 
 test('同 ID 同报价才共享行情对象，保留缺失及不同报价，刷新释放旧快照', () => {
   const { ctx, indexEconomy, invalidatePriceDumps } = setup();
-  const item = { id: 'id', p: { regular: { last: 10 }, pve: { sell: [{ p: 20 }] } } };
+  const item = { id: 'id', weight:0.001, p: { regular: { last: 10 }, pve: { sell: [{ p: 20 }] } } };
   const other = structuredClone(item);
   other.p.pve.sell[0].p++;
   const dump = { items: [item], gear: [structuredClone(item)], ammo: [other], keys: [{ id: 'id' }] };
@@ -108,8 +109,21 @@ test('同 ID 同报价才共享行情对象，保留缺失及不同报价，刷�
   assert.notEqual(other.p, item.p);
   assert.equal(other.p.pve.sell[0].p, 21);
   assert.equal(dump.keys[0].p, undefined);
+  assert.equal(dump.keys[0].weight, item.weight);
   invalidatePriceDumps();
   assert.equal(ctx.noFleaCache, null);
+});
+
+test('资料库为旧防具、钥匙和弹药补齐重量，与总表按物品 ID 一致', () => {
+  const { indexEconomy } = setup();
+  const { items, gear, keys, ammo } = require('../data/economy-dump.json');
+  const copy = list => list.map(({id}) => ({id}));
+  const dump = {items, gear:copy(gear), keys:copy(keys), ammo:copy(ammo)};
+  const byId = indexEconomy(dump);
+  for (const row of [...dump.gear,...dump.keys,...dump.ammo]) {
+    assert.ok(Number.isFinite(row.weight),row.id);
+    assert.equal(row.weight,byId.get(row.id).weight);
+  }
 });
 
 test('来源只依赖经济快照，资料库任务索引保留双语名称和 Wiki 链接', async () => {

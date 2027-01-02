@@ -40,9 +40,13 @@
 
   // 任务道具没有市场记录。和剧情补充表一起按 ID 查询，不把它们写进交易/配方快照。
   async function loadStoryItems(read) {
-    const [data, branches, tasks] = await Promise.all(['storylines.json', 'storylines-branches.json', 'task-items.json']
+    const [data, branches, tasks, stats] = await Promise.all([
+      'storylines.json', 'storylines-branches.json', 'task-items.json', 'story-item-stats.json']
       .map(file => read(file).catch(() => null)));
     const result = buildStoryItems(data, branches);
+    for (const [id, item] of result) {
+      if (stats?.[id]) Object.assign(item, stats[id]);
+    }
     for (const [id, item] of Object.entries(tasks?.items || {})) {
       if (!/^[a-f0-9]{24}$/.test(id) || !item?.name) continue;
       const uses = result.get(id)?.storyUses;

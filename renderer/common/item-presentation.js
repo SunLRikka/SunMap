@@ -1,4 +1,5 @@
 import { appendWikiButtons } from './wiki-links.js';
+import { containerInfo, loadContainerLayouts, showContainerLayout } from './container-space.js';
 import { itemArt, isItemArtId } from './item-art.js';
 import { readItemLabels, setupItemThumbnails } from './item-thumbnails.js';
 import { wireLightboxImage } from './phase6-map-ui.js';
@@ -46,8 +47,8 @@ async function inspect(id, openImage) {
   dialog.append(header,body);
   document.body.append(dialog);
   dialog.showModal();
-  const [item,detail] = await Promise.all([window.api.inspectItem(id).catch(() => null),
-    itemDescriptions()]);
+  const [item,detail,layouts] = await Promise.all([window.api.inspectItem(id).catch(() => null),
+    itemDescriptions(),loadContainerLayouts()]);
   if (!dialog.open) return;
   if (!item) { title.textContent = '暂无物品资料'; return; }
   const { category, description, size, weight, flea, sources } = inspectionData(item, detail[id]);
@@ -69,6 +70,18 @@ async function inspect(id, openImage) {
   title.title = item.name;
   for (const [label, value] of [['类别',category],['尺寸',size],['重量',weight],['跳蚤市场',flea]]) {
     if (value) info.append(node('dt',label),node('dd',value));
+  }
+  const container = containerInfo(item, layouts);
+  if (container) {
+    const space = node('button', container.capacity + ' 格');
+    space.type = 'button';
+    space.className = 'space-button';
+    space.dataset.sunTip = '查看内部排版';
+    space.setAttribute('aria-haspopup','dialog');
+    space.onclick = () => showContainerLayout(item, container);
+    const value = node('dd');
+    value.append(space);
+    info.append(node('dt','提供空间'), value);
   }
   appendWikiButtons(footer, {type:item.types?.includes('keys')?'key':'item',id,en:item.wiki}, url => window.api.openExternal(url));
   body.append(stage,info,node('p',description));

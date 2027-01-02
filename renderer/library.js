@@ -12,6 +12,7 @@ import { loadBossDetails } from './common/boss-wiki-details.js';
 import { isEditableKeyEvent, wireLocalHotkeys } from './common/keyboard-input.js';
 wireLocalHotkeys(window, key => window.api.localHotkey(key));
 import { groupZones, zonesText, zonesTitle } from './common/gear-zones.js';
+import { completeEquipment, loadContainerLayouts, showContainerLayout, weightText } from './common/container-space.js';
 
 /* ===========================================================================
  * 塔科夫资料库（独立窗口）—— renderer/library.html 的脚本
@@ -213,7 +214,7 @@ function recipeMode(mode, table) { return mode === 'pvps' && !table?.some(r => r
 const TABS = [
   { id: 'items', label: '物品', dumps: ['economy'], ph: '搜索物品', group: '物品装备' },
   { id: 'ammo', label: '弹药', dumps: ['economy'], ph: '搜索弹药' },
-  { id: 'gear', label: '防具', dumps: ['economy'], ph: '搜索防具' },
+  { id: 'gear', label: '防具', dumps: ['economy'], ph: '搜索防具、胸挂或背包' },
   { id: 'keys', label: '钥匙', dumps: ['economy'], ph: '搜索钥匙' },
   { id: 'collect', label: '收集', dumps: ['economy', 'market'], ph: '搜索物品', group: '基地' },
   { id: 'hideout', label: '藏身处', dumps: ['economy', 'market'], ph: '搜索设施' },
@@ -282,6 +283,7 @@ const GEAR_TYPES = [
   { key: 'helmet', label: '头盔', props: 'ItemPropertiesHelmet', type: 'helmet' },
   { key: 'armor', label: '防弹衣', props: 'ItemPropertiesArmor', type: 'armor' },
   { key: 'rig', label: '胸挂', props: 'ItemPropertiesChestRig', type: 'rig' },
+  { key: 'backpack', label: '背包', props: 'ItemPropertiesBackpack', type: 'backpack' },
   { key: 'plate', label: '附加装甲', props: 'ItemPropertiesArmorAttachment', type: '' },
 ];
 function gearTypeOf(g) {
@@ -591,7 +593,7 @@ async function ensureDump(key, refresh = false) {
         if (state.loading[key] !== request) return;
         if (key === 'economy') {
           storyItemsPromise ||= globalThis.SunMapStoryItems.loadStoryItems(async file => (await fetch('app://data/' + file)).json());
-          const items = await storyItemsPromise;
+          const [items, layouts] = await Promise.all([storyItemsPromise, loadContainerLayouts()]);
           if (state.loading[key] !== request) return;
           storyItems = items;
           // 只扩充物品页的候选集，避免无行情的剧情物品混入仪式圈、配方和仓库估价。
@@ -601,6 +603,7 @@ async function ensureDump(key, refresh = false) {
           }
           globalThis.SunMapAmmoPacks.applyAmmoPackBases(dump.items);
           econIndex = indexEconomy(dump);
+          completeEquipment(dump, econIndex, layouts);
           storyExtras = [...storyItems.values()].filter(it => !econIndex.has(it.id));
         }
         // 解锁条件和收集详情只用任务名和链接，不必常驻目标、前置和整份任务物品表。
@@ -637,7 +640,9 @@ function indexEconomy(dump) {
   // fetch-economy 生成时共用同一份报价，JSON 往返后变成了多份。兼容旧快照中单独的报价。
   for (const group of [dump.ammo, dump.gear, dump.keys]) {
     for (const row of group || []) {
-      const price = byId.get(row.id)?.p;
+      const item = byId.get(row.id);
+      if (Number.isFinite(item?.weight)) row.weight = item.weight;
+      const price = item?.p;
       if (price && row.p && JSON.stringify(price) === JSON.stringify(row.p)) row.p = price;
     }
   }
@@ -1582,18 +1587,31 @@ function itemRow(it) {
   return row;
 }
 
+function spaceButton(item) {
+  if (!item.container) return '—';
+  return '<button type="button" class="space-button" data-act="container-layout" data-id="'+escapeHtml(item.id)+
+    '" data-sun-tip="查看内部排版" aria-haspopup="dialog" aria-label="查看 ' + item.container.capacity +
+    ' 格内部排版">' + item.container.capacity + ' 格</button>';
+}
+
+const SPACE_COLUMN = { key:'capacity', label:'提供空间', align:'num', sortDir:'desc',
+  value:r => (r.it || r.g).container?.capacity, cell:r => spaceButton(r.it || r.g) };
+const WEIGHT_COLUMN = { key:'weight', label:'重量', align:'num', sortDir:'asc',
+  value:r => r.weight, cell:r => '<span class="item-weight">' + weightText(r.weight) + '</span>' };
+
 const ITEM_COLUMNS = [
   { key: 'icon', label: '', sortable: false, width: 'var(--item-thumb)', cell: function (r) { return itemIconHtml(r.it); } },
   { key: 'name', label: '名称', sortDir: 'asc', value: function (r) { return r.name; }, cell: function (r) {
     return '<span class="cell-name" data-item-copy="'+escapeHtml(r.name)+'">' + escapeHtml(r.name) + '</span>' +
       storyBadge(r.it.id) + '<span class="cell-sub" data-item-copy="'+escapeHtml(r.name)+'">' + escapeHtml(r.it.short || '') + '</span>';
   } },
-  { key: 'cells', label: '格数', sortDir: 'desc', align: 'num', value: function (r) { return r.cells; }, cell: function (r) { return r.it.w && r.it.h ? escapeHtml(r.it.w + '×' + r.it.h) : '—'; } },
+  { key: 'cells', label: '外部占格', sortDir: 'desc', align: 'num', value: function (r) { return r.cells; }, cell: function (r) { return r.it.w && r.it.h ? escapeHtml(r.it.w + '×' + r.it.h) : '—'; } },
+  SPACE_COLUMN,
   { key: 'flea', label: '当前跳蚤价', sortDir: 'desc', align: 'num', value: function (r) { return r.flea; }, cell: function (r) { return rub(r.flea); } },
   { key: 'offers', label: '在卖', title: '跳蚤市场当前在卖的挂单数；买不到的东西不显示', sortDir: 'desc', align: 'num', value: function (r) { return r.offers; }, cell: function (r) { return offersCell(r.offers); } },
   { key: 'perSlot', label: '单格价值', sortDir: 'desc', align: 'num', value: function (r) { return r.perSlot; }, cell: function (r) { return rub(r.perSlot); } },
   { key: 'best', label: '商人收购', sortDir: 'desc', align: 'num', value: function (r) { return r.best; }, cell: sellCell },
-  { key: 'weight', label: '重量', sortDir: 'asc', align: 'num', value: function (r) { return r.weight; }, cell: function (r) { return r.weight == null ? '—' : Number(r.weight).toFixed(2) + ' kg'; } },
+  WEIGHT_COLUMN,
 ];
 
 /** 物品页参与搜索的字段（顺序无关，命中任一即可） */
@@ -1752,7 +1770,11 @@ function showItemDetail(id) {
   html += storyDetails(id);
   if (it.storyOnly || it.taskOnly) {
     if (it.description) html += '<div class="detail-note">' + escapeHtml(it.description) + '</div>';
-    const note = it.taskOnly ? '任务物品，无法在跳蚤市场交易。' : '剧情道具，暂无交易和占格数据。';
+    const stats = [];
+    if (it.w && it.h) stats.push(['外部占格',escapeHtml(it.w + '×' + it.h)]);
+    if (Number.isFinite(it.weight)) stats.push(['重量',weightText(it.weight)]);
+    if (stats.length) html += statGrid(stats);
+    const note = it.taskOnly ? '任务物品，无法在跳蚤市场交易。' : '剧情道具，无法在跳蚤市场交易。';
     showDetail(html + '<div class="detail-note">' + note + '</div><div class="detail-actions">' +
       wikiButtonsHtml({ type: 'item', id: it.id, en: it.wiki }, 'link-btn') + '</div>');
     return;
@@ -1761,8 +1783,9 @@ function showItemDetail(id) {
   html += supplyPanel(id);
   html += '<h4 class="flea-label">跳蚤市场（' + escapeHtml(modeLabel()) + '）</h4>' + fleaBlockHtml(it);
   html += '<h4>物品属性</h4>' + statGrid([
-    ['尺寸', escapeHtml((it.w || 0) + '×' + (it.h || 0)) + '（' + cells + ' 格）'],
-    ['重量', it.weight == null ? '—' : Number(it.weight).toFixed(2) + ' kg'],
+    ['外部占格', escapeHtml((it.w || 0) + '×' + (it.h || 0)) + '（' + cells + ' 格）'],
+    ['重量', weightText(it.weight)],
+    ...(it.container ? [['提供空间',spaceButton(it)]] : []),
     ['单格价值', rub(perSlot)],
     state.mode === 'pvps' ? ['跳蚤市场', '维和者全局任务后 · 欧元'] : ['跳蚤解锁等级', fleaLevelText(it)],
   ]);
@@ -1803,7 +1826,7 @@ function renderAmmo() {
     const avg = currentFleaPrice(a, state.mode, true);
     if (avg == null && p.base != null) noFlea++;
     rows.push({
-      a: a, key: a.id, name: a.name, caliber: caliberLabel(a.caliber),
+      a: a, key: a.id, name: a.name, caliber: caliberLabel(a.caliber), weight: a.weight,
       pen: a.penetrationPower, dmg: a.damage, armor: a.armorDamage,
       frag: a.fragmentationChance, ric: a.ricochetChance,
       acc: a.accuracyModifier, recoil: a.recoilModifier, speed: a.initialSpeed,
@@ -1822,6 +1845,7 @@ function renderAmmo() {
     { key: 'ric', label: '跳弹%', sortDir: 'desc', align: 'num', value: function (r) { return r.ric; }, cell: function (r) { return pctInt(r.ric); } },
     { key: 'acc', label: '精度', sortDir: 'desc', align: 'num', value: function (r) { return r.acc; }, cell: function (r) { return dec2(r.acc); } },
     { key: 'recoil', label: '后座', sortDir: 'asc', align: 'num', value: function (r) { return r.recoil; }, cell: function (r) { return dec2(r.recoil); } },
+    WEIGHT_COLUMN,
     { key: 'speed', label: '初速', sortDir: 'desc', align: 'num', value: function (r) { return r.speed; }, cell: function (r) { return num(r.speed); } },
     { key: 'avg', label: '跳蚤均价', sortDir: 'desc', align: 'num', value: function (r) { return r.avg != null ? r.avg : r.base; }, cell: function (r) {
       if (r.avg != null) return rub(r.avg);
@@ -1862,7 +1886,7 @@ function showAmmoDetail(id) {
     ['后座修正', dec2(a.recoilModifier)],
     ['堆叠上限', num(a.stackMaxSize)],
     state.mode === 'pvps' ? ['跳蚤市场', '维和者全局任务后 · 欧元'] : ['跳蚤解锁等级', fleaLevelText(itemById(id) || a)],
-    ['重量', a.weight == null ? '—' : Number(a.weight).toFixed(3) + ' kg'],
+    ['重量', weightText(a.weight)],
   ]);
   html += '<h4>跳蚤 / 商人（' + escapeHtml(modeLabel()) + '）</h4>' + fleaBlockHtml(a);
   html += '<h4>各商人收购价</h4>' + sellTableHtml(a);
@@ -1870,6 +1894,10 @@ function showAmmoDetail(id) {
 }
 
 /* ---------- 7.3 防具 ---------- */
+
+function hasArmorInfo(g) {
+  return !g.container || g.class != null || g.durability != null || !!g.material || !!g.zones?.length;
+}
 
 function renderGear() {
   const all = (state.data.economy && state.data.economy.gear) || [];
@@ -1895,6 +1923,7 @@ function renderGear() {
       return itemNameHtml(r.g, r.name, r.g.short);
     } },
     { key: 'type', label: '类型', sortDir: 'asc', value: function (r) { return r.type; }, cell: function (r) { return escapeHtml(r.type); } },
+    SPACE_COLUMN, WEIGHT_COLUMN,
     { key: 'cls', label: '防弹等级', sortDir: 'desc', align: 'num', value: function (r) { return r.cls; }, cell: function (r) { return r.cls == null ? '—' : 'Lv ' + r.cls; } },
     { key: 'durability', label: '耐久', sortDir: 'desc', align: 'num', value: function (r) { return r.durability; }, cell: function (r) { return num(r.durability); } },
     { key: 'material', label: '材质', sortDir: 'asc', value: function (r) { return r.material; }, cell: function (r) { return escapeHtml(r.material || '—'); } },
@@ -1908,12 +1937,15 @@ function renderGear() {
     { key: 'ergo', label: '人机惩罚', sortDir: 'desc', align: 'num', value: function (r) { return r.ergo; }, cell: function (r) { return pct1(r.ergo); } },
     { key: 'speed', label: '移速惩罚', sortDir: 'desc', align: 'num', value: function (r) { return r.speed; }, cell: function (r) { return pct1(r.speed); } },
     { key: 'turn', label: '转向惩罚', sortDir: 'desc', align: 'num', value: function (r) { return r.turn; }, cell: function (r) { return pct1(r.turn); } },
-    { key: 'weight', label: '重量', sortDir: 'asc', align: 'num', value: function (r) { return r.weight; }, cell: function (r) { return r.weight == null ? '—' : Number(r.weight).toFixed(2) + ' kg'; } },
     { key: 'avg', label: '跳蚤均价', sortDir: 'desc', align: 'num', value: function (r) { return r.avg != null ? r.avg : r.best; }, cell: function (r) { return rub(r.avg); } },
   ];
   const tools = '<label>类型 ' + selectHtml('f-gear-type', GEAR_TYPES.map(function (t) { return { value: t.key, label: t.label }; }), typeFilter, '全部类型') + '</label>';
+  const armor = rows.some(row => hasArmorInfo(row.g));
+  const storage = rows.some(row => row.g.container);
+  const visible = columns.filter(c => c === SPACE_COLUMN ? storage :
+    armor || !['cls','durability','material','zones'].includes(c.key));
   renderList({
-    tabId: 'gear', columns: columns, rows: rows, defaultSort: { key: 'cls', dir: 'desc' },
+    tabId: 'gear', columns: visible, rows: rows, defaultSort: { key: 'cls', dir: 'desc' },
     tools: categories.html + tools, keyOf: function (r) { return r.key; }, selectedKey: state.sel.gear,
     emptyText: '没有匹配的防具。',
     onSelect: function (r) { state.sel.gear = r.key; showGearDetail(r.key); },
@@ -1932,19 +1964,23 @@ function showGearDetail(id) {
   let html = '<div class="detail-title">' + itemIconHtml(g, 'big') + '<div><div class="detail-name" data-item-copy="'+escapeHtml(g.name)+'">' + escapeHtml(g.name) + '</div>' +
     '<div class="detail-sub">' + escapeHtml(g.short || '') + ' · ' + escapeHtml(gearTypeOf(g).label) + '</div>' +
     '</div>' + copyNameButton(g.name, g.short) + '</div>';
+  const protectedGear = hasArmorInfo(g);
   html += statGrid([
-    ['防弹等级', g.class == null ? '—' : 'Lv ' + g.class],
-    ['耐久', num(g.durability)],
-    ['材质', escapeHtml(g.material || '—')],
-    ['防护部位数', String(groupZones(zones).length)],
+    ['重量', weightText(g.weight)],
+    ...(g.container ? [['提供空间',spaceButton(g)], ['外部占格',escapeHtml(g.w + '×' + g.h)]] : []),
+    ...(protectedGear ? [
+      ['防弹等级', g.class == null ? '—' : 'Lv ' + g.class],
+      ['耐久', num(g.durability)],
+      ['材质', escapeHtml(g.material || '—')],
+      ['防护部位数', String(groupZones(zones).length)],
+    ] : []),
     ['人机工效惩罚', pct1(g.ergoPenalty)],
     ['移速惩罚', pct1(g.speedPenalty)],
     ['转向惩罚', pct1(g.turnPenalty)],
-    ['重量', g.weight == null ? '—' : Number(g.weight).toFixed(2) + ' kg'],
   ]);
-  html += '<h4>防护部位</h4>';
-  if (!zones.length) html += '<div class="detail-note">没有部位数据。</div>';
-  else {
+  if (protectedGear) html += '<h4>防护部位</h4>';
+  if (protectedGear && !zones.length) html += '<div class="detail-note">没有部位数据。</div>';
+  if (zones.length) {
     // 用户原话（2026-11-11）："资料库「护甲」的防护区域应该换成简单的部位，而不是一堆英文"。
     // 数据里是 `Collider Type RibcageUp` / `Armor Zone Plate_Granit_SSAPI_side_left_high`
     // 这种英文碰撞体名，折成"头部 / 胸部 / 左上臂"再看；原始细节（上胸/下胸）放 tooltip 里。
@@ -2003,7 +2039,7 @@ function renderKeys() {
       return '<span class="cell-name">' + head + '</span><span class="cell-sub">' + more + '</span>';
     } },
     { key: 'uses', label: '使用次数', sortDir: 'desc', align: 'num', value: function (r) { return r.uses; }, cell: function (r) { return num(r.uses); } },
-    { key: 'weight', label: '重量', sortDir: 'asc', align: 'num', value: function (r) { return r.weight; }, cell: function (r) { return r.weight == null ? '—' : Number(r.weight).toFixed(2) + ' kg'; } },
+    WEIGHT_COLUMN,
     { key: 'flea', label: '跳蚤价', sortDir: 'desc', align: 'num', value: function (r) { return r.flea; }, cell: function (r) { return rub(r.flea); } },
     { key: 'offers', label: '在卖', title: '跳蚤市场当前在卖的挂单数；买不到的东西不显示', sortDir: 'desc', align: 'num', value: function (r) { return r.offers; }, cell: function (r) { return offersCell(r.offers); } },
     { key: 'best', label: '最好的商人收购', sortDir: 'desc', align: 'num', value: function (r) { return r.best; }, cell: sellCell },
@@ -2027,7 +2063,7 @@ function showKeyDetail(id) {
   html += storyDetails(id);
   html += statGrid([
     ['使用次数', num(k.uses)],
-    ['重量', k.weight == null ? '—' : Number(k.weight).toFixed(3) + ' kg'],
+    ['重量', weightText(k.weight)],
     ['当前跳蚤价', rub(currentFleaPrice(k, state.mode))],
     ['最好的商人收购', best ? rub(best.p) + '（' + sellLabel(best) + '）' : '—'],
   ]);
@@ -3841,6 +3877,10 @@ function wireChrome() {
     }
     if (!el) return;
     const act = el.getAttribute('data-act');
+    if (act === 'container-layout') {
+      showContainerLayout(itemById(el.dataset.id));
+      return;
+    }
     if (act === 'item-zoom') {
       const img = el.querySelector('img');
       if (img) referenceViewer.open(img.currentSrc || img.src, el.closest('.detail-title').querySelector('.detail-name')?.textContent || '物品大图', img);

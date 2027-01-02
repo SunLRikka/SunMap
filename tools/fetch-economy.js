@@ -128,7 +128,7 @@ const AMMO_KEYS = ['caliber', 'damage', 'armorDamage', 'fragmentationChance', 'r
 
 const GEAR_KEYS = ['class', 'durability', 'material', 'zones', 'armorType', 'speedPenalty',
   'turnPenalty', 'ergoPenalty', 'blindnessProtection', 'blocksEarpiece', 'blocksEyewear',
-  'blocksFaceCover', 'blocksHeadwear', 'defaultPreset', 'weight'];
+  'blocksFaceCover', 'blocksHeadwear', 'defaultPreset'];
 
 /**
  * 跳蚤价格。changeLast48hPercent 在 tarkov.dev 里**已经是百分数**（-0.96 = -0.96%，
@@ -276,14 +276,17 @@ function priceOf(it) {
     }
     items.push(rec);
 
+    if (props.grids?.length && props.capacity > 0) {
+      rec.storage = { capacity:props.capacity, grids:props.grids.map(g => [g.width, g.height]) };
+    }
     if (propsType === 'ItemPropertiesAmmo') {
       ammo.push({ id: it.id, name, short, weight: it.weight ?? null, ...pick(props, AMMO_KEYS), p: rec.p });
     }
     if (propsType === 'ItemPropertiesKey') {
       keys.push({ id: it.id, name, short, uses: props.uses ?? null, weight: it.weight ?? null, p: rec.p });
     }
-    if (['ItemPropertiesArmor', 'ItemPropertiesHelmet', 'ItemPropertiesChestRig', 'ItemPropertiesArmorAttachment'].includes(propsType)) {
-      gear.push({ id: it.id, name, short, propsType, types, ...pick(props, GEAR_KEYS), p: rec.p });
+    if (['ItemPropertiesArmor', 'ItemPropertiesHelmet', 'ItemPropertiesChestRig', 'ItemPropertiesArmorAttachment', 'ItemPropertiesBackpack'].includes(propsType)) {
+      gear.push({ id: it.id, name, short, propsType, types, weight:rec.weight, ...pick(props, GEAR_KEYS), p: rec.p });
     }
   }
 

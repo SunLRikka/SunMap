@@ -112,6 +112,56 @@ async function run() {
       await lib("depth('.list-tools',0)");
       await ready("!el('tr.category-heading') && !!el('tr[data-idx]')",name+'页可恢复散开');
     }
+    await lib(`tab('gear');
+      window.chooseGear = value => {
+        const select=el('#f-gear-type'); select.value=value;
+        select.dispatchEvent(new Event('change',{bubbles:true}));
+      };
+      window.searchGear = value => {
+        el('#q').value=value;
+        el('#q').dispatchEvent(new Event('input',{bubbles:true}));
+      };`);
+    await ready("!!el('#f-gear-type option[value=backpack]')",'防具筛选包含背包');
+    await lib("chooseGear('rig');searchGear('BlackRock')");
+    await ready(`el('tr[data-idx] .cell-name')?.textContent.includes('BlackRock') &&
+      el('tr[data-idx] .space-button')?.textContent==='20 格' && el('tr[data-idx] .item-weight')?.textContent==='1.8 kg'`,
+      'BlackRock 胸挂显示空重和实际容量');
+    await lib(`window.beforeSpace = el('tr[data-idx]'); beforeSpace.querySelector('.space-button').click()`);
+    await ready(`!!el('.container-layout[open]') && !beforeSpace.matches('.selected') &&
+      el('.space-facts').textContent.includes('外部占格 3×4') &&
+      document.querySelectorAll('.space-plan .compartment').length===11 &&
+      document.querySelectorAll('.space-plan rect:not(.compartment)').length===20 &&
+      el('.space-plan svg').getBoundingClientRect().height>100`, '点空间只打开分仓，外部 3×4、内部 20 格分 11 仓');
+    await lib("el('.container-layout button').click()");
+    await ready(`!el('.container-layout[open]') && el('tr[data-idx]')===beforeSpace &&
+      el('#q').value==='BlackRock' && el('#f-gear-type').value==='rig'`,'关闭后保留列表、检索和筛选');
+    await lib("searchGear('');chooseGear('backpack')");
+    await ready("el('#f-gear-type').value==='backpack' && document.querySelectorAll('tr[data-idx] .space-button').length>30 && !el('th[data-sort=cls]')",
+      '背包按类型筛选，隐藏无关的护甲列');
+    for (const [key,selector,dir] of [['capacity','.space-button',-1],['weight','.item-weight',1]]) {
+      await lib("el('th[data-sort="+key+"]').click()");
+      await ready(`(()=>{const values=[...document.querySelectorAll('tr[data-idx] ${selector}')].map(el=>parseFloat(el.textContent));
+        return values.length>30 && values.every((n,i)=>Number.isFinite(n) && (!i || (n-values[i-1])*${dir}>=0));})()`,
+        '背包可按'+(dir===1?'重量升序':'容量降序')+'排列');
+    }
+    await lib("searchGear('Oakley')");
+    await ready(`el('tr[data-idx] .cell-name')?.textContent.includes('Mechanism') &&
+      el('tr[data-idx] .item-weight')?.textContent==='0.997 kg'`, '背包重量保留到克');
+    await lib("el('tr[data-idx]').click();el('#detail .space-button').click()");
+    await ready(`el('.space-facts')?.textContent.includes('32 格') &&
+      document.querySelectorAll('.space-plan .compartment').length===5`,'背包详情可看 4×4 主仓和四个 2×2 分仓');
+    await lib("el('.container-layout button').click();el('#library-clear-filters').click();tab('items')");
+    await ready("!!el('th[data-sort=cells]')",'物品页可查外部占格');
+    await lib("searchGear('Beta 2')");
+    await ready(`el('tr[data-idx] .space-button')?.textContent==='30 格'`,'物品行显示 Beta 2 的内部容量');
+    await lib("el('tr[data-idx] .space-button').click()");
+    await ready(`el('.space-facts')?.textContent.includes('外部占格 5×5') &&
+      el('.container-layout footer')?.textContent.includes('5×6 格')`, '单仓外部占格与内部尺寸分开显示');
+    await lib("el('.container-layout button').click();el('tr[data-idx]').click();el('#detail [data-inspect-item]').click()");
+    await ready("!!el('.game-inspect .space-button') && !!el('#detail .space-button')",'物品详情和检视都提供空间入口');
+    await lib("el('.game-inspect .space-button').click()");
+    await ready("!!el('.container-layout[open]') && !!el('.game-inspect[open]')",'查看排版保留检视窗口');
+    await lib("el('.container-layout button').click();el('.game-inspect').close();el('#library-clear-filters').click()");
     await lib("tab('ritual')");
     await ready("!!el('.ritual-rules > summary')",'仪式圈限制清单已载入');
     await lib(`(()=>{const q=el('.ritual-find'); q.value='沙拉'; q.dispatchEvent(new Event('input')); el('.ritual-options button').click()})()`);

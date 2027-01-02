@@ -51,6 +51,53 @@ html:not(.item-no-labels) .stash-slot:not(:has(.stash-sell,.stash-retain)) .stas
 }
 /* 资料库重置了全局 margin，窗口顶端又是 Electron 拖动区。显式居中并给标题栏留空。
    异步读完大图和说明时保持右上角不动，长说明只滚正文。 */
+.item-weight { white-space:nowrap; font-variant-numeric:tabular-nums; }
+button.space-button, .game-inspect button.space-button {
+  display:inline-flex; gap:.42em; align-items:center; justify-content:center; white-space:nowrap;
+  font:inherit; font-variant-numeric:tabular-nums; color:var(--accent,#d3bd82); cursor:pointer;
+  background:var(--panel2,#232526); border:1px solid var(--line,#51524c);
+  padding:.21em .52em; border-radius:4px;
+}
+button.space-button::before {
+  content:""; width:.88em; height:.88em; box-sizing:border-box; border:1px solid currentColor;
+  background:linear-gradient(currentColor,currentColor) center / 1px 100% no-repeat,
+    linear-gradient(currentColor,currentColor) center / 100% 1px no-repeat;
+}
+button.space-button:is(:hover,:focus-visible) {
+  border-color:currentColor; background:var(--selected,#393932);
+}
+dialog.container-layout {
+  box-sizing:border-box; position:fixed; margin:auto; padding:0; overflow:auto;
+  inset:env(titlebar-area-height,0px) 0 0; width:min(32rem,calc(100vw - 24px));
+  max-height:calc(100dvh - env(titlebar-area-height,0px) - 24px);
+  font:inherit; color:var(--text,#e0e3e5); background:var(--panel,#191a19);
+  border:1px solid var(--line,#51524c); border-radius:8px; box-shadow:0 14px 42px #0009;
+  -webkit-app-region:no-drag;
+}
+.container-layout::backdrop { background:#0009; }
+.container-layout header {
+  display:flex; gap:1em; align-items:center; justify-content:space-between;
+  background:var(--panel2,#232526); padding:.7rem 1rem; overflow-wrap:anywhere;
+}
+.container-layout strong { font-size:1.13em; cursor:copy; }
+.container-layout header button {
+  flex:none; width:2rem; height:2rem; font-size:1.45rem; line-height:1; padding:0; cursor:pointer;
+  background:transparent; border:0; border-radius:4px; color:inherit;
+}
+.container-layout header button:is(:hover,:focus-visible) { background:#94372a; color:#fff; }
+.container-layout :is(.space-facts,footer) {
+  text-align:center; line-height:1.6; padding:.75rem 1rem; color:var(--muted,#bdc3c4);
+}
+.container-layout .space-facts { color:var(--accent,#d3bd82); }
+.container-layout .space-plan {
+  background:#111516; display:flex; align-items:center; justify-content:center; padding:1rem;
+}
+.space-plan svg { display:block; max-width:100%; max-height:53dvh; }
+.space-plan rect { fill:#293233; stroke:#556062; stroke-width:1.5; }
+.space-plan .compartment { fill:none; stroke:#b6b8a6; stroke-width:2.8; }
+.space-plan g:hover rect:not(.compartment) { fill:#3c4644; }
+.space-plan g:hover .compartment { stroke:var(--accent,#e1c279); }
+
 dialog.game-inspect {
   --inspect-top:env(titlebar-area-height, 0px);
   position:fixed; inset:var(--inspect-top) 0 0; margin:auto; box-sizing:border-box;

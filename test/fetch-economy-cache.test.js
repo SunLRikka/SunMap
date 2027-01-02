@@ -57,6 +57,25 @@ test('离线构建缺少 PvE 和赛季商人表时不触网，旧猎人 48% 同�
   }
 });
 
+test('防具读取顶层重量，背包进防具表，容器保留分仓尺寸并丢弃过滤表', async () => {
+  const f = fixture();
+  const types = ['ChestRig','Backpack','Helmet','Container'];
+  f.cache('regular-items.json',{ items:types.map((name,i) => ({
+    id:name, name, weight:0.997+i, properties:{
+      propertiesType:'ItemProperties'+name, weight:99,
+      ...(name==='Helmet' ? {} : {capacity:6, grids:[{width:1,height:2,filters:['ignore']},{width:2,height:2}]}),
+    },
+  })) });
+  await f.run('--from-cache');
+  assert.deepEqual(f.calls,[]);
+  const {items,gear} = f.dump();
+  assert.deepEqual(gear.map(g=>g.id),types.slice(0,3));
+  assert.deepEqual(gear.map(g=>g.weight),items.slice(0,3).map(i=>i.weight));
+  assert.deepEqual(items[1].storage,{capacity:6,grids:[[1,2],[2,2]]});
+  assert.equal(items[2].storage,undefined);
+  assert.deepEqual(items[3].storage,items[1].storage);
+});
+
 test('第二赛季文件重复刷新只保留一次中文后缀，沿用上游译名并保留其他赛季', async () => {
   const f = fixture();
   const en = 'User documentation (Season 2)';
