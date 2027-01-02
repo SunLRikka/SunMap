@@ -48,7 +48,7 @@ import { operationLocations, mapQuestLocations, questExitContext, questExitIds }
 import { participationState, optionalObjective, requiredMaps, questNumbers, roomQuestNumbers, roomQuestNumberQuery, compactObjectiveModel, questLocationGroups, questPanelWidth, filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, formatBringKeys, peerQuestIndex } from './common/quest-filter.js';
 import { questCounts, countLabel, countHint } from './common/quest-counts.js';
 import { peersSignature, peerInitial, sortPeers, peerLabel, roomHint as roomHintFor, pruneRoomToOnline } from './common/room.js';
-import { inviteText, parseInvite, diagnose, memberSharing } from './common/room-setup.js';
+import { joinedInvite, loopbackHost, parseInvite, diagnose, memberSharing } from './common/room-setup.js';
 import { mountToolbar, renderRoster } from './common/map-controls.js';
 let paintToolbar;
 import { editMapGuide } from './common/guide-editor.js';
@@ -5127,20 +5127,29 @@ function paintRoomChecks(room=state.room) {
   const cfg=roomFormPatch();
   const active=cfg.url===state.cfg?.room?.url && cfg.port===state.cfg.room.port &&
     cfg.roomId===state.cfg.room.roomId && cfg.pass===state.cfg.room.pass;
-  const online=active && room?.status==='online';
-  $('#room-copy').disabled=!(online && localStatus?.running && cfg.port===localStatus.port &&
-    cfg.url==='127.0.0.1' && inviteText($('#set-room-adapter').value,cfg.port,cfg.roomId));
+  const online=room?.status==='online';
+  const loopback=online && loopbackHost(room.server?.host);
+  $('#room-invite-create').hidden=!(creatingRoom || loopback);
+  const draft=!active || !!$('#set-room-invite').value.trim();
+  const invite=!draft && cfg.enabled && joinedInvite(room,cfg.roomId,localStatus,$('#set-room-adapter').value);
+  $('#room-copy').disabled=!invite;
+  const note=$('#room-copy-note');
+  const hint=invite ? '当前房间 · 不含口令，口令请另行告知。' :
+    !online ? '加入房间后可复制邀请。' : draft ? '请先加入新房间，或还原当前房间信息。' :
+    loopback && localStatus?.running ? '请选择队友可达的邀请地址。' : '当前连接没有可分享的地址。';
+  if (note.textContent!==hint) note.textContent=hint;
   const rows=diagnose(roomProbe,room,active,!!cfg.roomId);
   if (creatingRoom) rows.unshift(['本机服务',localStatus?.running?'监听端口 '+localStatus.port:localStatus?.error || '待启动']);
   box.hidden=!roomProbe && !creatingRoom && (!room || room.status==='off');
   const signature=JSON.stringify(rows);
-  if (box.dataset.signature===signature) return;
+  if (box.dataset.signature===signature) return invite;
   box.dataset.signature=signature;
   box.replaceChildren(...rows.map(([title,message])=>{
     const line=document.createElement('li');
     line.textContent=title+' · '+message;
     return line;
   }));
+  return invite;
 }
 function roomEntry(create) {
   creatingRoom=create;
@@ -5150,7 +5159,7 @@ function roomEntry(create) {
   $('#room-create-mode').setAttribute('aria-pressed',String(create));
   for (const id of ['room-host-field','room-port-field','room-connect','room-invite-join','room-test'])
     $('#'+id).hidden=create;
-  $('#room-invite-create').hidden=$('#room-create').hidden=!create;
+  $('#room-create').hidden=!create;
   if (create) {
     $('#set-room-invite').value='';
     $('#invite-preview').textContent='';
@@ -5162,10 +5171,8 @@ $('#room-join-mode').onclick=()=>roomEntry(false);
 $('#room-create-mode').onclick=()=>roomEntry(true);
 $('#set-room-adapter').onchange=()=>paintRoomChecks();
 $('#room-copy').onclick=async () => {
-  paintRoomChecks();
-  const cfg=roomFormPatch();
-  const invite=inviteText($('#set-room-adapter').value,cfg.port,cfg.roomId);
-  if (!invite || $('#room-copy').disabled) return;
+  const invite=paintRoomChecks();
+  if (!invite) return;
   try {
     await navigator.clipboard.writeText(invite);
     setRoomHint('邀请已复制，未附口令','room-hint ok');

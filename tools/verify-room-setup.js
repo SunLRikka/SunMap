@@ -155,6 +155,7 @@ async function loopback(a,b) {
         el('room-connect').click()`);
       await page.ready("api.roomStatus().then(r=>r.status==='online' && r.caps.includes('leader-request'))",'本机服务握手失败');
     }
+    assert.ok(await b.ev("el('room-copy').disabled"),'独立回环服务不能把本机回环地址发给队友');
     await verifyLeadership(a,b);
     await verifyMemberMark(a,b);
     await b.ev("action('申请队长').click()");
@@ -209,6 +210,11 @@ async function run(){
     await b.ev(`el('set-room-pass').value='isolation-secret';el('room-connect').click()`);
     await a.ready(`api.roomStatus().then(r=>r.peers.length===1 && r.peers[0].sharing?.tasks)`,'队友共享状态缺失');
     await b.ready(`el('room-roster').textContent.includes('向导')`,'队长未显示');
+    await b.ready(`el('room-copy').getClientRects().length && !el('room-copy').disabled &&
+      el('room-invite-create').hidden && !el('room-invite-join').hidden`,'普通成员在加入页看不到复制邀请');
+    await b.ev("el('room-copy').click()");
+    await b.ready('!!window.invite','普通成员复制邀请失败');
+    assert.equal(await b.ev('invite'),text,'成员转发应使用相同的服务器、端口和房间号，且不带口令');
     await verifyLeadership(a,b);
     if(process.env.SUNMAP_VERIFY_SHOTS){
       const clip=await a.ev(`(() => {const {x,y,width,height}=el('settings-dialog').getBoundingClientRect();return {x,y,width,height,scale:1}})()`);
@@ -218,6 +224,7 @@ async function run(){
     await b.ev(`el('set-room-invite').value=${JSON.stringify(text+'-preview')};el('set-room-invite').dispatchEvent(new Event('input'));
       el('set-room-pass').value='draft-only';el('set-room-pass').dispatchEvent(new Event('change'))`);
     await sleep(400);
+    assert.ok(await b.ev("el('room-copy').disabled"),'预览新邀请期间不应生成混合地址');
     assert.ok(await b.ev(`api.getConfig().then(cfg=>cfg.room.roomId==='${id}' && cfg.room.pass==='isolation-secret')`),
       '填写邀请时提前改写了原连接');
     await b.ev(`el('set-room-quests').click();el('set-room-pos').click()`);
@@ -227,7 +234,7 @@ async function run(){
     await b.ev(`el('room-disconnect').click()`);
     await a.ready(`api.roomStatus().then(s=>s.peers.length===0 && s.self.id===s.leaderId)`,'离开后未递补');
     await a.ev(`el('room-disconnect').click();api.serverStop()`);
-    console.log('PASS 创建自动加入、邀请预览、服务检测、双客户端、关闭共享、队长移交和递补');
+    console.log('PASS 创建自动加入、普通成员转发、邀请预览、服务检测、双客户端、关闭共享、队长移交和递补');
   } finally {
     for (const app of apps) app.kill();
     await sleep(1200);

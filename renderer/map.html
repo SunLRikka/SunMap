@@ -1327,10 +1327,10 @@
             <div id="room-invite-create" hidden>
               <label>邀请地址 <select id="set-room-adapter" title="只选择分享给朋友的地址，不改变监听范围"></select></label>
               <div class="hint">同一局域网选择联网网卡。使用 UU 云联机时选择双方可达的虚拟网卡。请只在可信网络开服。</div>
-              <div class="room-actions">
-                <button type="button" id="room-copy" disabled>复制邀请</button>
-                <span class="hint">不含口令，口令请另行告知。</span>
-              </div>
+            </div>
+            <div class="room-actions">
+              <button type="button" id="room-copy" aria-describedby="room-copy-note" disabled>复制邀请</button>
+              <span id="room-copy-note" class="hint">加入房间后可复制邀请。</span>
             </div>
             <div id="room-fields">
             <label id="room-host-field">服务器地址 <input id="set-room-url" type="text" placeholder="例如 192.168.1.10 或 wss://room.example.com" /></label>

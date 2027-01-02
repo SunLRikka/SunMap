@@ -1,18 +1,44 @@
-﻿// 邀请只允许本机选择的可用 IPv4。手填独立服务器继续走原有 ws/wss 解析。
+﻿// 转发使用握手成功的服务器。只序列化主机和实际端口，不复制原始 URL 的路径、参数或凭据。
+export function loopbackHost(host) {
+  return /^(?:127\.|localhost$|\[::1\]$)/i.test(host || '');
+}
 function validHost(value) {
-  const octets=value.split('.');
-  return octets.length===4 && octets.every(s=>/^(0|[1-9]\d{0,2})$/.test(s) && Number(s)<256) &&
-    !/^(?:0\.|127\.|169\.254\.)/.test(value) && +octets[0]<224;
+  if (!value || value.length > 253 || loopbackHost(value)) return false;
+  if (/^[\d.]+$/.test(value)) {
+    const octets=value.split('.');
+    return octets.length===4 && octets.every(s=>/^(0|[1-9]\d{0,2})$/.test(s) && Number(s)<256) &&
+      !/^(?:0\.|169\.254\.)/.test(value) && +octets[0]<224;
+  }
+  if (/^\[[\da-f:]+\]$/i.test(value)) {
+    try {
+      const host = new URL('ws://' + value).hostname;
+      return !/^\[(?:::|::1|::ffff:.*|fe[89ab].*|ff.*)\]$/i.test(host);
+    } catch { return false; }
+  }
+  if (!value.split('.').every(s=>/^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i.test(s))) return false;
+  // URL 解析会把某些数字或十六进制短写重新解释成 IPv4，邀请中拒绝歧义写法。
+  try { return new URL('ws://' + value).hostname === value.toLowerCase(); }
+  catch { return false; }
 }
 function validRoom(value) {
   return typeof value==='string' && value.trim() && value.length<=128 && !/[\u0000-\u001f\u007f]/.test(value);
 }
 export function inviteText(address,port,roomId) {
-  if (!validHost(address) || !Number.isInteger(port) || port<=0 || port>65535 || !validRoom(roomId)) return '';
+  if (typeof address !== 'string' || !validHost(address.replace(/^wss:\/\//,'')) ||
+      !Number.isInteger(port) || port<=0 || port>65535 || !validRoom(roomId)) return '';
   return 'SunMap 邀请 '+address+':'+port+' / '+roomId.trim();
 }
+export function joinedInvite(room, roomId, local, adapter) {
+  const server=room?.server;
+  if (room?.status!=='online' || !server?.host) return '';
+  if (loopbackHost(server.host)) {
+    if (!local?.running || server.port!==local.port || server.secure || !/^[\d.]+$/.test(adapter)) return '';
+    return inviteText(adapter,server.port,roomId);
+  }
+  return inviteText((server.secure?'wss://':'') + server.host,server.port,roomId);
+}
 export function parseInvite(text) {
-  const match=/^SunMap 邀请 ([\d.]+):(\d{1,5}) \/ (.+)$/u.exec(String(text).trim());
+  const match=/^SunMap 邀请 ((?:wss:\/\/)?(?:[a-zA-Z\d.-]+|\[[\da-fA-F:]+\])):(\d{1,5}) \/ (.+)$/u.exec(String(text).trim());
   if (!match || !inviteText(match[1],+match[2],match[3])) return null;
   return {url:match[1],port:+match[2],roomId:match[3].trim()};
 }

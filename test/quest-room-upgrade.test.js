@@ -1,7 +1,7 @@
 ﻿'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {inviteText,parseInvite,diagnose,memberSharing}=require('../renderer/common/room-setup');
+const {inviteText,joinedInvite,parseInvite,diagnose,memberSharing}=require('../renderer/common/room-setup');
 const {candidatePoints}=require('../renderer/common/quest-guide-points');
 const {selectedCarry,teamEntrance,carrySatisfied}=require('../renderer/common/quest-carry-view');
 const {sharingState}=require('../server/protocol');
@@ -68,6 +68,27 @@ test('内置校正过期停用，手调优先，导航不沿用旧地标的接�
   global.localStorage={getItem:()=>JSON.stringify({x:4,y:3,z:2})};
   t.after(()=>{if (previous) global.localStorage=previous;else delete global.localStorage;});
   assert.equal(routeTarget(p.map,{...p,deltaKey:'manual'},true).x,4);
+});
+
+test('成员转发实连地址，域名、加密连接、IPv6 和非默认端口可往返，不附加口令',()=>{
+  const {parseServer}=require('../src/room-client');
+  for (const url of ['10.1.2.3','ws://game.example:9090/ws','https://room.example:443','wss://room.example/ws','[2001:db8::1]:9000']) {
+    const server=parseServer(url,8787);
+    const room={status:'online',server,pass:'hidden'};
+    const text=joinedInvite(room,' 二队 ',{running:true,port:server.port},'10.9.9.9');
+    assert.ok(text && !text.includes('hidden') && !text.includes('10.9.9.9'),url);
+    const parsed=parseInvite(text);
+    assert.equal(parsed.roomId,'二队');
+    assert.deepEqual(parseServer(parsed.url,parsed.port),server);
+    assert.equal(joinedInvite({...room,status:'reconnecting'},'二队'),'');
+  }
+  for (const invalid of ['ws://a.example','user:pw@game.example','game.example?token=test','foo#x','[::1]','localhost',
+    '0x7f000001','127.1','[0:0:0:0:0:0:0:1]','[ff01::1]','wss://127.0.0.1','wss://localhost','wss://x/ws']) {
+    assert.equal(parseInvite('SunMap 邀请 '+invalid+':8787 / 房间'),null,invalid);
+  }
+  const room={status:'online',server:parseServer('127.0.0.1',17887)};
+  assert.equal(joinedInvite(room,'一队',{running:true,port:8787},'10.3.2.1'),'');
+  assert.equal(joinedInvite(room,'一队',{running:true,port:17887},'10.3.2.1'),'SunMap 邀请 10.3.2.1:17887 / 一队');
 });
 
 test('邀请只发送用户选择的网卡地址、实际端口与房间号，拒绝回环、附加参数和非法地址',()=>{
