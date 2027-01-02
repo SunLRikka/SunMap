@@ -404,6 +404,89 @@ test('顺路首站过远时，F8 只允许改选脚边 10 米内本人的目标'
   assert.deepEqual([...quest.completedObjectives], [visit.id]);
 });
 
+test('跟随队长时新截图和 F8 独立核对本人附近目标，保留跟随且不改队友进度', async () => {
+  for (const active of [true,false]) for (const screenshot of [true,false]) {
+    const { ctx, quest, notices, notify } = await customsHotkeyFixture(active,{x:254.7,y:2.54,z:-75.2});
+    const task = quest.tasksById.get(ctx.first.taskId);
+    const target = task.objectives.find(o=>o.zones.some(z=>z.camera === 2));
+    assert.notEqual(ctx.first.objectiveId,target.id);
+    const route = { mapId:ctx.currentMapId(), points:[{},ctx.first] };
+    ctx.state.leaderRoute = route;
+    const peer = {id:'leader',plan:{hidden:[]},position:{...ctx.view.player,mapId:route.mapId,at:ctx.lastPosAt}};
+    ctx.state.room = {status:'online',self:{id:'me'},peers:[peer],quests:{leader:[task.id]}};
+    ctx.peerNameOf = id => id;
+    ctx.effectiveMemberColor = () => '#fff';
+    quest.peerSkipped = new Set();
+    quest.pickRoute = () => { throw new Error('不应使用本机旧路线的成员筛选'); };
+    if (screenshot) {
+      await notify();
+      assert.equal(quest.completedObjectives.size,0);
+      quest.ui.noticeCompletion = true;
+      await notify();
+      assert.match(notices.at(-1).message,/截图识别/);
+    } else await ctx.routeCommand('complete');
+    assert.deepEqual([...quest.completedObjectives],[target.id]);
+    assert.equal(quest.peerSkipped.size,0);
+    await ctx.routeCommand('undo',notices.at(-1).id);
+    assert.equal(quest.completedObjectives.size,0);
+    quest.checked.delete(task.id);
+    await ctx.routeCommand('complete');
+    assert.match(notices.at(-1).message,/猎人必修课.*靠近/);
+    assert.equal(quest.completedObjectives.size,0);
+    assert.deepEqual(peer.plan.hidden,[]);
+    assert.equal(quest.peerSkipped.size,0);
+    assert.equal(ctx.state.leaderRoute,route);
+  }
+});
+
+test('剧情 F8 只完成当前已接阶段，未开顺路和跟随队长时也能完成，撤销保留其他进度', async () => {
+  const src = read('renderer/map.js');
+  const point = {x:10,y:3,z:20};
+  for (const mode of ['active','off','follow']) {
+    const {ctx,quest,notices} = await hotkeyFixture(mode==='active', point, [], {id:'map'});
+    const step = {kind:'item',objId:'stage'}, sl = {id:'line',name:'章节',steps:[step,{objId:'later'}]};
+    const story = {data:{storylines:[sl]},progressMode:'pve',paused:new Set(),accepted:new Set([sl.id]),
+      checked:new Set(['line:later']),choices:{}};
+    const row = {kind:'story', id:'story:stage', mine:true, peers:[], label:'取回物品', stage:{sl,step,item:true},
+      zones:[], spots:[point,{...point,x:50}]};
+    const saves = [];
+    Object.assign(ctx,{...await import('../renderer/common/story-quests.js'), story,
+      saveStoryCfg(immediate){ assert.equal(immediate,true); saves.push([...story.checked]); },
+      refreshStoryProgressView(){}});
+    ctx.state.cfg.trackStoryQuests = true;
+    ctx.view.detail = ctx.state.detail;
+    ctx.view.questItems = [row];
+    vm.runInContext(src.slice(src.indexOf('const storyKey ='),src.indexOf('function changeStoryParticipation(')) +
+      'routeActive=active; quickStops=active ? remainingRouteTaskPoints(currentMapId()) : [];',ctx);
+    if (mode === 'follow') ctx.state.leaderRoute = {mapId:'map',points:[{}, {x:100,z:99}]};
+    ctx.view.player = {...point,y:20};
+    await ctx.routeCommand('complete');
+    assert.match(notices.at(-1).message,/高度/);
+    ctx.view.player = point;
+    story.paused.add('story:line:stage');
+    await ctx.routeCommand('complete');
+    story.paused.clear();
+    sl.variants = [{when:{route:'b'},steps:[{objId:'changed'}]}];
+    story.choices.route = 'b';
+    await ctx.routeCommand('complete');
+    delete story.choices.route;
+    step.kind = 'choice';
+    await ctx.routeCommand('complete');
+    step.kind = 'item';
+    assert.equal(saves.length,0);
+    await ctx.routeCommand('complete');
+    assert.deepEqual(saves,[['line:later','line:stage']]);
+    assert.equal(quest.completedObjectives.size,0);
+    assert.match(notices.at(-1).message,/剧情.*第 1 阶段已完成/);
+    await ctx.routeCommand('undo',notices.at(-1).id);
+    assert.deepEqual(saves.at(-1),['line:later']);
+    ctx.saveStoryCfg = () => Promise.reject(new Error('保存失败'));
+    await ctx.routeCommand('complete');
+    assert.match(notices.at(-1).message,/保存失败/);
+    assert.deepEqual([...story.checked],['line:later']);
+  }
+});
+
 test('独立大地图跟随主窗口进度和撤销，自己的回写保留原有集合', async () => {
   const src = read('renderer/map.js');
   const progress = await import('../renderer/common/quest-progress.js');
@@ -518,7 +601,7 @@ test('F8 只处理顺路下一站，附近有自己的目标也只跳过队友�
   await context.routeCommand('undo',notices.at(-1).id);
   assert.equal(context.quest.hiddenObjectives.size,0);
   context.state.leaderRoute = {};
-  await context.routeCommand('complete');
+  await context.routeCommand('inspect');
   assert.match(notices.at(-1).msg,/跟随队长/);
   context.state.leaderRoute = null;
   for (const expected of [true,false]) {

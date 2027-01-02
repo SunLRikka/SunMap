@@ -19,9 +19,23 @@ async function freePort() {
 async function open(i) {
   const checked=process.argv.includes('--loopback') ? [require('../data/quests-dump.json').tasks.find(t=>t.name==='损失惨重').id] : [];
   const profile=makeProfile('room-setup-',{gameInputSetupDone:true,serverAutoStart:false,autoUpdateCheck:false,
+    ...(i && {room:{}}),experimentalScreenshot:false,
     ...(checked.length && {gameMode:'pve',carryPosition:'top',quests:{carryOpen:true,byMode:{pve:{checked}}}}),
     gameImeGuard:false,goonAlert:false,autoShowMap:false,carryReminder:false});
   profiles.push(profile);
+  if (i && !process.argv.includes('--loopback')) {
+    // 必须有进场记录。回放两分钟前的合成日志，避免触发开局按键。
+    const session='2027.01.02_9-00-14_1.1.5.1.47473';
+    const dir=path.join(profile.logs,'log_'+session);
+    fs.mkdirSync(dir);
+    const stamp=new Date(Date.now()-new Date().getTimezoneOffset()*60000-120000).toISOString().slice(0,23).replace('T',' ');
+    fs.writeFileSync(path.join(dir,session+' application_000.log'),[
+      'scene preset path:maps/woods_preset.bundle rcid:woods.scenespreset.asset',
+      "TRACE-NetworkGameCreate profileStatus: 'Location: Woods, Sid: server-raid-test, Side: Usec'",
+      'GameSpawned:73(0.5) real:82.94(0.59) diff:9.94',
+      'GameStarted:110.54(11.72) real:121.37(12.02) diff:10.83',
+    ].map(msg=>stamp+'|1.1.5.1.47473|Info|application|'+msg+'\n').join(''));
+  }
   const {app,target}=await launchReady({port:i?await freePort():port,userData:profile.userData,logFile:profile.path('electron.log'),
     args:['--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'],
     match:t=>t.url==='app://renderer/map.html'});
@@ -32,7 +46,32 @@ async function open(i) {
   await ev(`window.el=id=>document.getElementById(id); el('btn-settings').click();
     document.querySelector('[data-settings-page=room]').click();
     Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.invite=text}}})`);
-  return {ev,ready,url:target.webSocketDebuggerUrl};
+  return {ev,ready,url:target.webSocketDebuggerUrl,shots:profile.shots};
+}
+
+async function verifyLocation(a,b) {
+  for (const page of [a,b]) {
+    await page.ev("api.selectMap({key:'woods'})");
+    await page.ready("__view.detail?.key==='woods' && !!document.querySelector('#legend-body input[data-group=player]')",'森林图例未加载');
+  }
+  await b.ev(`window.countFor=id=>Number(document.querySelector('#legend-body input[data-group='+id+']')?.closest('.legend-item')?.querySelector('.legend-count')?.textContent)`);
+  // 只需要模拟游戏写入有坐标的文件名，不采集桌面画面。
+  const locate=async(x,n)=>{
+    fs.writeFileSync(path.join(b.shots,`2027-01-02[14-13]_${x}, 36.50, -290.30_0.01518, 0.90924, -0.03197, 0.41476 (0).png`),'fixture');
+    await b.ready(`__view.player?.x===${x} && countFor('player')===1 && countFor('trail')===${n} && !!document.querySelector('.player-layer > *')`,'玩家箭头或轨迹图例没有随截图更新');
+  };
+  const peerAt=x=>a.ready(`api.roomStatus().then(r=>r.peers[0]?.pos?.x===${x} && !!document.querySelector('.peer-mark'))`,'另一端未收到位置或未绘制队友箭头');
+  await locate(-155.8,1);
+  await peerAt(-155.8);
+  await locate(-130.4,2);
+  await peerAt(-130.4);
+  await b.ev("el('set-room-pos').click()");
+  await a.ready("api.roomStatus().then(r=>r.peers[0]?.sharing?.position===false && !r.peers[0].pos)",'关闭位置共享未清除队友端位置');
+  await locate(-111.7,3);
+  assert.ok(await a.ev("api.roomStatus().then(r=>!r.peers[0]?.pos)"));
+  await b.ev("el('set-room-pos').click()");
+  await peerAt(-111.7);
+  console.log('PASS 两端森林定位、图例计数、关闭共享只更新本机、恢复后补发当前位置');
 }
 
 async function verifyLeadership(a,b) {
@@ -189,6 +228,10 @@ async function loopback(a,b) {
 async function run(){
   try {
     const a=await open(0), b=await open(1);
+    assert.ok(await b.ev(`['set-room-enabled','set-room-pos','set-room-anno','set-room-quests','set-room-hideout','set-host-callouts'].every(id=>el(id).checked)
+      && !document.querySelector('.room-card [data-carry-pref=privateQuests]').checked`),'新配置默认共享项与用户选择不符');
+    assert.ok(await a.ev("!el('set-room-enabled').checked"),'已保存的关闭设置不应被覆盖');
+    assert.ok(await b.ev("api.roomStatus().then(s=>s.status==='off')"),'没有目标必须保持离线');
     if (process.argv.includes('--loopback')) return await loopback(a,b);
     const address=await freePort();
     const id=randomUUID();
@@ -206,7 +249,8 @@ async function run(){
     await b.ev(`el('set-room-invite').value=${JSON.stringify(text)};el('set-room-invite').dispatchEvent(new Event('input'));
       el('set-room-nick').value='新手';el('room-test').click()`);
     await b.ready(`el('room-diagnostics').textContent.includes('兼容')`,'协议探测未通过');
-    assert.ok(await b.ev(`!el('set-room-pass').value && el('set-room-id').value==='${id}' && !el('set-room-enabled').checked`));
+    assert.ok(await b.ev(`!el('set-room-pass').value && el('set-room-id').value==='${id}' && el('set-room-enabled').checked`));
+    assert.ok(await b.ev("api.roomStatus().then(s=>s.status==='off')"),'预览邀请时不能自动加入');
     await b.ev(`el('set-room-pass').value='isolation-secret';el('room-connect').click()`);
     await a.ready(`api.roomStatus().then(r=>r.peers.length===1 && r.peers[0].sharing?.tasks)`,'队友共享状态缺失');
     await b.ready(`el('room-roster').textContent.includes('向导')`,'队长未显示');
@@ -215,6 +259,7 @@ async function run(){
     await b.ev("el('room-copy').click()");
     await b.ready('!!window.invite','普通成员复制邀请失败');
     assert.equal(await b.ev('invite'),text,'成员转发应使用相同的服务器、端口和房间号，且不带口令');
+    await verifyLocation(a,b);
     await verifyLeadership(a,b);
     if(process.env.SUNMAP_VERIFY_SHOTS){
       const clip=await a.ev(`(() => {const {x,y,width,height}=el('settings-dialog').getBoundingClientRect();return {x,y,width,height,scale:1}})()`);

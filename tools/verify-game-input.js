@@ -112,6 +112,8 @@ async function run() {
     await ready("$('settings-dialog').open && $('set-game-shot-key').dataset.code==='KeyM'",'设置页读取已保存的截图键');
     await dom("$('set-detect-input').closest('.settings-card.collapsed')?.querySelector('h3.sec-toggle')?.click()");
     await ready("$('set-detect-input').getClientRects().length>0",'设置页一键检测按钮可见');
+    await dom("$('set-logs-need').hidden=false, $('set-logs').dispatchEvent(new Event('change',{bubbles:true}))");
+    await ready("$('set-logs-need').hidden && !$('set-logs-need').getClientRects().length",'保存日志目录后即时清除手动设置提示');
     bind('M','P');
     await detect('set','多个绑定');
     report.check('多个绑定不覆盖已选键位',await dom("$('set-game-shot-key').dataset.code==='KeyM'"));

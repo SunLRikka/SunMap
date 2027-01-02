@@ -46,6 +46,9 @@ test('浮窗隐藏后会定时销毁（省一个渲染进程）', () => {
 test('显示前取消销毁、隐藏后开始计时', () => {
   assert.match(bodyOf('showOcrBox'), /cancelOverlayIdle\(\)/, '显示虚线框前没取消销毁');
   assert.match(bodyOf('showOcrPriceWin'), /cancelOverlayIdle\(\)/, '显示查价窗前没取消销毁');
+  const warm = bodyOf('prewarmOcrOverlays');
+  assert.match(warm, /settings\?\.ocrEnabled === false \|\| ocrBoxWin \|\| ocrPriceWin/, '关闭识别或已在查价时不能预热');
+  assert.ok(warm.indexOf('scheduleOverlayIdle()') > warm.lastIndexOf('.hide()'), '未使用过的预热浮窗也应该释放');
   assert.match(bodyOf('hideOcrPriceWin'), /scheduleOverlayIdle\(\)/, '隐藏查价窗后没开始计时');
   // hideOcrBox 可能被单独调用（不走 hideOcrPriceWin），所以它自己也要排期
   assert.match(bodyOf('hideOcrBox'), /scheduleOverlayIdle\(\)/, '单独隐藏虚线框时不会被回收');

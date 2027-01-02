@@ -119,6 +119,7 @@ function makeProfile(port) {
       sharePos: true,
       shareAnno: false,
       shareQuests: true,
+      shareHideout: false, // 本套件要检查主动开启再撤回的过程
     },
   }, null, 2));
   return { userData, shots, logs };
@@ -221,7 +222,7 @@ function makePeer(url) {
     check('渲染层初始化完成（地图下拉已填充 / __view 与任务库就位）', pageReady === true, String(pageReady));
 
     // ---------------------------------------------------------------- 我勾一个任务
-    await ev(`window.api.selectMap({ key: 'customs' })`);
+    const picked = await ev(`window.api.selectMap({ key: 'customs' }).then(s => s.mapId)`);
     // 等地图与任务库都就绪（7MB maps-dump + 880KB quests-dump，别抢跑）
     let ready = null;
     for (let i = 0; i < 40; i++) {
@@ -233,7 +234,9 @@ function makePeer(url) {
       }))()`);
       if (ready && ready.map && ready.quests && ready.mapId) break;
     }
-    check('海关已加载 + 任务库已就绪', !!(ready && ready.map && ready.quests), JSON.stringify(ready));
+    const loaded = !!(ready?.map && ready.quests && picked && ready.mapId === picked);
+    check('海关已加载 + 任务库已就绪', loaded, JSON.stringify(ready));
+    if (!loaded) throw Error('切图未完成，主进程选择 ' + picked + '，请检查初始房间状态与任务库加载');
 
     const transits = await ev(`(async () => {
       const painted = () => new Promise(resolve => setTimeout(resolve, 110));
@@ -583,8 +586,11 @@ function makePeer(url) {
       dropdown.click();
       const menu = $('#qcarry-member-menu');
       const pick = name => [...menu.children].find(l => l.textContent === name).querySelector('input').click();
-      pick('我');
-      const both = dropdown.textContent.includes('2 人');
+      const selected = name => [...menu.children].find(l => l.textContent === name)?.querySelector('input')?.checked;
+      if (!selected('我')) pick('我');
+      if (!selected(${JSON.stringify(PEER_NICK)})) pick(${JSON.stringify(PEER_NICK)});
+      const both = selected('我') && selected(${JSON.stringify(PEER_NICK)}) &&
+        (dropdown.textContent.includes('2 人') || dropdown.textContent.includes('全队'));
       pick(${JSON.stringify(PEER_NICK)});
       menu.hidePopover();
       const keys = () => [...document.querySelectorAll('#qcarry-body .qcarry-chip')].filter(c => c.dataset.tasks?.includes(task.name)).length;

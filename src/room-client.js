@@ -991,7 +991,7 @@ function normalizeConfig(raw) {
     shareAnno: cfg.shareAnno !== false,
     // hello、迟加入快照、重连与主动推送都必须遵守同一份隐私开关。
     shareQuests: cfg.shareQuests !== false && !cfg.privateQuests,
-    shareHideout: cfg.shareHideout === true,
+    shareHideout: cfg.shareHideout !== false,
     ver: cfg.ver || null,
   };
 }

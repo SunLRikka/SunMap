@@ -41,6 +41,18 @@ function fixture() {
   return ctx;
 }
 
+test('联机成员先于任务库到达，能恢复勾选与暂停状态，建索引后再计算前置限制', () => {
+  const ctx = fixture();
+  ctx.state.room = {self:{id:'me'},peers:[]};
+  ctx.quest.hiddenObjectives.add('hidden');
+  ctx.quest.pausedObjectives.add('paused');
+  const hidden = () => [...ctx.questMembers()[0].options.hiddenObjectives];
+  assert.deepEqual(hidden(), ['hidden','paused']);
+  ctx.quest.tasksById = new Map([['q',{id:'q'}]]);
+  ctx.blockedQuestObjectives = tasks => [...tasks].map(t => 'blocked-' + t.id);
+  assert.deepEqual(hidden(), ['hidden','paused','blocked-q']);
+});
+
 function locations(task) {
   return task.objectives.flatMap((o,index) => ['zones','spots'].flatMap(key =>
     (o[key] || []).map(point => ({ o, index, point, spawn:key === 'spots' }))));
@@ -187,7 +199,8 @@ test('剧情按当前分支和地图逐点规划，排查可撤销，队友可�
     structuredClone(require('../data/storylines-branches.json')),require('../data/story-point-fixes.json'));
   const ctx = fixture();
   const notices = [];
-  Object.assign(ctx,{ quickBusy:false, quickUndo:null, quickId:0, api:{routeNotice:msg=>notices.push(msg)} });
+  Object.assign(ctx,{ quickBusy:false, quickUndo:null, quickId:0, directMarker:null,
+    completionBlocker:require('../renderer/common/route-planner').completionBlocker, api:{routeNotice:msg=>notices.push(msg)} });
   ctx.quest.byMode = { pve:{} };
   ctx.quest.progressMode = 'pve';
   ctx.quest.dump = { tasks:[] };
@@ -210,7 +223,8 @@ test('剧情按当前分支和地图逐点规划，排查可撤销，队友可�
       const stops = route();
       assert.deepEqual(stops.map(s=>[s.x,s.z]).sort(),group.map(p=>[p.worldX,p.worldZ]).sort(),step.title);
       assert.ok(stops.every(s=>s.kind === 'story' && !s.objectiveId && !s.peerOnly));
-      assert.equal(ctx.remainingRouteTaskPoints(map,true,true).length,0);
+      assert.equal(ctx.remainingRouteTaskPoints(map,true,true).length,stops.length);
+      assert.equal(ctx.remainingRouteTaskPoints(map,true).length,0);
       assert.equal(ctx.remainingRouteTaskPoints('other').length,0);
       for (const s of stops) points.add(s.spawnKey);
       if (stops.length < 2) continue;

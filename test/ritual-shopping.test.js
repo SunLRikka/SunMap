@@ -68,6 +68,25 @@ test('跳蚤截图只取顶部三种货币，排除其他页和混合付款',()=
   assert.equal(walletFromScreen(image),null);
 });
 
+test('跳蚤页支持卢布与外币合框，货币顺序、数量、同排和置信度仍要可靠',()=>{
+  const field=(text,x,y=90,confidence=.94)=>({text,confidence,box:[[x,y],[x+130,y],[x+130,y+27],[x,y+27]]});
+  const check=(...rows)=>walletFromScreen({width:2560,height:1440,lines:[
+    field('跳蚤市场',1280,25),field('新报价单',1550),field('42.18 ▲',1790),...rows
+  ]});
+  const expected={rub:654321,eur:2345,usd:7654,matched:[]};
+  const two=field('P654 321 €2 345',1950);
+  const dollars=field('$7 654',2270);
+  assert.deepEqual(check(dollars,two),expected);
+  assert.deepEqual(check(field('Р654 321 €2 345 $7654',1990)),expected);
+  assert.deepEqual(check(field('P654321',1950),field('€2345 $7 654',2110)),expected);
+  for(const text of ['P654 321 €2345','P65 43 €2345 $7654','XP654321 €2345 $7654',
+    'P654321 $7654 €2345','P654321 €2345 €2345 $7654','P654321 €2345 $7654 过期'])
+    assert.equal(check(field(text,1950)),null,text);
+  assert.equal(check(two,field('$7654',2270,154)),null);
+  assert.equal(check(two,field('$7654',2270,90,.45)),null);
+  assert.equal(check(two,dollars,field('P1024',1550)),null);
+});
+
 test('截图按序结算一次，停止、换单、超时和过期图片不会污染采购',async()=>{
   let now=5000,release;
   const out=[];

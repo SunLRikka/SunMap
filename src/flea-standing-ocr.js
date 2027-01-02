@@ -3,7 +3,7 @@
 // 底部导航在其他页面也会出现“跳蚤市场”。至少再认出一个专有报价控件。
 function isFleaPage(text) {
   const s = String(text || '').normalize('NFKC').replace(/\s/g, '').toLowerCase();
-  const tabs = [/我的报价|myoffers/, /新增报价|添加报价|addoffer/, /全部报价|alloffers/];
+  const tabs = [/我的报价|myoffers/, /新报价单|新增报价|添加报价|addoffer/, /全部报价|alloffers/];
   const matches = tabs.filter(re => re.test(s)).length;
   return matches > 1 || matches === 1 && /跳蚤市场|fleamarket/.test(s);
 }

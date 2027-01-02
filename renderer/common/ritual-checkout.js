@@ -1,6 +1,8 @@
 // 采购单只属于当前配方。报价和仓库物品不记为实付，整包按实际购入件数分摊。
 export function createRitualCheckout({api,make,button,money,purchaseSummary}) {
   const purchases = new Map();
+  const receiptError = error => String(error?.message || '读取截图失败，可重试或填写实付')
+    .replace(/^Error invoking remote method ['"]ritual:receipt['"]:\s*(?:Error:\s*)?/, '');
   let key, token, timer, first, watching = false, opened = false, receipt = {}, message = '', update;
   function leave() {
     clearTimeout(timer);
@@ -71,14 +73,14 @@ export function createRitualCheckout({api,make,button,money,purchaseSummary}) {
       update();
       api.ritualReceipt({action:'watch',mode,token,ids}).catch(error=>{
         if (current!==token) return;
-        leave(); message=error.message; update();
+        leave(); message=receiptError(error); update();
       });
     }
     async function pick() {
       if (watching) leave();
       const current=token=crypto.randomUUID();
       try {
-        const value=await api.ritualReceipt({action:'import',mode,token,ids});
+        const value=await api.ritualReceipt({action:'import',mode,token,ids,after:!!first});
         if (current!==token || value.canceled) return;
         if (!first) {
           first=value;
@@ -91,7 +93,7 @@ export function createRitualCheckout({api,make,button,money,purchaseSummary}) {
           message='';
           first=null;
         }
-      } catch (error) { if (current===token) message=error.message; }
+      } catch (error) { if (current===token) message=receiptError(error); }
       finally { if (current===token) update(); }
     }
     const start=button('截图记账',()=>{first=null;watch();},'ritual-watch');

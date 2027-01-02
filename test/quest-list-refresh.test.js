@@ -47,6 +47,20 @@ test('搜索结果相同时保留分组，缩小结果保留展开行，进度�
   assert.equal(questFilterRows(prior,next,false).size,0);
 });
 
+test('同一行在本局不参与筛选中需重建恢复按钮，普通搜索仍能复用', () => {
+  const src = require('node:fs').readFileSync(require.resolve('../renderer/map'),'utf8');
+  const quest = {ui:{inactiveOnly:false}};
+  const signature = require('node:vm').runInNewContext(
+    src.slice(src.indexOf('function questRowSignature('),src.indexOf('function refreshQuests('))+'\nquestRowSignature',
+    {quest, questLine:{}, state:{cfg:{}}, ...require('../renderer/common/quest-render-state')});
+  const task = {}, rows = new Map([[task,{}]]);
+  const prior = {rowSignature:signature('map'),rows};
+  quest.ui.query = '钥匙';
+  assert.equal(questFilterRows(prior,{rowSignature:signature('map')},true),rows);
+  quest.ui.inactiveOnly = true;
+  assert.equal(questFilterRows(prior,{rowSignature:signature('map')},true).size,0);
+});
+
 test('离线任务不占在线队号，默认无同步时间，开启后保留逐人详情和清除所需的标识', () => {
   const saved = (id,memberMark)=>({id,memberMark,nick:id,scope:'room',at:100,mode:'pve',quests:['q']});
   const room={self:{id:'a'},peers:[{id:'b'},{id:'c',sharing:{tasks:false}}],

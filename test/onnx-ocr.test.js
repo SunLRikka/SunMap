@@ -147,6 +147,10 @@ sys.stdout.buffer.write(struct.pack('<II', *i.size) + i.tobytes('raw', 'BGRA'))`
     assert.ok(reply.lines.length > 1);
     assert.equal(reply.text, text);
     assert.equal(reply.text, reply.lines.map(line => line.text).join('\n'));
+    // 大图最后一批收缩推理工作区后，常驻模型还应能连续处理小框和同一整页。
+    const again = JSON.stringify({ file: path.resolve(fixture) });
+    assert.equal(await request(`f "${file}" 2 3 11 9`), '');
+    assert.deepEqual(JSON.parse(await request(again)), reply);
     for (const line of reply.lines) {
       assert.ok(line.confidence >= 0 && line.confidence <= 1);
       assert.equal(line.box.length, 4);

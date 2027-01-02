@@ -29,7 +29,7 @@ export function extractForFaction(point, faction) {
 }
 
 export function quickObjective(points, player, floor) {
-  const stops = points.filter(p => p.taskId && p.objectiveId && !p.exitKey);
+  const stops = points.filter(p => p.taskId && (p.objectiveId || p.kind === 'story') && !p.exitKey);
   if (!isRoutePoint(player)) return stops[0];
   // 先选能完成的点。若都不可达，解释脚边目标被拦截的原因，避免提示几百米外的同层任务。
   const valid = stops.filter(p => !completionBlocker(p, player, floor));

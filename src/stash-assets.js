@@ -19,18 +19,23 @@ function parseStashBalances(reply) {
   const snapshot = Object.fromEntries(matches);
   // ₽ 常被读为拉丁 P 或西里尔 Р。只信右上角同一行完整的三栏，不能从任意物品文字提取 P。
   if (reliable && !text.includes('₽') && snapshot.eur != null && snapshot.usd != null) {
+    // OCR 会把相邻币种合在同一个框内。每个框必须完全由货币组成，再按实际位置校验整行。
     const amounts = reliable.flatMap(({ text, box }) => {
-      const match = String(text).normalize('NFKC').match(/^\s*([PР€$])\s*(\d{1,3}(?:[ ,.]\d{3})+|\d+)\s*$/u);
-      if (!match || !Array.isArray(box) || box.length !== 4) return [];
+      if (!Array.isArray(box) || box.length !== 4) return [];
+      const value = String(text).normalize('NFKC').trim();
+      const fields = value.split(/(?=[PР€$])/u).map(part =>
+        part.trim().match(/^([PР€$])\s*(\d{1,3}(?:[ ,.]\d{3})+|\d+)$/u));
+      if (!fields.length || fields.some(m => !m)) return [];
       const xs = box.map(p => p?.[0]), ys = box.map(p => p?.[1]);
-      return [{ symbol: match[1], amount: Number(match[2].replace(/\D/g, '')),
-        left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) }];
+      if (![...xs, ...ys].every(Number.isFinite)) return [];
+      return [{ fields, left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) }];
     }).sort((a, b) => a.left - b.left);
-    const [rub, eur, usd] = amounts;
-    if (amounts.length === 3 && /^[PР]€\$$/.test(amounts.map(a => a.symbol).join('')) &&
-        rub.right < eur.left && eur.right < usd.left &&
-        Math.max(...amounts.map(a => a.top)) < Math.min(...amounts.map(a => a.bottom)) &&
-        eur.amount === snapshot.eur && usd.amount === snapshot.usd) snapshot.rub = rub.amount;
+    const fields = amounts.flatMap(a => a.fields);
+    if (/^[PР]€\$$/u.test(fields.map(m => m[1]).join('')) &&
+        amounts.every((a, i) => !i || amounts[i-1].right < a.left) &&
+        Math.max(...amounts.map(a => a.top)) < Math.min(...amounts.map(a => a.bottom))) {
+      snapshot.rub = Number(fields[0][2].replace(/\D/g,''));
+    }
   }
   return validStashBalances(snapshot) ? snapshot : null;
 }

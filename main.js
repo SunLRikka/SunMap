@@ -4021,9 +4021,9 @@ function settingsDefaults() {
     // 由主进程内嵌跑 server/server.js，让用户点一下就能自己开房
     serverAutoStart: false,     // 开机自动起服务端（默认关：绝大多数人只是客户端）
     serverPort: 8787,           // 服务端监听端口（默认值与 server/server.js 一致）
-    // 房间联机（v2.0）：默认**不联机**，什么都不填时一行网络代码都不会执行
+    // 默认勾选共享项。未提供地址和房间号时，RoomClient 保持离线。
     room: {
-      enabled: false,           // 总开关
+      enabled: true,           // 总开关
       url: '',                  // 服务器地址（IP 或域名，可带端口/协议）
       port: 8787,
       roomId: '',               // 房间号（你们自己商量的暗号）
@@ -4032,7 +4032,7 @@ function settingsDefaults() {
       peerId: '',               // 身份标识（自动生成，用来固定颜色与图例开关）
       sharePos: true,           // 共享我的定位
       shareAnno: true,          // 共享我的标注
-      shareHideout: false,
+      shareHideout: true,
       shareQuests: true,        // 共享我勾选的任务（服务端支持能力协商时才发）
     },
   };
@@ -7527,8 +7527,15 @@ async function scanRitualWallet(shot, names) {
   const file = path.join(scratch,'wallet.png');
   try {
     await io.writeFile(file,image.toPNG(),{flag:'wx'});
-    const result = JSON.parse(await paddleRequest(JSON.stringify({file}),60000));
-    return walletFromScreen({lines:result.lines,...image.getSize()},names);
+    const size = image.getSize();
+    // 买前只用页眉。买后需要保留页面下方的购买提示，整页读不清时再单独识别页眉。
+    const header = [0, 0, size.width, Math.ceil(size.height * .14)];
+    for (const box of names.length ? [undefined, header] : [header, undefined]) {
+      const result = JSON.parse(await paddleRequest(JSON.stringify({file,box}),60000));
+      const wallet = walletFromScreen({lines:result?.lines,...size},names);
+      if (wallet) return wallet;
+    }
+    return null;
   } finally {
     await io.unlink(file).catch(()=>{});
     await io.rmdir(scratch).catch(()=>{});
@@ -7550,7 +7557,7 @@ function getRitualReceipts() {
   });
 }
 
-async function ritualReceiptRequest(event,{action,mode,token,ids}={}) {
+async function ritualReceiptRequest(event,{action,mode,token,ids,after}={}) {
   verifyLibrarySender(event);
   if (action === 'stop') { ritualReceipts?.stop(); return; }
   if (mode !== currentGameMode()) throw Error('请切到当前游戏模式');
@@ -7569,7 +7576,7 @@ async function ritualReceiptRequest(event,{action,mode,token,ids}={}) {
   if (pick.canceled || !pick.filePaths[0]) return {canceled:true};
   const file = pick.filePaths[0], stat = await fs.promises.stat(file);
   if (!stat.isFile() || stat.size>64*1024*1024) throw Error('请选择不超过 64 MB 的图片');
-  const result = await scanRitualWallet({path:file,imported:true},names);
+  const result = await scanRitualWallet({path:file,imported:true},after === true ? names : []);
   if (!result) throw Error('未读到跳蚤余额，请选择含顶部三种货币的完整页面');
   return result;
 }
@@ -9006,6 +9013,7 @@ function showOcrNotice(notice) {
  * 跟后面几次走完全相同的路径，不会再动焦点。
  */
 function prewarmOcrOverlays() {
+  if (settings?.ocrEnabled === false || ocrBoxWin || ocrPriceWin) return;
   try {
     ensureOcrBoxWin();
     if (ocrBoxWin && !ocrBoxWin.isDestroyed()) ocrBoxWin.hide();
@@ -9014,6 +9022,8 @@ function prewarmOcrOverlays() {
     showOcrPriceWin({ notice: '', name: '', match: {}, count: 0, text: '' });
     if (ocrPriceWin && !ocrPriceWin.isDestroyed()) ocrPriceWin.hide();
   } catch (e) { appLog && appLog('预热查价浮窗失败: ' + e.message); }
+  // 直接 hide 不经过正常收起逻辑。没按过 F3 的玩家也应释放两份隐藏渲染进程。
+  scheduleOverlayIdle();
 }
 
 // ---------------------------------------------------------------------------
@@ -10502,7 +10512,7 @@ function setupIpc() {
     resetQuestPlan();
     settings = { ...settings, room: { ...settings.room, enabled: false } };
     saveSettings();
-    if (room) room.applyConfig({ ...settings.room, ver: app.getVersion() });
+    if (room) room.applyConfig({ ...settings.room, privateQuests: settings.privateQuests, ver: app.getVersion() });
     broadcast({});
     return room ? room.snapshot() : null;
   });
@@ -11386,7 +11396,7 @@ function inRaidNow() {
 }
 
 // ---------------------------------------------------------------------------
-// 房间联机（v2.0，默认关）
+// 房间联机
 // ---------------------------------------------------------------------------
 let room = null;
 let roomQuestHistory = null;
@@ -11445,7 +11455,10 @@ function syncRoom() {
     });
   }
   pushRaidContext();
+  // 关闭共享会撤回队友端的箭头。原连接恢复共享时也要补发，不能只等下一张截图。
+  const resumePosition = room.cfg?.sharePos === false && settings.room.sharePos !== false;
   const on = room.applyConfig({ ...settings.room, privateQuests: settings.privateQuests, ver: app.getVersion() });
+  if (on && resumePosition && room.state.status === 'online') pushPosition();
   if (on) pushQuests();
   // 日志里写**解析后的** host:port：地址栏允许直接写 `host:端口`，那时再拼一遍 room.port
   // 就会出现 `frp-dog.com:26676:25565` 这种看不懂的串（排查时最容易被它带偏）
@@ -11502,7 +11515,7 @@ function pushPosition() {
   });
 }
 
-// 连续核对几百件物品时只在最后一次修改后汇总。旧服和默认关闭时不读库存。
+// 连续核对几百件物品时只在最后一次修改后汇总。旧服或关闭共享时不读库存。
 let hideoutShareTimer;
 function scheduleHideoutShare() {
   clearTimeout(hideoutShareTimer);
@@ -12337,7 +12350,7 @@ app.whenReady().then(async () => {
   // LogWatcher 首次要同步扫几百个会话目录（readdirSync + 每个 statSync），慢盘上能卡
   // 几十秒（用户 2026-11-25 报「打开就黑」，日志里 [lag] 主进程卡了 84 秒）。
   // 卡在首屏之前，主进程不响应 IPC，前端拿不到数据 —— 表现就是黑屏。
-  syncRoom(); // 房间功能（默认关：settings.room.enabled = false 时这里什么都不做）
+  syncRoom(); // 未配置目标或已离开房间时保持离线
   syncLocalServer(); // 本机服务端（默认关：勾了「开机自动开房」才会起）
   if (settings.miniVisible) createMiniWindow('startup');
   startMiniWatchdog();

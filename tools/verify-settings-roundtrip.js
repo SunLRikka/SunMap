@@ -264,7 +264,7 @@ async function run(profile, restart) {
     }
     report.check(label + ' F3 需求排序', result.order === (restart ? 'fir' : 'default'));
     report.check(label + ' F3 队友需求', result.peers === restart);
-    report.check(label + ' F3 队友藏身处显示与共享', result.hideout === restart && result.shareHideout === restart);
+    report.check(label + ' F3 队友藏身处显示与共享', result.hideout === restart && result.shareHideout === !restart);
     report.check(label + ' F3 与任务搜索', result.easyFir === !restart && result.searchAll === restart);
     if (!restart) {
       const checked = await exec('(' + exerciseMixedReview.toString() + ')()');

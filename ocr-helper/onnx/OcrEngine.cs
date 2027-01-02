@@ -19,11 +19,16 @@ internal sealed class OcrEngine : IDisposable
         {
             IntraOpNumThreads = 4,
             InterOpNumThreads = 1,
+            // 整页检测只执行一次。让大图中间张量用完即释放，防止常驻引擎长期保留峰值。
+            EnableCpuMemArena = false,
+            EnableMemoryPattern = false,
             GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
         };
         options.AddSessionConfigEntry("session.intra_op.allow_spinning", "0");
-        detector = new InferenceSession(File.ReadAllBytes(Path.Combine(directory, "det.onnx")), options);
-        try { recognizer = new InferenceSession(File.ReadAllBytes(Path.Combine(directory, "rec.onnx")), options); }
+        detector = new InferenceSession(Path.Combine(directory, "det.onnx"), options);
+        // 一页可能有几百行。识字批次之间复用工作区，在本页最后一批归还扩容的内存。
+        options.EnableCpuMemArena = true;
+        try { recognizer = new InferenceSession(Path.Combine(directory, "rec.onnx"), options); }
         catch { detector.Dispose(); throw; }
     }
 
@@ -60,9 +65,11 @@ internal sealed class OcrEngine : IDisposable
                 if (crop is not null) crops.Add((i, crop));
             }
             var result = new OcrLine?[boxes.Count];
+            int remaining = crops.Count;
             foreach (var batch in crops.OrderBy(c => (double)c.Image.Width / c.Image.Height).Chunk(RecBatch))
             {
-                var reads = Recognize(batch.Select(c => c.Image).ToArray());
+                remaining -= batch.Length;
+                var reads = Recognize(batch.Select(c => c.Image).ToArray(), remaining == 0);
                 for (int j = 0; j < batch.Length; j++)
                 {
                     var (text, confidence) = reads[j];
@@ -106,7 +113,7 @@ internal sealed class OcrEngine : IDisposable
         catch { output.Dispose(); throw; }
     }
 
-    private (string Text, float Confidence)[] Recognize(Mat[] crops)
+    private (string Text, float Confidence)[] Recognize(Mat[] crops, bool lastBatch)
     {
         int[] widths = crops.Select(c => Math.Min(RecMaxWidth,
             Math.Max(RecBaseWidth, (int)(RecHeight * ((double)c.Width / c.Height))))).ToArray();
@@ -122,6 +129,7 @@ internal sealed class OcrEngine : IDisposable
         }
         using var input = OrtValue.CreateTensorValueFromMemory(data, [crops.Length, 3, RecHeight, batchWidth]);
         using var options = new RunOptions();
+        if (lastBatch) options.AddRunConfigEntry("memory.enable_memory_arena_shrinkage", "cpu:0");
         using var outputs = recognizer.Run(options, recognizer.InputNames, [input], recognizer.OutputNames);
         var output = outputs[0];
         var shape = output.GetTensorTypeAndShape().Shape;

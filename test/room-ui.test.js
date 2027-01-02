@@ -25,7 +25,7 @@ test('设置页里有完整的房间卡片，顶栏有状态胶囊', () => {
   for (const id of ['room-test', 'room-connect', 'room-disconnect']) {
     assert.match(html, new RegExp(`<button type="button" id="${id}"`), `#${id} 必须写明 type="button"`);
   }
-  assert.ok(html.includes('默认关'), '卡片里要写清楚"默认关/不填就不联网"');
+  assert.ok(html.includes('加入房间后，默认共享位置、轨迹、标注、勾选的任务和藏身处材料需求'), '提示加入后共享的内容');
 });
 
 test('preload 暴露了房间 API', () => {
@@ -49,8 +49,12 @@ test('主进程：配置变化重连、广播带房间状态、换图/定位上�
   assert.ok(main.includes('if (room) room.destroy();'), '退出时要收尾（别留着定时器/连接）');
   assert.ok(main.includes("ipcMain.handle('room:test'"), '缺少 room:test');
   assert.ok(main.includes("ipcMain.handle('room:leave'"), '缺少 room:leave');
-  // 默认必须是不联机：离线优先是产品的硬承诺
-  assert.match(main, /room:\s*\{[\s\S]*?enabled: false,/, 'settings.room.enabled 默认必须是 false');
+  const room = main.match(/\n    room: \{\n([\s\S]*?)\n    \},/)[1];
+  for (const flag of ['enabled', 'sharePos', 'shareAnno', 'shareQuests', 'shareHideout'])
+    assert.ok(room.includes(flag + ': true,'), flag + ' 新配置默认勾选');
+  assert.match(main, /privateQuests: false,/);
+  assert.match(main, /showHostCallouts: true,/);
+  assert.match(main, /room: \{ \.\.\.defaults\.room, \.\.\.\(raw\.room \|\| \{\}\) \}/, '旧配置优先于默认开关');
 });
 
 test('渲染层：设置读写、状态渲染、三个按钮都接上了', () => {

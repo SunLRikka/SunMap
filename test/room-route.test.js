@@ -247,6 +247,8 @@ test('房间藏身处需求独立开关、更新、撤销、迟加入及断线�
   const join = await setup(t);
   const sender = await join('needs1'), reader = await join('needs2');
   const needs = {mode:'pve',rows:[['a'.repeat(24),'security',2,3,true,true]]};
+  assert.equal(sender.cfg.shareHideout,true);
+  sender.applyConfig({...sender.config,shareHideout:false});
   assert.equal(sender.sendHideout(needs),false);
   sender.applyConfig({...sender.config,shareQuests:false,shareHideout:true});
   assert.equal(sender.sendHideout(needs),true);
@@ -258,7 +260,7 @@ test('房间藏身处需求独立开关、更新、撤销、迟加入及断线�
   assert.equal(JSON.stringify(late.snapshot()).includes(needs.rows[0][0]),false);
   assert.equal(sender.sendHideout({...needs,mode:'pvps'}),true);
   await until(()=>reader.peerHideouts.get('needs1')?.mode==='pvps');
-  sender.applyConfig(sender.config);
+  sender.applyConfig({...sender.config,shareHideout:false});
   await until(()=>!late.peerHideouts.size && !reader.peerHideouts.size);
   sender.applyConfig({...sender.config,shareHideout:true});
   assert.equal(sender.sendHideout(needs),true);

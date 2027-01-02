@@ -56,7 +56,7 @@ function createReceiptMonitor({ scan, publish, current, now = Date.now }) {
     job.pending++;
     job.queue = job.queue.then(async () => {
       if (!valid(job)) return;
-      const wallet = await scan(shot,job.names);
+      const wallet = await scan(shot, job.before ? job.names : []);
       if (!valid(job)) return;
       if (!wallet) return publish(job,{error:'未读到跳蚤余额，请截取含顶部三种货币的完整页面'});
       if (!job.before) {

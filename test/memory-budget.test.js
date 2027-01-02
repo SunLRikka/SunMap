@@ -44,6 +44,14 @@ test('常驻 OCR 进程不自动退出（用户要求「别让 ocr 自动关闭�
   assert.match(MAIN, /if \(!paddleReady && \(!paddleInitTried \|\| Date\.now\(\) >= paddleRetryAt\)\)/, '未就绪时不会重新初始化');
 });
 
+test('ONNX 大图检测释放中间张量，识字只在同一页内复用扩容的工作区', () => {
+  const engine = read('ocr-helper/onnx/OcrEngine.cs');
+  assert.doesNotMatch(engine, /new InferenceSession\(File.ReadAllBytes/, '不要在托管堆上复制整套模型');
+  assert.match(engine, /EnableCpuMemArena = false[\s\S]*?detector = new InferenceSession[\s\S]*?EnableCpuMemArena = true[\s\S]*?recognizer = new InferenceSession/);
+  assert.match(engine, /remaining -= batch\.Length;[\s\S]*?Recognize\([^;]*remaining == 0\)/);
+  assert.match(engine, /if \(lastBatch\) options\.AddRunConfigEntry\("memory\.enable_memory_arena_shrinkage", "cpu:0"\)/);
+});
+
 test('程序退出时杀掉 OCR 子进程（否则后台留 300MB 僵尸）', () => {
   const q = /app\.on\('before-quit'[\s\S]*?\n\}\);/.exec(MAIN);
   assert.ok(q, '没找到 before-quit');

@@ -1115,6 +1115,14 @@ function pinControl(item) {
   return button;
 }
 
+// 切图先画图例再应用定位，只刷新两个计数，避免每次截图都重建整栏。
+function updatePositionCounts() {
+  for (const [id, count] of [['player', view.player ? 1 : 0], ['trail', view.trail?.length || 0]]) {
+    const counter = $('#legend-body input[data-group="' + id + '"]')?.closest('.legend-item')?.querySelector('.legend-count');
+    if (counter && counter.textContent !== String(count)) counter.textContent = String(count);
+  }
+}
+
 function renderLegend() {
   const body = $('#legend-body');
   const teamOpen = body.querySelector('.team-layers')?.open;
@@ -1990,7 +1998,7 @@ function openSettings() {
   const r = (c.room || {});
   $('#set-room-invite').value = '';
   $('#invite-preview').textContent = '';
-  $('#set-room-enabled').checked = !!r.enabled;
+  $('#set-room-enabled').checked = r.enabled !== false;
   $('#set-room-url').value = r.url || '';
   $('#set-room-port').value = r.port || 8787;
   $('#set-room-id').value = r.roomId || '';
@@ -1999,7 +2007,7 @@ function openSettings() {
   $('#set-room-pos').checked = r.sharePos !== false;
   $('#set-room-anno').checked = r.shareAnno !== false;
   $('#set-room-quests').checked = r.shareQuests !== false;
-  $('#set-room-hideout').checked = r.shareHideout === true;
+  $('#set-room-hideout').checked = r.shareHideout !== false;
   // 提示行不留旧话：打开设置时按当前状态重新说一遍（探活结果之类的临时话术不再残留）
   state.roomHintManual = null;
   renderRoomStatus(state.room);
@@ -2315,6 +2323,10 @@ function syncMapTools() {
 function applyPatchToViews(patch) {
   if (!patch) return;
   atlas.settings(patch);
+  if ('logsPath' in patch) {
+    $('#set-logs-need').hidden = !!patch.logsPath;
+    $('#set-logs').placeholder = patch.logsPath ? '' : '需要手动设置';
+  }
   if ('hiddenToolbarButtons' in patch) paintToolbar?.(patch.hiddenToolbarButtons);
   if ('routeDisplayMode' in patch || 'routeUseDelta' in patch) {
     $('#route-mode').value=routeMode(state.cfg.routeDisplayMode);
@@ -2443,9 +2455,10 @@ function applyControlNow(sel) {
   const field = fieldOf(sel);
   const el = $(sel);
   if (!field || !el) return null;
-  // 预览邀请期间，失焦也不能把新口令或地址提交到原来的连接。
+  // 默认勾选后，首次手填的地址和房间号也只是草稿，避免输入口令前先加入无口令房间。
   if (/^#set-room-(url|port|id|pass|nick)$/.test(sel) &&
-      (creatingRoom || $('#set-room-invite').value.trim())) return null;
+      (creatingRoom || $('#set-room-invite').value.trim() ||
+       (state.cfg.room?.enabled && (!state.cfg.room.url || !state.cfg.room.roomId)))) return null;
   if (sel === '#set-member-mark') {
     const mark = normalizeMemberMark(el.value);
     if (mark == null) el.setAttribute('aria-invalid', 'true');
@@ -3719,6 +3732,7 @@ async function applyMainState(s) {
     if (nextPosAt != null) lastPosAt = nextPosAt;
     view.setPlayer(s.position, s.quaternion, s.headingDeg);
     view.setTrail(s.trail);
+    if (isNewLocationEvent) updatePositionCounts();
     // 自动居中开着时，拖动地图只是临时往旁边看；新的一次定位必须把跟随接回来，
     // 否则界面显示「自动居中」开着、实际拖动一次之后就永远不再跟随（用户报的）。
     // 标注模式例外：正在画的时候地图不能被定位拽走。
@@ -3750,6 +3764,7 @@ async function applyMainState(s) {
   } else if (s.position === null && view.player) {
     // 新一局（进图日志清空了位置）：抹掉上一局的玩家点与轨迹，撤离指引也复位
     view.clearPlayer();
+    updatePositionCounts();
     sampleSpeed(s);
     lastPosAt = null; // 下一张截图是新一轮的「第一次定位」
   }
@@ -10666,7 +10681,8 @@ function setQuestItemSubmitted(questId, objectiveId, value, manual = false, sing
 
 function questSuppressedObjectives() {
   return new Set([...quest.hiddenObjectives, ...(quest.pausedObjectives || []), ...(quest.completedObjectives || []),
-    ...blockedQuestObjectives(quest.tasksById.values(), quest.completedObjectives)]);
+    // 房间成员可能先于任务库到达，恢复成员选择时还没有可计算的前置目标。
+    ...blockedQuestObjectives(quest.tasksById?.values() ?? [], quest.completedObjectives)]);
 }
 
 function updateTravelStatus(s) {
@@ -10692,7 +10708,7 @@ function publishRadarGuide() {
 }
 
 function nearbyCompletionKeys(point) {
-  if (state.room?.status !== 'online' || !quest.checked.has(point.taskId)) return [];
+  if (state.leaderRoute || state.room?.status !== 'online' || !quest.checked.has(point.taskId)) return [];
   const members = questMembers();
   const owners = routeOwners(routeActive ? quest.pickRoute(members) : members, point.taskId, point.objectiveId);
   const now = Date.now();
@@ -10708,7 +10724,7 @@ function nearbyCompletionKeys(point) {
 
 const seenQuestNotices = new Map();
 function applyQuestNotice(notice) {
-  if (!quest.ui?.noticeCompletion || !notice || quickBusy || state.leaderRoute || state.raidRole === 'scav' ||
+  if (!quest.ui?.noticeCompletion || !notice || quickBusy || state.raidRole === 'scav' ||
       notice.mapId !== currentMapId() || notice.mode !== quest.progressMode || notice.at !== lastPosAt ||
       notice.at <= (state.lastQuestActionAt || 0) || Date.now() - notice.at > 5000 ||
       !['x', 'y', 'z'].every(axis => Number.isFinite(notice[axis]) && notice[axis] === view.player?.[axis])) return;
@@ -10747,12 +10763,9 @@ async function routeCommand(command, undoId, recognizedPoint = null) {
     const marker = quickStops[0] || directMarker;
     if (marker?.legendKey) return confirmMarkerArrival(marker);
   }
-  if (!recognizedPoint && routeActive && !state.leaderRoute && quickStops[0]?.kind === 'story') {
-    if (command === 'complete') return api.routeNotice('剧情进度请在剧情任务中确认，单个点位可用「已排查」');
-    if (command === 'inactive') {
-      handleRouteStop(quickStops[0], 'task');
-      return api.routeNotice('本局已跳过当前剧情阶段');
-    }
+  if (command === 'inactive' && routeActive && !state.leaderRoute && quickStops[0]?.kind === 'story') {
+    handleRouteStop(quickStops[0], 'task');
+    return api.routeNotice('本局已跳过当前剧情阶段');
   }
   if (!recognizedPoint && routeActive && !state.leaderRoute && quickStops[0]?.kind === 'loot') {
     if (command === 'inspect') {
@@ -10783,6 +10796,12 @@ async function routeCommand(command, undoId, recognizedPoint = null) {
       if (!quickUndo || undoId !== quickUndo.id || quickUndo.progress !== progress ||
           quickUndo.epoch !== state.questEpoch || quickUndo.point.mapId !== currentMapId()) return;
       const { point, before } = quickUndo;
+      if (quickUndo.storyKey) {
+        if (quickUndo.checked !== story.checked || !story.checked.has(quickUndo.storyKey)) return;
+        await saveRouteStoryStep(quickUndo.storyKey, false);
+        quickUndo = null;
+        return api.routeNotice('已撤销剧情阶段完成');
+      }
       if (quickUndo.inactive) {
         const task = quest.tasksById.get(point.taskId);
         if (!task || !quest.hiddenObjectives.has(point.objectiveId) || quest.pausedObjectives?.has(point.objectiveId)) return;
@@ -10815,10 +10834,11 @@ async function routeCommand(command, undoId, recognizedPoint = null) {
       return api.routeNotice('已撤销完成');
     }
     if (!['complete', 'inspect', 'inactive'].includes(command)) return;
-    // 队长广播的是路线坐标，不能据此替本人提交恰好在附近的另一件任务。
-    if (state.leaderRoute) return api.routeNotice('跟随队长中，暂停跟随后可处理本人的路线');
+    // 跟随只接管导航。队长广播的坐标、跟随前遗留的站点都不能当作自己的完成目标。
+    if (state.leaderRoute && command !== 'complete') return api.routeNotice('跟随队长中，暂停跟随后可调整本人的路线');
     if (!routeActive && command !== 'complete') return api.routeNotice('请先开启顺路');
-    if (!routeActive && !isRoutePoint(view.player)) return api.routeNotice('请先截图定位，再处理最近目标');
+    const ownOnly = !routeActive || !!state.leaderRoute;
+    if (ownOnly && !isRoutePoint(view.player)) return api.routeNotice('请先截图定位，再处理最近目标');
     // 顺路首站可达时保留队友和钥匙的顺序。宿舍楼梯间标过排查后，下一站可能已经在 219 米外。
     const floor = p => routeFloorKey(state.detail, p);
     let point = recognizedPoint || quickStops[0];
@@ -10827,10 +10847,10 @@ async function routeCommand(command, undoId, recognizedPoint = null) {
           quickUndo.point.mapId === currentMapId() && Date.now() - quickUndo.autoAt < 2000) {
         return api.routeNotice('截图已确认该目标 · 可撤销', quickUndo.id);
       }
-      if (!routeActive) {
+      if (ownOnly) {
         point = quickObjective(remainingRouteTaskPoints(currentMapId(), true, true), view.player, floor);
       } else if (!point?.carryKey && quest.dump && !directMarker && view.player && !state.cfg?.routeTracking?.exitOnly &&
-          (!point?.objectiveId || completionBlocker(point, view.player, floor))) {
+          ((!point?.objectiveId && point?.kind !== 'story') || completionBlocker(point, view.player, floor))) {
         const nearby = remainingRouteTaskPoints(currentMapId(), true, true)
           .filter(p => {
             const target = p.camera && p.original || p;
@@ -10846,7 +10866,7 @@ async function routeCommand(command, undoId, recognizedPoint = null) {
       }
       return api.routeNotice(point.kind === 'search' ? '请在顺路栏确认是否找到钥匙' : '请在顺路栏确认已到门口');
     }
-    if ((!point?.objectiveId && !(command === 'inspect' && point?.kind === 'story')) || point.mapId !== currentMapId()) return api.routeNotice(routeActive
+    if ((!point?.objectiveId && point?.kind !== 'story') || point.mapId !== currentMapId()) return api.routeNotice(!ownOnly
       ? '路线中没有待完成的任务目标' : '本图没有本人已接且可完成的目标');
     if (command === 'inspect') {
       if (!point.spawnKey) return;
@@ -10858,9 +10878,21 @@ async function routeCommand(command, undoId, recognizedPoint = null) {
     if (command === 'complete') {
       const blocked = completionBlocker(point, view.player, p => routeFloorKey(state.detail, p));
       if (blocked) {
-        const name = quest.tasksById?.get(point.taskId)?.name;
+        const name = point.kind === 'story' ? '剧情 · ' + point.taskName : quest.tasksById?.get(point.taskId)?.name;
         return api.routeNotice(name ? name + ' · ' + blocked : blocked);
       }
+    }
+    if (point.kind === 'story') {
+      if (point.peerOnly) return api.routeNotice('仅队友的剧情阶段，可用「已排查」跳过点位');
+      const stage = story.progressMode === quest.progressMode && trackedStoryStages().find(({ sl, step }) =>
+        sl.id === point.storyId && 'story:' + step.objId === point.taskId);
+      if (!stage || stage.step.kind === 'choice') return api.routeNotice('请在剧情任务中核对当前阶段和分支');
+      const record = { point, progress, id: ++quickId, epoch: state.questEpoch,
+        checked: story.checked, storyKey: storyKey(stage.sl, stage.step) };
+      await saveRouteStoryStep(record.storyKey, true);
+      if (record.epoch !== state.questEpoch || record.checked !== story.checked || !story.checked.has(record.storyKey)) return;
+      quickUndo = record;
+      return api.routeNotice('剧情 · ' + stage.sl.name + ' · 第 ' + (stage.index + 1) + ' 阶段已完成', record.id);
     }
     if (point.peerOnly) {
       quickUndo = { point, progress, id: ++quickId, epoch: state.questEpoch, peerSkipped: true };
@@ -10898,6 +10930,20 @@ async function routeCommand(command, undoId, recognizedPoint = null) {
   } catch {
     return api.routeNotice('任务目标保存失败，请重试');
   } finally { quickBusy = false; }
+}
+
+async function saveRouteStoryStep(key, complete) {
+  // 顺路只处理当前未完成阶段。撤销只还原本次勾选，不能级联抹掉日志已确认的后续阶段。
+  const checked = story.checked;
+  if (complete) checked.add(key); else checked.delete(key);
+  try {
+    await saveStoryCfg(true);
+  } catch (error) {
+    if (complete) checked.delete(key); else checked.add(key);
+    if (story.checked === checked) refreshStoryProgressView();
+    throw error;
+  }
+  if (story.checked === checked) refreshStoryProgressView(true);
 }
 
 let routeActive = false;
@@ -11225,9 +11271,9 @@ function remainingRouteTaskPoints(mapId, selfOnly = false, manual = false) {
       }
     });
   }
-  // 剧情图层已按已接、分支、当前阶段和本局参与筛过。只排查点位，不把剧情写进支线完成记录。
+  // 剧情图层已按已接、分支、当前阶段和本局参与筛过。F8 可独立于路线找本人剧情，截图黄字仍只匹配支线。
   // 行动任务的随机物资与任选撤离点是候选，不能把所有可能的点串成必经路线。
-  if (!selfOnly && view.detail?.id === mapId && routeActive) {
+  if (view.detail?.id === mapId && (selfOnly ? manual : routeActive)) {
     for (const row of view.questItems || []) {
       if (row.kind !== 'story' || skippedRouteTasks.has(row.id)) continue;
       const owners = members.filter(m => m.id === 'self' ? row.mine : row.peers.includes(m.peerId));
@@ -11241,7 +11287,7 @@ function remainingRouteTaskPoints(mapId, selfOnly = false, manual = false) {
         const label = (marks ? marks + ' ' : '') + row.label + (locations.length > 1 ? ' · 点位' + (index + 1) : '');
         const target = routeTarget(mapId, point, view.scene || state.cfg?.routeUseDelta);
         points.set(spawnKey, { ...routePoint(target, label), kind:'story', spawnKey, taskId:row.id,
-          taskName:row.stage.sl.name, mapId, peerOnly:!owners.includes(self), isSpawn:row.stage.item });
+          storyId:row.stage.sl.id, taskName:row.stage.sl.name, mapId, peerOnly:!owners.includes(self), isSpawn:row.stage.item });
       });
     }
   }
@@ -11889,11 +11935,12 @@ function invalidateQuestRowState(local = false) {
 }
 
 function questRowSignature(mapId) {
+  // 「本局不参与」会把暂停按钮改成恢复按钮，不能沿用另一种操作的缓存行。
   return questListRenderSignature([
     mapId, quest.progressMode, state.questEpoch,
     state.cfg.communityNames, state.cfg.nameSchemes, state.cfg.showTrader,
     state.cfg.memberColor, quest.ui.showManualProgressOnLog,
-  ], [quest.ui.groupByTrader, quest.ui.taskColors],
+  ], [quest.ui.groupByTrader, quest.ui.taskColors, quest.ui.inactiveOnly],
   quest.checked, questLine.done, questLine.failed, questLine.ignored, quest.completedObjectives,
   quest.hiddenObjectives, quest.pausedObjectives, quest.carried);
 }
@@ -11926,7 +11973,7 @@ function refreshQuests({ listOnly = false, optionalChanged = false, roomOnly = f
   const searchAll = $('#quest-search-all').checked && !!query.trim();
   const rowState = questRowSignature(nextMapId);
   const localSignature = JSON.stringify([rowState, trader, mapOnly, locationOnly, levelMax, query, searchAll,
-    quest.requirementTier, quest.ui.inactiveOnly, checkedOnly, peerCheckedOnly, quest.ui.eitherCheckedOnly,
+    quest.requirementTier, checkedOnly, peerCheckedOnly, quest.ui.eitherCheckedOnly,
     showKill, quest.ui.showOptional, quest.ui.squadOnly, showDone, showFailed, showIgnored, quest.ui.showPeerSync]);
   const signature = questListRenderSignature([localSignature, state.roomQuestsSig, state.roomMembersSig], [],
     quest.expanded, quest.collapsedTraders, quest.openedMapGroups, quest.peerSkipped);
