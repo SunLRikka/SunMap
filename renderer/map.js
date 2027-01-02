@@ -6,6 +6,7 @@ import { teamLayers, teamSection } from './common/team-layers.js';
 import { questFolds, questRowParents } from './common/quest-legend.js';
 import { noticeTarget } from './common/quest-notice-target.js';
 import { carryRequests } from './common/carry-request.js';
+import { bindLeaderQuests, eligiblePeers, editTargets } from './common/leader-quests.js';
 import { bindCarryRequest } from './common/carry-request-ui.js';
 import { localPreparations } from './common/squad-needs.js';
 import { fillDiscardHint } from './common/discard-limits.mjs';
@@ -2011,6 +2012,7 @@ function openSettings() {
   $('#set-room-pos').checked = r.sharePos !== false;
   $('#set-room-anno').checked = r.shareAnno !== false;
   $('#set-room-quests').checked = r.shareQuests !== false;
+  $('#set-room-leader-edits').checked = r.allowLeaderEdits !== false;
   $('#set-room-hideout').checked = r.shareHideout !== false;
   // 提示行不留旧话：打开设置时按当前状态重新说一遍（探活结果之类的临时话术不再残留）
   state.roomHintManual = null;
@@ -2156,6 +2158,7 @@ function roomFormPatch() {
     sharePos: $('#set-room-pos').checked,
     shareAnno: $('#set-room-anno').checked,
     shareQuests: $('#set-room-quests').checked,
+    allowLeaderEdits: $('#set-room-leader-edits').checked,
     shareHideout: $('#set-room-hideout').checked,
   };
 }
@@ -5624,6 +5627,7 @@ const QUEST_UI_DEFAULT = {
 const userUnchecked = new Set();
 
 const quest = {
+  leaderQuests: null,
   dump: null,
   tradersById: new Map(),
   checked: new Set(),
@@ -6076,6 +6080,14 @@ function initQuests() {
     catalog:loadPriceCatalog,
     context: carryRequestContext, read: peerId => api.carryRequestNeeds(peerId), itemName: questItemName, save: saveCarryRequest,
   });
+  if (!BIGMAP) {
+    quest.leaderQuests = bindLeaderQuests({
+      dialog:$('#leader-quests'), buttons:[$('#quest-leader-edit'),$('#qcarry-leader-edit')],
+      getRoom:() => state.room, getTask:id => quest.tasksById?.get(id),
+      send:edit => api.editPeerQuest(edit), notify:showQuestNotice,
+    });
+    api.onQuestEdit(applyLeaderQuestEdit);
+  }
   api.onOpenSquadCarry(request => {
     closeCarryPopup();
     void openCarryRequests(request);
@@ -12306,6 +12318,33 @@ function syncParticipation(task) {
   }
 }
 
+async function applyLeaderQuestEdit(token) {
+  try {
+    await questItemSubmission;
+    const edit = await api.takeQuestEdit(token);
+    if (!edit || edit.epoch !== state.questEpoch || edit.mode !== quest.progressMode || edit.map !== currentMapId() ||
+        state.cfg.privateQuests || state.cfg.room?.shareQuests === false || state.cfg.room?.allowLeaderEdits === false) return;
+    const task = quest.tasksById?.get(edit.task);
+    if (!task || !quest.checked.has(task.id) || questLine.done.has(task.id)) return;
+    const ids = editTargets(task, edit, quest.completedObjectives);
+    if (!ids.length) return;
+    const complete = edit.action === 'complete';
+    if (complete || edit.action === 'reopen') {
+      await setQuestItemSubmitted(task.id, ids[0], complete, true, true);
+      if (quest.completedObjectives.has(ids[0]) !== complete) return;
+    } else {
+      changeParticipation(task, ids, edit.action === 'resume', edit.action === 'pause');
+    }
+    const label = {skip:'本局不参与', resume:'恢复参与', pause:'暂停多局', complete:'标记完成', reopen:'撤销完成'};
+    const text = task.objectives.find(o => o.id === edit.objective)?.text;
+    showQuestNotice('队长 ' + peerNameOf(edit.leader) + ' · ' + label[edit.action] + ' · ' + task.name + (text ? ' · ' + text : ''));
+  } catch {
+    showQuestNotice('队长调整未能保存，请核对任务进度');
+  } finally {
+    await api.finishQuestEdit(token).catch(() => {});
+  }
+}
+
 function changeParticipation(task, ids, include, pause = false) {
   const tasks = Array.isArray(task) ? task : [task];
   const persistent = setParticipation(quest.hiddenObjectives, quest.pausedObjectives, ids, pause ? 'pause' : include ? 'resume' : 'skip');
@@ -13364,6 +13403,15 @@ function questDetail(task, mapId) {
 
   const acts = document.createElement('div');
   acts.className = 'quest-detail-actions';
+  if (quest.leaderQuests) {
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.textContent = '管理队友任务';
+    edit.dataset.leaderTask = task.id;
+    edit.hidden = !eligiblePeers(state.room,task.id).length;
+    edit.onclick = e => { e.stopPropagation(); quest.leaderQuests.open(task.id); };
+    acts.append(edit);
+  }
   const failed = questLine.failed.has(task.id);
   const failBtn = document.createElement('button');
   failBtn.type = 'button';
@@ -14004,6 +14052,11 @@ function carryControl(data, key, mapId, carriedBy, memberId = 'self', required =
     toggleLabel: own ? null : assists[0]?.mine ? '撤销代带' : '代带',
     disabledReason: data.request?.fir ? '需在战局中找到，无法代带' : fulfilled ? '队友已带齐，无需代带' : '',
     participation: own ? id => carryParticipation(data, id, mapId) : null,
+    manage: !quest.leaderQuests ? null : id => {
+      const peer = own ? '' : memberId.slice(5);
+      if (!eligiblePeers(state.room,id).some(p => !peer || p.id === peer)) return null;
+      return () => quest.leaderQuests.open(id,peer);
+    },
     hint: carryHint, item: id => openQuestCatalogItem(id, isKey && data.ids.includes(id)), task: jumpCarryTask,
     taskStyle: id => ({ color: quest.taskColors?.get(id), number: quest.taskNumbers?.get(id) }),
     taskName: id => carryTaskLabel(carrySourceName(id) || id, id, data.taskCounts),
@@ -14467,6 +14520,7 @@ function focusQuest(taskId, opts = {}) {
  */
 function applyRoomView(roomState) {
   calloutUI.sync(roomState);
+  quest.leaderQuests?.sync();
   const mapId = (state.detail && state.detail.id) || state.applyState?.mapId || null;
   const peers = roomState && Array.isArray(roomState.peers)
     ? roomState.peers.map((p) => ({ ...p, mapName: mapNameOf((p.pos && p.pos.map) || p.map),

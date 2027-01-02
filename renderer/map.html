@@ -331,6 +331,7 @@
         <div class="quest-raid-actions">
           <button id="quest-skip-all" type="button" hidden title="跳过我已接的全部未完成目标，切图或新局恢复。不会更改任务进度。">本局全不参与</button>
           <button id="quest-restore" type="button" hidden>本局全部参与</button>
+          <button type="button" id="quest-leader-edit" hidden>管理队友任务</button>
         </div>
       </div>
       <div id="quest-operations" class="quest-operations" hidden></div>
@@ -343,6 +344,7 @@
           <span class="qcarry-title"><img class="guide-avatar" src="./guides/pack.png" alt="" draggable="false">本图要带</span>
           <span id="qcarry-count" class="qcarry-count"></span>
           <button id="qcarry-member" type="button" aria-label="本图要带视角" hidden>全队</button>
+          <button id="qcarry-leader-edit" type="button" hidden>管理队友任务</button>
           <button id="qcarry-request" type="button" title="请队友帮忙带入藏身处或当前任务缺少的物品">提出需求</button>
           <button id="qcarry-reset" title="清除我本局已带、局里搜和代带的记录" type="button" hidden>重置我已带</button>
           <button id="qcarry-only" title="切换清单和完整任务栏" type="button" aria-controls="quest-list" aria-expanded="true">仅看本图要带</button>
@@ -906,6 +908,7 @@
             <div id="mini-settings-body">
               <label class="row"><input type="checkbox" id="set-mini" /> 显示小地图</label>
               <label class="row"><input type="checkbox" id="set-auto-show-map" /> 匹配时打开雷达，战局结束时关闭</label>
+              <div class="hint">自动打开期间，切出游戏会暂时隐藏雷达和攻略图，切回后按指针避让设置恢复。</div>
               <label class="row">显示在
                 <select id="set-mini-display">
                   <option value="">跟随窗口位置（默认）</option>
@@ -1368,6 +1371,8 @@
               <label class="row"><input type="checkbox" id="set-room-pos" /> 共享我的位置与轨迹（手动截图时更新）</label>
               <label class="row"><input type="checkbox" id="set-room-anno" /> 共享我画的标注</label>
               <label class="row"><input type="checkbox" id="set-room-quests" /> 共享我勾选的任务</label>
+              <label class="row"><input type="checkbox" id="set-room-leader-edits" /> 允许队长调整我共享任务的参与和暂停状态</label>
+              <div class="hint">队长可查看子目标状态并恢复已跳过的任务。通过本机签名验证的林瞳阳担任队长时，还能勾选或撤销子目标完成。关闭后所有队长都不能代改。</div>
               <div class="hint">在「队友已接」「本图要带」或「顺路」中选择队友，三处同步。只有已共享任务的队友可选。</div>
               <div class="hint">队长同时开启位置和任务共享后可共享路线，队员可暂停跟随。</div>
               <label class="row"><input type="checkbox" id="set-room-hideout" /> 共享我的藏身处等级和材料需求</label>
@@ -1775,6 +1780,13 @@
   <script src="common/handover.js"></script>
   <script type="module" src="map.js"></script>
   <aside id="squad-preview" hidden aria-live="polite" aria-label="组队预选地图携带清单"></aside>
+  <dialog id="leader-quests" aria-labelledby="leader-quests-title">
+    <header><strong id="leader-quests-title">管理队友任务</strong><button type="button" data-close aria-label="关闭">×</button></header>
+    <div class="leader-search"><select aria-label="队员"></select><input type="search" placeholder="搜索任务或子目标" aria-label="搜索任务或子目标"></div>
+    <div class="hint"></div>
+    <div class="leader-tasks"></div>
+    <div role="status"></div>
+  </dialog>
   <dialog id="carry-request" aria-labelledby="cr-title">
     <header id="cr-handle"><strong id="cr-title">提出需求</strong><small>拖动标题栏移动，双击复位</small><button id="cr-close" aria-label="关闭">×</button></header>
     <nav class="cr-tools"><label>查看 <select id="cr-owner" aria-label="查看谁的需求"></select></label><button data-source="hideout">藏身处</button><button data-source="task">已接任务</button>

@@ -190,6 +190,16 @@ export function carryTile(row, data, actions) {
       locate.className = 'carry-lock';
       group.append(locate);
     }
+    if (actions.manage) {
+      const edit = button('管理队友任务', task + ' · 调整队友任务', () => {
+        closeCarryPopup();
+        actions.manage(id)?.();
+      });
+      const sync = () => { edit.hidden = !actions.manage(id); };
+      refreshBadges.push(sync);
+      sync();
+      group.append(edit);
+    }
     const change = actions.participation?.(id);
     if (change) for (const [action, text] of [['skip', '本局不参与'], ['pause', '暂停多局']]) {
       const control = button(text, task + ' · ' + text + '，仅影响本人需要此物品的目标', () => {

@@ -18,6 +18,7 @@ const https = require('https');
 const { randomUUID } = require('node:crypto');
 const { roomKey } = require('./room-key');
 const P = require('../server/protocol');
+const { QuestDelegation } = require('./quest-delegation');
 
 const PROTO = P.PROTO;
 const DEFAULT_PORT = 8787;
@@ -229,6 +230,7 @@ class RoomClient {
    * @param {Function} [opts.WebSocketImpl] 注入假 WebSocket（单测）
    */
   constructor(opts = {}) {
+    this.delegation = new QuestDelegation(this, opts.onQuestEdit);
     this.onState = opts.onState || (() => {});
     this.questHistory = opts.questHistory;
     this.onHideout = opts.onHideout || (() => {});
@@ -275,6 +277,10 @@ class RoomClient {
     }
     if (prev?.shareHideout && !next.shareHideout) this.sendHideout(null);
     this.cfg = next;
+    if (!next.shareQuests || !next.allowLeaderEdits || !prev || !sameTarget(prev, next)) {
+      this.delegation.rows = [];
+      this.delegation.flush();
+    }
     if (prev && !sameTarget(prev, next)) this.state.followLeader = true;
     if ((!next.sharePos || !next.shareQuests) && this.state.leaderId) this.syncRoute(null);
     if (prev?.shareQuests && !next.shareQuests && this.state.status === 'online') this.emit();
@@ -357,6 +363,7 @@ class RoomClient {
   }
 
   disconnect(reason = '主动断开') {
+    this.delegation.reset();
     this.stopTimers();
     this.resetHideouts();
     this.closedByUs = true;
@@ -588,8 +595,12 @@ class RoomClient {
 
   readRoute(msg) {
     const id = typeof msg.leaderId === 'string' && /^[A-Za-z0-9_-]{4,40}$/.test(msg.leaderId) ? msg.leaderId : null;
-    if (id !== this.state.leaderId) this.lastRouteSent = null;
-    this.state.leaderId = id;
+    if (id !== this.state.leaderId) {
+      this.lastRouteSent = null;
+      this.delegation.reset();
+      this.state.leaderId = id;
+      this.delegation.flush();
+    }
     Object.assign(this.state, P.leadershipState(this.state.caps.includes('leader-request') ? msg : null));
     this.state.squadRoute = id && P.normalizeLocalRoute(msg.squadRoute, msg.squadRoute?.mapId);
   }
@@ -641,6 +652,7 @@ class RoomClient {
     if (self && (!this.cfg?.shareQuests || !this.state.caps.includes('member-mark'))) delete self.memberMark;
     return {
       ...this.state,
+      ...this.delegation.snapshot(),
       self,
       peers: this.state.peers.map((p) => {
         const { extractsAt, ...peer } = p;
@@ -699,7 +711,7 @@ class RoomClient {
       room: this.cfg.roomKey,
       nick: this.cfg.nick,
       pid: this.cfg.peerId,
-      routeCap: true, hideoutCap: true,
+      routeCap: true, hideoutCap: true, questEditCap:true,
       ver: this.cfg.ver,
       ...(quests.length ? { quests } : {}),
       ...(this.cfg.shareQuests && this.myPlan ? { plan: this.myPlan } : {}),
@@ -723,6 +735,7 @@ class RoomClient {
     this.lastQuestsSent = null;
     this.flushQuests();
     if (this.onOnline) this.onOnline();
+    this.delegation.flush();
   }
 
   startPing() {
@@ -780,6 +793,8 @@ class RoomClient {
         this.emit();
         return;
       }
+      case 'quest-grant': return this.delegation.receiveGrant(m);
+      case 'quest-edit': return this.delegation.receiveEdit(m);
       case 'peer-hideout': {
         if (this.state.status !== 'online' || !this.state.caps.includes('hideout-needs') ||
             !this.state.peers.some(p => p.id === m.id)) return;
@@ -824,6 +839,7 @@ class RoomClient {
         return;
       }
       case 'peer-left': {
+        this.delegation.grants.delete(m.id);
         if (this.peerHideouts.delete(m.id)) this.onHideout();
         const before = this.state.peers.length;
         this.state.peers = this.state.peers.filter((x) => x.id !== m.id);
@@ -845,6 +861,7 @@ class RoomClient {
         peer.sharing=sharing;
         if (!sharing.position) peer.pos=null;
         if (!sharing.tasks) {
+          this.delegation.grants.delete(m.id);
           peer.plan=null;
           peer.quests=[];
           this.state.quests=dropQuestOwner(this.state.quests,m.id);
@@ -935,6 +952,7 @@ class RoomClient {
   }
 
   onClose(code, reason) {
+    this.delegation.reset();
     this.resetHideouts();
     this.stopTimers();
     if (this.closedByUs) return;
@@ -997,6 +1015,7 @@ function normalizeConfig(raw) {
     shareAnno: cfg.shareAnno !== false,
     // hello、迟加入快照、重连与主动推送都必须遵守同一份隐私开关。
     shareQuests: cfg.shareQuests !== false && !cfg.privateQuests,
+    allowLeaderEdits: cfg.allowLeaderEdits !== false,
     shareHideout: cfg.shareHideout !== false,
     ver: cfg.ver || null,
   };

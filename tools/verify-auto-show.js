@@ -16,7 +16,7 @@
  * 这里起一个**隔离实例**（TAKOV_USER_DATA 指到临时目录），往临时日志目录按真实格式
  * 追加 `MatchingCompleted` / `GameStarted` / `CompleteSelectedProfile`，
  * 用 `api.miniStatus()` 验雷达窗口真的开/关，并核对 app.log 里的 [autoshow] 痕迹。
- * 全程不碰系统光标、不读写用户日常那份配置。
+ * 前台与指针状态由隔离配置模拟，静默实例只检查逻辑显示状态，不碰真实游戏或系统光标。
  *
  * 用法: node tools/verify-auto-show.js [--port=9394] [--keep]
  */
@@ -42,6 +42,9 @@ function makeProfile() {
   const prof = isolatedProfile('takov-autoshow-', {
     autoShowMap: true,
     miniVisible: false,
+    miniClickThrough: false,
+    miniAvoid: false,
+    __verifyMiniState: { foreground:true, locked:true },
     sound: false,
   }, { keep: KEEP });
   const session = path.join(prof.logs, SESSION);
@@ -69,6 +72,15 @@ async function main() {
   const { app, target } = launcher;
   const ev = (expr) => evaluate(target.webSocketDebuggerUrl, expr);
   const status = () => ev('window.api.miniStatus()');
+  async function checkAvoidance(title, mode, patch) {
+    if (patch) await ev(`window.api.setConfig(${JSON.stringify(patch)})`);
+    const ok = await waitFor(async () => {
+      const s = await status();
+      return !!(s?.enabled && s.alive && s.visible && s.avoidance === mode && s.ignoreMouseEvents === !!mode);
+    }, 4000, 100);
+    const s = await status();
+    report.check(title, !!ok, `avoidance=${s?.avoidance} ignoreMouseEvents=${s?.ignoreMouseEvents}`);
+  }
   const logLines = () => (prof.read('app.log').split('\n').filter((x) => /\[autoshow\]/.test(x)));
 
   try {
@@ -83,6 +95,7 @@ async function main() {
     const quiet = prof.read('app.log').includes('[verify] 静默实例');
     report.check('验收实例是静默的（窗口透明/不可聚焦，不抢用户焦点）', quiet,
       quiet ? 'TAKOV_VERIFY_QUIET 生效' : 'app.log 里没有静默模式的痕迹');
+    if (!quiet) throw Error('缺少静默标记，停止验收');
     const s0 = await status();
     report.check('初始状态：小地图是关的', !!s0 && !s0.visible, s0 && JSON.stringify({ enabled: s0.enabled, visible: s0.visible }));
 
@@ -95,6 +108,15 @@ async function main() {
     report.check('① 开始匹配（MatchingCompleted）-> 小地图真的弹出来了', !!shown,
       shown ? `visible=${shown.visible} bounds=${JSON.stringify(shown.bounds)}` : JSON.stringify(await status()));
     report.check('① app.log 里有 [autoshow] 痕迹', logLines().some((x) => /开始匹配/.test(x)), logLines().slice(-2).join(' | '));
+    await checkAvoidance('① 未开启指针避让，在游戏前台正常显示', null);
+    await checkAvoidance('① 未开启指针避让，切出游戏也要隐藏并穿透', 'background',
+      { __verifyMiniState:{ foreground:false } });
+    await checkAvoidance('① 切回游戏时指针可见，按设置淡化并穿透', 'fade',
+      { miniAvoid:true, miniAvoidStyle:'fade', __verifyMiniState:{ foreground:true, locked:false } });
+    await checkAvoidance('① 切出游戏，半透明雷达完全隐藏', 'background',
+      { __verifyMiniState:{ foreground:false } });
+    await checkAvoidance('① 切回游戏后指针已锁定，恢复显示及鼠标交互', null,
+      { __verifyMiniState:{ foreground:true, locked:true } });
 
     // ---------------- ② 一局结束
     append(prof, 'GameStarted:21.93(0) real:28.72(0) diff:6.78');
@@ -106,7 +128,7 @@ async function main() {
     }, 10000, 250);
     report.check('② 一局结束（CompleteSelectedProfile）-> 小地图收起来', !!hidden,
       hidden ? `visible=${hidden.visible} enabled=${hidden.enabled}` : JSON.stringify(await status()));
-    report.check('② app.log 里有收起痕迹', logLines().some((x) => /本局结束/.test(x)), logLines().slice(-2).join(' | '));
+    report.check('② app.log 里有收起痕迹', !!await waitFor(() => logLines().some(x => /本局结束/.test(x)), 3000, 100), logLines().slice(-2).join(' | '));
 
     // ---------------- ③ 第二局要照常再弹（phase 不能卡住）
     append(prof, 'MatchingCompleted:0 real:0 diff:0');
@@ -124,12 +146,14 @@ async function main() {
 
     // ---------------- ④ 用户本来就常开雷达：接管语义，局末要收起
     // 手动把雷达打开（等价于用户勾了「启用小地图雷达」且窗口真的开着）
-    await ev(`window.api.setConfig({ miniVisible: true })`);
+    await ev(`window.api.setConfig({ miniVisible:true, miniAvoid:false, __verifyMiniState:{ foreground:false } })`);
     await waitFor(async () => {
       const s = await status();
       return s && s.visible ? true : false;
     }, 10000, 250);
+    await checkAvoidance('④ 手动开启时允许在桌面显示', null);
     append(prof, 'MatchingCompleted:0 real:0 diff:0');
+    await checkAvoidance('④ 匹配接管已开的雷达，后台立即隐藏并穿透', 'background');
     await sleep(900);
     const kept = logLines().slice(-1).join('');
     report.check('④ 本来就常开时：仍由自动开关接管（局末会收起）', /本来就开着[\s\S]*接管/.test(kept), kept);
@@ -140,7 +164,10 @@ async function main() {
       stillOn ? `visible=${stillOn.visible}` : JSON.stringify(stillOn));
 
     // ---------------- ⑤ 开关关掉后不许再动窗口
-    await ev(`window.api.setConfig({ autoShowMap: false })`);
+    append(prof, 'MatchingCompleted:0 real:0 diff:0');
+    await checkAvoidance('⑤ 后台匹配创建的雷达保持隐藏', 'background');
+    await checkAvoidance('⑤ 关闭自动开关后恢复手动雷达', null, { autoShowMap:false });
+    await ev(`window.api.setConfig({ miniVisible:false })`);
     await sleep(400);
     const before = await status();
     append(prof, 'MatchingCompleted:0 real:0 diff:0');

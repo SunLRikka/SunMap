@@ -320,6 +320,14 @@ contextBridge.exposeInMainWorld('api', {
   },
   // 房间联机（v2.0，默认关）
   roomTest: (cfg) => ipcRenderer.invoke('room:test', cfg),
+  editPeerQuest: edit => ipcRenderer.invoke('room:quest-edit', edit),
+  takeQuestEdit: token => ipcRenderer.invoke('room:quest-edit-take', token),
+  finishQuestEdit: token => ipcRenderer.invoke('room:quest-edit-finish', token),
+  onQuestEdit: cb => {
+    const handler = (_e, token) => cb(token);
+    ipcRenderer.on('room:quest-edit-ready', handler);
+    return () => ipcRenderer.removeListener('room:quest-edit-ready', handler);
+  },
   roomQuestPlan: plan => ipcRenderer.invoke('room:quest-plan', plan),
   roomStatus: () => ipcRenderer.invoke('room:status'),
   forgetRoomQuests: request => ipcRenderer.invoke('room:forget-quests', request),

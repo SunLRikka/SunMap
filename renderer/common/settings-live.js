@@ -247,6 +247,7 @@ export const LIVE_FIELDS = [
   { sel: '#set-room-pos', path: 'room.sharePos', kind: 'bool' },
   { sel: '#set-room-anno', path: 'room.shareAnno', kind: 'bool' },
   { sel: '#set-room-quests', path: 'room.shareQuests', kind: 'bool' },
+  { sel: '#set-room-leader-edits', path: 'room.allowLeaderEdits', kind: 'bool' },
   { sel: '#set-room-hideout', path: 'room.shareHideout', kind: 'bool' },
   // ---- 在本机开房（服务端内嵌跑在应用里，见 src/local-server.js）----
   { sel: '#set-server-auto', path: 'serverAutoStart', kind: 'bool' },

@@ -1596,6 +1596,31 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .quest-carry.hidden { display: none; }
 #qcarry-request, #carry-request button { cursor:pointer; color:#e5dfcd; border:1px solid #586063; background:#272b2d; padding:5px 9px; }
 #qcarry-request, #carry-request button[aria-pressed="true"], #cr-send:not(:disabled) { color:#ffdd8e; border-color:#ab8850; background:#3e3423; }
+#leader-quests {
+  width:min(660px,92vw); max-height:min(78vh,740px); box-sizing:border-box; padding:16px;
+  background:var(--panel); color:var(--text); border:1px solid #536071; border-radius:10px;
+}
+#leader-quests[open] { display:flex; flex-direction:column; gap:10px; }
+#leader-quests :is(header,.leader-search,summary,.leader-objective,.leader-controls,label) {
+  display:flex; gap:8px; align-items:center; flex-wrap:wrap;
+}
+#leader-quests :is(header,summary,.leader-objective) { justify-content:space-between; }
+#leader-quests header { font-size:17px; }
+#leader-quests .leader-search > * { max-width:100%; padding:6px; color:inherit; background:#10151c; border:1px solid #425161; border-radius:5px; }
+#leader-quests input[type=search] { flex:1; }
+#leader-quests .leader-tasks { overflow:auto; overscroll-behavior:contain; min-height:0; }
+#leader-quests details { border-top:1px solid #344052; }
+#leader-quests summary { background:#1d2836; cursor:pointer; padding:9px; }
+#leader-quests summary::before { content:'▸'; color:var(--accent); }
+#leader-quests details[open] summary::before { content:'▾'; }
+#leader-quests summary strong, #leader-quests .leader-objective > span { flex:1 1 14em; overflow-wrap:anywhere; }
+#leader-quests .leader-objective { margin-left:12px; padding:9px; border-bottom:1px solid #263344; }
+#leader-quests label { cursor:pointer; gap:3px; white-space:nowrap; }
+#leader-quests .leader-controls { font-size:13px; color:#bfd2e6; margin-left:auto; }
+#leader-quests .leader-tasks[inert] { opacity:.7; }
+#leader-quests [role=status] { min-height:1.4em; color:var(--accent); }
+#leader-quests button, #qcarry-leader-edit, #quest-leader-edit { white-space:nowrap; border:1px solid #496177; background:#203344; color:#ccedff; padding:4px 7px; border-radius:4px; cursor:pointer; }
+#leader-quests button:hover { border-color:var(--accent); }
 #carry-request {
   position:fixed; inset:auto; margin:0; width:min(1020px,94vw); height:min(800px,89vh);
   min-width:min(540px,100vw); min-height:min(390px,100vh); max-width:100vw; max-height:100vh;

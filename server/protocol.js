@@ -21,7 +21,7 @@ const PROTO = 2; // 协议大版本：不一致直接拒（客户端会提示"�
  * 新客户端连老服务端 = 该功能静默关闭，老客户端连新服务端 = 忽略不认识的字段。
  * quests = 允许客户端共享"我勾选的任务"（整份任务 id 列表，服务端只做校验与转发）。
  */
-const CAPS = ['quests', 'raid-context', 'callouts', 'quest-plan', 'quest-locations', 'quest-assist', 'carry-request', 'route-leader', 'hideout-needs', 'hideout-levels', 'room-leader', 'share-status', 'member-mark', 'leader-request'];
+const CAPS = ['quests', 'raid-context', 'callouts', 'quest-plan', 'quest-locations', 'quest-assist', 'carry-request', 'route-leader', 'hideout-needs', 'hideout-levels', 'room-leader', 'share-status', 'member-mark', 'leader-request', 'quest-edit'];
 // 申请人身份来自连接。队长同意走原 transfer；仅在线的小队成员可在 welcome/room-route 看到申请。
 const LEADER_OPS = Object.freeze(['request', 'cancel', 'decline']);
 function leadershipState(frame) {
@@ -381,12 +381,63 @@ function sanitizeCalloutOperation(msg) {
 }
 
 // 仅同步两类当前可用性，严禁把本地隐私开关、目录或房间参数透传给其他人。
+// 队员只向当前队长授予本次快照的编辑权。服务端不存档，也不接受客户端自报的队长身份。
+const LEADER_KEY = 'MCowBQYDK2VwAyEAKTrLCaZUaX5ek1zjWWb6pIqb8UvpFPLo6Z2pFxvEojo=';
+const LEADER_ID_DIGEST = 'c5faf69467166597aaf1df2e205ab2521c6a29ab271210166ec84593f1163870';
+const GRANT_RE = /^[a-f0-9]{32}$/;
+const OBJECTIVE_RE = /^[\w-]{1,48}$/;
+function isBoundLeader(id) {
+  return typeof id === 'string' && crypto.createHash('sha256').update('sunmap-leader-v1:' + id).digest('hex') === LEADER_ID_DIGEST;
+}
+
+function questGrant(raw) {
+  if (!raw || typeof raw.token !== 'string' || !GRANT_RE.test(raw.token) ||
+      !Array.isArray(raw.rows) || !raw.rows.length || raw.rows.length > LIMITS.QUESTS_MAX) return null;
+  const seen = new Set(), rows = [];
+  for (const r of raw.rows) {
+    if (typeof r?.id !== 'string' || !QUEST_ID_RE.test(r.id) || seen.has(r.id)) return null;
+    seen.add(r.id);
+    const row = { id:r.id };
+    for (const field of ['done','skip','pause']) {
+      const a = r[field];
+      if (a === undefined) continue;
+      if (!Array.isArray(a) || a.length > 128 || !a.every(x => typeof x === 'string' && OBJECTIVE_RE.test(x))) return null;
+      if (a.length) row[field] = [...new Set(a)];
+    }
+    rows.push(row);
+  }
+  return { token:raw.token, rows };
+}
+
+function questEdit(input, grant) {
+  if (!grant || input?.token !== grant.token || !grant.rows.some(r => r.id === input.task) ||
+      typeof input.target !== 'string' || !ID_RE.test(input.target) ||
+      !['skip','resume','pause','complete','reopen'].includes(input.action)) return null;
+  const objective = input.objective;
+  if (typeof objective !== 'string' || (objective ? !OBJECTIVE_RE.test(objective) : needsLeaderSignature(input))) return null;
+  return { target:input.target, token:grant.token, task:input.task, objective, action:input.action };
+}
+function needsLeaderSignature(edit) {
+  return edit.action === 'complete' || edit.action === 'reopen';
+}
+function editBytes(sender, edit) {
+  return Buffer.from(JSON.stringify(['sunmap-objective-v1', sender, edit.target, edit.token, edit.task, edit.objective, edit.action]));
+}
+function verifyLeaderEdit(sender, edit, signature) {
+  if (!needsLeaderSignature(edit)) return true;
+  if (!isBoundLeader(sender) || typeof signature !== 'string' || signature.length !== 88) return false;
+  try {
+    return crypto.verify(null, editBytes(sender, edit), {key:Buffer.from(LEADER_KEY,'base64'), type:'spki', format:'der'}, Buffer.from(signature,'base64'));
+  } catch { return false; }
+}
+
 function sharingState(input) {
   if (typeof input?.position !== 'boolean' || typeof input.tasks !== 'boolean') return null;
   return { position:input.position, tasks:input.tasks };
 }
 
 module.exports = {
+  isBoundLeader, questGrant, questEdit, needsLeaderSignature, editBytes, verifyLeaderEdit,
   LEADER_OPS, leadershipState,
   sharingState,
   CALLOUT_MAX,

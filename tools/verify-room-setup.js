@@ -9,6 +9,10 @@ const {cdp,evaluate,waitFor,sleep}=require('./lib/cdp');
 const {randomUUID}=require('node:crypto');
 const port=Number(process.argv.find(a=>a.startsWith('--port='))?.split('=')[1]||9462);
 const apps=[],profiles=[];
+const signed = process.argv.includes('--loopback') && process.argv.includes('--signed');
+const identity = require('./lib/quest-test-identity');
+const keys = signed && require('node:crypto').generateKeyPairSync('ed25519');
+const publicKey = signed && keys.publicKey.export({type:'spki',format:'der'}).toString('base64');
 async function freePort() {
   const server=require('node:net').createServer();
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -20,9 +24,14 @@ async function open(i) {
   const checked=process.argv.includes('--loopback') ? [require('../data/quests-dump.json').tasks.find(t=>t.name==='损失惨重').id] : [];
   const profile=makeProfile('room-setup-',{gameInputSetupDone:true,serverAutoStart:false,autoUpdateCheck:false,
     ...(i && {room:{}}),experimentalScreenshot:false,
+    ...(signed && !i && {room:{enabled:false,peerId:identity.id}}),
     ...(checked.length && {gameMode:'pve',carryPosition:'top',quests:{carryOpen:true,byMode:{pve:{checked}}}}),
     gameImeGuard:false,goonAlert:false,autoShowMap:false,carryReminder:false});
   profiles.push(profile);
+  if (signed) {
+    fs.writeFileSync(profile.path('test-key.pub'),publicKey);
+    if (!i) fs.writeFileSync(profile.path('leader-identity.pem'), keys.privateKey.export({type:'pkcs8',format:'pem'}),{flag:'wx'});
+  }
   if (i && !process.argv.includes('--loopback')) {
     // 必须有进场记录。回放两分钟前的合成日志，避免触发开局按键。
     const session='2027.01.02_9-00-14_1.1.5.1.47473';
@@ -37,6 +46,7 @@ async function open(i) {
     ].map(msg=>stamp+'|1.1.5.1.47473|Info|application|'+msg+'\n').join(''));
   }
   const {app,target}=await launchReady({port:i?await freePort():port,userData:profile.userData,logFile:profile.path('electron.log'),
+    ...(signed && {appPath:require.resolve('./lib/quest-test-identity')}),
     args:['--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'],
     match:t=>t.url==='app://renderer/map.html'});
   apps.push(app);
@@ -183,7 +193,56 @@ async function verifyMemberMark(a,b) {
 }
 
 // 只验本机房间时完全走回环，服务端和两个配置目录都不依赖本机已有服务或局域网地址。
+async function verifyQuestEdits(a,b) {
+  const entry = "el('quest-leader-edit')", dialog = "el('leader-quests')";
+  await a.ready("!el('quest-leader-edit').hidden && !el('qcarry-leader-edit').hidden",'两个管理入口未同步');
+  assert.ok(await b.ev("el('quest-leader-edit').hidden && el('set-room-leader-edits').checked"),'队员权限或默认授权错误');
+  await a.ev("el('settings-close').click();el('quest-leader-edit').click()");
+  await a.ready(dialog + ".open && !!document.querySelector('#leader-quests summary input[data-action=skip]')",'任务栏无法管理队友');
+  if (signed) {
+    await a.ready("!!document.querySelector('#leader-quests input[data-action=complete]')",'未识别临时身份');
+    await a.ev("document.querySelector('#leader-quests details').open=true;document.querySelector('#leader-quests input[data-action=complete]').click()");
+    await b.ready("__quest.completedObjectives.size===1 && __quest.checked.size===1",'完成子目标没有写入队员');
+    await a.ready("!!document.querySelector('#leader-quests input[data-action=reopen]')",'队长未收到子目标完成');
+    assert.ok(await a.ev("__quest.completedObjectives.size===0"),'签名操作影响队长自己');
+    await a.ev("document.querySelector('#leader-quests input[data-action=reopen]').click()");
+    await b.ready("__quest.completedObjectives.size===0",'撤销子目标没有写入队员');
+    await a.ready("!document.querySelector('#leader-quests input[data-action=reopen]')",'队长未收到子目标撤销');
+    console.log('PASS 临时身份完成子目标并撤销，队长自身和整条任务不变');
+  } else assert.ok(await a.ev("!document.querySelector('#leader-quests input[data-action=complete]')"),'普通队长出现子目标完成权限');
+  await a.ev("document.querySelector('#leader-quests summary input').click()");
+  await b.ready("__quest.hiddenObjectives.size===2 && __quest.completedObjectives.size===0",'整条跳过没有到达队员');
+  assert.ok(await a.ev("__quest.hiddenObjectives.size===0"),'操作影响了队长自己的进度');
+  await a.ready("!!document.querySelector('#leader-quests summary input[data-action=resume]')",'跳过的共享任务无法恢复');
+  await a.ev("el('leader-quests').close();el('qcarry-leader-edit').click()");
+  await a.ready(dialog+".open && !!document.querySelector('#leader-quests summary input[data-action=resume]')",'本图要带入口无法恢复');
+  await a.ev("document.querySelector('#leader-quests summary input').click()");
+  await b.ready("__quest.hiddenObjectives.size===0",'恢复参与未同步');
+  await a.ready("!!document.querySelector('#leader-quests summary input[data-action=skip]')",'队长未收到恢复状态');
+  await a.ev("document.querySelector('#leader-quests details').open=true;document.querySelector('#leader-quests .leader-objective input').click()");
+  await b.ready("__quest.hiddenObjectives.size===1",'单个目标跳过范围不正确');
+  await a.ready("!!document.querySelector('#leader-quests summary input:indeterminate')",'部分参与状态错误');
+  await a.ev("document.querySelector('#leader-quests summary input').click()");
+  await b.ready("__quest.hiddenObjectives.size===0",'恢复部分参与未同步');
+  await a.ready("!!document.querySelector('#leader-quests summary input[data-action=skip]:checked')",'未全部恢复');
+  await a.ev("document.querySelector('#leader-quests summary button').click()");
+  await b.ready("__quest.pausedObjectives.size===2 && __quest.hiddenObjectives.size===0",'多局暂停未同步');
+  await a.ready("document.querySelector('#leader-quests summary button')?.textContent==='恢复参与'",'未显示跨局恢复入口');
+  await a.ev("document.querySelector('#leader-quests summary button').click()");
+  await b.ready("__quest.pausedObjectives.size===0 && __quest.hiddenObjectives.size===0",'多局恢复未同步');
+  await a.ready("!!document.querySelector('#leader-quests summary input[data-action=skip]:checked')",'暂停后未收到恢复状态');
+  assert.ok(await a.ev("el('leader-quests').scrollWidth<=el('leader-quests').clientWidth && document.querySelector('#leader-quests .leader-controls').getBoundingClientRect().height>0"),'弹窗排版溢出或控件不可见');
+  await b.ev("el('set-room-leader-edits').click()");
+  await a.ready(entry+".hidden && !el('leader-quests').open && el('qcarry-leader-edit').hidden",'撤回授权后仍可编辑');
+  assert.ok(await a.ev("api.roomStatus().then(r=>Object.values(r.quests).flat().length>0)"),'撤回代改错误关闭任务共享');
+  await b.ev("el('set-room-leader-edits').click()");
+  await a.ready("!el('qcarry-leader-edit').hidden",'再次同意未生效');
+  await a.ev("settings()");
+  console.log('PASS 队长从任务栏和本图要带调整队友参与，整项与逐项恢复、关闭授权及保留共享');
+}
+
 async function loopback(a,b) {
+  if (signed) Object.assign(require('../server/protocol'),identity.testIdentity(publicKey));
   const service=require('../server/server').createRoomServer({host:'127.0.0.1',port:0,persist:false,logLevel:'error',roomSquadsJson:''});
   const address=await new Promise(resolve=>service.start(resolve));
   const id=randomUUID();
@@ -196,6 +255,7 @@ async function loopback(a,b) {
     }
     assert.ok(await b.ev("el('room-copy').disabled"),'独立回环服务不能把本机回环地址发给队友');
     await verifyLeadership(a,b);
+    await verifyQuestEdits(a,b);
     await verifyMemberMark(a,b);
     await b.ev("action('申请队长').click()");
     await a.ready("!!action('拒绝')",'断线验收前申请未显示');

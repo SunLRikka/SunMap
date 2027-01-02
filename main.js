@@ -4048,6 +4048,7 @@ function settingsDefaults() {
       sharePos: true,           // 共享我的定位
       shareAnno: true,          // 共享我的标注
       shareHideout: true,
+      allowLeaderEdits: true,  // 仅当前队长和已共享的公共任务
       shareQuests: true,        // 共享我勾选的任务（服务端支持能力协商时才发）
     },
   };
@@ -5000,10 +5001,7 @@ function scanQuestLogHistory({ maxSessions = 12, deferBroadcast = false } = {}) 
     return 0;
   }
 }
-// 这一局的小地图是不是"自动打开的"：只有自动打开的才在局末关掉。
-// 用户本来就常开小地图（miniVisible=true）的话，不能打完一局就被关掉。
-// 2026-11-12 用户明确要求「自动开图不管开没开地图都按原本设计办事」，
-// 一度改成"常开也一律托管"的版本已回滚。
+// 匹配时接管已开或新建的雷达。只有托管期间才要求游戏在前台，手动常开仍可在桌面看。
 let autoMiniOpened = false;
 
 /** 开始匹配：把小地图叫出来。
@@ -5021,6 +5019,8 @@ function openMiniForMatch() {
   const wasOpen = !!(settings.miniVisible && miniAlive() && miniWin.isVisible());
   autoMiniOpened = true;   // 本局由自动开关接管，局末要收起
   if (wasOpen) {
+    setMiniAvoidance('background');
+    syncMiniPolling();
     appLog('[autoshow] 开始匹配：小地图本来就开着，本局由自动开关接管（局末会收起）');
     return;
   }
@@ -5693,6 +5693,7 @@ function miniStatus() {
     crashed: alive ? miniWin.webContents.isCrashed() : false,
     focusable: alive && typeof miniWin.isFocusable === 'function' ? miniWin.isFocusable() : null,
     ignoreMouseEvents: !!miniIgnoreMouse,
+    avoidance: alive ? avoiding : null,
     // 全局输入钩子的现状（自检/排查"鼠标卡"时用：正常情况下不带 radar-hover 就该是 off）
     inputHook: inputHookState(),
     scaleFactor,
@@ -5705,25 +5706,34 @@ let miniIgnoreMouse = false;
 const miniAvoid = require('./src/mini-avoidance').createMiniAvoidance();
 let avoiding = null, avoidWindow = null, avoidPolling = false, avoidTimer;
 
+function miniWindowOpacity() {
+  if (VERIFY_QUIET || avoiding === 'hide' || avoiding === 'background') return 0;
+  return avoiding === 'fade' ? .25 : Math.max(.2, Math.min(1, Number(settings.miniOpacity) || .8));
+}
+
 function setMiniAvoidance(mode) {
   if (!miniAlive()) { avoidWindow = avoiding = null; return; }
   if (avoidWindow === miniWin && mode === avoiding) return;
   avoidWindow = miniWin;
   avoiding = mode;
+  // 用透明度完全隐藏，避免窗口自愈定时器把 hide() 立即拉回。
+  miniWin.setOpacity(miniWindowOpacity());
   if (mode) {
+    if (mode === 'background') {
+      stopMiniDrag('game-background');
+      stopMiniPan('game-background');
+    }
     stopMiniUnlockWatch();
     miniWin.setIgnoreMouseEvents(true, { forward: true });
     miniIgnoreMouse = true;
-    // 用透明度完全隐藏，避免窗口自愈定时器把 hide() 立即拉回。
-    miniWin.setOpacity(mode === 'hide' ? 0 : .25);
   } else {
-    miniWin.setOpacity(Math.max(.2, Math.min(1, Number(settings.miniOpacity) || .8)));
     applyMiniClickThrough();
   }
   miniWin.guideCard?.update();
 }
 
 function exemptMiniAvoidance() {
+  if (avoiding === 'background') return;
   miniAvoid.exempt(Date.now());
   if (avoiding) setMiniAvoidance(null);
 }
@@ -5736,12 +5746,15 @@ async function handleAvoidKey(at) {
 
 function syncMiniPolling() {
   const visible = miniVisibleForHotkeys();
-  if (visible && settings?.miniAvoid) {
+  if (!autoMiniOpened && avoiding === 'background') setMiniAvoidance(null);
+  if (visible && (autoMiniOpened || settings?.miniAvoid)) {
     avoidTimer ??= setInterval(pollMiniAvoidance, 150);
+    void pollMiniAvoidance();
   } else {
     clearInterval(avoidTimer);
     avoidTimer = null;
-    if (avoiding) setMiniAvoidance(null);
+    if (autoMiniOpened && miniAlive()) setMiniAvoidance('background');
+    else if (avoiding) setMiniAvoidance(null);
   }
   if (!visible) stopMiniUnlockWatch();
   else if (!avoiding && settings.miniClickThrough && !miniUnlockTimer) startMiniUnlockWatch();
@@ -5751,13 +5764,17 @@ async function pollMiniAvoidance() {
   if (avoidPolling) return;
   avoidPolling = true;
   try {
-    const win = miniWin;
-    const enabled = settings?.miniAvoid === true && miniVisibleForHotkeys();
-    const foreground = enabled && await gameForegroundNow();
+    const win = miniWin, timer = avoidTimer, managed = autoMiniOpened;
+    const enabled = settings?.miniAvoid === true;
+    if (!timer || !miniVisibleForHotkeys()) return;
+    // 隔离验收只读合成状态，不调用真实窗口助手。
+    const fixture = VERIFY_QUIET && settings.__verifyMiniState;
+    const foreground = fixture ? fixture.foreground : await gameForegroundNow();
     // SunMapWindowState 的 mouse 命令用 GetCursorInfo 返回指针是否隐藏。
-    const locked = foreground === true ? await mouseLockedNow() : null;
-    if (win !== miniWin || !avoidTimer || !settings?.miniAvoid || !miniVisibleForHotkeys()) return;
-    setMiniAvoidance(miniAvoid.mode({ enabled, foreground, locked, now: Date.now(),
+    const locked = enabled && foreground === true ? (fixture ? fixture.locked : await mouseLockedNow()) : null;
+    if (win !== miniWin || timer !== avoidTimer || managed !== autoMiniOpened ||
+        enabled !== (settings?.miniAvoid === true) || !miniVisibleForHotkeys()) return;
+    setMiniAvoidance(miniAvoid.mode({ enabled, managed, foreground, locked, now: Date.now(),
       style: settings?.miniAvoidStyle, dragging: !!(miniDrag || miniPan) }));
   } finally { avoidPolling = false; }
 }
@@ -5795,7 +5812,7 @@ function stopMiniUnlockWatch() {
 /** 锁定（点击穿透）期间轮询光标：放在雷达上显示按钮，只在小条上才接管鼠标 */
 function startMiniUnlockWatch() {
   stopMiniUnlockWatch();
-  if (!miniVisibleForHotkeys() || !settings.miniClickThrough) return;
+  if (VERIFY_QUIET || !miniVisibleForHotkeys() || !settings.miniClickThrough) return;
   miniUnlockTimer = setInterval(() => {
     if (!miniVisibleForHotkeys() || !settings.miniClickThrough) return stopMiniUnlockWatch();
     try {
@@ -5872,7 +5889,7 @@ function applyMiniClickThrough() {
   if (avoiding && avoidWindow === miniWin) return;
   const locked = !!settings.miniClickThrough;
   try {
-    miniWin.setIgnoreMouseEvents(locked, { forward: true });
+    miniWin.setIgnoreMouseEvents(VERIFY_QUIET || locked, { forward: true });
     miniIgnoreMouse = locked;
     if (locked) startMiniUnlockWatch(); else stopMiniUnlockWatch();
     miniWin.guideCard?.update();
@@ -6209,6 +6226,7 @@ function applyMiniVisible() {
     try { miniWin.destroy(); } catch {}
     miniWin = null;
   }
+  syncMiniPolling();
   broadcastMiniStatus();
 }
 
@@ -6217,7 +6235,7 @@ function applyMiniVisible() {
  * 保留原来的自愈逻辑：配置是开着但窗口不见了，按一次先恢复而不是先关。
  */
 function toggleMiniVisible() {
-  if (avoiding && miniAlive()) { exemptMiniAvoidance(); return true; }
+  if (avoiding && avoiding !== 'background' && miniAlive()) { exemptMiniAvoidance(); return true; }
   exemptMiniAvoidance();
   // 总开关关着：顶栏按钮和 F6 都不该把窗口叫出来（设置页会把这些入口标成不可用）
   if (settings && settings.miniRadar === false) { miniLog('toggle: radar disabled -> ignore'); return false; }
@@ -6892,6 +6910,7 @@ function stopMiniDrag(reason = 'release') {
 }
 
 function startMiniDrag() {
+  if (avoiding === 'background') return false;
   exemptMiniAvoidance();
   if (!miniAlive() || miniWin.isDestroyed()) return false;
   if (miniDrag) stopMiniDrag('restart');
@@ -6931,7 +6950,7 @@ function stopMiniPan(reason = 'release') {
 }
 
 function startMiniPan() {
-  if (!miniAlive() || miniWin.isDestroyed()) return null;
+  if (avoiding === 'background' || !miniAlive() || miniWin.isDestroyed()) return null;
   if (miniPan) stopMiniPan('restart');
   const cursor = screen.getCursorScreenPoint();
   const started = Date.now();
@@ -7307,6 +7326,7 @@ function createMiniWindow(reason = 'startup') {
   if (settings && settings.miniRadar === false) { miniLog(`create(${reason}): radar disabled -> skip`); return null; }
   if (miniWin && !miniWin.isDestroyed()) {
     miniHidden = false;
+    if (autoMiniOpened) setMiniAvoidance('background');
     // showInactive：雷达是"贴边挂着看"的窗口，任何时候都不该把游戏/其他程序的焦点抢走
     // （抢焦点 = 输入法跟着切到这个窗口的语言，见看门狗那处注释）
     if (!miniWin.isVisible()) miniWin.showInactive();
@@ -7351,10 +7371,10 @@ function createMiniWindow(reason = 'startup') {
     show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
   });
-  miniWin.setIgnoreMouseEvents(false);
+  miniWin.setIgnoreMouseEvents(VERIFY_QUIET);
   miniWin.guideCard = require('./src/radar-guide-window').attachRadarGuide(miniWin, {
     BrowserWindow, screen, preload: path.join(__dirname, 'preload.js'), log: miniLog,
-    read: () => ({ state, settings, avoiding, onBar: miniUnlockOnBar }),
+    read: () => ({ state, settings, avoiding: avoiding === 'background' ? 'hide' : avoiding, onBar: miniUnlockOnBar }),
     onGuideEnd: owner => {
       if (owner !== miniWin || !miniAlive() || !settings.miniVisible || settings.miniRadar === false || avoiding) return;
       if (!owner.isVisible()) owner.showInactive();
@@ -7364,6 +7384,8 @@ function createMiniWindow(reason = 'startup') {
     },
   });
   miniIgnoreMouse = false;
+  // 在首次 showInactive 前先隐藏并穿透，避免后台匹配时闪出一帧。
+  if (autoMiniOpened) setMiniAvoidance('background');
   try { miniWin.setFocusable(false); } catch {}
   // 不透明窗口 + 圆形雷达：把窗口裁成圆形（含两个按钮区），圆外不再露方块背景。
   // 透明窗口本来就靠 CSS 圆形 + 透明背景，不需要裁。
@@ -10204,7 +10226,7 @@ function setupIpc() {
     radar: () => miniAlive() ? miniWin : null, read: () => settings, activeB: () => !!state.guidePresetB,
     restore: () => {
       if (!miniAlive()) return;
-      miniWin.setOpacity(VERIFY_QUIET || avoiding === 'hide' ? 0 : avoiding ? .25 : Math.max(.2, Math.min(1, Number(settings.miniOpacity) || .8)));
+      miniWin.setOpacity(miniWindowOpacity());
       miniWin.guideCard?.update();
     },
   });
@@ -10415,7 +10437,10 @@ function setupIpc() {
     syncWatchers();
     const tWatch = Date.now();
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'miniClickThrough')) applyMiniClickThrough();
-    if (patch && Object.hasOwn(patch, 'miniAvoid')) syncMiniPolling();
+    if (patch && (Object.hasOwn(patch, 'miniAvoid') || Object.hasOwn(patch, 'autoShowMap'))) {
+      if (!settings.autoShowMap) autoMiniOpened = false;
+      syncMiniPolling();
+    }
     // 进图倒计时提示的"提前几秒"：立刻生效（不用重开日志监听）
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'alertLeadSec') && raidAlerts) raidAlerts.setLeadSec(patch.alertLeadSec);
     // 自动开图开关：立刻生效（关掉时状态机自己复位，不会残留"以为在匹配"的状态）
@@ -10448,14 +10473,9 @@ function setupIpc() {
     if (['gameMode', 'stashSellHints', 'stashSellFirst', 'backpackKeepFood', 'backpackFoodExceptions',
       'questFaction', 'questEdition', 'playerStatusByMode', 'operationNeedsByMode', 'showOperations']
       .some(key => Object.hasOwn(patch || {}, key))) notifyLibraryCollectionChanged();
-    // 小地图开关同理：设置页勾/去勾必须立刻开/关窗口，不能只改配置。
-    // 顺手交出自动开图的处置权 —— 用户既然自己设了，局末就别替他关。
-    if (patch && Object.prototype.hasOwnProperty.call(patch, 'miniVisible')) {
-      autoMiniOpened = false;
-      applyMiniVisible();
-    }
-    // 小地图雷达总开关：关掉立刻收窗口；重新打开时按 miniVisible 恢复（用户自己的显示偏好不动）
-    if (patch && Object.prototype.hasOwnProperty.call(patch, 'miniRadar')) {
+    // 手动开关交还桌面显示权，总开关关闭时仍保留 miniVisible 偏好。
+    if (patch && (Object.prototype.hasOwnProperty.call(patch, 'miniVisible') ||
+        Object.prototype.hasOwnProperty.call(patch, 'miniRadar'))) {
       autoMiniOpened = false;
       applyMiniVisible();
     }
@@ -10523,6 +10543,20 @@ function setupIpc() {
     const res = await probeServer(target.url, Number(target.port) || undefined);
     appLog(`[room] 测试连接 ${roomTargetText(target)} -> ${res.ok ? `OK ver=${res.ver} proto=${res.proto}` : `失败 ${res.error}`}`);
     return res;
+  });
+  ipcMain.handle('room:quest-edit', (event, edit) =>
+    event.sender === mainWin?.webContents && !!room?.delegation.request(edit));
+  ipcMain.handle('room:quest-edit-take', (event, token) => {
+    if (event.sender !== mainWin?.webContents || !token || !room || settings.privateQuests ||
+        settings.room.shareQuests === false || settings.room.allowLeaderEdits === false) return null;
+    const edit = room.delegation.take(token);
+    if (edit?.epoch !== state.questEpoch || edit.mode !== currentGameMode() || edit.map !== state.mapId) return null;
+    return edit;
+  });
+  ipcMain.handle('room:quest-edit-finish', (event, token) => {
+    if (event.sender !== mainWin?.webContents || !room || !token || token !== room.delegation.pending?.edit.token) return;
+    pushQuests();
+    room.delegation.finish(token);
   });
   ipcMain.handle('room:quest-plan', (event, plan) => {
     if (event.sender !== mainWin?.webContents || plan?.epoch !== state.questEpoch || plan.map !== state.mapId) return false;
@@ -10732,10 +10766,11 @@ function setupIpc() {
     return { at: c.at, error: c.error || null, waiting:c.waiting, nextRead:settings.goonNextRead, ...a, mapName: cur ? cur.name : null };
   });
   ipcMain.handle('mini:ensure', () => {
-    autoMiniOpened = false; // 同上：手动叫出来的，局末不替用户关
+    autoMiniOpened = false;
     settings.miniVisible = true;
     saveSettings();
     createMiniWindow('ensure');
+    syncMiniPolling();
     return miniStatus();
   });
   ipcMain.handle('mini:opacity', (_e, opacity) => {
@@ -10743,7 +10778,7 @@ function setupIpc() {
     const o = Number(opacity);
     if (!Number.isFinite(o)) return;
     // 永不全透明：setOpacity(0) 会让窗口"看着消失"但仍吃掉鼠标点击
-    miniWin.setOpacity(Math.max(0.2, Math.min(1, o)));
+    miniWin.setOpacity(VERIFY_QUIET ? 0 : Math.max(0.2, Math.min(1, o)));
     miniWin.guideCard?.update();
   });
   // 拖动小地图（移动窗口本身，不是平移地图）
@@ -11521,6 +11556,9 @@ function syncRoom() {
   if (!room) {
     room = new RoomClient({
       questHistory: roomQuestHistory,
+      onQuestEdit: token => {
+        if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('room:quest-edit-ready', token);
+      },
       onState: () => { broadcast({ roomAt: Date.now() }); notifySquadNeeds(); },
       onHideout: () => { notifySquadNeeds(true); if (settings?.f3Display?.peerHideout) refreshOcrConversion(); },
       onLog: (msg) => appLog(`[room] ${msg}`),
@@ -11532,6 +11570,16 @@ function syncRoom() {
         // 勾选任务也补一遍（整份覆盖，几 KB；服务端没有这个能力时会自己跳过）
         pushQuests();
       },
+    });
+  }
+  const peerId = settings.room.peerId;
+  if (room.delegation.keyId !== peerId) {
+    room.delegation.keyId = peerId;
+    room.delegation.key = null;
+    require('./src/quest-delegation').loadLeaderKey(USER_DATA_DIR, peerId).then(key => {
+      if (!key || room?.delegation.keyId !== peerId) return;
+      room.delegation.key = key;
+      room.emit();
     });
   }
   pushRaidContext();
@@ -11634,11 +11682,14 @@ function pushQuests() {
   for (const id of progress.done || []) selected.delete(id);
   const skipped = new Set([...(questPlan?.hidden || []), ...(progress.pausedObjectives || [])]);
   const finished = new Set(progress.completedObjectives);
-  const tasks = selected.size ? ensureQuestTasks().filter(task => {
+  const catalog = selected.size ? ensureQuestTasks() : [];
+  room.delegation?.setTasks(catalog, selected, finished, questPlan, progress.pausedObjectives,
+    { epoch:state.questEpoch, mode:currentGameMode(), map:state.mapId });
+  const tasks = catalog.filter(task => {
     if (!selected.has(task.id)) return false;
     const pending = task.objectives?.filter(o => !finished.has(o.id)) || [];
     return !pending.length || !pending.every(o => skipped.has(o.id));
-  }) : [];
+  });
   const ids = tasks.map(task => task.id);
   const localTaskIds = new Set(tasks.filter(task => task.maps?.includes(state.mapId)
     || task.objectives?.some(objective => objective.maps?.includes(state.mapId)

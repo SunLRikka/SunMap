@@ -14,6 +14,7 @@ const aliases = {
   'set-legacy-pass-points': 'S1 第一赛季 旧赛季 文件 刷点',
   'set-logs': '日志路径 日志文件夹 Logs',
   'set-shots': '截图路径 截图文件夹 Screenshots',
+  'set-room-leader-edits': '队长 队友 代改 参与 暂停 完成 子目标 授权 林瞳阳',
   'set-room-quests': '队员 队友 本图要带 顺路 任务共享',
   'set-member-mark': '编号 我的编号 自定义编号 队伍编号 小队编号 队员编号 玩家编号 号码 本图要带 共享钥匙 昵称首字',
   'set-mini-radar': '雷达 小地图',

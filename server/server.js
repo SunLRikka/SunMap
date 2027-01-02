@@ -338,6 +338,7 @@ function createRoomServer(opts = {}) {
     const id = leader?.id || null;
     if (room.leaderId === id) return;
     room.leaderId = id;
+    for (const member of room.peers.values()) member.questGrant = null;
     room.transferred = !!next;
     room.leaderRequests.length = 0;
     room.squadRoute = null;
@@ -468,6 +469,7 @@ function createRoomServer(opts = {}) {
     const peer = {
       id: pid,
       routeCap: m.routeCap === true,
+      questEditCap: m.questEditCap === true,
       hideoutCap: m.hideoutCap === true, hideout: null,
       nick,
       ws,
@@ -626,6 +628,30 @@ function createRoomServer(opts = {}) {
     broadcast(peer.room, { t: 'peer-quests', id: peer.id, ids, ...(peer.plan ? { plan: peer.plan } : {}) }, peer.id);
   }
 
+  function onQuestGrant(peer, msg) {
+    const { room } = peer;
+    const leader = room.peers.get(room.leaderId);
+    if (!peer.questEditCap || !leader?.questEditCap || leader === peer || msg.leader !== leader.id) return;
+    const grant = peer.sharing?.tasks === true ? P.questGrant(msg.grant) : null;
+    // 刚转发的指令已消耗令牌，仍须转发队员此时撤回授权的空快照。
+    if (!grant && msg.grant !== null) return;
+    peer.questGrant = grant;
+    send(leader.ws, { t:'quest-grant', id:peer.id, grant });
+  }
+
+  function onQuestEdit(peer, msg) {
+    const { room } = peer;
+    if (!peer.questEditCap || room.peers.get(room.leaderId) !== peer) return;
+    const owner = room.peers.get(msg.target);
+    if (!owner || owner === peer || !owner.questEditCap || !owner.sharing?.tasks) return;
+    const edit = P.questEdit(msg, owner.questGrant);
+    if (!edit || !P.verifyLeaderEdit(peer.id, edit, msg.signature)) return;
+    // 单次使用。队员应用后再发新快照，迟到的双击不能覆盖新的个人进度。
+    owner.questGrant = null;
+    send(owner.ws, { t:'quest-edit', id:peer.id, ...edit,
+      ...(P.needsLeaderSignature(edit) && {signature:msg.signature}) });
+  }
+
   function onHideout(peer, msg) {
     if (!peer.hideoutCap) return;
     const needs = P.sanitizeHideoutNeeds(msg.needs);
@@ -676,11 +702,14 @@ function createRoomServer(opts = {}) {
         peer.sharing=sharing;
         if (!sharing.position) onNewRaid(peer);
         if (!sharing.position || !sharing.tasks) withdrawRoute(peer);
+        if (!sharing.tasks) onQuestGrant(peer, {leader:peer.room.leaderId, grant:null});
         if (!sharing.tasks && (peer.quests || peer.plan)) onQuests(peer,{ids:[]});
         if (!sharing.tasks && peer.memberMark) onRaidContext(peer, {memberMark:null});
         broadcast(peer.room,{t:'peer-sharing',id:peer.id,sharing},peer.id);
         return;
       }
+      case 'quest-grant': return onQuestGrant(peer, m);
+      case 'quest-edit': return onQuestEdit(peer, m);
       case 'quests':
         return onQuests(peer, m);
       case 'callout':
