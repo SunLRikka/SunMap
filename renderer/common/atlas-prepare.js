@@ -50,10 +50,10 @@ export async function prepareScene(id, offline, signal, report) {
       finally { bitmap.close(); }
       await idle();
     },75,99,5);
-    const {data:ground,persisted}=await client.read('finish');
+    const {data:ground,persisted,reused}=await client.read('finish');
     signal.throwIfAborted();
     if(canvas.getContext('webgl2').isContextLost()) throw Error('显存不足，请重试');
-    Object.assign(canvas.dataset,{total:sectors.length,loaded:sectors.length,cached,ready:'1'});
+    Object.assign(canvas.dataset,{total:sectors.length,loaded:sectors.length,cached,ground:reused?'cached':'built',ready:'1'});
     return {id,model,canvas,ground,persisted,sectors,bounds:data.bounds,dispose:()=>model.destroy()};
   } catch(error) {
     model.destroy();

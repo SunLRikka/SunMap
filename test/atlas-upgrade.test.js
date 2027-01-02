@@ -59,7 +59,7 @@ test('首次登记新地图前回填旧清单，清理新地图不能丢失旧�
     ...shared.map(k=>[k,new Blob(['x'])]), ['ground/b',new Blob(['b'])]
   ]);
   const stats=new Map([...files.keys()].map(key=>[key,{key,size:1}]));
-  let reads=0, listings=0;
+  let reads=0, listings=0, writes=0;
   function reply(value) {
     const req={result:structuredClone(value)};
     queueMicrotask(()=>req.onsuccess());
@@ -70,7 +70,7 @@ test('首次登记新地图前回填旧清单，清理新地图不能丢失旧�
       const store=name==='stats'?stats:files;
       return { transaction:tx, getAll(){ listings++; return reply([...store.values()]); },
         get(k){ if(name==='files') reads++; return reply(store.get(k)); },
-        put:r=>store.set(r.key,structuredClone(r)), delete:k=>store.delete(k) };
+        put:r=>{ writes++; store.set(r.key,structuredClone(r)); }, delete:k=>store.delete(k) };
     }};
     setImmediate(()=>tx.oncomplete?.());
     return tx;
@@ -78,8 +78,13 @@ test('首次登记新地图前回填旧清单，清理新地图不能丢失旧�
   const required=[...shared,'ground/b'];
   assert.equal(await recordReady(db,'b',required),true);
   assert.equal(listings,2); // 首次清单和回填后复核，不为统计容量再扫一遍。
-  assert.equal(await recordReady(db,'b',required),true);
+  writes=0;
+  assert.equal(await recordReady(db,'b',[...required].reverse()),true);
   assert.equal(listings,3);
+  assert.equal(writes,0);
+  assert.equal(await recordReady(db,'b',required.slice(1)),true);
+  assert.equal(writes,1);
+  assert.deepEqual(stats.get('ground/b').required,required.slice(1));
   assert.equal(reads,2);
   await inspectCache(db,'b');
   for (const key of shared) {

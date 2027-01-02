@@ -645,7 +645,7 @@ class RoomClient {
       }),
       annos: this.state.annos,
       quests: this.state.quests,
-      ...(this.questHistory && { offlineQuests: this.questHistory.offline(this.cfg, this.state.peers) }),
+      ...(this.questHistory && { questScope:this.questHistory.scopeOf?.(this.cfg), offlineQuests: this.questHistory.offline(this.cfg, this.state.peers) }),
       selfQuests: this.state.status === 'online' && this.cfg?.shareQuests ? [...(this.lastQuestsSent?.ids || [])] : [],
     };
   }

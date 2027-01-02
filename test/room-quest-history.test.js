@@ -217,10 +217,11 @@ test('离线记录在队友选择器标注时间，清除只作用于本地，�
     pickPeers.restore(['self', ...members().map(m => m.id)]);
     pickPeers(members());
     assert.equal(button.popoverTargetElement.children[0].children[0].checked, true, '选中本人不影响全部队友的勾选状态');
-    const [time, clear] = button.popoverTargetElement.children[2].children;
+    const time = button.popoverTargetElement.children[2].textContent;
+    const clear = buttons['peer-history-rows'].children[0].children[1];
     assert.match(time, /同步于 .*\d\d:\d\d$/);
-    assert.equal(clear.textContent, '清除');
-    clear.click();
+    assert.equal(clear.textContent, '清除记录');
+    clear.onclick();
     assert.deepEqual(pickPeers(members()), []);
     assert.equal(button.hidden, true);
   } finally {

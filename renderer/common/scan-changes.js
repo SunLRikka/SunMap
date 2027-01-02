@@ -4,7 +4,7 @@ export function changeSymbol(kind) { return changeLabels[kind][0]; }
 export function changeKind(old, value) {
   return old == null ? 'new' : value === old ? 'same' : value > old ? 'up' : 'down';
 }
-export function groupScanRows(container, rows) {
+export function groupScanRows(container, rows, gridClass = '') {
   for (const [kind, label] of Object.entries(changeLabels)) {
     const group = rows.filter(row => row.dataset.change === kind);
     if (!group.length) continue;
@@ -13,8 +13,13 @@ export function groupScanRows(container, rows) {
     details.dataset.scanGroup = kind;
     summary.dataset.change = kind;
     summary.textContent = `${label} · ${group.length}`;
-    details.open = kind !== 'same';
-    details.append(summary, ...group);
+    details.append(summary);
+    const body = gridClass ? document.createElement('div') : details;
+    if (gridClass) {
+      body.className = gridClass;
+      details.append(body);
+    }
+    body.append(...group);
     container.append(details);
   }
 }

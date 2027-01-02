@@ -323,9 +323,9 @@ async function run() {
       "const panel=document.createElement('div');panel.innerHTML='<div id=\"stash-shot-rows\"></div><div id=\"stash-shot-status\"></div><details id=\"stash-shot-unresolved\"><summary></summary><pre></pre></details>';" +
       "const ui=AquaStashShotUI.wire({panel,groupScanRows,getMode:()=> 'pve'});" +
       "ui.openMixed({mode:'pve',saleStatus:'ready',sellFirst:true,rows:[" +
-      "{name:'天线',count:2,keepReason:'任务'},{name:'材料',count:1,previousTotal:1,canSell:true},{name:'弹药',count:1,canSell:true,quantityUncertain:true}]});" +
-      "const first=panel.querySelector('[data-scan-group]');return [first.dataset.scanGroup,first.open,panel.querySelectorAll('.stash-sale').length,panel.querySelectorAll('.stash-keep').length,panel.querySelectorAll('.stash-review').length]})()");
-    assert.deepEqual(groups,['sell',true,1,1,1]);
+      "{name:'天线',count:2,keepReason:'任务'},{name:'材料',count:1,previousTotal:1,previousFir:0,canSell:true},{name:'弹药',count:1,canSell:true,quantityUncertain:true}]});" +
+      "const same=panel.querySelector('[data-scan-group=same]');return [!!same?.querySelector('.stash-sale'),!!panel.querySelector('[data-scan-group][open]'),panel.querySelectorAll('.stash-keep').length,panel.querySelectorAll('.stash-review').length]})()");
+    assert.deepEqual(groups,[true,false,1,1]);
     await ev("api.openLibrary({tab:'ritual'})");
     const library = await waitForTarget(livePort, t=>t.url.includes('library.html'), 20000);
     const lib = expr => evaluate(library.webSocketDebuggerUrl, expr);

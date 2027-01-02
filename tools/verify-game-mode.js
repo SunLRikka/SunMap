@@ -72,10 +72,9 @@ async function main() {
     report.check('① Session mode: PvpSeason -> PVPS（日志判定）', !!pvps,
       pvps ? `gameMode=${pvps.gameMode} source=${pvps.gameModeSource}` : JSON.stringify(await state()));
     const bar = await waitFor(async () => {
-      const t = await ev(`document.getElementById('st-mode') ? document.getElementById('st-mode').textContent : ''`).catch(() => '');
-      return /模式: PVPS/.test(t || '') ? t : null;
+      return ev(`document.getElementById('st-mode-auto').ariaPressed==='true' && document.getElementById('st-mode-value').textContent==='PVPS'`).catch(() => false);
     }, 15000, 250) || '';
-    report.check('① 状态栏显示「PVPS（日志）」', /模式: PVPS（日志）/.test(bar), bar || '状态栏一直没刷新');
+    report.check('① 状态栏显示 PVPS 且自动按钮开启', !!bar, bar || '状态栏一直没刷新');
     const detail = await ev(`window.api.getState().then((s) => s.gameModeDetail || null)`);
     report.check('① 界面保留原始证据（Session mode = PvpSeason）',
       !!detail && /PvpSeason/.test(detail.sessionMode || ''), JSON.stringify(detail));
@@ -86,10 +85,9 @@ async function main() {
     report.check('② 手动锁 PVP 优先于日志', !!locked,
       locked ? `gameMode=${locked.gameMode} source=${locked.gameModeSource}` : JSON.stringify(await state()));
     const bar2 = await waitFor(async () => {
-      const t = await ev(`document.getElementById('st-mode').textContent`).catch(() => '');
-      return /模式: PVP/.test(t || '') ? t : null;
+      return ev(`document.getElementById('st-mode-auto').ariaPressed==='false' && document.getElementById('st-mode-value').textContent==='PVP'`).catch(() => false);
     }, 15000, 250) || '';
-    report.check('② 状态栏显示「PVP（锁定）」', /模式: PVP（锁定）/.test(bar2), bar2 || '状态栏一直没刷新');
+    report.check('② 状态栏显示 PVP 且自动按钮关闭', !!bar2, bar2 || '状态栏一直没刷新');
 
     // ③ 切回自动：日志判定恢复
     await ev(`window.api.setConfig({ gameMode: 'auto' })`);

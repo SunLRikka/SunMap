@@ -103,6 +103,8 @@ function storyShotChapter(group, sl, steps, checked, choices) {
 
 function goalSignature(text) {
   const value = storyShotText(text).replace(/^[回口](?=和|与|把)/, '');
+  // Batya 的「花楸树」在游戏截图中会漏读生僻字。只接受这一条完整目标的别名。
+  if (value === '找到花树营地') return 'text:找到花楸树营地';
   const talk = value.match(/^(?:和|与)([a-z]+)(?:对话|交谈)$/);
   if (talk) return 'talk:' + talk[1];
   const cash = value.match(/^把现金交给([a-z]+)(?:\d+卢布)?$/);

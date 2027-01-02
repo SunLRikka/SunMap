@@ -18,7 +18,7 @@ async function run() {
   const recipe = require('../data/market-dump.json').barters.find(r=>r.mode==='pve' &&
     r.reward.some(i=>i.item===drum.id) && r.require.some(i=>i.item===fish.id));
   const profile = makeProfile('sunmap-library-paths-', {
-    gameMode:'pve', gameInputSetupDone:true, gameImeGuard:false, autoUpdateCheck:false, priceReasons:true,
+    gameMode:'pve', libraryLegacyRecipes:true, gameInputSetupDone:true, gameImeGuard:false, autoUpdateCheck:false, priceReasons:true,
     goonAlert:false, minimizeToTray:false, carryReminder:false, autoShowMap:false, libraryWideDetail:false,
     quests:{checkedOnly:true, byMode:{pve:{checked:[holidayIds['圣诞晚餐']]}}},
   });
@@ -112,12 +112,15 @@ async function run() {
       for (const item of [sausage,mayo]) {
         const name = item===sausage ? '咸狗牛肉肠' : '蛋黄酱';
         await ready(map,`!!foodLink('${name}')`,name+'有真实任务物品入口');
-        await map(`foodLink('${name}').click()`);
+        await map(`foodLink('${name}').parentElement.querySelector('.qi-picture,.quest-item-icon').click()`);
         await ready(lib,`current()==='${item.id}' && !!el('#item-supply')`,name+'从任务打开物品资料');
         await lib("if(!el('#item-supply').open) el('#item-supply > summary').click()");
+        await lib("el('#item-supply .trade-source').open=true");
         await ready(lib,`!!el('#item-supply[open] .trade-source .carry-report > *')`,name+'已完成获取渠道加载');
-        const craft = await lib(`(() => {const host=el('#item-supply .fir-source [data-craft-host]');
-          return {text:host.textContent,visible:!!host.getClientRects().length,
+        await ready(lib,`el('#item-supply .trade-source .supply-market > img')?.naturalWidth===28`,name+'购买渠道采用游戏跳蚤市场图标');
+        const craft = await lib(`(() => {const host=el('#item-supply .craft-source [data-craft-host]');
+          const section=host.closest('details'); if(!section.hidden && !section.open)section.querySelector('summary').click();
+          return {text:host.textContent ? section.textContent : '',visible:!!host.getClientRects().length,
             item:host.querySelector('.price-material.product [data-id]')?.dataset.id,
             action:host.querySelector('[data-act=recipe-detail]')?.dataset.kind};
         })()`);
@@ -148,7 +151,9 @@ async function run() {
         !!el('tr.selected .recipe-mat button[data-id="${fish.id}"]') &&
         !!el('tr.selected .recipe-output button[data-id="${drum.id}"]')`,'查看配方直达鲱鱼换弹鼓的兑换行');
       await lib(`el('tr.selected .recipe-mat button[data-id="${fish.id}"]').click()`);
-      await ready(lib,`current()==='${fish.id}' && !!el('.tab.active[data-tab=items]')`,'兑换材料可反查鲱鱼罐头物品资料');
+      await ready(lib,`current()==='${fish.id}' && !!el('#material-back') && !!el('.tab.active[data-tab=items]')`,'兑换材料可反查鲱鱼罐头物品资料并显示返回按钮');
+      await lib("el('#detail .detail-close').click()");
+      await ready(lib,"!!el('.tab.active[data-tab=barter]') && !!el('tr.selected .recipe-output button[data-id=\""+drum.id+"\"]')",'关闭详情保留兑换选中行');
     });
     await verify(async function bomberOffers() {
       const bomber = find('Bomber');
@@ -163,7 +168,7 @@ async function run() {
       const expect = (label,open,title)=>ready(lib,`el('#item-supply[open] .trade-source .supply-task')?.textContent==='${label}「花花公子」' &&
         el('.supply-task').closest('.supply-offer').querySelector('.supply-status').dataset.status==='${open?'open':'locked'}'`,title);
       await level(2);
-      await lib(`el('#library-clear-filters').click();search('${bomber.id}')`);
+      await lib(`tab('items');el('#library-clear-filters').click();search('${bomber.id}')`);
       await ready(lib,`el('tr[data-idx] .cell-name')?.textContent===${JSON.stringify(bomber.name)}`,'在物品页检索 Bomber');
       await lib("el('tr[data-idx]').click()");
       await ready(lib,`current()==='${bomber.id}' && !!el('#item-supply')`,'打开 Bomber 详情');

@@ -28,10 +28,14 @@ function checkedLine({ width, height, pixels } = {}, y) {
   if (!pixels || pixels.length !== width * height * 4 || y < height * .28 || y >= height * .92) return false;
   const left = (y * width + Math.round(width * .35)) * 4;
   if (pixels[left + 2] > 30 || pixels[left] - pixels[left + 2] < 12 || pixels[left + 1] < 20) return false;
+  return hasCheck({ width, height, pixels }, y, .48, .95);
+}
+
+function hasCheck({ width, height, pixels }, y, start, end) {
   let hits = 0;
   const radius = Math.ceil(height * .013);
   for (let row = y - radius; row <= y + radius; row++) {
-    for (let x = Math.floor(width * .48); x < width * .95; x++) {
+    for (let x = Math.floor(width * start); x < width * end; x++) {
       const i = (row * width + x) * 4;
       if (pixels[i] > 205 && pixels[i + 1] > 165 && pixels[i] - pixels[i + 2] > 70) hits++;
     }
@@ -40,31 +44,35 @@ function checkedLine({ width, height, pixels } = {}, y) {
 }
 
 function parseSubmissions(task, lines, itemNames, image) {
-  // 局外的商人页无法证明跨截图的同局条件，禁止拼出一组已完成目标。
+  // 局外截图无法证明跨截图的同局条件，禁止拼出一组已完成目标。
   if (task.sameRaid) return [];
   const goals = (task.objectives || []).filter(o => o.id && o.text).map(o => {
     const names = (o.itemIds || []).map(id => itemNames?.[id]).filter(Boolean);
     const label = String(o.text || '').replace(/^.*?(?:上交|提交|交付|移交)(?:在战局中找到的)?/, '');
     const aliases = [...names,label,label.replace(/^一罐/, '罐装')].map(foldText).filter(n => n.length >= 2 && !/^(?:物品|任务物品|所需物品)$/.test(n));
-    return { o, text: foldText(o.text), name: o.type === 'giveItem' && names.length === 1 ? names[0] : o.text, total:o.count || 1, aliases };
+    const texts = [o.text, o.gameText].filter(Boolean).map(foldText);
+    return { o, texts, name: o.type === 'giveItem' && names.length === 1 ? names[0] : o.text, total:o.count || 1, aliases };
   });
   const result = [];
-  const generic = goals.filter(g => g.o.type === 'giveItem' && g.text === '上交物品');
+  const generic = goals.filter(g => g.o.type === 'giveItem' && g.texts.includes('上交物品'));
   const pickups = goals.filter(g => g.o.type === 'findItem');
   const seen = new Set();
   let previous, checkedWithoutName = 0;
   for (const { text: row, y } of objectiveLines(lines)) {
     if (/^(?:任务)?奖励|^完成任务后/.test(row)) break;
+    const state = image?.rowState?.(y);
+    if (image?.rowState && !state) { previous = null; continue; }
+    const checked = () => state ? state === 'checked' : checkedLine(image, y);
     // Primorsky 末尾的 y 在蓝底完成行里容易被读成 v，仍须精确匹配街道、序号和药店。
     const norm = foldText(row).replace(/primorskv(?=大街)/g, 'primorsky');
     const handover = /上交|提交|交付|移交|handin|handover/i.test(norm) && !/^(?:在战局|找到|寻找|收集)/.test(norm);
     let hits = goals.filter(g => g.o.type === 'giveItem' ? handover && g.aliases.some(n => norm.includes(n)) :
-      g.text.length >= 6 && norm.includes(g.text));
+      g.texts.some(text => text.length >= 6 && norm.includes(text)));
     // 「盛装杀戮」的每组帽子共用一组可选物品 ID，只能与上一行有进度的同组物品配对。
     if (!hits.length && /^上交物品(?:[\d/]+)?$/.test(norm)) {
       hits = generic;
       if (generic.length > 1 && norm === '上交物品') {
-        if (checkedLine(image, y)) checkedWithoutName++;
+        if (checked()) checkedWithoutName++;
         previous = null;
         continue;
       }
@@ -82,7 +90,9 @@ function parseSubmissions(task, lines, itemNames, image) {
     const fractions = [...amounts.matchAll(/(?<![\d.,])(\d{1,9})\s*[/⁄／]\s*(\d{1,9})(?![\d.,])/g)];
     let count;
     if (fractions.length === 1 && Number(fractions[0][2]) === total) count = Number(fractions[0][1]);
-    else if (!fractions.length && (/已完成|已全部上交|已交付完毕/.test(norm) || checkedLine(image, y))) count = total;
+    else if (!fractions.length && ((!state && /已完成|已全部上交|已交付完毕/.test(norm)) || checked())) count = total;
+    // 角色页的灰底表示没做完，蓝勾表示做完。数字与底色冲突时宁可留给玩家核对。
+    if (state && (count === total) !== checked()) continue;
     if (count > 0 && count <= total) {
       result.push({ objectiveId:o.id, name, count, total });
       previous = o;
@@ -130,4 +140,4 @@ function mergeSubmissions(matched, candidates) {
   return [...byGoal.values()];
 }
 
-module.exports = { objectiveLines, parseSubmissions, traderSubmissions, mergeSubmissions };
+module.exports = { objectiveLines, checkedLine, hasCheck, parseSubmissions, traderSubmissions, mergeSubmissions };

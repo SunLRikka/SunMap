@@ -50,6 +50,8 @@ test('ONNX helper 常驻文件模式保留旧 wire、中文路径和结构化框
   await wait(500);
   assert.equal(helper.exitCode, null);
   assert.deepEqual(JSON.parse(await request(JSON.stringify({ file, box: [2, 3, 11, 9] }))), { text: '', lines: [] });
+  assert.match(JSON.parse(await request(JSON.stringify({file,areas:[[0,0]]}))).error,/box must be/);
+  assert.deepEqual(JSON.parse(await request(JSON.stringify({file,areas:[[0,0,5,6]]}))),{text:'',lines:[]});
   // 同一路径、字节数和时间戳，但宽高互换，不能沿用旧位图。
   const time = fs.statSync(file).mtime;
   fs.writeFileSync(file, Buffer.concat([Buffer.from('P6\n16 20\n255\n'), Buffer.alloc(16 * 20 * 3)]));

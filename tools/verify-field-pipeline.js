@@ -77,7 +77,30 @@ async function run() {
     const main = expr => evaluate(instance.target.webSocketDebuggerUrl, expr);
     const ready = async (expr, msg) => assert.ok(await waitFor(() => main(expr), 18000), msg);
     await ready("window.__view?.detail?.key === 'customs' && window.__quest?.checked?.size === 2", '海关或已接任务未就绪');
-    const notes = await main("window.api.fieldNotes({mode:'pve',section:'raids',refresh:true})");
+    await main('window.api.openReview()');
+    const review = await waitForTarget(port,t=>t.url==='app://renderer/review.html');
+    const rev = expr=>evaluate(review.webSocketDebuggerUrl,expr);
+    assert.ok(await waitFor(()=>rev('document.querySelector("#field-review")?.open'),12000));
+    const notes = await rev("window.api.fieldNotes({mode:'pve',section:'raids',refresh:true})");
+    assert.equal(await main("api.fieldNotes({mode:'pve',section:'raids'}).then(()=>true,()=>false)"),false);
+    const req = {mode:'pve',raidId:notes.raids[0].id};
+    assert.equal(await main('api.fieldOutcome('+JSON.stringify(req)+')'),null);
+    for (const invalid of [{mode:'pvps'}, {raidId:'unknown'}, {index:-1}, {index:0,at:1}, {bytes:'bogus'}])
+      assert.equal(await rev('api.fieldOutcome('+JSON.stringify({...req,...invalid})+')'),null);
+    assert.equal(await rev('api.fieldOutcome({...'+JSON.stringify(req)+',bytes:new Uint8Array(32)})'),null);
+    if (fs.existsSync(path.resolve(__dirname,'../ocr-helper/onnx/out/SunMapOcr.exe'))) {
+      const read = await rev(`(async()=>{
+        const canvas=document.createElement('canvas'); canvas.width=840;canvas.height=420;
+        const ctx=canvas.getContext('2d');
+        ctx.fillStyle='black';ctx.fillRect(0,0,840,420);ctx.fillStyle='white';ctx.font='bold 54px Arial';
+        ctx.fillText('RAID ENDED',120,140);ctx.fillText('SURVIVED',120,260);
+        const png=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+        return api.fieldOutcome({...${JSON.stringify(req)},bytes:new Uint8Array(await png.arrayBuffer())});
+      })()`);
+      assert.equal(read?.status,'survived','合成结算图未通过本地 OCR');
+      console.log('通过：结算图读取权限、格式校验、独立回顾窗口本机 OCR');
+    }
+    await rev("document.querySelector('.fr-close').click()");
     assert.ok(notes.available && !notes.partial, '战局历史读取失败');
     assert.equal(notes.raids.length, 2);
     for (const raid of notes.raids) {
@@ -89,7 +112,7 @@ async function run() {
     assert.equal(notes.profile?.games, 2);
     assert.equal(notes.profile.samples, 6);
     assert.equal(notes.profile.speed, 3.4);
-    console.log('通过：主图读取两局回顾、网络统计和个人速度样本');
+    console.log('通过：独立窗口读取两局回顾、网络统计和个人速度样本');
 
     const visible = "(() => { const box = document.querySelector('#squad-preview'); " +
       "return box && !box.hidden && box.getClientRects().length && getComputedStyle(box).visibility !== 'hidden'; })()";
@@ -119,9 +142,12 @@ async function run() {
     await ready("api.getState().then(s=>s.config.autoSquadMap && s.lastMapSource==='squad' && !s.raidActive && window.__view.detail.key==='shoreline')",'自动档未立即采用有效预选');
     await main("api.setConfig({squadPreview:false})");
     push({ ...selection, raidSettings:{side:'Pmc',location:'Woods'} });
-    await ready("window.__view.detail.key==='woods' && document.querySelector('#map-select').selectedOptions[0].textContent.includes('自动 · 森林')",'关闭携带清单影响了自动跟图');
+    await ready("window.__view.detail.key==='woods' && document.querySelector('#st-map-auto').ariaPressed==='true' && document.querySelector('#map-select').selectedOptions[0].textContent.includes('森林')",'关闭携带清单影响了自动跟图');
     await selectMap(idOf('customs'));
     await ready(unchanged,'手动选择海关失败');
+    assert.equal(await main("document.querySelector('#st-map-auto').ariaPressed"),'true');
+    await main("document.querySelector('#st-map-auto').click()");
+    await ready("document.querySelector('#st-map-auto').ariaPressed==='false'", '关闭自动切图失败');
     await main("api.setConfig({squadPreview:true})");
     push(selection);
     await ready(visible,'手动选图后清单失效');
@@ -129,7 +155,7 @@ async function run() {
     push({ type: 'groupMatchAbort' });
     await ready('!(' + visible + ')', '组队取消后预告未消失');
     assert.ok(await main(unchanged), '取消预告误切换主图');
-    console.log('通过：跳过旧组队预告，自动档跟随海岸线与森林，手动选图后只显示清单');
+    console.log('通过：跳过旧组队预告，自动档跟随海岸线与森林，手动选图保留自动，关闭自动后只显示清单');
 
     await main("window.api.openLibrary({tab:'ledger',mode:'pve'})");
     const target = await waitForTarget(port, t => t.url.split(/[?#]/)[0] === 'app://renderer/library.html', 18000);

@@ -39,6 +39,7 @@ test('本图要带的兑换和制作逐条收起，直购仍可见，解锁任�
   ]);
   const [market, buy, barter, craft] = report.childNodes;
   assert.equal(market.className, 'supply-market');
+  assert.match(market.innerHTML, /profile-icons\/flea\.webp/);
   assert.equal(buy.tagName, 'div');
   assert.equal(buy.find('cost').textContent, '单价 2,500 ₽');
   for (const card of [barter, craft]) {
@@ -107,7 +108,9 @@ test('资料库展开后复用获取渠道，去除重复配方，保留不同�
   const one = { kind:'barter', name:'商人', slug:'mechanic', level:2, tasks:[{ id:'task', name:'前置' }], materials };
   const sources = [one, { ...one, materials: materials.slice().reverse() }, { ...one, level:3 },
     { ...one, reward:2 }, { ...one, tasks:[] }, { ...one, name:'其他商人' }];
-  const { panel, report, state, opened, lookups } = await librarySupply(t, () => ({ target: { sources } }));
+  const { panel, report, state, opened, lookups } = await librarySupply(t, () => ({
+    target: { sources, total:3, reserved:3, available:0 },
+  }));
   await panel.toggle();
   assert.equal(lookups.length, 0);
   panel.open = true;
@@ -115,6 +118,7 @@ test('资料库展开后复用获取渠道，去除重复配方，保留不同�
   await panel.toggle();
   assert.deepEqual(lookups, [['pve', 'target']]);
   const [market, ...recipes] = report.childNodes;
+  assert.equal(report.find('stock'), undefined, '查询获取渠道不显示携带预留');
   assert.equal(market.find('status').dataset.status, 'locked');
   assert.equal(recipes.length, 5);
   assert.ok(recipes.every(row => row.tagName === 'details' && !row.open));

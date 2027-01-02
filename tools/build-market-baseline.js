@@ -59,6 +59,31 @@ function compareRecipes(a, b, mode, names) {
   return { uses, changes };
 }
 
+// 商人交换 ID 每次抓取都可能变化。用设施或商人、等级、整批产物、材料和工具判断是否仍有同一配方。
+// 只保存旧版消耗索引中的行号和被估价过滤掉的工具，避免维护第二份交换表和报价。
+function previousOnly(a, b, mode, inputs, names) {
+  const index = new Map(inputs.map((row,i)=>[JSON.stringify(row),i]));
+  const rows = [], labels = {}, seen = new Set();
+  for (const key of ['barters','crafts']) {
+    const kind = key === 'crafts' ? 'craft' : 'trade';
+    const sig = r => JSON.stringify([r.traderId || r.stationId, r.level,
+      r.reward.map(p=>[p.item,p.count]).sort(), r.require.map(p=>[p.item,p.count,!!p.tool]).sort()]);
+    const current = new Set(b[key].filter(r=>r.mode === mode).map(sig));
+    for (const r of a[key]) {
+      if (r.mode !== mode || current.has(sig(r)) || seen.has(sig(r))) continue;
+      seen.add(sig(r));
+      const product = r.reward[0];
+      const materials = r.require.filter(n=>!n.tool && n.count > 0).map(n=>[n.item,n.count]).sort();
+      const id = index.get(JSON.stringify([kind,r.traderId || r.stationId,r.level,product.item,product.count,materials]));
+      if (id == null || r.reward.length !== 1) throw Error('旧配方缺少可关联的消耗索引，需核对 ' + r.id);
+      const tools = r.require.filter(n=>n.tool).map(n=>[n.item,n.count]);
+      rows.push(tools.length ? [id,tools] : [id]);
+      for (const n of [...r.reward,...r.require]) if (names.has(n.item)) labels[n.item] = names.get(n.item);
+    }
+  }
+  return { rows, labels };
+}
+
 // 上季、季初和本季校准样本按时间分开。新赛季通过参数生成候选，历史版本仍由原快照重建。
 function build({previous='07bdb0f1', opening='bf37e07f', current='70fb003a', season=2} = {}) {
   if (!Number.isInteger(season) || season < 2 || ![previous,opening,current].every(id => /^[a-f0-9]{7,40}$/.test(id))) {
@@ -109,8 +134,11 @@ function build({previous='07bdb0f1', opening='bf37e07f', current='70fb003a', sea
     }
     inputs[mode] = [...rows].sort().map(line => JSON.parse(line));
   }
+  const oldNames = new Map(a.economy.items.map(i=>[i.id,i.name]));
+  for (const i of b.economy.items) oldNames.delete(i.id);
+  const previousRecipes = Object.fromEntries(modes.map(mode=>[mode,previousOnly(a.market,b.market,mode,inputs[mode],oldNames)]));
   return { schema: 1, source: 'json.tarkov.dev', s1: a.meta, s2: b.meta, prices, recipes, inputs,
-    basket, early:early.meta, history, season, reference };
+    basket, early:early.meta, history, season, reference, previousRecipes };
 }
 
 if (require.main === module) Promise.resolve().then(() => {
@@ -133,4 +161,4 @@ if (require.main === module) Promise.resolve().then(() => {
   }
 }).catch(error => { console.error(error); process.exitCode = 1; });
 
-module.exports = { compareRecipes, build };
+module.exports = { compareRecipes, build, previousOnly };

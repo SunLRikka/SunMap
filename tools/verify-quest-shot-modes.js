@@ -210,7 +210,14 @@ const check = report.check;
         kind: 'daily', takenAt: now, expiresAt: now + 3600000 };
       const result = { operations: [sample, { ...sample, kind: 'weekly', goal: '上交饮料 0/3', expiresAt: now + 2 * 86400000 }] };
       operationReview(review, result, null, () => {});
-      const checked = review.querySelectorAll('input[type=checkbox]');
+      const checked = review.querySelectorAll('.op-review .scan-task-heading > input[type=checkbox]');
+      const goal = () => review.querySelector('.scan-op-goal .quest-obj-complete');
+      goal().click();
+      const progress = review.querySelector('.scan-op-goal progress');
+      const marked = goal().checked && progress.value === 2 && progress.max === 2 && checked[0].checked;
+      goal().click();
+      if (!marked || goal().checked || review.querySelector('.scan-op-goal progress').value !== 0)
+        throw Error('子目标勾选、撤销或上交进度与任务选择混淆');
       const editor = review.querySelector('textarea[aria-label="目标和进度"]');
       const longGoal = '上交物资 0/2\\n'.repeat(22) + '50 米外用近战武器击杀 Scav 0/1';
       editor.value = longGoal;

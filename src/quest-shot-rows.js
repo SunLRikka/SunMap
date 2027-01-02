@@ -159,9 +159,9 @@ function traderStatusBox(W, H) {
 function statusFromBadge(text) {
   const s = String(text == null ? '' : text).replace(/\s+/g, '');
   if (!s) return '';
-  if (/未完成|进行中|已接受|进行/.test(s)) return 'active';
+  if (/未完成|可以?完成|待完成|可以?提交|待提交|已接受|进行/.test(s)) return 'active';
   if (/失败/.test(s)) return 'failed';
-  if (/完成/.test(s)) return 'done';
+  if (/完成[!！]?$/.test(s)) return 'done';
   return '';
 }
 

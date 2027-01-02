@@ -1,4 +1,5 @@
 import { categorySubset, categoryTreeHtml, categoryView, restoreCategoryView, categoryDepth, categoryDepthHtml, categoryGroups } from './item-categories.js';
+import { profileIcon } from './profile-icons.js';
 import { stashArtHtml, wireStashArt } from './stash-art.js';
 import { queryTokens, matchText } from './item-search.js';
 import { traderPortraitUrl } from './mascot-portraits.js';
@@ -41,11 +42,12 @@ export function stashModel(snapshot, query, itemById) {
   const rows = stashRows.map(row => {
     const spots = positions.get(row.id) || [];
     const item = itemById(row.id) || row;
-    const canSell = saleStatus === 'ready' && !row.customKeep && !row.craftMaterial && !!row.canSell;
-    const reason = canSell ? '任务和藏身处暂无需求' : row.keepReason || (row.craftMaterial ? '配方材料' :
+    const canSell = saleStatus === 'ready' && !row.customKeep && !row.craftMaterial && !row.barterMaterial && !!row.canSell;
+    const reason = canSell ? '任务和藏身处暂无需求' : row.keepReason || (row.craftMaterial ? '配方材料' : row.barterMaterial ? '交换材料' :
       saleStatus === 'off' ? '卖出建议已关闭' : '需求资料不足');
     const keepLabels = row.customKeep && Array.isArray(row.keepLabels) ? row.keepLabels.filter(v => typeof v === 'string' && v) : [];
-    const matches = matchText([row.name, ...keepLabels, item?.short, item?.nameEn, row.id, row.keyDetails?.building,
+    const uses = row.taskMaterials?.flatMap(r=>[r.name,...r.needs.map(n=>n.name)]) || [];
+    const matches = matchText([row.name, ...uses, ...keepLabels, item?.short, item?.nameEn, row.id, row.keyDetails?.building,
       ...(row.keyDetails?.maps || []), ...spots.flatMap(p => [p.name,p.container?.name,p.s.tag,boxes.get(layout?.links?.[p.index])?.s.tag])].join(' '), q);
     const observed = spots.reduce((n, p) => n + p.s.count, 0);
     return { ...row, keepLabels, spots, observed, item, matches, canSell, reason,
@@ -63,11 +65,7 @@ const sum = rows => rub(rows.reduce((n,r) => n + r.subtotal, 0));
 const reason = r => r.canSell ? (r.traderId ? '卖给' : '') + (r.source || '可卖') :
   r.customKeep ? r.keepLabels.join(' · ') || '自定义保留' : r.keepReason === '任务' && r.keepDetails?.length ? r.keepDetails[0] : r.reason;
 
-const fleaPortrait = `<svg class="stash-portrait stash-flea" viewBox="0 0 32 32" aria-hidden="true">
-  <circle cx="16" cy="16" r="16" fill="#214343"/>
-  <path d="M7 15v10h18V15M12 25v-7h5v7M20 18h2v2h-2z" stroke="#dcf4e9" stroke-width="1.6" fill="none"/>
-  <path d="M7 7h18l3 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z" fill="#8bd6bb"/>
-</svg>`;
+const fleaPortrait = '<span class="stash-portrait stash-flea">' + profileIcon('flea') + '</span>';
 
 function vendorSelection(trader, traders) {
   const ids = [...traders.keys(), 'flea'];
@@ -219,6 +217,27 @@ function quotesHtml(row) {
   </div>`;
 }
 
+function materialLinks(row) {
+  const links = (row.taskMaterials || []).map(route=>{
+    const action = route.kind==='craft' ? '制作' : '交换';
+    const task = route.needs.map(n=>{
+      const name = n.taskId ? '<button data-task="'+esc(n.taskId)+'">'+esc(n.name)+' ↗</button>' : esc(n.name);
+      return '<div>'+name+(n.carry?' · 进图要带':'')+' · 缺 '+n.missing+(n.fir?' √':'')+
+        (route.needs.length>1?' · 单独补齐需 '+Math.ceil(n.missing/route.yield)+' 次':'')+'</div>';
+    }).join('');
+    const units = Number((route.count*route.batches).toFixed(3));
+    return '<section><button data-recipe="'+esc(route.recipeId)+'" data-kind="'+route.kind+'">'+action+'配方 ↗</button> '+
+      '<span data-item-copy="'+esc(route.name)+'">'+esc(route.name)+'</span> ×'+route.yield+' / 次'+
+      '<small>'+action+' '+route.batches+' 次需本材料 ×'+units+'</small>'+task+'</section>';
+  });
+  for (const favorite of row.craftNeeds || []) {
+    if (row.taskMaterials?.some(r=>r.kind==='craft' && r.recipeId===favorite.recipeId)) continue;
+    links.push('<section><button data-recipe="'+esc(favorite.recipeId)+'" data-kind="craft">收藏配方 ↗</button> '+
+      '<span data-item-copy="'+esc(favorite.name)+'">'+esc(favorite.name)+'</span> · 每次需 ×'+favorite.count+'</section>');
+  }
+  return links.length ? '<div class="stash-materials">'+links.join('')+'</div>' : '';
+}
+
 export function stashDetailsHtml(row) {
   const positions = row.spots.map(p => `<button data-spot="${p.key}" data-hint="${esc(p.container?.name || p.name)}">
     ${p.container ? stashArtHtml(p.container) : ''}<span>${esc(p.s.tag || p.name)}</span>
@@ -230,12 +249,13 @@ export function stashDetailsHtml(row) {
     `<button data-door="${i}">定位 ${esc(lock.mapName)} · ${esc(keyInfo.building || lock.lockTypeText)} ${i+1} ↗</button>` +
     (lock.nearby.length ? '<small>门边 5 米内的高价值散物候选 · ' + esc(lock.nearby.join('、')) + '（未确认房间归属）</small>' : '')).join('');
   return `<form method="dialog"><button aria-label="关闭明细">关闭</button></form>
-    <h2>${esc(row.name)}</h2><div class="stash-detail-body"><p>库存 ${row.total}　战局中发现 ${row.fir}　${row.conditionText ? '当前均价' : '当前单价'} ${row.unitPrice ? rub(row.unitPrice) : '—'}</p>
+    <h2 data-item-copy="${esc(row.name)}">${esc(row.name)}</h2><div class="stash-detail-body"><p>库存 ${row.total}　战局中发现 ${row.fir}　${row.conditionText ? '当前均价' : '当前单价'} ${row.unitPrice ? rub(row.unitPrice) : '—'}</p>
     ${row.conditionText ? '<p>剩余耐久　'+esc(row.conditionText)+'</p>' : ''}
     ${quotesHtml(row)}
     <div class="stash-effects"></div>
     ${row.canSell || !row.reason ? '' : `<p>${esc(row.reason)}${row.reserved ? ' · 需预留 ' + row.reserved + (row.reservedFir ? '（其中带√ ' + row.reservedFir + '）' : '') : ''}</p>`}
-    ${row.keepDetails?.filter(d => d !== row.reason).map(d => '<div>' + esc(d) + '</div>').join('') || ''}
+    ${materialLinks(row)}
+    ${row.keepDetails?.filter(d => d !== row.reason && !(row.craftNeeds?.length && d.startsWith('制作「'))).map(d => '<div>' + esc(d) + '</div>').join('') || ''}
     ${row.activeNeeds?.length ? '<p>已接任务 · ' + esc(row.activeNeeds.join('、')) + '</p>' : ''}
     ${keyInfo ? `${keyInfo.related.length ? '<p>关联开锁任务 · ' + esc(keyInfo.related.join('、')) + '</p>' : ''}
       <div class="stash-positions">${locks || '未收录可靠的门锁坐标'}</div><p><button data-key-info>钥匙资料 ↗</button></p>` : ''}
@@ -244,7 +264,7 @@ export function stashDetailsHtml(row) {
     <div class="stash-positions">${positions.join('') || '未记录位置，可重新截图识别。'}</div></div>`;
 }
 
-export function createStashView({ host, notify, link, keep, copy, detail, setQuery, gotoDoor, companion = () => false }) {
+export function createStashView({ host, notify, link, keep, copy, detail, task, setQuery, gotoDoor, companion = () => false, jumpZoom = () => false }) {
   let filter = 'all', selected = '', pos = '', batch = '', size = 62, base = -1, opened = -1;
   let trader = '', category = '', restore = null, searchAll = false;
   let unit = localStorage.getItem('stash.price') === 'unit';
@@ -298,8 +318,9 @@ export function createStashView({ host, notify, link, keep, copy, detail, setQue
       if (!spots) notify('当前模式库存里没有这件物品');
     }
     const sell = rows.filter(r => r.canSell);
-    const filters = [['all','全部',rows],['sell','推荐卖出',sell],['keep','保留',rows.filter(r => r.keepReason || r.craftMaterial)],
-      ['craft','配方材料',rows.filter(r => r.craftMaterial === true)],
+    const filters = [['all','全部',rows],['sell','推荐卖出',sell],['keep','保留',rows.filter(r => r.keepReason || r.craftMaterial || r.barterMaterial)],
+      ['craft','配方材料',rows.filter(r => r.craftMaterial === true || r.craftNeeds?.length)],
+      ['barter','交换材料',rows.filter(r=>r.barterMaterial)],
       ['custom','自定义保留',rows.filter(r => r.customKeep)],['missing','未定位',rows.filter(r => !r.spots.length)]];
     const traders = new Map(sell.filter(r => r.traderId).map(r => [r.traderId,r.source]));
     if (!filters.some(([id]) => id === filter)) filter = 'all';
@@ -326,10 +347,14 @@ export function createStashView({ host, notify, link, keep, copy, detail, setQue
       const price = unit ? r.unitPrice : r.subtotal;
       const future = unit ? r.futurePrice : r.futureTotal;
       const showFuture = r.flea?.locked && future > price;
+      const links = [r.craftMaterial || r.craftNeeds?.length ? '配方材料' : '', r.barterMaterial ? '交换材料' : ''].filter(Boolean);
+      const materials = links.length && (r.taskMaterials?.length || r.craftNeeds?.length);
       return `<button class="stash-card" data-item-id="${esc(r.id)}" aria-pressed="${r.id === selected}" data-hint="${esc(r.name)} · 单击定位 · 右键明细">
         ${stashArtHtml({ id:r.id, grid:r.icon, icon:r.icon })}
         <span class="stash-caption"><span><strong data-name data-hint="复制物品名 · ${esc(r.name)}">${esc(r.name)}</strong> ×${r.total}</span>
-          <small class="${r.canSell ? 'stash-sale' : ''}">${r.canSell ? portrait(r) : ''}${esc(reason(r))}</small></span>
+          ${materials ? '<small data-materials data-hint="'+esc(reason(r)+' · 查看配方与任务需求')+'">'+
+            esc([r.customKeep && reason(r), ...links].filter(Boolean).join(' · '))+' ↗</small>' :
+            '<small class="'+(r.canSell ? 'stash-sale' : '')+'">'+(r.canSell ? portrait(r) : '')+esc(reason(r))+'</small>'}</span>
         <span class="stash-amount" data-hint="${esc([r.source, showFuture && '跳蚤解锁后按当前净价估算'].filter(Boolean).join(' · '))}">
           <b>${price ? rub(price) : '—'}</b>
           ${showFuture ? `<small>Lv ${r.flea.level}　${rub(future)}</small>` : ''}</span></button>`;
@@ -366,7 +391,7 @@ export function createStashView({ host, notify, link, keep, copy, detail, setQue
         return `<button class="stash-slot${r.canSell ? ' sell' : ''}${dim ? ' dim' : ''}${id === links[opened] ? ' parent' : ''}${s.id === selected && id === pos ? ' focused' : ''}" aria-pressed="${s.id === selected}"
           data-pos="${id}" data-item-id="${esc(s.id)}" data-hint="${esc(hint)}" aria-label="${esc(hint)}"
           style="grid-column:${s.x+1}/span ${s.w};grid-row:${s.y+1}/span ${s.h}">
-          ${stashArtHtml(r,s)}<small data-item-label="${esc(r.id)}">${esc(r.short || r.name)}</small>
+          ${stashArtHtml(r,s,!box && !r.container)}<small data-item-label="${esc(r.id)}" data-item-copy="${esc(r.name)}">${esc(r.short || r.name)}</small>
           ${s.tag ? `<em>${esc(s.tag)}</em>` : ''}
           ${r.canSell ? '<span class="stash-sell">卖</span>' : r.customKeep ? '<span class="stash-retain">留</span>' : ''}
           ${checkMark(badge)}${s.uncertain || s.count > 1 ? '<b>' + (s.uncertain ? '?' : '×' + s.count) + '</b>' : durability ? '<b class="stash-condition">' + durability + '</b>' : ''}</button>`;
@@ -453,7 +478,7 @@ export function createStashView({ host, notify, link, keep, copy, detail, setQue
     function select(reveal = false) {
       const row = byId.get(selected);
       const info = panel.querySelector('.stash-info');
-      const html = row ? `<strong data-hint="${esc(row.name)}">${esc(row.name)} ×${row.total}</strong>
+      const html = row ? `<strong data-item-copy="${esc(row.name)}">${esc(row.name)} ×${row.total}</strong>
         <button data-keep aria-pressed="${!!row.customKeep}">${row.customKeep ? '取消自定义保留' : '自定义保留'}</button>
         ${row.customKeep ? '<button data-tags>标签</button>' : ''}
         <button data-copy data-hint="Shift + 单击复制全名">复制搜索词</button>
@@ -520,7 +545,7 @@ export function createStashView({ host, notify, link, keep, copy, detail, setQue
         const condition = slot?.condition;
         const value = row.fullCurrentPrice != null ? Math.round(row.fullCurrentPrice * (condition ? condition.current / condition.max : 1))
           : row.unitPrice * (slot?.count || 1);
-        pointAtItem(cell, { id:row.id, name:row.name, value, effect, companion:companion() });
+        pointAtItem(cell, { id:row.id, name:row.name, value, effect, companion:companion(), zoom:jumpZoom() });
       }
     }
     if (revealHidden) revealCard();
@@ -585,6 +610,12 @@ export function createStashView({ host, notify, link, keep, copy, detail, setQue
         modal.close();
         jump(row.spots.find(p => p.key === d.spot));
       } else if (d.itemId) {
+        if (!d.pos && e.target.closest('[data-materials]')) {
+          selected = d.itemId;
+          select();
+          showDetails(byId.get(selected));
+          return;
+        }
         if (!d.pos && e.target.closest('.stash-art')) return detail(d.itemId);
         if (!d.pos && e.target.closest('[data-name]')) return copy(byId.get(d.itemId), true);
         if (d.pos && boxes.has(d.pos) && e.detail === 0 && e.isTrusted) return openBox(d.pos);
@@ -608,6 +639,8 @@ export function createStashView({ host, notify, link, keep, copy, detail, setQue
         selected = p.row.id; jump(p);
       } else if ('keep' in d) keep({ mode, itemId:selected, keep:!row.customKeep });
       else if ('copy' in d) copy(row, e.shiftKey);
+      else if (d.recipe && ['craft','barter'].includes(d.kind)) detail(d.recipe,d.kind,mode);
+      else if (d.task) task?.(d.task);
       else if ('library' in d) detail(selected);
       else if ('keyInfo' in d) detail(selected, 'keys');
       else if ('door' in d) gotoDoor(row, row.keyDetails.locks[Number(d.door)]);

@@ -255,12 +255,19 @@
       const useFir = countMode.value === 'fir' || (countMode.value === 'smart' && row.requiresFirOnly === true);
       checked.checked = row.manual || (!row.quantityUncertain && (!useFir || firCount > 0));
       checked.setAttribute('aria-label', '同步 ' + row.name);
-      const image = make('div', 'stash-shot-icon', '□');
+      const image = make('button', 'stash-shot-icon', '□');
+      image.type = 'button';
+      image.setAttribute('data-item-detail', row.itemId);
+      image.setAttribute('aria-label', '查看' + row.name + '详情');
       if (typeof row.iconUrl === 'string' && /^app:\/\/data\/item-icons\/[a-zA-Z0-9_-]+\.webp$/.test(row.iconUrl)) {
         const img = make('img'); img.alt = ''; img.loading = 'lazy';
         img.addEventListener('error', () => img.remove()); img.src = row.iconUrl; image.append(img);
       }
-      const description = make('div', 'stash-shot-description'); description.append(make('strong', '', row.name));
+      const description = make('div', 'stash-shot-description');
+      const name = make('button', 'stash-shot-name', row.name);
+      name.type = 'button';
+      name.setAttribute('data-item-copy', row.name);
+      description.append(name);
       let hint;
       if (result.saleStatus === 'ready' && row.quantityUncertain) {
         description.append(make('small', 'stash-review', '待核对 · 堆叠数量不确定'));
@@ -296,7 +303,8 @@
       firInput.addEventListener('input', updateButtons);
       if (groupScanRows) {
         const changes = [row.count - previous, firCount - previousFir];
-        node.dataset.change = row.quantityUncertain ? 'skip' : row.canSell && result.sellFirst ? 'sell' : Math.min(...changes) < 0
+        node.dataset.change = row.quantityUncertain ? 'skip' : changes.every(n => n === 0) ? 'same'
+          : row.canSell && result.sellFirst ? 'sell' : Math.min(...changes) < 0
           ? (Math.max(...changes) > 0 ? 'mixed' : 'down') : Math.max(...changes) > 0 ? 'up' : 'same';
       }
       const remove = button('删除', () => {
@@ -412,7 +420,8 @@
       } finally { busy = false; updateButtons(); }
     }
     updateButtons();
-    return { activate, deactivate, refreshCapture, refreshMode: updateButtons, openReview, reviewIssue, openMixed(data) { active = true; showPreview(data); }, apply, scan: () => preview([...selectedFiles]) };
+    return { activate, deactivate, refreshCapture, refreshMode: updateButtons, openReview, reviewIssue, setAll,
+      openMixed(data) { active = true; showPreview(data); }, apply, scan: () => preview([...selectedFiles]) };
   }
   root.AquaStashShotUI = { wire };
   if (typeof module !== 'undefined' && module.exports) module.exports = { wire };

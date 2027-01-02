@@ -169,7 +169,7 @@ async function fetchGoonReports(opts = {}) {
 
   const reports = [], errors = [];
   for (const s of GOON_SCOPES) {
-    if (s !== GOON_SCOPES[0]) await (opts.wait || (ms => new Promise(resolve => setTimeout(resolve, ms))))(3000);
+    if (s !== GOON_SCOPES[0]) await (opts.wait || (ms => new Promise(resolve => setTimeout(resolve, ms))))(30000);
     const ctl = typeof AbortController === 'function' ? new AbortController() : null;
     const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch {} }, timeoutMs) : null;
     try {

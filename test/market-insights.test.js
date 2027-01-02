@@ -243,6 +243,8 @@ test('历史索引保留 S1 制作消耗和工具区别，不把 S2 未收录说
     escapeHtml:s=>s, fmtTime:()=>'', blockedOnFlea:()=>false, fleaQuote:q=>q||{}};
   ledger.draw(host,view);
   assert.match(host.innerHTML,/S1 最低挂单 44,444 ₽.*70,000 ₽/);
+  assert.doesNotMatch(host.innerHTML,/data-season-uses|S2 快照未收录此用途/);
+  ledger.draw(host,{...view,libraryLegacyRecipes:true});
   assert.match(host.innerHTML,/制作消耗 5 → 4 项/);
   assert.match(host.innerHTML,/S2 快照未收录此用途/);
   assert.match(host.innerHTML,/json.tarkov.dev.*2026-12-01.*2026-12-30/);

@@ -130,6 +130,19 @@ async function verifyBosses(ws, rep) {
   rep.check(`${wants.length} 个页签都在`, !missing.length && tabs.length === wants.length,
     missing.length ? '缺少: ' + missing.join(',') : tabs.join('/'));
 
+  const hint = await evaluate(ws, `(async()=>{
+    const parent=document.createElement('div'), label=document.createElement('span');
+    parent.title='外层提示';label.dataset.itemCopy='示例';parent.append(label);document.body.append(parent);
+    try {
+      label.dispatchEvent(new PointerEvent('pointerover',{bubbles:true}));
+      if(label.getAttribute('title')!=='' || parent.title!=='外层提示')return false;
+      label.title='更新后';await Promise.resolve();
+      if(label.getAttribute('title')!=='')return false;
+      label.dispatchEvent(new PointerEvent('pointerout',{bubbles:true}));
+      return label.title==='更新后';
+    } finally {parent.remove();}
+  })()`);
+  rep.check('自绘提示阻断继承并保留最新标题',hint);
   const bad = await evaluate(ws, BAD).catch(() => []);
   rep.check('页面无坏值', Array.isArray(bad) && bad.length === 0, (bad || []).join(','));
 
@@ -369,6 +382,11 @@ async function verifyBosses(ws, rep) {
   const iSell = (heads || []).findIndex((h) => h.startsWith('各商人收购价'));
   rep.check('跳蚤市场和商人收购价排在钥匙用途之后',
     iFlea > Math.max(iNeed, iDoors, iUse) && iSell > iFlea, `跳蚤 ${iFlea} / 收购 ${iSell}`);
+  rep.check('跳蚤市场使用游戏菜单图标', await evaluate(ws, `(async()=>{
+    const h=document.querySelector('#detail h4.flea-label');
+    const icon=new Image();icon.src='app://data/profile-icons/flea.webp';await icon.decode();
+    return h && getComputedStyle(h,'::before').backgroundImage.includes(icon.src) && icon.naturalWidth===28;
+  })()`));
   const { spawn } = keyData;
   const fixed = heads?.find(h => h.startsWith('固定位置刷新'));
   rep.check('钥匙固定刷新点数与地图数据相符', spawn > 0 ? fixed === '固定位置刷新（' + spawn + ' 处）' : !fixed,

@@ -20,7 +20,9 @@ function status(ready, label) {
 }
 
 function market(entry, quote) {
-  const row = line('market', '跳蚤市场');
+  const row = line('market');
+  row.innerHTML = profileIcon('flea');
+  row.append('跳蚤市场');
   if (entry.blocked) row.append(status(false, '不可交易'));
   else if (entry.season) row.append(status(null, '全局任务后用欧元交易'));
   else if (entry.levelUnknown || !entry.buy) row.append(status(null, entry.buy ? entry.buy + ' 级可买 · 等级未录' : '等级待核对'));
@@ -76,8 +78,10 @@ function offerCard(offer, actions, button) {
   if (actions.materials) actions.materials(list, offer.materials);
   else for (const item of offer.materials) {
     const row = line('material');
-    const name = button(item.short || item.name, '资料库 · ' + item.name, () => actions.item(item.id));
-    name.prepend(carryArt(item.id,item.name));
+    const name = button('', '资料库 · ' + item.name, () => actions.item(item.id));
+    const caption = line('caption',item.short || item.name);
+    caption.dataset.itemCopy = item.name;
+    name.append(carryArt(item.id,item.name),caption);
     row.append(name, line('amount', '×' + item.count));
     const have = line('have', item.lacking ? '缺 ' + item.lacking : '已齐');
     have.title = '仓库可用 ' + item.available;
@@ -99,7 +103,7 @@ export function renderCarryOffers(report, entries, required, actions, button) {
   report.replaceChildren();
   for (const e of entries) {
     if (entries.length > 1) report.append(line('option',e.name));
-    if (e.total > 0) {
+    if (actions.showStock !== false && e.total > 0) {
       report.append(line('stock','仓库 ' + e.total + (e.reserved ? ' · 预留 ' + e.reserved : '') +
         ' · 可拿 ' + e.available + (e.available < required ? ' · 还缺 ' + (required - e.available) : '')));
       if (e.fir && e.total > e.fir && e.available) report.append(line('note','先拿不带勾的，保留带勾物品'));

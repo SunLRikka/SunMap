@@ -2,7 +2,7 @@ import * as progressData from './progress-data.js';
 import { missingSkillIcons } from './missing-skill-icons.js';
 
 const { skills } = globalThis.SunMapProgress || progressData.default;
-const symbols = new Set(['pmc', 'experience', 'locked', 'unlocked', 'loyalty', 'standing']);
+const symbols = new Set(['pmc', 'experience', 'locked', 'unlocked', 'loyalty', 'standing', 'flea']);
 
 // 设置、识别核对与清单浮窗共用同一组本地图标。只接受白名单里的资源名。
 export function profileIcon(id) {

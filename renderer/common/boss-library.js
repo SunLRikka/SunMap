@@ -43,7 +43,7 @@ function gearItem(entry, { itemById, itemIconHtml, escapeHtml }) {
   const name = escapeHtml(entry.name || item?.name || '未收录');
   if (item) {
     return '<button type="button" class="boss-item" data-act="item-detail" data-id="' + id +
-      '" title="查看物品详情">' + itemIconHtml(item) + '<span>' + name + '</span></button>';
+      '" title="查看物品详情">' + itemIconHtml(item) + '<span data-item-copy="'+escapeHtml(item.name || entry.name)+'">' + name + '</span></button>';
   }
   // 不能跳转到不存在的行情行。专用武器在本页展开资料，其余缺失项保留可核验的 Wiki 入口。
   const weapon = bossWeapons[id];

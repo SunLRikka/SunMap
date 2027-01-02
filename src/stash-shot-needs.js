@@ -42,7 +42,7 @@ function requiresFirOnly(taskNeeds, hideoutNeeds) {
 // 整批只读一次进度。库存已经够用不代表需求消失，开门钥匙和可替代物也得保留。
 function stashNeedLookup({ dump, tasks, mode, inventory, done, completed, submitted, prestigeLevel, choices,
     items, taskRows, keepFood, foodExceptions, customKeep, checked, craftMaterials,
-    hideoutIndex, levels, enabled, faction, edition, operations, now = Date.now() }) {
+    crafts:recipes, barters, hasSeasonBarters, hideoutIndex, levels, enabled, faction, edition, operations, now = Date.now() }) {
   const { allTaskNeedRowsFor } = require('./quest-inventory');
   const { taskDemands } = require('./item-demand');
   const { filterHideoutNeeds, hideoutNeedsFor } = require('./ocr-needs');
@@ -74,6 +74,9 @@ function stashNeedLookup({ dump, tasks, mode, inventory, done, completed, submit
       }
     }
   }
+  const materials = ready && (recipes?.length || barters?.size) ? require('./stash-task-materials').taskMaterialIndex({
+    crafts:recipes, barters, hasSeasonBarters, tasks, items, inventory, rows, activeTree, active, timed, options,
+  }) : null;
   const cache = new Map();
   function lookup(itemId) {
     if (!cache.has(itemId)) {
@@ -101,6 +104,12 @@ function stashNeedLookup({ dump, tasks, mode, inventory, done, completed, submit
         info.craftNeeds = crafts;
         for (const r of crafts) details.push('制作「' + r.name + '」每次需 ×' + r.count);
       }
+      const routes = materials?.get(itemId);
+      if (routes?.length) {
+        info.taskMaterials = routes;
+        if (routes.some(r=>r.kind==='craft')) info.craftMaterial = true;
+        if (routes.some(r=>r.kind==='barter')) info.barterMaterial = true;
+      }
       if (details.length) info.keepDetails = [...new Set(details)];
       if (current.length || activeTools.has(itemId)) {
         info.activeNeeds = [...new Set([...current.map(r => r.name), activeTools.get(itemId)].filter(Boolean))];
@@ -116,6 +125,7 @@ function stashNeedLookup({ dump, tasks, mode, inventory, done, completed, submit
         else if (daily.length) info.keepReason = '行动任务 · ' + daily[0].name;
         else if (task || upgrades.length) info.keepReason = task ? (upgrades.length ? '任务和藏身处' : '任务') : '藏身处';
         else if (isStashContainer(item)) info.keepReason = '容器，请先核对内容';
+        else if (routes?.length) info.keepReason = info.craftMaterial ? '配方材料' : '交换材料';
         else if (crafts?.length) {
           info.craftMaterial = true;
           info.keepReason = '配方材料';

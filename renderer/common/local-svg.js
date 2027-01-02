@@ -1,10 +1,12 @@
 import { floorAtPoint } from './floor-names.js';
 import { worldSvgMatrix } from './lock-rooms.js';
 import { cabins, railcars } from './customs-structures.js';
+import { pontoon } from './woods-pontoon.js';
 
 // 原图由抓取脚本维护。本地层按地图 ID 和世界坐标挂载，避免活动变体共用 key 时错画。
 export const localMaps = {
   '56f40101d2720b2a4d8b45d6': { cabins, railcars },
+  '5704e3c2d2720bac5b8b4567': { pontoon },
 };
 
 export function localPlans(detail) {
@@ -15,8 +17,10 @@ export function localPlans(detail) {
     if (!groups.has(name)) groups.set(name, { railcars: [], cabins: [] });
     return groups.get(name);
   };
-  group(detail.svgLayer).railcars = plan.railcars;
-  for (const cabin of plan.cabins) {
+  const base = group(detail.svgLayer);
+  if (plan.railcars) base.railcars = plan.railcars;
+  if (plan.pontoon) base.pontoon = plan.pontoon;
+  for (const cabin of plan.cabins || []) {
     const [x, y, z] = cabin[1];
     const floor = floorAtPoint(detail.layers, x, z, y)?.svgLayer || detail.svgLayer;
     group(floor).cabins.push(cabin);
@@ -51,6 +55,17 @@ export function appendLocalPlans(svg, detail, proj, bounds, offset) {
       return shape;
     };
     const polygon = ring => 'M' + ring.join('L') + 'Z';
+    if (plan.pontoon) {
+      const { bridge, platform, container, boat } = plan.pontoon;
+      const span = 'M' + bridge.join('L');
+      // 栈桥在岸边和箱门处有少量搭接。连续底色保证缩小时仍能看清入口和转折。
+      path(span, 'none', '#3d332a', '2.8').setAttribute('stroke-linecap', 'round');
+      path(span, 'none', '#cfae79', '2.32').setAttribute('stroke-linecap', 'round');
+      path(span, 'none', '#816548', '2.32').setAttribute('stroke-dasharray', '.1 .82');
+      path(polygon(boat), '#506062', '#162832', '.22');
+      path(polygon(platform), '#b3aca1', '#29373b', '.3').setAttribute('data-pontoon', 'woods');
+      path(polygon(container), '#9d4835', '#4b2c24', '.26');
+    }
     if (plan.railcars.length) {
       path(plan.railcars.map(([,ring]) => polygon(ring)).join(''), '#79544b', '#151e26', '.32')
         .setAttribute('data-railcars', plan.railcars.length);

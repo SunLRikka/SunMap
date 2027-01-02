@@ -43,6 +43,8 @@ const has = (f) => process.argv.includes(f);
  *   manual —— 需要打包产物 / 真实鼠标 / 你自己的服务端地址，只能手动跑（runner 只列命令）
  */
 const SUITES = [
+  { id: 'game-input', title: '首次设置与设置页一键检测目录和截图键', script: 'verify-game-input.js', kind: 'spawn', group: 'ui', port: 21786, timeoutMs: 90000 },
+  { id: 'quest-exits', title: '幸存撤离任务随本局可用出口刷新', script: 'verify-quest-exits.js', kind: 'spawn', group: 'ui', port: 19784, timeoutMs: 90000 },
   { id: 'library-refresh', title: '后台刷新保留列表、试算和滚动位置', script: 'verify-library-refresh.js', kind: 'spawn', group: 'ui', port: 19565, timeoutMs: 90000 },
   { id: 'library-paths', title: '钥匙定位、跨分类检索、带勾制作与账本配方跳转', script: 'verify-library-paths.js', kind: 'spawn', group: 'ui', port: 19567, timeoutMs: 120000 },
   { id: 'costume-assets', title: '商人和 Boss 换装、地图图标与详情放大', script: 'verify-costume-assets.js', kind: 'spawn', group: 'ui', port: 19569, timeoutMs: 90000 },

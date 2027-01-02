@@ -1,6 +1,6 @@
 'use strict';
 
-const { objectiveLines } = require('./quest-shot-submissions');
+const { objectiveLines, checkedLine } = require('./quest-shot-submissions');
 const { operationIcons } = require('../renderer/common/operation-objective');
 const portraits = require('./operation-portraits.json');
 
@@ -13,7 +13,9 @@ const compact = raw => String(raw ?? '').normalize('NFKC').replace(/\s+/g, '');
 function remainingSeconds(raw) {
   // 选中行右侧的蓝色方块图标偶尔单独识别成“品”。只清掉独立图标行，
   // 不在任意文字中搜时间，否则多行倒计时会误配到相邻任务。
-  const s = compact(String(raw ?? '').split(/\r?\n/).filter(line => !/^[品□口◇◆]$/.test(compact(line))).join(''));
+  const s = compact(String(raw ?? '').split(/\r?\n/).filter(line => !/^[品□口◇◆]$/.test(compact(line))).join(''))
+    // 720p 选中行的 23:32:47 会读成 2332:47。只补完整六位且还保留秒分隔符的时间。
+    .replace(/^((?:[0-6]天)?\d{2})(\d{2}:\d{2})/, '$1:$2');
   const m = s.match(/^(?:([0-6])天)?([01]?\d|2[0-3]):([0-5]\d):([0-5]\d)[>〉›»]?$/);
   if (!m) return null;
   return ((Number(m[1] || 0) * 24 + Number(m[2])) * 60 + Number(m[3])) * 60 + Number(m[4]);
@@ -25,13 +27,19 @@ function readObjective(text, flags = {}) {
   // OCR 的标题、奖励和图标残片不能变成行动目标。次数由识别后的目标类型决定。
   const icons = operationIcons(text);
   if (icons.squadShared) flags.squadShared = true;
-  const lines = icons.goal.normalize('NFKC').split(/\r?\n/);
+  const lines = icons.goal.normalize('NFKC')
+    .replace(/\n\s*[MW]\s*\n(?=\s*上交在战局)/g, '\n').split(/\r?\n/);
   const result = [];
   for (const row of lines) {
     let line = row.trim();
-    if (rewardHeading.test(line)) break;
+    if (rewardHeading.test(line)) {
+      // 缩小后「奖励」可能只剩半个标题，紧邻进度和经验时不能变成第二项目标。
+      if (/^[奖励]$/.test(result.at(-1)) && progressEnd.test(result.at(-2))) result.pop();
+      break;
+    }
     if (!line || line === '目标') continue;
     line = line.replace(/^[^\p{Script=Han}A-Za-z0-9]*?(?=上交|以幸存|消灭|击杀)/u, '')
+      .replace(/["”](?=\d+\s*\/\s*\d+$)/u, ' ')
       .replace(/[\s“”"‘’]*$/u, '').replace(/[“”"]/gu, '').replace(/(\d)\s*\/\s*(\d)/g, '$1/$2');
     // 选中行的图标偶尔被读成一串单字符。只在正文开头清掉这些残片，
     // 后面的「50」「米」「近战」「头部」等短行都可能是独立的限制条件。
@@ -63,7 +71,8 @@ function parseOperation({ title, badge, clock, objective, trader, takenAt, secti
   const summaryOnly = !/[\p{Script=Han}A-Za-z]{2}/u.test(compact(goal));
   if (!(takenAt > 0)) return { incomplete:true, reason:'缺少截图时间，无法推算到期时间' };
   const place = status.split(/进行中|已接受/)[0].replace(/[!！:：·]+$/g, '').slice(0, 25);
-  const location = trader === '黑商' ? place.replace(/^Scav/i, '') : place;
+  // 低分辨率的 Scav 角标有时被读成 Seav，只在黑商任务中去掉这个角色前缀。
+  const location = trader === '黑商' ? place.replace(/^S[ce]av/i, '') : place;
   if (summaryOnly && !(allowSummary && trader && location && familiarTitles.test(label))) {
     return { incomplete:true, reason:'未读到任务目标，请展开任务并截全目标文字' };
   }
@@ -104,6 +113,34 @@ function squadIcon(pixels, width, height) {
     !lit(799, 837) && !lit(820, 837);
 }
 
+// 商人页单件上交只显示居中的物品名和完成勾。多件目标的计数条会把正文推向左侧，
+// 即使 OCR 漏读分数也不能按一件处理。手形图标可能被读成低置信度的 M / W。
+function handoverRows(data, image) {
+  const lines = data.lines.filter(line => !/^[MW✓√]$/.test(compact(line?.text)));
+  const rows = objectiveLines(lines);
+  let end = rows.findIndex(row => rewardHeading.test(row.text));
+  // 1080p 的「奖励」位于裁框左边缘，置信度可能低于正文阈值。仍须逐行确认上交目标。
+  if (end < 0 && /(?:^|\n)奖励(?:\r?\n|$)/.test(data.text)) end = rows.length;
+  if (end < 1) return data.text;
+  const goals = rows.slice(0, end).filter(row => !/^(?:目标|上交)$/.test(row.text));
+  if (!goals.length || !goals.every(row => /^上交.+/.test(row.text)) ||
+      goals.length < (data.text?.match(/上交在战局/g)?.length || 0)) return data.text;
+  const { width, height, pixels } = image;
+  return goals.map(({ text, y }) => {
+    if (pixels?.length !== width * height * 4 || !/^上交在战局中找到(?:或合成)?的物品\s*:\s*["“].+/.test(text) ||
+        /\d\s*\/\s*\d/.test(text)) return text;
+    const parts = lines.filter(line => line.confidence >= .72 && line.box?.length === 4 &&
+      Math.abs(line.box.reduce((sum, p) => sum + p[1], 0) / 4 - y) < height * .012);
+    const xs = parts.flatMap(line => line.box.map(p => p[0]));
+    const center = (Math.min(...xs) + Math.max(...xs)) / 2 / width;
+    if (center < .632 || center > .674) return text;
+    if (checkedLine(image, y)) return text + ' 1/1';
+    const i = (width * y + Math.round(width * .35)) * 4;
+    const gray = pixels[i + 1] >= 32 && pixels[i + 1] <= 60 && Math.abs(pixels[i] - pixels[i + 2]) < 10;
+    return gray ? text + ' 0/1' : text;
+  }).join('\n') + '\n奖励';
+}
+
 async function recognizeOperation({ pixels, width, height, selected, badge, takenAt, read }) {
   if (!selected) return null;
   const box = (x, y, w, h) => ({
@@ -127,11 +164,19 @@ async function recognizeOperation({ pixels, width, height, selected, badge, take
     if (!section?.endsWith('行动任务')) return null;
   }
   if (!active) return { skip: true };
-  let objective = await read(box(787, 805, 1720, 255));
+  const readGoals = async h => {
+    const handover = /寻物上交|搜寻并移交/.test(title);
+    const raw = await read(box(787, 805, 1720, h), handover);
+    if (!handover) return raw;
+    let data;
+    try { data = JSON.parse(raw); } catch { return raw; }
+    return data?.lines ? handoverRows(data, { pixels, width, height }) : data?.text ?? raw;
+  };
+  let objective = await readGoals(255);
   // 多条限制可能把奖励区推到常规裁框以下。只在扩展后能确认边界时采用第二次结果。
   const hasFooter = raw => String(raw || '').normalize('NFKC').split(/\r?\n/).some(line => rewardHeading.test(line.trim()));
   if (!hasFooter(objective)) {
-    const extended = await read(box(787, 805, 1720, 416));
+    const extended = await readGoals(416);
     if (hasFooter(extended)) objective = extended;
   }
   return parseOperation({ title, badge, clock, objective, takenAt, section, trader: selectedTrader(pixels, width, height),

@@ -3,6 +3,70 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { recognizeOperation, readObjective, remainingSeconds } = require('../src/operation-shot');
 
+test('1080p 单件交付的右引号和奖励标题模糊时，逐行核对菠萝汁和 WD-40 的进度', async () => {
+  const width=1920, height=1080, pixels=Buffer.alloc(width*height*4);
+  const mark = (x,y,b,g,r) => pixels.set([b,g,r,255],4*(width*y+x));
+  mark(672,636,46,44,42);
+  mark(672,691,35,29,16);
+  for (let i=0;i<10;i++) mark(1475+i,686+i,252,212,41);
+  const line=(text,x,y,x2,confidence=.95)=>({text,confidence,box:[[x,y-10],[x2,y-10],[x2,y+10],[x,y+10]]});
+  const prefix='上交在战局中找到或合成的物品：';
+  const lines=[line('M',983,636,999),line(prefix+'“俄罗斯军队"盒装菠萝汁',1013,636,1507),
+    line('W',996,691,1013),line(prefix+'“100毫升WD-40"',1019,691,1457),line('奖励',590,746,620,.64)];
+  const read=async()=>{
+    const replies=['寻物上交','23:32:46',JSON.stringify({lines,text:lines.map(l=>l.text).join('\n')})];
+    return recognizeOperation({width,height,pixels,selected:{y:983,h:59},badge:'任意地点 进行中',takenAt:120,
+      read:async()=>replies.shift()});
+  };
+  const row=await read();
+  assert.deepEqual(row.goal.split('\n'),['上交在战局中找到或合成的物品:俄罗斯军队盒装菠萝汁 0/1',
+    '上交在战局中找到或合成的物品:100毫升WD-40 1/1']);
+  lines[1].text=prefix+'“盒装菠萝汁”2/3';
+  assert.equal((await read()).goal.split('\n')[0],'上交在战局中找到或合成的物品:盒装菠萝汁 2/3');
+});
+
+test('720p 时间少一个冒号、奖励只剩半边或黑商 Scav 被读成 Seav 时保留正确的任务与地点', async () => {
+  const {parseOperation}=require('../src/operation-shot');
+  assert.equal(remainingSeconds('2332:47'),remainingSeconds('23:32:47'));
+  assert.equal(remainingSeconds('3天2332:47'),remainingSeconds('3天23:32:47'));
+  for (const bad of ['2432:47','2360:47','2332:99','233247','2332:47\n2332:47'])
+    assert.equal(remainingSeconds(bad),null,bad);
+  const row=parseOperation({title:'歼灭',trader:'黑商',badge:'Seav\n立交桥\n进行中！',clock:'2332:46',takenAt:10,
+    objective:'思\n③\n消灭任意PMC干员：从高于40米的距离命中头部\n0/2\n励\n经验\nEXP'});
+  assert.equal(row.location,'立交桥');
+  assert.equal(row.kind,'daily');
+  assert.equal(row.goal,'消灭任意PMC干员:从高于40米的距离命中头部 0/2');
+  assert.equal(readObjective('击杀 Scav 1/2\n上交奖励物品 0/1\n经验'),'击杀 Scav 1/2\n上交奖励物品 0/1');
+});
+
+test('单件上交按原图基线拆开牛奶、武器零件，手形 W 不污染前项，蓝勾只属于所在行', async () => {
+  const { operationDetails, mergeOperations } = await import('../renderer/common/operation-tasks.js');
+  const width = 2560, height = 1440, pixels = Buffer.alloc(width * height * 4);
+  const point = (x,y,b,g,r) => pixels.set([b,g,r,255], (width * y + x)*4);
+  point(896,848,46,44,42);
+  point(896,922,35,29,16);
+  for (let i=0;i<12;i++) point(1920+i,916+i,252,212,41);
+  const line = (text,x,y,right,confidence=.98) => ({ text, confidence,
+    box:[[x,y-15],[right,y-15],[right,y+15],[x,y+15]] });
+  const pre = '上交在战局中找到或合成的物品：';
+  const lines = [line(pre,1436,848,1797),line('"一盒牛奶"',1800,848,1931),line('W',1360,922,1387,.29),
+    line(pre+'“武器零件”',1407,922,1898),line('奖励',787,994,828)];
+  const read = async () => {
+    const replies = ['寻物上交','23:32:47',JSON.stringify({lines,text:lines.map(r=>r.text).join('\n')})];
+    return recognizeOperation({pixels,width,height,selected:{y:1219,h:85},badge:'任意地点 进行中',takenAt:120,
+      read: () => replies.shift()});
+  };
+  const row = await read();
+  const dump = {items:{milk:'一盒牛奶',parts:'武器零件'}};
+  assert.deepEqual(operationDetails(row,dump).goals.map(g => [g.item.id,g.progress.current,g.progress.count,g.fir]),
+    [['milk',0,1,true],['parts',1,1,true]]);
+  const old = {...row,goal:row.goal.replace(' 0/1',' W').replace(' 1/1','')};
+  assert.deepEqual(mergeOperations([old],[row],120).map(r=>r.goal),[row.goal]);
+  lines[0] = line(pre,1170,848,1531);
+  lines[1] = line('"一盒牛奶"',1535,848,1665);
+  assert.equal(operationDetails(await read(),dump).goals[0].progress,null,'正文左移，可能漏读多件进度，不能推为单件');
+});
+
 test('选中行蓝色方块不会污染倒计时，两个无计数的上交按钮不会合并火药目标', async () => {
   const clock = '品\n22:34:04';
   assert.equal(remainingSeconds(clock),22*3600+34*60+4);

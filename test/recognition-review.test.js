@@ -199,6 +199,21 @@ function taskHarness() {
   return { context, byMode, operations, result, saved, switchMode };
 }
 
+test('角色页只按明确任务状态写整项完成，目标满数仍保持进行中，旧图不挂回已完成任务', async () => {
+  const { context, result, byMode } = taskHarness();
+  const p = byMode.pve;
+  p.done.add('history');
+  const before = structuredClone(byMode);
+  const changes = await context.qsApplyMatched({ ...result, mode:'character', operations:[],
+    matched:[{ id:'history', status:'active' }, { id:'active', status:'active' }, { id:'complete', status:'done' }] });
+  assert.equal(changes.doneMarked,1);
+  assert.ok(p.done.has('complete') && p.done.has('history'));
+  assert.ok(!p.checked.has('history'));
+  assert.ok(p.checked.has('active') && !p.done.has('active') && p.completedObjectives.has('item'));
+  await context.qsUndo(changes);
+  assert.deepEqual(byMode,before);
+});
+
 test('任务同步和撤销各只保存一次，失败后能按原批次重试，恢复跳过、失败与上交数量', async () => {
   const { context, byMode, operations, result, saved } = taskHarness();
   const before = structuredClone(byMode);

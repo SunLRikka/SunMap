@@ -92,3 +92,19 @@ test('账本单独刷新声誉，旧模式和晚返回的结果不替换当前�
   assert.match(target.innerHTML,/跳蚤声誉 7.5/);
   assert.doesNotMatch(target.innerHTML,/跳蚤声誉 2.9/);
 });
+
+test('声誉进度按实际增位档计算，未知版本列出蓝边，已选版本只给对应报价数',async()=>{
+  const { standingProgressHtml, ledgerStandingHtml } = await import('../renderer/common/flea-standing.js');
+  const { playerBar } = await import('../renderer/common/player-status-editor.js');
+  assert.match(standingProgressHtml(105),/progress max="1" value="0.5".*105 \/ 150.*最多同时报价 15 个.*蓝边或黑边\+蓝边 16 个/);
+  assert.match(standingProgressHtml(1000),/value="1".*最高档/);
+  assert.doesNotMatch(standingProgressHtml(NaN),/NaN|特殊版本/);
+  for (const [edition,count,maximum] of [['白边',5,15],['黑边',5,15],['蓝边',6,16],['黑边+蓝边',6,16]]) {
+    const status = {fleaStanding:7,traders:{}};
+    for (const html of [ledgerStandingHtml(status,edition),playerBar(status,()=>'',false,edition)]) {
+      assert.ok(html.includes('同时报价 '+count+' 个'));
+      assert.ok(html.includes('最多同时报价 '+maximum+' 个'));
+      assert.doesNotMatch(html,/特殊版本|蓝边|黑边/);
+    }
+  }
+});

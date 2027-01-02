@@ -149,7 +149,7 @@ test('制作收藏只通知当前模式的仓库，取消最后一条也刷新�
   const messages = [];
   const ctx = vm.createContext({ ...require('../src/stash-shot-needs'), settings:{}, currentGameMode:()=> 'pvps',
     stashWin:{isDestroyed:()=>false,webContents:{send:channel=>messages.push(channel)}},
-    reqDump:{}, craftRecipes:[recipe], econById:new Map(), ensureQuestTasks:()=>[{id:'q'}],
+    reqDump:{}, craftRecipes:[recipe], barterByReward:new Map(), hasSeasonBarters:false, econById:new Map(), ensureQuestTasks:()=>[{id:'q'}],
     demandExcludedIds:()=>new Set(), inventoryCompletedObjectives:()=>new Set(), inventorySubmittedCounts:()=>({}),
     hideoutNeedIndex:new Map([['other',[]]]), effectiveHideoutLevels:()=>({}) });
   vm.runInContext(main.slice(main.indexOf('function stashRecommendations('),main.indexOf('const stashResetEpochs')),ctx);

@@ -6,8 +6,11 @@ const kinds = { daily: '日常', weekly: '周常' };
 const key = mode => 'sunmap.operations.v1.' + mode;
 const clean = value => String(value || '').trim();
 // 只有行尾独立的计数才忽略已完成数量。型号、口径、距离和要求总数都属于任务条件。
-const cleanGoal = goal => operationIcons(clean(goal)).goal.replace(/(\d+\s*\/\s*\d+)\s*\n\s*Q\s*$/, '$1');
-const objectiveKey = s => cleanGoal(s).replace(/(^|[ \t])\d+[ \t]*\/[ \t]*(\d+)[ \t]*$/gm, '$1/$2').replace(/\s+/g, '')
+const cleanGoal = goal => operationIcons(clean(goal)).goal.replace(/(\d+\s*\/\s*\d+)\s*\n\s*Q\s*$/, '$1')
+  .replace(/^(上交在战局[^\n]+) [WM](?=\n上交在战局)/gm, '$1');
+const objectiveKey = s => cleanGoal(s)
+  .replace(/^(上交在战局[^\n]+) [01]\/1$/gm, '$1')
+  .replace(/(^|[ \t])\d+[ \t]*\/[ \t]*(\d+)[ \t]*$/gm, '$1/$2').replace(/\s+/g, '')
   .replace(/(Scav|PMC干员)[:：]?(?=从(?:高于|低于)|命中)/gi, '$1:');
 
 export function addOperationItems(dump, items) {
@@ -37,6 +40,27 @@ export function operationSelected(row) {
   return !row.skip && !!(clean(row.goal) || row.summaryOnly && clean(row.trader) && clean(row.title) && clean(row.location));
 }
 
+// 重拍只用读清的计数刷新对应行。无计数的截图片段和手改前拍下的旧图不能清空进度。
+function keepGoalEdits(prior, item) {
+  const before = prior.goal.split(/\r?\n/).filter(Boolean);
+  const after = item.goal.split(/\r?\n/).filter(Boolean);
+  if (prior.summaryOnly || before.length !== after.length) return;
+  const fraction = /\s+\d+\s*\/\s*\d+\s*$/;
+  const times = {};
+  item.goal = after.map((line, index) => {
+    const edited = prior.progressAt?.[index];
+    if (edited > item.takenAt || !fraction.test(line) && fraction.test(before[index])) {
+      if (edited) times[index] = edited;
+      return before[index];
+    }
+    return line;
+  }).join('\n');
+  if (Object.keys(times).length) {
+    item.progressAt = times;
+    item.originalGoal = prior.originalGoal ?? prior.goal;
+  }
+}
+
 export function mergeOperations(previous, incoming, now) {
   const rows = previous.filter(row => row.expiresAt > now);
   const accepted = incoming.filter(raw => operationSelected(raw) && Object.hasOwn(kinds, raw.kind) &&
@@ -59,6 +83,7 @@ export function mergeOperations(previous, incoming, now) {
       // 周常最后一天也只显示时分秒。简卡补全沿用已确认的周期和本地操作。
       if (!raw.corrected) item.kind = prior.kind;
       if (prior.squadShared) item.squadShared = true;
+      keepGoalEdits(prior, item);
       rows[rows.indexOf(prior)] = { ...item, done:prior.done, checked:prior.checked, paused:prior.paused };
     } else if (item.summaryOnly && prior.summaryOnly && raw.corrected) {
       rows[rows.indexOf(prior)] = { ...prior, kind };
@@ -79,6 +104,51 @@ function action(label, fn) {
   el.addEventListener('click', fn);
   return el;
 }
+function objectiveItem(goal) {
+  const { id, name } = goal.item;
+  const row = element('div', '', 'op-item');
+  const icon = element('button', '', 'op-item-icon');
+  icon.type = 'button';
+  icon.dataset.itemDetail = id;
+  icon.ariaLabel = '查看' + name + '详情';
+  const image = element('img');
+  image.alt = '';
+  image.src = 'app://data/item-icons/' + id + '-icon.webp';
+  image.onerror = () => { image.hidden = true; icon.prepend('□'); };
+  icon.append(image);
+  if (goal.fir) {
+    const mark = element('b', '√', 'op-item-fir');
+    mark.title = '需要在战局中找到或合成';
+    icon.append(mark);
+    icon.ariaLabel += '，' + mark.title;
+  }
+  const label = element('button', name, 'quest-item-link');
+  label.type = 'button';
+  label.dataset.itemCopy = name;
+  row.append(icon, goal.pickup ? '搜集' : '上交', label);
+  return row;
+}
+function progressBar(goal) {
+  const bar = element('progress', '', 'op-progress');
+  bar.max = goal.progress.count;
+  bar.value = goal.progress.current;
+  bar.ariaLabel = goal.label + ' ' + bar.value + '/' + bar.max;
+  return bar;
+}
+
+function goalCompletion(goal, change, locked = false) {
+  const label = element('label', '', 'quest-obj-complete-label');
+  const box = element('input', '', 'quest-obj-complete');
+  box.type = 'checkbox';
+  box.disabled = locked || !goal.progress;
+  box.checked = goal.progress?.remaining === 0;
+  box.ariaLabel = goal.label + ' 已完成';
+  if (!goal.progress) label.title = '先核对目标数量，再勾选完成';
+  box.onchange = () => { if (!box.disabled) change(box.checked ? goal.progress.count : 0); };
+  label.append(box, '已完成');
+  return label;
+}
+
 function cycle(row, update) {
   const select = element('select');
   select.ariaLabel = '任务周期';
@@ -150,7 +220,7 @@ export function operationDetails(row, dump) {
     [t.name,t.id,t.slug,t.nickname,dump.traderDisplay?.(t)].some(n => n && norm(n).toLowerCase() === norm(row.trader).toLowerCase()));
   const traderName = (trader && dump.traderDisplay?.(trader)) || row.trader;
   const exits = map && (destination || /撤离|逃离/.test(row.title)) ? dump.operationExits?.(map, scav ? 'scav' : 'pmc') || [] : [];
-  const lines = icons.goal.split(/\r?\n/).filter(Boolean);
+  const lines = cleanGoal(icons.goal).split(/\r?\n/).filter(Boolean);
   // 黑商的第二行是同一批战利品的撤离条件，只有第一行能改计数。保留两行原文，不合并不同类别。
   const carry = scav && row.title === '寻物并撤离' && lines.length === 2 &&
     norm(lines[1]).match(/^携带指定类别的战局内发现物品撤离:(.+)$/)?.[1];
@@ -167,8 +237,8 @@ export function operationDetails(row, dump) {
     const item = name && catalog(dump).get(name.replace(/马保路香烟/g, '马宝路香烟'));
     const kill = text.replace(/(Scav|PMC干员)(?=从(?:高于|低于)|命中)/i, '$1:')
       .match(/^(?:消灭|击杀|淘汰)(?:任意|目标:?)?([^:]+)(?::(.*))?$/);
-    const fir = !!handover?.[1];
-    const label = item ? item.name + (fir ? ' · 战局中找到或合成' : '') :
+    const fir = !!handover?.[1] || text.startsWith('在战局中找到');
+    const label = item ? item.name :
       kill ? '击杀 ' + kill[1] + (kill[2] ? ' · ' + kill[2].replace(/^从高于(\d+)米的距离$/, '$1 米外') : '') :
       (progress ? raw.slice(0, match.index) : raw);
     const extraction = !name && !kill && /撤离|逃离/.test(text);
@@ -322,10 +392,10 @@ export function operationReview(host, result, changes, changed, hooks = {}) {
   }
   if (!result.operations.length) return;
   const list = element('details', '', 'scan-operations');
-  list.open = true;
   const title = element('summary');
   list.append(title);
   host.append(list);
+  const unchanged = [];
   function selection() {
     title.textContent = '行动任务 · 已选 ' + result.operations.filter(operationSelected).length + '/' + result.operations.length;
   }
@@ -365,14 +435,7 @@ export function operationReview(host, result, changes, changed, hooks = {}) {
       preview.replaceChildren();
       for (const [index, goal] of d.goals.entries()) {
         const line = element('div', '', 'scan-op-goal');
-        if (goal.item) {
-          const image = element('img');
-          image.alt = '';
-          image.src = 'app://data/item-icons/' + goal.item.id + '-icon.webp';
-          image.onerror = () => { image.hidden = true; };
-          line.append(image);
-        }
-        line.append(element('span', goal.label));
+        line.append(goal.item ? objectiveItem(goal) : element('span', goal.label));
         if (goal.extraction && !goal.anyExit) {
           if (goal.unresolved) line.append(element('span', '请核对地图和撤离点', 'warn'));
           if (d.exits.length) line.append(exitPicker(row, d, goal, index, value => {
@@ -383,12 +446,14 @@ export function operationReview(host, result, changes, changed, hooks = {}) {
         }
         if (goal.progress) {
           const { current, count } = goal.progress;
-          const bar = element('progress');
-          bar.max = count;
-          bar.value = current;
-          bar.ariaLabel = goal.label;
-          line.append(bar, element('b', current + '/' + count));
+          line.append(progressBar(goal), element('b', current + '/' + count));
         }
+        line.append(goalCompletion(goal, value => {
+          const patch = operationProgressPatch(row, index, value, goal.progress.count);
+          if (!patch) return;
+          row.goal = fields.querySelector('textarea').value = patch.goal;
+          paint(); changed();
+        }));
         preview.append(line);
       }
       if (!d.goals.length) preview.append(element('span', row.summaryOnly ?
@@ -410,8 +475,12 @@ export function operationReview(host, result, changes, changed, hooks = {}) {
     editor.append(fields);
     paint();
     box.append(head, preview, editor);
-    list.append(box);
+    if (hooks.unchanged?.(row)) {
+      box.dataset.change = 'same';
+      unchanged.push(box);
+    } else list.append(box);
   }
+  if (unchanged.length) hooks.groupScanRows(list, unchanged);
 }
 
 export function canApplyTasks(result) {
@@ -689,6 +758,19 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
     return true;
   }
 
+  function canEditGoal(row, idx) {
+    return !row.done && current === mode() && rows[idx] === row && row.expiresAt > Date.now();
+  }
+
+  function saveGoal(row, idx, index, value, count) {
+    if (!canEditGoal(row, idx)) return false;
+    if (localStorage.getItem(key(current)) !== JSON.stringify(rows)) { sync(true); return false; }
+    const patch = operationProgressPatch(row, index, value, count);
+    if (!patch) return false;
+    update(idx, { ...patch, progressAt: { ...row.progressAt, [index]:Date.now() } });
+    return true;
+  }
+
   function progressControls(row, idx, goal, index) {
     const group = element('div', '', 'quest-obj-actions');
     const controls = element('div', '', 'quest-obj-count');
@@ -721,7 +803,7 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
         status.textContent = '请输入整数，进度须在 0 和目标数量之间，目标为 1 至 99999';
         return;
       }
-      if (n !== p?.current || total !== p?.count) update(idx, patch);
+      if (n !== p?.current || total !== p?.count) saveGoal(row, idx, index, n, total);
     }
     function step(delta) {
       const button = action(delta > 0 ? '+' : '−', () => save(delta));
@@ -738,7 +820,9 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
     currentInput.disabled = row.done || !p;
     target.disabled = !!row.done;
     controls.append(step(-1), currentInput, step(1), ' / ', target);
-    group.append(controls, status);
+    group.append(goalCompletion(goal, value => saveGoal(row, idx, index, value, p.count), !!row.done), controls);
+    if (p) group.append(progressBar(goal));
+    group.append(status);
     return group;
   }
 
@@ -747,15 +831,20 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
     if (idx < 0 || row.expiresAt <= now) return null;
     const detail = element('div', '', 'quest-detail op-detail');
     const list = element('div', '', 'quest-obj-list');
+    const items = [];
     for (const [index, goal] of d.goals.entries()) {
+      if (hooks.inventory && goal.item && !goal.pickup && goal.progress && items.length < 32) {
+        const { id, name } = goal.item;
+        const { count, current, remaining } = goal.progress;
+        items.push({ key:String(index), objectiveId:String(index), itemId:id, name, firOnly:goal.fir,
+          icon:id + '-icon.webp', questCount:count, submittedCount:current, submitted:remaining === 0 });
+        continue;
+      }
       const line = element('div', '', 'quest-obj');
       const content = element('div', '', 'quest-obj-content');
       const label = element('div', '', 'quest-obj-text');
-      if (goal.item) {
-        const item = action(goal.item.name, () => hooks.item?.(goal.item.id));
-        item.className = 'quest-item-link';
-        label.append(goal.pickup ? '搜集 ' : '上交 ', item, goal.fir ? ' · 战局中找到或合成' : '');
-      } else label.textContent = goal.label;
+      if (goal.item) label.append(objectiveItem(goal));
+      else label.textContent = goal.label;
       if (goal.extraction && !goal.anyExit) {
         const point = exitTarget(goal.exit);
         if (point) {
@@ -776,7 +865,23 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
     const tools = element('div', '', 'op-tools');
     const edit = patch => { if (rows[idx] === row) update(idx, patch); };
     tools.append(cycle(row, kind => edit({ kind })), action('移除', () => edit()));
-    detail.append(list, source, tools);
+    if (list.children.length) detail.append(list);
+    if (items.length) {
+      const id = JSON.stringify([current, row.trader, row.title, row.expiresAt, objectiveKey(row.originalGoal ?? row.goal)]);
+      detail.append(hooks.inventory(id, {
+        mode:current, items, editable:() => canEditGoal(row, idx),
+        setSubmitted(objectiveId, value) {
+          const index = Number(objectiveId);
+          const count = d.goals[index].progress.count;
+          return saveGoal(row, idx, index, value === true ? count : value === false ? 0 : value, count);
+        },
+        setTarget(objectiveId, count) {
+          const index = Number(objectiveId);
+          return saveGoal(row, idx, index, d.goals[index].progress.current, count);
+        },
+      }));
+    }
+    detail.append(source, tools);
     return detail;
   }
 
@@ -860,6 +965,15 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
     const sub = d.goals.length > 1 ? d.goals.length + ' 项目标' :
       d.goals.map(g => (g.exit ? '从指定撤离点撤离' : g.label) + (g.progress ? ' ' + g.progress.current + '/' + g.progress.count : '')).join('');
     const summary = element('div', sub, d.goals[0]?.singleRaid ? 'quest-row-sub op-single-raid' : 'quest-row-sub');
+    if (d.goals.some(goal => goal.item)) {
+      summary.textContent = '';
+      summary.classList.toggle('op-row-items', true);
+      for (const goal of d.goals) {
+        const line = goal.item ? objectiveItem(goal) : element('div', goal.label);
+        if (goal.progress) line.append(progressBar(goal), element('b', goal.progress.current + '/' + goal.progress.count));
+        summary.append(line);
+      }
+    }
     text.append(title, summary, badges);
     const actions = element('div', '', 'quest-row-actions');
     function toggle() {
@@ -987,6 +1101,12 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
   });
   return {
     sync,
+    unchanged(row) {
+      if (current !== mode()) return false;
+      const prior = counterpart(rows, row);
+      return !!prior && (row.summaryOnly || (cleanGoal(prior.goal) === cleanGoal(row.goal) &&
+        (!row.squadShared || prior.squadShared)));
+    },
     syncLog() { if (logSignature !== JSON.stringify(logs())) sync(true); },
     host, detailFor,
     refresh: render,

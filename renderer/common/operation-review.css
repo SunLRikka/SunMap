@@ -19,3 +19,24 @@
   font-variant-numeric: tabular-nums;
   cursor: zoom-in;
 }
+.op-item { display:flex; align-items:center; gap:5px; min-width:0; white-space:normal; }
+.scan-op-goal .op-item { flex:1; }
+.op-item .op-item-icon {
+  display:grid; place-items:center; position:relative; flex:0 0 34px; width:34px; height:34px;
+  padding:0; border:0; background:#111822; border-radius:4px; min-width:0; overflow:hidden;
+}
+.op-item .op-item-icon :is(img,.item-picture) { display:block; width:100%; height:100%; object-fit:contain; min-height:0; }
+.op-item .op-item-icon img[hidden] { display:none; }
+.quest-item-icon .op-item-fir, .op-item .op-item-icon .op-item-fir {
+  position:absolute; right:0; bottom:0; font:bold 13px/1 sans-serif; color:#fff;
+  text-shadow:0 1px 2px #000, 0 0 2px #000;
+}
+.op-item .quest-item-link { min-width:0; text-align:left; overflow-wrap:anywhere; white-space:normal; }
+.op-item > b { margin-left:auto; font-variant-numeric:tabular-nums; }
+.op-row-items .op-item-icon { flex-basis:26px; width:26px; height:26px; }
+.op-row-items .op-item { margin-top:3px; }
+.op-row-items .op-progress { flex:0 1 50px; }
+.op-detail .quest-inventory { margin-top:4px; }
+.op-detail .qi-target { display:flex; align-items:center; gap:6px; color:var(--muted); font-size:11px; }
+.op-detail .qi-target input { width:6em; }
+.op-card:has(.op-detail:not([hidden])) .op-row-items { display:none; }

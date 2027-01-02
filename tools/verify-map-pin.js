@@ -100,6 +100,21 @@ async function main() {
   const p1 = { x: Math.round(a.left + a.w * 0.32), y: Math.round(a.top + a.h * 0.42) };
   const p2 = { x: Math.round(a.left + a.w * 0.55), y: Math.round(a.top + a.h * 0.62) };
 
+  // 默认短按标地名。切换回撤销图钉后复用下面整套图钉与拖动检查。
+  const quick = await ev(`(() => {
+    const el = document.querySelector('.mapstage');
+    const args = {bubbles:true, cancelable:true, view:window, clientX:${p1.x}, clientY:${p1.y}, button:2};
+    el.dispatchEvent(new MouseEvent('mousedown', {...args,buttons:2}));
+    el.dispatchEvent(new MouseEvent('mouseup', args));
+    const dialog = document.querySelector('#callout-dialog');
+    const opened = dialog.open;
+    if (opened) dialog.close();
+    const legend = __view.getLegend().flatMap(g=>g.items).find(i=>i.id==='callout');
+    return {opened, zero:legend?.count===0,visible:__view.groupVisible('callout')};
+  })()`);
+  check('短按右键默认编辑地名，空图例也显示且勾选', quick.opened && quick.zero && quick.visible,JSON.stringify(quick));
+  await ev("window.api.setConfig({rightClickAction:'pin'})");
+  check('设置右键撤销图钉立即生效',!!(await waitFor(()=>ev("__view.rightClickAction==='pin'"),5000)));
   // ---------------------------------------------------------------- 1) 右键标点
   const base = await ev(PIN_STATE);
   check('准备：一开始地图上没有右键图钉', base.count === 0, `${base.count} 颗`);

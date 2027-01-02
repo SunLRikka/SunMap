@@ -9,6 +9,7 @@
 .supply-status[data-status=open],.supply-have.enough { color:#87d7ae; }
 .supply-status[data-status=locked],.supply-have { color:#eeb482; }
 .carry-report .profile-icon { width:16px; height:16px; }
+.carry-report .supply-market > .profile-icon { width:24px; height:24px; }
 .supply-tier { color:#e0c998; background:#0c1317; padding:2px 5px; border-radius:3px; font-weight:600; }
 .supply-name,.supply-option { font-weight:600; }
 .supply-head .trader-portrait { width:32px; height:32px; border-radius:3px; }

@@ -105,10 +105,15 @@ export async function recordReady(db, map, files) {
     entries = index(await request(stats.getAll()));
   }
   if (!files.every(k => entries.has(k))) return false;
+  const now = Date.now(), required = new Set(files);
   for (const key of files) {
     const r = entries.get(key);
+    // 一张街区图有几千个贴图和区块。刚用过且归属没变的文件无需在每次切回时再写一遍。
+    const same = key !== 'ground/' + map ||
+      (r.required?.length === required.size && r.required.every(k=>required.has(k)));
+    if (same && r.maps?.includes(map) && now-r.used < 3600000) continue;
     r.maps = [...new Set([...(r.maps || []),map])];
-    r.used = Date.now();
+    r.used = now;
     if (key === 'ground/' + map) r.required = files;
     stats.put(r);
   }

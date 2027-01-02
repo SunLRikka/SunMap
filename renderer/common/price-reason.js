@@ -1,5 +1,6 @@
 import * as flea from './flea-market.js';
 import { roomLootLines } from './key-room-loot.js';
+import { chartHoverBands } from './price-analysis.js';
 const { recipeValue } = flea.default || globalThis.AquaFleaMarket;
 const rub = value => Math.round(value).toLocaleString('zh-CN') + ' ₽';
 const priceInput = n => Number.isSafeInteger(n) && n > 0 ? String(n) : '';
@@ -74,8 +75,10 @@ function picture(url,esc) {
   return /^app:\/\/data\/(?:item-icons|trader-portraits|hideout-icons)\/[\w.-]+$/.test(url || '')
     ? '<img alt="" loading="lazy" src="'+esc(url)+'">' : '';
 }
-function itemCell(id,label,esc,names) {
-  const body = picture(names?.image?.(id),esc)+'<span>'+esc(label)+'</span>';
+function itemCell(id,label,esc,names,tool = false) {
+  const icon = picture(names?.image?.(id),esc);
+  const body = (tool && icon ? '<span class="recipe-tool" title="工具可重复使用，不计入材料成本">'+icon+'</span>' : icon) +
+    '<span data-item-copy="'+esc(names?.item?.(id) || label)+'">'+esc(label)+'</span>';
   return safeId(id) ? '<button class="price-item" type="button" data-act="item-detail" data-id="'+id+'">'+body+'</button>' : body;
 }
 function medicineHtml(rows,esc,names) {
@@ -86,7 +89,7 @@ function medicineHtml(rows,esc,names) {
     '<span>'+(r.price ? rub(r.price/r.uses) : '—')+'</span><span>'+(r.equivalent ? rub(r.equivalent) : '—')+'</span></div>').join('');
   return '<section class="price-box"><b>止痛对比</b>　满装共 '+esc(total)+' 秒'+
     '<div class="medicine-row"><span>物品</span><span>次数 × 时长</span><span>每次</span><span>等时长折价</span></div>'+
-    data+'<small>首行按当前挂价，其余按近期中位价或均价。只比较多次装的止痛时长，悬停查看使用消耗。</small></section>';
+    data+'<small>首行按当前挂价，其余按固定参照价或采购成本。只比较多次装的止痛时长，悬停查看使用消耗。</small></section>';
 }
 
 export function marketRecipeCard(r,esc,names,id) {
@@ -102,16 +105,20 @@ export function recipeCard(entry,esc,names) {
   const mats = recipe?.mats || (entry.materials || []).map(([id,count,tool])=>({id,count,tool}));
   const header = picture(names?.portrait?.(entry.vendor,entry.kind),esc) +
     '<b>'+esc(entry.title || recipe?.label || (entry.kind === 'craft' ? '制作' : '兑换'))+'</b>' +
-    (entry.recipeId ? '<button type="button" data-act="recipe-detail" data-kind="'+(entry.kind==='craft'?'craft':'barter')+
+    (!entry.historical && entry.recipeId ? '<button type="button" data-act="recipe-detail" data-kind="'+(entry.kind==='craft'?'craft':'barter')+
       '" data-id="'+esc(entry.recipeId)+'">查看配方 ↗</button>' : '');
   const status = recipe?.hint || entry.status || '';
+  const unlock = (recipe?.taskIds || []).filter(safeId).map(id=>
+    '<button type="button" class="requirement-link" data-act="map-detail" data-kind="task" data-id="'+id+'">'+
+      esc(names?.task?.(id) || '查看解锁任务')+' ↗</button>').join(' ');
   const product = itemCell(entry.itemId,names?.item?.(entry.itemId) || entry.product || '产物',esc,names);
   const lines = mats.map(m=>'<div class="price-material">'+
-    itemCell(m.id,m.name || names?.item?.(m.id) || entry.names?.[m.id] || '材料',esc,names)+
-    '<span>×'+esc(m.count)+'</span><span>'+(m.tool ? '工具' : m.unit ? rub(m.unit*m.count) : '—')+'</span></div>').join('');
+    itemCell(m.id,m.name || names?.item?.(m.id) || entry.names?.[m.id] || '材料',esc,names,m.tool)+
+    '<span>×'+esc(m.count)+'</span><span>'+(m.tool ? '工具 · 不计成本' : m.unit ? rub(m.unit*m.count) : '—')+'</span></div>').join('');
   const profit = recipe?.complete ? '<div class="price-batch"><span>成本 '+rub(recipe.cost)+'</span>'+
     '<strong class="'+(recipe.profit<0?'loss':'')+'">毛利 '+(recipe.profit>0?'+':'')+rub(recipe.profit)+'</strong></div>' : '';
-  return '<div class="price-channel">'+header+'</div><small class="price-evidence-status">'+esc(status)+'</small>'+
+  return '<div class="price-channel">'+header+'</div><small class="price-evidence-status">'+esc(status)+
+    (unlock ? (status ? ' · ' : '解锁任务 ') + unlock : '')+'</small>'+
     lines+'<div class="price-material product">'+product+'<span>'+(entry.units ? '×'+esc(entry.units) : '')+'</span><span>'+
     (recipe?.complete ? rub(recipe.value) : '')+'</span></div>'+profit;
 }
@@ -146,7 +153,7 @@ function evidenceHtml(entries, escapeHtml, names, technical) {
     '<ol class="price-evidence">'+rows.join('')+'</ol></details>';
 }
 
-// 只画有效的小时扫描。图中保留最后一次挂单用于比较，稳定估值始终留出它。
+// 只画有效的小时扫描。扫描用于行情对照，稳定估值独立计算。
 function scanLine(scans,stable,esc,date) {
   if (scans.length < 2) return '';
   const values = scans.map(x=>x.price);
@@ -162,7 +169,8 @@ function scanLine(scans,stable,esc,date) {
     (mid ? '<path class="price-guide" d="M4 '+y(mid)+'H316" stroke="currentColor" stroke-dasharray="3 4"><title>稳定估值 '+rub(mid)+'</title></path>' : '')+
     '<polyline points="'+points.join(' ')+'" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linejoin="round"/>'+
     points.map(([x,y],i)=>'<circle cx="'+x+'" cy="'+y+'" r="'+(i===points.length-1?3.4:2.3)+'" fill="var(--accent)"><title>'+
-      esc(date(scans[i].at)+' · '+rub(scans[i].price))+'</title></circle>').join('')+'</svg>'+
+      esc(date(scans[i].at)+' · '+rub(scans[i].price))+'</title></circle>').join('')+
+    chartHoverBands(scans.map((p,i)=>[points[i][0],date(p.at)+' · '+rub(p.price)]),320,44)+'</svg>'+
     '<div class="brief-caption"><span>'+esc(date(start))+'</span>'+
     (mid ? '<span class="price-guide">稳定估值 '+rub(mid)+'</span>' : '')+'<span>'+esc(date(end))+'</span></div>';
 }
@@ -196,15 +204,25 @@ function priceBriefHtml(report,esc,names,technical) {
       (b.forecast.clipped ? '已限制异常报价的影响，波动较大。' : b.forecast.volatile ? '近期波动较大。' : ''))) : '';
   const f=b.facilities, p=b.place, r=b.budget, s=b.spawn, c=b.dispute;
   const headline=[];
-  if (f.length) headline.push(esc(f.slice(0,3).map(u=>u.name+' '+u.level+' 级 ×'+u.count).join('、')+(f.length>3?' 等':'')));
-  if (b.direct.length) headline.push(b.direct.map(t=>taskLink(t.name,t.taskId,esc,names)+' ×'+esc(t.count)).join('、'));
-  if (b.operating) headline.push(esc(b.operating));
-  if (p && !f.length && p.category !== 'optional') headline.push(taskLink(p.task,p.taskId,esc,names)+esc((p.foundInRaid ? '需带 √，可用 ' : '可用 ')+p.material+' 件原料制作或兑换'+p.product+' ×'+p.count));
+  const purpose = (title,body)=>headline.push('<div class="brief-purpose"><span>'+title+'</span><div>'+body+'</div></div>');
+  if (f.length) purpose('设施',f.map(u=>{
+    const label = esc(u.name+' '+u.level+' 级 ×'+u.count);
+    return u.module ? '<button type="button" class="requirement-link" data-act="open-unlock" data-kind="station" data-module="'+esc(u.module)+'">'+label+' ↗</button>' : label;
+  }).join(''));
+  if (b.direct.length) purpose('任务',b.direct.map(t=>'<span>'+taskLink(t.name,t.taskId,esc,names)+' ×'+esc(t.count)+'</span>').join(''));
+  if (b.operating) purpose('消耗',esc(b.operating));
+  if (p && !f.length && p.category !== 'optional') purpose('用料',taskLink(p.task,p.taskId,esc,names)+esc((p.foundInRaid ? '需带 √，可用 ' : '可用 ')+p.material+' 件原料制作或兑换'+p.product+' ×'+p.count));
   const uses=[b.trade && '兑换 '+b.trade+' 项', b.craft && '制作 '+b.craft+' 项', b.fir && '另需带勾 ×'+b.fir+'，购买无效'].filter(Boolean);
-  const demand = row('用途',headline.slice(0,2).join(' · ')+note(uses.join(' · ')));
-  const budget = r && !c ? row('自用',itemCell(r.id,r.output+' ×'+r.units,esc,names)+
-    '<b>每件原料最多可抵 '+rub(r.ceiling)+'</b>'+
-    note(r.label+(r.locked?' · 尚未解锁':''))) : '';
+  const demand = row('用途',headline.join('')+note(uses.join(' · ')));
+  // 单件投入上限仅供试算。自用卡与制作、交换列表共用同一批材料和毛利口径。
+  const cards = [];
+  for (const route of c ? [] : report.routes || []) {
+    const entry = {recipeId:route.recipeId, kind:route.kind, vendor:route.vendorId, units:route.units,
+      itemId:route.outputId, product:route.output, materials:route.materials, status:route.condition};
+    const recipe = names?.recipe?.(entry);
+    if (recipe?.complete && recipe.profit > 0) cards.push('<div class="price-box">'+recipeCard(entry,esc,{...names,recipe:()=>recipe})+'</div>');
+  }
+  const budget = row('自用',cards.join(''));
   if (r && !c) technical.push(note(r.label+' · '+r.channel+' '+rub(r.total)+' − 其他材料 '+rub(r.rest)+'，分摊到 '+r.count+' 件。未计工时和燃料。'));
   const maps = s?.maps.map(m=>globalThis.AquaDisplayNames?.mapName?.(m.id,m.name) || m.name).join('、');
   const offers = (report.evidence || []).filter(e => !e.kind && e.directPurchase);
@@ -324,7 +342,8 @@ export function priceReasonHtml(result, escapeHtml, trial = false, names) {
         line('有利可图的产出方案',balance.produced) +
         (balance.alternative ? line('可替代成本',rub(balance.alternative)) : '') +
         (balance.collectible ? line('收藏需求假设 · 上季海报差价的 50%',rub(balance.collectible.extra)) : '') +
-        line('校准权重',pct(balance.weight)) + line('净供需修正',pct(balance.adjustment-1)) +
+        (balance.readilyAvailable ? line('一级商人免任务直购',rub(balance.readilyAvailable)) : '') +
+        (balance.decline > 0 ? line('配方用量降幅（平滑后）',pct(balance.decline)) : '') +
         '<small>用途越多，估值越高。来源越多，估值越低。采用对数计算，减少极端值的影响。毛利按快照价格估算。</small></div>');
     }
     const key = report.key;
@@ -345,8 +364,16 @@ export function priceReasonHtml(result, escapeHtml, trial = false, names) {
     const dialog = auditBody ?
       '<dialog class="price-technical" aria-label="估值技术细节"><form method="dialog"><strong>估值技术细节</strong><button>关闭</button></form>' +
       '<section class="price-audit">'+auditBody+'</section></dialog>' : '';
-    const headline = s ? '<span class="estimate-value">稳定估值 <strong>'+rub(s.mid)+'</strong></span>' +
-      (s.low===s.high ? '' : '<small>波动参考 '+rub(s.low)+' – '+rub(s.high)+'</small>') : esc(report.headline);
+    const ask = report.ask, net = report.net, sell = report.vendorSell || v?.sell;
+    const margin = Number.isSafeInteger(net) && sell > 0 ? net-sell : null;
+    const advice = margin == null ? '' : margin > 0 ? '如能成交，跳蚤多得 '+rub(margin)
+      : margin < 0 ? '建议卖给商人，多得 '+rub(-margin) : '到手相同，建议卖给商人';
+    const resale = ask > 0 ? '<span class="estimate-sale">最低挂价 '+rub(ask)+
+      (Number.isSafeInteger(net) ? ' · 扣费后 '+rub(net) : '')+
+      (advice ? '<small class="'+(margin > 0 ? 'up' : 'caution')+'">'+advice+'</small>' : '')+'</span>'
+      : sell > 0 ? '<span class="estimate-sale">暂无有效挂单 · 商人回收 '+rub(sell)+'</span>' : '';
+    const headline = s ? '<span class="estimate-summary"><span class="estimate-value">稳定估值 <strong>'+rub(s.mid)+'</strong>' +
+      (s.low===s.high ? '' : '<small>波动参考 '+rub(s.low)+' – '+rub(s.high)+'</small>')+'</span>'+resale+'</span>' : esc(report.headline);
     return '<details class="price-reason"><summary>'+headline+'</summary>'+keyInfo+brief+stats+button+medicineHtml(s?.medical,esc,names)+
       block('任务用料路径 · '+(report.paths?.length || 0),paths)+
       block('仪式圈',report.ritual ? '<p>'+esc(report.ritual)+'</p>' : '','price-ritual')+

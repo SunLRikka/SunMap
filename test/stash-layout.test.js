@@ -5,6 +5,38 @@ const fs = require('node:fs');
 const { createStashLayouts, snapshotLayout } = require('../src/stash-layout');
 const { mergeStashResults } = require('../src/stash-shot');
 
+test('仓库图标和简称独立操作，外箱双击与格子边缘选中仍可用', async t => {
+  const { createStashView, stashDetailsHtml, stashModel } = await import('../renderer/common/library-stash.js');
+  for (const [key,value] of Object.entries({window:{addEventListener(){}}, localStorage:{getItem(){}}})) {
+    const old = Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{value,configurable:true});
+    t.after(()=>old ? Object.defineProperty(globalThis,key,old) : delete globalThis[key]);
+  }
+  const cards = { querySelectorAll:()=>[] }, info = {}, messages = [];
+  const panel = {querySelectorAll:()=>[],querySelector:s=>({'.stash-cards':cards,'.stash-info':info})[s]};
+  const host = {style:{setProperty(){}},querySelectorAll:()=>[],
+    querySelector:s=>s==='.stash-panel' ? panel : panel.querySelector(s)};
+  const draw = createStashView({host,notify:text=>messages.push(text)});
+  const rows = [{id:'a'.repeat(24),name:'医疗<包>',short:'医',total:2},
+    {id:'b'.repeat(24),name:'外箱',total:1,container:true}];
+  const slots = rows.map((r,x)=>({x,y:0,id:r.id,w:1,h:1,count:r.total}));
+  const snapshot = {mode:'pve',layout:{time:1,views:[{kind:'stash',cols:2,rows:1,slots}]},stashRows:rows};
+  draw(snapshot,'');
+  assert.ok(host.innerHTML.includes('data-item-label="'+rows[0].id+'" data-item-copy="医疗&lt;包&gt;"'));
+  assert.ok(host.innerHTML.includes('data-item-detail="'+rows[0].id+'"'));
+  assert.ok(!host.innerHTML.includes('data-item-detail="'+rows[1].id+'"'));
+  const slot = i => ({dataset:{pos:'0:'+i+':0',itemId:rows[i].id}});
+  panel.onclick({target:{closest:s=>s==='button'?slot(0):null}});
+  assert.match(info.innerHTML,/data-item-copy="医疗&lt;包&gt;">医疗&lt;包&gt; ×2/);
+  panel.ondblclick({target:{closest:()=>slot(1)}});
+  assert.match(messages[0],/尚未关联/);
+  const row = stashModel(snapshot,'',()=>null).rows.find(r=>r.id===rows[0].id);
+  assert.match(stashDetailsHtml(row),/<h2 data-item-copy="医疗&lt;包&gt;">/);
+  const style = fs.readFileSync(require.resolve('../renderer/common/stash-art.css'),'utf8');
+  assert.match(style,/\.stash-art\[data-item-detail\]::before\s*\{[^}]+inset:\d+%;[^}]+pointer-events:auto/);
+  assert.match(style,/small\[data-item-label\]\[data-item-copy\]\s*\{[^}]+pointer-events:auto/);
+});
+
 test('行情刷新按物品、格位与折叠组复用节点，移除过期行时不挪动其他行', async () => {
   const { refreshStashRows } = await import('../renderer/common/library-stash.js');
   const moves = [];

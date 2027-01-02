@@ -106,7 +106,7 @@ export function carryPopupPosition(x, y, width, height, vw, vh) {
 export function carryGestures(toggleLabel) {
   const gestures = document.createElement('div');
   gestures.className = 'carry-gestures';
-  for (const [button, key, action] of [['left', '左键', '复制'], ['middle', '中键', toggleLabel], ['right', '右键', '详情']]) {
+  for (const [button, key, action] of [['left', '左键', '名称复制 · 图片查资料'], ['middle', '中键', toggleLabel], ['right', '右键', '详情']]) {
     if (!action) continue;
     const press = document.createElement('span');
     const fill = part => part === button ? 'currentColor' : '#435862';
@@ -326,14 +326,19 @@ export function carryTile(row, data, actions) {
       options.append(or);
     }
     const choice = data.options?.[i];
-    const tile = button('', '复制 ' + names[i] + ' ×' + required, e => copy(i,e));
+    const art = carryArt(id,names[i]);
+    const tile = button('', '复制 ' + names[i] + ' ×' + required, e => {
+      if (e.target?.closest?.('.carry-art') !== art) return copy(i,e);
+      closeCarryPopup();
+      actions.item(id);
+    });
     tile.className = 'qcarry-chip';
     tile.dataset.itemLabel = id;
     tile.dataset.tasks = text.tasks;
     const caption = document.createElement('span');
     caption.className = 'carry-caption';
     caption.textContent = captions.get(id) || carryCaption(names[i]);
-    tile.append(carryArt(id,names[i]), caption);
+    tile.append(art, caption);
     if (grouped) {
       if (choice?.held) {
         const held = document.createElement('span');
@@ -349,7 +354,7 @@ export function carryTile(row, data, actions) {
     if (data.heldMembers?.length && (!grouped || choice?.held)) tile.setAttribute('aria-label', tile.getAttribute('aria-label') +
       (data.isKey ? '，已带 ' : '，代带 ') + (grouped ? (choice.mine ? '我' : '队友') : data.heldMembers.map(m => m.name).join('、')));
     options.append(tile);
-    tile.setAttribute('aria-description', '左键复制，Shift + 左键复制全名，右键详情' +
+    tile.setAttribute('aria-description', '点图片查资料，点名称复制，Shift + 点击名称复制全名，右键查看来源' +
       (actions.toggle ? '，中键' + (actions.toggleLabel || '切换已带') : ''));
     tile.setAttribute('aria-haspopup', 'true');
     // 按下就阻止 Chromium 自动滚动，松开只处理一次。

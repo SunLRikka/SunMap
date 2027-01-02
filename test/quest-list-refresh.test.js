@@ -11,7 +11,7 @@ test('无点位多图摘要不罗列地图总数，击杀目标不标无地点',
   const task = type=>({maps,objectives:[{type,maps}]});
   assert.doesNotMatch(taskSummary(task('shoot'),maps[0],names), /张地图|无地点/);
   const plain = taskSummary(task('giveItem'),maps[0],names);
-  assert.match(plain,/无地点/);
+  assert.doesNotMatch(plain,/无地点/);
   assert.doesNotMatch(plain,/张地图/);
   const withPoint = task('shoot');
   withPoint.objectives[0].zones=[{map:maps[0],x:0,z:0}];

@@ -42,7 +42,10 @@ const port = Number(process.argv.find(x => x.startsWith('--port='))?.split('=')[
       ledger.draw(box,context);
       const shown=box.querySelectorAll('tbody tr').length===3 && box.querySelectorAll('circle').length===3 &&
         box.querySelectorAll('td.ledger-soon').length===3 && box.querySelector('[data-estimate]').textContent.includes('₽');
-      const seasonal=box.querySelector('[data-season-offers]').textContent.includes('+25.0%') &&
+      const hiddenByDefault=!box.querySelector('[data-season-uses]') && !box.textContent.includes('测试接头');
+      context.libraryLegacyRecipes=true;
+      ledger.draw(box,context);
+      const seasonal=hiddenByDefault && box.querySelector('[data-season-offers]').textContent.includes('+25.0%') &&
         box.querySelector('[data-season-uses]').textContent.includes('2 → 1') &&
         box.textContent.includes('测试接头') && box.textContent.includes('S2 快照未收录');
       const demand=['升级须战局中找到','仪式圈 Lv.1 ×3','测试任务（放置） ×2','同种物品 ×5'].every(x=>box.textContent.includes(x));
@@ -55,7 +58,7 @@ const port = Number(process.argv.find(x => x.startsWith('--port='))?.split('=')[
       return {shown,seasonal,demand,isolated,switched:!box.querySelector('tbody tr')&&!box.querySelector('circle')};
     })()`);
     report.check('合成成交展示到期提示、走势与估值', result.shown);
-    report.check('S1 与 S2 单品最低挂单、配方用途和未收录提示分列', result.seasonal);
+    report.check('S1 配方默认隐藏，开启参考后列出跨季挂单、用途和未收录提示', result.seasonal);
     report.check('升级带勾、任务放置和仪式圈可选材料分列', result.demand);
     report.check('切币种不混入卢布估值', result.isolated);
     report.check('模式错配不显示旧成交', result.switched);

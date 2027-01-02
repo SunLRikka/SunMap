@@ -1,4 +1,5 @@
 import { refreshDetailBody } from './library-refresh.js';
+import { chartHoverBands } from './price-analysis.js';
 import { priceReasonHtml, marketRecipeCard, recipeCard } from './price-reason.js';
 import { wikiButtonsHtml } from './wiki-links.js';
 import { ledgerStandingHtml } from './flea-standing.js';
@@ -20,12 +21,12 @@ export function createLedger(load, priceInsight = globalThis.api?.priceInsight, 
     const target = root?.querySelector?.('[data-standing]');
     if (!target || !progress || root.dataset.mode !== mode) return;
     if (reload || standingRequest?.mode !== mode) {
-      standingRequest = {mode, value:progress(mode).then(result => result?.playerStatus).catch(() => null)};
+      standingRequest = {mode, value:progress(mode).catch(() => null)};
     }
     const request = standingRequest;
-    const status = await request.value;
+    const context = await request.value;
     if (host.firstElementChild !== root || request !== standingRequest) return;
-    const html = ledgerStandingHtml(status);
+    const html = ledgerStandingHtml(context?.playerStatus,context?.gameEdition);
     if (target.innerHTML !== html) target.innerHTML = html;
   }
   function request(mode, refresh = false) {
@@ -111,8 +112,8 @@ export function createLedger(load, priceInsight = globalThis.api?.priceInsight, 
     const salesHtml = visible.slice(page * 40, page * 40 + 40).map(s => {
       const due = s.status === 'unknown' ? '期限未知' : s.status === 'elapsed' ? '已过期限' : fmtTime(s.expiresAt).slice(5);
       return '<tr' + (s.itemId === selected ? ' class="selected"' : '') + '><td>' +
-        '<button class="ledger-item" data-sale="' + escapeHtml(s.itemId) + '" data-currency="' + s.currency + '">' +
-        escapeHtml(getItem(s.itemId).name) + '</button><small>' + fmtTime(s.at) + ' · ' +
+        '<span class="ledger-item" data-item-copy="'+escapeHtml(getItem(s.itemId).name)+'">'+escapeHtml(getItem(s.itemId).name)+'</span> '+
+        '<button data-sale="' + escapeHtml(s.itemId) + '" data-currency="' + s.currency + '">分析</button><small>' + fmtTime(s.at) + ' · ' +
         (s.season === 1 || s.season === 2 ? 'S' + s.season : '赛季未知') + '</small></td>' +
         '<td>' + price(s.unit, s.currency) + '<small>× ' + s.qty + '</small></td><td>' + price(s.amount, s.currency) +
         '</td><td class="ledger-' + s.status + '">' + due + '</td></tr>';
@@ -212,6 +213,7 @@ function trend(points, unit, label, fmtTime) {
   return '<figure class="ledger-chart"><figcaption>' + label + ' · ' + points.length + ' 个样本 · ' +
     price(low, unit) + ' – ' + price(high, unit) + '</figcaption><svg viewBox="0 0 480 106" role="img" aria-label="' + label +
     '"><path d="M8 10H472 M8 53H472 M8 96H472"/><polyline points="' + xy.join(' ') + '"/>' + detail +
+    chartHoverBands(points.map((p,i)=>[xy[i][0],fmtTime(p.at)+' · '+price(p.unit,unit)]),480,106) +
     '</svg><div class="ledger-row muted">' + fmtTime(first) + '<span>' + fmtTime(last) + '</span></div></figure>';
 }
 
@@ -236,7 +238,7 @@ function insightHtml(item, sales, context, now, slot, unit) {
   const primary = prediction ? amount(prediction.low) + ' – ' + amount(prediction.high) : '—';
   const chart = trend(data.current.slice().reverse(), unit, '近 28 天 S2 个人成交', fmtTime) +
     trend(data.history.map(p => ({at: p.at, unit: p.low})), 'RUB', '快照近 7 天最低挂单', fmtTime);
-  return '<div class="ledger-row"><strong>' + escapeHtml(item.name) + '</strong>' +
+  return '<div class="ledger-row"><strong data-item-copy="'+escapeHtml(item.name)+'">' + escapeHtml(item.name) + '</strong>' +
     (item.p ? '<button data-act="item-detail" data-id="' + escapeHtml(item.id) + '">物品资料</button>' : '') + '</div>' +
     '<div data-demand-model></div>' +
     '<div class="ledger-prices"><div><small>' + reason + '</small><b data-estimate>' + primary + '</b></div>' +
@@ -304,11 +306,11 @@ function comparisonHtml(item, context, blocked, currency) {
     : 'S1 最低挂单 ' + price(before, 'RUB') + (after ? ' → 当前快照 ' + price(after, 'RUB') +
       '（' + (change > 0 ? '+' : '') + change.toFixed(1) + '%）' : '。当前快照缺少可比挂单。');
   const roles = ['制作消耗', '商人交换', '可复用工具'];
-  const counts = uses && roles.map((name, i) => {
+  const counts = context.libraryLegacyRecipes && uses && roles.map((name, i) => {
     const a = uses[i * 2], b = uses[i * 2 + 1];
     return a || b ? name + ' ' + a + ' → ' + b + ' 项' : '';
   }).filter(Boolean).join('，');
-  const detail = changes.map(row => seasonRecipeCards(item.id, row, context)).join('');
+  const detail = counts ? changes.map(row => seasonRecipeCards(item.id, row, context)).join('') : '';
   return heading + wikiButtonsHtml({type:'item',id:item.id,en:item.wiki}) + '<p data-season-offers>' + comparison + '</p>' +
     (counts ? '<p data-season-uses>配方用途 · ' + counts + '</p>' + detail : '') +
     '<p class="muted">' + escapeHtml(baseline.source) + ' · UTC 快照日期。挂单 ' + date(baseline.s1.economyAt) +

@@ -31,11 +31,22 @@ const videos = new Map([
   ['customs', 'BV1UP1fzCE1k'],
   ['woods', 'BV1dg2uzJEeZ'],
   ['reserve', 'BV1GR2TzkEiS'],
+  ['shoreline','BV1Bs2hzJEY5'],
 ]);
 
 export function passVideo(mapKey) {
   const id = videos.get(mapKey);
   return id ? 'https://www.bilibili.com/video/' + id : null;
+}
+
+// 站点只支持整张地图的链接。S2 迷宫目前仍全是未确认的上季点，不以实景入口推荐。
+const photoMaps = new Map([
+  ...['factory','ground-zero','customs','woods','reserve','shoreline','interchange','lighthouse','icebreaker'].map(k=>[k,k]),
+  ['streets-of-tarkov','streets'], ['the-lab','lab'],
+]);
+export function passPhotoMap(mapKey) {
+  const id = photoMaps.get(mapKey);
+  return id ? 'https://tarkovdocsmap.com/zh/maps/' + id : null;
 }
 
 export function passPoints(data, detail) {

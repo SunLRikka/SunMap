@@ -13,7 +13,7 @@ function seasonalIndex(rows) {
     const x = [1, r.premium, logBase - 10, r.growth, Math.log1p(r.trade), Math.log1p(r.craft),
       Math.log1p(r.supply), Number(r.buy), Math.log1p(r.direct + r.facilities), Math.log1p(r.indirect || 0),r.supplyRank ?? 0];
     const y = r.reference ? Math.log(r.reference / r.old) : null;
-    byId.set(r.id, { x,y,group });
+    byId.set(r.id, { x,y,group,category:r.item?.cat });
   }
   const coefficients = Array.from({length:folds}, (_,g) =>
     fit([...byId.values()].filter(row=>row.group !== g && Number.isFinite(row.y))));
@@ -21,7 +21,8 @@ function seasonalIndex(rows) {
     const item = byId.get(row.id);
     const model = item && coefficients[item.group];
     if (!model) return null;
-    const amount = Math.round(row.old * Math.exp(dot(item.x,model.beta)));
+    const offset = model.categories.get(item.category) || 0;
+    const amount = Math.round(row.old * Math.exp(dot(item.x,model.beta) + offset));
     return Number.isSafeInteger(amount) && amount > 0 ? { amount, low:model.low, high:model.high } : null;
   };
 }
@@ -57,9 +58,24 @@ function fit(samples) {
     }
     beta = matrix.map(line=>line[n]);
   }
-  const residuals = samples.map(({x,y})=>y-dot(x,beta)).sort((a,b)=>a-b);
+  // 稀有钥匙、藏品与普通配件的跨季变化幅度不同。类别残差只在训练组内估计，
+  // 小类别向全局收缩，不能让一两笔高价挂单把整类抬高。
+  const groups = new Map(), categories = new Map();
+  for (const {category,x,y} of samples) {
+    if (!category) continue;
+    if (!groups.has(category)) groups.set(category,[]);
+    groups.get(category).push(y-dot(x,beta));
+  }
+  for (const [id,values] of groups) {
+    const n = values.length;
+    if (n < 5) continue;
+    values.sort((a,b)=>a-b);
+    const median = (values[(n-1)>>1]+values[n>>1])/2;
+    categories.set(id,median*n/(n+10));
+  }
+  const residuals = samples.map(({x,y,category})=>y-dot(x,beta)-(categories.get(category)||0)).sort((a,b)=>a-b);
   const ratio = q => Math.exp(residuals[Math.floor((residuals.length-1)*q)]);
-  return { beta, low:Math.min(1,ratio(.25)), high:Math.max(1,ratio(.75)) };
+  return { beta, categories, low:Math.min(1,ratio(.25)), high:Math.max(1,ratio(.75)) };
 }
 
 module.exports = {seasonalIndex};

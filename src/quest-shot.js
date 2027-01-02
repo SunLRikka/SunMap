@@ -194,13 +194,13 @@ function matchLine(line, index) {
  * @returns {{matched:Array<{id:string,name:string,line:string,score:number,status:string,sourceIndex?:number}>, ambiguous:Array<{line:string,candidates:Array<{id:string,name:string}>}>, unmatched:number}}
  */
 /** 任务行尾的状态词（用户 2026-11-13 截图里就有：进行中！/ 完成 / 失败） */
-const STATUS_TAIL = /(进行中|已完成|完成|失败)\s*$/;
+const STATUS_TAIL = /(进行中|可以?完成|未完成|待完成|可以?提交|待提交|已完成|完成|失败)[！!\s]*$/;
 
 /** 状态归一化：既吃界面文字，也吃 already-canonical 的 active/done/failed */
 function normStatus(v) {
   const s = String(v == null ? '' : v).trim();
   if (!s) return '';
-  if (/^(active|进行中|已接受)$/.test(s)) return 'active';
+  if (/^(active|进行中|已接受|可以?完成|未完成|待完成|可以?提交|待提交)$/.test(s)) return 'active';
   if (/^(failed|失败)$/.test(s)) return 'failed';
   if (/^(done|已完成|完成)$/.test(s)) return 'done';
   return '';
@@ -210,9 +210,7 @@ function normStatus(v) {
 function pickStatus(line) {
   const m = STATUS_TAIL.exec(line);
   if (!m) return '';
-  if (m[1] === '进行中') return 'active';
-  if (m[1] === '失败') return 'failed';
-  return 'done';
+  return normStatus(m[1]);
 }
 
 function matchQuestLines(lines, index, sources = []) {

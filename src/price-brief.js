@@ -139,7 +139,7 @@ function priceBrief(model,row,routes,stable,community) {
   }
   const budget = routes.find(r=>positive(r.ceiling) && positive(r.total) && r.count>0 && !r.empty);
   const facilities = row.upgrades.filter(u=>!u.fir).map(u=>({
-    name:hideoutName(u.station.normalizedName),level:u.level,count:u.count}));
+    name:hideoutName(u.station.normalizedName),module:u.station.normalizedName,level:u.level,count:u.count}));
   const direct = row.tasks.filter(t=>!t.foundInRaid).sort((a,b)=>b.count-a.count);
   const fir = row.tasks.filter(t=>t.foundInRaid).reduce((n,t)=>n+t.count,0);
   const path = row.taskPaths?.find(p=>p.placement) || row.taskPaths?.[0];

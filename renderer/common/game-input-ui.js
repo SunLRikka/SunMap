@@ -54,6 +54,29 @@ function showKey(input, code) {
   input.value = keyLabel(code);
 }
 
+// 冲突检测、挑选文件夹和扫描都可能迟到。各字段分别核对，手选一个目录不应阻止另外两项生效。
+export function detectionChanges(found, before, current, edited = new Set()) {
+  const patch = {}, messages = [];
+  let key;
+  for (const [name,label] of [['logs','日志目录'],['shots','截图目录'],['key','截图键']]) {
+    const item = found[name];
+    let message = item.message;
+    if (edited.has(name) || current[name] !== before[name]) message = '检测期间已手动更改，保留新值。';
+    else if (item.status === 'ok') {
+      if (name === 'key') {
+        key = screenshotKeys.lookup(item.key)?.code;
+        message = key ? keyLabel(key)+' · '+message : '按键无法识别，请手动捕获。';
+      } else {
+        const problem = directoryError(name,item.path);
+        if (problem) message = problem;
+        else if (item.path !== before[name]) patch[name === 'logs' ? 'logsPath' : 'screenshotsPath'] = item.path;
+      }
+    }
+    messages.push(label+'　'+message);
+  }
+  return {patch,key,messages};
+}
+
 function bindKeyInput(input, button, save) {
   button.onclick = () => beginKeyCapture(input, button, {
     singleKey: true,
@@ -76,6 +99,7 @@ export function initGameInputUI({ api, openSettings, openDir, getConfig, openRoo
   const max = $('set-experimental-shot-max');
   const error = $('setup-error');
   let health, healthSignature, dismissed, noticeSignature;
+  let keyRevision = 0;
   let setupOffered = false;
   const laterKey = 'sunmap.gameInputLater';
   let later = false;
@@ -145,12 +169,77 @@ export function initGameInputUI({ api, openSettings, openDir, getConfig, openRoo
     if (Object.keys(patch).length) await api.setConfig(patch);
     await check();
   }
-  $('setup-rescan').onclick = async () => {
-    try {
-      await detectMissingPaths();
-      error.textContent = '已重新检测。已选路径会保留，需要时请手动更换。';
-    } catch (problem) { error.textContent = problem.message; }
-  };
+  function bindDetection(prefix,button,shotKey,dialog) {
+    const status = $(prefix+'-detection');
+    const inputs = {logs:$(prefix+'-logs'),shots:$(prefix+'-shots'),key:shotKey};
+    const read = ()=>({logs:inputs.logs.value,shots:inputs.shots.value,key:shotKey.dataset.code});
+    let pending;
+    for (const [name,input] of Object.entries(inputs)) {
+      input.addEventListener('input',()=>pending?.add(name));
+      const edit = name === 'key' ? $(shotKey.id+'-capture') : $(input.id+'-pick');
+      edit.addEventListener('click',()=>pending?.add(name));
+    }
+    if (prefix === 'set') {
+      $('set-confirm-shot-key').addEventListener('click',()=>pending?.add('key'));
+      $('set-game-shot-key-capture').addEventListener('click',()=>{ keyRevision++; });
+    }
+    dialog.addEventListener('close',()=>{
+      pending = null;
+      status.hidden = true;
+      button.disabled = false;
+    });
+    button.onclick = async () => {
+      const before = read(), edited = pending = new Set();
+      const current = ()=>dialog.open && pending === edited;
+      button.disabled = true;
+      status.hidden = false;
+      status.textContent = '正在检查游戏目录和已保存的截图键…';
+      try {
+        const found = await api.scanGameInput(true);
+        if (!current()) return;
+        const {patch,key:detected,messages} = detectionChanges(found,before,read(),edited);
+        if (detected) {
+          showKey(shotKey,detected);
+          void checkConflict(shotKey);
+          if (prefix === 'set') {
+            keyRevision++;
+            $('set-confirm-shot-key').closest('details').open = true;
+            messages.push('核对后点击「确认截图键」保存。');
+          }
+        }
+        if (Object.keys(patch).length) {
+          const saved = await api.setConfig(patch);
+          if (!current()) return;
+          for (const [name,field] of [['logs','logsPath'],['shots','screenshotsPath']]) {
+            if (patch[field] && !edited.has(name) && inputs[name].value === before[name]) {
+              inputs[name].value = saved[field];
+              getConfig()[field] = saved[field];
+              if (name==='logs') $('set-logs-need').hidden = !!saved[field];
+            }
+          }
+          await check();
+        }
+        if (!current()) return;
+        if (prefix === 'setup' && health?.logs.status === 'ok' && health.shots.status === 'ok') {
+          inputs.logs.dispatchEvent(new Event('directories-ready',{bubbles:true}));
+        }
+        status.replaceChildren(...messages.map(text=>{
+          const line = document.createElement('div');
+          line.textContent = text;
+          return line;
+        }));
+      } catch {
+        if (current()) status.textContent = '检测或保存失败，请检查目录权限，也可以手动选择目录和捕获截图键。';
+      } finally {
+        if (pending === edited) {
+          pending = null;
+          button.disabled = false;
+        }
+      }
+    };
+  }
+  bindDetection('setup',$('setup-rescan'),setupKey,setup);
+  bindDetection('set',$('set-detect-input'),key,$('settings-dialog'));
 
   function showSetup(snapshot) {
     if (setup.open) return;
@@ -352,10 +441,12 @@ export function initGameInputUI({ api, openSettings, openDir, getConfig, openRoo
   return {
     update,
     openSettings(config) {
-      // The setup dialog and the experimental switch can save directly via IPC.
+      // 设置页可能尚在读取上次保存的截图键，此时用户已完成检测或开始捕获。
+      const revision = ++keyRevision;
+      showKey(key, config.gameScreenshotKey);
+      $('shot-conflict-result').textContent = '';
       api.getConfig().catch(() => config).then(current => {
-        showKey(key, current.gameScreenshotKey);
-        $('shot-conflict-result').textContent = '';
+        if (revision === keyRevision) showKey(key, current.gameScreenshotKey);
         enabled.checked = current.experimentalScreenshot === true;
         min.value = current.experimentalScreenshotMin ?? 6;
         max.value = current.experimentalScreenshotMax ?? 10;

@@ -62,11 +62,14 @@ string Handle(string command)
     {
         string? file = null;
         int[]? box = null;
+        int[][]? areas = null;
+        bool tooltip = false;
         bool screen;
         if (json)
         {
             using var document = JsonDocument.Parse(command);
             var root = document.RootElement;
+            tooltip = root.TryGetProperty("tooltip", out var tip) && tip.ValueKind == JsonValueKind.True;
             if (root.TryGetProperty("gameClient", out var client) && client.ValueKind == JsonValueKind.True)
                 return JsonSerializer.Serialize(ScreenCapture.GetGameClient(), OcrJson.Default.GameClient);
             bool hasRaidHud = root.TryGetProperty("raidHud", out var raidHud);
@@ -90,6 +93,8 @@ string Handle(string command)
                 file = fileNode.GetString();
                 if (string.IsNullOrEmpty(file)) throw new ArgumentException("need file path");
                 if (root.TryGetProperty("box", out var boxNode)) box = ParseJsonBox(boxNode);
+                if (root.TryGetProperty("areas", out var windows) && windows.GetArrayLength() is > 0 and <= 128)
+                    areas = windows.EnumerateArray().Select(ParseJsonBox).ToArray();
             }
         }
         else
@@ -118,7 +123,9 @@ string Handle(string command)
         if (image.Empty()) throw new InvalidDataException("image decode failed");
         int originX = screen ? box![0] : 0, originY = screen ? box![1] : 0;
         using var region = screen || box is null ? null : CropFile(image, box, out originX, out originY);
-        var lines = engine.Read(region ?? image, originX, originY, screen);
+        using var label = tooltip ? ItemTooltip.Find(region ?? image, ref originX, ref originY) : null;
+        if (tooltip && label is null) return "{}";
+        var lines = engine.Read(label ?? region ?? image, originX, originY, screen, areas);
         string text = string.Join('\n', lines.Select(line => line.Text));
         return json ? JsonSerializer.Serialize(new OcrReply(text, lines), OcrJson.Default.OcrReply) : text;
     }

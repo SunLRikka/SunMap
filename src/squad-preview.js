@@ -85,14 +85,19 @@ function createSquadPreview({context, lookup, publish, read = recentPush, now = 
   return { tick, boundary, reset };
 }
 
+// 只切换正在看的地图，不触发开局提醒。重选同图时，不能把玩家刚选好的楼层、位置一起清掉。
+function mapChoicePatch(map, state, source) {
+  if (!map) return {};
+  return { mapId: map.id, mapKey: map.key, lastMapSource: source,
+    ...(map.id !== state.mapId && { floor: 'auto', trail: [], position: null,
+      quaternion: null, headingDeg: null, positionAt: null, lastFile: null }) };
+}
+
 // 确认进图仍由游戏日志负责。不能复用进图事件，否则会触发开局提醒并清空队友状态。
 function squadMapPatch(preview, state, mode, lookup, now = Date.now()) {
   if (!preview || preview.mode !== mode || preview.until <= now || state.raidActive ||
       state.preflight?.until > now || state.mapId === preview.mapId) return {};
-  const map = lookup(preview.mapId);
-  if (!map) return {};
-  return { mapId:map.id, mapKey:map.key, floor:'auto', lastMapSource:'squad',
-    trail:[], position:null, quaternion:null, headingDeg:null, positionAt:null, lastFile:null };
+  return mapChoicePatch(lookup(preview.mapId), state, 'squad');
 }
 
-module.exports = { previewEvent, recentPush, createSquadPreview, squadMapPatch };
+module.exports = { previewEvent, recentPush, createSquadPreview, squadMapPatch, mapChoicePatch };

@@ -149,7 +149,7 @@ test('接线：资料库钥匙页用主进程算的索引（详情 / 按地图�
   assert.ok(keyFnStart > 0, '找不到 showKeyDetail');
   const keyFn = lib2.slice(keyFnStart, lib2.indexOf('function loadKeyExtra(', keyFnStart));
   const iExtra = keyFn.indexOf('supplyPanel(id)');
-  const iFlea = keyFn.indexOf("'<h4>跳蚤市场（'");
+  const iFlea = keyFn.indexOf("'<h4 class=\"flea-label\">跳蚤市场（'");
   assert.ok(iExtra > 0 && iFlea > 0 && iExtra < iFlea, '「用途/获取」应该排在「跳蚤市场」上面');
 });
 

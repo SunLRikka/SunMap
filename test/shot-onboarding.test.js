@@ -3,6 +3,16 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { classifyShot, classifyImage, routeShots } = require('../src/shot-classifier');
 
+test('支线任务高亮时只读页签，无法确认时继续整屏分类', async () => {
+  const width=2560, height=1440, pixels=Buffer.alloc(width*height*4);
+  for (let x=210;x<=385;x+=25) pixels[(75*width+x)*4+1]=240;
+  const boxes=[];
+  assert.equal(await classifyImage({width,height,pixels}, box => {boxes.push(box);return '支线任务';}),'character');
+  assert.equal(boxes.length,1);
+  assert.ok(boxes[0].w<180 && boxes[0].h<65);
+  assert.equal(await classifyImage({width,height,pixels}, box => box ? '' : JSON.stringify({text:'商人总览',lines:[]})),'traders');
+});
+
 test('角色任务页的完整表头优先于商人名计数，商人任务及商人总览仍然分开', () => {
   const header = '支线任务 行动任务 任务物品栏 商人 类型类别 任务\n地点\n状态\n进度';
   for (const names of ['医生 PRAPOR 枪匠', 'Mechanic SKIER 猎人']) {
@@ -134,13 +144,22 @@ test('自动分类截图按时间缩写坐标名，导入的自定义名称保�
 function mockMixedReview() {
   const { mixedReview } = require('../renderer/common/mixed-review.js');
   const doc = { createElement() {
-    return { ownerDocument: doc, addEventListener() {}, setAttribute() {}, focus() {}, scrollIntoView() {},
+    return { ownerDocument: doc, addEventListener(type, fn) {this[type] = fn;}, setAttribute() {}, focus() {}, scrollIntoView() {},
       classList: { add() {}, remove() {} }, append(...nodes) {
       for (const n of nodes) if (typeof n === 'object') n.parentElement = this;
     } };
   } };
   return mixedReview(doc.createElement(), () => {});
 }
+
+test('混合分类默认折叠，勾选和取消分别联动全部可选子项', () => {
+  const review=mockMixedReview(), group=review.add('角色与商人',['等级','技能']);
+  assert.equal(group.body.parentElement.open,false);
+  const selected=[];
+  group.selectAll=value=>selected.push(value);
+  for(const on of [true,false]) { group.check.checked=on;group.check.change(); }
+  assert.deepEqual(selected,[true,false]);
+});
 
 test('剧情没有新增时折叠且不阻塞其他组，手动补记可选，清除后不再写入', async () => {
   const review = mockMixedReview();

@@ -60,7 +60,7 @@ test('公开图层只收录圣诞树，图例使用树形图标，旧记录不�
   const { view } = await fixture(t);
   maps.load(require('node:path').join(root, 'maps-dump.json'));
   const entries = Object.values(require('../data/field-notes.json').maps);
-  assert.equal(entries.length, 5);
+  assert.equal(entries.length, 6);
   for (const entry of entries) {
     assert.deepEqual(Object.keys(entry), ['fieldNotes']);
     assert.ok(entry.fieldNotes.every(n => n.kind === 'holiday' && !n.trail));
@@ -84,12 +84,22 @@ test('公开图层只收录圣诞树，图例使用树形图标，旧记录不�
     assert.match(tree.fieldGuide, landmark);
     assert.ok(require('node:fs').existsSync(require('node:path').join(root,'icons',group.items[0].icon)));
   }
-  for (const key of ['shoreline', 'reserve']) {
-    const [area] = maps.getByKey(key).fieldNotes;
+  for (const [key, landmark] of Object.entries({shoreline:/直升机.*救护车/, reserve:/火车站.*白骑士.*碉堡/, lighthouse:/废弃码头.*木屋.*木栅栏/})) {
+    const {id, fieldNotes} = maps.getByKey(key);
+    const [area] = fieldNotes;
+    assert.equal(fieldNotes.length, 1);
     assert.match(area.name, /搜索区/);
+    assert.match(area.guide, landmark);
     assert.match(area.guide, /待实测/);
+    assert.match(area.source, /S2 玩家图.*待实测/);
     assert.ok(area.radius >= 20 && area.radius <= 50);
     assert.ok([area.position.x, area.position.y, area.position.z].every(Number.isFinite));
+    view.detail = { ...require('../data/event-points.json').maps[id], fieldNotes };
+    view.markerCache = null;
+    const trees = view.markersOfGroup('fieldHoliday');
+    assert.equal(trees.length, 1);
+    assert.equal(trees[0].fieldSource, area.source);
+    assert.equal(trees[0].searchRadius, area.radius);
   }
   assert.equal(maps.getByKey('woods').fieldHints, undefined);
 });

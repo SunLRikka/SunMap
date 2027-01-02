@@ -15,6 +15,8 @@ async function verifyRefresh() {
   price.value = '246813';
   price.dispatchEvent(new Event('input',{bubbles:true}));
   price.focus({preventScroll:true});
+  // 让隔离窗口确定收到一次同值配置，覆盖刚开页与后台广播撞在一起时的焦点丢失。
+  await api.setConfig({priceReasons:false});
   await new Promise(resolve=>setTimeout(resolve,200));
   wrap.scrollTop = 167;
   body.scrollTop = 93;
@@ -102,7 +104,9 @@ async function run() {
     await evaluate(started.target.webSocketDebuggerUrl, 'api.openLibrary(' + JSON.stringify({ tab:'items', id:item.id, mode:'pve' }) + ')');
     const target = await waitForTarget(port,t=>t.url==='app://renderer/library.html',15000);
     const lib = code=>evaluate(target.webSocketDebuggerUrl,code,30000);
-    if (!await waitFor(()=>lib("!!document.querySelector('tr.selected') && !!document.querySelector('[data-fee-price]')"),18000)) throw Error('等待报价超时');
+    if (!await waitFor(()=>lib(`!!document.querySelector('tr.selected') &&
+      !!document.querySelector('#detail [data-price-item="${item.id}"][data-mode="pve"]') &&
+      !!document.querySelector('#detail .market-fee [data-fee-price]')`),18000)) throw Error('等待报价超时');
     const results = await lib('('+verifyRefresh.toString()+')()');
     for (const [key,title] of Object.entries({same:'无变化保留列表和详情节点', loading:'等待读取时仍显示上轮报价',
       cells:'变化的挂单数同步更新到表格和详情', nodes:'变价后保留选中行及操作控件', draft:'保留挂价输入、焦点、页码、展开和双侧滚动位置',

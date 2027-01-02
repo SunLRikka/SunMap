@@ -108,6 +108,11 @@ export function nextSelection(ids, members, id, checked, peersOnly) {
   return next.size ? next : new Set(['self']);
 }
 
+// 记住退出的稳定成员 ID，新增队友仍默认加入。断线时不把临时空名单写回。
+export function rememberedMembers(excluded, members) {
+  if (!excluded?.length) return null;
+  return members.filter(m => !excluded.includes(m.id)).map(m => m.id);
+}
 export function bindMemberPickers(doc, onChange, forget) {
   const tracking = { ids: null };
   const entries = [
@@ -167,6 +172,25 @@ export function memberPicker(button, label, all, onChange, mine = false, trackin
   });
   function update(members) {
     const ids = tracking.ids;
+    if (peersOnly) {
+      const history = document.getElementById?.('peer-history-rows');
+      const records = members.filter(m=>m.saved);
+      const revision = JSON.stringify(records.map(m=>[m.saved,m.name]));
+      if (history && history.dataset.revision !== revision) {
+        history.dataset.revision = revision;
+        history.replaceChildren();
+        if (!records.length) history.textContent = '当前房间和模式下没有离线记录';
+        for (const m of records) {
+          const line = document.createElement('div');
+          const clear = document.createElement('button');
+          clear.type = 'button';
+          clear.textContent = '清除记录';
+          clear.onclick = () => forget(m.saved);
+          line.append(m.name, clear);
+          history.append(line);
+        }
+      }
+    }
     const next = JSON.stringify([ids && [...ids], members.map(m => [m.id, m.name, m.badge, m.saved, m.sync])]);
     const chosen = selectedMembers(members, ids);
     button.hidden = !members.some(m => m.id !== 'self');
@@ -198,13 +222,8 @@ export function memberPicker(button, label, all, onChange, mine = false, trackin
         if (!peersOnly || !m.saved) continue;
         const info = document.createElement('div');
         info.className = 'quest-peer-saved';
-        const clear = document.createElement('button');
-        clear.type = 'button';
-        clear.textContent = '清除';
-        clear.title = '清除' + m.name + '在当前房间和模式下的任务记录';
-        clear.addEventListener('click', () => forget(m.saved));
-        if (m.sync) info.append('同步于 ' + m.sync);
-        info.append(clear);
+        if (!m.sync) continue;
+        info.textContent = '同步于 ' + m.sync;
         menu.append(info);
       }
       if (showCount) {

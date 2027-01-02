@@ -14,17 +14,24 @@ function seed(profile) {
   const item = econ.find(i => i.name === 'X光检查室钥匙');
   const spare = econ.find(i => i.name.includes('盖革') && i.name.includes('计数器'));
   const manual = econ.find(i => i.name.startsWith('2A2-'));
-  const rows = [box,item,spare,manual].map(({id})=>({itemId:id,total:1,fir:0}));
+  const sale = econ.find(i=>i.name==='L3Harris AN/PEQ-15 战术设备');
+  const salt = econ.find(i=>i.name==='罐装白盐');
+  const sausage = econ.find(i=>i.name==='咸狗牛肉肠');
+  const rows = [box,item,spare,manual,sale,salt,sausage].map(({id})=>({itemId:id,total:1,fir:0}));
   for (const r of rows) inventory.byMode.pve[r.itemId]={total:1,fir:0};
+  Object.assign(rows.find(r=>r.itemId===sausage.id),inventory.byMode.pve[sausage.id]={total:6,fir:3});
+  inventory.byMode.pve[sale.id].fir=1;
+  rows.find(r=>r.itemId===sale.id).fir=1;
   const layout = snapshotLayout([box,item].map((it,i)=>({
     kind:i?'container':'stash',frame:i+1,cols:i?14:10,rows:14,
     ...(i ? {tag:'素材+任务',containerId:box.id} : {}),
     slots:[{id:it.id,x:i?12:0,y:i?10:1,w:it.w,h:it.h,count:1,...(i ? {} : {tag:'素材+任务'})},
-      ...(i ? [] : [{id:spare.id,x:6,y:2,w:spare.w,h:spare.h,count:1,fir:true}])],
+      ...(i ? [] : [{id:spare.id,x:6,y:2,w:spare.w,h:spare.h,count:1},
+        {id:sale.id,x:7,y:7,w:sale.w,h:sale.h,count:1,fir:true}])],
   })),rows);
   fs.writeFileSync(profile.path('quest-inventory.json'),JSON.stringify(inventory));
   fs.writeFileSync(profile.path(LAYOUT_FILE),JSON.stringify({pve:layout}));
-  return {item,box,manual};
+  return {item,box,manual,salt,sausage,spare,count:rows.length};
 }
 
 async function run() {
@@ -35,14 +42,15 @@ async function run() {
   const { applyQuestsOverlay, createQuestCatalog } = require('../src/quests-data');
   const q = require('../data/quests-dump.json');
   applyQuestsOverlay(q, require('node:path').join(__dirname, '../data'));
+  const dinner = createQuestCatalog(q.tasks).forMode('pve').find(t=>t.name==='圣诞晚餐');
   const food = createQuestCatalog(q.tasks).forMode('pve').find(t=>/赚点快钱.*2.*PVE/i.test(t.name));
   const chem = ['化学品 - 1','化学品 - 2'].map(name => q.tasks.find(t => t.name === name));
-  const profile = makeProfile('stash-layout-', {gameMode:'pve',goonAlert:false,gameInputSetupDone:true,autoUpdateCheck:false,carryReminder:false,mascotBossUnlocked:true,
+  const profile = makeProfile('stash-layout-', {gameMode:'pve',goonAlert:false,gameInputSetupDone:true,autoUpdateCheck:false,carryReminder:false,mascotBossUnlocked:true,stashJumpZoom:true,
     stashBalancesByMode:{pve:{rub:219634,eur:1856,usd:3819}},playerStatusByMode:{pve:{pmcLevel:1}},
-    quests:{filtersRev:2,checkedOnly:true,byMode:{pve:{done:[intro.id],checked:[vet.id,food.id,chem[0].id]}}}});
+    quests:{filtersRev:2,checkedOnly:true,byMode:{pve:{done:[intro.id],checked:[vet.id,food.id,chem[0].id,dinner.id]}}}});
   let app;
   try {
-    const {item,box,manual} = seed(profile);
+    const {item,box,manual,salt,sausage,spare,count} = seed(profile);
     const result = await launchReady({port,userData:profile.userData,logFile:profile.path('electron.log'),
       match:t=>t.url==='app://renderer/map.html'});
     app=result.app;
@@ -58,7 +66,7 @@ async function run() {
     await stash('window.el=s=>document.querySelector(s); window.all=s=>[...document.querySelectorAll(s)]');
     const sizes=await stash('({w:el(".stash-slot").offsetWidth,h:el(".stash-scroll").clientHeight,count:all(".stash-card").length,options:all(".stash-view option").length,ratio:outerWidth/screen.availWidth})');
     console.log('仓库布局', sizes);
-    assert.ok(sizes.w>20 && sizes.h>90 && sizes.count===4 && sizes.options===2 && sizes.ratio>.95);
+    assert.ok(sizes.w>20 && sizes.h>90 && sizes.count===count && sizes.options===2 && sizes.ratio>.95);
     assert.equal(await stash('el(".stash-money").textContent'), '₽ 219 634　€ 1 856　$ 3 819');
     await verifyStashRefresh(stash);
     await ready('el(".stash-slot .thumb").naturalWidth>=253 && el(".stash-slot .thumb").naturalHeight>=253 && el(".stash-slot .thumb").src.includes("/item-art/")','未加载高清垃圾箱');
@@ -69,7 +77,7 @@ async function run() {
       icon.dispatchEvent(new PointerEvent('pointerover',{bubbles:true}));
       if(!el('.stash-hint')?.textContent.includes('打开物品资料 · 2A2-')) return false;
       caption.dispatchEvent(new PointerEvent('pointerover',{bubbles:true}));
-      if(!el('.stash-hint')?.textContent.includes('幸运Scav垃圾箱')) return false;
+      if(el('.stash-hint') || !caption.dataset.itemCopy?.includes('幸运Scav垃圾箱')) return false;
       caption.dispatchEvent(new PointerEvent('pointerout',{bubbles:true}));
       const cards=all('.stash-card');
       return !el('.stash-hint') && new Set(cards.map(c=>c.offsetHeight)).size===1 &&
@@ -95,7 +103,7 @@ async function run() {
       q.value=''; q.dispatchEvent(new Event('input'));
       if (!el('.stash-card')?.innerText.includes('X光检查室')) return false;
       el('[data-clear-filters]').click();
-      return el('#f-category').open && !el('[data-search-all]').checked && all('.stash-card').length===4;
+      return el('#f-category').open && !el('[data-search-all]').checked && all('.stash-card').length===${count};
     })()`),'仓库常驻分类、跨筛选搜索、恢复或清空失败');
     await stash('el("#q").value="素材+任务";el("#q").dispatchEvent(new Event("input"))');
     assert.equal(await stash('all(".stash-card").length'),2);
@@ -133,10 +141,15 @@ async function run() {
     await cdp(target.webSocketDebuggerUrl,['mousePressed','mouseReleased'].map(type=>
       ['Input.dispatchMouseEvent',{type,...closePoint,button:'left',clickCount:1}]));
     await ready('!el(".game-inspect") && !!el(".stash-details[open]")','检视关闭未返回原仓库详情');
-    await stash('el("[data-spot]").click()');
+    await stash(`document.addEventListener('animationstart',e=>{if(e.animationName==='stash-item-zoom') window.zoomed=true});
+      el("[data-spot]").click()`);
     await ready(`(() => {
       const cell=el('.stash-case .stash-slot.focused'), tip=el('.item-pointer');
-      return !!cell && tip?.dataset.itemId===cell.dataset.itemId && tip.dataset.effect==='need' &&
+      if (!tip || (!window.zoomed && !matchMedia('(prefers-reduced-motion: reduce)').matches)) return false;
+      const rect=tip.getBoundingClientRect();
+      if (all('.case-title,.stash-slot em').some(tag=>{const t=tag.getBoundingClientRect();
+        return t.width>0 && t.left<rect.right && rect.left<t.right && t.top<rect.bottom && rect.top<t.bottom})) return false;
+      return !!cell && tip.dataset.itemId===cell.dataset.itemId && tip.dataset.effect==='need' &&
         !!tip.querySelector('img.item-pointer-mascot')?.naturalWidth;
     })()`,'定位后未指向当前容器内的任务物品');
     await stash('window.bindTo=i=>{const b=el(".stash-bind");b.selectedIndex=i;b.dispatchEvent(new Event("change",{bubbles:true}))};bindTo(0)');
@@ -145,7 +158,7 @@ async function run() {
     await ready('!!el(".stash-slot.parent")','手动关联未保存');
     await stash('el("[data-close-case]").click();el("[data-filter=sell]").click()');
     assert.ok(await stash('all(".stash-card").length>0 && all(".stash-card").every(c=>c.querySelector(".stash-sale"))'),'卖出筛选异常');
-    await ready('!!el(".stash-vendors img.stash-portrait")?.naturalWidth && !!el("[data-vendor=flea] .stash-flea") && !!el("#f-category")','卖出建议缺少商人头像、跳蚤或手册分类');
+    await ready('!!el(".stash-vendors img.stash-portrait")?.naturalWidth && el("[data-vendor=flea] .stash-flea img")?.naturalWidth === 28 && !!el("#f-category")','卖出建议缺少商人头像、跳蚤或手册分类');
     assert.ok(await stash(`(()=>{
       const lit=()=>all("[data-vendor][aria-pressed=true]"), value=()=>el(".stash-trader").value;
       const count=all("[data-vendor]").length;
@@ -218,10 +231,22 @@ async function run() {
     await ready('el(".stash-case .stash-slot.focused")?.dataset.itemId==='+JSON.stringify(item.id)+' && el(".stash-slot.parent")?.dataset.itemId==='+JSON.stringify(box.id),'清单跳转未选中对应容器和钥匙');
     assert.ok(await ev('api.getState().then(s=>!(s.questCarried||[]).length)'),'打开仓库误记为已带');
     console.log('PASS 仓库独立全屏、高清格子、标签、双击、明细、关联、自定义保留和携带定位');
-    await ev('api.openLibrary({tab:"items"})');
+    await stash(`el('[data-clear-filters]').click();el('[data-filter=barter]').click()`);
+    await ready(`!!el('.stash-card[data-item-id="${spare.id}"] [data-materials]')`, '任务换购缺少交换材料');
+    await stash(`el('[data-filter=craft]').click();el('.stash-card[data-item-id="${salt.id}"] [data-materials]').click()`);
+    await ready(`el('.stash-materials [data-task="${dinner.id}"]')?.parentElement.textContent.includes('缺 2 √') &&
+      !!el('.stash-materials [data-recipe][data-kind=craft]')`, '白盐未关联圣诞晚餐的带勾缺口');
+    await stash(`el('.stash-materials [data-task="${dinner.id}"]').click()`);
+    assert.ok(await waitFor(()=>ev(`document.querySelector('#info-card')?.dataset.taskId==='${dinner.id}'`),8000),'白盐无法跳到圣诞晚餐');
+    await stash(`el('.stash-materials [data-recipe][data-kind=craft]').click()`);
     const library=await waitForTarget(port,t=>t.url==='app://renderer/library.html');
     const lib=expr=>evaluate(library.webSocketDebuggerUrl,expr);
     assert.ok(await waitFor(()=>lib('document.querySelector(".tab") && !document.querySelector(".tab[data-tab=stash]")'),8000));
+    assert.ok(await waitFor(()=>lib(`!!document.querySelector('.tab.active[data-tab=craft]') &&
+      !!document.querySelector('tr.selected .recipe-output button[data-id="${sausage.id}"]')`),8000),'白盐无法跳到牛肉肠配方');
+    console.log('PASS 任务制作与交换材料、缺口、配方和任务跳转、物品放大与容器标签避让');
+    await stash('el(".stash-details").close()');
+    await ev('api.openLibrary({tab:"items"})');
     await verifyCollection(lib,ev);
     const cottage = require('../data/economy-dump.json').items.find(i=>i.name==='别墅后门钥匙');
     await ev('api.openLibrary({tab:"keys",id:'+JSON.stringify(cottage.id)+'})');
@@ -314,8 +339,8 @@ async function verifyQuestKey(ev,lib,[first,second]) {
   await ev(`api.gotoMap({id:'${customs}'})`);
   assert.ok(await waitFor(()=>ev(`window.__view.detail.id==='${customs}' && !!document.querySelector('${row}')`),8000),'任务列表未出现化学品 - 1');
   await ev(`(()=>{const r=document.querySelector('${row}');if(!r.querySelector('.quest-detail'))r.querySelector('.quest-row-name').click()})()`);
-  const link = scope => `[...document.querySelectorAll('${scope} .qi-heading .qi-name')].find(b=>b.textContent.includes('220'))`;
-  assert.ok(await waitFor(()=>ev(`!!${link(row)}`),5000),'任务列表缺少 220 钥匙名称');
+  const link = scope => `[...document.querySelectorAll('${scope} .qi-heading .qi-name[data-item-copy]')].find(b=>b.dataset.itemCopy.includes('220'))?.parentElement.querySelector('.qi-picture')`;
+  assert.ok(await waitFor(()=>ev(`!!${link(row)}`),5000),'任务列表缺少 220 钥匙复制或图片入口');
   await ev(`${link(row)}.click()`);
   await ready(`${selected} && ['doors','needs'].every((type,i)=>{
     const links=[...document.querySelectorAll('[data-key-'+type+'] [data-kind=task]')];
@@ -323,6 +348,8 @@ async function verifyQuestKey(ev,lib,[first,second]) {
     return links.length===1 && links[0].dataset.id===['${second.id}','${first.id}'][i] && t?.textContent.trim() && t.querySelector('img')?.naturalWidth;
   })`,'220 任务开锁应为化学品 - 2，上交应为化学品 - 1，均须显示商人图和名称');
   await lib(`document.querySelector('#item-supply > summary').click()`);
+  assert.ok(await lib(`[...document.querySelectorAll('#item-supply > details:not([hidden])')].every(d=>!d.open)`));
+  await lib(`document.querySelector('#item-supply .trade-source > summary').click()`);
   const offer = '#item-supply details.supply-offer';
   await ready(`!!document.querySelector('${offer} .recipe-item')`,'钥匙的兑换配方没有使用统一图卡');
   await lib(`document.querySelector('${offer} summary').click()`);
@@ -332,10 +359,12 @@ async function verifyQuestKey(ev,lib,[first,second]) {
   })()`,'钥匙兑换材料缺少图片、可用和需要数量或复制入口');
   const material = await lib(`(()=>{const b=document.querySelector('${offer} [data-act=item-detail]');b.click();return b.dataset.id})()`);
   await ready(`document.querySelector('#detail [data-inspect-item]')?.dataset.inspectItem==='${material}'`,'兑换材料未跳到物品详情');
+  await lib(`document.querySelector('#detail .detail-close').click()`);
+  await ready(selected,'关闭详情没有返回先前钥匙');
   await ev(`document.querySelector('${row} .quest-detail-btn').click()`);
   assert.ok(await waitFor(()=>ev(`${card}==='${first.id}' && !!${link('#info-card')}`),5000),'详情未显示上交钥匙');
   await ev(`${link('#info-card')}.click()`);
-  await ready(`${selected} && !!document.querySelector('[data-key-doors] [data-kind=task]')`,'任务详情点击名称未打开相应钥匙');
+  await ready(`${selected} && !!document.querySelector('[data-key-doors] [data-kind=task]')`,'任务详情点击图片未打开相应钥匙');
   for (const [type,task] of [['doors',second],['needs',first]]) {
     await lib(`document.querySelector('[data-key-${type}] [data-kind=task]').click()`);
     assert.ok(await waitFor(()=>ev(`${card}==='${task.id}'`),8000),type + ' 未跳回对应任务卡');
@@ -356,7 +385,7 @@ async function verifyQuestChoices(ev,food,vet) {
     await ev(`${card}.open=true`);
   }
   assert.ok(await waitFor(()=>ev(`(()=>{const host=${card}; return host.querySelectorAll('.qi-choice-group').length===2 &&
-    [...host.querySelectorAll('.qi-choice')].every(tile=>tile.querySelector('img')?.naturalWidth && tile.querySelector('.qi-choice-name')?.textContent &&
+    [...host.querySelectorAll('.qi-choice')].every(tile=>tile.querySelector('.qi-picture img')?.naturalWidth && tile.querySelector('.qi-choice-name')?.dataset.itemCopy &&
       tile.scrollWidth<=tile.clientWidth+1);})()`),8000),'饮品食物候选缺图、缺名称或排版溢出');
   await ev(`[...${panel}.querySelectorAll('.qi-choice-check')].slice(0,2).forEach(button=>button.click())`);
   assert.ok(await waitFor(()=>ev(`${panel}.querySelector('.qi-choice-hint').textContent.includes('已选 2 种')`),5000),'多选追踪未生效');

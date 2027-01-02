@@ -28,7 +28,7 @@ export function taskBriefGuide(task) {
   }
   return { guideHtml, sections, updatedAt: brief.updatedAt, rewardsHtml: brief.rewardsHtml,
     community: !!brief.source,
-    provisional: brief.provisional, original: brief.original, hints: [...task.hints || [], brief.tip] };
+    provisional: brief.provisional, original: brief.original, hints: [...task.hints || [], brief.tip].filter(Boolean) };
 }
 
 // 旧快照中图标和名字各占一个链接。未识别的格式原样保留，尤其不能拆掉「任意」收集组。

@@ -48,8 +48,26 @@ function setup() {
       defaultSort: { key: 'name', dir: 'asc' }, onSelect });
     return host.firstChild;
   }
-  return { ctx, state, host, tools, details, requests, sorts, draw, restoreList, ensureDump, invalidatePriceDumps, indexEconomy };
+  function refresh(tab) {
+    ctx.refreshListPage = () => { host.patches = (host.patches || 0) + 1; };
+    vm.runInNewContext('refreshingPrices = true', ctx);
+    draw(tab);
+  }
+  return { ctx, state, host, tools, details, requests, sorts, draw, refresh, restoreList, ensureDump, invalidatePriceDumps, indexEconomy };
 }
+
+test('制作收藏、收集未完成切换沿用现有表格和工具栏', () => {
+  for (const tab of ['craft','collect']) {
+    const { draw, refresh, tools, host, state } = setup();
+    const first = draw(tab);
+    if (tab === 'collect') tools.change({target:{matches:sel=>sel.includes('#collect-unfinished')}});
+    else state.favoriteCraftsOnly = true;
+    refresh(tab);
+    assert.equal(host.firstChild, first);
+    assert.equal(host.writes, 1);
+    assert.equal(host.patches, 1);
+  }
+});
 
 test('整表委托保留缓存行的选中、排序和图标回退，行内控件不误选', () => {
   const { draw, sorts, restoreList } = setup();
@@ -67,6 +85,7 @@ test('整表委托保留缓存行的选中、排序和图标回退，行内控�
   const target = { closest: sel => sel === 'tbody tr[data-idx]' && row };
   const control = { closest: sel => sel.includes('button') || target.closest(sel) };
   table.click({ target: control });
+  table.click({ target: { closest:sel => sel.includes('[data-item-copy]') || target.closest(sel) } });
   table.keydown({ target: control, key: 'Enter' });
   table.keydown({ target, key: ' ', editable: true });
   assert.deepEqual(selected, []);

@@ -56,6 +56,7 @@ export function mountHideoutGrid(host, facilities, levels, { builtFirst, review,
       tile.dataset.status = !value ? 'unbuilt' : value === f.maxLevel ? 'max' : 'built';
       badge.textContent = value == null ? '未记录' : value ? 'Lv ' + value : '未建';
       if (hit) {
+        tile.dataset.change = kind;
         badge.dataset.change = kind;
         badge.textContent = hit.label + ' · ' + (old ?? '未知') + ' ' + changeSymbol(kind) + ' ' + (value ?? '跳过');
       }

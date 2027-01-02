@@ -2,7 +2,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { sharedQuestPlan, sanitizeQuestPlan } = require('../server/protocol');
-const { operationLocations, mapQuestLocations, questLegendKey } = require('../renderer/common/quest-locations');
+const { operationLocations, mapQuestLocations, questLegendKey, questExitIds, questExitContext } = require('../renderer/common/quest-locations');
+const { questLocationGroups } = require('../renderer/common/quest-filter');
 const { operationDetails } = require('../renderer/common/operation-tasks');
 const item = 'a'.repeat(24), exit = 'e'.repeat(40), stage = 'b'.repeat(24);
 const point = {x:4,y:1,z:6};
@@ -12,6 +13,81 @@ const dump = { maps:{woods:{name:'森林'}},traders:[{name:'滑雪者',slug:'ski
 const setup = {map:'woods', exits:dump.operationExits, loose:[{position:point,items:[{id:item},{id:item}]}],
   ownersText:owners=>[...owners].join('+'),itemName:id=>dump.items[id],
   storyStage:id=>id===stage ? {label:'剧情', points:[point], item:true} : null};
+
+const detail = {id:'woods',extracts:[
+  ...dump.operationExits(), {id:'west',name:'西门',position:{x:1,z:3},faction:'shared'},
+  {id:'scav',name:'Scav 门',position:{x:2,z:4},faction:'scav'},
+  {id:'coop',name:'合作撤离',position:{x:3,z:5},faction:'shared'},
+  {id:'season',name:'赛季门',position:{x:5,z:6},wikiDetails:{modeMasks:{pmc:4}}},
+  {id:'missing',name:'未收录位置'}, {id:'closed',name:'关闭',position:point,available:false}
+]};
+function context(rows, peers, mapId='woods') {
+  const raid = rows && {mapId,entries:rows.map(([id,status='available'])=>({id,status}))};
+  return questExitContext(detail,'pve',false,questExitIds('woods',raid,peers));
+}
+
+test('行动任选出口按本人和队友各自本局的可用 ID 拆分归属，指定出口和散物不泛化',()=>{
+  const key='escape:pmc';
+  const mine=new Map([[key,true],['exit:pmc:'+exit,true],['item:'+item,true]]);
+  const peer={id:'p',map:'woods',extracts:['west',exit],plan:{map:'woods',locations:[key]}};
+  const exits = rows => mapQuestLocations({...setup,mine,peers:[peer],...context(rows,[peer])});
+  const available = exits([[exit],['west','conditional'],['scav'],['coop'],['season'],['closed'],['missing'],['other']]);
+  assert.deepEqual(available.filter(r=>r.id===key).map(r=>[r.mine,r.peers,r.zones.map(z=>z.label)]),
+    [[true,['p'],['东门']],[false,['p'],['西门']]]);
+  const changed=exits([['west'],[exit,'unavailable']]);
+  assert.deepEqual(changed.filter(r=>r.mine&&r.id===key).flatMap(r=>r.zones.map(z=>z.label)),['西门']);
+  assert.equal(changed.find(r=>r.id==='exit:pmc:'+exit).zones[0].label,'东门');
+  assert.deepEqual(changed.find(r=>r.id==='item:'+item).spots,[point]);
+  assert.equal(exits([[exit,'unavailable']]).some(r=>r.mine&&r.id===key),false);
+  assert.deepEqual(exits(null).filter(r=>r.mine&&r.id===key).flatMap(r=>r.zones.map(z=>z.label)),['东门','西门']);
+});
+
+test('幸存撤离支线按地图、本人及队友的参与状态动态补点，换局、异图和条件撤离均不残留',()=>{
+  const objective={id:'goal',type:'extract',text:'以幸存状态撤离该区域',maps:[],zones:[],spots:[]};
+  const task={maps:['woods'],objectives:[objective,{id:'real',type:'visit',zones:[{map:'woods',...point}]}]};
+  const peers=[{id:'a',map:'woods',extracts:['west']},{id:'b',map:'other',extracts:[exit]}];
+  const hidden = new Map();
+  const zones=(ctx,show=false)=>questLocationGroups(task,'woods',['','a','b'],hidden,false,show,ctx)
+    .flatMap(g=>g.zones.map(z=>[[...g.owners],z.label||'原区域']));
+  const original=[[['','a','b'],'原区域']];
+  const raid=context([[exit],['west','conditional']],peers);
+  assert.deepEqual(zones(raid),[...original,[[''],'东门'],[['a'],'西门']]);
+  assert.deepEqual(zones(context(null)),original);
+  assert.deepEqual(zones(context([[exit]],[],'other')),original);
+  assert.deepEqual(zones(context([['west','conditional'],[exit,'unavailable']])),original);
+  hidden.set('',new Set(['goal']));
+  assert.deepEqual(zones(raid),[...original,[['a'],'西门']]);
+  objective.optional=true;
+  assert.deepEqual(zones(raid),original);
+  assert.deepEqual(zones(raid,true),[...original,[['a'],'西门']]);
+  objective.maps=['other'];
+  assert.deepEqual(zones(raid,true),original);
+  assert.deepEqual(objective.zones,[]);
+});
+
+test('只把普通幸存目标映射到可用出口，指定出口、转移、原有坐标都保持原义',()=>{
+  const ctx=context([[exit]]);
+  const zones=(text,extra)=>questLocationGroups({objectives:[{type:'extract',text,maps:['woods'],...extra}]},
+    'woods',[''],new Map(),false,false,ctx).flatMap(g=>g.zones);
+  for (const text of ['以“幸存”状态撤离森林或立交桥','从森林幸存撤离','撤离森林','幸存撤离'])
+    assert.equal(zones(text)[0].label,'东门',text);
+  for (const text of ['以幸存状态从秘密出口撤离','用转移功能从森林转移到灯塔','在森林幸存，并通过大桥载具撤离点撤离',
+    '在森林以幸存状态通过车站撤离点撤离','在中心区使用载具撤离点'])
+    assert.equal(zones(text).length,0,text);
+  const prior={...point,map:'woods'};
+  assert.deepEqual(zones('以幸存状态撤离森林',{zones:[prior]}),[prior]);
+});
+
+test('任意地图的行动仅在识别后标出出口，Scav 使用所属角色的出口',()=>{
+  const row={title:'撤离地点',trader:'黑商',location:'任意地图',goal:'以幸存状态撤离 0/3'};
+  const rows=[{row,detail:operationDetails(row,dump)}];
+  assert.equal(operationLocations(rows,'woods','scav').size,0);
+  const mine=operationLocations(rows,'woods','scav',true);
+  const result=mapQuestLocations({...setup,mine,...context([['west'],['scav'],[exit]])});
+  assert.equal(result[0].role,'scav');
+  assert.deepEqual(result[0].zones.map(z=>z.label),['西门','Scav 门']);
+  assert.equal(operationLocations(rows,'woods','pmc',true).size,0);
+});
 
 test('三类图例分别控制本人、队友和目标，同时保留旧版支线键',()=>{
   assert.equal(questLegendKey('side','zone'),'quest:zone');

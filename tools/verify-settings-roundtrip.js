@@ -19,6 +19,7 @@ const fields = [
   ['backpack-filter-review', 'backpackFilters.review', true, false],
   ['backpack-cell', 'backpackHudShowPerSlot', true, false],
   ['stash-sell-hints', 'stashSellHints', true, false],
+  ['stash-jump-zoom', 'stashJumpZoom', false, true],
   ['mini-guide-size', 'miniGuideSize', 180, 250],
   ['mini-guide-opacity', 'miniGuideOpacity', 80, 59],
   ['mini-guide-position', 'miniGuidePosition', 'center', 'right'],
@@ -88,7 +89,9 @@ async function exerciseMixedReview() {
     stash.body.style.minHeight = task.body.style.minHeight = '650px';
     stash.apply = task.apply = () => { throw new Error('未选分类不能保存'); };
     update();
-    const initial = !confirm().disabled && !!dialog.querySelector('.qs-actions [role=status]');
+    const initial = !confirm().disabled && !!dialog.querySelector('.qs-actions [role=status]') &&
+      !dialog.querySelector('.mixed-group[open],.profile-review-group[open]');
+    for (const section of container.querySelectorAll('.mixed-group,.mixed-sources')) section.open = true;
     const strength = panel.querySelector('[data-skill=Strength]');
     const link = strength.querySelector('.skill-link');
     const selected = strength.querySelector('[name=apply]').checked;
@@ -124,6 +127,14 @@ async function exerciseMixedReview() {
     preview?.click();
     more.click();
     group.check.click();
+    const selectAll = panel.querySelectorAll('[name=apply]:checked').length === 4 &&
+      [...panel.querySelectorAll('[data-profile-all]')].every(el => el.checked);
+    const skillGroup = strength.closest('.profile-review-group').querySelector('[data-profile-all]');
+    skillGroup.click();
+    const selectSkills = group.check.checked && panel.querySelectorAll('[name=apply]:checked').length === 2;
+    skillGroup.click();
+    // 直接制造不一致的旧批次状态，验证定位和展开，不依赖分类勾选与子项脱节。
+    for (const input of panel.querySelectorAll('[name=apply]')) input.checked = false;
     stash.check.click();
     task.check.click();
     dialog.scrollTop = dialog.scrollHeight;
@@ -175,7 +186,7 @@ async function exerciseMixedReview() {
     const applied = group.done && group.check.disabled && !review.canApply() && saves === 2;
     review.release();
     const released = panel.hidden && !container.contains(panel);
-    const checks = { initial, merged, skillLink, skillMeter, previews, located, viaHint, nested, linked, invalid, none, retry, applied, released };
+    const checks = { initial, merged, selectAll, selectSkills, skillLink, skillMeter, previews, located, viaHint, nested, linked, invalid, none, retry, applied, released };
     return { ok: Object.values(checks).every(Boolean), ...checks };
   } finally { review.release(); host.remove(); }
 }

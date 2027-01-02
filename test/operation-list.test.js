@@ -134,8 +134,11 @@ test('标题行内展开，详情交给右侧，增减、直接输入和补数�
   assert.equal(detail().hidden, true);
   host.first('op-inline').click();
   assert.equal(detail().hidden, false);
-  detail().first('quest-item-link').click();
-  assert.equal(state.item, 'item');
+  for (const view of [detail(),host.first('quest-row-sub')]) {
+    assert.equal(view.first('quest-item-link').dataset.itemCopy, '绷带');
+    assert.equal(view.first('op-item-icon').dataset.itemDetail, 'item');
+    assert.equal(view.querySelectorAll('.op-item-fir').length, 1);
+  }
   assert.equal(state.needs[0].remaining, 2);
   detail().querySelectorAll('.qi-adjust')[1].click();
   assert.equal(state.needs[0].remaining, 1);
@@ -159,6 +162,32 @@ test('标题行内展开，详情交给右侧，增减、直接输入和补数�
   open();
   assert.equal(detail().first('op-goal').textContent, daily.originalGoal);
   assert.deepEqual(detail().querySelectorAll('.op-current').map(input => input.value), ['3', '2']);
+});
+
+test('行动子目标可单独完成、撤回和重拍，旧图不覆盖手改，其他目标和任务状态保持独立', async t => {
+  const { host, state, desk, rows } = await mount(t);
+  const row = () => rows().find(r => r.kind === 'daily');
+  const initial = row();
+  const subgoal = () => host.first('op-detail').first('quest-obj-complete');
+  host.first('op-inline').click();
+  assert.equal(subgoal().checked, false);
+  assert.equal(host.first('op-detail').querySelectorAll('.quest-obj-complete')[1].disabled, true);
+  subgoal().checked = true;
+  subgoal().onchange();
+  assert.ok(subgoal().checked);
+  assert.equal(row().done, false);
+  assert.equal(row().goal, initial.goal.replace('1/3', '3/3'));
+  assert.deepEqual(state.needs, []);
+  desk.apply([{ ...initial, takenAt:row().progressAt[0] - 1 }]);
+  assert.ok(subgoal().checked);
+  assert.equal(row().goal, initial.goal.replace('1/3', '3/3'));
+  subgoal().checked = false;
+  subgoal().onchange();
+  assert.equal(state.needs[0].remaining, 3);
+  desk.apply([{ ...initial, takenAt:row().progressAt[0] + 1 }]);
+  assert.equal(row().goal, initial.goal);
+  assert.equal(state.needs[0].remaining, 2);
+  assert.equal(row().done, false);
 });
 
 test('取消勾选不等于完成，已完成可恢复，切换筛选不会误改另一条任务', async t => {

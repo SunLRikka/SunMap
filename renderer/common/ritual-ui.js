@@ -245,7 +245,10 @@ export function createRitualUI(api, host, render) {
         const quantity = input('number',count,1,limit-reserved+count);
         quantity.setAttribute('aria-label',item.name+' 自备件数');
         quantity.addEventListener('change',()=>change(Math.round(Number(quantity.value))||count));
-        group.append(icon,make('strong',item.name),minus,quantity,plus,button('移除',()=>change(0)));
+        icon.setAttribute('data-item-detail',id);
+        const name = make('strong',item.name);
+        name.setAttribute('data-item-copy',item.name);
+        group.append(icon,name,minus,quantity,plus,button('移除',()=>change(0)));
         supply.append(group);
       }
       UI.append(supply);
@@ -285,6 +288,7 @@ export function createRitualUI(api, host, render) {
             'app://renderer/common/item-placeholder.svg'].filter(Boolean);
           img.addEventListener('error', () => { if (sources.length) img.src = sources.shift(); });
           img.src = sources.shift();
+          img.setAttribute('data-item-detail',row.id);
           copy.prepend(img);
           const price = row.source==='owned' ? '自备 · 无需购买' : row.source==='stock' ? '仓库 · 可卖 '+money(row.cost) : '跳蚤成本 '+money(row.cost);
           card.append(copy, make('strong', row.reason || price, 'ritual-cost'),
@@ -324,7 +328,9 @@ export function createRitualUI(api, host, render) {
       for (const row of rows) {
         const link = button('',()=>openItem(row.id),'ritual-rule-item');
         link.dataset.ritualItem = row.id;
-        link.append(carryArt(row.id,row.name),make('span',row.name));
+        const name = make('span',row.name);
+        name.setAttribute('data-item-copy',row.name);
+        link.append(carryArt(row.id,row.name),name);
         grid.append(link);
       }
       parent.append(grid);

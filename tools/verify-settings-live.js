@@ -214,7 +214,7 @@ async function main() {
     const pvps = await wait(async () => {
       const cfg = await mapEval('window.api.getConfig()');
       if (!cfg || cfg.gameMode !== 'pvps') return null;
-      const st = await mapEval(`document.getElementById('st-mode').textContent`);
+      const st = await mapEval(`document.getElementById('st-mode-value').textContent`);
       const act = await mapEval(`(() => { const b = document.querySelector('#set-mode-bar .mode-btn.active'); return b ? b.dataset.mode : ''; })()`);
       const now = await mapEval(`document.getElementById('set-game-mode-now').textContent`);
       return { cfg: cfg.gameMode, st, act, now };
@@ -645,7 +645,7 @@ async function main() {
     await sleep(500);
 
     // 截图留证
-    try {
+    if (process.env.TAKOV_VERIFY_NO_SCREENSHOTS !== '1') try {
       fs.mkdirSync(ART, { recursive: true });
       // 对话框此时可能已经被上面的操作留在打开状态：重新确保它开着，截一张设置页
       await mapEval(`(() => { const d = document.getElementById('settings-dialog'); if (!d.open) d.showModal(); d.scrollTop = 0; return true; })()`);

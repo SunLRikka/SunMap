@@ -50,7 +50,8 @@ test('圣诞树制作表在未核实活动条件时不标已解锁，基础配�
   vm.runInContext(section('const UNLOCK_COLUMN =', 'function traderOfferCell(') +
     section('function recipeSummary(', '/* ---------- 7.8') + 'renderCraft()', context);
   const cell = table.columns.find(c => c.key === 'unlock').cell;
-  assert.match(table.summary, /圣诞晚餐.*振奋精神.*奢靡假期.*非法伐木.*SJ6/);
+  assert.match(table.summary, /圣诞晚餐.*振奋精神.*奢靡假期.*非法伐木/);
+  assert.doesNotMatch(table.summary, /振奋精神解锁 SJ/);
   assert.match(cell(table.rows[0]), /已解锁/);
   assert.match(cell(table.rows[1]), /振奋精神/);
   const { tasks } = require('../src/quests-data').load(require.resolve('../data/quests-dump.json'));
@@ -73,6 +74,13 @@ test('圣诞树制作表在未核实活动条件时不标已解锁，基础配�
   context.renderCraft();
   assert.equal(table.rows.length, 1);
   assert.doesNotMatch(table.summary, /圣诞晚餐/);
+  state.pendingRowId = state.data.market.crafts[1].id + '|pve';
+  state.favoriteCraftsOnly = true;
+  context.renderCraft();
+  assert.deepEqual(Array.from(table.rows, row => row.key), [state.pendingRowId]);
+  assert.equal(state.filters.station, 'workbench');
+  assert.equal(state.onlyUnlocked, true);
+  assert.equal(state.favoriteCraftsOnly, true);
 });
 
 test('本期全量配方与任务管理共用 ID，两套背包与模式争议不冒充已解锁', async () => {

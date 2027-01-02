@@ -19,7 +19,7 @@
     ledgerCurrency: value => ['', 'RUB', 'EUR', 'USD'].includes(value),
     ledgerSlot: value => value === null || integer(0, 5)(value), ledgerSoonOnly: flag,
     ritualThreshold: integer(0, 2000000), ritualLimit: integer(1, 5),
-    stashFilter: value => ['all', 'sell', 'keep', 'craft', 'custom', 'missing'].includes(value),
+    stashFilter: value => ['all', 'sell', 'keep', 'craft', 'barter', 'custom', 'missing'].includes(value),
     // 单选沿用旧值。自选渠道只存稳定 ID，空数组表示用户主动全部熄灭。
     stashTrader: value => option(value) || (Array.isArray(value) && value.length <= 32 &&
       value.every(id => option(id) && id.length > 0)),

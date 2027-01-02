@@ -1089,7 +1089,7 @@ export class MapView {
           this.#mapClick(e.clientX, e.clientY);
         }
       });
-      // 右键长按追加临时图钉，短按撤销，3D 右拖旋转时取消计时。
+      // 右键长按追加临时图钉，短按按设置执行，3D 右拖旋转时取消计时。
       // contextmenu 只在松开后触发、拿不到"按了多久"，所以计时走 mousedown/mouseup，
       // contextmenu 本身照样 preventDefault（否则会弹系统菜单）。
       let rightHold = null, orbit = null;
@@ -1148,8 +1148,22 @@ export class MapView {
         if (e.button !== 2) return;
         orbit = null;
         if (!rightHold) return;
+        const { startX, startY } = rightHold;
         cancelRightHold();
-        if (!this.drawMode) this.popRightPin();
+        if (this.drawMode) return;
+        const action = this.rightClickAction || 'pin';
+        if (action === 'pin') return this.popRightPin();
+        if (action === 'draw') return this.onRightDraw?.();
+        const marker = e.target.closest?.('.map-marker')?.aquaMarker;
+        const point = this.#clientToWorld(startX, startY);
+        if (!point) return;
+        if (action === 'measure') {
+          if (!this.player) return this.onMissingPlayer?.();
+          this.setMeasureMode(true);
+          this.measurePoints = [{ ...this.player }, point];
+          this.#renderOverlay();
+          this.#emitView();
+        } else this.onQuickCallout?.(this.#calloutPoint(point,marker),marker);
       });
       // 绘制期间双击仍按取点处理。
       this.el.addEventListener('dblclick', (e) => {
@@ -1467,6 +1481,7 @@ export class MapView {
       this.cancelDraw();
       this.clearQuestFocus();
       this.revealLibraryKey(null);
+      this.revealReviewPoint(null);
       this.lootFocus = null;
       this.cancelRouteStartPick('map-change');
       this.clearRoute('map-change');
@@ -2406,6 +2421,7 @@ export class MapView {
   // 成员开关和区域/刷新点开关相互独立。旧数据没有归属信息时按本人处理。
   #listedQuests() {
     const items = this.questItems || [];
+    if (this.raidContext?.raidRole === 'scav') return items.filter(item => item.role === 'scav');
     return this.questPreview ? [...items, this.questPreview] : items;
   }
 
@@ -2597,9 +2613,10 @@ export class MapView {
     // 这个层是"任务点"和"任务标记"共用的（都要求压在物资点之上），
     // 这里只清自己画的那两种，别把标记渲染刚放进去的 .map-marker 一起清了。
     this.questMarkLayer.querySelectorAll('.quest-dot, .quest-spot, .quest-name, .quest-focus').forEach((o) => o.remove());
-    if (this.raidContext?.raidRole === 'scav') return;
-    if (!clean) this.#renderQuestFocus();
-    else if (!selected || selected.group==='quest:focus') this.#renderQuestFocus(selected || this.questFocus);
+    if (this.raidContext?.raidRole !== 'scav') {
+      if (!clean) this.#renderQuestFocus();
+      else if (!selected || selected.group==='quest:focus') this.#renderQuestFocus(selected || this.questFocus);
+    }
     const items = this.#listedQuests();
     if (!this.proj || !items.length) return;
 
@@ -3608,6 +3625,26 @@ export class MapView {
     this.questMarkLayer.appendChild(questFrag);
     this.questMarkLayer.appendChild(pinned);
     this.questMarkLayer.appendChild(forced);
+    const review = this.reviewPoint;
+    if (review && review.mapId === this.detail.id) {
+      const q = this.proj.project(review.x, review.z);
+      const screen = this.#worldToScreen(q.x, q.y, review.y);
+      if (!screen.behind) {
+        const group = document.createElementNS(ns(), 'g');
+        group.setAttribute('class', 'map-marker review-point ' + review.reviewPoint);
+        group.setAttribute('transform', 'translate(' + screen.x + ' ' + screen.y + ')');
+        const label = document.createElementNS(ns(), 'text');
+        label.setAttribute('y', '-27');
+        label.textContent = review.reviewPoint === 'death' ? '阵亡前截图位置' : '撤离点位置';
+        for (const radius of [18,4]) {
+          const circle = document.createElementNS(ns(), 'circle');
+          circle.setAttribute('r', radius);
+          group.append(circle);
+        }
+        group.append(label);
+        this.questMarkLayer.append(group);
+      }
+    }
     this.#renderSwitchLink();
     this.#renderStoryPin();
     this.#renderRightPin();
@@ -3949,7 +3986,7 @@ export class MapView {
       dot.setAttribute('stroke-width', '1.2');
       g.appendChild(dot);
       g.style.cursor = 'pointer';
-      this.#tip(g, `右键路径点 ${index + 1}/${path.length}（${pin.x.toFixed(0)}, ${pin.z.toFixed(0)}）· 长按右键加下一个点，单击右键撤销最后一个，点它删除这个`);
+      this.#tip(g, `右键路径点 ${index + 1}/${path.length}（${pin.x.toFixed(0)}, ${pin.z.toFixed(0)}）· 长按右键追加，点击图钉删除${this.rightClickAction === 'pin' ? '，单击右键撤销最后一个' : ''}`);
       g.addEventListener('click', (e) => {
         e.stopPropagation();
         this.removeRightPinAt(index);
@@ -4303,6 +4340,14 @@ export class MapView {
       if (d < bestD) { bestD = d; best = m; }
     }
     return bestD <= 2 ? best : null;
+  }
+
+  // 回顾只做短时定位，不能挤掉剧情点或把私人阵亡位置当作共享图钉。
+  revealReviewPoint(target) {
+    clearTimeout(this.reviewPointTimer);
+    this.reviewPoint = target?.reviewPoint && target.mapId === this.detail?.id ? target : null;
+    if (this.reviewPoint) this.reviewPointTimer = setTimeout(()=>this.revealReviewPoint(null),12000);
+    this.#requestRender();
   }
 
   // 资料库可定位到只存在于 Wiki 的坐标。临时点独立于图例、楼层过滤和持久化设置。
@@ -4773,9 +4818,9 @@ export class MapView {
     const counts = this.markerCounts || {};
     const entry = (key) => {
       const d = MARKER_GROUPS[key];
-      if (!counts[key] || !d) return null;
+      if ((!counts[key] && key !== 'callout') || !d) return null;
       const icons = this.#legendIcons(key);
-      return { id: key, label: d.label, color: d.color, count: counts[key], icon: icons[0] || null, icons };
+      return { id: key, label: d.label, color: d.color, count: counts[key] || 0, icon: icons[0] || null, icons };
     };
     const groups = [];
 
@@ -5366,7 +5411,10 @@ function resolveLegacyBossSpawns(detail) {
     // 同名的多个据点按 Wiki 独立保留，不按旧图钉的远近猜测对应关系。
     const areas = (detail.wikiGuides || []).filter(g => g.areaPoints && ['other', 'cultist'].includes(g.kind));
     const replaced = new Set();
+    const taskNames = new Set((detail.wikiGuides || []).filter(g=>g.kind==='task').map(g=>g.name));
     const points = detail.bossPoints.flatMap(p => {
+      // 旧地图按介绍链接归类，任务「挑衅」也指向 Tagilla。任务目标由独立任务图层绘制。
+      if (taskNames.has(p.name) && !bossKey(p.name) && !metaByName.has(String(p.name || '').toLowerCase())) return [];
       const matches = areas.filter(g => g.name === p.name);
       if (!matches.length) return [p];
       if (replaced.has(p.name)) return [];

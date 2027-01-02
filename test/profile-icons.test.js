@@ -10,7 +10,7 @@ const { missingSkillIcons } = require('../renderer/common/missing-skill-icons.js
 const dir = path.join(__dirname, '../data/profile-icons');
 
 test('每个技能和档案状态均指向本地原图，仅缺主图的技能共用原版技能标志', () => {
-  const symbols = ['pmc', 'experience', 'locked', 'unlocked', 'loyalty', 'standing'];
+  const symbols = ['pmc', 'experience', 'locked', 'unlocked', 'loyalty', 'standing', 'flea'];
   const missing = new Set(missingSkillIcons);
   assert.equal(missing.size, missingSkillIcons.length);
   for (const id of missing) assert.ok(Object.hasOwn(skills, id), id);
@@ -36,6 +36,7 @@ test('技能主图保留 90×90 原始尺寸，每张图标均为独立的无损
     const packed = buf.readUInt32LE(21);
     const dims = [1 + (packed & 0x3fff), 1 + ((packed >>> 14) & 0x3fff)];
     if (Object.hasOwn(skills, path.basename(file, '.webp'))) assert.deepEqual(dims, [90, 90], file);
+    else if (file === 'flea.webp') assert.deepEqual(dims, [28, 28], '游戏菜单的跳蚤市场图标');
     else assert.ok(dims.every(side => side >= 16), file);
     const key = buf.toString('base64');
     assert.equal(seen.has(key), false, '重复图标 ' + file);

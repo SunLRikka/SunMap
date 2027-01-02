@@ -2,7 +2,7 @@ export const RECOGNITION_TABS = Object.freeze({
   auto: { label: '自动分类', panel: 'qs-capture-panel', queue: null, undo: false, apply: '确认所选分类',
     guide: ['混合收集任务、剧情、技能、商人、仓库和藏身处。按游戏截图键或导入截图。', '按界面文字分组，无法判断的截图会跳过。请逐组核对，仓库确认后全量覆盖。'] },
   task: { label: '任务', panel: 'qs-capture-panel', queue: 'task', undo: true, apply: '确认同步',
-    guide: ['打开角色 → 任务，露出完整任务名。按游戏截图键或导入截图。', '长列表可分次截图。角色页只识别进行中的任务，核对后同步任务线。'],
+    guide: ['打开角色 → 任务，截全任务名和状态。按游戏截图键或导入截图。', '展开任务可同步击杀、上交等目标进度。核对后只补记更高的进度，可提交仍算进行中。'],
     operationGuide: '在角色 → 行动任务截列表可批量录入，逐个展开或在商人页选中后再截图补齐目标。请截全倒计时、目标和奖励标题。',
     traderGuide: ['打开商人 → 任务，选中要同步的任务，截全左侧列表和右侧目标进度。', '棕色进行中，蓝色完成，纯黑失败，暗红带锁跳过，白色看右上角。核对后只补记更高的进度。'] },
   story: { label: '剧情进度', panel: 'qs-capture-panel', queue: 'task', undo: true, apply: '确认补记',

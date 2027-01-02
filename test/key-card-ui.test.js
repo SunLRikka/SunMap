@@ -73,7 +73,7 @@ test('资料库钥匙详情：获取方式在最前，价格在最后', () => {
   // 价格（跳蚤市场 / 各商人收购价）由 showKeyDetail 接在 #key-extra 之后 —— 天然是最后一节
   const detail = lib.slice(lib.indexOf('function showKeyDetail('), lib.indexOf('function loadKeyExtra('));
   const iExtra = detail.indexOf('supplyPanel(id)');
-  const iFlea = detail.indexOf("'<h4>跳蚤市场（'");
+  const iFlea = detail.indexOf("'<h4 class=\"flea-label\">跳蚤市场（'");
   assert.ok(iExtra > 0 && iFlea > iExtra, '价格应该排在 #key-extra 之后');
 });
 

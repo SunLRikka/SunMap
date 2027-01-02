@@ -1,3 +1,5 @@
+import { extractsForMode, extractName, raidExtractAllowed } from './extract-merge.js';
+
 // 支线沿用旧图例键，已有玩家的开关和缩放可以原样恢复。
 export const QUEST_KINDS = { story:'剧情', operation:'行动', side:'支线' };
 export function questLegendKey(kind, part, peerId) {
@@ -5,7 +7,7 @@ export function questLegendKey(kind, part, peerId) {
   return kind === 'story' || kind === 'operation' ? 'quest:' + kind + ':' + part : 'quest:' + part;
 }
 
-export function operationLocations(rows, map, role) {
+export function operationLocations(rows, map, role, hasRaidExits = false) {
   const refs = new Map();
   for (const { row, detail } of rows) {
     const side = detail.role.toLowerCase();
@@ -14,17 +16,61 @@ export function operationLocations(rows, map, role) {
     for (const g of detail.goals) {
       if (g.progress?.remaining === 0) continue;
       if (g.pickup && g.item?.id) refs.set('item:' + g.item.id, row);
-      if (!detail.map || !g.extraction || g.unresolved) continue;
-      if (g.exit) refs.set('exit:' + side + ':' + g.exit.id, row);
-      else if (g.anyExit || /任意撤离点|^(?:以幸存状态|成功|生存并)?撤离$/.test(g.label))
+      if ((!detail.map && !hasRaidExits) || !(g.extraction || g.singleRaid) || g.unresolved) continue;
+      if (g.exit && detail.map) refs.set('exit:' + side + ':' + g.exit.id, row);
+      else if (g.anyExit || g.singleRaid || /任意撤离点|^(?:以幸存状态|成功|生存并|幸存)?撤离$/.test(g.label))
         refs.set('escape:' + side, row);
     }
   }
   return refs;
 }
 
+// 没有本局信息与已识别但无可用出口不同。房间里每个人的出生侧不同，不能套用本机的列表。
+export function questExitIds(map, raid, peers) {
+  const rows = [];
+  if (map && raid?.mapId === map && Array.isArray(raid.entries)) {
+    rows.push(['', raid.entries.filter(e => e?.id && e.status === 'available').map(e => e.id).sort()]);
+  }
+  for (const p of peers || []) {
+    if (p.id && (p.map || p.pos?.map) === map && Array.isArray(p.extracts))
+      rows.push([p.id, [...p.extracts].sort()]);
+  }
+  return rows.sort(([a], [b]) => a.localeCompare(b));
+}
+
+export function questExitContext(detail, mode, showPveCoopExtracts, ids) {
+  const byRole = new Map();
+  return {
+    available: new Map(ids),
+    exits(map, role) {
+      if (map !== detail?.id) return [];
+      if (!byRole.has(role)) byRole.set(role, extractsForMode(detail.extracts, mode)
+        .filter(e => e && e.available !== false && raidExtractAllowed(e, { mode, raidRole:role, showPveCoopExtracts }))
+        .map(e => ({ ...e, name:extractName(e, mode, role) })));
+      return byRole.get(role);
+    }
+  };
+}
+
+export function questExitGroups({ exits, available }, map, participants, role, type, exitId) {
+  const groups = new Map();
+  for (const e of exits(map, role)) {
+    const p = e.position;
+    if (!Number.isFinite(p?.x) || !Number.isFinite(p?.z)) continue;
+    // 指定出口始终只画原目标。行动任务保留局外预览，支线待识别后才补动态区域。
+    const active = [...participants].filter(owner => type === 'exit' ? e.id === exitId :
+      (available?.get(owner)?.includes(e.id) ?? type === 'escape'));
+    if (!active.length) continue;
+    const key = JSON.stringify(active);
+    if (!groups.has(key)) groups.set(key, { owners:new Set(active), zones:[], spots:[] });
+    const outline = (e.outline || []).filter(q => Number.isFinite(q.x) && Number.isFinite(q.z)).map(q => [q.x,q.z]);
+    groups.get(key).zones.push({ ...p, map, outline, label:e.name });
+  }
+  return [...groups.values()];
+}
+
 // 房间只交换目标标识。名称、点位和轮廓均取自自己的本地图，未收录的目标不猜位置。
-export function mapQuestLocations({ map, mine, peers, storyStage, exits, loose, itemName, ownersText }) {
+export function mapQuestLocations({ map, mine, peers, storyStage, exits, available, loose, itemName, ownersText }) {
   const owners = new Map();
   function add(key, owner) {
     if (!owners.has(key)) owners.set(key, new Set());
@@ -36,7 +82,6 @@ export function mapQuestLocations({ map, mine, peers, storyStage, exits, loose, 
     for (const key of p.plan.locations || []) add(key, p.id);
   }
   const results = [];
-  const byRole = new Map();
   let byItem;
   for (const [key, participants] of owners) {
     const [type, id, exitId] = key.split(':');
@@ -48,15 +93,13 @@ export function mapQuestLocations({ map, mine, peers, storyStage, exits, loose, 
       if (stage.item) spots = stage.points;
       else zones = stage.points;
     } else if (type === 'exit' || type === 'escape') {
-      if (!byRole.has(id)) byRole.set(id, exits(map, id));
-      for (const e of byRole.get(id)) {
-        if (type === 'exit' && e.id !== exitId) continue;
-        const p = e.position;
-        if (!Number.isFinite(p?.x) || !Number.isFinite(p?.z)) continue;
-        const outline = (e.outline || []).filter(q => Number.isFinite(q.x) && Number.isFinite(q.z)).map(q => [q.x,q.z]);
-        zones.push({ ...p, outline, label:e.name });
+      for (const { owners, zones } of questExitGroups({ exits, available }, map, participants, id, type, exitId)) {
+        const local = owners.has('');
+        label = (id === 'pmc' ? 'PMC' : 'Scav') + ' 撤离 · ' + (type === 'exit' ? zones[0].label : '任选一处');
+        results.push({ id:key, kind:'operation', role:id, label, zones, spots, mine:local,
+          operation:local ? mine.get(key) : null, peers:[...owners].filter(Boolean), ownersText:ownersText(owners) });
       }
-      label = (id === 'pmc' ? 'PMC' : 'Scav') + ' 撤离 · ' + (type === 'exit' ? zones[0]?.label : '任选一处');
+      continue;
     } else if (type === 'item') {
       if (!byItem) {
         byItem = new Map();

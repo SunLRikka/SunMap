@@ -50,7 +50,7 @@ test('巡逻节点按 Boss 独立归类，保留驻留和护卫分组，不读�
   assert.ok(withPatrolGroups([],detail,counts).every(it=>it.label.endsWith(' · 巡逻节点')));
 });
 
-test('踏勘与社区搜索区优先于整张 SPT 导出，未踏勘图明确标候选', async () => {
+test('六图优先用实测与搜索区，缺少记录时只显示一个 SPT 主树候选', async () => {
   const {addTacticalMarkers,tacticalCard}=await import('../renderer/common/tactical-overlay.js');
   const notes=require('../data/field-notes.json').maps;
   const maps=Object.keys(events.maps).map(id=>({detail:{id,...structuredClone(notes[id])}}));
@@ -71,7 +71,18 @@ test('踏勘与社区搜索区优先于整张 SPT 导出，未踏勘图明确标
       candidates.push(detail.id);
     });
   }
-  assert.equal(new Set(candidates).size,1);
+  assert.equal(candidates.length,0);
+  for (const [id, layer] of Object.entries(events.maps)) {
+    if (!layer.eventPoints.length) continue;
+    const markers=[];
+    addTacticalMarkers({id, ...layer}, (group,x,z,y,label,extra) => {
+      if (group !== 'fieldHoliday') return;
+      assert.match(label,/SPT 待核对/);
+      assert.match(tacticalCard({group,x,y,z,...extra},s=>s),/场景候选 · 待核对/);
+      markers.push(extra.tactical.kind);
+    });
+    assert.deepEqual(markers,['mainTree']);
+  }
   assert.deepEqual(notes,before);
 });
 

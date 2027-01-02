@@ -66,7 +66,16 @@ function ocrMetricsFor(physH) {
   };
 }
 
+// 右边缘的标题会整块左移，顶部还会下翻。限制在当前显示器上，避免把相邻屏的文字当成候选。
+function tooltipBox(cursor, display, metrics) {
+  const w = Math.min(display.width, 2 * metrics.w);
+  const h = Math.min(display.height, Math.round(240 * metrics.k));
+  const axis = (p, origin, size, span) => Math.max(origin, Math.min(origin + size - span, p - Math.round(span / 2)));
+  return [axis(cursor.x, display.x, display.width, w), axis(cursor.y, display.y, display.height, h), w, h];
+}
+
 module.exports = {
+  tooltipBox,
   OCR_REF_H,
   OCR_W_REF,
   OCR_H_REF,

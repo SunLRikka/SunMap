@@ -14,7 +14,19 @@ export function mountSatellite(view, map, fail, refreshFloors) {
   view.el.insertBefore(canvas,view.overlay);
   const ctx = canvas.getContext('2d');
   const cache = new Map(), missing = new Map(), unavailable = new Set();
-  let reg, tiles, frame, floor, overview, waiting = false, dead = false, timer, serial = 0, last;
+  let reg, tiles, frame, floor, overview, loading, dead = false, timer, serial = 0, last, redraw, fallback;
+  function cancelDraw() {
+    if (redraw != null) cancelAnimationFrame(redraw);
+    clearTimeout(fallback);
+    redraw = fallback = null;
+  }
+  function queueDraw() {
+    if (redraw != null) return;
+    // 一批本地瓦片可能在同一帧解完，整幅底图只重画一次。窗口被遮挡时 rAF 可能暂停。
+    const paint = () => { cancelDraw(); draw(); };
+    redraw = requestAnimationFrame(paint);
+    fallback = setTimeout(paint,50);
+  }
   function draw() {
     if (dead || !frame || !reg) return;
     ctx.resetTransform();
@@ -65,43 +77,56 @@ export function mountSatellite(view, map, fail, refreshFloors) {
     return list.sort((a,b)=>b.density-a.density || a.distance-b.distance).slice(0,10);
   }
   async function populate() {
-    if (!reg || waiting || dead || !frame || !floor) return;
-    waiting = true;
-    const token = serial;
+    if (!reg || loading || dead || !frame || !floor) return;
+    const job = loading = {};
+    const current = () => !dead && loading === job;
+    let token;
     try {
       if (!overview) {
         const {bitmap} = await client.read('image',{path:root+floor+'.webp'});
-        if (token !== serial || dead) { bitmap.close(); return; }
+        // 同一楼层的缩放和平移只改变所需细节，整层预览仍可用。
+        if (!current()) { bitmap.close(); return; }
         overview = bitmap; canvas.dataset.ready = '1'; draw();
       }
+      token = serial;
       const want = visible();
       for (const [key, item] of cache) if (!want.some(p => p.path === key)) { item.bitmap.close(); cache.delete(key); }
-      for (const item of want) {
-        if (cache.has(item.path)) continue;
-        if (dead || token !== serial) break;
-        try {
-          const {bitmap} = await client.read('image',{path:item.path});
-          if (dead || token !== serial) { bitmap.close(); break; }
-          cache.set(item.path,{ ...item, bitmap });
-          canvas.dataset.density = String(item.density);
-          draw();
-        } catch (error) {
-          if (dead || token !== serial) break;
-          missing.set(item.path,item);
-          reportMissing(item.path,error);
-          draw();
+      const queue = want.values();
+      async function loadTile() {
+        for (const item of queue) {
+          if (cache.has(item.path)) continue;
+          if (!current() || token !== serial) return;
+          try {
+            const {bitmap} = await client.read('image',{path:item.path});
+            if (!current() || token !== serial) { bitmap.close(); return; }
+            cache.set(item.path,{ ...item, bitmap });
+            canvas.dataset.density = String(item.density);
+          } catch (error) {
+            if (!current() || token !== serial) return;
+            missing.set(item.path,item);
+            reportMissing(item.path,error);
+          }
+          queueDraw();
         }
       }
+      await Promise.all(Array.from({length:Math.min(3,want.length)},loadTile));
     } catch (err) {
-      if (!dead && token === serial) {
+      if (current()) {
         reportMissing(root+floor+'.webp',err);
         fail(err);
       }
     }
-    finally { waiting = false; if (!dead && token !== serial) schedule(); }
+    finally {
+      if (current()) {
+        loading = null;
+        if (token !== serial) schedule();
+      }
+    }
   }
-  function schedule() { clearTimeout(timer); timer = setTimeout(populate,180); }
+  function schedule() { clearTimeout(timer); timer = setTimeout(populate,overview ? 120 : 0); }
   function clear() {
+    loading = null;
+    cancelDraw();
     overview?.close(); overview = null; delete canvas.dataset.ready; delete canvas.dataset.density;
     for (const item of cache.values()) item.bitmap.close();
     cache.clear(); missing.clear();
@@ -126,7 +151,11 @@ export function mountSatellite(view, map, fail, refreshFloors) {
     }
     frame = cameraFrame(view.view,view.proj,rect.width,rect.height);
     const dpr = Math.min(2,devicePixelRatio,3000/rect.width);
-    canvas.width = Math.round(rect.width*dpr); canvas.height = Math.round(rect.height*dpr);
+    // 即使赋相同值，canvas 也会清空并重建绘制缓冲区。
+    const width = Math.round(rect.width*dpr), height = Math.round(rect.height*dpr);
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    cancelDraw();
     draw(); schedule();
   }
   client.read('json',{path:root+'registration.json'}).then(({data})=>{

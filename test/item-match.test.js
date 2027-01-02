@@ -49,6 +49,10 @@ const idx = hasData ? buildIndex() : null;
 const names = (text) => findItemsByText(idx, text).map((i) => i.name);
 const opts = { skip: !hasData ? '没有 data/economy-dump.json' : false };
 
+test('绿火药黑底标题的直引号、弯引号和 OCR 漏掉火字均指向同一物品', opts, () => {
+  for (const text of ['"Eagle"火药','“Eagle”火药','"Eagle"药']) assert.deepStrictEqual(names(text), ['“Eagle”火药']);
+});
+
 test('长简称精确命中多件时继续用折行区分，只在原候选内收敛', () => {
   const red = { id: 'r', name: '红色信号弹' }, green = { id: 'g', name: '绿色信号弹' };
   const index = new Map([['flare', [green, red]], ['flare红色其他', [{ id: 'x', name: '其他' }]]]);

@@ -1,0 +1,13 @@
+.flea-label::before, .row.flea > .k::before, .carry-flea:not(:empty)::before {
+  content: ""; display: inline-block; vertical-align: middle; width: 1.55em; height: 1.55em;
+  margin: -.24em .18em -.18em 0; background: center / contain no-repeat url("app://data/profile-icons/flea.webp");
+}
+.sunmap-tip {
+  pointer-events: none; position: fixed; inset: auto; margin: 0; padding: 7px 11px;
+  border-radius: 6px; border: 1px solid #396577; color: #e1f5ff; background: #0d1926f7;
+  font: 13px/1.55 "Microsoft YaHei UI", sans-serif; max-width: min(400px, 85vw); max-height: 70vh;
+  white-space: pre-line; overflow-wrap: anywhere; box-shadow: 0 4px 16px #0006;
+}
+[data-item-copy], [data-item-detail] { cursor: pointer; }
+[data-item-copy]:hover { color: var(--cyan, #22d3ee); text-decoration: underline; }
+th, dt { white-space: nowrap; }

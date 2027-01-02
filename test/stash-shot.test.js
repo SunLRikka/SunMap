@@ -270,6 +270,7 @@ function fixture(t) {
     snapshotLayout: require('../src/stash-layout').snapshotLayout, notifyLibraryCollectionChanged() {},
     questInventoryStore: store, notifyInventoryChanged: change => changed.push(change),
     questSlice: require('../src/game-mode').questSlice, inventoryDoneIds: () => [], inventoryCompletedObjectives: () => new Set(), ensureQuestTasks: () => [], effectiveHideoutLevels: () => ({}),
+    craftRecipes:[], barterByReward:new Map(), hasSeasonBarters:false,
     taskNeedSummaryFor, stashNeedLookup, isStashContainer, filterHideoutNeeds, hideoutNeedsFor, loadStashItemIcon,
     paddleRequest: async () => JSON.stringify({ lines: [] }), allEffectiveLevels: () => ({ pve:{} }),
     traderName: String, econTraders: {}, saveSettings() {},
@@ -1169,7 +1170,9 @@ test('仓库核对删除误识、手动补录和改数后按模式整批替换',
   const ui = require('../renderer/common/stash-shot-ui').wire({ panel, getMode: () => 'pve',
     api: { questInventoryStashConfirm: async req => f.confirm(req.rows) } });
   ui.openMixed(data);
-  rows.querySelector('.stash-shot-description').querySelector('button').dispatch('click');
+  assert.equal(rows.querySelector('.stash-shot-name').attrs.get('data-item-copy'), data.rows[0].name);
+  assert.equal(rows.querySelector('.stash-shot-icon').attrs.get('data-item-detail'), data.rows[0].itemId);
+  rows.querySelectorAll('button').find(button => button.textContent === '删除').dispatch('click');
   const input = panel.querySelector('.stash-item-search');
   input.value = '其他'; input.dispatch('input');
   const select = panel.querySelector('.stash-item-matches');

@@ -173,7 +173,7 @@ function priceReport(model, row, estimate, community = true, intelligence, extra
   const net = tradable && row.q && listingOutcome(row.q.feeBase ?? row.q.base,price,intelligence,extraDiscount);
   const sale = net ? '按当前挂价成交，扣费后到手 ' + rub(net.net) + (row.sell ?
     net.net === row.sell ? '，与商人回收相同' : (net.net < row.sell ? '，卖商人多得 ' : '，比商人回收多得 ') + rub(Math.abs(net.net-row.sell)) : '') + '。' : '';
-  return { headline,stable,cash,key:row.key,net:net?.net,ask:price,floor,ceiling,fair:fair || null,assessed,candidates,routes,
+  return { headline,stable,cash,key:row.key,net:net?.net,ask:price,vendorSell:row.sell,floor,ceiling,fair:fair || null,assessed,candidates,routes,
     brief:market ? priceBrief(model,row,routes,stable,community) : null,
     paths:(row.taskPaths || []).map(p => ({task:p.task,taskId:p.taskId,placement:p.placement,
       category:p.category,foundInRaid:p.foundInRaid,

@@ -20,32 +20,37 @@ function item(id, last, history = [], extras = {}) {
 function model(items, mode='pve', source='json.tarkov.dev') {
   return buildPriceModel({economy:{items, source, fetchedAt:stamp},market:{barters:[],crafts:[],fetchedAt:stamp}},mode);
 }
-test('稳定价不受本次挂价、离群值、异基准、同小时重复、超龄与未来样本影响', () => {
+test('无训练集时按回收保底，当前、历史、重复、超龄及未来报价都不参与稳定价', () => {
   for (const last of [20000,900000]) {
     const row = item('sample',last,[38000,39000,40000,41000,2000000]);
     row.p.pve.scanHistory.push([time-hour-1,300,15000],[time+hour,900,15000],[time,800,15000],
       [time-6*hour,700,14999],[time-8*24*hour,600,15000]);
     const m = model([row]);
-    const {low,mid,high,scans} = m.stableFor(m.rows.get(row.id));
-    assert.deepEqual([low,mid,high,scans],[39000,40000,41000,5]);
+    const {low,mid,high} = m.stableFor(m.rows.get(row.id));
+    assert.deepEqual([low,mid,high],[8882,8882,8882]);
   }
 });
-test('布洛芬按 8 次止痛折算，多次装与整瓶历史独立比较，单次装不抬高参考', () => {
-  const med = (id,uses,seconds,price,values) => item(id,price,values,{painkiller:{uses,seconds}});
-  const m = model([med('布洛芬',8,280,30000,[48000,50000,52000]),med('凡士林',3,300,45000,[12000]),
-    med('单次',1,150,100000),med('金星',5,350,50000)]);
+test('布洛芬按 8 次止痛折算，无扫描时采用多次装的商人采购成本，单次装不抬高参考', () => {
+  const med = (id,uses,seconds,price,buy) => {
+    const result=item(id,price,[],{painkiller:{uses,seconds}});
+    if (buy) result.p.pve.buy=[{t:'merchant',p:buy}];
+    return result;
+  };
+  const m = model([med('布洛芬',8,280,30000),med('凡士林',3,300,45000,12000),
+    med('单次',1,150,100000,100000),med('金星',5,350,50000,50000)]);
   const report = describePrice(m,'布洛芬').report;
   const s = report.stable;
   assert.equal(s.medical[0].price / s.medical[0].uses,3750);
   assert.equal(s.medical.find(x=>x.name==='凡士林').equivalent,Math.round(12000*2240/900));
   assert.equal(s.medical.find(x=>x.name==='单次').equivalent,null);
-  assert.equal(s.mid, Math.round(Math.sqrt(50000 * Math.round((29867+64000)/2))));
+  assert.equal(s.mid, Math.round((29867+64000)/2));
   assert.ok(s.low > report.floor && s.high > s.mid);
   assert.equal(report.floor,8882);
   assert.equal(report.net,listingOutcome(15000,30000,0,0).net);
 });
 test('证据不足、禁售、赛季、外币和不受信任的快照不输出稳定价', () => {
   const empty = item('a',15000), good = item('a',15000,[17000,18000,19000]);
+  empty.p.pve.sell = [];
   const euro = structuredClone(good);
   euro.p.pve.currency='EUR';
   for (const m of [model([empty]),model([{...good,fleaAllowed:false}]),model([good],'pvps'),model([euro]),model([good],'pve','unknown')]) {

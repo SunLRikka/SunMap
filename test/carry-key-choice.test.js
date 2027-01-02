@@ -49,7 +49,7 @@ test('任选钥匙显示各自图文与跳蚤等级，中键和右键勾选具�
   global.document = {createElement:node};
   t.after(() => { if (prev) global.document=prev; else delete global.document; });
   const nav = Object.getOwnPropertyDescriptor(global,'navigator');
-  const copied = [];
+  const copied = [], opened = [];
   Object.defineProperty(global,'navigator',{configurable:true,value:{clipboard:{writeText:text=>copied.push(text)}}});
   t.after(() => { if (nav) Object.defineProperty(global,'navigator',nav); else delete global.navigator; });
   const quest = {carried:new Set(),tasksById:new Map()};
@@ -60,7 +60,7 @@ test('任选钥匙显示各自图文与跳蚤等级，中键和右键勾选具�
   const control = vm.runInNewContext(
     js.slice(start, js.indexOf('api.onQuestInventoryChanged(',start)) +
     js.slice(js.indexOf('function carryControl('),js.indexOf('function personalCarryNote(')) + '\ncarryControl',
-    {...view,carryTile,document,quest,searchKeys,foundKeys,state:{cfg:{carryAccess:'always'}},
+    {...view,carryTile,document,quest,searchKeys,foundKeys,openQuestCatalogItem:id=>opened.push(id),state:{cfg:{carryAccess:'always'}},
       storyRaid:()=>({carried:local}),storyCarryLimit:()=>Infinity,personalCarried:()=>quest.carried,
       keySearchMarkers:()=>[],traderPortrait(){},jumpCarryTask(){},storyToast(){},syncKeySearch(){},
       carryHint(tile,ids,apply){apply('',false,['',''],[{buy:16},{buy:25}]);},
@@ -82,7 +82,12 @@ test('任选钥匙显示各自图文与跳蚤等级，中键和右键勾选具�
   assert.deepEqual(tiles.map(n=>n.dataset.itemLabel),ids);
   assert.deepEqual(tiles.map(n=>find(n,'carry-art').childNodes[0].alt),names);
   assert.deepEqual(tiles.map(n=>find(n,'carry-tier').textContent),['跳蚤 16 级','跳蚤 25 级']);
-  for (const tile of tiles) await tile.onclick({shiftKey:true});
+  for (const tile of tiles) {
+    const art=find(tile,'carry-art');
+    await tile.onclick({target:{closest:s=>s==='.carry-art'?art:null}});
+    await tile.onclick({target:find(tile,'carry-caption'),shiftKey:true});
+  }
+  assert.deepEqual(opened,ids);
   assert.deepEqual(copied,names);
   assert.equal(changes.length,0);
   press(1);

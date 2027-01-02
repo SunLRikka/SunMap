@@ -1,7 +1,7 @@
 import { PASS_GROUPS } from './pass-documents.js';
 
 export const answers = { seen: '看见了', taken: '已拿', absent: '没看见' };
-const kinds = ['container', 'reference', 'document', ...PASS_GROUPS];
+const kinds = ['door','lock','holiday','quest','container', 'reference', 'document', ...PASS_GROUPS];
 const format = 'sunmap-points-v1';
 const maxPoints = 2000;
 const fields = ['mapId','kind','finding','source','x','y','z'];
@@ -42,6 +42,10 @@ export function pointValidator(details) {
         const candidate = feedbackPoint(detail.id, kind, point, 'seen');
         if (candidate) keys.add(locationKey(candidate));
       };
+      for (const d of detail.freeDoors || []) add('door',d);
+      for (const d of detail.locks || []) add('lock',d.position);
+      for (const d of detail.fieldNotes || []) if (d.kind==='holiday') add('holiday',d.position);
+      for (const d of detail.reviewTasks || []) add('quest',d.point);
       for (const d of detail.passDocuments || []) add('season2:'+d.type, d);
       for (const d of detail.passReferences || []) add('reference', d);
       for (const d of detail.lootContainers || []) add('container', d.position);

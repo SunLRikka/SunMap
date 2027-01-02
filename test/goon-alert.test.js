@@ -140,7 +140,8 @@ test('三狗刷新合并并发请求，记录限流截止时间，重启和手�
   const [a, b] = await Promise.all([refresh(), refresh(true)]);
   assert.equal(a.error, '限流');
   assert.equal(a, b);
-  assert.equal(saves, 1);
+  assert.equal(saves, 2);
+  assert.ok(settings.goonNextRead > Date.now());
   assert.ok(settings.goonCooldownUntil > Date.now());
   assert.match((await start()(true)).error, /限流/);
   assert.equal(calls, 1);
@@ -180,12 +181,12 @@ test('三狗报告用自动消失提示和底栏置信度灯', () => {
   assert.ok(js.includes('goonToastTimer = setTimeout(() => { toast.hidden = true; }, 4500)'));
 });
 
-test('手动拉取的 IPC 走强制刷新，并带上当前地图做命中判断', () => {
+test('手动拉取与自动读取共用限流，并带上当前地图做命中判断', () => {
   const main = read('main.js');
   const at = main.indexOf("ipcMain.handle('goon:reports'");
   assert.ok(at > 0, '没有 goon:reports');
   const block = main.slice(at, at + 500);
-  assert.match(block, /force === false \? goonCache : await refreshGoon\(true\)/, '没强制刷新（会拿到 5 分钟前的缓存）');
+  assert.match(block, /force === false \|\| !GOON_MAP_KEYS\.includes\(active\?\.key\) \? goonCache : await refreshGoon\(force === true\)/, '没按请求类型区分只读缓存和主动刷新');
   assert.match(block, /pickGoonAlert\(c\.reports, mapKey\)/, '没按当前地图算命中');
   const preload = read('preload.js');
   assert.match(preload, /goonReports: \(force = true\) => ipcRenderer\.invoke\('goon:reports', force\)/, 'preload 没暴露');

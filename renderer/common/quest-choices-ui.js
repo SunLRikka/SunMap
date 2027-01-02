@@ -9,8 +9,36 @@ function element(tag, cls, text) {
 
 const fold = text => text.normalize('NFKC').toLowerCase();
 
+// 图标沿用任务专属物品、钥匙等分流，名称由公共复制入口处理。
+export function questItemButtons(doc, item, art, openItem) {
+  const picture = doc.createElement('button');
+  picture.type = 'button';
+  picture.className = 'qi-picture';
+  picture.title = '查看物品详情';
+  picture.addEventListener('click', event => {
+    event.stopPropagation();
+    openItem(item.itemId);
+  });
+  const firBadge = doc.createElement('span');
+  firBadge.className = 'qi-fir-badge';
+  firBadge.title = '需要战局内找到的物品';
+  firBadge.textContent = '√';
+  picture.append(art, firBadge);
+  const name = doc.createElement('button');
+  name.type = 'button';
+  name.className = 'qi-name quest-item-link';
+  function update(label, firOnly) {
+    if (name.dataset.itemCopy === label && firBadge.hidden === !firOnly) return;
+    name.dataset.itemCopy = name.textContent = label;
+    picture.setAttribute('aria-label', '查看' + label + (firOnly ? '，需要战局内找到' : ''));
+    firBadge.hidden = !firOnly;
+  }
+  update(item.name, item.firOnly);
+  return { picture, name, update };
+}
+
 // 任务详情和设置用同一组复选框。主进程只改这一次勾选，不覆盖另一个窗口的选择。
-export function choiceGrid(api, mode, questId, group, adjust) {
+export function choiceGrid(api, mode, questId, group, adjust, openItem = id => api.openLibrary({ tab: 'items', id })) {
   const host = element('div', 'qi-choices');
   const hint = element('p', 'qi-choice-hint');
   const grid = element('div', 'qi-choice-grid');
@@ -21,19 +49,14 @@ export function choiceGrid(api, mode, questId, group, adjust) {
   for (const { itemId, name } of group.options) {
     const tile = element('div', 'qi-choice');
     tile.dataset.itemId = itemId;
-    const label = element('label', 'qi-choice-select');
+    const select = element('div', 'qi-choice-select');
     const check = element('input', 'qi-choice-check');
     check.type = 'checkbox';
     check.setAttribute('aria-label', '追踪' + name);
-    label.title = '选择追踪 · ' + name;
-    label.append(check, carryArt(itemId, name));
-    const link = element('button', 'qi-choice-name quest-item-link', name);
-    link.type = 'button';
-    link.title = name + ' · 在物品资料库打开';
-    link.addEventListener('click', event => {
-      event.stopPropagation();
-      api.openLibrary({ tab: 'items', id: itemId });
-    });
+    check.title = '选择追踪 · ' + name;
+    const buttons = questItemButtons(document, { itemId, name, firOnly: group.firOnly }, carryArt(itemId, name), openItem);
+    buttons.name.className = 'qi-choice-name quest-item-link';
+    select.append(check, buttons.picture);
     const line = element('div', 'qi-choice-stock');
     const stock = element('span', '');
     const stepper = delta => {
@@ -64,9 +87,9 @@ export function choiceGrid(api, mode, questId, group, adjust) {
         check.disabled = false;
       }
     });
-    tile.append(label, link, line);
+    tile.append(select, buttons.name, line);
     grid.append(tile);
-    rows.set(itemId, { tile, check, stock, minus, search: fold(name + ' ' + itemId) });
+    rows.set(itemId, { tile, check, stock, minus, buttons, search: fold(name + ' ' + itemId) });
   }
   function update(item) {
     const count = item.selected.length;
@@ -76,7 +99,8 @@ export function choiceGrid(api, mode, questId, group, adjust) {
     for (const o of item.options) {
       const r = rows.get(o.itemId);
       r.check.checked = o.tracked;
-      r.stock.textContent = item.firOnly ? '带√ ' + o.fir : '库存 ' + o.total;
+      r.buttons.update(o.name, item.firOnly);
+      r.stock.textContent = '库存 ' + (item.firOnly ? o.fir : o.total);
       if (r.minus) r.minus.disabled = (item.firOnly ? o.fir : o.total - o.fir) === 0;
     }
   }
@@ -140,7 +164,7 @@ export function mountChoiceSettings(root, api, getMode) {
         }
         entry.item = item;
         entry.title.textContent = (item.checked && !item.submitted ? '已接 · ' : '') + item.questName + ' · ' + item.name +
-          ' ×' + item.questCount + (item.firOnly ? ' 带√' : '') + (item.selected.length ? ' · 已选 ' + item.selected.length + ' 种' : ' · 全部候选');
+          ' ×' + item.questCount + (item.selected.length ? ' · 已选 ' + item.selected.length + ' 种' : ' · 全部候选');
         entry.grid?.update(item);
         if (item.submitted) finished.append(entry.panel);
         else nodes.push(entry.panel);

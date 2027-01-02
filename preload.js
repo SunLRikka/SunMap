@@ -6,7 +6,9 @@ contextBridge.exposeInMainWorld('api', {
   windowStrip: process.argv.includes('--sunmap-window-strip'),
   localHotkey: (key) => ipcRenderer.send('hotkey:local', key),
   getState: () => ipcRenderer.invoke('state:get'),
+  openReview: () => ipcRenderer.invoke('field:open'),
   fieldFrame: request => ipcRenderer.invoke('field:frame', request),
+  fieldOutcome: request => ipcRenderer.invoke('field:outcome', request),
   fieldNotes: request => ipcRenderer.invoke('field:notes', request),
   miniGuideCommand: (command, spawnKey, epoch) => ipcRenderer.send('mini:guide-command', command, spawnKey, epoch),
   onMiniGuideCard: fn => ipcRenderer.on('mini:guide-card', (_event, value) => fn(value)),
@@ -20,7 +22,8 @@ contextBridge.exposeInMainWorld('api', {
   saveRouteMemory: data => ipcRenderer.invoke('route:memory', data),
   routeNotice: (message, undo) => ipcRenderer.invoke('route:notice', message, undo),
   onRouteCommand: fn => ipcRenderer.on('route:command', (_event, command, undo) => fn(command, undo)),
-  setRaidRole: (role, epoch) => ipcRenderer.invoke('raid:role', role, epoch),
+  setRaidRole: (role, epoch, auto) => ipcRenderer.invoke('raid:role', role, epoch, auto),
+  chooseMode: mode => ipcRenderer.invoke('mode:choose', mode),
   resetRaidExtracts: () => ipcRenderer.invoke('raid-extracts:reset'),
   onState: (cb) => {
     const h = (_e, state) => cb(state);
@@ -34,7 +37,7 @@ contextBridge.exposeInMainWorld('api', {
   installImeGuard: (local = false) => ipcRenderer.invoke('ime-guard:install', local === true),
   checkScreenshotConflict: code => ipcRenderer.invoke('input-health:conflict', code),
   checkGameInput: () => ipcRenderer.invoke('input-health:check'),
-  scanGameInput: () => ipcRenderer.invoke('input-health:scan'),
+  scanGameInput: (includeBinding = false) => ipcRenderer.invoke('input-health:scan', includeBinding === true),
   setExperimentalScreenshot: enabled => ipcRenderer.invoke('screenshots:experimental', enabled),
   setConfig: (patch) => ipcRenderer.invoke('config:set', patch),
   getMascotHealthStatuses: () => ipcRenderer.invoke('mascot:health-statuses'),
@@ -261,6 +264,7 @@ contextBridge.exposeInMainWorld('api', {
   },
   // 沙盒 preload 只加载 electron。通道字面量与共享契约由无界面测试校对。
   questInventoryQuest: ({ mode, questId }) => ipcRenderer.invoke('quest-inventory:quest', { mode, questId }),
+  questInventoryOperation: ({ mode, itemIds }) => ipcRenderer.invoke('quest-inventory:operation', { mode, itemIds }),
   questInventoryChoices: request => ipcRenderer.invoke('quest-inventory:choices', request),
   carryRequestNeeds: () => ipcRenderer.invoke('quest-inventory:carry-request-needs'),
   ocrInventoryAdjust: ({ mode, itemId, action, basis }) => ipcRenderer.invoke('ocr:inventory-adjust', { mode, itemId, action, ...(basis !== undefined ? { basis } : {}) }),
@@ -276,7 +280,7 @@ contextBridge.exposeInMainWorld('api', {
   },
   setStashBalances: (mode, balances) => ipcRenderer.invoke('quest-inventory:stash-balances', { mode, balances }),
   questInventoryStashConfirm: ({ mode, rows, mixed }) => ipcRenderer.invoke('quest-inventory:stash-confirm', { mode, rows, mixed }),
-  questInventoryAdjust: ({ mode, itemId, delta, basis }) => ipcRenderer.invoke('quest-inventory:adjust', { mode, itemId, delta, ...(basis !== undefined ? { basis } : {}) }),
+  questInventoryAdjust: ({ mode, itemId, delta, basis, operation }) => ipcRenderer.invoke('quest-inventory:adjust', { mode, itemId, delta, ...(operation === true ? { operation } : {}), ...(basis !== undefined ? { basis } : {}) }),
   onQuestInventoryChanged: (cb) => {
     const h = (_event, data) => cb(data);
     ipcRenderer.on('quest-inventory:changed', h);

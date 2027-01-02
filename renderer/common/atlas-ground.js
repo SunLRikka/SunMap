@@ -101,9 +101,21 @@ export function encodeGround(g) {
   const header = new Float64Array([1,g.x,g.z,g.step,g.w,g.h]);
   return new Blob([header,g.floor,g.walls]);
 }
-export async function decodeGround(blob) {
-  if (!blob || blob.size < 48) return null;
+export async function decodeGround(blob, verify) {
+  if (!blob || blob.size < 48 || blob.size > 48 + 2049*2049*3) return null;
   const buf=await blob.arrayBuffer(), [version,x,z,step,w,h]=new Float64Array(buf,0,6);
-  if (version!==1 || 48+w*h*3!==buf.byteLength || !(step>0)) return null;
+  if (version!==1 || ![x,z,step].every(Number.isFinite) || !(step>0) ||
+      ![w,h].every(v=>Number.isInteger(v) && v>0 && v<=2049) || 48+w*h*3!==buf.byteLength) return null;
+  if (verify && !await verify(buf)) return null;
   return {x,z,step,w,h,floor:new Int16Array(buf,48,w*h),walls:new Uint8Array(buf,48+2*w*h,w*h)};
+}
+
+// 派生地形同时取决于几何、材质分类和栅格化方式。调整 rasterize 时同步更新版本。
+export async function groundSource(manifest, digest) {
+  return 'v1/' + await digest(new TextEncoder().encode(JSON.stringify(manifest)));
+}
+
+export async function restoreGround(meta, blob, source, digest) {
+  if (!source || meta?.source !== source || !meta.checksum || meta.size !== blob?.size) return null;
+  return decodeGround(blob, async bytes => await digest(bytes) === meta.checksum);
 }

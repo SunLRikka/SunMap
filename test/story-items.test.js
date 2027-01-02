@@ -64,3 +64,47 @@ test('剧情列表遵循本图、历史状态、队友与搜索全部筛选，�
   assert.equal(rows({query:'海岸线 飞行记录仪'},0,true)[0].step,steps[1]);
   assert.equal(rows({query:'无关任务'},0,true).length, 0);
 });
+
+test('无名者的物品用途和任务标题都能直达具体步骤，其他分支不改进度', async () => {
+  const fs = require('node:fs');
+  const vm = require('node:vm');
+  const library = fs.readFileSync(require.resolve('../renderer/library.js'),'utf8');
+  const map = fs.readFileSync(require.resolve('../renderer/map.js'),'utf8');
+  const main = fs.readFileSync(require.resolve('../main.js'),'utf8');
+  const cut = (src,a,b) => src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
+  const sl = data.storylines.find(s=>s.name==='无名者');
+  const step = sl.steps[0];
+  const key = sl.id+':'+step.objId;
+  const context = {storyItems:items,escapeHtml:String,storyBringHtml:()=>'',storyJumps:()=>'',questItemLink:(_,n)=>n};
+  vm.runInNewContext(cut(library,'function storyDetails(','function itemNameHtml(') +
+    cut(map,'function storyObjectives(','function showStoryQuestCard('),context);
+  const html = context.storyObjectives(sl,step,sl.steps,0);
+  assert.ok(html.includes('data-story-stage="'+sl.id+'" data-story-obj="'+step.objId+'"'));
+  for (const item of step.items) assert.ok(context.storyDetails(item.id).includes('data-kind="story" data-id="'+key+'"'));
+  for (const entry of items.values()) {
+    for (const use of entry.storyUses) assert.match(use.key,/^[a-f0-9]{24}:[a-f0-9]{24}$/);
+  }
+
+  let handler, sent;
+  const mainContext = { ipcMain:{handle:(_,fn)=>{handler=fn;}}, verifyLibrarySender() {}, focusMainWindow() {},
+    mainWin:{isDestroyed:()=>false,webContents:{isLoading:()=>false,send:(_,target)=>{sent=target;}}}};
+  vm.runInNewContext(cut(main,"ipcMain.handle('library:open-map-detail'", "ipcMain.handle('player-progress:scan'"),mainContext);
+  assert.equal(handler({}, {kind:'story',id:'invalid'}),false);
+  assert.equal(handler({}, {kind:'story',id:key}),true);
+  let selector, note, focused;
+  const box = {
+    querySelector(s) { selector=s; return {classList:{add(){}},scrollIntoView:()=>{focused=true;}}; },
+    prepend(el){ note=el.textContent; },
+  };
+  const ui = {story:{data,checked:new Set()},storyOpen:async()=>{},openStory:id=>assert.equal(id,sl.id),
+    storyVisibleSteps:()=>sl.steps,$:sel=>sel==='#settings-dialog'?{}:box,document:{createElement:()=>({})}};
+  vm.runInNewContext(cut(map,'async function openLibraryMapDetail(', 'function personalQuestCard(') +
+    cut(map,'async function openStoryStage(', 'function setStoryStep('),ui);
+  await ui.openLibraryMapDetail(sent);
+  assert.equal(selector,'[data-pos="0"]');
+  assert.equal(focused,true);
+  ui.storyVisibleSteps = () => [];
+  await ui.openLibraryMapDetail(sent);
+  assert.match(note,/当前剧情路线没有这一步/);
+  assert.equal(ui.story.checked.size,0);
+});

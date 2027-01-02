@@ -1,5 +1,5 @@
 /* 原版的简称用独立描边。中文用游戏中的宋体，西文字体优先使用本机安装的 Bender。 */
-#qcarry-body .carry-art { display:block; position:relative; height:54px; min-width:0; pointer-events:none; }
+#qcarry-body .carry-art { display:block; position:relative; height:54px; min-width:0; cursor:pointer; }
 #map-root > #quest-carry .qcarry-chip .carry-art { grid-row:1 / -1; height:64px; }
 #qcarry-body .carry-art img { display:block; }
 .item-picture,[data-icon-label] { position:relative; }

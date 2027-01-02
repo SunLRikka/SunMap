@@ -31,7 +31,7 @@ function addHolidayTask(dump) {
       Object.assign(entry, dinnerView(dinner.recipe), { variantsByMode: { pvps: dinnerView(seasonRecipe) } });
     } else {
       // 「振奋精神」已按活动 ID 核实中文任务详情，其他条目仍提供分类页。
-      entry.wikiBrief = { provisional: task.nameEn !== 'Cheer Up', tip: task.tip };
+      entry.wikiBrief = { provisional: task.nameEn !== 'Cheer Up' };
       // 非法伐木只有四张适用地图，没有可核实的精确击杀地点。
       entry.maps = [...new Set(task.objectives.flatMap(o => o.maps))];
       entry.objectives = task.objectives.map(o => ({

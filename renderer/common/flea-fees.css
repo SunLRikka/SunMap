@@ -8,10 +8,13 @@ details.stash-profit { display: block; }
   margin: 10px 0;
   justify-content: stretch;
 }
-.market-fee .fee-sources > div, .stash-profit .fee-sources > div {
+.fee-sources > button {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
+  text-align: left;
+  white-space: normal;
 }
 .fee-sources b { margin-left: auto; color: var(--accent); }
 .fee-sources img { width: 28px; height: 28px; object-fit: contain; }
@@ -28,6 +31,8 @@ details.stash-profit { display: block; }
   line-height: 1.55;
 }
 .flea-standing > span { flex: 1 1 26em; color: var(--muted); }
+.standing-progress { display:flex; gap:10px; align-items:center; color:var(--text); white-space:nowrap; }
+.standing-progress progress { flex:1; min-width:0; height:10px; accent-color:var(--accent); }
 .flea-standing label { display: inline-flex; align-items: center; gap: 6px; }
 .flea-standing input[type=number] { width: 7em; min-height: 28px; }
 .flea-standing [data-change] { color: var(--accent); }

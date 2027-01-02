@@ -2,11 +2,11 @@
 import { atlasContainers, textureCatalog } from './atlas-math.js';
 import { packIndices } from './atlas-gl.js';
 import { inspectCache, request, recordReady, isModelFile } from './atlas-cache.js';
-import { createGround, encodeGround, decodeGround, rasterize } from './atlas-ground.js';
+import { createGround, encodeGround, decodeGround, groundSource, restoreGround, rasterize } from './atlas-ground.js';
 import { terrainRoute } from './atlas-route.js';
 import { loadWalkRows } from './indoor-route.js';
 import { previewIndices } from './atlas-lod.js';
-let ground, styles, owner, localOnly;
+let ground, source, reused, styles, owner, localOnly;
 const required = new Set();
 const LIMIT = 1536 * 1024 * 1024;
 const DAY = 86400000;
@@ -27,7 +27,7 @@ async function cached(key, load, permanent = false, replace = false) {
   if (model) required.add(key);
   const db = await database;
   let hit;
-  if (db) {
+  if (db && !replace) {
     try {
       const tx = db.transaction(['files', 'stats']);
       const [meta, blob] = await Promise.all([request(tx.objectStore('stats').get(key)), request(tx.objectStore('files').get(key))]);
@@ -63,7 +63,7 @@ async function cached(key, load, permanent = false, replace = false) {
       }
       stats.put({ key: '__total', bytes: total });
       files.put(blob, key);
-      stats.put({ key, size: blob.size, at: Date.now(), used: Date.now(),
+      stats.put({ key, size: blob.size, at: Date.now(), used: Date.now(), ...replace,
         ...(model ? { maps:[...new Set([...(prior?.maps || []),owner])] } : {}) });
       await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = reject; });
     } catch { /* 配额不足时保留这次读取 */ }
@@ -136,6 +136,13 @@ async function geometry(id, map, part) {
 
 let manifest;
 const base = map => 'data/geometry-quality/' + map + '/low/';
+async function readGround(key, source) {
+  const db = await database;
+  if (!db) return null;
+  const tx = db.transaction(['files','stats']);
+  const [meta,blob] = await Promise.all([request(tx.objectStore('stats').get(key)), request(tx.objectStore('files').get(key))]);
+  return restoreGround(meta,blob,source,digest);
+}
 async function run({ id, map, action, path, sector, hash, clear, offline, points, hazards, navigation, doors }) {
   if (action === 'cache') return { data:await inspectCache(await database, clear) };
   const key = 'ground/' + map;
@@ -146,9 +153,13 @@ async function run({ id, map, action, path, sector, hash, clear, offline, points
     return { data:terrainRoute(grid,hazards,points,rows,doors) };
   }
   if (action === 'finish') {
-    await cached(key, () => encodeGround(ground), false, true);
+    if (reused) required.add(key);
+    else {
+      const blob = encodeGround(ground);
+      await cached(key, () => blob, false, {source, checksum:await digest(await blob.arrayBuffer())});
+    }
     const persisted = await recordReady(await database, map, [...required]);
-    return { data: ground, persisted };
+    return { data: ground, persisted, reused };
   }
   if (action === 'manifest') {
     owner = map; localOnly = offline;
@@ -158,8 +169,11 @@ async function run({ id, map, action, path, sector, hash, clear, offline, points
     manifest = result.data;
     try {
       if (!manifest.bounds || !manifest.materials || (!manifest.meshes && !manifest.sectors?.length)) throw Error('模型格式已变化');
-      ground = createGround(manifest.bounds);
       styles = textureCatalog(map,manifest,quality.data);
+      source = await groundSource(manifest,digest);
+      ground = await readGround(key,source).catch(()=>null);
+      reused = !!ground;
+      if (!reused) ground = createGround(manifest.bounds);
       return { ...result, data: { bounds: manifest.bounds, sectors: manifest.sectors?.map(({id,bounds,stats,sha256}) =>
         ({id,bounds,stats,sha256})), stats: manifest.stats,
         materials: styles } };
@@ -192,7 +206,8 @@ async function run({ id, map, action, path, sector, hash, clear, offline, points
     const materials = part.meshes.map(m => m.material);
     const mats = materials.map(i => styles[i]);
     const full = packIndices(meshes, result.buffer);
-    rasterize(ground,result.buffer,meshes,mats);
+    // 命中同版地形仅跳过三角形栅格化。区块和贴图仍须逐一校验后再交给显卡。
+    if (!reused) rasterize(ground,result.buffer,meshes,mats);
     return { ...result, meshes, indexBytes:previewIndices(meshes,result.buffer,full,mats), materials };
   }
   if (action === 'containers') {
@@ -220,6 +235,9 @@ onmessage = async e => {
   const { id } = e.data;
   try {
     const result = await run(e.data);
-    postMessage({ id, ...result }, [result.buffer, result.indexBytes?.buffer, result.bitmap].filter(Boolean));
+    const transfer = [result.buffer, result.indexBytes?.buffer, result.bitmap].filter(Boolean);
+    // 复用地形时两份视图共用一个缓冲区，只能转移一次。
+    if (e.data.action === 'finish') transfer.push(...new Set([ground.floor.buffer,ground.walls.buffer]));
+    postMessage({ id, ...result }, transfer);
   } catch (err) { postMessage({ id, error: err.message }); }
 };

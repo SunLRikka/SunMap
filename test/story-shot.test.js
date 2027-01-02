@@ -190,6 +190,16 @@ test('实拍塔科夫之旅按像素判定七个框，只补记第 1 至 4 步',
   assert.equal(state.checked.has(key(6)), false);
 });
 
+test('Batya 花楸树漏读一个字仍可定位，前置已录入时不给出重复建议', async () => {
+  const {buildStoryShotPlan}=await logic;
+  const sl=storylines.find(s=>s.name==='Batya');
+  const shot={titles:['Batya'],main:['找到"花树"营地','找到"鸟巢"前哨站'],optional:[]};
+  const checked=new Set(sl.steps.slice(0,2).map(s=>sl.id+':'+s.objId));
+  const {groups:[g]}=buildStoryShotPlan([shot],{...context({checked}),storylines:[sl]});
+  assert.deepEqual(g.targets,[6,3]);
+  assert.deepEqual(g.candidates,[]);
+});
+
 test('仅拍到未勾选主要目标时按 Wiki 顺序补前置，不越过当前目标和可选项', async () => {
   const { buildStoryShotPlan } = await logic;
   const shot = { ...evidence([goal(24)], [goal(16)]), rows: [

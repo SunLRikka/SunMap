@@ -86,15 +86,17 @@ async function verifyStatusBar(ev, ready) {
     await ev("el('#settings-dialog').close()");
   }
   await ev("el('#raid-role').value='scav'; el('#raid-role').dispatchEvent(new Event('change'))");
-  await ready("el('#st-role-value').textContent==='Scav' && el('#st-role-value').dataset.role==='scav' && !el('#st-role-auto').textContent && !el('#st-mode').textContent.includes('Scav')");
-  await ev("el('#raid-role').value=''; el('#raid-role').dispatchEvent(new Event('change'))");
-  await ready("el('#st-role-auto').textContent==='自动' && !!el('#st-role-value').textContent");
+  await ready("el('#st-role-value').textContent==='Scav' && el('#st-role-value').dataset.role==='scav' && el('#st-role-auto').ariaPressed==='true' && !el('#st-mode-value').textContent.includes('Scav')");
+  await ev("el('#st-role-auto').click()");
+  await ready("el('#st-role-auto').ariaPressed==='false' && el('#st-role-value').textContent==='Scav'");
+  await ev("el('#st-role-auto').click()");
+  await ready("el('#st-role-auto').ariaPressed==='true' && !!el('#st-role-value').textContent");
   for (const key of ['Second_Floor','auto']) {
     await ev("el('#st-floor').click()");
     await ready("!el('#floor-choice-list').hidden && document.activeElement===el('#floor-select')");
     await ev(`el('#floor-choice-list [data-value="${key}"]').click()`);
     await ready(`el('#floor-choice-list').hidden && v.floor==='${key}'`);
-    assert.equal(await ev("el('#st-floor-auto').textContent"),key==='auto' ? '自动' : '');
+    assert.equal(await ev("el('#st-floor-auto').ariaPressed"),'true');
     assert.equal(await ev("el('#st-floor-value').textContent"),key==='auto' ? '1楼' : '2楼');
   }
   console.log('PASS 底栏对齐、设置定位、折叠内恢复默认、角色与楼层手动切换和自动标签');

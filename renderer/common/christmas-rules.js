@@ -59,7 +59,7 @@
     // 赛季数据把常驻奖励也标为同一任务，不能凭这个 ID 把两组都放行。
     const explicit = Array.isArray(task) ? task.length > 0 : !!task;
     if (explicit && task !== rewards.ids.振奋精神) return { taskUnlock: task };
-    if (item === rewards.ambiguous) return { hint: '「振奋精神」解锁背包，请在游戏中核对材料' };
+    if (item === rewards.ambiguous) return { ambiguousTask: rewards.ids.振奋精神, hint: '「振奋精神」解锁背包，请在游戏中核对材料' };
     const names = mode === 'pvps' ? rewards.season : rewards.common;
     const name = rewards.later[item] || (names.includes(item) && '振奋精神');
     if (name) return { taskUnlock: rewards.ids[name], name };

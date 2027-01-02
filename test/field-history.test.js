@@ -99,7 +99,10 @@ test('换档、重连、缺少结束、超长和地图未知的战局不会带�
   assert.deepEqual(collect([]), []);
   assert.deepEqual(collect([{...finish,ts:7200003}]), []);
   assert.deepEqual(collect([finish], () => null), []);
-  assert.equal(collect([{...finish,type:'transit'}])[0].end, 10);
+  const transit = collect([{...finish,type:'transit'}])[0];
+  assert.equal(transit.end, 10);
+  assert.equal(transit.transit, true);
+  assert.equal(collect([finish])[0].transit, undefined);
 });
 
 test('按配置实际解包到隔离目录，Worker 独立读取截图时间和局内末次统计，只计本局超时', async t => {

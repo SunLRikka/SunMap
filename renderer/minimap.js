@@ -9,6 +9,7 @@ import { loadMapsWithPass } from './common/pass-documents.js';
 import { syncRangeRings } from './common/map-tools.js';
 import { MapView, metersToScreen, panCenterAfterDrag, filterAnnosForMini, isNewLocation, rightPinSignature } from './common/map-view.js';
 import { questLocationGroups, questsFingerprint, tasksForMode } from './common/quest-filter.js';
+import { mapQuestLocations, questExitContext, questExitIds } from './common/quest-locations.js';
 import { checkedOf, progressOf, suppressedObjectives } from './common/quest-progress.js';
 import { blockedQuestObjectives } from './common/quest-item-dependencies.mjs';
 import { peerObjectiveMask } from './common/quest-members.js';
@@ -237,6 +238,10 @@ function ensureQuestDump() {
 async function syncQuestLayer(mapId, key, cfg) {
   const items = [];
   try {
+    const exitContext = questExitContext(detail, cfg.mode, cfg.exits.showPveCoopExtracts, cfg.exits.ids);
+    const ownersText = owners => owners.has('') ? '我已接' : '队友已接';
+    items.push(...mapQuestLocations({ map:mapId, ...exitContext, ownersText,
+      mine:new Map(cfg.exits.mine.map(id => [id, true])), peers:cfg.exits.peers }));
     const dump = await ensureQuestDump();
     // 谁勾了这个任务：'' = 我，其余是队友（房间共享的勾选）；同一个任务只画一次
     const ownersOf = new Map();
@@ -258,9 +263,9 @@ async function syncQuestLayer(mapId, key, cfg) {
       const participants = ownersOf.get(task.id);
       if (!participants) continue;
       const tr = traders.get(task.trader);
-      for (const { owners, zones, spots } of questLocationGroups(task, mapId, participants, suppressed, cfg.showKill, cfg.showOptional)) {
+      for (const { owners, zones, spots } of questLocationGroups(task, mapId, participants, suppressed, cfg.showKill, cfg.showOptional, exitContext)) {
         items.push({ id: task.id, label: `${globalThis.AquaDisplayNames.taskName(task)}${tr ? ` · ${tr.name}` : ''}`, zones, spots,
-          mine: owners.has(''), peers: [...owners].filter(Boolean), ownersText: owners.has('') ? '我已接' : '队友已接' });
+          mine: owners.has(''), peers: [...owners].filter(Boolean), ownersText: ownersText(owners) });
       }
       if (items.length >= MAX_MINI_QUESTS) break;
     }
@@ -281,7 +286,7 @@ async function syncQuestLayer(mapId, key, cfg) {
  */
 async function maybeSyncQuests(mapId) {
   const hidden = questCfg.hiddenObjectives ? [...questCfg.hiddenObjectives].sort().join(',') : '';
-  const want = `${mapId}|${JSON.stringify(questCfg.profile)}|${questCfg.mode}|${questCfg.checked.slice().sort().join(',')}|${!!questCfg.showOptional}|${questCfg.showKill ? 1 : 0}|${questsFingerprint(questCfg.peerQuests)}|${hidden}|${JSON.stringify(questCfg.peerPlans)}|${questCfg.names}`;
+  const want = `${mapId}|${JSON.stringify(questCfg.profile)}|${questCfg.mode}|${questCfg.checked.slice().sort().join(',')}|${!!questCfg.showOptional}|${questCfg.showKill ? 1 : 0}|${questsFingerprint(questCfg.peerQuests)}|${hidden}|${JSON.stringify(questCfg.peerPlans)}|${questCfg.names}|${JSON.stringify(questCfg.exits)}`;
   if (want === questKey) return;
   questKey = want; // 先记下：同一张图/同一份勾选的并发推送只算一次
   await syncQuestLayer(mapId, want, questCfg);
@@ -428,8 +433,14 @@ async function applyState(s, superseded) {
     // 勾选按模式分开存（quests.byMode[模式].checked），雷达要跟着主窗口当前模式走。
     const q = s.config.quests || {};
     const progress = progressOf(q, s.gameMode);
+    const exitKeys = locations => (locations || []).filter(id => /^(?:exit|escape):/.test(id));
     questCfg = {
       mode: s.gameMode || 'regular',
+      exits: { ids:questExitIds(s.mapId, s.raidExtracts, room?.peers), showPveCoopExtracts:s.config.showPveCoopExtracts,
+        mine:exitKeys(s.questLocations), peers:(room?.peers || []).filter(p =>
+          p.plan?.map === s.mapId && p.sharing?.tasks !== false).map(p => ({
+            id:p.id, plan:{ map:s.mapId, locations:exitKeys(p.plan.locations) }
+          })) },
       profile: { gameEdition: s.config.gameEdition, pveFaction: s.config.pveFaction, pvpFaction: s.config.pvpFaction },
       names: globalThis.AquaDisplayNames.activeNameSignature(s.config.nameSchemes),
       checked: checkedOf(q, s.gameMode).filter(id => progress.checked.has(id) && !progress.done.has(id)),

@@ -20,6 +20,14 @@
 | 码头 | terminal | 635 / — | 68 / 109 | 35 / 1571 | 0 | 0 / 0 / 0 |
 | 破冰船 | icebreaker | 706 / — | 40 / 56 | 19 / 646 | 0 | 0 / 0 / 0 |
 
+## 第二赛季圣诞树与森林浮桥
+
+`event-points.json` 留作场景清单。地图、雷达及战局回顾共用 `field-notes.json`，每张活动图只保留一处。场景内的装饰树不参与显示，缺少覆盖记录时最多显示一个待核对的主树候选。
+
+- 森林、海关、立交桥保留玩家实机点位。2026 年 12 月 30 日到 2027 年 1 月 2 日的森林进图日志与坐标截图能对上岸边岩石、栈桥转折、船和箱顶。节日场景 level522 的 `q_ny_hide_christmas_tree_wood` 与树的位置相符。本机 Tarkov Loot Map 低模区块 `s_-1_1` 包含岸边岩石和植被，未含 level522 的节日桥面，抽象图另行[补绘](map-assets.md)。
+- 灯塔、储备站、海岸线采用第二赛季玩家图和 [TimeSaver 的圣诞活动路线](https://timesaver.gg/blog/tarkov-christmas-event) 中的地标交叉定位，保留搜索圈。灯塔半沉的木屋与木栅栏符合 level183 的废弃码头，搜索中心取 level524 的 `q_ny_hide_christmas_tree_light`。储备站取 level518 的 `q_ny_hide_christmas_tree_rez`，位于白骑士和 E2 碉堡之间的空地。
+- 海岸线旧版 level29 的 `q_ny_hide_christmas_tree_shorl` 位于连廊另一侧，与第二赛季画面不符。本次以玩家图中的疗养院正门直升机、花坛和救护车为准，参考 level36 的直升机及医疗车确定搜索范围。
+
 ## 服务端 JSON 可直接读取
 
 下列相对路径位于 SPT_Runtime/SPT_Data。对配置、地图、Bot 模板、任务、物品、全局参数和英文词条做不区分大小写的关键词检索。文件命中数为 christmas 7、tree 23、ornament 2、gift 41、event 73、khorovod 20、PatrolWay 0、Waypoints 0、BotZone 23。关键词命中包含子串，需回到对应字段确认用途。

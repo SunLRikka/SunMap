@@ -33,7 +33,7 @@ internal sealed class OcrEngine : IDisposable
         detector.Dispose();
     }
 
-    internal IReadOnlyList<OcrLine> Read(Mat bgr, int originX, int originY, bool preferLeft)
+    internal IReadOnlyList<OcrLine> Read(Mat bgr, int originX, int originY, bool preferLeft, int[][]? areas = null)
     {
         if (bgr.Empty()) return [];
         double scale = preferLeft ? 3 : bgr.Width >= 1200 ? 0.7 : bgr.Width >= 700 ? 1.5 : 3;
@@ -46,6 +46,16 @@ internal sealed class OcrEngine : IDisposable
         {
             for (int i = 0; i < boxes.Count; i++)
             {
+                // 整页检测后再按原图坐标过滤，保留相同的检测比例和行边界，避免反复解码截图。
+                if (areas != null)
+                {
+                    var points = boxes[i];
+                    double left = originX + points.Min(p => p.X) * bgr.Width / scaled.Width;
+                    double right = originX + points.Max(p => p.X) * bgr.Width / scaled.Width;
+                    double mid = originY + points.Average(p => p.Y) * bgr.Height / scaled.Height;
+                    if (!areas.Any(a => left >= a[0] && right <= a[0] + a[2] && mid >= a[1] && mid <= a[1] + a[3]))
+                        continue;
+                }
                 var crop = Warp(scaled, boxes[i]);
                 if (crop is not null) crops.Add((i, crop));
             }

@@ -40,7 +40,7 @@ export function recipeAccess(mats, mode, context, cashSnapshot) {
   const collection = { mode, inventory:{ byMode:{ [mode]:stock } }, stashBalances:context?.stashBalances };
   const rows = combine(mats);
   const remaining = new Map(), missing = new Set();
-  let buyCost = 0, unknown = false;
+  let buyCost = 0, toolBuyCost = 0, unknown = false;
   for (const row of rows) {
     const { id, count } = row;
     Object.assign(row, { held:null, gap:null, recorded:false, source:'missing', traderId:null, buyUnit:null, reason:'' });
@@ -67,9 +67,14 @@ export function recipeAccess(mats, mode, context, cashSnapshot) {
     }
     missing.add(id);
     purchase(row, mode, context, cashSnapshot);
-    if (row.buyUnit != null) buyCost += row.buyUnit * row.gap;
+    if (row.buyUnit != null) {
+      buyCost += row.buyUnit * row.gap;
+      if (row.tool) toolBuyCost += row.buyUnit * row.gap;
+    }
   }
   const reachable = rows.every(r => r.source !== 'missing');
+  // 购置工具只在第一次缺少时发生。保留备齐一批的总金额，日常制作按耗材单独估算。
+  const priced = reachable && Number.isFinite(buyCost);
   return { mats:rows, ready:reachable && !missing.size, reachable, missingCount:unknown ? null : missing.size,
-    buyCost:reachable && Number.isFinite(buyCost) ? buyCost : null };
+    buyCost:priced ? buyCost : null, materialBuyCost:priced ? buyCost - toolBuyCost : null, toolBuyCost:priced ? toolBuyCost : null };
 }

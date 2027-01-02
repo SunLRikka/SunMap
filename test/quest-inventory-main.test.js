@@ -160,6 +160,26 @@ function ipcFixture() {
   return { ctx, event, events, refreshes, inventory };
 }
 
+test('行动物品库存受当前窗口、模式、目录和批次大小限制，允许只在行动中出现的材料', () => {
+  const { ctx, event, inventory } = ipcFixture();
+  const read = patch => ctx.readOperationInventory(event, { mode:'pvps', itemIds:['a','extra'], ...patch });
+  assert.throws(() => read(), /Invalid operation/);
+  ctx.settings.showOperations = true;
+  assert.throws(() => read({ mode:'regular' }), /mode/);
+  assert.throws(() => read({ itemIds:Array(33).fill('a') }), /Invalid operation/);
+  assert.throws(() => read({ itemIds:['constructor'] }), /Invalid operation/);
+  assert.throws(() => ctx.readOperationInventory({ ...event, senderFrame:null }, { mode:'pvps', itemIds:['a'] }), /sender/);
+  assert.equal(read().stock.a.total, 1);
+  assert.equal(read().stock.extra.fir, 0);
+  const adjust = () => ctx.adjustQuestInventory(event, { mode:'pvps', itemId:'extra', basis:'fir', delta:1, operation:true });
+  assert.throws(adjust, /Unknown operation/);
+  ctx.econById = new Map([['extra', { name:'仅限行动' }]]);
+  inventory.byMode.pvps.extra = { total:0, fir:0 };
+  adjust();
+  assert.equal(read().stock.extra.fir, 1);
+  assert.equal(inventory.byMode.regular.extra, undefined);
+});
+
 test('本机 IPC 和 F3 同用真实 PVPS 模式及当前有效完成 ID，集齐时保留 FIR 任务行', () => {
   const { ctx, event, events, refreshes, inventory } = ipcFixture();
   const detail = ctx.readQuestInventory(event, { mode: 'pvps', questId: 'q1' });

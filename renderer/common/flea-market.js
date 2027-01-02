@@ -18,6 +18,16 @@
     return level === 0 ? 15 : positive(level) ? level : null;
   }
 
+  // 无任务门槛的一级直购是买家的现成替代。核对全部商人，避免低价的高阶报价掩盖另一个一级渠道。
+  function openTraderPrice(offers) {
+    let best = Infinity;
+    for (const o of offers || []) {
+      if (o?.t && positive(o.p) && o.level === 1 && (o.taskUnlock === null ||
+        Array.isArray(o.taskUnlock) && !o.taskUnlock.length)) best = Math.min(best, o.p);
+    }
+    return best === Infinity ? null : best;
+  }
+
   // 旧快照可能没记挂单数。任一来源明确为零时，都不能用另一份历史报价恢复挂单。
   function hasFleaQuote(record, requireCount = false) {
     if (!record || (record.currency != null && record.currency !== 'RUB')) return false;
@@ -80,10 +90,12 @@
     const center = Number.isInteger(intelligence) && intelligence >= 1 && intelligence <= 3 ? intelligence + ' 级' : '未录入或未建造';
     const skill = Number.isInteger(management) && management >= 0 && management <= 51 ? management + ' 级' : '未录入';
     return '<div class="fee-sources">' +
-      '<div><img alt="" src="app://data/hideout-icons/5d484fdf654e7600691aadf8.webp">情报中心 ' + center +
-      '<b>' + (level ? '减免 30%' : '未减免') + '</b></div>' +
-      '<div><img alt="" src="app://data/profile-icons/HideoutManagement.webp">藏身处管理 ' + skill +
-      '<b>' + (extra ? '减免 ' + +(extra * 100).toFixed(1) + '%' : '未减免') + '</b></div>' +
+      '<button type="button" data-act="open-unlock" data-kind="station" data-module="intelligence-center">' +
+      '<img alt="" src="app://data/hideout-icons/5d484fdf654e7600691aadf8.webp">情报中心 ' + center +
+      '<b>' + (level ? '减免 30%' : '未减免') + '</b></button>' +
+      '<button type="button" data-act="skill" data-skill-id="HideoutManagement">' +
+      '<img alt="" src="app://data/profile-icons/HideoutManagement.webp">藏身处管理 ' + skill +
+      '<b>' + (extra ? '减免 ' + +(extra * 100).toFixed(1) + '%' : '未减免') + '</b></button>' +
       '<small>情报中心达到 3 级后，藏身处管理每级再减 0.3 个百分点，合计最高 ' + FLEA_MAX_DISCOUNT + '%。</small></div>';
   }
 
@@ -204,7 +216,7 @@
     return { materialCost, options, theoreticalBest:options[0], best:options.find(o => !o.locked) };
   }
 
-  const api = { recipeValue, blockedOnFlea, fleaBuyLevel, trustedSource, snapshotOffer, hasFleaQuote, fleaDisplayPrice, fleaQuote, fleaDiscount, feeSourcesHtml, FLEA_MAX_DISCOUNT, fleaProfit, fleaListingFee, listingOutcome, bestFleaListing, vendorParity, priorScans, chartScans };
+  const api = { recipeValue, blockedOnFlea, fleaBuyLevel, openTraderPrice, trustedSource, snapshotOffer, hasFleaQuote, fleaDisplayPrice, fleaQuote, fleaDiscount, feeSourcesHtml, FLEA_MAX_DISCOUNT, fleaProfit, fleaListingFee, listingOutcome, bestFleaListing, vendorParity, priorScans, chartScans };
   if (typeof module !== 'undefined') module.exports = api;
   else globalThis.AquaFleaMarket = api;
 })();

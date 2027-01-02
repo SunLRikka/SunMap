@@ -122,7 +122,7 @@ test('清单鼠标示意图分别高亮左键、滚轮、右键并提供读屏�
   try {
     global.document = { createElement: () => ({ children: [], append(x) { this.children.push(x); } }) };
     const icons = carryGestures('代带').children;
-    assert.deepEqual(icons.map(el => el.children[0]), ['复制', '代带', '详情']);
+    assert.deepEqual(icons.map(el => el.children[0]), ['名称复制 · 图片查资料', '代带', '详情']);
     for (const [i, key] of ['左键', '中键', '右键'].entries()) {
       assert.ok(icons[i].innerHTML.includes('aria-label="鼠标' + key + '"'));
       assert.equal(icons[i].innerHTML.match(/fill="currentColor"/g).length, 1);

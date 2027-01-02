@@ -1,3 +1,26 @@
+.review-page #field-review { margin:0; width:100vw; height:100vh; max-width:none; max-height:none; border:0; border-radius:0; }
+.review-page #field-review main { flex:1; }
+.fr-history { font-size:13px; }
+.fr-ending { margin-top:10px; padding:10px 12px; border:1px solid var(--line); border-radius:6px; }
+.fr-ending select { max-width:100%; }
+.fr-ending-actions, .fr-totals, .fr-result-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.fr-ending-actions + .fr-ending-hint { margin:6px 0; }
+.fr-ending-point, .fr-ending-feedback { font-variant-numeric:tabular-nums; }
+.fr-ending strong, .fr-result-row b, .fr-totals b { color:var(--accent); }
+.fr-result-row { justify-content:space-between; border-bottom:1px solid var(--line); padding:4px 0; }
+#field-review .fr-result-row button { background:none; border:none; padding:3px; text-align:left; }
+#field-review .fr-result-row button:hover { color:var(--accent); }
+#field-review .fr-ending-save { border-color:var(--accent); }
+#field-review .fr-history [hidden], #field-review .fr-history[hidden] { display:none; }
+.fr-totals { gap:6px 16px; margin:3px 0 6px; }
+.fr-outcomes-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); gap:12px; }
+.fr-outcomes-grid > div { max-height:230px; overflow-y:auto; padding-right:6px; }
+.fr-send { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:10px 16px; border-top:1px solid var(--line); }
+.fr-send span { color:#fac779; margin-right:auto; }
+.fr-send[hidden], .fr-send button[hidden], #field-review .fr-photos [hidden] { display:none; }
+#field-review .fr-photos { flex-basis:100%; align-items:center; justify-content:flex-end; }
+#field-review .fr-photos small { margin-right:auto; }
+#field-review .fr-local { width:88px; height:50px; cursor:zoom-in; object-fit:contain; }
 #field-review { width: min(720px, 94vw); padding: 0; overflow: hidden; }
 #field-review[open] { display: flex; flex-direction: column; }
 #field-review header, #field-review footer, #field-review .fr-row, #field-review .fr-picker {

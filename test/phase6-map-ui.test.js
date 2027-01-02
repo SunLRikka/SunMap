@@ -872,7 +872,8 @@ test('列表与详情用同一入口查看钥匙，点击普通物品仍打开�
   ctx.quest.dump.keyIds = new Set(['room-key']);
   task.objectives[1].itemIds = ['room-key', 'part'];
   const panel = ctx.questObjectives(task, 'mapD'); doc.root.appendChild(panel);
-  const [key, part] = panel.querySelectorAll('.quest-item-link');
+  const [key, part] = panel.querySelectorAll('.quest-item-icon');
+  assert.deepEqual(panel.querySelectorAll('.quest-item-link').map(el=>el.dataset.itemCopy), ['room-key','part']);
   key.click();
   assert.deepEqual(calls.at(-1), ['library','keys','room-key']);
   part.click();
@@ -887,7 +888,7 @@ test('提交物品目标与隐藏地点独立，手动完成并撤销，目标�
   const panel = ctx.questObjectives(task, 'mapD'); doc.root.appendChild(panel);
   let control = panel.querySelector('.quest-obj-complete');
   assert.ok(!control.checked);
-  panel.querySelector('.quest-item-link').click();
+  panel.querySelector('.quest-item-icon').click();
   assert.deepEqual(calls.at(-1), ['library','items','test-item']);
   control.checked = true; control.click();
   await vm.runInContext('questItemSubmission', ctx);

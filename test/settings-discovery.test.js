@@ -9,13 +9,14 @@ const { findSettings } = require('../renderer/common/settings-discovery.js');
 const html = fs.readFileSync(path.join(__dirname, '../renderer/map.html'), 'utf8');
 
 test('雷达开关、雷达攻略图和大地图提醒各有独立分组，物品详情与设施归资料库', () => {
-  const card = title => html.split('<h3>' + title + '</h3>')[1].split('</section>')[0];
+  const card = title => html.split(/<h3\b[^>]*>/).find(section => section.startsWith(title + '</h3>')).split('</section>')[0];
   assert.match(card('小地图雷达'), /id="set-auto-show-map"/);
   assert.match(card('小地图雷达'), /id="set-mini-opacity"/);
   assert.match(card('雷达攻略图'), /id="set-mini-guide-opacity"/);
   assert.match(card('大地图顺路提示'), /id="set-nearby-guide-opacity"/);
   assert.doesNotMatch(card('大地图顺路提示'), /set-auto-show-map|set-mini-/);
   assert.doesNotMatch(card('跳蚤市场'), /set-library-wide-detail|set-material-popup|set-hideout-/);
+  assert.match(card('仓库定位与卖出建议'), /id="set-stash-jump-zoom"/);
   const library = html.split('data-settings-panel="appearance"')[1].split('data-settings-panel=')[0];
   for (const field of ['set-library-wide-detail', 'set-material-popup', 'set-hideout-top-three', 'set-item-inspect-mode']) {
     assert.ok(library.includes('id="' + field + '"'), field);

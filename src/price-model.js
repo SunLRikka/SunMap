@@ -236,7 +236,7 @@ function buildPriceModel({economy, market, requirements, baseline, supply}, mode
     return [...found.values()];
   }
 
-  function baselineFor(row) {
+  function baselineFor(row, fixed = false) {
     const p = row.item.p?.[mode];
     if (!rubles || blockedOnFlea(row.item) || p?.currency && p.currency !== 'RUB') return null;
     const links = companions(row, row.actions[0]);
@@ -262,7 +262,7 @@ function buildPriceModel({economy, market, requirements, baseline, supply}, mode
     // 同单材料的结构性变动优先。其他商品在对数价格上给同类与近期历史各一半权重。
     // 截止时间不能由本品现价决定，剔除本次及未来扫描，图表的 updated 时间无效。
     const end = Date.parse(p?.scan);
-    const scans = !linked && end <= Date.parse(economy.fetchedAt) && end >= Date.parse(economy.fetchedAt)-48*3600000
+    const scans = !fixed && !linked && end <= Date.parse(economy.fetchedAt) && end >= Date.parse(economy.fetchedAt)-48*3600000
       ? priorScans([historic && baseline.history?.[mode]?.[row.id], ...(Array.isArray(p.scanHistory) ? p.scanHistory : [])], p.base, end)
       : [];
     const recent = scans.length ? quantile(scans.map(s => s[1]),.5) : null;
@@ -333,7 +333,7 @@ function describePrice(model, itemId, community = true, intelligence = 0, manage
   else if (row.sell && row.q && Math.abs(row.q.last / row.sell - 1) <= .1) summary = '挂单接近商人回收价';
   else if (row.q) summary = '快照有 ' + row.q.offers + ' 个挂单，未收录集中消耗用途';
   else if (row.sell) summary = '缺少可比挂单，可参考商人回收价';
-  else if (model.stableFor(row)) summary = '参考历史扫描及同类物品';
+  else if (model.stableFor(row)) summary = '参考同类物品与供需';
   else return null;
   const { level:rate, extra } = fleaDiscount(intelligence, management);
   const report = priceReport(model,row,estimate,community,rate,extra,access);

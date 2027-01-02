@@ -77,6 +77,23 @@ export function priceAnalysis(q, hours, context) {
   return { hours, end, points, low, high, now, position, label, fromWiki:fromWiki && !!points.length, fromScans, useAggregate };
 }
 
+// 相邻点的时间中点划分命中区，整段曲线都能读数，不要求光标正好压中两像素的小圆。
+export function chartHoverBands(points, width, height) {
+  const groups = [];
+  for (const [x,label] of points) {
+    const last = groups.at(-1);
+    if (last?.x === +x) last.labels.push(label);
+    else groups.push({x:+x,labels:[label]});
+  }
+  return groups.map(({x,labels},i)=>{
+    const left = i ? (groups[i-1].x+x)/2 : 0;
+    const right = i+1 < groups.length ? (x+groups[i+1].x)/2 : width;
+    const text = labels.join(' / ').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
+    return '<rect class="price-hover" x="'+left+'" y="0" width="'+(right-left)+'" height="'+height+
+      '" fill="transparent" data-sun-tip="'+text+'"/>';
+  }).join('');
+}
+
 export function chartHtml(data, rub, estimate) {
   const mid = valid(estimate) ? estimate : null;
   const { hours, end, points, low, high, now, position, label, fromWiki, useAggregate } = data;
@@ -103,6 +120,8 @@ export function chartHtml(data, rub, estimate) {
       (now && !data.fromScans ? '<path stroke="currentColor" stroke-dasharray="3 3" d="M'+line.at(-1)+' L362 '+y(now)+'"/>' : '') +
       (now ? '<circle class="price-current" cx="362" cy="'+y(now)+'" r="5"><title>' +
         (data.fromScans ? new Date(end).toLocaleString('zh-CN')+' · ' : '')+'当前 '+rub(now)+'</title></circle>' : '') +
+      chartHoverBands(prices.map(p=>[x(p.at),new Date(p.at).toLocaleString('zh-CN')+' · '+rub(p.low)+
+        (p.high > p.low ? ' – '+rub(p.high) : '')]),370,108)+
       '</svg><div class="plot-axis"><span>'+ (hours === 24 ? '24 小时前' : '7 天前') +
       '</span><span>最新报价</span></div>';
   } else html += '<div class="detail-note">时序样本不足，暂无走势。</div>';

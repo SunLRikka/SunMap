@@ -1,5 +1,8 @@
 'use strict';
 
+import * as fieldContract from './field-contract.js';
+const fieldDefaults = fieldContract.default || globalThis.SunMapFieldDefaults;
+
 /**
  * 设置面板的「即时生效」映射表 + 取值规则（纯函数，便于单测）。
  *
@@ -23,13 +26,14 @@ export const FIELD_SETTINGS = [
   ['fleaLedger', 'flea-ledger'], ['personalEta', 'personal-eta'], ['raidNetwork', 'raid-network'],
   ['legacyPassPoints', 'legacy-pass-points'], ['priceReasons', 'price-reasons'],
   ['libraryWideDetail', 'library-wide-detail'], ['libraryWeekChart', 'library-week-chart'],
+  ['libraryLegacyRecipes', 'library-legacy-recipes'],
   ['materialPopup', 'material-popup'], ['hideoutCombineRub', 'hideout-combine-rub'], ['hideoutTopThree', 'hideout-top-three'],
 ].map(([path, id]) => ({ sel: '#set-' + id, path, kind: 'bool' }));
 
 export function paintFieldSettings(doc, config, target) {
   for (const { sel, path } of FIELD_SETTINGS) {
     if (target && !Object.hasOwn(config, path)) continue;
-    const enabled = config[path] !== false;
+    const enabled = typeof config[path] === 'boolean' ? config[path] : fieldDefaults[path];
     if (target) target[path] = enabled;
     doc.querySelector(sel).checked = enabled;
   }
@@ -79,6 +83,7 @@ export const LIVE_FIELDS = [
   { sel: '#set-range-rings', path: 'rangeRings', kind: 'bool' },
   { sel: '#set-range-step', path: 'rangeStep', kind: 'int', min: 10, max: 1000, fallback: 50 },
   { sel: '#set-range-max', path: 'rangeMax', kind: 'int', min: 10, max: 3000, fallback: 800 },
+  { sel: '#set-right-click', path: 'rightClickAction', kind: 'str' },
   { sel: '#set-auto-floor', path: 'autoFloor', kind: 'bool' },
   { sel: '#set-task-colors', path: 'quests.taskColors', kind: 'bool' },
   { sel: '#set-map-opacity', path: 'mapOpacity', kind: 'num', min: 0.2, max: 1, fallback: 1 },
@@ -176,6 +181,7 @@ export const LIVE_FIELDS = [
   { sel: '#set-backpack-scale', path: 'backpackHudScale', kind: 'num', min: 0.75, max: 1.5, fallback: 1 },
   { sel: '#set-stash-sell-hints', path: 'stashSellHints', kind: 'bool', fallback: true },
   { sel: '#set-stash-sell-first', path: 'stashSellFirst', kind: 'bool', fallback: true },
+  { sel: '#set-stash-jump-zoom', path: 'stashJumpZoom', kind: 'bool', fallback: false },
   { sel: '#set-backpack-sort', path: 'backpackSort', kind: 'str', fallback: '' },
   { sel: '#set-backpack-filter-low', path: 'backpackFilters.low', kind: 'bool', fallback: true },
   { sel: '#set-backpack-filter-keep', path: 'backpackFilters.keep', kind: 'bool', fallback: true },
@@ -256,7 +262,7 @@ export const LIVE_ACTIONS = [
   '#raid-minutes-reset',
   '#set-library-font-size', '#set-library-theme', // 和资料库共用即时预览与保存逻辑。
   '#name-entry-add', '#name-scheme-save', '#name-scheme-import', '#name-scheme-export', '#name-scheme-delete',
-  '#set-logs-pick', '#set-logs-open', '#set-shots-pick', '#set-shots-open',
+  '#set-detect-input', '#set-logs-pick', '#set-logs-open', '#set-shots-pick', '#set-shots-open',
   '#set-game-shot-key', '#set-game-shot-key-capture', '#set-confirm-shot-key', '#shot-conflict-check', '#set-check-game-input', '#set-open-game-setup',
   '#set-experimental-shot', '#set-experimental-shot-min', '#set-experimental-shot-max',
   '#set-player-avatar', '#set-player-avatar-reset',

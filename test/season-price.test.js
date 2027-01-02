@@ -31,19 +31,15 @@ test('冻结参照和本品留出。全部实时报价变动、缺单时参考�
   for (const i of b.economy.items) i.p.pve.offers = 0;
   assert.deepEqual(stable(a),stable(b));
   b.baseline.s2.economyAt = iso(now+1);
-  assert.equal(stable(b),null);
+  assert.equal(stable(b).mid,4400); // 未来的训练集失效时仍保留当期商人回收价。
   assert.throws(()=>build({season:1}),/赛季/);
   assert.throws(()=>build({season:3,previous:'bad'}),/快照/);
 });
-test('多次本品历史修正长期偏差，单次或分歧很大的两次报价无法冲高估值',()=>{
-  const empty = stable(sample()).mid;
-  assert.equal(stable(sample(80000,[300000])).mid,empty);
-  assert.equal(stable(sample(80000,[200000,10000])).mid,empty);
-  const s=stable(sample(10,[99000,100000,100000,101000,9000000]));
-  assert.equal(s.low,100000);
-  assert.equal(s.mid,100000);
-  assert.equal(s.high,101000);
-  assert.equal(stable(sample(10,[95000,95000])).mid,95000);
+test('本地报价无论稳定或剧烈波动都只能用于行情对照，不再回灌稳定估值',()=>{
+  const empty = stable(sample());
+  for (const history of [[300000],[200000,10000],[95000,95000],[99000,100000,100000,101000,9000000]]) {
+    assert.deepEqual(stable(sample(80000,history)),empty);
+  }
 });
 test('跨季回归留出整组商品，样本不足时无估算',()=>{
   const rows=Array.from({length:360},(_,i)=>({id:i.toString(16).padStart(4,'0'),old:10000,

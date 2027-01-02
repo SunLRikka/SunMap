@@ -61,3 +61,21 @@ test('整个配方缺失只能说明该期未收录，不能推断已移除',()=
   assert.equal(row.actions[0].uncertain,true);
   assert.match(describePrice(model,pickles).details.join(' '),/本期快照未收录/);
 });
+
+test('稳定估值右侧直接对比扣费和商人，所有扫描区间可悬停，只有正毛利配方进入自用',async()=>{
+  const {priceReasonHtml}=await import('../renderer/common/price-reason.js');
+  const result=describePrice(pve,saline);
+  const report=result.report;
+  report.ask=50000; report.vendorSell=47500; report.net=45000;
+  report.brief.scans=[{at:1000,price:30000},{at:2000,price:50000}];
+  report.routes=[{recipeId:'good',kind:'craft',units:1,outputId:saline,materials:[]}];
+  const render=profit=>priceReasonHtml(result,String,false,{recipe:()=>({complete:profit!=null,profit,cost:10,value:10+profit,mats:[]})});
+  const html=render(5);
+  assert.match(html,/estimate-sale.*最低挂价 50,000.*扣费后 45,000.*建议卖给商人，多得 2,500/);
+  assert.equal((html.match(/class="price-hover"/g)||[]).length,2);
+  assert.match(html,/data-sun-tip="[^"]*30,000 ₽".*data-sun-tip="[^"]*50,000 ₽"/);
+  assert.match(html,/>自用<.*data-act="recipe-detail".*data-id="good".*毛利/);
+  for (const profit of [0,-10,null]) assert.doesNotMatch(render(profit),/>自用</);
+  report.net=49000;
+  assert.match(render(2),/跳蚤多得 1,500/);
+});

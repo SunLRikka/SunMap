@@ -1,5 +1,5 @@
 import { QUEST_MODES } from './quest-progress.js';
-import { choiceGrid } from './quest-choices-ui.js';
+import { choiceGrid, questItemButtons } from './quest-choices-ui.js';
 
 const labels = { regular: 'PVP', pve: 'PVE', pvps: 'PVPS' };
 const progressLabels = { all: '全部进度', collecting: '待收集', ready: '可提交', submitted: '已交' };
@@ -30,6 +30,7 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
     if (!Object.hasOwn(progressLabels, value)) return;
     filtersByMode.set(mode, value);
     for (const panel of mountedPanels()) {
+      if (panel.operation) continue;
       panel.filter.value = value;
       applyFilters(panel);
     }
@@ -54,7 +55,7 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
     return Array.from(doc.querySelectorAll('.quest-inventory'), host => panels.get(host)).filter(Boolean);
   }
 
-  function create(questId, { onRows, compact = false, collapsible = false } = {}) {
+  function create(questId, { onRows, compact = false, collapsible = false, operation } = {}) {
     const host = el(collapsible ? 'details' : 'section', 'quest-inventory');
     if (collapsible) host.dataset.questSection = 'items';
     const title = el(collapsible ? 'summary' : 'h5', 'qi-title');
@@ -83,7 +84,7 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
     const purchaseList = el('ul', 'qi-purchase-list');
     purchases.append(purchaseTitle, purchaseList);
 
-    const p = { host, questId, onRows, compact, title, status, retry, filters, search, filter, list, noMatches,
+    const p = { host, questId, onRows, operation, compact, title, status, retry, filters, search, filter, list, noMatches,
       purchases, purchaseTitle, purchaseList, rows: new Map(), request: 0, queued: false };
     retry.addEventListener('click', e => { e.stopPropagation(); readSoon(p); });
     search.addEventListener('input', () => applyFilters(p));
@@ -98,7 +99,7 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
   }
 
   function reset(p) {
-    p.filter.value = savedFilter();
+    p.filter.value = p.operation ? 'all' : savedFilter();
     p.rows.clear();
     p.list.replaceChildren();
     p.purchaseList.replaceChildren();
@@ -125,33 +126,30 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
     if (!disposed) mountedPanels().forEach(readSoon);
   }
 
-  function itemLink(id, name) {
-    const link = el('button', 'qi-name quest-item-link', name);
-    link.type = 'button';
-    link.title = '在资料库查看详情';
-    link.addEventListener('click', e => {
-      e.stopPropagation();
-      if (openItem) openItem(id);
-      else api.openLibrary?.({ tab: 'items', id, mode });
-    });
-    return link;
+  function showItem(id) {
+    if (openItem) openItem(id);
+    else api.openLibrary?.({ tab: 'items', id, mode });
+  }
+
+  function itemIcon() {
+    const icon = el('img', 'qi-icon');
+    icon.alt = '';
+    icon.loading = 'lazy';
+    icon.addEventListener('error', () => { icon.hidden = true; });
+    return icon;
   }
 
   function addRow(p, item) {
     const row = el('div', 'qi-item');
     const heading = el('div', 'qi-heading');
-    const icon = el('img', 'qi-icon');
-    icon.alt = '';
-    icon.loading = 'lazy';
-    icon.addEventListener('error', () => { icon.hidden = true; });
-    const name = itemLink(item.itemId, item.name);
+    const icon = itemIcon();
+    const buttons = questItemButtons(doc, item, icon, showItem);
     const progress = el('span', 'qi-progress');
-    heading.append(icon, name);
+    heading.append(buttons.picture, buttons.name);
     const countLine = el('div', 'qi-count-line');
     const counts = el('span', 'qi-counts');
-    const firBadge = el('span', 'qi-fir-badge', '带√');
-    firBadge.title = '需要战局内找到的物品';
-    countLine.append(counts, firBadge, progress);
+    const bar = el('progress', 'qi-submit-progress');
+    countLine.append(counts, bar, progress);
     const stock = el('summary', 'qi-stock');
     stock.title = '展开调整带勾和不带勾的库存';
     const editor = el('details', 'qi-editor');
@@ -183,6 +181,10 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
     const submitLabel = el('label', 'qi-submit');
     const checkbox = el('input', 'qi-submitted');
     checkbox.type = 'checkbox';
+    if (p.operation) {
+      checkbox.classList.toggle('quest-obj-complete', true);
+      submitLabel.classList.toggle('quest-obj-complete-label', true);
+    }
     submitLabel.append(checkbox, el('span', '', '已交'));
     const partial = el('div', 'qi-stepper qi-partial');
     partial.hidden = true;
@@ -203,13 +205,33 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
     const submission = el('div', 'qi-submission');
     submission.append(submitLabel, partial);
     editor.append(stock, controls);
-    const choices = item.options && choiceGrid(api, mode, p.questId, item, (...args) => adjust(p, ...args));
+    if (p.operation) {
+      const label = el('label', 'qi-target', '校正目标数量');
+      const target = el('input', 'op-target');
+      target.type = 'number';
+      target.min = String(Math.max(1, item.submittedCount));
+      target.max = '99999';
+      target.value = String(item.questCount);
+      target.disabled = !p.operation.editable();
+      target.addEventListener('change', () => {
+        const value = target.valueAsNumber;
+        if (value === item.questCount) return;
+        if (!isCount(value) || value < Number(target.min) || value > 99999 ||
+            !p.operation.setTarget(item.objectiveId, value)) {
+          target.value = String(item.questCount);
+          p.status.textContent = '请核对目标数量，不能小于已交数量。';
+        }
+      });
+      label.append(target);
+      editor.append(label);
+    }
+    const choices = item.options && choiceGrid(api, mode, p.questId, item, (...args) => adjust(p, ...args), showItem);
     if (choices) {
       row.classList.toggle('qi-choice-group', true);
       row.dataset.objectiveId = item.objectiveId;
       row.append(el('strong', 'qi-choice-label', item.name), countLine, submission, choices.host);
     } else row.append(heading, countLine, editor, submission);
-    const r = { row, name, icon, counts, firBadge, stock, progress, submitLabel, checkbox, partial, partialValue, partialTotal, decrement, increment, item, choices, iconFile: undefined,
+    const r = { row, buttons, icon, counts, bar, stock, progress, submitLabel, checkbox, partial, partialValue, partialTotal, decrement, increment, item, choices, iconFile: undefined,
       minus: nonFir.minus, plus: nonFir.plus, nonFirValue: nonFir.value,
       firMinus: fir.minus, firPlus: fir.plus, firValue: fir.value };
     checkbox.addEventListener('change', e => { e.stopPropagation(); void submit(p, r, checkbox.checked); });
@@ -247,7 +269,7 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
       r.row.hidden = !searchMatch || (p.filter.value !== 'all' && r.state !== p.filter.value);
       if (!r.row.hidden) visible++;
     }
-    p.filters.hidden = !p.rows.size;
+    p.filters.hidden = !!p.operation || !p.rows.size;
     p.search.hidden = p.rows.size <= 3 && ![...p.rows.values()].some(row => row.choices);
     p.noMatches.textContent = !query && p.filter.value === 'collecting'
       ? '没有待收集的物品，切换进度可查看其他物品。' : '没有符合筛选条件的物品';
@@ -275,8 +297,13 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
         const label = option?.name || option?.itemId || '物品';
         const priced = isPrice(option?.unitPrice);
         if (priced) best = Math.min(best, option.unitPrice);
-        alternatives.append(option?.itemId ? itemLink(option.itemId, label) : el('span', '', label),
-          el('span', '', priced ? `（₽${rubles.format(option.unitPrice)}/件）` : '（单价未知）'));
+        if (option?.itemId) {
+          const icon = itemIcon();
+          icon.src = 'app://data/item-icons/' + encodeURIComponent(option.itemId) + '-icon.webp';
+          const { picture, name } = questItemButtons(doc, { itemId: option.itemId, name: label }, icon, showItem);
+          alternatives.append(picture, name);
+        } else alternatives.append(el('span', '', label));
+        alternatives.append(el('span', '', priced ? `（₽${rubles.format(option.unitPrice)}/件）` : '（单价未知）'));
       });
       const subtotal = best * count;
       const priceText = isPrice(subtotal) ? `₽${rubles.format(subtotal)}` : '暂无报价';
@@ -301,7 +328,7 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
       const r = previous?.item.itemId === item.itemId ? previous : addRow(p, item);
       r.item = item;
       r.choices?.update(item);
-      r.name.textContent = item.name;
+      r.buttons.update(item.name, item.firOnly);
       const iconFile = isIcon(item.icon) ? item.icon : null;
       if (r.iconFile !== iconFile) {
         r.iconFile = iconFile;
@@ -310,8 +337,8 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
         else r.icon.removeAttribute('src');
       }
       r.counts.textContent = `需要 ×${item.questCount}`;
-      r.firBadge.hidden = !item.firOnly;
-      r.stock.textContent = `库存 ${item.total}` + (item.firOnly ? ' · 带勾 ' + item.fir : '');
+      r.bar.hidden = !item.objectiveId;
+      r.stock.textContent = `库存 ${item.total}` + (item.firOnly ? ' · 可用 ' + item.fir : '');
       const ready = item.ready ?? (item.remaining === 0);
       r.state = item.submitted === true ? 'submitted' : ready ? 'ready' : 'collecting';
       const gap = item.missingForQuest ?? Math.max(0, item.questCount - (item.submittedCount || 0) -
@@ -355,7 +382,19 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
       const current = () => !disposed && p.host.isConnected && p.request === request && generation === at;
       let data;
       try {
-        data = await api.questInventoryQuest({ mode: readMode, questId: p.questId });
+        if (p.operation) {
+          // 计数来自截图或手动核对。读取仓库仅用于判断还缺多少，不能拿库存覆盖已交数量。
+          const { items, mode: expected } = p.operation;
+          if (expected !== readMode) return;
+          const result = await api.questInventoryOperation({ mode: readMode, itemIds: [...new Set(items.map(i => i.itemId))] });
+          data = { mode:result.mode, questId:p.questId, items:items.map(i => {
+            const stock = result.stock[i.itemId];
+            const need = i.questCount - i.submittedCount;
+            const gap = Math.max(0, need - (i.firOnly ? stock.fir : stock.total));
+            return { ...i, ...stock, totalRequired:need, firRequired:i.firOnly ? need : 0,
+              remaining:gap, firRemaining:i.firOnly ? gap : 0, missingForQuest:gap };
+          }) };
+        } else data = await api.questInventoryQuest({ mode: readMode, questId: p.questId });
         if (!current()) return;
         if (data?.mode !== readMode || data.questId !== p.questId || !Array.isArray(data.items) ||
             !data.items.every(i => i && typeof i.itemId === 'string' && typeof i.name === 'string' &&
@@ -391,7 +430,8 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
   }
 
   function updateSubmissionControls(p) {
-    const editable = typeof setSubmitted === 'function' && canSubmit?.(p.questId) === true;
+    const editable = p.operation ? p.operation.mode === mode && p.operation.editable() :
+      typeof setSubmitted === 'function' && canSubmit?.(p.questId) === true;
     for (const r of p.rows.values()) {
       const tracked = typeof r.item.objectiveId === 'string' && r.item.objectiveId.length > 0;
       const pending = submissions.get(submissionKey(p, r.item));
@@ -405,8 +445,15 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
       r.submitLabel.title = multi ? '勾选表示全部已交，取消清零。也可以按件调整数量。' : '标记已交';
       r.checkbox.setAttribute('aria-label', `${r.item.name} · 已交`);
       r.partial.hidden = !multi;
-      if (!multi) continue;
       const count = value === true ? r.item.questCount : value === false ? 0 : value;
+      if (tracked) {
+        r.bar.max = r.item.questCount;
+        r.bar.value = count;
+        r.counts.textContent = '已交 ' + count + '/' + r.item.questCount;
+        r.bar.title = r.item.name + ' · ' + r.counts.textContent;
+        r.bar.setAttribute('aria-label', r.bar.title);
+      }
+      if (!multi) continue;
       r.partialValue.disabled = disabled;
       r.partialValue.max = String(r.item.questCount);
       if (disabled || r.partialValue !== doc.activeElement) r.partialValue.value = String(count);
@@ -433,7 +480,9 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
         .flatMap(({ item }) => item.options?.map(o => o.itemId) || [item.itemId]));
       await Promise.all([...itemIds].map(itemId => writes.get(`${mode}:${itemId}`)));
       if (disposed || generation !== at) return;
-      if (await setSubmitted(p.questId, objectiveId, value) === false) throw new Error('submission rejected');
+      const accepted = p.operation ? p.operation.setSubmitted(objectiveId, value) :
+        await setSubmitted(p.questId, objectiveId, value);
+      if (accepted === false) throw new Error('submission rejected');
     } catch {
       if (!disposed && generation === at && p.host.isConnected) {
         p.writeError = '已交状态修改未确认，请重新核对。';
@@ -472,7 +521,7 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
     const operation = prior.then(async () => {
       try {
         if (disposed || generation !== at) return;
-        const result = await api.questInventoryAdjust({ mode: writeMode, itemId, delta, basis });
+        const result = await api.questInventoryAdjust({ mode: writeMode, itemId, delta, basis, ...(p.operation && { operation:true }) });
         if (result?.mode !== writeMode || result.itemId !== itemId || !isStock(result)) throw new Error('invalid adjustment');
         changed(result);
       } catch {

@@ -5,7 +5,7 @@ const { detectStashRegions } = require('./stash-shot-roi');
 const { observation } = require('./field-events');
 const { questListBox } = require('./quest-shot');
 const { operationTabSelected, confirmOperationTab } = require('./operation-shot');
-const { isPlayerOverview } = require('./player-progress-ocr');
+const { isPlayerOverview, parsePlayerProgress } = require('./player-progress-ocr');
 const { isFleaPage } = require('./flea-standing-ocr');
 
 // 只有实测过的 1.4.0 原始尺寸才走捷径。沿用 tools/raid-stamina.py 的两条色带，
@@ -64,12 +64,29 @@ function classifyShot(text, grid = false) {
   return null;
 }
 
+// 支线和行动页都有相同的表头。先确认亮的是支线页签，再核对页签文字。
+// 同一批滚动截图的页签像素一致，文字缓存只需读一次，不必每张都先识别整屏。
+function sideTabSelected({ width, height, pixels }) {
+  if (pixels?.length !== width * height * 4) return false;
+  const green = (x, y) => pixels[4 * (Math.floor(y * height / 1440) * width + Math.floor(x * width / 2560)) + 1];
+  let hits = 0;
+  for (let x = 210; x <= 385; x += 25) {
+    if (green(x, 75) > 145 && green(x, 75) - green(x, 118) > 65) hits++;
+  }
+  return hits >= 6 && green(165, 75) < 125 && green(430, 75) < 125;
+}
+
 // 先查结构，再只读能确认类型的小区域。非标准布局仍用原来的整图文字判断。
 async function classifyImage({ width, height, pixels }, read, hints = {}) {
   const full = async () => {
-    const text = await read();
-    if (text == null) throw new Error('OCR 引擎未就绪');
-    return classifyShot(text);
+    const raw = await read();
+    if (raw == null) throw new Error('OCR 引擎未就绪');
+    let data;
+    try { data = JSON.parse(raw); } catch { /* 旧引擎只提供文本。 */ }
+    const type = classifyShot(data?.text ?? raw);
+    // 商人标定画布会缩小技能字样。保留通过校验的原图数值，避免再扫一次原图。
+    if (type === 'traders' && data?.lines) hints.progress = parsePlayerProgress({ lines: data.lines, width, height });
+    return type;
   };
   if (!(width >= 640 && height >= 480)) {
     // 小图低于仓库网格检测的最低分辨率，不能只凭导航文字写入仓库。
@@ -79,6 +96,11 @@ async function classifyImage({ width, height, pixels }, read, hints = {}) {
   if (operationTabSelected({ width, height, pixels }) && await confirmOperationTab(width, height, read)) {
     hints.operationTab = true;
     return 'character';
+  }
+  if (sideTabSelected({ width, height, pixels })) {
+    const side = await read({ x: Math.round(width * 240 / 2560), y: Math.round(height * 60 / 1440),
+      w: Math.round(width * 158 / 2560), h: Math.round(height * 54 / 1440) });
+    if (String(side || '').replace(/\s/g, '') === '支线任务') return 'character';
   }
   const bands = detectRows(pixels, width, height, traderListBox(width, height));
   if (bands.some(b => b.cls === CLASS.selected) &&

@@ -82,7 +82,7 @@ async function loadRoomQuestHistory(file, modeOf, log) {
       r.mode === request.mode && r.at === request.at);
     return !!row && remove(r => r === row);
   }
-  return { receive, offline, forget, flush: writer.flush };
+  return { receive, offline, forget, scopeOf, flush: writer.flush };
 }
 
 module.exports = { loadRoomQuestHistory };

@@ -1,5 +1,21 @@
 import { answers, feedbackPoint, pointValidator, evidenceSummary, mergePoints, encodePoints, downloadPoints } from './field-review-points.js';
+import { photoKey, photoBlob, readPhoto, writePhoto, updatePhoto, onPhotoChange, photoKeys, photoArchive } from './field-photos.js';
+import { mountOutcomes } from './raid-outcomes-ui.js';
 export { feedbackPoint };
+
+export function attachReviewTasks(dump,tasks) {
+  const maps = new Map(dump.maps.map(({detail})=>[detail.id,detail]));
+  for (const detail of maps.values()) detail.reviewTasks = [];
+  for (const task of tasks) for (const o of task.objectives || []) {
+    for (const [i,p] of [...(o.zones||[]),...(o.spots||[])].entries()) {
+      if (!pointValid(p)) continue;
+      maps.get(p.map)?.reviewTasks.push({kind:'quest', key:'task-'+task.id+'-'+o.id+'-'+i,
+        name:task.name+' · '+o.text, point:p, legend:'quest', taskId:task.id,
+        part:i<(o.zones?.length||0)?'zone':'spot'});
+    }
+  }
+  return dump;
+}
 
 const pointValid = p => p && [p.x, p.y, p.z].every(Number.isFinite);
 const coordinates = p => [p.x, p.y, p.z].map(n => n.toFixed(1)).join(' / ');
@@ -7,42 +23,57 @@ const coordinates = p => [p.x, p.y, p.z].map(n => n.toFixed(1)).join(' / ');
 // 离散截图之间不补轨迹。沿用 analyze-raid-trails 的近点条件，缺方向时只保留脚边的点。
 export function reviewCandidates(raid, detail, legacy = true) {
   if (!detail || detail.id !== raid.mapId || !raid.shots?.length) return [];
-  const targets = [];
+  const targets = [...(detail.reviewTasks || [])];
+  for (const d of detail.freeDoors || []) {
+    const name = detail.reviewDoorNames?.[d.id] || d.room || '未命名';
+    targets.push({kind:'door', key:'door-'+d.id, name:name+' · 无钥匙门', point:d, legend:'freeDoor', doorId:d.id, original:d.room || '未命名'});
+  }
+  for (const [i,d] of (detail.locks || []).entries()) targets.push({
+    kind:'lock', key:'lock-'+i, name:d.key?.name || '未命名锁', point:d.position, legend:'lock',
+  });
+  for (const t of detail.fieldNotes || []) if (t.kind==='holiday') targets.push({
+    key:'tree-'+t.id,kind:'holiday',name:t.name,point:t.position,legend:'fieldHoliday',hasImage:!!t.photo,radius:t.radius,
+  });
   for (const p of detail.passDocuments || []) targets.push({
-    key: 's2-' + p.uuid, kind: 'season2:' + p.type, name: p.kind.name, point: p,
+    key: 's2-' + p.uuid, kind: 'season2:' + p.type, name: p.kind.name, point: p, legend:'season2:'+p.type, hasImage:!!p.image,
   });
   if (legacy) for (const p of detail.passReferences || []) targets.push({
-    key: 's1-' + p.uuid, kind: 'reference', name: 'S1 文件参考点 · S2 待核实', point: p,
+    key: 's1-' + p.uuid, kind: 'reference', legend:p.legacyItem?'season1:'+p.legacyItem.type:'passReference', hasImage:!!p.image, name: 'S1 文件参考点 · S2 待核实', point: p,
   });
   for (const c of detail.lootContainers || []) {
     if (!pointValid(c.position)) continue;
     targets.push({ key: 'box-' + coordinates(c.position), kind: 'container',
-      name: c.lootContainer?.name || '容器', point: c.position });
+      name: c.lootContainer?.name || '容器', legend:'loot:'+(c.lootContainer?.normalizedName||c.lootContainer?.name), point: c.position });
   }
   const hits = [];
   for (const target of targets) {
     const p = target.point;
     if (!pointValid(p)) continue;
-    let count = 0, first = -1, last = -1, adjacent = false, distance = Infinity;
+    const landmark = target.kind === 'holiday';
+    const fixed = ['quest','door','lock'].includes(target.kind);
+    const radius = landmark ? Math.max(25,Math.min(60,target.radius || 0)) : fixed ? 6 : 2.2;
+    let count = 0, first = -1, last = -1, adjacentFirst = -1, distance = Infinity;
+    const indices = [];
     for (const [index, shot] of raid.shots.entries()) {
-      if (!pointValid(shot) || Math.abs(p.y - shot.y) > 1.8) continue;
+      if (!pointValid(shot) || Math.abs(p.y - shot.y) > (landmark ? 6 : 1.8)) continue;
       const dx = p.x - shot.x, dz = p.z - shot.z;
-      if (Math.abs(dx) > 2.2 || Math.abs(dz) > 2.2) continue;
+      if (Math.abs(dx) > radius || Math.abs(dz) > radius) continue;
       const d = Math.hypot(dx, dz);
-      if (d > 2.2 || (d > (target.kind === 'container' ? .6 : 1) &&
+      if (d > radius || (!landmark && !fixed && d > (target.kind === 'container' ? .6 : 1) &&
           (!Number.isFinite(shot.yaw) || Math.cos(Math.atan2(dx, dz) - shot.yaw * Math.PI / 180) < Math.SQRT1_2))) continue;
+      indices.push(index);
       if (!count) first = index;
       if (last >= 0 && index === last + 1) {
         const elapsed = shot.at - raid.shots[last].at;
-        if (elapsed > 0 && elapsed <= 12000) adjacent = true;
+        if (adjacentFirst < 0 && elapsed > 0 && elapsed <= 12000) adjacentFirst = last;
       }
       last = index;
       count++;
       distance = Math.min(d, distance);
     }
-    if (count) hits.push({ ...target, first, count, adjacent, distance });
+    if (count) hits.push({ ...target, first, count, adjacentFirst, adjacent:adjacentFirst >= 0, distance, indices });
   }
-  return hits.sort((a,b) => Number(b.adjacent) - Number(a.adjacent) || b.count - a.count || a.distance - b.distance);
+  return hits.sort((a,b) => Number(!!a.hasImage)-Number(!!b.hasImage) || Number(b.adjacent) - Number(a.adjacent) || b.count - a.count || a.distance - b.distance);
 }
 
 export function networkSummary(network) {
@@ -88,9 +119,17 @@ function button(text, action) {
   return el;
 }
 
-export function mountFieldReview({ api, loadMapsDump, modeLabel, copyPoint = text => navigator.clipboard.writeText(text),
+export function mountFieldReview({ api, loadMapsDump, modeLabel, standalone = false, copyPoint = text => navigator.clipboard.writeText(text),
   exportPoints = downloadPoints }) {
   const entry = document.querySelector('#btn-field-review');
+  if (api.openReview && !standalone) {
+    entry.onclick = () => api.openReview();
+    window.addEventListener('sunmap-open-review',entry.onclick);
+    return { update(config,mode) {
+      entry.hidden = !['regular','pve','pvps'].includes(mode) || config?.raidReview === false && config?.raidNetwork === false;
+      entry.textContent = config?.raidReview === false ? '战局网络':'战局回顾';
+    }};
+  }
   const dialog = node('dialog');
   dialog.id = 'field-review';
   dialog.setAttribute('aria-labelledby', 'field-title');
@@ -99,9 +138,10 @@ export function mountFieldReview({ api, loadMapsDump, modeLabel, copyPoint = tex
       <button type="button" class="fr-refresh">刷新</button><button type="button" class="fr-close">关闭</button></header>
     <main><div class="fr-picker">已结束的战局<select class="fr-filter" aria-label="战局筛选"></select>
         <select class="fr-raid" aria-label="已结束的战局"></select></div>
+      <div class="fr-history" hidden></div>
       <details class="fr-batch" hidden>
         <summary>点位反馈</summary>
-        <p class="fr-muted">仅分享本模式下你亲自核对的点，包含坐标和结果。粘贴的反馈仅供核对，不会转发、上传或改动地图。</p>
+        <p><b>合并仅更新本机核对清单。</b> 同一位置的重复记录合并，相反结论标为冲突。朋友提供的点保留为待核实，不计入本人反馈，不会修改地图或上传。</p>
         <div class="fr-actions"><button class="fr-copy">复制本人反馈</button><button class="fr-export">导出 JSON</button>
           <button class="fr-clear">清除本模式反馈</button></div>
         <textarea rows="2" maxlength="524288" aria-label="粘贴朋友的点位反馈" placeholder="粘贴朋友发来的单点或整批 JSON"></textarea>
@@ -113,12 +153,73 @@ export function mountFieldReview({ api, loadMapsDump, modeLabel, copyPoint = tex
   document.body.append(dialog);
   const get = selector => dialog.querySelector(selector);
   const report = get('.fr-report'), picker = get('.fr-raid'), filter = get('.fr-filter'), status = get('[role=status]');
+  let role = '', settings;
   let mode, review, network, legacy, personal, generation = 0, records, details;
   const hint = '核对结果自动加入本机清单。复制反馈只带地图、类别、坐标、位置来源和结果。';
   const batch = get('.fr-batch'), input = get('textarea'), reset = get('.fr-clear');
   const prefix = () => 'sunmap.review.v1.' + mode + '.';
   const importsKey = () => 'sunmap.imports.v1.' + mode;
-  let validate, own, imported, summary;
+  let validate, own, imported, summary, doorNames, outcomes;
+  const photos = new Set();
+  const selected = new Map();
+  const sendBar = node('div',null,'fr-send');
+  const shareLabel = node('span');
+  let packed = [];
+  let exporting = false;
+  if (standalone) onPhotoChange(({key,available})=>{
+    if (!key.startsWith(mode+'/') || !dialog.open || !review || !records || !details) return;
+    if (available) photos.add(key); else photos.delete(key);
+    selected.delete(key);
+    packed=packed.filter(x=>x.key!==key);
+    syncShare();
+    render();
+  });
+  const confirmSent = button('已发给作者 · 标记待处理',async()=>{
+    try {
+      const ticket = generation;
+      let total=0;
+      for (const {key,revision} of packed) {
+        const changed=await updatePhoto(key,row=>row.revision===revision ? {...row,submitted:true} : null);
+        if (ticket!==generation) return;
+        if (changed) { total++; selected.delete(key); }
+      }
+      packed=[];
+      syncShare();
+      render();
+      status.textContent = '已标记 '+total+' 项为已提交待处理。标记保存在本机，已换图的点位不受影响。';
+    } catch { status.textContent='无法保存提交状态'; }
+  });
+  const pack = button('导出截图包',async()=>{
+    const keys=[...selected.keys()];
+    const ticket=generation;
+    exporting=pack.disabled=true;
+    try {
+      const rows=[];
+      for (const key of keys) {
+        const row = await readPhoto(key);
+        if (!row?.image) throw Error('本地截图已移除，请重新选择');
+        rows.push(row);
+      }
+      const zip=await photoArchive(rows);
+      if (ticket!==generation) return;
+      const link=node('a');
+      link.href=URL.createObjectURL(zip);
+      link.download='SunMap-'+mode+'-screenshots.zip';
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+      packed=keys.map((key,i)=>({key,revision:rows[i].revision}));
+      status.textContent='请核对下载的 ZIP，自行发给作者后再标记。导出不会自动提交。';
+    } catch(e) {status.textContent=e.message;}
+    finally {exporting=false;syncShare();}
+  });
+  const syncShare=()=>{
+    shareLabel.textContent='已选 '+selected.size+' 项 · 包含画面与点位，请检查昵称和聊天等隐私';
+    pack.disabled=exporting || !selected.size;
+    confirmSent.hidden=!packed.length;
+  };
+  sendBar.append(shareLabel,pack,confirmSent);
+  if (standalone) get('footer').before(sendBar);
+  syncShare();
 
   function paintSummary() {
     const { rows, local } = summary = evidenceSummary([...own.values()].flatMap(saved=>Object.values(saved).map(validate).filter(Boolean)), imported);
@@ -131,7 +232,7 @@ export function mountFieldReview({ api, loadMapsDump, modeLabel, copyPoint = tex
     if (!batch.open) return;
     for (const {point:p, findings, status} of rows) {
       const detail = details.get(p.mapId);
-      const kind = {document:'文件',container:'容器',reference:'S1 参考点'}[p.kind] ||
+      const kind = {document:'文件',container:'容器',door:'无钥匙门',lock:'钥匙锁',reference:'S1 参考点',holiday:'圣诞树',quest:'任务地点'}[p.kind] ||
         detail.passDocuments.find(d=>'season2:'+d.type===p.kind)?.kind.name;
       const line = node('div', null, 'fr-row');
       line.append(node('span', [detail.name,kind,coordinates(p),p.source==='player-position'?'玩家站位':'地图点'].join(' · ')),
@@ -186,7 +287,7 @@ export function mountFieldReview({ api, loadMapsDump, modeLabel, copyPoint = tex
       input.value = '';
       loadSummary();
       if (records.raids.length) render();
-      status.textContent = '已清除本模式全部反馈。';
+      status.textContent = '已清除本模式的反馈记录。本机留图与原始截图保留。';
     } catch { status.textContent = '未能完整清除，请检查本机存储。'; }
   };
 
@@ -203,7 +304,10 @@ export function mountFieldReview({ api, loadMapsDump, modeLabel, copyPoint = tex
       const time = new Date(r.start).toLocaleString('zh-CN', {month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
       const label = [time, details.get(r.mapId)?.name || '未知地图', r.role?.toUpperCase(),
         review && r.shots?.length ? r.shots.length+' 张' : '', network && r.network?.timeouts ? '超时' : ''].filter(Boolean).join(' · ');
-      picker.add(new Option(label, String(index)));
+      const option = new Option(label, String(index));
+      option.dataset.label = label;
+      if (outcomes) option.textContent += ' · ' + outcomes.label(r);
+      picker.add(option);
     }
     picker.selectedIndex = Math.max(0, indices.findIndex(i => records.raids[i].id === selected));
     get('.fr-picker').hidden = false;
@@ -231,7 +335,9 @@ export function mountFieldReview({ api, loadMapsDump, modeLabel, copyPoint = tex
       const p = records.profile;
       summary.push('PMC 赶路中位 ' + p.speed.toFixed(1) + ' 米/秒 · ' + p.games + ' 局 ' + p.samples + ' 段');
     }
-    report.append(node('h3', summary.join('　')), node('p', '仅核对截图附近的位置，无法判断是否幸存或拾取。坐标顺序为 X / Y / Z。', 'fr-muted'));
+    report.append(node('h3', summary.join('　')), node('p', '坐标按 X / Y / Z 排列。靠近点位不能证明拾取或撤离。', 'fr-muted'));
+    let showFrame,frameIndex=0;
+    outcomes?.show(raid,()=>frameIndex,i=>showFrame?.(i));
     if (shots.length) {
       const gallery = node('div', null, 'fr-gallery');
       const photo = node('img'), caption = node('span'), pick = node('select');
@@ -250,23 +356,34 @@ export function mountFieldReview({ api, loadMapsDump, modeLabel, copyPoint = tex
         full.showModal();
       });
       let sequence = 0;
+      const analyze = button('分析交互提示',async()=>{
+        const index=pick.selectedIndex, token=sequence;
+        analyze.disabled=true;
+        caption.textContent='正在本机识别画面中央的文字…';
+        const text=await api.fieldFrame({mode,raidId:raid.id,index,at:shots[index].at,analyze:true}).catch(()=>null);
+        if (token!==sequence || !gallery.isConnected) return;
+        caption.textContent=text ? 'OCR · '+text+'（仅供核对）' : '无法读取此帧';
+        analyze.disabled=false;
+      });
       async function viewFrame(index) {
         const ticket = ++sequence;
-        pick.selectedIndex = index;
+        if (frameIndex !== index) outcomes?.frameChanged();
+        frameIndex = pick.selectedIndex = index;
         prev.disabled = !index;
         next.disabled = index === shots.length - 1;
-        zoom.disabled = photo.hidden = true;
+        analyze.disabled = zoom.disabled = photo.hidden = true;
         caption.textContent = '正在读取截图…';
         const url = await api.fieldFrame({ mode, raidId:raid.id, index, at:shots[index].at }).catch(() => null);
         if (ticket !== sequence || !gallery.isConnected) return;
         caption.textContent = url ? '' : '截图已移走或无法读取。';
         if (url) {
           photo.src = url;
-          zoom.disabled = photo.hidden = false;
+          analyze.disabled = zoom.disabled = photo.hidden = false;
         }
       }
       pick.onchange = () => viewFrame(pick.selectedIndex);
-      gallery.append(photo,caption,prev,pick,next,zoom);
+      showFrame=i=>{ viewFrame(i); gallery.scrollIntoView({block:'nearest'}); };
+      gallery.append(photo,caption,prev,pick,next,zoom,analyze);
       report.append(gallery);
       viewFrame(0);
     }
@@ -277,12 +394,14 @@ export function mountFieldReview({ api, loadMapsDump, modeLabel, copyPoint = tex
     const key = prefix() + raid.id;
     const saved = own.get(key) || {};
 
-    function row({ name, point, kind, key, evidence }, unlisted = false) {
+    function row({ name, point, kind, key, evidence, first, indices, legend, hasImage, doorId, taskId, part, adjacentFirst, original }, unlisted = false) {
       const line = node('div', null, 'fr-row');
       const label = node('div');
       label.append(node('b', name), node('small', evidence), node('small', coordinates(point)));
+      if (doorId) Object.assign(label.firstElementChild.dataset, {door:doorId, map:detail.id, original});
       const controls = node('div', null, 'fr-actions');
       const actions = [];
+      let syncPhoto;
       const value = () => saved[key]?.finding || saved[key];
       const feedback = () => validate(feedbackPoint(detail.id, kind, point, value(), unlisted));
       const copy = button('复制反馈', async () => {
@@ -298,7 +417,8 @@ export function mountFieldReview({ api, loadMapsDump, modeLabel, copyPoint = tex
         copy.disabled = !feedback();
       };
       for (const [id, text] of Object.entries(answers)) {
-        if (unlisted && id === 'absent') continue;
+        if ((unlisted || kind === 'reference' || kind.startsWith('season2:')) && id === 'absent') continue;
+        if (['door','lock','holiday','quest'].includes(kind) && id==='taken') continue;
         const b = button(text, () => {
           if (value() === id) delete saved[key];
           else {
@@ -308,13 +428,94 @@ export function mountFieldReview({ api, loadMapsDump, modeLabel, copyPoint = tex
           }
           sync();
           save();
+          syncPhoto?.();
         });
         actions.push([id,b]);
         controls.append(b);
       }
       sync();
+      copy.className = "fr-copy-point";
+
+      const start = adjacentFirst >= 0 ? adjacentFirst : first;
+      if (Number.isInteger(start)) controls.prepend(button((adjacentFirst >= 0 ? '相邻首张 · ' : '')+'第 '+(start+1)+' 张',()=>showFrame(start)));
+      if (legend) controls.append(button('定位图例',()=>api.gotoMap({id:detail.id,x:point.x,z:point.z,legend,doorId,taskId,part})));
       controls.append(copy);
-      line.append(label, controls);
+      if (standalone) {
+        const fallback=validate(feedbackPoint(detail.id,kind,point,'seen',unlisted));
+        if (!fallback) {line.prepend(label,controls); return line;}
+        const k=photoKey(mode,fallback), ticket=generation;
+        const mark=node('small',hasImage?'已有示意图':'缺少示意图');
+        const box=node('input'); box.type='checkbox'; box.checked=selected.has(k);
+        const choice=node('label'); choice.append(box,' 打包');
+        const preview=node('img',null,'fr-local');
+        preview.alt='本地示意图';
+        preview.hidden=box.disabled=true;
+        const remove=button('移除本地图',async()=>{
+          try {
+            await writePhoto(k,null);
+            if (ticket!==generation) return;
+            photos.delete(k); selected.delete(k); packed=packed.filter(x=>x.key!==k);
+            syncShare(); display(null); regroup(line);
+          } catch { status.textContent='本地图移除失败'; }
+        });
+        remove.hidden=true;
+        function display(row) {
+          if (ticket!==generation) return;
+          box.disabled=remove.hidden=preview.hidden=!row;
+          box.checked=selected.has(k);
+          mark.textContent=row ? (row.submitted?'已提交待处理':'本机已留图') : hasImage?'已有示意图':'缺少示意图';
+          if (!row) return;
+          const url=URL.createObjectURL(row.image);
+          preview.onload=preview.onerror=()=>URL.revokeObjectURL(url);
+          preview.src=url;
+          preview.onclick=()=>{
+            const pop=node('dialog',null,'fr-zoom'), full=node('img'), url=URL.createObjectURL(row.image);
+            full.src=url;
+            pop.append(full,button('关闭',()=>pop.close()));
+            pop.onclose=()=>{ URL.revokeObjectURL(url); pop.remove(); };
+            line.append(pop); pop.showModal();
+          };
+        }
+        syncPhoto=async()=>{
+          if (!photos.has(k)) return;
+          const point=feedback() || {...fallback,finding:'reference-photo'};
+          try {
+            const record=await updatePhoto(k,row=>({...row,point,revision:crypto.randomUUID(),submitted:false}));
+            if (ticket!==generation) return;
+            packed=packed.filter(x=>x.key!==k);
+            syncShare();
+            if (record) display(record);
+          } catch {status.textContent='图片的核对结果未保存，请重新选择';}
+        };
+        if (photos.has(k)) readPhoto(k).then(display).catch(()=>mark.textContent='本地图读取失败');
+        async function keep(file) {
+          try {
+            const image=await photoBlob(file);
+            if(ticket!==generation)return;
+            const record={image, point:feedback() || {...fallback,finding:'reference-photo'}, submitted:false};
+            await writePhoto(k,record);
+            if(ticket!==generation)return;
+            photos.add(k); packed=packed.filter(x=>x.key!==k); syncShare(); display(record); regroup(line);
+            status.textContent='已保留本地副本，原图不变。勾选后可打包。';
+          } catch { status.textContent='无法留图，请检查图片和本机存储空间'; }
+        }
+        box.onchange=()=>{ if(box.checked)selected.set(k,true);else selected.delete(k);syncShare(); };
+        const upload=node('input'); upload.type='file'; upload.accept='image/png,image/jpeg,image/webp'; upload.hidden=true;
+        upload.onchange=()=>{if(upload.files[0])void keep(upload.files[0]);upload.value='';};
+        const take=button('留当前截图',async()=>{
+          const index=unlisted ? shots.indexOf(point) : frameIndex;
+          if (indices && !indices.includes(index)) {
+            showFrame(start);
+            status.textContent='已切换到附近截图的起始帧，确认画面后再次点击留图。'; return;
+          }
+          const url=await api.fieldFrame({mode,raidId:raid.id,index,at:shots[index].at}).catch(()=>null);
+          if(url)await keep(url);else status.textContent='截图无法读取';
+        });
+        const extras=node('div',null,'fr-actions fr-photos');
+        extras.append(mark,preview,take,button('选本地图',()=>upload.click()),upload,remove,choice);
+        line.append(extras);
+      }
+      line.prepend(label, controls);
       return line;
     }
     function save() {
@@ -348,15 +549,46 @@ export function mountFieldReview({ api, loadMapsDump, modeLabel, copyPoint = tex
     report.append(missing);
     const candidates = reviewCandidates(raid, detail, legacy);
     report.append(node('h3', '附近待核对 · ' + candidates.length));
-    if (!candidates.length) report.append(node('p', '没有匹配到文件或容器，仍可补记未收录点。', 'fr-muted'));
-    for (const c of candidates) {
-      const evidence = (c.adjacent ? '相邻截图 · ' : '') + '第 ' + (c.first+1) + ' 张起共 ' + c.count + ' 张 · 最近 ' + c.distance.toFixed(1) + ' 米';
-      report.append(row({ ...c, evidence }));
+    report.append(node('p','文件与容器查水平 2.2 米、高差 1.8 米内，超过 1 米（容器 0.6 米）需朝向目标 ±45°。门锁及任务中心查 6 米内，圣诞树查 25 米或攻略圈内（最多 60 米），高差放宽到 6 米。连续两张间隔不超过 12 秒算相邻。','fr-muted'));
+    if (!candidates.length) report.append(node('p', '附近没有匹配点，仍可补记未收录点。', 'fr-muted'));
+    // 留图时只移动对应行，保留正在看的帧、折叠状态与已选择的其他点位。
+    const groups = new Map();
+    const rows = new Map();
+    function regroup(changed) {
+      if (changed && !report.contains(changed)) return;
+      for (const c of candidates) {
+        const point = feedbackPoint(detail.id,c.kind,c.point,'seen');
+        const local = point && photos.has(photoKey(mode,point));
+        const title = (!c.hasImage && !local?'缺图 · ':'已有图片 · ')+({door:'无钥匙门',lock:'钥匙锁',quest:'任务点',holiday:'圣诞树',container:'容器',reference:'S1 参考点'}[c.kind]||'S2 文件');
+        let group = groups.get(title);
+        if (!group) {
+          group = node('details');
+          group.append(node('summary'));
+          groups.set(title,group);
+          const after = title.startsWith('缺图') && [...groups].find(([name])=>name.startsWith('已有图片'))?.[1];
+          report.insertBefore(group,after || null);
+        }
+        if (!rows.has(c)) {
+          const evidence = (c.adjacent ? '相邻截图 · ' : '') + '第 ' + (c.first+1) + ' 张起共 ' + c.count + ' 张 · 最近 ' + c.distance.toFixed(1) + ' 米';
+          rows.set(c,row({ ...c, evidence }));
+        }
+        const line = rows.get(c);
+        if (line.parentNode !== group) group.append(line);
+        if (line === changed) group.open = true;
+      }
+      for (const [title,group] of groups) {
+        if (group.childElementCount===1) { group.remove(); groups.delete(title); }
+        else group.firstChild.textContent = title+' · '+(group.childElementCount-1);
+      }
     }
+    regroup();
   }
 
   function clear(text) {
     get('.fr-picker').hidden = true;
+    get('.fr-history').hidden = true;
+    get('.fr-history').replaceChildren();
+    outcomes = null;
     picker.replaceChildren();
     report.replaceChildren(node('p', text));
     status.textContent = '只读取当前模式的本机记录，不会开启自动截图。';
@@ -373,15 +605,36 @@ export function mountFieldReview({ api, loadMapsDump, modeLabel, copyPoint = tex
     clear('正在读取已结束的战局…');
     try {
       const [response, dump] = await Promise.all([
-        api.fieldNotes({mode, refresh, section:'raids'}), loadMapsDump(),
+        api.fieldNotes({mode, refresh, section:'raids'}), loadMapsDump(mode,settings),
       ]);
       if (!dialog.open || request !== generation || response.mode !== mode) return;
       records = response;
       details = new Map(dump.maps.map(m => [m.detail.id, m.detail]));
-      if (review) loadSummary();
+      if (review) {
+        for (const [id,d] of details) d.reviewDoorNames = doorNames?.[id];
+        photos.clear();
+        if (standalone) {
+          const keys = await photoKeys().catch(()=>[]);
+          if (request!==generation || !dialog.open) return;
+          for (const key of keys) photos.add(key);
+        }
+        loadSummary();
+      }
+      sendBar.hidden = !review;
       if (records.partial && !records.raids.length) return clear('本机记录读取不完整，请检查日志及截图目录后刷新。');
-      if (!records.raids.length) return clear(records.available ? '当前模式暂无已结束的战局。' : '未找到本机游戏日志，请在设置中检查日志目录。');
-      paintRaids(selected);
+      if (!records.raids.length) clear(records.available ? '当前模式暂无已结束的战局。' : '未找到本机游戏日志，请在设置中检查日志目录。');
+      if (review) outcomes = mountOutcomes(get('.fr-history'), {records,maps:details,api,
+        updated(id) {
+          const option = picker.selectedOptions[0];
+          if (option && selectedRaid()?.id===id) option.textContent=option.dataset.label+' · '+outcomes.label(selectedRaid());
+        },
+        selectRaid(id) {
+          filter.value='全部';
+          paintRaids(id);
+          get('.fr-ending')?.scrollIntoView({block:'nearest'});
+        },
+      });
+      if (records.raids.length) paintRaids(selected);
     } catch {
       if (generation === request) clear('读取失败，请检查日志目录后刷新。');
     }
@@ -391,6 +644,7 @@ export function mountFieldReview({ api, loadMapsDump, modeLabel, copyPoint = tex
   get('.fr-refresh').onclick = () => open(true);
   get('.fr-close').onclick = () => dialog.close();
   dialog.onclose = () => {
+    if (standalone) return window.close();
     generation++;
     batch.hidden = true;
     input.value = '';
@@ -403,9 +657,21 @@ export function mountFieldReview({ api, loadMapsDump, modeLabel, copyPoint = tex
   window.addEventListener('sunmap-open-review', () => open());
   return {
     update(config, gameMode) {
+      settings=config;
+      const character = JSON.stringify([config?.gameEdition, config?.pveFaction, config?.pvpFaction]);
+      const namesChanged = JSON.stringify(doorNames) !== JSON.stringify(config?.freeDoorNames);
+      doorNames=config?.freeDoorNames;
       const next = [gameMode, config?.raidReview !== false, config?.raidNetwork !== false,
         config?.legacyPassPoints !== false, config?.personalEta !== false];
-      if (next.every((v,i) => v === [mode,review,network,legacy,personal][i])) return;
+      if (character===role && next.every((v,i) => v === [mode,review,network,legacy,personal][i])) {
+        if (namesChanged && details) {
+          for (const [id,d] of details) d.reviewDoorNames = doorNames?.[id];
+          for (const el of report.querySelectorAll('[data-door]')) el.textContent = (doorNames?.[el.dataset.map]?.[el.dataset.door] || el.dataset.original)+' · 无钥匙门';
+        }
+        return;
+      }
+      role=character;
+      if (gameMode!==mode || !next[1]) {selected.clear(); packed=[]; syncShare();}
       [mode,review,network,legacy,personal] = next;
       entry.hidden = !['regular','pve','pvps'].includes(mode) || (!review && !network);
       entry.textContent = get('#field-title').textContent = review ? '战局回顾' : '战局网络';

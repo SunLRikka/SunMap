@@ -124,7 +124,7 @@ test('查价：一次 OCR + 逐级截取文字，显示用原文第一行', () =
   assert.match(main, /searchText = slice;/, '定案的那段文字没记下来（「搜」会退回整段原文）');
   assert.match(main, /lastOcrGoodWidth = wPhys/, '收敛后没记住这一档宽度（下次还得从默认宽度试起）');
   // rawText 就是唯一一次 OCR 的原文（后面所有级别都从它截前缀）
-  assert.match(main, /let rawText = await runOcr\(x, y, availW, h\);/, '没有接住唯一一次 OCR 的原文');
+  assert.match(main, /let rawText = await runOcr\(x, y, availW, h, tooltip\);/, '没有接住唯一一次 OCR 的原文');
   // 传给浮窗的 text 截成第一行（浮窗"未匹配"时会回显，多行只会被 ellipsis 截掉）
   assert.ok(/const text = rawText \? String\(rawText\)\.split\(\/\\r\?\\n\/\)\[0\] : rawText/.test(main),
     '查价的 text 没有截成第一行');

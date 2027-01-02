@@ -4,7 +4,7 @@ const placeholder = 'app://renderer/common/item-placeholder.svg';
 const localImage = file => typeof file === 'string' && /^[\w-]+\.webp$/.test(file)
   ? 'app://data/item-icons/' + file : '';
 
-export function stashArtHtml(item, slot) {
+export function stashArtHtml(item, slot, openItem = false) {
   // 旧库存可能只保留了物品 ID。格子图按实际占格导出，4×4 垃圾箱用小图会从 64px 放大。
   const id = isItemArtId(item?.id) ? item.id : '';
   const grid = localImage(item?.grid ?? (id && id + '-grid.webp'));
@@ -15,7 +15,8 @@ export function stashArtHtml(item, slot) {
   const print = labeled ? ' data-print="' + labeled + '"' : '';
   const attrs = (id ? ' data-stash-id="' + id + '"' : '') + (bg ? ' data-item-bg="' + bg + '"' : '') + (special ? ' data-special="1"' : '');
   const axis = Math.sign(slot?.w - slot?.h) || 0;
-  return '<span class="stash-art"' + attrs + '><img class="thumb" alt="" loading="lazy" decoding="async" data-axis="' +
+  const detail = id && openItem ? ' data-item-detail="' + id + '"' : '';
+  return '<span class="stash-art"' + attrs + detail + '><img class="thumb" alt="" loading="lazy" decoding="async" data-axis="' +
     axis + '"' + (id ? ' data-art-id="' + id + '"' : '') + fallback + print + (src === labeled ? ' data-has-print' : '') + ' src="' + src + '"></span>';
 }
 

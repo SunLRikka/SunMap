@@ -9,7 +9,8 @@ const { nextFreePort } = require('./verify-all');
 async function run() {
   const profile = makeProfile('carry-recognition-', {
     gameInputSetupDone: true, autoUpdateCheck: false, autoShowMap: false, gameMode:'pve',
-    goonAlert: false, minimizeToTray: false, quests: { carryOpen: true, carryOnly: false },
+    // 本套件量的是侧栏内「仅看要带」的高度，默认顶栏已经移出任务面板。
+    carryPosition: 'sidebar', goonAlert: false, minimizeToTray: false, quests: { carryOpen: true, carryOnly: false },
   });
   let app;
   try {
@@ -123,6 +124,7 @@ async function run() {
     await ready("need('.qi-filter')?.value==='all' && !!need('.qi-item')");
     assert.ok(await ev(`[...meal().querySelectorAll('.qi-item')].every(e=>e.scrollWidth<=e.clientWidth+1)`));
     console.log('PASS 任务物品默认待收集、记忆筛选、库存按需展开、上交一组加减');
+    await ready("el('#quest-carry').parentElement===el('#quest-panel .quest-content')");
     // 同一次测量中固定任务数与物品数，避免真实数据刷新导致高度断言漂移。
     const sizes = await ev(`(async () => {
       const {carryPreview} = await import('./common/quest-carry-view.js');

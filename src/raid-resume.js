@@ -51,6 +51,7 @@ function readRaidResume(saved, key, map, now) {
   if (plan && plan.map !== map) return null;
   const role = ['scav','pmc'].includes(saved.role) ? saved.role : null;
   const route = sanitizeRouteResume(saved.route, map);
-  return plan || role || route ? { plan, role, ...(route && { route }) } : null;
+  const locked = saved.autoRole === false;
+  return plan || role || route || locked ? { plan, role, ...(locked && { autoRole: false }), ...(route && { route }) } : null;
 }
 module.exports = { raidKey, readRaidResume, sanitizeRouteResume };

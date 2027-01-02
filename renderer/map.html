@@ -27,6 +27,8 @@
   <link rel="stylesheet" href="common/ocr-scan-jobs.css" />
   <link rel="stylesheet" href="common/quest-requirements.css" />
   <link rel="stylesheet" href="common/app-dialog.css" />
+  <link rel="stylesheet" href="common/interaction.css" />
+  <script defer src="common/interaction.js"></script>
 </head>
 <body>
   <div class="window-strip-band"><div class="window-strip"><span>林瞳阳地图</span> SunMap</div></div>
@@ -382,17 +384,34 @@
   <aside class="statusbar">
     <strong id="raid-clock" hidden></strong>
     <div class="status-primary">
-    <button type="button" id="st-map" title="切换地图" aria-haspopup="listbox" aria-controls="map-choice-list">地图: -</button>
-    <button type="button" id="st-floor" title="切换楼层" aria-haspopup="listbox" aria-controls="floor-choice-list">楼层 <span class="status-auto" id="st-floor-auto"></span><span id="st-floor-value">-</span></button>
-    <label id="st-role">本局角色 <span class="status-auto" id="st-role-auto">自动</span><span id="st-role-value">待识别</span>
-      <select id="raid-role" aria-label="本局角色" title="仅本局生效，返回自动可重新按日志和撤离点判断">
-        <option value="">自动</option><option value="pmc">PMC</option><option value="scav">Scav</option>
-      </select>
-    </label>
+    <span class="status-choice">
+      <button type="button" id="st-map" title="切换地图" aria-haspopup="listbox" aria-controls="map-choice-list">地图: -</button>
+      <button type="button" class="status-auto" id="st-map-auto" aria-label="自动切换地图" aria-pressed="true">自动</button>
+    </span>
+    <span class="status-choice">
+      <button type="button" id="st-floor" title="切换楼层" aria-haspopup="listbox" aria-controls="floor-choice-list">楼层 <span id="st-floor-value">-</span></button>
+      <button type="button" class="status-auto" id="st-floor-auto" aria-label="自动切换楼层" aria-pressed="true">自动</button>
+    </span>
+    <span class="status-choice status-role">
+      <label id="st-role">本局角色 <span id="st-role-value">待识别</span>
+        <select id="raid-role" aria-label="本局角色" title="手选仅本局生效">
+          <option value="" disabled>待识别</option><option value="pmc">PMC</option><option value="scav">Scav</option>
+        </select>
+      </label>
+      <button type="button" class="status-auto" id="st-role-auto" aria-label="自动识别本局角色" aria-pressed="true">自动</button>
+    </span>
     <button type="button" id="st-goon" class="goon-status" data-confidence="unknown" title="查看三狗报告" aria-haspopup="dialog">三狗</button>
     </div>
     <div class="status-location">
-      <button type="button" id="st-mode" title="打开游戏模式设置" aria-haspopup="dialog">模式: -</button>
+      <span class="status-choice">
+        <button type="button" id="st-mode" title="打开游戏模式设置" aria-haspopup="dialog">模式</button>
+        <label id="st-mode-choice"><span id="st-mode-value">-</span>
+          <select id="status-mode" aria-label="切换游戏模式" title="切换游戏模式">
+            <option value="pve">PVE</option><option value="regular">PVP</option><option value="pvps">PVPS</option>
+          </select>
+        </label>
+        <button type="button" class="status-auto" id="st-mode-auto" aria-label="自动识别游戏模式" aria-pressed="true">自动</button>
+      </span>
       <button type="button" id="st-log" title="打开游戏日志目录设置" aria-haspopup="dialog">日志: -</button>
       <button type="button" id="st-shot" title="打开截图目录设置" aria-haspopup="dialog">截图: -</button>
       <span id="st-pos">位置: -</span>
@@ -428,7 +447,8 @@
   <dialog id="game-input-setup" aria-labelledby="game-input-title">
     <form method="dialog">
       <header class="learn-head"><img src="./guides/camera.png" alt=""><div><small>首次设置 · 战局定位与联机</small><h2 id="game-input-title">让地图找到你</h2></div>
-        <button id="setup-rescan" type="button">重新检测</button></header>
+        <button id="setup-rescan" type="button">一键检测</button></header>
+      <div id="setup-detection" class="hint" role="status" hidden></div>
       <section class="input-step" id="setup-directories">
         <h3><i>1</i>找到游戏 <small>选择后立即保存，稍后可继续</small></h3>
         <div class="setup-paths">
@@ -505,7 +525,7 @@
               <button type="button" class="mode-btn" data-mode="regular" title="PVP（常规）价格">PVP</button>
               <button type="button" class="mode-btn" data-mode="pvps" title="PVP 赛季价格：赛季角色是独立跳蚤市场，价格和常规 PVP 不一样">PVPS</button>
             </div>
-            <div class="hint">各模式分别保存任务、剧情和设施等级，价格随模式切换。</div>
+            <div class="hint">各模式分别保存任务、剧情和设施等级，价格随模式切换。在这里选具体模式会锁定，自动开启时可在状态栏临时切换。</div>
             <select id="set-game-mode" hidden>
               <option value="auto">自动（读游戏日志 Session mode；认不出时默认 PVE）</option>
               <option value="pve">PVE</option>
@@ -525,6 +545,9 @@
         <div class="settings-grid">
           <section class="settings-card" data-collapsed>
             <h3>游戏目录与截图键</h3>
+            <div class="row"><button id="set-detect-input" type="button">一键检测</button>
+              <span class="hint">检测日志、截图目录和已保存的游戏截图键</span></div>
+            <div id="set-detection" class="hint" role="status" hidden></div>
             <div class="hint">Steam 日志 …\Escape from Tarkov\build\Logs<br>截图 文档\Escape from Tarkov\Screenshots</div>
             <label>游戏日志目录 <input id="set-logs" type="text" /></label>
             <div class="hint warn" id="set-logs-need" hidden>需要手动设置游戏日志目录。</div>
@@ -612,6 +635,7 @@
             <details class="settings-fold">
               <summary>任务列表与队友</summary>
               <label class="row"><input type="checkbox" id="show-trader" /> 任务详情显示商人头像</label>
+              <details id="peer-history"><summary>离线队友任务记录</summary><div id="peer-history-rows"></div></details>
               <label class="row"><input type="checkbox" id="set-quest-peer-sync"> 显示离线队友已接任务的同步时间</label>
               <label class="row"><input type="checkbox" id="set-hide-peer-map-counts"> 隐藏队友任务数（地图选择菜单）</label>
             </details>
@@ -673,7 +697,7 @@
             <button type="button" id="settings-open-review">打开战局回顾 →</button>
           </section>
           <section class="settings-card" data-collapsed>
-            <h3>跳蚤市场</h3>
+            <h3 class="flea-label">跳蚤市场</h3>
             <label class="row"><input type="checkbox" id="set-library-week-chart" /> 物价图默认看 7 天（关闭后看 24 小时）</label>
             <label class="row"><input type="checkbox" id="set-price-reasons" /> 在资料库和 F3 查价中解释物品价格</label>
             <p class="hint">用商人交换、制作和交付需求解释涨跌。展开资料库中的说明可查看估算区间。</p>
@@ -748,7 +772,7 @@
             <h3>玩家档案与任务跟踪</h3>
             <button type="button" id="set-log-prestige">转生管理</button>
             <div id="settings-player-inline"></div>
-            <label class="row">游戏版本 <select id="gameEdition"><option>白边</option><option>黑边</option><option>蓝边</option><option>黑边+蓝边</option></select></label>
+            <label class="row">游戏版本 <select id="gameEdition"><option value="">未录入（按白边）</option><option>白边</option><option>黑边</option><option>蓝边</option><option>黑边+蓝边</option></select></label>
             <label class="row">PvE 阵营 <select id="pveFaction"><option>USEC</option><option>BEAR</option></select></label>
             <label class="row">PvP 阵营 <select id="pvpFaction"><option>USEC</option><option>BEAR</option></select></label>
             <p class="hint" id="stash-floor" hidden>仓库保底 Lv 4，归零和转生后保留。</p>
@@ -785,6 +809,7 @@
           <section class="settings-card" data-collapsed>
             <h3>物品详情与检视</h3>
             <label class="row"><input type="checkbox" id="set-library-wide-detail" /> 资料库打开详情时收起列表</label>
+            <label class="row"><input type="checkbox" id="set-library-legacy-recipes" /> 显示 S1 旧制作和交换配方（只读参考）</label>
             <label class="row"><input type="checkbox" id="set-material-popup" /> 在子窗口查看藏身处和收集材料，关闭后跳转到物品页</label>
             <details class="atlas-options" id="item-model-options">
               <summary>物品检视 · 本机 3D 模型</summary>
@@ -951,6 +976,9 @@
           <section class="settings-card" data-collapsed>
             <h3>定位与显示</h3>
             <label class="row row-check"><input type="checkbox" id="set-auto-zoom" /> 定位后自动缩放</label>
+            <label class="row">右键单击
+              <select id="set-right-click"><option value="callout">标注自定义地名</option><option value="measure">从我的位置测距</option><option value="draw">打开画板</option><option value="pin">撤销临时图钉</option></select>
+              <span class="hint">长按仍可追加临时图钉</span></label>
             <label class="row"><input type="checkbox" id="set-auto-floor" /> 按玩家高度切换楼层</label>
             <label class="row">地图透明度 <input type="range" id="set-map-opacity" min="0.2" max="1" step="0.05" /></label>
             <label class="row">任务区域透明度 <input type="range" id="set-quest-opacity" min="0.05" max="0.6" step="0.01" /></label>
@@ -1195,10 +1223,11 @@
             <label class="row"><input type="checkbox" id="set-profitable-conversion-hints" /> 显示有利可图的转换提示</label>
           </section>
           <section class="settings-card" data-collapsed>
-            <h3>仓库卖出建议</h3>
+            <h3>仓库定位与卖出建议</h3>
+            <label class="row"><input type="checkbox" id="set-stash-jump-zoom" /> 定位仓库物品时先放大再缩回原大小</label>
             <label class="row"><input type="checkbox" id="set-stash-sell-hints" /> 仓库识别提示可卖物品和保留原因</label>
             <label class="row"><input type="checkbox" id="set-stash-sell-first" /> 核对时将可卖物品单独置顶</label>
-            <div class="hint">下次识别时按当前模式全部未完成任务和藏身处后续升级判断，不受 F3 显示条数限制。自用、制作和交换请自行留足。</div>
+            <div class="hint">下次识别时按当前模式全部未完成任务和藏身处后续升级判断，不受 F3 显示条数限制。制作或交换能补齐任务缺口时，相关材料会保留。其他自用物资请自行留足。</div>
           </section>
           <section class="settings-card" data-collapsed>
             <h3>悬浮窗显示</h3>

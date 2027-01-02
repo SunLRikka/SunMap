@@ -1,7 +1,7 @@
 .item-pointer {
   --tint: #9adcfa;
   position: fixed; z-index: 10001; display: flex; align-items: center; gap: 8px;
-  max-width: min(390px, 88vw); padding: 7px 11px;
+  box-sizing: border-box; width: max-content; max-width: min(390px, 88vw); padding: 7px 11px;
   border: 1px solid var(--tint); border-radius: 7px; background: #101d29f7;
   box-shadow: 0 4px 15px #0009; pointer-events: none;
   font: 600 13px/1.4 system-ui; color: #eef4fc;
@@ -15,8 +15,22 @@
   content: ''; position: absolute; top: 100%; left: calc(var(--arrow) - 7px);
   border-top: 8px solid var(--tint); border-inline: 7px solid transparent;
 }
-.item-pointer.below::after { top: auto; bottom: 100%; transform: rotate(180deg); }
+.item-pointer[data-side="below"]::after { top: auto; bottom: 100%; transform: rotate(180deg); }
+.item-pointer:is([data-side="left"],[data-side="right"])::after {
+  top: calc(var(--arrow) - 7px); border: 7px solid transparent;
+}
+.item-pointer[data-side="left"]::after { left: 100%; border-left: 8px solid var(--tint); }
+.item-pointer[data-side="right"]::after { left: auto; right: 100%; border-right: 8px solid var(--tint); }
 @media (prefers-reduced-motion: no-preference) {
   .item-pointer-mascot { animation: point-item .65s ease-in-out 3; }
   @keyframes point-item { 50% { translate: 0 -5px; } }
+  .stash-grid .stash-slot.item-jump-zoom { overflow: visible; z-index: 2; }
+  .stash-slot.item-jump-zoom .stash-art {
+    transform-origin: var(--item-jump-origin, center);
+    animation: stash-item-zoom .72s ease-in-out;
+  }
+  @keyframes stash-item-zoom {
+    0%, 100% { scale: 1; }
+    40% { scale: 1.28; }
+  }
 }

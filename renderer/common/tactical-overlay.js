@@ -49,7 +49,9 @@ export function addTacticalMarkers(detail, push, communityNames) {
     });
   }
   if (!detail.fieldNotes?.some(p => p.kind === 'holiday')) {
-    for (const p of detail.eventPoints || []) add('fieldHoliday', p);
+    // 旧版场景同时保留多棵节日装饰树，缺少实地覆盖层时也只显示一个活动主树候选。
+    const tree = detail.eventPoints?.find(p => p.kind === 'mainTree');
+    if (tree) add('fieldHoliday', tree);
   }
   for (const p of detail.bossStays || []) add('bossStay', p);
   for (const p of detail.guardPosts || []) add('guardPost', p);

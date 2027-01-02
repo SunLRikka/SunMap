@@ -55,7 +55,8 @@ def read_icons(source, skills):
     common = ('Experience', 'Loyalty', 'Standing', 'Skill')
     symbols = icon_table(blob, 'PickUp', set(common))
     icons = {key.lower(): sprites[symbols[key]] for key in common}
-    for key, name in {'pmc': 'icon_profile_big', 'locked': 'SetLock', 'unlocked': 'SetUnLock'}.items():
+    for key, name in {'pmc': 'icon_profile_big', 'locked': 'SetLock', 'unlocked': 'SetUnLock',
+                      'flea': 'icon_flea_market'}.items():
         icons[key], = [s for s in sprites.values() if s.peek_name() == name]
     missing = []
     for key in sorted(skills):

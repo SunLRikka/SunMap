@@ -148,7 +148,7 @@ function matchItems(index, text) {
   if (!lines.length) return { items: [], phrase: '' };
   const firstLine = lines[0];
   const whole = foldText(firstLine);
-  const wholeOcr = foldText(normalizeOcrConfusions(firstLine));
+  const wholeOcr = foldText(normalizeOcrConfusions(firstLine)).replace(/^eagle药$/i, 'eagle火药');
   if (!whole) return { items: [], phrase: '' };
 
   // ① 第一行本身就是某个名字（OCR 把整行读全了）：最可信，直接给。

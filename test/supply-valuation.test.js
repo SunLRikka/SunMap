@@ -8,7 +8,24 @@ const data = {economy:require('../data/economy-dump.json'), market:require('../d
   requirements:marketTaskNeeds(require('../data/requirements-dump.json'))};
 const model = buildPriceModel(data,'regular');
 const poster = data.economy.items.find(i=>i.nameEn==='Killa and Tagilla poster');
-test('供需估值固定后才用历史校准，海报收藏偏好单列且本次挂价不改变中值',()=>{
+test('私酒大宗用途减少后不重复放大跨季溢价，无任何扫描或训练快照仍有供需估值',()=>{
+  const item=data.economy.items.find(i=>i.short==='私酒');
+  const blind={...data.economy,items:data.economy.items.map(i=>{
+    const p=i.p?.pve;
+    if (!p) return i;
+    const {base,buy,sell,currency}=p;
+    return {...i,p:{pve:{base,buy,sell,currency}}};
+  })};
+  const full=buildPriceModel(data,'pve');
+  const estimate=m=>m.stableFor(m.rows.get(item.id));
+  const result=estimate(full);
+  assert.ok(result.structure.decline>.8 && result.structure.timed);
+  assert.ok(result.mid>=full.rows.get(item.id).sell && result.mid<=result.structure.alternative*1.1);
+  assert.equal(estimate(buildPriceModel({...data,economy:blind},'pve')).mid,result.mid);
+  const bare=estimate(buildPriceModel({...data,economy:blind,baseline:null},'pve'));
+  assert.ok(bare.mid>=full.rows.get(item.id).sell && bare.structure.alternative>0);
+});
+test('海报收藏偏好单列，本次挂价和连续历史扫描都不改变静态估值',()=>{
   const p = poster.p.regular;
   function estimate(last,history) {
     const scanHistory = history.map((v,i)=>[Date.parse(p.scan)-(i+1)*3600000,v,p.base]);
@@ -21,7 +38,7 @@ test('供需估值固定后才用历史校准，海报收藏偏好单列且本�
   assert.equal(a.structure.amount,a.mid);
   assert.equal(a.mid,b.mid);
   assert.equal(a.mid,c.structure.amount);
-  assert.ok(c.mid>a.mid && c.mid<900000);
+  assert.equal(c.mid,a.mid);
   assert.ok(c.low<=c.mid && c.high>=c.mid);
 });
 test('固定其他条件时，需求增加抬高静态价，容器和散物产出增加则降低静态价',()=>{

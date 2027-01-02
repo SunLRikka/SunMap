@@ -18,7 +18,7 @@ function createFrameReader() {
     }
     return minutes;
   }
-  return async function readFrame(directory, point) {
+  return async function readFrame(directory, point, consume) {
     if (!directory || !Number.isFinite(point?.at)) return null;
     if (!cache || cache.directory !== directory || Date.now() > cache.until) {
       cache = { directory, until: Date.now() + 60000, names: index(directory) };
@@ -35,6 +35,7 @@ function createFrameReader() {
       const bytes = await fs.readFile(file);
       const signature = bytes.toString('hex',0,8);
       const mime = signature.startsWith('ffd8ff') ? 'jpeg' : signature === '89504e470d0a1a0a' ? 'png' : '';
+      if (mime && consume) return consume(file);
       if (mime) return 'data:image/' + mime + ';base64,' + bytes.toString('base64');
     }
     return null;

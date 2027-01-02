@@ -152,14 +152,14 @@ test('识别变化分类区分未知、零、升降和相等，中键只允许�
   assert.equal(safeWikiImage('app://renderer/mascots/../private.png'), null);
 });
 
-test('地图里的中文和别名点位按资料库 ID 匹配图例、刷新信息和换装，保留任务专用点', async () => {
+test('地图里的中文和别名点位按资料库 ID 匹配图例、刷新信息和换装，排除串入的任务点', async () => {
   const { resolveBossSpawns } = await import('../renderer/common/map-view.js');
   const names = ['游荡者', '邪教徒', 'Wedge', 'Shadow of Tagilla', '黑色军团', '俄军哨塔守卫', '挑衅'];
   const keys = ['rogue', 'cultist-priest', 'the-wedge', 'shadow-of-tagilla', 'black-div', 'af'];
-  const rows = resolveBossSpawns({ bossPoints: names.map((name, x) => ({ name, x, z: 0 })),
+  const rows = resolveBossSpawns({ wikiGuides:[{name:'挑衅',kind:'task'}], bossPoints: names.map((name, x) => ({ name, x, z: 0 })),
     bosses: keys.map(normalizedName => ({ boss: { normalizedName }, spawnChance: 0.35 })) });
-  assert.deepEqual(rows.map(row => row.boss.normalizedName), [...keys, '挑衅']);
-  assert.deepEqual(rows.map(row => row.chance), [...keys.map(() => 0.35), null]);
+  assert.deepEqual(rows.map(row => row.boss.normalizedName), keys);
+  assert.deepEqual(rows.map(row => row.chance), keys.map(() => 0.35));
 });
 
 test('Windows 主窗口保留系统按钮和独立拖动带，录制窗口沿用系统边框', () => {

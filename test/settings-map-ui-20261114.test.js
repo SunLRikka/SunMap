@@ -55,12 +55,12 @@ test('A3 设置页显示「需要手动设置」', () => {
 });
 
 // ── B 右键标点 ──────────────────────────────────────────────────────
-test('B1 右键长按 0.5 秒追加点；短按撤销最后一个；拖动不算；菜单仍屏蔽', () => {
+test('B1 右键长按 0.5 秒追加点；短按按设置处理；拖动不算；菜单仍屏蔽', () => {
   assert.match(mapView, /contextmenu', \(e\) => e\.preventDefault\(\)\)/, '右键菜单没屏蔽');
   assert.match(mapView, /const RIGHT_HOLD_MS = 500;/, '长按时长常量不是 500ms');
   assert.match(mapView, /setTimeout\(\(\) => \{[\s\S]{0,260}?this\.#clientToWorld\(startX, startY\);[\s\S]{0,50}this\.addRightPin\(wp\);[\s\S]{0,80}?\}, RIGHT_HOLD_MS\)/,
     '不是按住 RIGHT_HOLD_MS 才追加点');
-  assert.ok(mapView.includes('if (!this.drawMode) this.popRightPin()'), '短按右键直接撤销');
+  assert.ok(mapView.includes("if (action === 'pin') return this.popRightPin()"), '保留短按撤销选项');
   assert.doesNotMatch(mapView, /onCalloutContext/);
   assert.ok(mapView.includes('this.onCalloutPoint(this.#calloutPoint(point, marker), marker)'));
   assert.match(mapView, /Math\.hypot\(e\.clientX - rightHold\.startX/, '拖动没有取消长按计时');

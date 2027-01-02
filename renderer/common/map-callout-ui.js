@@ -132,6 +132,14 @@ export function bindMapCallouts({ view, getRoom, showHostCallouts, send, refresh
     }
   }
 
+  view.onQuickCallout = (point, marker) => {
+    if (!point) return;
+    view.cancelRouteStartPick('callout');
+    if (marker?.callout) return edit(marker.callout);
+    if (marker?.landmarkKey) return edit({ ...point, target: marker.landmarkKey,
+      id: point.map.slice(0,22)+'-'+marker.landmarkKey, name:marker.defaultName, origin:'new' });
+    edit({ ...point, id:crypto.randomUUID(), origin:'new' });
+  };
   button.addEventListener('click', () => {
     if (view.onCalloutPoint) return stopPicking();
     if (!view.detail) return;

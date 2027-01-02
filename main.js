@@ -112,7 +112,7 @@ const { stripRetiredSettings } = require('./src/settings-migration');
 const { createRaidAlerts, MIN_LEAD_SEC, MAX_LEAD_SEC } = require('./src/raid-alerts');
 const { createWidthProbe, sliceOcrText, sliceIsSpecific, ocrLineCandidates, DEFAULT_W: OCR_DEFAULT_W } = require('./src/ocr-width-scan');
 // 截取区域尺寸按屏幕物理高度等比缩放（1K 收窄、4K 放大）—— 见 src/ocr-metrics.js
-const { ocrMetricsFor, OCR_REF_H } = require('./src/ocr-metrics');
+const { ocrMetricsFor, OCR_REF_H, tooltipBox } = require('./src/ocr-metrics');
 const { createAutoShow } = require('./src/auto-show');
 const { scanLogRoot, mergeQuestProgress } = require('./src/quest-events');
 const { QuestLogWatcher } = require('./src/quest-log-watcher');
@@ -134,7 +134,7 @@ const { createItemModels } = require('./src/item-model');
 const fieldDefaults = require('./renderer/common/field-contract');
 const { normalizeLibraryFilters } = require('./renderer/common/library-filters');
 const { fieldMapIds, runHistory, createFieldNotes } = require('./src/field-notes');
-const { createSquadPreview, squadMapPatch } = require('./src/squad-preview');
+const { createSquadPreview, squadMapPatch, mapChoicePatch } = require('./src/squad-preview');
 const { isPng, refreshOverlayPath, readRefreshOverlay, resolveRefreshFile } = require('./src/refresh-data');
 const { foldText } = require('./src/search-fold');
 const { isKeyItem } = require('./src/econ-index');   // 建索引的活已经挪到 src/econ-worker.js
@@ -150,6 +150,7 @@ const { completedPrestigeIds } = require('./renderer/common/prestige-tasks');
 const { recognizeStoryImage } = require('./src/story-shot');
 const { taskEvidence } = require('./src/quest-shot-evidence');
 const { buildQuestIndex, matchQuestLines, leftHalfBox, questListBox } = require('./src/quest-shot');
+const { characterQuestBox, characterQuests, characterTextAreas } = require('./src/quest-shot-character');
 const { traderSubmissions, mergeSubmissions } = require('./src/quest-shot-submissions');
 const { recognizeOperation, operationTabSelected, confirmOperationTab, operationListBox, parseOperationPage } = require('./src/operation-shot');
 const { createTextReader } = require('./src/ocr-crop-cache');
@@ -1669,6 +1670,7 @@ function playerProgressContext(mode) {
   if (!isMode(mode)) throw new Error('Invalid player progress mode');
   return {
     playerStatus: settings.playerStatusByMode[mode],
+    gameEdition: settings.gameEdition,
     hideoutLevels: effectiveHideoutLevels(mode),
     doneTaskIds: [...inventoryDoneIds(mode)],
     checkedTaskIds: questSlice(settings, mode).checked,
@@ -1841,6 +1843,16 @@ function questInventoryChoices(e, request) {
   return groups;
 }
 
+// 行动目标保存在地图窗口，只交给主进程一批物品 ID。沿用支线的发送窗口和模式校验。
+function readOperationInventory(e, request) {
+  const { mode, itemIds } = inventoryRequest(e, { ...request, scope:'operation' }, 'scope');
+  if (!settings.showOperations || !Array.isArray(itemIds) || itemIds.length < 1 || itemIds.length > 32 ||
+      itemIds.some(id => typeof id !== 'string' || !/^[a-z0-9_-]{1,64}$/i.test(id) ||
+        ['__proto__','constructor','prototype'].includes(id))) throw new Error('Invalid operation items');
+  const stock = questInventoryStore.read().byMode[mode];
+  return { mode, stock:Object.fromEntries(itemIds.map(id => [id, Object.hasOwn(stock, id) ? stock[id] : { total:0, fir:0 }])) };
+}
+
 function readQuestInventory(e, request) {
   const { mode, questId } = inventoryRequest(e, request, 'questId');
   ensureNeedsIndex();
@@ -1871,7 +1883,12 @@ function adjustQuestInventory(e, request) {
   ensureNeedsIndex();
   const table = reqDump?.modes?.[recipeMode(mode, !!reqDump?.modes?.pvps)];
   if (!table || !Object.hasOwn(table, itemId) && !ensureQuestTasks(mode).some(task =>
-    task.objectives?.some(o => o.anyItem && o.itemIds?.includes(itemId)))) throw new Error('Unknown task inventory item');
+    task.objectives?.some(o => o.anyItem && o.itemIds?.includes(itemId)))) {
+    // 日常/周常可以要求常规支线从未用过的物品，仍只允许调整本地物品目录中的条目。
+    if (!request.operation || !settings.showOperations) throw new Error('Unknown task inventory item');
+    ensureEconIndex();
+    if (!econById?.has(itemId) && !Object.hasOwn(questItemNames || {}, itemId)) throw new Error('Unknown operation item');
+  }
   const changed = questInventoryStore.adjust({ mode, itemId, delta, basis });
   notifyInventoryChanged(changed);
   return changed;
@@ -1880,10 +1897,12 @@ function adjustQuestInventory(e, request) {
 // 仓库识别只读取会话内已收集的截图或用户手动选择的图片。
 // 仓库单项在后台待核对时，自动分类仍能预览仓库。分开保存库存基线和布局，确认时只消费对应批次。
 const stashPreviews = new Map();
-function stashRecommendations(mode, inventory, taskRows) {
+function stashRecommendations(mode, inventory, taskRows, { reservationsOnly = false } = {}) {
   const favorites = settings.libraryFilters?.[mode]?.favoriteCrafts;
   return stashNeedLookup({ dump: reqDump, tasks: ensureQuestTasks(mode), mode, inventory, taskRows,
     choices: settings.questChoicesByMode?.[mode],
+    // 获取渠道只读取上交和设施预留，免得每展开一件物品就重算全部任务的制作与兑换。
+    ...(reservationsOnly ? {} : { crafts:craftRecipes, barters:barterByReward, hasSeasonBarters }),
     craftMaterials: favorites?.length ? buildCraftMaterialIndex(craftRecipes, mode, favorites, econById) : null,
     done: demandExcludedIds(mode), completed: inventoryCompletedObjectives(mode), submitted: inventorySubmittedCounts(mode),
     prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0, faction: settings.questFaction, edition: settings.questEdition,
@@ -2419,13 +2438,20 @@ function traderName(id, fallback) {
  * 只用 PaddleOCR。没有 fallback 引擎 —— 原来那条 Windows 自带 OCR 会把「惩罚者」
  * 认成「危、讠刂者」，错字比没有更坑。引擎不可用时返回 null，调用方会弹提示。
  */
-async function runOcr(x, y, w, h) {
+async function runOcr(x, y, w, h, tooltip) {
   // 首次触发时初始化常驻服务，模型加载完即可用。
   // 失败过也**别死心**：隔 2 分钟再试一次 —— 一次探测超时不该让整场游戏都用不了 OCR。
   if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) {
     await initPaddleOcr();
   }
   if (!paddleProc || !paddleReady) return null;
+  if (tooltip) {
+    const raw = await paddleRequest(JSON.stringify({ screen: tooltip, tooltip: true }));
+    try {
+      const reply = JSON.parse(raw);
+      if (reply?.text) return reply.text;
+    } catch { /* 旧版服务仍能识别普通框 */ }
+  }
   return runPaddleOcr(x, y, w, h);
 }
 
@@ -2449,11 +2475,12 @@ async function readScanImage(file) {
   catch { return nativeImage.createEmpty(); }
 }
 
-async function runOcrFile(file, box) {
+async function runOcrFile(file, box, positioned = false, areas) {
   if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) {
     await initPaddleOcr();
   }
   if (!paddleProc || !paddleReady) return null;
+  if (positioned) return paddleRequest(JSON.stringify({ file, box: box && [box.x, box.y, box.w, box.h], areas }), 60000);
   return runPaddleOcrFile(file, box);
 }
 
@@ -2463,7 +2490,7 @@ async function runOcrFile(file, box) {
 //
 // story = 角色→任务→剧情，按图读章节与目标，和普通任务共用后台队列，单独预览。
 // 普通任务的两种模式（用户 2026-11-13）：
-//   character = 角色→任务页，状态永远是「进行中」，整块 OCR 认名字，勾进任务栏；
+//   character = 角色→任务页，按同一行的名称和状态识别，展开行另核对目标进度；
 //   trader    = 商人→任务页，状态藏在行底色里（白/棕/蓝/黑），按像素切行逐行 OCR。
 // ---------------------------------------------------------------------------
 // 不设上限。用户 2026-11-13："把截图上限取消掉，因为都会截很多图" ——
@@ -2728,7 +2755,7 @@ async function recognizeTraderImage(f, onRow, onOperation, readRow, frame) {
   const badgeStatus = statusFromBadge(badge);
   const operation = settings.showOperations === true && await recognizeOperation({
     pixels, width: W, height: H, badge, selected: bands.find(b => b.cls === CLASS.selected),
-    takenAt: f.takenAt, read: box => runOcrFile(f.path, box),
+    takenAt: f.takenAt, read: (box, positioned) => runOcrFile(f.path, box, positioned),
   });
   if (operation) {
     // 单独核对行动任务，避免把左栏同名任务或未选中的普通任务同步到任务线。
@@ -2795,14 +2822,24 @@ async function scanQuestFile(mode, f, taskIndex, readRow, onRow, check, frame) {
     } catch { data.submissionError = true; }
     return data;
   }
-  if (mode === 'character') {
-    const box = (f.w && f.h) ? questListBox(f.w, f.h) : null;
-    return runOcrFile(f.path, box);
-  }
   const img = frame?.img ?? await readScanImage(f.path);
   if (img.isEmpty()) return null;
   const { width, height } = img.getSize();
   const pixels = frame?.pixels ?? img.toBitmap();
+  if (mode === 'character') {
+    const read = async (box, areas) => {
+      check?.();
+      const raw = await runOcrFile(f.path, box, true, areas);
+      check?.();
+      return JSON.parse(raw)?.lines || [];
+    };
+    return characterQuests({ width, height, pixels, index: taskIndex, itemNames: questItemNames,
+      lines: await read(characterQuestBox(width, height), characterTextAreas(width,height,pixels)),
+      readNames: y => {
+        const pad = Math.ceil(height * .035);
+        return read({ ...questListBox(width, height), y:y-pad, h:2*pad });
+      } });
+  }
   if (mode === 'story') return recognizeStoryImage({ width, height, pixels, intro: f.hints?.intro,
     ocr: ({ x, y, w, h }) => {
       check?.();
@@ -2839,7 +2876,7 @@ function liveShotAnalysis(event, shot, roiMode = 'auto') {
       frame = { img, ...img.getSize(), pixels: img.toBitmap() };
       type = await classifyImage(frame, box => {
         check();
-        return readRow(frame.pixels, frame.width, box, crop => runOcrFile(file.path, crop));
+        return readRow(frame.pixels, frame.width, box, crop => runOcrFile(file.path, crop, !crop));
       }, file.hints = {});
     }
     check();
@@ -2850,7 +2887,7 @@ function liveShotAnalysis(event, shot, roiMode = 'auto') {
       return { type, data, sellHints: stash.sellHints, roiMode };
     }
     if (type === 'traders') return { type, data: await scanTraderStatus(event, null, file, check) };
-    if (type === 'trader') tasks ??= buildQuestIndex(ensureQuestTasks(shot.gameMode));
+    if (type === 'trader' || type === 'character') tasks ??= buildQuestIndex(ensureQuestTasks(shot.gameMode));
     const operations = settings.showOperations === true;
     const data = await scanQuestFile(type, file, tasks, readRow, null, check, frame);
     return data ? { type, data, operations } : undefined;
@@ -2961,7 +2998,7 @@ async function recognizeMixedShots(event, capture, requestId) {
       if (img.isEmpty()) return null;
       const frame = { ...img.getSize(), pixels: img.toBitmap() };
       return classifyImage(frame, box => readTitle(frame.pixels, frame.width, box,
-        crop => runOcrFile(file.path, crop)), file.hints = {});
+        crop => runOcrFile(file.path, crop, !crop)), file.hints = {});
     }, async (type, batch) => {
       if (gameMode !== currentGameMode()) throw new Error('游戏模式已切换');
       if (type === 'stash') return previewStashShot(event, { mode: gameMode, requestId }, batch);
@@ -2996,7 +3033,7 @@ async function recognizeShotGroup(event, request, capture) {
   const operations = [], submissions = [], operationSources = [];
   // 识别结束即清理临时文件。核对页只在内存中保留本批图片，不把原图路径或图片写入任务记录。
   let sourceBytes = 0;
-  const taskIndex = mode === 'trader' ? buildQuestIndex(ensureQuestTasks(capture.shot.gameMode)) : null;
+  const taskIndex = ['trader', 'character'].includes(mode) ? buildQuestIndex(ensureQuestTasks(capture.shot.gameMode)) : null;
   const readRow = mode === 'trader' && createTextReader();
   let operationSkipped = 0, operationIncomplete = 0, operationDisabled = 0, submissionErrors = 0;
   const lines = [], lineSources = [];
@@ -3063,14 +3100,12 @@ async function recognizeShotGroup(event, request, capture) {
           }
           operationSources.push(entry);
         }
-      } else if (mode === 'trader') {
+      } else {
+        if (differentMode) continue;
         if (!data.rows.length) failed++;
         for (const row of data.rows) { lines.push(row); lineSources.push(i); }
-        if (differentMode) continue;
         if (data.submissionError) submissionErrors++;
-        else submissions.push(...data.submissions);
-      } else {
-        for (const ln of data.split(/\r?\n/)) if (ln.trim()) { lines.push(ln); lineSources.push(i); }
+        else for (const row of data.submissions) submissions.push({ ...row, sourceIndex: i });
       }
     }
   } finally {
@@ -3084,6 +3119,12 @@ async function recognizeShotGroup(event, request, capture) {
   }
   const index = taskIndex || buildQuestIndex(ensureQuestTasks(capture.shot.gameMode));
   const res = matchQuestLines(lines, index, lineSources);
+  const goals = mergeSubmissions(res.matched, submissions);
+  // 同一任务常在上张图末尾先露出名称。核对时优先展示真正读到目标的那一张。
+  for (const row of goals) {
+    const task = res.matched.find(m => m.id === row.questId);
+    if (task) task.sourceIndex = row.sourceIndex;
+  }
   const taskSources = await taskEvidence(files, res.matched, request.shotNumbers, mode, readScanImage,
     24 * 1024 * 1024 - sourceBytes);
   const byStatus = { active: 0, done: 0, failed: 0, unknown: 0 };
@@ -3097,7 +3138,7 @@ async function recognizeShotGroup(event, request, capture) {
     lines: lines.length,
     byStatus,
     taskSources, operations, operationSources, operationSkipped, operationIncomplete, operationDisabled, gameMode: capture.shot.gameMode,
-    ...(taskIndex ? { submissions:mergeSubmissions(res.matched,submissions), submissionErrors } : {}),
+    ...(taskIndex ? { submissions: goals, submissionErrors } : {}),
     matched: res.matched,
     ambiguous: res.ambiguous,
     unmatched: res.unmatched,
@@ -3492,7 +3533,21 @@ async function detectGameDirs() {
   const [logsPath, screenshotsPath] = await Promise.all([
     firstReadable(logsCandidates), firstReadable(shotCandidates),
   ]);
-  return { logsPath, screenshotsPath };
+  return { logsPath, screenshotsPath, logsCandidates, shotCandidates };
+}
+
+async function scanGameInputs() {
+  const [dirs,registry] = await Promise.all([
+    detectGameDirs(),
+    promisify(execFile)('reg.exe',['query','HKCU\\Software\\Valve\\Steam','/v','SteamPath'],{
+      windowsHide:true,timeout:3000,encoding:'utf8',
+    }).catch(()=>null),
+  ]);
+  const root = registry?.stdout.match(/SteamPath\s+REG_SZ\s+(.+)/i)?.[1]?.trim();
+  return require('./src/game-input-detect').scanGameInputs({
+    ...dirs, settings, appData:app.getPath('appData'),
+    steam:[root, 'C:\\Program Files (x86)\\Steam', 'C:\\Program Files\\Steam'],
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -3672,6 +3727,7 @@ function isGroupScale(n, key) {
 function settingsDefaults() {
   return {
     ...fieldDefaults,
+    autoRaidMap: true,          // 既有用户默认跟随进图日志，组队预选仍由地图下拉中的“自动”启用。
     autoSquadMap: false,
     // 全新安装时日志目录留空：先按 detectGameDirs() 轮询，全都没有就保持空，
     // 设置页显示「需要手动设置」。截图目录按用户要求固定给 Documents 下那个。
@@ -3724,7 +3780,7 @@ function settingsDefaults() {
     // 底图模式（用户 2026-11-24）：'svg' 抽象图（默认）| 'tiles' 卫星图
     mapRenderMode: 'svg',
     default3D: false, atlasSatellite: true, atlasContainers: false, routeDisplayMode: 'terrain', routeUseDelta: false, hiddenToolbarButtons: [],
-    rangeRings: false, rangeStep: 50, rangeMax: 800, rulerMode: 'player',
+    rangeRings: false, rangeStep: 50, rangeMax: 800, rulerMode: 'player', rightClickAction: 'callout',
     // 雷达大小键迁到小键盘，沿用用户已有的启用状态。
     miniSizeKeysMigrated: true,
     miniSizeHotkeys: false,
@@ -3784,6 +3840,7 @@ function settingsDefaults() {
     ...DEFAULT_BACKPACK_SETTINGS,
     stashSellHints: true,
     stashSellFirst: true,
+    stashJumpZoom: false,
     stashKeepByMode: {}, stashKeepLabelsByMode: {},
     backpackIgnored: [], backpackFilters: {}, backpackRecentOnly: false,
     backpackHudBounds: null,
@@ -3897,7 +3954,7 @@ function settingsDefaults() {
       'g-access': false, 'g-threat': false, 'g-extract': true,
     },
     // 任务侧边栏：勾选的任务 id + 面板状态（由渲染层管理，这里只给默认值）
-    gameEdition: '白边', pveFaction: 'USEC', pvpFaction: 'USEC',
+    gameEdition: '', pveFaction: 'USEC', pvpFaction: 'USEC',
     quests: {
       // 进度按模式分开存（用户 2026-11-12："PVPS，PVP，PVE的任务和藏身处等级分开处理"）。
       // 三套模式 = 三份独立存档：赛季角色和常规角色的任务进度毫无关系，
@@ -4213,6 +4270,7 @@ const state = {
   raidExtracts: null,
   raidRole: null,
   raidRoleOverride: null,
+  autoRaidRole: true,
   raidMapId: null,
   raidActive: false,
   localRoute: null,
@@ -4232,7 +4290,8 @@ const state = {
   raidStallAlert: null,
   raidAlert: null,    // 最近一次战局提示音 {kind, at, remain}（渲染层按 at 变化响一次）
   gameMode: DEFAULT_MODE, // 实际生效的模式：'regular'(PVP) | 'pve' | 'pvps'(PVP 赛季)；默认 PVE
-  gameModeSource: null, // 'logs' = 日志判定 | 'config' = 手动锁定 | null = 默认
+  gameModeSource: null, // 'logs' = 日志判定 | 'config' = 手动锁定 | 'manual' = 临时选择 | null = 默认
+  gameModeOverride: null,
   // undefined = 还没判过；null = 判过但认不出（回退默认，不许沿用上一次判定）
   gameModeLogs: undefined,
   // 日志里读到的原始证据 {sessionMode, gateway, seasonHost}：
@@ -4393,12 +4452,12 @@ function detectGameModeUncached() {
   return null;
 }
 
-/** 生效模式：手动锁定 > 日志判定 > 默认(PVE)。认不出**不沿用**上一次判定 */
+/** 状态栏手选只持续到下一条可识别的模式日志，普通广播和重新读取旧日志都不能提前撤销。 */
 function resolvedGameMode() {
   const cfg = String((settings && settings.gameMode) || DEFAULT_MODE);
   // 手动锁定优先：日志认不出赛季时（游戏只打 Regular + gw-pvp），这是唯一能给到 PVPS 的路。
-  // 新装默认就是 pve 锁定，所以正常压根不会走到日志判定。
   if (isMode(cfg)) return { mode: cfg, source: 'config' };
+  if (isMode(state.gameModeOverride)) return { mode: state.gameModeOverride, source: 'manual' };
   // undefined = 还没判过（启动早期）；null = 判过但认不出。后者必须回退默认，
   // 不能沿用上一次的判定 —— 一次误判会一直挂着（用户："PVP 也被检测为 PVPS 了"）。
   let det = state.gameModeLogs;
@@ -4408,10 +4467,14 @@ function resolvedGameMode() {
 }
 
 /** 重新判定并广播（启动、切目录、进新局时调用） */
-function refreshGameMode() {
+function refreshGameMode({ reuseLogs = false, sessionMode = null } = {}) {
   // 每次都覆盖（包括 null）：旧代码只在 det 非空时写，认不出就把上一次的结果一直带着，
   // 于是"某局偶然判了 PVPS"会污染后面所有会话。
-  state.gameModeLogs = detectGameMode();
+  if (!reuseLogs) state.gameModeLogs = detectGameMode();
+  if (sessionMode) {
+    state.gameModeLogs = sessionMode;
+    state.gameModeOverride = null;
+  }
   const prev = state.gameMode;
   const prevSrc = state.gameModeSource;
   const prevDetail = JSON.stringify(state.gameModeDetail || null);
@@ -5000,15 +5063,19 @@ let goonAlertedRaid = false;
 // 上一次提醒过的图（用户 2026-11-22：连续开好几把同一张图，不要反复弹）。
 // 换一张图才清掉 —— 他换图了说明这是新的判断对象。
 let goonLastMapKey = null;
-// 普通切图只读缓存。进局提醒和手动查询共用一个请求，连点也不能绕过站点的冷却时间。
+// 切图、进局与手动刷新共享一次查询。两页请求占满半小时额度，重启后也遵守间隔。
 let pendingGoon;
 async function refreshGoon(force = false) {
   if (VERIFY_QUIET) return goonCache;
   if (Date.now() < settings?.goonCooldownUntil) {
     return { ...goonCache, error: '中文 Wiki 限流，已暂停查询' };
   }
-  if (Date.now() - goonCache.at < (force ? 60_000 : 30 * 60_000)) return goonCache;
+  if (!pendingGoon && Date.now() < Math.max(goonCache.at + 30*60_000, settings?.goonNextRead || 0)) {
+    return goonCache.at ? goonCache : { ...goonCache, waiting:true };
+  }
   if (!pendingGoon) {
+    settings.goonNextRead = Date.now() + 31*60_000;
+    saveSettings();
     pendingGoon = fetchGoonReports().then(reports => {
       goonCache = { at: Date.now(), reports, error: null };
       appLog('[goon] 上报已更新：' + reports.length + ' 条（本地+线上）');
@@ -5128,7 +5195,7 @@ function feedRaidAlerts(ev) {
   scheduleRaidAlert();
 }
 
-const { inferRaidRole } = require('./src/raid-role');
+const { inferRaidRole, hudRaidRole } = require('./src/raid-role');
 const { extractsForMode } = require('./renderer/common/extract-eligibility');
 let loggedRaidRole = null;
 const { raidKey, readRaidResume, sanitizeRouteResume } = require('./src/raid-resume');
@@ -5144,17 +5211,20 @@ function rememberRaidPlan() {
   if (!currentRaidKey || state.mapId !== state.raidMapId) return;
   const role = state.raidRoleOverride;
   const route = state.routeResume;
-  if (role || questPlan || route) settings.raidResume = { key: currentRaidKey, at: Date.now(), plan: questPlan, role, ...(route && { route }) };
+  const locked = state.autoRaidRole === false;
+  if (role || locked || questPlan || route) settings.raidResume = { key: currentRaidKey, at: Date.now(), plan: questPlan, role,
+    ...(locked && { autoRole: false }), ...(route && { route }) };
   else if (settings.raidResume?.key === currentRaidKey) delete settings.raidResume;
   else return;
   saveSettings();
 }
 
-function setRaidRoleOverride(role) {
+function setRaidRoleOverride(role, autoRaidRole = state.autoRaidRole !== false) {
   const map = mapsData.getById(state.raidMapId || state.mapId);
-  const raidRole = role || loggedRaidRole || inferRaidRole(state.raidExtracts?.entries || [], extractsForMode(map?.extracts, state.gameMode));
+  const raidRole = role || (autoRaidRole ? loggedRaidRole ||
+    inferRaidRole(state.raidExtracts?.entries || [], extractsForMode(map?.extracts, state.gameMode)) : null);
   if (raidRole === 'scav') raidPreflight.reset();
-  broadcast({ raidRoleOverride: role, raidRole, preflight: null, localRoute: null });
+  broadcast({ raidRoleOverride: role, raidRole, autoRaidRole, preflight: null, localRoute: null });
   rememberRaidPlan();
 }
 
@@ -5173,10 +5243,10 @@ function resumeRaidPlan(identity, ts) {
     state.questSkipped = questPlan?.hidden || [];
     state.questCarried = questPlan?.carried || [];
     state.questLocations = questPlan?.locations || [];
-    setRaidRoleOverride(saved.role);
+    setRaidRoleOverride(saved.role, saved.autoRole !== false);
     pushQuests();
     appLog('[raid] 同一战局，已恢复本局记录');
-  } else if (questPlan || state.raidRoleOverride || state.routeResume) rememberRaidPlan();
+  } else if (questPlan || state.raidRoleOverride || state.autoRaidRole === false || state.routeResume) rememberRaidPlan();
 }
 let ocrOnlyRaid = false;
 let questTransit = null;
@@ -5195,7 +5265,7 @@ const squadPreview = createSquadPreview({
   lookup: code => mapsData.getByRaidCode(code),
   publish(preview) {
     const candidate = preview && { ...preview, mode:currentGameMode() };
-    broadcast({ squadPreview:candidate, ...(settings?.autoSquadMap === true
+    broadcast({ squadPreview:candidate, ...(settings?.autoRaidMap !== false && settings?.autoSquadMap === true
       ? squadMapPatch(candidate,state,currentGameMode(),id=>mapsData.getById(id)) : {}) });
   },
 });
@@ -5240,6 +5310,7 @@ function applyLogEvent(ev) {
     if (['profile-selected', 'matching-start', 'matching-completed', 'transit'].includes(event.type)) {
       currentRaidKey = null;
       state.raidRoleOverride = null;
+      state.autoRaidRole = true;
     }
     applyRaidLogEvent(event);
     if (raidIdentity && state.raidMapId) resumeRaidPlan(raidIdentity, event.ts);
@@ -5298,7 +5369,7 @@ function applyRaidLogEvent(ev) {
   // 清掉 3 秒缓存再判，不然玩家在菜单里切到 PVPS 要等下一局才认。
   if (ev.type === 'session-mode') {
     modeCacheAt = 0;
-    refreshGameMode();
+    refreshGameMode({ sessionMode: modeFromSessionToken(ev.mode) });
     return;
   }
   // 倒计时开始（GameSpawned）：这一刻起才开始算「最后 8 秒」
@@ -5403,9 +5474,11 @@ function applyRaidLogEvent(ev) {
   if (['network-game-create', 'game-spawned', 'reconnect'].includes(ev.type) || ev.raidRole) raidPreflightReady = true;
   if (ev.raidRole) {
     loggedRaidRole = ev.raidRole;
-    if (!state.raidRoleOverride && state.raidRole !== ev.raidRole) {
+    if (state.autoRaidRole !== false && (state.raidRoleOverride || state.raidRole !== ev.raidRole)) {
+      const temporary = state.raidRoleOverride;
       if (ev.raidRole === 'scav') raidPreflight.reset();
-      broadcast({ raidRole: ev.raidRole, ...(ev.raidRole === 'scav' && { preflight: null, localRoute: null }) });
+      broadcast({ raidRole: ev.raidRole, raidRoleOverride: null, ...(ev.raidRole === 'scav' && { preflight: null, localRoute: null }) });
+      if (temporary) rememberRaidPlan();
     }
   }
   if (ev.type === 'game-started') {
@@ -5430,7 +5503,7 @@ function applyRaidLogEvent(ev) {
     if (had) appLog(`new raid (${ev.bundle || ev.raidCode || ev.type}): 清空轨迹 ${state.trail.length} 点 + 玩家位置`);
     broadcast({
       trail: [], position: null, quaternion: null, headingDeg: null,
-      positionAt: null, lastFile: null, floor: 'auto', localRoute: null,
+      positionAt: null, lastFile: null, localRoute: null,
     });
     // 队友上一局留下的位置同样作废（同一张图开新局时最明显）：
     // 本机先清掉"进新局之前收到的"那些点，再告诉服务端清掉我那份并广播给其他人。
@@ -5448,9 +5521,9 @@ function applyRaidLogEvent(ev) {
     state.raidMapId = detail?.id ?? null;
     if (!detail) {
       appLog(`UNMAPPED raidCode: ${raidCode} by ${ev.type} (日志里有这张图，但表里没有)`);
-    } else if (detail.id !== state.mapId || state.lastMapSource === 'squad') {
+    } else if (settings.autoRaidMap !== false && (detail.id !== state.mapId || state.lastMapSource === 'squad')) {
       appLog(`map switch -> ${detail.key} (${detail.name}) by ${ev.type} raidCode=${raidCode}`);
-      broadcast({ mapId: detail.id, mapKey: detail.key, floor: 'auto', lastMapSource: 'logs' });
+      broadcast({ mapId: detail.id, mapKey: detail.key, ...(detail.id !== state.mapId && { floor: 'auto' }), lastMapSource: 'logs' });
     }
     // 三狗提醒：进图时地图是确定的，用它再判一次（匹配阶段可能还没识别出这张图）
     // **detail 可能是 null**（日志里有这张图、映射表里没有，见上面的 UNMAPPED 分支）——
@@ -5488,6 +5561,7 @@ function applyPosition(pos) {
     headingDeg,
     trail,
     positionAt: pos.at || Date.now(),
+    ...(settings.autoFloor !== false && { floor: 'auto' }),
     lastFile: pos.file,
   });
   pushPosition(); // 房间里的队友也要看到这次定位（截图定位是事件式的，有就发）
@@ -7350,6 +7424,22 @@ function createMiniWindow(reason = 'startup') {
 // ---------------------------------------------------------------------------
 // 独立窗口而不是主窗口的一个页签：资料库是"查表"，和地图抢屏幕没有意义，
 // 而且它要加载十来兆 JSON，塞进地图窗口会让首屏变慢。
+let reviewWin = null;
+function openReviewWindow() {
+  if (reviewWin && !reviewWin.isDestroyed()) {
+    if (reviewWin.isMinimized()) reviewWin.restore();
+    reviewWin.show();
+    reviewWin.focus();
+    return;
+  }
+  const win = reviewWin = new BrowserWindow({
+    width:1060, height:850, minWidth:640, minHeight:460, autoHideMenuBar:true,
+    title:'战局回顾 · 林瞳阳地图', backgroundColor:'#101620',
+    webPreferences:{preload:path.join(__dirname,'preload.js'),contextIsolation:true,nodeIntegration:false}
+  });
+  win.on('closed',()=>{ if (reviewWin === win) reviewWin=null; });
+  safeLoad(win,'app://renderer/review.html','战局回顾');
+}
 let libraryWin = null;
 let stashWin = null;
 function verifyStashSender(event) {
@@ -7538,11 +7628,14 @@ async function scanTraderStatus(event, token, batchFile, check) {
     // 商人的标定画布会缩小技能栏小字。仅角色页再读原图，补齐校验过的缺项。
     if (values.skills && image !== original && original.getSize().height > image.getSize().height) {
       check?.();
-      const full = await paddleRequest(JSON.stringify({ file }), 60000).catch(() => null);
-      check?.();
-      let lines;
-      try { lines = JSON.parse(full)?.lines; } catch { /* 缩放后的结果仍可核对。 */ }
-      const native = require('./src/player-progress-ocr').parsePlayerProgress({ lines, ...original.getSize() });
+      let native = batchFile?.hints?.progress;
+      if (native === undefined) {
+        const full = await paddleRequest(JSON.stringify({ file }), 60000).catch(() => null);
+        check?.();
+        let lines;
+        try { lines = JSON.parse(full)?.lines; } catch { /* 缩放后的结果仍可核对。 */ }
+        native = require('./src/player-progress-ocr').parsePlayerProgress({ lines, ...original.getSize() });
+      }
       if (native && (native.pmcXp === values.pmcXp || values.pmcXp == null)) {
         if (native.pmcXp != null) Object.assign(values, {pmcLevel:native.pmcLevel,pmcXp:native.pmcXp});
         values.skills = { ...native.skills, ...values.skills };
@@ -8258,7 +8351,7 @@ const raidExtractCapture = createRaidExtractCapture({
       directory: settings.screenshotsPath, shotWindowSec: settings.raidShotWindowSec, fallback: !inRaid } : null;
   },
   getExtracts: mapId => extractsForMode(mapsData.getById(mapId)?.extracts, state.gameMode),
-  getFaction: () => state.raidRoleOverride || loggedRaidRole,
+  getFaction: () => state.autoRaidRole === false ? state.raidRoleOverride : loggedRaidRole,
   getTransits: mapId => mapsData.getById(mapId)?.transits,
   isForeground: async () => {
     const { foreground, isCursorShowing } = await windowSnapshot(readWindowState);
@@ -8286,14 +8379,17 @@ const raidExtractCapture = createRaidExtractCapture({
       ocrRaid = { raidMapId: map.id,
         raidDeadline: seconds == null ? raidClock.start(at, map, settings.raidMinutes) : raidClock.sync(at, seconds) };
     }
-    const raidRole = state.raidRoleOverride || loggedRaidRole || inferRaidRole(raidExtracts.entries,
-      extractsForMode(map?.extracts, state.gameMode));
+    const inferred = inferRaidRole(raidExtracts.entries, extractsForMode(map?.extracts, state.gameMode));
+    const { raidRole, raidRoleOverride } = hudRaidRole(state, loggedRaidRole, inferred);
+    const release = state.raidRoleOverride && !raidRoleOverride;
     const becameScav = raidRole === 'scav' && state.raidRole !== 'scav';
     if (becameScav) {
       raidPreflight.reset();
       appLog('[raid] 根据本局 HUD 撤离点识别为 Scav');
     }
-    broadcast({ ...ocrRaid, raidExtracts, raidRole, ...(becameScav && { preflight: null, localRoute: null }) });
+    broadcast({ ...ocrRaid, raidExtracts, raidRole, raidRoleOverride,
+      ...(becameScav && { preflight: null, localRoute: null }) });
+    if (release) rememberRaidPlan();
     if (fallback) syncRaidActivity();
   },
   log: message => appLog(`[extracts] ${message}`),
@@ -8468,7 +8564,10 @@ function ocrPriceHtml() {
   // 同一套渲染供背包和 F3 使用。内嵌随包发行的静态文件，也兼容 data: 窗口。
   const hintCss = fs.readFileSync(path.join(__dirname, 'renderer/common/profitable-conversion-view.css'), 'utf8');
   const hintScript = fs.readFileSync(path.join(__dirname, 'renderer/common/profitable-conversion-view.js'), 'utf8');
-  return `<!DOCTYPE html><html><head><meta charset="utf-8">  <style>
+  return `<!DOCTYPE html><html><head><meta charset="utf-8">
+  <link rel="stylesheet" href="common/interaction.css">
+  <script defer src="common/interaction.js"></script>
+  <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html,body { background: transparent; overflow: hidden; font-family: "Microsoft YaHei","Segoe UI",sans-serif; user-select: none; }
     body { height: 100vh; overflow-y: auto; }
@@ -8980,7 +9079,7 @@ async function triggerOcrPrice() {
     // 识别任务截图期间禁用查价：PaddleOCR 是单进程串行服务，两条请求同时塞进管道
     // 会互相读到对方的输出（任务识别会少行、查价会认错东西）。给个浮窗说明，别静默。
     const pt = screen.getCursorScreenPoint();
-    // 坐标换算：getCursorScreenPoint / BrowserWindow 用 DIP，截图（ImageGrab）用物理像素。
+    // 坐标换算：getCursorScreenPoint / BrowserWindow 用 DIP，截图用物理像素。
     // 用 Electron 的 dipToScreenPoint() 而不是 `pt.x * scaleFactor`：多显示器可以各自
     // 不同缩放（主屏 150% + 副屏 100%），DIP 虚拟桌面坐标不是"物理坐标 ÷ 单一比例"，
     // 手乘会在副屏上错位。这个 API 按鼠标所在屏自己的缩放算。
@@ -9041,7 +9140,7 @@ async function triggerOcrPrice() {
       step: m.probeStep,
       maxW: m.probeMax,
     });
-    // 虚线框按最大框画一次（所见即所截），后面逐级截文字不会再动它。
+    // 虚线仅标出回退搜索范围。识别到偏移提示时按实际黑框读字。
     const trace = [];   // 分段计时：用户反馈"卡"时靠它定位是哪一步在耗时
     const tb = Date.now();
     showOcrBox(physRectToDip(x, y, availW, h));
@@ -9052,11 +9151,13 @@ async function triggerOcrPrice() {
     // 模型还在加载时先给一句"正在加载"：首次要加载模型（1~15 秒，取决于机器），
     // 这期间按快捷键什么都不出来，用户只会以为快捷键没生效 / 软件卡了。
     if (!paddleReady) showOcrNotice('OCR 正在加载，请稍候…');
-    // ① 唯一的一次 OCR：ImageGrab 在 Python 子进程里只截 availW x OCR_H 这一小块，
-    // 主进程全程 await，零阻塞。**不用 desktopCapturer**（getSources 会钉住主进程
-    // 468~788ms，用户已经否掉两次："你脑馋啊，整个屏幕截图"）。
+    // 原生引擎在指针附近找提示框，找不到时回退到虚线范围。边缘贴靠时要传入当前屏的物理边界。
     const to = Date.now();
-    let rawText = await runOcr(x, y, availW, h);
+    let origin;
+    try { if (bounds) origin = screen.dipToScreenPoint({ x: bounds.x, y: bounds.y }); }
+    catch { origin = null; }
+    const tooltip = origin && tooltipBox(ptPhys, { ...origin, width: Math.round(bounds.width * sf), height: dispPhysH }, m);
+    let rawText = await runOcr(x, y, availW, h, tooltip);
     // 连点 F3：这一轮已经被新的一次顶掉，立刻收工
     if (runId !== ocrRunSeq) return;
     trace.push(`ocr:${Date.now() - to}ms`);
@@ -9580,6 +9681,7 @@ function scheduleUpdateCheck() {
 
 function setupIpc() {
   ipcMain.handle(IPC_QUEST_INVENTORY_QUEST, readQuestInventory);
+  ipcMain.handle('quest-inventory:operation', readOperationInventory);
   ipcMain.handle('quest-inventory:choices', questInventoryChoices);
   ipcMain.handle('quest-inventory:carry-request-needs', readCarryRequestNeeds);
   ipcMain.handle(IPC_QUEST_INVENTORY_ADJUST, adjustQuestInventory);
@@ -9613,7 +9715,8 @@ function setupIpc() {
   // 主窗口自己的「在资料库中打开」走的是同一条路，浮窗没显示时这里无副作用。
   ipcMain.handle('library:open', (_e, opts) => { hideOcrPriceWin(); openLibrary(opts); return true; });
   ipcMain.handle('library:open-map-detail', (event, target) => {
-    verifyLibrarySender(event);
+    if (target?.kind==='task' && event.sender && event.sender === stashWin?.webContents) verifyStashSender(event);
+    else verifyLibrarySender(event);
     if (!mainWin || mainWin.isDestroyed()) return false;
     const send = payload => {
       focusMainWindow();
@@ -9625,6 +9728,9 @@ function setupIpc() {
     };
     if (target?.kind === 'task' && /^[a-f0-9]{24}$/i.test(target.id || '')) {
       return send({ kind: 'task', id: target.id });
+    }
+    if (target?.kind === 'story' && typeof target.id === 'string' && /^[a-f0-9]{24}:[a-f0-9]{24}$/i.test(target.id)) {
+      return send({ kind: 'story', id: target.id });
     }
     if (target?.kind !== 'boss' || !/^[a-z0-9_-]{1,80}$/i.test(target.id || '')) return false;
     const detail = mapsData.getById(target.mapId);
@@ -9730,7 +9836,7 @@ function setupIpc() {
     const inventory = questInventoryStore.read();
     const tasks = new Map(ensureQuestTasks(mode).map(task => [task.id, task.name]));
     return carrySupply({ ids, items: econById, mode, stock: inventory.byMode[mode],
-      context: playerProgressContext(mode), needs: stashRecommendations(mode, inventory),
+      context: playerProgressContext(mode), needs: stashRecommendations(mode, inventory, undefined, {reservationsOnly:true}),
       recipeMode: recipeMode(mode, hasSeasonBarters), barters: barterByReward,
       cash:item => cashOffers(item,mode,econFetchedAt,require('./data/cash-offer-unlocks.json')),
       traderName, taskName: id => tasks.get(id) });
@@ -9866,21 +9972,69 @@ function setupIpc() {
       community: settings.communityNames !== false });
     return settings.priceReasons === false ? null : result;
   });
+  ipcMain.handle('field:open', event=>{
+    if (event.sender !== mainWin?.webContents || (settings.raidReview === false && settings.raidNetwork === false)) return false;
+    openReviewWindow();
+    return true;
+  });
+  const isReview = e => e.sender === reviewWin?.webContents && e.senderFrame && e.senderFrame === e.sender.mainFrame &&
+    e.senderFrame.url === 'app://renderer/review.html';
   const readFrame = require('./src/field-frame').createFrameReader();
-  ipcMain.handle('field:frame', async (event, { mode, raidId, index, at } = {}) => {
-    inventoryRequest(event, { mode, scope:'frame' }, 'scope');
-    if (event.sender !== mainWin?.webContents || settings.raidReview === false || !Number.isSafeInteger(index)) return null;
+  ipcMain.handle('field:frame', async (event, { mode, raidId, index, at, analyze } = {}) => {
+    if (!isReview(event) || mode !== currentGameMode() || settings.raidReview === false || !Number.isSafeInteger(index)) return null;
     const directory = settings.screenshotsPath;
     const history = await fieldNotes.query({ mode, section:'raids' });
     const point = history.raids.find(r => r.id === raidId)?.shots[index];
     if (!point || point.at !== at || directory !== settings.screenshotsPath) return null;
-    const image = await readFrame(directory, point).catch(() => null);
+    const image = await readFrame(directory, point, analyze === true ? async file=>{
+      const input = await readScanImage(file);
+      if (input.isEmpty()) return null;
+      const {width,height} = input.getSize();
+      const text = await runOcrFile(file,{x:Math.round(width*.32),y:Math.round(height*.28),
+        w:Math.round(width*.4),h:Math.round(height*.43)});
+      return text == null && !paddleReady ? 'OCR 引擎暂不可用' : require('./src/field-interaction').classifyInteraction(text);
+    } : null).catch(() => null);
     return settings.raidReview !== false && mode === currentGameMode() && directory === settings.screenshotsPath ? image : null;
+  });
+  ipcMain.handle('field:outcome', async (event, { mode, raidId, index, at, bytes } = {}) => {
+    const allowed = () => isReview(event) && mode === currentGameMode() && settings.raidReview !== false;
+    if (!allowed()) return null;
+    const directory = settings.screenshotsPath;
+    const history = await fieldNotes.query({mode,section:'raids'});
+    const raid = history.raids.find(r => r.id === raidId);
+    if (!raid || raid.transit || !allowed() || directory !== settings.screenshotsPath) return null;
+    const exits = (mapsData.getById(raid.mapId)?.extracts || []).filter(e =>
+      !raid.role || e.faction === 'shared' || e.faction === raid.role);
+    const read = async file => {
+      const text = await runOcrFile(file);
+      return text && allowed() ? require('./src/field-outcome').readOutcome(text, exits) : null;
+    };
+    if (bytes == null) {
+      const point = Number.isSafeInteger(index) && raid.shots[index];
+      if (!point || point.at !== at) return null;
+      return readFrame(directory,point,read).catch(()=>null);
+    }
+    // 手选图只收图像字节，结算页面不能作为坐标依据。原件和路径都不进入读帧或清理队列。
+    if (!(bytes instanceof Uint8Array) || bytes.byteLength < 8 || bytes.byteLength > 32 * 1024 * 1024) return null;
+    const magic = Buffer.from(bytes.subarray(0,8)).toString('hex');
+    const ext = magic === '89504e470d0a1a0a' ? 'png' : magic.startsWith('ffd8ff') ? 'jpg' : null;
+    if (!ext) return null;
+    const io = fs.promises;
+    await io.mkdir(QUEST_SHOT_TMP_ROOT,{recursive:true});
+    const folder = await io.mkdtemp(path.join(QUEST_SHOT_TMP_ROOT,'result-'));
+    const image = path.join(folder,'review.' + ext);
+    try {
+      await io.writeFile(image,bytes,{flag:'wx'});
+      return await read(image);
+    } finally {
+      await io.unlink(image).catch(e=>{ if (e.code !== 'ENOENT') throw e; });
+      await io.rmdir(folder);
+    }
   });
   ipcMain.handle('field:notes', (e, request) => {
     const market = request?.section === 'sales';
-    const win = market ? libraryWin : mainWin;
-    const page = market ? 'library' : 'map';
+    const win = market ? libraryWin : reviewWin;
+    const page = market ? 'library' : 'review';
     if (!win || win.isDestroyed() || e.sender !== win.webContents || !e.senderFrame ||
         e.senderFrame !== e.sender.mainFrame || e.senderFrame.url.split(/[?#]/)[0] !== 'app://renderer/' + page + '.html' ||
         !market && (request?.section !== 'raids' || request?.mode !== currentGameMode())) throw Error('无效的本机记录请求');
@@ -9923,7 +10077,12 @@ function setupIpc() {
     const result = await checkGameInputHealth();
     return result && { ...result, lastShot: lastShotReceipt };
   });
-  ipcMain.handle('input-health:scan', () => detectGameDirs());
+  ipcMain.handle('input-health:scan', async (event, includeBinding) => {
+    if (event.sender !== mainWin?.webContents || event.senderFrame !== event.sender.mainFrame) return;
+    if (includeBinding === true) return scanGameInputs();
+    const {logsPath,screenshotsPath} = await detectGameDirs();
+    return {logsPath,screenshotsPath};
+  });
   let screenshotRequest = 0;
   ipcMain.handle('screenshots:experimental', async (event, enabled) => {
     const frame = event.senderFrame;
@@ -10216,7 +10375,11 @@ function setupIpc() {
       refreshOcrInventory({ mode: currentGameMode(), reset: true });
       notifyLibraryCollectionChanged();
     }
-    if (patch && Object.prototype.hasOwnProperty.call(patch, 'gameMode')) refreshGameMode();
+    if (patch && Object.prototype.hasOwnProperty.call(patch, 'gameMode')) {
+      state.gameModeOverride = null;
+      refreshGameMode({ reuseLogs: true });
+    }
+    if (patch?.autoFloor === true) state.floor = 'auto';
     if (['raidReview', 'raidNetwork', 'personalEta', 'fleaLedger', 'logsPath', 'screenshotsPath']
       .some(key => Object.hasOwn(patch || {}, key))) refreshFieldProfile(400);
     if (Object.hasOwn(patch || {},'logsPath') || !settings.autoSquadMap &&
@@ -10381,28 +10544,20 @@ function setupIpc() {
     return false;
   });
   ipcMain.handle('map:list', () => mapsData.listMaps());
-  ipcMain.handle('map:select', (_e, { key, id, auto }) => {
-    if (auto === true) {
-      settings.autoSquadMap = true;
+  ipcMain.handle('map:select', (_e, { key, id, auto, squad }) => {
+    if (typeof auto === 'boolean') {
+      settings.autoRaidMap = auto;
+      if (auto && squad === true) settings.autoSquadMap = true;
       saveSettings();
-      broadcast(squadMapPatch(state.squadPreview,state,currentGameMode(),id=>mapsData.getById(id)));
+      const raid = auto && state.raidMapId && mapsData.getById(state.raidMapId);
+      broadcast(raid ? mapChoicePatch(raid, state, 'logs') :
+        auto && settings.autoSquadMap ? squadMapPatch(state.squadPreview,state,currentGameMode(),id=>mapsData.getById(id)) : {});
       void squadPreview.tick();
-      return state;
+      if (!id && !key) return state;
     }
     const detail = key ? mapsData.getByKey(key) : mapsData.getById(id);
     if (detail) {
-      // 只有在地图选择器明确选图才退出自动档，任务跳转和资料库定位不改偏好。
-      if (auto === false && settings.autoSquadMap) {
-        settings.autoSquadMap = false;
-        saveSettings();
-        void squadPreview.tick();
-      }
-      // 手动换图：上一张图的定位/轨迹在新图上没有意义（否则会出现横穿地图的假路线）
-      const changed = detail.id !== state.mapId;
-      broadcast({
-        mapId: detail.id, mapKey: detail.key, floor: 'auto', lastMapSource: 'manual',
-        ...(changed ? { trail: [], position: null, quaternion: null, headingDeg: null, positionAt: null, lastFile: null } : {}),
-      });
+      broadcast(mapChoicePatch(detail, state, 'manual'));
     }
     return state;
   });
@@ -10423,6 +10578,18 @@ function setupIpc() {
     const z = Number(sel.z);
     if (Number.isFinite(x) && Number.isFinite(z) && mainWin && !mainWin.isDestroyed()) {
       const payload = { mapId: detail.id, x, z };
+      if (['exit','death'].includes(sel.reviewPoint) && Number.isFinite(sel.y) && isReview(_e)) {
+        payload.reviewPoint = sel.reviewPoint;
+        payload.y = sel.y;
+      }
+      if (typeof sel.legend === 'string' && /^(?:fieldHoliday|passReference|quest|freeDoor|lock|(?:season[12]|loot):[\w-]{1,100})$/.test(sel.legend)) {
+        payload.legend = sel.legend;
+        if (sel.legend === 'quest' && typeof sel.taskId === 'string' && /^[\w-]{1,80}$/.test(sel.taskId) && ['zone','spot'].includes(sel.part)) {
+          payload.taskId = sel.taskId;
+          payload.part = sel.part;
+        }
+        if (sel.legend === 'freeDoor' && typeof sel.doorId === 'string') payload.doorId = sel.doorId.slice(0,160);
+      }
       if (typeof sel.loot?.id === 'string' && /^[a-f0-9]{24}$/.test(sel.loot.id) &&
           typeof sel.loot.key === 'string' && /^(?:loot|loose):/.test(sel.loot.key) && sel.loot.key.length <= 160) {
         payload.loot = { id: sel.loot.id, key: sel.loot.key, name: String(sel.loot.name || '').slice(0, 120) };
@@ -10479,15 +10646,16 @@ function setupIpc() {
     return info;
   });
   ipcMain.handle('mini:resize-by', (_e, deltaY) => resizeMiniBy(deltaY));
-  // 切换地图只读缓存，手动查询也遵守站点冷却时间。
+  // 手动查看和自动读取共享同一份缓存。
   ipcMain.handle('goon:reports', async (_e, force = true) => {
-    const c = force === false ? goonCache : await refreshGoon(true);
+    const active = mapsData.getById(state.mapId);
+    const c = force === false || !GOON_MAP_KEYS.includes(active?.key) ? goonCache : await refreshGoon(force === true);
     // 用当前显示的地图算一遍命中（弹窗里要标黄"你这张图"那几行）。
     // 手动查看不弹提醒、不写 goonAlertedRaid —— 用户只是点了下按钮，不代表在匹配。
     const cur = state.mapId ? mapsData.getById(state.mapId) : null;
     const mapKey = cur ? cur.key : null;
     const a = pickGoonAlert(c.reports, mapKey);
-    return { at: c.at, error: c.error || null, ...a, mapName: cur ? cur.name : null };
+    return { at: c.at, error: c.error || null, waiting:c.waiting, nextRead:settings.goonNextRead, ...a, mapName: cur ? cur.name : null };
   });
   ipcMain.handle('mini:ensure', () => {
     autoMiniOpened = false; // 同上：手动叫出来的，局末不替用户关
@@ -10852,10 +11020,19 @@ function setupIpc() {
     }
   });
   ipcMain.handle('state:sync-mini', () => state);
-  ipcMain.handle('raid:role', (event, role, epoch) => {
+  ipcMain.handle('mode:choose', (event, mode) => {
+    if (event.sender !== mainWin?.webContents || event.senderFrame !== event.sender.mainFrame ||
+        settings.gameMode !== 'auto' || !isMode(mode)) return false;
+    state.gameModeOverride = mode;
+    refreshGameMode({ reuseLogs: true });
+    notifyLibraryCollectionChanged();
+    return true;
+  });
+  ipcMain.handle('raid:role', (event, role, epoch, auto) => {
     if (event.sender !== mainWin?.webContents || event.senderFrame !== event.sender.mainFrame ||
         ![null, 'pmc', 'scav'].includes(role) || state.questEpoch !== epoch) return false;
-    setRaidRoleOverride(role);
+    if (typeof auto === 'boolean') setRaidRoleOverride(auto ? null : state.raidRole, auto);
+    else setRaidRoleOverride(role);
     return true;
   });
   ipcMain.handle('raid-extracts:reset', event => {

@@ -334,7 +334,7 @@ test('详情卡：目标里引用的物品/钥匙都能查到名字或退化成 
   assert.ok(loc.zones.length >= 0);
 });
 
-test('摘要：有地点显示地点数，无地点提示仅文字', async () => {
+test('摘要：有地点显示地点数，无地点只列目标数', async () => {
   const { taskSummary } = await import('../renderer/common/quest-filter.js');
   const mapId = '56f40101d2720b2a4d8b45d6';
   const withZones = quests.tasks.find((t) => t.objectives.some((o) => (o.zones || []).some((z) => z.map === mapId)));
@@ -345,7 +345,7 @@ test('摘要：有地点显示地点数，无地点提示仅文字', async () =>
   const noLoc = quests.tasks.find((t) => t.objectives.length && t.objectives.every((o) => !(o.zones || []).length && !(o.spots || []).length));
   if (noLoc) {
     const s = taskSummary(noLoc, mapId, quests.maps);
-    assert.ok(/无地点/.test(s), `摘要应提示没有地点: ${s}`);
+    assert.ok(!/无地点/.test(s) && /个目标/.test(s), `只列目标数: ${s}`);
   }
 });
 

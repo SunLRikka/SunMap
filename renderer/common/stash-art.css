@@ -1,6 +1,11 @@
 .stash-slot .stash-art {
   position:absolute; inset:0; container-type:size; pointer-events:none;
 }
+/* 图铺满整个格子，边缘仍留给选中定位；容器继续把双击交给原来的打开动作。 */
+.stash-slot .stash-art[data-item-detail]::before {
+  content:""; position:absolute; inset:14%; pointer-events:auto; cursor:pointer;
+}
+.stash-grid .stash-slot small[data-item-label][data-item-copy] { pointer-events:auto; width:auto; }
 .stash-slot .stash-art .thumb {
   display:block; width:100%; height:100%; object-fit:contain;
 }

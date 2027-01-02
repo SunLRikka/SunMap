@@ -79,7 +79,7 @@ function sample(field, initial, dir) {
     backpackDropIcon:'cross', backpackDropPosition:'center',
     backpackNeedIcon:'down', backpackNeedPosition:'top-right', backpackNeedColor:'#008b83',
     logsPath: path.join(dir, 'logs'), screenshotsPath: path.join(dir, 'screens'),
-    routeDisplayMode: 'direction', itemInspectMode: 'model',
+    routeDisplayMode: 'direction', rightClickAction:'measure', itemInspectMode: 'model',
     updateProxyMode: 'manual', updateProxyAddress: 'http://localhost:1234', gameMode: 'pvps',
     facilityOrder: 'built', healthPosition: 'top', raidWarningMode: 'fixed', offFloorStyle: 'hide',
     miniGuidePosition: 'left', nearbyGuidePosition: 'center', miniShape: 'square', miniDisplayId: '42', miniAvoidStyle: 'fade', miniAvoidKey: 'P',
@@ -192,6 +192,7 @@ test('所有注册设置逐项写非默认值，异步落盘后重启回显，�
   let app = boot(dir);
   const expected = new Map();
   assert.equal(app.settings.showPveCoopExtracts, false);
+  assert.equal(app.settings.stashJumpZoom, false);
   assert.equal(app.settings.routeDisplayMode, 'terrain');
   assert.deepEqual({ ...app.settings.extractPreferences }, { greenFlare: false, redRebel: false, noBackpack: false, factoryKey: false });
   for (const field of LIVE_FIELDS) {

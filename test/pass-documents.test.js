@@ -11,6 +11,54 @@ const pass = require('../data/season-2.json');
 const archive = require('../data/season-documents.json');
 const maps = require('../data/maps-dump.json').maps.map(m => m.detail);
 
+test('实景站仅链接有当季图片的地图页面，不把图级参考当成单点实拍', () => {
+  const {passPhotoMap}=require('../renderer/common/pass-documents');
+  for (const detail of maps) {
+    const link=passPhotoMap(detail.key);
+    if (!pass.maps[detail.id] || detail.key==='the-labyrinth') continue;
+    const expected=detail.key==='streets-of-tarkov'?'streets':detail.key==='the-lab'?'lab':detail.key;
+    assert.equal(link,'https://tarkovdocsmap.com/zh/maps/'+expected);
+  }
+  for(const key of ['terminal','halloween-factory','the-labyrinth','../maps/foo','__proto__']) assert.equal(passPhotoMap(key),null);
+});
+
+test('每个 S2 点使用本地投影和对应底图，超出瓦片范围时保留真实位置，留图键与战局回顾一致',()=>{
+  const {passMapFrame,passPhotoTarget}=require('../renderer/common/pass-point-card');
+  const {makeProjection,mapPixelBounds}=require('../renderer/common/map-view');
+  const {localTileDirs}=require('../src/tiles');
+  const {feedbackPoint}=require('../renderer/common/field-review-points');
+  const {photoKey}=require('../renderer/common/field-photos');
+  let total=0;
+  for (const source of maps) {
+    const detail={...source,passDocuments:passPoints(pass,source)};
+    if (!detail.passDocuments.length) continue;
+    const proj=makeProjection(detail), px=mapPixelBounds(detail,proj);
+    const dirs=localTileDirs(path.join(__dirname,'..','data'),detail);
+    for (const doc of detail.passDocuments) {
+      total++;
+      const frame=passMapFrame({detail,proj,px},doc,dirs);
+      const {center,images,left,top,w,h}=frame;
+      assert.deepEqual(center,proj.project(doc.x,doc.z));
+      assert.ok(center.x>=left && center.x<=left+w && center.y>=top && center.y<=top+h);
+      if (frame.dots) assert.ok(frame.dots.some(p=>p.x===center.x && p.y===center.y));
+      else {
+        assert.ok(images.every(i=>/^app:\/\/data\/(maps|tiles)\//.test(i.href)));
+        assert.ok(images.some(i=>center.x>=i.x && center.x<=i.x+i.width && center.y>=i.y && center.y<=i.y+i.height &&
+          fs.existsSync(path.join(__dirname,'..',i.href.slice(6)))), detail.key+' '+doc.uuid);
+      }
+      const marker={group:'season2:'+doc.type,sourceId:doc.uuid,x:doc.x+1};
+      const target=passPhotoTarget(detail,marker,'pve');
+      const point=feedbackPoint(detail.id,marker.group,doc,'seen');
+      assert.equal(target.key,photoKey('pve',point));
+      assert.deepEqual(target.point,{...point,finding:'reference-photo'});
+      assert.notEqual(target.key,passPhotoTarget(detail,marker,'regular').key);
+      assert.equal(passPhotoTarget(detail,marker,'auto'),null);
+      assert.equal(passPhotoTarget(detail,{...marker,group:'season1:'+doc.type},'pve'),null);
+    }
+  }
+  assert.equal(total,pass.total);
+});
+
 test('S2 点位按地图 ID 和文件类型加载，主图、导航、雷达共用标识和文字开关', () => {
   let total = 0;
   const types = new Set();
@@ -86,10 +134,10 @@ test('通行证缺失时仍能离线切图，无旧季回退，视频只按明�
     assert.equal(data.maps[0].detail.passDocuments.length, source === pass ? pass.maps[detail.id].points.length : 0);
     assert.equal(data.maps[0].detail.passReferences.length > 0, source === pass);
   }
-  for (const m of ['factory', 'ground-zero', 'customs', 'woods', 'reserve']) {
+  for (const m of ['factory', 'ground-zero', 'customs', 'woods', 'reserve','shoreline']) {
     assert.match(passVideo(m), /^https:\/\/www\.bilibili\.com\/video\/BV\w{10}$/);
   }
-  for (const m of ['shoreline', '__proto__', 'halloween-factory', 'terminal']) assert.equal(passVideo(m), null);
+  for (const m of ['__proto__', 'halloween-factory', 'terminal']) assert.equal(passVideo(m), null);
 });
 
 test('森林 S1 参考点及 S2 邻点按实拍所属赛季分别链接双语 Wiki，归档错配不串用文件', async t => {

@@ -99,7 +99,7 @@ export function mixedReview(container, update, shots = []) {
   function add(title, names, panel) {
     const section = doc.createElement('details');
     section.className = 'mixed-group';
-    section.open = true;
+    section.open = false;
     const label = doc.createElement('label');
     const check = doc.createElement('input');
     check.type = 'checkbox';
@@ -131,11 +131,14 @@ export function mixedReview(container, update, shots = []) {
       panel.hidden = false;
       restore.push(() => { panel.hidden = true; placeholder.replaceWith(panel); });
     }
-    check.addEventListener('change', update);
+    check.addEventListener('change', () => {
+      group.selectAll?.(check.checked);
+      update();
+    });
     const group = { check, body, title, alert, labels, valid: () => true,
       selection(count, hint, edited = false) {
         status.textContent = count ? '已选 ' + count + ' 步' : hint;
-        check.disabled = !count;
+        check.disabled = !count && !group.selectAll;
         if (!count || edited) check.checked = !!count;
         if (!count && !edited) section.open = false;
       } };

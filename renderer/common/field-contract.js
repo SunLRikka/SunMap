@@ -1,4 +1,4 @@
-// 日志只在本机处理，金额按原币种记，时间统一为 Unix 毫秒。仅主窗口和资料库按需取数。
+// 日志只在本机处理，金额按原币种记，时间统一为 Unix 毫秒。仅战局回顾和资料库按需取数。
 // window.api.fieldNotes({mode:'pve'|'regular'|'pvps',section:'raids'|'sales',refresh?:boolean}) => Promise<{
 //   mode, sales: [{id, itemId, qty, amount, currency:'RUB'|'USD'|'EUR', at, expiresAt:number|null, season:1|2|null}],
 //   raids: [{id, mapId, role:'pmc'|'scav'|null, start, end, shots:[{x,y,z,yaw,at}], network:{rtt,lose,sent,received,timeouts}|null}],
@@ -11,6 +11,7 @@
     fleaLedger: true, personalEta: true, raidNetwork: true, legacyPassPoints: true,
     priceReasons: true, libraryWideDetail: true, libraryWeekChart: true,
     materialPopup: true, hideoutCombineRub: true, hideoutTopThree: true,
+    libraryLegacyRecipes: false,
   });
   if (typeof module !== 'undefined' && module.exports) module.exports = defaults;
   else globalThis.SunMapFieldDefaults = defaults;

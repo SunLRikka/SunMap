@@ -17,6 +17,7 @@ class Element {
     this.children = [];
     this.listeners = new Map();
     this.attributes = new Map();
+    this.dataset = {};
     this.className = '';
     this.textContent = '';
     this.classList = { toggle: (name, value) => {
@@ -443,6 +444,75 @@ test('actual preload and registered main handlers persist only the sidecar and r
   ui.dispose();
 });
 
+test('任务物品名称只复制，图片走任务专用回调，刷新后更新名称和图片角标', async () => {
+  const opened = [];
+  const row = { ...item(1), name: '任务便笺', firOnly: true };
+  const f = await fixture({
+    questInventoryQuest: async ({ mode, questId }) => ({ mode, questId, items: [{ ...row }] }),
+  }, { openItem: id => opened.push(id) });
+  f.inventory.setMode('pve');
+  const panel = f.mount();
+  await tick();
+  const { name, stock } = parts(panel);
+  const [picture] = panel.querySelectorAll('.qi-picture');
+  const [badge] = picture.querySelectorAll('.qi-fir-badge');
+  assert.equal(name.dataset.itemCopy, row.name);
+  name.click();
+  assert.deepEqual(opened, []);
+  assert.equal(badge.textContent, '√');
+  assert.equal(badge.hidden, false);
+  assert.equal(stock.textContent, '库存 1 · 可用 0');
+  assert.equal(panel.querySelectorAll('.qi-count-line')[0].querySelectorAll('.qi-fir-badge').length, 0);
+  picture.click();
+  assert.deepEqual(opened, [row.itemId]);
+  row.name = '任务便笺（新版）';
+  row.firOnly = false;
+  f.inventory.refresh();
+  await tick();
+  assert.equal(name.dataset.itemCopy, row.name);
+  assert.equal(badge.hidden, true);
+  assert.equal(stock.textContent, '库存 1');
+});
+
+test('候选图卡的复制、详情、追踪和数量互相独立，设置页保留无步进器入口', async t => {
+  const { choiceGrid } = await import('../renderer/common/quest-choices-ui.js');
+  const oldDocument = globalThis.document;
+  globalThis.document = document();
+  t.after(() => {
+    if (oldDocument === undefined) delete globalThis.document;
+    else globalThis.document = oldDocument;
+  });
+  const opened = [], saved = [], adjustments = [];
+  const api = { questInventoryChoices: async o => saved.push(o), openLibrary: o => opened.push(o) };
+  const option = { itemId: 'snack', name: '能量棒', tracked: false, total: 3, fir: 1 };
+  const group = { objectiveId: 'food', firOnly: true, selected: [], options: [option] };
+  const { host } = choiceGrid(api, 'pve', 'q', group, (...args) => adjustments.push(args), id => opened.push(id));
+  const [name] = host.querySelectorAll('.qi-choice-name');
+  const [picture] = host.querySelectorAll('.qi-picture');
+  const [check] = host.querySelectorAll('.qi-choice-check');
+  assert.equal(name.dataset.itemCopy, option.name);
+  assert.equal(check.parent.tagName, 'div');
+  assert.equal(picture.parent, check.parent);
+  assert.equal(picture.querySelectorAll('.qi-fir-badge')[0].hidden, false);
+  assert.equal(host.querySelectorAll('.qi-choice-stock')[0].children[1].textContent, '库存 1');
+  name.click();
+  picture.click();
+  assert.deepEqual(opened, ['snack']);
+  assert.deepEqual(saved, []);
+  assert.deepEqual(adjustments, []);
+  check.checked = true;
+  check.dispatch('change');
+  await tick();
+  assert.deepEqual(saved, [{ mode: 'pve', questId: 'q', objectiveId: 'food', itemId: 'snack', tracked: true }]);
+  host.querySelectorAll('.qi-adjust')[1].click();
+  assert.deepEqual(adjustments, [['snack', 1, 'fir']]);
+  const settings = choiceGrid(api, 'pve', 'q', { ...group, firOnly: false }).host;
+  assert.equal(settings.querySelectorAll('.qi-adjust').length, 0);
+  assert.equal(settings.querySelectorAll('.qi-fir-badge')[0].hidden, true);
+  settings.querySelectorAll('.qi-picture')[0].click();
+  assert.deepEqual(opened[1], { tab: 'items', id: 'snack' });
+});
+
 test('filters and steps keyed requirement rows while duplicate item IDs refresh together', async () => {
   let reads = 0;
   let held = 0;
@@ -470,7 +540,7 @@ test('filters and steps keyed requirement rows while duplicate item IDs refresh 
   assert.equal(unsafe.src, undefined);
   valid.dispatch('error');
   assert.equal(valid.hidden, true);
-  assert.match(parts(rows[1]).counts.textContent, /需要 ×2/);
+  assert.equal(parts(rows[1]).counts.textContent, '已交 0/2');
   assert.equal(rows[1].querySelectorAll('.qi-fir-badge')[0].hidden, false);
   const [search] = panel.querySelectorAll('.qi-search');
   const [filter] = panel.querySelectorAll('.qi-filter');
@@ -606,7 +676,11 @@ test('market value groups pick the lowest quoted substitute and disclose missing
   const options = panel.querySelectorAll('.qi-purchase-options').map(el => el.children.map(c => c.textContent).join(''));
   assert.match(options[0], /高价零件.*替代零件.*缺价替代（单价未知）/);
   assert.equal(options[2], '<无报价>（单价未知）');
-  section.querySelectorAll('.quest-item-link')[1].click();
+  const link = section.querySelectorAll('.quest-item-link')[1];
+  assert.equal(link.dataset.itemCopy, '替代零件');
+  link.click();
+  assert.deepEqual(opened, []);
+  section.querySelectorAll('.qi-picture')[1].click();
   assert.deepEqual(opened, [{ tab:'items', id:'b', mode:'pve' }]);
   section.open = true;
   purchases = { groups: [groups[2]] };
@@ -619,6 +693,34 @@ test('market value groups pick the lowest quoted substitute and disclose missing
   await tick();
   assert.equal(section.hidden, true);
   assert.equal(panel.hidden, true);
+});
+
+test('行动和支线共用库存卡片，库存充足不会刷新已交数，也不受支线筛选隐藏', async () => {
+  const writes = [];
+  const f = await fixture({
+    questInventoryOperation: async ({mode, itemIds}) => {
+      assert.deepEqual(itemIds, ['x']);
+      return { mode, stock:{x:{total:6,fir:2}} };
+    },
+  });
+  f.inventory.setMode('pve');
+  const items = [true,false].map((firOnly, i) => ({
+    itemId:'x', key:String(i), objectiveId:String(i), firOnly, name:'零件',
+    submittedCount:i, submitted:!!i, questCount:i ? 1 : 2,
+  }));
+  const panel = f.mount('action', { operation:{mode:'pve',items,editable:() => true,
+    setSubmitted:(id,value) => { writes.push([id,value]); }} });
+  await tick();
+  const rows = panel.querySelectorAll('.qi-item');
+  assert.equal(rows.length, 2);
+  assert.ok(rows.every(r => !r.hidden));
+  assert.equal(rows[0].querySelectorAll('.qi-progress')[0].textContent, '可提交');
+  assert.equal(rows[0].querySelectorAll('.qi-submit-progress')[0].value, 0);
+  assert.equal(rows[1].querySelectorAll('.qi-submit-progress')[0].value, 1);
+  assert.equal(rows[1].querySelectorAll('.quest-obj-complete')[0].checked, true);
+  rows[0].querySelectorAll('.qi-partial-plus')[0].click();
+  await tick();
+  assert.deepEqual(writes, [['0',1]]);
 });
 
 test('多件物品支持全交和按件上交，首件显示部分进度并保留原有控件', async () => {
@@ -653,6 +755,10 @@ test('多件物品支持全交和按件上交，首件显示部分进度并保�
   assert.equal(value.value, '1');
   assert.equal(all.indeterminate, true);
   assert.equal(line.querySelectorAll('.qi-progress')[0].textContent, '还缺 1');
+  const [bar] = line.querySelectorAll('.qi-submit-progress');
+  assert.equal(bar.max, 2);
+  assert.equal(bar.value, 1);
+  assert.equal(line.querySelectorAll('.qi-counts')[0].textContent, '已交 1/2');
   assert.equal(panel.querySelectorAll('.qi-partial-plus')[0], up);
   assert.equal(value.max, '2');
   assert.equal(stepper.querySelectorAll('.qi-partial-total')[0].textContent, '/2');

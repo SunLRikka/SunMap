@@ -76,6 +76,10 @@ const item = name => require('../data/economy-dump.json').items.find(i=>i.name =
     await ready(map,"__view.getLegend().find(g=>g.id==='g-quest').items.some(i=>i.id==='quest:operation:zone' && i.count>0)","行动任务撤离区出现在图例中");
     report.check('行动任务的图例定位与地图区域一致',await map("!!__view.markersOfGroup('quest:operation:zone',true).find(m=>m.questZone.label.includes('地下室'))"));
     report.check('检测截图键与 F3 冲突',await map("api.checkScreenshotConflict('F3').then(x=>x.state==='conflict' && x.message.includes('截图'))"));
+    await map("el('.op-card .quest-obj-complete').click()");
+    await ready(map,"el('.op-card .quest-obj-complete')?.checked && el('.op-current')?.value==='3' && !__quest.operations.activeForCounts().length","子目标勾选完成后区域需求移除，整任务仍可编辑");
+    await map("el('.op-card .quest-obj-complete').click()");
+    await ready(map,"el('.op-current')?.value==='0' && __quest.operations.activeForCounts().length===1","撤销子目标后恢复本局需求");
     await map("searchTask('寻物上交')");
     await ready(map,"!!el('.op-head') && !el('.op-card')","行动任务按名称筛选");
     report.check('同一截图多条行动任务可分别核对，简卡补齐、重拍与撤销均保留正确状态',await map(`(async()=>{
@@ -119,7 +123,15 @@ const item = name => require('../data/economy-dump.json').items.find(i=>i.name =
       exit.value=[...exit.options].find(o=>o.text==='地下室').value;
       exit.onchange();
       const r=result.operations[0];
-      return r.location==='工厂' && r.goal.includes('地下室') && r.goal.endsWith('1/3') && host.querySelector('textarea').value===r.goal;
+      host.hidden=true;
+      document.body.append(host);
+      try {
+        const valid = r.location==='工厂' && r.goal.includes('地下室') && r.goal.endsWith('1/3') && host.querySelector('textarea').value===r.goal;
+        host.querySelector('.quest-obj-complete').click();
+        const done=r.goal.endsWith('3/3') && host.querySelector('.op-progress').value===3 && host.querySelector('.scan-task-heading input').checked;
+        host.querySelector('.quest-obj-complete').click();
+        return valid && done && r.goal.endsWith('0/3') && host.querySelector('textarea').value===r.goal;
+      } finally { host.remove(); }
     })()`));
     await map(`(()=>{
       [...el('.op-head').querySelectorAll('button')].find(b=>b.textContent==='手动添加').click();
@@ -130,15 +142,31 @@ const item = name => require('../data/economy-dump.json').items.find(i=>i.name =
       [...el('.op-form').querySelectorAll('.op-goal-field')].forEach((box,i)=>{
         box.querySelector('input').value=items[i][1];
         box.querySelector('input[type=checkbox]').checked=i===0;
+        box.querySelector('[aria-label="目标数量"]').value=i===0?'3':'1';
       });
       el('.op-form').requestSubmit();
     })()`);
-    await ready(map,"el('.op-card')?.querySelectorAll('.quest-item-link').length===2","同一个行动任务录入两件上交物品");
+    await ready(map,"el('.op-card .op-row-items')?.querySelectorAll('.quest-item-link').length===2","同一个行动任务录入两件上交物品");
     report.check('剧情和行动右侧操作列对齐',await map(`(()=>{
       const r=el('.op-card'), main=r.querySelector('.quest-row-main');
       return main.scrollWidth<=main.clientWidth+1 && alignActions(r).every((v,i)=>v>0 && Math.abs(v-storyColumns[i])<2);
     })()`));
-    await map("el('.op-card .op-details').click();el('.op-card-body .quest-item-link').click()");
+    await map("el('.op-card .op-inline').click();el('.op-card .op-details').click()");
+    await ready(map,`['.op-card ','.op-card-body '].every(s=>{
+      const panel=el(s+'.quest-inventory');
+      return panel && !panel.hidden && panel.querySelectorAll('.qi-item:not([hidden])').length===2 &&
+        panel.querySelectorAll('.qi-picture .qi-fir-badge:not([hidden])').length===1 &&
+        panel.querySelectorAll('.qi-stock').length===2 && panel.querySelectorAll('.qi-name[data-item-copy]').length===2 &&
+        panel.querySelector('.qi-submit-progress')?.max===3;
+    })`,"行动任务列表和详情复用支线上交物品、库存和右下角带勾标识");
+    await map("el('.op-card-body .qi-partial-plus').click()");
+    await ready(map,`['.op-card ','.op-card-body '].every(s=>el(s+'.qi-submit-progress')?.value===1 &&
+      el(s+'.qi-counts').textContent.includes('1/3') && el(s+'.qi-submitted').indeterminate)`,"两处已交进度同步到 1/3");
+    await map("el('.op-card .qi-submitted').click()");
+    await ready(map,"el('.op-card-body .qi-submit-progress')?.value===3 && !el('.op-card-body .qi-submitted')?.indeterminate && document.querySelectorAll('.op-card-body .qi-submitted:checked').length===1","一键上交只改当前项目");
+    await map("el('.op-card-body .qi-submitted').click()");
+    await ready(map,"el('.op-card .qi-submit-progress')?.value===0 && el('.op-card-body .qi-submit-progress')?.value===0","取消已交并恢复两处进度条");
+    await map("el('.op-card-body .qi-picture').click()");
     await ready(map,"el('#quest-wiki-item')?.open && el('#quest-wiki-item h3').textContent===checkItemName","行动任务与支线共用物品详情");
     await map("el('#quest-wiki-item').close();el('#info-close').click()");
     const rec = require('../renderer/common/story-items').buildStoryItems(require('../data/storylines.json'));
@@ -194,7 +222,7 @@ const item = name => require('../data/economy-dump.json').items.find(i=>i.name =
         !!el('[data-trial-card] .price-material') && !!el('[data-trial-card] [data-act=recipe-detail]');
     })()`));
     await library("el('[data-act=price-technical]').click()");
-    await ready(library,"el('dialog.price-technical')?.open && el('dialog.price-technical').textContent.includes('净供需修正')","独立技术细节窗口");
+    await ready(library,"el('dialog.price-technical')?.open && ['供需系数','需求 / 供给分值','供需差额权重'].every(t=>el('dialog.price-technical').textContent.includes(t))","独立技术细节窗口");
     await library("el('dialog.price-technical').close();el('[data-trial-card] [data-act=recipe-detail]').click()");
     await ready(library,"el('tr.selected')?.textContent.includes('Altyn')","跳转到实际交换报价");
     const smoke = require('../data/economy-dump.json').items.find(i=>i.short==='阿波罗' && i.name.includes('香烟'));

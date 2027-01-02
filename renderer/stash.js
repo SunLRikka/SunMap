@@ -10,10 +10,15 @@ import { fleaSearchTerm } from './common/flea-search.js';
 const { api } = window;
 const handbook = fetch('app://data/economy-dump.json').then(response=>response.json())
   .then(data=>itemCategories(data)).catch(()=>null);
-let companion = false;
+let companion = false, jumpZoom = false;
+function applyStashSettings(config) {
+  if (!config) return;
+  companion = mascotActive(config);
+  jumpZoom = config.stashJumpZoom === true;
+  syncTraderCostume(config, document);
+}
 const filterStore = api.getState().then(state => {
-  companion = mascotActive(state.config);
-  syncTraderCostume(state.config, document);
+  applyStashSettings(state.config);
   return state.config?.libraryFilters;
 }).catch(() => ({}))
   .then(raw => globalThis.SunMapLibraryFilters.createLibraryFilterStore(raw, patch => api.setConfig(patch)));
@@ -27,6 +32,7 @@ hint.className = 'stash-hint';
 hint.setAttribute('role', 'tooltip');
 const hideHint = () => hint.remove();
 document.addEventListener('pointerover', event => {
+  if (event.target.closest('[data-item-copy],[data-item-detail]')) return hideHint();
   const art = event.target.closest('.stash-card .stash-art');
   const owner = event.target.closest('[data-hint]');
   if (!owner || !owner.dataset.hint) return hideHint();
@@ -47,7 +53,7 @@ function notify(text) {
 }
 const report = error => notify(error.message || '操作失败，请重试');
 const draw = createStashView({
-  host, notify, companion: () => companion,
+  host, notify, companion: () => companion, jumpZoom: () => jumpZoom,
   setQuery: value => { search.value = value; },
   link: request => api.libraryLinkStash(request).catch(report),
   keep: request => api.keepStashItem(request).catch(err => { report(err); return false; }),
@@ -56,7 +62,8 @@ const draw = createStashView({
     try { await navigator.clipboard.writeText(term); notify('已复制 · ' + term); }
     catch { notify('复制失败 · ' + term); }
   },
-  detail: (id, tab = 'items') => api.openLibrary({ tab, id }).catch(report),
+  detail: (id, tab = 'items', mode) => api.openLibrary({ tab, id, mode }).catch(report),
+  task: id => api.openLibraryMapDetail({kind:'task',id}).catch(report),
   gotoDoor: (row, door) => api.gotoMap({ id:door.mapId, x:door.x, z:door.z,
     group:'lock', keyId:row.id, keyName:row.name }).catch(report),
 });
@@ -91,8 +98,7 @@ function schedule() {
 // 日志也能切换角色，不能只监听手动改设置。
 let lastMode;
 api.onState(({ gameMode, config }) => {
-  if (config) companion = mascotActive(config);
-  syncTraderCostume(config, document);
+  applyStashSettings(config);
   if (gameMode && gameMode !== lastMode && gameMode !== snapshot?.mode) schedule();
   lastMode = gameMode;
 });

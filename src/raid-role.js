@@ -23,6 +23,13 @@ function inferRaidRole(entries, extracts) {
   return [...ids].filter(scavOnly).length > ids.size / 2 ? 'scav' : null;
 }
 
+// 计时和公共出口都不能判断身份。自动开启时也要等到新证据，才能覆盖刚刚手选的值。
+function hudRaidRole(state, logged, inferred) {
+  const locked = state.autoRaidRole === false;
+  const override = (locked || !inferred) ? state.raidRoleOverride || null : null;
+  return { raidRoleOverride: override, raidRole: locked ? override : override || logged || inferred || state.raidRole || null };
+}
+
 // 1.4 的街区连接行没有 Side。只在同一游戏会话内比较主档和出战档，原始 ID 不进入广播或存盘。
 function profileId(text) {
   return text.match(/\bProfileId["']?\s*[:=]\s*["']?([a-f\d]{24})\b/i)?.[1].toLowerCase();
@@ -50,4 +57,4 @@ function createProfileTracker() {
   };
 }
 
-module.exports = { logRaidRole, inferRaidRole, createProfileTracker };
+module.exports = { logRaidRole, inferRaidRole, hudRaidRole, createProfileTracker };

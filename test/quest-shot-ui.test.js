@@ -83,8 +83,9 @@ test('主进程：收图、两种模式识别、不限张数、退出清理都�
   // 必须复制到临时目录再识别：原图可能被"自动删除截图"删掉
   assert.match(main, /await fs\.promises\.copyFile\(src, dst\)/, '没有异步复制截图到临时目录');
   assert.match(main, /function questShotRecognize\(/, '没有识别函数');
-  // 角色页整块 OCR（老行为不动）；商人页按像素切行、逐行 OCR + 右上角徽标
-  assert.match(main, /questListBox\(f\.w, f\.h\)/, '角色页没有按任务列表区域裁剪识别范围');
+  // 角色页先读目标和状态所在的大框，名称被截断时再读窄列。
+  assert.match(main, /characterQuestBox\(width, height\)/);
+  assert.match(main, /questListBox\(width, height\)/);
   assert.match(main, /const pixels = frame\?\.pixels \?\? img\.toBitmap\(\);\s+const bands = detectRows\(pixels, W, H, traderListBox\(W, H\)\)/, '商人页没有复用分类位图按像素切行');
   assert.match(main, /traderStatusBox\(W, H\)/, '商人页没读右上角状态徽标');
   assert.match(main, /runOcrFile\(f\.path, box\)/, '没有按文件识别');
@@ -142,13 +143,14 @@ test('界面：统一截图识别入口、五个一级 Tab、任务子模式与�
   assert.match(html, /id="stash-shot-panel"/);
   assert.doesNotMatch(html, /id="stash-shot-dialog"|id="stash-shot-open"/);
 
-  // 两种模式（用户 2026-11-13）：角色页状态恒为进行中，商人页按行底色判状态
+  // 角色页按同一行状态判定，商人页按行底色判状态
   assert.match(html, /data-qs-mode="character"/, '缺少「角色 → 任务」模式按钮');
   assert.match(html, /data-qs-mode="trader"/, '缺少「商人 → 任务」模式按钮');
   assert.match(shell, /角色 → 任务/);
   assert.match(shell, /商人 → 任务/);
   assert.match(shell, /截全左侧列表和右侧目标进度/);
   assert.match(shell, /只补记更高的进度/);
+  assert.match(shell, /展开任务可同步击杀、上交/);
   assert.ok(!/最多 12 张/.test(html), '还写着 12 张上限');
   assert.match(html, /id="qs-grid"/, '缺少放截图的空白区');
   const leadAt = html.indexOf('class="qs-lead"');
@@ -159,6 +161,7 @@ test('界面：统一截图识别入口、五个一级 Tab、任务子模式与�
 
 test('界面逻辑：模式切换、按状态落进度、任务线同步、一键撤销、Esc 当取消', () => {
   const js = read('renderer/map.js');
+  assert.match(js, /bar\.className = 'op-progress';\s+bar\.max = row\.total;\s+bar\.value = row\.count;/);
   assert.match(js, /function wireQuestShot\(/, '没有接线函数');
   assert.match(js, /api\.onQuestShotFile\(/, '没监听新截图');
   assert.match(js, /qsAppendThumb\(f\)/, '不限张数之后还整块重建缩略图会越截越卡');

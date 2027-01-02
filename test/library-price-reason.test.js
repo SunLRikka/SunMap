@@ -419,6 +419,7 @@ test('单件理论最高到手在试算中按当前模式等级显示，缺挂�
   assert.doesNotMatch(visible, /单件理论最高到手/);
   assert.match(full, /<summary>手续费试算.*单件理论最高到手.*93,637.*对应挂价 230,093.*手续费 136,456.*减免 33%.*<\/details>/);
   assert.match(full, /hideout-icons.*情报中心 3 级<b>减免 30%.*HideoutManagement.webp.*藏身处管理 10 级<b>减免 3%/);
+  assert.match(full,/data-act="open-unlock" data-kind="station" data-module="intelligence-center".*data-act="skill" data-skill-id="HideoutManagement"/);
   assert.match(full, /假设单件按此价成交，未计成本和流拍损失/);
   assert.doesNotMatch(visible, /建议价|建议挂价/);
   assert.match(full, /data-fee-discount[^>]*value="33"/);
@@ -433,6 +434,23 @@ test('单件理论最高到手在试算中按当前模式等级显示，缺挂�
     const html = fleaBlockHtml({ ...item, blocked, p: { [mode]: { ...q, ...patch } } });
     assert.doesNotMatch(html, /理论最高到手|手续费试算/);
   }
+});
+
+test('禁售物品保留最高回收与基准，隐藏行情、挂单、手续费和账本入口',async()=>{
+  const context={mode:'regular',playerContexts:new Map()};
+  const {fleaBlockHtml}=await feeTools(context);
+  const html=fleaBlockHtml({id:'x',blocked:true,p:{regular:{base:10000,last:60000,offers:12,
+    sell:[{t:'a',p:1200},{t:'b',p:4000}]}}});
+  assert.match(html,/不可在跳蚤上架.*最高回收.*4,000.*基准价.*10,000.*data-price-item/);
+  assert.doesNotMatch(html,/60,000|手续费|挂单|48h|data-chart|ledger-item/);
+});
+
+test('倒卖核对所有一级免任务报价，未知锁、任务锁和较高等级不会被当作免费解锁',()=>{
+  const {openTraderPrice}=require('../renderer/common/flea-market');
+  const sale={t:'a',p:5000,level:1,taskUnlock:null};
+  assert.equal(openTraderPrice([{...sale,p:2000,level:3},sale,{...sale,p:4500,taskUnlock:[]}]),4500);
+  for(const patch of [{level:2},{taskUnlock:undefined},{taskUnlock:'quest'},{taskUnlock:['q']},{p:0}])
+    assert.equal(openTraderPrice([{...sale,...patch}]),null);
 });
 
 test('单件手续费试算可填入最高净到手挂价，总减免按百分比输入，异常输入不沿用旧结果', async () => {

@@ -86,6 +86,7 @@ function completedRaids(events, network, resolveMap, modeAt) {
         const stats = range.findLast(n => n.stats)?.stats;
         const timeouts = range.filter(n => n.timeout).length;
         active.end = e.ts;
+        if (e.type === 'transit') active.transit = true;
         active.network = stats || timeouts ? { ...stats, timeouts } : null;
         raids.push(active);
       }

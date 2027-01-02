@@ -33,28 +33,35 @@ test('状态栏按地图、楼层、角色和来源分工，快捷入口保持�
     assert.equal(html.split('id="' + control + '"').length, 2);
     assert.equal(html.split('aria-controls="' + control + '"').length, 3);
   }
-  assert.match(bar, /本局角色[\s\S]*st-role-auto[\s\S]*st-role-value/);
+  assert.match(bar, /本局角色[\s\S]*st-role-value[\s\S]*st-role-auto/);
+  for (const name of ['map','floor','role','mode']) {
+    assert.match(bar, new RegExp('<button [^>]*id="st-' + name + '-auto" [^>]*aria-pressed="true">自动</button>'));
+  }
+  assert.match(bar, /id="st-mode-value"[\s\S]*id="status-mode"/);
+  assert.match(css, /button\.status-auto\[aria-pressed="true"\]/);
   assert.match(bar, /status-location[\s\S]*st-pos[\s\S]*st-heading[\s\S]*st-source">地图来源/);
   assert.match(css, /\.status-location\s*\{[^}]*margin-left:\s*auto/);
   assert.match(bar, /status-primary[\s\S]*st-map[\s\S]*st-floor[\s\S]*st-role[\s\S]*st-goon[\s\S]*status-location[\s\S]*st-mode/);
   assert.match(css, /\.statusbar button:not\(:disabled\):hover[^}]*text-decoration: none/);
 });
 
-test('楼层自动标记与实际名称分开更新，进入分层图后沿用其选择状态', () => {
+test('楼层自动按钮与实际名称分开更新，手选不影响按下状态', () => {
   const source = read('renderer/map.js');
   const code = source.slice(source.indexOf('function renderFloorStatus()'), source.indexOf('function pickFloor('));
-  const badge = {}, display = {}, view = { floor:'auto' };
+  const badge = {}, display = {}, view = { floor:'auto' }, state = { cfg: { autoFloor: true } };
   const render = require('node:vm').runInNewContext(code + '\nrenderFloorStatus', {
-    view, currentFloor: ()=>'2楼', $: id=>id === '#st-floor-auto' ? badge : display,
+    view, state, currentFloor: ()=>'2楼', $: () => display,
+    renderStatusAuto(name, enabled) { assert.equal(name, 'floor'); badge.enabled = enabled; },
   });
   render();
-  assert.deepEqual([badge.textContent,display.textContent],['自动','2楼']);
+  assert.deepEqual([badge.enabled,display.textContent],[true,'2楼']);
   view.floor = 'Second_Floor';
   render();
-  assert.deepEqual([badge.textContent,display.textContent],['','2楼']);
+  assert.deepEqual([badge.enabled,display.textContent],[true,'2楼']);
+  state.cfg.autoFloor = false;
   view.atlasLevels = {selected:'auto',label:'地下1层'};
   render();
-  assert.deepEqual([badge.textContent,display.textContent],['自动','地下1层']);
+  assert.deepEqual([badge.enabled,display.textContent],[false,'地下1层']);
 });
 
 test('主窗口：两个浮窗挂在 #workarea 下，不在地图容器里', () => {
@@ -125,6 +132,40 @@ test('图例、收起按钮与路线留白共用同一个窄屏宽度，任务�
   assert.match(css, /--route-legend-gutter:\s*var\(--legend-width\)/);
   assert.match(css, /\.quest-panel\s*\{[^}]*overflow-y:\s*auto/);
   assert.match(css, /\.quest-content\s*\{[^}]*min-height:\s*min\(100%, [1-9]\d*px\)/);
+});
+
+test('手动价图标查物品、名称复制，保留选用和修改按钮；道具弹窗随条目重置图名', async () => {
+  const vm = require('node:vm');
+  const source = read('renderer/map.js');
+  const cut = (a,b) => source.slice(source.indexOf(a),source.indexOf(b,source.indexOf(a)));
+  const nodes = {};
+  const create = tag => ({tag,dataset:{},children:[],open:true,value:'',
+    append(...nodes) { this.children.push(...nodes); }, setAttribute(k,v){this[k]=v;},
+    replaceChildren(...nodes){ this.children=nodes; },querySelector:s=>get(s),focus(){}});
+  const get = s=>nodes[s] ||= create(s);
+  const item = { id:'a'.repeat(24),name:'长名称的物品',short:'物品',icon:'item-icon.webp' };
+  get('#price-mode').value = 'pve';
+  const context = { document:{createElement:create}, $:get, state:{cfg:{backpackPrices:{pve:{[item.id]:123}}}},
+    pricePlans:()=>[], loadPriceCatalog:async()=>({items:[item],byId:new Map([[item.id,item]])}),
+    queryTokens:()=>['物品'],matchFields:()=>true,lastMainState:null,ITEM_SEARCH_KEYS:[],
+    quest:{dump:{wikiItems:{[item.id]:item}}},taskWikiItemIcon:it=>it.icon,appendWikiButtons(){} };
+  vm.runInNewContext(cut('function priceItemLabel(', 'function paintFoodOptions(') +
+    cut('async function renderManualPrices(', 'const mirrorSettings =') +
+    cut('function openQuestCatalogItem(', 'async function openLibraryMapDetail('),context);
+  await context.renderManualPrices();
+  const [label,choose] = get('#price-results').children[0].children;
+  assert.equal(label.children[0].dataset.itemDetail,item.id);
+  assert.equal(label.children[1].dataset.itemCopy,item.name);
+  assert.equal(choose.textContent,'选用');
+  choose.onclick();
+  assert.equal(get('#price-value').value,123);
+  const edit = get('#price-rows').children[0].children.find(b=>b.textContent==='修改');
+  get('#price-picker').hidden=true;
+  edit.onclick();
+  assert.equal(get('#price-picker').hidden,false);
+  context.openQuestCatalogItem(item.id);
+  assert.equal(get('h3').dataset.itemCopy,item.name);
+  assert.equal(get('img').dataset.itemDetail,item.id);
 });
 
 test('设置搜索与手动价长名称允许换行，物品图标不被长名称压扁', () => {

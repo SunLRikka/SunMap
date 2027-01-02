@@ -111,7 +111,9 @@ for (const [method, key] of [['renderCraft', 'crafts'], ['renderBarter', 'barter
     ctx[method]();
     assert.equal(result.rows.length, 1, '产物禁售不妨碍购齐材料');
     assert.equal(result.rows[0].buyCost, 60, '补购包含工具，消耗成本不含工具');
-    assert.match(cell('profit'), /补购 60/);
+    assert.match(cell('profit'), /补购 40.*另购工具 20/);
+    assert.match(cell('mats'), /class="recipe-tool"[^>]+不计入材料成本/);
+    assert.match(cell('mats'), /data-item-copy="材料&lt;一&gt;"/);
     items.tool.types = ['noFlea'];
     ctx[method]();
     assert.equal(result.rows.length, 0, '真正禁售的工具不能拿历史报价补购');

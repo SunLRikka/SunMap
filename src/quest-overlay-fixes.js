@@ -57,7 +57,12 @@ function chemicalEvidence(o) {
 function correctQuestObjectives(task) {
   for (const o of task.objectives || []) {
     if (!o?.text) continue;
-    if (task.id === '5979f9ba86f7740f6c3fe9f2') chemicalEvidence(o);
+    if (task.id === '5979f9ba86f7740f6c3fe9f2') {
+      // 攻略细化为具体钥匙，截图仍显示「上交物品」。只给同一目标 ID 保留游戏原文。
+      const text = o.text;
+      chemicalEvidence(o);
+      if (text && o.text !== text) o.gameText ??= text;
+    }
     if (task.id === '6a88255e8636c03a2d09ba37') markedRoomZone(o);
     // 「金色失物」普通打火机也放在 303 室桌边，旧版拖车停车场工棚在五百米外。
     if (task.id === '5979eee086f774311955e614' && o.id === '5979ef7986f77431307dc514' &&

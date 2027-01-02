@@ -624,7 +624,7 @@ function check(name, ok, detail) {
     // 等地图真的换过去（切图要加载瓦片/详情，1800ms 死等在大图上会不够 —— 实测会停在旧图）
     for (let i = 0; i < 40; i += 1) {
       const id = await ev('window.__view.detail ? window.__view.detail.id : null');
-      if (id && id !== other.startMap) break;
+      if (id && id !== other.startMap && await ev('window.__quest.lastMapId === window.__view.detail.id && window.__view.questItems?.length>0')) break;
       await sleep(200);
     }
     const afterSwitch = await ev(`(() => ({

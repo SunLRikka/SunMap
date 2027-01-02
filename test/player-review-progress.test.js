@@ -9,7 +9,7 @@ test('核对页按实际内容折叠 PMC、技能、商人，手工编辑沿用�
   const traderId = globalThis.AquaPlayerState.TRADER_IDS.prapor;
   const data = { pmcLevel:22, pmcXp:623003, skills:{ Strength:{level:3,xp:10} } };
   const review = playerBar({ ...data, traders:[{ traderId, level:2 }] }, () => '俄商', true);
-  const groups = [...review.matchAll(/<details class="profile-review-group" open><summary>(.*?)<\/summary>/g)];
+  const groups = [...review.matchAll(/<details class="profile-review-group"><summary><input [^>]+data-profile-all[^>]*> (.*?)<\/summary>/g)];
   assert.deepEqual(groups.map(m => m[1]), ['PMC 等级与经验 · 1', '技能 · 1', '商人 · 1']);
   assert.equal(review.match(/name="apply"/g).length, 3);
   assert.equal(review.match(/class="profile-progress"/g).length, 2);
