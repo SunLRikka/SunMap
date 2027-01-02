@@ -58,6 +58,7 @@ test('普通图片只异步读取包内路径，动态资源尝试覆盖层再�
     calls.length = 0;
     const response = await context.handle({ url: 'app://data/' + resource });
     assert.strictEqual(response.status, 200);
+    assert.strictEqual(response.headers.get('access-control-allow-origin'), 'app://renderer');
     assert.strictEqual(await response.text(), body);
     assert.deepStrictEqual(calls, expectedFiles);
   };
@@ -65,6 +66,60 @@ test('普通图片只异步读取包内路径，动态资源尝试覆盖层再�
   await request('price-index.json', 'refreshed', [path.join(fixtureRefresh, 'price-index.json')]);
   await request('boss-portraits/example.webp', 'bundled', [path.join(fixtureRefresh, 'boss-portraits/example.webp'),
     path.join(ROOT, 'data/boss-portraits/example.webp')]);
+  calls.length = 0;
+  for (const url of ['app://other/sample', 'app://data/bad%5Cfile', 'app://data/..%2Foutside', 'app://renderer/file%3Astream']) {
+    assert.equal((await context.handle({url})).status, 403);
+  }
+  assert.equal((await context.handle({url:'app://data/%FF'})).status, 400);
+  assert.deepEqual(calls, []);
+});
+
+test('外部链接仅接收有效的无凭据 HTTPS 地址，SunGym 入口只打开独立发布页', async () => {
+  const start = main.indexOf("ipcMain.handle('util:open-external'");
+  let handler;
+  const opened = [];
+  vm.runInNewContext(main.slice(start,main.indexOf('\n  });',start)+6), {
+    URL, ipcMain:{handle:(_,fn)=>{handler=fn;}}, shell:{openExternal:url=>opened.push(url)}
+  });
+  for (const url of ['file:///local','https://','https://user@example.org','https://example.org/\n']) {
+    assert.equal(await handler({},url),false);
+  }
+  const gym='https://github.com/SunLRikka/SunGym/releases/latest';
+  assert.ok(fs.readFileSync(path.join(ROOT,'renderer/map.js'),'utf8').includes("api.openExternal('"+gym+"')"));
+  assert.equal(await handler({},gym),true);
+  assert.deepEqual(opened,[gym]);
+});
+
+test('任务快照合并只做一次，刷新期间旧读取不会覆盖新缓存，失败后可恢复', async () => {
+  const fn = marker => { const start=main.indexOf(marker);return main.slice(start,main.indexOf('\n}',start)+2); };
+  const queue=[];
+  let merges=0;
+  const context={Buffer, path, REFRESH_DIR:'temp', DATA_DIR:'data', appLog:()=>{},
+    readRefreshOverlay:()=>new Promise(resolve=>queue.push(resolve)),
+    questsData:{applyQuestsOverlay(d){ merges++; d.tasks.push('extra');return {}; },createQuestCatalog:t=>t}};
+  vm.runInNewContext(['let questTasks, questItemNames, mergedQuestsBuffer, pendingQuestsRead;',
+    fn('function ensureQuestCatalog()'),fn('function installQuestSnapshot('),fn('async function mergedQuests()'),
+    'function reset(){ pendingQuestsRead=questTasks=mergedQuestsBuffer=null; }'].join('\n'),context);
+  const a=context.mergedQuests(), b=context.mergedQuests();
+  assert.equal(queue.length,1);
+  context.reset();
+  const c=context.mergedQuests();
+  queue[1](Buffer.from('{"tasks":["new"]}'));
+  queue[0]('{"tasks":["old"]}');
+  for (const value of await Promise.all([a,b,c])) assert.deepEqual(JSON.parse(value).tasks,['new','extra']);
+  assert.equal(context.ensureQuestCatalog()[0],'new');
+  assert.equal(merges,1);
+  context.reset();
+  const failed=context.mergedQuests();
+  queue[2]('{}');
+  await assert.rejects(failed,/任务快照/);
+  const last=context.mergedQuests();
+  queue[3]('{"tasks":["retry"]}');
+  assert.equal(JSON.parse(await last).tasks[0],'retry');
+  context.reset();
+  context.REFRESH_DIR=null;
+  context.fs={promises:{readFile:async ()=>'{"tasks":["bundled"]}'}};
+  assert.equal(JSON.parse(await context.mergedQuests()).tasks[0],'bundled');
 });
 
 test('瓦片/图标要给缓存，代码和页面每次校验', () => {

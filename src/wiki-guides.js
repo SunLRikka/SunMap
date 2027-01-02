@@ -4,6 +4,7 @@ const path = require('node:path');
 const { alignKeyGuide } = require('./key-guides');
 const { alignCameraGuide } = require('./camera-guides');
 const { validPoint } = require('./wiki-guide-schema');
+const { prepareSwitches, attachSwitchGuide } = require('./map-switches');
 const { combinedTitle, isSpawnTitle } = require('./key-spawns');
 
 const normalize = s => String(s || '').normalize('NFKC').toLowerCase().replace(/[\s·-]/g, '');
@@ -23,7 +24,9 @@ function withWikiSource(guide, mapId) {
 // Keep the game geometry, conditions, switches and extract IDs. Only attach an
 // illustrated guide when we can distinguish it from adjacent exits on this map.
 function attachMapGuides(detail, guides) {
-  if (!detail || !Array.isArray(guides)) return;
+  if (!detail) return;
+  prepareSwitches(detail);
+  if (!Array.isArray(guides)) return;
   const loose = new Map((detail.lootLoose || []).map(m => [m.id, m]));
   const locks = new Map();
   for (const lock of detail.locks || []) {
@@ -37,6 +40,7 @@ function attachMapGuides(detail, guides) {
     if (!validPoint(guide)) continue;
     const g = guide.kind === 'key' ? alignKeyGuide(withWikiSource(guide, detail.id), detail.id)
       : alignCameraGuide(withWikiSource(guide, detail.id), detail.id);
+    if (attachSwitchGuide(detail, g)) continue;
     // 中文 Wiki 把门和钥匙刷新点放在同一页。门图按钥匙 ID 和近邻配对，保留游戏门坐标。
     const mixed = combinedTitle(g.name);
     if ((g.kind === 'other' || mixed) && !isSpawnTitle(g.name)) {

@@ -23,7 +23,7 @@ async function run() {
   let app;
   try {
     const started = await launchReady({ port, userData:profile.userData, logFile:profile.path('electron.log'),
-      args:['--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'],
+      args:['--mute-audio','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'],
       match:t => t.url.endsWith('/map.html') });
     app = started.app;
     const mapURL = started.target.webSocketDebuggerUrl;
@@ -74,7 +74,7 @@ async function run() {
     await ready(map,"bell(0).title.includes('8 分钟') && bell(1).title.includes('7 分钟')");
     assert.ok(await lib("el('[name=pmc]')===draft && draft.value==='28' && bell(1).dataset.enabled==='true'"));
     assert.equal(await map("el('#settings-player-inline [name=pmc]').value"),'22');
-    await lib("bell(1).click();check(0).click();el('.restock-dialog [type=button]').click()");
+    await lib("bell(1).click();check(0).click();el('.restock-dialog [data-cancel]').click()");
     await ready(lib,"!el('.restock-dialog') && bell(1).dataset.enabled==='true'");
     await cdp(url,[['Emulation.setDeviceMetricsOverride',{width:940,height:600,deviceScaleFactor:1,mobile:false}]]);
     await lib("el('[data-restock-all]').scrollIntoView({block:'start'});bell(1).click()");
@@ -83,6 +83,55 @@ async function run() {
     await lib("check(0).click();submit()");
     await ready(map,"bell(1).dataset.enabled==='false'");
     console.log('PASS 两窗口同步、批量仅保存改动、独立角色草稿、取消和关闭提醒');
+
+    // 两窗均用静音输出。检查实际送给 Web Audio 的片段、增益和次数，不依赖外接音箱。
+    const soundProbe = `window.probe=[];
+      const startAudio = AudioBufferSourceNode.prototype.start, connectAudio = AudioNode.prototype.connect;
+      AudioNode.prototype.connect=function(node,...args) {
+        if(node instanceof GainNode) this.testVolume=node.gain.value;
+        return connectAudio.call(this,node,...args);
+      };
+      AudioBufferSourceNode.prototype.start=function(...args) {
+        if(this.context instanceof AudioContext) probe.push([this.buffer.length,Math.round(this.testVolume*100)]);
+        return startAudio.apply(this,args);
+      };
+      window.sound=()=>choice(0).querySelector('select');window.volume=()=>el('.restock-volume input');true`;
+    await map(soundProbe);
+    await lib(soundProbe);
+    await map("el('[data-restock-all]').click()");
+    assert.equal(await map("new Set(all('.restock-sound select').map(s=>s.options[0].text)).size"),Object.keys(TRADER_IDS).length);
+    assert.ok(await map(fits));
+    await map("volume().value=37;volume().dispatchEvent(new Event('input'));choice(0).querySelector('[data-listen]').click()");
+    await ready(map,"probe.length===1 && probe[0][1]===37");
+    await map(`(() => {
+      const wave=new Uint8Array(44+8000).fill(128), view=new DataView(wave.buffer);
+      const text=(i,s)=>wave.set(new TextEncoder().encode(s),i);
+      const u32=(i,n)=>view.setUint32(i,n,true),u16=(i,n)=>view.setUint16(i,n,true);
+      text(0,'RIFF');u32(4,wave.length-8);text(8,'WAVEfmt ');u32(16,16);u16(20,1);u16(22,1);
+      u32(24,8000);u32(28,8000);u16(32,1);u16(34,8);text(36,'data');u32(40,8000);
+      for(let i=44;i<wave.length;i++) wave[i]+=Math.round(60*Math.sin(i*.36));
+      const transfer=new DataTransfer(),input=choice(0).querySelector('[type=file]');
+      transfer.items.add(new File([wave],'test.wav',{type:'audio/wav'}));
+      input.files=transfer.files;input.dispatchEvent(new Event('change'));
+    })()`);
+    await ready(map,"sound().value==='custom'");
+    await map("submit()");
+    await ready(map,"!el('.restock-dialog')");
+    await lib("bell(0).click()");
+    assert.ok(await lib("sound().value==='custom' && volume().value==='37'"));
+    await lib("choice(0).querySelector('[data-listen]').click()");
+    await ready(lib,"probe.length===1 && probe[0][0]===24000 && probe[0][1]===37");
+    // 当前倒计时不到一小时，进入提醒窗口会走与定时到点相同的 tick。
+    await lib("lead(0).value=61;submit()");
+    await ready(map,"probe.length===2 && probe[1][0]===24000 && probe[1][1]===37");
+    await lib("bell(0).click();lead(0).value=62;submit()");
+    await ready(map,"bell(0).title.includes('62 分钟')");
+    assert.equal(await map("probe.length"),2);
+    assert.equal(await lib("probe.length"),1);
+    await lib("bell(0).click();sound().value='mute';choice(0).querySelector('[data-listen]').click()");
+    await ready(lib,"el('.restock-dialog [role=alert]').textContent.includes('静音')");
+    await lib("el('.restock-dialog [data-cancel]').click()");
+    console.log('PASS 九种独立默认音效、自定义 WAV、跨窗试听、音量、静音和同批单次主窗口播放');
 
     await lib("window.old=el('trader-restocks');el('#mode-switch [data-mode=regular]').click()");
     await ready(lib,"!old.isConnected && !old.cleanup && bell(0)?.dataset.enabled==='false'");

@@ -32,8 +32,12 @@ try {
 } catch (e) {
   ok(false, `读取 ASAR 清单（${e.message}）`);
 }
-const hasFile = (suffix) => files.some((f) => f === suffix || f.endsWith(`/${suffix}`));
+const fileNames = new Set(files.map(name => name.replace(/^\//,'')));
+const hasFile = name => fileNames.has(name);
 if (files.length) {
+  ok(!hasFile('data/quest-requires.json') && require('./compact-release').unusedTaskShots()
+    .every(name => !hasFile('data/task-shots/'+name)), '已排除构建期任务关系和无引用的历史配图');
+  ok(hasFile('renderer/common/wiki-pages.js') && hasFile('data/icons/manifest.json'), '保留 Wiki 索引和图标清单');
   for (const entry of ['renderer/map.html', 'renderer/splash.html', 'package.json']) {
     const text = asar.extractFile(p, entry).toString('utf8');
     ok(text.includes('林瞳阳地图') && checkBrand(entry, text),

@@ -4577,7 +4577,7 @@ export class MapView {
       const scavName = !this.raidContext?.raidRole && e.wikiDetails?.sideNames?.scav;
       const shortLabel = scavName && scavName !== name ? name + '（Scav ' + scavName + '）' : name;
       const rules = seasonExitHint(detail, this.raidContext?.mode, e.name, e.seasonRule);
-      // 「这个撤离点要拉哪个闸」：上游的 extracts[].switches 永远是空数组，只能查人工表
+      // 用已核对的第一处操作点连线，避免把电梯口的按钮当成远处电源
       // （见 renderer/common/extract-switch-links.js）。查到了就把闸的世界坐标挂在标记上，
       // 点这个撤离点时渲染层据此画一条黄色虚线过去。
       const swLink = switchTargetOf(this.detail.key, e.name, this.detail.switches, e);
@@ -4698,17 +4698,21 @@ export class MapView {
       push('freeDoor', d.x, d.z, d.y, '无需钥匙即可开门', marker);
     }
     for (const sw of detail.switches || []) {
+      if (sw.sameMarker) continue;
       const q = p(sw.position) || p(sw);
       if (!q) continue;
       // extractTo：拉这个闸能开哪些撤离点（通常一个，极端情况多个）。点闸时反向画黄虚线。
       const opens = switchToExtracts.get(sw.name) || [];
-      push('switch', q.x, q.z, q.y, `开关: ${sw.name}`, {
-        shortLabel: sw.name,
+      const label = sw.displayName || sw.name;
+      push('switch', q.x, q.z, q.y, `开关: ${label}`, {
+        shortLabel: label,
+        wikiDetails: sw.wikiDetails,
+        wikiFloorLayer: sw.wikiDetails?.wikiFloorLayer,
         switchName: sw.name,
         extractTo: opens,
         condition: opens.length
           ? (opens.length === 1
-            ? `拉闸后开启「${opens[0].name}」`
+            ? `关联撤离点「${opens[0].name}」`
             : `拉闸后开启 ${opens.length} 个撤离点：${opens.map((e) => e.name).join('、')}`)
           : null,
       });

@@ -4,6 +4,31 @@ const assert = require('node:assert/strict');
 const { carrySupply } = require('../src/carry-supply');
 const { TRADER_IDS: { therapist, ref } } = require('../renderer/common/player-state');
 
+test('按角色匹配制造配方，保留归还工具、任务与设施门槛，缺材料不声称已可制作', async () => {
+  const { carryCraftIndex }=require('../src/carry-supply');
+  const { supplyKinds }=await import('../renderer/common/carry-offers.js');
+  const row = {stationId:'station', level:2, taskUnlock:'quest', mode:'regular', duration:2400,
+    reward:[{item:'card',count:3}],require:[{item:'tool',count:1,tool:true},{item:'cost',count:1}]};
+  const crafts=carryCraftIndex({crafts:[row,row,{...row,mode:'pve',level:3}],
+    hideout:{modules:[{id:'station',normalizedName:'intelligence-center'}]}});
+  const query=(mode,level,done=true,tool=1)=>carrySupply({ids:['card'], mode, crafts,
+    items:new Map(['card','tool','cost'].map(id=>[id,{id,name:id}])),
+    context:{doneTaskIds:done?['quest']:[], hideoutLevels:{'intelligence-center':level}},
+    stock:{tool:{total:tool},cost:{total:1}},needs:()=>({}),taskName:()=> '前置任务'}).card;
+  const card=query('regular',2);
+  assert.equal(card.sources.length,1);
+  assert.equal(card.sources[0].name,'情报中心 2 级');
+  assert.equal(card.sources[0].materials[0].tool,true);
+  assert.equal(card.sources[0].reward,3);
+  assert.ok(card.obtainable && query('pvps',2).obtainable);
+  assert.equal(query('pve',2).obtainable,false);
+  assert.equal(query('regular',2,false).obtainable,false);
+  assert.equal(query('regular',2,true,0).obtainable,false);
+  assert.equal(query('regular',undefined).sources[0].known,false);
+  assert.equal(supplyKinds([{kind:'flea'}]),'');
+  assert.equal(supplyKinds([...card.sources,{kind:'buy'},{kind:'buy'},{kind:'barter'}]),'商人直购 · 兑换 · 制作');
+});
+
 function lookup({ stock = {}, needs = {}, item = {}, material = {}, recipes = [], done = [], level = 15,
   traders = { [therapist]: { level: 2 }, [ref]: { level: 3 } } } = {}) {
   return carrySupply({

@@ -229,7 +229,12 @@ contextBridge.exposeInMainWorld('api', {
   },
   // 资料库顶栏的「刷新」：手动抓一次最新价格（不等后台那一轮）
   getTraderRestocks: mode => ipcRenderer.invoke('traders:get-restocks',mode),
-  saveTraderRestocks: (mode,patch) => ipcRenderer.invoke('traders:save-restocks',mode,patch),
+  saveTraderRestocks: (mode,patch,volume) => ipcRenderer.invoke('traders:save-restocks',mode,patch,volume),
+  onTraderAlert: callback => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on('traders:alert', listener);
+    return () => ipcRenderer.removeListener('traders:alert', listener);
+  },
   onTraderRestocks: callback => {
     const listener = (_event, snapshot) => callback(snapshot);
     ipcRenderer.on('traders:restocks',listener);

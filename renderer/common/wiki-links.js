@@ -1,9 +1,11 @@
+import { itemPages, skillPages, taskPages } from './wiki-pages.js';
+
 const zhSite = 'https://www.eftarkov.com';
 const enSite = 'https://escapefromtarkov.fandom.com/wiki/';
 const categories = {
   boss: ['boss', 'Bosses'], task: ['task', 'Quests'], item: ['item', 'Loot'],
   story: ['storyline', 'Story_chapters'],
-  key: ['item', 'Keys_%26_Intel'], map: ['map', 'Locations'], skill: ['skill', 'Character_skills'],
+  key: ['item', 'Keys_%26_Intel'], map: ['map', 'Maps'], skill: ['skill', 'Character_skills'],
 };
 const bossPages = {
   reshala: 'Reshala', knight: 'Knight', 'cultist-priest': 'Cultists', cultists: 'Cultists',
@@ -29,14 +31,34 @@ const storyPages = {
 function detailUrl(raw, hosts, pattern) {
   try {
     const url = new URL(raw);
-    if (url.protocol === 'https:' && !url.username && !url.password &&
-        hosts.includes(url.host) && pattern.test(url.pathname)) return url.href;
+    if (url.protocol !== 'https:' || url.username || url.password || !hosts.includes(url.host) ||
+        !pattern.test(url.pathname)) return null;
+    if (url.hostname === 'escapefromtarkov.fandom.com') {
+      const title = decodeURIComponent(url.pathname.slice(6)).replaceAll('_', ' ').trim();
+      if (!title || /^(?:Special|File|User|Template|Talk|Category|MediaWiki):/i.test(title) ||
+          /[\p{Cc}\\<>]/u.test(title)) return null;
+      // 丢弃编辑、预览和追踪参数，保留攻略条目的位置锚点。
+      url.search = '';
+    }
+    return url.href;
   } catch {}
   return null;
 }
 
+// 刷新筛选会重建数百个任务名。按任务对象缓存提示，补录或转生信息改变时重新解析。
+const taskHints = new WeakMap();
+export function taskWikiHint(task, provisional = task.wikiBrief?.provisional) {
+  const prev = taskHints.get(task);
+  if (prev && prev.id === task.id && prev.wiki === task.wiki && prev.provisional === provisional &&
+      prev.nameEn === task.nameEn && prev.original === task.wikiBrief?.original && prev.stage === task.prestigeStage) return prev.text;
+  const text = wikiLinks(taskWikiOptions(task, provisional)).filter(l => !l.fallback).map(l => l.url).join('\n');
+  taskHints.set(task, { id:task.id, wiki:task.wiki, provisional, nameEn:task.nameEn,
+    original:task.wikiBrief?.original, stage:task.prestigeStage, text });
+  return text;
+}
+
 export function taskWikiOptions(task, provisional = task.wikiBrief?.provisional) {
-  return { type: 'task', id: provisional ? null : task.id, en: task.wiki,
+  return { type: 'task', id: provisional ? null : task.id, en: task.wiki, taskId: task.id,
     nameEn: task.nameEn, original: task.wikiBrief?.original, prestigeStage: task.prestigeStage };
 }
 
@@ -51,7 +73,7 @@ function taskPage(name, prestigeStage) {
   return enSite + encodeURIComponent(title.replace(/\s+/g, '_'));
 }
 
-export function wikiLinks({ type = 'map', id, slug, zh, en, nameEn, original, prestigeStage, sourcesOnly = false } = {}) {
+export function wikiLinks({ type = 'map', id, taskId, slug, zh, en, nameEn, original, prestigeStage, sourcesOnly = false } = {}) {
   const [zhPath, enPage] = categories[type] || categories.map;
   const suppliedZh = detailUrl(zh, ['www.eftarkov.com', 'eftarkov.com'], /^\/(?:boss|task|item|map|storyline)\/[^/]+/);
   const suppliedEn = detailUrl(en, ['escapefromtarkov.fandom.com'], /^\/wiki\/[^/]+/);
@@ -59,7 +81,11 @@ export function wikiLinks({ type = 'map', id, slug, zh, en, nameEn, original, pr
   const bossPage = type === 'boss' && Object.hasOwn(bossPages, slug) ? enSite + bossPages[slug] : null;
   const zhDetail = type === 'goon' ? zhSite + '/goon?mode=pve' : suppliedZh || keyedZh;
   const storyPage = type === 'story' && Object.hasOwn(storyPages, id) ? enSite + storyPages[id] : null;
-  const enDetail = type === 'goon' ? enSite + bossPages['the-goons'] : suppliedEn || bossPage || storyPage ||
+  const pages = type === 'task' ? taskPages : type === 'skill' ? skillPages :
+    type === 'key' || type === 'item' ? itemPages : null;
+  const key = type === 'task' ? taskId || id : id;
+  const mapped = pages && Object.hasOwn(pages, key) && enSite + encodeURIComponent(pages[key].replaceAll(' ', '_'));
+  const enDetail = type === 'goon' ? enSite + bossPages['the-goons'] : mapped || suppliedEn || bossPage || storyPage ||
     (type === 'task' && (taskPage(nameEn, prestigeStage) || taskPage(original, prestigeStage)));
   return [
     { label: '中文 Wiki', url: zhDetail || zhSite + '/' + zhPath, fallback: !zhDetail },

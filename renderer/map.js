@@ -11,6 +11,7 @@ import { bindCarryRequest } from './common/carry-request-ui.js';
 import { localPreparations } from './common/squad-needs.js';
 import { fillDiscardHint } from './common/discard-limits.mjs';
 import { carryTile, closeCarryPopup } from './common/carry-grid.js';
+import { renderCarryOffers, supplyKinds } from './common/carry-offers.js';
 import { bindMapChoice } from './common/map-choice.js';
 import { bindCarryClearance } from './common/carry-clearance.js';
 import { carryMemberRoles, carryOwner } from './common/carry-members.js';
@@ -33,7 +34,7 @@ import { ITEM_SEARCH_KEYS, queryTokens, matchFields } from './common/item-search
 import { bindUpdateMirrors } from './common/update-mirrors-ui.js';
 import { tacticalCard } from './common/tactical-overlay.js';
 import { zoneLabel } from './common/zone-names.js';
-import { appendWikiButtons, taskWikiOptions, wikiLinks } from './common/wiki-links.js';
+import { appendWikiButtons, taskWikiHint, taskWikiOptions, wikiLinks } from './common/wiki-links.js';
 import { taskBriefGuide, demandRowsHtml } from './common/quest-briefs.js';
 import { bindNameSchemes } from './common/name-schemes-ui.js';
 import { appendBossDetails, bossWikiMediaUrl, findBossDetails, loadBossDetails } from './common/boss-wiki-details.js';
@@ -87,6 +88,7 @@ import { RECOGNITION_TABS, mountRecognitionShell, recognitionState, leaveGuard }
 import { mountHideoutGrid } from './common/hideout-grid.js';
 import { groupScanRows } from './common/scan-changes.js';
 import { mountTraderStatusScan, mountMixedTraderReview, mountPlayerStatusEditor } from './common/player-status-editor.js';
+import { playRestock } from './common/restock-audio.js';
 import { rememberedMembers } from './common/quest-members.js';
 import { bindMapCallouts } from './common/map-callout-ui.js';
 import { buildQuestLines, lineProgress, inferDoneFromActive, lineMatchesQuery, stepsAfter, nextStepOf, activeShiftOnDone } from './common/quest-lines.js';
@@ -104,7 +106,7 @@ import { createQuestInventory } from './common/quest-inventory.js';
 import { mountChoiceSettings } from './common/quest-choices-ui.js';
 import { createQuestRequirementPanel, isQuestAvailable } from './common/quest-requirements.js';
 import { questRewardsHtml } from './common/quest-rewards.js';
-import { storyCascadeTargets, storyParallelGroup, storyPointGroups, buildStoryShotPlan, setManualStoryStep, applyStoryShot, undoStoryShot } from './common/story-progress.js';
+import { storyStepsForMode, storyCascadeTargets, storyParallelGroup, storyPointGroups, buildStoryShotPlan, setManualStoryStep, applyStoryShot, undoStoryShot } from './common/story-progress.js';
 import { isEditableKeyEvent, wireLocalHotkeys, beginKeyCapture } from './common/keyboard-input.js';
 import { appendWikiDetails, groupTasksByMap, questObjectiveModel, wireLightboxImage, bindReferenceViewer, groupGuideImages, objectiveMapGroups, resolveQuestPoint, createQuestMapResolver, normalizeQuestMaps, guideNavigationTarget, taskCarryForMap, effectiveMemberColor, memberColorValue, memberCarryForMap, extractMarkerIds, raidExtractStatuses, raidExtractStatus, SELF_MEMBER_COLOR } from './common/phase6-map-ui.js';
 
@@ -117,6 +119,10 @@ const BIGMAP = new URLSearchParams(location.search).has('bigmap');
 if (BIGMAP) document.body.classList.add('bigmap');
 
 const api = window.api;
+if (!BIGMAP) api.onTraderAlert(payload => {
+  playRestock(payload).then(warning => { if (warning) console.warn(warning); })
+    .catch(() => console.error('补货音效播放失败，请检查音频输出设备。'));
+});
 const updateSquadPreview = BIGMAP ? () => {} : mountSquadPreview(document.getElementById('squad-preview'), mapId => {
   if (!quest.dump || !quest.pickCarry || !quest.tasksById) return null;
   const ids = quest.pickCarry.selection();
@@ -600,6 +606,7 @@ async function init() {
   $('#about-ok').addEventListener('click', () => $('#about-dialog').close());
   $('#about-close').addEventListener('click', () => $('#about-dialog').close());
   $('#btn-about').addEventListener('click', openAbout);
+  $('#btn-sungym').addEventListener('click', () => api.openExternal('https://github.com/SunLRikka/SunGym/releases/latest'));
   // 沙箱兜底提示条的「知道了」：只隐藏，不改计数（计数只在首次显示时加，见 maybeShowSandboxBanner）
   const odClose = document.getElementById('ocr-disabled-close');
   if (odClose) odClose.addEventListener('click', () => document.getElementById('ocr-disabled-banner').classList.add('hidden'));
@@ -4544,7 +4551,12 @@ function openQuestCatalogItem(id, key = false) {
   if (icon) { img.src = icon; img.alt = item.name; } else img.removeAttribute('src');
   const links = dialog.querySelector('[data-item-wiki]');
   links.replaceChildren();
-  appendWikiButtons(links, { type: 'item', id }, url => api.openExternal(url));
+  // 任务图鉴没有英文页名。快速切换道具时只更新当前这一张卡。
+  const slot = document.createElement('span');
+  links.append(slot);
+  api.itemWiki(id).catch(() => null).then(en => {
+    if (slot.isConnected) appendWikiButtons(slot, { type: 'item', id, en }, url => api.openExternal(url));
+  });
   if (!dialog.open) dialog.showModal();
 }
 
@@ -4639,7 +4651,7 @@ function storyObjectives(sl, step, steps, index) {
       '</div></div></div></div>' + storyBringHtml(step, steps);
 }
 
-function storyParallelHtml(sl, steps, parallel, editable) {
+function storyParallelHtml(sl, steps, parallel, renderStep) {
   const { indices, title } = parallel;
   const done = indices.filter(i => storyStepDone(sl, steps[i])).length;
   return `<section class="story-parallel">
@@ -4649,11 +4661,9 @@ function storyParallelHtml(sl, steps, parallel, editable) {
     ${indices.map(i => {
       const step = steps[i];
       const on = storyStepDone(sl, step);
-      const control = editable
-        ? `<label class="story-check"><input type="checkbox" data-obj="${escapeHtml(storyKey(sl, step))}" aria-label="${escapeHtml(step.title)}"${on ? ' checked' : ''}><small>${on ? '已上交' : '待上交'}</small></label>`
-        : `<button class="story-stage-link" data-story-stage="${escapeHtml(sl.id)}" data-story-obj="${escapeHtml(step.objId)}">${on ? '已上交' : '待上交'}</button>`;
-      const items = (step.items || []).map(item => questItemLink(item.id, item.name) + ' × ' + escapeHtml(String(item.count)));
-      return `<div class="story-step${on ? ' done' : ''}" data-pos="${i}">${control}<div class="story-items">${items.join('、') || escapeHtml(step.title)}</div></div>`;
+      if (renderStep) return renderStep(step, i);
+      return '<div class="story-step' + (on ? ' done' : '') + '" data-pos="' + i + '"><span class="story-status">' +
+        (on ? '已完成' : '待完成') + '</span><div class="story-body">' + storyObjectives(sl, step, steps, i) + '</div></div>';
     }).join('')}
   </section>`;
 }
@@ -4707,7 +4717,8 @@ function showQuestCard(item, zone, rebuild = false) {
   // 资料库也会传入带数字 stage 的普通任务，只有剧情标记带对应的步骤对象。
   if (item.stage?.step) {
     const { sl, step, steps, index } = item.stage;
-    return showStoryQuestCard(sl, step, steps, index, storyObjectives(sl, step, steps, index));
+    const parallel = storyParallelGroup(steps, index);
+    return showStoryQuestCard(sl, step, steps, index, parallel ? storyParallelHtml(sl, steps, parallel) : storyObjectives(sl, step, steps, index));
   }
   if (item.kind === 'operation') {
     if (item.operation) return showOperationCard(item.operation);
@@ -9629,7 +9640,8 @@ function storyVariantFor(sl) {
 
 function storyVisibleSteps(sl) {
   const v = storyVariantFor(sl);
-  return (v && Array.isArray(v.steps) && v.steps.length) ? v.steps : (sl.steps || []);
+  const steps = (v && Array.isArray(v.steps) && v.steps.length) ? v.steps : (sl.steps || []);
+  return storyStepsForMode(steps, story.progressMode);
 }
 
 function storyStepDone(sl, s) {
@@ -9849,7 +9861,8 @@ function renderStoryQuests() {
     const status = paused ? '已暂停多局' : skipped ? '本局已跳过' : current ? '' : storyStepDone(sl, step) ? '已完成' : '后续阶段';
     const id = storyStageId(sl, step);
     const expanded = story.expandedStages ??= new Set();
-    const objectives = parallel ? storyParallelHtml(sl, steps, parallel, false) : storyObjectives(sl, step, steps, index);
+    const expansionId = parallel ? storyStageId(sl, steps[parallel.indices[0]]) : id;
+    const objectives = parallel ? storyParallelHtml(sl, steps, parallel) : storyObjectives(sl, step, steps, index);
     row.innerHTML = '<div class="quest-row-main">' +
       '<label class="quest-check-hit"><input class="story-accept" type="checkbox" title="接取剧情任务" aria-label="接取剧情任务" ' +
       (enrolled ? 'checked ' : '') + (!tracking || done >= steps.length ? 'disabled' : '') + '></label>' +
@@ -9861,11 +9874,11 @@ function renderStoryQuests() {
     const panel = row.querySelector('.quest-detail');
     const toggle = row.querySelector('.story-toggle');
     function display() {
-      panel.hidden = !expanded.has(id);
+      panel.hidden = !expanded.has(expansionId);
       toggle.setAttribute('aria-expanded', String(!panel.hidden));
     }
     row.querySelector('.quest-row-text').onclick = () => {
-      if (!expanded.delete(id)) expanded.add(id);
+      if (!expanded.delete(expansionId)) expanded.add(expansionId);
       display();
     };
     display();
@@ -9900,7 +9913,7 @@ function renderStoryQuests() {
         complete.type = 'button';
         complete.className = 'quest-row-done story-complete';
         complete.textContent = parallel ? '勾选' : step.kind === 'choice' ? '选择路线' : '完成';
-        complete.title = parallel ? '分别勾选已上交的物品' : '完成当前阶段';
+        complete.title = parallel ? '分别勾选已完成的子目标' : '完成当前阶段';
         complete.onclick = () => {
           if (parallel || step.kind === 'choice') return openStoryStage(sl.id, step.objId);
           expanded.delete(id);
@@ -10191,9 +10204,8 @@ function renderStorySteps(sl) {
   if (prog) prog.textContent = `${done} / ${total}`;
 
   const visibleSteps = storyVisibleSteps(sl);
-  box.innerHTML = visibleSteps.map((s, visibleIndex) => {
-    const parallel = storyParallelGroup(visibleSteps, visibleIndex);
-    if (parallel) return visibleIndex === parallel.indices[0] ? storyParallelHtml(sl, visibleSteps, parallel, true) : '';
+  // 子目标保留原来的攻略图、携带物和定位入口，只共享进度标题。
+  const renderStep = (s, visibleIndex) => {
     const on = storyStepDone(sl, s);
     const badge = STORY_KIND[s.kind] || '';
     const items = (s.items || []).length
@@ -10228,6 +10240,11 @@ function renderStorySteps(sl) {
         ${items}${opts}
       </div>
     </div>`;
+  };
+  box.innerHTML = visibleSteps.map((s, i) => {
+    const group = storyParallelGroup(visibleSteps, i);
+    if (!group) return renderStep(s, i);
+    return i === group.indices[0] ? storyParallelHtml(sl, visibleSteps, group, renderStep) : '';
   }).join('');
 
   /**
@@ -10244,8 +10261,6 @@ function renderStorySteps(sl) {
       const isOn = storyStepDone(sl, step);
       const input = row.querySelector('input[data-obj]');
       if (input) input.checked = isOn;
-      const status = row.querySelector('.story-check small');
-      if (status) status.textContent = isOn ? '已上交' : '待上交';
       row.classList.toggle('done', isOn);
     }
     for (const group of box.querySelectorAll('.story-parallel')) {
@@ -12597,8 +12612,8 @@ function questRow(task, mapId, opts = {}, row = document.createElement('div'), s
   const name = document.createElement('div');
   name.className = 'quest-row-name';
   name.textContent = task.prestigeStage ? `${task.name}（${task.prestigeStage}转）` : task.name;
-  const links = wikiLinks(taskWikiOptions(task, guideOf(task.id)?.provisional));
-  name.title = [name.textContent, ...links.filter(link => !link.fallback).map(link => link.url)].join('\n');
+  const hint = taskWikiHint(task, guideOf(task.id)?.provisional);
+  name.title = hint ? name.textContent + '\n' + hint : name.textContent;
   // 还没展开任务时就提醒玩家，避免把同局踩点拆成几次跑图。
   if (task.sameRaid) {
     const badge = document.createElement('span');
@@ -13629,7 +13644,7 @@ function scheduleCarrySupply(mode) {
   clearTimeout(carryUpdateTimer);
   carryUpdateTimer = setTimeout(() => {
     carryCache = new Map();
-    for (const el of document.querySelectorAll('#qcarry-body .carry-flea[hidden]')) el.reloadCarry?.();
+    for (const el of document.querySelectorAll('#qcarry-body .carry-flea[hidden], .quest-bring .carry-flea')) el.reloadCarry?.();
   }, 80);
 }
 
@@ -13661,45 +13676,86 @@ function carryHint(parent, ids, notify, hidden = false) {
         protected:e.access?.protect, levelUnknown:!(level > 0) && !!e.access?.buy, flea:keyFleaHint(e.access, level) })));
   };
   // 同批核对的异步报价只补信息，已知楼栋和简称在首次绘制时直接复用。
-  if (hidden) el.reloadCarry = () => requestCarryHints(el, ids, apply, mode);
-  if (hidden && ids.every(id => carryCache.has(id))) return apply(ids.map(id => carryCache.get(id)));
+  el.reloadCarry = () => requestCarryHints(el, ids, apply, mode);
+  if (ids.every(id => carryCache.has(id))) return apply(ids.map(id => carryCache.get(id)));
   requestCarryHints(el, ids, apply, mode);
 }
 
 function requestCarryHints(el, ids, apply, mode) {
-  pendingCarryHints.set(el, { ids, apply });
+  pendingCarryHints.set(el, { ids, apply, mode });
   if (pendingCarryHints.size > 1) return;
   queueMicrotask(async () => {
-    const rows = [...pendingCarryHints];
+    const mode = normMode(state.gameMode);
+    const rows = [...pendingCarryHints].filter(([, row]) => row.mode === mode);
     pendingCarryHints.clear();
+    if (!rows.length) return;
     const cache = carryCache;
     const all = [...new Set(rows.flatMap(([, row]) => row.ids))];
-    const requested = [...new Set(rows.flatMap(([el, row]) => el.hidden ? row.ids : []))];
-    const [access, supplies] = await Promise.all([
-      api.keyFlea(all, mode).catch(() => ({})),
-      requested.length && api.carrySupply ? api.carrySupply(mode, requested).catch(() => ({})) : {},
-    ]);
-    if (mode !== normMode(state.gameMode)) return;
+    const access = {}, supplies = {};
+    for (let i = 0; i < all.length; i += 512) {
+      const batch = all.slice(i, i + 512);
+      const [prices, offers] = await Promise.all([
+        api.keyFlea(batch, mode).catch(() => ({})),
+        api.carrySupply ? api.carrySupply(mode, batch).catch(() => ({})) : {},
+      ]);
+      if (mode !== normMode(state.gameMode) || cache !== carryCache) return;
+      Object.assign(access, prices);
+      Object.assign(supplies, offers);
+    }
     for (const [el, { ids, apply }] of rows) {
-      if (!el.isConnected || (el.hidden && cache !== carryCache)) continue;
+      if (!el.isConnected || cache !== carryCache) continue;
       apply(ids.map(id => {
         const entry = { access:access[id], supply:supplies[id] };
-        if (el.hidden && supplies[id]) cache.set(id, entry);
+        if (supplies[id]) cache.set(id, entry);
         return entry;
       }));
     }
   });
 }
 
+function showBringSources(parent, entry) {
+  const title = supplyKinds(entry?.sources);
+  let details = parent.querySelector('.qb-sources');
+  if (!title) { details?.remove(); return; }
+  if (!details) {
+    details = document.createElement('details');
+    details.className = 'qb-sources';
+    const summary = document.createElement('summary');
+    summary.title = '展开查看解锁条件、报价和材料缺口';
+    const report = document.createElement('div');
+    report.className = 'carry-report';
+    details.append(summary, report);
+    details.addEventListener('click', e => e.stopPropagation());
+    parent.append(details);
+  }
+  const [summary, report] = details.children;
+  summary.textContent = title;
+  const render = () => {
+    if (!details.open) return;
+    renderCarryOffers(report, [entry], 1, { showStock:false, portrait:traderPortrait,
+      item:openQuestCatalogItem, task:jumpCarryTask }, (label, tooltip, click) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.title = tooltip;
+      button.textContent = label;
+      button.onclick = click;
+      return button;
+    });
+  };
+  details.ontoggle = render;
+  render();
+}
+
 function carryTools(parent, id, name) {
-  if (!quest.dump?.items?.[id]) return carryHint(parent, [id]);
+  if (!quest.dump?.items?.[id]) return carryHint(parent, [id], (_t,_l,_s,[entry]) => showBringSources(parent,entry));
   const copy = document.createElement('button');
   copy.type = 'button';
   copy.className = 'carry-copy';
   copy.textContent = '复制';
   let term = fleaSearchTerm({ name });
   copy.title = fleaCopyHint(term);
-  carryHint(parent, [id], (_text, _locked, [short]) => {
+  carryHint(parent, [id], (_text, _locked, [short], [entry]) => {
+    showBringSources(parent,entry);
     term = fleaSearchTerm({ name, short });
     copy.title = fleaCopyHint(term);
   });
@@ -13710,7 +13766,7 @@ function carryTools(parent, id, name) {
     catch { copy.textContent = '复制失败'; }
     setTimeout(() => { copy.textContent = '复制'; }, 1500);
   };
-  parent.append(copy);
+  parent.insertBefore(copy, parent.querySelector('.qb-sources'));
 }
 
 function wireBringRows(container) {
@@ -14320,11 +14376,13 @@ function renderQuestCarry() {
   const personal = team && personalCarryNote(bring.members.find(m => m.id === 'self'), mapId, carriedBy, helpContext);
   // 暂停无关目标和无关队友的心跳都不应重置滚动、弹窗和已显示的物品名称。
   const mode = normMode(state.gameMode);
-  const context = JSON.stringify([mode, state.cfg.playerStatusByMode?.[mode]]);
+  const context = JSON.stringify([mode, state.cfg.playerStatusByMode?.[mode], state.cfg.hideoutLevelsByMode?.[mode],
+    state.cfg.gameEdition, [...questLine.done], [...quest.checked]]);
   if (context !== carryContext) {
     carryContext = context;
     carryCache = new Map();
     carryRevision++;
+    for (const el of document.querySelectorAll('.quest-bring .carry-flea')) el.reloadCarry?.();
   }
   const marks = roomMemberBadges(state.room?.self?.id, state.room?.peers, state.room?.self?.memberMark);
   const people = [...marks].map(([id, mark]) => {

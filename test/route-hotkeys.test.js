@@ -455,7 +455,7 @@ test('剧情 F8 只完成当前已接阶段，未开顺路和跟随队长时也�
     const row = {kind:'story', id:'story:stage', mine:true, peers:[], label:'取回物品', stage:{sl,step,item:true},
       zones:[], spots:[point,{...point,x:50}]};
     const saves = [];
-    Object.assign(ctx,{...await import('../renderer/common/story-quests.js'), story,
+    Object.assign(ctx,{...await import('../renderer/common/story-quests.js'), ...await import('../renderer/common/story-progress.js'), story,
       saveStoryCfg(immediate){ assert.equal(immediate,true); saves.push([...story.checked]); },
       refreshStoryProgressView(){}});
     ctx.state.cfg.trackStoryQuests = true;

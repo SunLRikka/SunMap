@@ -81,7 +81,7 @@ test('真实数据：塔科夫之旅 16/17/18 三步按界面顺序级联', asyn
 
 test('接线：渲染层的勾选处理调用了级联并整体重绘', () => {
   const js = read('renderer/map.js');
-  assert.match(js, /import \{ storyCascadeTargets[^}]*\} from '\.\/common\/story-progress\.js'/,
+  assert.match(js, /import \{[^}]*\bstoryCascadeTargets\b[^}]*\} from '\.\/common\/story-progress\.js'/,
     'map.js 没引入级联函数');
   assert.match(js, /applyCascade\(pos, cb\.checked\)/, '勾选变化没走级联');
   assert.match(js, /const repaintSteps = \(\) => \{/, '没有整体重绘（级联会一次改好几行）');

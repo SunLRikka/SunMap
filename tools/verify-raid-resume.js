@@ -26,7 +26,7 @@ async function run() {
     const stamp = new Date(Date.now() - new Date().getTimezoneOffset() * 60000 - 120000).toISOString().slice(0,23).replace('T',' ');
     const log = msg => fs.appendFileSync(file, stamp + '|1.1.5.1.47473|Info|application|' + msg + '\n');
     log('scene preset path:maps/shoreline_preset.bundle rcid:shoreline');
-    const connect = sid => log("TRACE-NetworkGameCreate profileStatus: 'Location: Shoreline, Sid: " + sid + ", Side: Usec'");
+    const connect = (sid, side = "Usec") => log("TRACE-NetworkGameCreate profileStatus: 'Location: Shoreline, Sid: " + sid + ", Side: " + side + "'");
     log('MatchingCompleted:10');
     for (const restart of [false,true]) {
       const result = await launchReady({ port: await nextFreePort(port), userData: profile.userData,
@@ -69,10 +69,20 @@ async function run() {
           let copied;
           // 只测试传给剪贴板的纯物品名，不修改操作系统剪贴板。
           Object.defineProperty(navigator, 'clipboard', {configurable:true, value:{writeText: async name => { copied = name; }}});
-          try { entry.querySelector('.carry-copy').click(); await Promise.resolve(); }
+          try {
+            const copy=entry.querySelector('.carry-copy');
+            copy.click();
+            await Promise.resolve();
+            if(!copied || !copy.title.includes('· '+copied+'（')) return false;
+            copy.dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}));
+            await Promise.resolve();
+          }
           finally { delete navigator.clipboard; }
-          return copied && copied === entry.querySelector('[data-quest-item]').textContent;
+          return copied && copied === entry.querySelector('[data-item-copy]').dataset.itemCopy;
         })()`),'已接前置、物品数量、排版或复制异常');
+        // 自动角色会在收到日志时让出临时手选，锁定后才应跨重连保存。
+        await ev("el('#st-role-auto').click()");
+        await ready("el('#st-role-auto').ariaPressed==='false'", '未关闭本局自动角色');
         await ev(`rowsById[0]().querySelector('.quest-task-skip').click();
           el('#qcarry-body .qcarry-chip').dispatchEvent(new MouseEvent('auxclick',{button:1,bubbles:true,cancelable:true}));
           el('#raid-role').value = 'pmc'; el('#raid-role').dispatchEvent(new Event('change'))`);
@@ -83,13 +93,13 @@ async function run() {
         connect('server-raid-alpha');
         assert.ok(await waitFor(() => {
           const r = JSON.parse(profile.read('settings.json')).raidResume;
-          return r?.plan?.hidden?.length === 4 && r.plan.carried.length === 1 && r.role === 'pmc';
+          return r?.plan?.hidden?.length === 4 && r.plan.carried.length === 1 && r.role === 'pmc' && r.autoRole === false;
         }), '本局状态未写盘');
       } else {
         await ready(`__quest.hiddenObjectives.size === 4 && __quest.carried.size === 1 && el('#raid-role').value === 'pmc' &&
           !rowsById[0]().querySelector('.quest-task-skip').checked`, '重启同局未恢复本局状态');
-        connect('server-raid-beta');
-        await ready(`__quest.hiddenObjectives.size === 0 && __quest.carried.size === 0 && !el('#raid-role').value &&
+        connect('server-raid-beta', 'Savage');
+        await ready(`__quest.hiddenObjectives.size === 0 && __quest.carried.size === 0 && el('#raid-role').value === 'scav' && el('#st-role-auto').ariaPressed === 'true' &&
           rowsById[0]().querySelector('.quest-task-skip').checked && __quest.checked.size === 3`, '同图新战局串用旧方案');
       }
       await ev('setTimeout(() => window.close(),100)');

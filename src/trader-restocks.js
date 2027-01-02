@@ -1,7 +1,7 @@
 'use strict';
 
 const { TRADER_IDS } = require('../renderer/common/player-state');
-const { DEFAULT_LEAD, MAX_LEAD } = require('../renderer/common/restock-contract');
+const { DEFAULT_LEAD, MAX_LEAD, DEFAULT_VOLUME, validSound, validVolume } = require('../renderer/common/restock-contract');
 const { isMode, UPSTREAM_MODE } = require('./game-mode');
 const IDS = Object.values(TRADER_IDS);
 const MIN = 60000;
@@ -32,20 +32,24 @@ function createTraderRestocks({ getSettings, save, send, notify, now = Date.now,
     for (const id of IDS) {
       const t = record.traders[id];
       traders[id] = { enabled:t?.enabled === true, leadMinutes:t?.leadMinutes ?? DEFAULT_LEAD,
-        nextAt:t?.nextAt > at ? t.nextAt : null };
+        sound:validSound(t?.sound) ? t.sound : 'default', nextAt:t?.nextAt > at ? t.nextAt : null };
     }
-    return {mode, fetchedAt:record.fetchedAt, traders};
+    return {mode, fetchedAt:record.fetchedAt, traders, volume:validVolume(record.volume) ? record.volume : DEFAULT_VOLUME};
   }
-  function update(mode, patch) {
+  function update(mode, patch, volume) {
     const record = records(mode);
     const entries = Object.entries(patch || {});
-    if (!entries.length || !entries.every(([id,t]) => IDS.includes(id) && typeof t?.enabled === 'boolean' &&
+    if ((volume !== undefined && !validVolume(volume)) || (!entries.length && volume === undefined) ||
+      !entries.every(([id,t]) => IDS.includes(id) && typeof t?.enabled === 'boolean' &&
+      (t.sound === undefined || validSound(t.sound)) &&
       Number.isInteger(t.leadMinutes) && t.leadMinutes >= 0 && t.leadMinutes <= MAX_LEAD)) {
       throw new Error('请核对商人与提醒时间');
     }
-    for (const [id,{enabled,leadMinutes}] of entries) {
+    if (volume !== undefined) record.volume = volume;
+    for (const [id,{enabled,leadMinutes,sound}] of entries) {
       const row = record.traders[id] ||= {};
       Object.assign(row, {enabled,leadMinutes});
+      if (sound !== undefined) row.sound = sound;
     }
     return changed(mode);
   }

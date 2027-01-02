@@ -42,14 +42,23 @@ trader-restocks svg { width:1.15em; height:1.15em; }
 .restock-bell[data-enabled=true] svg { fill:currentColor; }
 dialog.restock-dialog {
   position:fixed; inset:calc(env(titlebar-area-height, 0px) + 8px) 0 8px; margin:auto;
-  width:min(26em,94vw); max-height:calc(100vh - env(titlebar-area-height, 0px) - 24px); overflow:auto;
+  width:min(43em,94vw); max-height:calc(100vh - env(titlebar-area-height, 0px) - 24px); overflow:auto;
   padding:1em 1.2em; border:1px solid var(--line); border-radius:.6em; background:var(--panel);
   color:var(--text); font:inherit; -webkit-app-region:no-drag;
 }
 .restock-dialog::backdrop { background:rgb(0 0 0 / .5); }
 .restock-dialog h2 { font-size:1.12em; }
 .restock-dialog p { color:var(--muted); margin:.5em 0 .85em; font-size:.9em; }
-.restock-dialog fieldset { border:0; min-width:0; }
+.restock-dialog fieldset { border:0; min-width:0; padding:0; margin:0; }
+.restock-volume, .restock-sound { display:flex; align-items:center; gap:.45em; }
+.restock-volume input { min-width:0; flex:1; accent-color:var(--accent); }
+.restock-volume output { min-width:3.2em; color:var(--accent); text-align:right; }
+.restock-sound { flex:1 1 20em; min-width:0; }
+.restock-sound select { flex:1; min-width:0; background:var(--bg); color:var(--text); font:inherit;
+  border:1px solid var(--line); border-radius:.3em; padding:.3em; }
+.restock-choice label:first-child { flex:0 0 7.5em; }
+.restock-dialog .restock-sound button { padding:.35em .6em; white-space:nowrap; }
+.restock-sound [hidden] { display:none; }
 .restock-choice, .restock-dialog footer, .restock-choice label { display:flex; align-items:center; gap:.5em; }
 .restock-choice { flex-wrap:wrap; justify-content:space-between; padding:.4em 0; border-top:1px solid var(--line); }
 .restock-choice label { cursor:pointer; }
@@ -59,8 +68,9 @@ dialog.restock-dialog {
   border:1px solid var(--line); border-radius:.25em;
 }
 .restock-choice label:has(input:disabled) { color:var(--muted); }
-.restock-dialog footer { justify-content:flex-end; margin-top:.7em; }
-.restock-dialog [role=alert] { margin-inline-end:auto; color:var(--red,#ed8266); }
+.restock-dialog footer { justify-content:flex-end; margin-top:.7em; position:sticky; bottom:0; padding:.45em 0; background:var(--panel); }
+.restock-dialog footer button { white-space:nowrap; }
+.restock-dialog [role=alert] { margin-inline-end:auto; color:var(--muted); font-size:.9em; }
 .restock-dialog button { padding:.35em 1em; font:inherit; }
 .restock-dialog button[type=submit] { color:var(--accent); border-color:var(--accent); }
 .pmc-progress, .player-status-review .player-status-actions {

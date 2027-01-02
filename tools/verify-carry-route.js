@@ -70,7 +70,34 @@ async function verifyMapLayout(ev, ready, port) {
   // 两份 renderer 不能互相覆盖已勾选的剧情进度。
   await full("document.querySelector('#quest-edge').click();document.querySelector('#story-open').click()");
   assert.ok(await waitFor(()=>full("!!document.querySelector('.story-card')"),8000));
+  await full(`[...document.querySelectorAll('.story-card')].find(b=>b.textContent.includes('无名者')).click();
+    window.whiteCardRow=()=>[...document.querySelectorAll('#story-steps .qb-row')].find(r=>r.textContent.includes('实验室访问钥匙卡'))`);
+  assert.ok(await waitFor(()=>full("whiteCardRow()?.querySelector('.qb-sources summary')?.textContent.includes('制作')"),8000),'无名者白卡获取方法未显示');
+  const supply = await full(`(() => {
+    const row=whiteCardRow(), d=row.querySelector('.qb-sources');
+    const result={summary:d.querySelector('summary').textContent, lazy:!d.open && !d.querySelector('.supply-offer')};
+    d.querySelector('summary').click();
+    return result;
+  })()`);
+  assert.deepEqual(supply,{summary:'商人直购 · 兑换 · 制作',lazy:true});
+  assert.ok(await waitFor(()=>full("whiteCardRow().textContent.includes('情报中心 2 级')"),5000));
+  assert.ok(await full(`(() => {
+    const row=whiteCardRow();
+    const craft=[...row.querySelectorAll('.supply-offer')].find(el=>el.textContent.includes('情报中心'));
+    craft.querySelector('summary').click();
+    return ['大妈','兑换','制作 ×3','40 分钟','工具'].every(s=>row.textContent.includes(s)) &&
+      craft.open && row.scrollWidth<=row.clientWidth+1;
+  })()`),'白卡的商人、批次、工具和时长应可展开查看且不溢出');
+  console.log('PASS 无名者白卡的直购、兑换与制作，收起时只显示途径，展开可看材料与工具');
   const key = await full(`(() => {
+    [...document.querySelectorAll('.story-card')].find(b=>b.textContent.includes('塔科夫之旅')).click();
+    const lab = [...document.querySelectorAll('#story-steps .story-parallel')].find(g=>g.textContent.includes('搜查实验室机房'));
+    const checks = [...lab.querySelectorAll('input[data-obj]')];
+    if (checks.length !== 3 || lab.querySelectorAll('.story-jump').length < 3) throw Error('实验室三项目标或定位缺失');
+    checks[2].click();
+    if (checks[0].checked || checks[1].checked || !checks[2].checked ||
+        lab.querySelector('.story-parallel-count').textContent !== '1 / 3') throw Error('办公室误完成其他目标');
+    document.querySelector('#story-steps [data-obj]').click();
     [...document.querySelectorAll('.story-card')].find(b=>b.textContent.includes('陨落星辰')).click();
     const box = document.querySelector('#story-steps [data-obj]');
     if (box.checked) throw Error('隔离进度应为空');
@@ -198,7 +225,7 @@ async function verifyCustomsSupply(base) {
       el('.supply-tier')?.textContent==='III' && el('.supply-head .supply-status')?.dataset.status==='locked' &&
       el('.supply-summary .supply-brief')?.innerText.includes('3 种材料')`);
     assert.ok(await ev(`(() => {
-      const report=el('.carry-report'), cards=[...report.querySelectorAll('details.supply-offer')];
+      const report=el('.carry-pop.interactive .carry-report'), cards=[...report.querySelectorAll('details.supply-offer')];
       return cards.length && cards.every(card=>!card.open) &&
         ['.carry-choices','.carry-source'].every(sel=>el(sel).getBoundingClientRect().bottom<=report.getBoundingClientRect().top);
     })()`), '配方应默认收起，勾选和来源任务应在报价上方');

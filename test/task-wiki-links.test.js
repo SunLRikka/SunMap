@@ -7,8 +7,31 @@ const { taskOriginal } = require('../renderer/common/display-names');
 const { taskWikiOptions, wikiLinks, wikiButtonsHtml, appendWikiButtons } = require('../renderer/common/wiki-links');
 const { tasks } = load(require.resolve('../data/quests-dump.json'));
 const { storylines } = require('../data/storylines.json');
+const { taskPages } = require('../renderer/common/wiki-pages');
 const enSite = 'https://escapefromtarkov.fandom.com/wiki/';
 const zhSite = 'https://www.eftarkov.com/';
+
+test('任务行提示复用后仍能切换补录来源和转生阶段', () => {
+  const {taskWikiHint} = require('../renderer/common/wiki-links');
+  const task={id:'a'.repeat(24),nameEn:'New Beginning',prestigeStage:1};
+  assert.match(taskWikiHint(task),/eftarkov/);
+  assert.doesNotMatch(taskWikiHint(task,true),/eftarkov/);
+  task.prestigeStage=2;
+  assert.match(taskWikiHint(task,true),/Prestige_2/);
+  task.wiki=enSite+'Customs';
+  assert.equal(taskWikiHint(task,true),task.wiki);
+});
+
+test('活动任务和头盔按 ID 区分英文详情，屏蔽编辑页及特殊页面', () => {
+  const task=tasks.find(t=>t.name==='万圣节：巧合？');
+  const en=wikiLinks(taskWikiOptions(task,true))[1];
+  assert.equal(en.url,enSite+'Halloween%3A_Coincidence%3F');
+  const item=require('../data/economy-dump.json').items.find(i=>i.nameEn==='Galvion Caiman Hybrid helmet (Grey)');
+  assert.equal(wikiLinks({type:'item',id:item.id,en:item.wiki})[1].url,enSite+'Galvion_Caiman_Hybrid_helmet_(Grey)');
+  assert.equal(wikiLinks({type:'map'})[1].url,enSite+'Maps');
+  assert.equal(wikiLinks({en:enSite+'Special%3AExport'})[1].fallback,true);
+  assert.equal(wikiLinks({en:enSite+'Customs?action=edit#Dorms'})[1].url,enSite+'Customs#Dorms');
+});
 
 test('真实评价的地图按钮和资料库链接直达 Honest Review', () => {
   const task = tasks.find(t => t.name === '真实评价');
@@ -37,7 +60,10 @@ test('合并目录保留英文详情，补录模式共用原版页，转生任�
     const shown = { ...task, name: '自定义名称', nameEn: taskOriginal(task) };
     assert.deepEqual(wikiLinks(taskWikiOptions(shown)), [zh, en], task.name);
     assert.equal(zh.fallback, !!task.wikiBrief?.provisional, task.name);
-    if (known.has(task.wiki)) {
+    if (Object.hasOwn(taskPages, task.id)) {
+      assert.equal(decodeURIComponent(new URL(en.url).pathname.slice(6)).replaceAll('_', ' '), taskPages[task.id]);
+      assert.equal(en.fallback, false);
+    } else if (known.has(task.wiki)) {
       assert.equal(en.url, task.wiki, task.name);
     } else if (task.prestigeStage) {
       assert.equal(en.url, enSite + 'New_Beginning_(Prestige_' + task.prestigeStage + ')', task.name);

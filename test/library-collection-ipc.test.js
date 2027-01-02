@@ -211,7 +211,7 @@ test('获取渠道允许资料库主框按临时市场查单件，地图仍受�
   Object.assign(ctx, {
     URL, ipcMain: { handle: (name, query) => { ctx.query = query; } },
     waitForEconIndex: async () => {}, econById: new Map(), hasSeasonBarters: false, barterByReward: new Map(),
-    stashRecommendations() {}, playerProgressContext: mode => ({ mode }),
+    stashRecommendations() {}, carryCrafts: null, playerProgressContext: mode => ({ mode }),
     carrySupply({ ids, mode, stock, context }) { seen.push([ids, mode, stock.a.total, context.mode]); },
   });
   vm.runInContext(main.slice(main.indexOf('function inventoryRequest('), main.indexOf('function readQuestInventory(')) +

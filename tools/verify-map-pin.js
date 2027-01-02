@@ -372,6 +372,16 @@ async function main() {
         ? { layers: v.floors.map(f => f.key), images: document.querySelectorAll('image[href*="laboratory-floor"]').length } : null;
     })()`), 12000, 200);
     check('实验室默认加载三层简图', lab?.images === 3 && lab.layers.length === 3, JSON.stringify(lab));
+    const switches = await ev(`(() => {
+      const markers = window.__view.markerCache, points = markers.filter(m => m.group === 'switch');
+      const pump = points.filter(m => /污水|水位|水泵/.test(m.shortLabel));
+      return { count:points.length, water:pump.length, to:pump[0]?.extractTo?.[0]?.name,
+        guide:pump[0]?.wikiDetails?.name, duplicate:markers.some(m=>m.group==='wikiOther' && m.shortLabel==='污水管道撤离闸'),
+        story:markers.some(m=>m.shortLabel?.includes('通过排水系统')) };
+    })()`);
+    check('实验室八个开关，只有一个水泵，保留攻略、反向连线和独立剧情点',
+      switches.count===8 && switches.water===1 && switches.to==='污水管道' && switches.guide==='污水管道撤离闸' &&
+      !switches.duplicate && switches.story, JSON.stringify(switches));
     const links = await ev(`(async () => {
       const v = window.__view;
       v.setMarkerToggles({ switch: false });

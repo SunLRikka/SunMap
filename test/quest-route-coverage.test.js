@@ -218,7 +218,9 @@ test('剧情按当前分支和地图逐点规划，排查可撤销，队友可�
         ownersText:()=>'', itemName:()=>'', loose:group.map(p=>({position:{x:p.worldX,z:p.worldZ},items:[{id:'sample'}]})),
         exits:()=>group.map(p=>({position:{x:p.worldX,z:p.worldZ}})),
         storyStage:()=>({sl,step,label:step.title,item:['item','key'].includes(step.kind),points:ctx.storyWorldPoints(group,step.title)})};
-      ctx.view.questItems = mapQuestLocations(options);
+      // 顺路按成员单独筛选，需要全部剧情候选，不能依赖右侧只显示部分队友的任务层。
+      ctx.quest.storyMarkers = mapQuestLocations(options).filter(row => row.kind === 'story');
+      ctx.view.questItems = [];
       const route = () => planRoute({start, tasks:ctx.remainingRouteTaskPoints(map)}).tasks;
       const stops = route();
       assert.deepEqual(stops.map(s=>[s.x,s.z]).sort(),group.map(p=>[p.worldX,p.worldZ]).sort(),step.title);
@@ -241,7 +243,7 @@ test('剧情按当前分支和地图逐点规划，排查可撤销，队友可�
       ctx.skippedRouteTasks.clear();
       const peers = [{id:'b',plan:{map,locations:[id]}}];
       ctx.state.room = { self:{id:'a'}, peers, quests:{} };
-      ctx.view.questItems = mapQuestLocations({...options, peers, mine:new Map()});
+      ctx.quest.storyMarkers = mapQuestLocations({...options, peers, mine:new Map()}).filter(row => row.kind === 'story');
       assert.equal(route().filter(p=>p.peerOnly).length,stops.length);
       ctx.quest.pickRoute = ms=>ms.filter(m=>m.id==='self');
       assert.equal(route().length,0);

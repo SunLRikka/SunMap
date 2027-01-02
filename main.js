@@ -170,7 +170,7 @@ const { hideoutName } = require('./src/hideout-names');
 const { createHideoutLevelStore } = require('./src/hideout-level-store');
 const { createTraderRestocks } = require('./src/trader-restocks');
 const { TRADER_IDS, normalizePlayerStatus, recordFleaStanding, mergePlayerStatusReview } = require('./renderer/common/player-state');
-const { carrySupply } = require('./src/carry-supply');
+const { carrySupply, carryCraftIndex } = require('./src/carry-supply');
 const { recognizeTraderStatusCrops } = require('./src/trader-status-ocr');
 const { prepareOcrFrame, centerOcrFrame, prepareTraderOcrFrame, mapOcrBox } = require('./src/ocr-frame');
 const { traderName: resolveTraderName, readNameSchemes } = require('./renderer/common/display-names');
@@ -1482,6 +1482,7 @@ function findItemsByText(text) {
 let reqDump = null;
 let hideoutNeedIndex = null;
 let craftRecipes = [];
+let carryCrafts = null;
 let hideoutModules = null;   // market-dump.hideout.modules 原样留着：设置页要按它列"设施等级"下拉框
 let needsLoaded = false;
 // 交换配方（market-dump.barters）按"产出物品"翻过来：拿它查"这把钥匙怎么来的"
@@ -1541,6 +1542,7 @@ function ensureNeedsIndex() {
       hideoutModules = (mkt && mkt.hideout && mkt.hideout.modules) || [];
       hideoutNeedIndex = buildHideoutIndex(hideoutModules);
       craftRecipes = Array.isArray(mkt?.crafts) ? mkt.crafts : [];
+      carryCrafts = carryCraftIndex(mkt);
       barterByReward = new Map();
       hasSeasonBarters = !!mkt?.barters?.some(b => b?.mode === 'pvps');
       conversionIndex = buildConversionIndex(mkt);
@@ -1560,6 +1562,7 @@ function ensureNeedsIndex() {
   } catch (e) {
     hideoutNeedIndex = null;
     craftRecipes = [];
+    carryCrafts = null;
     hideoutModules = null;
     barterByReward = null;
     hasSeasonBarters = false;
@@ -1651,6 +1654,7 @@ function clearEconIndexes() {
   reqDump = null;
   hideoutNeedIndex = null;
   craftRecipes = [];
+  carryCrafts = null;
   hideoutModules = null;
   barterByReward = null;
   hasSeasonBarters = false;
@@ -2737,17 +2741,24 @@ function ensureQuestTasks(mode = currentGameMode()) {
 function ensureQuestCatalog() {
   if (questTasks) return questTasks;
   try {
-    const dump = JSON.parse(fs.readFileSync(refreshFile('quests-dump.json'), 'utf-8'));
-    // 补录层（eftarkov 网站抓的新版本任务）在这里也合一次 —— 主进程和渲染层必须看到同一份任务库
-    const ov = questsData.applyQuestsOverlay(dump, DATA_DIR);
-    if (ov.applied || ov.patched) appLog(`任务表懒加载：合入补录 ${ov.applied} 条` + (ov.patched ? `，补丁 ${ov.patched} 处` : ''));
-    questTasks = questsData.createQuestCatalog(Array.isArray(dump.tasks) ? dump.tasks : []);
-    questItemNames = dump.items || {};
+    installQuestSnapshot(fs.readFileSync(refreshFile('quests-dump.json'), 'utf-8'));
   } catch (e) {
     appLog(`[quest-shot] 任务数据读取失败：${e.message}`);
-    questTasks = questsData.createQuestCatalog([]);
+    return questsData.createQuestCatalog([]);
   }
   return questTasks;
+}
+
+// 主进程的查找索引与渲染层响应必须来自同一次合并，避免启动时重复解析任务和补录。
+function installQuestSnapshot(text) {
+  const dump = JSON.parse(text);
+  if (!Array.isArray(dump.tasks)) throw Error('任务快照缺少任务列表');
+  const ov = questsData.applyQuestsOverlay(dump, DATA_DIR);
+  const bytes = Buffer.from(JSON.stringify(dump));
+  questTasks = questsData.createQuestCatalog(dump.tasks);
+  questItemNames = dump.items || {};
+  mergedQuestsBuffer = bytes;
+  if (ov.applied || ov.patched) appLog(`任务表懒加载：合入补录 ${ov.applied} 条，补丁 ${ov.patched || 0} 处`);
 }
 
 /**
@@ -3188,12 +3199,24 @@ const traderRestocks = createTraderRestocks({
     }
   },
   notify: (mode, rows) => {
+    const { traders, volume } = traderRestocks.get(mode);
+    const sounds = rows.map(({ id }) => ({ id, sound: traders[id].sound })).filter(t => t.sound !== 'mute');
+    const wc = mainWin && !mainWin.isDestroyed() && mainWin.webContents;
+    appLog(`[traders] ${mode} 补货提醒 ${rows.length} 位，音量 ${volume}%，有声 ${sounds.length} 位`);
+    // 只投给常驻主窗口。启动时过线的提醒须等页面订阅完毕，资料库和大地图不重复发声。
+    if (wc && volume && sounds.length) {
+      const play = () => {
+        if (!wc.isDestroyed() && currentGameMode() === mode) wc.send('traders:alert', { mode, volume, sounds });
+      };
+      if (wc.isLoadingMainFrame() || !wc.getURL()) wc.once('did-finish-load', play);
+      else play();
+    }
     if (VERIFY_QUIET) return;
     const { Notification } = require('electron');
     const message = rows.map(({id,remaining}) => traderName(id) + (remaining ? ' 约 ' + remaining + ' 分钟后补货' : ' 到补货时间了')).join('、');
     const fallback = () => showRouteNotice(message, false, undefined, 'restock');
     if (!Notification?.isSupported?.()) return fallback();
-    const notice = new Notification({ title:modeLabel(mode) + ' · 商人补货', body:message });
+    const notice = new Notification({ title:modeLabel(mode) + ' · 商人补货', body:message, silent:true });
     notice.once('failed', fallback);
     notice.show();
   },
@@ -3374,6 +3397,7 @@ function resetPriceCaches() {
   reqDump = null;
   hideoutNeedIndex = null;
   craftRecipes = [];
+  carryCrafts = null;
   warmEconIndex(true);
   appLog('价格已刷新：索引在后台重建（内容没变则沿用）');
 }
@@ -3443,6 +3467,8 @@ async function maybeAutoUpdate(opts = {}) {
     const bossLiveUpdated = okFiles.has('bosses-live.json');
     if (okFiles.has('quests-dump.json')) {
       mergedQuestsBuffer = null; // 任务快照重抓了，补录合并结果重算
+      pendingQuestsRead = null;
+      questItemNames = null;
       questTasks = null;
     }
     if (mapsUpdated || bossLiveUpdated) {
@@ -4651,7 +4677,7 @@ function broadcast(patch) {
 // app:// 协议：renderer 静态资源与数据文件
 // ---------------------------------------------------------------------------
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
+  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
 ]);
 
 // 渲染层是直接 fetch('app://data/maps-dump.json') 拿地图数据的（不走 IPC），
@@ -4696,14 +4722,20 @@ function mergedDump() {
 // quests-dump.json 的协议响应：渲染层直接 fetch('app://data/quests-dump.json')，
 // 补录任务（data/quests-overlay.json）必须在这里合并一次，否则主进程（OCR 匹配）
 // 有这些任务、界面上却没有。同样缓存，跟 mergedDumpBuffer 一起作废。
-let mergedQuestsBuffer = null;
-function mergedQuests() {
+let mergedQuestsBuffer = null, pendingQuestsRead = null;
+async function mergedQuests() {
   if (mergedQuestsBuffer) return mergedQuestsBuffer;
-  const raw = JSON.parse(fs.readFileSync(refreshFile('quests-dump.json'), 'utf-8'));
-  const ov = questsData.applyQuestsOverlay(raw, DATA_DIR);
-  mergedQuestsBuffer = Buffer.from(JSON.stringify(raw), 'utf-8');
-  if (ov.applied || ov.patched) appLog(`quests-dump 合并补录: +${ov.applied}（跳过同名 ${ov.skipped}）` + (ov.patched ? `，补丁 ${ov.patched} 处` : ''));
-  return mergedQuestsBuffer;
+  if (pendingQuestsRead) return pendingQuestsRead;
+  const file = 'quests-dump.json';
+  const read = (REFRESH_DIR ? readRefreshOverlay(path.join(REFRESH_DIR, file)) : Promise.resolve(null))
+    .then(bytes => bytes ?? fs.promises.readFile(path.join(DATA_DIR, file))).then(text => {
+    // 重抓或同步查询可能先完成，迟到的旧读盘不能写回过期索引。
+    if (pendingQuestsRead !== read) return mergedQuests();
+    if (!mergedQuestsBuffer) installQuestSnapshot(text);
+    return mergedQuestsBuffer;
+  }).finally(() => { if (pendingQuestsRead === read) pendingQuestsRead = null; });
+  pendingQuestsRead = read;
+  return read;
 }
 
 /**
@@ -4724,25 +4756,33 @@ function registerAppProtocol() {
   protocol.handle('app', async (request) => {
     const url = new URL(request.url);
     if (url.hostname === 'atlas') return require('./src/atlas-source').fetchAtlas(request, net);
+    // 新版 Chromium 将 app://renderer 和 app://data 分成两个来源。只允许应用页面读取数据，
+    // 并限制静态资源的根目录，以免从自定义协议读到程序旁的用户数据或开发文件。
+    if (!['data','renderer'].includes(url.host) || url.username || url.password ||
+        (request.method && request.method !== 'GET')) return new Response(null, { status: 403 });
+    const cors = { 'access-control-allow-origin': 'app://renderer' };
     // app://renderer/map.html -> host='renderer', path='/map.html'
     // 我们把 host+pathname 拼成仓库相对路径: renderer/map.html
-    const rel = decodeURIComponent(url.hostname + url.pathname).replace(/^\/+/, '');
+    let rel;
+    try { rel = url.hostname + decodeURIComponent(url.pathname); }
+    catch { return new Response(null, { status: 400 }); }
+    if (/[\\:\0]/.test(rel) || rel.split('/').includes('..')) return new Response(null, { status: 403 });
     const full = path.normalize(path.join(REPO_ROOT, rel));
     if (!full.startsWith(REPO_ROOT + path.sep)) return new Response('forbidden', { status: 403 });
     try {
       if (rel.startsWith('data/task-shots/')) {
         const photo = await require('./src/camera-guides').localCameraPhoto(USER_DATA_DIR, rel);
-        if (photo) return new Response(photo, { headers:{'content-type':'image/png','cache-control':'no-store'} });
+        if (photo) return new Response(photo, { headers:{...cors,'content-type':'image/png','cache-control':'no-store'} });
       }
       if (rel === 'data/maps-dump.json') {
         return new Response(mergedDump(), {
-          headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+          headers: { ...cors, 'content-type': 'application/json', 'cache-control': 'no-store' },
           status: 200,
         });
       }
       if (rel === 'data/quests-dump.json') {
-        return new Response(mergedQuests(), {
-          headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+        return new Response(await mergedQuests(), {
+          headers: { ...cors, 'content-type': 'application/json', 'cache-control': 'no-store' },
           status: 200,
         });
       }
@@ -4777,11 +4817,11 @@ function registerAppProtocol() {
       const contentType = type === 'image/webp' && rel.startsWith('data/boss-portraits/') && isPng(body)
         ? 'image/png' : type;
       return new Response(body, {
-        headers: { 'content-type': contentType, 'cache-control': assetCacheControl(rel) },
+        headers: { ...cors, 'content-type': contentType, 'cache-control': assetCacheControl(rel) },
         status: 200,
       });
     } catch (e) {
-      return new Response(String(e.message || e), { status: 404 });
+      return new Response('not found', { status: 404, headers: cors });
     }
   });
 }
@@ -6493,9 +6533,10 @@ function createMainWindow() {
     backgroundColor: '#0b0e13',
     title: APP_TITLE,
     show: false, // 等第一帧画好再 show，避免切换时闪白
-    webPreferences: { additionalArguments: windowStrip ? ['--sunmap-window-strip'] : [],
+    webPreferences: { additionalArguments: windowStrip ? ['--sunmap-window-strip'] : [], autoplayPolicy:'no-user-gesture-required',
       preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
   });
+  if (VERIFY_QUIET) mainWin.webContents.setAudioMuted(true);
   if (recSize) {
     // setContentSize：构造参数算的是**外框**，Windows 上还差着标题栏高度；
     // 要的是**客户区**（= 渲染层视口）精确等于目标。
@@ -9922,6 +9963,7 @@ function setupIpc() {
     return carrySupply({ ids, items: econById, mode, stock: inventory.byMode[mode],
       context: playerProgressContext(mode), needs: stashRecommendations(mode, inventory, undefined, {reservationsOnly:true}),
       recipeMode: recipeMode(mode, hasSeasonBarters), barters: barterByReward,
+      crafts: library ? null : carryCrafts,
       cash:item => cashOffers(item,mode,econFetchedAt,require('./data/cash-offer-unlocks.json')),
       traderName, taskName: id => tasks.get(id) });
   });
@@ -9956,7 +9998,11 @@ function setupIpc() {
   // 只走价格这一路 —— 任务/地图属于"结构数据"，重抓会触发整页 reload 把用户的页签和搜索词冲掉。
   // 后台正在跑一轮时不排队（两个脚本同时写同一个 dump 会互相覆盖），直接回报 busy。
   ipcMain.handle('traders:get-restocks', (_event,mode) => traderRestocks.get(mode));
-  ipcMain.handle('traders:save-restocks', (_event,mode,patch) => traderRestocks.update(mode,patch));
+  ipcMain.handle('traders:save-restocks', (event,mode,patch,volume) => {
+    if (event.sender === libraryWin?.webContents) verifyLibrarySender(event);
+    else verifyTraderStatusSender(event);
+    return traderRestocks.update(mode,patch,volume);
+  });
   ipcMain.handle('data:refresh', async () => {
     const res = await maybeAutoUpdate({ priceOnly: true });
     appLog('手动刷新：' + (res.busy ? '后台正在刷新，跳过'
@@ -11043,11 +11089,14 @@ function setupIpc() {
     return { error: '这个路径打不开' };
   });
   // 任务详情卡里的"打开 Wiki"：只放行 https，其它一律忽略
-  ipcMain.handle('util:open-external', (_e, url) => {
-    const u = String(url || '');
-    if (!/^https:\/\//i.test(u)) return false;
-    shell.openExternal(u).catch(() => {});
-    return true;
+  ipcMain.handle('util:open-external', async (_e, url) => {
+    if (typeof url !== 'string' || !/^https:\/\//i.test(url) || /[\p{Cc}\\]/u.test(url)) return false;
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return false;
+      await shell.openExternal(parsed.href);
+      return true;
+    } catch { return false; }
   });
   ipcMain.handle('diag:open-failed-shots', async () => {
     try {

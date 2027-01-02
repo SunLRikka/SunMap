@@ -127,7 +127,7 @@ jobs:
             echo "等 build.yml 建 Release（$i/180）…"
             sleep 5
           done
-          gh release upload "$TAG" release/* --clobber
+          gh release upload "$TAG" release/*
           gh release view "$TAG" --json assets --jq '.assets[].name'
 
   image:

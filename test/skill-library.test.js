@@ -61,13 +61,15 @@ test('技能详情按档案绘制进度、任务与双 Wiki，缺可靠链接时
   const row = skillInfo('Endurance');
   const [zh,en] = wikiLinks({type:'skill',id:row.wikiId});
   assert.ok(!zh.fallback && zh.url.endsWith('/skill/'+row.wikiId));
-  assert.ok(en.fallback && en.url.endsWith('/Character_skills'));
+  assert.ok(!en.fallback && en.url.endsWith('/Endurance'));
+  const other = wikiLinks({type:'skill',id:'unlisted'})[1];
+  assert.ok(other.fallback && other.url.endsWith('/Character_skills'));
   const values = { Endurance:{level:3,xp:17.8} };
   const detail = skillDetailHtml(row,{playerStatus:{skills:values}},new Map([[row.rewards[0],{name:'<img onerror>'}]]),{});
   assert.match(detail,/22\.2 点升至 4 级/);
   assert.match(detail,/&lt;img onerror&gt;/);
   assert.match(detail,/data-skill-module="air-filtering-unit"/);
-  assert.match(detail,/英文 Wiki（分类）/);
+  assert.match(detail,/\/wiki\/Endurance/);
   const html = skillListHtml([row],'physical',row.id, values);
   assert.match(html,/data-skill-id="Endurance" aria-pressed="true"/);
   assert.match(html,/17\.8 \/ 40/);

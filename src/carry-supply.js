@@ -3,6 +3,9 @@
 const { unlockOnStart, missingUnlocks, hasKnownTaskUnlock, TRADER_IDS } = require('../renderer/common/player-state');
 const { fleaAccess } = require('./item-demand');
 const { purchaseConditions } = require('./backpack-purchase');
+const { hideoutName } = require('./hideout-names');
+const { recipeMode: modeForRecipes } = require('./game-mode');
+const { christmasGate, christmasTreeStationId } = require('../renderer/common/christmas-rules');
 const buildings = require('../data/item-labels/buildings.json');
 const traderSlugs = new Map(Object.entries(TRADER_IDS).map(([slug,id]) => [id,slug]));
 
@@ -30,7 +33,25 @@ function barterBatch(recipe, id) {
   return null;
 }
 
-function carrySupply({ ids, items, mode, recipeMode, stock, needs, context, barters, traderName, taskName, cash = item => item?.p?.[mode]?.buy }) {
+// 配方用设施 ID，玩家进度用 normalizedName。制作与兑换的赛季覆盖范围可能不同。
+function carryCraftIndex(market) {
+  const stations = new Map((market.hideout?.modules || []).map(m => [m.id,m.normalizedName]));
+  const byReward = new Map();
+  const seasonal = market.crafts?.some(r=>r.mode==='pvps');
+  for (const recipe of market.crafts || []) {
+    const station = stations.get(recipe.stationId);
+    if (!station || !recipe.require?.length) continue;
+    for (const {item} of recipe.reward || []) {
+      if (!byReward.has(item)) byReward.set(item,[]);
+      byReward.get(item).push({ ...recipe, stationId:station });
+    }
+  }
+  const tree = christmasTreeStationId(market,'regular');
+  return (id, mode) => (byReward.get(id) || []).filter(r=>r.mode===modeForRecipes(mode,seasonal) &&
+    (r.stationId!=='christmas-tree' || tree));
+}
+
+function carrySupply({ ids, items, mode, recipeMode, stock, needs, context, barters, crafts, traderName, taskName, cash = item => item?.p?.[mode]?.buy }) {
   const progress = { ...context, doneTaskIds: new Set(context.doneTaskIds) };
   const status = context.playerStatus;
   const ok = n => Number.isSafeInteger(n) && n > 0;
@@ -47,6 +68,16 @@ function carrySupply({ ids, items, mode, recipeMode, stock, needs, context, bart
     return balances.get(id);
   }
   function gate(row) {
+    if (row.stationId) {
+      const unlock = row.stationId === 'christmas-tree' ? christmasGate(row,mode) : row;
+      const known = ok(row.level) && hasKnownTaskUnlock(unlock) && context.hideoutLevels?.[row.stationId] != null;
+      const ready = known && !missingUnlocks({...row,taskUnlock:unlock.taskUnlock},progress).length;
+      const name = hideoutName(row.stationId) + (ok(row.level) ? ' ' + row.level + ' 级' : '');
+      const tasks = [unlock.taskUnlock].flat().filter(id=>typeof id==='string' && id)
+        .map(id=>({id,name:taskName(id) || '待确认任务',done:progress.doneTaskIds.has(id)}));
+      return { name, tasks, known, ready, duration:row.duration,
+        label:[name, !known ? '解锁待核对' : !ready ? '未解锁' : ''].filter(Boolean).join(' · ') };
+    }
     const traderId = TRADER_IDS[row.t] || row.t || row.traderId;
     const conditions = purchaseConditions(row, taskName);
     const known = ok(row.level) && row.level <= 4 && hasKnownTaskUnlock(row) && status?.traders?.[traderId]?.level != null;
@@ -76,11 +107,18 @@ function carrySupply({ ids, items, mode, recipeMode, stock, needs, context, bart
     let obtainable = quotes.some(q => q.ready);
     const offers = quotes.map(q => q.label + ' · ' + rub(q.price));
     const sources = [...quotes];
-    for (const r of barters?.get(id) || []) {
-      if ((r.mode && r.mode !== recipeMode) || !r.require?.length) continue;
+    const seen = new Set();
+    for (const r of [...(barters?.get(id) || []), ...(crafts?.(id,mode) || [])]) {
+      const craft = !!r.stationId;
+      if ((!craft && r.mode && r.mode !== recipeMode) || !r.require?.length) continue;
+      const kind = craft ? 'craft' : 'barter';
+      const signature = JSON.stringify([kind,r.stationId || r.traderId,r.level,r.taskUnlock,r.duration,r.reward,r.require]);
+      if (seen.has(signature)) continue;
+      seen.add(signature);
       const rule = gate({...r, itemId:id});
       const batch = barterBatch(r, id);
       if (!batch) {
+        if (craft) continue;
         sources.push({ kind:'barter', ...rule, unknownBatch:true });
         offers.push(rule.label + ' · 兑换比例待核对，批次以游戏为准');
         continue;
@@ -97,17 +135,18 @@ function carrySupply({ ids, items, mode, recipeMode, stock, needs, context, bart
         const label = (item?.short || item?.name || '未收录材料') + ' ×' + count;
         if (!ok(count) || !item || (lacking > 0 && !source)) canFill = false;
         if (source) cost += lacking * source.price;
-        materials.push({ id:key, name:item?.name || item?.short || '未收录材料', short:item?.short,
+        const tool = craft && r.require.some(part=>part.item===key && part.tool);
+        materials.push({ id:key, name:item?.name || item?.short || '未收录材料', short:item?.short, ...(tool ? {tool:true} : {}),
           count, available, lacking, source:source || null });
-        lines.push(label + (lacking <= 0 ? '（有）' : '（缺 ' + lacking + (source ? '，' + source.label + '补购' : '，需收集') + '）'));
+        lines.push((tool ? '工具 ' : '') + label + (lacking <= 0 ? '（有）' : '（缺 ' + lacking + (source ? '，' + source.label + '补购' : '，需收集') + '）'));
       }
       const quantity = batch.reward > 1 || batch.scaled ? ' ×' + batch.reward : '';
-      sources.push({ kind:'barter', ...rule, materials, cost, reward:batch.reward, scaled:!!batch.scaled, canFill });
-      offers.push(rule.label + ' · 兑换' + quantity + ' · ' + lines.join('、') + (cost ? ' · 补购约 ' + rub(cost) : '')
+      sources.push({ kind, ...rule, materials, cost, reward:batch.reward, scaled:!!batch.scaled, canFill });
+      offers.push(rule.label + (craft ? ' · 制作' : ' · 兑换') + quantity + ' · ' + lines.join('、') + (cost ? ' · 补购约 ' + rub(cost) : '')
         + (batch.scaled ? ' · 按比例折算，批次以游戏为准' : ''));
       obtainable ||= canFill;
     }
     return [id, { ...balance(id), name:items.get(id)?.name || items.get(id)?.short, offers, sources, obtainable, building: buildings[id] || '' }];
   }));
 }
-module.exports = { carrySupply };
+module.exports = { carrySupply, carryCraftIndex };

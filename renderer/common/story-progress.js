@@ -8,10 +8,47 @@ const praporDeliveries = new Map([
   ['6ab719d927ab3d59ca09380c', '印刷电路板'],
 ]);
 
+// 只按已核对的目标 ID 合并。若快照更新后组员不齐或插入了新前置，就保留逐步显示。
+const groups = [
+  { title: '海关与建筑材料', ids: ['6ab60f8dbd7495367fda5d07', '6ab60f8d5c5a6ff4abfe0c08'] },
+  { title: '工厂与武器', ids: ['6ab60f8d852ba1dcae4d800a', '6ab60f8d9d953e1e2135450b'] },
+  { title: '森林行动', ids: ['6ab60f8d241a64361d01640d', '6ab60f8dd35fc0f3adb9340e'] },
+  { title: '海岸线与狗牌', ids: ['6ab60f8d9b860d9c0ef4b414', '6ab60f8d42bf5777ca5aae15'] },
+  { title: '搜查实验室', ids: ['6ab60f8d57a1e9da28e85218', '6ab6295c4798e6539452ad01', '6ab60f8dde6b106c9704c519'] },
+  { title: '向 Prapor 上交物品', ids: ['6ab719d922f5548ae9952d0a', '6ab719d90c7f407c07c1820b', '6ab719d927ab3d59ca09380c'] },
+  { title: '搜集飞行员与 Elektronik 的资料', ids: ['6ab719d917ac6e0eba11570e', '6ab719d9145b0391537d350f'] },
+  { title: '向 Prapor 提交两份资料', ids: ['6ab719d9c7519ec8b9cfef10', '6ab719d9a17b163d50a09911'] },
+  { title: '搜集 A.P. 的随身物品', ids: ['6ab78fa5db1205f8de371609', '6ab78fa5030c688ce5879b0a'] },
+  { title: '向 Mechanic 提交解密材料', ids: ['6ab78fa5a3a5b9feb84eb40c', '6ab78fa5f0786c295218880d'] },
+  { title: '调查 A.P. 办公室的四份资料', ids: ['6ab78fa531c6f18d9c56f613', '6ab78fa582c515bda85ad714', '6ab78fa5f2c3984e9d8af315', '6ab78fa57d07442e9f85a916'] },
+  { title: '向 Lightkeeper 交付小队遗物', ids: ['6ab8b193173151bb3eb83411', '6ab8b193b9881c9325dfde12', '6ab8b1934bb1d76d9bf00113', '6ab8b193c747f8eb3b9f3214', '6ab8b193a1ec0c0b9282b415'] },
+  { title: '达到四项技能要求', ids: ['6ab8b193dc6e32ac33549617', '6ab8b193dfa4f703ce3b4018', '6ab8b19319bc934ebbd25119', '6ab8b1936e530a1a0932f51a'] },
+  { title: '完成两项连续击杀要求', ids: ['6ab8b1939cc4e6cd971ba91b', '6ab8b193f5c49069a49a6d1c'] },
+  { title: '搜查 C-1 舱室', ids: ['6ab8c7bc5611b32cdc0c3e17', '6ab8c7bc9e38e011482ccc18', '6ab8c7bc260ee0a74053f619'] },
+  { title: '支援破冰船救援行动', ids: ['6ab8c7bc1fba43e22ae69b22', '6ab8c7bc74f2d14e49495223', '6ab8c7bcf4d3c06786f7d224', '6ab8c7bc62523ebd50043025'] },
+  { title: '按 Fence 的要求撤离', mode: 'regular', ids: ['6aba5133a6d7b34d412c4608', '6aba5133ab7bbb4d633eb609'] },
+  { title: '完成 Fence 的战局要求', mode: 'pve', ids: ['6aba5133436f41905203a80a', '6aba5133f181916386a05b0b'] },
+  { title: '搜集五张地图的地形情报', ids: ['6aba365a20599eb74845c101', '6aba365a8ef4a27b790a2502', '6aba365aafc837f32b7b8e03', '6aba365aa755905baccddd04', '6aba365a262ef12b8fcd5905'] },
+  { title: '完成灯塔商人的击杀与狗牌要求', ids: ['6aba365a61afef3225e12008', '6aba365a6bb29d42f6415b0a'] },
+  { title: '搜集六个护身符', ids: ['6aba3f565c68017c8ee07601', '6aba3f568bfeba029b95f202', '6aba3f561138111ee0b40403', '6aba3f56f65bbde72420f104', '6aba3f562a854bb391899d05', '6aba3f568d1c5710b5ca9706'] },
+];
+const groupByObjective = new Map(groups.flatMap(g => g.ids.map(id => [id, g])));
+
+export function storyStepsForMode(steps, mode) {
+  if (mode === 'pvps') mode = 'regular';
+  if (!['pve', 'regular'].includes(mode)) return steps;
+  const allowed = step => { const only = groupByObjective.get(step.objId)?.mode; return !only || only === mode; };
+  return steps.every(allowed) ? steps : steps.filter(allowed);
+}
+
 export function storyParallelGroup(steps, index) {
-  if (!praporDeliveries.has(steps[index]?.objId)) return null;
-  const indices = steps.flatMap((s, i) => praporDeliveries.has(s.objId) ? [i] : []);
-  return { title: '向 Prapor 上交物品', indices };
+  const group = groupByObjective.get(steps[index]?.objId);
+  if (!group) return null;
+  const indices = [];
+  for (let i = 0; i < steps.length; i++) if (groupByObjective.get(steps[i].objId) === group) indices.push(i);
+  if (indices.length !== group.ids.length || indices.at(-1) - indices[0] + 1 !== indices.length ||
+      new Set(indices.map(i => steps[i].objId)).size !== indices.length) return null;
+  return { title: group.title, indices };
 }
 
 /**

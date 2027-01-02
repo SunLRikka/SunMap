@@ -39,6 +39,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -52,7 +53,10 @@ jobs:
           dotnet-version: '8.0.423'
 
       - name: Install dependencies
-        run: npm ci
+        run: |
+          npm ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node node_modules/electron/install.js
 
       - name: Unit tests
         run: npm test
@@ -64,9 +68,12 @@ jobs:
       - name: Resolve version
         id: ver
         shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.version }}" ]; then
-            npm version "${{ inputs.version }}" --no-git-tag-version --allow-same-version
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_VERSION" ]; then
+            [[ "$INPUT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+            npm version "$INPUT_VERSION" --no-git-tag-version --allow-same-version
           fi
           VERSION=$(node -p "require('./package.json').version")
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
@@ -203,32 +210,21 @@ jobs:
           ZIP="SunMap-${{ steps.ver.outputs.version }}-win-x64.zip"
           SHA=$(sha256sum "release/$ZIP" | cut -d' ' -f1)
           MB=$(( $(stat -c%s "release/$ZIP") / 1048576 ))
-          # ghcr 不接受大写属主名，先转小写（fork 到自己账号后这里要跟着变）
-          OWNER_LC=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')
           REPO_URL="https://github.com/${{ github.repository }}"
+          DOWNLOAD="$REPO_URL/releases/download/${{ steps.ver.outputs.tag }}"
           {
-            echo "**林瞳阳地图 (SunMap) ${{ steps.ver.outputs.version }}** — Windows x64 免安装目录版（zip 解压即用）。"
+            echo "**[下载 Windows x64 免安装版（${MB} MB）]($DOWNLOAD/$ZIP)** · [校验文件]($DOWNLOAD/SHA256SUMS.txt)"
             echo
-            echo "下载：\`$ZIP\`（约 ${MB}MB）"
-            echo "校验：\`SHA256SUMS.txt\`（同目录），或直接比对下面的值"
+            echo "首次使用请完整解压到可写的空目录，打开 \`SunMap.exe\`。已有用户可在「关于」检查更新。"
+            echo "[旧版升级和存档迁移](${REPO_URL}#更新与迁移) · [房间服务端部署](${REPO_URL}/blob/main/server/README.md)"
+            echo
+            echo "SHA-256"
             echo
             echo '```'
             echo "$SHA  $ZIP"
             grep -F ".delta" release/SHA256SUMS.txt || true
             echo '```'
             echo
-            echo "**第一次安装**请完整解压到可写的空目录（例如 \`D:\\SunMap\`），双击里面的 \`SunMap.exe\`。"
-            echo "3.2.3 及以上版本从「关于」检查更新，3.0.0 至 3.2.2 从「设置」检查更新。选择「下载并安装」，校验完成后点「重启并安装」。"
-            echo "自动更新会在原目录替换程序。手动升级时请解压到新目录，切勿覆盖旧版。"
-            echo "你的配置、标注、任务进度都在 \`SunMap_data\` 子目录里，更新不会动它。"
-            echo
-            echo "- 首次安装或从 2.8.0 及更早版本升级请手动解压完整 ZIP，首次启动前按 README 复制旧数据目录。增量文件由支持该格式的客户端自动选择，无需手动解压。"
-            echo "- 组队共享子目标和携带状态需要房间服务端 2.5.0 或以上。详见[部署说明](${REPO_URL}/blob/main/server/README.md)。"
-            echo "- 地图、资料库快照与 OCR 可离线使用。检查更新、刷新数据和加入房间需要网络。"
-            echo "- 建议使用无边框或窗口化模式。安装前请核对上方 SHA-256。"
-            echo "- 使用说明与原理见 [README](${REPO_URL}#readme)"
-            echo
-            echo "更新内容见下方。"
           } > body.md
           # CHANGELOG 里没有这一版就报错退出（宁可不发，也不要发一个没有更新内容的 Release）
           node tools/release-notes.js --version "${{ steps.ver.outputs.version }}" --body body.md --out body.md
@@ -243,6 +239,6 @@ jobs:
           name: 林瞳阳地图 (SunMap) ${{ steps.ver.outputs.version }}
           files: release/*
           body_path: body.md
-          # GitHub 会把 body_path 的内容拼在自动生成条目前面：模板 -> CHANGELOG -> 自动条目
-          generate_release_notes: true
+          generate_release_notes: false
+          overwrite_files: false
           fail_on_unmatched_files: true

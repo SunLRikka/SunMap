@@ -8,6 +8,23 @@ const minute = 60000;
 const row = (id, delay) => ({ id, resetTime:new Date(start + delay * minute).toISOString() });
 const enabled = leadMinutes => ({enabled:true,leadMinutes});
 
+test('音效按模式保存，旧配置和仅改提醒时间保留音效，非法输入整批拒绝', t=>{
+  const {manager:m,create}=setup(t);
+  assert.equal(m.get('pve').volume,70);
+  assert.equal(m.get('regular').traders[prapor].sound,'default');
+  m.update('pve',{[prapor]:{...enabled(10),sound:'custom'}},35);
+  m.update('pve',{[prapor]:enabled(5)});
+  assert.equal(create().get('pve').traders[prapor].sound,'custom');
+  assert.equal(m.get('regular').volume,70);
+  for(const sound of ['__proto__','file:///sample.wav','',null,[]]) {
+    assert.throws(()=>m.update('pve',{[prapor]:{...enabled(0),sound}},0));
+  }
+  for(const volume of [-1,101,1.1,'0',null]) assert.throws(()=>m.update('pve',{},volume));
+  assert.equal(m.get('pve').volume,35);
+  assert.equal(m.update('pve',{},0).volume,0);
+  assert.equal(m.update('pve',{[prapor]:{...enabled(0),sound:'mute'}}).traders[prapor].sound,'mute');
+});
+
 function setup(t, fetchImpl = () => assert.fail('不能访问外网')) {
   const alerts=[], views=[], logs=[], settings={};
   let clock=start, saves=0;

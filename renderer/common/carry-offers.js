@@ -4,6 +4,13 @@ import { carryArt } from './item-art.js';
 
 const { formatTraderLevel } = globalThis.AquaTraderLevel || levels.default;
 const rub = price => price.toLocaleString('zh-CN') + ' ₽';
+
+// 这里只说明有哪些途径。是否已解锁、缺几件材料要看展开后的个人条件。
+export function supplyKinds(sources = []) {
+  const kinds = new Set(sources.map(s=>s.kind));
+  return [['buy','商人直购'],['barter','兑换'],['craft','制作']]
+    .filter(([key])=>kinds.has(key)).map(([,name])=>name).join(' · ');
+}
 function line(kind, text, tag = 'div') {
   const node = document.createElement(tag);
   node.className = 'supply-' + kind;
@@ -59,7 +66,8 @@ function offerCard(offer, actions, button) {
     head.append(badge);
   }
   const kind = offer.kind === 'craft' ? '制作' : recipe ? '兑换' : '直购';
-  head.append(line('kind', kind + (offer.reward > 1 ? ' ×' + offer.reward : '')));
+  const duration = offer.kind==='craft' && offer.duration > 0 ? ' · ' + Math.ceil(offer.duration/60) + ' 分钟' : '';
+  head.append(line('kind', kind + (offer.reward > 1 ? ' ×' + offer.reward : '') + duration));
   head.append(status(offer.known ? offer.ready : null));
   if (recipe) {
     const summary = line('summary', '', 'summary');
@@ -79,7 +87,8 @@ function offerCard(offer, actions, button) {
   else for (const item of offer.materials) {
     const row = line('material');
     const name = button('', '资料库 · ' + item.name, () => actions.item(item.id));
-    const caption = line('caption',item.short || item.name);
+    const caption = line('caption',(item.tool ? '工具 · ' : '') + (item.short || item.name));
+    if (item.tool) caption.title = '制作工具，用后归还';
     caption.dataset.itemCopy = item.name;
     name.append(carryArt(item.id,item.name),caption);
     row.append(name, line('amount', '×' + item.count));

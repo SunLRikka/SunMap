@@ -38,11 +38,14 @@ async function checkFocusedRoute(ev, ready) {
 async function checkToolbar(ws, ev) {
   const original = await ev('({width:innerWidth,height:innerHeight,deviceScaleFactor:devicePixelRatio,mobile:false})');
   await ev("el('#toolbar-more').click()");
+  assert.ok(await ev("el('#btn-sungym').checkVisibility() && el('#btn-sungym').title.includes('离线')"));
   try {
     // 600 × 373 对应最小主窗口开启 150% 缩放，菜单必须能滚到最后一项。
     for (const [width,height,rows] of [[1920,1032,1],[1280,720,1],[900,560,2],[600,373,2]]) {
-      await cdp(ws,[['Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false}]]);
-      const result=await ev(`(() => {
+      // 新版 Chromium 会在调试连接断开时恢复视口，在同一连接内完成测量。
+      const [,result]=await cdp(ws,[
+        ['Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false}],
+        ['Runtime.evaluate',{returnByValue:true,expression:`(() => {
         const popup=el('#toolbar-menu'), menu=popup.getBoundingClientRect();
         const trigger=el('#toolbar-more').getBoundingClientRect();
         const buttons=all('.topbar :is(button,select)').filter(b=>b.checkVisibility()&&!popup.contains(b));
@@ -52,14 +55,20 @@ async function checkToolbar(ws, ev) {
             (popup.scrollHeight<=popup.clientHeight || getComputedStyle(popup).overflowY==='auto'),
           clipped:buttons.filter((b,i)=>pos[i].left<0||pos[i].right>innerWidth||
             !b.contains(document.elementFromPoint(pos[i].x+pos[i].width/2,pos[i].y+pos[i].height/2))).map(b=>b.id) };
-      })()`);
+      })()`}],
+        ['Emulation.clearDeviceMetricsOverride',{}],
+      ]);
       assert.deepEqual(result,{width,rows,menu:true,clipped:[]});
     }
   } finally {
-    // 每次 cdp 调用都会重开连接，Electron 不会从新会话清除上一次的视口覆盖。
+    // 兼容断开连接后仍保留视口覆盖的旧版。
     await cdp(ws,[['Emulation.setDeviceMetricsOverride',original],['Emulation.clearDeviceMetricsOverride',{}]]);
     await ev("el('#toolbar-menu').hidePopover()");
-    assert.deepEqual(await ev('[innerWidth,innerHeight,devicePixelRatio]'),[original.width,original.height,original.deviceScaleFactor]);
+    // Chromium 可能在 CDP 返回之后才提交恢复的窗口尺寸。
+    const expected = [original.width,original.height,original.deviceScaleFactor];
+    const size = () => ev('[innerWidth,innerHeight,devicePixelRatio]');
+    await waitFor(async () => (await size()).every((n,i)=>n===expected[i]),4000,75);
+    assert.deepEqual(await size(),expected);
   }
   await ev("el('#toolbar-more').click();el('#ruler-mode').click()");
   assert.ok(await ev("el('#ruler-mode').checkVisibility()"),'选择测距起点时菜单保持展开');

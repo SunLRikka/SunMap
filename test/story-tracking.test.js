@@ -6,6 +6,52 @@ const load = async () => import('../renderer/common/story-quests.js');
 const read = name => fs.readFileSync(require.resolve('../' + name), 'utf8');
 const data = name => JSON.parse(read('data/' + name + '.json'));
 
+test('实验室三目标同组，先查办公室不替玩家完成机房和排水，定位与进度分别保留', async () => {
+  const {storyParallelGroup,storyCascadeTargets} = await import('../renderer/common/story-progress.js');
+  const {currentStoryStages,storyQuestRows} = await load();
+  const sl = data('storylines').storylines.find(s=>s.name==='塔科夫之旅');
+  const steps = sl.steps;
+  const office = steps.findIndex(s=>s.title.includes('管理层的办公室'));
+  const group = storyParallelGroup(steps,office);
+  assert.deepEqual(group.indices.map(i=>steps[i].title),['在实验室内找到通过排水系统的撤离路线','搜查实验室机房','搜查实验室管理层的办公室']);
+  const done = new Set([...storyCascadeTargets(steps,office,true),office].map(i=>steps[i]));
+  const args=[[sl],()=>steps,(_,s)=>done.has(s)];
+  assert.deepEqual(currentStoryStages(...args).map(r=>r.index),group.indices.slice(0,2));
+  const rows=storyQuestRows(...args,{mapOnly:false,locationOnly:false},null,false);
+  assert.equal(rows.length,1);
+  assert.deepEqual(rows[0].parallel,group);
+  assert.deepEqual(storyCascadeTargets(steps,group.indices[0],false),[]);
+  assert.equal(storyParallelGroup(steps.slice(0,office),office-1),null);
+});
+
+test('全章和分支按稳定目标分组，模式互斥、等待及选择不参与同组级联', async () => {
+  const {storyParallelGroup,storyCascadeTargets,storyStepsForMode} = await import('../renderer/common/story-progress.js');
+  const variants=data('storylines-branches').variants;
+  const titles = new Set();
+  for(const sl of data('storylines').storylines) for(const route of [sl,...variants[sl.id]||[]]) {
+    for(const mode of ['regular','pvps','pve']) {
+      const steps=storyStepsForMode(route.steps,mode);
+      for (const [index,step] of steps.entries()) {
+        const group=storyParallelGroup(steps,index);
+        if(!group) continue;
+        titles.add(group.title);
+        assert.notEqual(step.kind,'choice');
+        assert.doesNotMatch(step.title,/^等待/);
+        for(const on of [false,true]) {
+          const changed=storyCascadeTargets(steps,index,on);
+          assert.ok(!changed.some(i=>group.indices.includes(i)),group.title);
+        }
+      }
+      if(route.steps.some(s=>s.title.includes('友谊之桥'))) {
+        const goals=steps.filter(s=>s.title.includes('在不击杀Scav'));
+        assert.equal(goals.length,2);
+        assert.ok(goals.every(s=>s.title.includes(mode==='pve'?'消灭':'撤离')));
+      }
+    }
+  }
+  assert.equal(titles.size,21);
+});
+
 test('陨落星辰三种材料同属一行，按任意顺序上交均只跟踪剩余目标', async () => {
   const { storyQuestRows, currentStoryStages } = await load();
   const sl = data('storylines').storylines.find(s => s.name === '陨落星辰');

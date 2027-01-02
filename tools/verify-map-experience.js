@@ -355,6 +355,17 @@ async function run() {
       await ev("el('#atlas-cache').closest('details').open=false");
     }
     console.log('PASS 单图与全部清理保留卫星图');
+    await ev(`(() => {
+      const box=el('input[data-group=fieldHoliday]');
+      if (box && !box.checked) box.click();
+      const marker=v.markersOfGroup('fieldHoliday')[0];
+      if (marker) {
+        const floor=v.markerFloorSelection(marker);
+        if (floor) v.setFloor(floor);
+        const p=v.proj.project(marker.x,marker.z);
+        v.setViewport({cx:p.x,cy:p.y,rot:0,scale:v.refScale*3});
+      }
+    })()`);
     await ready("!!el('.map-marker[data-group=fieldHoliday]')");
     assert.ok(await ev("v.markersOfGroup('fieldHoliday').length===v.detail.fieldNotes.filter(p=>p.kind==='holiday').length && v.markersOfGroup('fieldHoliday').every(m=>m.fieldSource)"));
     await ev("el('input[data-group=fieldHoliday]').click()");

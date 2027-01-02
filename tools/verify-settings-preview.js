@@ -245,7 +245,7 @@ async function run() {
         && Math.sign(Math.round((y-.5)*100)) === (pos==='top'?-1:pos==='bottom'?1:0), pos + ' ' + sample);
     }
     await ev("setSample('mini-indoor-zoom',2.25);el('.sp-fit').click()");
-    assert.equal(await ev("el('.sp-radar .sp-tile').style.backgroundSize"), '225%');
+    assert.match(await ev("el('.sp-radar .sp-tile').style.backgroundSize"), /^225%(?: auto)?$/);
     await ev("el('.sp-toggle').click()");
     assert.equal(await ev("el('#sp-canvas').hidden"), true);
     await ev("el('.sp-toggle').click()");

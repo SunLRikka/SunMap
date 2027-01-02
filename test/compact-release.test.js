@@ -12,6 +12,17 @@ const { BLOCK } = require('../src/update-compression');
 const { buildDelta } = require('../tools/make-release-delta');
 const { digest, restoreZip } = require('../src/update-delta');
 
+test('发布瘦身保留攻略、点位和 Wiki 仍在引用的历史图', () => {
+  const skipped = require('../tools/compact-release').unusedTaskShots();
+  const {shots} = require('../tools/audit-map-assets').taskImages(require('../data/task-guides.json'),
+    require('../data/task-spawn-images.json'), require('../data/task-briefs.json'));
+  const wiki = JSON.stringify(require('../data/wiki-guides.json'));
+  assert.ok(skipped.length > 0);
+  for (const name of skipped) {
+    assert.ok(!shots.has(name) && !wiki.includes(name.slice(0,-5)), name);
+  }
+});
+
 test('发布图保留尺寸、透明度和色差上限，攻略截图、OCR 和无损特例保留原文件', async () => {
   const name = 'data/item-art/2a69cac7b721bdfb3491745b.webp';
   const raw = fs.readFileSync(path.join(__dirname,'..', name));

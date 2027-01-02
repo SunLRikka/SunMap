@@ -1,7 +1,7 @@
 {
   "name": "sunmap",
   "productName": "林瞳阳地图",
-  "version": "4.0.3",
+  "version": "4.0.4",
   "description": "林瞳阳地图 - SunMap，《逃离塔科夫》地图、任务规划、离线识别与小队协作工具",
   "main": "main.js",
   "private": true,
@@ -72,11 +72,13 @@
     "make:splash": "electron tools/make-splash.js && electron tools/make-splash.js --app"
   },
   "devDependencies": {
-    "electron": "^33.4.11",
-    "electron-builder": "^25.1.8",
+    "@electron/asar": "4.3.4",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "postject": "^1.0.0-alpha.6",
-    "sharp": "0.34.5"
+    "sharp": "0.35.6",
+    "yauzl": "3.4.0"
   },
   "build": {
     "beforePack": "./tools/compact-release.js",
@@ -95,6 +97,7 @@
       "!data/trader-portraits/cos_*.webp",
       "!data/task-shots/*.webp.webp",
       "!data/task-shots/manifest.json",
+      "!data/quest-requires.json",
       "!data/wiki-marker-calibration.json",
       "package.json",
       "server/protocol.js",
@@ -165,6 +168,19 @@
   "dependencies": {
     "socket.io-client": "^4.8.4",
     "uiohook-napi": "^1.5.5",
-    "ws": "^8.21.3"
+    "ws": "^8.23.4"
+  },
+  "overrides": {
+    "app-builder-lib": {
+      "minimatch": "11.0.33",
+      "semver": "7.8.6"
+    },
+    "@electron/universal": {
+      "minimatch": "11.0.33"
+    },
+    "tar": "8.2.5",
+    "@electron/asar@4.3.4": {
+      "glob": "15.0.21"
+    }
   }
 }

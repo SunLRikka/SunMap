@@ -107,6 +107,17 @@ async function prepare(folder, config) {
   return selected.sort();
 }
 
+// 历史快照列出的配图有些已从攻略正文移除。仅排除确认没有任务、点位或 Wiki 引用的旧图。
+function unusedTaskShots() {
+  const {taskImages} = require('./audit-map-assets');
+  const {shots, covers, archived} = taskImages(require('../data/task-guides.json'),
+    require('../data/task-spawn-images.json'), require('../data/task-briefs.json'));
+  const wiki = fs.readFileSync(path.join(root,'data/wiki-guides.json'),'utf8');
+  return fs.readdirSync(path.join(root,'data/task-shots')).filter(name =>
+    /^\d+\.webp$/.test(name) && (archived.has(name) || covers.has(name)) &&
+    !shots.has(name) && !wiki.includes(name.slice(0,-5)));
+}
+
 async function beforePack({packager}) {
   const config = packager.config;
   const folder = fs.mkdtempSync(path.join(root, 'build', 'release-stage-'));
@@ -114,6 +125,7 @@ async function beforePack({packager}) {
   process.once('exit', () => fs.rmSync(folder, {recursive:true, force:true}));
   const files = await prepare(folder, config);
   const exclude = ['!data/item-art/*.webp','!data/tiles/**/*.png',
+    ...unusedTaskShots().map(name => '!data/task-shots/'+name),
     ...files.filter(f => !f.startsWith('data/item-art/') && !f.startsWith('data/tiles/')).map(f=>'!'+f)];
   const main = config.files.find(entry => !entry.from && !entry.to && Array.isArray(entry.filter));
   if (main) main.filter.push(...exclude);
@@ -121,4 +133,4 @@ async function beforePack({packager}) {
   config.files.push({from:folder, to:'.', filter:['**/*']});
 }
 
-module.exports = { beforePack, prepare, compactText, compactImage, colorError };
+module.exports = { beforePack, prepare, compactText, compactImage, colorError, unusedTaskShots };
