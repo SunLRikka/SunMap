@@ -5,7 +5,7 @@ const { createHash } = require('node:crypto');
 const { createSettingsWriter } = require('./settings-writer');
 const { sanitizeQuestIds } = require('./room-client');
 const { isMode } = require('./game-mode');
-const { normNick, sanitizeQuestPlan } = require('../server/protocol');
+const { normNick, sanitizeQuestPlan, sanitizeHideoutNeeds } = require('../server/protocol');
 
 // 房间凭据不进历史文件。模式只能按本机收到共享时的角色判断，协议没有队友的档位。
 function roomIdentity(cfg) {
@@ -30,17 +30,24 @@ function snapshot(scope, mode, peer, at) {
 }
 
 async function loadRoomQuestHistory(file, modeOf, log) {
-  let rows = [];
+  let rows = [], facilities = [];
+  function facilityRecord(scope, peer, needs, at) {
+    const data = sanitizeHideoutNeeds(needs);
+    if (!data || !validPeer(peer?.id) || !Number.isSafeInteger(at) || at <= 0 || !/^[a-f0-9]{64}$/.test(scope)) return null;
+    return {scope, id:peer.id, nick:normNick(peer.nick), at, ...data};
+  }
   try {
     const stored = JSON.parse(await fs.promises.readFile(file, 'utf8'));
     if (stored.version === 1 && Array.isArray(stored.rows)) {
       rows = stored.rows.slice(0, 160).filter(r => /^[a-f0-9]{64}$/.test(r?.scope))
         .map(r => snapshot(r.scope, r.mode, r, r.at)).filter(Boolean);
+      if (Array.isArray(stored.facilities)) facilities = stored.facilities.slice(0, 64)
+        .map(r => facilityRecord(r?.scope, r, r, r?.at)).filter(Boolean);
     }
   } catch (error) {
     if (error.code !== 'ENOENT') log('[房间任务] 未能读取本地快照');
   }
-  const writer = createSettingsWriter({ file, log, serialize: () => JSON.stringify({ version: 1, rows }) });
+  const writer = createSettingsWriter({ file, log, serialize: () => JSON.stringify({ version: 1, rows, facilities }) });
   let priorIdentity, scope;
   function scopeOf(cfg) {
     const identity = roomIdentity(cfg);
@@ -82,7 +89,31 @@ async function loadRoomQuestHistory(file, modeOf, log) {
       r.mode === request.mode && r.at === request.at);
     return !!row && remove(r => r === row);
   }
-  return { receive, offline, forget, scopeOf, flush: writer.flush };
+  // 离房只清实时缓存。收到明确撤回时，删除同一房间该成员各模式的快照。
+  function receiveHideout(cfg, peer, needs, at) {
+    const scope = scopeOf(cfg);
+    if (!scope || !peer || peer.id === cfg.peerId) return;
+    const row = facilityRecord(scope,peer,needs,at);
+    if (!row && needs !== null) return;
+    const kept = facilities.filter(r => r.scope !== scope || r.id !== peer.id || (row && r.mode !== row.mode));
+    if (!row && kept.length === facilities.length) return;
+    if (row) kept.unshift(row);
+    facilities = kept.slice(0,64);
+    writer.request();
+  }
+  function offlineHideouts(cfg, peers) {
+    const scope = scopeOf(cfg), mode = modeOf();
+    return facilities.filter(r => r.scope === scope && r.mode === mode && !peers.some(p => p.id === r.id));
+  }
+  function forgetHideout(cfg, peers, request) {
+    const row = offlineHideouts(cfg,peers).find(r => r.id === request?.id && r.scope === request.scope &&
+      r.mode === request.mode && r.at === request.at);
+    if (!row) return false;
+    facilities = facilities.filter(r => r !== row);
+    writer.request();
+    return true;
+  }
+  return { receive, offline, forget, scopeOf, receiveHideout, offlineHideouts, forgetHideout, flush: writer.flush };
 }
 
 module.exports = { loadRoomQuestHistory };

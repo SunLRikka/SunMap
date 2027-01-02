@@ -113,6 +113,33 @@ test('独立隐藏价格列、来源和需求详情，应用显示缩放', () =>
   assert.equal(decision.children[0].textContent, '建议保留');
 });
 
+test('队友需求在估值表使用 SunMap 悬停提示，圆标与丢弃标记独立开关且不会占同一角', () => {
+  const list = setup(), grid = setup(gridScript);
+  const entry = {itemId:'med',name:'药品',advice:'low',bounds:{x:20,y:40,w:100,h:50},width:2,height:1,peerNeeds:['<队友> · 升级共需 ×3']};
+  const display = {backpackShowPeerNeeds:true,backpackGridEnabled:false,backpackDropPosition:'top-left'};
+  const bag = {status:'inventory',display,rows:[entry],imageSize:{width:800,height:600}};
+  list.render(bag);
+  const badge = list.ids.rows.children[0].children[0].children[0];
+  assert.equal(badge.className,'peer-need');
+  assert.equal(badge.dataset.sunTip,'队友需要\n<队友> · 升级共需 ×3');
+  assert.equal(badge.title,undefined);
+  const overlay = {...bag,rows:[{...entry,peerNeeds:true}]};
+  grid.render(overlay);
+  const icon = grid.ids.marks.children[0].children[0];
+  assert.equal(icon.className,'peer-need');
+  assert.equal(icon.style.width,'17px');
+  display.backpackGridEnabled = true;
+  grid.render(overlay);
+  assert.equal(grid.ids.marks.children[0].children.length,2);
+  assert.equal(grid.ids.marks.children[0].children[0].dataset.position,'bottom-right');
+  display.backpackShowPeerNeeds = false;
+  list.render(bag);
+  grid.render(overlay);
+  assert.equal(list.ids.rows.children[0].children[0].children[0].tagName,'div');
+  assert.equal(grid.ids.marks.children[0].children.length,1);
+  assert.equal(grid.ids.marks.children[0].children[0].dataset.position,'top-left');
+});
+
 test('格子层只显示有安全坐标的标记，清理过期标记', () => {
   const { ids, render } = setup(gridScript);
   const goodBox = { x: 100, y: 100, w: 102, h: 80 };

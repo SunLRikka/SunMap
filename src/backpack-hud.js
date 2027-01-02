@@ -72,7 +72,7 @@ function visibleInventory(payload, display) {
   return { ...payload, rows, totals, ...summary };
 }
 
-function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, gridUrl, channel, log, isGameForeground }) {
+function createBackpackHud({ createWindow, createGridWindow, peerHints, eligible, pageUrl, gridUrl, channel, log, isGameForeground }) {
   const windows = new Map();
   let current = null;
   let provisional = null;
@@ -164,7 +164,14 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
   function forDisplay(payload, kind) {
     if (payload.status === 'handover') return payload;
     const { display } = current.payload;
-    const result = display ? { ...payload, display } : payload;
+    let result = display ? { ...payload, display } : payload;
+    if (kind && current.hints?.size && payload.status === 'inventory') {
+      const rows = result.rows.map(row => {
+        const hints = !row.needsReview && current.hints.get(row.itemId);
+        return hints ? { ...row, peerNeeds: kind === 'grid' ? true : hints } : row;
+      });
+      result = { ...result, rows };
+    }
     const visible = visibleInventory(result, kind === 'grid' ? { ...display, backpackFilters: {} } : display);
     if (kind === 'grid' && payload.loadAlert && !current.loadShown) {
       cooldown.record([payload.loadAlert]);
@@ -338,9 +345,19 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
       current.payload.loadAlert = show ? current.loadAlert : null;
       current.payload.loadAnchor = show ? loadAnchor(current.payload.imageSize.height) : null;
     }
-    const showGrid = health ? display.mascotHealth : display.backpackGridEnabled === true || treasure.length > 0 || !!current.payload.loadAlert;
+    current.hints = null;
+    if (peerHints && display.backpackShowPeerNeeds && current.payload.status === 'inventory') {
+      const ids = new Set(visibleInventory(current.payload,{...display,backpackFilters:{}}).rows
+        .filter(r => r.itemId && !r.needsReview).map(r => r.itemId));
+      if (ids.size) current.hints = peerHints(ids,current.context);
+    }
+    const showGrid = health ? display.mascotHealth : display.backpackGridEnabled === true || !!current.hints?.size || treasure.length > 0 || !!current.payload.loadAlert;
     update('grid', gridValid && showGrid, createGridWindow, gridUrl);
     update('hud', !health && display.backpackHudEnabled !== false, createWindow, pageUrl);
+  }
+
+  function refreshPeerHints() {
+    if (current?.payload.status === 'inventory' && current.payload.display?.backpackShowPeerNeeds) refresh(current.payload.display);
   }
 
   function sentByHud(event) {
@@ -360,7 +377,7 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
     if (current && !eligible(current.context)) close();
   }
 
-  return { show, close, clearGrid, containsHudPoint, dismissFrom, sentByHud, manualPriceTarget, closeIfIneligible, refresh,
+  return { show, close, clearGrid, containsHudPoint, dismissFrom, sentByHud, manualPriceTarget, closeIfIneligible, refresh, refreshPeerHints,
     canShowAutoHealth, revision: () => revision,
     gridRevision: () => gridRevision, isHudWindow: win => !!win && win === windows.get('hud')?.win };
 }

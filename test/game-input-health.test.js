@@ -6,6 +6,27 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 const { directoryHealth, createInputActivity, normalizeGameInputSettings } = require('../src/game-input-health');
+
+test('自动截图引导等到局外、完成设置且输入正常才显示，只解释当前已保存的键和间隔', async () => {
+  const { screenshotGuideText } = await import('../renderer/common/game-input-ui.js');
+  const ready = { logs:{status:'ok'}, shots:{status:'ok'}, key:'KeyM', setupDone:true };
+  const config = normalizeGameInputSettings({ gameScreenshotKey:'KeyM', experimentalScreenshotMin:8, experimentalScreenshotMax:13 });
+  assert.match(screenshotGuideText(ready, config, false), /8～13 秒按一次 M 键/);
+  assert.match(screenshotGuideText({...ready,key:null}, {...config,gameScreenshotKey:null}, false), /确认游戏截图键/);
+  assert.equal(screenshotGuideText(ready, config, true), '');
+  for (const extra of [{setupDone:false}, {key:'F1'}, {logs:{status:'missing'}}, {shots:{status:'unset'}}, {activity:{issue:'no-raid'}}]) {
+    assert.equal(screenshotGuideText({...ready,...extra}, config, false), '');
+  }
+  for (const extra of [{experimentalScreenshot:true}, {experimentalScreenshotGuideSeen:true}]) {
+    assert.equal(screenshotGuideText(ready, {...config,...extra}, false), '');
+  }
+  const upgraded = normalizeGameInputSettings({...config,experimentalScreenshot:true,experimentalScreenshotConsent:true});
+  assert.equal(upgraded.experimentalScreenshotGuideSeen,true);
+  assert.equal(screenshotGuideText(ready, {...upgraded,experimentalScreenshot:false}, false), '');
+  const manual = normalizeGameInputSettings({...config,experimentalScreenshotGuideSeen:true});
+  assert.equal(manual.experimentalScreenshot,false);
+  assert.equal(manual.experimentalScreenshotConsent,false);
+});
 const { createScreenshotTrigger, screenshotInterval, virtualKey } = require('../src/game-screenshot-trigger');
 
 test('自动截图在最终按键前确认光标隐藏，Tab 按下、可见或读取失败均不发送',()=>{

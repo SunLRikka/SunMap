@@ -83,6 +83,8 @@ function normalizeGameInputSettings(config) {
     rememberRecognitionTab: config.rememberRecognitionTab === true,
     experimentalScreenshot: config.experimentalScreenshot === true && config.experimentalScreenshotConsent === true,
     experimentalScreenshotConsent: config.experimentalScreenshotConsent === true,
+    experimentalScreenshotGuideSeen: config.experimentalScreenshotGuideSeen === true
+      || (config.experimentalScreenshot === true && config.experimentalScreenshotConsent === true),
     experimentalScreenshotMin,
     experimentalScreenshotMax,
     playerAvatar,

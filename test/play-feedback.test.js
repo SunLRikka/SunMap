@@ -172,7 +172,7 @@ test('Windows 主窗口保留系统按钮和独立拖动带，录制窗口沿用
   assert.match(css, /\.has-window-strip \.window-strip\s*\{[^}]*-webkit-app-region: drag/);
   assert.match(css, /env\(titlebar-area-width/);
   assert.match(css, /\.has-window-strip \.window-strip-band\s*\{[^}]*border-bottom: 1px/);
-  assert.match(css, /dialog\[open\]:not\(#questline-dialog\)\s*\{[^}]*inset: var\(--dialog-top\) 0 8px/);
+  assert.match(css, /dialog\[open\]:not\(#questline-dialog, #carry-request\)\s*\{[^}]*inset: var\(--dialog-top\) 0 8px/);
   assert.match(css, /top: max\(var\(--dialog-top\), var\(--ql-top/);
 });
 

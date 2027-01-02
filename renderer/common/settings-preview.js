@@ -118,6 +118,10 @@ export function bindSettingsPreview(dialog, getAvatar, saveRouteHud) {
           const img = document.createElement('img');
           img.src = e.iconUrl; img.alt = '';
           cell.append(img);
+          if (policy.backpackShowPeerNeeds && e.requirements?.length) {
+            cell.classList.add('sp-peer-need');
+            cell.dataset.sunTip = '队友需要 · 示例';
+          }
         } else cell.textContent = values[key] || '';
       }
     }

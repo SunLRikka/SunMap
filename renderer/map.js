@@ -7,6 +7,7 @@ import { questFolds, questRowParents } from './common/quest-legend.js';
 import { noticeTarget } from './common/quest-notice-target.js';
 import { carryRequests } from './common/carry-request.js';
 import { bindCarryRequest } from './common/carry-request-ui.js';
+import { localPreparations } from './common/squad-needs.js';
 import { fillDiscardHint } from './common/discard-limits.mjs';
 import { carryTile, closeCarryPopup } from './common/carry-grid.js';
 import { bindMapChoice } from './common/map-choice.js';
@@ -6073,8 +6074,33 @@ function initQuests() {
   };
   const openCarryRequests = bindCarryRequest($('#carry-request'), {
     catalog:loadPriceCatalog,
-    context: carryRequestContext, read: () => api.carryRequestNeeds(), itemName: questItemName, save: saveCarryRequest,
+    context: carryRequestContext, read: peerId => api.carryRequestNeeds(peerId), itemName: questItemName, save: saveCarryRequest,
   });
+  api.onOpenSquadCarry(request => {
+    closeCarryPopup();
+    void openCarryRequests(request);
+  });
+  const history = $('#facility-history');
+  async function renderFacilityHistory() {
+    if (!history.open) return;
+    const list = $('#facility-history-rows');
+    const result = await api.squadNeeds();
+    list.replaceChildren();
+    for (const peer of result.peers.filter(p => p.record)) {
+      const row = document.createElement('div'), button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = '清除记录';
+      button.onclick = async () => {
+        if (!await api.forgetRoomHideout(peer.record)) storyToast('队友藏身处已更新，请重新选择');
+        await renderFacilityHistory();
+      };
+      row.append(peer.name + ' · ' + new Date(peer.record.at).toLocaleString(),button);
+      list.append(row);
+    }
+    if (!list.childElementCount) list.textContent = '当前房间和模式暂无离线记录';
+  }
+  history.ontoggle = renderFacilityHistory;
+  api.onSquadNeedsChanged(() => { void openCarryRequests.refresh(); void renderFacilityHistory(); });
   $('#qcarry-request').addEventListener('click', event => {
     event.stopPropagation();
     closeCarryPopup();
@@ -13780,7 +13806,8 @@ function carryRequestContext() {
     : !room.caps?.includes('quest-plan') ? '房间版本不支持携带清单'
     : !room.caps.includes('carry-request') && !room.selfQuests?.length ? '旧版房间需要先共享一项已接任务' : '';
   return { epoch: state.questEpoch, map, mapName: map && mapNameOf(map), mode: normMode(state.gameMode),
-    room: state.cfg.room?.roomId, self: room?.self?.id, records: quest.carried, blocked };
+    room: state.cfg.room?.roomId, scope:room?.questScope, self: room?.self?.id, records: quest.carried, blocked,
+    help:carryHelpContext(room,map,quest.carried,!blocked,peerNameOf) };
 }
 
 function saveCarryRequest(previous, record) {
@@ -13867,7 +13894,7 @@ function carryControl(data, key, mapId, carriedBy, memberId = 'self', required =
   else if (own) {
     const withdraw = document.createElement('button');
     withdraw.type = 'button';
-    withdraw.textContent = '撤回需求';
+    withdraw.textContent = data.request.local ? '撤销备货' : '撤回需求';
     withdraw.onclick = () => saveCarryRequest(data.request.record);
     row.append(withdraw);
   }
@@ -13975,7 +14002,7 @@ function carryControl(data, key, mapId, carriedBy, memberId = 'self', required =
       updateCarried('k:'+option.id,option.mine ? 0 : 1,storyCarryLimit(data),key);
     } : own && data.request ? null : own ? () => setQuantity(quantity >= required ? 0 : required) : assists.length ? toggleAssist : null,
     toggleLabel: own ? null : assists[0]?.mine ? '撤销代带' : '代带',
-    disabledReason: fulfilled ? '队友已带齐，无需代带' : '',
+    disabledReason: data.request?.fir ? '需在战局中找到，无法代带' : fulfilled ? '队友已带齐，无需代带' : '',
     participation: own ? id => carryParticipation(data, id, mapId) : null,
     hint: carryHint, item: id => openQuestCatalogItem(id, isKey && data.ids.includes(id)), task: jumpCarryTask,
     taskStyle: id => ({ color: quest.taskColors?.get(id), number: quest.taskNumbers?.get(id) }),
@@ -14069,7 +14096,7 @@ function renderQuestCarry() {
   const members = questMembers();
   // 没有共享任务也可以提出需求，不能因为任务列表为空丢掉这位队友。
   const extra = selectedCarryPeers(state.room, null).filter(peer => peer.plan?.map === mapId &&
-    !members.some(m => m.peerId === peer.id) && carryRequests(peer.plan.carried).length);
+    !members.some(m => m.peerId === peer.id) && carryRequests(peer.plan.carried).some(r => !r.fir));
   if (extra.length) {
     const marks = roomMemberBadges(state.room.self.id, state.room.peers, state.room.self.memberMark);
     for (const peer of extra) members.push({ id: 'peer:' + peer.id, peerId: peer.id, badge: marks.get(peer.id),
@@ -14083,9 +14110,12 @@ function renderQuestCarry() {
   const requests = [];
   for (const member of visible) {
     const records = member.id === 'self' ? quest.carried : helpContext?.people.find(p => p.id === member.peerId)?.records;
-    for (const request of carryRequests(records)) requests.push({ member, request });
+    for (const request of carryRequests(records)) {
+      if (!request.fir || member.id === 'self') requests.push({ member, request });
+    }
   }
   const carriedBy = selectedCarry(state.room, mapId, visible, personalCarried());
+  const prepared = visible.some(m => m.id === 'self') ? localPreparations(quest.carried,state.room?.questScope) : [];
   quest.keyRoutes = [];
   const activeKeys = new Set();
   let changedSearch = false;
@@ -14136,7 +14166,7 @@ function renderQuestCarry() {
   const describe = data => JSON.stringify(data, (_, v) => v instanceof Set || v instanceof Map ? [...v] : v);
   const display = describe([mapId, state.questEpoch, carryRevision, box.dataset.placement, quest.ui.carryOnly, quest.ui.hideCarryMet,
     personal?.textContent, scoped, people, bring.members.map(({id, name, color, badge, bring}) => [id, name, color, badge, bring]),
-    carriedBy, helpContext, quest.keyRoutes, requests.map(({request}) => request.record)]);
+    carriedBy, helpContext, quest.keyRoutes, prepared, requests.map(({request}) => request.record)]);
   if (body.carrySignature === display) {
     applyCarryCollapsed();
     return;
@@ -14157,7 +14187,7 @@ function renderQuestCarry() {
     rows.set(identity, row);
     return row;
   }
-  if (!requests.length && !scoped && !bring.keys.length && bring.members.every(member => !member.bring.items.length)) {
+  if (!prepared.length && !requests.length && !scoped && !bring.keys.length && bring.members.every(member => !member.bring.items.length)) {
     box.classList.toggle('hidden', state.room?.status !== 'online' && (!quest.ui.carryOnly || $('#qcarry-only').hidden));
     const empty = document.createElement('div');
     empty.className = 'qcarry-note';
@@ -14193,6 +14223,14 @@ function renderQuestCarry() {
     if (carried.length) packed.appendChild(compactCarryGroup(label, carried, color, 'packed:' + key, previous, legend, owner));
   };
 
+  if (prepared.length) {
+    const chips = prepared.map(({record,key,peerId,source,itemId,count}) => {
+      const label = source === 'task' ? '任务' : '藏身处';
+      return control({ id:itemId, ids:[itemId], names:[questItemName(itemId)], count,
+        tasks:[label + '备货'], who:[peerNameOf(peerId)], request:{record,local:true} }, key, 'self', count);
+    });
+    frag.appendChild(compactCarryGroup('本局备货 · 仅自己可见',chips,null,'prepared',previous));
+  }
   for (const member of lists) {
     const chips = requests.filter(entry => entry.member.id === member.id).map(({request}) => {
       const { itemId, count, source, taskKey } = request;
@@ -14226,7 +14264,7 @@ function renderQuestCarry() {
   }
 
   const itemCount = lists.reduce((sum, member) => sum + member.bring.items.length, 0);
-  if (!itemCount && !requests.length && scoped && !personal) {
+  if (!itemCount && !prepared.length && !requests.length && scoped && !personal) {
     const note = document.createElement('div');
     note.className = 'qcarry-note';
     note.textContent = '所选成员本图没有已知消耗品。';
@@ -14249,7 +14287,8 @@ function renderQuestCarry() {
     body.appendChild(packed);
   }
   carryPreview(body, $('#qcarry-expand'), $('#qcarry-only').hidden || quest.ui.carryOnly);
-  count.textContent = remaining || packedCount ? `待带 ${remaining} · 已满足 ${packedCount}` : '';
+  count.textContent = [remaining || packedCount ? `待带 ${remaining} · 已满足 ${packedCount}` : '',
+    prepared.length ? '备货 ' + prepared.length : ''].filter(Boolean).join(' · ');
   applyCarryCollapsed();
 }
 

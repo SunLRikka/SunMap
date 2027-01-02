@@ -31,7 +31,7 @@ function status() {
     ocrPricePayload: null, room: null, inferRaidRole, extractsForMode: () => [],
     raidPreflight: { feed: () => null, reset() {} }, traderRestocks: { select() {} }, squadPreview: { tick() {}, reset() {} },
     migrateLegacyProgress: () => false, detectGameMode: () => 'pve', broadcast: patch => Object.assign(state, patch),
-    resetQuestPlan() {}, appLog() {}, saveSettings() {}, refreshFieldProfile() {}, notifyLibraryCollectionChanged() {},
+    resetQuestPlan() {}, appLog() {}, saveSettings() {}, refreshFieldProfile() {}, notifyLibraryCollectionChanged() {}, notifySquadNeeds() {},
     feedRaidAlerts() {}, feedAutoShow() {}, maybeGoonAlert() {}, stopClock() {}, resetRaidExtracts() {},
     performance, pushPosition() {},
   });

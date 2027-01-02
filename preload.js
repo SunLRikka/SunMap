@@ -38,7 +38,7 @@ contextBridge.exposeInMainWorld('api', {
   checkScreenshotConflict: code => ipcRenderer.invoke('input-health:conflict', code),
   checkGameInput: () => ipcRenderer.invoke('input-health:check'),
   scanGameInput: (includeBinding = false) => ipcRenderer.invoke('input-health:scan', includeBinding === true),
-  setExperimentalScreenshot: enabled => ipcRenderer.invoke('screenshots:experimental', enabled),
+  setExperimentalScreenshot: (enabled, expectedKey) => ipcRenderer.invoke('screenshots:experimental', enabled, expectedKey),
   setConfig: (patch) => ipcRenderer.invoke('config:set', patch),
   getMascotHealthStatuses: () => ipcRenderer.invoke('mascot:health-statuses'),
   mascotAvatarClick: tapped => ipcRenderer.invoke('mascot:avatar-click', tapped),
@@ -266,7 +266,20 @@ contextBridge.exposeInMainWorld('api', {
   questInventoryQuest: ({ mode, questId }) => ipcRenderer.invoke('quest-inventory:quest', { mode, questId }),
   questInventoryOperation: ({ mode, itemIds }) => ipcRenderer.invoke('quest-inventory:operation', { mode, itemIds }),
   questInventoryChoices: request => ipcRenderer.invoke('quest-inventory:choices', request),
-  carryRequestNeeds: () => ipcRenderer.invoke('quest-inventory:carry-request-needs'),
+  carryRequestNeeds: peerId => ipcRenderer.invoke('quest-inventory:carry-request-needs',peerId),
+  squadNeeds: () => ipcRenderer.invoke('room:squad-needs'),
+  openSquadCarry: request => ipcRenderer.invoke('room:open-squad-carry',request),
+  forgetRoomHideout: request => ipcRenderer.invoke('room:forget-hideout',request),
+  onSquadNeedsChanged: cb => {
+    const h = () => cb();
+    ipcRenderer.on('room:squad-needs-changed',h);
+    return () => ipcRenderer.removeListener('room:squad-needs-changed',h);
+  },
+  onOpenSquadCarry: cb => {
+    const h = (_e, request) => cb(request);
+    ipcRenderer.on('room:open-squad-carry',h);
+    return () => ipcRenderer.removeListener('room:open-squad-carry',h);
+  },
   ocrInventoryAdjust: ({ mode, itemId, action, basis }) => ipcRenderer.invoke('ocr:inventory-adjust', { mode, itemId, action, ...(basis !== undefined ? { basis } : {}) }),
   questInventoryStashPreview: ({ mode, roiMode, screenshotIds, requestId, captureId }) => ipcRenderer.invoke('quest-inventory:stash-preview', { mode, roiMode, screenshotIds, requestId, captureId }),
   stashShotStart: () => ipcRenderer.invoke('stash-shot:start'),

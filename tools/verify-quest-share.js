@@ -745,9 +745,9 @@ function makePeer(url) {
     check('关闭任务共享后从选择器移除', await ev("document.querySelector('#quest-peers').hidden"));
     await ev("window.api.setConfig({room:{shareHideout:true}})");
     const materials = await peer.next('peer-hideout');
-    check('主动开启后收到升级需求，不含本机库存表', materials.id === MY_PID &&
+    check('主动开启后收到设施等级和升级需求，不含本机库存表', materials.id === MY_PID &&
       materials.needs?.rows.length > 0 && !!P.sanitizeHideoutNeeds(materials.needs) &&
-      Object.keys(materials.needs).sort().join() === 'mode,rows', materials.needs?.rows.length);
+      Object.keys(materials.needs).sort().join() === 'levels,mode,rows', materials.needs?.rows.length);
     await ev("window.api.setConfig({room:{shareHideout:false}})");
     check('关闭分享立即撤回', (await peer.next('peer-hideout')).needs === null);
   } finally {

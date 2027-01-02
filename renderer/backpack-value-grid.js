@@ -79,13 +79,15 @@
     const offset = payload?.gridLayout?.offset || { x: 0, y: 0 };
     const dpr = window.devicePixelRatio || 1;
     const px = physical => `${physical / dpr}px`;
-    if (payload?.status === 'inventory' && payload.display?.backpackGridEnabled !== false && width > 0 && height > 0) {
+    if (payload?.status === 'inventory' && (payload.display?.backpackGridEnabled !== false || payload.display?.backpackShowPeerNeeds) && width > 0 && height > 0) {
       const settings = payload.display || {};
       for (const row of payload.rows || []) {
         const { bounds, advice, itemId, insured } = row;
         // 制作和交换收益仅供参考，不能让列表里的低单格价物品（如双氧水）漏掉格内标记。
         const lowNeed = advice === 'keep' && row.lowNeed === true;
-        if (!itemId || !bounds || (advice !== 'low' && !lowNeed) || row.needsReview || (insured && settings.backpackIgnoreInsured)) continue;
+        const peer = settings.backpackShowPeerNeeds && row.peerNeeds === true;
+        const drop = settings.backpackGridEnabled !== false && (advice === 'low' || lowNeed) && !(insured && settings.backpackIgnoreInsured);
+        if (!itemId || !bounds || (!drop && !peer) || row.needsReview) continue;
         const { x, y, w, h } = bounds;
         if (![x, y, w, h].every(Number.isFinite) || x < 0 || y < 0 || w <= 0 || h <= 0
             || x + w > width || y + h > height) continue;
@@ -97,10 +99,19 @@
         slot.style.height = px(h);
         // 多格物品按单格缩放，只给整件物品放一个标记。
         const cell = Math.min(w / (row.width || 1), h / (row.height || 1));
-        const mark = document.createElement('span');
-        mark.className = 'drop-mark';
-        window.AquaDropMark.paint(mark, settings, lowNeed, cell / dpr);
-        slot.append(mark);
+        if (drop) {
+          const mark = document.createElement('span');
+          mark.className = 'drop-mark';
+          window.AquaDropMark.paint(mark, settings, lowNeed, cell / dpr);
+          if (peer && mark.dataset.position === 'top-left') mark.dataset.position = 'bottom-right';
+          slot.append(mark);
+        }
+        if (peer) {
+          const badge = document.createElement('span');
+          badge.className = 'peer-need';
+          badge.style.width = px(cell * 0.34);
+          slot.append(badge);
+        }
         fragment.append(slot);
       }
     }

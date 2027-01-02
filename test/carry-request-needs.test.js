@@ -102,7 +102,8 @@ test('需求 IPC 限地图主框架，只读取当前模式，未获库存和切
   const event = { sender, senderFrame: frame };
   const settings = { quests: { byMode: { pve: { checked: ['1'], objectiveSubmittedCounts: { g: 1 } } } },
     operationNeedsByMode: { pve: [{ name: '行动', itemId: b, remaining: 1, expiresAt: Date.now() + 10000 }] } };
-  const ctx = vm.createContext({ settings, URL, questSlice, INVENTORY_MODES: MODES, currentGameMode: () => input.mode,
+  const ctx = vm.createContext({ settings, URL, questSlice, room:null,roomQuestHistory:null,
+    squadNeeds: require('../src/squad-needs').squadNeeds, INVENTORY_MODES: MODES, currentGameMode: () => input.mode,
     mainWin: { isDestroyed: () => false, webContents: sender }, bigmapWin: null, waitForEconIndex() {},
     ensureNeedsIndex() {}, noteEconUsed() {}, reqDump: input.dump, hideoutNeedIndex: input.hideoutIndex,
     econById: input.items, questItemNames: {}, ensureQuestTasks: () => input.tasks, demandExcludedIds: () => new Set(),
@@ -125,5 +126,5 @@ test('需求 IPC 限地图主框架，只读取当前模式，未获库存和切
   await assert.rejects(read(), /游戏模式已切换/);
   assert.match(main, /ipcMain\.handle\('quest-inventory:carry-request-needs', readCarryRequestNeeds\)/);
   assert.match(fs.readFileSync(require.resolve('../preload.js'), 'utf8'),
-    /carryRequestNeeds:\s*\(\) => ipcRenderer\.invoke\('quest-inventory:carry-request-needs'\)/);
+    /carryRequestNeeds:\s*peerId => ipcRenderer\.invoke\('quest-inventory:carry-request-needs',peerId\)/);
 });

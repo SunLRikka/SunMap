@@ -23,6 +23,15 @@ function healthText(next) {
   ].join(' · ');
 }
 
+export function screenshotGuideText(next, config, raidActive) {
+  if (raidActive || !next?.setupDone || next.activity?.issue || next.logs?.status !== 'ok' || next.shots?.status !== 'ok'
+      || !config || config.experimentalScreenshot || config.experimentalScreenshotGuideSeen
+      || next.key !== config.gameScreenshotKey) return '';
+  const label = keyLabel(next.key);
+  if (!label) return '在设置里确认游戏截图键后，即可在战局中自动截图定位。';
+  return `仅在战局中且游戏在前台时，每隔 ${config.experimentalScreenshotMin ?? 6}～${config.experimentalScreenshotMax ?? 10} 秒按一次 ${label} 键，图片会保存到游戏截图目录。`;
+}
+
 export function describeInputCheck(next, draft, watching) {
   for (const name of ['logs', 'shots']) {
     const issue = draft[name] && directoryError(name, draft[name]);
@@ -253,16 +262,69 @@ export function initGameInputUI({ api, openSettings, openDir, getConfig, openRoo
     setup.scrollTop = 0;
   }
 
+  const guide = $('auto-shot-guide');
+  const start = $('auto-shot-enable');
+  const manual = $('auto-shot-manual');
+  const feedback = $('auto-shot-feedback');
+  let guideConfig = getConfig(), inRaid = false, lastDescription = '';
+  // 目录检查可能完全没变，战局、开关和间隔仍会独立更新。
+  function renderGuide() {
+    if (!autoSetup) return;
+    const description = screenshotGuideText(health, guideConfig, inRaid);
+    if (description === lastDescription) return;
+    lastDescription = description;
+    guide.classList.toggle('hidden', !description);
+    $('auto-shot-description').textContent = description;
+    feedback.textContent = '';
+    start.textContent = health?.key ? '开启自动截图' : '确认截图键';
+  }
+  async function chooseScreenshotMode(automatic) {
+    if (!lastDescription || start.disabled) return;
+    const code = health.key;
+    if (automatic && !code) return $('game-input-settings').click();
+    start.disabled = manual.disabled = true;
+    try {
+      if (automatic) {
+        feedback.textContent = '正在检查截图键…';
+        const conflict = await api.checkScreenshotConflict(code);
+        if (!lastDescription || health.key !== code) return;
+        if (conflict?.state !== 'free') {
+          feedback.textContent = (conflict?.message || '截图键检查失败。') + ' 请在设置中核对后重试。';
+          return;
+        }
+        feedback.textContent = '';
+        // 沿用设置页的主进程授权，取消确认和选择手动都只记住这次选择。
+        if (await api.setExperimentalScreenshot(true, code)) {
+          enabled.checked = true;
+          guideConfig = { ...guideConfig, experimentalScreenshot: true };
+          return;
+        }
+        if (!lastDescription || health.key !== code) return;
+      }
+      guideConfig = await api.setConfig({ experimentalScreenshotGuideSeen: true });
+    } catch (problem) {
+      feedback.textContent = problem.message;
+    } finally {
+      start.disabled = manual.disabled = false;
+      renderGuide();
+    }
+  }
+  start.onclick = () => chooseScreenshotMode(true);
+  manual.onclick = () => chooseScreenshotMode(false);
+
   function update(next, state) {
     if (state) {
       if (state.shotWatcherStatus) watching = state.shotWatcherStatus.state === 'watching';
       if ('position' in state) located = Boolean(state.position && state.positionAt);
     }
+    if (state?.config) guideConfig = state.config;
+    if (state?.raidActive !== undefined) inRaid = state.raidActive;
+    if (next) health = next;
+    renderGuide();
     if (setup.open) verify(next || health);
     if (!next) return;
     const signature = JSON.stringify(next);
     if (signature === healthSignature) return;
-    health = next;
     if (setup.open) {
       const saved = setupKey.dataset.code;
       applySetup(next);

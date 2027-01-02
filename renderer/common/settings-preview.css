@@ -89,6 +89,8 @@
 .sp-hud table { width:100%; font-size:12px; border-collapse:collapse; white-space:nowrap; }
 .sp-hud td { padding:4px; text-align:left; border-bottom:1px solid var(--line); }
 .sp-hud tr:first-child { color:var(--muted); }
+.sp-hud .sp-peer-need { position:relative; }
+.sp-hud .sp-peer-need::after { content:""; position:absolute; top:0; left:0; width:15px; height:15px; background:center / contain no-repeat url("./peer-need.svg"); }
 .sp-hud tr[data-advice=keep] { color:#80ebc5; }
 .sp-hud tr:is([data-advice=low],[data-advice=review]) { color:#ffcf82; }
 @media (max-width:820px), (max-height:560px) {

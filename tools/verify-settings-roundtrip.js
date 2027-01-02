@@ -17,6 +17,7 @@ const fields = [
   ['backpack-filter-low', 'backpackFilters.low', true, false],
   ['backpack-keep-food', 'backpackKeepFood', true, false],
   ['backpack-filter-review', 'backpackFilters.review', true, false],
+  ['backpack-peer-needs', 'backpackShowPeerNeeds', true, false],
   ['backpack-cell', 'backpackHudShowPerSlot', true, false],
   ['stash-sell-hints', 'stashSellHints', true, false],
   ['stash-jump-zoom', 'stashJumpZoom', false, true],

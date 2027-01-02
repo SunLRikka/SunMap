@@ -102,7 +102,7 @@ function requestDialog(t) {
   return { ...fields, dialog, records, room, open, task: tabs[1] };
 }
 
-test('同一件物品在任务和藏身处中独立提出，金勾提示、修改与撤回只作用于选中需求', async t => {
+test('同物品普通需求仍可提出，带勾只作提示，旧版带勾需求仅可撤回', async t => {
   const { open, task, items, pending, count, send, status, search, records } = requestDialog(t);
   await open();
   items.children[0].onclick();
@@ -118,34 +118,33 @@ test('同一件物品在任务和藏身处中独立提出，金勾提示、修�
   assert.equal(items.childElementCount, 1);
   items.children[0].onclick();
   assert.equal(count.value, '1');
-  assert.equal(send.textContent, '提出金勾需求');
-  assert.match(status.textContent, /须在战局中找到.*无法提供金勾/);
-  count.value = '3';
+  assert.ok(items.children[0].disabled && count.disabled && send.disabled);
+  assert.equal(send.textContent,'无法代带');
+  assert.match(status.textContent,/战局中找到.*无法提供金勾/);
+  count.value='3';
   send.onclick();
-  const issued = carryRequests(records).find(r => r.fir);
-  assert.equal(issued.count, 3);
-  assert.equal(records.size, 3);
+  assert.equal(records.size,2);
+  assert.equal(carryRequests(records).some(r=>r.fir),false);
+  const issued = carryRequestRecord({...ordinary,token:'1'.repeat(12),fir:true,count:4});
+  records.add(issued);
   await open();
   items.children[1].onclick();
-  assert.equal(send.textContent, '更新金勾需求');
-  assert.equal(count.value, '3');
-  count.value = '4';
   send.onclick();
-  assert.equal(carryRequests(records).find(r => r.token === issued.token).count, 4);
-  await open();
+  assert.ok(records.has(issued));
   pending.children.find(el => /任务.*金勾.*×4/.test(el.textContent)).onclick();
   assert.deepEqual(carryRequests(records).map(r => r.source), ['task', 'hideout']);
   assert.ok(records.has(legacy));
   items.children[1].onclick();
   send.onclick();
-  assert.notEqual(carryRequests(records).find(r => r.fir).token, issued.token);
+  assert.ok(!records.has(issued));
+  assert.equal(records.size,2);
 });
 
 test('数量越界、共享关闭、换房间均不发请求，记录满时仍可原位修改', async t => {
   const { open, task, items, send, status, count, records, room, dialog } = requestDialog(t);
   await open();
   task.onclick();
-  items.children[1].onclick();
+  items.children[0].onclick();
   for (const value of ['', '0', '1.5', '5']) {
     count.value = value;
     send.onclick();
@@ -162,9 +161,11 @@ test('数量越界、共享关闭、换房间均不发请求，记录满时仍�
   assert.deepEqual([...records], [legacy]);
   for (let i = 1; i < 96; i++) records.add('k:' + i);
   await open();
-  items.children[1].onclick();
+  dialog.querySelectorAll()[0].onclick();
+  items.children[0].onclick();
   send.onclick();
   assert.match(status.textContent, /已满/);
+  task.onclick();
   items.children[0].onclick();
   count.value = '3';
   send.onclick();

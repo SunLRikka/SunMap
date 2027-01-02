@@ -53,10 +53,15 @@ th button:focus-visible { outline: 1px solid #c8a24b; }
 #scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
 #scroll:focus-visible { outline: 1px solid #c8a24b; outline-offset: -1px; }
 table { width: 100%; border-collapse: separate; border-spacing: 0; }
-th { position: sticky; z-index: 1; top: 0; text-align: left; background: #23251f; font-weight: 550; white-space: nowrap; }
+th { position: sticky; z-index: 2; top: 0; text-align: left; background: #23251f; font-weight: 550; white-space: nowrap; }
 th, td { padding: 4px 6px; border-bottom: 1px solid #31342c; }
 th:nth-child(n + 2):nth-last-child(n + 2), .numeric { text-align: right; white-space: nowrap; }
-.item { min-width: 96px; }
+.item { min-width: 96px; position: relative; }
+.item .peer-need {
+  position:absolute; left:2px; top:1px; height:17px; width:17px; z-index:1;
+  background:center / contain no-repeat url("./common/peer-need.svg"); cursor:help;
+}
+.item:has(.peer-need):not(:has(img)) { padding-left:22px; }
 .item strong { font-weight: 580; overflow-wrap: anywhere; }
 .ignore { color: #b6c6cc; background: transparent; border: 1px solid #536064; border-radius: 4px; cursor: pointer; font-size: 11px; }
 .ignore:hover { color: #ffd280; }

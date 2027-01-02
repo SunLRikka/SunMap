@@ -34,6 +34,31 @@ async function fixture(t) {
   return state;
 }
 
+test('设施离房保留并跨重启，隔离房间和模式，手动删除校验快照，在线撤回覆盖全部档位', async t => {
+  const f = await fixture(t);
+  const needs = {mode:'pve',levels:{stash:3},rows:[['a'.repeat(24),'stash',4,2,false,true]],inventory:{raw:64}};
+  const view = () => f.history.offlineHideouts(cfg,[]);
+  f.history.receiveHideout(cfg,peer,needs,111);
+  f.history.receiveHideout(cfg,peer,{...needs,mode:'pvps',levels:{stash:2}},112);
+  await f.reload();
+  const [record] = view();
+  assert.equal(record.levels.stash,3);
+  assert.equal(record.inventory,undefined);
+  assert.deepEqual(f.history.offlineHideouts(cfg,[peer]),[]);
+  assert.deepEqual(f.history.offlineHideouts(normalizeConfig({...options,roomId:'other'}),[]),[]);
+  assert.ok(!f.history.forgetHideout(cfg,[peer],record));
+  f.history.receiveHideout(cfg,peer,needs,113);
+  assert.ok(!f.history.forgetHideout(cfg,[],record));
+  assert.ok(f.history.forgetHideout(cfg,[],view()[0]));
+  await f.reload();
+  assert.deepEqual(view(),[]);
+  f.mode='pvps';
+  assert.equal(view()[0].levels.stash,2);
+  f.history.receiveHideout(cfg,peer,null,114);
+  await f.reload();
+  assert.deepEqual(view(),[]);
+});
+
 test('记住合法队号，更新记录时清掉无效标记，忘记后不再返回', async t => {
   const f=await fixture(t);
   f.history.receive(cfg,{...peer,memberMark:'甲'},100);

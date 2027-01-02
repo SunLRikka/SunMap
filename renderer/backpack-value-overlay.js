@@ -195,6 +195,14 @@
         icon.alt = '';
         item.append(icon);
       }
+      if (display.backpackShowPeerNeeds !== false && entry.itemId && !entry.needsReview && Array.isArray(entry.peerNeeds) && entry.peerNeeds.length) {
+        const badge = document.createElement('span');
+        badge.className = 'peer-need';
+        badge.dataset.sunTip = ['队友需要', ...entry.peerNeeds].join('\n');
+        badge.setAttribute('aria-label', badge.dataset.sunTip);
+        badge.setAttribute('role', 'img');
+        item.append(badge);
+      }
       const label = document.createElement('div');
       const title = document.createElement('strong');
       title.textContent = `${entry.name ?? '未确认物品'}${entry.count > 1 ? ` ×${entry.count}` : ''}`;

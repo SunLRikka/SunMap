@@ -68,6 +68,8 @@ import { createRitualUI } from './common/ritual-ui.js';
 import { fleaSearchTerm, fleaCopyHint } from './common/flea-search.js';
 import { stashMoney } from './common/stash-money.js';
 import { mountHideoutGrid } from './common/hideout-grid.js';
+import { bindNeedOwner, openSquadCarry } from './common/squad-needs.js';
+import { createFacilityOwners, peerFacilities } from './common/peer-facilities.js';
 import { bindAppearance } from './common/library-appearance.js';
 
 const api = window.api;
@@ -325,6 +327,7 @@ const state = {
   collection: null, // 主进程的当前模式、库存、设施等级和任务进度快照
   collectionEntries: new Map(),
   collectionDirty: true,
+  facilityOwners: createFacilityOwners(),
   collectionBusy: false,
   collectionError: '',
   collect: {}, // 按模式保存手动覆盖，仅影响勾选状态
@@ -498,6 +501,7 @@ function collectionStateChanged(st) {
   if (ritualUI.observe(st?.config) && state.tab === 'ritual') render();
   let changed = false;
   if (st?.gameMode && st.gameMode !== state.gameMode) {
+    state.facilityOwners?.invalidate(true);
     state.gameMode = st.gameMode;
     changed = true;
   }
@@ -789,7 +793,7 @@ function returnToMaterials() {
   const body = $('#detail .detail-body');
   if (body) body.scrollTop = saved.top;
   if (saved.focus?.isConnected) saved.focus.focus({preventScroll:true});
-  if ((collectionTab() && state.collectionDirty) || state.data.economy !== saved.economy ||
+  if (saved.tab === 'hideout' || (collectionTab() && state.collectionDirty) || state.data.economy !== saved.economy ||
       saved.context !== state.playerContexts.get(saved.mode) || saved.legacy !== state.libraryLegacyRecipes) render(true);
 }
 function closeLibraryDetail() {
@@ -2404,7 +2408,77 @@ function editFacility(f) {
     }});
   dialog.showModal();
 }
+function bindFacilityOwner() {
+  const owners = state.facilityOwners;
+  bindNeedOwner($('#facility-owner'), owners.peers, owners.peer?.id, id => {
+    owners.select(id);
+    state.pages['peer-hideout'] = 1;
+    renderHideout();
+    $('#facility-owner').focus({ preventScroll:true });
+  });
+}
+
+function peerMaterial(req, peer) {
+  const item = itemById(req.itemId);
+  const label = escapeHtml(item?.name || req.itemId), id = escapeHtml(req.itemId);
+  const name = item ? '<button type="button" class="upgrade-item" data-act="material-preview" data-id="'+id+'">'+
+    itemIconHtml(item)+'<span data-item-copy="'+label+'">'+label+'</span></button>'+copyNameButton(item.name,item.short) : label;
+  return '<div class="peer-material"><span>'+name+'</span><strong>'+
+    (req.known === true ? '还缺 ' : '总需 ')+num(req.count)+'</strong>'+
+    '<button type="button" data-act="squad-carry" data-squad-carry="'+id+'" data-peer="'+escapeHtml(peer.id)+'"'+
+    (req.fir ? ' disabled title="需要队友在战局中找到">需战局中找到' : '>'+(peer.offline ? '备货' : '代带'))+'</button></div>';
+}
+
+async function preparePeerMaterial(el) {
+  const peer = state.facilityOwners.peer;
+  if (state.tab !== 'hideout' || !peer || peer.id !== el.dataset.peer || el.disabled) return;
+  const row = peer.hideout?.find(r => r?.itemId === el.dataset.squadCarry && r.fir === false && r.count > 0);
+  if (!row) return;
+  const status = $('#list-host .collection-status');
+  status.textContent = '';
+  el.disabled = true;
+  try {
+    if (await openSquadCarry(api,peer,row) === false) status.textContent = '需求已变化，请重新核对。';
+  } catch { status.textContent = '打开代带清单失败，请重试。'; }
+  finally { el.disabled = false; }
+}
+
+function renderPeerHideout(peer, tools) {
+  const { levels, rows } = peerFacilities(peer, hideoutModules());
+  const q = queryTokens(state.q);
+  for (const r of rows) {
+    r.name = r.mod ? hideoutName(r.mod) : r.key;
+    if (r.mod) r.icon = facilityIconUrl(r.mod);
+  }
+  const visible = rows.filter(r => !q || matchText(r.name,q) || matchText(r.key,q) ||
+    r.needs.some(n => matchText(itemById(n.itemId)?.name || n.itemId,q)));
+  const columns = [
+    { key:'name', label:'设施', sortDir:'asc', cell:r => '<span class="library-item" data-peer-facility="'+escapeHtml(r.key)+'">'+
+      (r.mod ? hideoutIcon(r.mod) : '')+escapeHtml(r.name)+'</span>' },
+    { key:'current', label:'当前等级', align:'num', cell:r => r.current == null ? '未知' :
+      (r.current+' 级'+(r.max ? ' · 已升满' : '')) },
+    { key:'needs', label:'各级升级材料', sortable:false, cell:r => {
+      if (!r.needs.length) return r.max ? '已升满' : peer.hideout == null ? '未共享材料' : '未报告材料缺口';
+      return r.needs.map((need,i) => (r.needs[i-1]?.level === need.level ? '' :
+        '<div class="peer-stage">升至 '+need.level+' 级</div>')+peerMaterial(need,peer)).join('');
+    } },
+  ];
+  hideDetail();
+  renderList({ tabId:'peer-hideout', columns, rows:visible, defaultSort:{key:'name',dir:'asc'}, keyOf:r=>r.key,
+    tools:tools+'<span>只读 · 总需未扣除队友库存</span><span class="collection-status" role="status"></span>',
+    emptyText:rows.length ? '没有匹配的设施或材料。' : peer.hideout == null ? '队友未共享藏身处。' : '暂无共享材料，设施等级未知。' });
+  bindFacilityOwner();
+  // 只读栏仍用公共设施顺序，点击定位到共享材料，绝不进入本人的等级编辑器。
+  if (rows.length) mountLibraryFacilities(rows, levels, f => {
+    const tr = $('#list-host').querySelector('[data-peer-facility="'+CSS.escape(f.key)+'"]')?.closest('tr');
+    tr?.scrollIntoView({block:'center'});
+    tr?.focus({preventScroll:true});
+  }, peer.id);
+}
+
 function renderHideout() {
+  const owner = '<label>查看 <select id="facility-owner" aria-label="查看藏身处"></select></label>';
+  if (state.facilityOwners.peer) return renderPeerHideout(state.facilityOwners.peer, owner);
   const q = queryTokens(state.q);
   const rows = [], facilities = [], goals = [];
   const modules = new Map(hideoutModules().map(mod=>[mod.id,mod]));
@@ -2437,9 +2511,16 @@ function renderHideout() {
       {value:'hide-max',label:'未满级'},{value:'available',label:'可升级'},{value:'blocked',label:'有缺口'},
       {value:'max',label:'已满级'},{value:'hide-blocked',label:'无缺口'}],filter,'全部')+'</label>'+
     '<label><input type="checkbox" id="facility-all"'+(state.hideoutTopThree===false?' checked':'')+'>显示全部缺口</label>';
-  renderList({tabId:'hideout',columns,rows,defaultSort:{key:'remaining',dir:'desc'},tools,
+  renderList({tabId:'hideout',columns,rows,defaultSort:{key:'remaining',dir:'desc'},tools:owner+tools,
     keyOf:r=>r.key,selectedKey:state.sel.hideout,emptyText:'没有匹配的设施。',
     onSelect:r=>{state.sel.hideout=r.key;showHideoutDetail(r.key);}});
+  bindFacilityOwner();
+  mountLibraryFacilities(facilities,collectionLevels(),editFacility);
+  listPages.get('hideout').nodes = [...$('#list-host').childNodes];
+  if (rows.some(r=>r.key===state.sel.hideout)) showHideoutDetail(state.sel.hideout);
+  else if (!$('#detail').classList.contains('hidden')) hideDetail();
+}
+function mountLibraryFacilities(facilities,levels,onSelect,owner='') {
   const host = $('#list-host');
   let grid = host.querySelector('.library-facilities');
   if (!grid) {
@@ -2447,19 +2528,16 @@ function renderHideout() {
     grid.className = 'library-facilities';
     host.append(grid);
   }
-  const key = JSON.stringify([facilities,collectionLevels(),state.collection.stashLocked]);
+  const key = JSON.stringify([owner,facilities.map(f=>[f.key,f.name,f.icon,f.maxLevel,f.locked]),levels]);
   if (grid.dataset.state !== key) {
     grid.dataset.state = key;
-    mountHideoutGrid(grid,facilities,collectionLevels(),{onSelect:editFacility});
+    mountHideoutGrid(grid,facilities,levels,{onSelect});
     grid.onwheel = e=>{
       if (e.deltaX || !e.deltaY || grid.scrollWidth<=grid.clientWidth) return;
       grid.scrollLeft+=e.deltaY;
       e.preventDefault();
     };
   }
-  listPages.get('hideout').nodes = [...host.childNodes];
-  if (rows.some(r=>r.key===state.sel.hideout)) showHideoutDetail(state.sel.hideout);
-  else if (!$('#detail').classList.contains('hidden')) hideDetail();
 }
 function acquisitionLine(opt) {
   const title = opt.kind==='craft' ? '制作 · '+stationLabel(opt.recipe.stationId) :
@@ -3877,6 +3955,7 @@ function wireChrome() {
     }
     if (!el) return;
     const act = el.getAttribute('data-act');
+    if (act === 'squad-carry') return preparePeerMaterial(el);
     if (act === 'container-layout') {
       showContainerLayout(itemById(el.dataset.id));
       return;
@@ -4049,6 +4128,10 @@ function wireChrome() {
   });
 
   api.onState(collectionStateChanged);
+  api.onSquadNeedsChanged?.(() => {
+    state.facilityOwners.invalidate();
+    if (state.tab === 'hideout') renderKeepCollectionScroll();
+  });
   // 一次仓库确认会逐项通知，合并突发消息，避免为每件物品重算一遍全仓需求。
   const inventoryRefresh = debounce(invalidateCollection, 80);
   api.onQuestInventoryChanged(inventoryRefresh);
@@ -4078,6 +4161,7 @@ async function render(priceUpdate = false) {
     applyGoto(next);
   }
   let tab = TABS.filter(function (t) { return t.id === state.tab; })[0] || TABS[0];
+  if (tab.id !== 'hideout' && !materialReturn) state.facilityOwners.invalidate(true);
   if (tab.id !== 'ritual') ritualUI.leave();
   paintTabs();
   paintMode();
@@ -4155,6 +4239,10 @@ async function render(priceUpdate = false) {
       state.collection = snapshot;
       state.collectionDirty = false;
       paintMode();
+    }
+    if (tab.id === 'hideout') {
+      await state.facilityOwners.load(state.collection.mode, () => api.squadNeeds());
+      if (seq !== renderSeq) return;
     }
     const offers = OFFER_TABS.includes(tab.id);
     if (offers || tab.id === 'hideout' || PRICE_TABS.includes(tab.id) || tab.id === 'player-status' || tab.id === 'skills') {

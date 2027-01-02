@@ -17,7 +17,7 @@ test('已建成不分享，带√缺口先扣，未录入与已知零库存区�
     [id,'workbench',3,2,true,true],[id,'security',2,2,false,true],[unrecorded,'vents',1,2,false,false],
   ]});
   assert.equal(list[0].module,'stash');
-  assert.deepEqual(sanitizeHideoutNeeds({...snapshot,inventory:{},levels:{}}),snapshot);
+  assert.deepEqual(sanitizeHideoutNeeds({...snapshot,inventory:{},position:{}}),snapshot);
   assert.equal(hideoutShortages('pve',index,{vents:1},{[id]:{total:12,fir:3}}),null);
   assert.equal(hideoutShortages('pve',index,{},null),null);
   assert.equal(hideoutShortages('pve',index,{}, {[id]:{total:0,fir:0}}).rows[0][5],true);

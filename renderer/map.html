@@ -144,6 +144,15 @@
     <button id="game-input-settings" type="button">前往设置</button>
     <button id="game-input-dismiss" type="button">关闭</button>
   </div>
+  <div id="auto-shot-guide" class="sandbox-banner hidden" role="region" aria-labelledby="auto-shot-title">
+    <span class="sb-text">
+      <b id="auto-shot-title">要用自动截图更新地图位置吗？</b>
+      <span id="auto-shot-description"></span>
+      <span id="auto-shot-feedback" class="sb-how" role="status"></span>
+    </span>
+    <button type="button" id="auto-shot-enable">开启自动截图</button>
+    <button type="button" id="auto-shot-manual">保持手动</button>
+  </div>
   <div id="sandbox-banner" class="sandbox-banner hidden">
     <span class="sb-icon">⚠</span>
     <span class="sb-text">
@@ -1203,6 +1212,8 @@
           <section class="settings-card" data-collapsed>
             <h3>低价提示与格内标记</h3>
             <label class="row"><input type="checkbox" id="set-backpack-warn-low" /> 提示低于单格阈值的物品</label>
+            <label class="row"><input type="checkbox" id="set-backpack-peer-needs" /><img src="common/peer-need.svg" width="20" height="20" alt="" /> 在估值列表和物品格左上角标出队友需要的物品</label>
+            <small>只看已选中的在线队友。在估值列表中悬停圆标查看详情。队友需求不改变你的估值和丢弃建议。</small>
             <label class="row"><input type="checkbox" id="set-backpack-grid" /> 在物品格内标出建议丢弃的物品</label>
             <div class="row" id="drop-options">
               <span class="drop-preview" aria-label="丢弃标记预览"><span class="drop-mark"></span></span>
@@ -1315,7 +1326,7 @@
         <div class="settings-grid">
           <section class="settings-card room-card" data-sec="房间（联机）">
             <h3><img class="guide-avatar" src="./guides/room.png" alt="" draggable="false">房间（联机）<span id="room-state" class="room-state off">未联机</span></h3>
-            <p class="hint">加入房间后，默认共享位置、轨迹、标注、勾选的任务和藏身处材料需求。可在下方逐项关闭。</p>
+            <p class="hint">加入房间后，默认共享位置、轨迹、标注、勾选的任务、藏身处等级和材料需求。可在下方逐项关闭。</p>
             <div class="room-actions room-entry">
               <button type="button" id="room-join-mode" aria-pressed="true">加入房间</button>
               <button type="button" id="room-create-mode" aria-pressed="false">创建房间</button>
@@ -1359,8 +1370,12 @@
               <label class="row"><input type="checkbox" id="set-room-quests" /> 共享我勾选的任务</label>
               <div class="hint">在「队友已接」「本图要带」或「顺路」中选择队友，三处同步。只有已共享任务的队友可选。</div>
               <div class="hint">队长同时开启位置和任务共享后可共享路线，队员可暂停跟随。</div>
-              <label class="row"><input type="checkbox" id="set-room-hideout" /> 共享我的藏身处材料需求给队友（F3）</label>
-              <div class="hint">仅共享当前模式下还需要的物品、数量和对应设施，不发送仓库清单或截图。</div>
+              <label class="row"><input type="checkbox" id="set-room-hideout" /> 共享我的藏身处等级和材料需求</label>
+              <div class="hint">共享当前模式的设施等级和材料缺口，不发送仓库清单或截图。队友可保留离线记录，在线关闭共享会撤回。</div>
+              <details id="facility-history"><summary>离线队友藏身处记录</summary>
+                <div class="hint">离房后保留本房间当前模式的记录，可在这里逐人清除。</div>
+                <div id="facility-history-rows"></div>
+              </details>
               <label class="row"><input type="checkbox" id="set-host-callouts" /> 显示队长共享报点</label>
               <div class="hint">当你是队长时，最近保存的 48 个报点会同步到房间。</div>
             </details>
@@ -1762,7 +1777,7 @@
   <aside id="squad-preview" hidden aria-live="polite" aria-label="组队预选地图携带清单"></aside>
   <dialog id="carry-request" aria-labelledby="cr-title">
     <header id="cr-handle"><strong id="cr-title">提出需求</strong><small>拖动标题栏移动，双击复位</small><button id="cr-close" aria-label="关闭">×</button></header>
-    <nav class="cr-tools"><button data-source="hideout">藏身处</button><button data-source="task">已接任务</button>
+    <nav class="cr-tools"><label>查看 <select id="cr-owner" aria-label="查看谁的需求"></select></label><button data-source="hideout">藏身处</button><button data-source="task">已接任务</button>
       <input type="search" id="cr-search" placeholder="搜物品、设施或任务" aria-label="搜索当前需求"></nav>
     <div class="cr-browser"><aside id="cr-filters" class="category-filters" aria-label="需求物品分类"></aside><div id="cr-items"></div></div>
     <div id="cr-pending"></div>

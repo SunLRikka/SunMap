@@ -142,6 +142,7 @@ export const LIVE_FIELDS = [
   { sel: '#set-handover-value', path: 'handoverValueEnabled', kind: 'bool' },
   { sel: '#set-backpack-threshold', path: 'backpackValueThreshold', kind: 'int', min: 0, max: 1000000, fallback: 10000 },
   { sel: '#set-backpack-close-tab', path: 'backpackCloseOnTab', kind: 'bool' },
+  { sel: '#set-backpack-peer-needs', path: 'backpackShowPeerNeeds', kind: 'bool' },
   { sel: '#set-backpack-grid', path: 'backpackGridEnabled', kind: 'bool' },
   { sel: '#set-backpack-drop-icon', path: 'backpackDropIcon', kind: 'str', fallback: 'drop' },
   { sel: '#set-backpack-drop-position', path: 'backpackDropPosition', kind: 'str', fallback: 'bottom-left' },

@@ -576,7 +576,10 @@ class RoomClient {
 
   sendHideout(data) {
     if (this.state.status !== 'online' || !this.state.caps.includes('hideout-needs')) return false;
-    const needs = this.cfg.shareHideout ? P.sanitizeHideoutNeeds(data) : null;
+    let needs = this.cfg.shareHideout ? P.sanitizeHideoutNeeds(data) : null;
+    if (needs?.levels && !this.state.caps.includes('hideout-levels')) {
+      needs = needs.rows.length ? {mode:needs.mode,rows:needs.rows} : null;
+    }
     const key = needs && JSON.stringify(needs);
     if (key === this.sentHideout || !this.send({ t:'hideout-needs', needs })) return false;
     this.sentHideout = key;
@@ -781,6 +784,9 @@ class RoomClient {
         if (this.state.status !== 'online' || !this.state.caps.includes('hideout-needs') ||
             !this.state.peers.some(p => p.id === m.id)) return;
         const needs = P.sanitizeHideoutNeeds(m.needs);
+        if (!needs && m.needs !== null) return;
+        const peer = this.state.peers.find(p => p.id === m.id);
+        this.questHistory?.receiveHideout?.(this.cfg, peer, needs, this.now());
         if (needs) this.peerHideouts.set(m.id, needs);
         else this.peerHideouts.delete(m.id);
         this.onHideout();

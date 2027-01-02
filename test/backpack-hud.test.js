@@ -124,7 +124,7 @@ test('格子层保留负坐标副屏、窗口客户区和超宽截图裁切偏�
   });
 });
 
-function gridFixture(isGameForeground) {
+function gridFixture(isGameForeground, peerHints) {
   const windows = [];
   const create = kind => () => {
     const win = new EventEmitter();
@@ -141,10 +141,41 @@ function gridFixture(isGameForeground) {
     windows.push({ kind, win });
     return win;
   };
-  const hud = createBackpackHud({ createWindow: create('hud'), createGridWindow: create('grid'),
+  const hud = createBackpackHud({ createWindow: create('hud'), createGridWindow: create('grid'), peerHints,
     eligible: () => true, pageUrl: url, gridUrl: 'app://renderer/backpack-value-grid.html', channel: 'bag', isGameForeground });
   return { windows, hud };
 }
+
+test('在线需求变化只更新本次估值的提示。穿透层不含昵称，忽略物品和待核对项不标，滚动后不恢复旧格子', () => {
+  let active = true;
+  const {windows,hud} = gridFixture(null, ids => {
+    assert.deepEqual([...ids],['med']);
+    return active ? new Map([['med',['同伴 · 还缺 ×1']]]) : new Map();
+  });
+  const display = {backpackShowPeerNeeds:true,backpackGridEnabled:false,backpackIgnored:['skip']};
+  const rows = [{itemId:'med',advice:'low',totalPrice:40},{itemId:'skip'},{itemId:'unknown',needsReview:true}];
+  hud.show({context:{},payload:{status:'inventory',display,rows}});
+  for (const {win} of windows) {
+    win.webContents.send = (_,data) => win.sent.push(data.rows[0]);
+    win.webContents.emit('did-finish-load');
+  }
+  const view = windows.find(w=>w.kind==='hud').win, grid = windows.find(w=>w.kind==='grid').win;
+  assert.equal(grid.ignored,true);
+  assert.equal(grid.sent.at(-1).peerNeeds,true);
+  assert.deepEqual(view.sent.at(-1),{...rows[0],peerNeeds:['同伴 · 还缺 ×1']});
+  assert.equal(rows[0].peerNeeds,undefined);
+  active = false;
+  hud.refreshPeerHints();
+  assert.equal(grid.destroyed,true);
+  assert.deepEqual(view.sent.at(-1),rows[0]);
+  hud.clearGrid();
+  active = true;
+  hud.refreshPeerHints();
+  assert.equal(windows.length,2);
+  hud.refresh({...display,backpackShowPeerNeeds:false});
+  assert.deepEqual(view.sent.at(-1),rows[0]);
+  hud.close();
+});
 
 function activeBag(display = {}) {
   const { windows, hud } = gridFixture();

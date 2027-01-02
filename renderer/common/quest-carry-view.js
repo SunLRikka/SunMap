@@ -46,7 +46,8 @@ export function carryHelpContext(room, mapId, mine, allowed, nameOf) {
 
 export function carryHelp(item, memberId, context) {
   const result = { assigned: 0, contributions: [], edits: [], covered: new Set(), localOnly: context?.localOnly };
-  if (!context || !item?.taskCounts?.size) return result;
+  // 旧版带勾请求只供撤回，队友代带和旧认领都不能兑现战局中找到的要求。
+  if (!context || !item?.taskCounts?.size || item.request?.fir) return result;
   const target = memberId === 'self' ? context.self : memberId.slice(5);
   if (!context.people.some(p => p.id === target)) return result;
   for (const [taskId, count] of item.taskCounts) {

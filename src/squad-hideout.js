@@ -4,7 +4,7 @@ const { filterHideoutNeeds } = require('./ocr-needs');
 const { hideoutName } = require('./hideout-names');
 
 // 仅分享未建成设施的材料缺口。先抵扣带√需求，再按等级抵扣普通需求，不能重复使用同一份库存。
-// 未录入的材料无法确定缺口，单独标为升级所需数量，不向其他人发送库存或设施等级表。
+// 未录入的材料无法确定缺口，单独标为升级所需数量，不发送库存。等级由共享入口按房间能力另附。
 function hideoutShortages(mode, index, levels, inventory) {
   if (!index || !inventory) return null;
   const rows = [];

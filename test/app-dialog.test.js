@@ -44,6 +44,8 @@ test('实验性截图只接受本次主窗口明确确认，取消、换键、�
     mainWin: { webContents: sender }, screenshotKey: Boolean, saveSettings() {}, broadcast() {},
   });
   assert.equal(await change({ sender: {}, senderFrame: frame }, true), false);
+  assert.equal(await change(event, true, 'F11'), false);
+  assert.equal(reply, undefined);
   let pending = change(event, true);
   reply(false);
   assert.equal(await pending, false);
@@ -61,6 +63,7 @@ test('实验性截图只接受本次主窗口明确确认，取消、换键、�
   frame.executeJavaScript = async () => true;
   assert.equal(await change(event, true), true);
   assert.equal(settings.experimentalScreenshotConsent, true);
+  assert.equal(settings.experimentalScreenshotGuideSeen, true);
 });
 
 test('离开确认期间新增截图、切换捕获或进入忙态时保留批次', async () => {

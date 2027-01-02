@@ -652,7 +652,7 @@ dialog {
   width: min(980px, 94vw); max-height: min(var(--dialog-limit, 88vh), var(--dialog-height)); overflow: auto;
   -webkit-app-region: no-drag;
 }
-dialog[open]:not(#questline-dialog) { position: fixed; inset: var(--dialog-top) 0 8px; margin: auto; }
+dialog[open]:not(#questline-dialog, #carry-request) { position: fixed; inset: var(--dialog-top) 0 8px; margin: auto; }
 dialog::backdrop { background: rgba(0,0,0,0.5); }
 .settings-form h2 { font-size: 15px; margin-bottom: 8px; }
 #settings-dialog { padding: 0 20px 18px; scrollbar-gutter: stable; }
@@ -1609,6 +1609,7 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 #carry-request .cr-tools, #carry-request footer { flex-wrap:wrap; }
 #carry-request :is(input,select) { color:inherit; background:#0e1214; border:1px solid #454b50; padding:6px; font-size:16px; }
 #carry-request :is(.cr-tools,footer) button { font-size:16px; }
+#cr-owner { max-width:min(260px,35vw); }
 #cr-search, #cr-status { flex:1; min-width:130px; }
 .cr-browser { display:flex; gap:12px; min-height:0; flex:1; }
 #cr-filters { flex:0 0 clamp(154px,26%,265px); }
@@ -3355,7 +3356,7 @@ body.quest-open .info-card:has(.boss-wiki-details) { width: min(440px, 100% - va
 .goon-columns section > div { display:grid; grid-template-columns:4em 7em minmax(0,1fr); gap:4px; align-items:center; }
 .goon-columns section > div span:nth-child(2) { color:var(--muted); }
 .goon-columns section > div span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-#peer-history-rows > div { display:flex; gap:10px; align-items:center; justify-content:space-between; margin:6px; }
+#peer-history-rows > div, #facility-history-rows > div { display:flex; gap:10px; align-items:center; justify-content:space-between; margin:6px; }
 .goon-columns .current { color:#f6cc7c; background:#ffb00012; }
 
 /* 三类任务保留各自的折叠状态和操作区，共用一条标题基线。 */

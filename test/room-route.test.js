@@ -246,7 +246,7 @@ test('无能力的旧服务端不发新帧，拒绝越界、异图和私有信�
 test('房间藏身处需求独立开关、更新、撤销、迟加入及断线清理', async t => {
   const join = await setup(t);
   const sender = await join('needs1'), reader = await join('needs2');
-  const needs = {mode:'pve',rows:[['a'.repeat(24),'security',2,3,true,true]]};
+  const needs = {mode:'pve',levels:{security:1,stash:3},rows:[['a'.repeat(24),'security',2,3,true,true]]};
   assert.equal(sender.cfg.shareHideout,true);
   sender.applyConfig({...sender.config,shareHideout:false});
   assert.equal(sender.sendHideout(needs),false);
@@ -258,6 +258,9 @@ test('房间藏身处需求独立开关、更新、撤销、迟加入及断线�
   await until(()=>late.peerHideouts.has('needs1'));
   assert.deepEqual(late.peerHideouts.get('needs1'),needs);
   assert.equal(JSON.stringify(late.snapshot()).includes(needs.rows[0][0]),false);
+  assert.equal(sender.sendHideout({...needs,levels:{security:3},rows:[]}),true);
+  await until(()=>reader.peerHideouts.get('needs1')?.levels?.security===3);
+  assert.deepEqual(reader.peerHideouts.get('needs1').rows,[]);
   assert.equal(sender.sendHideout({...needs,mode:'pvps'}),true);
   await until(()=>reader.peerHideouts.get('needs1')?.mode==='pvps');
   sender.applyConfig({...sender.config,shareHideout:false});

@@ -11,6 +11,7 @@ const DEFAULT_BACKPACK_SETTINGS = Object.freeze({
   backpackValueThreshold: DEFAULT_BACKPACK_VALUE_THRESHOLD,
   backpackCloseOnTab: true,
   backpackGridEnabled: false,
+  backpackShowPeerNeeds: true,
   backpackDropIcon: 'drop',
   backpackDropPosition: 'bottom-left',
   backpackDropSize: 40,

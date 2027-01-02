@@ -21,7 +21,7 @@ const PROTO = 2; // 协议大版本：不一致直接拒（客户端会提示"�
  * 新客户端连老服务端 = 该功能静默关闭，老客户端连新服务端 = 忽略不认识的字段。
  * quests = 允许客户端共享"我勾选的任务"（整份任务 id 列表，服务端只做校验与转发）。
  */
-const CAPS = ['quests', 'raid-context', 'callouts', 'quest-plan', 'quest-locations', 'quest-assist', 'carry-request', 'route-leader', 'hideout-needs', 'room-leader', 'share-status', 'member-mark', 'leader-request'];
+const CAPS = ['quests', 'raid-context', 'callouts', 'quest-plan', 'quest-locations', 'quest-assist', 'carry-request', 'route-leader', 'hideout-needs', 'hideout-levels', 'room-leader', 'share-status', 'member-mark', 'leader-request'];
 // 申请人身份来自连接。队长同意走原 transfer；仅在线的小队成员可在 welcome/room-route 看到申请。
 const LEADER_OPS = Object.freeze(['request', 'cancel', 'decline']);
 function leadershipState(frame) {
@@ -89,8 +89,18 @@ function normNick(v) {
 
 // 单独发送，每个成员一帧，不把整队升级需求堆入 welcome 或位置广播。
 function sanitizeHideoutNeeds(data) {
-  if (!['regular','pve','pvps'].includes(data?.mode) || !Array.isArray(data.rows) || !data.rows.length ||
+  if (!['regular','pve','pvps'].includes(data?.mode) || !Array.isArray(data.rows) ||
       data.rows.length > 512) return null;
+  // 空缺口也能共享满级设施。旧客户端没有 levels，仍须至少有一条材料。
+  let levels;
+  if (Object.hasOwn(data,'levels')) {
+    if (!data.levels || typeof data.levels !== 'object' || Array.isArray(data.levels)) return null;
+    const pairs = Object.entries(data.levels);
+    if (pairs.length > 64 || pairs.some(([k,v]) => !/^[a-z][a-z0-9-]{0,47}$/.test(k) ||
+        k === 'constructor' || k === 'prototype' || !Number.isInteger(v) || v < 0 || v > 100)) return null;
+    levels = Object.fromEntries(pairs);
+  }
+  if (!levels && !data.rows.length) return null;
   const rows = [];
   for (const row of data.rows) {
     if (!Array.isArray(row) || row.length !== 6) return null;
@@ -100,7 +110,7 @@ function sanitizeHideoutNeeds(data) {
         !Number.isInteger(count) || count < 1 || count > 100000000 || typeof fir !== 'boolean' || typeof known !== 'boolean') return null;
     rows.push([id, module, level, count, fir, known]);
   }
-  return {mode:data.mode,rows};
+  return {mode:data.mode,rows,...(levels && {levels})};
 }
 
 function normalizeLocalRoute(route, mapId) {
@@ -300,6 +310,8 @@ function sanitizeQuestPlan(plan, teamOnly = false) {
 
 // 没有共享任务时只透传主动提出的需求和代带认领，不泄露本人的进度与携带清单。
 function sharedQuestPlan(ids, raw) {
+  // 本局备货包含本机房间标识，不能跟随共享任务或重连补发给其他人。
+  if (Array.isArray(raw?.carried)) raw = { ...raw, carried:raw.carried.filter(v => typeof v === 'string' && !v.startsWith('i:prep|')) };
   return sanitizeQuestPlan(raw, !ids.length);
 }
 

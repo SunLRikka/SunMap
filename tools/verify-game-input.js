@@ -90,6 +90,7 @@ async function run() {
     };
 
     await ready("$('game-input-setup')?.open && !$('setup-rescan').disabled",'首次自动打开设置');
+    report.check('未完成首次设置时不打扰玩家',await dom("!$('auto-shot-guide').getClientRects().length"));
     await detect('setup','已读取游戏保存的键位');
     await ready("$('setup-shot-key').dataset.code==='F8' && $('setup-conflict-result').textContent.includes('快捷键冲突')",'首次设置预填并提示地图快捷键冲突');
     await ready("$('setup-logs').value==="+JSON.stringify(logs)+" && $('setup-shots').value==="+JSON.stringify(shots)+
@@ -107,6 +108,19 @@ async function run() {
     await click('setup-confirm');
     await ready("!$('game-input-setup').open",'首次确认完成');
     await saved('KeyM',true,'确认后写入截图键 M');
+    await ready("$('auto-shot-guide').getClientRects().length && $('auto-shot-description').textContent.includes('6～10 秒按一次 M 键')",'引导显示已保存的键位和间隔');
+    await click('auto-shot-enable');
+    await ready("$('app-dialog')?.open && $('app-dialog-title').textContent.includes('自动截图')",'开启仍需明确授权');
+    await dom("$('app-dialog').querySelector('[data-action=cancel]').click()");
+    await ready("!$('auto-shot-guide').getClientRects().length && (await api.getConfig()).experimentalScreenshotGuideSeen",'取消后不再提醒');
+    await saved('KeyM',true,'取消授权保持手动');
+    await dom("api.setConfig({experimentalScreenshotGuideSeen:false})");
+    await ready("$('auto-shot-guide').getClientRects().length>0",'模拟未使用过引导的旧配置');
+    await click('auto-shot-manual');
+    await ready("!$('auto-shot-guide').getClientRects().length && (await api.getConfig()).experimentalScreenshotGuideSeen",'手动选择已保留');
+    await saved('KeyM',true,'保持手动不改授权');
+    await dom("api.checkGameInput()");
+    report.check('输入状态复查后引导不重复出现',await dom("!$('auto-shot-guide').getClientRects().length && !$('app-dialog')"));
 
     await click('btn-settings');
     await ready("$('settings-dialog').open && $('set-game-shot-key').dataset.code==='KeyM'",'设置页读取已保存的截图键');

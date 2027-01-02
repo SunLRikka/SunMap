@@ -124,6 +124,11 @@ test('宝物按单格三倍计算，排除低可信、缺价、已忽略保险�
   assert.equal(canValue({ ...display, ocrEnabled: false }), false);
   assert.equal(canValue({ ...display, backpackValueEnabled: false }), false);
   assert.equal(canValue({ ...display, mascotTreasure: false, mascotHealth: true }), false);
+  const peersOnly = { ...display, mascotTreasure:false, backpackShowPeerNeeds:true };
+  assert.equal(canValue(peersOnly),false);
+  assert.equal(canValue(peersOnly,true),true);
+  assert.equal(canValue({...peersOnly,ocrEnabled:false},true),false);
+  assert.equal(canValue({...peersOnly,backpackValueEnabled:false},true),false);
 });
 
 test('全新配置及尚未解锁的旧配置关闭全部彩蛋，重启保留已解锁的手动设置', () => {

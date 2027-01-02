@@ -226,9 +226,10 @@ function readHud(pixels, width, scale) {
   return [...alerts, ...statusEffects(read)].map(alert => ({ ...alert, y: Math.round(alert.y * scale) }));
 }
 
-function canValue(settings) {
+function canValue(settings, hasPeers = false) {
   return settings.backpackValueEnabled !== false && settings.ocrEnabled !== false &&
-    Boolean(settings.backpackGridEnabled || settings.backpackHudEnabled || mascotEnabled(settings, 'mascotTreasure'));
+    Boolean(settings.backpackGridEnabled || settings.backpackHudEnabled || (settings.backpackShowPeerNeeds && hasPeers)
+      || mascotEnabled(settings, 'mascotTreasure'));
 }
 
 function treasureMarks(payload, display, seen = ()=>false, selected = []) {

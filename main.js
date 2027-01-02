@@ -104,7 +104,7 @@ const { recognizeQuestNotice } = require('./src/quest-notice');
 const { windowSnapshot, dispatchShot, healthAnchor } = require('./src/shot-pipeline');
 const { analyzeBackpackImage, bestBackpackPrice } = require('./src/backpack-value');
 const { handoverGrid, recognizeHandover, adviseHandover } = require('./src/handover');
-const { canValue, mascotEnabled, normalizeMascotSettings, MASCOT_SWITCHES,
+const { canValue: canValueForDisplay, mascotEnabled, normalizeMascotSettings, MASCOT_SWITCHES,
   DEFAULT_HEALTH_COOLDOWN, healthStatuses, detectHudEffects } = require('./src/raid-mascots');
 const { scanFrame, scanInWorker } = require('./src/backpack-worker');
 const { BACKPACK_RESULT_CHANNEL, BACKPACK_DISMISS_CHANNEL, DEFAULT_BACKPACK_SETTINGS, normalizeBackpackSettings, migrateBackpackFilters } = require('./src/backpack-value-contract');
@@ -162,6 +162,7 @@ const { keyFromCode, shortcutIdentity, eventShortcut, hookKeyMap, useSystemHotke
 const { taskNeedsFor, buildHideoutIndex, hideoutNeedsFor, summarizeNeeds, filterHideoutNeeds, filterTaskNeeds } = require('./src/ocr-needs');
 const { blockedOnFlea, fleaQuote, fleaDisplayPrice, fleaProfit } = require('./renderer/common/flea-market');
 const { traderOffers } = require('./renderer/common/trader-payout');
+const { squadNeeds, peerNeedRows, backpackPeerHints } = require('./src/squad-needs');
 const { hideoutShortages, trackedPeers, peerHideoutDemands } = require('./src/squad-hideout');
 const { peerTaskDemands, taskDemands, fleaAccess } = require('./src/item-demand');
 const { carryRequestNeeds } = require('./src/carry-request-needs');
@@ -1790,21 +1791,34 @@ function inventoryRequest(e, request, idKey) {
   return request;
 }
 
-async function readCarryRequestNeeds(e) {
+async function readCarryRequestNeeds(e, peerId) {
   const { mode } = inventoryRequest(e, { mode: currentGameMode(), scope: 'carry' }, 'scope');
   await waitForEconIndex();
   if (mode !== currentGameMode()) throw new Error('游戏模式已切换，请重新打开需求清单');
   ensureNeedsIndex();
   noteEconUsed();
   if (!reqDump || !hideoutNeedIndex || !econById) throw new Error('物资需求数据暂不可用');
+  const squad = squadNeeds(room, roomQuestHistory, mode);
+  const peers = squad.peers.map(({id,name}) => ({id,name}));
+  if (typeof peerId === 'string' && peerId) {
+    const peer = squad.peers.find(p => p.id === peerId);
+    if (!peer) return {mode,peers,unavailable:true,rows:[]};
+    const online = room.state.peers.find(p => p.id === peerId);
+    const saved = peer.offline && roomQuestHistory.offline(room.cfg,room.state.peers).find(p => p.id === peerId);
+    const plan = online?.sharing?.tasks !== false && online?.plan;
+    const checked = peer.offline ? saved?.quests : online?.sharing?.tasks === false ? [] : room.state.quests[peerId];
+    const rows = peerNeedRows({peer,tasks:ensureQuestTasks(mode),checked,hidden:plan?.hidden || saved?.hidden,
+      items:econById,itemNames:questItemNames});
+    return {mode,peers,rows,carried:plan?.map === state.mapId ? plan.carried : []};
+  }
   const progress = questSlice(settings, mode);
-  return carryRequestNeeds({ mode, dump: reqDump, tasks: ensureQuestTasks(mode), checked: progress.checked,
+  return {peers, ...carryRequestNeeds({ mode, dump: reqDump, tasks: ensureQuestTasks(mode), checked: progress.checked,
     done: demandExcludedIds(mode), submitted: inventorySubmittedCounts(mode),
     completed: new Set([...progress.completedObjectives, ...(progress.pausedObjectives || []), ...(questPlan?.hidden || [])]),
     prestigeLevel: settings.prestigeByMode?.[mode]?.prestigeLevel ?? 0,
     inventory: questInventoryStore.read(), carried: questPlan?.carried,
     operations: settings.showOperations && settings.operationNeedsByMode?.[mode],
-    hideoutIndex: hideoutNeedIndex, levels: effectiveHideoutLevels(mode), items: econById, itemNames: questItemNames });
+    hideoutIndex: hideoutNeedIndex, levels: effectiveHideoutLevels(mode), items: econById, itemNames: questItemNames })};
 }
 
 function questInventoryChoices(e, request) {
@@ -3865,6 +3879,7 @@ function settingsDefaults() {
     gameScreenshotKey: null,
     experimentalScreenshot: false,
     experimentalScreenshotConsent: false,
+    experimentalScreenshotGuideSeen: false,
     resetAutoShot: true,
     healthPosition: 'radar',
     experimentalScreenshotMin: 6,
@@ -4498,6 +4513,7 @@ function refreshGameMode({ reuseLogs = false, sessionMode = null } = {}) {
     }
     traderRestocks.select(r.mode);
     broadcast({ gameMode: r.mode, gameModeSource: r.source, gameModeDetail: state.gameModeDetail });
+    notifySquadNeeds();
     if (r.mode !== prev && prev) {
       if (ocrPricePayload?.itemId && ocrPricePayload.mode !== r.mode) hideOcrPriceWin();
       squadPreview.reset();
@@ -7976,6 +7992,13 @@ function hideOcrBox() {
 const BACKPACK_OVERLAY_URL = 'app://renderer/backpack-value-overlay.html';
 const BACKPACK_GRID_URL = 'app://renderer/backpack-value-grid.html';
 let backpackShotRevision = 0;
+function hasBackpackPeers(config) {
+  if (!config.backpackShowPeerNeeds || room?.state.status !== 'online') return false;
+  return trackedPeers(room.state,state.trackedMembers).peers.length > 0;
+}
+function canValue(config) {
+  return canValueForDisplay(config,hasBackpackPeers(config));
+}
 function backpackDisplaySettings() {
   return { ...normalizeBackpackSettings(settings), backpackIgnored: settings.backpackIgnored,
     backpackSort: settings.backpackSort, backpackFilters: settings.backpackFilters, profitableConversionHints: settings.profitableConversionHints !== false,
@@ -8010,6 +8033,13 @@ function canAnalyzeHandover(context) {
 }
 
 const backpackHud = createBackpackHud({
+  peerHints(ids, context) {
+    const peers = trackedPeers(room?.state, state.trackedMembers);
+    if (peers?.status !== 'online' || !peers.peers.length || context.mode !== currentGameMode()) return;
+    const map = state.raidMapId || state.mapId;
+    return backpackPeerHints({room:peers, hideouts:room.peerHideouts, mode:context.mode, map,
+      mine:questPlan?.map === map ? questPlan.carried : [], ids, tasks:ensureQuestTasks(context.mode), items:econById, itemNames:questItemNames});
+  },
   eligible: context => context.handover ? canAnalyzeHandover(context)
     : !backpackSkipReason({ ...context, shotRevision: backpackShotRevision }),
   pageUrl: BACKPACK_OVERLAY_URL, gridUrl: BACKPACK_GRID_URL, channel: BACKPACK_RESULT_CHANNEL,
@@ -8104,7 +8134,7 @@ async function valueHandover(data, mode) {
 }
 
 async function locateBackpackGrid(originalSize, context, healthOnly = false) {
-  if (!settings.backpackGridEnabled && !mascotEnabled(settings, 'mascotTreasure') &&
+  if (!settings.backpackGridEnabled && !hasBackpackPeers(settings) && !mascotEnabled(settings, 'mascotTreasure') &&
       !mascotEnabled(settings, 'mascotHealth')) return null;
   // 单独显示健康提示不启动识字引擎。没有客户区数据时，只接受唯一匹配分辨率的全屏显示器。
   if (healthOnly && (!paddleReady || settings.ocrEnabled === false)) {
@@ -10106,10 +10136,11 @@ function setupIpc() {
     return {logsPath,screenshotsPath};
   });
   let screenshotRequest = 0;
-  ipcMain.handle('screenshots:experimental', async (event, enabled) => {
+  ipcMain.handle('screenshots:experimental', async (event, enabled, expectedKey) => {
     const frame = event.senderFrame;
     if (event.sender !== mainWin?.webContents || frame !== event.sender.mainFrame ||
         frame?.url !== 'app://renderer/map.html') return false;
+    if (enabled === true && expectedKey !== undefined && expectedKey !== settings.gameScreenshotKey) return false;
     const request = ++screenshotRequest;
     if (enabled !== true) {
       settings.experimentalScreenshot = false;
@@ -10127,6 +10158,7 @@ function setupIpc() {
       }
       settings.experimentalScreenshot = true;
     }
+    settings.experimentalScreenshotGuideSeen = true;
     saveSettings();
     broadcast({});
     return settings.experimentalScreenshot;
@@ -10495,6 +10527,7 @@ function setupIpc() {
   ipcMain.handle('room:quest-plan', (event, plan) => {
     if (event.sender !== mainWin?.webContents || plan?.epoch !== state.questEpoch || plan.map !== state.mapId) return false;
     questPlan = require('./server/protocol').sanitizeQuestPlan(plan);
+    if (settings.backpackShowPeerNeeds) backpackHud.refreshPeerHints();
     rememberRaidPlan();
     broadcast({ questSkipped: questPlan?.hidden || [], questCarried: questPlan?.carried || [],
       questLocations: questPlan?.locations || [] });
@@ -10502,9 +10535,28 @@ function setupIpc() {
     return true;
   });
   ipcMain.handle('room:status', () => (room ? room.snapshot() : null));
+  ipcMain.handle('room:squad-needs', event => {
+    if (event.sender === libraryWin?.webContents) verifyLibrarySender(event);
+    else inventoryRequest(event,{mode:currentGameMode(),scope:'squad'},'scope');
+    return squadNeeds(room,roomQuestHistory,currentGameMode());
+  });
+  ipcMain.handle('room:open-squad-carry', (event, request) => {
+    verifyLibrarySender(event);
+    const peer = squadNeeds(room,roomQuestHistory,currentGameMode()).peers.find(p => p.id === request?.peerId);
+    if (!peer?.hideout?.some(r => r.itemId === request.itemId && !r.fir) || !focusMainWindow()) return false;
+    mainWin.webContents.send('room:open-squad-carry',{peerId:peer.id,itemId:request.itemId});
+    return true;
+  });
+  ipcMain.handle('room:forget-hideout',(event,request) => {
+    inventoryRequest(event,{mode:currentGameMode(),scope:'squad'},'scope');
+    if (!room || !roomQuestHistory?.forgetHideout(room.cfg,room.state.peers,request)) return false;
+    notifySquadNeeds(true);
+    return true;
+  });
   ipcMain.handle('room:forget-quests', (event, request) => {
     if (!room || (event.sender !== mainWin?.webContents && event.sender !== bigmapWin?.webContents)) return false;
     if (!roomQuestHistory?.forget(room.cfg, room.state.peers, request)) return false;
+    notifySquadNeeds(true);
     broadcast({ roomAt: Date.now() });
     return true;
   });
@@ -11098,6 +11150,7 @@ function setupIpc() {
     const changedMembers = JSON.stringify(state.trackedMembers) !== JSON.stringify(route.members);
     const peerSkipsChanged = JSON.stringify(state.routeResume?.peerSkipped) !== JSON.stringify(route.peerSkipped);
     state.trackedMembers = route.members;
+    if (changedMembers && settings.backpackShowPeerNeeds) backpackHud.refreshPeerHints();
     if (changedMembers && (settings.f3Display?.peers || settings.f3Display?.peerHideout)) refreshOcrConversion();
     settings.routeTracking = { enabled: data.enabled, exitOnly: data.exitOnly, tasksOnly: !data.exitOnly && route.end === 'none' };
     if (state.mapId === state.raidMapId) {
@@ -11448,13 +11501,28 @@ function resetQuestPlan() {
   pushQuests();
 }
 
+// 位置心跳不应导致切回自己的材料列表。只在成员、共享内容或档位改变时通知两个入口。
+let squadNeedsKey;
+function notifySquadNeeds(force = false) {
+  if (!room) return;
+  const {status,peers,quests} = room.state;
+  const key = JSON.stringify([roomQuestHistory?.scopeOf(room.cfg),currentGameMode(),status,
+    peers.map(p => [p.id,p.nick,p.sharing?.tasks,quests[p.id],p.plan?.map,p.plan?.hidden,p.plan?.carried])]);
+  if (!force && key === squadNeedsKey) return;
+  squadNeedsKey = key;
+  if (settings?.backpackShowPeerNeeds) backpackHud.refreshPeerHints();
+  for (const win of [mainWin,bigmapWin,libraryWin]) {
+    if (win && !win.isDestroyed()) win.webContents.send('room:squad-needs-changed');
+  }
+}
+
 /** 房间配置变了才动手：没开就不连；开了且地址/房间号/昵称变了才重连 */
 function syncRoom() {
   if (!room) {
     room = new RoomClient({
       questHistory: roomQuestHistory,
-      onState: () => broadcast({ roomAt: Date.now() }),
-      onHideout: () => { if (settings?.f3Display?.peerHideout) refreshOcrConversion(); },
+      onState: () => { broadcast({ roomAt: Date.now() }); notifySquadNeeds(); },
+      onHideout: () => { notifySquadNeeds(true); if (settings?.f3Display?.peerHideout) refreshOcrConversion(); },
       onLog: (msg) => appLog(`[room] ${msg}`),
       onOnline: () => {
         // 刚进房（含重连）：把"我在哪张图"和最近一次定位补一遍，队友不用等下一次换图/截图。
@@ -11538,7 +11606,9 @@ function scheduleHideoutShare() {
     try {
       const mode = currentGameMode();
       ensureNeedsIndex();
-      room.sendHideout(hideoutShortages(mode, hideoutNeedIndex, effectiveHideoutLevels(mode), questInventoryStore.read().byMode[mode]));
+      const levels = effectiveHideoutLevels(mode);
+      const needs = hideoutShortages(mode, hideoutNeedIndex, levels, questInventoryStore.read().byMode[mode]);
+      room.sendHideout({mode,levels,rows:needs?.rows || []});
     } catch (error) {
       room.sendHideout(null);
       appLog('[room] 藏身处需求暂不可用：' + error.message);
@@ -11584,7 +11654,7 @@ function pushQuests() {
   if (suppressed.size) for (const task of tasks) {
     for (const o of task.objectives || []) if (suppressed.has(o.id)) hidden.push(o.id);
   }
-  room.sendQuests(ids, { map: state.mapId, hidden, carried: questPlan?.carried,
+  room.sendQuests(ids, { map: state.mapId, hidden, carried: questPlan?.carried?.filter(v => !v.startsWith('i:prep|')),
     locations: questPlan?.map === state.mapId ? questPlan.locations : [] });
 }
 

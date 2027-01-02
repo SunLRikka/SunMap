@@ -4,6 +4,12 @@ body { margin: 0; overflow: hidden; pointer-events: none; }
   position: fixed;
 }
 
+.mark .peer-need {
+  position:absolute; top:2%; left:2%; aspect-ratio:1; pointer-events:none;
+  background:center / contain no-repeat url("./common/peer-need.svg");
+  filter:drop-shadow(0 1px 1px #000c);
+}
+
 .raid-mascot {
   position: fixed; pointer-events: none; text-align: center;
   filter: drop-shadow(0 2px 3px #0009); container-type: inline-size;
