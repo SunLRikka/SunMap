@@ -1,6 +1,8 @@
-# 林瞳阳地图 (SunMap) 房间服务端 2.9.3
+# 林瞳阳地图 (SunMap) 房间服务端 2.9.4
 
 服务名和 `/healthz` 返回的 `name` 为 `sunmap-server`。迁移时请同步修改镜像地址和依赖服务名的监控规则，保留原有数据卷、房间配置及端口。协议与标注格式不变。
+
+2.9.4 新增 `hideout-levels` 和 `quest-edit`。队友可共享藏身处设施等级，队长可在成员授权范围内调整共享任务。使用这两项功能时，队长和队员均需更新客户端。
 
 2.9.3 新增 `quest-locations`。开启任务共享后，本图的剧情阶段、行动撤离目标和搜集物品按标识同步，地图位置由客户端本地解析。旧版客户端可继续共享支线。
 
@@ -41,7 +43,7 @@ docker compose down           # 停
 
 ```bash
 docker run -d --name tarkov-room -p 8787:8787 --restart unless-stopped \
-  ghcr.io/sunlrikka/sunmap-server:2.9.3
+  ghcr.io/sunlrikka/sunmap-server:2.9.4
 ```
 
 **方式 C：Windows 单文件 exe（不想装 Node / Docker 就用这个）**
@@ -60,7 +62,7 @@ node tools/verify-server-exe.js   # 端到端验收：真起 exe + 两个真客�
 双击启动后，窗口里会**直接打印该填什么**：
 
 ```
-  林瞳阳地图 · 房间服务端 v2.9.3（协议 v2）
+  林瞳阳地图 · 房间服务端 v2.9.4（协议 v2）
   正在监听：0.0.0.0:8787
   客户端「设置 → 房间（联机）」里填：
       服务器地址 = 192.168.31.101   （以太网）  端口 = 8787
@@ -70,11 +72,11 @@ node tools/verify-server-exe.js   # 端到端验收：真起 exe + 两个真客�
 命令行开关（等价的环境变量写在括号里，优先级：**命令行 > 环境变量 > 默认值**）：
 
 ```powershell
-.\sunmap-server-2.9.3-win-x64.exe                      # 默认 0.0.0.0:8787，纯内存
-.\sunmap-server-2.9.3-win-x64.exe --port 9000          # 换端口
-.\sunmap-server-2.9.3-win-x64.exe --persist --data-dir D:\room-annos   # 标注落盘，重启不丢
-.\sunmap-server-2.9.3-win-x64.exe --max-room-peers 8 --log-level debug
-.\sunmap-server-2.9.3-win-x64.exe --help               # 全部开关
+.\sunmap-server-2.9.4-win-x64.exe                      # 默认 0.0.0.0:8787，纯内存
+.\sunmap-server-2.9.4-win-x64.exe --port 9000          # 换端口
+.\sunmap-server-2.9.4-win-x64.exe --persist --data-dir D:\room-annos   # 标注落盘，重启不丢
+.\sunmap-server-2.9.4-win-x64.exe --max-room-peers 8 --log-level debug
+.\sunmap-server-2.9.4-win-x64.exe --help               # 全部开关
 ```
 
 | 开关 | 环境变量 | 默认 | 说明 |
@@ -110,7 +112,7 @@ PORT=8787 node server.js                 # 也支持命令行： node server.js 
 
 ```bash
 curl http://127.0.0.1:8787/healthz
-# {"ok":true,"name":"sunmap-server","ver":"2.9.3","proto":2,"uptime":3,"rooms":0,"peers":0,...}
+# {"ok":true,"name":"sunmap-server","ver":"2.9.4","proto":2,"uptime":3,"rooms":0,"peers":0,...}
 ```
 
 浏览器打开 `http://<服务器IP>:8787/` 能看到一行纯文本状态（房间数、在线人数、内存占用，**不含任何房间标识**）。
