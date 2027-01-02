@@ -62,6 +62,44 @@ test('开包、搜刮和退出菜单时提前暂停，松键后留两秒，跳�
   assert.deepEqual(sent,[77]);
 });
 
+test('健康提示只在前台且唯一匹配屏幕时回退，定位不明不记作识图失败', async () => {
+  const main = fs.readFileSync(path.join(__dirname,'../main.js'),'utf8');
+  const code = main.slice(main.indexOf('async function locateBackpackGrid('),main.indexOf('async function runBackpackAnalysis('));
+  const size = { width:2560,height:1440 };
+  const display = { bounds:{ x:0,y:0,width:2048,height:1152 },scaleFactor:1.25 };
+  let displays = [display], foreground = true, current = true, reply = null;
+  const ctx = vm.createContext({
+    settings:{backpackGridEnabled:true}, paddleReady:true, canAnalyzeBackpack:()=>current,
+    paddleRequest:async()=>reply, gameForegroundNow:async()=>foreground, miniAlive:()=>false,
+    backpackDisplaySettings:()=>({ mascotHealth:true }), healthAnchor:require('../src/shot-pipeline').healthAnchor,
+    ...require('../src/backpack-hud'),
+    screen:{getAllDisplays:()=>displays, dipToScreenPoint:()=>({x:0,y:0}),
+      getDisplayMatching:()=>display,screenToDipRect:(_,client)=>client}
+  });
+  vm.runInContext(code,ctx);
+  const health = () => ctx.healthShotResult({getSize:()=>size},size,{},[{art:'burden'}],false);
+  const skipped = async () => {
+    const result = await health();
+    assert.match(result.reason,/已识别状态/);
+    assert.ok(!result.failed && !result.payload);
+  };
+  assert.equal((await health()).payload.gridLayout.client.width,2560);
+  assert.equal(await ctx.locateBackpackGrid(size,{}),null);
+  foreground = false;
+  await skipped();
+  foreground = true;
+  current = false;
+  await skipped();
+  current = true;
+  reply = JSON.stringify({ x:0,y:0,width:1280,height:720 });
+  await skipped();
+  reply = 'invalid';
+  displays = [display,display];
+  await skipped();
+  reply = JSON.stringify({ x:0,y:0,...size });
+  assert.equal((await health()).payload.gridLayout.client.height,1440);
+});
+
 test('背包首图等候闲置索引重建，收起或换图后丢弃，失败仍报告',async()=>{
   const main=fs.readFileSync(path.join(__dirname,'../main.js'),'utf8');
   const start=main.indexOf('async function runBackpackAnalysis(');

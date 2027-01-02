@@ -108,22 +108,28 @@ async function run() {
     await ev("meal().querySelector('.quest-row-main').click()");
     await ready("!!need('.qi-item')");
     assert.equal(await ev("need('.qi-filter').value"),'collecting');
+    assert.ok(await ev(`(() => {
+      const panel = meal().querySelector('details.quest-inventory');
+      if (!panel?.open) return false;
+      need('summary.qi-title').click();
+      return !panel.open && !need('.qi-submission').checkVisibility();
+    })()`), '支线物品应可收起');
+    await ev("need('summary.qi-title').click()");
     const controls = await ev(`(()=>{const field=need('.qi-partial-value');
-      return [getComputedStyle(field).appearance, need('.qi-editor').open,
-        need('.qi-controls').checkVisibility(), need('.qi-submission').checkVisibility(),
+      return [getComputedStyle(field).appearance, !!need(':is(.qi-editor,.qi-controls)'),
+        need('.qi-stock-progress').checkVisibility(), need('.qi-submission').checkVisibility(),
         need('.qi-progress').textContent]})()`);
     console.log('物品卡',controls);
-    assert.deepEqual(controls.slice(0,4),['textfield',false,false,true]);
+    assert.deepEqual(controls.slice(0,4),['textfield',false,true,true]);
     assert.match(controls[4], /还缺/);
-    await ev("need('.qi-stock').click()");
-    assert.ok(await ev("need('.qi-controls').getClientRects().length>0"));
     await ev(`need('.qi-filter').value='all';need('.qi-filter').dispatchEvent(new Event('change'));
       meal().querySelector('.quest-row-main').click()`);
     await ready("!need('.qi-filter')");
     await ev("meal().querySelector('.quest-row-main').click()");
     await ready("need('.qi-filter')?.value==='all' && !!need('.qi-item')");
+    await ev("meal().querySelector('.quest-inventory').open=true");
     assert.ok(await ev(`[...meal().querySelectorAll('.qi-item')].every(e=>e.scrollWidth<=e.clientWidth+1)`));
-    console.log('PASS 任务物品默认待收集、记忆筛选、库存按需展开、上交一组加减');
+    console.log('PASS 任务物品可收起、记忆待收集筛选、库存只读、上交可编辑');
     await ready("el('#quest-carry').parentElement===el('#quest-panel .quest-content')");
     // 同一次测量中固定任务数与物品数，避免真实数据刷新导致高度断言漂移。
     const sizes = await ev(`(async () => {

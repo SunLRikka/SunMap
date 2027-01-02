@@ -473,6 +473,31 @@ test('门锁图例跟随旧配置，同钥匙多扇门共用开关，名称、�
   assert.ok(drawn().every(marker => marker.querySelector('text')));
 });
 
+test('关闭开关大类后只启用对应操作点，单独切换名称，再关掉时详情也不能强显', async t => {
+  const { view, flush } = await fixture(t, []);
+  const { lockChoices, lockBatch } = await import('../renderer/common/lock-legend.js');
+  const marks = [0,1].map(i => ({
+    group:'switch', switchToggle:'switch:m:' + i, x:i * 35, y:0, z:0, label:'警报', shortLabel:'警报',
+  }));
+  view.markerCache = marks;
+  view.iconSet = new Set(['switch']);
+  view.setViewport({ cx:0, cy:0, scale:3, rot:0 });
+  const drawn = () => { flush(); return view.markerLayer.querySelectorAll('.map-marker'); };
+  view.setMarkerToggles({ switch:false });
+  view.setLabelToggles({ 'g-access':false });
+  assert.equal(drawn().length, 0);
+  assert.deepEqual(lockChoices(view.markersOfGroup('switch', true)).map(x => x.keyItems[0].id), marks.map(m => m.switchToggle));
+  view.setMarkerToggles({ 'switch:m:1':true });
+  assert.deepEqual(view.markersOfGroup('switch'), [marks[1]]);
+  assert.equal(drawn().length, 1);
+  assert.ok(!drawn()[0].querySelector('text'));
+  view.setLabelToggles({ 'switch:m:1':true });
+  assert.equal(drawn()[0].querySelector('text')?.textContent, '警报');
+  view.revealSwitch(marks[1]);
+  view.setMarkerToggles(lockBatch(view.markerToggles, false, 'switch'));
+  assert.equal(drawn().length, 0);
+});
+
 test('门锁与钥匙刷点在信息卡和图例共用正确的资源', async t => {
   const { view } = await fixture(t);
   view.iconSet = new Set(['key', 'lock', 'wiki_key']);
@@ -885,6 +910,45 @@ test('点击任务点切到目标层并居中，异层任务框和刷点随手�
   assert.deepEqual(center, [18, 0]);
   assert.equal(opacity('.quest-dot'), '0.35');
   assert.notEqual(opacity('.quest-spot'), '0.35');
+  view.setOffFloorStyle('hide');
+  flush();
+  assert.equal(view.questMarkLayer.querySelector('.quest-dot'), null);
+  assert.ok(view.questMarkLayer.querySelector('.quest-spot'));
+  view.setFloor('ground');
+  flush();
+  assert.equal(view.questMarkLayer.querySelector('.quest-spot'), null);
+  assert.ok(view.questMarkLayer.querySelector('.quest-dot'));
+  view.setOffFloorStyle('ghost');
+  flush();
+  assert.equal(opacity('.quest-spot'), '0.35');
+});
+
+test('精简保留撤离点，关闭后恢复勾选，严格分层不误显相邻楼板的点', async t => {
+  const { view, flush } = await fixture(t);
+  const detail = map('compact');
+  detail.fieldNotes = [{ kind:'holiday', name:'圣诞树', position:{x:-28,y:5.1,z:5} }];
+  await view.setMap(detail,null);
+  view.floors.push({key:'upper'});
+  view.setViewport({cx:0,cy:0,scale:2,rot:0});
+  view.setPlayer({x:0,y:4.9,z:-20});
+  view.setMarkerToggles({fieldHoliday:true,extract_pmc:true});
+  const groups = () => view.overlaySvg.querySelectorAll('.map-marker').map(el=>el.aquaMarker.group);
+  view.setOffFloorStyle('hide');
+  flush();
+  assert.ok(groups().includes('extract_pmc'));
+  assert.ok(!groups().includes('fieldHoliday'));
+  view.setFloor('upper');
+  flush();
+  assert.ok(groups().includes('fieldHoliday'));
+  const saved = {...view.markerToggles};
+  view.setLegendCompact(true);
+  flush();
+  assert.ok(groups().includes('extract_pmc'));
+  assert.ok(!groups().includes('fieldHoliday'));
+  view.setLegendCompact(false);
+  flush();
+  assert.ok(groups().includes('fieldHoliday'));
+  assert.deepEqual(view.markerToggles,saved);
 });
 
 test('SPT 实际点位在同一覆盖层独立过滤，默认无巡逻线、关闭后不残留', async t => {
@@ -901,32 +965,22 @@ test('SPT 实际点位在同一覆盖层独立过滤，默认无巡逻线、关�
   const lines = ()=>view.overlaySvg.querySelectorAll('.tactical-segment');
   const legend = view.getLegend().find(g=>g.id==='g-threat');
   const patrol='patrol:glukhar';
-  assert.deepEqual(legend.items.map(i=>i.id),[patrol,'bossStay','guardPost']);
-  assert.match(legend.items[0].label,/巡逻节点/);
+  assert.deepEqual(legend.items.map(i=>i.id),['bossStay','guardPost']);
   assert.equal(group('bossStay').length,points.bossStays.length);
   assert.equal(group('bossStay')[0].querySelector('image').getAttribute('href'),'app://data/icons/tactical-star.svg');
   assert.ok(group('guardPost')[0].querySelector('circle'));
   const measured = detail.fieldNotes.filter(p => p.kind === 'holiday');
   assert.deepEqual(group('fieldHoliday').map(n => n.aquaMarker.searchRadius), measured.map(p => p.radius));
-  assert.equal(view.groupVisible(patrol),false);
+  assert.equal(group(patrol).length,0);
   assert.equal(lines().length,0);
   view.setMarkerToggles({bossStay:false,fieldHoliday:false,patrol:true});
   flush();
   assert.equal(group('bossStay').length+group('fieldHoliday').length,0);
   assert.equal(group('guardPost').length,points.guardPosts.length);
-  assert.equal(group(patrol).length,points.patrolRoutes.flatMap(r=>r.points).length);
-  assert.equal(lines().length,points.patrolRoutes.reduce((n,r)=>n+r.points.length-1,0));
-  for (const seg of lines()) {
-    assert.ok(seg.getAttribute('stroke-dasharray'));
-    assert.doesNotMatch(seg.getAttribute('transform'),/NaN|Infinity/);
-  }
-  view.setMarkerToggles({guardPost:false,[patrol]:false,'patrol:killa':true});
+  assert.equal(group(patrol).length+lines().length,0,'旧配置打开巡逻亦无节点和线段');
+  view.setMarkerToggles({guardPost:false,[patrol]:true});
   flush();
   assert.equal(lines().length+group('guardPost').length+group(patrol).length,0);
-  assert.equal(view.groupVisible('patrol:killa'),true);
-  view.setMarkerToggles({patrol:false,[patrol]:true});
-  flush();
-  assert.equal(group(patrol).length,points.patrolRoutes.flatMap(r=>r.points).length);
 });
 
 test('海关的自定义地名与改名独立显示，机枪默认不受其它楼层过滤，AGS 照常过滤', async t => {
@@ -962,7 +1016,8 @@ test('海关的自定义地名与改名独立显示，机枪默认不受其它�
   assert.ok(guns().some(m=>!m.machineGun));
   view.setCallouts([]);
   const regular = ['label','labelUpper'].flatMap(k=>view.markersOfGroup(k));
-  assert.equal(regular.filter(m=>/^[3467]号仓库$/.test(m.label) && view.floorForMarker(m)===svgLayer).length,4);
+  assert.deepEqual(regular.filter(m=>/^\d+号仓库$/.test(m.label) && view.floorForMarker(m)===svgLayer)
+    .map(m=>m.label).sort(), ['3号仓库','4号仓库','6号仓库','7号仓库','17号仓库'].sort());
   const room = regular.find(m=>m.label==='主播房');
   assert.equal(view.floorForMarker(room),'Second_Floor');
   assert.ok(room.z<source.position[1]);

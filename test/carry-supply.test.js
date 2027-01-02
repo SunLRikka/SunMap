@@ -4,6 +4,50 @@ const assert = require('node:assert/strict');
 const { carrySupply } = require('../src/carry-supply');
 const { TRADER_IDS: { therapist, ref } } = require('../renderer/common/player-state');
 
+test('软禁接取邮件发铁门钥匙，开门可借用老赖上交预留，未领取不虚增仓库', async () => {
+  const { stashNeedLookup } = require('../src/stash-shot-needs');
+  const { buildEconIndex } = require('../src/econ-index');
+  const { carrySupplyReport } = await import('../renderer/common/carry-grid.js');
+  const tasks = require('../data/quests-dump.json').tasks;
+  const task = tasks.find(t => t.name === '软禁');
+  const door = task.objectives.find(o => o.requiredKeys.length);
+  const key = door.requiredKeys[0][0];
+  const items = buildEconIndex(require('../data/economy-dump.json')).byId;
+  assert.equal(items.get(key).name,'铁门钥匙');
+  assert.equal(items.get(key).uses, 40);
+  const query = (total, checked = [task.id], completed = []) => {
+    const inventory = require('../src/quest-inventory-contract').emptyQuestInventory();
+    const stock = inventory.byMode.pve;
+    if (total) stock[key] = {total,fir:0};
+    const needs = stashNeedLookup({ items, tasks, dump: require('../data/requirements-dump.json'), checked,
+      done:new Set(), completed:new Set(completed), submitted:{}, mode:'pve', inventory });
+    const context = {checkedTaskIds:checked, doneTaskIds:[]};
+    return carrySupply({ids:[key], items, mode:'pve', stock, needs, context,
+      traderName:id=>id, taskName:id=>tasks.find(t=>t.id===id)?.name})[key];
+  };
+  const one = query(1);
+  assert.equal(one.reserved, 1);
+  assert.equal(one.available, 1);
+  assert.match(carrySupplyReport([one],1).summary, /软禁.*接取邮件.*40 次[\s\S]*预留 1 · 可拿 1/);
+  assert.equal(query(2).available,1);
+  assert.equal(query(1, []).available,0);
+  assert.equal(query(1, [task.id], [door.id]).available,0);
+  const none = query(0);
+  assert.equal(none.total,0);
+  assert.equal(none.available,0);
+  assert.match(none.carryNote,/核对是否已领取/);
+});
+
+test('开门不能动用一次性钥匙、带勾专留或设施预留，兑换也不能借用', () => {
+  const stock = {card:{total:1,fir:1}, coin:{total:1,fir:0}};
+  const need = { reserved:1, reusableDoorKey:true };
+  assert.equal(lookup({stock,item:{uses:1},needs:{card:need}}).available,0);
+  assert.equal(lookup({stock,item:{uses:40},needs:{card:{...need,reservedFir:1}}}).available,0);
+  assert.equal(lookup({stock,item:{uses:40},needs:{card:{reserved:1}}}).available,0);
+  const result = lookup({stock,material:{uses:40},needs:{coin:need},recipes:[recipe(1)]});
+  assert.equal(result.sources[0].materials[0].available,0);
+});
+
 test('按角色匹配制造配方，保留归还工具、任务与设施门槛，缺材料不声称已可制作', async () => {
   const { carryCraftIndex }=require('../src/carry-supply');
   const { supplyKinds }=await import('../renderer/common/carry-offers.js');

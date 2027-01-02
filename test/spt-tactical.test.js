@@ -21,33 +21,12 @@ test('SPT 导出点有来源与三轴，主树唯一，候选与巡逻节点分�
   }
   assert.ok(all('bossStays').every(p=>p.tag==='BossGluhar'));
   assert.ok(all('guardPosts').every(p=>p.tag==='Scout' && p.role==='followerGluharScout'));
-  assert.ok(all('patrolRoutes').length>0);
-  assert.ok(all('patrolRoutes').every(r=>r.points.every((p,i)=>p.evidence.endsWith(' '+i))));
-  assert.ok(layers.every(m=>!Object.hasOwn(m,'sightLines')));
-  const details = require('../data/maps-dump.json').maps.map(m=>m.detail);
-  for (const [id,layer] of Object.entries(tactical.maps)) {
-    const detail=details.find(d=>d.id===id);
-    for (const route of layer.patrolRoutes) {
-      assert.equal(route.bossKey,detail.bosses.find(b=>b.boss.id===route.bossId).boss.normalizedName);
-    }
-  }
+  assert.ok(layers.every(m=>!Object.hasOwn(m,'patrolRoutes') && !Object.hasOwn(m,'sightLines')));
 });
 
-test('巡逻节点按 Boss 独立归类，保留驻留和护卫分组，不读取旧架枪条目',async()=>{
-  const {withPatrolGroups,addTacticalMarkers}=await import('../renderer/common/tactical-overlay.js');
-  const detail={patrolRoutes:all('patrolRoutes'),sightLines:all('patrolRoutes')};
-  const counts={};
-  addTacticalMarkers(detail,group=>{counts[group]=(counts[group]||0)+1;},true);
-  assert.deepEqual(counts,{'patrol:glukhar':6,'patrol:killa':8,'patrol:kollontay':4});
-  const bosses=['tagilla','killa','glukhar','kollontay'].map(slug=>({id:'boss:'+slug,label:slug}));
-  const items=withPatrolGroups(bosses,detail,counts);
-  assert.deepEqual(items.map(i=>i.id),['boss:tagilla','boss:killa','patrol:killa','boss:glukhar','patrol:glukhar','boss:kollontay','patrol:kollontay']);
-  for (const [i,item] of items.entries()) if (item.parentBoss) {
-    assert.equal(items[i-1].id,item.parentBoss);
-    assert.equal(item.label,'巡逻节点');
-    assert.equal(item.count,counts[item.id]);
-  }
-  assert.ok(withPatrolGroups([],detail,counts).every(it=>it.label.endsWith(' · 巡逻节点')));
+test('旧巡逻数据不能重新显示', async()=>{
+ const {addTacticalMarkers}=await import('../renderer/common/tactical-overlay.js');
+ addTacticalMarkers({patrolRoutes:[{points:[{}]}]},()=>assert.fail('意外显示巡逻标记'));
 });
 
 test('六图优先用实测与搜索区，缺少记录时只显示一个 SPT 主树候选', async () => {
@@ -86,16 +65,16 @@ test('六图优先用实测与搜索区，缺少记录时只显示一个 SPT 主
   assert.deepEqual(notes,before);
 });
 
-test('跳过损坏的整条路径，禁止补零、重复节点、缺少来源或假装已实测', () => {
+test('跳过损坏的驻留点，禁止补零、重复节点、缺少来源或假装已实测', () => {
   for (const edit of [p=>delete p.position.y,p=>p.position.x=NaN,p=>p.source='inferred',p=>delete p.confidence]) {
     const copy = structuredClone(tactical);
-    const route = Object.values(copy.maps).flatMap(m=>m.patrolRoutes)[0];
-    edit(route.points[0]);
+    const route = Object.values(copy.maps).flatMap(m=>m.bossStays)[0];
+    edit(route);
     assert.throws(()=>validateLayer(copy,'boss-tactical-points.json'));
   }
   const copy = structuredClone(tactical);
-  const route = Object.values(copy.maps).flatMap(m=>m.patrolRoutes)[0];
-  route.points.push(route.points[0]);
+  const route = Object.values(copy.maps).flatMap(m=>m.bossStays)[0];
+  Object.values(copy.maps)[0].bossStays.push(route);
   assert.throws(()=>validateLayer(copy,'boss-tactical-points.json'),/重复/);
 });
 
@@ -106,7 +85,7 @@ test('严格按地图 ID 装配，森林出生与战利品目标不产生驻留�
   applyTacticalPoints([...maps,variant],path.join(__dirname,'../data'));
   assert.equal(variant.detail.eventPoints,undefined);
   assert.ok(woods.eventPoints.length);
-  for (const key of ['bossStays','guardPosts','patrolRoutes']) assert.deepEqual(woods[key],[]);
+  for (const key of ['bossStays','guardPosts']) assert.deepEqual(woods[key],[]);
   const spawn = [{BossName:'bossKojaniy',BossZone:'ZoneWoodCutter'}];
   const way = { zone:'ZoneWoodCutter',path:'ZoneWoodCutter/Patrol',active:true,component:'PatrolWay',points:[{}] };
   assert.equal(classifyWay(way,spawn),null);

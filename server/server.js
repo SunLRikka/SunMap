@@ -300,7 +300,7 @@ function createRoomServer(opts = {}) {
   }
 
   function peerPublic(peer) {
-    const out = { id: peer.id, nick: peer.nick, map: peer.map || null };
+    const out = { id: peer.id, nick: peer.nick, map: peer.map || null, teamName: peer.teamName };
     if (peer.routeCap) out.routeCap = true;
     if (peer.personalRouteCap) out.personalRouteCap = true;
     if (peer.sharing) out.sharing = peer.sharing;
@@ -490,6 +490,7 @@ function createRoomServer(opts = {}) {
     const initialQuests = P.sanitizeQuests({ ids: m.quests }) || [];
     const peer = {
       id: pid,
+      teamName: null,
       routeCap: m.routeCap === true,
       personalRouteCap: m.routeCap === true && m.personalRouteCap === true,
       questEditCap: m.questEditCap === true,
@@ -518,7 +519,7 @@ function createRoomServer(opts = {}) {
       proto: P.PROTO,
       ver: SERVER_VERSION,
       caps: P.CAPS,
-      self: { id: pid, nick },
+      self: { id: pid, nick, teamName: peer.teamName },
       peers: [...room.peers.values()].filter((p) => p.id !== pid).map(peerPublic),
       annos: annosFor(room),
       quests: questsFor(room),
@@ -719,6 +720,14 @@ function createRoomServer(opts = {}) {
         return onHideout(peer, m);
       case 'route':
         return onRoute(peer, m);
+      case 'room-team': {
+        // 临时分队只属于当前连接，不参与服务端预设小队的隔离或授权。
+        const teamName = P.normTeamName(m.teamName);
+        if (teamName === undefined || teamName === peer.teamName) return;
+        peer.teamName = teamName;
+        broadcast(peer.room, { t: 'peer-team', id: peer.id, teamName }, peer.id);
+        return;
+      }
       case 'share-status': {
         const sharing=P.sharingState(m.sharing);
         if (!sharing) return;

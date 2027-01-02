@@ -538,6 +538,13 @@ body.bigmap #route-summary { margin-top: 68px; }
   display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; min-width: 0;
 }
 .legend-head button { padding: 2px 6px; font-size: 12px; }
+.legend-quick-actions:not([hidden]) {
+  grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px;
+}
+.legend-quick-actions button { flex: 1 0 auto; }
+.legend-quick-actions button[aria-pressed=true] {
+  color: var(--accent); border-color: var(--accent); background: rgba(34,211,238,.09);
+}
 #legend-destination:not([hidden]) { display: grid; gap: 5px; margin-bottom: 8px; }
 #legend-destination select { width: 100%; min-width: 0; font-size: 12px; }
 #legend-destination > div, .marker-directions, #route-markers:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -1971,9 +1978,9 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
 #room-fields #room-host-field { grid-column:1/-1; }
 #member-mark-hint { grid-column:1/-1; }
 #member-mark-hint [role=alert] { display:none; color:#ffae91; }
-#room-fields:has(#set-member-mark[aria-invalid=true]) #member-mark-hint [role=alert] { display:inline; }
+#room-identity:has(#set-member-mark[aria-invalid=true]) #member-mark-hint [role=alert] { display:inline; }
 #room-fields #room-port-field[hidden] + label { grid-column:1/-1; }
-#room-diagnostics { margin:8px 0; padding:8px 12px 8px 30px; background:rgba(148,163,184,.07); border-radius:6px; line-height:1.65; }
+
 .room-card :is(.hint, input, select, label, button, ol, .room-hint) { font-size:13px; }
 #set-room-adapter, #set-room-invite { min-width:0; max-width:100%; }
 .room-member-status { margin:3px 0 6px; color:var(--muted); font-size:13px; line-height:1.5; }
@@ -2664,10 +2671,6 @@ svg.clean-flight > :not(.marker-layer,.quest-mark-layer) { display:none; }
 .atlas-options { margin: 6px 0; padding: 6px 8px; background: #ffffff05; border-radius: 6px; }
 .atlas-options summary { cursor: pointer; color: var(--accent); }
 .legend-group > .legend-zoom { flex: none; padding: 0 3px; }
-@media (hover:hover) {
-  .legend-group:not(:hover,:focus-within) > .legend-zoom,
-  .legend-head:not(:hover,:focus-within) #legend-scale-all { opacity: 0; }
-}
 .render-mode button {
   padding: 0 8px; height: 24px; font-size: 12px; border-radius: 5px;
   background: transparent; color: #a6b6ca; border: 1px solid transparent;

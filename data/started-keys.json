@@ -1,0 +1,164 @@
+{
+  "5938504186f7740991483f30": [
+    {
+      "taskId": "5967725e86f774601a446662",
+      "count": 1,
+      "modes": [
+        "regular",
+        "pve",
+        "pvps"
+      ]
+    }
+  ],
+  "5780cfa52459777dfb276eb1": [
+    {
+      "taskId": "597a0b2986f77426d66c0633",
+      "count": 1,
+      "modes": [
+        "regular",
+        "pve",
+        "pvps"
+      ]
+    }
+  ],
+  "63a399193901f439517cafb6": [
+    {
+      "taskId": "639135534b15ca31f76bc317",
+      "count": 1,
+      "modes": [
+        "regular",
+        "pve",
+        "pvps"
+      ]
+    }
+  ],
+  "63a39f6e64283b5e9c56b289": [
+    {
+      "taskId": "639135c3744e452011470807",
+      "count": 1,
+      "modes": [
+        "regular",
+        "pve",
+        "pvps"
+      ]
+    }
+  ],
+  "679b9819a2f2dd4da9023512": [
+    {
+      "taskId": "67a0970f05d1611ed90be75d",
+      "count": 1,
+      "modes": [
+        "regular",
+        "pve",
+        "pvps"
+      ]
+    },
+    {
+      "taskId": "68e3a3d2ff05916c250a898b",
+      "count": 2,
+      "modes": [
+        "regular",
+        "pve",
+        "pvps"
+      ]
+    }
+  ],
+  "63a39fc0af870e651d58e6ae": [
+    {
+      "taskId": "639dbaf17c898a131e1cffff",
+      "count": 1,
+      "modes": [
+        "regular",
+        "pve",
+        "pvps"
+      ]
+    }
+  ],
+  "5c94bbff86f7747ee735c08f": [
+    {
+      "taskId": "66aba85403e0ee3101042877",
+      "count": 1,
+      "modes": [
+        "regular",
+        "pve",
+        "pvps"
+      ]
+    },
+    {
+      "taskId": "666314b696a9349baa021bac",
+      "count": 1,
+      "modes": [
+        "regular",
+        "pve",
+        "pvps"
+      ]
+    },
+    {
+      "taskId": "6a91840a740be0cff50e0310",
+      "count": 1,
+      "modes": [
+        "regular",
+        "pve",
+        "pvps"
+      ]
+    },
+    {
+      "taskId": "6ac3ca960cee4580a601b28c",
+      "count": 1,
+      "modes": [
+        "regular",
+        "pve",
+        "pvps"
+      ]
+    },
+    {
+      "taskId": "6ac3d88d14db1a2f3e0787bd",
+      "count": 3,
+      "modes": [
+        "regular",
+        "pve",
+        "pvps"
+      ]
+    },
+    {
+      "taskId": "6ac4c1d676842fabb501d5aa",
+      "count": 1,
+      "modes": [
+        "regular",
+        "pve",
+        "pvps"
+      ]
+    },
+    {
+      "taskId": "6ac4c42976842fabb501d5b8",
+      "count": 1,
+      "modes": [
+        "regular",
+        "pve",
+        "pvps"
+      ]
+    }
+  ],
+  "5938144586f77473c2087145": [
+    {
+      "taskId": "5967530a86f77462ba22226b",
+      "count": 1,
+      "modes": [
+        "regular",
+        "pve",
+        "pvps"
+      ]
+    }
+  ],
+  "6a8d581fe74010bf70069d83": [
+    {
+      "taskId": "625d700cc48e6c62a440fab5",
+      "count": 1,
+      "modes": [
+        "regular",
+        "pve",
+        "pvps"
+      ]
+    }
+  ]
+}

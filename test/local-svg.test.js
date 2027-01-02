@@ -57,6 +57,9 @@ test('海关 Tarcone 钥匙图标、图文与钥匙卡共用室内固定刷点�
 
 test('森林浮桥只在地面补绘一次，从岸边到箱门连续可达，树在平台内，红箱在旁边', () => {
   const woods = merged.find(m => m.detail.key === 'woods').detail;
+  for (const fieldNotes of [undefined,[],[{kind:'holiday',id:'woods-2027-tree'}],[{kind:'other',id:'woods-2026-tree'}]]) {
+    assert.equal(localPlans({...woods,fieldNotes,eventPoints:[{kind:'mainTree'}]}).size,0);
+  }
   const plans = localPlans(woods);
   assert.deepEqual([...plans.keys()], [woods.svgLayer]);
   const { bridge, platform, boat, container } = plans.get(woods.svgLayer).pontoon;

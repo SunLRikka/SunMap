@@ -99,7 +99,7 @@ test('角色行动任务按展开行取商人、状态、倒计时和目标，�
   }
 });
 
-test('三项单件上交各留一行，不猜数量。同商人同标题保留不同目标，重复截图只更新进度', () => {
+test('三项单件上交各留一行，已匹配物品默认一件。同商人同标题保留不同目标，重复截图只更新进度', () => {
   const img = frame();
   const parse = lines => ops.parseCharacterOperation({ ...img, lines, takenAt });
   const regular = parse(expanded());
@@ -118,7 +118,7 @@ test('三项单件上交各留一行，不猜数量。同商人同标题保留�
   const fields = row => [row.trader, row.kind, row.goal, row.expiresAt];
   assert.deepEqual(rows.map(fields), [changed, daily].map(fields));
   const needs = operationNeeds(rows,{ items:{ pack:'马宝路香烟', bandage:names[2] } },takenAt);
-  assert.deepEqual(needs.map(n => [n.itemId,n.remaining]), [['pack',6]]);
+  assert.deepEqual(needs.map(n => [n.itemId,n.remaining]), [['pack',6],['bandage',1]]);
 });
 
 test('行动任务要有选中页签和文字两项证据，支线页及仅有相似颜色的画面走常规分类', async () => {

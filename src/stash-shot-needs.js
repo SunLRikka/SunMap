@@ -95,6 +95,9 @@ function stashNeedLookup({ dump, tasks, mode, inventory, done, completed, submit
       const demands = (ready || active.size || crafts) && tasks?.length ? taskDemands(tasks, itemId, base, options) : [];
       const current = [...demands.filter(r => active.has(r.questId)), ...daily];
       const item = items?.get(itemId);
+      // 只允许借用普通上交任务的留存钥匙。带勾、设施、限时任务的预留仍要扣掉。
+      if (item?.uses > 1 && current.some(r => r.category === 'key' || r.opensDoor)
+          && base.some(r => r.count > 0 && !r.fir && !r.foundInRaid)) info.reusableDoorKey = true;
       const special = specialKeep(item, activeTree);
       const details = [special, ...daily.map(r => r.name + ' ×' + r.count + (r.fir ? ' ✓' : '')),
         ...demands.map(r => r.name + (r.category === 'key' ? ' · 开锁' : ' ×' + r.count + (r.fir ? ' ✓' : ''))),

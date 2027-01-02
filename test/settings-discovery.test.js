@@ -18,7 +18,7 @@ test('雷达开关、雷达攻略图和大地图提醒各有独立分组，物�
   assert.doesNotMatch(card('跳蚤市场'), /set-library-wide-detail|set-material-popup|set-hideout-/);
   assert.match(card('仓库定位与卖出建议'), /id="set-stash-jump-zoom"/);
   const library = html.split('data-settings-panel="appearance"')[1].split('data-settings-panel=')[0];
-  for (const field of ['set-library-wide-detail', 'set-material-popup', 'set-hideout-top-three', 'set-item-inspect-mode']) {
+  for (const field of ['set-library-wide-detail', 'set-material-popup', 'set-hideout-top-three']) {
     assert.ok(library.includes('id="' + field + '"'), field);
   }
 });

@@ -3,14 +3,14 @@ import { buildKeyMenu, lockToggleKey } from './wiki-guides.js';
 export function lockChoices(markers) {
   return markers.map(marker => ({
     marker,
-    keyItems: [{ id: marker.doorToggle || lockToggleKey(marker), name: marker.shortLabel || marker.keyShort || '未标明钥匙' }],
+    keyItems: [{ id: marker.switchToggle || marker.doorToggle || lockToggleKey(marker), name: marker.shortLabel || marker.keyShort || '未标明钥匙' }],
   }));
 }
 
 // 总开关仍按旧版的 lock / g-access 落盘。显式切换大类时，之前单设过的钥匙也要跟随。
 export function lockBatch(toggles, checked, group) {
   return Object.fromEntries(Object.keys(toggles || {}).filter(id =>
-    group ? id.startsWith(group + ':') : /^(lock|freeDoor):/.test(id)).map(id => [id, checked]));
+    group ? id.startsWith(group + ':') : /^(lock|freeDoor|switch):/.test(id)).map(id => [id, checked]));
 }
 
 export function buildLockMenu(view, jump, save, syncHead, open, group = 'lock') {
@@ -42,7 +42,7 @@ export function buildLockMenu(view, jump, save, syncHead, open, group = 'lock') 
     const markerToggles = key ? { [key]: !selected || selected.has(key) } : Object.fromEntries(ids.map(id => [id, true]));
     save({ markerToggles });
     syncHead();
-  }, entry => jump(entry.marker), nameToggle, group === 'freeDoor');
+  }, entry => jump(entry.marker), nameToggle, group === 'freeDoor', group === 'switch');
   menu.open = open;
   function sync(box) {
     const n = visible().length;

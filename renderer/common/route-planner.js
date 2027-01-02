@@ -110,10 +110,16 @@ export function atSharedObjective(point, player, playerAt, peer, floor, now = Da
     !completionBlocker(player, pos, floor);
 }
 
-function closestPoint(from, points) {
+function exitCost(from, exit) {
+  return isRoutePoint(exit.switchStop)
+    ? distance(from, exit.switchStop) + distance(exit.switchStop, exit)
+    : distance(from, exit);
+}
+
+function closestPoint(from, points, costOf = distance) {
   let point = null, cost = Infinity;
   for (const candidate of points) {
-    const value = distance(from, candidate);
+    const value = costOf(from, candidate);
     if (!point || value < cost) {
       point = candidate;
       cost = value;
@@ -226,7 +232,7 @@ export function planRoute({ start, first, tasks = [], extracts = [], faction = '
   const side = String(faction).toLowerCase() === 'scav' ? 'scav' : 'pmc';
   const exits = (end === undefined || (exitOnly && end === null)) && Array.isArray(extracts)
     ? uniquePoints(preferredExits(extracts.filter(point => extractForFaction(point, side)), extractPreferences)) : [];
-  const terminalFrom = from => fixed ? { point: fixed, cost: distance(from, fixed) } : closestPoint(from, exits);
+  const terminalFrom = from => fixed ? { point: fixed, cost: exitCost(from, fixed) } : closestPoint(from, exits, exitCost);
   const exact = stops.length <= EXACT_ROUTE_LIMIT;
   let ordered = [], lastExit;
   if (stops.length) {
@@ -248,6 +254,13 @@ export function planRoute({ start, first, tasks = [], extracts = [], faction = '
 export function routeWithStops(start, ordered, lastExit, mapId, exact) {
   const points = [start, ...ordered];
   if (lastExit) {
+    // 拉闸是终点前置操作，不参与任务重排，追加钥匙绕路和「仅撤离」也走同一条路径。
+    const gate = lastExit.switchStop;
+    if (isRoutePoint(gate)) {
+      const via = points.findIndex((p, i) => i && p.group === 'switch' && locationKey(p.original || p) === locationKey(gate.original || gate));
+      if (via < 0) points.push(gate);
+      else points[via] = { ...gate, viaKey:points[via].legendKey };
+    }
     if (locationKey(lastExit) !== locationKey(points.at(-1))) points.push(lastExit);
     else if (points.at(-1).spawnKey) points.push(lastExit);
     else if (points.length > 1) points[points.length - 1] = lastExit;

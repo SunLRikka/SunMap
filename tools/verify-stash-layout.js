@@ -389,8 +389,11 @@ async function verifyQuestChoices(ev,food,vet) {
       tile.scrollWidth<=tile.clientWidth+1);})()`),8000),'饮品食物候选缺图、缺名称或排版溢出');
   await ev(`[...${panel}.querySelectorAll('.qi-choice-check')].slice(0,2).forEach(button=>button.click())`);
   assert.ok(await waitFor(()=>ev(`${panel}.querySelector('.qi-choice-hint').textContent.includes('已选 2 种')`),5000),'多选追踪未生效');
-  await ev(`${panel}.querySelector('.qi-choice-stock button:last-child').click()`);
-  assert.ok(await waitFor(()=>ev(`${panel}.querySelector('.qi-progress').textContent.includes('还缺 4')`),5000),'候选带勾库存未计入组缺口');
+  assert.ok(await ev(`!!${panel}.querySelector('.qi-choice-stock') && !${card}.querySelector('.qi-choice-stock button,.qi-editor,.qi-controls')`),'支线物品库存应只读');
+  // 模拟仓库外部变更，同时检查上交数和可用数没有互相覆盖。
+  await ev(`window.api.questInventoryAdjust({mode:'pve',itemId:${panel}.querySelector('.qi-choice').dataset.itemId,delta:1,basis:'fir'})`);
+  assert.ok(await waitFor(()=>ev(`${panel}.querySelector('.qi-progress').textContent.includes('还缺 4') &&
+    ${panel}.querySelector('.qi-stock-progress')?.value===1 && ${panel}.querySelector('.qi-submit-progress')?.value===0`),5000),'候选带勾库存未计入组缺口或误算为上交');
   await ev(`document.querySelector('#btn-settings').click(); ${settings}.open=true`);
   assert.ok(await waitFor(()=>ev(`${target}?.querySelector('summary').textContent.includes('已选 2 种')`),5000),'设置追踪与任务详情不一致');
   await ev(`${target}.open=true`);
@@ -413,6 +416,7 @@ async function verifyCollection(lib,ev) {
   await ready(`el('.collect-cash .stash-money')?.textContent==='₽ 219 634　€ 1 856　$ 3 819' &&
     !!el('#collect-unfinished') && !!el('.collect-summary .stock-progress') && !!el('.collect-links [data-kind=task]')`);
   assert.ok(await lib(`all('.collect-links').every(group=>group.querySelectorAll(':scope > button').length<=3) &&
+    all('tr[data-idx]').length<=25 && !!el('.collect-links [data-kind=task] img') &&
     all('.collect-check').every(el=>getComputedStyle(el).whiteSpace==='nowrap') &&
     all('tr[data-idx]').every(row=>row.querySelector('.stock-bar')) && !!el('.qbadge.kappa')`));
   const id = await lib(`(()=>{
@@ -450,6 +454,8 @@ async function verifyCollection(lib,ev) {
   const quest = await lib(`(()=>{const b=el('.collect-needs [data-kind=task]'); b.click();return b.dataset.id})()`);
   assert.ok(await waitFor(()=>ev('document.querySelector("#info-card")?.dataset.taskId==='+JSON.stringify(quest)),8000),'收集页任务跳到对应任务');
   await lib("el('#detail .detail-close').click()");
+  await lib("el('th[data-sort=hideoutCount]').click()");
+  await ready("el('.collect-links [data-kind=station] img')?.naturalWidth>0");
   const station = await lib(`(()=>{const b=el('.collect-links [data-kind=station]');b.click();return b.textContent.split(' ↗')[0]})()`);
   await ready(`!!el('.tab.active[data-tab=hideout]') && el('#detail .detail-name')?.textContent.includes(${JSON.stringify(station)})`);
   console.log('PASS 收集页进度、货币、筛选、商人头像、复制、右键详情、任务和设施跳转');

@@ -33,7 +33,28 @@ test('收藏家新增五款战局海报，任务、库存和背包需求一致�
   }
 });
 
-test('七个新任务保留英文搜索，十二张图按目标与地图唯一挂接，跨图攻略使用原坐标', async () => {
+test('撤退失败按森林转移和两营房中心导航，未核实的判定范围不画框，保留更新后的实测区域', () => {
+  const {correctQuestObjectives} = require('../src/quest-overlay-fixes');
+  const task = dump.tasks.find(t => t.name.endsWith('撤退失败'));
+  const transit = require('../data/maps-dump.json').maps.find(m=>m.detail.key==='reserve').detail.transits.find(t=>t.description==='前往森林');
+  const expected = [transit.position,{x:190.63,y:-6.1,z:-215.35},{x:159.31,y:-6.13,z:-236.05}];
+  assert.deepEqual(task.objectives.map(o=>o.zones[0]).map(({x,y,z})=>({x,y,z})), expected);
+  for (const obj of task.objectives) {
+    const zone = obj.zones[0];
+    assert.equal(zone.outline.length,0);
+    assert.ok(!('top' in zone) && !('bottom' in zone));
+    assert.ok(zone.imageUrl);
+  }
+  const revised = structuredClone(require('../data/quests-overlay.json').tasks.find(t=>t.id===task.id));
+  revised.objectives[0].zones[0].outline[0][0]++;
+  revised.objectives[1].zones[0].y = -6;
+  revised.objectives[2].zones[0].map = 'other';
+  const before = structuredClone(revised);
+  correctQuestObjectives(revised);
+  assert.deepEqual(revised,before);
+});
+
+test('七个新任务保留英文搜索，十二张图按目标与地图唯一挂接，跨图攻略使用当前坐标', async () => {
   const { taskBriefGuide } = await import('../renderer/common/quest-briefs.js');
   const { buildQuestIndex, matchLine } = require('../src/quest-shot');
   const index = buildQuestIndex(dump.tasks);

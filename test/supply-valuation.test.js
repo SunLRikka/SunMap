@@ -25,7 +25,7 @@ test('私酒大宗用途减少后不重复放大跨季溢价，无任何扫描�
   const bare=estimate(buildPriceModel({...data,economy:blind,baseline:null},'pve'));
   assert.ok(bare.mid>=full.rows.get(item.id).sell && bare.structure.alternative>0);
 });
-test('海报收藏偏好单列，本次挂价和连续历史扫描都不改变静态估值',()=>{
+test('海报不从历史差价推算收藏溢价，本次挂价和连续历史扫描都不改变静态估值',()=>{
   const p = poster.p.regular;
   function estimate(last,history) {
     const scanHistory = history.map((v,i)=>[Date.parse(p.scan)-(i+1)*3600000,v,p.base]);
@@ -34,7 +34,8 @@ test('海报收藏偏好单列，本次挂价和连续历史扫描都不改变�
     return m.stableFor(m.rows.get(item.id));
   }
   const a=estimate(100000,[]), b=estimate(5000000,[900000]), c=estimate(100000,[900000,910000,920000]);
-  assert.ok(a.structure.collectible.extra>0);
+  assert.equal(a.structure.collectible,undefined);
+  assert.equal(a.structure.anchor,poster.p.regular.base);
   assert.equal(a.structure.amount,a.mid);
   assert.equal(a.mid,b.mid);
   assert.equal(a.mid,c.structure.amount);
@@ -91,7 +92,8 @@ test('常规、PvE 的任务用料逐级连到实际配方，工具不计消耗�
 test('海报试算与商人直购信息可读，技术细节单独打开',async()=>{
   const {priceReasonHtml}=await import('../renderer/common/price-reason.js');
   const html = priceReasonHtml(describePrice(model,poster.id),String,true);
-  assert.match(html,/estimate-value.*波动参考.*收藏需求.*技术细节.*data-trial-card.*price-material/);
+  assert.match(html,/estimate-value.*stable-premium.*PVP 全物品统一涨幅.*技术细节.*data-trial-card.*price-material/);
+  assert.doesNotMatch(html,/收藏需求假设|上季海报差价|训练样本|跨季供需折算/);
   const row = [...model.rows.values()].find(r=>r.spawn && r.buy && r.q);
   const price = describePrice(model,row.id);
   const offer = price.report.evidence.find(e=>e.directPurchase);

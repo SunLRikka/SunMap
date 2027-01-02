@@ -4,7 +4,6 @@ import { isEditableKeyEvent } from './keyboard-input.js';
 import { requiredMaps, locationsByMap, mapBringList } from './quest-filter.js';
 import { peerColor } from './room.js';
 import { localItemImage } from './item-art.js';
-import { mountItem3D } from './item-3d.js';
 
 export function safeWikiLink(value) {
   if (typeof value !== 'string') return null;
@@ -26,7 +25,7 @@ export function safeWikiImage(value) {
     if (url.protocol === 'app:' && url.hostname === 'data' && !url.port && !url.username && !url.password) {
       if (/\.(?:png|jpe?g|webp|gif|avif)$/i.test(url.pathname)) return url.href;
       // 只给随包换装图开放 SVG 放大，不扩大到其他目录或任意 Wiki 配图。
-      if (/^\/(?:icons|trader-portraits)\/cos_[a-z]+(?:-[a-z]+)*\.svg$/.test(url.pathname)) return url.href;
+      if (/^\/icons\/cos_[a-z]+(?:-[a-z]+)*\.svg$/.test(url.pathname)) return url.href;
     }
   } catch {}
   return null;
@@ -402,7 +401,7 @@ export function bindReferenceViewer() {
     dialog.querySelector('#shot-viewer-caption'), dialog.querySelector('#shot-viewer-close'), window);
   document.addEventListener('mousedown', event => {
     if (event.button !== 1 || dialog.open) return;
-    const img = event.target.closest('img.guide-avatar, img[src*="mascots/"], img[src*="cos_"], img[src*="/trader-portraits/chibi-"], img[src$="guide.png"], img.trader-portrait');
+    const img = event.target.closest('img.guide-avatar, img[src*="mascots/"], img[src*="cos_"], img[src$="guide.png"], img.trader-portrait');
     if (!img || !img.src) return;
     event.preventDefault();
     event.stopPropagation();
@@ -450,11 +449,7 @@ export function createReferenceLightbox(dialog, image, caption, closeButton, win
     counter.textContent = pages.length ? (index + 1) + ' / ' + pages.length : '';
     if (hint) hint.textContent = pages.length ? '← → 翻图 · 滚轮缩放 · 拖动平移 · Esc 关闭' : oldHint;
   }
-  let disposeItem;
   function clearItem() {
-    if (!disposeItem) return;
-    disposeItem();
-    disposeItem = null;
     dialog.classList.remove('item-lightbox');
     image.removeAttribute('data-item-photo');
   }
@@ -507,7 +502,6 @@ export function createReferenceLightbox(dialog, image, caption, closeButton, win
     if (item) {
       dialog.classList.add('item-lightbox');
       image.setAttribute('data-item-photo','');
-      disposeItem = mountItem3D(dialog, { id:item.id, src:url, name:text });
     }
   };
   dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
@@ -518,7 +512,7 @@ export function createReferenceLightbox(dialog, image, caption, closeButton, win
   closeButton.addEventListener('click', close);
   dialog.addEventListener('wheel', event => {
     event.preventDefault(); event.stopPropagation();
-    if (event.deltaY && !dialog.classList.contains('item-3d-active')) zoom(event.deltaY < 0 ? 1.15 : 1 / 1.15);
+    if (event.deltaY) zoom(event.deltaY < 0 ? 1.15 : 1 / 1.15);
   }, { passive: false });
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'mousemove', 'mouseup', 'dblclick']) {
     dialog.addEventListener(type, event => event.stopPropagation());
@@ -542,8 +536,8 @@ export function createReferenceLightbox(dialog, image, caption, closeButton, win
   win.addEventListener('keydown', event => {
     if (isEditableKeyEvent(event)) return;
     if (!dialog.open && !consumedKeys.has(event.key)) return;
-    if (dialog.open && disposeItem && event.key !== 'Escape' && (event.key === 'Tab' ||
-        dialog.classList.contains('item-3d-active') || event.target?.closest?.('button') && event.target !== closeButton)) return;
+    if (dialog.open && dialog.classList.contains('item-lightbox') &&  event.key !== 'Escape' && (event.key === 'Tab' ||
+        event.target?.closest?.('button') && event.target !== closeButton)) return;
     event.stopImmediatePropagation();
     consumedKeys.add(event.key);
     if (!dialog.open) { event.preventDefault(); return; }

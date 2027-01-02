@@ -119,6 +119,20 @@ test('获取渠道分类收起，配方工具显示角标，解锁按钮只跳�
   assert.doesNotMatch(html,/中文 Wiki|英文 Wiki/);
 });
 
+test('账本和物品详情的配方可折叠材料，保留产物、解锁、成本及毛利，长清单默认收起', async () => {
+  const { marketRecipeCard } = await import('../renderer/common/price-reason.js');
+  const id = 'c'.repeat(24), task = 'e'.repeat(24);
+  const render = count => marketRecipeCard({id:'r',stationId:'s',reward:[{item:id,count:2}]},String,{
+    image:()=> 'app://data/item-icons/tool.webp', item:()=> '产物', task:()=> '前置任务',
+    recipe:()=>({label:'工作台 2 级',taskIds:[task],mats:Array(count).fill({id,count:1,unit:10}),
+      complete:true,cost:count*10,value:100,profit:100-count*10}),
+  },id);
+  const long = render(5);
+  assert.match(long, /工作台 2 级.*前置任务.*<details class="recipe-materials"><summary>材料明细 · 5 项/);
+  assert.match(long, /<\/details><div class="price-material product">.*产物.*×2.*成本 50 ₽.*毛利 \+50 ₽/);
+  assert.match(render(1), /<details class="recipe-materials" open>/);
+});
+
 test('S1 只读索引按条件和材料去重，保留工具、旧物品名称，不混入 PVPS', () => {
   const { previousOnly } = require('../tools/build-market-baseline');
   const unchanged = {mode:'pve',id:'old',stationId:'s',level:1,reward:[{item:'same',count:1}],require:[{item:'a',count:1},{item:'b',count:2}]};

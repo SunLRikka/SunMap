@@ -22,6 +22,22 @@ test('CommonJS and renderer global resolve exact trader IDs and keep unknown tra
   assert.equal(traderName('radio-station-ref', '无线电台'), '无线电台');
 });
 
+test('仓库名按完整编号补齐，保留原名、已存别名和其他地标', () => {
+  const customs = '56f40101d2720b2a4d8b45d6';
+  const upstream = [{text:'17号仓'},{text:'6号仓'},{text:'主播房'}];
+  const labels = names.landmarkLabels(customs,upstream);
+  assert.deepEqual(labels.map(label=>label.displayName || label.text), ['17号仓库','6号仓库','主播房']);
+  assert.equal(upstream[0].text,'17号仓');
+  assert.equal(names.locationName(customs,'17号仓',false),'17号仓');
+  assert.equal(names.locationName('reserve','K 仓'),'K 仓库');
+  assert.equal(names.locationName('future','20号仓'),'20号仓库');
+  for (const text of ['筒仓','仓储区','3号仓库','4号仓门钥匙']) assert.equal(names.locationName(customs,text),text);
+  try {
+    names.setNameScheme({active:'原有',schemes:[{name:'原有',text:names.placeKey(customs,'17号仓')+' = 近点'}]});
+    assert.equal(names.locationName(customs,'17号仓'),'近点');
+  } finally { names.setNameScheme({}); }
+});
+
 test('街区覆盖层区分大小康科迪亚，以及同名药店、超市和银行', () => {
   const upstream = require('../data/maps-dump.json').maps.find(map => map.detail.id === STREETS).detail.labels;
   const overlay = names.landmarkLabels(STREETS, upstream);

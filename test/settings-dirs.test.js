@@ -16,7 +16,7 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf-8');
 
 const IDS = ['set-logs-pick', 'set-logs-open', 'set-shots-pick', 'set-shots-open'];
 
-test('设置页：两个目录各有"选择文件夹…"与"打开文件夹"，且不会把弹窗提交掉', () => {
+test('设置页：两个目录各有选择与打开按钮，且不会把弹窗提交掉', () => {
   const html = read('renderer/map.html');
   for (const id of IDS) {
     assert.ok(html.includes(`id="${id}"`), `缺少 #${id}`);
@@ -25,7 +25,7 @@ test('设置页：两个目录各有"选择文件夹…"与"打开文件夹"，�
     assert.match(html, new RegExp(`<button type="button" id="${id}"`), `#${id} 必须是 type="button"`);
   }
   assert.ok(html.includes('id="set-logs"') && html.includes('id="set-shots"'), '两个路径输入框要还在（仍可手输）');
-  assert.ok(/选择文件夹/.test(html) && /打开文件夹/.test(html), '按钮上的中文说明要在界面上');
+  for(const label of ['选择','打开']) assert.equal([...html.matchAll(/id="set-(?:shots|logs)-(?:pick|open)" title="[^"]+目录">(选择|打开)</g)].filter(m=>m[1]===label).length,2);
 
   const css = read('renderer/map.css');
   assert.ok(css.includes('.settings-form .dir-row'), '按钮要有个紧凑的排布样式');

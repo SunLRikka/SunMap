@@ -1,6 +1,6 @@
 'use strict';
 const { makeProfile, createReport } = require('./lib/suite');
-const { evaluate, waitFor, waitForTarget, sleep } = require('./lib/cdp');
+const { cdp, evaluate, waitFor, waitForTarget, sleep } = require('./lib/cdp');
 const { launchReady } = require('./lib/spawn-electron');
 const { nextFreePort } = require('./verify-all');
 const { items } = require('../data/economy-dump.json');
@@ -23,6 +23,7 @@ async function run() {
     const knife = items.find(it=>it.name==='杀手锋刃');
     const sausage = items.find(it=>it.name.includes('咸狗'));
     const labels = require('../data/item-labels/ch.json');
+    if (!await waitFor(()=>map('!!window.api?.openLibrary && document.readyState === "complete"'),15000)) throw Error('主窗口未就绪');
     await map('api.openLibrary(' + JSON.stringify({ tab:'items', id:taskId }) + ')');
     const target = await waitForTarget(port,t=>t.url==='app://renderer/library.html',20000);
     const lib = code=>evaluate(target.webSocketDebuggerUrl,code);
@@ -93,6 +94,30 @@ async function run() {
       }
       await lib("el('.game-inspect').close()");
     }
+    for (const id of ['57347d9c245977448b40fa85','5c0e530286f7747fa1419862']) {
+      const item=items.find(it=>it.id===id);
+      const terms=id.startsWith('573') ? ['使用时间5 秒','能量+47','水分-3'] :
+        ['最多 2 件','移除疼痛持续 240 秒','移除脑震荡持续 240 秒','生命恢复','300 秒','延迟 270 秒','双手颤栗','管视效应'];
+      await lib("el('#q').value=" + JSON.stringify(item.name) + ";el('#q').dispatchEvent(new Event('input',{bubbles:true}))");
+      await ready("el('tr[data-idx] .cell-name')?.textContent===" + JSON.stringify(item.name),item.name+' 可检索');
+      await lib("el('tr[data-idx]').click()");
+      await ready(`el('#item-supply')?.nextElementSibling?.textContent==='物品属性' &&
+        ${JSON.stringify(terms)}.every(t=>el('[data-inspection-stats]')?.textContent.includes(t))`,item.name+' 渠道下展示可核对的属性');
+      await lib("el('#detail .footprint-button').click()");
+      await ready("!!el('.footprint[open]') && el('.footprint-grid img')?.naturalWidth>0 && el('.footprint footer').textContent.includes('共 1 格')",item.name+' 单格预览装入物品图');
+      await lib("el('.footprint').close();el('#detail [data-inspect-item]').click()");
+      await ready(`el('.game-inspect[open] .inspect-stage img')?.naturalWidth>0 &&
+        el('.inspect-stage b').textContent==='${item.weight.toFixed(3)} kg' &&
+        el('.inspect-stage small').textContent.includes('›') &&
+        el('.game-inspect').offsetWidth>=Math.min(1060,innerWidth-30) &&
+        el('.inspect-body').scrollWidth<=el('.inspect-body').clientWidth+1 &&
+        ${JSON.stringify(terms)}.every(t=>el('.game-inspect .inspection-stats')?.textContent.includes(t))`,item.name+' 检视宽度、分类、重量和效果');
+      if (process.env.SUNMAP_VERIFY_SHOTS) {
+        const [png]=await cdp(target.webSocketDebuggerUrl,[['Page.captureScreenshot',{format:'png'}]],9000);
+        require('fs').writeFileSync(require('path').join(process.env.SUNMAP_VERIFY_SHOTS,'inspect-'+id+'.png'),Buffer.from(png,'base64'));
+      }
+      await lib("el('.game-inspect').close()");
+    }
     await lib(`window.tab=name=>el('.tab[data-tab="'+name+'"]').click();
       window.depth=(selector,value)=>{const e=el(selector+' .category-depth');e.value=value;e.dispatchEvent(new Event('change',{bubbles:true}))};
       el('#library-clear-filters').click()`);
@@ -159,7 +184,9 @@ async function run() {
       el('.container-layout footer')?.textContent.includes('5×6 格')`, '单仓外部占格与内部尺寸分开显示');
     await lib("el('.container-layout button').click();el('tr[data-idx]').click();el('#detail [data-inspect-item]').click()");
     await ready("!!el('.game-inspect .space-button') && !!el('#detail .space-button')",'物品详情和检视都提供空间入口');
-    await lib("el('.game-inspect .space-button').click()");
+    await lib("el('.game-inspect .footprint-button').click()");
+    await ready("el('.footprint-grid')?.style.getPropertyValue('--cols')==='5' && el('.footprint-grid')?.style.getPropertyValue('--rows')==='5' && el('.footprint-grid img')?.naturalWidth>0 && !!el('.game-inspect[open]')",'背包占用 5×5 格，图置于格子内');
+    await lib("el('.footprint').close();el('.game-inspect .space-button').click()");
     await ready("!!el('.container-layout[open]') && !!el('.game-inspect[open]')",'查看排版保留检视窗口');
     await lib("el('.container-layout button').click();el('.game-inspect').close();el('#library-clear-filters').click()");
     await lib("tab('ritual')");

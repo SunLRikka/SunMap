@@ -45,6 +45,7 @@ export function roomRoster(room) {
   const members = [room.self, ...sortPeers(room.peers).filter(p => p.id !== room.self.id)];
   const requests = room.caps?.includes('leader-request') && unified && room.leaderId;
   return members.map(p => ({
+    ...(room.caps?.includes('room-team') && {team:p.teamName || '默认队'}),
     id:p.id, name:peerLabel(p,members), badge:badges.get(p.id), self:p.id === room.self.id, sharing:sharing.has(p.id),
     role:unified ? (p.id === room.leaderId ? '队长' : '') :
       [p.id === room.hostId && '报点管理',p.id === room.leaderId && '路线队长'].filter(Boolean).join(' · '),
@@ -71,9 +72,16 @@ export function renderRoster(root, room, transfer, describe, control) {
   for (const p of members) {
     const row = document.createElement('div');
     const name = document.createElement('span');
-    name.textContent = (p.badge ? p.badge + ' ' : '') + p.name + (p.self ? '（我）' : '');
+    name.textContent = p.name + (p.self ? '（我）' : '');
+    if (p.badge) name.dataset.badge = p.badge;
     name.title = p.self ? '我的角色' : p.sharing ? '已共享任务，可在队友筛选中选择' : '暂无共享任务';
     row.append(name);
+    if (p.team) {
+      const team = document.createElement('small');
+      team.className='member-team';
+      team.textContent=p.team;
+      row.append(team);
+    }
     if (p.role || p.preferred || p.pending) {
       const role = document.createElement('b');
       role.textContent = [p.role, p.preferred && '默认队长', p.pending && '申请中'].filter(Boolean).join(' · ');
@@ -96,13 +104,16 @@ export function renderRoster(root, room, transfer, describe, control) {
     if (p.status) {
       const status=document.createElement('p');
       status.className='room-member-status';
-      status.textContent=p.status;
+      for (const part of p.status.split(' · ')) {
+        const [kind, ...rest] = part.split(' ');
+        const chip = document.createElement('span');
+        chip.title = part;
+        chip.textContent = kind + ' ' + rest.join(' ').replace(/^已共享 (\d+) 项$/, '$1').replace(/^已收到$/, '✓').replace(/^已开启$/, '✓');
+        if (['位置','任务','顺路'].includes(kind)) status.append(chip);
+        else name.title += '\n' + part;
+      }
       root.append(status);
     }
   }
-  const hint = document.createElement('p');
-  hint.className = 'hint';
-  hint.textContent = unified ? '队长统一管理报点和顺路，离开时由下一位在线成员接任。队友筛选只列出有共享任务的玩家。'
-    : '旧服务端按各自权限显示。升级房间服务端至 2.7.0 或以上可统一队长。';
-  root.append(hint);
+  heading.title = unified ? '队长管理报点和路线，离房后自动移交。' : '旧服务端按现有权限显示。';
 }

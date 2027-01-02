@@ -396,6 +396,10 @@ test('「商人分组」是开关：默认开、排在击杀区右边、状态�
 
   const js = fs.readFileSync(path.join(ROOT, 'renderer', 'map.js'), 'utf-8');
   assert.match(js, /groupByTrader:\s*true/, '默认值应为开');
+  assert.match(js, /groupByMap:\s*true/);
+  assert.match(js, /chip\('#qc-map-group', 'groupByMap'\)/);
+  assert.match(js, /groupByMap:\s*quest\.ui\.groupByMap !== false/);
+  assert.match(js, /quest\.ui\.groupByMap === false\) \{\s*appendQuestRows\(list, filtered, renderRow\)/);
   assert.match(js, /chip\('#qc-group', 'groupByTrader'\)/, 'chip 没接到 groupByTrader');
   assert.match(js, /groupByTrader:\s*quest\.ui\.groupByTrader !== false/, '开关状态没存进配置');
   // 关掉分组时要走平铺分支，并且行上补商人名（否则看不出任务是谁给的）

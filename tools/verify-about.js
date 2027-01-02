@@ -10,7 +10,7 @@
  *   4) 关于弹窗里有 GitHub 地址、功能简介（含"房间联机"）与"可离线使用"说明
  *   5) 点问题反馈不会在窗口里跳转，而是交给系统浏览器（打桩 api.openExternal 验证）
  *   6) 「知道了」能关掉
- *   7) 设置弹窗左下角的「关于」也能进（且设置弹窗会先关掉，不叠两层 modal）
+ *   7) 可从设置打开关于并保留设置草稿
  *
  * 用法:
  *   npx electron . --remote-debugging-port=9222
@@ -168,7 +168,7 @@ function check(name, ok, detail) {
   await sleep(300);
   check('「知道了」能关掉关于弹窗', (await ev(`document.querySelector('#about-dialog').open`)) === false);
 
-  // 5) 设置弹窗里的入口：两个 modal 不能叠着
+  // 5) 设置弹窗里的入口：保留设置草稿
   await ev(`document.querySelector('#btn-settings').click()`);
   await sleep(400);
   const settingsOpen = await ev(`document.querySelector('#settings-dialog').open`);
@@ -176,7 +176,7 @@ function check(name, ok, detail) {
   await ev(`document.querySelector('#settings-about').click()`);
   await sleep(400);
   const both = await ev(`({ settings: document.querySelector('#settings-dialog').open, about: document.querySelector('#about-dialog').open })`);
-  check('设置里的「关于」：关掉设置、打开关于（不叠两层）', both.settings === false && both.about === true, JSON.stringify(both));
+  check('设置里的「关于」：打开关于，保留原设置草稿', both.settings === true && both.about === true, JSON.stringify(both));
   await shot('about-page-from-settings.png');
   // 陪伴彩蛋只接受可信的指针事件，普通 DOM click 会被忽略。
   async function tapAvatar() {
@@ -195,7 +195,7 @@ function check(name, ok, detail) {
   for (let n = 0; n < 3; n++) await tapAvatar();
   const enabled = await active();
   const defaults = await costumes();
-  check('解锁后默认使用原图', defaults.visible && defaults.values === 'false,false');
+  check('解锁后默认使用原图', defaults.visible && defaults.values === 'false');
   const health = () => ev(`(async () => {
     const cfg = await window.api.getConfig();
     return { enabled: cfg.mascotHealth, all: cfg.mascotHealthShowAll,
@@ -220,18 +220,16 @@ function check(name, ok, detail) {
   await ev("document.querySelector('#mascotHealthShowAll').click()");
   const rotate = await health();
   check('能改为单项轮换并写回配置', rotate.all === false && !rotate.checked && rotate.enabled);
-  await ev("document.querySelector('#mascot-trader').click()");
-  const traderOnly = await costumes();
   await ev("document.querySelector('#mascot-boss').click()");
   const bothOn = await costumes();
-  check('两项换装分别切换', traderOnly.values === 'false,true' && bothOn.values === 'true,true');
+  check('可独立开启 Boss 换装', bothOn.values === 'true');
   await ev("document.querySelector('#mascotCompanions').click()");
   await sleep(350);
   await tapAvatar();
   const paused = !(await active()) && await ev("document.querySelector('#mascot-options-card').hidden");
   check('暂停时隐藏换装按钮', !(await costumes()).visible);
   await tapAvatar();
-  check('恢复时保留两项换装设置', (await costumes()).values === 'true,true');
+  check('恢复时保留 Boss 换装设置', (await costumes()).values === 'true');
   const healthBack = await health();
   check('恢复陪伴时记住跟随状态位置', healthBack.follow && healthBack.position === 'follow');
   await position('fixed');

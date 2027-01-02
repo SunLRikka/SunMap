@@ -91,7 +91,7 @@ export function choiceGrid(api, mode, questId, group, adjust, openItem = id => a
     grid.append(tile);
     rows.set(itemId, { tile, check, stock, minus, buttons, search: fold(name + ' ' + itemId) });
   }
-  function update(item) {
+  function update(item, priceLabel) {
     const count = item.selected.length;
     const primary = item.options.find(o => o.itemId === item.selected[0]);
     hint.textContent = count ? '已选 ' + count + ' 种 · 合计库存 ' + (item.firOnly ? item.fir : item.total)
@@ -100,7 +100,8 @@ export function choiceGrid(api, mode, questId, group, adjust, openItem = id => a
       const r = rows.get(o.itemId);
       r.check.checked = o.tracked;
       r.buttons.update(o.name, item.firOnly);
-      r.stock.textContent = '库存 ' + (item.firOnly ? o.fir : o.total);
+      const price = priceLabel?.(o.itemId);
+      r.stock.textContent = '库存 ' + (item.firOnly ? o.fir : o.total) + (price ? ' · ' + price : '');
       if (r.minus) r.minus.disabled = (item.firOnly ? o.fir : o.total - o.fir) === 0;
     }
   }

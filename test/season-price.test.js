@@ -25,9 +25,16 @@ const stable = d => {
   const model = buildPriceModel(d,'pve');
   return model.stableFor(model.rows.get('row0'));
 };
-test('冻结参照和本品留出。全部实时报价变动、缺单时参考区间不动，基线不能穿越时间',()=>{
+test('历史参照、季初快照和全部实时报价均不改变稳定估值，基线不能穿越时间',()=>{
   const a = sample(), b=sample(9999999);
-  assert.match(stable(a).anchors[0].label,/S2 → S3/);
+  assert.deepEqual(stable(a).anchors,[{label:'静态供需估值',value:4400}]);
+  b.baseline.history={pve:{}};
+  for(const id of Object.keys(b.baseline.prices)) {
+    b.baseline.prices[id][1]=500000;
+    b.baseline.reference.pve[id][0]=900000;
+    b.baseline.history.pve[id]=[now-2*86400000,300000,10000];
+  }
+  b.baseline.early={economyAt:iso(now-2*86400000)};
   for (const i of b.economy.items) i.p.pve.offers = 0;
   assert.deepEqual(stable(a),stable(b));
   b.baseline.s2.economyAt = iso(now+1);
@@ -40,6 +47,15 @@ test('本地报价无论稳定或剧烈波动都只能用于行情对照，不�
   for (const history of [[300000],[200000,10000],[95000,95000],[99000,100000,100000,101000,9000000]]) {
     assert.deepEqual(stable(sample(80000,history)),empty);
   }
+});
+test('只有同类、历史和当日行情而没有固定证据，详情不给稳定价',()=>{
+  const data=sample();
+  const item=data.economy.items[0];
+  item.p.pve.sell=[];
+  const model=buildPriceModel(data,'pve');
+  const result=describePrice(model,item.id);
+  assert.equal(result.report.stable,null);
+  assert.equal(result.mid,null);
 });
 test('跨季回归留出整组商品，样本不足时无估算',()=>{
   const rows=Array.from({length:360},(_,i)=>({id:i.toString(16).padStart(4,'0'),old:10000,

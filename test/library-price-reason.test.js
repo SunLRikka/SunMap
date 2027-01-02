@@ -329,18 +329,18 @@ test('资料库收购价列表和详情跟随本模式商人等级，切换模�
 });
 
 test('资料库倒卖按上架等级筛选，只保留扣费后盈利的商品，费用与详情一致', async () => {
-  const quote = { base:10000, last:10000, offers:5 };
+  globalThis.AquaPlayerState = require('../renderer/common/player-state');
+  const quote = { base:10000, last:10000, offers:5, buy:[{t:'merchant',p:9400,level:2,taskUnlock:null}] };
   const item = { id:'test', minFlea:15, minFleaSell:25, p:{ regular:quote, pvps:quote } };
-  const context = { hideoutLevels:{ 'intelligence-center':3 }, playerStatus:{ pmcLevel:24, skills:{ HideoutManagement:{level:50} } } };
+  const context = { hideoutLevels:{ 'intelligence-center':3 }, playerStatus:{ pmcLevel:24, traders:{merchant:{level:2}}, skills:{ HideoutManagement:{level:50} } } };
   const state = { mode:'regular', data:{economy:{items:[item]}}, playerContexts:new Map([['regular',context]]),
     onlyUnlocked:true, offerContext:context };
   const { sellTableHtml, fleaBlockHtml, itemRow } = await feeTools(state);
   let result;
   const render = vm.runInNewContext(helpers('function intelligenceLevel(', 'function feeLossLabel(') +
     helpers('function renderResale(', 'function renderBoss(') + 'renderResale', {
-      ...require('../renderer/common/flea-market'), state, queryTokens:()=>[], matchFields:()=>true,
-      cashOfferSnapshotFor:()=>null, cashOffersFor:()=>[], cannotBuyOnFlea:()=>false,
-      selectCashOffer:()=>({offer:{t:'merchant',p:9400},missing:[]}), traderName:String, UNLOCK_COLUMN:{},
+      ...require('../renderer/common/flea-market'), ...await import('../renderer/common/library-resale.js'),
+      state, queryTokens:()=>null, traderName:String, resaleTools:()=>'', resaleCard:()=>'', ZH_COLLATOR:new Intl.Collator('zh-CN'),
       num:String, offerTools:()=>'', modeLabel:()=>state.mode, escapeHtml, hideDetail:()=>{}, renderList:value=>{result=value;},
     });
   render();

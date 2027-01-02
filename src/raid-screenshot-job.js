@@ -81,7 +81,8 @@ function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publis
         }
         return;
       }
-      if (result?.failed) await retainFailure?.(current.file, bytes, result.reason);
+      // 撤离列表和状态提示共用 OCR 队列。轮到旧图时可能已收起或切图，取消并不说明截图有问题。
+      if (result?.failed && eligible(context)) await retainFailure?.(current.file, bytes, result.reason);
       if (!eligible(context)) { report('跳过：估值结果已过期'); return; }
       if (pending) { report('跳过：已有更新截图'); return; }
       const rows = result?.payload?.rows?.length;
@@ -98,6 +99,7 @@ function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publis
       } else report(Number.isSafeInteger(rows) ? `已交付估值 · ${rows} 项` : '已交付估值');
     }).catch(async () => {
       if (current.controller.signal.aborted) { report('跳过：已有更新截图'); return; }
+      if (!eligible(context)) { report('跳过：估值结果已过期'); return; }
       report('跳过：背包估值失败');
       if (input && !context.isAutoScreenshot) await retainFailure?.(current.file, input, '背包估值失败');
     }).catch(() => report('识别失败留样未完成')).finally(() => {

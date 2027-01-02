@@ -23,6 +23,8 @@ test('整包计费用同模式子弹手册价，原始包装价、收购和历�
     const p=m.rows.get(id).q;
     assert.equal(p.base,1000);
     assert.equal(p.feeBase,43600);
+    const stable=m.stableFor(m.rows.get(id));
+    assert.equal(stable.structure.anchor,43600);
     assert.equal(describePrice(m,id).report.net,listingOutcome(43600,p.last).net);
     for (const [item,[ammo,n]] of Object.entries(packs)) {
       const q=m.rows.get(item).item.p[m.mode];

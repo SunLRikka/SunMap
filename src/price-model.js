@@ -84,7 +84,7 @@ function compactEconomy({ source, fetchedAt, traders, items, keys }) {
   return compact;
 }
 
-function buildPriceModel({economy, market, requirements, baseline, supply}, mode, status) {
+function buildPriceModel({economy, market, requirements, baseline, supply}, mode, status, stablePremium = 0) {
   const rows = new Map();
   const name = id => rows.get(id)?.item.name || '未收录物品';
   const short = id => {
@@ -278,7 +278,7 @@ function buildPriceModel({economy, market, requirements, baseline, supply}, mode
         (recent ? '，得 ' + rub(peerMid) + '。再与近 7 天 ' + scans.length + ' 次历史扫描的中位价 ' + rub(recent) + ' 取几何平均' : '') +
         (calibration ? '。按本季固定参照品的中间一半取区间，未用本品当前价。' : '。区间参考中间一半样本与 24 小时波动，未用本品当前价。')};
   }
-  const model = {rows, baselineFor, marketIndex, alternativeFor, name, short, comparable, historic, mode, economy, market, baseline, season, calibration, supply};
+  const model = {rows, baselineFor, marketIndex, alternativeFor, name, short, comparable, historic, mode, economy, market, baseline, season, calibration, supply, stablePremium};
   model.stableFor = stableEstimator(model);
   return model;
 }
@@ -402,7 +402,8 @@ function describePrice(model, itemId, community = true, intelligence = 0, manage
   // 用本品挂单核对估计偏差，不把它混入估算样本。挂单少或同单参照少时尤其容易误读中位数。
   if (row.dispute) summary = traderName(row.dispute.vendor,'Jaeger',community)+' '+row.dispute.level+' 级兑换 · 材料待核实';
   const cautions = [];
-  const reference = report.stable || estimate;
+  // 历史行情只能对照供需模型。缺少固定证据时不能拿同类挂价回填稳定估值。
+  const reference = report.stable;
   if (reference) {
     if (estimate?.peers < 5 && !report.stable?.medical?.length) cautions.push('仅 ' + estimate.peers + ' 件参照品');
     if (!row.q) cautions.push('缺少近期可比挂单');

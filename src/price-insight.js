@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const { marketTaskNeeds } = require('./market-task-needs');
 
 // F3 与资料库常在同一秒查同一件。首次查询才读盘，刷新时整代作废，迟到的答复不能重画旧价。
-function createPriceInsights({workerPath, fileFor, playerStatusFor, onError = () => {}, idleMs = 120000}) {
+function createPriceInsights({workerPath, fileFor, playerStatusFor, premiumFor, onError = () => {}, idleMs = 120000}) {
   let active, nextId = 0, timer;
   function reset() {
     clearTimeout(timer);
@@ -44,6 +44,7 @@ function createPriceInsights({workerPath, fileFor, playerStatusFor, onError = ()
     if (!['regular','pve','pvps'].includes(mode) || !(itemIds || typeof itemId === 'string' && /^[\w-]{1,80}$/.test(itemId))) return null;
     // 单件报告和背包、仓库的批量估值都读请求模式的当前等级，只传商人等级给线程。
     const traders = !access?.traders && playerStatusFor?.(mode)?.traders;
+    const stablePremium = premiumFor?.(mode) || 0;
     if (traders) access = { ...access, traders:Object.fromEntries(Object.entries(traders).map(([id,t]) => [id,t?.level])) };
     clearTimeout(timer);
     timer = setTimeout(reset,idleMs);
@@ -59,7 +60,7 @@ function createPriceInsights({workerPath, fileFor, playerStatusFor, onError = ()
       const id = ++nextId;
       state.pending.set(id,resolve);
       state.worker.ref();
-      try { state.worker.postMessage({id,mode,itemId,itemIds,community,intelligence,management,access}); }
+      try { state.worker.postMessage({id,mode,itemId,itemIds,community,intelligence,management,access,stablePremium}); }
       catch (e) { fail(state,e); }
     });
   }

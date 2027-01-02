@@ -22,6 +22,27 @@
  */
 import { inferSwitchFor } from './switch-infer.js';
 
+// 同名警报器可能分布在多层。活动图复用主图的 key，各自的图例仍按地图 ID 隔离。
+export function switchToggleKey(mapId, sw) {
+  const p = sw.position || sw;
+  return 'switch:' + mapId + ':' + (sw.id || [p.x, p.y, p.z].join(','));
+}
+
+export function extractSwitchStop(detail, extract, decisions) {
+  const link = switchTargetOf(detail.key, extract.name, detail.switches, extract);
+  // 名字推断只供虚线参考，不能强制玩家绕路。按钮和闸只采用核对过的第一步。
+  if (!link || link.source === 'inferred') return null;
+  const sw = detail.switches.find(s => s.name === link.switchName && s.position?.x === link.to.x &&
+    s.position?.y === link.to.y && s.position?.z === link.to.z);
+  if (!sw?.id || !Number.isFinite(link.to.x) || !Number.isFinite(link.to.z)) return null;
+  const { x, y, z } = link.to;
+  const spawnKey = JSON.stringify([detail.id, 'extract-switch', sw.id, x, y, z]);
+  if (decisions?.has(spawnKey)) return null;
+  return { x, y, z, spawnKey, mapId:detail.id, kind:'switch', group:'switch',
+    switchToggle:switchToggleKey(detail.id, sw), label:'拉闸 · ' + (sw.displayName || sw.name),
+    locationHint:sw.wikiDetails?.description };
+}
+
 export const EXTRACT_SWITCH_LINKS = {
   // 储备站：两个密闭门撤离点，各有一个电闸。
   // D-2 先供电，再操作门旁按钮。连线指向第一步。

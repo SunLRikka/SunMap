@@ -1,0 +1,52 @@
+// 由 tools/build-quest-exit-targets.js 生成。
+export const questExitTargets = {
+  "65733e571b7e7ed95fcd2f0c": [
+    "e858220a780a95ffbb923225d7649aa134df8836"
+  ],
+  "669fb12eb01ceef19a5b4ebc": [
+    "b1e817c36812ebf2a8b1ac141ca88449a0b0469c"
+  ],
+  "6a763e19bd8de85aeadb9ae9": [
+    "cc16b27f07697867c3afe8731a5323f8b6db7574"
+  ],
+  "63929101744e452011470818": [
+    "d93214582e40ec0c37a7f55ba8777447f43e9b2f"
+  ],
+  "63ab184ff627f540861d1185": [
+    "e565f6d911f327638f03bdd00990cdd8585a4f80"
+  ],
+  "6397a2eee5d9c6753c61e2d8": [
+    "010b98a982808abfba6d5419a3705cbe05409de1"
+  ],
+  "6397a3b6f376f0344e45711b": [
+    "75231a4542e0b910f7b303b5e65ca04951aad3cd"
+  ],
+  "6397a47fe5d9c6753c61e2da": [
+    "f609b359144383c176a96e320b62edd6827d29a0"
+  ],
+  "6397a5cbdcdd126fef173f36": [
+    "e565f6d911f327638f03bdd00990cdd8585a4f80"
+  ],
+  "65e09d3f0d1442c78274027e": [
+    "e858220a780a95ffbb923225d7649aa134df8836"
+  ],
+  "6a8731e6baeab185affc4b4a": [
+    "manual-lighthouse-road-to-military-base-v-ex"
+  ],
+  "6a87327649a8cc114421ca8c": [
+    "1dc6fca97ac062b2363fe53479748fb0bc6e2d6b"
+  ],
+  "6397af5cf376f0344e457120": [
+    "c22a209b9f46247ff2d5376595377db3908d53fa"
+  ],
+  "64f4fdfa67e11a7c6206de72": [
+    "e565f6d911f327638f03bdd00990cdd8585a4f80"
+  ],
+  "675c3507a06634b5110e3c1a": [
+    "7d762806017db548eb61efe7344cc7c2bd8e3c74"
+  ],
+  "6a7b0f2bd9debb2dc2a4841f": [
+    "cc16b27f07697867c3afe8731a5323f8b6db7574",
+    "bd1ef03f5270eb97daeb05b6e4f206895c17860d"
+  ]
+};

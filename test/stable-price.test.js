@@ -40,7 +40,8 @@ test('布洛芬按 8 次止痛折算，无扫描时采用多次装的商人采�
     med('单次',1,150,100000,100000),med('金星',5,350,50000,50000)]);
   const report = describePrice(m,'布洛芬').report;
   const s = report.stable;
-  assert.equal(s.medical[0].price / s.medical[0].uses,3750);
+  assert.equal(s.medical[0].price,null);
+  assert.equal(report.ask / s.medical[0].uses,3750);
   assert.equal(s.medical.find(x=>x.name==='凡士林').equivalent,Math.round(12000*2240/900));
   assert.equal(s.medical.find(x=>x.name==='单次').equivalent,null);
   assert.equal(s.mid, Math.round((29867+64000)/2));

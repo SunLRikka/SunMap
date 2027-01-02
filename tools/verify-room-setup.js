@@ -335,6 +335,10 @@ async function run(){
     assert.ok(await a.ev("!el('set-room-enabled').checked"),'已保存的关闭设置不应被覆盖');
     assert.ok(await b.ev("api.roomStatus().then(s=>s.status==='off')"),'没有目标必须保持离线');
     if (process.argv.includes('--loopback')) return await loopback(a,b);
+    await b.ready("document.querySelector('.room-sample img')?.naturalWidth>0",'房间预览地图载入');
+    await b.ev("el('set-room-nick').value='新手';el('set-room-nick').dispatchEvent(new Event('input',{bubbles:true}))");
+    await b.ready("el('room-sample-name').textContent==='新手'",'预览昵称随输入更新');
+    assert.ok(await b.ev("!el('room-current').getClientRects().length && !!el('room-editor').getClientRects().length"));
     const address=await freePort();
     const id=randomUUID();
     await a.ev(`el('room-create-mode').click();el('set-server-port').value='${address}';
@@ -350,7 +354,7 @@ async function run(){
     assert.ok(text.includes(id) && !text.includes('secret') && !text.includes('127.0.0.1'));
     await b.ev(`el('set-room-invite').value=${JSON.stringify(text)};el('set-room-invite').dispatchEvent(new Event('input'));
       el('set-room-nick').value='新手';el('room-test').click()`);
-    await b.ready(`el('room-diagnostics').textContent.includes('兼容')`,'协议探测未通过');
+    await b.ready(`el('room-hint').textContent.includes('连接正常') && !el('room-diagnostics')`,'协议探测未通过');
     assert.ok(await b.ev(`!el('set-room-pass').value && el('set-room-id').value==='${id}' && el('set-room-enabled').checked`));
     assert.ok(await b.ev("api.roomStatus().then(s=>s.status==='off')"),'预览邀请时不能自动加入');
     await b.ev(`el('set-room-pass').value='isolation-secret';el('room-connect').click()`);
@@ -362,12 +366,25 @@ async function run(){
     await b.ready('!!window.invite','普通成员复制邀请失败');
     assert.equal(await b.ev('invite'),text,'成员转发应使用相同的服务器、端口和房间号，且不带口令');
     await verifyLocation(a,b);
+    await b.ready("!el('room-team').hidden && el('room-team').querySelector('select').value===''",'新加入默认同队');
+    await b.ev("el('room-team').querySelector('input').value='北队';el('room-team').querySelector('button').click()");
+    await a.ready("el('room-roster').textContent.includes('北队') && document.querySelectorAll('#legend-body .team-layers').length===2",'名册与图例按分队更新');
+    await a.ev("document.querySelector('.legend-my-team').click()");
+    await a.ready("document.querySelectorAll('.legend-quest-player').length===1 && __view.hiddenMembers.size===1",'本队筛选隐藏其他队伍图层');
+    await a.ev("document.querySelector('.legend-my-team').click()");
+    await a.ready("document.querySelectorAll('.legend-quest-player').length===2 && __view.hiddenMembers.size===0",'恢复全房间图层');
+    await b.ev("const teams=el('room-team').querySelector('select');teams.value='';teams.dispatchEvent(new Event('change'))");
+    await a.ready("!el('room-roster').textContent.includes('北队') && document.querySelectorAll('#legend-body .team-layers').length===1",'退回默认队');
+    console.log('PASS 分队、名册同步、本队筛选与恢复');
     await verifyLeadership(a,b);
     if(process.env.SUNMAP_VERIFY_SHOTS){
       const clip=await a.ev(`(() => {const {x,y,width,height}=el('settings-dialog').getBoundingClientRect();return {x,y,width,height,scale:1}})()`);
       const [shot]=await cdp(a.url,[['Page.captureScreenshot',{format:'png',clip}]],9000);
       fs.writeFileSync(path.join(process.env.SUNMAP_VERIFY_SHOTS,'room.png'),Buffer.from(shot,'base64'));
     }
+    await b.ev("el('room-change').click();el('set-room-id').value='临时输入';el('room-change').click()");
+    assert.ok(await b.ev("el('room-editor').hidden && !el('room-copy').disabled"),'取消换房后保留原连接和邀请');
+    await b.ev("el('room-change').click()");
     await b.ev(`el('set-room-invite').value=${JSON.stringify(text+'-preview')};el('set-room-invite').dispatchEvent(new Event('input'));
       el('set-room-pass').value='draft-only';el('set-room-pass').dispatchEvent(new Event('change'))`);
     await sleep(400);

@@ -1,6 +1,7 @@
-:is(#f-category,.item-category-tree) { flex:1; min-height:0; min-width:0; width:100%; color:var(--text); }
+/* details 的匿名内容盒没有确定高度。让 nav 直接填满剩余空间，避免滚轮落到筛选栏。 */
+:is(#f-category,.item-category-tree) { position:relative; flex:1; min-height:0; min-width:0; width:100%; color:var(--text); }
 :is(#f-category,.item-category-tree) nav {
-  height:100%; overflow:auto; overscroll-behavior:contain; padding:5px;
+  position:absolute; inset:0; overflow:auto; overscroll-behavior:contain; padding:5px;
   border:1px solid var(--line); border-radius:5px; background:var(--panel);
 }
 :is(#f-category,.item-category-tree) nav summary { display:flex; align-items:center; color:var(--muted); cursor:pointer; }

@@ -949,6 +949,90 @@ test('连换三个端口（设置页连点）：不留未捕获异常，也不�
   c.destroy();
 });
 
+test('临时分队只在同房重连续用，老服不发队名，换房或退出清空', t => {
+  const c = newClient();
+  t.after(() => c.destroy());
+  const cfg = { ...CFG, sharePos:false, shareQuests:false };
+  const self = { id:'peerAAAA1', nick:'A' };
+  const peer = { id:'peerBBBB2', nick:'B', teamName:'北门' };
+  function welcome(teams = true) {
+    const ws = c.ws;
+    ws.doOpen();
+    assert.ok(!Object.hasOwn(ws.last, 'teamName'));
+    ws.doMsg({ t:'welcome', self, peers:[peer], caps:['share-status', ...(teams ? ['room-team'] : [])] });
+    assert.deepStrictEqual(ws.sent.find(m => m.t === 'share-status').sharing, { position:false, tasks:false });
+    return ws.sent.filter(m => m.t === 'room-team');
+  }
+  c.applyConfig(cfg);
+  assert.strictEqual(c.setTeamName('南门'), false);
+  assert.deepStrictEqual(welcome(), []);
+  assert.strictEqual(c.snapshot().self.teamName, null);
+  assert.strictEqual(c.snapshot().peers[0].teamName, '北门');
+  const start = c.ws.sent.length;
+  assert.ok(c.setTeamName(' 南门 '));
+  assert.ok(c.setTeamName('南门'));
+  assert.strictEqual(c.setTeamName('无效/队'), false);
+  assert.deepStrictEqual(c.ws.sent.slice(start), [{ t:'room-team', teamName:'南门' }]);
+  assert.strictEqual(c.snapshot().self.teamName, '南门');
+  c.ws.doMsg({ t:'peer-team', id:peer.id, teamName:'东门' });
+  c.ws.doMsg({ t:'peer-team', id:peer.id, teamName:'' });
+  c.ws.doMsg({ t:'peer-team', id:self.id, teamName:'冒充' });
+  c.ws.doMsg({ t:'peer-team', id:'unknown', teamName:'陌生人' });
+  assert.deepStrictEqual(c.snapshot().peers.map(p => p.teamName), ['东门']);
+  assert.strictEqual(c.snapshot().self.teamName, '南门');
+  c.ws.doMsg({ t:'peer-join', peer:{ id:peer.id, nick:'B' } });
+  assert.strictEqual(c.snapshot().peers[0].teamName, null);
+  c.ws.close();
+  assert.strictEqual(c.snapshot().status, 'reconnecting');
+  c.connect();
+  assert.deepStrictEqual(welcome(), [{ t:'room-team', teamName:'南门' }]);
+  assert.strictEqual(c.snapshot().self.teamName, '南门');
+  c.connect();
+  assert.deepStrictEqual(welcome(false), []);
+  assert.strictEqual(c.setTeamName('北门'), false);
+  c.ws.doMsg({ t:'peer-team', id:peer.id, teamName:'东门' });
+  assert.ok(!c.snapshot().self.teamName && !c.snapshot().peers[0].teamName);
+  c.connect();
+  welcome();
+  assert.ok(c.setTeamName('西门'));
+  c.applyConfig({ ...cfg, roomId:'另一房' });
+  assert.ok(!c.snapshot().self && !c.snapshot().peers.length);
+  assert.deepStrictEqual(welcome(), []);
+  assert.strictEqual(c.snapshot().self.teamName, null);
+  assert.ok(c.setTeamName('西门'));
+  c.applyConfig({ ...cfg, roomId:'另一房', enabled:false });
+  c.applyConfig({ ...cfg, roomId:'另一房' });
+  assert.deepStrictEqual(welcome(), []);
+  assert.strictEqual(c.snapshot().self.teamName, null);
+});
+
+test('切换临时分队 IPC 只接受主地图和大地图，透传队名及结果', () => {
+  const fs = require('node:fs'), vm = require('node:vm');
+  const main = fs.readFileSync(require.resolve('../main.js'), 'utf8');
+  const preload = fs.readFileSync(require.resolve('../preload.js'), 'utf8');
+  const mainWin = { webContents:{} }, bigmapWin = { webContents:{} };
+  const calls = [], handlers = {};
+  const room = { setTeamName(name) { calls.push(name); return name !== '拒绝'; } };
+  const start = main.indexOf("ipcMain.handle('room:team'");
+  assert.ok(start >= 0);
+  vm.runInNewContext(main.slice(start, main.indexOf('\n  });', start) + 6), {
+    mainWin, bigmapWin, room, ipcMain:{ handle: (key, f) => { handlers[key] = f; } },
+  });
+  let api, sender;
+  vm.runInNewContext(preload, { process:{ argv:[] }, require: () => ({
+    contextBridge:{ exposeInMainWorld: (name, value) => { if (name === 'api') api = value; } },
+    ipcRenderer:{ invoke: (key, value) => handlers[key]({ sender }, value) },
+  }) });
+  sender = {};
+  assert.strictEqual(api.roomTeam('其他窗口'), false);
+  sender = mainWin.webContents;
+  assert.strictEqual(api.roomTeam('南门'), true);
+  sender = bigmapWin.webContents;
+  assert.strictEqual(api.roomTeam(null), true);
+  assert.strictEqual(api.roomTeam('拒绝'), false);
+  assert.deepStrictEqual(calls, ['南门', null, '拒绝']);
+});
+
 test('撤离上下文保留到重连，老服务端不发送扩展消息，地图切换清除本局列表', (t) => {
   const client = newClient();
   t.after(() => client.disconnect());

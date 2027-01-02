@@ -11,7 +11,7 @@ const enabled = leadMinutes => ({enabled:true,leadMinutes});
 test('音效按模式保存，旧配置和仅改提醒时间保留音效，非法输入整批拒绝', t=>{
   const {manager:m,create}=setup(t);
   assert.equal(m.get('pve').volume,70);
-  assert.equal(m.get('regular').traders[prapor].sound,'default');
+  assert.equal(m.get('regular').traders[prapor].sound,'mute');
   m.update('pve',{[prapor]:{...enabled(10),sound:'custom'}},35);
   m.update('pve',{[prapor]:enabled(5)});
   assert.equal(create().get('pve').traders[prapor].sound,'custom');

@@ -1,0 +1,93 @@
+/* 任务名和小队标分别接收悬停，给窄侧栏保留完整的换行空间。 */
+.quest-row-heading { display:flex; align-items:center; gap:5px; }
+.quest-row-heading .quest-row-name { min-width:0; }
+.quest-squad-icon { display:inline-flex; align-items:center; width:20px; height:20px; flex:none; vertical-align:middle; cursor:help; }
+.quest-squad-icon svg { width:100%; height:100%; pointer-events:none; }
+.quest-obj-type .quest-squad-icon { margin-right:4px; width:16px; height:16px; }
+.quest-row-badges :is(.mine,.peer) { order:-1; min-width:1.35em; padding:0 2px; text-align:center; border-radius:4px; }
+.quest-row-badges .mine[hidden] { display:none; }
+.quest-owner-list { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:baseline; margin:5px 0; }
+.quest-owner-list .quest-owner { color:var(--accent); font-size:12px; overflow-wrap:anywhere; }
+.quest-owner-list .quest-owner-sync { display:block; padding:0; }
+.quest-card-meta:empty { display:none; }
+
+/* 子类紧接本类标题。左侧细线延续到最后一个子组，折叠父类时整组一起收起。 */
+#quest-side[aria-expanded="true"] ~ :is(.quest-map-group,.quest-trader-group,.quest-rows-flat),
+#quest-operations:not(.collapsed) > :is(.op-group,.op-group-tools) {
+  border-left:2px solid color-mix(in srgb,var(--accent) 28%,transparent); padding-left:5px;
+  margin-block:0; margin-inline-start:7px;
+}
+#quest-side[aria-expanded="true"] ~ .quest-map-group .quest-trader-group { margin:0 0 0 5px; }
+#quest-operations .op-head { flex-wrap:wrap; }
+#quest-operations .op-head .op-collapse { flex:1 1 8em; white-space:normal; text-align:left; }
+#quest-operations .op-group-tools {
+  display:flex; align-items:baseline; gap:8px; padding-block:4px; padding-right:6px; flex-wrap:wrap;
+}
+.op-group-tools .op-group-by, .op-log-review .op-log-pick {
+  font:inherit; font-size:12px; min-width:0; max-width:100%; padding:3px;
+  background:var(--panel); border:1px solid var(--line); border-radius:4px; color:var(--text);
+}
+.op-quota { flex:1; min-width:7em; font-size:12px; color:var(--muted); }
+.op-quota summary, .op-log-review summary { cursor:pointer; color:var(--accent); }
+.op-quota[open] { flex-basis:100%; }
+.op-quota .op-limits { display:flex; flex-wrap:wrap; gap:3px 10px; margin:4px 0; }
+.op-quota small { flex-basis:100%; }
+.op-log-review { margin:0 6px 6px 24px; color:var(--muted); font-size:12px; }
+.op-log-review p { margin:4px 0; line-height:1.5; }
+.op-log-review .op-log-confirm { margin:4px 0 4px 6px; }
+.op-card .quest-row-sub.op-row-items { white-space:normal; overflow:visible; overflow-wrap:anywhere; }
+.op-card .op-row-items .op-item { display:grid; grid-template-columns:66px minmax(0,1fr) auto; gap:3px; align-items:center; }
+.op-card .op-row-items .op-item .op-item-icon, .op-detail .op-item .op-item-icon {
+  width:64px; height:64px; flex-basis:64px; grid-row:1/4; grid-column:1;
+}
+.op-row-items .op-item .quest-item-link { grid-column:2/-1; }
+.op-row-items .op-item .op-progress { width:100%; min-width:0; grid-column:2; }
+.op-row-items .op-item > b { grid-column:3; }
+.op-card .op-row-items > :not(.op-item) { display:flex; flex-wrap:wrap; gap:4px; align-items:center; }
+
+/* 图标保留原始比例，角上的游戏简称与战局勾不裁切。 */
+:is(.quest-detail, .quest-card-body) { --quest-picture-size:72px; }
+:is(.quest-detail, .quest-card-body) :is(.qi-picture, .quest-item-icon, .qi-choice-select .carry-art) {
+  width:var(--quest-picture-size); height:var(--quest-picture-size); box-sizing:border-box; border-radius:4px;
+}
+:is(.quest-detail, .quest-card-body) .quest-item-link { min-width:0; white-space:normal; overflow-wrap:anywhere; }
+:is(.quest-detail,.quest-card-body) .qi-title { font-weight:600; cursor:pointer; }
+:is(.quest-detail,.quest-card-body) .qi-list { margin-top:5px; }
+.qi-stock-info { display:flex; flex-wrap:wrap; gap:0 10px; align-items:center; justify-content:space-between; }
+.qi-stock-info .qi-stock, .qi-stock-info .qi-stock:hover { color:var(--muted); cursor:default; }
+.qi-price { font-size:12px; color:var(--yellow); font-variant-numeric:tabular-nums; }
+:is(.quest-detail,.quest-card-body) .qi-count-line {
+  display:grid; grid-template-columns:max-content minmax(0,1fr); gap:3px 8px; align-items:center;
+}
+:is(.quest-detail,.quest-card-body) .qi-count-line :is(.qi-progress,.qi-counts) {
+  font-size:12px; font-variant-numeric:tabular-nums; grid-column:1; margin:0;
+}
+:is(.quest-detail,.quest-card-body) .qi-count-line progress { width:100%; min-width:0; height:8px; }
+.qi-stock-progress::-webkit-progress-value { background:#64b5e9; }
+
+/* 最大化仍需避开两侧面板，按卡片可用宽度切换双列。 */
+#info-card.quest-maximized :is(.quest-card-header,.quest-card-body) {
+  width:100%; box-sizing:border-box; max-width:1120px; margin-inline:auto;
+}
+#info-card.quest-maximized .quest-card-body { container:quest-body / inline-size; --quest-picture-size:96px; }
+.quest-maximized .quest-objective-map-go { width:auto; max-width:100%; white-space:normal; }
+.quest-maximized .quest-objectives, .quest-maximized .quest-bring, .quest-maximized .quest-requirements {
+  max-width:74em;
+}
+.quest-maximized .quest-card-body :is(.qi-list,.quest-obj-list) { grid-template-columns:minmax(0,1fr); }
+@container quest-body (min-width: 620px) {
+  .quest-maximized .quest-card-body .qi-list,
+  .quest-maximized .quest-card-body .quest-obj-list,
+  .quest-maximized .quest-objective-navigation[open] {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 16px; align-items:start;
+  }
+  .quest-maximized .quest-card-body .qi-item:only-child { grid-column:1 / -1; max-width:480px; }
+  .quest-maximized .quest-obj-list > :is(.quest-obj-none, .quest-objective-map-group, .quest-obj-prerequisite),
+  .quest-maximized .quest-objective-navigation > summary { grid-column:1 / -1; }
+  .quest-maximized .quest-objective-nav-group { min-width:0; overflow-wrap:anywhere; }
+  .quest-maximized .quest-card-body .quest-photo-grid:not([hidden]):not(details:not([open])) {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px 12px; align-items:start;
+  }
+  .quest-maximized .quest-card-body .quest-photo-grid > :not(.quest-photo-cell) { grid-column:1 / -1; }
+  .quest-maximized .quest-photo-cell { min-width:0; }
+}

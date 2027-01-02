@@ -4,17 +4,10 @@ const assert = require('node:assert/strict');
 globalThis.AquaPlayerState = require('../renderer/common/player-state');
 globalThis.AquaTraderLevel = require('../renderer/common/trader-level');
 const { restockCountdown } = require('../renderer/common/trader-restock.js');
-const { defaultSound, soundSamples, importClip } = require('../renderer/common/restock-audio.js');
+const { playRestock, importClip } = require('../renderer/common/restock-audio.js');
 
-test('每位商人的默认提示声均不同，波形短且有声，无失真或静音',async()=>{
-  const ids = Object.values(require('../renderer/common/player-state').TRADER_IDS);
-  const samples = ids.map(id=>soundSamples(defaultSound(id)));
-  for (const [i,data] of samples.entries()) {
-    assert.ok(data.length>2400 && data.length<=24000);
-    assert.ok(data.every(n=>Number.isFinite(n) && Math.abs(n)<1));
-    assert.ok(data.some(n=>Math.abs(n)>.1));
-    for(let j=0;j<i;j++) assert.notDeepEqual(samples[j],data);
-  }
+test('补货默认仅文字，旧拟音设置不播放，检查导入限制',async()=>{
+  for(const sound of ['default','shop','mute','prapor']) assert.match(await playRestock({volume:70,sounds:[{sound}]}),/静音/);
   for(const file of [{name:'x.wav',size:0},{name:'x.ogg',size:2097153},{name:'x.exe',size:20}])
     await assert.rejects(importClip(file),/2 MB/);
 });

@@ -81,7 +81,7 @@ function classifyWay(way, spawn) {
 }
 
 function extract(loc, scenes) {
-  const map = { bossStays:[], guardPosts:[], patrolRoutes:[] };
+  const map = { bossStays:[], guardPosts:[] };
   const eventPoints = [];
   const pois = scenes.flatMap(s=>s.poi);
   const seen = new Set();
@@ -104,9 +104,6 @@ function extract(loc, scenes) {
       if (way.points.length === 1) {
         const p = point(way.points[0], role+'驻留候选',info.confidence);
         map[guard?'guardPosts':'bossStays'].push({ ...meta, ...p });
-      } else {
-        map.patrolRoutes.push({ ...meta, id:`way:${s.level}:${way.gid}`, name:role+'巡逻', source:'extracted',
-          evidence:evidence(way), points:way.points.map((t,i)=>point(t,role+'巡逻节点 '+(i+1),info.confidence)) });
       }
     }
   }
@@ -165,10 +162,6 @@ function build(server, unity) {
     const ai = scenes.find(s=>s.counts.BotZone);
     if (!ai) throw Error('缺少 AI 场景 '+key);
     const {map,eventPoints} = extract(loc,scenes);
-    // 每日刷新表会临时移除某个 Boss。由主图快照固化图例键，不能按显示名猜归属。
-    for (const route of map.patrolRoutes) {
-      route.bossKey = detail.bosses.find(b=>b.boss?.id===route.bossId)?.boss.normalizedName;
-    }
     events.maps[detail.id] = {eventPoints};
     tactical.maps[detail.id] = map;
     const checks = compare(detail,loc,scenes);
@@ -177,7 +170,10 @@ function build(server, unity) {
       checks,base:loc.base});
   }
   const quests = questComparison(server.quests,tasks,byId);
-  const report = inventory(server,unity,rows,quests);
+  // 手工核过的活动位置无法从静态场景重建，刷新清单时保留该节。
+  const inventoryPath=path.join(project,'docs/spt-data-inventory.md');
+  const notes=fs.existsSync(inventoryPath) ? fs.readFileSync(inventoryPath,'utf8').replace(/\r\n/g,'\n').match(/^## 第二赛季圣诞树与森林浮桥\n[\s\S]*?(?=^## )/m)?.[0] : '';
+  const report = inventory(server,unity,rows,quests).replace('## 服务端 JSON 可直接读取', heading=>(notes||'')+heading);
   return {
     'data/event-points.json':JSON.stringify(validateLayer(events,'event-points.json'),null,2)+'\n',
     'data/boss-tactical-points.json':JSON.stringify(validateLayer(tactical,'boss-tactical-points.json'),null,2)+'\n',
@@ -191,26 +187,21 @@ function inventory(server,unity,rows,q) {
   const zone = woods.base.SpawnPointParams.filter(p=>p.BotZoneName===sht.BossZone);
   const ways = woods.ai.ways.filter(w=>w.zone===sht.BossZone);
   const locs = [...server.locs.values()].map(l=>l.base);
-  const routes = rows.flatMap(r=>r.map.patrolRoutes);
-  const byBoss = [...new Set(routes.map(r=>r.bossId))].map(id=>{
-    const owned = routes.filter(r=>r.bossId===id);
-    return id+'（'+owned.length+' 条，'+sum(owned,r=>r.points.length)+' 个节点）';
-  });
   const tagilla = rows.find(r=>r.key==='interchange').base.SpawnPointParams.filter(p=>p.BotZoneName==='ZoneTagilla');
   const total = key=>sum(rows,r=>r.checks[key]);
   const count = field=>sum(rows,r=>r.map[field].length);
   const trees = rows.flatMap(r=>r.trees);
   const primary = trees.filter(p=>p.kind==='mainTree').length;
-  const table = rows.map(r=>`| ${r.name} | ${r.key} | ${r.ai.level} / ${r.levels.join(', ')||'—'} | ${r.base.BossLocationSpawn.length} / ${r.base.SpawnPointParams.length} | ${r.ai.counts.BotZone} / ${r.ai.counts.PatrolPoint||0} | ${r.trees.length} | ${r.map.bossStays.length} / ${r.map.guardPosts.length} / ${r.map.patrolRoutes.length} |`);
+  const table = rows.map(r=>`| ${r.name} | ${r.key} | ${r.ai.level} / ${r.levels.join(', ')||'—'} | ${r.base.BossLocationSpawn.length} / ${r.base.SpawnPointParams.length} | ${r.ai.counts.BotZone} / ${r.ai.counts.PatrolPoint||0} | ${r.trees.length} | ${r.map.bossStays.length} / ${r.map.guardPosts.length} |`);
   const checks = rows.map(({name,checks:c})=>`| ${name} | ${c.exits} | ${c.close} / ${c.triggers} | ${c.matched} / ${c.doors} | ${c.locks} |`);
   const configs = server.season.events.filter(o=>/christmas|khorovod/i.test(o.type)).map(o=>o.type+' '+(o.enabled?'启用':'关闭'));
   return `# SPT 5.0 数据盘点与点位来源
 
 本次读取 SPT ${server.version}，兼容客户端 ${server.build}。共扫描 ${server.fileCount} 份服务端 JSON、Unity 构建清单中的 ${unity.locations} 个 Locations 场景，解析其中 ${unity.scenes.length} 个 AI、任务、节日或含钥匙门候选的场景。仅按地图 ID 对照 SunMap 的 ${rows.length} 张主图，排除活动变体、训练图和重复难度。没有运行游戏、加载用户档案或修改安装目录。
 
-**本次导出**　${rows.filter(r=>r.trees.length || r.map.bossStays.length || r.map.guardPosts.length || r.map.patrolRoutes.length).length} 张图有数据。${primary} 张图共 ${trees.length} 棵圣诞树（${primary} 棵活动主树、${trees.length-primary} 棵装饰树），${count('bossStays')} 个 BOSS 驻留候选、${count('guardPosts')} 个侦察护卫站位候选、${routes.length} 条巡逻节点序列（${sum(routes,r=>r.points.length)} 个节点）。已确认的是场景位置。静态数据无法证明未惊动时的停留概率、时间、当前战局是否启用或运行时寻路轨迹。
+**本次导出**　${rows.filter(r=>r.trees.length || r.map.bossStays.length || r.map.guardPosts.length).length} 张图有数据。${primary} 张图共 ${trees.length} 棵圣诞树（${primary} 棵活动主树、${trees.length-primary} 棵装饰树），${count('bossStays')} 个 BOSS 驻留候选、${count('guardPosts')} 个侦察护卫站位候选。已确认的是场景位置。静态数据无法证明未惊动时的停留概率、时间、当前战局是否启用或运行时寻路轨迹。
 
-| 地图 | 服务端目录 | AI / 树场景 level | 刷新配置 / 出生点 | BotZone / PatrolPoint | 圣诞树 | 驻留 / 护卫 / 路径 |
+| 地图 | 服务端目录 | AI / 树场景 level | 刷新配置 / 出生点 | BotZone / PatrolPoint | 圣诞树 | 驻留 / 护卫 |
 |---|---|---|---|---|---|---|
 ${table.join('\n')}
 
@@ -230,7 +221,7 @@ ${table.join('\n')}
 - 节日树来自 NewYear_Event 下含 TreeInteractive 碰撞组件的 Christmas_Pine 模型根。主树还要求位于 INTERACTIVE_Light 下且距独立 ChristmasTreePoI 不足 1 米。${sum(unity.scenes,s=>s.trees.filter(t=>!t.active).length)} 个树根在保存的层级中未激活。静态 3D 地形没有运行游戏的活动环境逻辑，无法保证显示这些物件。使用独立覆盖层，无法据此断言一定由动态 Prefab 创建。
 - 森林 level${woods.ai.level} 的 ${sht.BossName}（Shturman）与 ${sht.BossEscortType} 对应 ${sht.BossZone}。区内 ${zone.length} 个出生点中 ${zone.filter(p=>p.Categories.includes('Boss')).length} 个允许 Boss。已解析 ${ways.length} 条有效普通路线（${ways.map(w=>w.path.split('/').pop()+' ×'+w.points.length).join('、')}）。没有专属角色绑定。KojaniyTargetLoot 是战利品目标，因此森林的驻留、护卫和专属路径均留空。
 - 只接受启用的 BotZone 所引用的 PatrolWay / PatrolWayWithName，再按其序列化引用顺序读取启用的 PatrolPoint。储备站 BossGluhar 与 Scout 分别匹配同区 bossGluhar 和 Supports 中的 followerGluharScout。单节点仅作驻留候选，多节点只作路线。立交桥只取 Boss_Killa_way 的 BossWay1，剔除 alarm。街区只收录同区唯一配置为 bossKolontay 的 Patrol_Boss。灯塔 BossGluhar 模板与当地刷新配置不符，AIPlaceInfoLogicZryachiy 是区域，街区 AIPlaceInfoLogicBoar 的位置未指明个体，均不做驻留标记。
-- 本轮核对 ${sum(rows,r=>r.ai.ways.length)} 条有效 AI 场景巡逻配置，按角色归属收录 ${byBoss.join('、')}。Gluhar 的节点含具名侦察护卫，信息卡标明具体角色。虚线只连接同一路径的相邻节点，箭头表示场景顺序。
+- 仅保留具名且有角色配置的驻留和护卫单点，排除多点巡逻路线。
 - 立交桥 ZoneTagilla 的 ${tagilla.length} 处出生位中有 ${tagilla.filter(p=>p.Categories.includes('Bot')).length} 处允许普通 Bot。区内 Patrol 没有角色绑定，不能据此认定为 Tagilla 的巡逻节点。其他 Boss 同样不从出生区或普通 Bot 的通用路径推断巡逻。
 
 ## 与 SunMap 快照交叉核对
@@ -249,7 +240,7 @@ ${checks.join('\n')}
 
 使用 Node.js 和 Python 3（本次 UnityPy ${unity.unityPy}）。在 SunMap 根目录执行：
 
-    node scripts/import-boss-tactical-points.js "D:\\Code\\trakov\\SPT" --check
+    node scripts/import-boss-tactical-points.js "../SPT" --check
 
 去掉 --check 后只更新 data/event-points.json、data/boss-tactical-points.json 和本报告。脚本不启动 SPT，场景子进程使用 -B 禁止写字节码。重跑后检查数据差异与图例测试。
 `;

@@ -11,7 +11,7 @@ export function freeDoorsOf(detail) {
 export function freeDoorMarkers(detail, names) {
   return freeDoorsOf(detail).map(door => {
     const name = freeDoorName(door,names?.[detail.id]);
-    return { door, shortLabel:name, abstractDoor:door.abstractDoor,
+    return { door, shortLabel:name, abstractDoor:door.abstractDoor, doorSection:door.doorSection,
       doorToggle:'freeDoor:' + detail.id + ':' + name };
   });
 }

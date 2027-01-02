@@ -186,16 +186,7 @@ async function run() {
     await ev("v.setFloor('auto');el('#rm-svg').click()");
     await ready("!v.satellite && getComputedStyle(v.svg).visibility==='visible'");
     console.log('PASS 街区透明卫星图和无影像楼层隔离抽象图');
-    await ev(`window.patrolToggle=()=>el('input[data-group="patrol:kollontay"]')`);
-    await ready("!!patrolToggle()");
-    assert.ok(await ev(`!patrolToggle().checked && !el('.tactical-segment') &&
-      patrolToggle().closest('[data-boss-parent="boss:kollontay"]').previousElementSibling.querySelector('input[data-group="boss:kollontay"]') &&
-      !el('input[data-group=patrol]') && !patrolToggle().closest('.legend-items').textContent.includes('架枪')`));
-    await ev("patrolToggle().click()");
-    await ready("document.querySelectorAll('.tactical-segment').length===2");
-    await ev(`el('.map-marker[data-group="patrol:kollontay"]').dispatchEvent(new MouseEvent('click',{bubbles:true}))`);
-    await ready("!!el('#info-card .tactical-xyz') && el('#info-card').textContent.includes('节点顺序')");
-    await ev("el('#info-close').click()");
+    assert.ok(await ev("!el('[data-group^=patrol]') && !el('.tactical-segment')"));
     await ev("el('#rm-3d').click()");
     await ready("el('#atlas-confirm').open");
     await ev("el('#atlas-cancel').click()");
@@ -223,8 +214,6 @@ async function run() {
     await ev("el('#rm-3d').click()");
     await ready("v.scene?.canvas.dataset.ready==='1'");
     assert.ok(await ev("v.scene.canvas.dataset.loaded==='3' && v.scene.canvas.dataset.cached==='3' && v.scene.canvas.getContext('webgl2').getError()===0"));
-    await ready("document.querySelectorAll('.tactical-segment').length===2 && [...document.querySelectorAll('.tactical-segment')].every(p=>!p.getAttribute('transform').includes('NaN'))");
-    await ev("patrolToggle().click()");
     await ready("!el('.tactical-segment')");
     await ev("window.oldGl=v.scene.canvas.getContext('webgl2');el('#rm-svg').click()");
     await ready("!v.scene && !el('.atlas-canvas') && oldGl.isContextLost()");
@@ -391,17 +380,17 @@ async function run() {
     })()`);
     assert.ok(grid);
     await verifyQuestCard(ev, ready);
-    const team=await ev("(()=>{v.setPeers([{id:'a',nick:'A'},{id:'b',nick:'B'}]);v.setQuests([{id:'task',peers:['a','b'],spots:[]}]);el('#legend-scale-reset').click();const group=el('.team-layers');const sections=group.querySelectorAll('.legend-section').length;const folded=!group.open;group.querySelector('summary').click();el('#legend-scale-reset').click();return {sections,folded,open:el('.team-layers').open}})()");
-    // 队友任务沿用任务标记组，队友图层内只有位置、轨迹和绘图。
-    assert.deepEqual(team,{sections:3,folded:true,open:true});
-    console.log('PASS 队友图层默认收拢，重绘保留展开状态');
+    const team=await ev("(()=>{v.setPeers([{id:'a',nick:'A'},{id:'b',nick:'B'}]);v.setQuests([{id:'task',peers:['a','b'],spots:[]}]);el('#legend-scale-reset').click();const group=el('.team-layers');const sections=group.querySelectorAll('.legend-quest-player').length;const folded=!group.open;group.querySelector('summary').click();el('#legend-scale-reset').click();return {sections,folded,open:el('.team-layers').open}})()");
+    // 每位成员都有独立的任务标记和位置等子项。
+    assert.deepEqual(team,{sections:3,folded:false,open:false});
+    console.log('PASS 按玩家整理图层，重绘保留折叠状态');
     await ev("api.gotoMap({id:"+JSON.stringify(id('reserve'))+"})");
     await ready("v.detail?.key==='reserve' && !!el('.map-marker[data-group=bossStay] image') && !!el('.map-marker[data-group=guardPost] circle')");
     await ev("el('.map-marker[data-group=guardPost]').dispatchEvent(new MouseEvent('click',{bubbles:true}))");
     await ready("!!el('#info-card .tactical-region') && el('#info-card').textContent.includes('侦察护卫')");
     await ev("el('input[data-group=bossStay]').click()");
     await ready("!el('.map-marker[data-group=bossStay]') && !!el('.map-marker[data-group=guardPost]')");
-    console.log('PASS 2D/3D 巡逻路径、圣诞树、驻留与护卫独立开关和来源气泡');
+    console.log('PASS 2D/3D 不再提供巡逻路径、圣诞树、驻留与护卫独立开关和来源气泡');
     const item=require('../data/economy-dump.json').items.find(i=>i.name.includes('T7 热成像'));
     await ev('api.openLibrary('+JSON.stringify({tab:'items',id:item.id})+')');
     const library=await waitForTarget(port,t=>t.url.includes('library.html'));

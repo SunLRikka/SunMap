@@ -1,10 +1,10 @@
-import { itemDescriptions } from './item-presentation.js';
+import { itemDescriptions } from './item-descriptions.js';
 
-const cures = {
+export const cures = {
   LightBleeding:'轻度出血', HeavyBleeding:'重度出血', Fracture:'骨折', Pain:'疼痛', Contusion:'挫伤',
   LostLimb:'损毁的肢体', Intoxication:'中毒',
 };
-const effects = {
+export const effects = {
   EnergyRate:'能量', HydrationRate:'水分', HealthRate:'生命值', StaminaRate:'耐力',
   HandsTremor:'手部震颤', QuantumTunnelling:'隧道视野', MaxStamina:'最大耐力', Removeallbloodlosses:'止血',
   WeightLimit:'负重上限', DamageModifier:'伤害修正', Antidote:'解毒', BodyTemperature:'体温', Pain:'疼痛',
@@ -36,9 +36,12 @@ export function effectLines(props) {
 }
 
 let index;
+export async function getItemEffects(id) {
+  index ||= fetch('app://data/item-effects.json').then(r=>r.json()).catch(()=>{ index=null; return {}; });
+  return (await index)[id];
+}
 export async function showItemEffects(host, id) {
-  index ||= fetch('app://data/item-effects.json').then(r=>r.json()).catch(()=>({}));
-  const props = (await index)[id];
+  const props = await getItemEffects(id);
   if (!props || !host.isConnected) return;
   const description = (await itemDescriptions())[id];
   if (!host.isConnected) return;

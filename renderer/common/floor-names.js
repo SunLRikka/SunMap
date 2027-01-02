@@ -94,8 +94,8 @@ export function floorAtPoint(layers, x, z, y) {
   return null;
 }
 
-export function markerOnFloor({ floor, player, marker, markerLayer, currentLayer }) {
-  return markerLayer === currentLayer || ((!floor || floor === 'auto') &&
+export function markerOnFloor({ floor, player, marker, markerLayer, currentLayer, strict = false }) {
+  return markerLayer === currentLayer || (!strict && (!floor || floor === 'auto') &&
     Number.isFinite(player?.y) && Number.isFinite(marker.y) && Math.abs(marker.y - player.y) <= 2.5);
 }
 

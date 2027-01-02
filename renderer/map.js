@@ -1,9 +1,10 @@
 import { setupItemPresentation } from './common/item-presentation.js';
-import { chibiInstalled, mascotActive, syncTraderCostume, traderPortraitUrl } from './common/mascot-portraits.js';
+import { bindFieldGallery, mountFieldPhoto } from './common/field-gallery.js';
+import { mascotActive, traderPortraitUrl } from './common/mascot-portraits.js';
 setupItemPresentation(openReferenceImage);
 import { mixedReview } from './common/mixed-review.js';
-import { teamLayers, teamSection } from './common/team-layers.js';
-import { questFolds, questRowParents } from './common/quest-legend.js';
+import { teamLayers, playerRows, otherTeamIds, syncTeamPicker } from './common/team-layers.js';
+import { questFolds } from './common/quest-legend.js';
 import { noticeTarget } from './common/quest-notice-target.js';
 import { carryRequests } from './common/carry-request.js';
 import { bindLeaderQuests, eligiblePeers, editTargets } from './common/leader-quests.js';
@@ -46,19 +47,21 @@ import { mountSquadPreview } from './common/squad-preview.js';
 import { mountFieldReview } from './common/field-review.js';
 import { MapView, MARKER_GROUPS, makeProjection, isNewLocation, pickFloorLayer, rightPinSignature, bossGroupKey } from './common/map-view.js';
 import { bindSettingsPreview } from './common/settings-preview.js';
+import { mountHandbook } from './common/settings-handbook.js';
 import { bindSettingsDiscovery, revealSetting } from './common/settings-discovery.js';
-import { operationLocations, mapQuestLocations, questExitContext, questExitIds } from './common/quest-locations.js';
+import { operationLocations, mapQuestLocations, questExitContext, questExitIds, taskWithExitTargets } from './common/quest-locations.js';
 import { participationState, optionalObjective, requiredMaps, questNumbers, roomQuestNumbers, roomQuestNumberQuery, compactObjectiveModel, questLocationGroups, questPanelWidth, filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, formatBringKeys, peerQuestIndex } from './common/quest-filter.js';
 import { questCounts, countLabel, countHint } from './common/quest-counts.js';
 import { peersSignature, peerInitial, sortPeers, peerLabel, roomHint as roomHintFor, pruneRoomToOnline } from './common/room.js';
-import { joinedInvite, loopbackHost, parseInvite, diagnose, memberSharing } from './common/room-setup.js';
+import { paintMemberPreview, roomFieldError } from './common/room-preview.js';
+import { joinedInvite, loopbackHost, parseInvite, memberSharing } from './common/room-setup.js';
 import { mountToolbar, renderRoster } from './common/map-controls.js';
 let paintToolbar;
 import { editMapGuide } from './common/guide-editor.js';
 import { saveHotkey, LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf, paintThresholdAmount, paintBackpackSettings, paintExtractPreferences, paintFieldSettings, showSettingsPage, normalizeMemberMark } from './common/settings-live.js';
-import { bindItemModelSettings, paintItemModelSettings } from './common/item-3d.js';
 import { floorLabel, currentFloor } from './common/floor-names.js';
 import { planRoute, extractForFaction, quickObjective, completionBlocker, atSharedObjective, routeCompletionLabel } from './common/route-planner.js';
+import { extractSwitchStop } from './common/extract-switch-links.js';
 import { cameraEntries, mountCameraGuide } from './common/customs-camera-guide.js';
 import { cameraPath } from './common/customs-camera-route.js';
 import { isRoutePoint } from './common/route-planner-contract.js';
@@ -410,17 +413,24 @@ async function init() {
   });
   $('#legend-all').addEventListener('click', () => setAllToggles(true));
   $('#legend-none').addEventListener('click', () => setAllToggles(false));
-  refreshLegendNavigation = bindLegendNavigation($, view, m => {
-    focusWorld(m.x, m.z);
-    openMarkerCard(m);
-  }, navigateMarker);
+  $('#legend-more').onclick = () => {
+    const bulk = $('#legend-bulk');
+    bulk.hidden = !bulk.hidden;
+    $('#legend-more').setAttribute('aria-expanded', String(!bulk.hidden));
+  };
+  $('#legend-floor-only').onclick = () => {
+    $('#set-offfloor').value = view.offFloorStyle === 'hide' ? previousFloorStyle : 'hide';
+    applyControlNow('#set-offfloor');
+  };
+  $('#legend-compact').onclick = () => setLegendCompact(!view.legendCompact);
+  $('#legend-body').addEventListener('change', () => setLegendCompact(false), true);
+  refreshLegendNavigation = bindLegendNavigation($, view, jumpToSpawn, navigateMarker);
   $('#btn-import').addEventListener('click', async () => {
     const res = await api.pickScreenshot();
     if (res && res.error) appDialog.alert(res.error);
   });
   // 目录选择 / 打开：设置页里那两个按钮（"选择文件夹…" 只填进输入框，"保存"才落盘）
   $('#set-logs-pick').addEventListener('click', () => pickDirInto('#set-logs', '选择游戏日志目录（build\\Logs）'));
-  bindItemModelSettings();
   $('#set-logs-open').addEventListener('click', () => openDir($('#set-logs').value.trim()));
   $('#set-shots-pick').addEventListener('click', () => pickDirInto('#set-shots', '选择截图目录'));
   $('#set-shots-open').addEventListener('click', () => openDir($('#set-shots').value.trim()));
@@ -460,6 +470,7 @@ async function init() {
     syncRangeVals();
     api.setConfig(patch).catch(() => {});
   });
+  mountHandbook(settingsDialog, openAbout);
   const focusSetting = bindSettingsDiscovery(settingsDialog, {
     ledger: () => api.openLibrary({ tab: 'ledger' }),
     review: BIGMAP ? null : () => window.dispatchEvent(new Event('sunmap-open-review')),
@@ -603,6 +614,7 @@ async function init() {
     });
   }
   bindMascots();
+  if (!BIGMAP) bindFieldGallery($('#field-gallery'),api);
   $('#about-ok').addEventListener('click', () => $('#about-dialog').close());
   $('#about-close').addEventListener('click', () => $('#about-dialog').close());
   $('#btn-about').addEventListener('click', openAbout);
@@ -624,10 +636,10 @@ async function init() {
       } catch {}
     });
   }
-  // 设置弹窗里的"关于"：先关设置再开关于（两个 modal dialog 不能叠着）
+  // 原窗口留在模态栈下方，查完说明回到原来的控件和草稿。
   $('#settings-about').addEventListener('click', () => {
-    $('#settings-dialog').close();
     openAbout();
+    $('#about-dialog').scrollTop = 0;
   });
   // 版本操作不提交 dialog 表单。网络或 IPC 失败时保留当前页，允许重试。
   $('#upd-check').addEventListener('click', () => queryVersions(false));
@@ -866,6 +878,7 @@ async function init() {
   view.setFreeDoorNames(state.cfg.freeDoorNames);
   view.setLabelToggles(state.cfg.labelToggles); // 图例大类里"关掉文字"的（只留图标）
   view.setOffFloorStyle(offFloorOf(state.cfg));
+  syncOffFloorControls();
   // 定位自动居中：**永久开着**（用户 2026-11-15 把顶栏那颗按钮和设置里的开关都删了）。
   // 拖动地图仍然只是"临时往旁边看一眼"，下一次定位会把跟随接回来（见 applyMainState）。
   view.setViewMode({ follow: true });
@@ -930,7 +943,17 @@ async function init() {
   await applyMainState(state.applyState);
 }
 
+function setLegendCompact(on) {
+  if (!!view.legendCompact === on) return;
+  view.setLegendCompact(on);
+  const button = $('#legend-compact');
+  button.setAttribute('aria-pressed',String(on));
+  button.textContent = on ? '恢复' : '精简';
+  button.title = on ? '恢复精简前的图例显示' : '临时只看任务、队友、标注、撤离、拉闸和危险区，保留原有勾选';
+}
+
 function setAllToggles(on) {
+  setLegendCompact(false);
   if (view.lootFocus) view.setLootFocus(null);
   const toggles = {};
   for (const key of Object.keys(MARKER_GROUPS)) toggles[key] = on;
@@ -1047,6 +1070,7 @@ function trackDolls(task) {
 }
 
 function jumpToSpawn(marker) {
+  if (view.legendCompact) setLegendCompact(false);
   const floor = view.markerFloorSelection(marker);
   if (floor) { pickFloor(floor); syncFloorPicker(); }
   focusWorld(marker.x, marker.z);
@@ -1129,11 +1153,17 @@ function updatePositionCounts() {
   }
 }
 
+let onlyMyTeam = false;
+function syncTeamVisibility(room) {
+  if (room?.status !== 'reconnecting' && !room?.caps?.includes('room-team')) onlyMyTeam=false;
+  view.setHiddenMembers(otherTeamIds(room,onlyMyTeam));
+}
+
 function renderLegend() {
   const body = $('#legend-body');
-  const teamOpen = body.querySelector('.team-layers')?.open;
   const keyMenuOpen = body.querySelector('.key-menu')?.open === true;
-  const lockMenus = {lock:body.querySelector('.lock-menu:not(.free-door-menu)')?.open === true,
+  const lockMenus = {lock:body.querySelector('.lock-menu:not(.free-door-menu):not(.switch-menu)')?.open === true,
+    switch:body.querySelector('.switch-menu')?.open === true,
     freeDoor:body.querySelector('.free-door-menu')?.open === true};
   // 室内地名那一行只在立交桥露出来（用户只要那张图的开关）；其余图保持原样 —— 一行「地名」。
   // 数据侧照样按高度分了两组（工厂/实验室的楼上房间名也在 labelUpper 里），只是不给单独一行。
@@ -1167,11 +1197,11 @@ function renderLegend() {
   // 一次性插入：原来每个 section 都 appendChild 到 body，二三十个组就是二三十次
   // DOM 变更（每次都可能让浏览器重算布局）。攒进 fragment 最后插一次。
   const legendFrag = document.createDocumentFragment();
-  const { groups, count } = teamLayers(legend);
-  const team = count ? teamSection(count, teamOpen) : null;
+  const { groups } = teamLayers(legend,state.room,onlyMyTeam);
   for (const group of groups) {
     const sec = document.createElement('div');
     sec.className = 'legend-section';
+    sec.dataset.legendId=group.id;
 
     // 组头一行两个开关：左边的勾选框 = "这一大类还画不画"，右边的 "Aa" = "这一类画不画文字"。
     // 两者必须互不影响，所以外层不能再是 <label>（嵌套 label 里点内层勾选框会连带触发外层），
@@ -1215,6 +1245,7 @@ function renderLegend() {
     textBox.addEventListener('change', () => {
       const patch = {};
       patch[group.id] = textBox.checked;
+      if (group.teams) patch['g-room-pos']=textBox.checked;
       if (group.id === 'g-access') Object.assign(patch, lockBatch(view.labelToggles, textBox.checked));
       state.cfg = mergeSettings(state.cfg, { labelToggles: patch });
       view.setLabelToggles(patch);                 // 主地图立刻生效
@@ -1238,8 +1269,7 @@ function renderLegend() {
       const states = new Map();
       for (const [id,menu] of locks) states.set(id,menu.sync(sec.querySelector('[data-group="'+id+'"]')));
       if (states.size) {
-        const sw = Number(group.items.some(it => it.id === 'switch'));
-        let labels = sw * Number(view.labelToggles?.['g-access'] !== false), total = sw;
+        let labels = 0, total = 0;
         for (const state of states.values()) { labels += state.text; total += state.total; }
         textBox.checked = labels === total;
         textBox.indeterminate = labels > 0 && !textBox.checked;
@@ -1270,7 +1300,11 @@ function renderLegend() {
 
     const itemsWrap = document.createElement('div');
     itemsWrap.className = 'legend-items';
-    const questParents = group.id === 'g-quest' ? questRowParents(itemsWrap, group.items, questLegendFolds) : null;
+    const questParents = group.teams ? playerRows(itemsWrap,group.teams,questLegendFolds,state.room,onlyMyTeam,()=>{
+      onlyMyTeam=!onlyMyTeam;
+      syncTeamVisibility(state.room);
+      renderLegend();
+    }) : null;
     const passParents = group.id === 'g-pass' ? passRowParents(itemsWrap,group.items,questLegendFolds) : null;
     for (const it of group.items) {
       const row = document.createElement('label');
@@ -1331,8 +1365,7 @@ function renderLegend() {
           const at = legendCursor.get(it.id) || 0;
           const m = marks[at % marks.length];
           legendCursor.set(it.id, (at + 1) % marks.length);
-          focusWorld(m.x, m.z);
-          openMarkerCard(m);   // 定位过去的同时把它的信息卡弹出来（左上角）
+          jumpToSpawn(m);
           gotoBtn.title = `第 ${(at % marks.length) + 1}/${marks.length} 个 · 再点看下一个`;
         });
         row.appendChild(gotoBtn);
@@ -1378,7 +1411,7 @@ function renderLegend() {
         syncHead(); // 只更新组头状态，不重建面板（避免滚动位置跳动）
       });
       (questParents?.get(it.id) || passParents?.get(it.id) || itemsWrap).appendChild(row);
-      if (it.id === 'lock' || it.id === 'freeDoor') {
+      if (it.id === 'lock' || it.id === 'freeDoor' || it.id === 'switch') {
         const menu = buildLockMenu(view, jumpToSpawn, patch => {
           if (patch.markerToggles) view.setMarkerToggles(patch.markerToggles);
           if (patch.labelToggles) view.setLabelToggles(patch.labelToggles);
@@ -1418,10 +1451,7 @@ function renderLegend() {
     sec.appendChild(itemsWrap);
     if (locks.size) syncHead();
 
-    if (group.team) {
-      if (!team.parentNode) legendFrag.appendChild(team);
-      team.appendChild(sec);
-    } else legendFrag.appendChild(sec);
+    legendFrag.appendChild(sec);
   }
   body.appendChild(legendFrag);
 }
@@ -1451,12 +1481,10 @@ function traderPortrait(trader) {
 }
 const costumeButtons = [
   ['#mascot-boss', 'mascotBoss', 'Boss 换装'],
-  ['#mascot-trader', 'mascotTrader', '商人换装'],
 ];
 function syncMascots() {
   const cfg = state.cfg;
   const unlocked = mascotActive(cfg);
-  syncTraderCostume(cfg, document);
   document.body.classList.toggle('mascot-active', unlocked);
   document.body.classList.toggle('mascot-companions', unlocked && cfg.mascotCompanions === true);
   $('#mascot-options-card').hidden = !unlocked;
@@ -1470,9 +1498,6 @@ function syncMascots() {
   $('#show-trader').checked = cfg.showTrader !== false;
   for (const el of document.querySelectorAll('.trader-portrait[data-slug]')) setPortrait(el, el.dataset.slug);
   $('#mascot-costumes').hidden = !unlocked;
-  const style = $('#mascot-trader-style');
-  style.hidden = !unlocked || !chibiInstalled || !cfg.mascotTrader;
-  style.value = cfg.mascotTraderStyle === 'vector' ? 'vector' : 'chibi';
   for (const [selector, key, label] of costumeButtons) {
     const button = $(selector);
     const on = unlocked && cfg[key] === true;
@@ -1520,7 +1545,6 @@ function bindMascots() {
     if (unlocked && about.open) $('#mascot-boss').focus();
   });
   $('#show-trader').onchange = e => save({ showTrader: e.target.checked });
-  $('#mascot-trader-style').onchange = e => save({ mascotTraderStyle:e.target.value });
   for (const [selector, key] of costumeButtons) {
     $(selector).addEventListener('click', () => {
       if (mascotActive(state.cfg)) save({ [key]: !state.cfg[key] });
@@ -1804,7 +1828,6 @@ function openSettings() {
   // 功能开关（用户 2026-11-26）：不回填的话 checkbox 永远停在 HTML 默认（未勾选），
   // 用户看到的就是"每次打开设置识物都是取消状态"—— 配置其实没变，只是界面没同步。
   $('#set-ocr-enabled').checked = c.ocrEnabled !== false;
-  paintItemModelSettings(c.itemModelDir, c.itemInspectMode);
   $('#set-community-names').checked = c.communityNames !== false;
   $('#set-host-callouts').checked = c.showHostCallouts !== false;
   $('#set-profitable-conversion-hints').checked = c.profitableConversionHints !== false;
@@ -2002,6 +2025,9 @@ function openSettings() {
   renderHideoutLevels();
   // 房间（联机）
   const r = (c.room || {});
+  editingRoom = false;
+  roomProbeToken++;
+  creatingRoom = false;
   $('#set-room-invite').value = '';
   $('#invite-preview').textContent = '';
   $('#set-room-enabled').checked = r.enabled !== false;
@@ -2017,6 +2043,7 @@ function openSettings() {
   $('#set-room-hideout').checked = r.shareHideout !== false;
   // 提示行不留旧话：打开设置时按当前状态重新说一遍（探活结果之类的临时话术不再残留）
   state.roomHintManual = null;
+  roomEntry(false);
   renderRoomStatus(state.room);
   renderRoomColors();
   // 在本机开房（服务端内嵌）：回填配置 + 拉一次真实状态（可能在启动时已自动起来）
@@ -2050,9 +2077,8 @@ function renderHotkeyHint(hintSel, inputSel, st, okTail) {
   if (st.disabled) { el.textContent = '已停用'; el.className = 'hint'; return; }
   if (st.ok) {
     // 能绑就绑：没有修饰键只是"建议"，不是错误（主进程给的 warn 是建议文案）
-    el.textContent = st.warn
-      ? `已生效：${st.accel} · 建议：${st.warn}`
-      : `已生效：${st.accel}${okTail ? `（${okTail}）` : ''}`;
+    el.textContent = st.warn || '';
+    if (input && okTail) input.title = okTail;
     el.className = st.warn ? 'hint warn' : 'hint ok';
   } else {
     const detail = st.error && !/原因未知|unknown/i.test(st.error) ? `（${st.error}）` : '';
@@ -2137,12 +2163,18 @@ function wireAccelCapture(btnSel, inputSel, onCaptured) {
 function offFloorOf(cfg) {
   const v = cfg && cfg.offFloorStyle;
   if (v === 'ghost' || v === 'hide' || v === 'all') return v;
-  return cfg && cfg.showAllMarkers === false ? 'hide' : 'all';
+  return cfg?.showAllMarkers === true ? 'all' : 'hide';
 }
 
-/** 两个控件（勾选框 + 下拉框）都对齐到视图当前的真实策略，避免显示互相打架 */
+let previousFloorStyle = 'ghost';
 function syncOffFloorControls() {
-  const style = view.offFloorStyle || 'all';
+  const style = view.offFloorStyle || 'hide';
+  if (style !== 'hide') previousFloorStyle = style;
+  const button = $('#legend-floor-only');
+  button.setAttribute('aria-pressed',String(style === 'hide'));
+  button.title = style === 'hide'
+    ? '当前只看本层，撤离和转移点等跨层标记保留。点击' + (previousFloorStyle === 'all' ? '显示全部楼层' : '淡显其他楼层')
+    : '点击隐藏其他楼层的标记，保留跨层撤离点和图例定位';
   const sel = $('#set-offfloor');
   if (sel) sel.value = style;
 }
@@ -2184,7 +2216,7 @@ function applyRoomHint(room) {
     state.roomHintTimer = null;
   }
   state.roomHintManual = null;
-  const d = roomHintFor(room);
+  const d = st === 'online' ? null : roomHintFor(room);
   el.textContent = d ? d.text : '';
   el.className = d ? d.cls : 'room-hint';
 }
@@ -2238,9 +2270,10 @@ function renderRoomStatus(room) {
   if (label) {
     label.textContent = cfgOn ? text : '未联机';
     label.className = `room-state ${cls}`;
-    if (room && room.error && st === 'error') label.textContent = `连接失败：${room.error}`;
+
   }
   applyRoomHint(room);
+  syncTeamPicker($('#room-team'),room,value=>api.roomTeam(value));
   renderRoster($('#room-roster'), room, id => api.roomRoute('transfer', id),
     member => memberSharing(room,member,state.cfg || {},currentMapId()), (op,id) => api.roomRoute(op,id));
   paintRoomChecks(room);
@@ -2251,12 +2284,13 @@ function renderRoomColors() {
   const color = memberColorValue(state.cfg?.memberColor) || SELF_MEMBER_COLOR;
   $('#set-member-color').value = color;
   $('#anno-member-color').style.backgroundColor = color;
+  previewRoom();
 }
 
 function saveRoomColor(value) {
   const color = memberColorValue(value);
   const hint = $('#room-color-hint');
-  hint.textContent = value && !color ? '纯绿专用于全队可撤离，请选择其他颜色。' : '我的颜色会自动同步给队友，并用于地图标注。纯绿表示全队可撤离。';
+  hint.textContent = value && !color ? '纯绿专用于全队可撤离，请选择其他颜色。' : '';
   if (value && !color) {
     renderRoomColors();
     return;
@@ -2463,10 +2497,9 @@ function applyControlNow(sel) {
   const field = fieldOf(sel);
   const el = $(sel);
   if (!field || !el) return null;
-  // 默认勾选后，首次手填的地址和房间号也只是草稿，避免输入口令前先加入无口令房间。
-  if (/^#set-room-(url|port|id|pass|nick)$/.test(sel) &&
-      (creatingRoom || $('#set-room-invite').value.trim() ||
-       (state.cfg.room?.enabled && (!state.cfg.room.url || !state.cfg.room.roomId)))) return null;
+  // 地址、口令必须在明确加入时一起提交，换房时失焦不能提前切断当前连接。
+  if (/^#set-room-(url|port|id|pass)$/.test(sel) ||
+      (sel === '#set-room-nick' && (editingRoom || state.room?.status !== 'online'))) return null;
   if (sel === '#set-member-mark') {
     const mark = normalizeMemberMark(el.value);
     if (mark == null) el.setAttribute('aria-invalid', 'true');
@@ -2876,6 +2909,7 @@ function bindLiveSettings() {
     if (mark.hasAttribute('aria-invalid')) {
       mark.removeAttribute('aria-invalid');
       mark.value = state.cfg.memberMark || '';
+      previewRoom();
     }
   });
   $('#set-stash-sell-hints').addEventListener('change', e => {
@@ -3456,7 +3490,7 @@ async function applyMainState(s) {
       updateRangeVal($('#set-mini-size'));
       $('#settings-dialog').refreshPreview?.();
     }
-    for (const key of ['libraryTheme', 'libraryFontSize', 'itemModelDir', 'itemInspectMode']) {
+    for (const key of ['libraryTheme', 'libraryFontSize']) {
       if (Object.hasOwn(s.config, key)) state.cfg[key] = s.config[key];
     }
     syncAppearance?.(state.cfg);
@@ -3486,8 +3520,8 @@ async function applyMainState(s) {
     if ($('#settings-dialog').open) paintGuideKeys(s.config);
     const displayPatch = {};
     for (const key of ['default3D','atlasSatellite','atlasContainers','routeDisplayMode','hiddenToolbarButtons','routeUseDelta','rightClickAction','rulerMode','rangeRings','rangeStep','rangeMax',
-      'routeHudEnabled','routeHudX','routeHudY','routeHudScale',
-      'sniperScavNormal', 'machineGunNormal', 'markerPins', 'mascotBoss', 'mascotTrader', 'mascotTraderStyle', 'mascotBossUnlocked', 'mascotPaused', 'mascotCompanions',
+      'offFloorStyle','routeHudEnabled','routeHudX','routeHudY','routeHudScale',
+      'sniperScavNormal', 'machineGunNormal', 'markerPins', 'mascotBoss', 'mascotBossUnlocked', 'mascotPaused', 'mascotCompanions',
       'mascotHealth', 'mascotTreasure', 'mascotHealthShowAll', 'mascotHealthFollow', 'mascotHealthCooldownMinutes', 'mascotHealthStatuses',
       'showTrader', 'bossAreas', 'miniSpawnGuide', 'miniSpawnRadius', 'keyHighlightSec', 'raidShotWindowSec',
       'nearbyGuideSizeB', 'nearbyGuidePositionB', 'nearbyGuideXB', 'nearbyGuideYB',
@@ -4151,18 +4185,30 @@ function pickFloor(value) {
 // ---------------------------------------------------------------------------
 // 标记信息卡片
 // ---------------------------------------------------------------------------
+function enableLinkedSwitch(marker) {
+  const key = marker?.switchToggle;
+  if (!key || view.groupVisible(key)) return;
+  // 旧存档可能整类关闭，仅为当前闸写例外，不打开同层或其他地图的开关。
+  const patch = { markerToggles: { [key]:true } };
+  view.setMarkerToggles(patch.markerToggles);
+  state.cfg = mergeSettings(state.cfg, patch);
+  api.setConfig(patch).catch(() => {});
+  renderLegend();
+}
+
 function showInfoCard(m) {
   selectAtlasMarker(view,m);
   const laboratory = state.detail?.key === 'the-lab';
-  if (laboratory && m.group.startsWith('extract_')) {
+  if ((laboratory && m.group.startsWith('extract_')) || m.group === 'switch') {
     const floor = view.markerFloorSelection(m);
     if (floor) {
       pickFloor(floor);
       syncFloorPicker();
-      storyToast('已切换到' + floorLabel(view.floors.find(layer => layer.key === floor)?.name || floor));
+      storyToast('已切换到' + floorLabel((view.atlasLevels?.items || view.floors).find(layer => layer.key === floor)?.name || floor));
     }
   }
-  const switchMarker = laboratory && m.switchTo ? view.linkedSwitch(m.switchTo) : null;
+  const switchMarker = m.switchTo ? view.linkedSwitch(m.switchTo) : null;
+  if (switchMarker || m.switchToggle) enableLinkedSwitch(switchMarker || m);
   const card = $('#info-card');
   view.clearSwitchLink();
   // 撤离点 → 闸 的黄色虚线（用户 2026-11-16："点击需要拉闸的撤离点图标时……
@@ -4376,6 +4422,8 @@ function showInfoCard(m) {
         focusWorld(m.x,m.z,span);
       }});
   }
+  if (m.fieldPointId) mountFieldPhoto(card,m,state.detail?.id,api,
+    (image,caption)=>wireLightboxImage(image,openReferenceImage,caption));
   if (m.legacyImage) {
     const caption = m.passType ? '附近的 S1 实拍视角 · 仅供辨认位置' : 'S1 实拍视角 · S2 刷新待核实';
     const figure = document.createElement('figure');
@@ -4811,8 +4859,8 @@ function showQuestCard(item, zone, rebuild = false) {
     </header><div class="quest-card-body">
     ${questBringHtml(questCarryForTask(task, mapId))}
     ${cameras ? '<section class="camera-guide"></section>' : ''}
-    ${rows.join('\n')}
     ${obj ? '<section id="qc-focus" class="quest-point-focus"></section>' : ''}
+    <div class="quest-card-meta">${rows.join('\n')}</div>
     ${questGuideHtml(guide, task)}
     <div class="info-actions">
       <span data-task-wiki></span>
@@ -4867,18 +4915,12 @@ function showQuestCard(item, zone, rebuild = false) {
       }
       focus.container.append(sections);
     }
-    // 点位重点文字和图片完整占据元数据下的首个区块，库存紧随其后。
-    focus.container.after(inventoryPanel);
-  } else {
-    const inventoryAnchor = card.querySelector('[data-quest-demands]')?.parentElement || card.querySelector('.info-actions');
-    inventoryAnchor.before(inventoryPanel);
   }
   const objectives = questObjectives(task, mapId, focus);
-  inventoryPanel.after(objectives);
-  if (!asPeer) {
-    if (focus) objectives.before(questRequirementsFor(task));
-    else (card.querySelector('.qg-wrap') || inventoryPanel).before(questRequirementsFor(task));
-  }
+  const meta = card.querySelector('.quest-card-meta');
+  meta.before(objectives);
+  meta.after(inventoryPanel);
+  if (!asPeer) inventoryPanel.after(questRequirementsFor(task));
   card.querySelector('#info-close').addEventListener('click', () => {
     selectAtlasMarker(view,null);
     card.classList.add('hidden');
@@ -4888,6 +4930,13 @@ function showQuestCard(item, zone, rebuild = false) {
   const srcLink = card.querySelector('#qc-src');
   if (srcLink) srcLink.addEventListener('click', (e) => { e.preventDefault(); api.openExternal(zhUrl); });
   wireGuideContent(card, task, mapId, guide, focus);
+  // Wiki 同一图组可能把图片包在段落里。只排列相邻照片，不能把折叠分组或候选点页面拆开。
+  for (const container of card.querySelectorAll('.qg-guide, .quest-focused-guide, .quest-guide-map-group, .quest-focused-guide > div')) {
+    const photos = [...container.children].filter(el => el.matches('img') || (el.matches('p') && el.querySelector('img')));
+    if (photos.length < 2) continue;
+    container.classList.add('quest-photo-grid');
+    for (const photo of photos) photo.classList.add('quest-photo-cell');
+  }
   questCards.mount(task.name);
   card.scrollTop = 0;
   for (const wrap of card.querySelectorAll('.qg-wrap')) wrap.scrollTop = 0;
@@ -5184,40 +5233,59 @@ bindLiveSettings();
 // ---------------------------------------------------------------------------
 // 房间（联机）
 // ---------------------------------------------------------------------------
-let creatingRoom=false, localStatus, roomProbe, roomProbeToken=0;
+let creatingRoom=false, editingRoom=false, localStatus, roomProbeToken=0;
+function previewRoom() {
+  paintMemberPreview(document, state.room, !!document.querySelector('.room-card [data-carry-pref=privateQuests]')?.checked);
+}
+function checkRoomForm(testOnly=false) {
+  const issue=roomFieldError({ ...roomFormPatch(), port:$('#set-room-port').value }, creatingRoom, testOnly);
+  if (!issue) return true;
+  const el=$('#set-room-'+issue[0]);
+  el.setAttribute('aria-invalid','true');
+  el.focus();
+  setRoomHint(issue[1],'room-hint bad');
+  return false;
+}
 function paintRoomChecks(room=state.room) {
-  const box=$('#room-diagnostics');
   const cfg=roomFormPatch();
   const active=cfg.url===state.cfg?.room?.url && cfg.port===state.cfg.room.port &&
     cfg.roomId===state.cfg.room.roomId && cfg.pass===state.cfg.room.pass;
   const online=room?.status==='online';
   const loopback=online && loopbackHost(room.server?.host);
-  $('#room-invite-create').hidden=!(creatingRoom || loopback);
+  const pending=room?.status==='connecting' || room?.status==='reconnecting';
+  $('#room-current').hidden=!(online || pending);
+  $('#room-current-id').textContent=state.cfg?.room?.roomId || '';
+  $('#room-change').hidden=!online;
+  $('#room-change').textContent=editingRoom?'取消换房':'换房间';
+  $('#room-editor').hidden=online && !editingRoom;
+  $('#room-invite-create').hidden=!(creatingRoom && !online || loopback);
   const draft=!active || !!$('#set-room-invite').value.trim();
   const invite=!draft && cfg.enabled && joinedInvite(room,cfg.roomId,localStatus,$('#set-room-adapter').value);
   $('#room-copy').disabled=!invite;
+  $('#room-copy').hidden=!online;
   const note=$('#room-copy-note');
-  const hint=invite ? '当前房间 · 不含口令，口令请另行告知。' :
-    !online ? '加入房间后可复制邀请。' : draft ? '请先加入新房间，或还原当前房间信息。' :
-    loopback && localStatus?.running ? '请选择队友可达的邀请地址。' : '当前连接没有可分享的地址。';
+  const hint=invite ? (cfg.pass?'邀请不含口令，请单独发送':'') : !online || editingRoom ? '' :
+    loopback && localStatus?.running ? '请选择邀请地址' : '当前地址无法分享';
   if (note.textContent!==hint) note.textContent=hint;
-  const rows=diagnose(roomProbe,room,active,!!cfg.roomId);
-  if (creatingRoom) rows.unshift(['本机服务',localStatus?.running?'监听端口 '+localStatus.port:localStatus?.error || '待启动']);
-  box.hidden=!roomProbe && !creatingRoom && (!room || room.status==='off');
-  const signature=JSON.stringify(rows);
-  if (box.dataset.signature===signature) return invite;
-  box.dataset.signature=signature;
-  box.replaceChildren(...rows.map(([title,message])=>{
-    const line=document.createElement('li');
-    line.textContent=title+' · '+message;
-    return line;
-  }));
+  if ($('#settings-dialog').open) previewRoom();
   return invite;
 }
+$('.room-card').addEventListener('input', previewRoom);
+$('#room-change').onclick=()=>{
+  editingRoom=!editingRoom;
+  const r=state.cfg.room;
+  for (const [id, key] of Object.entries({url:'url',port:'port',id:'roomId',pass:'pass',nick:'nick'})) {
+    $('#set-room-'+id).value=r[key] || '';
+  }
+  $('#set-room-invite').value='';
+  $('#invite-preview').textContent='';
+  roomEntry(false);
+  if (editingRoom) $('#set-room-invite').focus();
+};
 function roomEntry(create) {
   creatingRoom=create;
-  roomProbe=null;
   roomProbeToken++;
+  setRoomHint('');
   $('#room-join-mode').setAttribute('aria-pressed',String(!create));
   $('#room-create-mode').setAttribute('aria-pressed',String(create));
   for (const id of ['room-host-field','room-port-field','room-connect','room-invite-join','room-test'])
@@ -5251,26 +5319,27 @@ $('#set-room-invite').oninput=event=>{
     $('#set-room-id').value=invite.roomId;
     $('#set-room-pass').value='';
   }
-  roomProbe=null;
   roomProbeToken++;
+  setRoomHint('');
   paintRoomChecks();
 };
 for (const id of ['url','port','id','pass']) $('#set-room-'+id).addEventListener('input',()=>{
-  roomProbe=null;
+  $('#set-room-'+id).removeAttribute('aria-invalid');
   roomProbeToken++;
+  setRoomHint('');
   paintRoomChecks();
 });
 $('#room-test').addEventListener('click', async () => {
   const cfg = roomFormPatch();
-  if (!cfg.url) return setRoomHint('请先填写服务器地址','room-hint bad');
+  if (!checkRoomForm(true)) return;
   const token=++roomProbeToken;
   setRoomHint('正在探测服务端…', 'room-hint');
   const res = await api.roomTest({ url: cfg.url, port: cfg.port }).catch(e=>({ok:false,error:e.message}));
   if (token!==roomProbeToken) return;
-  roomProbe=res;
+  $('#room-test').title=res?.ver ? '服务端 '+res.ver : '';
   paintRoomChecks();
   if (res?.ok && res.protoOk && res.serviceOk!==false) {
-    setRoomHint(`服务可用 · v${res.ver} · 单房间上限 ${res.maxRoomPeers} 人，加入后检查握手`, 'room-hint ok', 20000);
+    setRoomHint('连接正常，可以加入', 'room-hint ok', 20000);
   } else {
     setRoomHint(res?.error || '服务身份不符', 'room-hint bad', 20000);
   }
@@ -5278,7 +5347,7 @@ $('#room-test').addEventListener('click', async () => {
 
 $('#room-create').onclick=async event=>{
   const button=event.currentTarget;
-  if (!$('#set-room-id').value.trim()) return setRoomHint('请填写房间号','room-hint bad');
+  if (!checkRoomForm()) return;
   button.disabled=true;
   try {
     const res=await api.serverStart({port:Number($('#set-server-port').value)});
@@ -5298,10 +5367,9 @@ $('#room-connect').addEventListener('click', async () => {
 });
 async function joinRoom() {
   const patch = roomFormPatch();
-  if (!patch.url || !patch.roomId) {
-    setRoomHint('至少要填「服务器地址」和「房间号」', 'room-hint bad', 20000);
-    return;
-  }
+  if (!checkRoomForm()) return;
+  editingRoom=false;
+  roomProbeToken++;
   $('#set-room-invite').value='';
   $('#invite-preview').textContent='';
   patch.enabled = true;
@@ -5318,6 +5386,8 @@ async function joinRoom() {
 }
 
 $('#room-disconnect').addEventListener('click', async () => {
+  editingRoom=false;
+  roomProbeToken++;
   $('#set-room-enabled').checked = false;
   state.cfg = { ...state.cfg, room: { ...(state.cfg.room || {}), enabled: false } };
   const snap = await api.roomLeave();
@@ -5651,7 +5721,8 @@ const QUEST_UI_DEFAULT = {
   showIgnored: false,     // 用户主动放弃，含旧版未区分原因的标记
   showFailed: false,
   inactiveOnly: false,
-  groupByTrader: true,    // 按商人分组显示（关掉 = 一张平铺的列表）
+  groupByMap: true,
+  groupByTrader: true,
   trader: '', levelMax: 0, query: '', opacity: 0.25,
   carryOnly: false,
   carryOpen: true,        // 底栏「本图要带」是否展开
@@ -6313,6 +6384,7 @@ function initQuests() {
   chip('#qc-kill', 'showKill');
   chip('#qc-squad', 'squadOnly');
   chip('#qc-optional', 'showOptional');
+  chip('#qc-map-group', 'groupByMap');
   chip('#qc-group', 'groupByTrader');
 
   $('#quest-trader').addEventListener('change', (e) => {
@@ -10718,7 +10790,7 @@ function saveQuestCfg(immediate = false) {
         hidePeerMapCounts: quest.ui.hidePeerMapCounts === true,
         noticeCompletion: quest.ui.noticeCompletion === true,
         eitherCheckedOnly: !!quest.ui.eitherCheckedOnly,
-        // 按商人分组（默认开）：关掉就是一张平铺的大列表，行上会补商人名
+        groupByMap: quest.ui.groupByMap !== false,
         groupByTrader: quest.ui.groupByTrader !== false,
         checkedOnly: Boolean(quest.ui.checkedOnly),
         peerCheckedOnly: Boolean(quest.ui.peerCheckedOnly),
@@ -10880,6 +10952,11 @@ async function routeCommand(command, undoId, recognizedPoint = null) {
     return;
   }
   if (quickBusy) return;
+  if (!recognizedPoint && routeActive && !state.leaderRoute && quickStops[0]?.kind === 'switch' &&
+      ['complete', 'inspect', 'inactive'].includes(command)) {
+    if (command !== 'complete') return api.routeNotice('拉闸后请用「已拉闸」确认');
+    return confirmRouteSwitch(quickStops[0]);
+  }
   if (!recognizedPoint && command === 'complete' && routeActive && !state.leaderRoute) {
     // 刚自动经过图例时，紧跟着的 F8 不能落到重排后的任务上。
     const recent = state.lastMarkerArrival;
@@ -11241,6 +11318,15 @@ function refreshPeerSkips() {
   refreshQuestCardForMap(true);
 }
 
+function confirmRouteSwitch(point) {
+  // 路过不能证明已经操作，允许队友代拉后本人在远处确认。换局沿用顺路的隔离及重置规则。
+  if (!routeActive || state.leaderRoute || point?.mapId !== currentMapId() ||
+      point.kind !== 'switch' || point.spawnKey !== quickStops[0]?.spawnKey) return;
+  if (point.viaKey) routeMarkers.delete(point.viaKey);
+  handleRouteStop(point, 'inspect');
+  return api.routeNotice('已确认 · ' + point.label);
+}
+
 function handleRouteStop(point, action) {
   if (!point?.spawnKey || point.mapId !== currentMapId()) return;
   if (point.pickup && point.kind === 'search') {
@@ -11261,6 +11347,7 @@ function handleRouteStop(point, action) {
 }
 
 async function completeRouteObjective(point) {
+  if (point?.kind === 'switch') return confirmRouteSwitch(point);
   if (point?.legendKey) return routeCommand('complete');
   if (point?.kind === 'search' && point.carryKey && point.mapId === currentMapId()) {
     updateCarried(point.carryKey, 1);
@@ -11712,7 +11799,10 @@ function refreshRouteOptions() {
     const conditional = conditionalExit(e) || status === 'conditional';
     const warning = status === 'unavailable' ? '识别为关闭' : status === 'absent' ? '本局未识别到此点'
       : e.available === false ? '仅手选' : check && status !== 'available' ? '赛季待核对' : '';
+    const gate = state.detail.switches?.length && extractSwitchStop(state.detail, e, routeStopDecisions);
+    const switchStop = gate && { ...gate, ...routePoint(gate, gate.label) };
     return { ...routePoint(e.position, e.name), seasonCheck: check, exitKey: `${e.id}:${e.position.x}:${e.position.z}`,
+      ...(switchStop && { switchStop:routeTarget(mapId, switchStop, !!(view.scene || state.cfg?.routeUseDelta)) }),
       conditional, warning, exitPreference: e.exitPreference,
       caption: [e.name, warning || (conditional ? '条件' : status === 'available' ? '本局识别' : '稳定'),
         e.conditionShort].filter(Boolean).join(' · '),
@@ -11783,18 +11873,19 @@ function drawRoutePlan(plan, mapId, exhausted = [], lootOnly = false) {
   const finish = $('#route-complete');
   const search = nextRouteStop?.kind === 'search';
   const door = nextRouteStop?.kind === 'door';
+  const gate = nextRouteStop?.kind === 'switch';
   if (finish) {
-    finish.hidden = !legend && !search && (!nextRouteStop?.objectiveId || nextRouteStop.peerOnly);
-    finish.textContent = legend ? '确认到达' : search ? '已找到钥匙' : '完成目标';
+    finish.hidden = !gate && !legend && !search && (!nextRouteStop?.objectiveId || nextRouteStop.peerOnly);
+    finish.textContent = gate ? '已拉闸' : legend ? '确认到达' : search ? '已找到钥匙' : '完成目标';
   }
   const pickup = search && nextRouteStop.pickup;
-  $('#route-inspect').hidden = legend;
+  $('#route-inspect').hidden = gate || legend;
   $('#route-inspect').textContent = pickup ? '跳过取钥匙' : search ? '没找到，换一处' : door ? '已到门口' : '已排查';
   $('#route-inspect').title = pickup ? '门已开或从隔壁翻窗进入，跳过本局取钥匙，不会登记持钥' :
     door ? '继续规划剩余任务，不会标记任务完成' : '将当前刷点标为已搜，本局不再规划';
   $('#route-inactive').hidden = !nextRouteStop?.peerOnly || !nextRouteStop.objectiveId;
-  $('#route-skip-task').hidden = legend || search || door || nextRouteStop?.kind === 'loot';
-  $('#route-skip').hidden = legend || search || door;
+  $('#route-skip-task').hidden = gate || legend || search || door || nextRouteStop?.kind === 'loot';
+  $('#route-skip').hidden = gate || legend || search || door;
   $('#route-reset-stops').hidden = !routeStopDecisions.size && !skippedRouteTasks.size && !quest.peerSkipped?.size;
   $('#route-reset-stops').textContent = exhausted.length ? '钥匙未找到 · 重置排查' : '重置排查';
   $('#route-reset-stops').title = exhausted.length ? exhausted.join('、') + '的已知刷点已排查完，点击重新排查' : '重新规划所有已排查和已跳过的点';
@@ -11971,17 +12062,27 @@ function peerNameOf(pid) {
 }
 
 function questOwnerRows(owners) {
-  return questOwnerLines(owners,quest.listPeers,view.selfBadge,peerNameOf,view.memberBadges);
+  return questOwnerLines(owners,quest.listPeers,view.selfBadge,peerNameOf,view.memberBadges,state.room?.self?.nick);
 }
 
 function questOwnersText(owners) {
-  return questOwnerRows(owners).map(p=>p.badge+p.name).join(' + ');
+  return questOwnerRows(owners).map(p=>p.name).join(' + ');
 }
 
 function questOwnerHtml(owners) {
-  return questOwnerRows(owners).map(({badge,name,sync})=>
-    '<div class="row quest-owner">已接 · <b>' + escapeHtml(badge + ' ' + name) + '</b></div>' +
-    (sync ? '<div class="row quest-owner-sync">同步于 ' + escapeHtml(sync) + '</div>' : '')).join('');
+  return '<div class="quest-owner-list">' + questOwnerRows(owners).map(({name,sync})=>
+    '<span class="quest-owner">' + escapeHtml(name) +
+    (sync ? '<small class="quest-owner-sync">同步于 ' + escapeHtml(sync) + '</small>' : '') + '</span>').join('') + '</div>';
+}
+
+function squadSharedBadge() {
+  const badge = document.createElement('span');
+  badge.className = 'quest-squad-badge quest-squad-icon';
+  badge.title = '小队共享 · 标记的目标可由小队成员共同推进';
+  badge.setAttribute('role','img');
+  badge.setAttribute('aria-label', badge.title);
+  badge.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 20" fill="currentColor"><circle cx="12" cy="5" r="4"/><circle cx="4" cy="7" r="3"/><circle cx="20" cy="7" r="3"/><path d="M5 19v-3c0-7 14-7 14 0v3zm-5-3v-2q0-4 6-3-3 2-3 5zm24 0v-2q0-4-6-3 3 2 3 5z"/></svg>';
+  return badge;
 }
 
 /** 重画侧边栏 + 同步地图图层 */
@@ -12104,7 +12205,7 @@ function questRowSignature(mapId) {
     mapId, quest.progressMode, state.questEpoch,
     state.cfg.communityNames, state.cfg.nameSchemes, state.cfg.showTrader,
     state.cfg.memberColor, quest.ui.showManualProgressOnLog,
-  ], [quest.ui.groupByTrader, quest.ui.taskColors, quest.ui.inactiveOnly],
+  ], [quest.ui.groupByMap, quest.ui.groupByTrader, quest.ui.taskColors, quest.ui.inactiveOnly],
   quest.checked, questLine.done, questLine.failed, questLine.ignored, quest.completedObjectives,
   quest.hiddenObjectives, quest.pausedObjectives, quest.carried);
 }
@@ -12291,6 +12392,8 @@ function refreshQuests({ listOnly = false, optionalChanged = false, roomOnly = f
         hint = (quest.ui.mapOnly !== false && mapId) ? '当前地图没有符合筛选的任务。<br>试试关掉"本图"或"有地点"。' : '没有匹配的任务，换个关键词试试。';
       }
       list.innerHTML = `<div class="quest-empty">${hint}</div>`;
+    } else if (quest.ui.groupByMap === false) {
+      appendQuestRows(list, filtered, renderRow);
     } else {
       const { current, general, others } = groupTasksByMap(filtered, mapId, { showKill, showOptional: filterOpts.showOptional });
       if (mapId && current.length) {
@@ -12360,6 +12463,11 @@ function questMapSection(id, tasks, mapId, expanded, renderRow) {
     summary.append(go);
   }
   section.append(summary);
+  appendQuestRows(section, tasks, renderRow);
+  return section;
+}
+
+function appendQuestRows(section, tasks, renderRow) {
   if (quest.ui.groupByTrader === false) {
     const flat = [...tasks].sort((a, b) => (a.level || 0) - (b.level || 0) || String(a.name).localeCompare(String(b.name), 'zh'));
     const rows = document.createElement('div');
@@ -12369,7 +12477,6 @@ function questMapSection(id, tasks, mapId, expanded, renderRow) {
   } else {
     for (const group of groupTasks(tasks, quest.tradersById, state.cfg?.communityNames !== false)) section.appendChild(questTraderSection(group, renderRow));
   }
-  return section;
 }
 
 /**
@@ -12622,24 +12729,24 @@ function questRow(task, mapId, opts = {}, row = document.createElement('div'), s
     badge.title = task.sameRaid.hint;
     name.append(' ', badge);
   }
-  if (task.squadShared) {
-    const badge = document.createElement('strong');
-    badge.className = 'quest-squad-badge';
-    badge.textContent = '👥 小队共享';
-    name.append(' ', badge);
-  }
+  // 图标和任务名各自负责悬停提示，避免图标继承 Wiki 来源。
+  const heading = document.createElement('div');
+  heading.className = 'quest-row-heading';
+  heading.append(name);
+  if (task.squadShared) heading.append(squadSharedBadge());
   const sub = document.createElement('div');
   sub.className = 'quest-row-sub';
   // 折叠行描述任务本身。参与和筛选状态只决定实际图钉与本局清单。
   const rowOptions = { showKill:true, showOptional:true };
-  sub.textContent = taskSummary(task, mapId, quest.dump.maps, rowOptions);
+  const preview = taskWithExitTargets(task, quest.dump.operationExits);
+  sub.textContent = taskSummary(preview, mapId, quest.dump.maps, rowOptions);
   const badges = document.createElement('div');
   badges.className = 'quest-row-badges';
   // 本图有没有可画的东西：没有就说清楚位置在别的图（或者公开数据里压根没坐标）
-  const loc = taskLocation(task, mapId, rowOptions);
+  const loc = taskLocation(preview, mapId, rowOptions);
   let locBadge = '';
   if (!loc.zones.length && !loc.spots.length) {
-    const names = otherMapsWithLocation(task, mapId, rowOptions)
+    const names = otherMapsWithLocation(preview, mapId, rowOptions)
       .slice(0, 2)
       .map((m) => mapNameOf(m.mapId))
       .join('/');
@@ -12659,7 +12766,7 @@ function questRow(task, mapId, opts = {}, row = document.createElement('div'), s
   const selfColor = memberColorValue(state.cfg?.memberColor) || SELF_MEMBER_COLOR;
   const ownerBadge = peerOwners.map(peer => {
       const style = peer.color ? ` style="color:${peer.color};border-color:${peer.color}99"` : '';
-      return `<span class="qbadge peer"${style} title="${escapeHtml(peer.name)} 已接（展开看详情）">已接 ${peer.saved?'离线 ':''}${escapeHtml(peer.badge || '队友')}</span>`;
+      return `<span class="qbadge peer"${style} title="${escapeHtml(peer.name)}${peer.saved?'（离线）':''}">${escapeHtml(peer.badge || '队友')}</span>`;
     }).join('');
   badges.innerHTML = `
     ${opts.showTrader ? `<span class="qbadge trader" title="发布这个任务的商人">${escapeHtml(traderDisplayName(quest.tradersById.get(task.trader), state.cfg?.communityNames !== false) || '其他')}</span>` : ''}
@@ -12672,13 +12779,15 @@ function questRow(task, mapId, opts = {}, row = document.createElement('div'), s
   const mine = document.createElement('span');
   mine.className = 'qbadge mine';
   mine.style.color = selfColor;
-  mine.textContent = '已接 你';
-  mine.title = '你已接取此任务';
+  mine.textContent = view.selfBadge || '我';
+  mine.title = state.room?.self?.nick || '我';
   mine.hidden = !mineChecked;
   const trader = quest.tradersById.get(task.trader);
   if (trader?.slug) name.prepend(traderPortrait(trader));
-  name.append(' ', mine);
-  text.append(name, sub, badges);
+  const firstPeer = badges.querySelector('.peer');
+  if (firstPeer) firstPeer.before(mine);
+  else badges.prepend(mine);
+  text.append(heading, sub, badges);
   // 同一张图多个已勾选任务时，右侧「详情 / 完成」左边显示一条任务颜色。
   const colorStrip = document.createElement('span');
   colorStrip.className = 'quest-row-color';
@@ -13004,7 +13113,8 @@ function questObjectives(task, mapId, focus = null) {
   const panel = document.createElement('section');
   panel.className = 'quest-objectives';
   panel.dataset.taskId = task.id;
-  const model = compactObjectiveModel(questObjectiveModel(task, mapId, peerSkipsFor(task)), mapId);
+  const preview = taskWithExitTargets(task, quest.dump?.operationExits);
+  const model = compactObjectiveModel(questObjectiveModel(preview, mapId, peerSkipsFor(task)), mapId);
   const toolbar = document.createElement('div');
   toolbar.className = 'quest-objectives-toolbar';
   const heading = document.createElement('strong');
@@ -13079,7 +13189,7 @@ function questObjectives(task, mapId, focus = null) {
     tag.className = 'quest-obj-type';
     const multi = !peerMask && o.id && Number.isSafeInteger(o.count) && o.count > 1 && !questLine.done.has(task.id);
     tag.textContent = typeLabel(o.type) + (!multi && o.count > 1 ? ` ×${o.count}` : '');
-    if (o.squadShared) { tag.classList.add('quest-squad-badge'); tag.prepend('👥 小队共享 '); }
+    if (o.squadShared) tag.prepend(squadSharedBadge());
     if (optionalObjective(o)) tag.prepend('可选 · ');
     const txt = document.createElement('span');
     txt.className = 'quest-obj-text';
@@ -13222,7 +13332,7 @@ function questObjectives(task, mapId, focus = null) {
       const go = document.createElement('button');
       go.type = 'button';
       go.className = 'quest-obj-go';
-      go.textContent = preferredPoint ? '定位到地图' : target.map === mapId ? '定位' : '切图定位';
+      go.textContent = target.exitId ? '定位 · ' + target.label : preferredPoint ? '定位到地图' : target.map === mapId ? '定位' : '切图定位';
       go.title = mapNameOf(target.map);
       bindQuestLocation(go, target.map, target, task, entry);
       actions.appendChild(go);
@@ -13519,19 +13629,17 @@ function questRequirementsFor(task) {
 function questDetail(task, mapId) {
   const wrap = document.createElement('div');
   wrap.className = 'quest-detail';
-  const owners = questOwnersOf(task.id);
-  if ([...owners].some(Boolean)) {
-    wrap.insertAdjacentHTML('beforeend',questOwnerHtml(owners));
-  }
   // 最上面先给「进图要带」：钥匙 / 要带进图放置·使用的物品（黄色高亮，一眼能看到）
   const bring = questCarryForTask(task, mapId);
   if (!bring.empty) wrap.appendChild(questBringBox(bring));
   const objectives = questObjectives(task, mapId);
-  if (!peerPerspective(task.id)) {
-    if (!quest.checked.has(task.id) && !questLine.done.has(task.id)) wrap.append(questRequirementsFor(task));
-    wrap.append(questInventory.create(task.id, { onRows: items => objectives.coverCollection?.(items), compact:true }));
-  }
   wrap.appendChild(objectives);
+  const owners = questOwnersOf(task.id);
+  if ([...owners].some(Boolean)) wrap.insertAdjacentHTML('beforeend',questOwnerHtml(owners));
+  if (!peerPerspective(task.id)) {
+    wrap.append(questInventory.create(task.id, { onRows: items => objectives.coverCollection?.(items), compact:true, collapsible:true }));
+    if (!quest.checked.has(task.id) && !questLine.done.has(task.id)) wrap.append(questRequirementsFor(task));
+  }
 
   const acts = document.createElement('div');
   acts.className = 'quest-detail-actions';
@@ -14707,9 +14815,10 @@ function applyRoomView(roomState) {
   const myId = roomState && roomState.self ? roomState.self.id : null;
   const mine = (annosByMap[mapId] || []).filter((a) => a && a.owner !== myId);
   const selfColor = memberColorValue(state.cfg?.memberColor) || SELF_MEMBER_COLOR;
+  syncTeamVisibility(roomState);
   view.setPeers(peers, { raidExtracts: state.raidExtracts, memberColor: selfColor, selfId: myId, selfMark: roomState?.self?.memberMark });
   view.setPeerAnnos(mine);
-  const memberSig = JSON.stringify([selfColor, roomState?.self?.memberMark, ...sortPeers(peers).map(p => [p.id, p.nick, p.memberColor, p.memberMark])]);
+  const memberSig = JSON.stringify([selfColor,roomState?.self?.id,roomState?.self?.nick,roomState?.self?.teamName,roomState?.self?.memberMark, ...sortPeers(peers).map(p => [p.id,p.nick,p.memberColor,p.memberMark,p.teamName])]);
   const membersChanged = memberSig !== state.roomMembersSig;
   state.roomMembersSig = memberSig;
   // 队友的勾选任务变了：任务图层要重算（合并显示 + 图例里的「XX勾选的任务」）

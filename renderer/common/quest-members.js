@@ -72,10 +72,10 @@ export function offlineQuestMembers(room, mode, showSync = false) {
 }
 
 // 详情逐人独立成行。地图和图例的短标签仍用同一组编号，不能把同步时间挤进标签。
-export function questOwnerLines(owners, peers, selfBadge, nameOf, badgeOf) {
+export function questOwnerLines(owners, peers, selfBadge, nameOf, badgeOf, selfName) {
   const people=[];
   for (const pid of owners) {
-    if (!pid) { people.push({badge:selfBadge || '',name:'你'}); continue; }
+    if (!pid) { people.push({badge:selfBadge || '',name:selfName || '你'}); continue; }
     const peer=peers?.get(pid);
     people.push({badge:peer?.badge || badgeOf?.get(pid) || '',name:peer?.name || nameOf(pid),sync:peer?.sync});
   }

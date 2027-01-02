@@ -65,8 +65,8 @@ const RADAR_AT = `(() => {
 
 /** 图例每一行的状态（顺序与 getLegend 一致） */
 const ROWS = `(() => {
-  const legend = window.__view.getLegend();
   const secs = [...document.querySelectorAll('#legend-body .legend-section')];
+  const legend = secs.map(sec=>window.__view.getLegend().find(g=>g.id===sec.dataset.legendId));
   return legend.map((g, i) => {
     const sec = secs[i];
     const t = sec && sec.querySelector('.legend-text-box');
@@ -83,9 +83,7 @@ const ROWS = `(() => {
 
 /** 点某一大类的 Aa 勾选框（走真实 change 事件 -> 配置 -> 广播） */
 const CLICK_TEXT = (gid, on) => `(() => {
-  const legend = window.__view.getLegend();
-  const i = legend.findIndex((g) => g.id === '${gid}');
-  const sec = document.querySelectorAll('#legend-body .legend-section')[i];
+  const sec = document.querySelector('#legend-body [data-legend-id="${gid}"]');
   const box = sec.querySelector('.legend-text-box');
   if (box.checked !== ${on}) { box.checked = ${on}; box.dispatchEvent(new Event('change', { bubbles: true })); }
   return { checked: box.checked, disabled: box.disabled };
@@ -93,9 +91,7 @@ const CLICK_TEXT = (gid, on) => `(() => {
 
 /** 点某一大类左边的显隐勾选框 */
 const CLICK_VIS = (gid) => `(() => {
-  const legend = window.__view.getLegend();
-  const i = legend.findIndex((g) => g.id === '${gid}');
-  const sec = document.querySelectorAll('#legend-body .legend-section')[i];
+  const sec = document.querySelector('#legend-body [data-legend-id="${gid}"]');
   sec.querySelector('.legend-group-box').click();
   return true;
 })()`;
@@ -122,6 +118,30 @@ async function main() {
     await ev("window.api.selectMap({ key: 'customs' })");
     const hasLegend = await waitFor(() => ev("window.__view?.detail?.key === 'customs' && document.querySelectorAll('#legend-body .legend-section').length > 0"), 15000, 300);
     check('图例面板已渲染出大类', hasLegend === true, String(hasLegend));
+
+    const quick = await ev(`(async () => {
+      const id = key => document.getElementById(key);
+      const view = window.__view;
+      const floor = id('legend-floor-only'), compact = id('legend-compact');
+      const before = view.offFloorStyle, wasCompact = !!view.legendCompact, saved = JSON.stringify(view.markerToggles);
+      const sync = async () => id('set-offfloor').value === view.offFloorStyle &&
+        floor.getAttribute('aria-pressed') === String(view.offFloorStyle === 'hide') &&
+        (await window.api.getConfig()).offFloorStyle === view.offFloorStyle;
+      const result = { scale:getComputedStyle(id('legend-scale-all')).opacity === '1' };
+      try {
+        floor.click();
+        result.floor = before !== view.offFloorStyle && await sync();
+        compact.click();
+        result.compact = !!view.legendCompact !== wasCompact && compact.getAttribute('aria-pressed') === String(!wasCompact);
+      } finally {
+        if (!!view.legendCompact !== wasCompact) compact.click();
+        if (view.offFloorStyle !== before) floor.click();
+      }
+      result.restored = !!view.legendCompact === wasCompact && JSON.stringify(view.markerToggles) === saved &&
+        view.offFloorStyle === before && await sync();
+      return result;
+    })()`);
+    check('图例倍率常显、本层开关同步，临时精简保留勾选', quick && Object.values(quick).every(Boolean),JSON.stringify(quick));
 
     // 等切图完成再读控件。工厂设置和其他套件的初始显隐可能不同，盲点一次反而会关掉整组。
     for (const id of ['g-extract', 'g-threat']) {

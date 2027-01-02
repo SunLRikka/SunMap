@@ -1,0 +1,120 @@
+/* 固定外框，滚动仍由 dialog 接管，搜索和右侧预览共用同一个滚动容器。 */
+#settings-dialog, #settings-dialog:has([data-settings-panel="map"]:not([hidden])) {
+  box-sizing:border-box; width:min(1150px,96vw); height:min(830px,var(--dialog-height),94dvh);
+  max-height:var(--dialog-height); padding:0 16px 16px; scrollbar-gutter:stable;
+  background:#10232c; color:#e1eef1; border-color:#34525e; border-radius:14px;
+}
+#settings-dialog .settings-form { display:flex; flex-direction:column; min-height:100%; }
+#settings-dialog .settings-form::after {
+  content:""; flex:1; min-height:0; background:var(--contours); opacity:.55; margin-top:6px;
+  background-repeat:no-repeat; background-size:cover; border-radius:10px;
+}
+.mascot-companions #settings-dialog .settings-form::after {
+  background-image:var(--guide-one),var(--guide-two),var(--contours); opacity:.85;
+  background-position:calc(50% - 76px) center,calc(50% + 76px) center,center;
+  background-size:auto min(128px,90%),auto min(128px,90%),cover;
+}
+#settings-dialog .settings-header {
+  background:#10232c; margin:0 -16px 12px; padding:12px 16px 10px; border-bottom:1px solid #304952;
+}
+#settings-dialog .settings-header h2 {display:flex;align-items:center;gap:12px;font-size:17px;min-height:30px}
+#settings-dialog .settings-tools {margin:6px 0 10px}
+#settings-dialog .settings-nav {gap:5px;overflow-x:auto;flex-wrap:nowrap;scrollbar-width:thin}
+#settings-dialog .settings-nav button {flex:none;min-height:30px}
+#settings-about { font-weight:400;font-size:12px;color:var(--muted);border:0;background:none;padding:3px }
+#settings-about:hover {color:var(--tide)}
+#settings-close {display:grid;place-items:center;font-size:21px;line-height:1;padding:0;width:31px;height:31px;background:transparent;border:0}
+#settings-close:hover {background:#703741}
+#settings-dialog .settings-card {padding:13px 16px;border-color:#304d59;border-radius:9px;background:#142a34}
+#settings-dialog .settings-card.collapsed {padding-block:10px}
+#settings-dialog .settings-card>h3 {min-height:25px;line-height:25px;margin:0 0 8px}
+#settings-dialog .settings-card.collapsed>h3 {margin:0}
+#settings-dialog .settings-card .sec-caret {line-height:25px;top:0}
+#settings-dialog .settings-card>h3 .guide-avatar {width:32px;height:32px;vertical-align:middle}
+#settings-dialog .settings-card .hint:empty,#room-hint:empty,#invite-preview:empty,#room-copy-note:empty {display:none}
+#settings-dialog .settings-card :is(input[type=text],input[type=password],input[type=number],select,button:not(.settings-help,.pb-avatar,.hideout-tile)) {min-height:30px;box-sizing:border-box}
+#settings-dialog .settings-card label.row {margin:0;min-height:31px;line-height:1.45;align-items:center;font-size:13px}
+#settings-dialog .settings-card label.row:has(>input[type=checkbox]:first-child) {flex-wrap:nowrap}
+#settings-dialog .settings-card .row>input[type=checkbox] {margin:0;accent-color:#69cfb8;flex:none}
+#settings-dialog .settings-card details > summary {line-height:24px}
+#settings-dialog .settings-card details[open] > summary {margin-bottom:5px}
+#settings-dialog .settings-help {display:inline-grid;place-items:center;flex:none;width:20px;height:20px;min-height:0;border-radius:50%;border:1px solid #517781;color:#afd2d9;background:#142730;font:600 12px/1 sans-serif;padding:0;vertical-align:middle;margin-inline-start:6px}
+#settings-dialog .settings-help:hover {color:#fff;border-color:var(--tide)}
+#settings-dialog .settings-float {float:right;position:relative;z-index:1}
+.setting-with-help,.directory-tools,.shot-key-row,.hotkey-pair {display:flex;align-items:center;gap:8px;margin-block:5px}
+.setting-with-help>.row,.hotkey-pair>.row:first-child {flex:1;min-width:0}
+#settings-dialog .hotkey-pair .hotkey-enabled {white-space:nowrap;color:#acc6cf}
+#settings-dialog .hotkey-pair>.row>input[type=text] {max-width:165px;margin-left:auto}
+#settings-dialog .path-field {display:grid;grid-template-columns:max-content minmax(0,1fr) auto auto;gap:6px;align-items:center;margin-block:8px}
+#settings-dialog .path-field :is(label,input),#settings-dialog .shot-key-row input {margin:0;min-width:0}
+#settings-dialog .shot-key-row input {flex:1}
+#settings-dialog .settings-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#settings-dialog [data-settings-panel="map"] .settings-grid {grid-template-columns:minmax(0,1fr)}
+#settings-dialog [data-settings-panel="levels"] .settings-grid {grid-template-columns:minmax(210px,1fr) minmax(0,2fr)}
+#settings-dialog .settings-guide {font-size:12px}
+#settings-dialog .room-card>h3 {background:none;padding:0}
+#room-workspace {display:grid;grid-template-columns:minmax(0,1.45fr) minmax(270px,1fr);gap:20px;align-items:start;}
+#room-workspace>* {min-width:0}
+#room-workspace label {display:block;font-size:13px;font-weight:500;color:#d9e8ec;margin:0}
+#room-workspace small,.room-card #room-copy-note {font-size:12px;color:var(--muted);font-weight:400}
+#room-workspace em {font-size:11px;font-style:normal;color:#ffcf92}
+#room-workspace :is(input,select) {display:block;width:100%;min-width:0;height:33px;margin:5px 0 0}
+#room-workspace input[aria-invalid=true] {border-color:#ff8f81}
+#room-workspace #room-fields {display:grid;grid-template-columns:minmax(0,1fr) minmax(105px,.62fr);gap:10px 12px;margin-block:12px}
+#room-workspace #room-host-field,#room-workspace #room-port-field[hidden]+label {grid-column:auto}
+#room-workspace .room-actions {display:flex;gap:8px;margin:0 0 10px}
+#room-workspace button.primary {background:#82d7bf;color:#0c252b;border-color:#82d7bf;font-weight:650;min-width:116px}
+#room-workspace button.primary:hover {background:#a2efdc}
+#room-workspace #room-hint {margin-top:8px;overflow-wrap:anywhere}
+#room-invite-create {margin-block:10px}
+.room-now {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.room-now>div {flex:1;min-width:6em}
+.room-now strong {display:block;font-size:16px;overflow-wrap:anywhere}
+.room-identity-fields {display:grid;grid-template-columns:minmax(0,1fr) 68px 48px;gap:10px;margin-top:9px}
+#room-identity {position:relative}
+#room-identity #member-mark-hint {margin:7px 105px 4px 0;line-height:1.7;font-size:12px}
+#room-identity:has([aria-invalid=true]) #member-mark-hint span:last-child {display:none}
+#room-identity #set-member-color-reset {position:absolute;bottom:0;right:0;font-size:12px;color:var(--muted);border:0;background:none}
+#room-identity #room-color-hint {padding-right:100px;color:#ffa989}
+.room-sample {isolation:isolate;position:relative;overflow:hidden;margin:0;background:#0d1b21;border-radius:9px;height:150px;border:1px solid #41636d}
+.room-sample img,.room-sample svg {position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.room-sample img {opacity:.48;filter:grayscale(.4)}
+.room-sample svg {color:var(--identity-color)}
+.room-sample :is(figcaption,span,small) {position:absolute;padding:4px 8px;background:#08191fde;border-radius:4px;max-width:90%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.room-sample figcaption {top:8px;left:8px;font-size:12px;color:#bee5e7}
+#room-sample-name {bottom:8px;left:8px;border-left:3px solid var(--identity-color);max-width:57%}
+#room-sample-status {bottom:8px;right:8px}
+#settings-dialog #room-roster {background:none;border:none;padding:0;margin:10px 0}
+#room-roster>div>span[data-badge]::before {content:attr(data-badge);display:inline-grid;place-items:center;min-width:23px;min-height:23px;background:#284952;color:#b3f2df;border-radius:50%;margin-right:8px}
+#room-roster .room-member-status {display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px}
+.room-member-status span {font-size:12px;border-radius:5px;padding:3px 7px;background:#0c2029}
+.room-share {border-top:1px solid #334d58;padding:12px 0 8px;margin-top:12px}
+.room-share-head {color:#b1cdd8;margin-bottom:6px}
+.room-options {display:flex;gap:8px 22px;flex-wrap:wrap}
+#room-private-note {color:#ffce94}
+#settings-handbook details {margin:8px 0;background:#10232c;padding:8px 12px;border-radius:8px;scroll-margin-top:148px}
+#settings-handbook details p {line-height:1.75;color:#c6dde4}
+#about-dialog,#about-dialog .about-header {background:#10232c}
+#render-mode-switch>button {display:inline-flex;align-items:center;justify-content:center;padding-block:0;line-height:1}
+#render-mode-switch>button:is([hidden],[data-toolbar-hidden]) {display:none}
+@media(max-width:810px){
+  #settings-dialog .settings-grid,#settings-dialog [data-settings-panel="levels"] .settings-grid {grid-template-columns:minmax(0,1fr)}
+  #room-workspace {grid-template-columns:minmax(0,1fr)}
+  #settings-dialog .settings-live {display:none}
+  .room-sample {height:118px}
+}
+@media(max-height:540px){#settings-dialog .settings-header {position:static}}
+#room-team:not([hidden]) {display:grid;grid-template-columns:minmax(120px,1.2fr) minmax(90px,1fr) auto;gap:5px 8px;align-items:end;margin-top:10px}
+#room-team label {display:grid;gap:3px}
+#room-team :is(input,select,button) {min-width:0;width:100%;height:31px;box-sizing:border-box}
+#room-team small {grid-column:1/-1;color:var(--muted)}
+#room-team [role=status] {color:#e9be85}
+#room-team [role=status]:empty {display:none}
+#room-roster .member-team {color:var(--muted);max-width:30%;overflow-wrap:anywhere}
+.legend-my-team {width:calc(100% - 6px);margin:4px 0;font-size:12px}
+.legend-my-team[aria-pressed=true] {background:var(--accent);color:#0c1a20}
+.legend-person-tasks {margin-left:5px;border-left:1px solid var(--line);padding-left:4px}
+.legend-person-tasks>summary {padding:4px;cursor:pointer;font-size:12px}
+.legend-person-tasks>summary:hover {background:rgb(255 255 255 / .06)}
+.team-layers .legend-quest-player {margin:2px 4px}
+.team-layers summary {overflow-wrap:anywhere}

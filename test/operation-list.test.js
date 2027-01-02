@@ -126,6 +126,26 @@ test('日常和周常按周期折叠，搜索、商人、地图及我已接筛�
   assert.equal(host.querySelectorAll('.op-card').length, 1);
 });
 
+test('行动任务按周期、地图、商人或不分组，单组并入标题，切换后保留分组', async t => {
+  const {host, ui, desk, open} = await mount(t);
+  const groups = () => host.querySelectorAll('.op-group').map(g=>g.dataset.kind);
+  host.first('op-group-by').edit('trader');
+  assert.deepEqual(groups(),['俄商','黑商']);
+  host.first('op-group-by').edit('map');
+  assert.deepEqual(groups(),['任意地点','森林']);
+  host.first('op-group-by').edit('none');
+  assert.equal(host.first('quest-trader-head'),undefined);
+  assert.equal(host.querySelectorAll('.op-card').length,2);
+  open();
+  assert.equal(host.first('op-group-by').value,'none');
+  ui.query = '寻物';
+  desk.refresh();
+  host.first('op-group-by').edit('kind');
+  assert.match(host.first('op-collapse').textContent,/行动任务 · 日常任务/);
+  assert.equal(host.first('quest-trader-head'),undefined);
+  assert.ok(host.first('op-quota').first('op-limits'));
+});
+
 test('标题行内展开，详情交给右侧，增减、直接输入和补数量分别保存并刷新物资需求', async t => {
   const { host, state, rows, open } = await mount(t);
   const detail = () => host.first('op-detail');
@@ -150,9 +170,10 @@ test('标题行内展开，详情交给右侧，增减、直接输入和补数�
     assert.equal(detail().first('op-current').value, '1');
   }
   detail().first('op-current').edit(3);
-  assert.deepEqual(state.needs, []);
+  assert.deepEqual(state.needs.map(n=>n.remaining), [1]);
   assert.ok(detail().querySelectorAll('.qi-adjust')[1].disabled);
-  assert.ok(detail().querySelectorAll('.op-current')[1].disabled);
+  assert.ok(!detail().querySelectorAll('.op-current')[1].disabled);
+  assert.equal(detail().querySelectorAll('.op-target')[1].value,'1');
   detail().querySelectorAll('.op-target')[1].edit(4);
   detail().querySelectorAll('.op-current')[1].edit(2);
   assert.equal(state.needs[0].remaining, 2);
@@ -171,13 +192,13 @@ test('行动子目标可单独完成、撤回和重拍，旧图不覆盖手改�
   const subgoal = () => host.first('op-detail').first('quest-obj-complete');
   host.first('op-inline').click();
   assert.equal(subgoal().checked, false);
-  assert.equal(host.first('op-detail').querySelectorAll('.quest-obj-complete')[1].disabled, true);
+  assert.equal(host.first('op-detail').querySelectorAll('.quest-obj-complete')[1].disabled, false);
   subgoal().checked = true;
   subgoal().onchange();
   assert.ok(subgoal().checked);
   assert.equal(row().done, false);
   assert.equal(row().goal, initial.goal.replace('1/3', '3/3'));
-  assert.deepEqual(state.needs, []);
+  assert.deepEqual(state.needs.map(n=>n.remaining), [1]);
   desk.apply([{ ...initial, takenAt:row().progressAt[0] - 1 }]);
   assert.ok(subgoal().checked);
   assert.equal(row().goal, initial.goal.replace('1/3', '3/3'));
@@ -285,8 +306,9 @@ test('行动日志只提示同模式、同商人且在截图之后的完成时�
   assert.equal(prompt(),undefined);
   state.logs.pve=[event];
   desk.syncLog();
-  assert.match(host.first('op-log-time').textContent,/日志 .*\d\d:\d\d:\d\d/);
-  assert.equal(prompt().textContent,'确认完成');
+  assert.match(host.first('op-log-time').textContent,/完成时间 .*\d\d:\d\d:\d\d/);
+  assert.equal(prompt().textContent,'标记本任务完成');
+  assert.match(host.first('op-log-review').children[1].textContent,/没有注明任务名称.*无法确定可忽略/);
   assert.deepEqual(rows().map(r=>r.done),[false,false]);
   const stale=prompt();
   ui.logSync=false;
@@ -361,7 +383,7 @@ test('接取超出本周期、多通知、同商人多行或隐藏的周常均�
   ui.query='寻物';
   state.logs.pve=[event];
   desk.syncLog();
-  assert.match(host.first('op-log-time').textContent,/核对 2 项/);
+  assert.match(host.first('op-log-time').textContent,/可能对应 2 项任务/);
   assert.equal(rows().some(r=>r.done),false);
 });
 
@@ -378,7 +400,7 @@ test('同一条通知有多个候选时提示核对，任何筛选、恢复、�
   ui.query='寻物';
   desk.refresh();
   assert.equal(prompts().length,1);
-  assert.match(host.first('op-log-time').textContent,/核对 2 项/);
+  assert.match(host.first('op-log-time').textContent,/可能对应 2 项任务/);
   prompts()[0].click();
   stale.click();
   assert.deepEqual(rows().filter(r=>r.done).map(r=>r.title),['寻物']);

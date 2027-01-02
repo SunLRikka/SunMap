@@ -46,26 +46,23 @@ async function run() {
       window.normal=()=>bosses.length===3 && bosses.every(b=>thumb(b)?.src.endsWith('/boss-portraits/'+b.portrait+'.webp'))`);
     await ready(lib,'normal()','三名增补 Boss 默认使用原版头像');
     await ready(map,"russian()?.src.endsWith('/prapor.webp') && russian().naturalWidth>0",'任务列表默认使用俄商原版头像');
-    await map("el('#mascot-trader').click()");
-    const sticker = await map("(async()=>{const {chibiInstalled}=await import('./common/mascot-portraits.js');return {installed:chibiInstalled,hidden:el('#mascot-trader-style').hidden}})()");
-    report.check('只提供已安装的商人换装风格',sticker.hidden === !sticker.installed);
-    const activeFile = sticker.installed ? '/chibi-prapor.webp' : '/cos_prapor.svg';
-    await ready(map,"russian()?.src.endsWith('"+activeFile+"') && russian().naturalWidth>0",'已挂载的任务头像随换装即时切换');
+    report.check('已移除商人换装',await map("!el('#mascot-trader')"));
     await map('russian().click()');
     await ready(map,"el('#shot-viewer[open] #shot-viewer-img')?.src===russian().src",'任务列表商人头像可原图放大');
     await map("el('#shot-viewer-close').click()");
-    report.check('商人开关独立于 Boss',await lib('normal()'));
+    report.check('商人使用原头像',await lib('normal()'));
     const bad = await lib(`(async()=>{
       const {traderPortraitUrl}=await import('./common/mascot-portraits.js');
       const slugs=${JSON.stringify(Object.values(traders).map(t=>t.slug))};
       return (await Promise.all(slugs.map(async slug=>{
+        if(slug==='survivor') return traderPortraitUrl(slug);
         const img=new Image();img.src=traderPortraitUrl(slug);
         try {await img.decode()} catch {return slug}
-        const file = ${sticker.installed} ? 'chibi-'+slug+'.webp' : 'cos_'+slug+'.svg';
+        const file=slug+'.webp';
         return img.src==='app://data/trader-portraits/'+file ? '' : slug;
       }))).filter(Boolean);
     })()`);
-    report.check('16 位商人均可加载所选风格',Object.keys(traders).length===16 && !bad.length,bad.join(','));
+    report.check('商人原图均可加载，幸存者无头像',Object.keys(traders).length===16 && !bad.length,bad.join(','));
     await map("el('#mascot-boss').click()");
     await ready(lib,"bosses.every(b=>thumb(b)?.src.endsWith('/icons/cos_'+b.slug+'.svg'))",'三名 Boss 列表换装使用各自的 SVG');
     for (const [index,b] of bosses.entries()) {
@@ -94,8 +91,7 @@ async function run() {
       return view.getLegend().flatMap(g=>g.items).filter(m=>m.id.startsWith('boss:')).map(m=>m.icon);
     })()`);
     report.check('地图图例按稳定名称匹配三张 SVG',bosses.every(b=>legend.includes('cos_'+b.slug+'.svg')),legend.join(','));
-    await map("el('#mascot-trader').click()");
-    await ready(map,"russian()?.src.endsWith('/prapor.webp') && russian().naturalWidth>0",'关闭商人换装后恢复普通头像');
+    await ready(map,"russian()?.src.endsWith('/prapor.webp') && russian().naturalWidth>0",'开启 Boss 换装时商人保持普通头像');
     await map("el('#mascot-boss').click()");
     await ready(lib,'normal()','关闭 Boss 换装后恢复普通头像');
     const requested = `performance.getEntriesByType('resource').filter(e=>

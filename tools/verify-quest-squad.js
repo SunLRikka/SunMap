@@ -19,7 +19,7 @@ async function verify() {
     const selected = tasksForMode(tasks, gameMode, await window.api.getConfig());
     return { mode: gameMode, shared: selected.filter(t => t.squadShared).map(t => t.id).sort() };
   })()`);
-  if (!await waitFor(() => run(`document.querySelectorAll('#quest-list .quest-row-name .quest-squad-badge').length === ${expected.shared.length}`), 20000)) {
+  if (!await waitFor(() => run(`document.querySelectorAll('#quest-list .quest-row-heading > .quest-squad-badge').length === ${expected.shared.length}`), 20000)) {
     throw new Error(expected.mode + ' 任务列表未就绪或标记数不一致');
   }
   const result = await run(`(() => {
@@ -28,7 +28,10 @@ async function verify() {
     const on = id => { if (!active(id)) get(id).click(); };
     const rows = () => [...get('quest-list').querySelectorAll('.quest-row[data-task-id]')];
     const unique = list => new Set(list.map(r => r.dataset.taskId)).size;
-    const hasBadge = r => !!r.querySelector('.quest-row-name .quest-squad-badge');
+    const hasBadge = r => {
+      const badge = r.querySelector('.quest-row-heading > .quest-squad-badge');
+      return !badge?.textContent && badge?.title.includes('小队共享') && !!badge.querySelector('svg');
+    };
     const sanitary = unique(rows().filter(r => r.querySelector('.quest-row-name')?.textContent.includes('卫生标准')));
     on('qc-peer');
     on('qc-checked');

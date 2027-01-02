@@ -99,10 +99,10 @@ async function run() {
     await map(soundProbe);
     await lib(soundProbe);
     await map("el('[data-restock-all]').click()");
-    assert.equal(await map("new Set(all('.restock-sound select').map(s=>s.options[0].text)).size"),Object.keys(TRADER_IDS).length);
+    assert.ok(await map("all('.restock-sound select').every(s=>s.value==='mute' && s.options.length===1)"));
     assert.ok(await map(fits));
     await map("volume().value=37;volume().dispatchEvent(new Event('input'));choice(0).querySelector('[data-listen]').click()");
-    await ready(map,"probe.length===1 && probe[0][1]===37");
+    await ready(map,"probe.length===0 && el('.restock-dialog [role=alert]').textContent.includes('静音')");
     await map(`(() => {
       const wave=new Uint8Array(44+8000).fill(128), view=new DataView(wave.buffer);
       const text=(i,s)=>wave.set(new TextEncoder().encode(s),i);
@@ -123,15 +123,15 @@ async function run() {
     await ready(lib,"probe.length===1 && probe[0][0]===24000 && probe[0][1]===37");
     // 当前倒计时不到一小时，进入提醒窗口会走与定时到点相同的 tick。
     await lib("lead(0).value=61;submit()");
-    await ready(map,"probe.length===2 && probe[1][0]===24000 && probe[1][1]===37");
+    await ready(map,"probe.length===1 && probe[0][0]===24000 && probe[0][1]===37");
     await lib("bell(0).click();lead(0).value=62;submit()");
     await ready(map,"bell(0).title.includes('62 分钟')");
-    assert.equal(await map("probe.length"),2);
+    assert.equal(await map("probe.length"),1);
     assert.equal(await lib("probe.length"),1);
     await lib("bell(0).click();sound().value='mute';choice(0).querySelector('[data-listen]').click()");
     await ready(lib,"el('.restock-dialog [role=alert]').textContent.includes('静音')");
     await lib("el('.restock-dialog [data-cancel]').click()");
-    console.log('PASS 九种独立默认音效、自定义 WAV、跨窗试听、音量、静音和同批单次主窗口播放');
+    console.log('PASS 默认仅文字、自定义 WAV、跨窗试听、音量、静音和同批单次主窗口播放');
 
     await lib("window.old=el('trader-restocks');el('#mode-switch [data-mode=regular]').click()");
     await ready(lib,"!old.isConnected && !old.cleanup && bell(0)?.dataset.enabled==='false'");

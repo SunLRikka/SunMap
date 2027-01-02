@@ -1,6 +1,6 @@
 'use strict';
 const { makeProfile, createReport } = require('./lib/suite');
-const { evaluate, waitFor, waitForTarget, sleep } = require('./lib/cdp');
+const { cdp, evaluate, waitFor, waitForTarget, sleep } = require('./lib/cdp');
 const { launchReady } = require('./lib/spawn-electron');
 const { nextFreePort } = require('./verify-all');
 const { holidayIds } = require('../renderer/common/christmas-rules');
@@ -57,6 +57,15 @@ async function run() {
     };
     await verify(async function filters() {
       await ready(lib, `!!el('[data-category="${food.id}"]')`,'物品分类包含食物');
+      const wheel = await lib(`(()=>{
+        const nav=el('#f-category nav');
+        for(const group of nav.querySelectorAll('details')) group.open=true;
+        const rect=nav.querySelector('button').getBoundingClientRect();
+        return {x:rect.left+rect.width/2,y:rect.top+rect.height/2,top:el('.category-depth').getBoundingClientRect().top};
+      })()`);
+      await cdp(target.webSocketDebuggerUrl,[['Input.dispatchMouseEvent',{type:'mouseWheel',x:wheel.x,y:wheel.y,deltaX:0,deltaY:240}]]);
+      await ready(lib,`el('#f-category nav').scrollTop>0 && el('.category-depth').getBoundingClientRect().top===${wheel.top} &&
+        el('.list-tools').scrollTop===0`,'在分类按钮上滚轮滚动，分组下拉位置保持不变');
       await lib(`el('[data-category="${food.id}"]').click()`);
       await ready(lib,`el('[data-category="${food.id}"]')?.getAttribute('aria-pressed')==='true'`,'切换到食物分类');
       await lib("search('C-3')");
@@ -94,6 +103,18 @@ async function run() {
           all('.key-value .price-material').map(p=>p.children[1].textContent).join(',')==='×4,×1' &&
           el('.key-value').innerText.includes('每次开锁') && el('.key-value').innerText.includes('扣除钥匙成本')`,
           title+'展示开锁成本、房内收益和非保底提示');
+        if (page==='keys') {
+          await lib(`window.premium=()=>el('#detail .stable-premium[data-mode=pve]');
+            window.estimate=()=>Number(el('#detail .estimate-value strong')?.textContent.replace(/[^0-9]/g,''));
+            window.baseEstimate=estimate();
+            premium().querySelector('input').value='12.5'; premium().requestSubmit()`);
+          await ready(lib,`baseEstimate>0 && estimate()===Math.round(baseEstimate*1.125) &&
+            premium().closest('details').open && premium().textContent.includes('× 1.125')`,
+            '钥匙详情应用 PVE 统一涨幅并保留展开状态');
+          await lib("premium().querySelector('[data-act=reset-premium]').click()");
+          await ready(lib,`estimate()===baseEstimate && premium().querySelector('input').valueAsNumber===0 &&
+            premium().textContent.includes('× 1.00')`,'恢复零涨幅，估值还原');
+        }
       }
       await lib('lock().click()');
       await ready(map,`__view.detail?.id==='${ice.id}' && __view.libraryKey?.keyId==='${key.id}' &&
@@ -134,7 +155,7 @@ async function run() {
       await lib(`tab('ledger');search('碱');
         window.rpk=()=>all('.ledger-recipes').find(d=>d.querySelector('summary').textContent.includes('RPK-16'))`);
       await ready(lib,`el('[data-ledger=item]')?.value==='${alk.id}' && !!rpk()`,'账本搜索碱并找到 RPK 弹鼓配方变化');
-      await lib("rpk().querySelector('summary').click()");
+      await lib("if (!rpk().open) rpk().querySelector('summary').click()");
       const cards = await lib(`[...rpk().querySelectorAll('ol.price-evidence > li')].map(li=>({
         old:li.textContent.includes('S1'),current:li.textContent.includes('当前配方'),
         product:li.querySelector('.price-material.product [data-id]')?.dataset.id,
@@ -146,6 +167,19 @@ async function run() {
         [alk,fish].every((it,i)=>cards[i].materials.length===1 && cards[i].materials[0][0]===it.id &&
           cards[i].materials[0][1]==='×2');
       report.check('旧配方为碱 ×2，当前配方为鲱鱼罐头 ×2，旧卡不串入当前跳转', correct, correct ? '' : JSON.stringify(cards));
+      const folded=await lib(`(()=>{
+        const card=rpk().querySelector('li:last-child .price-recipe-card'), list=card.querySelector('.recipe-materials');
+        if(!list.open)list.querySelector('summary').click();
+        const size=card.querySelector('.price-material img').getBoundingClientRect().width;
+        const height=card.offsetHeight;
+        list.querySelector('summary').click();
+        // Chromium 的 details 关闭后会保留子节点上次布局尺寸，按实际折叠高度和可见性验收。
+        return {size,closed:!list.open,collapsed:height-card.offsetHeight,
+          product:card.querySelector('.product').checkVisibility(),
+          link:card.querySelector('[data-act=recipe-detail]').checkVisibility()};
+      })()`);
+      report.check('折叠材料后保留配方产物和跳转，图片至少 40 像素',
+        folded.size>=40 && folded.closed && folded.collapsed>=40 && folded.product && folded.link,JSON.stringify(folded));
       await lib(`rpk().querySelector('[data-act=recipe-detail][data-id="${recipe.id}"]').click()`);
       await ready(lib,`!!el('.tab.active[data-tab=barter]') && !el('#q').value &&
         !!el('tr.selected .recipe-mat button[data-id="${fish.id}"]') &&
@@ -182,6 +216,34 @@ async function run() {
       await expect('已接取',true,'服装商恢复 2 级后可购买');
       await mark('done');
       await expect('已完成',true,'任务转为已完成且不再勾选时仍可购买');
+    });
+    await verify(async function traits() {
+      const fs=require('node:fs'), path=require('node:path');
+      const traits=require('../data/traits-dump.json').traits;
+      const missing=traits.filter(t=>!fs.existsSync(path.join(__dirname,'../data/trait-icons',t.id+'.webp'))).map(t=>t.id);
+      await lib("tab('traits');el('#library-clear-filters').click();search('')");
+      await ready(lib,`all('.trait-card').length===${traits.length}`,'特质完整显示');
+      await lib("all('.trait-card img').forEach(img=>{img.loading='eager'})");
+      await ready(lib,`all('.trait-card').every(card=>{
+        const img=card.querySelector('img');
+        return ${JSON.stringify(missing)}.includes(card.dataset.id) ?
+          !img && card.textContent.includes('图标待补') && !!card.querySelector('.trait-points') :
+          img?.naturalWidth>0;
+      })`,'特质图标与本地文件一致，缺图保留点数和待补提示');
+    });
+    await verify(async function resale() {
+      await lib("tab('resale'); el('#library-clear-filters').click()");
+      await ready(lib,`!!el('.resale-card') && !!el('.resale-vendors button[aria-pressed=true]') && !!el('.pager [data-page=next]')`,
+        '倒卖按报价展示商人头像和分页');
+      await lib(`window.setResale=(key,value)=>{const input=el('#resale'+key); input.value=value;
+        input.dispatchEvent(new Event('change',{bubbles:true}));};setResale('Kind','barter')`);
+      await ready(lib,`!!el('.resale-card') && all('.resale-card').every(c=>c.querySelector('[data-kind=barter]'))`,'按兑换配方筛选');
+      await lib(`window.saleTier=el('.resale-source b').textContent.split(' ')[1];setResale('Level',saleTier)`);
+      await ready(lib,`!!el('.resale-card') && all('.resale-source b').every(b=>b.textContent==='LL '+saleTier)`,'按商人好感等级筛选');
+      await lib("setResale('Traders','none')");
+      await ready(lib,`!!el('.resale-board .empty-row') && !el('.resale-vendors [aria-pressed=true]')`,'全不选时保留商人筛选器');
+      await lib("el('.resale-vendors button').click()");
+      await ready(lib,`all('.resale-vendors [aria-pressed=true]').length===1 && el('#resaleTraders').value===el('.resale-vendors button').dataset.id`,'商人头像与下拉同步');
     });
   } catch (e) {
     report.check('隔离验收',false,e.message);

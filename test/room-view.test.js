@@ -214,7 +214,7 @@ test('提示行接线：状态刷新时重算，且没有任何地方能把它�
   const mj = read('renderer/map.js');
   // 由状态驱动的唯一入口：renderRoomStatus 末尾必须对齐提示行
   assert.ok(mj.includes('function applyRoomHint(room)'), '缺少 applyRoomHint');
-  assert.ok(/if \(room && room\.error && st === 'error'\)[\s\S]{0,200}?applyRoomHint\(room\);/.test(mj),
+  assert.ok(/applyRoomHint\(room\);/.test(mj.split('function renderRoomStatus(room) {')[1].split('\n}')[0]),
     'renderRoomStatus 里要重算提示行（每次状态广播都会走到这里）');
   // 手动话术（探活结果/表单校验）必须带状态与到期时间，不能永久占位
   assert.ok(mj.includes('function setRoomHint(text, cls, ttl = 8000)'), '缺少 setRoomHint');

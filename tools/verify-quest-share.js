@@ -198,7 +198,7 @@ function makePeer(url) {
     // 房间连上（服务端在起客户端之前就起来了）
     let online = null;
     for (let i = 0; i < 40; i++) {
-      online = await ev('window.api.roomStatus().then((s) => (s && s.status) || null)');
+      online = await ev('window.api?.roomStatus?.().then((s) => (s && s.status) || null) ?? null');
       if (online === 'online') break;
       await sleep(300);
     }
@@ -341,7 +341,8 @@ function makePeer(url) {
     })()`);
     check('两人都勾的任务只画一次（合并，不重复）', merged.sameCount === 1, `画了 ${merged.sameCount} 次`);
     check('合并项同时标出"我也勾了"和队友', merged.mine === true && Array.isArray(merged.peers) && merged.peers.includes(PEER_PID), JSON.stringify(merged));
-    check('合并项的勾选人是"你 + 阿甘"', typeof merged.ownersText === 'string' && merged.ownersText.includes('你') && merged.ownersText.includes(PEER_NICK), String(merged.ownersText));
+    const owners = merged.ownersText?.split(' + ') || [];
+    check('合并项按昵称标出我和阿甘', owners.length === 2 && owners.includes('我') && owners.includes(PEER_NICK), String(merged.ownersText));
     check('只被队友勾的任务也在图上（但不是"我勾的"）', merged.onlyCount === 1 && merged.onlyMine === false && merged.onlyPeers.includes(PEER_PID), JSON.stringify({ n: merged.onlyCount, mine: merged.onlyMine }));
 
     // ---------------------------------------------------------------- 列表角标
@@ -360,7 +361,7 @@ function makePeer(url) {
       return { shared: read(${JSON.stringify(mine.id)}), peerOnly: read(${JSON.stringify(peerOnly.id)}) };
     })()`);
     check('共同已接的任务同时显示本人和队友编号',
-      !!badges.shared && badges.shared.mine && badges.shared.peers.length === 1 && badges.shared.peers[0]==='已接 '+badges.shared.expected,
+      !!badges.shared && badges.shared.mine && badges.shared.peers.length === 1 && badges.shared.peers[0]===badges.shared.expected,
       JSON.stringify(badges.shared));
     check('列表里"只队友勾"的行：没有「我」角标，但有队友角标、且行不显示为已勾选',
       !!badges.peerOnly && badges.peerOnly.mine === false && badges.peerOnly.peers.length === 1 && badges.peerOnly.rowChecked === false,
@@ -374,8 +375,8 @@ function makePeer(url) {
       await new Promise((r) => setTimeout(r, 400));
       return [...row.querySelectorAll('.quest-detail .quest-owner')].map(e=>e.textContent);
     })()`);
-    check('展开明细逐行显示你和阿甘',
-      detail?.length===2 && detail.some(name=>name.includes('你')) && detail.some(name=>name.includes(PEER_NICK)),
+    check('展开明细只列本人和队友完整名',
+      detail?.length===2 && detail.every(name=>name && !name.includes('已接')) && detail.includes(PEER_NICK),
       JSON.stringify(detail));
 
     // ---------------------------------------------------------------- 「队友勾选」筛选

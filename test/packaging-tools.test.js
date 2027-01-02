@@ -93,15 +93,14 @@ test('同为 .webp URL 的 Boss 头像按 PNG 标识区分响应类型', () => {
   assert.equal(isPng(Buffer.from([0x89, 0x50])), false);
 });
 
-test('打包保留普通商人与原有 Boss 头像，收录商人贴纸及独立矢量换装图', () => {
+test('打包保留普通商人与原有 Boss 头像，仅 Boss 使用独立矢量换装图', () => {
   const files = ['birdeye','big-pipe','vengeful-killa'].map(slug => 'data/icons/cos_' + slug + '.svg');
   for (const { slug } of Object.values(require('../data/quests-dump.json').traders)) {
     const dir = 'data/trader-portraits/';
     if (slug !== 'survivor') assert.ok(matches(selectsAppFile,dir + slug + '.webp'));
-    assert.ok(matches(selectsAppFile,dir + 'chibi-' + slug + '.webp'));
-    assert.ok(!matches(selectsAppFile,dir + 'cos_' + slug + '.webp'));
-    files.push(dir + 'cos_' + slug + '.svg');
+    for (const prefix of ['chibi-', 'cos_']) assert.ok(!fs.readdirSync(path.join(ROOT,dir)).some(file=>file.startsWith(prefix+slug+'.')));
   }
+  assert.ok(matches(selectsAppFile,'data/icons/cos_povodyr-follower.png'));
   assert.ok(matches(selectsAppFile,'data/boss-portraits/cos_killa.webp'));
   const designs = new Set();
   for (const file of files) {
@@ -111,7 +110,7 @@ test('打包保留普通商人与原有 Boss 头像，收录商人贴纸及独�
     assert.doesNotMatch(svg,/<(?:image|script|foreignObject)\b|data:image|\.webp\b/i,file);
     designs.add(svg.replace(/<title>.*?<\/title>/gs,''));
   }
-  assert.equal(designs.size,19);
+  assert.equal(designs.size,files.length);
 });
 
 test('五个更新脚本以纯 Node 运行，接收 stdin 并只写临时刷新目录', t => {

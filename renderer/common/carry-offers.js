@@ -112,6 +112,7 @@ export function renderCarryOffers(report, entries, required, actions, button) {
   report.replaceChildren();
   for (const e of entries) {
     if (entries.length > 1) report.append(line('option',e.name));
+    if (e.carryNote) report.append(line('note', e.carryNote));
     if (actions.showStock !== false && e.total > 0) {
       report.append(line('stock','仓库 ' + e.total + (e.reserved ? ' · 预留 ' + e.reserved : '') +
         ' · 可拿 ' + e.available + (e.available < required ? ' · 还缺 ' + (required - e.available) : '')));

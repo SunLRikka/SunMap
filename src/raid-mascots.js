@@ -19,7 +19,7 @@ const healthStatuses = [
   { id: 'page-energy', label: '健康页 · 能量', enabled: true },
   { id: 'page-supplies', label: '健康页 · 水分和能量充足', enabled: true },
 ];
-const MASCOT_SWITCHES = ['mascotBoss', 'mascotTrader', 'mascotCompanions', 'mascotTreasure', 'mascotHealth'];
+const MASCOT_SWITCHES = ['mascotBoss', 'mascotCompanions', 'mascotTreasure', 'mascotHealth'];
 const DEFAULT_HEALTH_COOLDOWN = 5;
 
 function mascotEnabled(settings, key) {
@@ -37,7 +37,8 @@ function normalizeMascotSettings(settings) {
   settings.mascotHealthStatuses = Object.fromEntries(healthStatuses.map(({ id, enabled }) =>
     [id, typeof selected?.[id] === 'boolean' ? selected[id] : enabled]));
   settings.mascotBossUnlocked = settings.mascotBossUnlocked === true;
-  settings.mascotTraderStyle = settings.mascotTraderStyle === 'vector' ? 'vector' : 'chibi';
+  delete settings.mascotTrader;
+  delete settings.mascotTraderStyle;
   settings.mascotPaused = settings.mascotPaused === true;
   for (const key of MASCOT_SWITCHES) settings[key] = settings.mascotBossUnlocked && settings[key] === true;
 }

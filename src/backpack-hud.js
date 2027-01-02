@@ -283,13 +283,15 @@ function createBackpackHud({ createWindow, createGridWindow, peerHints, eligible
       ? playerStatusByMode[input.mode] : prior?.status;
     const traders = Object.hasOwn(latestPricing, 'traders') ? latestPricing.traders : prior?.traders;
     const traderChanged = status !== prior?.status || traders !== prior?.traders;
-    if (!pricing && !traderChanged && strategy === (prior?.strategy ?? 'stable') &&
+    const stablePremium = latestPricing.stablePremiumByMode?.[input.mode] || 0;
+    const stableChanged = traderChanged || stablePremium !== (prior?.stablePremium || 0);
+    if (!pricing && !stableChanged && strategy === (prior?.strategy ?? 'stable') &&
         !!preferManual === !!prior?.preferManual && manual === prior?.manual) {
       return paint(display);
     }
     // 稳定估值也使用商人等级，不能沿用升级前的结果。个人资料只留在主进程。
-    const next = { strategy, preferManual, manual, status, traders };
-    if (strategy === 'stable' && !traderChanged) next.stable = prior?.stable;
+    const next = { strategy, preferManual, manual, status, traders, stablePremium };
+    if (strategy === 'stable' && !stableChanged) next.stable = prior?.stable;
     current = { ...current, valuation: { ...input, pricing: next } };
     paint(display, true);
     if (strategy === 'stable' && !next.stable && estimatePrices) {

@@ -18,6 +18,46 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf-8');
 
+test('图例与设置共用层间显示配置，精简可撤销，混合倍率常显', () => {
+  const js = read('renderer/map.js'), html = read('renderer/map.html');
+  const range = (start,end) => js.slice(js.indexOf(start),js.indexOf(end,js.indexOf(start)));
+  const view = { offFloorStyle:'hide', setLegendCompact(on) { this.legendCompact=on; } };
+  const nodes = {};
+  const $ = key => nodes[key] ??= { hidden:key==='#legend-bulk', setAttribute(k,v){ this[k]=v; }, addEventListener(){} };
+  const saved = [];
+  const ctx = { $,view,applyControlNow(sel) { saved.push(sel); view.offFloorStyle=$(sel).value;ctx.syncOffFloorControls(); } };
+  require('node:vm').runInNewContext(
+    range('function offFloorOf(cfg)', 'function roomFormPatch()') +
+    range('function setLegendCompact(on)', 'function setAllToggles(on)') +
+    range("$('#legend-more').onclick", 'refreshLegendNavigation = bindLegendNavigation'), ctx);
+  assert.match(read('main.js'), /offFloorStyle:\s*'hide'/);
+  assert.equal(ctx.offFloorOf({}),'hide');
+  assert.equal(ctx.offFloorOf({showAllMarkers:true}),'all');
+  ctx.syncOffFloorControls();
+  const floor = $('#legend-floor-only');
+  assert.equal(floor['aria-pressed'],'true');
+  floor.onclick();
+  assert.equal(floor['aria-pressed'],'false');
+  assert.equal($('#set-offfloor').value,'ghost');
+  view.offFloorStyle='all';
+  ctx.syncOffFloorControls();
+  floor.onclick();
+  assert.equal($('#set-offfloor').value,'hide');
+  floor.onclick();
+  assert.equal($('#set-offfloor').value,'all');
+  $('#legend-compact').onclick();
+  assert.equal(view.legendCompact,true);
+  assert.equal($('#legend-compact').textContent,'恢复');
+  $('#legend-compact').onclick();
+  assert.equal(view.legendCompact,false);
+  assert.deepEqual(saved,['#set-offfloor','#set-offfloor','#set-offfloor']);
+  $('#legend-more').onclick();
+  assert.equal($('#legend-bulk').hidden,false);
+  assert.equal($('#legend-more')['aria-expanded'],'true');
+  assert.match(html,/id="legend-bulk" hidden>[\s\S]*?id="legend-none"[\s\S]*?id="legend-all"/);
+  assert.doesNotMatch(read('renderer/map.css'),/\.legend-(?:head|group):not\(:hover[^{}]*legend-(?:scale-all|zoom)/);
+});
+
 test('图例每行有「→」轮流定位与「Nx」倍率按钮', () => {
   const js = read('renderer/map.js');
   assert.match(js, /const legendCursor = new Map\(\);/, '没有记住"上次点到第几个"的游标');
@@ -25,7 +65,7 @@ test('图例每行有「→」轮流定位与「Nx」倍率按钮', () => {
   assert.match(js, /zoomBtn\.className = 'legend-zoom'/, '没有「Nx」按钮');
   // 箭头：取这一类的标记 -> 定位 -> 游标前移
   assert.match(js, /const marks = view\.markersOfGroup\(it\.id\);/, '箭头没有按图例项取标记');
-  assert.match(js, /focusWorld\(m\.x, m\.z\);/, '箭头没有真的把地图移过去');
+  assert.match(js, /focusWorld\(marker\.x, marker\.z\);/, '箭头没有真的把地图移过去');
   assert.match(js, /legendCursor\.set\(it\.id, \(at \+ 1\) % marks\.length\);/, '游标没有循环前进');
   // 倍率：0.5 → 1 → 2 → 3 → 4 → 0.5（用户 2026-11-15 追加 0.5x）
   assert.match(js, /const SCALE_STEPS = \[0\.5, 1, 2, 3, 4\];/, '倍率档位表不是 0.5~4');
@@ -38,7 +78,15 @@ test('点「→」定位后自动弹出该点的信息卡（左上角）', () =>
   assert.match(js, /function openMarkerCard\(m\) \{/, '没有统一的"打开某个标记的卡"函数');
   assert.match(js, /if \(m\.questItem && m\.questZone\) showQuestCard\(m\.questItem, m\.questZone\);/,
     '任务区域/刷新点没有走任务详情卡');
-  assert.match(js, /openMarkerCard\(m\);\s*\/\/ 定位过去的同时/, '箭头定位后没有弹卡');
+  const click = js.slice(js.indexOf("gotoBtn.addEventListener('click'"),js.indexOf('row.appendChild(gotoBtn)'));
+  assert.match(click, /jumpToSpawn\(m\);/, '箭头未走统一跳转');
+  const helper = js.match(/function jumpToSpawn\(marker\) \{[\s\S]*?\n\}/)[0];
+  const calls = [], marker = {x:2,z:6,y:5};
+  const jump = new Function('view','pickFloor','syncFloorPicker','focusWorld','openMarkerCard',
+    helper + '\nreturn jumpToSpawn;')({markerFloorSelection:m=>m===marker?'Second_Floor':null},
+      floor=>calls.push(floor),()=>calls.push('sync'),(x,z)=>calls.push([x,z]),m=>calls.push(m));
+  jump(marker);
+  assert.deepEqual(calls,['Second_Floor','sync',[2,6],marker]);
 });
 
 test('任务区域/刷新点也能被箭头取到（它们不在 markerCache 里）', () => {

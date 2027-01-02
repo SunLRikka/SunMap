@@ -6,13 +6,15 @@ import { pontoon } from './woods-pontoon.js';
 // 原图由抓取脚本维护。本地层按地图 ID 和世界坐标挂载，避免活动变体共用 key 时错画。
 export const localMaps = {
   '56f40101d2720b2a4d8b45d6': { cabins, railcars },
-  '5704e3c2d2720bac5b8b4567': { pontoon },
+  '5704e3c2d2720bac5b8b4567': { pontoon, holidayId: 'woods-2026-tree' },
 };
 
 export function localPlans(detail) {
   const groups = new Map();
   const plan = localMaps[detail.id];
   if (!plan) return groups;
+  // 浮桥、船和平台属于同一期节日场景。移除活动记录后，装饰树候选和下一期圣诞树都不应恢复旧桥。
+  if (plan.holidayId && !detail.fieldNotes?.some(p => p.kind === 'holiday' && p.id === plan.holidayId)) return groups;
   const group = name => {
     if (!groups.has(name)) groups.set(name, { railcars: [], cabins: [] });
     return groups.get(name);

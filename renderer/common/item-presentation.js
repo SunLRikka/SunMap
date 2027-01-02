@@ -1,13 +1,12 @@
+import { inspectionStats, statPairs, appendStats } from './inspection-stats.js';
 import { appendWikiButtons } from './wiki-links.js';
 import { containerInfo, loadContainerLayouts, showContainerLayout } from './container-space.js';
 import { itemArt, isItemArtId } from './item-art.js';
-import { readItemLabels, setupItemThumbnails } from './item-thumbnails.js';
+import { setupItemThumbnails } from './item-thumbnails.js';
 import { wireLightboxImage } from './phase6-map-ui.js';
 
-let descriptions;
-export function itemDescriptions() {
-  return descriptions ||= readItemLabels('description').catch(() => ({}));
-}
+import { itemDescriptions } from './item-descriptions.js';
+export { itemDescriptions };
 function node(tag, text) {
   const el = document.createElement(tag);
   if (text != null) el.textContent = text;
@@ -26,6 +25,47 @@ export function inspectionData(item, localized) {
   const imagePath = file => /^[\w-]+\.webp$/.test(file) ? 'app://data/item-icons/'+file : '';
   const { sources } = itemArt(item.id, item, imagePath(item.grid), imagePath(item.icon));
   return { category, description, size, weight, flea, sources };
+}
+
+export function showItemFootprint(item) {
+  if (!item || document.querySelector('.footprint[open]') || ![item.w,item.h].every(n=>Number.isInteger(n)&&n>0&&n<=64)) return;
+  const dlg=node('dialog'), header=node('header'), close=node('button','×'), grid=node('div'), img=node('img');
+  dlg.className='container-layout footprint';
+  dlg.setAttribute('aria-label',item.name+' 外部占格');
+  close.type='button';
+  close.setAttribute('aria-label','关闭');
+  close.onclick=()=>dlg.close();
+  header.append(node('strong',item.name),close);
+  grid.className='footprint-grid';
+  grid.style.setProperty('--cols',item.w);
+  grid.style.setProperty('--rows',item.h);
+  const {sources}=inspectionData(item);
+  const next=()=>{ if(!sources.length) img.onerror=null; img.src=sources.shift()||'app://renderer/common/item-placeholder.svg'; };
+  img.onerror=next;
+  img.alt=item.name;
+  img.draggable=false;
+  next();
+  grid.append(img,node('small',item.short||item.name));
+  dlg.append(header,grid,node('footer','外部占格　'+item.w+' × '+item.h+'　共 '+(item.w*item.h)+' 格'));
+  dlg.onclose=()=>dlg.remove();
+  document.body.append(dlg);
+  dlg.showModal();
+}
+
+export async function fillLibraryStats(host,item) {
+  if (!host) return;
+  const [stats,descriptions]=await Promise.all([inspectionStats(item.id),itemDescriptions()]);
+  if(!host.isConnected || host.dataset.inspectionStats!==item.id) return;
+  const rows=statPairs(stats);
+  if(stats.category) rows.unshift(['分类',stats.category]);
+  appendStats(host,rows);
+  const text=descriptions[item.id] || item.description;
+  if(text) {
+    const d=node('details');
+    d.className='inspect-description';
+    d.append(node('summary','物品说明'),node('p',text));
+    host.after(d);
+  }
 }
 
 async function inspect(id, openImage) {
@@ -47,8 +87,8 @@ async function inspect(id, openImage) {
   dialog.append(header,body);
   document.body.append(dialog);
   dialog.showModal();
-  const [item,detail,layouts] = await Promise.all([window.api.inspectItem(id).catch(() => null),
-    itemDescriptions(),loadContainerLayouts()]);
+  const [item,detail,layouts,stats] = await Promise.all([window.api.inspectItem(id).catch(() => null),
+    itemDescriptions(),loadContainerLayouts(),inspectionStats(id)]);
   if (!dialog.open) return;
   if (!item) { title.textContent = '暂无物品资料'; return; }
   const { category, description, size, weight, flea, sources } = inspectionData(item, detail[id]);
@@ -65,11 +105,20 @@ async function inspect(id, openImage) {
   image.onerror = next;
   next();
   if (openImage) wireLightboxImage(image,openImage,item.name);
-  const info = node('dl'), footer = node('footer');
+  const info = node('div'), footer = node('footer');
+  info.className='inspection-stats';
   title.textContent = item.name;
   title.title = item.name;
-  for (const [label, value] of [['类别',category],['尺寸',size],['重量',weight],['跳蚤市场',flea]]) {
-    if (value) info.append(node('dt',label),node('dd',value));
+  stage.append(node('small',stats.category||category));
+  if (weight) stage.append(node('b',item.weight.toFixed(3)+' kg'));
+  const rows=statPairs(stats);
+  if(size) {
+    const button=node('button',size);
+    button.type='button';
+    button.className='footprint-button';
+    button.setAttribute('aria-haspopup','dialog');
+    button.onclick=()=>showItemFootprint(item);
+    rows.push(['外部占格',button]);
   }
   const container = containerInfo(item, layouts);
   if (container) {
@@ -79,13 +128,13 @@ async function inspect(id, openImage) {
     space.dataset.sunTip = '查看内部排版';
     space.setAttribute('aria-haspopup','dialog');
     space.onclick = () => showContainerLayout(item, container);
-    const value = node('dd');
-    value.append(space);
-    info.append(node('dt','提供空间'), value);
+    rows.push(['提供空间',space]);
   }
+  rows.push(['跳蚤市场',flea,item.minFlea>15||item.blocked?'restricted':'']);
+  appendStats(info,rows);
+  dialog.style.setProperty('--stat-rows',Math.ceil(rows.length/2));
   appendWikiButtons(footer, {type:item.types?.includes('keys')?'key':'item',id,en:item.wiki}, url => window.api.openExternal(url));
-  body.append(stage,info,node('p',description));
-  dialog.append(footer);
+  body.append(stage,footer,info,node('p',description));
 }
 
 export function applyItemCaption(el, text) {

@@ -218,7 +218,8 @@ const item = name => require('../data/economy-dump.json').items.find(i=>i.name =
     await ready(library,"!!el('.price-reason[open] .estimate-value')","海报固定估值和波动区间");
     report.check('试算实际配方和技术细节隔离',await library(`(()=>{
       const panel=el('.price-reason'); for(const d of panel.querySelectorAll('details')) if(!d.closest('dialog')) d.open=true;
-      return !/计算与 ID|扫描记录|按主图等权|成交价未知/.test(panel.innerText) && panel.innerText.includes('收藏') &&
+      return !/计算与 ID|扫描记录|按主图等权|成交价未知|收藏溢价/.test(panel.innerText) &&
+        ['全物品统一涨幅','基础估值','行情仅作核对'].every(t=>panel.querySelector('.stable-premium')?.innerText.includes(t)) &&
         !!el('[data-trial-card] .price-material') && !!el('[data-trial-card] [data-act=recipe-detail]');
     })()`));
     await library("el('[data-act=price-technical]').click()");

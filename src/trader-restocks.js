@@ -32,7 +32,7 @@ function createTraderRestocks({ getSettings, save, send, notify, now = Date.now,
     for (const id of IDS) {
       const t = record.traders[id];
       traders[id] = { enabled:t?.enabled === true, leadMinutes:t?.leadMinutes ?? DEFAULT_LEAD,
-        sound:validSound(t?.sound) ? t.sound : 'default', nextAt:t?.nextAt > at ? t.nextAt : null };
+        sound:validSound(t?.sound) ? t.sound : 'mute', nextAt:t?.nextAt > at ? t.nextAt : null };
     }
     return {mode, fetchedAt:record.fetchedAt, traders, volume:validVolume(record.volume) ? record.volume : DEFAULT_VOLUME};
   }

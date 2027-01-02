@@ -63,6 +63,7 @@ async function verify() {
   await run(`(async () => {
     const { renderRoster } = await import('./common/map-controls.js');
     const root = document.querySelector('#room-roster');
+    document.querySelector('#room-current').hidden=false;
     renderRoster(root, { status:'online', caps:['room-leader','leader-request'], self:{id:'me',nick:'队长'},
       leaderId:'me', peers:[{id:'peer',nick:'LongMemberName'.repeat(4),routeCap:true}], leaderRequests:['peer'] });
   })()`);

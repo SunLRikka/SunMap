@@ -68,10 +68,19 @@
 
   // 零高度在海关部分仓库会被判作地下层。来源对象用于匹配玩家之前为这些点保存的别名。
   const customsId = '56f40101d2720b2a4d8b45d6';
-  const warehouseNames = new Map([['三号仓库', '3号仓库'], ['4号仓', '4号仓库'], ['7号仓', '7号仓库']]);
+  function warehouseName(name) {
+    // 只改完整的编号地标，保留「筒仓」「仓储区」以及含仓库名的撤离条件、钥匙名。
+    const match = /^([0-9]+|[一二三四五六七八九])\s*号\s*仓(?:库)?$/.exec(name);
+    if (match) {
+      const digit = '一二三四五六七八九'.indexOf(match[1]);
+      return (digit < 0 ? match[1] : digit + 1) + '号仓库';
+    }
+    const letter = /^([A-Z])\s*仓$/.exec(name);
+    return letter ? letter[1] + ' 仓库' : null;
+  }
   function customsLabels(upstream) {
     const result = upstream.map(label => {
-      const displayName = warehouseNames.get(label.text);
+      const displayName = warehouseName(label.text);
       if (displayName) return { ...label, displayName, wikiFloorLayer: '__base__', wikiHeightEstimated: true };
       if (label.text === '主播房') {
         // USEC 仓库北侧夹层的容器群在 x 559–574、z -91 至 -78，高度约 7 米。
@@ -81,7 +90,7 @@
       return label;
     });
     const building = upstream.find(label => label.text === '主播房');
-    if (building && !upstream.some(label => label.text === '6号仓库')) {
+    if (building && !upstream.some(label => warehouseName(label.text) === '6号仓库')) {
       result.push({ ...building, text: '6号仓库', bottom: 2, top: 2, wikiFloorLayer: '__base__', wikiHeightEstimated: true });
     }
     return result;
@@ -124,6 +133,8 @@
   };
   const wikiBossKeys = {
     ...Object.fromEntries(Object.keys(bosses).map(key => [key, key])),
+    'black-division':'black-div', blackdivision:'black-div', pmcbotblackdiv:'black-div',
+    'povodyr-follower':'povodyr-follower', followerpovodyr:'povodyr-follower',
     bosspovodyr: 'povodyr', 'boss-povodyr': 'povodyr',
     followerbirdeye: 'birdeye', followerbigpipe: 'big-pipe', bosskillaagro: 'vengeful-killa',
     '圣诞老人': 'santa-claus', 'ded-moroz': 'santa-claus', wedge: 'the-wedge', '邪教徒': 'cultist-priest', '游荡者': 'rogue', '掠夺者': 'raider',
@@ -210,7 +221,10 @@
   function locationName(mapId, name, communityNames = true, localized = name) {
     const custom = activeNames.get(placeKey(mapId, name));
     if (custom) return custom;
-    if (mapId === customsId && communityNames && !originalNames && warehouseNames.has(name)) return warehouseNames.get(name);
+    if (communityNames && !originalNames) {
+      const warehouse = warehouseName(name);
+      if (warehouse) return warehouse;
+    }
     if (communityNames && !originalNames && mapId === streetsId && streetsAliases.has(name)) {
       const [wikiTitle, , alias = wikiTitle] = streetsAliases.get(name);
       return alias;

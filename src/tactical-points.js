@@ -4,7 +4,7 @@ const path = require('node:path');
 
 const fields = {
   'event-points.json': ['eventPoints'],
-  'boss-tactical-points.json': ['bossStays', 'guardPosts', 'patrolRoutes'],
+  'boss-tactical-points.json': ['bossStays', 'guardPosts'],
 };
 
 function validateLayer(layer, file) {
@@ -12,10 +12,10 @@ function validateLayer(layer, file) {
   if (layer?.schema !== 1 || !layer.maps || Array.isArray(layer.maps) || typeof layer.maps !== 'object') {
     throw Error('无效点位版本或地图表');
   }
-  function check(p, route = false) {
+  function check(p) {
     if (!p || !p.id || typeof p.id !== 'string' || ids.has(p.id) || p.source !== 'extracted' ||
         !['high', 'medium'].includes(p.confidence) || !p.evidence || !p.name ||
-        (!route && (!p.position || !['x','y','z'].every(k => Number.isFinite(p.position[k]))))) {
+        (!p.position || !['x','y','z'].every(k => Number.isFinite(p.position[k])))) {
       throw Error('无效或重复的点位 ' + p?.id);
     }
     ids.add(p.id);
@@ -24,16 +24,10 @@ function validateLayer(layer, file) {
     if (!id || !map || Object.keys(map).some(k => !fields[file].includes(k))) throw Error('无效地图字段 ' + id);
     for (const field of fields[file]) {
       if (!Array.isArray(map[field])) throw Error('缺少点位数组 ' + field);
-      const route = field === 'patrolRoutes';
       for (const p of map[field]) {
-        check(p, route);
+        check(p);
         if (field === 'eventPoints' ? !['mainTree','tree'].includes(p.kind) : !p.bossId || !p.zone) {
           throw Error('缺少点位归属 ' + p.id);
-        }
-        if (route) {
-          if (!/^[a-z0-9_-]+$/.test(p.bossKey || '')) throw Error('路径缺少 Boss 图例归属 ' + p.id);
-          if (!Array.isArray(p.points) || p.points.length < 2) throw Error('路径缺少节点 ' + p.id);
-          for (const pt of p.points) check(pt);
         }
       }
     }

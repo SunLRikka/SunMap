@@ -8,14 +8,14 @@ for (const [key, bytes] of Object.entries(workerData)) {
   if (key === 'economy') data[key] = compactEconomy(data[key]);
   delete workerData[key];
 }
-// 商人等级会改变其他物品的回收保底和同类折算。每个模式只留当前一套模型，换档连同派生缓存一起淘汰。
+// 每个模式只留当前一套模型，商人等级或统一涨幅变动时同时淘汰单件报告和批量估值。
 const models = new Map();
-parentPort.on('message', ({id,mode,itemId,itemIds,community,intelligence,management,access}) => {
+parentPort.on('message', ({id,mode,itemId,itemIds,community,intelligence,management,access,stablePremium = 0}) => {
   const levels = Object.entries(access?.traders || {}).filter(([,n]) => Number.isInteger(n) && n >= 1 && n <= 4).sort();
-  const signature = JSON.stringify(levels);
+  const signature = JSON.stringify([levels,stablePremium]);
   if (models.get(mode)?.signature !== signature) {
     const status = { traders:Object.fromEntries(levels.map(([id,level]) => [id,{level}])) };
-    models.set(mode,{ signature, model:buildPriceModel(data,mode,status), recent:new Map() });
+    models.set(mode,{ signature, model:buildPriceModel(data,mode,status,stablePremium), recent:new Map() });
   }
   const { model, recent } = models.get(mode);
   if (itemIds) {

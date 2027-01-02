@@ -64,7 +64,7 @@ test('单件上交按原图基线拆开牛奶、武器零件，手形 W 不污�
   assert.deepEqual(mergeOperations([old],[row],120).map(r=>r.goal),[row.goal]);
   lines[0] = line(pre,1170,848,1531);
   lines[1] = line('"一盒牛奶"',1535,848,1665);
-  assert.equal(operationDetails(await read(),dump).goals[0].progress,null,'正文左移，可能漏读多件进度，不能推为单件');
+  assert.deepEqual(operationDetails(await read(),dump).goals[0].progress,{current:0,count:1,remaining:1},'上交缺数量按 1 件，可手动校正');
 });
 
 test('选中行蓝色方块不会污染倒计时，两个无计数的上交按钮不会合并火药目标', async () => {
@@ -77,7 +77,7 @@ test('选中行蓝色方块不会污染倒计时，两个无计数的上交按�
     selected:{y:820,h:65},badge:'任意地点\n进行中！',takenAt:120,read:async () => replies.shift()});
   const {operationDetails} = await import('../renderer/common/operation-tasks.js');
   const {goals}=operationDetails(row,{items:{a:'“Hawk”火药',b:'“Kite”火药'}});
-  assert.deepEqual(goals.map(g => [g.item.id,g.fir,g.progress]),[['a',true,null],['b',true,null]]);
+  assert.deepEqual(goals.map(g => [g.item.id,g.fir,g.progress.count,g.progress.current]),[['a',true,1,0],['b',true,1,0]]);
   assert.equal(readObjective('💯\n田\n消灭Scav：从高于80米的距离\n0/7'),'消灭Scav:从高于80米的距离 0/7');
   assert.equal(readObjective('V\n在单场战局中找到指定类别的物品：急救包\n0/7\n携带指定类别的战局内发现物品撤离：急救包'),
     '在单场战局中找到指定类别的物品:急救包 0/7\n携带指定类别的战局内发现物品撤离:急救包');

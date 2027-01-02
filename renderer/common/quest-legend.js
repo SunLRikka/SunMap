@@ -32,10 +32,10 @@ export function questBranches(items) {
   return [...(own ? [own] : []), ...people.values()];
 }
 
-export function questRowParents(host, items, folds) {
+export function questRowParents(host, items, folds, nested = false) {
   const branches = questBranches(items);
   // 只选一名队友时也要显示队号和姓名，否则会被误认成本人任务。
-  const showOwners = branches.length > 1 || !!branches[0]?.id;
+  const showOwners = !nested && (branches.length > 1 || !!branches[0]?.id);
   const parents = new Map();
   function section(parent, owner, kind, label, count) {
     const node = document.createElement('details');

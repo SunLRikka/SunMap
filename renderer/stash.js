@@ -3,7 +3,7 @@ import { bindReferenceViewer } from './common/phase6-map-ui.js';
 setupItemPresentation(bindReferenceViewer().open);
 import { itemCategories } from './common/item-categories.js';
 import { createStashView } from './common/library-stash.js';
-import { mascotActive, syncTraderCostume } from './common/mascot-portraits.js';
+import { mascotActive } from './common/mascot-portraits.js';
 import './common/library-filters.js';
 import { fleaSearchTerm } from './common/flea-search.js';
 
@@ -15,7 +15,6 @@ function applyStashSettings(config) {
   if (!config) return;
   companion = mascotActive(config);
   jumpZoom = config.stashJumpZoom === true;
-  syncTraderCostume(config, document);
 }
 const filterStore = api.getState().then(state => {
   applyStashSettings(state.config);

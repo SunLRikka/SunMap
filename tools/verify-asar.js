@@ -73,11 +73,8 @@ if (files.length) {
   ok(!files.some(privateEntry), 'ASAR 无本机日志、配置、库存、截图样本或迁移备份路径');
   ok(countPrivateUnpacked(unpackedDir) === 0, 'ASAR 解包目录无私人路径或符号链接');
   const dataEntries = files.filter((name) => name.startsWith('/data/'));
-  const {chibiInstalled} = require('../renderer/common/mascot-portraits.js');
-  const approved = Object.values(require('../data/quests-dump.json').traders).map(t=>'/data/trader-portraits/chibi-'+t.slug+'.webp');
-  const chibi = dataEntries.filter(name=>name.startsWith('/data/trader-portraits/chibi-'));
-  ok(chibiInstalled ? approved.length===16 && chibi.length===approved.length && approved.every(f=>chibi.includes(f)) :
-    chibi.length===0, '商人换装素材与已启用的整套资源一致');
+  ok(!dataEntries.some(name=>/^\/data\/trader-portraits\/(?:chibi-|cos_)/.test(name)), '商人保留普通头像');
+  ok(['data/inspection-stats.json','data/icons/cos_povodyr-follower.png','data/boss-portraits/cos_povodyr-follower.webp','data/door-sections.json','data/door-gaps.json','data/started-keys.json'].every(file=>hasFile(file)), '物品检视、护卫换装、门锁和任务钥匙数据完整');
   ok(hasFile('tools/item-art-aliases.json') && hasFile('renderer/common/stock-progress.js'), '物品共图索引与收集进度组件完整');
   const art = new Set(dataEntries.filter(name=>name.startsWith('/data/item-art/')));
   const aliases = require('./item-art-aliases.json');
@@ -86,9 +83,7 @@ if (files.length) {
   ok(art.size === expected.size && [...expected].every(file=>art.has(file)),
     '资料库全部物品、任务道具与剧情物品均有离线原图');
   ok(dataEntries.length > 0, 'ASAR 含离线数据与静态资源');
-  ok(!dataEntries.some(name => /^\/data\/trader-portraits\/cos_.*\.webp$/i.test(name)),
-    '排除旧版商人换装头像');
-  for (const folder of ['trader-portraits', 'icons']) {
+  for (const folder of ['icons']) {
     const costumes = fs.readdirSync(path.join(import.meta.dirname, '..', 'data', folder))
       .filter(name => /^cos_[a-z-]+\.svg$/.test(name));
     ok(costumes.length > 0 && costumes.every(name => hasFile('data/' + folder + '/' + name)),
@@ -139,7 +134,6 @@ if (files.length) {
     'renderer/common/market-demand.js', 'renderer/common/ritual-plan.js', 'renderer/common/ritual-exclusions.js']) {
     ok(fs.existsSync(path.join(unpackedDir, entry)), '估价线程可加载 ' + entry);
   }
-  ok(fs.existsSync(path.join(unpackedDir, 'src/item-model.py')), '本机物品三维检视脚本已解包');
   const navigation = fs.readdirSync(path.join(import.meta.dirname, '..', 'data/navigation')).filter(f => f.endsWith('.gz'));
   ok(navigation.length >= 13 && navigation.every(f => hasFile('data/navigation/' + f)), '地图分层通行数据完整');
   ok(hasFile('renderer/common/operation-objective.js'), '行动任务图标和目标解析可加载');

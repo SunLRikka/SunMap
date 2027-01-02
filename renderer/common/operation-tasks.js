@@ -255,8 +255,8 @@ export function operationDetails(row, dump) {
     const where = place ? text.replace('从地点' + place, '从地点').replace('从' + place, '从地点') : text;
     const anyExit = extraction && !exit && /任意撤离点|^(?:以幸存状态|成功|生存并)?(?:从地点)?(?:撤离点)?撤离$/.test(where);
     const specific = extraction && !anyExit && (/撤离点|通过|经由|从地点.+撤离/.test(text) || hits.length > 1);
-    // 只给无计数的纯撤离补一次。击杀、上交和未读清的分数仍由玩家核对。
-    const once = (anyExit || exit || specific) && !/[/／]/.test(text);
+    // 游戏省略单件上交的进度。残缺的分数不能替玩家补成一次。
+    const once = (handover || anyExit || exit || specific) && !/[/／]/.test(text);
     return { label:anyExit ? '幸存撤离' : label, item, pickup:!!pickup, fir,
       progress:progress || (once ? { current:0, count:1, remaining:1 } : null),
       extraction, anyExit, exit, unresolved: specific && !exit };
@@ -508,6 +508,21 @@ export function operationLogMatches(rows, dump, events, claimed, now) {
   return matches;
 }
 
+const operationGroups = [['kind','按周期'],['trader','按商人'],['map','按地图'],['none','不分组']];
+export function groupOperations(visible, by) {
+  const groups = new Map();
+  for (const entry of visible) {
+    const { row, d } = entry;
+    const key = by === 'trader' ? d.traderName : by === 'map' ? d.location : by === 'none' ? '' : row.kind;
+    if (!groups.has(key)) groups.set(key, {key, label:by === 'kind' ? kinds[key] + '任务' : key, entries:[]});
+    groups.get(key).entries.push(entry);
+  }
+  const result = [...groups.values()];
+  for (const group of result) group.entries.sort((a,b) => a.row.expiresAt - b.row.expiresAt);
+  return result.sort((a,b) => by === 'kind' ? (a.key === 'daily' ? -1 : 1) :
+    a.entries[0].row.expiresAt - b.entries[0].row.expiresAt);
+}
+
 // SPT 常规池的寻物上交、歼灭和探索。保留其他目标的自由录入，条件按截图原文保存。
 function operationForm(dump, save) {
   const form = element('form', '', 'op-form');
@@ -614,6 +629,8 @@ function operationForm(dump, save) {
 export function mountOperations(host, mode, openShots, hooks = {}) {
   const body = host;
   const collapsed = new Set();
+  let groupBy = localStorage.getItem('sunmap.operations.groupBy');
+  if (!operationGroups.some(([key]) => key === groupBy)) groupBy = 'kind';
   let folded = false, draft = null;
   let current, data, expiryTimer, logSignature;
   const skipped = new Set();
@@ -885,11 +902,16 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
     return detail;
   }
 
-  function logControls(badges, row, idx, choices, now) {
+  function logControls(parent, row, idx, choices, now) {
+    const badges = element('details', '', 'op-log-review');
+    badges.append(element('summary', '有 ' + choices.length + ' 条完成通知待确认'),
+      element('p', row.trader + '有任务已完成，游戏日志没有注明任务名称。若完成的是「' + row.title +
+        '」，请按时间确认，本地将此任务标为完成。无法确定可忽略。'));
+    parent.append(badges);
     const time = at => new Date(at).toLocaleTimeString('zh-CN', { hour12:false, hour:'2-digit', minute:'2-digit', second:'2-digit',
       ...(new Date(at).toDateString() !== new Date(now).toDateString() && {month:'numeric',day:'numeric'}) });
     let chosen = choices.length === 1 ? choices[0] : null;
-    const confirm = action('确认完成', () => {
+    const confirm = action('标记本任务完成', () => {
       if (!chosen || current !== mode() || rows[idx] !== row) return;
       // 另一个地图窗口可能已确认或更新过截图。操作前重查开关、时间和凭据。
       if (localStorage.getItem(key(current)) !== JSON.stringify(rows)) return sync(true);
@@ -903,13 +925,13 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
     confirm.className = 'chip op-log-confirm';
     confirm.title = '日志只确认商人有任务完成，无法核对目标。请确认通知属于本行，完成后可在已完成列表恢复。';
     if (chosen) {
-      const extra = chosen.count > 1 ? ' · 核对 ' + chosen.count + ' 项' : '';
-      badges.append(element('span', '日志 ' + time(chosen.at) + extra, 'qbadge op-log-time'));
+      const extra = chosen.count > 1 ? ' · 可能对应 ' + chosen.count + ' 项任务' : '';
+      badges.append(element('span', '完成时间 ' + time(chosen.at) + extra, 'op-log-time'));
     } else {
       const select = element('select', '', 'op-log-pick');
-      select.ariaLabel = '核对同商人完成通知';
-      select.add(new Option('核对 ' + choices.length + ' 条日志', ''));
-      for (const event of choices) select.add(new Option(time(event.at) + (event.count > 1 ? ' · ' + event.count + ' 项' : ''), event.id));
+      select.ariaLabel = '选择本任务的完成时间';
+      select.add(new Option('选择完成时间', ''));
+      for (const event of choices) select.add(new Option(time(event.at), event.id));
       confirm.disabled = true;
       select.onchange = () => {
         chosen = choices.find(event => event.id === select.value);
@@ -960,7 +982,6 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
     time.title = '预计到期 ' + new Date(row.expiresAt).toLocaleString();
     clocks.push({ time, row, active: !row.done });
     badges.append(time);
-    if (choices) logControls(badges, row, idx, choices, now);
     const detail = detailFor(row, d, now);
     const sub = d.goals.length > 1 ? d.goals.length + ' 项目标' :
       d.goals.map(g => (g.exit ? '从指定撤离点撤离' : g.label) + (g.progress ? ' ' + g.progress.current + '/' + g.progress.count : '')).join('');
@@ -996,6 +1017,7 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
     if (participation) main.append(participation);
     main.append(actions);
     card.append(main, detail);
+    if (choices) logControls(card, row, idx, choices, now);
     return card;
   }
 
@@ -1014,6 +1036,8 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
       if (matches(row, d, ui)) visible.push({ row, d, idx });
     }
     const header = element('div', '', 'op-head');
+    const groups = groupOperations(visible, groupBy);
+    const single = groups.length === 1 && groups[0].label;
     const add = action('截图添加', openShots);
     add.className = 'chip op-add';
     const collapse = action('', () => { folded = !folded; displayGroup(); });
@@ -1021,7 +1045,7 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
     function displayGroup() {
       host.classList.toggle('collapsed', folded);
       collapse.setAttribute('aria-expanded', String(!folded));
-      collapse.textContent = (folded ? '▶ ' : '▼ ') + '行动任务（' + visible.length + '）';
+      collapse.textContent = (folded ? '▶ ' : '▼ ') + '行动任务' + (single ? ' · ' + single : '') + '（' + visible.length + '）';
     }
     displayGroup();
     const manual = action(draft ? '取消添加' : '手动添加', () => {
@@ -1048,6 +1072,15 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
     body.replaceChildren(header);
     const prestige = hooks.prestige?.(current);
     const { used, max } = operationSlots(rows, current, prestige, now);
+    const controls = element('div', '', 'op-group-tools');
+    const groupPicker = selectField('行动任务分组', operationGroups, groupBy);
+    groupPicker.className = 'op-group-by';
+    groupPicker.onchange = () => {
+      groupBy = groupPicker.value;
+      localStorage.setItem('sunmap.operations.groupBy', groupBy);
+      render();
+    };
+    const quota = element('details', '', 'op-quota');
     const limits = element('div', '', 'op-limits');
     limits.title = '本周期已录入 / 上限。已完成的任务仍占用本期名额，超出上限也可以继续录入。';
     for (const [id, label] of [['daily','PMC 日常'], ['weekly','PMC 周常'], ['scav','黑商 Scav 日常']]) {
@@ -1058,14 +1091,15 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
     if (current === 'pve') {
       limits.append(element('small', max.daily > 3 ? '已含 ' + prestige + ' 转奖励' : '2 转后 PMC 日常、周常各增加 1 个'));
     }
-    body.append(limits);
+    quota.append(element('summary', '本期名额'), element('small', '已录入 / 上限，含已完成任务'), limits);
+    controls.append(groupPicker, quota);
+    body.append(controls);
     if (draft) body.append(draft);
     if (!rows.some(row => row.expiresAt > now)) body.append(element('div', '在角色页截一张行动任务列表可录入倒计时，展开任务再截图可补全目标。', 'op-hint'));
-    for (const kind of Object.keys(kinds)) {
-      const group = visible.filter(entry => entry.row.kind === kind).sort((a, b) => a.row.expiresAt - b.row.expiresAt);
-      if (!group.length) continue;
+    for (const {key, label, entries:group} of groups) {
+      const kind = groupBy + ':' + key;
       const section = element('section', '', 'op-group quest-trader-group');
-      section.dataset.kind = kind;
+      section.dataset.kind = key;
       const list = element('div', '', 'quest-rows');
       const caret = element('span', '', 'legend-caret');
       const head = action('', () => {
@@ -1073,16 +1107,16 @@ export function mountOperations(host, mode, openShots, hooks = {}) {
         display();
       });
       head.className = 'quest-trader-head';
-      head.append(caret, element('span', kinds[kind] + '任务', 'quest-trader-name'), element('span', String(group.length), 'quest-trader-count'));
+      head.append(caret, element('span', label, 'quest-trader-name'), element('span', String(group.length), 'quest-trader-count'));
       function display() {
         const open = !collapsed.has(kind);
         section.classList.toggle('collapsed', !open);
         head.setAttribute('aria-expanded', String(open));
         caret.textContent = open ? '▼' : '▶';
       }
-      display();
+      if (groups.length > 1) { display(); section.append(head); }
       for (const entry of group) list.append(renderRow(entry, now, candidates.get(entry.row)));
-      section.append(head, list);
+      section.append(list);
       body.append(section);
     }
   }

@@ -126,7 +126,7 @@ function table(report) {
   return out.join('\n');
 }
 
-module.exports = { audit, taskImages, table };
+module.exports = { audit, dependencies, taskImages, table };
 if (require.main === module) {
   const report = audit();
   console.log(process.argv.includes('--details') ? JSON.stringify(report, null, 2) : table(report));

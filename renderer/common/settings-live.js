@@ -135,7 +135,6 @@ export const LIVE_FIELDS = [
   { sel: '#set-mini-radar', path: 'miniRadar', kind: 'bool' },
   // 功能开关（用户 2026-11-26）：识物（含资料库刷新）、低性能模式
   { sel: '#set-ocr-enabled', path: 'ocrEnabled', kind: 'bool' },
-  { sel: '#set-item-inspect-mode', path: 'itemInspectMode', kind: 'str' },
   { sel: '#set-backpack-strategy', path: 'backpackStrategy', kind: 'str' },
   { sel: '#set-prefer-manual', path: 'backpackPreferManual', kind: 'bool' },
   { sel: '#set-backpack-value', path: 'backpackValueEnabled', kind: 'bool' },
@@ -257,7 +256,6 @@ export const LIVE_FIELDS = [
 /** 设置页里"只做事、不写配置"的控件（选了目录、打开文件夹、按下按键捕获…） */
 export const LIVE_ACTIONS = [
   '#settings-fold-all',
-  '#set-item-model-pick', '#set-item-model-check', '#set-item-model-clear',
   '#edit-route-hud',
   '#f3-preview-toggle',
   '#atlas-clear', '#toolbar-reset',
@@ -278,7 +276,7 @@ export const LIVE_ACTIONS = [
   '#settings-player-status', '#settings-hideout-scan', '#settings-hideout-reset', '#settings-close',
   '#settings-open-review', '#settings-open-ledger',
   '#room-join-mode', '#room-create-mode', '#set-room-adapter', '#set-room-invite', '#room-copy', '#room-create',
-  '#room-test', '#room-connect', '#room-disconnect',
+  '#room-test', '#room-change', '#room-connect', '#room-disconnect',
   // 成员颜色与动态队友列表共用 map.js 的校验和即时预览。
   '#set-member-color', '#set-member-color-reset',
   '#server-start', '#server-stop',
@@ -446,8 +444,13 @@ export function bindHotkeyEnableControls(doc, api) {
     input.setAttribute('aria-label', `启用${name}快捷键`);
     label.className = 'row hotkey-enabled';
     if (key === 'miniSizeUpHotkey' || key === 'miniSizeDownHotkey') input.checked = false;
-    label.append(input, ` 启用${name}快捷键`);
-    row.after(label);
+    label.append(input, '启用');
+    if (row.before && row.nodeType) {
+      const pair=doc.createElement('div');
+      pair.className='hotkey-pair';
+      row.before(pair);
+      pair.append(row,label);
+    } else row.after(label);
     controls.push({ key, input });
     input.addEventListener('input', async () => {
       try {

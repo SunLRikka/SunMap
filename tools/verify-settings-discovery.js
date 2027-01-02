@@ -71,6 +71,8 @@ async function run() {
     })()`), true);
     const issues = await ev(`(() => {
       const errors = [];
+      const size = () => [el('#settings-dialog').offsetWidth,el('#settings-dialog').offsetHeight].join('x');
+      const original = size();
       const all = el('#settings-fold-all');
       for (const tab of document.querySelectorAll('[data-settings-page]')) {
         tab.click();
@@ -80,13 +82,19 @@ async function run() {
         if (!cards.length || cards.some(c => !c.querySelector(':scope > h3.sec-toggle'))) errors.push(tab.textContent + ' 不能折叠');
         if (all.textContent === '收起本页') all.click();
         if (!cards.every(c => c.classList.contains('collapsed') && !c.querySelector('.settings-card-reset')?.offsetHeight)) errors.push(tab.textContent + ' 恢复默认');
+        if (size()!==original) errors.push(tab.textContent+' 折叠时改变窗口尺寸');
         all.click();
+        if (size()!==original) errors.push(tab.textContent+' 展开时改变窗口尺寸');
         if (cards.some(c => c.classList.contains('collapsed')) || page.scrollWidth > page.clientWidth + 2) errors.push(tab.textContent + ' 展开或溢出 ' + page.scrollWidth + '/' + page.clientWidth);
         all.click();
       }
       return errors;
     })()`);
-    assert.deepEqual(issues, [], '按页开合且无水平溢出');
+    assert.deepEqual(issues, [], '各页固定尺寸、按页开合且无水平溢出');
+    await ev("el('[data-settings-page=general]').click();el('[data-handbook=game]').click()");
+    assert.ok(await ready("el('#about-dialog').open && el('#settings-handbook').open && el('#manual-game').open"),'问号直达截图设置手册');
+    await ev("el('#about-ok').click()");
+    assert.equal(await ev("el('#settings-dialog').open && !el('#about-dialog').open"),true,'查看手册后回到原设置');
     for (const [phrase, id] of [['雷达攻略图透明度','set-mini-guide-opacity'], ['匹配时打开','set-auto-show-map'],
       ['手动截图后','set-shot-reset'], ['队友任务数','set-hide-peer-map-counts'], ['定位后自动居中','set-mini-auto-center']]) {
       assert.equal(await ev(`(() => {

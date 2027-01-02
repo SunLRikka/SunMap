@@ -14,7 +14,7 @@ test('任务采购价只看目标模式的购买报价，排除 FIR、已交和�
     ['noQuote', { p: { pve: { base: 1, avg: 100, sell: [{ p: 20 }] } } }],
     ['questItem', { types: ['questItem'] }],
   ]);
-  assert.deepEqual(questPurchaseGroups(items, itemId => quotes.get(itemId), 'pve'), [{ count: 2, options: [
+  assert.deepEqual(questPurchaseGroups(items, itemId => quotes.get(itemId), 'pve'), [{ objectiveId:'target', count: 2, options: [
     { itemId: 'trader', name: 'trader', unitPrice: 400 },
     { itemId: 'flea', name: 'flea', unitPrice: 200 },
     { itemId: 'noQuote', name: 'noQuote', unitPrice: null },

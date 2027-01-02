@@ -1,4 +1,25 @@
 import { extractsForMode, extractName, raidExtractAllowed } from './extract-merge.js';
+import { questExitTargets } from './quest-exit-targets.js';
+
+// 只给列表和手动定位补点。抵达撤离区不代表已幸存，不能把它作为顺路踩点自动完成。
+export function taskWithExitTargets(task, exits) {
+  if (!exits || !task.objectives?.some(o => questExitTargets[o.id])) return task;
+  const objectives = task.objectives.map(o => {
+    const ids = questExitTargets[o.id];
+    if (!ids || o.type !== 'extract' || o.zones?.length || o.spots?.length) return o;
+    const zones = [];
+    for (const map of new Set(o.maps?.length ? o.maps : task.maps)) {
+      for (const exit of exits(map, 'pmc') || []) {
+        if (!ids.includes(exit.id) || exit.available === false || exit.faction === 'scav') continue;
+        const p = exit.position;
+        if (!Number.isFinite(p?.x) || !Number.isFinite(p?.z)) continue;
+        zones.push({ ...p, map, label:exit.name, exitId:exit.id });
+      }
+    }
+    return zones.length ? { ...o, zones } : o;
+  });
+  return { ...task, objectives };
+}
 
 // 支线沿用旧图例键，已有玩家的开关和缩放可以原样恢复。
 export const QUEST_KINDS = { story:'剧情', operation:'行动', side:'支线' };

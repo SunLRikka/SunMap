@@ -3,7 +3,7 @@ import './display-names.js';
 const vectors = new Set(['birdeye', 'big-pipe', 'vengeful-killa']);
 const costumes = new Set(['tagilla', 'killa', 'sanitar', 'shturman', 'reshala', 'glukhar',
   'kaban', 'kollontay', 'knight', 'zryachiy', 'shadow-of-tagilla', 'partisan',
-  'santa-claus', 'cultist-priest', 'the-wedge', 'rogue', 'raider', 'black-div', 'af', 'povodyr', ...vectors]);
+  'santa-claus', 'cultist-priest', 'the-wedge', 'rogue', 'raider', 'black-div', 'af', 'povodyr', 'povodyr-follower', ...vectors]);
 export function bossKey(name) {
   const key = globalThis.AquaDisplayNames.wikiBossKey(name);
   return costumes.has(key) ? key : undefined;

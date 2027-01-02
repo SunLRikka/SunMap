@@ -118,16 +118,20 @@ function buildIndex(model,community) {
     }
   } while (changed);
   // 试算自用替代方案时可买其他物品，排除本品自身的所有挂单和消耗它的路径。
-  const quotes = new Map();
-  for (const row of model.rows.values()) {
-    const direct = cashQuotes(row,model,community)[0];
-    if (direct) quotes.set(row.id,anchor(direct.price,direct.source,row.id,direct));
-    if (positive(row.q?.last) && (!direct || row.q.last < direct.price)) {
-      quotes.set(row.id,anchor(row.q.last,'跳蚤',row.id));
-    }
-  }
-  const market = forward(new Map(quotes));
+  // 只有按今日挂价试算用途才读取行情。批量稳定估值连这份索引也不构建。
+  let quotes, market;
   function independent(id) {
+    if (!market) {
+      quotes = new Map();
+      for (const row of model.rows.values()) {
+        const direct = cashQuotes(row,model,community)[0];
+        if (direct) quotes.set(row.id,anchor(direct.price,direct.source,row.id,direct));
+        if (positive(row.q?.last) && (!direct || row.q.last < direct.price)) {
+          quotes.set(row.id,anchor(row.q.last,'跳蚤',row.id));
+        }
+      }
+      market = forward(new Map(quotes));
+    }
     const needs = new Set();
     for (const {group:g,materials} of [...(incoming.get(id)||[]), ...(outgoing.get(id)||[])]) {
       needs.add(g.output);

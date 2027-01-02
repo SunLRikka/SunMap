@@ -188,6 +188,11 @@ test('行情列表跟随查询、排序、页码、模式、筛选、钥匙地�
   check('barter', () => state.playerContexts.set('regular', {}));
   check('resale', () => state.onlyUnlocked = true);
   check('resale', () => state.data.cashUnlocks = {});
+  check('resale', () => state.filters.resaleLevel = '3');
+  check('resale', () => state.filters.resaleTraders = ['merchant']);
+  check('resale', () => state.filters.resaleKind = 'barter');
+  check('resale', () => state.filters.resaleHideDirect = true);
+  check('resale', () => state.filters.resalePriced = true);
   check('items', invalidatePriceDumps);
 });
 

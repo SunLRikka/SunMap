@@ -248,7 +248,8 @@ test('接线：服务端 / 客户端 / 渲染层三处都要接上（任何一�
   assert.ok(mj.includes('qbadge mine'), '自己的勾选要有「我」角标');
   assert.ok(mj.includes('qbadge peer'), '队友的勾选要有队号角标');
   assert.ok(mj.includes("escapeHtml(peer.badge || '队友')"), '列表用稳定队号，长昵称仅在详情和悬停显示');
-  assert.ok(mj.includes("mine.textContent = '已接 你'") && mj.includes('name.append(\' \', mine)'), '本人接取合并到标题行');
+  assert.ok(mj.includes("mine.textContent = view.selfBadge || '我'") && mj.includes('firstPeer.before(mine)'), '本人和队友使用同一组队号');
+  assert.doesNotMatch(mj.slice(mj.indexOf('function questOwnerHtml'),mj.indexOf('function squadSharedBadge')), /已接|badge \+|p\.badge/);
   assert.ok(mj.includes('questOwnersText(owners)'), '明细要写具体是谁');
   assert.ok(mj.includes('countLabel(here)') && mj.includes('countHint(here)'), '统计行和悬浮详情需合并所选队友的任务数');
   assert.ok(mj.includes('尚未收到队友已接任务'), '没联机时开启该筛选要给解释');

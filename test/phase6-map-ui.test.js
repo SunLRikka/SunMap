@@ -326,6 +326,9 @@ function objectiveDom() {
       if (value.includes('id="qc-focus"')) {
         const focus = new Element('section'); focus.id = 'qc-focus'; focus.className = 'quest-point-focus'; this.appendChild(focus);
       }
+      if (value.includes('class="quest-card-meta"')) {
+        const meta = new Element('div'); meta.className = 'quest-card-meta'; this.appendChild(meta);
+      }
       this.renderGuide?.(this);
       const actions = new Element('div'); actions.className = 'info-actions'; this.appendChild(actions);
     }
@@ -355,6 +358,7 @@ async function objectiveHarness(guide = null) {
   const view = { clearKeyLink() {}, clearSwitchLink() {}, player: null, setQuestFocus(pin) { this.questFocus = pin; }, clearQuestFocus() { this.questFocus = null; } };
   const ctx = vm.createContext({
     ...await import('../renderer/common/wiki-links.js'), appendWikiButtons() {},
+    ...await import('../renderer/common/quest-locations.js'),
     document: doc, $: () => doc.card, traderDisplayName: trader => trader?.name || '',
     createQuestRequirementPanel, normMode: mode => mode || 'regular',
     quest: { ui: {}, dump: { tasks: [task] }, tradersById: new Map(), checked: new Set(), hiddenObjectives: new Set(), completedObjectives: new Set(), guides: {}, priceIndex: {} },
@@ -439,7 +443,7 @@ test('列表详情和地图任务卡的实际入口均默认仅展示本图目�
   assert.equal(doc.card.querySelector('.quest-objectives-toggle').textContent, '展开全部目标');
 });
 
-test('地图点位卡在元数据下置顶命中目标，定位到实际点击的点，其余内容默认折叠', async () => {
+test('地图点位卡在元数据前置顶命中目标，定位到实际点击的点，其余内容默认折叠', async () => {
   const { doc, ctx, task, calls } = await objectiveHarness({ guideHtml: '<p>攻略</p>', sections: [
     { title: '任务完成对话', html: '<p>任务完成</p>' },
   ] });
@@ -449,7 +453,7 @@ test('地图点位卡在元数据下置顶命中目标，定位到实际点击�
   ctx.showQuestCard({ id: task.id }, point);
   const focus = doc.card.querySelector('.quest-point-focus');
   assert.ok(focus);
-  assert.match(doc.card.html, /坐标: 2\.0, 0\.0, 3\.0[\s\S]*?id="qc-focus"[\s\S]*?class="qg-wrap"/);
+  assert.match(doc.card.html, /id="qc-focus"[\s\S]*?坐标: 2\.0, 0\.0, 3\.0[\s\S]*?class="qg-wrap"/);
   assert.equal(doc.card.scrollTop, 0);
   assert.equal(focus.querySelector('.quest-obj-text').textContent, task.objectives[0].text);
   const points = focus.querySelectorAll('.quest-obj-point');
@@ -460,8 +464,11 @@ test('地图点位卡在元数据下置顶命中目标，定位到实际点击�
   assert.equal(doc.card.guideFocus.point, point);
   assert.equal(doc.card.guideFocus.index, 0);
   assert.equal(doc.card.guideFocus.container, focus);
-  assert.equal(doc.card.children[doc.card.children.indexOf(focus) + 1], doc.card.querySelector('.test-inventory-panel'));
   const panel = doc.card.querySelector('.quest-objectives');
+  const at = doc.card.children.indexOf(focus);
+  assert.equal(doc.card.children[at+1], panel);
+  assert.equal(doc.card.children[at+2], doc.card.querySelector('.quest-card-meta'));
+  assert.equal(doc.card.children[at+3], doc.card.querySelector('.test-inventory-panel'));
   assert.deepEqual(objectiveLabels(panel), []);
   const groups = panel.querySelectorAll('.quest-objective-map-group');
   assert.ok(groups.every(group => !group.open));
@@ -511,7 +518,7 @@ test('实际地图点击入口支持复用原始点位或克隆坐标回退，�
   assert.equal(doc.card.querySelector('.quest-point-focus'), null);
 });
 
-test('实际攻略接线将命中图文与图片移到库存面板之前，列表及侧栏库存位置照旧', async () => {
+test('实际攻略接线将命中图文与图片置顶，普通任务按本图目标、库存、攻略排序', async () => {
   const guide = { map: 'mapA', guideHtml: '<p>攻略</p>', sections: [{ title: '物品收集', html: '<p>需求</p>' }] };
   const { doc, ctx, task, view, useRealGuideWire } = await objectiveHarness(guide);
   useRealGuideWire();
@@ -537,14 +544,16 @@ test('实际攻略接线将命中图文与图片移到库存面板之前，列�
   assert.equal(focus.querySelector('.quest-focused-guide').querySelector('img'), photo);
   assert.equal(photo.src, 'app://data/task-shots/target-reference.webp');
   assert.ok(photo.classList.contains('lightbox-trigger'));
-  assert.equal(focus.parent.children[focus.parent.children.indexOf(focus) + 1], inventory);
+  assert.ok(focus.parent.children.indexOf(focus) < focus.parent.children.indexOf(inventory));
   assert.ok(!otherPhoto.closest('.quest-guide-map-group').open);
   assert.equal(doc.card.scrollTop, 0);
   assert.equal(doc.card.querySelector('.qg-wrap').scrollTop, 0);
   ctx.showQuestCard({ id: task.id }, null);
   assert.equal(doc.card.querySelector('.quest-point-focus'), null);
   assert.ok(photo.closest('.quest-guide-map-group').open);
-  assert.equal(demandBlock.parent.children[demandBlock.parent.children.indexOf(demandBlock) - 2], doc.card.querySelector('.test-inventory-panel'));
+  const index = selector => doc.card.children.indexOf(doc.card.querySelector(selector));
+  assert.ok(index('.quest-objectives') >= 0 && index('.quest-objectives') < index('.test-inventory-panel'));
+  assert.ok(index('.test-inventory-panel') < doc.card.children.indexOf(demandBlock.parent));
   const detail = ctx.questDetail(task, 'mapA');
   assert.ok(detail.querySelector('.test-inventory-panel'));
   assert.deepEqual(objectiveLabels(detail), ['本图与两张外图的混合目标', '本图文字目标']);

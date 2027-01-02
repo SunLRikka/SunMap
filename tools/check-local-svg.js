@@ -15,7 +15,8 @@ function signatures(maps, readSvg) {
     const file = path.basename(detail.svgPath);
     const svg = readSvg(file)?.toString('utf8').replace(/\r\n/g, '\n').trim();
     if (!svg || /\bdata-local-plan\s*=/.test(svg)) throw new Error(file + ' 缺失或已含本地补绘');
-    for (const layer of localPlans(detail).keys()) {
+    // 抓取阶段还没加载节日覆盖层，仍要核对临时补绘使用的地面层。
+    for (const layer of new Set([detail.svgLayer, ...localPlans(detail).keys()])) {
       if (!svg.includes('id="' + layer + '"') && !svg.includes('data-layer="' + layer + '"'))
         throw new Error(file + ' 缺少补绘楼层 ' + layer);
     }

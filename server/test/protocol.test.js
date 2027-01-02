@@ -17,6 +17,15 @@ test('协议版本与上限：改这些数字会让老客户端连不上，必�
   assert.ok(P.LIMITS.STROKES_PER_MAP >= 100);
 });
 
+test('临时分队按码点校验，不把非法输入误当退队或截断成另一队', () => {
+  assert.ok(P.CAPS.includes('room-team'));
+  for (const v of [null, ' 默认队 ']) assert.strictEqual(P.normTeamName(v), null);
+  for (const v of [' A 队_9-z ', '𠀀'.repeat(16)]) assert.strictEqual(P.normTeamName(v), v.trim());
+  for (const v of [undefined, '', '   ', 0, {}, 'a/b', 'a\tb', '队'.repeat(17), '<脚本>', '🏠']) {
+    assert.strictEqual(P.normTeamName(v), undefined);
+  }
+});
+
 test('房间号推导：客户端与服务端两份实现必须完全一致', () => {
   const cases = [
     ['123456', ''],

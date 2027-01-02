@@ -124,7 +124,7 @@ function priceReport(model, row, estimate, community = true, intelligence, extra
     !row.item.types?.some(t => ['meds','provisions','ammo','weapon','keys','mods','armor','helmet','headphones'].includes(t));
   let fair = null;
   if (tradable && !conflict) {
-    const preferred = use?.recurring ? use.ceiling : estimate?.mid || use?.ceiling || cap;
+    const preferred = use?.ceiling || cap;
     if (preferred) {
       const limit = onlyRecipes && use ? Math.max(...routes.map(r=>r.ceiling||0)) : Infinity;
       fair = Math.min(preferred,cap || Infinity,limit);

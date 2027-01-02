@@ -51,6 +51,26 @@ test('识别失败时从已读取的字节保留截图', async () => {
   assert.deepEqual(outcomes, [['raid.png', 'screenshot', '图片解码失败']]);
 });
 
+test('轮到截图时已经切图或收起提示，不把过期结果和取消异常保留为失败截图', async () => {
+  for (const error of [false, true]) {
+    let active = true;
+    const events = [];
+    const job = createRaidScreenshotJob({
+      read: () => Buffer.from('input'), eligible: () => active,
+      analyze: () => {
+        active = false;
+        if (error) throw new Error('cancelled');
+        return { failed:true, reason:'无法确定状态提示位置' };
+      },
+      publish: () => events.push('shown'), retainFailure: () => events.push('retained'),
+      log: message => events.push(message),
+    });
+    await job.consume('screens','status.png',{healthOnly:true});
+    assert.equal(events.length,1);
+    assert.match(events[0], /已过期/);
+  }
+});
+
 test('late raid screenshot work cannot show a result after leaving the raid', async () => {
   const analyzing = deferred();
   let active = true;

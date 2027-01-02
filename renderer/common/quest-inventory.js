@@ -57,7 +57,10 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
 
   function create(questId, { onRows, compact = false, collapsible = false, operation } = {}) {
     const host = el(collapsible ? 'details' : 'section', 'quest-inventory');
-    if (collapsible) host.dataset.questSection = 'items';
+    if (collapsible) {
+      host.dataset.questSection = 'items';
+      host.open = true;
+    }
     const title = el(collapsible ? 'summary' : 'h5', 'qi-title');
     const status = el('div', 'qi-status');
     status.setAttribute('role', 'status');
@@ -79,20 +82,15 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
     filters.append(search, filter);
     const list = el('div', 'qi-list');
     const noMatches = el('p', 'qi-no-matches', '没有符合筛选条件的物品');
-    const purchases = el('details', 'qi-purchases');
-    const purchaseTitle = el('summary', 'qi-purchase-title');
-    const purchaseList = el('ul', 'qi-purchase-list');
-    purchases.append(purchaseTitle, purchaseList);
-
     const p = { host, questId, onRows, operation, compact, title, status, retry, filters, search, filter, list, noMatches,
-      purchases, purchaseTitle, purchaseList, rows: new Map(), request: 0, queued: false };
+      readOnlyStock:collapsible && !operation, rows: new Map(), request: 0, queued: false };
     retry.addEventListener('click', e => { e.stopPropagation(); readSoon(p); });
     search.addEventListener('input', () => applyFilters(p));
     filter.addEventListener('change', () => {
       changeFilter(filter.value);
       try { doc.defaultView?.localStorage.setItem(filterKey(), filter.value); } catch {}
     });
-    host.append(title, status, retry, filters, list, noMatches, purchases);
+    host.append(title, status, retry, filters, list, noMatches);
     panels.set(host, p);
     reset(p);
     return host;
@@ -102,14 +100,13 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
     p.filter.value = p.operation ? 'all' : savedFilter();
     p.rows.clear();
     p.list.replaceChildren();
-    p.purchaseList.replaceChildren();
-    p.purchases.hidden = p.filters.hidden = p.noMatches.hidden = true;
+    p.filters.hidden = p.noMatches.hidden = true;
     p.loaded = false;
     p.readFailed = false;
     p.writeError = '';
     p.retry.hidden = true;
     p.host.hidden = false;
-    p.title.textContent = mode ? `物品需求 · ${labels[mode]}` : '物品需求';
+    p.title.textContent = p.operation && mode ? `物品需求 · ${labels[mode]}` : '物品需求';
     p.status.textContent = mode ? '正在读取库存…' : '等待游戏模式…';
     readSoon(p);
   }
@@ -149,11 +146,13 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
     const countLine = el('div', 'qi-count-line');
     const counts = el('span', 'qi-counts');
     const bar = el('progress', 'qi-submit-progress');
+    const gapBar = el('progress', 'qi-submit-progress qi-stock-progress');
+    const price = el('span', 'qi-price');
     countLine.append(counts, bar, progress);
-    const stock = el('summary', 'qi-stock');
-    stock.title = '展开调整带勾和不带勾的库存';
-    const editor = el('details', 'qi-editor');
-    const controls = el('div', 'qi-controls');
+    if (p.readOnlyStock) countLine.append(gapBar);
+    const stock = el(p.readOnlyStock ? 'span' : 'summary', 'qi-stock');
+    const editor = el(p.readOnlyStock ? 'div' : 'details', p.readOnlyStock ? 'qi-stock-info' : 'qi-editor');
+    const controls = !p.readOnlyStock && el('div', 'qi-controls');
 
     function stepper(basis, label) {
       const group = el('div', 'qi-stepper');
@@ -176,8 +175,8 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
       controls.append(group);
       return { minus, plus, value };
     }
-    const fir = stepper('fir', '带√');
-    const nonFir = stepper('nonFir', '不带√');
+    const fir = controls && stepper('fir', '带√');
+    const nonFir = controls && stepper('nonFir', '不带√');
     const submitLabel = el('label', 'qi-submit');
     const checkbox = el('input', 'qi-submitted');
     checkbox.type = 'checkbox';
@@ -204,7 +203,10 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
     partial.append(decrement, partialValue, partialTotal, increment);
     const submission = el('div', 'qi-submission');
     submission.append(submitLabel, partial);
-    editor.append(stock, controls);
+    if (controls) {
+      stock.title = '展开调整带勾和不带勾的库存';
+      editor.append(stock, controls);
+    } else editor.append(stock, price);
     if (p.operation) {
       const label = el('label', 'qi-target', '校正目标数量');
       const target = el('input', 'op-target');
@@ -225,15 +227,14 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
       label.append(target);
       editor.append(label);
     }
-    const choices = item.options && choiceGrid(api, mode, p.questId, item, (...args) => adjust(p, ...args), showItem);
+    const choices = item.options && choiceGrid(api, mode, p.questId, item, controls && ((...args) => adjust(p, ...args)), showItem);
     if (choices) {
       row.classList.toggle('qi-choice-group', true);
       row.dataset.objectiveId = item.objectiveId;
-      row.append(el('strong', 'qi-choice-label', item.name), countLine, submission, choices.host);
+      row.append(el('strong', 'qi-choice-label', item.name), countLine, price, submission, choices.host);
     } else row.append(heading, countLine, editor, submission);
     const r = { row, buttons, icon, counts, bar, stock, progress, submitLabel, checkbox, partial, partialValue, partialTotal, decrement, increment, item, choices, iconFile: undefined,
-      minus: nonFir.minus, plus: nonFir.plus, nonFirValue: nonFir.value,
-      firMinus: fir.minus, firPlus: fir.plus, firValue: fir.value };
+      gapBar, price, fir, nonFir };
     checkbox.addEventListener('change', e => { e.stopPropagation(); void submit(p, r, checkbox.checked); });
     partialValue.addEventListener('keydown', event => {
       event.stopPropagation();
@@ -276,58 +277,41 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
     p.noMatches.hidden = p.rows.size === 0 || visible > 0;
     if (p.compact && !p.readFailed) {
       const empty = !visible && !query && p.filter.value === 'collecting';
-      p.host.hidden = (empty || !p.rows.size) && p.purchases.hidden && !p.writeError;
+      p.host.hidden = (empty || !p.rows.size) && !p.writeError;
       if (empty) p.noMatches.hidden = p.filters.hidden = true;
     }
   }
 
-  function renderPurchases(p, purchases) {
-    const groups = Array.isArray(purchases?.groups) ? purchases.groups.filter(group =>
-      isCount(group?.count) && group.count > 0 && Array.isArray(group.options) && group.options.length) : [];
-    p.purchases.hidden = groups.length === 0;
-    const nodes = [];
-    let total = 0;
-    let quoted = 0;
-    for (const { count, options } of groups) {
-      const row = el('li', 'qi-purchase-group');
-      let best = Infinity;
-      const alternatives = el('span', 'qi-purchase-options');
-      options.forEach((option, index) => {
-        if (index) alternatives.append(el('span', '', ' / '));
-        const label = option?.name || option?.itemId || '物品';
-        const priced = isPrice(option?.unitPrice);
-        if (priced) best = Math.min(best, option.unitPrice);
-        if (option?.itemId) {
-          const icon = itemIcon();
-          icon.src = 'app://data/item-icons/' + encodeURIComponent(option.itemId) + '-icon.webp';
-          const { picture, name } = questItemButtons(doc, { itemId: option.itemId, name: label }, icon, showItem);
-          alternatives.append(picture, name);
-        } else alternatives.append(el('span', '', label));
-        alternatives.append(el('span', '', priced ? `（₽${rubles.format(option.unitPrice)}/件）` : '（单价未知）'));
-      });
-      const subtotal = best * count;
-      const priceText = isPrice(subtotal) ? `₽${rubles.format(subtotal)}` : '暂无报价';
-      row.append(el('span', 'qi-purchase-total', `×${count} · ${priceText}`), alternatives);
-      nodes.push(row);
-      if (isPrice(subtotal)) {
-        total += subtotal;
-        quoted++;
-      }
-    }
-    const unknown = groups.length - quoted;
-    const estimate = quoted ? `₽${rubles.format(total)}` : '暂无报价';
-    p.purchaseTitle.textContent = `需求物资市值 · ${estimate}${quoted && unknown ? `（另有 ${unknown} 组未报价）` : ''}`;
-    p.purchaseList.replaceChildren(...nodes);
+  // 一个任务可能同时有多种可替代品，也可能在不同目标要求同一物品。报价以目标为准。
+  function renderPrice(row, group) {
+    const options = group?.options || [];
+    const prices = new Map(options.map(o => [o.itemId, o.unitPrice]));
+    const priceLabel = id => {
+      if (!prices.has(id)) return '';
+      const unit = prices.get(id);
+      return isPrice(unit) ? '₽' + rubles.format(unit) + '/件' : '暂无报价';
+    };
+    row.choices?.update(row.item, priceLabel);
+    row.price.hidden = !options.length;
+    if (!options.length) { row.price.textContent = ''; return; }
+    const best = Math.min(...options.map(o => o.unitPrice).filter(isPrice));
+    const unit = row.choices ? best : prices.get(row.item.itemId);
+    const total = isPrice(unit) ? unit * group.count : null;
+    row.price.textContent = isPrice(total)
+      ? (row.choices ? '最低市值 ' : '市值 ') + '₽' + rubles.format(total)
+      : '暂无报价';
+    row.price.title = isPrice(total) ? '待交 ' + group.count + ' 件 × ₽' + rubles.format(unit) : '';
   }
 
   function render(p, items, purchases) {
+    const prices = new Map((purchases?.groups || []).map(group => [group.objectiveId, group]));
     const rows = new Map();
     for (const item of items) {
       const key = rowKey(item);
       const previous = p.rows.get(key);
       const r = previous?.item.itemId === item.itemId ? previous : addRow(p, item);
       r.item = item;
-      r.choices?.update(item);
+      renderPrice(r, prices.get(item.objectiveId));
       r.buttons.update(item.name, item.firOnly);
       const iconFile = isIcon(item.icon) ? item.icon : null;
       if (r.iconFile !== iconFile) {
@@ -344,12 +328,18 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
       const gap = item.missingForQuest ?? Math.max(0, item.questCount - (item.submittedCount || 0) -
         (item.firOnly ? item.fir : item.total));
       r.progress.textContent = r.state === 'collecting' && gap ? '还缺 ' + gap : progressLabels[r.state];
+      r.gapBar.max = item.questCount;
+      r.gapBar.value = Math.max(0, item.questCount - gap);
+      r.gapBar.title = item.name + ' · 已交及可用库存 ' + r.gapBar.value + '/' + item.questCount;
+      r.gapBar.setAttribute('aria-label', r.gapBar.title);
       r.row.classList.toggle('qi-complete', r.state !== 'collecting');
-      r.nonFirValue.textContent = String(item.total - item.fir);
-      r.firValue.textContent = String(item.fir);
-      r.plus.disabled = r.firPlus.disabled = false;
-      r.minus.disabled = item.total === item.fir && !writes.has(`${mode}:${item.itemId}`);
-      r.firMinus.disabled = item.fir === 0 && !writes.has(`${mode}:${item.itemId}`);
+      if (r.fir) {
+        r.nonFir.value.textContent = String(item.total - item.fir);
+        r.fir.value.textContent = String(item.fir);
+        r.nonFir.plus.disabled = r.fir.plus.disabled = false;
+        r.nonFir.minus.disabled = item.total === item.fir && !writes.has(`${mode}:${item.itemId}`);
+        r.fir.minus.disabled = item.fir === 0 && !writes.has(`${mode}:${item.itemId}`);
+      }
       rows.set(key, r);
     }
     // 同一批物品调数量时保留原按钮、键盘焦点和滚动位置。
@@ -361,10 +351,9 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
     p.rows = rows;
     p.loaded = true;
     p.readFailed = false;
-    renderPurchases(p, purchases);
     applyFilters(p);
     updateSubmissionControls(p);
-    if (!p.compact) p.host.hidden = rows.size === 0 && p.purchases.hidden;
+    if (!p.compact) p.host.hidden = rows.size === 0;
     p.status.textContent = p.writeError;
     p.retry.hidden = true;
   }
@@ -406,7 +395,9 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
         p.host.hidden = false;
         p.readFailed = true;
         // 恢复权威库存后再允许修改，保留已渲染的行和覆盖范围。
-        for (const row of p.rows.values()) row.minus.disabled = row.plus.disabled = row.firMinus.disabled = row.firPlus.disabled = true;
+        for (const row of p.rows.values()) if (row.fir) {
+          row.nonFir.minus.disabled = row.nonFir.plus.disabled = row.fir.minus.disabled = row.fir.plus.disabled = true;
+        }
         updateSubmissionControls(p);
         p.status.textContent = [p.writeError, '库存读取失败，请重新读取。'].filter(Boolean).join(' ');
         p.retry.hidden = false;
@@ -544,8 +535,7 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted, openIt
     if (delta === 1) {
       for (const panel of panelsForItem(itemId)) for (const row of panel.rows.values()) {
         if (panel.readFailed || row.item.itemId !== itemId) continue;
-        if (basis === 'fir') row.firMinus.disabled = false;
-        else row.minus.disabled = false;
+        if (row.fir) (basis === 'fir' ? row.fir : row.nonFir).minus.disabled = false;
       }
     }
   }

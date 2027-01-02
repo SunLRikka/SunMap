@@ -128,6 +128,37 @@ async function join(url, opts = {}) {
 }
 
 // ---------------------------------------------------------------------------
+test('临时分队只改发送者，迟加入能看到队名，关闭共享时不恢复位置或任务', async (t) => {
+  const { srv, url } = await start();
+  t.after(() => srv.close());
+  const { p: a, w } = await join(url, { pid:'peerAAAA1' });
+  t.after(() => a.close());
+  assert.ok(w.caps.includes('room-team'));
+  assert.strictEqual(w.self.teamName, null);
+  const { p: b } = await join(url, { pid:'peerBBBB2' });
+  t.after(() => b.close());
+  const sharing = { position:false, tasks:false };
+  a.send({ t:'share-status', sharing });
+  await b.next('peer-sharing');
+  a.send({ t:'room-team', id:'peerBBBB2', teamName:' 北门 A ' });
+  assert.deepStrictEqual(await b.next('peer-team'), { t:'peer-team', id:'peerAAAA1', teamName:'北门 A' });
+  a.send({ t:'room-team', teamName:'北门 A' });
+  a.send({ t:'room-team', teamName:'<无效>' });
+  a.send({ t:'ping' });
+  await a.next('pong');
+  const { p: c, w: late } = await join(url);
+  t.after(() => c.close());
+  const peer = late.peers.find(p => p.id === 'peerAAAA1');
+  assert.strictEqual(peer.teamName, '北门 A');
+  assert.deepStrictEqual(peer.sharing, sharing);
+  assert.ok(!peer.pos && !peer.quests);
+  assert.strictEqual(late.peers.find(p => p.id === 'peerBBBB2').teamName, null);
+  a.send({ t:'room-team', teamName:'默认队' });
+  for (const observer of [b, c]) {
+    assert.deepStrictEqual(await observer.next('peer-team'), { t:'peer-team', id:'peerAAAA1', teamName:null });
+  }
+});
+
 test('进房：welcome 带回协议版本、自己的身份与房间快照；/healthz 可用', async (t) => {
   const { srv, port, url } = await start();
   t.after(() => srv.close());
@@ -480,6 +511,7 @@ test('可选落盘：PERSIST=1 时房间重建后标注还在', async (t) => {
 test('不落盘时不会碰磁盘：默认纯内存', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'takov-room0-'));
   const { srv, url } = await start({ persist: false, dataDir: dir });
+  t.after(() => srv.close());
   const { p } = await join(url, { nick: 'A' });
   p.send({ t: 'anno', op: 'add', map: 'woods', id: 's1', kind: 'pen', pts: [{ x: 1, z: 2 }, { x: 3, z: 4 }] });
   await p.next('anno');
@@ -507,7 +539,7 @@ test('撤离上下文按能力扩展，成员快照保留空数组，新局或�
 
   const { p: c, w } = await join(url, { nick: 'C', pid: 'peerCCCC3' });
   t.after(() => c.close());
-  assert.deepEqual(w.peers.find(peer => peer.id === 'peerBBBB2'), { id: 'peerBBBB2', nick: 'B', map: 'customs', extracts: [], memberColor: '#83b0ff' });
+  assert.deepEqual(w.peers.find(peer => peer.id === 'peerBBBB2'), { id: 'peerBBBB2', nick: 'B', map: 'customs', teamName: null, extracts: [], memberColor: '#83b0ff' });
   b.send({ t: 'newraid' });
   assert.equal((await a.next('peer-reset')).id, 'peerBBBB2');
   b.send({ t: 'raid-context', extracts: ['exit1'], memberColor: '#00ff00' });

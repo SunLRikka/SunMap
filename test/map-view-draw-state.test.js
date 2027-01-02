@@ -75,6 +75,7 @@ test('公开图层只收录圣诞树，图例使用树形图标，旧记录不�
     const group = view.getLegend().find(g => g.id === 'g-field');
     assert.deepEqual(group.items.map(i => [i.id,i.count,i.icon]), [['fieldHoliday',1,'christmas-tree.svg']]);
     const [tree] = view.markersOfGroup('fieldHoliday');
+    assert.equal(tree.fieldPointId,require('../data/field-notes.json').maps[id].fieldNotes[0].id);
     const {x,y,z}=tree;
     assert.deepEqual({x,y,z},require('../data/field-notes.json').maps[id].fieldNotes[0].position);
     if (key === 'customs') assert.deepEqual({ x, y, z }, { x: 196.2, y: 0.7, z: 155.3 });

@@ -26,10 +26,12 @@
   <link rel="stylesheet" href="common/hideout-grid.css" />
   <link rel="stylesheet" href="common/ocr-scan-jobs.css" />
   <link rel="stylesheet" href="common/quest-requirements.css" />
+  <link rel="stylesheet" href="common/quest-layout.css" />
   <link rel="stylesheet" href="common/app-dialog.css" />
   <link rel="stylesheet" href="common/interaction.css" />
   <link rel="stylesheet" href="common/sunmap-frame.css" />
   <link rel="stylesheet" href="common/sunmap.css" />
+  <link rel="stylesheet" href="common/settings-layout.css" />
   <script defer src="common/interaction.js"></script>
 </head>
 <body>
@@ -327,7 +329,8 @@
             <button class="chip" id="qc-ignored" title="查看或恢复放弃的任务，含旧版未区分的标记">不想做</button>
             <button class="chip" id="qc-failed" title="查看失败的任务，可撤销或重新接取">失败</button>
           </span>
-          <button class="chip active" id="qc-group" title="按商人分组显示；关掉 = 所有任务平铺成一张大列表（行上会标出商人）">商人分组</button>
+          <button class="chip active" id="qc-map-group" title="按地图分组支线任务，可与商人分组组合使用">地图分组</button>
+          <button class="chip active" id="qc-group" title="按商人分组支线任务，关闭两项分组可平铺列表">商人分组</button>
         </div>
         <div class="quest-selects">
           <select id="quest-trader" title="按商人过滤"></select>
@@ -382,10 +385,17 @@
         <div class="legend-actions">
           <button id="legend-scale-all" class="legend-zoom" title="统一调整本图图例大小，玩家与队友位置独立设置">1x</button>
           <button id="legend-scale-reset" title="重置全部图例倍率">重置</button>
-          <button id="legend-all" title="所有大类全部显示">全开</button>
-          <button id="legend-none" title="所有大类全部隐藏">全关</button>
         </div>
         <button id="legend-close" title="收起标记点图例" aria-label="收起标记点图例">×</button>
+        <div class="legend-quick-actions">
+          <button type="button" id="legend-floor-only" aria-pressed="true">仅看当前楼层</button>
+          <button type="button" id="legend-compact" aria-pressed="false" title="临时只看任务、队友、标注、撤离、拉闸和危险区，保留原有勾选">精简</button>
+          <button type="button" id="legend-more" aria-expanded="false" aria-controls="legend-bulk">更多</button>
+        </div>
+        <div class="legend-quick-actions" id="legend-bulk" hidden>
+          <button id="legend-none" title="关闭所有地图的图例">全关</button>
+          <button id="legend-all" title="开启所有地图的图例，标记密集时可能遮挡地图">全开</button>
+        </div>
         <div class="legend-extra-actions">
           <button type="button" id="legend-navigate" aria-expanded="false" aria-controls="legend-destination">图例导航</button>
           <button type="button" id="reset-raid-extracts" title="复位本局缓存的撤离点识别结果" hidden>复位撤离点</button>
@@ -507,16 +517,15 @@
   <dialog id="settings-dialog">
     <form method="dialog" class="settings-form">
       <header class="settings-header">
-        <h2>设置<span class="settings-top-actions">
-          <button type="button" id="settings-about" title="查看版本、检查更新与反馈问题">关于</button>
-          <button value="close" id="settings-close" title="关闭设置，更改已即时保存">关闭</button>
+        <h2>设置 <button type="button" id="settings-about" title="查看手册、版本与更新">关于</button><span class="settings-top-actions">
+          <button value="close" id="settings-close" title="关闭设置" aria-label="关闭设置" formnovalidate>×</button>
         </span></h2>
         <div class="settings-tools">
           <div class="settings-find">
             <input type="search" id="settings-search" role="combobox" aria-label="搜索全部设置" aria-controls="settings-hits" aria-expanded="false" aria-autocomplete="list" placeholder="搜索设置，如截图、快捷键、队友" autocomplete="off" spellcheck="false" />
             <div id="settings-hits" role="listbox" aria-label="匹配的设置" hidden></div>
           </div>
-          <p class="settings-live">改动即时生效并保存，文字输入后按回车或移开焦点。</p>
+          <p class="settings-live" title="文字输入后按回车或移开焦点保存">自动保存</p>
           <button type="button" id="settings-fold-all">收起本页</button>
         </div>
         <nav class="settings-nav" aria-label="设置分区">
@@ -557,49 +566,50 @@
           </section>
           <section class="settings-card" id="set-features">
             <h3>功能开关</h3>
+            <button type="button" class="settings-help settings-float" data-handbook="features" title="查看截图估值的使用方法" aria-label="功能开关说明">?</button>
             <label class="row"><input type="checkbox" id="set-mini-radar" /> 小地图</label>
             <label class="row"><input type="checkbox" id="set-ocr-enabled" /> 识物与资料库刷新</label>
-            <label class="row"><input type="checkbox" id="set-backpack-value" /> 局内背包截图估值（打开背包或搜刮界面后按游戏截图键）</label>
-            <label class="row"><input type="checkbox" id="set-handover-value" /> 局外商人上交估价（打开上交弹窗后按游戏截图键，Esc 收起）</label>
+            <label class="row"><input type="checkbox" id="set-backpack-value" /> 局内背包截图估值</label>
+            <label class="row"><input type="checkbox" id="set-handover-value" /> 局外商人上交估价</label>
             <div class="hint" id="set-mini-radar-off" hidden>小地图已停用，相关快捷键和自动开关暂停。</div>
           </section>
         </div>
         <div class="settings-grid">
           <section class="settings-card" data-collapsed>
             <h3>游戏目录与截图键</h3>
-            <div class="row"><button id="set-detect-input" type="button">一键检测</button>
-              <span class="hint">检测日志、截图目录和已保存的游戏截图键</span></div>
+            <div class="directory-tools">
+              <button id="set-detect-input" class="primary" type="button">一键检测</button>
+              <button id="set-open-game-setup" type="button">设置向导</button>
+              <button type="button" class="settings-help" data-handbook="game" title="日志自动切图，截图更新位置" aria-label="查看游戏目录与截图键说明">?</button>
+            </div>
             <div id="set-detection" class="hint" role="status" hidden></div>
-            <div class="hint">Steam 日志 …\Escape from Tarkov\build\Logs<br>截图 文档\Escape from Tarkov\Screenshots</div>
-            <label>游戏日志目录 <input id="set-logs" type="text" /></label>
-            <div class="hint warn" id="set-logs-need" hidden>需要手动设置游戏日志目录。</div>
-            <div class="dir-row">
-              <button type="button" id="set-logs-pick" title="选择文件夹">选择文件夹…</button>
-              <button type="button" id="set-logs-open" title="在资源管理器里打开这个目录">打开文件夹</button>
+            <div class="path-field">
+              <label for="set-logs">游戏日志</label><input id="set-logs" type="text" />
+              <button type="button" id="set-logs-pick" title="选择游戏日志目录">选择</button>
+              <button type="button" id="set-logs-open" title="打开日志目录">打开</button>
             </div>
-            <label>截图目录 <input id="set-shots" type="text" /></label>
-            <div class="dir-row">
-              <button type="button" id="set-shots-pick" title="选择文件夹">选择文件夹…</button>
-              <button type="button" id="set-shots-open" title="在资源管理器里打开这个目录">打开文件夹</button>
+            <div class="hint warn" id="set-logs-need" hidden>请选择游戏日志目录</div>
+            <div class="path-field">
+              <label for="set-shots">截图目录</label><input id="set-shots" type="text" />
+              <button type="button" id="set-shots-pick" title="选择游戏截图目录">选择</button>
+              <button type="button" id="set-shots-open" title="打开截图目录">打开</button>
             </div>
-            <div class="hint">游戏日志用于切图和判断游戏模式。「日志识别任务」默认开启，按模式同步接取、完成和失败。位置和朝向来自游戏截图文件名。</div>
-            <details class="settings-fold">
-              <summary>截图键与按键冲突</summary>
-              <div class="row">
-                <label>游戏内截图键 <input id="set-game-shot-key" type="text" placeholder="PrintScreen" readonly /></label>
-                <button type="button" id="set-game-shot-key-capture">捕获</button>
-                <button type="button" id="shot-conflict-check">检测按键冲突</button>
+            <details class="settings-fold" open>
+              <summary>游戏内截图键</summary>
+              <div class="shot-key-row">
+                <input id="set-game-shot-key" type="text" aria-label="游戏内截图键" placeholder="PrintScreen" readonly />
+                <button type="button" id="set-game-shot-key-capture">重新录入</button>
+                <button id="set-confirm-shot-key" type="button" title="确认当前按键与游戏一致">确认</button>
               </div>
-              <div class="row">
+              <div id="set-game-input-status" class="hint" role="status"></div>
+              <details><summary>按键冲突与校时</summary>
+                <div class="directory-tools">
+                  <button type="button" id="shot-conflict-check">检测冲突</button>
+                  <button id="set-check-game-input" type="button">复查目录与键位</button>
+                </div>
                 <span class="hint" id="shot-conflict-result" role="status"></span>
-              </div>
-              <div class="row">
-                <button id="set-confirm-shot-key" type="button">确认截图键</button>
-                <button id="set-check-game-input" type="button">检查目录和键位</button>
-                <button id="set-open-game-setup" type="button">打开设置引导</button>
-              </div>
-              <label class="row" title="按 O 后在此时间内收到的游戏截图可用于校时，双击 O 还会识别撤离点">O / OO 截图接收时限（秒） <input id="set-raid-shot-window" type="number" min="1" max="10" step="1" /></label>
-              <div class="hint" id="set-game-input-status" role="status"></div>
+                <label class="row" title="按 O 后在此时间内收到的截图可用于校时，双击 O 识别撤离点">O / OO 截图时限（秒）<input id="set-raid-shot-window" type="number" min="1" max="10" step="1" /></label>
+              </details>
             </details>
           </section>
           <section class="settings-card" data-collapsed>
@@ -833,22 +843,6 @@
             <label class="row"><input type="checkbox" id="set-library-wide-detail" /> 资料库打开详情时收起列表</label>
             <label class="row"><input type="checkbox" id="set-library-legacy-recipes" /> 显示 S1 旧制作和交换配方（只读参考）</label>
             <label class="row"><input type="checkbox" id="set-material-popup" /> 在子窗口查看藏身处和收集材料，关闭后跳转到物品页</label>
-            <details class="atlas-options" id="item-model-options">
-              <summary>物品检视 · 本机 3D 模型</summary>
-              <label class="row">点击物品图片时
-                <select id="set-item-inspect-mode">
-                  <option value="image">查看大图</option>
-                  <option value="model">优先查看 3D 模型</option>
-                </select>
-              </label>
-              <p class="hint">选择包含 SPT 数据库和游戏文件的根目录。仅按需读取静态模型，武器不含额外装配。未收录时显示大图。</p>
-              <div class="dir-row">
-                <button type="button" id="set-item-model-pick">选择 SPT 目录…</button>
-                <button type="button" id="set-item-model-check">重新检测</button>
-                <button type="button" id="set-item-model-clear">断开</button>
-              </div>
-              <p class="hint" id="item-model-status" role="status"></p>
-            </details>
           </section>
           <section class="settings-card" data-collapsed>
             <h3>藏身处与收集</h3>
@@ -1340,71 +1334,97 @@
         <div class="settings-grid">
           <section class="settings-card room-card" data-sec="房间（联机）">
             <h3><img class="guide-avatar" src="./guides/room.png" alt="" draggable="false">房间（联机）<span id="room-state" class="room-state off">未联机</span></h3>
-            <p class="hint">加入房间后，默认共享位置、轨迹、标注、勾选的任务、藏身处等级和材料需求。可在下方逐项关闭。</p>
-            <div class="room-actions room-entry">
-              <button type="button" id="room-join-mode" aria-pressed="true">加入房间</button>
-              <button type="button" id="room-create-mode" aria-pressed="false">创建房间</button>
+            <div id="room-workspace">
+              <div class="room-main">
+                <div id="room-current" hidden>
+                  <div class="room-now">
+                    <div><small>当前房间</small><strong id="room-current-id"></strong></div>
+                    <button type="button" id="room-copy" aria-describedby="room-copy-note" disabled>复制邀请</button>
+                    <button type="button" id="room-change">换房间</button>
+                    <button type="button" id="room-disconnect">离开</button>
+                  </div>
+                  <span id="room-copy-note" class="hint"></span>
+                  <div id="room-team" hidden>
+                    <label>我的队伍<select aria-label="选择队伍"></select></label>
+                    <input type="text" aria-label="新队名" placeholder="输入新队名" maxlength="16" autocomplete="off">
+                    <button type="button">建队</button>
+                    <small>分队用于地图筛选，房间内仍按下方设置共享。</small>
+                    <small role="status"></small>
+                  </div>
+                  <div id="room-roster" hidden></div>
+                </div>
+                <div id="room-editor">
+                  <div class="room-actions room-entry">
+                    <button type="button" id="room-join-mode" aria-pressed="true">加入房间</button>
+                    <button type="button" id="room-create-mode" aria-pressed="false">本机开房</button>
+                  </div>
+                  <div id="room-invite-join">
+                    <label>邀请 <small>可选 · 自动填入下方信息</small><input type="text" id="set-room-invite" autocomplete="off" placeholder="在此粘贴队友的 SunMap 邀请" /></label>
+                    <div id="invite-preview" class="hint" role="status"></div>
+                  </div>
+                  <div id="room-fields">
+                    <label id="room-host-field">服务器地址 <em>必填</em><input id="set-room-url" type="text" aria-required="true" placeholder="IP 或 wss:// 地址" /></label>
+                    <label id="room-port-field">端口<input id="set-room-port" type="number" min="1" max="65535" placeholder="8787" /></label>
+                    <label>房间号 <em>必填</em><input id="set-room-id" type="text" aria-required="true" placeholder="和队友填相同的房间号" /></label>
+                    <label>口令 <small>可选</small><input id="set-room-pass" type="password" autocomplete="off" placeholder="加密房间才需要" /></label>
+                  </div>
+                  <div class="room-actions">
+                    <button type="button" id="room-connect" class="primary">加入房间</button>
+                    <button type="button" id="room-create" class="primary" hidden>启动并加入</button>
+                    <button type="button" id="room-test">测试连接</button>
+                  </div>
+                </div>
+                <div id="room-invite-create" hidden>
+                  <label>邀请地址 <select id="set-room-adapter" title="选择队友可访问的网卡，不改变监听范围"></select></label>
+                  <small>只在可信网络开房。局域网选本机网卡，虚拟局域网选虚拟网卡。</small>
+                </div>
+                <div id="room-hint" class="room-hint" role="status"></div>
+                <input type="checkbox" id="set-room-enabled" hidden aria-label="连接房间" />
+              </div>
+              <aside id="room-identity">
+                <figure class="room-sample" aria-label="队友视角示意">
+                  <img src="app://data/maps/Factory.svg" alt="" loading="lazy">
+                  <figcaption>队友视角 · 示意</figcaption>
+                  <svg viewBox="0 0 320 135" aria-hidden="true">
+                    <g id="room-sample-pos"><path d="M39 127 L65 93 L129 98 L161 67" stroke="currentColor" stroke-width="3" fill="none" stroke-dasharray="5 4"/>
+                    <path d="M146 64L194 13L213 57L174 79Z" fill="currentColor" opacity=".18"/>
+                    <path d="M175 53L169 75L162 66L151 60Z" fill="currentColor" stroke="#09181c" stroke-width="2"/>
+                    <circle cx="147" cy="80" r="15" fill="currentColor" stroke="#08181e" stroke-width="2"/>
+                    <text id="room-sample-mark" x="147" y="85" text-anchor="middle" font-size="16" font-weight="700"></text></g>
+                    <g id="room-sample-anno"><path d="M209 102L221 90L233 102L221 114Z" fill="#13232d" stroke="currentColor" stroke-width="2"/><circle cx="221" cy="102" r="3" fill="currentColor"/></g>
+                  </svg>
+                  <span id="room-sample-name"></span>
+                  <small id="room-sample-status"></small>
+                </figure>
+                <div class="room-identity-fields">
+                  <label>昵称 <small>可选</small><input id="set-room-nick" type="text" maxlength="16" placeholder="玩家" /></label>
+                  <label>队号<input id="set-member-mark" type="text" maxlength="1" placeholder="自动" autocomplete="off" aria-describedby="member-mark-hint" /></label>
+                  <label>颜色<input id="set-member-color" type="color" /></label>
+                </div>
+                <div id="member-mark-hint" class="hint"><span role="alert">请输入数字、字母、汉字或 @</span><span>留空自动编号，@ 取昵称首字</span></div>
+                <div id="room-color-hint" class="hint" role="status"></div>
+                <button id="set-member-color-reset" type="button">恢复默认颜色</button>
+              </aside>
             </div>
-            <div id="room-invite-join">
-              <label>粘贴邀请 <input type="text" id="set-room-invite" autocomplete="off" placeholder="粘贴 SunMap 邀请，核对后点击加入" /></label>
-              <div id="invite-preview" class="hint" role="status"></div>
+            <div class="room-share">
+              <div class="room-share-head"><strong>入房后共享</strong><button type="button" class="settings-help" data-handbook="room" title="查看共享范围、队长权限和邀请说明" aria-label="房间使用手册">?</button></div>
+              <div class="room-options">
+                <label class="row"><input type="checkbox" id="set-room-pos" /> 位置与轨迹</label>
+                <label class="row"><input type="checkbox" id="set-room-anno" /> 地图标注</label>
+                <label class="row"><input type="checkbox" id="set-room-quests" /> 勾选的任务</label>
+                <label class="row"><input type="checkbox" id="set-room-hideout" /> 设施等级与材料缺口</label>
+              </div>
+              <div id="room-private-note" hidden>任务已设为私密，队友看不到任务或自定义队号。</div>
             </div>
-            <div id="room-invite-create" hidden>
-              <label>邀请地址 <select id="set-room-adapter" title="只选择分享给朋友的地址，不改变监听范围"></select></label>
-              <div class="hint">同一局域网选择联网网卡。使用 UU 云联机时选择双方可达的虚拟网卡。请只在可信网络开服。</div>
-            </div>
-            <div class="room-actions">
-              <button type="button" id="room-copy" aria-describedby="room-copy-note" disabled>复制邀请</button>
-              <span id="room-copy-note" class="hint">加入房间后可复制邀请。</span>
-            </div>
-            <div id="room-fields">
-            <label id="room-host-field">服务器地址 <input id="set-room-url" type="text" placeholder="例如 192.168.1.10 或 wss://room.example.com" /></label>
-              <label id="room-port-field">端口 <input id="set-room-port" type="number" min="1" max="65535" /></label>
-              <label>房间号 <input id="set-room-id" type="text" placeholder="与队友填写相同房间号" /></label>
-              <label>口令 <input id="set-room-pass" type="password" autocomplete="off" placeholder="可留空" /></label>
-              <label>昵称 <input id="set-room-nick" type="text" maxlength="16" placeholder="地图上显示第一个字 + 朝向" /></label>
-              <label>我的队号 <input id="set-member-mark" type="text" maxlength="1" placeholder="留空自动编号" autocomplete="off" aria-describedby="member-mark-hint" /></label>
-              <div id="member-mark-hint" class="hint"><span role="alert">队号无效，已保留原队号。</span>输入一个数字、字母或汉字即可同步，填 @ 取昵称首字。留空、重号或旧版房间使用自动编号。关闭任务共享后不发送自定义队号。</div>
-            </div>
-            <div class="room-actions">
-              <button type="button" id="room-test">测试连接</button>
-              <button type="button" id="room-connect">加入房间</button>
-              <button type="button" id="room-create" hidden>启动并加入本机房间</button>
-              <button type="button" id="room-disconnect">离开房间</button>
-              <span id="room-hint" class="room-hint"></span>
-            </div>
-            <ol id="room-diagnostics" aria-live="polite" hidden></ol>
-            <div id="room-roster" hidden></div>
-            <label class="row"><input type="checkbox" id="set-room-enabled" /> 启用房间</label>
             <details class="settings-fold">
-              <summary>位置、任务与物品共享</summary>
-              <label class="row"><input type="checkbox" data-carry-pref="privateQuests"> 不同步自己的任务</label>
-              <label class="row"><input type="checkbox" id="set-room-pos" /> 共享我的位置与轨迹（手动截图时更新）</label>
-              <label class="row"><input type="checkbox" id="set-room-anno" /> 共享我画的标注</label>
-              <label class="row"><input type="checkbox" id="set-room-quests" /> 共享我勾选的任务</label>
-              <label class="row"><input type="checkbox" id="set-room-leader-edits" /> 允许队长调整我共享任务的参与和暂停状态</label>
-              <div class="hint">队长可查看子目标状态并恢复已跳过的任务。通过本机签名验证的林瞳阳担任队长时，还能勾选或撤销子目标完成。关闭后所有队长都不能代改。</div>
-              <div class="hint">在「队友已接」「本图要带」或「顺路」中选择队友，三处同步。只有已共享任务的队友可选。</div>
-              <div class="hint">队长同时开启位置和任务共享后可共享路线，队员可暂停跟随。</div>
-              <label class="row"><input type="checkbox" id="set-room-hideout" /> 共享我的藏身处等级和材料需求</label>
-              <div class="hint">共享当前模式的设施等级和材料缺口，不发送仓库清单或截图。队友可保留离线记录，在线关闭共享会撤回。</div>
+              <summary>队长权限与离线记录</summary>
+              <label class="row"><input type="checkbox" data-carry-pref="privateQuests"> 暂停同步自己的任务</label>
+              <label class="row"><input type="checkbox" id="set-room-leader-edits" /> 允许队长调整我的任务进度与参与状态</label>
+              <label class="row"><input type="checkbox" id="set-host-callouts" /> 显示队长共享报点</label>
               <details id="facility-history"><summary>离线队友藏身处记录</summary>
                 <div class="hint">离房后保留本房间当前模式的记录，可在这里逐人清除。</div>
                 <div id="facility-history-rows"></div>
               </details>
-              <label class="row"><input type="checkbox" id="set-host-callouts" /> 显示队长共享报点</label>
-              <div class="hint">当你是队长时，最近保存的 48 个报点会同步到房间。</div>
-            </details>
-            <details class="settings-fold">
-              <summary>队员颜色</summary>
-              <div class="room-colors">
-                <div class="room-color-row">
-                  <label for="set-member-color">我的颜色</label>
-                  <input id="set-member-color" type="color" />
-                  <button id="set-member-color-reset" type="button">恢复默认</button>
-                </div>
-                <div id="room-color-hint" class="hint" role="status">我的颜色会自动同步给队友，并用于地图标注。纯绿表示全队可撤离。</div>
-              </div>
             </details>
             <details class="settings-fold">
               <summary>本机服务端 · 高级设置</summary>
@@ -1479,11 +1499,10 @@
       </div>
       <div id="mascot-costumes" role="group" aria-label="林瞳阳换装" hidden>
         <button type="button" id="mascot-boss" aria-pressed="false">Boss 换装 · 关</button>
-        <button type="button" id="mascot-trader" aria-pressed="false">商人换装 · 关</button>
-        <select id="mascot-trader-style" aria-label="商人换装风格" hidden><option value="chibi">Q 版贴纸</option><option value="vector">矢量头像</option></select>
       </div>
       </header>
       <p id="about-origin">基于 <a href="https://github.com/Watermiao1/Aquamap">淼图（Aquamap）</a> 的源码继续开发，由 SunLRikka 独立维护。<a href="https://github.com/SunLRikka/SunMap/blob/main/docs/project-history.md">查看项目沿革与开发记录</a></p>
+      <details class="about-group" id="settings-handbook"><summary>使用手册</summary><div id="handbook-topics"></div></details>
       <details class="about-group" open>
         <summary id="upd-heading">版本管理</summary>
         <section class="about-updates" aria-labelledby="upd-heading">
@@ -1530,6 +1549,15 @@
             <button type="button" id="upd-download" hidden>下载并安装</button>
           </div>
         </section>
+      </details>
+      <details class="about-group" id="field-gallery">
+        <summary>实测图库</summary>
+        <p class="about-desc">可选下载玩家在战局中拍摄的实景图。仅在手动安装或更新时连接 GitHub。安装后可在缺少配图的地图点位离线查看，删除图库不会影响个人截图。</p>
+        <div class="upd-actions">
+          <button type="button" id="field-gallery-install" disabled>安装图库</button>
+          <button type="button" id="field-gallery-remove" hidden>删除图库</button>
+          <span id="field-gallery-status" class="hint" role="status"></span>
+        </div>
       </details>
       <details class="about-group" open>
         <summary>问题反馈</summary>

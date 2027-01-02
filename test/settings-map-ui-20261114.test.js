@@ -2,7 +2,7 @@
 
 /**
  * 2026-11-14 四批改动的接线（静态断言 + 纯函数）：
- *   A 首次启动目录默认值 / 日志目录轮询 / 需要手动设置
+ *   A 首次启动目录默认值 / 日志目录轮询 / 请选择游戏日志目录
  *   B 右键长按 1 秒标点、单击取消、人-点连线（主地图 + 雷达）
  *   C 设置模块折叠 + 快捷键分组
  *   D 同一任务目标多个地点时的切换箭头
@@ -48,8 +48,8 @@ test('A2 文档截图目录为默认值，首次异步探测，不覆盖已配�
   assert.ok(!/DEFAULT_LOGS_DIR/.test(main), '文档目录 Logs 的偷偷兜底还在');
 });
 
-test('A3 设置页显示「需要手动设置」', () => {
-  assert.match(html, /id="set-logs-need"[^>]*>需要手动设置/, '没有提示元素');
+test('A3 设置页显示「请选择游戏日志目录」', () => {
+  assert.match(html, /id="set-logs-need"[^>]*>请选择游戏日志目录/, '没有提示元素');
   assert.match(mapJs, /needLogs\.hidden = !!c\.logsPath;/, '没有按空 logsPath 显示提示');
   assert.match(css, /\.hint\.warn/, '提示没有警示样式');
 });

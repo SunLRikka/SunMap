@@ -130,7 +130,6 @@ const { MAPKEY_TO_SVG } = require('./src/constants');
 const { clampToWorkArea, dragTarget, defaultPos, clampMiniSize, resizeAroundCenter } = require('./src/mini-geometry');
 const { placePopup } = require('./src/popup-position');
 const { unpackedPath } = require('./src/paths');
-const { createItemModels } = require('./src/item-model');
 const fieldDefaults = require('./renderer/common/field-contract');
 const { normalizeLibraryFilters } = require('./renderer/common/library-filters');
 const { fieldMapIds, runHistory, createFieldNotes } = require('./src/field-notes');
@@ -284,6 +283,7 @@ questInventoryStore.prepare({ legacyUserDataDirs });
 for (const dir of legacyUserDataDirs) migrateUserData(dir, USER_DATA_DIR);
 
 app.setPath('userData', USER_DATA_DIR);
+const fieldGallery = require('./src/field-gallery').createFieldGallery(USER_DATA_DIR, (url,options)=>net.fetch(url,options));
 
 // ---------------------------------------------------------------------------
 // 主进程兜底：任何未捕获异常 / 未处理的 Promise 都**不许把进程带走**
@@ -1034,6 +1034,7 @@ const refreshFile = name => resolveRefreshFile(DATA_DIR, REFRESH_DIR, name);
 const priceInsights = require('./src/price-insight').createPriceInsights({
   workerPath: unpackedPath(path.join(__dirname, 'src', 'price-model-worker.js'), app.isPackaged),
   playerStatusFor: mode => settings.playerStatusByMode?.[mode],
+  premiumFor: mode => settings.libraryFilters?.[mode]?.stablePremium,
   fileFor: refreshFile, onError: e => appLog('[price-model] ' + e.message),
 });
 const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json');
@@ -3781,8 +3782,6 @@ function settingsDefaults() {
     // 设置页显示「需要手动设置」。截图目录按用户要求固定给 Documents 下那个。
     logsPath: '',
     screenshotsPath: DEFAULT_SCREENSHOTS_DIR,
-    itemInspectMode: 'image',
-    itemModelDir: '',
     // OCR 查价快捷键（Electron accelerator 写法，设置页可改）
     ocrHotkey: OCR_HOTKEY_DEFAULT,
     // 小地图雷达**总开关**（用户 2026-11-21）：关掉后 miniVisible / 快捷键 / 自动居中 /
@@ -3858,7 +3857,7 @@ function settingsDefaults() {
     lastMapId: '',
     // 其它楼层的标记怎么处理：all=全显示（老行为）| ghost=虚线淡显 | hide=隐藏。
     // showAllMarkers 是它的老写法（true=all / false=hide），两者在 loadSettings 里对齐。
-    offFloorStyle: 'ghost',
+    offFloorStyle: 'hide',
     autoFloor: true,            // 自动切换地图图层
     // 关闭主窗口时最小化到系统托盘而不是退出（用户 2026-11-24，默认关：不改变现有行为）
     minimizeToTray: false,
@@ -3959,8 +3958,6 @@ function settingsDefaults() {
     mascotBossUnlocked: false,
     mascotPaused: false,
     mascotBoss: false,
-    mascotTrader: false,
-    mascotTraderStyle: 'chibi',
     showTrader: true,
     markerMinSize: 4,           // 图标最小像素（缩小时图标不低于此，避免看不见）
     markerMaxSize: 13,          // 图标最大像素（放大时图标不超过此，避免挡完地图）
@@ -4111,6 +4108,9 @@ function loadSettings() {
     if (!raw.miniSizeKeysMigrated) {
       if (raw.miniSizeUpHotkey === '=') raw.miniSizeUpHotkey = defaults.miniSizeUpHotkey;
       if (raw.miniSizeDownHotkey === '-') raw.miniSizeDownHotkey = defaults.miniSizeDownHotkey;
+    }
+    if (raw.offFloorStyle == null && typeof raw.showAllMarkers === 'boolean') {
+      raw.offFloorStyle = raw.showAllMarkers ? 'all' : 'hide';
     }
     // 3.6.2 的 true 是出厂值，旧档没有记录勾选来源。升级后恢复随阵营切换，明确关闭的设置保留。
     if (raw.scavLegendAuto == null && raw.markerToggles?.extract_scav === true) delete raw.markerToggles.extract_scav;
@@ -4770,6 +4770,12 @@ function registerAppProtocol() {
     const full = path.normalize(path.join(REPO_ROOT, rel));
     if (!full.startsWith(REPO_ROOT + path.sep)) return new Response('forbidden', { status: 403 });
     try {
+      if (rel.startsWith('data/field-gallery/')) {
+        const bytes = await fieldGallery.serve(rel.slice('data/field-gallery/'.length));
+        if (!bytes) return new Response(null, {status:404,headers:cors});
+        return new Response(bytes,{headers:{...cors,'cache-control':'no-store','x-content-type-options':'nosniff',
+          'content-type':rel.endsWith('.png')?'image/png':'image/jpeg'}});
+      }
       if (rel.startsWith('data/task-shots/')) {
         const photo = await require('./src/camera-guides').localCameraPhoto(USER_DATA_DIR, rel);
         if (photo) return new Response(photo, { headers:{...cors,'content-type':'image/png','cache-control':'no-store'} });
@@ -7761,7 +7767,8 @@ async function scanTraderStatus(event, token, batchFile, check) {
 function refreshBackpackPrices() {
   backpackHud.refresh(backpackDisplaySettings(), { strategy: settings.backpackStrategy ?? 'stable',
     preferManual: !!settings.backpackPreferManual, manual: settings.backpackPrices, estimatePrices: priceInsights.prices,
-    playerStatusByMode: settings.playerStatusByMode, traders: econTraders });
+    playerStatusByMode: settings.playerStatusByMode, traders: econTraders,
+    stablePremiumByMode: Object.fromEntries(['regular','pve'].map(mode=>[mode,settings.libraryFilters?.[mode]?.stablePremium || 0])) });
 }
 
 function applyTraderStatusScan(event, mode, rows) {
@@ -8210,30 +8217,37 @@ async function valueHandover(data, mode) {
 async function locateBackpackGrid(originalSize, context, healthOnly = false) {
   if (!settings.backpackGridEnabled && !hasBackpackPeers(settings) && !mascotEnabled(settings, 'mascotTreasure') &&
       !mascotEnabled(settings, 'mascotHealth')) return null;
-  // 单独显示健康提示不启动识字引擎。没有客户区数据时，只接受唯一匹配分辨率的全屏显示器。
-  if (healthOnly && (!paddleReady || settings.ocrEnabled === false)) {
+  function fullscreenLayout() {
     const displays = screen.getAllDisplays().filter(({ bounds, scaleFactor }) =>
       Math.round(bounds.width * scaleFactor) === originalSize.width && Math.round(bounds.height * scaleFactor) === originalSize.height);
     if (displays.length !== 1) return null;
     const origin = screen.dipToScreenPoint(displays[0].bounds);
     return backpackGridLayout({ ...origin, ...originalSize }, originalSize, displays[0], origin);
   }
+  // 单独显示健康提示不启动识字引擎。
+  if (healthOnly && (!paddleReady || settings.ocrEnabled === false)) return fullscreenLayout();
+  let client;
   try {
     if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) await initPaddleOcr();
     if (!paddleReady) return null;
     // Geometry only. Keep the screenshot and client in physical pixels until rendering.
-    const client = JSON.parse(await paddleRequest('{"gameClient":true}', 6000, () => canAnalyzeBackpack(context)));
-    if (!savedBackpackHudBounds(client)) return null;
-    const display = screen.getDisplayMatching(screen.screenToDipRect(null, client));
-    return backpackGridLayout(client, originalSize, display, screen.dipToScreenPoint(display.bounds));
-  } catch { return null; }
+    client = JSON.parse(await paddleRequest('{"gameClient":true}', 6000, () => canAnalyzeBackpack(context)));
+    if (savedBackpackHudBounds(client)) {
+      const display = screen.getDisplayMatching(screen.screenToDipRect(null, client));
+      return backpackGridLayout(client, originalSize, display, screen.dipToScreenPoint(display.bounds));
+    }
+  } catch { /* 客户区查询可能在撤离列表识别后才轮到执行。 */ }
+  // 有明确客户区却尺寸不符时不能猜位置；仅健康提示可退回唯一匹配的全屏显示器。
+  if (!healthOnly || savedBackpackHudBounds(client) || !canAnalyzeBackpack(context) ||
+      await gameForegroundNow().catch(() => null) !== true) return null;
+  return fullscreenLayout();
 }
 
 async function healthShotResult(original, imageSize, context, alerts, page) {
   const display = backpackDisplaySettings();
   if (context.isAutoScreenshot && !backpackHud.canShowAutoHealth(context, alerts, display)) return;
   const gridLayout = await locateBackpackGrid(original.getSize(), context, true);
-  if (!gridLayout) return { reason: '无法确定状态提示位置', nonBackpack: true, failed: true };
+  if (!gridLayout) return { reason: '已识别状态，无法确定提示位置', nonBackpack: true };
   const radar = miniAlive() && miniWin.isVisible() ? miniWin.getBounds() : null;
   const scale = screen.getDisplayMatching(gridLayout.bounds).scaleFactor;
   gridLayout.healthAnchor = healthAnchor(settings.healthPosition, radar, gridLayout.bounds, gridLayout.client, scale);
@@ -9905,36 +9919,6 @@ function setupIpc() {
       conditions:conditionIndex(stashLayouts.get(mode,stock)?.views)});
   });
   ipcMain.handle('stash:open', (_event, target) => { openStash(target); return true; });
-  const itemModels = createItemModels({ packaged: app.isPackaged });
-  app.on('will-quit', itemModels.clear);
-  ipcMain.handle('item-model:setup', async (event, action) => {
-    if (event.sender !== mainWin?.webContents || event.senderFrame !== event.sender.mainFrame ||
-        event.senderFrame?.url !== 'app://renderer/map.html') throw Error('请从主窗口管理物品模型');
-    let root = settings.itemModelDir;
-    if (action === 'pick') {
-      const picked = await dialog.showOpenDialog(mainWin, { title: '选择本机 SPT 根目录', properties: ['openDirectory'] });
-      if (picked.canceled || !picked.filePaths.length) return null;
-      root = picked.filePaths[0];
-    } else if (action === 'clear') root = '';
-    else if (action !== 'check') return null;
-    itemModels.clear();
-    const result = root ? await itemModels.read(event.sender, root, 'check') : { status: 'empty' };
-    if (!result || result.status === 'folder') return { status: 'folder', root: settings.itemModelDir };
-    if (action !== 'check') {
-      settings.itemModelDir = root;
-      settings.itemInspectMode = root && result.status === 'ready' ? 'model' : 'image';
-      saveSettings();
-      broadcast({ config: settings });
-    }
-    return { status: result.status, root, mode: settings.itemInspectMode };
-  });
-  ipcMain.handle('item-model:read', (event, id) => {
-    if (event.sender === stashWin?.webContents) verifyStashSender(event);
-    else verifyLibrarySender(event);
-    if (settings.itemInspectMode !== 'model' || !settings.itemModelDir || id === 'check') return null;
-    return itemModels.read(event.sender, settings.itemModelDir, id);
-  });
-  ipcMain.on('item-model:cancel', event => itemModels.cancel(event.sender));
   ipcMain.handle('item:inspect', async (event, id) => {
     if (event.sender === stashWin?.webContents) verifyStashSender(event);
     else verifyLibrarySender(event);
@@ -10101,6 +10085,14 @@ function setupIpc() {
       intelligence: levels['intelligence-center'] ?? levels['5d484fdf654e7600691aadf8'] ?? 0,
       community: settings.communityNames !== false });
     return settings.priceReasons === false ? null : result;
+  });
+  ipcMain.handle('field:gallery', (event,action)=>{
+    const frame=event.senderFrame;
+    if (!frame || frame!==event.sender.mainFrame) return null;
+    const main=event.sender===mainWin?.webContents && frame.url==='app://renderer/map.html';
+    const big=event.sender===bigmapWin?.webContents && frame.url==='app://renderer/map.html?bigmap=1';
+    if (!main && !(big && action==='status')) return null;
+    return fieldGallery.action(action);
   });
   ipcMain.handle('field:open', event=>{
     if (event.sender !== mainWin?.webContents || (settings.raidReview === false && settings.raidNetwork === false)) return false;
@@ -10287,13 +10279,6 @@ function setupIpc() {
     },
   });
   ipcMain.handle('config:set', (_e, patch) => {
-    if (Object.hasOwn(patch || {}, 'itemModelDir') && patch.itemModelDir && patch.itemModelDir !== settings.itemModelDir) {
-      throw Error('请通过选择文件夹设置物品模型来源');
-    }
-    if (Object.hasOwn(patch || {}, 'itemInspectMode') && !['image', 'model'].includes(patch.itemInspectMode)) {
-      throw Error('无效的物品检视模式');
-    }
-    if (patch?.itemInspectMode === 'image' || patch?.itemModelDir === '') itemModels.clear();
     for (const key of Object.keys(fieldDefaults)) {
       if (Object.hasOwn(patch || {}, key) && typeof patch[key] !== 'boolean') throw Error('战局设置无效');
     }
@@ -10393,6 +10378,7 @@ function setupIpc() {
     const questPatch = keepCurrentProgress(patch?.quests, previousQuests, prestigeEpochs, state.prestigeEpochs);
     const storyPatch = keepCurrentProgress(patch?.story, settings.story, prestigeEpochs, state.prestigeEpochs);
     const inventoryMode = currentGameMode();
+    const previousFilters = settings.libraryFilters;
     if (patch?.room && ['roomId', 'url', 'port', 'pass', 'enabled'].some(key =>
       Object.hasOwn(patch.room, key) && settings.room?.[key] !== patch.room[key])) resetQuestPlan();
     settings = {
@@ -10567,12 +10553,15 @@ function setupIpc() {
       libraryWin.setTitleBarOverlay(libraryTitleBarOverlay(settings.libraryTheme));
     }
     backpackHud.closeIfIneligible();
+    const premiumChanged = Object.hasOwn(patch || {}, 'libraryFilters') && ['regular','pve'].some(mode=>
+      (settings.libraryFilters?.[mode]?.stablePremium || 0) !== (previousFilters?.[mode]?.stablePremium || 0));
+    if (premiumChanged && stashWin && !stashWin.isDestroyed()) stashWin.webContents.send('library:collection-changed');
     const pricePolicyChanged = ['backpackStrategy', 'backpackPreferManual', 'backpackPrices'].some(key => Object.hasOwn(patch || {}, key));
     const conversionDisplayChanged = ['profitableConversionHints', 'communityNames'].some(key => Object.hasOwn(patch || {}, key));
     if (['mascotBossUnlocked', 'mascotHealth', 'mascotHealthShowAll', 'mascotHealthFollow', 'mascotHealthCooldownMinutes', 'mascotHealthStatuses',
       'mascotTreasure', 'ocrEnabled', 'backpackValueEnabled', 'handoverValueEnabled'].some(key => Object.hasOwn(patch || {}, key))) {
       backpackHud.close();
-    } else if (pricePolicyChanged || patch?.playerStatusByMode) {
+    } else if (premiumChanged || pricePolicyChanged || patch?.playerStatusByMode) {
       refreshBackpackPrices();
     } else if (patch?.backpackIgnored || patch?.backpackFilters || patch?.backpackSort !== undefined || conversionDisplayChanged || Object.keys(DEFAULT_BACKPACK_SETTINGS).some(key => Object.hasOwn(patch || {}, key))) {
       backpackHud.refresh(backpackDisplaySettings());
@@ -10581,7 +10570,7 @@ function setupIpc() {
       if (ocrPricePayload?.itemId) refreshOcrInventory(ocrPricePayload);
     }
     if (patch?.priceReasons === false) priceInsights.reset();
-    if (conversionDisplayChanged || patch?.f3Display || patch?.story || patch?.playerStatusByMode || Object.hasOwn(patch || {}, 'priceReasons') ||
+    if (premiumChanged || conversionDisplayChanged || patch?.f3Display || patch?.story || patch?.playerStatusByMode || Object.hasOwn(patch || {}, 'priceReasons') ||
         (pricePolicyChanged && settings.f3Display?.primary === 'bag')) refreshOcrConversion();
     if (patch?.raidWarningMode === 'off') state.raidWarning = null;
     const tMid = Date.now();
@@ -10691,6 +10680,10 @@ function setupIpc() {
     return st;
   });
   // 我画的标注 -> 房间（渲染层只在"增/删"时发一条，不做全量同步）
+  ipcMain.handle('room:team', (event, teamName) => {
+    if (event.sender !== mainWin?.webContents && event.sender !== bigmapWin?.webContents) return false;
+    return room?.setTeamName(teamName) ?? false;
+  });
   ipcMain.handle('room:route', (event, op, target) => {
     if (event.sender !== mainWin?.webContents && event.sender !== bigmapWin?.webContents) return false;
     if (op === 'claim' && settings.privateQuests) return false;

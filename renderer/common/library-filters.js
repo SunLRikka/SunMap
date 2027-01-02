@@ -13,6 +13,13 @@
     hideoutStatus: value => ['', 'max', 'blocked', 'hide-max', 'hide-blocked'].includes(value),
     onlyUnlocked: flag, onlyFleaMaterials: flag, recipeAccess: value => ['all', 'ready', 'reachable'].includes(value), hideDistant: flag,
     favoriteCraftsOnly: flag, collectUnfinished: flag,
+    resaleTraders: value => value === '' || (Array.isArray(value) && value.length <= 32 &&
+      value.every(id => option(id) && id.length > 0)),
+    resaleLevel: value => ['', '1', '2', '3', '4'].includes(value),
+    resaleKind: value => ['', 'cash', 'barter'].includes(value),
+    resaleHideDirect: flag, resalePriced: flag,
+    stablePremium: value => Number.isFinite(value) && value>=0 && Number.isSafeInteger(Math.round(value*100)) &&
+      Number(value.toFixed(2))===value,
     favoriteCrafts: value => Array.isArray(value) && value.length <= 1024 && value.every(ref =>
       ref && Object.keys(ref).length === 3 && option(ref.id) && [ref.output, ref.inputs].every(s =>
         typeof s === 'string' && s.length > 0 && s.length <= 4096)),

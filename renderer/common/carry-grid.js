@@ -73,6 +73,7 @@ export function carrySupplyReport(entries, required) {
   const summary = entries.map(e => {
     const line = [];
     if (entries.length > 1) line.push(e.name);
+    if (e.carryNote) line.push(e.carryNote);
     if (e.total > 0) {
       line.push('仓库 ' + e.total + (e.reserved ? ' · 预留 ' + e.reserved : '') + ' · 可拿 ' + e.available);
       if (e.fir && e.total > e.fir && e.available) line.push('先拿不带勾的，保留带勾物品');
@@ -431,7 +432,8 @@ export function carryTile(row, data, actions) {
     if (stock.length) {
       const first = stock[0];
       const locate = button((grouped ? first.name + ' · ' : '') + (first.reserved ? '可拿 ' : '仓 ×') + first.available,
-        first.name + ' · 仓库 ' + first.total + ' · 预留 ' + first.reserved + ' · 可拿 ' + first.available, () => take(first));
+        first.name + ' · 仓库 ' + first.total + ' · 预留 ' + first.reserved + ' · 可拿 ' + first.available +
+        (first.carryNote ? '\n' + first.carryNote : ''), () => take(first));
       locate.className = 'carry-stash';
       row.append(locate);
       supplyControls.push(locate);

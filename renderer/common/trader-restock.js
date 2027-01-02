@@ -1,6 +1,6 @@
 import * as contract from './restock-contract.js';
-import { defaultSound, importClip, playRestock, saveClips, stopPreview } from './restock-audio.js';
-const { DEFAULT_LEAD, MAX_LEAD, SOUNDS, DEFAULT_VOLUME } = globalThis.SunMapRestock || contract.default;
+import { importClip, playRestock, saveClips, stopPreview } from './restock-audio.js';
+const { DEFAULT_LEAD, MAX_LEAD, DEFAULT_VOLUME } = globalThis.SunMapRestock || contract.default;
 
 export function restockCountdown(nextAt, now = Date.now()) {
   if (!Number.isFinite(nextAt) || nextAt <= now) return '--:--:--';
@@ -69,13 +69,9 @@ function editRestocks(rows, label, mode, volume, save) {
     sound.setAttribute('aria-label', name + '补货音效');
     listen.setAttribute('aria-label', '试听' + name + '补货音效');
     pick.setAttribute('aria-label', '导入' + name + '补货音效');
-    sound.add(new Option('默认 · ' + SOUNDS[defaultSound(id)], 'default'));
-    for (const [key, text] of Object.entries(SOUNDS)) {
-      if (key !== defaultSound(id)) sound.add(new Option(text, key));
-    }
     sound.add(new Option('仅文字', 'mute'));
     if (settings.sound === 'custom') sound.add(new Option('本地音效', 'custom'));
-    sound.value = settings.sound || 'default';
+    sound.value = settings.sound || 'mute';
     sound.onchange = () => { stopPreview(); error.textContent = ''; };
     listen.onclick = async () => {
       try {
@@ -115,7 +111,7 @@ function editRestocks(rows, label, mode, volume, save) {
     for (const { id, settings, check, minutes, sound } of fields) {
       const enabled = check.checked;
       const leadMinutes = enabled ? minutes.valueAsNumber : settings.leadMinutes;
-      const changed = sound.value !== (settings.sound || 'default') || (sound.value === 'custom' && clips.has(id));
+      const changed = sound.value !== (settings.sound || 'mute') || (sound.value === 'custom' && clips.has(id));
       if (sound.value === 'custom' && clips.has(id)) imports.push([id,clips.get(id)]);
       if (enabled !== settings.enabled || leadMinutes !== settings.leadMinutes || changed) {
         patch[id] = { enabled, leadMinutes, ...(changed && {sound:sound.value}) };

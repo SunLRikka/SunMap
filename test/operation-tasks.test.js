@@ -28,13 +28,17 @@ test('行动任务按地图和角色提示，马宝路只为未上交的七包�
   assert.equal(timeLeft(weekly.expiresAt, weekly.expiresAt), '已到期');
 });
 
-test('行动任务同名物品、看不清的数量或地图不会被猜测补齐', async () => {
+test('单件上交省略数量按 1，歧义物品、残缺分数与不明地图不补齐', async () => {
   const { operationDetails, operationHints, operationNeeds } = await board;
   const row = parseOperation({ ...detail, objective:'上交物品：香烟 1/3', badge:'不明地点 已接受' });
   const dump = { items:{a:'香烟', b:'香烟'}, maps:{}, traders:[] };
   assert.ok(!operationDetails(row, dump).goals[0].item);
   assert.deepEqual(operationNeeds([row], dump, now), []);
-  assert.deepEqual(operationNeeds([{...row,goal:'上交物品：香烟'}], {items:{a:'香烟'}}, now), []);
+  const one = operationNeeds([{...row,goal:'上交物品：香烟'}], {items:{a:'香烟'}}, now);
+  assert.equal(one.length,1);
+  assert.equal(one[0].remaining,1);
+  for (const goal of ['上交物品：香烟 2/', '上交物品：香烟 3/1','击杀 Scav','收集物品：香烟'])
+    assert.equal(operationDetails({...row,goal},{items:{a:'香烟'}}).goals[0].progress,null);
   assert.deepEqual(operationHints([row], dump, now, 'm', 'pmc'), []);
 });
 

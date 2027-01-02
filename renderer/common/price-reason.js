@@ -81,15 +81,15 @@ function itemCell(id,label,esc,names,tool = false) {
     '<span data-item-copy="'+esc(names?.item?.(id) || label)+'">'+esc(label)+'</span>';
   return safeId(id) ? '<button class="price-item" type="button" data-act="item-detail" data-id="'+id+'">'+body+'</button>' : body;
 }
-function medicineHtml(rows,esc,names) {
+function medicineHtml(rows,esc,names,ask) {
   if (!rows?.length) return '';
   const own = rows[0], total = own.uses*own.seconds;
   const data = rows.map(r=>'<div class="medicine-row'+(r.own ? ' own' : '')+'">'+
     itemCell(r.id,r.name,esc,names)+'<span title="'+esc('使用 '+r.delay+' 秒，能量 '+r.energy+'，水分 '+r.water)+'">'+esc(r.uses)+' × '+esc(r.seconds)+' 秒</span>'+
-    '<span>'+(r.price ? rub(r.price/r.uses) : '—')+'</span><span>'+(r.equivalent ? rub(r.equivalent) : '—')+'</span></div>').join('');
+    '<span>'+((r.own ? ask : r.price) ? rub((r.own ? ask : r.price)/r.uses) : '—')+'</span><span>'+(r.equivalent ? rub(r.equivalent) : '—')+'</span></div>').join('');
   return '<section class="price-box"><b>止痛对比</b>　满装共 '+esc(total)+' 秒'+
     '<div class="medicine-row"><span>物品</span><span>次数 × 时长</span><span>每次</span><span>等时长折价</span></div>'+
-    data+'<small>首行按当前挂价，其余按固定参照价或采购成本。只比较多次装的止痛时长，悬停查看使用消耗。</small></section>';
+    data+'<small>首行按当前挂价对照，等时长折价只参考其他多次装的固定采购成本。悬停查看使用消耗。</small></section>';
 }
 
 export function marketRecipeCard(r,esc,names,id) {
@@ -117,10 +117,13 @@ export function recipeCard(entry,esc,names) {
     '<span>×'+esc(m.count)+'</span><span>'+(m.tool ? '工具 · 不计成本' : m.unit ? rub(m.unit*m.count) : '—')+'</span></div>').join('');
   const profit = recipe?.complete ? '<div class="price-batch"><span>成本 '+rub(recipe.cost)+'</span>'+
     '<strong class="'+(recipe.profit<0?'loss':'')+'">毛利 '+(recipe.profit>0?'+':'')+rub(recipe.profit)+'</strong></div>' : '';
-  return '<div class="price-channel">'+header+'</div><small class="price-evidence-status">'+esc(status)+
-    (unlock ? (status ? ' · ' : '解锁任务 ') + unlock : '')+'</small>'+
-    lines+'<div class="price-material product">'+product+'<span>'+(entry.units ? '×'+esc(entry.units) : '')+'</span><span>'+
-    (recipe?.complete ? rub(recipe.value) : '')+'</span></div>'+profit;
+  const condition = status || unlock ? '<small class="price-evidence-status">'+esc(status)+
+    (unlock ? (status ? ' · ' : '解锁任务 ') + unlock : '')+'</small>' : '';
+  const materials = lines ? '<details class="recipe-materials"'+(mats.length<=4?' open':'')+
+    '><summary>材料明细 · '+mats.length+' 项</summary><div>'+lines+'</div></details>' : '';
+  return '<div class="price-recipe-card"><div class="price-channel">'+header+'</div>'+condition+
+    materials+'<div class="price-material product">'+product+'<span>'+(entry.units ? '×'+esc(entry.units) : '')+'</span><span>'+
+    (recipe?.complete ? rub(recipe.value) : '')+'</span></div>'+profit+'</div>';
 }
 
 function evidenceHtml(entries, escapeHtml, names, technical) {
@@ -247,10 +250,7 @@ function priceBriefHtml(report,esc,names,technical) {
       (odds?'<div>'+odds+'</div>'+note('为容器池单次抽取的相对权重，正式服每箱出货概率未知。'):''):'')+
     note('下列为本地时间的最低挂价，成交价未知。')+history+'</details>';
   technical.push(changed,sources);
-  const collectible = stable?.structure?.collectible;
-  const extra = collectible ? row('收藏', '二次元海报 · 玩家收藏需求' +
-    note('S' + collectible.season + ' 挂价 ' + rub(collectible.old) + '，同期其他海报中位价 ' + rub(collectible.median))) : '';
-  return '<section class="price-brief">'+stamp+scanLine(scans,stable,esc,date)+prediction+warning+demand+extra+budget+supply+'</section>';
+  return '<section class="price-brief">'+stamp+scanLine(scans,stable,esc,date)+prediction+warning+demand+budget+supply+'</section>';
 }
 
 // 资料库详情与跳蚤账本共用。没有可信的卢布区间时仍可显示用途，避免给欧元市场套用卢布估值。
@@ -341,10 +341,10 @@ export function priceReasonHtml(result, escapeHtml, trial = false, names) {
         line('实用或盈利制作 / 兑换',balance.craft+' / '+balance.trade) +
         line('有利可图的产出方案',balance.produced) +
         (balance.alternative ? line('可替代成本',rub(balance.alternative)) : '') +
-        (balance.collectible ? line('收藏需求假设 · 上季海报差价的 50%',rub(balance.collectible.extra)) : '') +
+        (s.unadjusted ? line('模式加价前',rub(s.unadjusted)) + line('当前模式统一涨幅',s.premium+'%') : '') +
         (balance.readilyAvailable ? line('一级商人免任务直购',rub(balance.readilyAvailable)) : '') +
         (balance.decline > 0 ? line('配方用量降幅（平滑后）',pct(balance.decline)) : '') +
-        '<small>用途越多，估值越高。来源越多，估值越低。采用对数计算，减少极端值的影响。毛利按快照价格估算。</small></div>');
+        '<small>供需分值按固定成本、商人回收和用途计算。配方卡中的行情毛利仅供参考。</small></div>');
     }
     const key = report.key;
     const loot = key?.loot;
@@ -374,7 +374,14 @@ export function priceReasonHtml(result, escapeHtml, trial = false, names) {
       : sell > 0 ? '<span class="estimate-sale">暂无有效挂单 · 商人回收 '+rub(sell)+'</span>' : '';
     const headline = s ? '<span class="estimate-summary"><span class="estimate-value">稳定估值 <strong>'+rub(s.mid)+'</strong>' +
       (s.low===s.high ? '' : '<small>波动参考 '+rub(s.low)+' – '+rub(s.high)+'</small>')+'</span>'+resale+'</span>' : esc(report.headline);
-    return '<details class="price-reason"><summary>'+headline+'</summary>'+keyInfo+brief+stats+button+medicineHtml(s?.medical,esc,names)+
+    const mode = s?.mode==='pve' ? 'PVE' : s?.mode==='regular' ? 'PVP' : '';
+    const settings = mode ? '<form class="stable-premium" data-mode="'+s.mode+'">'+
+      '<label>'+mode+' 全物品统一涨幅 <input type="number" min="0" step="0.01" required value="'+esc(s.premium)+'"> %</label>'+
+      '<button type="submit">应用</button><button type="button" data-act="reset-premium">恢复 0%</button>'+
+      '<small>基础估值 '+rub(s.unadjusted)+' × '+(1+s.premium/100).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:4})+
+      (ask>0 ? ' · 当前挂价较稳定估值'+(ask===s.mid ? '持平' : (ask>s.mid?'高 ':'低 ')+Math.abs((ask/s.mid-1)*100).toFixed(1)+'%') : '')+
+      '。行情仅作核对。</small><output></output></form>' : '';
+    return '<details class="price-reason"><summary>'+headline+'</summary>'+settings+keyInfo+brief+stats+button+medicineHtml(s?.medical,esc,names,ask)+
       block('任务用料路径 · '+(report.paths?.length || 0),paths)+
       block('仪式圈',report.ritual ? '<p>'+esc(report.ritual)+'</p>' : '','price-ritual')+
       evidence+block('用途试算',trialBox,'price-sources')+dialog+'</details>';

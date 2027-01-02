@@ -22,6 +22,28 @@ const folderSpots = new Map([
 
 const markedRooms = require('./marked-room-zones.json');
 
+// 「撤退失败」攻略要求靠近森林转移点、走到两间营房中央。对应储备站转移点 19 和
+// SPT level139 的 IndoorTrigger 110、113。室内中心可用于指路，无法据此推断任务判定范围。
+const retreatVisits = new Map([
+  ['6afff81825e7cd0e1237ebb5-0', [206.99, -216.86, 215.99, -6.34, -202.36]],
+  ['6afff81825e7cd0e1237ebb5-1', [189.45, -217.35, 190.63, -6.1, -215.35]],
+  ['6afff81825e7cd0e1237ebb5-2', [156.11, -234.74, 159.31, -6.13, -236.05]],
+]);
+
+function retreatVisit(o) {
+  const fix = retreatVisits.get(o.id);
+  if (!fix || o.type !== 'visit' || o.zones?.length !== 1) return;
+  const [oldX, oldZ, x, y, z] = fix;
+  const p = o.zones[0];
+  // 仅替换旧补录统一生成的 24 米方框。将来有实测轮廓或新位置时沿用新数据。
+  if (p.map !== '5704e5fad2720bc05b8b4567' || p.x !== oldX || p.z !== oldZ || p.y !== 0 ||
+      p.top !== 2 || p.bottom !== -2 || p.outline?.length !== 4 ||
+      !p.outline.every(([a,b]) => Math.abs(a-oldX) === 12 && Math.abs(b-oldZ) === 12)) return;
+  Object.assign(p, {x,y,z,outline:[]});
+  delete p.top;
+  delete p.bottom;
+}
+
 function markedRoomZone(o) {
   // 旧补录把放置目标记作访问，储备站的高度甚至取了 -10000 和天花板的中点。
   // 保留同图一个目标、多个判定区的关系。新版已有真实点或改过任务时不能覆盖。
@@ -64,6 +86,7 @@ function correctQuestObjectives(task) {
       if (text && o.text !== text) o.gameText ??= text;
     }
     if (task.id === '6a88255e8636c03a2d09ba37') markedRoomZone(o);
+    if (task.id === '6afff81825e7cd0e1237ebb5') retreatVisit(o);
     // 「金色失物」普通打火机也放在 303 室桌边，旧版拖车停车场工棚在五百米外。
     if (task.id === '5979eee086f774311955e614' && o.id === '5979ef7986f77431307dc514' &&
         o.type === 'plantItem' && o.text.includes('303') && o.zones?.some(p=>p.x===180.56 && p.z===149.34) &&

@@ -244,7 +244,8 @@ test('map wiring mounts inventory in both existing task entry points', () => {
   const detail = map.slice(map.indexOf('function questDetail('));
   assert.match(card, /const inventoryPanel = asPeer \? document\.createComment\([^)]+\) : questInventory\.create\(task\.id,\s*\{\s*collapsible:\s*true,\s*onRows/);
   assert.match(detail, /if \(!peerPerspective\(task\.id\)\) \{[^}]*wrap\.append\(questInventory\.create\(task\.id,\s*\{\s*onRows/);
-  assert.match(card, /(?:inventoryAnchor\.before|focus\.container\.after)\(inventoryPanel\)/);
+  assert.match(card, /meta\.before\(objectives\);\s*meta\.after\(inventoryPanel\)/);
+  assert.ok(detail.indexOf("wrap.appendChild(objectives)") < detail.indexOf("questInventory.create"));
   assert.match(map, /async function applyMainState\(s\)[\s\S]*?if \(s\.gameMode !== undefined\) questInventory\.setMode\(s\.gameMode\)/);
 });
 
@@ -651,48 +652,39 @@ test('refresh reads mounted panels and publishes coverage only after successful 
   assert.equal(panel.hidden, true);
 });
 
-test('market value groups pick the lowest quoted substitute and disclose missing quotes', async () => {
+test('支线任务列表和详情把市值并入物品，保留双进度和上交操作，不展示库存编辑', async () => {
+  const items = ['a','b','c'].map((id, i) => ({ ...item(i === 0 ? 1 : 0), itemId:id, name:id,
+    objectiveId:'goal-' + id, submittedCount:0, missingForQuest:i === 0 ? 1 : 2 }));
   const groups = [
-    { count: 2, options: [{ itemId: 'a', name: '高价零件', unitPrice: 4000 }, { itemId: 'b', name: '替代零件', unitPrice: 1500 },
-      { itemId: 'u', name: '缺价替代', unitPrice: null }] },
-    { count: 1, options: [{ itemId: 'c', name: '工具', unitPrice: 2000 }] },
-    { count: 3, options: [{ itemId: 'd', name: '<无报价>', unitPrice: null }] },
+    { objectiveId:'goal-a', count:2, options:[{itemId:'a',unitPrice:1500}] },
+    { objectiveId:'goal-b', count:2, options:[{itemId:'b',unitPrice:null}] },
   ];
-  let purchases = { groups };
-  const opened = [];
-  const f = await fixture({ openLibrary: payload => opened.push(payload),
-    questInventoryQuest: async ({ mode, questId }) => ({ mode, questId, items: [], purchases }) });
+  const f = await fixture({questInventoryQuest:async ({mode,questId}) => ({mode,questId,items,purchases:{groups}})});
   f.inventory.setMode('pve');
-  const panel = f.mount();
+  const panel = f.mount('q',{compact:true, collapsible:true});
+  const card = f.mount('q',{collapsible:true});
   await tick();
-  const [section] = panel.querySelectorAll('.qi-purchases');
-  const [title] = panel.querySelectorAll('.qi-purchase-title');
-  const prices = panel.querySelectorAll('.qi-purchase-total').map(el => el.textContent);
-  assert.equal(panel.hidden, false);
-  assert.equal(section.tagName, 'details');
-  assert.equal(section.hidden, false);
-  assert.match(title.textContent, /₽5,000（另有 1 组未报价）/);
-  assert.deepEqual(prices, ['×2 · ₽3,000', '×1 · ₽2,000', '×3 · 暂无报价']);
-  const options = panel.querySelectorAll('.qi-purchase-options').map(el => el.children.map(c => c.textContent).join(''));
-  assert.match(options[0], /高价零件.*替代零件.*缺价替代（单价未知）/);
-  assert.equal(options[2], '<无报价>（单价未知）');
-  const link = section.querySelectorAll('.quest-item-link')[1];
-  assert.equal(link.dataset.itemCopy, '替代零件');
-  link.click();
-  assert.deepEqual(opened, []);
-  section.querySelectorAll('.qi-picture')[1].click();
-  assert.deepEqual(opened, [{ tab:'items', id:'b', mode:'pve' }]);
-  section.open = true;
-  purchases = { groups: [groups[2]] };
+  for (const root of [panel,card]) {
+    assert.equal(root.tagName,'details');
+    assert.equal(root.querySelectorAll('.qi-title')[0].textContent,'物品需求');
+    assert.equal(root.querySelectorAll('.qi-purchases').length,0);
+    assert.equal(root.querySelectorAll('.qi-editor').length,0);
+    assert.equal(root.querySelectorAll('.qi-controls').length,0);
+    const [a,b,c]=root.querySelectorAll('.qi-item');
+    assert.equal(a.querySelectorAll('.qi-price')[0].textContent,'市值 ₽3,000');
+    assert.equal(b.querySelectorAll('.qi-price')[0].textContent,'暂无报价');
+    assert.equal(c.querySelectorAll('.qi-price')[0].hidden,true);
+    assert.equal(a.querySelectorAll('.qi-submit-progress')[0].value,0);
+    assert.equal(a.querySelectorAll('.qi-stock-progress')[0].value,1);
+    assert.equal(a.querySelectorAll('.qi-stock-progress')[0].max,2);
+    assert.equal(a.querySelectorAll('.qi-partial').length,1);
+  }
+  panel.open=false;
+  groups[0].count=1;
   f.inventory.refresh();
   await tick();
-  assert.equal(section.open, true);
-  assert.match(title.textContent, /暂无报价/);
-  purchases = { groups: [] };
-  f.inventory.refresh();
-  await tick();
-  assert.equal(section.hidden, true);
-  assert.equal(panel.hidden, true);
+  assert.equal(panel.open,false);
+  assert.equal(panel.querySelectorAll('.qi-price')[0].textContent,'市值 ₽1,500');
 });
 
 test('行动和支线共用库存卡片，库存充足不会刷新已交数，也不受支线筛选隐藏', async () => {

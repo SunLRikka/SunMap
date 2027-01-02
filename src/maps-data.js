@@ -379,10 +379,14 @@ function load(dumpPath, opts = {}) {
   const bossFixes = applyBossFixes(maps, dataRoot);
   // BOSS 精确点位（必须在 bossFixes 之后：修正层可能删掉某些 boss，点位表只管坐标）
   const bossPoints = applyBossPoints(maps, dataRoot);
-  require('./lock-rooms').attachLockRooms(maps);
+  const { attachLockRooms, doorSection } = require('./lock-rooms');
+  attachLockRooms(maps);
   const freeDoors = require('../data/free-doors.json').maps;
   for (const { detail } of maps) {
-    if (freeDoors[detail.id]) detail.freeDoors = freeDoors[detail.id];
+    if (freeDoors[detail.id]) detail.freeDoors = freeDoors[detail.id].map(door => {
+      const section = doorSection(detail, door);
+      return section ? { ...door, doorSection:section } : door;
+    });
   }
   require('./wiki-guides').loadGuides(maps, dataRoot);
   const byId = new Map();

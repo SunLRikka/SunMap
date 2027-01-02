@@ -2,7 +2,7 @@ import { lootContainerName } from './loot-names.js';
 import { QUEST_KINDS, questLegendKey } from './quest-locations.js';
 import { pointInPolygon } from './point-in-polygon.js';
 export { pointInPolygon };
-import { addTacticalMarkers, drawPatrolSegments, tacticalGroups, withPatrolGroups } from './tactical-overlay.js';
+import { addTacticalMarkers, tacticalGroups } from './tactical-overlay.js';
 import { keyMatches, lockToggleKey } from './wiki-guides.js';
 import { bossCostume, bossKey } from './boss-costume.js';
 import { mascotActive } from './mascot-portraits.js';
@@ -32,7 +32,7 @@ import { carryMarkText } from './carry-members.js';
 import { effectiveMemberColor, extractHighlight, extractMarkerIds, memberColorValue, raidExtractStatuses, SELF_MEMBER_COLOR, TEAM_EXTRACT_COLOR } from './phase6-map-ui.js';
 import { floorLabelAtPoint, floorAtPoint, markerOnFloor } from './floor-names.js';
 import { aligned } from './atlas-offset.js';
-import { abstractLockPoint, appendLockPlans } from './lock-rooms.js';
+import { abstractLockPoint, appendLockPlans, doorIconLayout } from './lock-rooms.js';
 import { appendLocalPlans } from './local-svg.js';
 import { freeDoorMarkers } from './free-doors.js';
 import { accessEdges } from './indoor-route.js';
@@ -50,6 +50,7 @@ import { clippedMiddle, distances } from './measure.js';
 import { conditionalExit, preferredExits } from './extract-merge.js';
 import { raidExtractStatus } from './phase6-map-ui.js';
 import { switchTargetOf } from './extract-switch-links.js';
+import { switchToggleKey } from './extract-switch-links.js';
 import { trustLockKey } from './lock-key.js';
 import { zoneLabel } from './zone-names.js';
 
@@ -120,6 +121,11 @@ export const DEFAULT_ZOOM_FACTOR = 2;
 export const FLOOR_ALWAYS_GROUPS = new Set([
   'extract_pmc', 'extract_scav', 'extract_shared', 'transit', 'btrStop',
 ]);
+
+// 玩家、任务、队友和手工标注有独立图层。这里只收起普通标记，不改图例勾选和雷达。
+export function compactMarker(group) {
+  return FLOOR_ALWAYS_GROUPS.has(group) || group === 'switch' || group === 'hazard';
+}
 
 const fieldKeys = ['fieldHoliday'];
 
@@ -279,12 +285,12 @@ export function legendGroupIdOf(groupKey) {
   if (k.startsWith('peer:anno:')) return 'g-room-anno';
   if (k === 'extract_pmc' || k === 'extract_scav' || k === 'extract_shared' || k === 'transit' || k === 'btrStop') return 'g-extract';
   if (isBossGroup(k) || k === 'spawn' || k.startsWith('spawn_')) return 'g-threat';
-  if (k === 'lock' || k.startsWith('lock:') || k === 'freeDoor' || k.startsWith('freeDoor:') || k === 'switch') return 'g-access';
+  if (k === 'lock' || k.startsWith('lock:') || k === 'freeDoor' || k.startsWith('freeDoor:') || k === 'switch' || k.startsWith('switch:')) return 'g-access';
   if (k === 'hazard' || k === 'weapon') return 'g-hazard';
   if (fieldKeys.includes(k)) return 'g-field';
   if (PASS_GROUPS.includes(k) || k === 'passReference') return 'g-pass';
   if (k.startsWith('loot:') || k === 'loose' || k === 'atlasContainer') return 'g-loot';
-  if (k === 'sniperScav' || k === 'cultist' || k.startsWith('patrol:') || Object.hasOwn(tacticalGroups, k)) return 'g-threat';
+  if (k === 'sniperScav' || k === 'cultist' || Object.hasOwn(tacticalGroups, k)) return 'g-threat';
   if (k === 'wikiTask' || k === 'wikiOther') return 'g-wiki-guides';
   if (k === 'wikiDoll') return 'g-wiki-doll';
   if (k === 'wikiKey') return 'g-wiki-key';
@@ -314,7 +320,7 @@ export function isLabelGroup(groupKey) {
  */
 export function labelToggleOff(labelToggles, groupKey) {
   if (!labelToggles || typeof labelToggles !== 'object') return false;
-  if (/^(lock|freeDoor):/.test(groupKey) && typeof labelToggles[groupKey] === 'boolean') return !labelToggles[groupKey];
+  if (/^(lock|freeDoor|switch):/.test(groupKey) && typeof labelToggles[groupKey] === 'boolean') return !labelToggles[groupKey];
   const gid = legendGroupIdOf(groupKey);
   return gid ? labelToggles[gid] === false : false;
 }
@@ -2551,11 +2557,22 @@ export class MapView {
   }
 
   /** 某个图例开关是否被关掉（缺省 = 显示；"地图上出现什么，图例里就必须有什么"这条约束靠它统一） */
+  setHiddenMembers(ids) {
+    const next=new Set(ids);
+    if ((this.hiddenMembers?.size || 0)===next.size && [...next].every(id=>this.hiddenMembers.has(id))) return;
+    this.hiddenMembers=next;
+    this.#renderOverlay();
+  }
+
   #off(key) {
+    if (this.hiddenMembers?.size && (key.startsWith('peer:') || key.startsWith('quest:'))) {
+      const id=/^(?:peer:(?:pos:|trail:|anno:)?|quest:(?:(?:story|operation):)?(?:(?:zone|spot):)?peer:)(.+)$/.exec(key)?.[1];
+      if (id && this.hiddenMembers.has(id)) return true;
+    }
     if (key.startsWith('season1:')) return (this.markerToggles?.[key] ?? this.markerToggles?.passReference) === false;
     if (this.lootFocus?.group === key) return false;
-    if (key === 'patrol' || key.startsWith('patrol:')) return (this.markerToggles?.[key] ?? this.markerToggles?.patrol) !== true;
     if (key.startsWith('lock:')) return (this.markerToggles?.[key] ?? this.markerToggles?.lock) === false;
+    if (key.startsWith('switch:')) return (this.markerToggles?.[key] ?? this.markerToggles?.switch) === false;
     if (key === 'freeDoor' || key.startsWith('freeDoor:')) return (this.markerToggles?.[key] ?? this.markerToggles?.freeDoor) !== true;
     if (key === 'extract_scav' && this.markerToggles?.extract_scav == null) return this.raidContext?.raidRole !== 'scav';
     if (key === 'wikiTask' || key === 'wikiOther' || key.startsWith('season:')) return true;
@@ -2665,8 +2682,7 @@ export class MapView {
     const currentLayer = this.#resolveFloorLayer();
     const offLayer = point => {
       const layer = this.questFloorSelection(point);
-      return layer && !markerOnFloor({ floor: this.floor, player: this.player, marker: point,
-        markerLayer: layer, currentLayer });
+      return layer && !this.#onDisplayedFloor(point, currentLayer, layer);
     };
     // 雷达：圆盘外的任务区域/刷新点不画（透明小窗最怕无谓的 DOM；主窗口 cullR=0，不裁）
     const cullR = this.#miniDiscRadius();
@@ -2691,6 +2707,7 @@ export class MapView {
         const y = z === rawZone ? groundHeight(this.scene?.ground,z.x,z.z,z.y) : z.y;
         if (clean && !flightVisible(z,this.scene.camera.eye,this.scene.flightRadius,y)) continue;
         const offFloor = offLayer(z);
+        if (offFloor && this.offFloorStyle === 'hide') continue;
         const pc = this.proj.project(z.x, z.z);
         // 地点标记（小框）在圆盘内才画；区域另按"整块包围盒是否压到圆盘"判定
         let boxNear = cullR <= 0 || Math.hypot(pc.x - this.view.cx, pc.y - this.view.cy) <= cullR + questBox;
@@ -2762,6 +2779,8 @@ export class MapView {
       for (const sp of spot ? item.spots : []) {
         const { ownerTip, label:taskLabel, owners, pin:spotPin } = spot;
         const pos = this.scene ? aligned(this.detail.id,sp,this.atlasPreview) : sp;
+        const offFloor = offLayer(pos);
+        if (offFloor && this.offFloorStyle === 'hide') continue;
         const pr = this.proj.project(pos.x, pos.z);
         if (cullR > 0 && Math.hypot(pr.x - this.view.cx, pr.y - this.view.cy) > cullR + questBox) continue;
         const y = pos === sp ? groundHeight(this.scene?.ground,sp.x,sp.z,sp.y) : pos.y;
@@ -2781,7 +2800,6 @@ export class MapView {
         c.setAttribute('stroke-width', '1.8');
         c.setAttribute('stroke-dasharray', '4 3');
         c.setAttribute('class', 'quest-spot');
-        const offFloor = offLayer(pos);
         if (offFloor) c.setAttribute('opacity', '0.35');
         if (sp.optional) {
           c.setAttribute('stroke', '#c9a3ff');
@@ -2905,13 +2923,18 @@ export class MapView {
     this.#renderOverlay();
   }
 
+  setLegendCompact(on) {
+    this.legendCompact = on;
+    this.#renderOverlay();
+  }
+
   setMarkerToggles(toggles) {
     if (!this.markerToggles) {
       const defaults = {};
       for (const key of Object.keys(MARKER_GROUPS)) {
         // labelUpper 不进默认值：老存档没有这个键时要跟着「地名」走（见 #off 的兜底），
         // 先填个 true 就再也分不出"没设置过"和"用户打开的"了。
-        if (key !== 'labelUpper' && key !== 'extract_scav') defaults[key] = !['wikiOther', 'wikiTask', 'patrol', 'freeDoor'].includes(key);
+        if (key !== 'labelUpper' && key !== 'extract_scav') defaults[key] = !['wikiOther', 'wikiTask', 'freeDoor'].includes(key);
       }
       // 老配置里出生点还是一个整体开关（spawn）：拆成 PMC/Scav/共用之后，
       // 三个新键跟着它走 —— 否则"关着出生点"的用户升级后突然满屏都是点。
@@ -2949,7 +2972,7 @@ export class MapView {
 
   /**
    * 其它楼层的标记怎么处理：
-   *   'all'   全部显示（默认，等于老版"表层显示全部标记"打开）
+   *   'all'   全部显示（等于老版"表层显示全部标记"打开）
    *   'ghost' 虚线淡显 —— 看得到"那儿有个保险箱"，但不至于以为是本层
    *   'hide'  隐藏（等于老版"表层显示全部标记"关闭）
    */
@@ -3106,7 +3129,7 @@ export class MapView {
   /** 是否显示名称标签（相对参考缩放判定，随缩放大小时标尺变化） */
   #labelVisible(m) {
     if (this.mini) return false;
-    if (this.#textOff(m.group === 'lock' ? lockToggleKey(m) : m.doorToggle || m.group)) return false;
+    if (this.#textOff(m.group === 'lock' ? lockToggleKey(m) : m.switchToggle || m.doorToggle || m.group)) return false;
     if (markerPin(this.markerPins, m.group) && !isLabelGroup(m.group) && m.group !== 'loose' && !m.group.startsWith('spawn')) return true;
     if (m.group === 'loose' || isLabelGroup(m.group) || m.group.startsWith('spawn')) return false;
     const always = ['extract_pmc', 'extract_scav', 'extract_shared', 'transit'];
@@ -3393,12 +3416,6 @@ export class MapView {
       zone.classList.add('boss-area');
       frag.appendChild(zone);
     }
-    if (!clean && this.detail.patrolRoutes?.length) {
-      drawPatrolSegments(frag, markers, p => {
-        const pos = this.proj.project(p.x, p.z);
-        return this.#worldToScreen(pos.x, pos.y, p.y);
-      });
-    }
     const keyIcons = [], nearbyLabels = [];
     let questsRendered = false;
     for (const m of markers) {
@@ -3432,7 +3449,11 @@ export class MapView {
       const baseSize = isBossGroup(m.group) ? 30 : (m.group.startsWith('loot:') ? 22 : 26);
       const gScale = this.markerGroupScale(m.group);
       const baseline = Math.max(this.markerMinSize, Math.min(this.markerMaxSize, baseSize * uiScale));
-      const iconSize = this.mini ? radarIconSize(m.group, uiScale * gScale)
+      const doorLayout = !this.mini && (m.group === 'lock' || m.group === 'freeDoor') && doorIconLayout(m, (x,z) => {
+        const point = this.proj.project(x,z);
+        return this.#worldToScreen(point.x,point.y,m.y);
+      }, gScale, { abstract:!this.scene && !this.tiles && !this.atlasLevels, zoom:this.scene ? 0 : this.view.scale, uiScale });
+      const iconSize = doorLayout ? doorLayout.size : this.mini ? radarIconSize(m.group, uiScale * gScale)
         : baseline * dampedMarkerZoom(this.view.scale / (ref * DEFAULT_ZOOM_FACTOR), MAP_MARKER_ZOOM.icon) * gScale *
           (m.tactical?.kind === 'tree' ? .72 : 1);
       // 海关 17 号仓：项目、财务文件离 110 钥匙只有两三米。先留各自的真实位置，再为名字找空位。
@@ -3524,6 +3545,7 @@ export class MapView {
         img.setAttribute('y', String(-iconSize / 2));
         img.setAttribute('width', String(iconSize));
         img.setAttribute('height', String(iconSize));
+        if (doorLayout) img.setAttribute('transform', doorLayout.transform);
         img.setAttribute('preserveAspectRatio', 'xMidYMid meet');
         el.appendChild(img);
         if (label) el.appendChild(labelPill(label, iconSize, fs, isExtract));
@@ -4284,6 +4306,7 @@ export class MapView {
     if (groupKey === 'wikiKey' && !unfiltered) list = list.filter(m => keyMatches(m, this.keyFilter));
     if (groupKey === 'lock' && !unfiltered) list = list.filter(m => !this.#off(lockToggleKey(m)));
     if (groupKey === 'freeDoor' && !unfiltered) list = list.filter(m => !this.#off(m.doorToggle));
+    if (groupKey === 'switch' && !unfiltered) list = list.filter(m => !this.#off(m.switchToggle));
     // 任务区域 / 刷新点**不在 markerCache 里**（它们单独在 questLayer 里画），
     // 从 questItems 里取；顺带带上 item/zone，点「→」时能弹任务详情卡。
     const match = /^quest:(?:(story|operation):)?(zone|spot)(?::peer:(.+))?$/.exec(groupKey);
@@ -4418,15 +4441,17 @@ export class MapView {
     const end = this.#route?.points.at(-1) || this.radarRouteEnd;
     const visibility = { ...this.raidContext, showScavExtracts: this.markerToggles?.extract_scav === true };
     for (const m of this.markerCache) {
+      if (this.legendCompact && !compactMarker(m.group)) continue;
       if (m.extractIds && !raidExtractAllowed(m, visibility)) continue;
       if (m.group === 'wikiTask' && this.raidContext?.raidRole === 'scav') continue;
       // 用 #off 而不是直接读 markerToggles：室内地名在"老存档没这个键"时要跟着「地名」走
+      if (m.switchToggle && this.#off(m.switchToggle)) continue;
       const revealedSwitch = this.revealedSwitch?.detail === this.detail && m.group === 'switch'
         && m.x === this.revealedSwitch.marker.x && m.z === this.revealedSwitch.marker.z
         && m.y === this.revealedSwitch.marker.y;
       const forced = revealedSwitch || (m.extractIds && (m.extractIds.some(id => statuses?.has(id)) ||
         (end?.x === m.x && end.z === m.z)));
-      if (!forced && this.#off(m.group === 'lock' ? lockToggleKey(m) : m.doorToggle || m.group)) continue;
+      if (!forced && !m.switchToggle && this.#off(m.group === 'lock' ? lockToggleKey(m) : m.doorToggle || m.group)) continue;
       if (m.group === 'wikiKey' && !keyMatches(m, this.keyFilter)) continue;
       if (m.coveredBy?.some(group=>!this.#off(group))) continue;
       if (m.group === 'wikiDoll' && !dollMatches(m, this.dollCategories)) continue;
@@ -4441,7 +4466,7 @@ export class MapView {
       const sameStyle = (this.sniperScavNormal && m.group === 'sniperScav') ||
         (this.machineGunNormal !== false && m.machineGun);
       if (!forced && floorTarget && !sameStyle && !FLOOR_ALWAYS_GROUPS.has(m.group) &&
-          !markerOnFloor({ floor: this.floor, player: this.player, marker: m, markerLayer: this.#markerFloorLayer(m), currentLayer: floorTarget })) {
+          !this.#onDisplayedFloor(m, floorTarget, this.#markerFloorLayer(m))) {
         if (this.offFloorStyle !== 'ghost') continue;
         m.offFloor = true;
       }
@@ -4507,6 +4532,12 @@ export class MapView {
 
   floorForMarker(marker) { return this.#markerFloorLayer(marker); }
 
+  #onDisplayedFloor(marker, currentLayer, markerLayer) {
+    const atlas = this.atlasLevels?.floorAt?.(marker);
+    return markerOnFloor({ floor:this.floor, player:this.player, marker, strict:this.offFloorStyle === 'hide',
+      markerLayer:atlas || markerLayer, currentLayer:atlas ? this.atlasLevels.active : currentLayer });
+  }
+
   questFloorSelection(point) {
     const y = Number.isFinite(point.y) ? point.y : (point.bottom + point.top) / 2;
     if (!Number.isFinite(y) && !point.wikiFloorLayer) return null;
@@ -4516,6 +4547,8 @@ export class MapView {
 
   markerFloorSelection(marker) {
     if (!Number.isFinite(marker.y) && !marker.wikiFloorLayer) return null;
+    const atlas = this.atlasLevels?.floorAt?.(marker);
+    if (atlas) return atlas === this.atlasLevels.active ? null : atlas;
     const floor = this.#markerFloorLayer(marker);
     return floor !== this.#resolveFloorLayer() && this.floors.some(layer => layer.key === floor)
       ? floor : null;
@@ -4614,10 +4647,11 @@ export class MapView {
     }
     addTacticalMarkers(detail, push, this.communityNames !== false);
     // 已核对的踏勘点保留原始搜索半径与指引，绝不由场景模型替换。
-    for (const { kind, name, position, guide, radius, source } of detail.fieldNotes || []) {
+    for (const { id, kind, name, position, guide, radius, source, photo, image } of detail.fieldNotes || []) {
       if (kind !== 'holiday') continue;
       const { x, y, z } = position;
-      push('fieldHoliday', x, z, y, name, { fieldGuide: guide, searchRadius: radius, fieldSource: source || (radius ? '社区攻略 · 搜索区待实测' : '用户实测') });
+      push('fieldHoliday', x, z, y, name, { fieldPointId:id,fieldPhoto:photo || image,
+        fieldGuide: guide, searchRadius: radius, fieldSource: source || (radius ? '社区攻略 · 搜索区待实测' : '用户实测') });
     }
     const bossSpawns = detail.bosses?.length || detail.wikiBossRanges?.length ? resolveBossSpawns(detail) : [];
     const bossGuides = new Set(bossSpawns.map(spawn => spawn.guide).filter(Boolean));
@@ -4688,6 +4722,7 @@ export class MapView {
           keyId: l.key?.id || null,
           keyShort: l.key?.shortName || null,
           abstractDoor: l.abstractDoor,
+          doorSection: l.doorSection,
           wikiDetails: l.wikiDetails,
           lockType: l.lockType || 'door',
           needsPower: l.needsPower === true,
@@ -4705,6 +4740,7 @@ export class MapView {
       const opens = switchToExtracts.get(sw.name) || [];
       const label = sw.displayName || sw.name;
       push('switch', q.x, q.z, q.y, `开关: ${label}`, {
+        switchToggle: switchToggleKey(detail.id, sw),
         shortLabel: label,
         wikiDetails: sw.wikiDetails,
         wikiFloorLayer: sw.wikiDetails?.wikiFloorLayer,
@@ -4984,7 +5020,7 @@ export class MapView {
     for (const it of bossItems) it.color = bossColors.get(it.id) || it.color;
     groups.push({
       id: 'g-threat', label: 'Boss · 出生点',
-      items: [...withPatrolGroups(bossItems,this.detail,counts), ...Object.keys(tacticalGroups).map(entry).filter(Boolean),
+      items: [...bossItems, ...Object.keys(tacticalGroups).map(entry).filter(Boolean),
         ...['sniperScav', 'cultist', 'boss', 'spawn_pmc', 'spawn_scav', 'spawn_all'].map(entry).filter(Boolean)],
     });
     // 3) 钥匙锁 · 开关（开门/机关）

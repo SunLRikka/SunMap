@@ -6,7 +6,7 @@
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | `maps` | 16 | 16 | 0 | 0 | 0 | 0 |
 | `tiles` | 2465 | 2465 | 0 | 0 | 15 | 1570 |
-| `icons` | 88 | 84 | 4 | 0 | 0 | 1 |
+| `icons` | 89 | 85 | 4 | 0 | 0 | 1 |
 | `task-shots` | 1685 | 1368 | 317 | 0 | 0 | 4 |
 | `season-images` | 359 | 353 | 6 | 0 | 0 | 0 |
 | `storyline-images` | 409 | 409 | 0 | 0 | 0 | 0 |
@@ -58,7 +58,7 @@
 
 本机有对应版本的 SPT 和 UnityPy 时，用 `python -B scripts/build-customs-structures.py ../SPT --check` 对照场景。更新轮廓时去掉 `--check`。脚本只写入平面坐标、对象编号和楼层判定所需的中心点，客户端无需 SPT。调整 `CABINS` 前先核对原图、锁房层和现场形状，避免重复描墙。
 
-森林地面层的浮桥、小船、集装箱平台与红箱轮廓在 `renderer/common/woods-pontoon.js`。使用 `python -B scripts/build-woods-pontoon.py ../SPT --check` 复核 SPT 5.0.1 的 level522。木板与栈桥按从岸到湖的顺序连接，桥尾搭在箱门上。原图更新后核对岸线、桥尾和树的位置，避免重复补绘。活动结束后，桥和平台是否出现以实机为准。
+森林地面层的浮桥、小船、集装箱平台与红箱轮廓在 `renderer/common/woods-pontoon.js`。使用 `python -B scripts/build-woods-pontoon.py ../SPT --check` 复核 SPT 5.0.1 的 level522。木板与栈桥按从岸到湖的顺序连接，桥尾搭在箱门上。原图更新后核对岸线、桥尾和树的位置，避免重复补绘。本季活动结束时从 `data/field-notes.json` 移除 `woods-2026-tree`，主图和雷达会随之撤下整组补绘。新一期活动需重新核实场景和点位。
 
 `node tools/check-local-svg.js` 核对当前底图与 `tools/local-svg-bases.json` 的指纹。`npm run fetch:data` 写入正式目录前使用同一检查，单纯资源版本、换行和物资更新可直接合并。原图、投影或楼层变化时会在写入前停止。
 

@@ -52,18 +52,18 @@ html:not(.item-no-labels) .stash-slot:not(:has(.stash-sell,.stash-retain)) .stas
 /* 资料库重置了全局 margin，窗口顶端又是 Electron 拖动区。显式居中并给标题栏留空。
    异步读完大图和说明时保持右上角不动，长说明只滚正文。 */
 .item-weight { white-space:nowrap; font-variant-numeric:tabular-nums; }
-button.space-button, .game-inspect button.space-button {
+button:is(.space-button,.footprint-button), .game-inspect button:is(.space-button,.footprint-button) {
   display:inline-flex; gap:.42em; align-items:center; justify-content:center; white-space:nowrap;
   font:inherit; font-variant-numeric:tabular-nums; color:var(--accent,#d3bd82); cursor:pointer;
   background:var(--panel2,#232526); border:1px solid var(--line,#51524c);
   padding:.21em .52em; border-radius:4px;
 }
-button.space-button::before {
+button:is(.space-button,.footprint-button)::before {
   content:""; width:.88em; height:.88em; box-sizing:border-box; border:1px solid currentColor;
   background:linear-gradient(currentColor,currentColor) center / 1px 100% no-repeat,
     linear-gradient(currentColor,currentColor) center / 100% 1px no-repeat;
 }
-button.space-button:is(:hover,:focus-visible) {
+button:is(.space-button,.footprint-button):is(:hover,:focus-visible) {
   border-color:currentColor; background:var(--selected,#393932);
 }
 dialog.container-layout {
@@ -101,10 +101,10 @@ dialog.container-layout {
 dialog.game-inspect {
   --inspect-top:env(titlebar-area-height, 0px);
   position:fixed; inset:var(--inspect-top) 0 0; margin:auto; box-sizing:border-box;
-  width:min(560px,calc(100vw - 24px)); height:min(610px,calc(100dvh - var(--inspect-top) - 24px));
+  width:min(1068px,calc(100vw - 28px)); height:min(calc(620px + var(--stat-rows,3) * 36px),calc(100dvh - var(--inspect-top) - 24px));
   max-width:none; max-height:none; padding:3px; overflow:hidden; -webkit-app-region:no-drag;
-  border:1px solid #c09833; border-radius:0; color:#d0d3d2; background:#0c0d0d;
-  font:clamp(16px,1rem,22px)/1.5 Bender,Bahnschrift,SimSun,'Noto Serif SC',serif;
+  border:1px solid #505251; border-radius:0; color:#d0d3d2; background:#040505;
+  font:clamp(14px,1rem,17px)/1.5 Bender,Bahnschrift,SimSun,'Noto Serif SC',serif;
   box-shadow:0 8px 32px #000e; color-scheme:dark;
 }
 .game-inspect[open] { display:flex; flex-direction:column; }
@@ -115,7 +115,7 @@ dialog.game-inspect {
 }
 .inspect-title::before {
   content:""; flex:none; width:11px; height:11px; margin-right:5px;
-  border:2px solid #c2a64e; border-radius:50%;
+  border:2px solid #c2cbce; border-radius:50%;
   background:transparent; box-shadow:0 0 0 1px #0006;
 }
 .inspect-title strong {
@@ -128,26 +128,46 @@ dialog.game-inspect {
 }
 .game-inspect button:is(:hover,:focus-visible) { background:#c7b992; color:#161713; }
 .game-inspect .inspect-title button {
-  flex:none; width:48px; height:42px; padding:0; border:0; background:#471919; color:#d6dada;
+  flex:none; width:34px; height:27px; padding:0; border:0; background:#471919; color:#d6dada;
   font:26px/1 Bahnschrift,sans-serif;
 }
 .game-inspect .inspect-title button:is(:hover,:focus-visible) { background:#922e24; color:white; }
 .game-inspect .inspect-body { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
 .game-inspect .inspect-stage {
-  display:grid; place-items:center; height:clamp(128px,29vh,240px); padding:16px; border-block:3px solid #0a0a09;
-  background:radial-gradient(ellipse at center,#48483e60,transparent 72%),
-    repeating-linear-gradient(135deg,#171817 0 2px,#191a19 2px 4px);
+  position:relative;display:grid;place-items:center;height:clamp(145px,46dvh,400px);box-sizing:border-box;padding:20px 16px 10px;
+  background:radial-gradient(ellipse,#23262844,transparent 68%),repeating-linear-gradient(45deg,#0b0c0d 0 8px,#070808 8px 16px);
 }
+.game-inspect .inspect-stage :is(small,b) {position:absolute;top:7px;z-index:1;pointer-events:none}
+.game-inspect .inspect-stage small {left:12px;color:#a4adaf;font-size:.93em;max-width:64%}
+.game-inspect .inspect-stage b {right:14px;font-variant-numeric:tabular-nums}
 .game-inspect .inspect-stage img {
-  width:100%; height:100%; min-width:0; min-height:0; object-fit:contain;
+  width:100%;height:100%;min-width:0;min-height:0;object-fit:contain;
   user-select:none; -webkit-user-drag:none; filter:drop-shadow(2px 4px 4px #000a);
 }
-.game-inspect dl {
-  margin:0; display:grid; grid-template-columns:minmax(6em,34%) 1fr; gap:1px;
-  font-variant-numeric:tabular-nums;
+.inspection-stats {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr));gap:4px 14px}
+.inspection-stat {display:flex;align-items:center;justify-content:space-between;gap:8px;background:rgb(90 125 138 / .09);padding:4px 9px;min-width:0}
+.inspection-stat>span {color:var(--muted,#c5cecf);flex-shrink:0}
+.inspection-stat>strong {overflow-wrap:anywhere;text-align:right;font-weight:500;font-variant-numeric:tabular-nums}
+.game-inspect .inspection-stats {grid-template-columns:repeat(2,minmax(0,1fr));padding:18px 19px 0}
+.game-inspect .inspection-stat {background:#101212;min-height:26px}
+.game-inspect .inspection-stat>span {color:#cacdce}
+.inspection-stat.positive>strong {color:#62bde8}
+.inspection-stat.negative>strong {color:#fc8276}
+.inspection-stat.restricted {background:#342210;color:#ebc694}
+.game-inspect .footprint-button {padding:0 8px}
+.library-inspect .inspection-stat {font-size:.92em}
+.inspect-description {margin:8px 0;color:var(--muted)}
+.inspect-description p {line-height:1.6;white-space:pre-line}
+.footprint-grid {
+  --cell:min(90px,70vw / var(--cols),56dvh / var(--rows));
+  width:calc(var(--cols) * var(--cell));height:calc(var(--rows) * var(--cell));position:relative;
+  background:linear-gradient(90deg,#89949366 1px,transparent 1px),linear-gradient(#89949366 1px,transparent 1px),#2c3435;
+  background-size:var(--cell) var(--cell);border-right:1px solid #718082;border-bottom:1px solid #718082;margin:20px auto;
 }
-.game-inspect :is(dt, dd) { margin:0; padding:4px 16px; overflow-wrap:anywhere; background:#222320; }
-.game-inspect dt { text-align:right; background:#191a19; color:#b2ad9d; }
+.footprint-grid img {width:100%;height:100%;object-fit:contain}
+.footprint-grid small {position:absolute;top:1px;right:3px;max-width:98%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fafafa;text-shadow:0 1px 2px black;font-size:13px}
+@media(max-width:690px){.game-inspect .inspection-stats {grid-template-columns:1fr;padding:12px}}
 .game-inspect p { margin:14px 16px 18px; line-height:1.6; white-space:pre-line; overflow-wrap:anywhere; }
 .game-inspect footer { padding:7px; background:#1b1c1b; border-top:1px solid #3e3f3a; }
-.game-inspect .wiki-links { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:7px; }
+.game-inspect .wiki-links { display:flex; flex-wrap:wrap;justify-content:center; gap:7px; }
+.game-inspect .wiki-links button {flex:1;max-width:440px;font-size:.94em;padding-block:2px}

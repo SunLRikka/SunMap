@@ -205,7 +205,7 @@ const EMPTY_STATE = () => ({
   status: 'off',      // off | connecting | online | reconnecting | error
   error: null,
   server: null,       // {host, port, secure}
-  self: null,         // {id, nick}
+  self: null,         // {id, nick, teamName?}
   peers: [],          // [{id, nick, map, pos, at}]
   annos: {},          // mapId -> [笔画]（房间里已知的共享标注，可能含**此刻不在线**的人画的：
                       //   画不画由渲染层按"owner 在不在场"过滤，见 renderer/common/room.js）
@@ -248,6 +248,7 @@ class RoomClient {
     this.lastPosAt = 0;
     this.lastPingAt = 0;
     this.myMap = null;
+    this.myTeamName = null;
     this.myRaidContext = {};
     this.lastRaidContextSent = null;
     this.myQuests = [];       // 我勾选的任务（共享给队友的那份）
@@ -276,6 +277,11 @@ class RoomClient {
       this.lastQuestsSent = null;
     }
     if (prev?.shareHideout && !next.shareHideout) this.sendHideout(null);
+    if (prev && !sameRoom(prev, next)) {
+      // 新房间握手前也不要把上个房间的成员和队名交给渲染层。只改昵称仍保留分队。
+      this.myTeamName = null;
+      this.state = EMPTY_STATE();
+    }
     this.cfg = next;
     if (!next.shareQuests || !next.allowLeaderEdits || !prev || !sameTarget(prev, next)) {
       this.delegation.rows = [];
@@ -363,6 +369,7 @@ class RoomClient {
   }
 
   disconnect(reason = '主动断开') {
+    this.myTeamName = null;
     this.delegation.reset();
     this.stopTimers();
     this.resetHideouts();
@@ -549,7 +556,21 @@ class RoomClient {
     this.pendingPos = null;
   }
 
-  /** 给设置页/状态栏看的快照 */
+  setTeamName(value) {
+    const { status, caps, self } = this.state;
+    if (status !== 'online' || !self || !caps.includes('room-team')) return false;
+    const teamName = P.normTeamName(value);
+    if (teamName === undefined) return false;
+    if (teamName === self.teamName) {
+      this.myTeamName = teamName;
+      return true;
+    }
+    if (!this.send({ t: 'room-team', teamName })) return false;
+    this.myTeamName = self.teamName = teamName;
+    this.emit();
+    return true;
+  }
+
   sendCallout(scope, request) {
     const { status, caps, hostId, self, calloutScope } = this.state;
     if (status !== 'online' || !caps.includes('callouts') || !self || hostId !== self.id ||
@@ -732,6 +753,10 @@ class RoomClient {
       this.timers.handshake = null;
     }
     this.state.attempts = 0;
+    // 先确认服务端能力，再恢复同房间的临时分队。旧服的 hello 和后续帧都不带队名。
+    const { self, caps } = this.state;
+    if (self && caps.includes('room-team') && this.myTeamName != null &&
+        this.send({ t: 'room-team', teamName: this.myTeamName })) self.teamName = this.myTeamName;
     this.setState({ status: 'online', error: null, onlineSince: this.now() });
     this.startPing();
     this.sendSharing();
@@ -788,7 +813,9 @@ class RoomClient {
         this.state.roomHint = null;
         this.state.serverVersion = typeof m.ver === 'string' ? m.ver.slice(0,32) : null;
         this.state.caps = Array.isArray(m.caps) ? m.caps.filter((c) => typeof c === 'string').slice(0, 32) : [];
-        this.state.peers = (m.peers || []).map((p) => normalizePeer(p, this.now()));
+        const teams = this.state.caps.includes('room-team');
+        if (teams && this.state.self) this.state.self.teamName = P.normTeamName(m.self.teamName) ?? null;
+        this.state.peers = (m.peers || []).map((p) => normalizePeer(p, this.now(), teams));
         this.state.annos = normalizeAnnos(m.annos);
         this.state.quests = welcomePeerQuests(this.state.peers, m.quests, this.state.self?.id);
         for (const peer of this.state.peers) this.rememberPeerTasks(peer);
@@ -847,7 +874,7 @@ class RoomClient {
         if (!p.id || p.id === (this.state.self && this.state.self.id)) return;
         if (this.peerHideouts.delete(p.id)) this.onHideout();
         const known = this.state.peers.find(peer => peer.id === p.id);
-        const joined = normalizePeer(p, this.now());
+        const joined = normalizePeer(p, this.now(), this.state.caps.includes('room-team'));
         // 同一成员 ID 直接替换连接时没有换队长事件，新连接仍需要当前个人路线。
         if (joined.id === this.state.leaderId) this.lastRouteSent = null;
         if (!Object.hasOwn(p, 'plan') && known?.plan) joined.plan = known.plan;
@@ -873,6 +900,15 @@ class RoomClient {
         // 房间里"过滤（renderer/common/room.js#annosOfOnlinePeers）—— 图上立刻看不到，
         // 而他一回来（同一份数据还在）立刻又能看到，不用他重发、也不受"只补发当前这张图"限制。
         if (before !== this.state.peers.length) this.onLog(`队友离开：${m.id}（他的标注先隐藏，回来即恢复）`);
+        this.emit();
+        return;
+      }
+      case 'peer-team': {
+        if (this.state.status !== 'online' || !this.state.caps.includes('room-team') || m.id === this.state.self?.id) return;
+        const peer = this.state.peers.find(p => p.id === m.id);
+        const teamName = P.normTeamName(m.teamName);
+        if (!peer || teamName === undefined || peer.teamName === teamName) return;
+        peer.teamName = teamName;
         this.emit();
         return;
       }
@@ -974,7 +1010,8 @@ class RoomClient {
     });
     if (!hit) {
       // 没见过的 id（比如刚重连、peer-join 丢了）：先占个位置，等下一帧补齐昵称
-      this.state.peers = [...this.state.peers, { id, nick: '队友', map: patch.map || null, pos: patch.pos || null, at: this.now(), quests: this.state.quests[id] || [] }];
+      this.state.peers = [...this.state.peers, { id, nick: '队友', map: patch.map || null, pos: patch.pos || null, at: this.now(), quests: this.state.quests[id] || [],
+        ...(this.state.caps.includes('room-team') && { teamName: null }) }];
     }
   }
 
@@ -1054,6 +1091,10 @@ function randomPeerId() {
 }
 
 function sameTarget(a, b) {
+  return a.nick === b.nick && sameRoom(a, b);
+}
+
+function sameRoom(a, b) {
   return (
     !!a.server &&
     !!b.server &&
@@ -1061,13 +1102,13 @@ function sameTarget(a, b) {
     a.server.port === b.server.port &&
     a.server.secure === b.server.secure &&
     a.roomKey === b.roomKey &&
-    a.nick === b.nick &&
     a.peerId === b.peerId
   );
 }
 
-function normalizePeer(p, at) {
+function normalizePeer(p, at, teams) {
   const peer = { id: p.id, nick: p.nick, map: p.map || null, pos: p.pos || null, at, quests: sanitizeQuestIds(p.quests) || [] };
+  if (teams) peer.teamName = P.normTeamName(p.teamName) ?? null;
   if (p.routeCap === true) peer.routeCap = true;
   if (p.personalRouteCap === true) peer.personalRouteCap = true;
   const sharing=P.sharingState(p.sharing);

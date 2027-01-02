@@ -468,6 +468,23 @@ test('商人等级变动会使旧稳定估值失效，其他模式变更保留�
   assert.equal(latest().totals.knownValue, 72000);
 });
 
+test('背包只在自身模式的统一涨幅变化时重取稳定估值，恢复零涨幅同样作废', async () => {
+  const {hud,publish,latest,policy} = priceFixture();
+  publish({strategy:'stable',stable:{x:49000}});
+  const seen=[];
+  const refresh = (regular,pve) => hud.refresh(policy,{strategy:'stable',stablePremiumByMode:{regular,pve},
+    estimatePrices:(mode,ids)=>{seen.push([mode,ids]);return {x:49000*(1+pve/100)};}});
+  await refresh(10,0);
+  assert.equal(seen.length,0);
+  await refresh(10,20);
+  assert.equal(latest().rows[0].unitPrice,58800);
+  await refresh(15,20);
+  assert.equal(seen.length,1);
+  await refresh(15,0);
+  assert.equal(latest().rows[0].unitPrice,49000);
+  assert.deepEqual(seen,[['pve',['x']],['pve',['x']]]);
+});
+
 test('已显示的估值切换单价依据和手动方案后重算总价，保留附加提示，不转发手动价格表', () => {
   const { hud, publish, latest, policy } = priceFixture();
   publish({ strategy: 'stable', stable: { x: 49000 } });

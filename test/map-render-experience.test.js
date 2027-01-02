@@ -97,18 +97,22 @@ test('森林材质使用上游裁剪值和树冠色，实体地形不裁剪，�
   assert.equal(connectionLabel('车辆',{extractName:'车辆'},px,bounds),'车辆');
 });
 
-test('两名队友开始折叠位置、轨迹、绘图，队友任务保留在任务标记下',async()=>{
-  const {teamLayers}=await import('../renderer/common/team-layers.js');
-  const groups=['pos','trail','anno'].map(k=>({id:'g-room-'+k,items:[{id:'peer:'+k+':a'}]}));
-  groups.unshift({id:'g-quest',items:[{id:'quest:mine'},{id:'quest:peer:a'}]});
-  assert.equal(teamLayers(groups).groups,groups);
-  groups[1].items.push({id:'peer:pos:b'});
-  const result=teamLayers(groups);
-  assert.equal(result.count,2);
-  assert.equal(result.groups.filter(g=>g.team).length,3);
-  assert.deepEqual(result.groups[0].items,groups[0].items);
+test('同一玩家的任务、位置、标注和轨迹归在队伍内，切换本队不改原始数据或 ID',async()=>{
+  const {teamLayers,otherTeamIds}=await import('../renderer/common/team-layers.js');
+  const room={status:'online',caps:['room-team'],self:{id:'me',nick:'本人'},peers:[{id:'a',teamName:'北队'},{id:'b'}]};
+  const groups=['pos','trail','anno'].map(k=>({id:'g-room-'+k,items:room.peers.map(p=>({id:'peer:'+k+':'+p.id,label:p.id}))}));
+  groups.unshift({id:'g-quest',items:[{id:'quest:mine'},{id:'quest:peer:a',ownerId:'a',ownerName:'甲'}]});
+  const result=teamLayers(groups,room,false);
   const ids=groups=>groups.flatMap(g=>g.items.map(i=>i.id)).sort();
   assert.deepEqual(ids(result.groups),ids(groups));
+  assert.equal(result.count,3);
+  const [a]=result.groups[0].teams.get('北队');
+  assert.deepEqual(a.layers.map(l=>l.subtitle),['轨迹','标注','位置']);
+  assert.equal(a.tasks[0].id,'quest:peer:a');
+  assert.deepEqual(otherTeamIds(room,true),['a']);
+  assert.equal(teamLayers(groups,room,true).count,2);
+  assert.deepEqual(otherTeamIds({...room,caps:[]},true),[]);
+  assert.equal(teamLayers(groups,room,false).count,3);
 });
 
 test('紧凑携带组保留折叠选择，超过四项出现一键展开并可还原',async t=>{

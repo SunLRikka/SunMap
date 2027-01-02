@@ -8,7 +8,6 @@ const { createCustomQuestProgressStore } = require('../src/custom-quest-progress
 const { LIVE_FIELDS, patchFor, readLiveValue, paintBackpackSettings, paintExtractPreferences, paintFieldSettings } = require('../renderer/common/settings-live');
 const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
 const map = fs.readFileSync(path.join(__dirname, '../renderer/map.js'), 'utf8');
-const itemModel = fs.readFileSync(path.join(__dirname, '../renderer/common/item-3d.js'), 'utf8');
 const get = (obj, key) => key.split('.').reduce((v, k) => v?.[k], obj);
 
 function part(source, start, end) {
@@ -65,8 +64,8 @@ function paint(cfg) {
   for (const name of ['paintToolbar', 'paintFoodOptions', 'paintGuideKeys', 'renderIgnoredItems', 'renderManualPrices', 'renderGameModeNow', 'syncModeButtons',
     'refreshImeGuard', 'syncCarryPreferences', 'applyMiniSettingsDisabled', 'renderOcrHotkey', 'renderMiniHotkey',
     'syncAppearance', 'renderPlayerSettings', 'renderHideoutLevels', 'renderRoomStatus', 'renderRoomColors',
-    'refreshServerStatus', 'syncRangeVals', 'showSettingsPage']) ctx[name] = () => {};
-  vm.runInContext(part(itemModel, 'const dependency =', 'export function bindItemModelSettings').replace('export function', 'function'), ctx);
+    'roomEntry','refreshServerStatus', 'syncRangeVals', 'showSettingsPage']) ctx[name] = () => {};
+  Object.assign(ctx,{editingRoom:false,creatingRoom:false,roomProbeToken:0});
   vm.runInContext(part(map, 'function openSettings()', '\n}\n') + '\n}\n' +
     part(map, 'function profileStashLocked()', 'async function renderHideoutLevels') +
     'openSettings();' + part(map, 'function openAbout()', '  mirrorSettings.refresh()') + '} openAbout();' +
@@ -79,9 +78,9 @@ function sample(field, initial, dir) {
     backpackDropIcon:'cross', backpackDropPosition:'center',
     backpackNeedIcon:'down', backpackNeedPosition:'top-right', backpackNeedColor:'#008b83',
     logsPath: path.join(dir, 'logs'), screenshotsPath: path.join(dir, 'screens'),
-    routeDisplayMode: 'direction', rightClickAction:'measure', itemInspectMode: 'model',
+    routeDisplayMode: 'direction', rightClickAction:'measure',
     updateProxyMode: 'manual', updateProxyAddress: 'http://localhost:1234', gameMode: 'pvps',
-    facilityOrder: 'built', healthPosition: 'top', raidWarningMode: 'fixed', offFloorStyle: 'hide',
+    facilityOrder: 'built', healthPosition: 'top', raidWarningMode: 'fixed', offFloorStyle: 'ghost',
     miniGuidePosition: 'left', nearbyGuidePosition: 'center', miniShape: 'square', miniDisplayId: '42', miniAvoidStyle: 'fade', miniAvoidKey: 'P',
     miniPlayerStyle: 'avatar', backpackStrategy: 'average', backpackSort: 'advice-asc', 'room.pass': ' keep spaces ',
     'room.url': 'localhost', 'room.roomId': 'room-test', 'room.nick': '测试',

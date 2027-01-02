@@ -7,6 +7,7 @@ const { hideoutName } = require('./hideout-names');
 const { recipeMode: modeForRecipes } = require('./game-mode');
 const { christmasGate, christmasTreeStationId } = require('../renderer/common/christmas-rules');
 const buildings = require('../data/item-labels/buildings.json');
+const startedKeys = require('../data/started-keys.json');
 const traderSlugs = new Map(Object.entries(TRADER_IDS).map(([slug,id]) => [id,slug]));
 
 // 有些配方是单件折算价（例如白卡每张 17.5 GP），库存和补购只能按整数件计算。
@@ -146,7 +147,25 @@ function carrySupply({ ids, items, mode, recipeMode, stock, needs, context, bart
         + (batch.scaled ? ' · 按比例折算，批次以游戏为准' : ''));
       obtainable ||= canFill;
     }
-    return [id, { ...balance(id), name:items.get(id)?.name || items.get(id)?.short, offers, sources, obtainable, building: buildings[id] || '' }];
+    // 配方材料会被消耗，不能借用。仅进图开门可动用一把普通上交预留，并保留其原始预留数。
+    const carrying = { ...balance(id) };
+    const hints = [];
+    for (const grant of startedKeys[id] || []) {
+      if (context.checkedTaskIds?.includes(grant.taskId) && !progress.doneTaskIds.has(grant.taskId)
+          && (!grant.modes.length || grant.modes.includes(mode)))
+        hints.push('「' + taskName(grant.taskId) + '」接取邮件发放 ×' + grant.count + '，请核对是否已领取');
+    }
+    const uses = items.get(id)?.uses;
+    if (uses > 1 && carrying.reserved && !carrying.available) {
+      const demand = needs(id);
+      if (demand.reusableDoorKey && carrying.total > Math.min(carrying.fir, demand.reservedFir || 0)
+          && carrying.total >= (demand.reserved || 0) - Math.max(0, (demand.reservedFir || 0) - carrying.fir)) {
+        carrying.available = 1;
+        hints.push('上交预留可先开门，满耐久 ' + uses + ' 次，请保留最后一次使用次数');
+      }
+    }
+    return [id, { ...carrying, ...(hints.length ? { carryNote:hints.join('。') } : {}),
+      name:items.get(id)?.name || items.get(id)?.short, offers, sources, obtainable, building: buildings[id] || '' }];
   }));
 }
 module.exports = { carrySupply, carryCraftIndex };
