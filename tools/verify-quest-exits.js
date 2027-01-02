@@ -29,7 +29,8 @@ async function run() {
   const task = require('../data/quests-dump.json').tasks.find(t => t.name === '供给计划');
   const mapId = task.objectives.find(o => o.type === 'extract').maps[0];
   const profile = makeProfile('sunmap-quest-exits-', {
-    gameMode:'regular', gameInputSetupDone:true, gameImeGuard:false, autoUpdateCheck:false,
+    // 这组验收跨楼层统计所有点位；仅看本层在 legend-text 和分层测试里独立验证。
+    offFloorStyle:'all', gameMode:'regular', gameInputSetupDone:true, gameImeGuard:false, autoUpdateCheck:false,
     goonAlert:false, minimizeToTray:false, carryReminder:false, autoShowMap:false,
     showOperations:true, miniEnabled:true, miniVisible:true, experimentalScreenshot:false,
     quests:{ byMode:{ regular:{ checked:[task.id] } }, logSync:false }

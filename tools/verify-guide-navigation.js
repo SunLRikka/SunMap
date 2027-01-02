@@ -10,7 +10,8 @@ async function run() {
   const port = Number(process.argv.find(arg => arg.startsWith('--port='))?.split('=')[1] || 9476);
   const taskId = '64f3176921045e77405d63b5';
   const profile = makeProfile('guide-navigation-', {
-    gameMode: 'pve', miniVisible: true, miniRadar: true, autoDeleteScreenshots: false,
+    // 这组验收跨楼层统计所有点位；仅看本层在 legend-text 和分层测试里独立验证。
+    offFloorStyle:'all', gameMode: 'pve', miniVisible: true, miniRadar: true, autoDeleteScreenshots: false,
     autoShowMap: false, experimentalScreenshot: false, carryReminder: false, goonAlert: false,
     gameInputSetupDone: true, autoUpdateCheck:false, markerToggles: { extract_scav: true },
     quests: { byMode: { pve: { checked: [taskId] } } },

@@ -30,16 +30,22 @@ async function checkDoorCard(ev) {
   assert.doesNotMatch(card.text, /获取方式|固定位置刷新|使用位置|坐标:|距你:/);
   await ev("document.querySelector('#info-close').click()");
   console.log('PASS 酒店215房门独立于同图钥匙刷点');
-  const entrances = await ev(`(() => {
+  const entrances = await ev(`(async () => {
     const v = __view;
     const doors = v.markersOfGroup('lock',true).filter(m=>m.shortLabel.includes('Cardinal'));
     const plan = v.baseSvg?.querySelector('g[data-lock-plan][data-layer="Second_Floor"]');
     const prev = v.floor;
     try {
       v.setFloor('Second_Floor');
+      // 切层后要等可见标记重绘，旧层不会挂载本层入口。
+      const mounted = m=>v.markerEls.find(el=>el.aquaMarker?.x===m.x && el.aquaMarker?.z===m.z);
+      const deadline=performance.now()+3000;
+      while (!doors.every(mounted) && performance.now()<deadline) {
+        await new Promise(resolve=>setTimeout(resolve,32));
+      }
       const errors = doors.map(m=>{
-        const element = v.markerEls.find(el=>el.aquaMarker?.x===m.x && el.aquaMarker?.z===m.z);
-        if (!element || !plan || !m.abstractDoor?.edge) return -1;
+        const element = mounted(m);
+        if (!element || !plan || !m.abstractDoor?.edge) return {element:!!element,plan:!!plan,edge:!!m.abstractDoor?.edge,floor:v.floor,visible:v.markerEls.filter(el=>el.aquaMarker?.group==='lock').length};
         const [[x,z],[x1,z1]] = m.abstractDoor.edge;
         const door = new DOMPoint((x+x1)/2,(z+z1)/2).matrixTransform(plan.getScreenCTM());
         const icon = new DOMPoint().matrixTransform(element.getScreenCTM());

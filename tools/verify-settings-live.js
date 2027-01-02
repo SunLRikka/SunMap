@@ -140,7 +140,7 @@ async function main() {
     check('没有「取消」按钮，只有「关闭」',
       !!dlg && dlg.hasClose === true && !dlg.actionTexts.includes('取消') && !dlg.actionTexts.includes('保存'),
       `按钮：${(dlg && dlg.actionTexts || []).join(' / ')}`);
-    check('写着"改动即时生效"', !!dlg && /即时生效/.test(dlg.live), (dlg && dlg.live || '').slice(0, 40));
+    check('显示自动保存提示', !!dlg && /自动保存/.test(dlg.live), (dlg && dlg.live || '').slice(0, 40));
     const hideCounts = "document.querySelector('#set-hide-peer-map-counts')";
     check('地图菜单默认保留队友任务数', await mapEval(hideCounts + '.checked') === false);
     for (const enabled of [true,false]) {
@@ -323,17 +323,19 @@ async function main() {
       `徽标 ${dlg && dlg.rangeVals} / 滑块 ${dlg && dlg.ranges}`);
 
     // 窄视口：网格必须收成一列
-    await cdp(mapTarget.webSocketDebuggerUrl, [['Emulation.setDeviceMetricsOverride', { width: 700, height: 900, deviceScaleFactor: 1, mobile: false }]]);
-    await sleep(400);
-    const narrow = await mapEval(`(() => {
+    // 指标在 CDP 会话断开时恢复，必须在同一连接中测量。
+    const [,narrow] = await cdp(mapTarget.webSocketDebuggerUrl, [
+      ['Emulation.setDeviceMetricsOverride', { width:700,height:900,deviceScaleFactor:1,mobile:false }],
+      ['Runtime.evaluate',{returnByValue:true,awaitPromise:true,expression:`(() => {
       const d = document.getElementById('settings-dialog');
       const cols = getComputedStyle(d.querySelector('.settings-grid')).gridTemplateColumns.trim();
       return { cols, count: cols ? cols.split(/\\s+/).length : 0, width: d.getBoundingClientRect().width, vw: window.innerWidth, overflowX: d.scrollWidth - d.clientWidth };
-    })()`);
-    await cdp(mapTarget.webSocketDebuggerUrl, [['Emulation.clearDeviceMetricsOverride']]);
+    })()`}],
+      ['Emulation.clearDeviceMetricsOverride'],
+    ]);
     await sleep(300);
     check('窄视口（700px）设置页收成一列且不横向溢出',
-      !!narrow && narrow.count === 1 && narrow.overflowX <= 1 && narrow.width <= narrow.vw,
+      !!narrow && narrow.vw===700 && narrow.count === 1 && narrow.overflowX <= 1 && narrow.width <= narrow.vw,
       `列数 ${narrow && narrow.count}，宽 ${narrow && Math.round(narrow.width)} / ${narrow && narrow.vw}`);
 
     // 滑块即时生效：不点任何按钮，只派发 input
