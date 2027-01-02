@@ -1,10 +1,30 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { nextSelection, selectedMembers, sharingPeers, selectedCarryPeers, bindMemberPickers } = require('../renderer/common/quest-members.js');
+const { nextSelection, selectedMembers, sharingPeers, selectedCarryPeers, bindMemberPickers, questMarkerScope } = require('../renderer/common/quest-members.js');
 
 const me = { id: 'self', name: '我' };
 const a = { id: 'peer:a', name: '同名' }, b = { id: 'peer:b', name: '同名' };
+
+test('地图只保留已选成员的剧情和行动标记，不改本人的共享内容或顺路候选', () => {
+  const room = { self: { id: 'me' }, peers: [{id:'a'}, {id:'b'}, {id:'off', sharing:{tasks:false}}] };
+  const operation = { id:'daily' };
+  const all = [
+    {kind:'story', mine:true, peers:['a','b']},
+    {kind:'operation', mine:true, peers:['b'], operation},
+    {kind:'story', mine:false, peers:['a']},
+  ];
+  const names = owners => [...owners].map(id => id || '我').join('+');
+  const visible = ids => questMarkerScope(room, ids).personal(all, names);
+  const selected = visible([b.id]);
+  assert.deepEqual(selected.map(r => [r.mine, r.peers, r.ownersText]), [[false,['b'],'b'],[false,['b'],'b']]);
+  assert.equal(selected[1].operation, null);
+  assert.deepEqual(visible(['self', a.id]).map(r => r.ownersText), ['我+a','我','a']);
+  assert.deepEqual(visible(['peer:off','peer:offline']).map(r => r.ownersText), ['我','我']);
+  assert.equal(visible(null), all);
+  assert.deepEqual(all[0], {kind:'story', mine:true, peers:['a','b']});
+  assert.equal(all[1].operation, operation);
+});
 
 test('三处选择器共享稳定 ID，队友筛选不把本人加回路线，断线不丢选择', t => {
   function element(id) {

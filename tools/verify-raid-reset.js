@@ -224,16 +224,22 @@ const appendPreset = (file, bundle, rcid, when) =>
         const guided = await current();
         const picked = guided?.fixedExit && guided.points.at(-1).label.includes('信号弹') && end.value === flare.value;
         v.onMarkerClick(marker);
+        const card = el('info-card'), button = el('info-route-end');
+        const preview = !card.classList.contains('hidden') && card.querySelector('h4')?.textContent.includes(marker.shortLabel) &&
+          end.value === flare.value && (await current())?.points.at(-1).label === guided.points.at(-1).label &&
+          button && !button.hidden && !button.disabled;
+        button?.click();
         const changed = await current();
         const switched = changed?.fixedExit && changed.points.at(-1).label === marker.extractName &&
-          end.selectedOptions[0].text.includes(marker.extractName);
+          end.selectedOptions[0].text.includes(marker.extractName) && button.disabled;
         select('auto');
         const automatic = await current();
-        return { picked, switched, auto: end.value === 'auto' && !automatic?.fixedExit &&
+        return { picked, preview, switched, auto: end.value === 'auto' && !button?.disabled && !automatic?.fixedExit &&
           !automatic?.points.at(-1).label.includes('信号弹') };
-      } finally { el('route-clear').click(); }
+      } finally { el('route-clear').click(); el('info-close')?.click(); }
     })()`);
-    check('顺路路线可下拉手选信号弹、点图改为 UN 检查站，再切回自动', manual?.picked && manual.switched && manual.auto, JSON.stringify(manual));
+    check('顺路点撤离图标先看详情，保留原来的信号弹终点', manual?.picked && manual.preview, JSON.stringify(manual));
+    check('详情中设为 UN 检查站后仍可切回自动', manual?.switched && manual.auto, JSON.stringify(manual));
 
     const old = new Date(Date.now() - 3600 * 1000); // 1 小时前的进图行（模拟日志回放/重连）
     appendPreset(logFile, 'woods_preset', 'woods', old);

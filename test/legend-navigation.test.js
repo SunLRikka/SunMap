@@ -8,6 +8,21 @@ const holiday = field.find(m => m.id === 'interchange-2026-tree');
 const tree = { group:'fieldHoliday', label:holiday.name, ...holiday.position };
 const passage = { group:'fieldPassage', label:'实测通道', x:30, z:50 };
 
+test('顺路中的撤离点单击只打开详情，显式选终点须匹配当前候选的阵营合并 ID 和坐标', () => {
+  const opened = [];
+  const view = {};
+  const ctx = vm.createContext({ view, showInfoCard: m => opened.push(m), state:{}, routeStart:{x:0,z:0} });
+  vm.runInContext(source.slice(source.indexOf('view.onMarkerClick ='), source.indexOf("$('#btn-route').addEventListener")) +
+    source.slice(source.indexOf('function routeExitForMarker('), source.indexOf('function refreshRouteOptions(')),ctx);
+  const marker = {group:'extract_shared', x:12, z:-7, extractIds:['pmc','scav']};
+  const target = {exitKey:'scav:12:-7'};
+  ctx.routeOptions = [{exitKey:'other:12:-7'}, {exitKey:'pmc:0:0'}, target];
+  view.onMarkerClick(marker);
+  assert.deepEqual(opened, [marker]);
+  assert.equal(ctx.routeExitForMarker(marker,ctx.routeOptions),target);
+  assert.equal(ctx.routeExitForMarker(marker,ctx.routeOptions.slice(0,2)),undefined);
+});
+
 function controls() {
   const nodes = new Map();
   return id => {

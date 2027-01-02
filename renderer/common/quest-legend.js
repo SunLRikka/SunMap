@@ -34,7 +34,8 @@ export function questBranches(items) {
 
 export function questRowParents(host, items, folds) {
   const branches = questBranches(items);
-  const multi = branches.length > 1;
+  // 只选一名队友时也要显示队号和姓名，否则会被误认成本人任务。
+  const showOwners = branches.length > 1 || !!branches[0]?.id;
   const parents = new Map();
   function section(parent, owner, kind, label, count) {
     const node = document.createElement('details');
@@ -60,7 +61,7 @@ export function questRowParents(host, items, folds) {
     const rows = [...person.categories.values()].map(entries => entries.at(-1));
     const badge = rows[0]?.initial;
     const name = (badge ? badge + ' · ' : '') + person.name;
-    const parent = multi ? section(host,person.id,null,name,rows.reduce((n,r) => n + r.count,0)) : host;
+    const parent = showOwners ? section(host,person.id,null,name,rows.reduce((n,r) => n + r.count,0)) : host;
     for (const [kind,entries] of person.categories) {
       const category = section(parent,person.id,kind,QUEST_KINDS[kind] + '任务',entries.at(-1).count);
       for (const item of entries) parents.set(item.id,category);

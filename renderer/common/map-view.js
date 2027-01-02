@@ -2445,8 +2445,9 @@ export class MapView {
     return true;
   }
 
-  setQuests(items) {
+  setQuests(items, includeSelf = true) {
     this.questItems = Array.isArray(items) ? items : [];
+    this.includeSelfQuests = includeSelf;
     this.#renderOverlay();
   }
 
@@ -4880,7 +4881,7 @@ export class MapView {
         questItems.push({ ...meta, ...participation, subtitle:'参与的任务',
           count:new Set(visible.map(it => it.id)).size });
       };
-      if (kind === 'side' || entries.some(it => it.mine ?? !it.peers?.length)) {
+      if ((kind === 'side' && this.includeSelfQuests !== false) || entries.some(it => it.mine ?? !it.peers?.length)) {
         appendRows(null,'我',{ id:questLegendKey(kind,'mine'), label:prefix + '我参与的任务',
           swatch:this.selfBadge ? 'peer' : 'zone', initial:this.selfBadge && carryMarkText(this.selfBadge),
           color:this.memberColor || SELF_MEMBER_COLOR });

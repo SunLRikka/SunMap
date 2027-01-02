@@ -540,8 +540,14 @@ function makePeer(url) {
       const joined = picker.parentElement === peer.parentElement && picker.parentElement.classList.contains('quest-peer-filter')
         && Math.abs(peer.getBoundingClientRect().right - picker.getBoundingClientRect().left) < 1
         && picker.textContent.trim() === '1 ▾' && menu.querySelectorAll('input:checked').length === 2;
+      const shared = () => __view.questItems.find(row => row.id === '${mine.id}');
+      const peerOnly = () => __view.questItems.some(row => row.id === '${peerOnly.id}');
+      const legend = () => $('input[data-group="quest:peer:${PEER_PID}"]');
+      const number = __quest.taskNumbers.get('${mine.id}');
       select(menu, ${JSON.stringify(PEER_NICK)});
       menu.hidePopover();
+      const ownMarkers = !legend() && !peerOnly() && shared()?.mine && !shared().peers.length &&
+        __quest.taskNumbers.get('${mine.id}') === number;
       const statuses = ['#qc-done','#qc-failed','#qc-ignored'].map(id => $(id));
       const muted = statuses.every(b => b.disabled && b.title.includes('含队友的接取筛选') &&
         getComputedStyle(b).cursor === 'not-allowed' && getComputedStyle(b).borderStyle === 'dashed');
@@ -556,6 +562,9 @@ function makePeer(url) {
       select(route, ${JSON.stringify(PEER_NICK)});
       select(route, '我');
       route.hidePopover();
+      const peerMarkers = legend()?.checked && legend().closest('.legend-quest-player')?.dataset.owner === '${PEER_PID}' &&
+        peerOnly() && shared()?.mine === false &&
+        shared().peers.includes('${PEER_PID}') && !$('input[data-group="quest:mine"]');
       const status = $('#route-status').textContent;
       const routeMark = $('#route-status .route-member-mark');
       const markedPeer = routeMark?.getAttribute('data-member') === ${JSON.stringify(PEER_PID)} && !!routeMark.querySelector('circle');
@@ -564,8 +573,10 @@ function makePeer(url) {
         && $('#qcarry-member').textContent.includes(${JSON.stringify(PEER_NICK)});
       $('#route-clear').click();
       const season = window.__view.getLegend().find(g => g.id === 'g-season');
-      return { pickerState, chosen, enabled, status, safe, badge, markedPeer, season:!!season || window.__view.markerCache.some(m=>m.group.startsWith("season:")) };
+      return { pickerState, chosen, enabled, ownMarkers, peerMarkers, status, safe, badge, markedPeer, season:!!season || window.__view.markerCache.some(m=>m.group.startsWith("season:")) };
     })()`);
+    check('侧栏取消队友隐藏右侧图例和独有点位，共同点保留原号；顺路只选队友时只显示队友任务',
+      squad?.ownMarkers && squad.peerMarkers, JSON.stringify(squad));
     check('队友已接下个人状态按钮变灰、禁用并可恢复', squad?.chosen && squad?.enabled, JSON.stringify(squad));
     check('指定队友的顺路路线标注圆形队号并禁止代完成', squad?.safe && squad.badge && squad.markedPeer, squad?.status);
     check('已结束的第二赛季不再显示图例和旧点位', squad?.season === false, squad?.season);
@@ -593,6 +604,8 @@ function makePeer(url) {
         (dropdown.textContent.includes('2 人') || dropdown.textContent.includes('全队'));
       pick(${JSON.stringify(PEER_NICK)});
       menu.hidePopover();
+      const ownMarkers = !$('input[data-group="quest:peer:${PEER_PID}"]') &&
+        __view.questItems.some(row => row.mine) && __view.questItems.every(row => !row.peers.length);
       const keys = () => [...document.querySelectorAll('#qcarry-body .qcarry-chip')].filter(c => c.dataset.tasks?.includes(task.name)).length;
       const before = keys();
       const mine = [...menu.children].find(l => l.textContent === '我')?.dataset.member;
@@ -602,8 +615,9 @@ function makePeer(url) {
       if (include.checked) include.click();
       const after = keys();
       include.click();
-      return {both, before, after, restored: keys(), mine, owners};
+      return {both, ownMarkers, before, after, restored: keys(), mine, owners};
     })()`);
+    check('本图要带仅选本人同步到地图和右侧任务标记', carry?.ownMarkers, JSON.stringify(carry));
     check('仅看自己时钥匙只标本人队号', carry?.mine && carry.mine !== squad?.badge &&
       carry.owners === carry.mine.normalize('NFKC').replace(/^\[(\d+)\]$/, '$1'), JSON.stringify(carry));
     check('本图要带切换多人和本人，本局退出后去除钥匙并可恢复',

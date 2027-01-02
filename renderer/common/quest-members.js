@@ -94,6 +94,27 @@ export function selectedCarryPeers(room, selection) {
   return eligiblePeers(room).filter(p => !ids || ids.has('peer:' + p.id));
 }
 
+// 只筛本机看到的点位。房间仍需收到本人的完整剧情、行动任务，顺路也要能重新选回仅共享剧情的队友。
+export function questMarkerScope(room, selection) {
+  const peers = selectedCarryPeers(room, selection);
+  const mine = !selection || selection.includes('self') || !peers.length;
+  const ids = new Set(peers.map(p => p.id));
+  function personal(items, ownersText) {
+    if (!selection) return items;
+    const visible = [];
+    for (const item of items) {
+      const local = mine && item.mine;
+      const others = item.peers.filter(id => ids.has(id));
+      if (!local && !others.length) continue;
+      const owners = new Set(local ? ['', ...others] : others);
+      visible.push({ ...item, mine: local, peers: others, ownersText: ownersText(owners),
+        operation: local ? item.operation : null });
+    }
+    return visible;
+  }
+  return { mine, peers, personal };
+}
+
 // 队友筛选中不显示本人。单独操作该入口时，不能偷偷把本人加回路线。
 export function nextSelection(ids, members, id, checked, peersOnly) {
   if (id === null) {

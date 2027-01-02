@@ -108,7 +108,7 @@ import { storyCascadeTargets, storyParallelGroup, storyPointGroups, buildStorySh
 import { isEditableKeyEvent, wireLocalHotkeys, beginKeyCapture } from './common/keyboard-input.js';
 import { appendWikiDetails, groupTasksByMap, questObjectiveModel, wireLightboxImage, bindReferenceViewer, groupGuideImages, objectiveMapGroups, resolveQuestPoint, createQuestMapResolver, normalizeQuestMaps, guideNavigationTarget, taskCarryForMap, effectiveMemberColor, memberColorValue, memberCarryForMap, extractMarkerIds, raidExtractStatuses, raidExtractStatus, SELF_MEMBER_COLOR } from './common/phase6-map-ui.js';
 
-import { bindMemberPickers, offlineQuestMembers, questOwnerLines, peerCompletionKey, peerObjectiveMask, routeOwners, sharingPeers, selectedMembers, selectedCarryPeers, roomMemberBadges, memberMarks } from './common/quest-members.js';
+import { bindMemberPickers, offlineQuestMembers, questMarkerScope, questOwnerLines, peerCompletionKey, peerObjectiveMask, routeOwners, sharingPeers, selectedMembers, selectedCarryPeers, roomMemberBadges, memberMarks } from './common/quest-members.js';
 const $ = (sel) => document.querySelector(sel);
 wireLocalHotkeys(window, key => window.api.localHotkey(key));
 // 大地图（用户 2026-11-23）：同一个页面，只是把外围界面藏起来。
@@ -714,16 +714,6 @@ async function init() {
     if (view.onCalloutPoint) return;
     if (m.callout) return calloutUI.edit(m.callout);
     if (!m.group.startsWith('extract_')) view.revealSwitch(null);
-    if (!state.leaderRoute && routeStart && ['extract_pmc', 'extract_scav', 'extract_shared'].includes(m.group) && isRoutePoint(m)) {
-      const exit = routeOptions.find(p => p.x === m.x && p.z === m.z);
-      if (!exit) {
-        showInfoCard(m);
-        flashQuestStat('此撤离点不符合当前阵营或合作撤离设置');
-        return;
-      }
-      selectRouteEnd(exit);
-      return;
-    }
     showInfoCard(m);
   };
   $('#btn-route').addEventListener('click', toggleTaskRoute);
@@ -4239,6 +4229,29 @@ function showInfoCard(m) {
     const directions = document.createElement('div');
     directions.className = 'marker-directions';
     const detail = state.detail;
+    if (m.extractIds) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.id = 'info-route-end';
+      // 详情可能跨越阵营切换、识别更新或改为跟随队长，不能沿用打开时的出口。
+      const currentExit = () => detail === state.detail && routeActive && !state.leaderRoute &&
+        !$('#route-summary').classList.contains('loot-only') && routeExitForMarker(m, routeOptions);
+      button.syncExit = () => {
+        const exit = currentExit();
+        button.hidden = !exit;
+        if (!exit) return;
+        button.disabled = !directMarker && routeEnd?.exitKey === exit.exitKey;
+        const label = button.disabled ? '当前顺路终点' : '设为顺路终点';
+        if (button.textContent !== label) button.textContent = label;
+        button.title = exit.caption;
+      };
+      button.onclick = () => {
+        const exit = currentExit();
+        if (exit) selectRouteEnd(exit);
+      };
+      button.syncExit();
+      directions.append(button);
+    }
     for (const [label, via] of [['导航到这里', false], ['加入顺路', true]]) {
       const button = document.createElement('button');
       button.type = 'button';
@@ -6188,12 +6201,9 @@ function initQuests() {
     // 手动改选在临时跳转结束后也应保留。
     if (quest.jumpFilters) quest.jumpFilters.peers = quest.pickPeers.selection();
     quest.pickRoute(questMembers(currentMapId()));
-    lastQuestListRender = null;
-    renderMapSelect();
-    refreshQuests({ listOnly: true });
-    renderQuestCarry();
+    refreshQuests({ roomOnly: true });
     if (lastMainState?.preflight) syncPreflight(lastMainState);
-    renderTaskRoute(true);
+    rememberTaskRoute();
   }
   Object.assign(quest, bindMemberPickers(document, changedTracking, async record => {
     try {
@@ -11187,10 +11197,7 @@ function restoreTaskRoute(s) {
     const previousMembers = quest.pickRoute.selection();
     quest.pickRoute.restore(members);
     if (quest.dump && JSON.stringify(previousMembers) !== JSON.stringify(members)) {
-      lastQuestListRender = null;
-      renderMapSelect();
-      refreshQuests({ listOnly: true });
-      renderQuestCarry();
+      refreshQuests({ roomOnly: true });
     }
     for (const [key, action] of saved?.decisions || []) routeStopDecisions.set(key, action);
     for (const task of saved?.skipped || []) skippedRouteTasks.add(task);
@@ -11293,7 +11300,7 @@ function questMembers(routeMapId = null) {
   const peers = sharingPeers(state.room);
   // 只共享剧情的队友没有支线 ID，也应出现在本图顺路的成员选择里。
   if (routeMapId && view.detail?.id === routeMapId && state.room?.peers?.length) {
-    const storyPeers = new Set((view.questItems || []).filter(r => r.kind === 'story').flatMap(r => r.peers));
+    const storyPeers = new Set((quest.storyMarkers || []).flatMap(r => r.peers));
     for (const peer of state.room.peers) {
       if (peer.id !== selfId && peer.sharing?.tasks !== false && storyPeers.has(peer.id) && !peers.includes(peer)) peers.push(peer);
     }
@@ -11385,8 +11392,8 @@ function remainingRouteTaskPoints(mapId, selfOnly = false, manual = false) {
   // 剧情图层已按已接、分支、当前阶段和本局参与筛过。F8 可独立于路线找本人剧情，截图黄字仍只匹配支线。
   // 行动任务的随机物资与任选撤离点是候选，不能把所有可能的点串成必经路线。
   if (view.detail?.id === mapId && (selfOnly ? manual : routeActive)) {
-    for (const row of view.questItems || []) {
-      if (row.kind !== 'story' || skippedRouteTasks.has(row.id)) continue;
+    for (const row of quest.storyMarkers || []) {
+      if (skippedRouteTasks.has(row.id)) continue;
       const owners = members.filter(m => m.id === 'self' ? row.mine : row.peers.includes(m.peerId));
       if (!owners.length) continue;
       const marks = owners.some(m => m.peerId) && memberMarks(owners);
@@ -11530,6 +11537,7 @@ function setTaskRouteVisible(active) {
   const button = $('#btn-route');
   button.setAttribute('aria-pressed', String(active));
   button.classList.toggle('active', active);
+  $('#info-route-end')?.syncExit?.();
 }
 
 function clearTaskRoute(reason) {
@@ -11548,7 +11556,6 @@ function clearTaskRoute(reason) {
   const endSelect = $('#route-end');
   endSelect.value = 'auto';
   endSelect.options[0].textContent = '自动选出口';
-  endSelect.title = '';
   routeOptions = [];
   delete endSelect.dataset.options;
   endSelect.options.length = 2;
@@ -11630,6 +11637,7 @@ function renderTaskRoute(remember = false, checkMarkerArrival = false) {
     const exitOnly = $('#route-exit-only').checked;
     const adjust = p => (view.scene || state.cfg?.routeUseDelta) ? routeTarget(mapId, p, true) : p;
     const loot = lootRoute.plan(routeStart, tasks, routeStopDecisions, exitOnly || directMarker);
+    $('#info-route-end')?.syncExit?.();
     if (checkMarkerArrival && !directMarker && !exitOnly && !loot.only && routeMarkers.size) {
       const floor = p => routeFloorKey(state.detail, p);
       let arrived;
@@ -11677,6 +11685,11 @@ function selectRouteEnd(exit) {
   routeEnd = exit;
   renderTaskRoute(true);
   if (view.player) updateTravelStatus(lastMainState || {});
+}
+
+function routeExitForMarker(marker, options) {
+  // 两个阵营可能共用一个图标；同名或同位置的其他出口不应被误选。
+  return options.find(exit => marker.extractIds.some(id => exit.exitKey === `${id}:${marker.x}:${marker.z}`));
 }
 
 // Starting without a known position must still allow choosing the destination first.
@@ -11851,6 +11864,7 @@ function syncQuestLayer() {
   quest.taskNumbers = sharedNumbers || questNumbers(quest.checked, quest.tasksById, mapId);
   quest.roomNumbering = sharedNumbers !== null;
   if (!mapId || !quest.dump) {
+    quest.storyMarkers = [];
     quest.taskColors = new Map();
     quest.colorCoded = false;
     syncQuestColorStrips();
@@ -11870,16 +11884,17 @@ function syncQuestLayer() {
     if (!ownersOf.has(taskId)) ownersOf.set(taskId, new Set());
     ownersOf.get(taskId).add(owner);
   };
-  for (const id of quest.checked) if (!questLine.done.has(id)) addOwner(id, '');
-  const peerQuests = (state.room && state.room.quests) || {};
-  for (const [pid, ids] of Object.entries(peerQuests)) {
-    if (!Array.isArray(ids)) continue;
-    for (const id of ids) addOwner(id, pid);
+  const scope = questMarkerScope(state.room, quest.pickPeers?.selection());
+  if (scope.mine) {
+    for (const id of quest.checked) if (!questLine.done.has(id)) addOwner(id, '');
+  }
+  for (const peer of scope.peers) {
+    for (const id of state.room.quests?.[peer.id] || []) addOwner(id, peer.id);
   }
 
   const items = [];
   const suppressed = new Map([['', questSuppressedObjectives()]]);
-  for (const p of state.room?.peers || []) suppressed.set(p.id, peerObjectiveMask(p, quest.peerSkipped));
+  for (const p of scope.peers) suppressed.set(p.id, peerObjectiveMask(p, quest.peerSkipped));
   const exitContext = questExitContext(state.detail, hideoutMode(), state.cfg.showPveCoopExtracts,
     questExitIds(mapId, state.raidExtracts, state.room?.peers));
   const drawn = new Set();
@@ -11910,8 +11925,11 @@ function syncQuestLayer() {
     const number = quest.taskNumbers.get(item.id);
     if (number) item.label = `#${number} ${item.label}`;
   }
-  items.push(...personalMapQuests(mapId, exitContext));
-  view.setQuests(items);
+  const personal = personalMapQuests(mapId, exitContext);
+  // F8 可在未跟踪本人的情况下确认自己的剧情目标，不能取筛选后的图层。
+  quest.storyMarkers = personal.filter(row => row.kind === 'story');
+  items.push(...scope.personal(personal, questOwnersText));
+  view.setQuests(items, scope.mine);
   renderTaskRoute();
   syncQuestColorStrips();
   return drawn.size;
@@ -12116,7 +12134,8 @@ function refreshQuests({ listOnly = false, optionalChanged = false, roomOnly = f
   const localSignature = JSON.stringify([rowState, trader, mapOnly, locationOnly, levelMax, query, searchAll,
     quest.requirementTier, checkedOnly, peerCheckedOnly, quest.ui.eitherCheckedOnly,
     showKill, quest.ui.showOptional, quest.ui.squadOnly, showDone, showFailed, showIgnored, quest.ui.showPeerSync]);
-  const signature = questListRenderSignature([localSignature, state.roomQuestsSig, state.roomMembersSig], [],
+  restoreMemberSelection();
+  const signature = questListRenderSignature([localSignature, state.roomQuestsSig, state.roomMembersSig, quest.pickPeers.selection()], [],
     quest.expanded, quest.collapsedTraders, quest.openedMapGroups, quest.peerSkipped);
   if (lastQuestListRender?.signature === signature && lastQuestListRender.dump === quest.dump
       && lastQuestListRender.guides === quest.guides && (listOnly || lastQuestListRender.syncedMap)) return;
@@ -12134,7 +12153,6 @@ function refreshQuests({ listOnly = false, optionalChanged = false, roomOnly = f
   // 队友勾选的任务（房间共享）：筛选「队友勾选」用 ids，列表角标/展开明细用 byTask
   const peers = questMembers().slice(1);
   peers.push(...offlineQuestMembers(state.room, quest.progressMode, quest.ui.showPeerSync));
-  restoreMemberSelection();
   const picked = quest.pickPeers(peers);
   quest.listPeers = new Map(picked.map(m => [m.peerId, m]));
   quest.visiblePeerQuests = visiblePeerQuests(picked);

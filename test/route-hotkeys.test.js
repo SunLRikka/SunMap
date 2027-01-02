@@ -130,12 +130,17 @@ test('未开顺路时 F8 只完成本人最近的已接目标，稳定信号五�
   assert.equal(ctx.view.items.length,0);
   assert.equal(vm.runInContext('routeActive',ctx),false);
   ctx.state.room = { quests:{friend:[task.id]}, peers:[{id:'friend', plan:{hidden:[]}}] };
+  ctx.quest.pickPeers = {selection:()=>['self']};
+  ctx.syncQuestLayer();
+  assert.equal(ctx.view.items.length,0);
+  ctx.quest.pickPeers.selection = () => ['peer:friend'];
   ctx.syncQuestLayer();
   assert.equal(ctx.view.items[0].mine,false);
   assert.equal(ctx.view.items[0].zones.length,5);
   ctx.state.room.peers[0].plan.hidden.push(obj.id);
   ctx.syncQuestLayer();
   assert.equal(ctx.view.items.length,0);
+  ctx.quest.pickPeers.selection = () => null;
   await ctx.routeCommand('undo', notices.at(-1).id);
   assert.equal(ctx.view.items[0].mine,true);
   assert.equal(ctx.view.items[0].zones.length,5);
@@ -455,7 +460,7 @@ test('剧情 F8 只完成当前已接阶段，未开顺路和跟随队长时也�
       refreshStoryProgressView(){}});
     ctx.state.cfg.trackStoryQuests = true;
     ctx.view.detail = ctx.state.detail;
-    ctx.view.questItems = [row];
+    ctx.quest.storyMarkers = [row];
     vm.runInContext(src.slice(src.indexOf('const storyKey ='),src.indexOf('function changeStoryParticipation(')) +
       'routeActive=active; quickStops=active ? remainingRouteTaskPoints(currentMapId()) : [];',ctx);
     if (mode === 'follow') ctx.state.leaderRoute = {mapId:'map',points:[{}, {x:100,z:99}]};
